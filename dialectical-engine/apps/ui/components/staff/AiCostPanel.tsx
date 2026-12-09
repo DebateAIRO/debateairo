@@ -210,7 +210,7 @@ function DebateCost({ debate, catalog, locale, cost, count, when, calls }: { deb
     {debate.unanswered.charges > 0 ? <p className="sm" data-ai-cost-unanswered>{t(catalog, `${K}.unanswered`, {
       count: count(debate.unanswered.charges), cost: cost(debate.unanswered.charge_micros) })}</p> : null}
     {debate.site !== undefined && debate.site.charges > 0 ? <p className="sm" data-ai-cost-site>{t(catalog, `${K}.site`, {
-      count: count(debate.site.charges), cost: cost(debate.site.charge_micros), person: cost(Math.max(0, total.charge_micros - debate.site.charge_micros)) })}</p> : null}
+      count: count(debate.site.charges), cost: cost(debate.site.charge_micros) })}</p> : null}
     <h4 className="b">{t(catalog, "staff.aiCalls.title")}</h4>
     <p className="sm t2">{t(catalog, "staff.aiCalls.hint")}</p>
     <AiCallsTable key={debate.root_run_id} debateRef={debate.root_run_id} client={calls} catalog={catalog} locale={locale}/>

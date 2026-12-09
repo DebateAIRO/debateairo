@@ -460,7 +460,8 @@ export const LateWorkPressParamsSchema = z.object({ kind: LateWorkKindSchema, it
 export const LateWorkPressRequestSchema = z.object({ operation_id: z.uuid() }).strict();
 export const LateWorkPressResponseSchema = z.object({
     // MATERIAL_GONE: the story was given up more than 30 days ago and its kept material is gone; it can no longer be tried again.
-    outcome: z.enum(["PRESSED", "ALREADY", "NOT_FOUND", "NOT_LIVE", "NOT_STUCK", "MATERIAL_GONE"]), round: z.number().int().min(1).max(20).nullable()
+    // MONEY_USED: the story stopped because its money was used up; another try could not make a call, so it cannot be tried again.
+    outcome: z.enum(["PRESSED", "ALREADY", "NOT_FOUND", "NOT_LIVE", "NOT_STUCK", "MATERIAL_GONE", "MONEY_USED"]), round: z.number().int().min(1).max(20).nullable()
 }).strict();
 export type LateWorkPressResponse = z.infer<typeof LateWorkPressResponseSchema>;
 

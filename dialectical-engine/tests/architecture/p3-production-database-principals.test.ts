@@ -2133,13 +2133,15 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0242_late_work.sql",
-  "grants": ["EXECUTE ON FUNCTION identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea)",
+  "grants": ["EXECUTE ON FUNCTION identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,text,jsonb,bytea)",
     "EXECUTE ON FUNCTION identity.read_late_stories_due(integer)", "EXECUTE ON FUNCTION identity.read_late_reports_due(text,integer)",
     "EXECUTE ON FUNCTION identity.read_unreported_closings_v2(integer)", "EXECUTE ON FUNCTION identity.read_public_reports_unwritten_v2(integer)",
     "EXECUTE ON FUNCTION identity.take_late_work_try(text,uuid)", "EXECUTE ON FUNCTION identity.wait_late_work_try(text,uuid)",
     "EXECUTE ON FUNCTION identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)", "EXECUTE ON FUNCTION identity.end_late_work(text,uuid,text,text)",
-    "EXECUTE ON FUNCTION identity.retire_late_work(integer)", "EXECUTE ON FUNCTION identity.run_story_is_late(uuid)",
-    "EXECUTE ON FUNCTION identity.claim_late_work_mail(integer)", "EXECUTE ON FUNCTION identity.complete_late_work_mail(text,uuid,uuid,boolean)"]
+    "EXECUTE ON FUNCTION identity.retire_late_work(integer)", "EXECUTE ON FUNCTION identity.read_late_work_site_owed(integer)",
+    "EXECUTE ON FUNCTION identity.mark_late_work_site_settled(text,uuid)", "EXECUTE ON FUNCTION identity.run_story_is_late(uuid)",
+    "EXECUTE ON FUNCTION identity.run_story_late_try_running(uuid)", "EXECUTE ON FUNCTION identity.claim_late_work_mail(integer)",
+    "EXECUTE ON FUNCTION identity.complete_late_work_mail(text,uuid,uuid,boolean)"]
 },
 {
   "roleName": "debateai_billing_runtime",
@@ -3535,9 +3537,9 @@ it("discloses exactly 0242's grants: the runner's, the estimate's and the email'
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  // Twenty-two functions and no table grant: no login reads or writes the late items' table; the triggers, the standing, the settled read
+  // Twenty-five functions and no table grant: no login reads or writes the late items' table; the triggers, the standing, the settled read
   // and the wait are nobody's.
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(22);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(25);
   expect(sql).not.toMatch(/GRANT[^;]*(?:enforce_late_work_content|guard_late_work|late_work_standing_internal|late_work_settled_internal|late_work_wait_internal)[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON identity\.late_work /u);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);

@@ -7,7 +7,7 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
  * 0242, late, not lost (expand; migrations/lineage/README.md "Late, not lost (0242)"): one table (a story or a report whose writers all
  * failed on our side, kept as late: the item, the run whose calls it makes and its account, when it first failed, its round and tries,
  * the last failure's code and step, when the next try may start, its state and why it stopped or ended, the Owner's last press and the
- * team's email for each round; for a story, its own material sealed under the debate's key) and twenty-seven functions: the runner's
+ * team's email for each round; for a story, its own material sealed under the debate's key) and thirty functions: the runner's
  * open, queues, take, wait, failure, end and retention and the ordinary lists without the late items on the cross-account marker, the
  * estimate's read and the email's claim and completion on the same marker, the person's two reads on the API's billing role, the team's
  * list and press doors and their two bodies, the erasure's forget, and the two triggers, the standing, the settled read and the wait the
@@ -20,14 +20,14 @@ const VERSION = "late-work-forward0242-v1";
 const MANIFEST_PATH = "lineage/late-work-forward0242.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0241_export_improve_setting_and_publish_waits.sql";
-/** The twenty-seven functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The thirty functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "identity.enforce_late_work_content()",
   "identity.guard_late_work()",
   "identity.late_work_standing_internal(uuid,uuid)",
   "identity.late_work_settled_internal(text,uuid,integer,uuid,integer)",
   "identity.late_work_wait_internal(integer)",
-  "identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea)",
+  "identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,text,jsonb,bytea)",
   "identity.read_late_stories_due(integer)",
   "identity.read_late_reports_due(text,integer)",
   "identity.read_unreported_closings_v2(integer)",
@@ -37,6 +37,9 @@ const FUNCTIONS: readonly string[] = [
   "identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)",
   "identity.end_late_work(text,uuid,text,text)",
   "identity.retire_late_work(integer)",
+  "identity.read_late_work_site_owed(integer)",
+  "identity.mark_late_work_site_settled(text,uuid)",
+  "identity.run_story_late_try_running(uuid)",
   "identity.read_own_late_work(uuid,uuid)",
   "identity.read_own_late_public_reports(uuid,uuid)",
   "identity.run_story_is_late(uuid)",

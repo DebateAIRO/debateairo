@@ -324,11 +324,15 @@ export async function closeInvestigation(settings: InvestigationCloseSettings, c
       : await composeRecord(settings, closing, log, retry);
     const { record, payer } = composed;
     // Who pays (late-work.ts `lateSiteShareOf`): every try's calls at a step an earlier try already paid for are the site's, handed over
-    // before anything is stored or charged; a hand-over that fails is logged and made again at the next try or store.
+    // before anything is stored or charged and marked done; one that fails stays owed and the late sweep makes it.
     if (retry || storeNow) {
       try {
-        await settings.lateWork?.settleSiteShare?.(closing.rootRunId, investigationReportSubjectOf(reportId));
+        if (settings.lateWork?.settleSiteShare !== undefined) {
+          await settings.lateWork.settleSiteShare(closing.rootRunId, investigationReportSubjectOf(reportId));
+          await settings.lateWork.repository.markSiteSettled(kind, reportId);
+        }
       } catch (error) {
+        // Owed still: the late sweep (late-work.ts `settleOwedSiteShares`) makes it once no try runs, even after the version is stored.
         log("INVESTIGATION_REPORT_SITE_SHARE_UNSETTLED", { investigationId: closing.investigationId, reportVersion: closing.reportVersion, code: codeOf(error) });
       }
     }
@@ -387,7 +391,7 @@ async function keptLate(ports: LateReportPorts, kind: "REPORT" | "PUBLIC_REPORT"
       repeatEnds: lateWorkRepeatEnds(failureCode) });
   }
   if (!lateWorkRetriable(failureCode)) return "NOT_OURS";
-  return ports.repository.open({ kind, itemId: reportId, runId: closing.rootRunId, failureCode, step, answerVersion: null,
+  return ports.repository.open({ kind, itemId: reportId, runId: closing.rootRunId, failureCode, step, baseSubject: investigationReportSubjectOf(reportId), answerVersion: null,
     investigationId: closing.investigationId, reportVersion: closing.reportVersion, material: null });
 }
 

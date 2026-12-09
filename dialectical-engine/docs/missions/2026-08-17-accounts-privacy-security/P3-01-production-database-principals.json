@@ -4088,7 +4088,7 @@
       "roleName": "debateai_rls_all_accounts",
       "source": "migrations/0242_late_work.sql",
       "grants": [
-        "EXECUTE ON FUNCTION identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea)",
+        "EXECUTE ON FUNCTION identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,text,jsonb,bytea)",
         "EXECUTE ON FUNCTION identity.read_late_stories_due(integer)",
         "EXECUTE ON FUNCTION identity.read_late_reports_due(text,integer)",
         "EXECUTE ON FUNCTION identity.read_unreported_closings_v2(integer)",
@@ -4098,7 +4098,10 @@
         "EXECUTE ON FUNCTION identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)",
         "EXECUTE ON FUNCTION identity.end_late_work(text,uuid,text,text)",
         "EXECUTE ON FUNCTION identity.retire_late_work(integer)",
+        "EXECUTE ON FUNCTION identity.read_late_work_site_owed(integer)",
+        "EXECUTE ON FUNCTION identity.mark_late_work_site_settled(text,uuid)",
         "EXECUTE ON FUNCTION identity.run_story_is_late(uuid)",
+        "EXECUTE ON FUNCTION identity.run_story_late_try_running(uuid)",
         "EXECUTE ON FUNCTION identity.claim_late_work_mail(integer)",
         "EXECUTE ON FUNCTION identity.complete_late_work_mail(text,uuid,uuid,boolean)"
       ]

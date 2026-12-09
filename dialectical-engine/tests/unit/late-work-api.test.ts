@@ -202,11 +202,11 @@ describe("the team's email when the tries stop", () => {
   });
 });
 
-describe("the admission estimate never holds a late story", () => {
-  it("so late stories can never fill the unfinished debates' bound and refuse anyone's new debate", () => {
+describe("the admission estimate holds a late story only while a try of it runs", () => {
+  it("so late stories between their tries hold nothing, and never count towards the unfinished debates' bound", () => {
     const flat = PREVIEW_UNFINISHED_RUNS_SQL.replace(/\s+/gu, " ");
     expect(flat).toContain("AND NOT EXISTS (SELECT 1 FROM serve.answer_story AS story WHERE story.run_id = run.run_id) AND NOT identity.dig_is_settled(run.run_id)"
-      + " AND NOT identity.run_story_is_late(run.run_id) AND EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry");
+      + " AND (identity.run_story_late_try_running(run.run_id) OR (NOT identity.run_story_is_late(run.run_id) AND EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry");
     expect(flat).not.toContain("OR identity.run_story_is_late");
   });
 });

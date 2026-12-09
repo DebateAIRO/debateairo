@@ -708,6 +708,25 @@ describe("one ask at a time is estimated and started on the preview (review find
     expect(counters.remaining).toBe(0);
   });
 
+  it("late tries (0242): held like their story while they run, never counted towards the unfinished debates' bound, so a hundred refuse no Start", async () => {
+    const counters = { probes: 0, remaining: 0 };
+    const late = Array.from({ length: 100 }, () => previewUnfinishedRunFrom({ envelope_basis: basis(2), discovered_panel: PANEL, phase: "STORY",
+      register_version: 5, late_try: true }));
+    expect(late[0]).toMatchObject({ phase: "STORY", lateTry: true });
+    // Ample room: a hundred running tries do not make the read a fault.
+    await expect(assertPreviewBudgetAdmits(gateWith(counters, async () => remainingWith({ remainingNanoUsd: 100_000_000_000_000_000n, remainingCalls: 100_000_000 }), late),
+      { basis: basis(2), panel: PANEL })).resolves.toBeUndefined();
+    // Sixty-five debates still are.
+    const debates = Array.from({ length: 65 }, () => previewUnfinishedRunFrom({ envelope_basis: basis(2), discovered_panel: PANEL, phase: "DEBATE", register_version: 5 }));
+    await expect(assertPreviewBudgetAdmits(gateWith(counters, async () => remainingWith({ remainingNanoUsd: 100_000_000_000_000_000n, remainingCalls: 100_000_000 }), debates),
+      { basis: basis(2), panel: PANEL })).rejects.toBeInstanceOf(PreviewGateUnavailableRefusal);
+    // The read: a running try is held (not idle late), placed after the debates, and the limit leaves room for them.
+    const flat = PREVIEW_UNFINISHED_RUNS_SQL.replace(/\s+/gu, " ");
+    expect(flat).toContain("identity.run_story_late_try_running(run.run_id) AS late_try");
+    expect(flat).toContain("AND (identity.run_story_late_try_running(run.run_id) OR (NOT identity.run_story_is_late(run.run_id) AND EXISTS");
+    expect(flat).toMatch(/ORDER BY late_try LIMIT 97$/u);
+  });
+
   it("more waiting asks than the pool has connections never freeze it: asks queue in process, one holds a connection", async () => {
     // A fake pool of 2 connections (connect waits for a free one, no timeout, like pg's default) and a fake
     // transaction-scoped advisory lock: the holder also needs a SECOND connection (the unfinished debates,
@@ -880,7 +899,8 @@ describe("the real submit and the HTTP boundary", () => {
     expect(PREVIEW_UNFINISHED_RUNS_SQL).toMatch(/^SELECT run\.envelope_basis, run\.discovered_panel, run\.composition_budget_tier,/u);
     expect(PREVIEW_UNFINISHED_RUNS_SQL).toMatch(/NOT EXISTS[\s\S]*work\.state = 'FAILED'/u);
     expect(PREVIEW_UNFINISHED_RUNS_SQL).toMatch(/SELECT run\.envelope_basis, run\.discovered_panel/u);
-    expect(PREVIEW_UNFINISHED_RUNS_SQL).toMatch(/LIMIT 65$/u);
+    // 0242: the 65 the bound needs, then up to 32 running tries of late stories, held but never counted.
+    expect(PREVIEW_UNFINISHED_RUNS_SQL).toMatch(/ORDER BY late_try\s+LIMIT 97$/u);
     // Review finding 4: a debate writing its story (answer served, no story row yet, a call within the window) is held too.
     expect(PREVIEW_UNFINISHED_RUNS_SQL).toMatch(/THEN 'DEBATE' ELSE 'STORY' END AS phase/u);
     expect(PREVIEW_UNFINISHED_RUNS_SQL).toMatch(/\$1::boolean\s+AND EXISTS \(SELECT 1 FROM serve\.answer AS answer WHERE answer\.run_id = run\.run_id\)/u);

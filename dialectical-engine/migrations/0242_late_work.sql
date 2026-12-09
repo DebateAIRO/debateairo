@@ -8,8 +8,9 @@
 -- for one day from its first failure, each try continuing where the last stopped (the calls already answered are read back from
 -- the record, never bought again). The same failure twice at the same step (every AI's draft refused for the same reason) will not
 -- heal by itself: the tries stop at once. After the day, or that early stop, one email goes to the team's support address, with ids
--- and codes only. A story then stays late until the Owner presses "Try again" on the team page, which starts one more day of the
--- same tries (and one more email if that day fails too); a report is stored FAILED as before, and the person may write it again.
+-- and codes only. A story then stays late until the Owner, or a member the Owner allowed to read AI work, presses "Try again" on the
+-- team page, which starts one more day of the same tries (and one more email if that day fails too), unless its money was used up; a
+-- report is stored FAILED as before, and the person may write it again.
 --
 -- The stored final state is the truth. A late item reads as over the moment its story row (serve.answer_story) or its report
 -- (identity.investigation_report, identity.public_report) is stored, in that same write, whatever this table's own row still
@@ -62,8 +63,8 @@
 --                                                day of tries at once; a press while one is queued or running does nothing twice.
 --                                                Its audit row is 0085's change (GRANT) by the staff member who pressed, reason
 --                                                SECURITY_RESPONSE, reference "late-work:<item>", with the independent alert.
---   staff.read_site_share(...)                   the Owner alone: what the site took over on a debate's runs (calls a later try
---                                                bought again, and 0165's calls a Continue bought again), beside all it was charged.
+--   staff.read_site_share(...)                   the Owner alone: what the site took over on a debate's runs for late repeats (the
+--                                                calls a later try bought again at a step an earlier one had paid for).
 -- The email (the API's system login outside any request, the cross-account marker):
 --   identity.claim_late_work_mail(limit), identity.complete_late_work_mail(kind, item, claim, sent): each claim counts as a try,
 --   so a send that crashed before it was marked is sent again at most twice more; at most 20 claims a UTC day.
@@ -78,7 +79,7 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: one new table and twenty-seven new functions, which the release before never reads, writes or
+--   expand          additive only: one new table and thirty new functions, which the release before never reads, writes or
 --                   calls; no earlier table, function, trigger or grant changes.
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
@@ -109,6 +110,14 @@ CREATE TABLE IF NOT EXISTS identity.late_work (
   -- Codes only: a failure code is never model text, and its step is the runner's short name for where the try stopped.
   last_failure_code text NOT NULL CONSTRAINT late_work_failure_code_check CHECK (last_failure_code ~ '^[A-Z][A-Z0-9_]{0,95}$'),
   last_failure_step text NOT NULL CONSTRAINT late_work_failure_step_check CHECK (last_failure_step ~ '^[a-z0-9][a-z0-9:._-]{0,63}$'),
+  -- The subject the first write's calls name (a story's work item, a report's `investigation-report:<id>`); each later try's is
+  -- `<base_subject>:try-<n>`. When a try was last taken, and when the site was last handed its share of the item's calls: a try taken
+  -- after the last handover owes one, which the runner's sweep makes once no try runs.
+  base_subject text NOT NULL CONSTRAINT late_work_base_subject_check CHECK (pg_catalog.length(base_subject) BETWEEN 1 AND 200),
+  last_taken_at timestamptz,
+  site_settled_at timestamptz,
+  -- Since when its account has not held (not active, or closing): after 30 days paused the item ends with its ordinary final state.
+  paused_since timestamptz,
   next_try_at timestamptz NOT NULL,
   state text NOT NULL CONSTRAINT late_work_state_check CHECK (state IN ('RETRYING','GIVEN_UP','FINISHED','ENDED')),
   state_at timestamptz NOT NULL,
@@ -127,6 +136,9 @@ CREATE TABLE IF NOT EXISTS identity.late_work (
   mail_claim uuid,
   mail_claimed_until timestamptz,
   mail_claimed_at timestamptz,
+  -- The UTC day of this row's claims and how many it had that day: the day's twenty count claims, not rows.
+  mail_claim_day date,
+  mail_claims_that_day smallint NOT NULL DEFAULT 0 CONSTRAINT late_work_mail_claims_check CHECK (mail_claims_that_day BETWEEN 0 AND 3),
   mail_tries smallint NOT NULL DEFAULT 0 CONSTRAINT late_work_mail_tries_check CHECK (mail_tries BETWEEN 0 AND 3),
   -- A story's material, sealed under the run's key and bound to the item id (the carrier identity.late_work).
   content_ciphertext jsonb CONSTRAINT late_work_content_size CHECK (content_ciphertext IS NULL OR octet_length(content_ciphertext::text) <= 4194304),
@@ -261,7 +273,8 @@ $$;
 -- closing keeps it paused), ALREADY (the item is late now: nothing changes), CLOSED (it was late and is over: the caller stores the
 -- failure as before), NOT_LIVE (the debate is erased or has no account: nothing is kept). Refusal 22023 LATE_WORK_INVALID first.
 CREATE OR REPLACE FUNCTION identity.open_late_work(p_kind text, p_item_id uuid, p_run_id uuid, p_answer_version integer,
-  p_investigation_id uuid, p_report_version integer, p_failure_code text, p_step text, p_content jsonb, p_attestation bytea) RETURNS text
+  p_investigation_id uuid, p_report_version integer, p_failure_code text, p_step text, p_base_subject text, p_content jsonb,
+  p_attestation bytea) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_now timestamptz := clock_timestamp();
@@ -270,6 +283,7 @@ DECLARE
 BEGIN
   IF p_kind IS NULL OR p_kind NOT IN ('STORY','REPORT','PUBLIC_REPORT') OR p_item_id IS NULL OR p_run_id IS NULL
     OR p_failure_code IS NULL OR p_failure_code !~ '^[A-Z][A-Z0-9_]{0,95}$' OR p_step IS NULL OR p_step !~ '^[a-z0-9][a-z0-9:._-]{0,63}$'
+    OR p_base_subject IS NULL OR pg_catalog.length(p_base_subject) NOT BETWEEN 1 AND 200
     OR (p_kind = 'STORY') <> (p_answer_version IS NOT NULL) OR (p_kind = 'STORY') <> (p_investigation_id IS NULL)
     OR (p_kind = 'STORY') <> (p_report_version IS NULL) OR (p_kind = 'STORY') <> (p_content IS NOT NULL)
     OR (p_content IS NULL) <> (p_attestation IS NULL) THEN
@@ -284,10 +298,10 @@ BEGIN
     RETURN 'NOT_LIVE';
   END IF;
   INSERT INTO identity.late_work (kind, item_id, run_id, owner_ref, answer_version, investigation_id, report_version, first_failed_at,
-    round, round_started_at, tries, round_tries, last_tried_at, last_failure_code, last_failure_step, next_try_at, state, state_at,
-    content_ciphertext, content_attestation)
+    round, round_started_at, tries, round_tries, last_tried_at, last_failure_code, last_failure_step, base_subject, next_try_at, state,
+    state_at, content_ciphertext, content_attestation)
   VALUES (p_kind, p_item_id, p_run_id, v_owner, p_answer_version, p_investigation_id, p_report_version, v_now, 1, v_now, 1, 1, v_now,
-    p_failure_code, p_step, v_now + identity.late_work_wait_internal(1), 'RETRYING', v_now, p_content, p_attestation);
+    p_failure_code, p_step, p_base_subject, v_now + identity.late_work_wait_internal(1), 'RETRYING', v_now, p_content, p_attestation);
   RETURN 'OPENED';
 END
 $$;
@@ -434,8 +448,13 @@ BEGIN
         WHEN v_late.kind = 'STORY' THEN 'NOT_DUE' ELSE 'GIVEN_UP' END;
     ELSIF v_late.next_try_at > v_now THEN
       v_outcome := 'NOT_DUE';
+    ELSIF v_standing = 'PAUSED' AND v_late.paused_since IS NOT NULL AND v_late.paused_since <= v_now - interval '30 days' THEN
+      -- Paused for 30 days: the item ends with its ordinary final state, and its material goes with the end.
+      UPDATE identity.late_work SET next_try_at = v_now + interval '5 minutes' WHERE kind = p_kind AND item_id = p_item_id;
+      v_outcome := 'END_FAILED';
     ELSIF v_standing = 'PAUSED' THEN
-      UPDATE identity.late_work SET next_try_at = v_now + interval '1 hour' WHERE kind = p_kind AND item_id = p_item_id;
+      UPDATE identity.late_work SET next_try_at = v_now + interval '1 hour', paused_since = COALESCE(paused_since, v_now)
+      WHERE kind = p_kind AND item_id = p_item_id;
       v_outcome := 'PAUSED';
     ELSIF v_standing = 'MOVED' THEN
       UPDATE identity.late_work SET next_try_at = v_now + interval '5 minutes' WHERE kind = p_kind AND item_id = p_item_id;
@@ -446,7 +465,8 @@ BEGIN
       WHERE kind = p_kind AND item_id = p_item_id;
       v_outcome := 'GIVEN_UP';
     ELSE
-      UPDATE identity.late_work SET next_try_at = v_now + interval '2 hours' WHERE kind = p_kind AND item_id = p_item_id;
+      UPDATE identity.late_work SET next_try_at = v_now + interval '2 hours', last_taken_at = v_now, paused_since = NULL
+      WHERE kind = p_kind AND item_id = p_item_id;
       v_outcome := 'TAKEN';
     END IF;
   END IF;
@@ -541,7 +561,8 @@ DECLARE
 BEGIN
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='LATE_WORK_LIMIT_INVALID'; END IF;
   DELETE FROM identity.late_work AS late WHERE (late.kind, late.item_id) IN (SELECT old.kind, old.item_id FROM identity.late_work AS old
-    WHERE old.state IN ('FINISHED','ENDED') AND old.state_at <= clock_timestamp() - interval '30 days' ORDER BY old.state_at LIMIT p_limit);
+    WHERE old.state IN ('FINISHED','ENDED') AND old.state_at <= clock_timestamp() - interval '30 days'
+      AND (old.last_taken_at IS NULL OR old.site_settled_at >= old.last_taken_at) ORDER BY old.state_at LIMIT p_limit);
   GET DIAGNOSTICS v_gone = ROW_COUNT;
   UPDATE identity.late_work AS late
   SET state = 'ENDED', state_at = clock_timestamp(),
@@ -556,6 +577,41 @@ BEGIN
   GET DIAGNOSTICS v_ended = ROW_COUNT;
   RETURN v_gone + v_ended;
 END
+$$;
+
+-- The items whose share of calls the site is still owed (a try was taken after the last handover) and on which no try runs now, oldest
+-- first, at most p_limit (1..50): [{kind, item_id, run_id, base_subject}]. The runner hands each over (0165's call waiver) and marks it.
+CREATE OR REPLACE FUNCTION identity.read_late_work_site_owed(p_limit integer) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 50 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='LATE_WORK_LIMIT_INVALID'; END IF;
+  RETURN COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('kind', owed.kind, 'item_id', owed.item_id, 'run_id', owed.run_id,
+      'base_subject', owed.base_subject) ORDER BY owed.last_taken_at, owed.item_id)
+    FROM (SELECT late.kind, late.item_id, late.run_id, late.base_subject, late.last_taken_at FROM identity.late_work AS late
+      WHERE late.last_taken_at IS NOT NULL AND (late.site_settled_at IS NULL OR late.site_settled_at < late.last_taken_at)
+        AND NOT (late.state = 'RETRYING' AND late.next_try_at = late.last_taken_at + interval '2 hours' AND late.next_try_at > clock_timestamp())
+      ORDER BY late.last_taken_at, late.item_id LIMIT p_limit) AS owed), '[]'::jsonb);
+END
+$$;
+
+-- The site was handed the item's share of calls now (after a try, or by the sweep). RECORDED, or NOT_FOUND.
+CREATE OR REPLACE FUNCTION identity.mark_late_work_site_settled(p_kind text, p_item_id uuid) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  IF p_kind IS NULL OR p_kind NOT IN ('STORY','REPORT','PUBLIC_REPORT') OR p_item_id IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='LATE_WORK_INVALID';
+  END IF;
+  UPDATE identity.late_work SET site_settled_at = clock_timestamp() WHERE kind = p_kind AND item_id = p_item_id;
+  RETURN CASE WHEN FOUND THEN 'RECORDED' ELSE 'NOT_FOUND' END;
+END
+$$;
+
+-- Whether a try of the debate's late story runs now (taken, its two-hour lease not over, nothing recorded since): the estimate holds
+-- that try's story like any unfinished work while it runs, and never a late story between its tries.
+CREATE OR REPLACE FUNCTION identity.run_story_late_try_running(p_run_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT EXISTS (SELECT 1 FROM identity.late_work AS late WHERE late.run_id = p_run_id AND late.kind = 'STORY' AND late.state = 'RETRYING'
+    AND late.last_taken_at IS NOT NULL AND late.next_try_at = late.last_taken_at + interval '2 hours' AND late.next_try_at > clock_timestamp())
 $$;
 
 -- 4. The person's pages (debateai_billing_runtime, the request login inside the owner's own request) -------------------------
@@ -645,7 +701,8 @@ END $$;
 
 -- "Try again", the press itself: a story that was given up starts one more day of the same tries at once (a new round, at most
 -- twenty), under the staff operation that pressed. {outcome, round}: PRESSED; ALREADY (the same operation again, or a try is queued
--- or running now: nothing is done twice); NOT_FOUND; NOT_LIVE (the debate is erased: the item ends); MATERIAL_GONE (given up more
+-- or running now: nothing is done twice); NOT_FOUND; NOT_LIVE (the debate is erased: the item ends); MONEY_USED (it stopped because its
+-- money was used up: another try could not make a call); MATERIAL_GONE (given up more
 -- than 30 days ago: its material is gone or going); NOT_STUCK (finished, ended, written meanwhile, a report, which was stored FAILED
 -- and may be written again by its person, or its rounds are used up).
 CREATE OR REPLACE FUNCTION identity.press_late_work_internal(p_kind text, p_item_id uuid, p_operation uuid, p_staff uuid) RETURNS jsonb
@@ -665,6 +722,9 @@ BEGIN
   IF v_late.kind = 'STORY' AND (v_late.end_reason = 'EXPIRED'
       OR (v_late.state = 'GIVEN_UP' AND (v_late.content_ciphertext IS NULL OR v_late.state_at <= v_now - interval '30 days'))) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'MATERIAL_GONE', 'round', v_late.round);
+  END IF;
+  IF v_late.kind = 'STORY' AND v_late.state = 'GIVEN_UP' AND v_late.given_up_reason = 'FINAL' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'MONEY_USED', 'round', v_late.round);
   END IF;
   IF v_late.kind <> 'STORY' OR v_late.state <> 'GIVEN_UP' OR v_late.round >= 20
     OR identity.late_work_settled_internal(v_late.kind, v_late.item_id, v_late.answer_version, NULL, NULL) IS NOT NULL THEN
@@ -711,18 +771,17 @@ BEGIN
  RETURN v_pressed;
 END $$;
 
--- What the site took over on some runs of one debate (the Owner's AI cost and "Every AI call"): the charges of the attempts 0165's call
--- waiver names (a later try's call at a step its first write already paid for, and a call a Continue bought again), and every charge
--- of those runs, so the person's share is the second less the first. {site: {charge_micros, charges}, all: {charge_micros, charges}}.
--- At most 600 runs a call.
+-- What the site took over on some runs of one debate for late repeats (the Owner's AI cost and "Every AI call"): the charges of the
+-- attempts 0165's call waiver names whose call a later try of a late item made (`<base_subject>:try-<n>`); a Continue's, unanswered calls
+-- and a public report's charge to its writer are not here. {site: {charge_micros, charges}}. At most 600 runs a call.
 CREATE OR REPLACE FUNCTION identity.late_work_site_share_internal(p_runs uuid[]) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
-  SELECT pg_catalog.jsonb_build_object(
-    'site', (SELECT pg_catalog.jsonb_build_object('charge_micros', COALESCE(pg_catalog.sum(spend.charge_micros), 0)::bigint, 'charges', pg_catalog.count(*))
-      FROM ledger.model_spend AS spend JOIN ledger.model_spend_call_waiver AS waived ON waived.attempt_id = spend.attempt_id AND waived.run_id = spend.run_id
-      WHERE spend.run_id = ANY (p_runs)),
-    'all', (SELECT pg_catalog.jsonb_build_object('charge_micros', COALESCE(pg_catalog.sum(spend.charge_micros), 0)::bigint, 'charges', pg_catalog.count(*))
-      FROM ledger.model_spend AS spend WHERE spend.run_id = ANY (p_runs)))
+  SELECT pg_catalog.jsonb_build_object('site', (SELECT pg_catalog.jsonb_build_object('charge_micros', COALESCE(pg_catalog.sum(spend.charge_micros), 0)::bigint,
+      'charges', pg_catalog.count(*))
+    FROM ledger.model_spend AS spend JOIN ledger.model_spend_call_waiver AS waived ON waived.attempt_id = spend.attempt_id AND waived.run_id = spend.run_id
+    WHERE spend.run_id = ANY (p_runs) AND EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry JOIN identity.late_work AS late ON late.run_id = entry.run_id
+      WHERE entry.run_id = spend.run_id AND entry.attempt_id = spend.attempt_id
+        AND pg_catalog.left(entry.subject_item_id, pg_catalog.length(late.base_subject) + 5) = late.base_subject || ':try-')))
   WHERE p_runs IS NOT NULL AND pg_catalog.cardinality(p_runs) BETWEEN 1 AND 600
 $$;
 
@@ -756,14 +815,17 @@ BEGIN
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:late-work:mail', 0));
   UPDATE identity.late_work SET mail_state = 'FAILED', mail_claim = NULL, mail_claimed_until = NULL
   WHERE mail_state = 'QUEUED' AND mail_tries >= 3 AND mail_claimed_until <= v_now;
-  v_room := 20 - (SELECT pg_catalog.count(*)::integer FROM identity.late_work AS late WHERE late.mail_claimed_at >= v_day);
+  v_room := 20 - (SELECT COALESCE(pg_catalog.sum(late.mail_claims_that_day), 0)::integer FROM identity.late_work AS late
+    WHERE late.mail_claim_day = (v_day AT TIME ZONE 'UTC')::date);
   IF v_room <= 0 THEN RETURN v_claimed; END IF;
   FOR v_row IN SELECT * FROM identity.late_work AS late
     WHERE late.mail_state = 'QUEUED' AND late.mail_tries < 3 AND (late.mail_claimed_until IS NULL OR late.mail_claimed_until <= v_now)
     ORDER BY late.state_at, late.item_id LIMIT least(p_limit, v_room) FOR UPDATE SKIP LOCKED LOOP
     v_claim := pg_catalog.gen_random_uuid();
     UPDATE identity.late_work SET mail_claim = v_claim, mail_claimed_until = v_now + interval '5 minutes', mail_claimed_at = v_now,
-      mail_tries = v_row.mail_tries + 1
+      mail_tries = v_row.mail_tries + 1,
+      mail_claims_that_day = CASE WHEN mail_claim_day = (v_day AT TIME ZONE 'UTC')::date THEN least(mail_claims_that_day + 1, 3) ELSE 1 END,
+      mail_claim_day = (v_day AT TIME ZONE 'UTC')::date
     WHERE kind = v_row.kind AND item_id = v_row.item_id;
     v_claimed := v_claimed || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('kind', v_row.kind, 'item_id', v_row.item_id,
       'run_id', v_row.run_id, 'answer_version', v_row.answer_version, 'investigation_id', v_row.investigation_id,
@@ -815,18 +877,19 @@ REVOKE ALL ON identity.late_work
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION identity.enforce_late_work_content(), identity.guard_late_work(), identity.late_work_standing_internal(uuid,uuid),
   identity.late_work_settled_internal(text,uuid,integer,uuid,integer), identity.late_work_wait_internal(integer),
-  identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea), identity.read_late_stories_due(integer),
+  identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,text,jsonb,bytea), identity.read_late_stories_due(integer),
   identity.read_late_reports_due(text,integer), identity.read_unreported_closings_v2(integer), identity.read_public_reports_unwritten_v2(integer),
   identity.take_late_work_try(text,uuid), identity.wait_late_work_try(text,uuid), identity.record_late_work_failure(text,uuid,text,text,boolean,boolean),
   identity.end_late_work(text,uuid,text,text), identity.retire_late_work(integer), identity.read_own_late_work(uuid,uuid),
   identity.read_own_late_public_reports(uuid,uuid), identity.run_story_is_late(uuid), identity.late_work_list_internal(integer),
+  identity.read_late_work_site_owed(integer), identity.mark_late_work_site_settled(text,uuid), identity.run_story_late_try_running(uuid),
   identity.press_late_work_internal(text,uuid,uuid,uuid), identity.claim_late_work_mail(integer), identity.complete_late_work_mail(text,uuid,uuid,boolean), identity.forget_erased_debate_late_work(uuid),
   identity.late_work_site_share_internal(uuid[]), staff.read_late_work(jsonb,text,integer,boolean),
   staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean), staff.read_site_share(jsonb,text,uuid[])
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts;
 -- The runner: the first failure, its queues and the ordinary lists without the late items, each try, a wait, a failure, an end and
 -- the retention.
-GRANT EXECUTE ON FUNCTION identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,text,jsonb,bytea) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.read_late_stories_due(integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.read_late_reports_due(text,integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.read_unreported_closings_v2(integer) TO debateai_rls_all_accounts;
@@ -836,8 +899,11 @@ GRANT EXECUTE ON FUNCTION identity.wait_late_work_try(text,uuid) TO debateai_rls
 GRANT EXECUTE ON FUNCTION identity.record_late_work_failure(text,uuid,text,text,boolean,boolean) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.end_late_work(text,uuid,text,text) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.retire_late_work(integer) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION identity.read_late_work_site_owed(integer) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION identity.mark_late_work_site_settled(text,uuid) TO debateai_rls_all_accounts;
 -- The estimate's read (X21) and the email loop, on the same marker outside any request.
 GRANT EXECUTE ON FUNCTION identity.run_story_is_late(uuid) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION identity.run_story_late_try_running(uuid) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.claim_late_work_mail(integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.complete_late_work_mail(text,uuid,uuid,boolean) TO debateai_rls_all_accounts;
 -- The person's pages, on the API's request login inside the owner's own request.
@@ -878,11 +944,12 @@ BEGIN
   FOREACH v_name IN ARRAY ARRAY[
     'identity.enforce_late_work_content()', 'identity.guard_late_work()', 'identity.late_work_standing_internal(uuid,uuid)',
     'identity.late_work_settled_internal(text,uuid,integer,uuid,integer)',
-    'identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea)', 'identity.read_late_stories_due(integer)',
+    'identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,text,jsonb,bytea)', 'identity.read_late_stories_due(integer)',
     'identity.read_late_reports_due(text,integer)', 'identity.read_unreported_closings_v2(integer)', 'identity.read_public_reports_unwritten_v2(integer)',
     'identity.take_late_work_try(text,uuid)', 'identity.wait_late_work_try(text,uuid)', 'identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)',
     'identity.end_late_work(text,uuid,text,text)', 'identity.retire_late_work(integer)', 'identity.read_own_late_work(uuid,uuid)',
-    'identity.read_own_late_public_reports(uuid,uuid)', 'identity.run_story_is_late(uuid)', 'identity.late_work_list_internal(integer)', 'identity.press_late_work_internal(text,uuid,uuid,uuid)',
+    'identity.read_own_late_public_reports(uuid,uuid)', 'identity.run_story_is_late(uuid)', 'identity.late_work_list_internal(integer)',
+    'identity.read_late_work_site_owed(integer)', 'identity.mark_late_work_site_settled(text,uuid)', 'identity.run_story_late_try_running(uuid)', 'identity.press_late_work_internal(text,uuid,uuid,uuid)',
     'identity.claim_late_work_mail(integer)', 'identity.complete_late_work_mail(text,uuid,uuid,boolean)',
     'identity.forget_erased_debate_late_work(uuid)', 'identity.late_work_site_share_internal(uuid[])', 'staff.read_late_work(jsonb,text,integer,boolean)',
     'staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)', 'staff.read_site_share(jsonb,text,uuid[])'
@@ -898,7 +965,7 @@ BEGIN
     FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
       'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
       IF pg_catalog.has_function_privilege(v_role, v_name, 'EXECUTE') IS DISTINCT FROM (v_role = CASE v_name
-          WHEN 'identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea)' THEN 'debateai_rls_all_accounts'
+          WHEN 'identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,text,jsonb,bytea)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.read_late_stories_due(integer)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.read_late_reports_due(text,integer)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.read_unreported_closings_v2(integer)' THEN 'debateai_rls_all_accounts'
@@ -911,6 +978,9 @@ BEGIN
           WHEN 'identity.claim_late_work_mail(integer)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.complete_late_work_mail(text,uuid,uuid,boolean)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.run_story_is_late(uuid)' THEN 'debateai_rls_all_accounts'
+          WHEN 'identity.read_late_work_site_owed(integer)' THEN 'debateai_rls_all_accounts'
+          WHEN 'identity.mark_late_work_site_settled(text,uuid)' THEN 'debateai_rls_all_accounts'
+          WHEN 'identity.run_story_late_try_running(uuid)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.read_own_late_work(uuid,uuid)' THEN 'debateai_billing_runtime'
           WHEN 'identity.read_own_late_public_reports(uuid,uuid)' THEN 'debateai_billing_runtime'
           WHEN 'staff.read_late_work(jsonb,text,integer,boolean)' THEN 'debateai_billing_runtime'

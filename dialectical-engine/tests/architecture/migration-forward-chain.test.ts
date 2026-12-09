@@ -3075,7 +3075,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0241: 0241, `export-improve-setting-and-publish-waits-forward0241.json`, and", "0131 to 0241 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
-  it("chains late, not lost 0242 after 0241 as an expand step that adds one table and twenty-seven functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains late, not lost 0242 after 0241 as an expand step that adds one table and thirty functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // A story or a report whose writers all failed on our side, kept as late and tried again. Found by name, so a later step leaves this
@@ -3100,14 +3100,15 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.replayVerifierSql).toBeUndefined();
     // No amendment: a release already out refuses an amendment made by a step it does not know.
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // Only new objects: one table, twenty-seven functions, its two triggers and their grants; nothing of billing, nothing earlier changed.
+    // Only new objects: one table, thirty functions, its two triggers and their grants; nothing of billing, nothing earlier changed.
     const FUNCTIONS = ["identity.enforce_late_work_content()", "identity.guard_late_work()", "identity.late_work_standing_internal(uuid,uuid)",
       "identity.late_work_settled_internal(text,uuid,integer,uuid,integer)", "identity.late_work_wait_internal(integer)",
-      "identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea)", "identity.read_late_stories_due(integer)",
+      "identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,text,jsonb,bytea)", "identity.read_late_stories_due(integer)",
       "identity.read_late_reports_due(text,integer)", "identity.read_unreported_closings_v2(integer)",
       "identity.read_public_reports_unwritten_v2(integer)", "identity.take_late_work_try(text,uuid)", "identity.wait_late_work_try(text,uuid)",
       "identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)", "identity.end_late_work(text,uuid,text,text)",
-      "identity.retire_late_work(integer)", "identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)",
+      "identity.retire_late_work(integer)", "identity.read_late_work_site_owed(integer)", "identity.mark_late_work_site_settled(text,uuid)",
+      "identity.run_story_late_try_running(uuid)", "identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)",
       "identity.run_story_is_late(uuid)", "identity.late_work_list_internal(integer)", "staff.read_late_work(jsonb,text,integer,boolean)",
       "identity.press_late_work_internal(text,uuid,uuid,uuid)", "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)",
       "identity.late_work_site_share_internal(uuid[])", "staff.read_site_share(jsonb,text,uuid[])", "identity.claim_late_work_mail(integer)",
@@ -3116,7 +3117,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) /gmu)].map((match) => match[1])).toEqual(["identity.late_work"]);
     expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
-      "GRANT EXECUTE ON FUNCTION identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,text,jsonb,bytea) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.read_late_stories_due(integer) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.read_late_reports_due(text,integer) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.read_unreported_closings_v2(integer) TO debateai_rls_all_accounts;",
@@ -3126,7 +3127,10 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "GRANT EXECUTE ON FUNCTION identity.record_late_work_failure(text,uuid,text,text,boolean,boolean) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.end_late_work(text,uuid,text,text) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.retire_late_work(integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.read_late_work_site_owed(integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.mark_late_work_site_settled(text,uuid) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.run_story_is_late(uuid) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.run_story_late_try_running(uuid) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.claim_late_work_mail(integer) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.complete_late_work_mail(text,uuid,uuid,boolean) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.read_own_late_work(uuid,uuid) TO debateai_billing_runtime;",

@@ -244,8 +244,10 @@ function previewStoryTierOf(value: unknown): PreviewStoryTier {
  * estimate allows this many such re-claims per debate on top of the cooldown pickups.
  */
 const PREVIEW_ESTIMATE_RESTART_PICKUPS = 2;
-/** More unfinished preview debates than this is itself a fault: refused as unavailable. */
+/** More unfinished preview debates than this is itself a fault: refused as unavailable. A late story's running try is never counted. */
 const PREVIEW_UNFINISHED_RUNS_MAX = 64;
+/** How many running tries of late stories (0242) the read also brings, after the debates, for their holds alone. */
+const PREVIEW_LATE_TRIES_HELD_MAX = 32;
 /**
  * Review finding 4: a debate whose answer is served but whose story is not yet written is still
  * spending (the story runs after the work item is DONE). It is held while its latest model call
@@ -253,9 +255,9 @@ const PREVIEW_UNFINISHED_RUNS_MAX = 64;
  * deadline plus the unbilled retry's cooldown), so a story that died without a row stops holding.
  * A dig writes no story: its rewrite, climb and any main-answer update take the story's place and its hold, until 0153's
  * mark says they have ended (identity.dig_is_settled), so a finished dig stops holding at once.
- * A story or a report kept late (0242) holds nothing here, so late items can never count towards the unfinished debates' bound and
- * refuse anyone's new debate: each of their tries asks the gates for room when it is taken and waits without one, and every call it
- * sends is reserved by its gate first.
+ * A story kept late (0242) holds nothing between its tries. While a try of it runs, its story is held here like any unfinished work, so
+ * a new debate's admission sees that need; it never counts towards the unfinished debates' bound, so late items can never refuse
+ * anyone's Start. Every call a try sends is reserved by its gate first.
  */
 const PREVIEW_STORY_HOLD_WINDOW_SECONDS = 3600;
 
@@ -267,6 +269,8 @@ export type PreviewPanelMember = Readonly<{ provider_ref: string; model_id: stri
  */
 export type PreviewUnfinishedRun = Readonly<{
   basis: Readonly<Record<string, unknown>>; panel: readonly PreviewPanelMember[]; phase?: "DEBATE" | "STORY";
+  /** 0242: a running try of a late story: held like its story, never counted towards the unfinished debates' bound. */
+  lateTry?: boolean;
   /**
    * Side-by-side spec §4 (plan C16): the register version the debate was admitted under (`core.run.register_version`);
    * its roles, story and bounds price its hold (`PreviewBudgetGateSettings.termsForVersion`), never the API's.
@@ -1619,7 +1623,7 @@ export async function assertPreviewBudgetAdmits(
       pricer: pricerFor(input.storyTier, input.basis, gate!.callOutputTokens), debateCallCount,
       ...(input.rotated === true ? { rotated: true } : {}) });
     const unfinished = await gate!.readUnfinishedRuns();
-    if (unfinished.length > PREVIEW_UNFINISHED_RUNS_MAX) throw new TypeError("PREVIEW_UNFINISHED_RUNS_TOO_MANY");
+    if (unfinished.filter((run) => run.lateTry !== true).length > PREVIEW_UNFINISHED_RUNS_MAX) throw new TypeError("PREVIEW_UNFINISHED_RUNS_TOO_MANY");
     held = new Map();
     for (const run of unfinished) {
       // Side-by-side spec §4 (plan C16): an unfinished debate is held at ITS OWN register version's roles, story and
@@ -1665,6 +1669,7 @@ export async function assertPreviewBudgetAdmits(
 export const PREVIEW_UNFINISHED_RUNS_SQL = `SELECT run.envelope_basis, run.discovered_panel, run.composition_budget_tier,
               run.register_version::integer AS register_version,
               EXISTS (SELECT 1 FROM core.run_role_rotation AS rotation WHERE rotation.run_id = run.run_id) AS rotated,
+              identity.run_story_late_try_running(run.run_id) AS late_try,
               CASE WHEN EXISTS (SELECT 1 FROM core.work_item AS work
                                 WHERE work.run_id = run.run_id AND work.state IN ('READY', 'CLAIMED'))
                    THEN 'DEBATE' ELSE 'STORY' END AS phase
@@ -1677,16 +1682,18 @@ export const PREVIEW_UNFINISHED_RUNS_SQL = `SELECT run.envelope_basis, run.disco
                   AND EXISTS (SELECT 1 FROM serve.answer AS answer WHERE answer.run_id = run.run_id)
                   AND NOT EXISTS (SELECT 1 FROM serve.answer_story AS story WHERE story.run_id = run.run_id)
                   AND NOT identity.dig_is_settled(run.run_id)
-                  AND NOT identity.run_story_is_late(run.run_id)
-                  AND EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry
-                              WHERE entry.run_id = run.run_id AND entry.action_kind = 'MODEL_CALL'
-                                AND entry.finished_at > clock_timestamp() - make_interval(secs => $2::integer))))
-       LIMIT ${String(PREVIEW_UNFINISHED_RUNS_MAX + 1)}` as const;
+                  AND (identity.run_story_late_try_running(run.run_id)
+                       OR (NOT identity.run_story_is_late(run.run_id)
+                           AND EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry
+                                       WHERE entry.run_id = run.run_id AND entry.action_kind = 'MODEL_CALL'
+                                         AND entry.finished_at > clock_timestamp() - make_interval(secs => $2::integer))))))
+       ORDER BY late_try
+       LIMIT ${String(PREVIEW_UNFINISHED_RUNS_MAX + 1 + PREVIEW_LATE_TRIES_HELD_MAX)}` as const;
 
 /** One row of PREVIEW_UNFINISHED_RUNS_SQL as the estimate reads it; a malformed row refuses (PREVIEW_UNFINISHED_RUN_UNREADABLE). */
 export function previewUnfinishedRunFrom(row: Readonly<{
   envelope_basis: unknown; discovered_panel: unknown; phase?: unknown; composition_budget_tier?: unknown; rotated?: unknown;
-  register_version: unknown;
+  register_version: unknown; late_try?: unknown;
 }>): PreviewUnfinishedRun {
   const basis = row.envelope_basis;
   const panel = row.discovered_panel;
@@ -1696,6 +1703,7 @@ export function previewUnfinishedRunFrom(row: Readonly<{
       || typeof (member as Record<string, unknown>).model_id !== "string")
     || (row.phase !== "DEBATE" && row.phase !== "STORY")
     || (row.rotated !== undefined && typeof row.rotated !== "boolean")
+    || (row.late_try !== undefined && typeof row.late_try !== "boolean")
     || !positiveInteger(row.register_version)) {
     throw new TypeError("PREVIEW_UNFINISHED_RUN_UNREADABLE");
   }
@@ -1706,7 +1714,8 @@ export function previewUnfinishedRunFrom(row: Readonly<{
     phase: row.phase,
     registerVersion: row.register_version,
     storyTier: previewStoryTierOf(row.composition_budget_tier),
-    rotated: row.rotated === true
+    rotated: row.rotated === true,
+    ...(row.late_try === true ? { lateTry: true } : {})
   });
 }
 
@@ -1941,7 +1950,7 @@ export async function readPreviewBudgetGateSettings(
     // usage, so both reads run on the pool's system login, also inside the ask request.
     readUnfinishedRuns: async () => {
       const result = await crossAccount("X21", () => pool.query<{ envelope_basis: unknown; discovered_panel: unknown; phase: unknown; composition_budget_tier: unknown;
-        rotated: unknown; register_version: unknown }>(
+        rotated: unknown; register_version: unknown; late_try: unknown }>(
         PREVIEW_UNFINISHED_RUNS_SQL, [true, PREVIEW_STORY_HOLD_WINDOW_SECONDS]));
       return Object.freeze(result.rows.map(previewUnfinishedRunFrom));
     },

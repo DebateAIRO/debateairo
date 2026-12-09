@@ -1868,7 +1868,8 @@ export class PostgresModelSpendStore implements ModelSpendStore {
    * core.run_ownership_event, else an `owner:<uuid>` asker id, compared as text so no stored value is cast). Not
    * through billing.run_charge_scope, which is written only while billing is on. Waived runs count, as they do in the
    * site's day; a language check has no run and is not here. Only RUN and STORY (DB-RULES 8: unanswered sources never
-   * count toward a person). Today's rows grouped by run (`model_spend_day_idx`), one ownership probe per run.
+   * count toward a person). Today's rows grouped by run (`model_spend_day_idx`), one ownership probe per run. Calls the site took over
+   * (0165's call waiver: a Continue's, and a late story's or report's repeats, 0242) are counted here too.
    */
   async readOwnerDaySpentMicros(ownerRef: string, day: string): Promise<number> {
     const result = await this.pool.query<{ total: string }>(

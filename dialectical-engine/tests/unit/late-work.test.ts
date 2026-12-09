@@ -140,6 +140,8 @@ function memoryLate() {
   let openAnswer: "OPENED" | "ALREADY" | "CLOSED" | "NOT_LIVE" = "OPENED";
   let failureThrows = false;
   let sealedEnvelope: unknown = null;
+  const owed: Array<{ kind: LateWorkKind; item_id: string; run_id: string; base_subject: string }> = [];
+  const marked: Array<readonly [string, string]> = [];
   const ports: LateStoryPorts = {
     repository: {
       open: async (input) => { opened.push(input); return openAnswer; },
@@ -153,12 +155,14 @@ function memoryLate() {
           ? "GIVEN_UP" as const : "RETRYING" as const;
       },
       end: async (_kind, item, outcome, reason) => { ends.push([item, outcome, reason]); return "RECORDED" as const; },
-      retire: async () => { retired += 1; return 0; }
+      retire: async () => { retired += 1; return 0; },
+      readSiteOwed: async () => owed,
+      markSiteSettled: async (kind, item) => { marked.push([kind, item]); return "RECORDED" as const; }
     },
     seal: async (_run, _answer, material) => { sealedEnvelope = JSON.parse(JSON.stringify(material)); return { envelope: sealedEnvelope, attestation: Buffer.alloc(32) }; },
     open: async (_run, _answer, envelope) => envelope
   };
-  return { ports, opened, failures, ends, waits, retired: () => retired, sealed: () => sealedEnvelope,
+  return { ports, opened, failures, ends, waits, owed, marked, retired: () => retired, sealed: () => sealedEnvelope,
     setTake: (value: TakeOutcome) => { take = value; }, setOpen: (value: typeof openAnswer) => { openAnswer = value; },
     setFailureThrows: (value: boolean) => { failureThrows = value; } };
 }
@@ -472,6 +476,7 @@ describe("late, not lost: a report's closing", () => {
           if (failure.final || repeated) row.state = "GIVEN_UP";
           return row.state === "GIVEN_UP" ? "GIVEN_UP" as const : "RETRYING" as const;
         },
+        markSiteSettled: async () => "RECORDED" as const,
         end: async (_kind: LateWorkKind, item: string, outcome: "FINISHED" | "ENDED", reason: LateWorkEndReason) => {
           calls.push(`end:${outcome}:${reason}`);
           const row = rows.get(item);

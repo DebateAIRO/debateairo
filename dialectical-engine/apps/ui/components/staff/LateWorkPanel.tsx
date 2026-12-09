@@ -17,12 +17,13 @@ const REFUSALS: Readonly<Record<string, string>> = Object.freeze({
 });
 const OUTCOMES: Readonly<Record<string, string>> = Object.freeze({
   PRESSED: `${K}.pressed`, ALREADY: `${K}.already`, NOT_FOUND: `${K}.notStuck`, NOT_LIVE: `${K}.notLive`, NOT_STUCK: `${K}.notStuck`,
-  MATERIAL_GONE: `${K}.materialGone`
+  MATERIAL_GONE: `${K}.materialGone`, MONEY_USED: `${K}.moneyUsed`
 });
 
 /** Whether the Owner may press "Try again" on this item: a story whose day of tries is over (a report its person writes again). */
 export function lateWorkPressable(item: LateWorkItem): boolean {
-  return item.kind === "STORY" && item.state === "GIVEN_UP";
+  // A story stopped because its money was used up cannot be tried again: another try could not make a call.
+  return item.kind === "STORY" && item.state === "GIVEN_UP" && item.given_up_reason !== "FINAL";
 }
 
 /**
@@ -99,6 +100,8 @@ export function LateWorkPanel({ client, catalog = staffEnglish, locale = "en" }:
             {item.pressed_at !== null && item.pressed_by !== null ? <p className="sm t2" data-late-work-pressed-by={item.pressed_by}>
               {t(catalog, `${K}.pressedBy`, { at: when(item.pressed_at), staff: item.pressed_by })}</p> : null}
             {item.state === "GIVEN_UP" && item.kind !== "STORY" ? <p className="sm t2" data-late-work-report>{t(catalog, `${K}.reportAgain`)}</p> : null}
+            {item.state === "GIVEN_UP" && item.kind === "STORY" && item.given_up_reason === "FINAL"
+              ? <p className="sm t2" data-late-work-money-used>{t(catalog, `${K}.moneyUsedLine`)}</p> : null}
             {pressable ? <div className="row g8">
               <Plain cls="sm" disabled={busy} onClick={() => { setMessage(null); setPending(item.item_id); }}>{t(catalog, `${K}.retry`)}</Plain>
             </div> : null}

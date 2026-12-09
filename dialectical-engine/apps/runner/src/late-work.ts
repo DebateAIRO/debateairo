@@ -75,7 +75,9 @@ export function lateReportStepOf(record: Readonly<{ answerRounds: number; storyR
 export type LateChargedAttempt = Readonly<{ subject: string; callSiteKey: string; attemptId: string; chargeMicros: number }>;
 
 /**
- * WHO PAYS FOR A LATE ITEM'S TRIES, IN ONE PLACE (the owner's rule: "the person, capped at one story"). The person's month counts each
+ * WHO PAYS FOR A LATE ITEM'S TRIES, IN ONE PLACE. A person pays for at most one complete write of their late story or report, because a
+ * failure on our side should not cost them more than an unbroken write would have; what a later try has to buy again is ours. The
+ * person's month counts each
  * step of a late story or report at most once: for each call site, the charged attempts of the FIRST subject that called it (the first
  * write, then `:try-2`, `:try-3`… in order, across every round a press starts) stay the person's; every charged attempt at the same site
  * under a later subject (a draft bought again because the first was refused, a check asked again) is the site's. What the first write
@@ -251,7 +253,8 @@ function bareStoryInput(due: LateStoryDue, stepLease: StoryStepLease): StoryWrit
 /* ------------------------------------------------------------------------------------------------ the ports */
 
 export type LateStoryPorts = Readonly<{
-  repository: Pick<PostgresLateWorkRunnerRepository, "open" | "readStoriesDue" | "takeTry" | "wait" | "recordFailure" | "end" | "retire">;
+  repository: Pick<PostgresLateWorkRunnerRepository, "open" | "readStoriesDue" | "takeTry" | "wait" | "recordFailure" | "end" | "retire"
+    | "readSiteOwed" | "markSiteSettled">;
   /** Seals the material under the run's key, bound to the answer id; null where the run keeps no sealed content. */
   seal: (runId: string, answerId: string, material: LateStoryMaterial) => Promise<LateWorkSealed | null>;
   /** Opens it again; null when the run's private content is gone (erased). */
@@ -272,7 +275,8 @@ export function holdFirstStoryFailure(ports: LateStoryPorts, input: StoryWriteIn
     const sealed = await ports.seal(input.runId, input.answerId, lateStoryMaterialOf(input, fenceSeed));
     if (sealed === null) return false;
     const opened = await ports.repository.open({ kind: "STORY", itemId: input.answerId, runId: input.runId, failureCode: record.failureCode!,
-      step: lateStoryStepOf(record), answerVersion: input.answerVersion, investigationId: null, reportVersion: null, material: sealed });
+      step: lateStoryStepOf(record), baseSubject: input.workItemId, answerVersion: input.answerVersion, investigationId: null, reportVersion: null,
+      material: sealed });
     log("LATE_STORY_OPENED", { runId: input.runId, answerId: input.answerId, failureCode: record.failureCode, opened });
     return opened === "OPENED" || opened === "ALREADY";
   };
@@ -377,8 +381,11 @@ export async function retryLateStory(settings: LateStorySettings, due: LateStory
     // A try that ended without its share settled (a crash) is settled first; this try's own, once it ends.
     const settle = async (): Promise<void> => {
       try {
-        await settings.settleSiteShare?.(due.run_id, base);
+        if (settings.settleSiteShare === undefined) return;
+        await settings.settleSiteShare(due.run_id, base);
+        await settings.repository.markSiteSettled("STORY", due.item_id);
       } catch (error) {
+        // Owed still: the sweep (`sweepLateStories`) makes it once no try runs, even after the item ended.
         log("LATE_STORY_SITE_SHARE_UNSETTLED", { ...ids, code: codeOf(error) });
       }
     };
@@ -431,15 +438,39 @@ export async function retryLateStory(settings: LateStorySettings, due: LateStory
   }
 }
 
-export const LATE_STORY_SWEEP = Object.freeze({ everyMs: 60_000, limit: 10, retire: 200 });
+export const LATE_STORY_SWEEP = Object.freeze({ everyMs: 60_000, limit: 10, retire: 200, owed: 20 });
 
-/** One pass: the retention, then every late story to act on, oldest first, one after another. Never rejects. */
+/**
+ * The handovers still owed (a try taken after the last one, a crash or a failed waiver call between a store and its handover), for
+ * stories and reports alike, once no try runs on the item: each made and marked. Safe to run again: the waiver takes each attempt once.
+ */
+export async function settleOwedSiteShares(settings: Pick<LateStorySettings, "repository" | "settleSiteShare" | "log">): Promise<number> {
+  if (settings.settleSiteShare === undefined) return 0;
+  let settled = 0;
+  for (const owed of await settings.repository.readSiteOwed(LATE_STORY_SWEEP.owed)) {
+    try {
+      await settings.settleSiteShare(owed.run_id, owed.base_subject);
+      await settings.repository.markSiteSettled(owed.kind, owed.item_id);
+      settled += 1;
+    } catch (error) {
+      safe(settings.log)("LATE_WORK_SITE_SHARE_UNSETTLED", { kind: owed.kind, itemId: owed.item_id, code: codeOf(error) });
+    }
+  }
+  return settled;
+}
+
+/** One pass: the retention, the handovers owed, then every late story to act on, oldest first, one after another. Never rejects. */
 export async function sweepLateStories(settings: LateStorySettings, limit: number = LATE_STORY_SWEEP.limit)
   : Promise<readonly LateStoryTryOutcome[]> {
   try {
     await settings.repository.retire(LATE_STORY_SWEEP.retire);
   } catch (error) {
     safe(settings.log)("LATE_WORK_RETIRE_FAILED", { code: codeOf(error) });
+  }
+  try {
+    await settleOwedSiteShares(settings);
+  } catch (error) {
+    safe(settings.log)("LATE_WORK_SITE_SHARE_UNREAD", { code: codeOf(error) });
   }
   let due: readonly LateStoryDue[];
   try {
@@ -476,7 +507,7 @@ export function startLateStorySweep(settings: LateStorySettings & Readonly<{ eve
  * sweeps never list a late closing: `readDue` hands the ones to act on, from their own due time.
  */
 export type LateReportPorts = Readonly<{
-  repository: Pick<PostgresLateWorkRunnerRepository, "open" | "takeTry" | "wait" | "recordFailure" | "end">;
+  repository: Pick<PostgresLateWorkRunnerRepository, "open" | "takeTry" | "wait" | "recordFailure" | "end" | "markSiteSettled">;
   trySubjectsOf: (runId: string, base: string) => Promise<readonly string[]>;
   /** Hands the site its share of the item's calls so far (`lateSiteShareOf`); absent: nothing handed over. */
   settleSiteShare?: (runId: string, base: string) => Promise<unknown>;

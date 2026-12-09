@@ -40,19 +40,26 @@ export function lateStoryPortsOf(pool: Pool, log: (event: string, detail: Record
 }
 
 /**
+ * The sources a person is charged for (packages/budget's owner reader, and a public report's writer through its own charge): never a call
+ * sent and never answered (`*_UNANSWERED`), which no person pays, so such an attempt is neither the person's first call at a step nor
+ * makes a later answered one a repeat.
+ */
+const PERSON_SOURCES = "'RUN','STORY','PATH_REWRITE','INVESTIGATION_REPORT','PATH_CLIMB','ANSWER_UPDATE','CONTRIBUTION_CHECK','PUBLIC_REPORT'";
+
+/**
  * A late item's charged attempts, in ledger order: every model call of its first write (`base`) and of its later tries (`<base>:try-<n>`)
  * on the run, with what each was charged (only attempts charged more than nothing).
  */
 export async function readLateChargedAttempts(pool: Pick<Pool, "query">, runId: string, base: string): Promise<readonly LateChargedAttempt[]> {
   const rows = await pool.query<{ subject_item_id: string; call_site_key: string; attempt_id: string; charge_micros: string }>(
     `SELECT entry.subject_item_id, entry.call_site_key, entry.attempt_id::text,
-            (SELECT sum(spend.charge_micros) FROM ledger.model_spend AS spend WHERE spend.run_id = entry.run_id AND spend.attempt_id = entry.attempt_id)::text
-              AS charge_micros
+            (SELECT sum(spend.charge_micros) FROM ledger.model_spend AS spend WHERE spend.run_id = entry.run_id AND spend.attempt_id = entry.attempt_id
+              AND spend.spend_source IN (${PERSON_SOURCES}))::text AS charge_micros
        FROM ledger.ledger_entry AS entry
       WHERE entry.run_id = $1 AND entry.action_kind = 'MODEL_CALL' AND entry.attempt_id IS NOT NULL
         AND (entry.subject_item_id = $2 OR left(entry.subject_item_id, length($2) + 5) = $2 || ':try-')
         AND EXISTS (SELECT 1 FROM ledger.model_spend AS spend WHERE spend.run_id = entry.run_id AND spend.attempt_id = entry.attempt_id
-          AND spend.charge_micros > 0)
+          AND spend.charge_micros > 0 AND spend.spend_source IN (${PERSON_SOURCES}))
       ORDER BY entry.sequence`, [runId, base]);
   return Object.freeze(rows.rows.filter((row) => row.subject_item_id === base || /^:try-[1-9][0-9]{0,3}$/u.test(row.subject_item_id.slice(base.length)))
     .map((row) => Object.freeze({ subject: row.subject_item_id, callSiteKey: row.call_site_key, attemptId: row.attempt_id,

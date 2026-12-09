@@ -35,6 +35,8 @@ export type LateWorkOpen = Readonly<{
   kind: LateWorkKind; itemId: string; runId: string; failureCode: string;
   /** Where the try stopped, in the runner's own short words (`[a-z0-9][a-z0-9:._-]{0,63}`). */
   step: string;
+  /** The subject the first write's calls name; each later try's is `<baseSubject>:try-<n>`. */
+  baseSubject: string;
   /** A story's answer version; null otherwise. */
   answerVersion: number | null;
   /** A report's closing; null for a story. */
@@ -74,10 +76,10 @@ export type LateWorkListed = Readonly<{
   mail_state: "QUEUED" | "SENT" | "FAILED" | null;
 }>;
 export type LateWorkList = Readonly<{ items: readonly LateWorkListed[]; may_press: boolean }>;
-/** What the site took over on some runs of one debate, and everything they were charged: the person's share is the second less the first. */
-export type LateWorkSiteShare = Readonly<{ site: Readonly<{ charge_micros: number; charges: number }>; all: Readonly<{ charge_micros: number; charges: number }> }>;
+/** What the site took over on some runs of one debate for late repeats (a later try's calls at a step an earlier one had paid for). */
+export type LateWorkSiteShare = Readonly<{ site: Readonly<{ charge_micros: number; charges: number }> }>;
 export type LateWorkPressed = Readonly<{
-  outcome: "PRESSED" | "ALREADY" | "NOT_FOUND" | "NOT_LIVE" | "NOT_STUCK" | "MATERIAL_GONE"; round: number | null;
+  outcome: "PRESSED" | "ALREADY" | "NOT_FOUND" | "NOT_LIVE" | "NOT_STUCK" | "MATERIAL_GONE" | "MONEY_USED"; round: number | null;
 }>;
 
 /** One claimed email, for one round that gave up: ids and codes only. */
@@ -94,8 +96,8 @@ export class PostgresLateWorkRunnerRepository {
   /** The first failure of an item: OPENED, ALREADY (late now), CLOSED (it was late and is over: store as before) or NOT_LIVE. */
   async open(input: LateWorkOpen): Promise<LateWorkOpened> {
     return (await this.pool.query<{ outcome: LateWorkOpened }>(
-      "SELECT identity.open_late_work($1,$2::uuid,$3::uuid,$4,$5::uuid,$6,$7,$8,$9::jsonb,$10) AS outcome",
-      [input.kind, input.itemId, input.runId, input.answerVersion, input.investigationId, input.reportVersion, input.failureCode, input.step,
+      "SELECT identity.open_late_work($1,$2::uuid,$3::uuid,$4,$5::uuid,$6,$7,$8,$9,$10::jsonb,$11) AS outcome",
+      [input.kind, input.itemId, input.runId, input.answerVersion, input.investigationId, input.reportVersion, input.failureCode, input.step, input.baseSubject,
         input.material === null ? null : JSON.stringify(input.material.envelope), input.material?.attestation ?? null])).rows[0]!.outcome;
   }
 
@@ -149,6 +151,18 @@ export class PostgresLateWorkRunnerRepository {
       "SELECT identity.end_late_work($1,$2::uuid,$3,$4) AS outcome", [kind, itemId, outcome, reason])).rows[0]!.outcome;
   }
 
+  /** The items whose share of calls the site is still owed and on which no try runs now, oldest first (1 to 50). */
+  async readSiteOwed(limit: number): Promise<readonly Readonly<{ kind: LateWorkKind; item_id: string; run_id: string; base_subject: string }>[]> {
+    return (await this.pool.query<{ owed: Array<{ kind: LateWorkKind; item_id: string; run_id: string; base_subject: string }> }>(
+      "SELECT identity.read_late_work_site_owed($1) AS owed", [limit])).rows[0]!.owed;
+  }
+
+  /** The site was handed the item's share of calls now. */
+  async markSiteSettled(kind: LateWorkKind, itemId: string): Promise<"RECORDED" | "NOT_FOUND"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "NOT_FOUND" }>("SELECT identity.mark_late_work_site_settled($1,$2::uuid) AS outcome",
+      [kind, itemId])).rows[0]!.outcome;
+  }
+
   /** The retention, at most `limit` rows a call: ended rows 30 days on, and a given-up report's row. How many changed. */
   async retire(limit: number): Promise<number> {
     return (await this.pool.query<{ changed: number }>("SELECT identity.retire_late_work($1) AS changed", [limit])).rows[0]!.changed;
@@ -193,7 +207,7 @@ export class PostgresLateWorkStaffRepository {
       .rows[0]!.pressed;
   }
 
-  /** The Owner's alone: what the site took over on these runs of one debate, beside all they were charged (1 to 600 runs). */
+  /** The Owner's alone: what the site took over on these runs of one debate for late repeats (1 to 600 runs). */
   async readSiteShare(context: StaffContext, tokenHash: string, runIds: readonly string[]): Promise<LateWorkSiteShare> {
     return (await guardedAuthorityQuery<{ share: LateWorkSiteShare }>(this.pool, "SELECT staff.read_site_share($1::jsonb,$2,$3::uuid[]) AS share",
       [context, tokenHash, [...runIds]])).rows[0]!.share;
