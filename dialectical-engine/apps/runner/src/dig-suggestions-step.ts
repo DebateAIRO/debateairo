@@ -46,15 +46,31 @@ import type { PathRewriteDigPath, PathRewriteQuestion } from "./path-rewrite-mat
  *   The set it keeps says it failed (`failed`), never that none were offered, so the page tells the two apart.
  * - Slips: code's salvage first (a suggestion resting on a point this path does not have is dropped, the rest kept), then the
  *   gateway's smallest follow-up; then the same AI asked again by the tree's sweep, a few times after a growing pause
- *   (DIG_SUGGESTIONS_ASKS), at the same call site, so only within that site's allowance of attempts: once it is used up, the set stays
- *   failed. No backup AI yet: one would have to be counted in the share shown before a dig.
+ *   (DIG_SUGGESTIONS_ASKS), at the same call site. No backup AI yet: one would have to be counted in the share shown before a dig.
  */
 
 /**
- * How many times the AI is asked for one path's suggestions in all, and the pause before each ask after the first (from when the
- * failed set before it was kept). The sweep that asks again walks a dig every few minutes for days, so both pauses fall inside it.
+ * How many times the AI is asked for one path's suggestions in all, the pause before each ask after the first, and how long after
+ * the dig's newest call an ask may still go out.
+ * - `most` is a bound of its own, counted in the stored sets (`asks`), which no release changes. The call site's allowance of
+ *   attempts is counted per release (its contract hash), so an upload starts it again: it bounds the attempts within one ask,
+ *   never how many asks there are. Each ask again is counted in the store before its call (`ownPathSuggestionsAskSetIdOf`), so a
+ *   copy that stops during the call, or whose answer cannot be kept, has used that ask all the same.
+ * - `pausesMs`: from when the failed set before it was kept. The first is no shorter than the time the tree's sweep waits before it
+ *   lists a dig again (path-climb.ts TREE_SWEEP_DEFAULTS.staleMs).
+ * - `heldForMs`: the estimate before Start holds a dig's room while the dig is not marked settled and its newest call finished
+ *   within the last hour (apps/api preview-budget-estimate.ts PREVIEW_STORY_HOLD_WINDOW_SECONDS). The dig is not marked while an
+ *   ask is left, and an ask goes out only while its newest call is younger than this, short of that hour, so every ask again is
+ *   sent while the dig's room is held. A set whose next ask would fall later is asked no more, and the dig is marked settled.
  */
-export const DIG_SUGGESTIONS_ASKS = Object.freeze({ most: 3, pausesMs: Object.freeze([20 * 60_000, 2 * 60 * 60_000]) });
+export const DIG_SUGGESTIONS_ASKS = Object.freeze({ most: 3, pausesMs: Object.freeze([20 * 60_000, 30 * 60_000]), heldForMs: 50 * 60_000 });
+
+/**
+ * What a dig's own suggestions left after a pass: how many paths were asked again on it, and when a failed set may next be asked
+ * again (ms), or null when nothing more will be asked for the dig. While it is a time the dig is not marked settled.
+ */
+export type OwedSuggestions = Readonly<{ askedAgain: number; nextAskAt: number | null }>;
+const NOTHING_OWED: OwedSuggestions = Object.freeze({ askedAgain: 0, nextAskAt: null });
 
 /** The refusal of a call whose call site has used its whole allowance of attempts: asking again would buy nothing more. */
 const CALL_SITE_ALLOWANCE_SPENT = "CALL_BUDGET_EXHAUSTED";
@@ -78,6 +94,10 @@ export type DigSuggestionsJob = Readonly<{
   writer: StoryRoleMaker;
   send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
   log: (event: string, detail: Record<string, unknown>) => void;
+  /** False: a failed set that is due is not asked again on this pass, only counted as due (the sweep's cap per pass). Absent: true. */
+  askAgain?: boolean;
+  /** The clock a failed set's pause is read against (ms). Absent: the real one. */
+  now?: () => number;
 }>;
 
 /** A suggestion's id: worked out by code from the dig, its path and its place, so a replay names it the same way. */
@@ -99,20 +119,34 @@ export type PathSuggestionsStore = Readonly<{
   record: (input: Readonly<{ setId: string; runId: string; debateRunId: string; positionRef: string; content: PathSuggestionsContent }>) => Promise<string>;
   /** The positions (in lower case) whose newest set says the AI failed, opened under each set's own run's key. Absent: none read. */
   failedOf?: (debateRunId: string) => Promise<ReadonlyMap<string, FailedPathSuggestions>>;
+  /**
+   * When the run's newest model call finished (the ledger's time, the one the estimate's hold reads), or null (then nothing is asked
+   * again). Absent: not checked.
+   */
+  lastCallAtOf?: (runId: string) => Promise<string | null>;
 }>;
 
-/** The set id of the AI's ask number `ask` (2 or more) for a dig's own path whose earlier ask failed: a new set, newer than it. */
+/**
+ * The set id of the AI's ask number `ask` (2 or more) for a dig's own path whose earlier ask failed: kept before the call, failed,
+ * with that ask counted, so the count never depends on the call's outcome being kept.
+ */
 export function ownPathSuggestionsAskSetIdOf(digRunId: string, positionRef: string, ask: number): string {
   return uuidShaped(createHash("sha256").update(["debateai.path-suggestions.ask.v1", digRunId.toLowerCase(), positionRef, String(ask)].join("\0"), "utf8")
     .digest("hex"));
 }
 
-/** Whether a failed set may be asked again now: asks left, and its pause over (`now` in ms). */
-function askAgainDue(failed: FailedPathSuggestions, now: number): boolean {
-  if (failed.asks >= DIG_SUGGESTIONS_ASKS.most) return false;
+/** The set id of what ask number `ask` brought back, when it is more than the failed set counted before it: newer than that one. */
+export function ownPathSuggestionsAnswerSetIdOf(digRunId: string, positionRef: string, ask: number): string {
+  return uuidShaped(createHash("sha256").update(["debateai.path-suggestions.answer.v1", digRunId.toLowerCase(), positionRef, String(ask)].join("\0"), "utf8")
+    .digest("hex"));
+}
+
+/** When a failed set may be asked again (ms from the epoch), or null: no ask left, or a time that cannot be read. */
+function nextAskOf(failed: FailedPathSuggestions): number | null {
+  if (failed.asks >= DIG_SUGGESTIONS_ASKS.most) return null;
   const pause = DIG_SUGGESTIONS_ASKS.pausesMs[Math.max(0, failed.asks - 1)] ?? DIG_SUGGESTIONS_ASKS.pausesMs.at(-1)!;
   const at = Date.parse(failed.recordedAt);
-  return !Number.isNaN(at) && now - at >= pause;
+  return Number.isNaN(at) ? null : at + pause;
 }
 
 /** A set's id, worked out by code, so a second copy of the same work writes ALREADY. */
@@ -270,19 +304,22 @@ export const ownPathSuggestionsSetIdOf = (digRunId: string, positionRef: string)
  *  - A path that has a set already is not asked again: a run again pays nothing, and a set a deeper dig's rewrite of the path wrote
  *    stays the newest. One that lands while the call is out stays the newest too.
  *  - A call that failed, or whose reply did not parse, keeps an empty set marked `failed` (with how many times the AI was asked): the
- *    page says suggestions could not be made this time, never that none were offered. The same AI is asked again, by this same call
- *    at the same call site, once its pause is over (DIG_SUGGESTIONS_ASKS, from the tree's sweep), and its answer is kept as a newer
- *    set, which the page then offers; a failed set keeps counting until the last ask. A call refused because its call site's
- *    allowance of attempts is used up keeps the set failed for good: nothing beyond that allowance is ever bought. A path with no
- *    point has nothing a suggestion could start from: it keeps an empty set at once, with no call (none offered).
+ *    page says suggestions could not be made this time, never that none were offered. A path with no point has nothing a suggestion
+ *    could start from: it keeps an empty set at once, with no call (none offered).
+ *  - A failed set is asked again by the tree's sweep: the same AI, the same call at the same call site, once its pause is over, at
+ *    most DIG_SUGGESTIONS_ASKS.most times in all as the stored sets count them. Each ask again is first counted in a failed set of its
+ *    own (`ownPathSuggestionsAskSetIdOf`), then what it brings back is kept as a newer set (`ownPathSuggestionsAnswerSetIdOf`), which
+ *    the page then offers; one that fails again leaves the counted set as it is. A call refused because its call site's allowance of
+ *    attempts is used up keeps the set failed for good. An ask goes out only while the estimate before Start still holds the dig's
+ *    room (DIG_SUGGESTIONS_ASKS.heldForMs); `job.askAgain` false leaves a due ask to a later pass.
  *  - The store cannot be read, or the digest of what was investigated cannot: nothing is asked; the sweep asks again later.
  *  - None on Free, none at level 10: no call, nothing read.
- * Returns whether a path still has a failed set it may be asked again for later (its pause not over yet, or failed again with asks
- * left), so the sweep walks the dig again. Never rejects.
+ * Returns how many paths were asked again and when a failed set may next be asked again (null: nothing more will be asked), so the
+ * sweep comes back only then and the dig is marked settled only once nothing more will be asked. Never rejects.
  */
 export async function writeOwnPathSuggestions(job: DigSuggestionsJob, store: PathSuggestionsStore, alreadyInvestigated: () => Promise<string>,
-  contractHash: string = engineContractHash(), now: () => number = Date.now): Promise<boolean> {
-  if (job.free || job.level >= DIG_LEVEL_MAX || job.digPaths.length === 0) return false;
+  contractHash: string = engineContractHash(), now: () => number = job.now ?? Date.now): Promise<OwedSuggestions> {
+  if (job.free || job.level >= DIG_LEVEL_MAX || job.digPaths.length === 0) return NOTHING_OWED;
   const codeOf = (error: unknown): string => (error instanceof TypedDomainError ? error.code : "UNTYPED");
   const setsOn = async (): Promise<ReadonlySet<string>> =>
     new Set([...await store.positionsOf(job.digRunId)].map((positionRef) => positionRef.toLowerCase()));
@@ -294,42 +331,108 @@ export async function writeOwnPathSuggestions(job: DigSuggestionsJob, store: Pat
     failed = await failedOn();
   } catch (error) {
     job.log("DIG_SUGGESTIONS_STORE_UNREAD", { runId: job.digRunId, code: codeOf(error) });
-    return false;
+    return NOTHING_OWED;
   }
   const paths = job.digPaths.slice(0, WEB_CONTRACT_LIMITS.pathsMax);
   const at = now();
-  /** The failed sets asked again on this pass, by position. */
-  const again = new Map(paths.flatMap((path) => {
+  /** Each path whose newest set failed with an ask left, and when that ask is due. */
+  const asksLeft = paths.flatMap((path) => {
     const earlier = failed.get(path.positionRef.toLowerCase());
-    return earlier !== undefined && path.points.length > 0 && askAgainDue(earlier, at) ? [[path.positionRef.toLowerCase(), earlier] as const] : [];
-  }));
-  /** Positions left with a failed set that may be asked again on a later pass. */
-  const later = new Set([...failed].filter(([position, earlier]) => !again.has(position) && earlier.asks < DIG_SUGGESTIONS_ASKS.most)
-    .map(([position]) => position));
+    const due = earlier === undefined || path.points.length === 0 ? null : nextAskOf(earlier);
+    return earlier === undefined || due === null ? [] : [Object.freeze({ path, position: path.positionRef.toLowerCase(), earlier, due })];
+  });
+  // The dig's room is held while its newest call is younger than the estimate's hour; an ask goes out only well inside it.
+  let heldUntil = Number.POSITIVE_INFINITY;
+  if (asksLeft.length > 0 && store.lastCallAtOf !== undefined) {
+    try {
+      const lastAt = Date.parse((await store.lastCallAtOf(job.digRunId)) ?? "");
+      heldUntil = Number.isNaN(lastAt) ? Number.NEGATIVE_INFINITY : lastAt + DIG_SUGGESTIONS_ASKS.heldForMs;
+    } catch (error) {
+      job.log("DIG_SUGGESTIONS_LAST_CALL_UNREAD", { runId: job.digRunId, code: codeOf(error) });
+      heldUntil = Number.NEGATIVE_INFINITY;
+    }
+  }
+  /** When each path still waiting for an ask may be asked (by position). */
+  const later = new Map<string, number>();
+  const dueNow = asksLeft.filter((entry) => {
+    // Its room would no longer be held when it is asked: it is asked no more.
+    if (Math.max(entry.due, at) > heldUntil) return false;
+    if (entry.due <= at && job.askAgain !== false) return true;
+    later.set(entry.position, Math.max(entry.due, at));
+    return false;
+  });
+  /** The asks counted before their calls on this pass: each position's ask number. */
+  const asked = new Map<string, number>();
+  if (dueNow.length > 0) {
+    let newest: ReadonlyMap<string, FailedPathSuggestions> = new Map();
+    try {
+      newest = await failedOn();
+    } catch (error) {
+      job.log("DIG_SUGGESTIONS_STORE_UNREAD", { runId: job.digRunId, code: codeOf(error) });
+    }
+    await Promise.all(dueNow.map(async (entry) => {
+      // A set that landed since it was read (a deeper dig's rewrite of the path) is the newest: no ask covers it.
+      if (newest.get(entry.position)?.asks !== entry.earlier.asks) return;
+      const ask = entry.earlier.asks + 1;
+      try {
+        const counted = await store.record({ setId: ownPathSuggestionsAskSetIdOf(job.digRunId, entry.path.positionRef, ask), runId: job.digRunId,
+          debateRunId: job.digRunId, positionRef: entry.path.positionRef,
+          content: Object.freeze({ suggestions: Object.freeze([]), failed: true as const, asks: ask }) });
+        if (counted === "RECORDED") asked.set(entry.position, ask);
+        // ALREADY: another copy counted this ask and asks it; it is never asked twice, and the next one waits its pause.
+        const next = counted === "ALREADY" ? nextAskOf({ asks: ask, recordedAt: new Date(at).toISOString() }) : null;
+        if (next !== null) later.set(entry.position, next);
+      } catch (error) {
+        job.log("DIG_SUGGESTIONS_NOT_KEPT", { runId: job.digRunId, code: codeOf(error) });
+      }
+    }));
+  }
+  const answered = new Set<string>();
   const keep = async (path: PathRewriteDigPath, offered: DigPathSuggestions | null): Promise<void> => {
     const position = path.positionRef.toLowerCase();
-    const earlier = again.get(position);
+    const ask = asked.get(position);
+    answered.add(position);
     try {
-      // A set that landed meanwhile (a deeper dig's rewrite of the path) stays the newest; an ask again replaces only the failed set it read.
-      if (earlier === undefined ? (await setsOn()).has(position) : (await failedOn()).get(position)?.asks !== earlier.asks) return;
-      const asks = offered?.failed !== true ? undefined : offered.spent === true ? DIG_SUGGESTIONS_ASKS.most : (earlier?.asks ?? 0) + 1;
-      await store.record({ setId: earlier === undefined ? ownPathSuggestionsSetIdOf(job.digRunId, path.positionRef)
-        : ownPathSuggestionsAskSetIdOf(job.digRunId, path.positionRef, earlier.asks + 1), runId: job.digRunId, debateRunId: job.digRunId,
-      positionRef: path.positionRef, content: Object.freeze({ suggestions: offered?.suggestions ?? Object.freeze([]),
-        ...(asks === undefined ? {} : { failed: true as const, asks }) }) });
-      if (asks !== undefined && asks < DIG_SUGGESTIONS_ASKS.most) later.add(position);
+      if (ask === undefined) {
+        // A set that landed meanwhile (a deeper dig's rewrite of the path) stays the newest.
+        if ((await setsOn()).has(position)) return;
+        const asks = offered?.failed !== true ? undefined : offered.spent === true ? DIG_SUGGESTIONS_ASKS.most : 1;
+        await store.record({ setId: ownPathSuggestionsSetIdOf(job.digRunId, path.positionRef), runId: job.digRunId, debateRunId: job.digRunId,
+          positionRef: path.positionRef, content: Object.freeze({ suggestions: offered?.suggestions ?? Object.freeze([]),
+            ...(asks === undefined ? {} : { failed: true as const, asks }) }) });
+        const next = asks === undefined ? null : nextAskOf({ asks, recordedAt: new Date(at).toISOString() });
+        if (next !== null) later.set(position, next);
+        return;
+      }
+      // An ask again that failed: the set counted before its call says so already.
+      if (offered?.failed === true && offered.spent !== true) {
+        const next = nextAskOf({ asks: ask, recordedAt: new Date(at).toISOString() });
+        if (next !== null) later.set(position, next);
+        return;
+      }
+      // Its answer, or its allowance used up for good: a newer set, unless one landed meanwhile.
+      if ((await failedOn()).get(position)?.asks !== ask) return;
+      await store.record({ setId: ownPathSuggestionsAnswerSetIdOf(job.digRunId, path.positionRef, ask), runId: job.digRunId,
+        debateRunId: job.digRunId, positionRef: path.positionRef, content: offered?.failed === true
+          ? Object.freeze({ suggestions: Object.freeze([]), failed: true as const, asks: DIG_SUGGESTIONS_ASKS.most })
+          : Object.freeze({ suggestions: offered?.suggestions ?? Object.freeze([]) }) });
     } catch (error) {
       job.log("DIG_SUGGESTIONS_NOT_KEPT", { runId: job.digRunId, code: codeOf(error) });
     }
   };
   const owed = paths.filter((path) => !kept.has(path.positionRef.toLowerCase()));
   await Promise.all(owed.filter((path) => path.points.length === 0).map((path) => keep(path, null)));
-  if (again.size > 0) job.log("DIG_SUGGESTIONS_ASKED_AGAIN", { runId: job.digRunId, paths: again.size });
+  if (asked.size > 0) job.log("DIG_SUGGESTIONS_ASKED_AGAIN", { runId: job.digRunId, paths: asked.size });
   await writeDigSuggestions(job, alreadyInvestigated, contractHash, {
-    wanted: (path) => path.points.length > 0 && (!kept.has(path.positionRef.toLowerCase()) || again.has(path.positionRef.toLowerCase())),
+    wanted: (path) => path.points.length > 0 && (!kept.has(path.positionRef.toLowerCase()) || asked.has(path.positionRef.toLowerCase())),
     answered: keep
   });
-  return later.size > 0;
+  // An ask counted whose call this copy had to stop: it is used, and the next one waits its pause.
+  for (const [position, ask] of asked) {
+    const next = answered.has(position) ? null : nextAskOf({ asks: ask, recordedAt: new Date(at).toISOString() });
+    if (next !== null) later.set(position, next);
+  }
+  return Object.freeze({ askedAgain: asked.size, nextAskAt: later.size === 0 ? null : Math.min(...later.values()) });
 }
 
 /**
@@ -346,7 +449,7 @@ function digDigestOnPool(pool: Pool, digRunId: string): () => Promise<string> {
 }
 
 /** `writeOwnPathSuggestions` on the runner's pool, each set kept in the suggestions store. */
-export function writeOwnPathSuggestionsOnPool(pool: Pool): (job: DigSuggestionsJob) => Promise<boolean> {
+export function writeOwnPathSuggestionsOnPool(pool: Pool): (job: DigSuggestionsJob) => Promise<OwedSuggestions> {
   return (job) => writeOwnPathSuggestions(job, postgresPathSuggestionsStore(pool), digDigestOnPool(pool, job.digRunId));
 }
 
@@ -515,6 +618,12 @@ export function postgresPathSuggestionsStore(pool: Pool): PathSuggestionsStore {
           await ciphers.get(scope[0]!)?.close();
         }
       });
+    },
+    // The time the estimate's hold reads: the run's newest model call in the ledger. Plain columns only.
+    lastCallAtOf: async (runId: string) => {
+      const at = (await pool.query<{ at: Date | string | null }>(
+        "SELECT max(finished_at) AS at FROM ledger.ledger_entry WHERE run_id = $1 AND action_kind = 'MODEL_CALL'", [runId])).rows[0]?.at ?? null;
+      return at === null ? null : at instanceof Date ? at.toISOString() : String(at);
     }
   });
 }

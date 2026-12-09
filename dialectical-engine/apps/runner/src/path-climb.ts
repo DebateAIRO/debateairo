@@ -20,9 +20,10 @@ import {
   dugPointOf, pathRewriteGuard, type PathRewriteDigPath, type PathRewriteParentPath, type PathRewritePick
 } from "./path-rewrite-material.js";
 import {
-  basisOf, contentOf, lineageRecord, pathLineFrontOf, sourcedPointIdsOf, type PathLineBase, type PathRewriteContent, type PathRewriteDig, type PathRewriteInFlight,
-  type PathRewriteRoles, type StepLease
+  basisOf, contentOf, lineageRecord, owedSuggestionsOf, pathLineFrontOf, sourcedPointIdsOf, type PathLineBase, type PathRewriteContent, type PathRewriteDig,
+  type PathRewriteInFlight, type PathRewriteRoles, type StepLease
 } from "./path-rewrite.js";
+import type { OwedSuggestions } from "./dig-suggestions-step.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { backupCandidatesOfRun } from "./final-step-backups.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
@@ -274,7 +275,7 @@ export type ClimbStart = Readonly<{
  * A dig's own rewrite is stored: climb, and update the main answer, as far as the change goes. V4 start step, Task 55e: a run with no
  * rewrite of its own that is a first-level path its dig added (`addedPathOf`) updates the main answer itself (`addedPathUpdate`). Never
  * rejects. `alongside` is the dig's suggestions, asked beside the climb (path-rewrite.ts): the dig is marked settled only once they
- * are in, because that mark says nothing more is bought for it. Absent: nothing beside.
+ * are in and none is left to ask again, because that mark says nothing more is bought for it. Absent: nothing beside.
  */
 export async function advanceTree(settings: TreeUpdateSettings, digRunId: string, lease: StepLease = BARE_STEP,
   alongside?: Promise<unknown>): Promise<TreeAdvance> {
@@ -289,9 +290,10 @@ export async function advanceTree(settings: TreeUpdateSettings, digRunId: string
     }
     const rewriteId = own.entry.rewrite_id ?? null;
     const outcome = own.text === null || rewriteId === null ? "NOTHING" : await advanceFrom(settings, digRunId, own.entry, own.text, rewriteId, lease);
-    await alongside?.then(() => undefined, () => undefined);
-    // 0153: nothing more will be bought for this dig, so the test site's estimate stops holding it. An unwritten mark only keeps the hour's hold.
-    if (outcome !== "LEFT") await settings.ports.tree.markDigSettled(digRunId);
+    const askLater = await asksLeftBeside(alongside);
+    // 0153: nothing more will be bought for this dig, so the test site's estimate stops holding it. An unwritten mark only keeps the hour's
+    // hold, which is what a failed set of suggestions still to be asked again needs: it stays unwritten until the last ask.
+    if (outcome !== "LEFT" && !askLater) await settings.ports.tree.markDigSettled(digRunId);
     return outcome;
   } catch (error) {
     log("PATH_CLIMB_NOT_RECORDED", { runId: digRunId, code: codeOf(error) });
@@ -333,10 +335,16 @@ async function addedPathUpdate(settings: TreeUpdateSettings, digRunId: string, l
   const outcome = await updateMainAnswer(settings, { digRunId, rootRunId: added.rootRunId, positionRef: added.positionRef, free: added.free,
     cause: Object.freeze({ kind: "PATH_ADDED" as const, id: digRunId }), lease, ...(added.card === undefined ? {} : { card: added.card }) });
   // What runs beside the update is bought for this dig too; the mark below waits for it.
-  await alongside?.then(() => undefined, () => undefined);
+  const askLater = await asksLeftBeside(alongside);
   // 0153: nothing more will be bought for this dig's answer update.
-  if (outcome !== "LEFT") await settings.ports.tree.markDigSettled(digRunId);
+  if (outcome !== "LEFT" && !askLater) await settings.ports.tree.markDigSettled(digRunId);
   return outcome;
+}
+
+/** Whether what ran beside left a failed set of suggestions to ask again later (`OwedSuggestions` with a time). Never rejects. */
+async function asksLeftBeside(alongside: Promise<unknown> | undefined): Promise<boolean> {
+  const left = await alongside?.then((value) => owedSuggestionsOf(value), () => null);
+  return typeof left?.nextAskAt === "number";
 }
 
 async function advanceFrom(settings: TreeUpdateSettings, digRunId: string, entry: PathRewriteEntry, text: Readonly<{ line: string; summary: string; fate: StoryFate }>,
@@ -882,7 +890,13 @@ async function spentOf(ports: TreeUpdatePorts, runId: string): Promise<number> {
  * is not asked again. `paused`: a retiring release starts nothing new. V4 start step, Task 55e: the list also holds each dig under the main
  * question of a path debate whose paths' answers so far stood still with no main-answer version of its own yet, so an update a runner left
  * undone (it stopped after the dig's story, or its update was left) is written here.
- * Beside each climb it walks, it also writes the dig's own suggestions a stopped runner left unwritten (`owed`).
+ * Beside each climb it walks, it also writes the dig's own suggestions a stopped runner left unwritten, and asks again for a set that
+ * failed (`owed`). A dig whose suggestions left a failed set to ask again waits in this process's memory until that ask is due: a pass
+ * before then reads nothing for it, opens nothing and marks nothing (one look in memory, beside the pass's one list read that every pass
+ * makes for all digs); the pass at that time asks only the suggestions, its climb walked already, and marks the dig settled once
+ * nothing more will be asked. At most `suggestionAsksPerPass` digs are asked again on one pass, so a new process (after an upload),
+ * which finds every recent failed set due at once, sends no burst: the others wait for the next pass, and one whose room the estimate
+ * would no longer hold by then is asked no more.
  * A dig whose climb or main answer is delayed (a failure on our side, kept for a later try) is listed again while its calls stand still,
  * and is tried once its wait in `delays` has passed; a try within the give-up that fails again leaves it listed, never finished.
  */
@@ -904,18 +918,26 @@ export type TreeSweepSettings = Readonly<{
   /**
    * What a dig's own rewrite still owes beside its climb: the AI's suggestions on its own paths, when a runner stopped after the row
    * and before they were in, or when a path's set says the AI failed and it may be asked again (path-rewrite.ts `owedDigSuggestions`).
-   * Asked for every dig walked, beside its climb, the mark waiting for it. True: a failed set may still be asked again on a later pass,
-   * so the dig is walked again. Never rejects. Absent: none.
+   * Asked for every dig walked, beside its climb, the mark waiting for it; `askAgain` false once this pass has asked again for its
+   * share of digs. What it resolves to says when a failed set may next be asked again (`OwedSuggestions`). Never rejects. Absent: none.
    */
-  owed?: (digRunId: string) => Promise<boolean | void>;
+  owed?: (digRunId: string, askAgain: boolean) => Promise<OwedSuggestions | null | void>;
+  /** How many digs one pass asks again for a failed set of suggestions, at most. Absent: TREE_SWEEP_DEFAULTS'. */
+  suggestionAsksPerPass?: number;
   now?: () => Date;
 }>;
 
-export const TREE_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, windowMs: 3 * 24 * 60 * 60_000, limit: 200, everyMs: 5 * 60_000 });
+export const TREE_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, windowMs: 3 * 24 * 60 * 60_000, limit: 200, everyMs: 5 * 60_000,
+  suggestionAsksPerPass: 2 });
 
 export type TreeSweepPass = Readonly<{ listed: number; advanced: number; skipped: number }>;
 
-export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Set<string> = new Set()): Promise<TreeSweepPass> {
+/**
+ * One pass. `finished` and `waiting` (each dig waiting for a suggestions ask, and when it is due) are the process's memory between
+ * passes (`startTreeSweep`).
+ */
+export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Set<string> = new Set(),
+  waiting: Map<string, number> = new Map()): Promise<TreeSweepPass> {
   const log = safeLog(settings.tree);
   const now = (settings.now ?? (() => new Date()))().getTime();
   let listed: readonly string[];
@@ -926,11 +948,16 @@ export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Se
     log("TREE_SWEEP_UNREAD", { code: codeOf(error) });
     return Object.freeze({ listed: 0, advanced: 0, skipped: 0 });
   }
+  const asksPerPass = settings.suggestionAsksPerPass ?? TREE_SWEEP_DEFAULTS.suggestionAsksPerPass;
+  let digsAskedAgain = 0;
   let advanced = 0;
   let skipped = 0;
   for (const digRunId of listed) {
     const key = digRunId.toLowerCase();
     if (finished.has(key)) continue;
+    // A dig that only waits for a suggestions ask: nothing is read, opened or marked for it before that ask is due.
+    const askAt = waiting.get(key);
+    if (askAt !== undefined && askAt > now) { skipped += 1; continue; }
     // A delayed dig waits its turn: each try after a failed one comes after a growing wait.
     if (settings.tree.delays?.due(digRunId, now) === false) { skipped += 1; continue; }
     const release = settings.tree.inFlight === undefined ? () => undefined : settings.tree.inFlight.begin(digRunId);
@@ -943,18 +970,41 @@ export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Se
         skipped += 1;
         continue;
       }
-      const owed = settings.owed === undefined ? undefined : settings.owed(digRunId).catch(() => undefined);
+      const askAgain = digsAskedAgain < asksPerPass;
+      if (askAt !== undefined) {
+        // Its climb was walked on an earlier pass: only the suggestions are owed now.
+        const left = owedSuggestionsOf(await settings.owed?.(digRunId, askAgain).catch(() => null));
+        if ((left?.askedAgain ?? 0) > 0) digsAskedAgain += 1;
+        if (typeof left?.nextAskAt === "number") {
+          waiting.set(key, left.nextAskAt);
+        } else {
+          // Nothing more will be asked: 0153's mark, so the estimate stops holding the dig. One that cannot be written leaves the dig
+          // to a whole walk on the next pass, which writes it.
+          waiting.delete(key);
+          try {
+            await settings.tree.ports.tree.markDigSettled(digRunId);
+            finished.add(key);
+          } catch (error) {
+            log("PATH_CLIMB_NOT_RECORDED", { runId: digRunId, code: codeOf(error) });
+          }
+        }
+        advanced += 1;
+        continue;
+      }
+      const owed = settings.owed === undefined ? undefined : settings.owed(digRunId, askAgain).catch(() => undefined);
       let outcome: TreeAdvance;
-      let askAgainLater = false;
+      let left: OwedSuggestions | null = null;
       try {
         outcome = await advanceTree(settings.tree, digRunId, BARE_STEP, owed);
       } finally {
-        askAgainLater = (await owed) === true;
+        left = owedSuggestionsOf(await owed);
       }
+      if ((left?.askedAgain ?? 0) > 0) digsAskedAgain += 1;
       if (outcome === "LEFT") { skipped += 1; continue; }
-      // No finished rewrite yet: its own sweep writes it, and this one looks again; so it does while a failed set of suggestions may
-      // still be asked again.
-      if (outcome !== "NOTHING" && !askAgainLater) finished.add(key);
+      // A failed set of suggestions to ask again later: the dig waits for it (advanceTree left it unmarked). No finished rewrite yet
+      // (NOTHING): its own sweep writes it, and this one looks again.
+      if (outcome !== "NOTHING" && typeof left?.nextAskAt === "number") waiting.set(key, left.nextAskAt);
+      else if (outcome !== "NOTHING") finished.add(key);
       advanced += 1;
     } finally {
       release();
@@ -968,10 +1018,11 @@ export function startTreeSweep(settings: TreeSweepSettings & Readonly<{ everyMs?
   let running: Promise<unknown> = Promise.resolve();
   let busy = false;
   const finished = new Set<string>();
+  const waiting = new Map<string, number>();
   const pass = (): void => {
     if (busy || settings.paused?.() === true) return;
     busy = true;
-    running = sweepTreeUpdates(settings, finished).catch(() => undefined).finally(() => { busy = false; });
+    running = sweepTreeUpdates(settings, finished, waiting).catch(() => undefined).finally(() => { busy = false; });
   };
   pass();
   const timer = setInterval(pass, settings.everyMs ?? TREE_SWEEP_DEFAULTS.everyMs);

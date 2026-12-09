@@ -259,7 +259,9 @@ const PREVIEW_LATE_TRIES_HELD_MAX = 32;
  * finished within this window: longer than any gap between two calls of a live story (one call's
  * deadline plus the unbilled retry's cooldown), so a story that died without a row stops holding.
  * A dig writes no story: its rewrite, climb and any main-answer update take the story's place and its hold, until 0153's
- * mark says they have ended (identity.dig_is_settled), so a finished dig stops holding at once.
+ * mark says they have ended (identity.dig_is_settled), so a finished dig stops holding at once. A dig with a failed set of
+ * suggestions still to be asked again is left unmarked, and the runner asks it only while its newest call is within this window
+ * (apps/runner dig-suggestions-step.ts DIG_SUGGESTIONS_ASKS.heldForMs), so that ask's room is held.
  * A story kept late (0242) holds nothing between its tries. From the grant of room for a try and while it runs, its story is held here
  * like any unfinished work, so a new debate's admission sees that need; it never counts towards the unfinished debates' bound. Every
  * call a try sends is reserved by its gate first.

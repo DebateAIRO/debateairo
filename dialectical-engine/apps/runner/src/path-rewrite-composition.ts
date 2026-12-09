@@ -127,8 +127,8 @@ export function composePathRewrite(input: Readonly<{
       list: (before: Date, limit: number) => picks.readUnwritten(before, limit),
       roles
     }),
-    // Beside each climb it walks, the dig's own suggestions a stopped runner left unwritten.
+    // Beside each climb it walks, the dig's own suggestions a stopped runner left unwritten, and a failed set asked again.
     treeSweep: Object.freeze({ tree, list: (since: Date, before: Date, limit: number) => readRecentTreeDigs(pool, since, before, limit),
-      owed: (digRunId: string) => owedDigSuggestions(settings, roles, suggestionStore, digRunId) })
+      owed: (digRunId: string, askAgain: boolean) => owedDigSuggestions(settings, roles, suggestionStore, digRunId, askAgain) })
   });
 }
