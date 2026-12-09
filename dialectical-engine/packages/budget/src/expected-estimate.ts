@@ -375,8 +375,8 @@ const NOT_THE_RUNS = "charged before the run exists or outside it, never the run
 const NO_CALL = "a charge with no call on record: there is no kind of call to price it by";
 
 /**
- * EVERY FAMILY OF CALL the runner makes (packages/budget cost-readout.ts `COST_STEP_WORDS`, and the call sites in the runner's and the
- * map's sources) and how the first figure treats it. tests/architecture/expected-plan-families.test.ts fails when the runner names a
+ * EVERY FAMILY OF CALL the site makes (packages/budget cost-readout.ts `COST_STEP_WORDS`, and the call sites in the runner's, the api's,
+ * the map's, the kernel's and the story's sources) and how the first figure treats it. tests/architecture/expected-plan-families.test.ts fails when the runner names a
  * family this list does not, so a new kind of call is never silently left out of the first figure.
  */
 export const EXPECTED_PLAN_FAMILIES: Readonly<Record<string, ExpectedPlanTreatment>> = Object.freeze({
@@ -447,6 +447,14 @@ export const EXPECTED_PLAN_FAMILIES: Readonly<Record<string, ExpectedPlanTreatme
   "QUESTION_CHECK": { leftOut: NOT_THE_RUNS },
   "ASK_CLARIFY": { leftOut: NOT_THE_RUNS },
   "PRE_START": { leftOut: NOT_THE_RUNS },
+  "START": { leftOut: NOT_THE_RUNS },
+  "START:angles": { leftOut: NOT_THE_RUNS },
+  "START:list": { leftOut: NOT_THE_RUNS },
+  "START:merge": { leftOut: NOT_THE_RUNS },
+  "START:merge-late": { leftOut: NOT_THE_RUNS },
+  "START:combine": { leftOut: NOT_THE_RUNS },
+  "START:fit": { leftOut: NOT_THE_RUNS },
+  "ASK:roster": { leftOut: "the note of which roster the ask gave a run: a record kept under a call site's key, never a call of any AI" },
   "SUPPORT": { leftOut: NOT_THE_RUNS }
 });
 

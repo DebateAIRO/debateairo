@@ -1,9 +1,13 @@
 /**
  * The first figure's plan has one source of truth to answer to (packages/budget/src/expected-estimate.ts `plannedCallsOfPathDebate`):
  * every family of call the runner makes and every kind of call the gates' estimate enumerates is either counted by the plan or listed
- * as left out with its reason (`EXPECTED_PLAN_FAMILIES`, `EXPECTED_GATE_CALLS`). A new call site in the runner, the map or the story, a
- * new step code of the cost read-out, or a new kind of call in the gates' estimate turns this red until it is counted or its reason is
- * written down, so nothing is silently left out of what a person is shown before Start.
+ * as left out with its reason (`EXPECTED_PLAN_FAMILIES`, `EXPECTED_GATE_CALLS`). A new call site in the runner, the api, the map, the
+ * kernel or the story, a new step code of the cost read-out, or a new kind of call in the gates' estimate turns this red until it is
+ * counted or its reason is written down, so nothing is silently left out of what a person is shown before Start.
+ *
+ * A call site is found however its key is written: whole (`"MAP:merge"`), built from a template (`JUDGE:${role}:root…`,
+ * `STORY:${role}:${round}`), or from a named prefix (`${START_CALL_SITE_PREFIX}list:…`). Its literal part, up to the first `${`, names
+ * its family; a family named only by its word (`JUDGE:`, `STORY:`) must be a family of the list or the word of one.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -16,9 +20,20 @@ import {
 import { webSitesOf, type DebateShapeV2Input } from "@debateai/register";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-/** Where the runner's call sites are written: the runner, the map, the kernel's engine and the story. */
-const CALL_SITE_SOURCES = ["apps/runner/src", "packages/map/src", "packages/kernel/src", "packages/story/src"];
-const CALL_SITE_LITERAL = /["'`]((?:JUDGE|PANEL|MAP|WEB|WEB_RESEARCHED|PATH_OUTCOME|COMPOSER|POST_COMPOSE_R9|STORY|VERDICT|STOPPING|PATH_REWRITE|PATH_CLIMB|ANSWER_UPDATE|REPAIR|CONTRIBUTION_CHECK|INVESTIGATION_REPORT|PUBLIC_REPORT)(?::[A-Za-z][A-Za-z0-9_-]*)+)/gu;
+/** Where call sites are written: the runner, the api, the map, the kernel's engine and the story. */
+const CALL_SITE_SOURCES = ["apps/runner/src", "apps/api/src", "packages/map/src", "packages/kernel/src", "packages/story/src"];
+/** One string or template literal on a line. */
+const LITERAL = /"([^"\\\n]*)"|'([^'\\\n]*)'|`([^`\n]*)`/gu;
+/** A literal shaped like a key: an upper-case word, then `:` or `${`. */
+const KEY_SHAPED = /^([A-Z][A-Z0-9_]*)(?::|\$\{)/u;
+/** A line that speaks of a call site, where any key-shaped literal is one. */
+const CALL_SITE_LINE = /call_?site|site_?key/iu;
+/** A refusal's code is shaped like a key; it is no call site. */
+const REFUSAL_LINE = /Error\(/u;
+/** A named prefix a template may start with: `const NAME = "…"`. */
+const NAMED_TEXT = /\bconst ([A-Z][A-Z0-9_]*)\s*=\s*"([^"\\\n]*)"/gu;
+
+type SourceText = Readonly<{ path: string; text: string }>;
 
 async function sourceFiles(directory: string): Promise<string[]> {
   const entries = await readdir(join(ROOT, directory), { withFileTypes: true });
@@ -31,15 +46,60 @@ async function sourceFiles(directory: string): Promise<string[]> {
   return files;
 }
 
-/** Every family the runner names: the cost read-out's step codes and the call sites written in the runner's sources. */
-async function runnerFamilies(): Promise<ReadonlySet<string>> {
-  const families = new Set(Object.keys(COST_STEP_WORDS));
+async function scannedSources(): Promise<SourceText[]> {
+  const sources: SourceText[] = [];
   for (const directory of CALL_SITE_SOURCES) {
-    for (const file of await sourceFiles(directory)) {
-      for (const match of (await readFile(join(ROOT, file), "utf8")).matchAll(CALL_SITE_LITERAL)) families.add(callSiteFamily(match[1]!));
-    }
+    for (const path of await sourceFiles(directory)) sources.push({ path, text: await readFile(join(ROOT, path), "utf8") });
   }
-  return families;
+  return sources;
+}
+
+/** The word a family or key starts with. */
+const headOf = (key: string): string => key.split(":")[0]!;
+
+/**
+ * The literal part of every call-site key written in `sources`, with where: a key-shaped literal whose word is a known one (a family's
+ * or a step code's), or any key-shaped literal on a line that speaks of a call site (which makes its word known for every other line).
+ * A template's leading named prefix is read as its text first.
+ */
+function callSiteKeysOf(sources: readonly SourceText[]): ReadonlyMap<string, readonly string[]> {
+  const named = new Map<string, string>();
+  for (const { text } of sources) for (const match of text.matchAll(NAMED_TEXT)) named.set(match[1]!, match[2]!);
+  const literals: { line: string; value: string; place: string }[] = [];
+  for (const { path, text } of sources) {
+    text.split("\n").forEach((line, index) => {
+      for (const match of line.matchAll(LITERAL)) {
+        let value = match[1] ?? match[2] ?? match[3]!;
+        for (let lead = /^\$\{([A-Z][A-Z0-9_]*)\}/u.exec(value); lead !== null && named.has(lead[1]!); lead = /^\$\{([A-Z][A-Z0-9_]*)\}/u.exec(value)) {
+          value = named.get(lead[1]!)! + value.slice(lead[0].length);
+        }
+        if (KEY_SHAPED.test(value)) literals.push({ line, value, place: `${path}:${String(index + 1)}` });
+      }
+    });
+  }
+  const words = new Set([...Object.keys(EXPECTED_PLAN_FAMILIES), ...Object.keys(COST_STEP_WORDS)].map(headOf));
+  for (const { line, value } of literals) if (CALL_SITE_LINE.test(line) && !REFUSAL_LINE.test(line)) words.add(headOf(value.split("${")[0]!));
+  const keys = new Map<string, string[]>();
+  for (const { value, place } of literals) {
+    const literal = value.split("${")[0]!.replace(/:+$/u, "");
+    if (!words.has(headOf(literal))) continue;
+    keys.set(literal, [...keys.get(literal) ?? [], place]);
+  }
+  return keys;
+}
+
+/** The families of the keys in `sources` the list neither counts nor leaves out, with the first place each is written. */
+function unknownFamiliesOf(sources: readonly SourceText[]): string[] {
+  const listed = Object.keys(EXPECTED_PLAN_FAMILIES);
+  const unknown = new Map<string, string>();
+  for (const [literal, places] of callSiteKeysOf(sources)) {
+    const family = callSiteFamily(literal);
+    if (Object.hasOwn(EXPECTED_PLAN_FAMILIES, family)) continue;
+    // A key named only by its word (`STORY:${role}`, a `startsWith("PATH_OUTCOME:")`): the word of a family on the list.
+    if (!family.includes(":") && listed.some((key) => key.startsWith(`${family}:`))) continue;
+    if (!unknown.has(family)) unknown.set(family, places[0]!);
+  }
+  return [...unknown.keys()].sort();
 }
 
 /** The gates' kinds of call: the members of apps/api/src/preview-budget-estimate.ts `PreviewCallType`. */
@@ -60,15 +120,31 @@ function shape(paths: number, pathsSource: DebateShapeV2Input["pathsSource"], pl
 }
 
 describe("the first figure's plan answers to the runner and the gates", () => {
-  it("every family the runner makes is counted by the plan or left out with a reason", async () => {
-    const families = await runnerFamilies();
-    const unknown = [...families].filter((family) => !Object.hasOwn(EXPECTED_PLAN_FAMILIES, family)).sort();
-    expect(unknown).toEqual([]);
+  it("every family a call site or a step code names is counted by the plan or left out with a reason", async () => {
+    const sources = await scannedSources();
+    expect(unknownFamiliesOf(sources)).toEqual([]);
+    expect(Object.keys(COST_STEP_WORDS).filter((code) => !Object.hasOwn(EXPECTED_PLAN_FAMILIES, code)).sort()).toEqual([]);
     for (const [family, treatment] of Object.entries(EXPECTED_PLAN_FAMILIES)) {
       if ("leftOut" in treatment) expect(treatment.leftOut.length, family).toBeGreaterThan(20);
     }
-    // The list names only families the runner names, so a family that goes away leaves it too.
-    expect(Object.keys(EXPECTED_PLAN_FAMILIES).filter((family) => !families.has(family)).sort()).toEqual([]);
+    // The list names only families the sources or the step codes name, so a family that goes away leaves it too.
+    const named = new Set([...Object.keys(COST_STEP_WORDS), ...[...callSiteKeysOf(sources).keys()].map(callSiteFamily)]);
+    expect(Object.keys(EXPECTED_PLAN_FAMILIES).filter((family) => !named.has(family)).sort()).toEqual([]);
+  });
+
+  it("a call site of a family the list does not name is reported, however its key is written", () => {
+    const fixture = [
+      "const leg = { callSiteKey: `MADE_UP_STEP:${role}:r${String(round)}` };",
+      "export const MADE_UP_PREFIX = \"OTHER_MADE_UP:\";",
+      "const listed = { callSiteKey: `${MADE_UP_PREFIX}list:${String(listNo)}` };",
+      "const review = { callSiteKey: \"JUDGE:made-up-step\" };",
+      "const story = `STORY:${role}:${String(round)}`;",
+      "const known = `JUDGE:review:${nodeId}`;",
+      "throw new RangeError(`ENGINE_CALL_SITE_INDEX_INVALID:${String(index)}`);",
+      "const code = `RUN_SETUP_FAILED:${step}`;"
+    ].join("\n");
+    expect(unknownFamiliesOf([{ path: "fixture.ts", text: fixture }])).toEqual(["JUDGE:made-up-step", "MADE_UP_STEP", "OTHER_MADE_UP",
+      "OTHER_MADE_UP:list"]);
   });
 
   it("every kind of call the gates' estimate enumerates, its web roles included, is counted under the plan's families or left out with a reason", async () => {
