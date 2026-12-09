@@ -248,3 +248,7 @@ tests/integration/team-tools-unlock-0245.test.ts
 # The call records by debate (0246): the index is there, valid and on its table, and the runner's read of one debate's recent call
 # records is answered by a search of it.
 tests/integration/call-prompt-run-recorded-0246.test.ts
+# The busy-model and halted-gate incident replays: a preview debate on
+# real migrations behind stand-in gates on local sockets (no network, no keys) survives a busy model and a halted gate and is
+# served, and a halted gate is told from its own answer without a /remaining read during the run. About 40 s alone on the Mac.
+tests/integration/preview-busy-model-run.test.ts
