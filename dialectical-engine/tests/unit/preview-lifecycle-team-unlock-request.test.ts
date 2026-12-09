@@ -227,7 +227,9 @@ describe('the lifecycle guide and MAIN-SITE.md 5.7', () => {
     const flat = section.replace(/\s+/g, ' ');
     expect(flat).toContain(`STAFF_TOOLS_UNLOCK_SOCKET_PATH=${R.socketPath}`);
     for (const needle of ['at most ten', 'UNLOCK', 'REKEY', 'systemctl stop debateai-preview-team-unlock-request.socket', 'peerUid', 'NO_REQUEST',
-      'DAY_LIMIT', 'DATABASE_UNREAD', 'UNIT_UNREAD', 'START_FAILED', 'Team tools unlocked with a key touch'])
+      'DAY_LIMIT', 'DATABASE_UNREAD', 'UNIT_UNREAD', 'START_FAILED', 'A key touch asked to unlock the team tools',
+      'If the site\'s program is down for the whole hour, the row and its email are written at the next unlock within a day.',
+      'Root\'s journal line `STARTED` is the other record.'])
       expect(flat, needle).toContain(needle);
   });
 
@@ -235,6 +237,22 @@ describe('the lifecycle guide and MAIN-SITE.md 5.7', () => {
     const files = guide.slice(guide.indexOf('## Files'), guide.indexOf('## Install (operator'));
     for (const name of ['team-unlock-request.mjs', 'systemd/debateai-preview-team-unlock-request.socket', 'systemd/debateai-preview-team-unlock-request@.service']) expect(files).toContain(name);
     expect(guide.slice(guide.indexOf('## Unit tests (this repository)'))).toContain('tests/unit/preview-lifecycle-team-unlock-request.test.ts');
+  });
+
+  it('every place that teaches the stop of the unlock says how to lock now and keep the tools locked: the request socket first, in one line', () => {
+    const LINE = 'systemctl stop debateai-preview-team-unlock-request.socket debateai-preview-team-unlock';
+    const SENTENCE = `To lock now and keep them locked, stop the request socket first, then the unlock, in one line: \`${LINE}\`; \`systemctl start debateai-preview-team-unlock-request.socket\` gives the key touch back.`;
+    const flat = (text: string) => text.replace(/\s+/g, ' ');
+    expect(flat(section)).toContain(SENTENCE);
+    const main = readFileSync(resolve(folder, '../../preview-auth-dev/v1/MAIN-SITE.md'), 'utf8');
+    // Both places MAIN-SITE.md teaches the stop: 5.7's last step and the buyers' list.
+    const stops = main.split('\n').map((line, index) => [line, index] as const).filter(([line]) => line.includes('`systemctl stop debateai-preview-team-unlock`'));
+    expect(stops).toHaveLength(2);
+    for (const [, index] of stops) expect(flat(main.split('\n').slice(index, index + 6).join('\n')), String(index)).toContain(SENTENCE);
+    // The unit's own header, and KEYTOUCH's closing lines.
+    const header = flat(readFileSync(join(folder, 'systemd/debateai-preview-team-unlock.service'), 'utf8').split('\n').filter(line => line.startsWith('#')).map(line => line.replace(/^#\s*/, '')).join(' '));
+    expect(header).toContain(`to lock now and keep them locked, stop the request socket first, then the unlock, in one line: ${LINE}`);
+    expect(KEYTOUCH.at(-3)).toBe('echo "to lock now and keep them locked, stop the request socket first, then the unlock, in one line:  systemctl stop $S debateai-preview-team-unlock ; systemctl start $S  gives the key touch back"');
   });
 
   it('MAIN-SITE.md 5.7 says the key touch starts the hour where KEYTOUCH is installed, that UNLOCK still works, and what to do before REKEY with the fallback', () => {

@@ -3060,7 +3060,10 @@ again: expect a key line for the new name, like `dezbatere.ro https://dezbatere.
 test name.
 
 **7. Lock the team tools again** when you are done: `systemctl stop debateai-preview-team-unlock` (they lock by
-themselves after one hour anyway).
+themselves after one hour anyway). Where the key touch can start the hour (KEYTOUCH), that stop alone does not keep
+them locked: a member's fresh key touch can start a new hour at once. To lock now and keep them locked, stop the request
+socket first, then the unlock, in one line: `systemctl stop debateai-preview-team-unlock-request.socket debateai-preview-team-unlock`;
+`systemctl start debateai-preview-team-unlock-request.socket` gives the key touch back.
 
 **Good to know.**
 - The permit is for one key. To add a second key under dezbatere.ro afterwards, use the Team page with the first one
@@ -5781,7 +5784,11 @@ on NETOPIA's sandbox, "Who may buy plans with real money" with real payments.
    above the rows counts the accounts that can buy, the team included. If the team tools were unlocked, the security
    alert arrives at your alert address within a minute or two; if they were locked, none comes.
 7. If you unlocked the team tools for something else, lock them again when you are done:
-   `systemctl stop debateai-preview-team-unlock` (they lock by themselves after one hour anyway).
+   `systemctl stop debateai-preview-team-unlock` (they lock by themselves after one hour anyway). Where the key touch can
+   start the hour (KEYTOUCH), that stop alone does not keep them locked: a member's fresh key touch can start a new hour at
+   once. To lock now and keep them locked, stop the request socket first, then the unlock, in one line:
+   `systemctl stop debateai-preview-team-unlock-request.socket debateai-preview-team-unlock`;
+   `systemctl start debateai-preview-team-unlock-request.socket` gives the key touch back.
 
 The person is not told: no mail goes to them. Tell them yourself, with the rules of 6b.1 (decision 5), or, with real
 payments, what 8.1b says a plan bought there does.

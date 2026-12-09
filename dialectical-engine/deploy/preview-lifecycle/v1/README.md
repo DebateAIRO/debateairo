@@ -2826,17 +2826,26 @@ team member's key touch on the Team page starts that hour by itself:
    `debateai-preview-team-unlock-request@<n>-<pid>-<uid>.service` for the connection (one at a time), which runs
    `team-unlock-request.mjs answer`. Whatever the site sent is thrown away: the socket carries no authority. The tool asks
    the server itself: is the unlock running already (then it answers `RUNNING` and starts nothing); then the database, as
-   `postgres` on the server's own socket (`staff.take_tools_unlock_request()`): the newest note asked at most 2 minutes
-   ago by a member still active, whose team session is still current, taken once, and none past ten taken this UTC day.
+   `postgres` on the server's own socket (`staff.take_tools_unlock_request()`): none past ten taken this UTC day, none while
+   an hour starts, else the newest note asked at most 2 minutes ago whose member and team session still pass the check every
+   staff door makes (the member active, its team session current, the account not held, its sign-in neither signed out nor
+   expired), taken once.
    Only on `TAKEN` does it start the unlock (`systemctl start --no-block`) and answer `STARTED`; otherwise it answers
    `REFUSED` with a code (`NO_REQUEST`, `DAY_LIMIT`, `DATABASE_UNREAD`, `UNIT_UNREAD`, `START_FAILED`) and starts nothing.
 3. The unlock runs exactly as when root starts it: one hour, then the tools lock again. Once its first "ready" row is
-   written, the site writes the note's staff audit row ("Team tools unlocked with a key touch" in the Team page's audit
-   list) and its independent alert, which goes out at once: one email for each hour started this way.
+   written, the site writes the note's staff audit row ("A key touch asked to unlock the team tools" in the Team page's
+   audit list) and its independent alert, which goes out at once: one row and one email for each ask root took. The row
+   records the ask, which is always true; whether the hour ran is the unlock's journal. If the site's program is down for
+   the whole hour, the row and its email are written at the next unlock within a day. Root's journal line `STARTED` is the
+   other record.
 4. The page then says "Team tools are unlocked until HH:MM". When the hour ends it says so, and offers a button for one
    more touch of the key, which asks for the next hour the same way.
 
-Starting the hour by hand (UNLOCK) still works and is not counted or limited. Where this step is not installed, or the
+Starting the hour by hand (UNLOCK) still works and is not counted or limited. Locking again needs the request socket too:
+`systemctl stop debateai-preview-team-unlock` alone ends this hour, and a member's fresh key touch can start a new one at
+once. To lock now and keep them locked, stop the request socket first, then the unlock, in one line:
+`systemctl stop debateai-preview-team-unlock-request.socket debateai-preview-team-unlock`;
+`systemctl start debateai-preview-team-unlock-request.socket` gives the key touch back. Where this step is not installed, or the
 API's file has no `STAFF_TOOLS_UNLOCK_SOCKET_PATH` line, the Team page is exactly as before: the tools stay locked until
 root unlocks them by hand.
 
@@ -2898,12 +2907,13 @@ OK=no; case "$A" in '{"outcome":"REFUSED","code":"NO_REQUEST"}'|'{"outcome":"RUN
 echo "the socket $K runs and is in the boot; asked once, it answered $A and started nothing"
 [ "$FB" = 0 ] || echo "NOTE: the team unlock still writes with its fallback (install step 7 f), whose login REKEY needs: before REKEY (MAIN-SITE.md 5.7) run  systemctl stop $S , and  systemctl start $S  after REKEY_DONE and UNLOCK"
 echo "next: the API's line STAFF_TOOLS_UNLOCK_SOCKET_PATH=$K (below); until then the Team page is as before"
+echo "to lock now and keep them locked, stop the request socket first, then the unlock, in one line:  systemctl stop $S debateai-preview-team-unlock ; systemctl start $S  gives the key touch back"
 echo KEYTOUCH_DONE
 exit 0
 ```
 
 Expect the `found:` line, the socket's line with `{"outcome":"REFUSED","code":"NO_REQUEST"}` (or `{"outcome":"RUNNING"}`
-while an unlock runs), with the fallback a `NOTE:` line, the `next:` line, then `KEYTOUCH_DONE`.
+while an unlock runs), with the fallback a `NOTE:` line, the `next:` line, the line on locking now, then `KEYTOUCH_DONE`.
 
 **The API's line.** The key touch asks for the hour only where the API's file names the socket:
 `STAFF_TOOLS_UNLOCK_SOCKET_PATH=/run/debateai-v3-preview/team-unlock-request.sock`. Add it to the API file of the
