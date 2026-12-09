@@ -12,8 +12,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ToolsUnlockStateSchema } from "@debateai/contract";
 import { createToolsUnlockSocketPoke, registerToolsUnlockRoutes, TOOLS_UNLOCK_AUDIT_REFERENCE, TOOLS_UNLOCK, ToolsUnlockAlertRecorder,
-  toolsUnlockAnswerOf, ToolsUnlockHttpError, type ToolsUnlockAnswer, type ToolsUnlockStaffService } from "../../apps/api/src/staff/tools-unlock.js";
-import { staffAuthorizationPolicyInventory } from "../../apps/api/src/staff/routes.js";
+  toolsUnlockAnswerOf, toolsUnlockDatabaseDown, ToolsUnlockHttpError, type ToolsUnlockAnswer, type ToolsUnlockStaffService } from "../../apps/api/src/staff/tools-unlock.js";
+import { staffAuthorizationPolicyInventory, typedReasonTakesSiteReference } from "../../apps/api/src/staff/routes.js";
 
 const NOW = new Date("2026-12-09T10:00:00.000Z");
 const MINUTE = 60_000;
@@ -153,6 +153,32 @@ describe("the ask after a key touch", () => {
   });
 });
 
+describe("a database that does not answer is the server's fault, never the person's", () => {
+  it("the read's and the ask's outages are 503 STAFF_UNAVAILABLE; the database's own refusals keep their answers", async () => {
+    const outages = [new Error("AUTHORITY_CHECK_UNAVAILABLE"), Object.assign(new Error("terminating connection"), { code: "57P01" }),
+      Object.assign(new Error("connection failure"), { code: "08006" }), Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
+      Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" })];
+    for (const outage of outages) {
+      await expect(world({ requested: outage }).ask(), outage.message).rejects.toEqual(new ToolsUnlockHttpError(503, "STAFF_UNAVAILABLE"));
+      await expect(world({ standing: () => { throw outage; } }).read(), outage.message).rejects.toEqual(new ToolsUnlockHttpError(503, "STAFF_UNAVAILABLE"));
+      expect(toolsUnlockDatabaseDown(outage)).toBe(true);
+    }
+    const refused = Object.assign(new Error("STAFF_AUTHORITY_INVALID"), { code: "42501" });
+    expect(toolsUnlockDatabaseDown(refused)).toBe(false);
+    await expect(world({ requested: refused }).ask()).rejects.toBe(refused);
+    await expect(world({ requested: pgRefusal("TOOLS_UNLOCK_TOUCH_STALE") }).ask()).rejects.toEqual(new ToolsUnlockHttpError(409, "TOOLS_UNLOCK_TOUCH_STALE"));
+  });
+});
+
+describe("a reason a person types never takes the site's own reference", () => {
+  it("the one check every typed reason passes refuses team-tools-unlock exactly, and nothing else", () => {
+    expect(typedReasonTakesSiteReference({ action: "TEAM_GRANT", reason: { code: "GRANT_CHANGE", ticket_ref: TOOLS_UNLOCK_AUDIT_REFERENCE } })).toBe(true);
+    for (const intent of [{ action: "TEAM_GRANT", reason: { code: "GRANT_CHANGE", ticket_ref: "ticket-42" } }, { action: "TEAM_GRANT", reason: { code: "GRANT_CHANGE" } },
+      { action: "GATE_REOPEN", reason: "provider_unreachable" }, { action: "TEAM_GRANT" }, null])
+      expect(typedReasonTakesSiteReference(intent), JSON.stringify(intent)).toBe(false);
+  });
+});
+
 describe("root's one line", () => {
   it("is read strictly: the three shapes, nothing more", () => {
     expect(toolsUnlockAnswerOf('{"outcome":"STARTED"}')).toEqual({ outcome: "STARTED" });
@@ -237,6 +263,8 @@ describe("the note's audit row and alert, once the hour has started", () => {
   it("seals the alert for the member who touched the key: GRANT, SECURITY_RESPONSE, the unlock's reference, the note's operation", async () => {
     const here = recorder();
     expect(await here.value.record()).toBe(1);
+    // As many as the database offers at once and root takes in a day, so notes that cannot be written never hold an older one back.
+    expect(here.events[0]).toEqual(["unalerted", 10]);
     expect(here.events[1]).toEqual(["ready"]);
     expect(here.events[2]).toEqual(["seal", { event: "GRANT", operationId: NOTE.operationId, keyUserId: NOTE.userId, actorStaffId: NOTE.staffId,
       subjectStaffId: NOTE.staffId, reason: { code: "SECURITY_RESPONSE", ticketRef: TOOLS_UNLOCK_AUDIT_REFERENCE } }]);

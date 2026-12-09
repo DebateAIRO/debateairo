@@ -59,7 +59,9 @@ export class PostgresToolsUnlockRepository {
    * TOOLS_UNLOCK_TOUCH_STALE (the key was not touched in the last 5 minutes), TOOLS_UNLOCK_DAY_LIMIT.
    */
   async request(context: StaffContext, tokenHash: string): Promise<ToolsUnlockRequestOutcome> {
-    const value = (await this.pool.query<{ value: { outcome?: unknown } | null }>("SELECT staff.request_tools_unlock($1::jsonb,$2) AS value",
+    // The read's own bound: its own transaction, a statement limit and a deadline. A note's write is one short insert under one
+    // lock, so it fits; a note that a deadline cut after its commit only waits its two minutes, and the next ask finds it.
+    const value = (await guardedAuthorityQuery<{ value: { outcome?: unknown } | null }>(this.pool, "SELECT staff.request_tools_unlock($1::jsonb,$2) AS value",
       [context, tokenHash])).rows[0]?.value;
     const outcome = value?.outcome;
     if (outcome !== "REQUESTED" && outcome !== "PENDING" && outcome !== "STARTING") throw unavailable();

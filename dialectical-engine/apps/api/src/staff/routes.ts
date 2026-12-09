@@ -25,7 +25,7 @@ import { AiProblemsHttpError, registerAiProblemRoutes, type AiProblemsStaffServi
 import { LateWorkHttpError, registerLateWorkRoutes, type LateWorkStaffService } from './late-work.js';
 import { AiWorkReadHttpError, canonicalAiWorkReaderBinding, isAiWorkReaderIntent, registerAiWorkReadRoutes, type AiWorkReaderIntent, type AiWorkReadStaffService } from './ai-work-read.js';
 import { gateReopenBinding, GatesHttpError, isGateReopenIntent, registerGateRoutes, type GateReopenIntent, type GatesStaffService } from './gates.js';
-import { registerToolsUnlockRoutes, ToolsUnlockHttpError, type ToolsUnlockStaffService } from './tools-unlock.js';
+import { registerToolsUnlockRoutes, TOOLS_UNLOCK_AUDIT_REFERENCE, ToolsUnlockHttpError, type ToolsUnlockStaffService } from './tools-unlock.js';
 export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'GET /v1/admin/enrollment', auth: 'user', resource: 'staff-self', action: 'enrollment' },
     { route: 'POST /v1/admin/prerequisites/step-up', auth: 'user', resource: 'staff-self', action: 'prerequisite' },
@@ -160,6 +160,17 @@ function refuse(): never { throw new StaffHttpRefusal(403, 'STAFF_REQUEST_REFUSE
 function lockedByDatabaseGuard(error: unknown): boolean {
     return error instanceof Error && (error as { code?: unknown }).code === 'P0001' && error.message === 'STAFF_ALERT_UNAVAILABLE';
 }
+/**
+ * References the site writes on audit rows of its own, which a reason a person types may not carry: the Team page's audit list
+ * names the row of an hour asked by a key touch by its reference (0245), so a typed ticket must never produce that name.
+ */
+const SITE_TICKET_REFERENCES: ReadonlySet<string> = new Set([TOOLS_UNLOCK_AUDIT_REFERENCE]);
+/** True when the intent carries a person's reason whose ticket is one of the site's own references. */
+export function typedReasonTakesSiteReference(intent: unknown): boolean {
+    const reason = intent !== null && typeof intent === 'object' ? (intent as { reason?: unknown }).reason : undefined;
+    const ticket = reason !== null && typeof reason === 'object' ? (reason as { ticket_ref?: unknown }).ticket_ref : undefined;
+    return typeof ticket === 'string' && SITE_TICKET_REFERENCES.has(ticket);
+}
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
     const result = schema.safeParse(value);
     if (!result.success)
@@ -243,6 +254,9 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
         memberState?: TeamAllowanceState;
     }>> {
         const authentication = auth(request), required = capability(intent);
+        // Every reason a person types reaches the database through here (each change, its key ceremony and its final request).
+        if (typedReasonTakesSiteReference(intent))
+            throw new StaffHttpRefusal(422, 'STAFF_INPUT_INVALID');
         // Containment (TEAM_DISABLE = OFFBOARD, EMERGENCY_DISABLE = COMPROMISE, decision 33's hide, 0186's removal of a buyer and 0188's refusal of an ask)
         // stays available while locked, and so does the Owner's addition of a test-payment buyer (0191): the key proof alone, recorded with no alert.
         if (intent.action !== 'TEAM_DISABLE' && intent.action !== 'EMERGENCY_DISABLE' && intent.action !== 'PUBLIC_REVIEW_HIDE' && intent.action !== 'PREVIEW_BUYER_REMOVE'

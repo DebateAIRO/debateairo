@@ -14,8 +14,9 @@ import type { StaffAlertIntentProducer } from "./alerts.js";
  *     for an active member whose staff session the key opened in the last 5 minutes, at most ten hours a UTC day; then root's
  *     request service is woken through its socket. The socket carries no authority: root reads the note from the database, takes
  *     it once and starts the hour, and answers one line (started, already running, or refused with a code);
- *  3. once the hour has started, the note's staff audit row and its independent alert are written (ToolsUnlockAlertRecorder,
- *     outside any request): one email for each hour started this way.
+ *  3. at the next unlock (normally the hour that note started), the note's staff audit row and its independent alert are written
+ *     (ToolsUnlockAlertRecorder, outside any request): one row and one email for each ask root took. The row records the ask, so
+ *     it stays true when that hour did not start.
  * Every existing refusal stays: each change still checks the alert proof itself, and what a member may change is still their own
  * permissions. Without the setting there is no service and both routes answer 404: the page is as it was.
  */
@@ -25,9 +26,10 @@ export class ToolsUnlockHttpError extends Error {
 /**
  * The hour and the wait: `windowMs` is the unlock service's own window (deploy/preview-lifecycle/v1/unlock-team-tools.mjs WINDOW_MS),
  * which the database counts too; `pokeTimeoutMs` is how long the site waits for root's one line, above the sum of root's own limits
- * (team-unlock-request.mjs REQUEST.limitsMs).
+ * (team-unlock-request.mjs REQUEST.limitsMs); `unalertedPerTick` is how many notes still owed their audit row one tick reads: the
+ * database's own cap, and as many as root takes in a day, so notes that cannot be written never hold an older one back.
  */
-export const TOOLS_UNLOCK = Object.freeze({ windowMs: 60 * 60 * 1000, pokeTimeoutMs: 25_000 });
+export const TOOLS_UNLOCK = Object.freeze({ windowMs: 60 * 60 * 1000, pokeTimeoutMs: 25_000, unalertedPerTick: 10 });
 /** The reference of the note's audit row and alert, the same words the database writes (migration 0245). */
 export const TOOLS_UNLOCK_AUDIT_REFERENCE = "team-tools-unlock" as const;
 /** Root's answer: the hour started, it was already running, or root refused with its code; or no answer at all. */
@@ -102,6 +104,24 @@ const databaseRefusal = (error: unknown): string | null => {
   const message = error instanceof Error ? error.message : "";
   return (error as { code?: unknown } | null)?.code === "P0001" && (message === "TOOLS_UNLOCK_TOUCH_STALE" || message === "TOOLS_UNLOCK_DAY_LIMIT") ? message : null;
 };
+/**
+ * The database not answering: the bounded read's deadline (AUTHORITY_CHECK_UNAVAILABLE), a connection that failed (SQLSTATE class 08,
+ * or a socket error with no SQLSTATE), a statement cancelled or the server shutting down (57) or out of resources (53). It is the
+ * server's fault, 503, never the person's 403. A refusal the database decided (42501 and the rest) stays the staff routes' own.
+ */
+export function toolsUnlockDatabaseDown(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.message === "AUTHORITY_CHECK_UNAVAILABLE") return true;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code !== "string") return true;
+  return /^(08|53|57)[0-9A-Z]{3}$/u.test(code) || /^E[A-Z]+$/u.test(code);
+}
+const answered = async <T>(work: Promise<T>): Promise<T> => {
+  try { return await work; } catch (error) {
+    if (databaseRefusal(error) === null && toolsUnlockDatabaseDown(error)) throw new ToolsUnlockHttpError(503, "STAFF_UNAVAILABLE");
+    throw error;
+  }
+};
 
 /**
  * `ready` is whether the alert proof is fresh now (the staff runtime's readiness; never true when the site composes none). Any
@@ -116,7 +136,7 @@ export function registerToolsUnlockRoutes(route: Route, service: () => ToolsUnlo
   };
   const stateNow = async (value: ToolsUnlockStaffService, authentication: StaffAuthentication) => {
     const unlocked = await ready();
-    return contract.ToolsUnlockStateSchema.parse(toolsUnlockStateOf(await value.repository.read(authentication.context, authentication.baseSession.tokenHash), unlocked));
+    return contract.ToolsUnlockStateSchema.parse(toolsUnlockStateOf(await answered(value.repository.read(authentication.context, authentication.baseSession.tokenHash)), unlocked));
   };
   route("GET", "/v1/admin/tools-unlock", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
@@ -135,7 +155,7 @@ export function registerToolsUnlockRoutes(route: Route, service: () => ToolsUnlo
     if (await ready()) return stateNow(value, authentication);
     let outcome: Awaited<ReturnType<ToolsUnlockStaffService["repository"]["request"]>>;
     try {
-      outcome = await value.repository.request(authentication.context, authentication.baseSession.tokenHash);
+      outcome = await answered(value.repository.request(authentication.context, authentication.baseSession.tokenHash));
     } catch (error) {
       const refusal = databaseRefusal(error);
       if (refusal === "TOOLS_UNLOCK_TOUCH_STALE") throw new ToolsUnlockHttpError(409, refusal);
@@ -153,11 +173,12 @@ export function registerToolsUnlockRoutes(route: Route, service: () => ToolsUnlo
 }
 
 /**
- * The note's staff audit row and independent alert, written outside any request once the hour has started: 0088's guards refuse
- * both while the tools are locked, so nothing is tried before the alert proof is fresh. The alert is sealed for the key of the
- * member who touched the key, as every change's alert names its own actor: 0085's change event GRANT, reason SECURITY_RESPONSE,
- * reference "team-tools-unlock". Newest first, a few at a time; one that fails is logged with no id and tried again at the next
- * tick, for a day (the database stops offering it after that).
+ * The note's staff audit row and independent alert, written outside any request at the next unlock: 0088's guards refuse both
+ * while the tools are locked, so nothing is tried before the alert proof is fresh. The row records that a key touch asked for the
+ * team tools to be unlocked and root took the ask. The alert is sealed for the key of the member who touched the key, as every
+ * change's alert names its own actor: 0085's change event GRANT, reason SECURITY_RESPONSE, reference "team-tools-unlock". Newest
+ * first, as many as a day holds; one that fails is logged with no id and tried again at the next tick, for a day (the database
+ * stops offering it after that).
  */
 export class ToolsUnlockAlertRecorder {
   constructor(private readonly dependencies: Readonly<{
@@ -170,7 +191,7 @@ export class ToolsUnlockAlertRecorder {
   async record(): Promise<number> {
     let notes: readonly ToolsUnlockUnalerted[];
     try {
-      notes = await this.dependencies.repository.readUnalerted(3);
+      notes = await this.dependencies.repository.readUnalerted(TOOLS_UNLOCK.unalertedPerTick);
     } catch {
       this.dependencies.logEvent?.(JSON.stringify({ event: "api.staff.tools_unlock_alert_failed", reason: "UNREADABLE" }));
       return 0;
