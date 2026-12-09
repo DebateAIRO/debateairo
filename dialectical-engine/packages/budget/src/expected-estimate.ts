@@ -262,8 +262,9 @@ export type PlannedDebate = Readonly<{
   depth: number;
   /** The AIs of the plan's panel the arguing and grading calls are spread over. */
   panelModels: readonly string[];
-  /** Engine 2's comparing judges (0 without it). */
+  /** Engine 2's comparing judges and its look-ups of a point nobody could assess (0 without it). */
   comparingJudges: number;
+  investigations: number;
   /** The web part its receipt would carry (null: it does not read the web). */
   web: WebSites | null;
   origin: "START" | "DIG";
@@ -272,14 +273,15 @@ export type PlannedDebate = Readonly<{
 /**
  * THE DEBATE'S PLANNED CALLS at their typical count (the call sites the gates' estimate enumerates, each once, never its worst
  * case): every path's position, its points (and the deeper rounds and the scrutiny exchanges), the panel's graders and one review
- * on every point, the gap rounds, engine 2's comparing judges, each path's answer so far once (a writer and a checker), and then
+ * on every point, the gap rounds, engine 2's comparing judges and look-ups, each path's answer so far once (a writer and a checker), and then
  * a first debate's main answer and story (a writer and a checker each), or a dig's own rewrite and the main answer's update (a
  * writer and a checker each). With a web part: its planner, every planned search, reader 1's batches, the pick and readers 2 and
  * 3. A loop's further rounds, a repair, a backup, a retry and a deeper dig's climb (a rewrite of each level above it that changed,
  * which the ask cannot know before it starts) are left to the high figure, and to the measured runs once there are five.
  */
 export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly PlannedCall[] {
-  if (!wholeAtLeast(debate.depth, 1) || !wholeAtLeast(debate.comparingJudges, 0) || (debate.origin !== "START" && debate.origin !== "DIG")
+  if (!wholeAtLeast(debate.depth, 1) || !wholeAtLeast(debate.comparingJudges, 0) || !wholeAtLeast(debate.investigations, 0)
+    || (debate.origin !== "START" && debate.origin !== "DIG")
     || !Array.isArray(debate.panelModels) || debate.panelModels.length === 0) invalid();
   const counts = debateShapeSiteCountsV2(debate.shape, debate.depth);
   const panel = debate.panelModels;
@@ -293,6 +295,7 @@ export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly Planne
   add("JUDGE:review", counts.nodes, panel);
   add("MAP:gap-paths", counts.mapSites, panel);
   add("VERDICT:judge", debate.comparingJudges, panel);
+  add("VERDICT:investigate", debate.investigations, panel);
   add("PATH_OUTCOME:WRITER", debate.shape.paths);
   add("PATH_OUTCOME:CHECKER", debate.shape.paths);
   if (debate.origin === "START") {

@@ -929,6 +929,9 @@ const askRoomComposition = askRoomReadiness === undefined ? undefined : boot.run
     // The typical shares a room read shows (they decide nothing): the site version's, or the question's version's.
     typicalEstimatorFor: async (version) => (version === undefined ? siteAdmission : await admissionCache.admissionSettingsFor(version))
       .typicalEstimator ?? null,
+    // The expected figure: where it answers, the room measures, shows and holds a question by it (the same versions as above).
+    expectedEstimatorFor: async (version) => (version === undefined ? siteAdmission : await admissionCache.admissionSettingsFor(version))
+      .expectedEstimator ?? null,
     personAllowance,
     entitlements,
     billingPlans,

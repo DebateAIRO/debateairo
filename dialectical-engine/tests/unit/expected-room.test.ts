@@ -1,0 +1,205 @@
+/**
+ * The room on the expected figure (apps/api/src/ask-room.ts, apps/api/src/expected-room.ts): where a settings version's expected
+ * estimator answers for a question, the room measures it with the figure's HIGH member (CLOSE, "should fit / may pause", the shares
+ * of today and the hold), shows its typical, low and high members as the typical shares, and hands the locked decision the same
+ * figure, so the ask holds and stores what the read showed. Every figure is made up.
+ */
+import { describe, expect, it, vi } from "vitest";
+import type { Pool } from "pg";
+import type { ExpectedFigure, PersonWindow, RunSettingsClass } from "@debateai/budget";
+import { debateShapePolicyStartValues, engineVersionPolicyStartValues } from "@debateai/register";
+import {
+  AskRoom, expectedQuestionOf, expectedShareOf, ownPathsOf, type AskRoomOptions, type ExpectedQuestion, type ExpectedRoomEstimator,
+  type RoomDecisionContext, type RoomQuestion
+} from "../../apps/api/src/ask-room.js";
+import { expectedChoicesOfAsk } from "../../apps/api/src/index.js";
+import { expectedPlanOf } from "../../apps/api/src/expected-room.js";
+
+const NOW = new Date("2026-12-09T12:00:00.000Z");
+const OWNER = "7e1f6c1a-3b9d-4d5e-8f00-000000000243";
+const DIG_PARENT = "3c0a3c1e-5c0e-4c4e-8a38-000000000243";
+/** A made-up day of 1 000 000 and month of 10 000 000 micro-units, the month keeping 1 000 000 of reserve inside it. */
+const PAID_DAY: PersonWindow = Object.freeze({ scope: "PERSON_DAY", limitMicros: 1_000_000, periodStart: new Date("2026-12-09T00:00:00.000Z"),
+  resetsAt: new Date("2026-12-10T00:00:00.000Z"), finishBasisPoints: 10_000, closeBasisPoints: 9_500, borrows: true });
+const PAID_MONTH: PersonWindow = Object.freeze({ scope: "PERSON_MONTH", limitMicros: 10_000_000, periodStart: new Date("2026-12-01T00:00:00.000Z"),
+  resetsAt: new Date("2027-01-01T00:00:00.000Z"), finishBasisPoints: 10_000, closeBasisPoints: 9_500, keepsReserveMicros: 1_000_000 });
+
+const SHAPE = Object.freeze({ plan: "plus" as const, depthMode: "adaptive" as const, scrutiny: "standard" as const, answerLength: "standard" as const });
+const PLUS_CLASS: RunSettingsClass = Object.freeze({ planTier: "premium", compositionBudgetTier: "low", makerCount: 4, depth: 1,
+  shape: Object.freeze({ ...SHAPE, paths: 3 }) });
+const ACCESS = Object.freeze({ ownerRef: OWNER, legacyAskerId: null });
+const READ: RoomQuestion = Object.freeze({ access: ACCESS, settingsClass: PLUS_CLASS, start: Object.freeze({ maxPaths: 5, web: "QUICK" as const }) });
+const { shape: _noShape, ...PLUS_DIG_CLASS } = PLUS_CLASS;
+const DIG_READ: RoomQuestion = Object.freeze({ access: ACCESS, settingsClass: Object.freeze({ ...PLUS_DIG_CLASS, shape: Object.freeze({ ...SHAPE }) }),
+  dig: Object.freeze({ parentRunId: DIG_PARENT, mode: "quick" as const, picks: 2, paths: Object.freeze({ maxPaths: 3, web: "QUICK" as const }) }) });
+
+/** Made-up expected figure: 22 000 typical, 11 000 low, 44 000 high per path, FIRST below 4 paths; MEASURED from 4. */
+function figureFor(question: ExpectedQuestion): ExpectedFigure {
+  const paths = question.paths;
+  return Object.freeze({ typicalMicros: paths * 22_000, lowMicros: paths * 11_000, highMicros: paths * 44_000,
+    basis: paths >= 4 ? "MEASURED" as const : "FIRST" as const, measuredRuns: paths >= 4 ? 6 : 0 });
+}
+
+function expectedEstimator(asked: ExpectedQuestion[] = []): ExpectedRoomEstimator {
+  return { expected: async (question) => { asked.push(question); return figureFor(question); } };
+}
+
+function lockPool(): Pool {
+  const client = { query: vi.fn(async () => ({ rows: [], rowCount: 0 })), release: vi.fn() };
+  return { connect: vi.fn(async () => client) } as unknown as Pool;
+}
+
+/** Today's room figure, 100 000 a path, and its shares' parts: 5 000 of web per path, 2 000 of updates after a dig. */
+function roomWith(input: Readonly<{ windows: readonly PersonWindow[]; spentMicros?: number; expected?: AskRoomOptions["expectedEstimatorFor"];
+  openHold?: (held: number) => void; grant?: boolean }>): AskRoom {
+  return new AskRoom({
+    lockPool: lockPool(),
+    spend: {
+      readDaySpentMicros: async () => 0, readSiteCountedHoldsMicros: async () => 0, readOwnerSpentMicros: async () => input.spentMicros ?? 0,
+      readOwnerCountedHoldsMicros: async () => 0, openHold: async (_client, hold) => input.openHold?.(hold.heldMicros)
+    },
+    line: {
+      siteLineBlocking: async () => false, wakeCandidates: async () => [], waitingForOwner: async () => [],
+      waitingForLegacyAsker: async () => [], readWaiting: async () => null, isWaiting: async () => false,
+      enterWait: async () => undefined, recordReason: async () => undefined, markStarted: async () => undefined
+    },
+    estimator: {
+      estimateMicros: async (settings) => (settings.shape?.paths ?? 1) * 100_000,
+      pathsWebPartMicros: (web) => web.paths * 5_000,
+      digWebPartMicros: (web) => web.digPicks * 5_000,
+      digUpdatesPartMicros: () => 2_000
+    },
+    ...(input.expected === undefined ? {} : { expectedEstimatorFor: input.expected }),
+    personAllowance: { read: async () => input.windows },
+    entitlements: null,
+    ...(input.grant === true ? { funding: {
+      resolveAskFunding: async () => { throw new Error("not asked"); },
+      readGrant: async () => ({ expiresAt: new Date("2026-12-20T00:00:00.000Z") }) as never,
+      assertProviderFundingAdmission: async () => undefined,
+      readRunFundingState: async () => { throw new Error("not asked"); },
+      readSubscriptionWindows: async () => []
+    } } : {}),
+    dailyCeilingMicros: 1_000_000_000,
+    closeBasisPoints: 9_500,
+    waitingLinePerPerson: 1,
+    clock: () => NOW
+  });
+}
+
+describe("the room read on the expected figure", () => {
+  it("the typical shares are the figure's, with its low member and its basis; the per-width shares its high member", async () => {
+    const asked: ExpectedQuestion[] = [];
+    const answer = await roomWith({ windows: [PAID_DAY, PAID_MONTH], expected: async () => expectedEstimator(asked) }).readRoom(READ);
+    // 3 paths: 66 000 typical, 33 000 low and 132 000 high of a 10 000 000 month and a 1 000 000 day, in tenths of a percent.
+    expect(answer.startTypicalShare).toEqual({ monthPermille: 7, monthHighPermille: 13, monthLowPermille: 3, dayPermille: 66,
+      dayHighPermille: 132, dayLowPermille: 33, basis: "FIRST" });
+    expect(answer.startTypicalShareByPaths?.map((share) => share.basis)).toEqual(["FIRST", "FIRST", "FIRST", "MEASURED", "MEASURED"]);
+    // Each width's high member as a whole share of today: 44 000 a path of 1 000 000.
+    expect(answer.startShareByPaths).toEqual([4, 9, 13, 18, 22]);
+    // The question's own share of today, in steps of 5: its high member, 132 000, with nothing added on top.
+    expect(answer.startSharePercent).toBe(15);
+    expect(asked[0]).toEqual({ settingsClass: PLUS_CLASS, paths: 3, web: "QUICK", origin: "START", pathsSource: "MENU" });
+  });
+
+  it("'should fit / may pause' and CLOSE read the high member, not today's figure", async () => {
+    // The month's limit less its reserve is 9 000 000, its close edge 95 hundredths of it (8 550 000): both reads are CLOSE.
+    // 8 880 000 used: 132 000 more (the high member) and 300 000 more (today's figure) both pass 9 000 000.
+    const full = { windows: [PAID_MONTH], spentMicros: 8_880_000 } as const;
+    expect(await roomWith(full).readRoom(READ)).toMatchObject({ room: "CLOSE", scope: "PERSON_MONTH", monthFit: "MAY_PAUSE" });
+    expect(await roomWith({ ...full, expected: async () => expectedEstimator() }).readRoom(READ)).toMatchObject({ room: "CLOSE", monthFit: "MAY_PAUSE" });
+    // 8 800 000 used: the high member fits (8 932 000), where today's figure would not (9 100 000).
+    const close = { windows: [PAID_MONTH], spentMicros: 8_800_000 } as const;
+    expect(await roomWith(close).readRoom(READ)).toMatchObject({ room: "CLOSE", monthFit: "MAY_PAUSE" });
+    expect(await roomWith({ ...close, expected: async () => expectedEstimator() }).readRoom(READ)).toMatchObject({ room: "CLOSE", monthFit: "FITS" });
+  });
+
+  it("a dig: its picks' width, a dig's origin and the dig's web depth; nothing added on top of its high member", async () => {
+    const asked: ExpectedQuestion[] = [];
+    const answer = await roomWith({ windows: [PAID_DAY, PAID_MONTH], expected: async () => expectedEstimator(asked) }).readRoom(DIG_READ);
+    expect(asked[0]).toMatchObject({ paths: 2, web: "QUICK", origin: "DIG", pathsSource: "DIG_PICKS" });
+    expect(answer.digTypicalShare?.monthPermille).toBe(4);
+    expect(answer.digShareByPaths).toEqual([4, 9, 13]);
+    // 88 000 of 1 000 000 in steps of 5.
+    expect(answer.digSharePercent).toBe(10);
+  });
+
+  it("today's members exactly where the estimator answers nothing, cannot be had, or fails", async () => {
+    const before = await roomWith({ windows: [PAID_DAY, PAID_MONTH] }).readRoom(READ);
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      for (const expected of [
+        async () => null,
+        async () => ({ expected: async () => null }),
+        async () => ({ expected: async () => { throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_UNREPRESENTABLE"); } })
+      ] satisfies Array<NonNullable<AskRoomOptions["expectedEstimatorFor"]>>) {
+        expect(await roomWith({ windows: [PAID_DAY, PAID_MONTH], expected }).readRoom(READ)).toEqual(before);
+      }
+      expect(said).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(said.mock.calls[0]![0]))).toEqual({ kind: "DEBATEAI_EXPECTED_FIGURE", code: "EXPECTED_FIGURE_UNAVAILABLE",
+        cause: "EXPECTED_ESTIMATE_SAMPLE_UNREPRESENTABLE" });
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it("a team-funded person is shown no share", async () => {
+    const answer = await roomWith({ windows: [PAID_DAY, PAID_MONTH], expected: async () => expectedEstimator(), grant: true }).readRoom(READ);
+    for (const key of ["startTypicalShare", "startTypicalShareByPaths", "startSharePercent", "startShareByPaths", "monthFit"]) {
+      expect(answer).not.toHaveProperty(key);
+    }
+  });
+});
+
+describe("the read and the ask agree", () => {
+  it("an ask with the same choices asks the same question, and the decision holds and hands over the figure the read showed", async () => {
+    const view = { engineVersionPolicy: engineVersionPolicyStartValues() };
+    const choices = expectedChoicesOfAsk(view, { depth_params: { depth: 1 } }, "plus", { shape: { paths: 3, pathsSource: "MENU" } }, false);
+    // This site has no search gate here, so neither the ask nor the read reads the web.
+    expect(choices).toEqual({ origin: "START", web: null, pathsSource: "MENU" });
+    const read: RoomQuestion = { ...READ, start: { maxPaths: 5, web: null } };
+    const ask: RoomQuestion = { access: ACCESS, settingsClass: PLUS_CLASS, expected: choices };
+    expect(expectedQuestionOf(ask, ownPathsOf(ask)!)).toEqual(expectedQuestionOf(read, ownPathsOf(read)!));
+    const held: number[] = [];
+    const room = roomWith({ windows: [PAID_DAY, PAID_MONTH], expected: async () => expectedEstimator(), openHold: (micros) => held.push(micros) });
+    const shown = (await room.readRoom(read)).startTypicalShare;
+    const context = await room.decide(ask, async (decided: RoomDecisionContext) => {
+      await room.openStart(decided.tx, { runId: "11111111-1111-4111-8111-111111111243", access: ACCESS, heldMicros: decided.estimateMicros, now: decided.now });
+      return decided;
+    });
+    expect(context.expected?.figure).toEqual(figureFor(expectedQuestionOf(ask, 3)!));
+    expect(context.expected?.share).toEqual(shown);
+    expect(context.estimateMicros).toBe(132_000);
+    expect(held).toEqual([132_000]);
+  });
+
+  it("a dig's ask and a dig's read agree too", () => {
+    const view = { engineVersionPolicy: engineVersionPolicyStartValues() };
+    const choices = expectedChoicesOfAsk(view, { depth_params: { depth: 1 }, parent: { parent_run_id: DIG_PARENT, mode: "quick", places: [] } } as never,
+      "plus", { shape: { paths: 2, pathsSource: "DIG_PICKS" } }, true);
+    const ask: RoomQuestion = { access: ACCESS, settingsClass: { ...PLUS_CLASS, shape: { ...SHAPE, paths: 2 } }, expected: choices };
+    const read: RoomQuestion = { ...DIG_READ, dig: { ...DIG_READ.dig!, paths: { maxPaths: 3, web: null } } };
+    expect(expectedQuestionOf(ask, ownPathsOf(ask)!)).toEqual(expectedQuestionOf(read, ownPathsOf(read)!));
+  });
+
+  it("the share stored is the share shown: of the whole month and day, as the read shows it", () => {
+    const figure = figureFor(expectedQuestionOf(READ, 3)!);
+    expect(expectedShareOf(figure, { monthMicros: 10_000_000, dayMicros: null })).toEqual({ monthPermille: 7, monthHighPermille: 13,
+      monthLowPermille: 3, basis: "FIRST" });
+  });
+});
+
+describe("a version's plan for the room", () => {
+  const policy = debateShapePolicyStartValues();
+
+  it("a path debate on a panel of two makers or more is planned; one maker or no shape row is not", () => {
+    const question = expectedQuestionOf(READ, 3)!;
+    const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017"];
+    const plan = expectedPlanOf({ question: { ...question, web: null }, shapePolicy: policy, enginePolicy: null, panelModels: panel });
+    expect(plan?.find((call) => call.kind === "JUDGE:root")).toEqual({ kind: "JUDGE:root", calls: 3, models: panel });
+    expect(plan?.some((call) => call.kind.startsWith("WEB"))).toBe(false);
+    const withWeb = expectedPlanOf({ question, shapePolicy: policy, enginePolicy: null, panelModels: panel });
+    expect(withWeb?.some((call) => call.kind === "WEB_SEARCH")).toBe(true);
+    expect(expectedPlanOf({ question, shapePolicy: null, enginePolicy: null, panelModels: panel })).toBeNull();
+    expect(expectedPlanOf({ question, shapePolicy: policy, enginePolicy: null, panelModels: ["claude-haiku-5-5"] })).toBeNull();
+  });
+});

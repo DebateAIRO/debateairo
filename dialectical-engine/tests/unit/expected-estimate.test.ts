@@ -37,7 +37,7 @@ const PANEL = Object.freeze(["ai-one", "ai-two"]);
 
 function debate(paths: number, options: Partial<Pick<PlannedDebate, "web" | "origin">> = {}): PlannedDebate {
   return Object.freeze({ shape: shape(paths, options.origin === "DIG" ? "DIG_PICKS" : "MENU"), depth: 1, panelModels: PANEL,
-    comparingJudges: 0, web: options.web ?? null, origin: options.origin ?? "START" });
+    comparingJudges: 0, investigations: 0, web: options.web ?? null, origin: options.origin ?? "START" });
 }
 
 /** Three answered calls of one kind on one AI at 0.9, 1 and 1.1 times `micros`. */

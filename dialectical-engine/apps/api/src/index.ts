@@ -8426,8 +8426,11 @@ export class PostgresAskApplication implements AskApplication {
     // locked decision re-checks that this release has passed that version (SWITCHING if not); a version this API could
     // not load (`settingsUnavailable`, ruling R47) is held SWITCHING, so the ask waits in line on the site version.
     const unavailable = settingsUnavailable ? { settingsUnavailable: true as const } : {};
+    // The expected figure's choices for this ask, as GET /v1/asks/room derives them for the same choices: a debate's start or a dig,
+    // the web depth its receipt would read at (`webSitesForAsk`, this site's search gate), and where its paths come from.
+    const expectedChoices = start === null ? {} : { expected: expectedChoicesOfAsk(settings, ask, shapePlan, start, digRun) };
     // V4 start step, Task 37: the room estimates a path debate for the start's paths (the person's, or the default width).
-    const question = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(ask,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...unavailable, ...(fundingBasis === undefined ? {} : {fundingBasis}) });
+    const question = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(ask,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...unavailable, ...expectedChoices, ...(fundingBasis === undefined ? {} : {fundingBasis}) });
     const admissionPool = principal.kind === "server"
       ? this.#serverAskAdmissionPool : this.#legacyAskAdmissionPool;
     let createdRunId: string | undefined;
@@ -8464,7 +8467,7 @@ export class PostgresAskApplication implements AskApplication {
           startAsk = plannedAsk;
           swappedAt = null;
           swappedEvaluation = plannedEvaluation;
-          decisionQuestion = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(plannedAsk,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...unavailable, ...(fundingBasis === undefined ? {} : {fundingBasis}) });
+          decisionQuestion = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(plannedAsk,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...unavailable, ...expectedChoices, ...(fundingBasis === undefined ? {} : {fundingBasis}) });
           await room.precheck(decisionQuestion);
         }
         if (swappedEvaluation instanceof AskRefusal) throw swappedEvaluation;
@@ -9529,6 +9532,21 @@ export class PostgresAskApplication implements AskApplication {
       settled: row.settled === true
     });
   }
+}
+
+/**
+ * The expected figure's choices for an ask with a start (ask-room.ts `RoomQuestion.expected`): a dig or a debate's start, the web depth
+ * its receipt would read at (`webSitesForAsk` for its plan and paths, this site's search gate), and where its paths come from. The
+ * room read derives the same from its `start` or `dig` member, so a read and an ask with the same choices are expected alike.
+ */
+export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig" | "engineVersionPolicy">,
+  ask: Pick<AskRequest, "depth_params" | "parent" | "public_parent">, shapePlan: DebateShapePlanKey, start: Pick<AskStart, "shape">,
+  digRun: boolean): NonNullable<RoomQuestion["expected"]> {
+  const config = settings.previewProviderTestConfig;
+  const web = webSitesForAsk({ searchGate: config !== undefined && previewGateSocket(config, "perplexity") !== undefined, shape: null,
+    shapeV2: { plan: shapePlan, paths: start.shape.paths, pathsSource: start.shape.pathsSource }, engine: settings.engineVersionPolicy ?? null,
+    depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
+  return Object.freeze({ origin: digRun ? "DIG" as const : "START" as const, web: web?.depth ?? null, pathsSource: start.shape.pathsSource });
 }
 
 /**
