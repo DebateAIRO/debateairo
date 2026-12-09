@@ -24,7 +24,9 @@ import {
   type RejectedProviderContent
 } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
-import { storyBackupCheckerOf, type StoryCheckerBackups } from "./backup.js";
+import {
+  STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, pickBackupStoryteller, storyBackupCheckerOf, storyBackupSignalOf, type StoryCheckerBackups
+} from "./backup.js";
 import { runStoryLoop, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 
 /**
@@ -44,8 +46,9 @@ import { runStoryLoop, type StoryLoopDependencies, type StoryLoopOutcome, type S
  * The calls are on the served lane, the writer a SYNTHESIZER call and the checker an EVALUATOR call, at
  * `PATH_OUTCOME:<WRITER|CHECKER>:<path 1-8>:<round 1-2>`: answer writing, never walled, but booked on the debate's (BODY)
  * attempts so the answer's reserve stays whole for the main answer (apps/runner/src/index.ts). Two rounds on a paid plan, one
- * on Free, and no backup writer; every round of one path is framed under one fence, so round 2 reads round 1's material from
- * the cache.
+ * on Free; every round of one path is framed under one fence, so round 2 reads round 1's material from the cache. When the
+ * writer's first write is still refused after its own tries (or its model cannot be reached), one writer of another company writes
+ * its own new answer in its place (`writerBackups`), and the rounds go on with it.
  */
 
 export const PATH_OUTCOME_WRITER_CONTRACT_ID = "path.outcome.v1" as const;
@@ -405,6 +408,16 @@ export type PathOutcomeRunCall = Readonly<{
    * checker's call site with the backup suffix. Absent: no backup checker.
    */
   checkerBackups?: StoryCheckerBackups;
+  /**
+   * The run's members a backup writer may be, in the order they are asked (the runner's: those an earlier copy of the run already
+   * asked here first, then cheapest first), and every member's company. When the first write of the path's answer fails with a
+   * backup signal (`storyBackupSignalOf`: its reply refused after the same AI's own tries, cut off with no room left, or its model
+   * unreachable or too slow), the first of neither the writer's company nor the checker's writes its own new answer to the same
+   * request, at the same call site; it never sees or edits the refused one. Its draft is checked, and revised in round 2, as the
+   * writer's would be. A money stop, the attempt allowance, the month wall and a stopped or erased run give no signal and never lead
+   * here. At most one backup. Absent: no backup writer.
+   */
+  writerBackups?: StoryCheckerBackups;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>;
 
@@ -448,26 +461,49 @@ function outcomeRequest(call: PathOutcomeRunCall, input: Readonly<{
 
 /**
  * One path's rounds: the writer, then the checker, at most `maxRounds` times (the story's loop, v4 rules: a named problem starts
- * the next round, which revises the writer's own draft). No backup writer; a backup checker when the run hands its members over
- * (`checkerBackups`). Never throws for a provider: a failure is the loop's FAILED outcome (or the last objected draft,
- * READY_WITH_RESERVATION).
+ * the next round, which revises the draft's own writer's draft). A backup writer for the first write when the run hands its members
+ * over (`writerBackups`), and a backup checker (`checkerBackups`). Never throws for a provider: a failure is the loop's FAILED
+ * outcome (or the last objected draft, READY_WITH_RESERVATION).
  */
 export async function writePathOutcome(call: PathOutcomeRunCall): Promise<StoryLoopOutcome<PathOutcomeDraft>> {
   if (!Number.isInteger(call.maxRounds) || call.maxRounds < 1 || call.maxRounds > PATH_OUTCOME_LAST_ROUND) {
     throw new TypedDomainError("PATH_OUTCOME_ROUNDS_INVALID", "An answer so far runs 1 or 2 rounds");
   }
+  /** Who wrote each round's draft: a revision goes to the writer of the draft it revises (the backup, when one wrote it). */
+  const draftWriter = new Map<number, string>();
   const writeOutcome: StoryLoopDependencies<PathOutcomeDraft>["writeStory"] = async ({ round, priorObjection, priorDraft }) => {
-    const reading = rememberingAcceptedReply((content, reply) =>
-      classifyPathOutcomeContent(content, call.material.index, reply, call.writerLanguageCheck));
     const revision = priorDraft !== null && priorObjection !== null
       ? Object.freeze({ ownDraft: JSON.stringify(priorDraft), problems: priorObjection }) : null;
-    const request = outcomeRequest(call, { site: "WRITER", round, providerRef: call.writerRef, contract: call.material.contracts.writer,
-      material: call.material.fields, classifyContent: reading.classifyContent, revision });
-    const result = await call.send(request);
-    const accepted = reading.acceptedAs(result.content);
-    const body = parsePathOutcomeDraft(result.content, call.material.index, accepted.reply);
-    if (accepted.repairs.length > 0) call.log("PATH_OUTCOME_REPLY_REPAIRED", { round, site: "WRITER", repair: accepted.repairs[0]! });
-    return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, call.writerRef), body };
+    const write = async (writerRef: string) => {
+      const reading = rememberingAcceptedReply((content, reply) =>
+        classifyPathOutcomeContent(content, call.material.index, reply, call.writerLanguageCheck));
+      const request = outcomeRequest(call, { site: "WRITER", round, providerRef: writerRef, contract: call.material.contracts.writer,
+        material: call.material.fields, classifyContent: reading.classifyContent, revision });
+      const result = await call.send(request);
+      const accepted = reading.acceptedAs(result.content);
+      const body = parsePathOutcomeDraft(result.content, call.material.index, accepted.reply);
+      if (accepted.repairs.length > 0) call.log("PATH_OUTCOME_REPLY_REPAIRED", { round, site: "WRITER", repair: accepted.repairs[0]! });
+      draftWriter.set(round, writerRef);
+      return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, writerRef), body };
+    };
+    const author = revision === null ? call.writerRef : draftWriter.get(round - 1) ?? call.writerRef;
+    try {
+      return await write(author);
+    } catch (error) {
+      // Only the first write, which has no draft to keep, is handed to a backup; a refused revision keeps the earlier draft.
+      const signal = revision === null && priorDraft === null ? storyBackupSignalOf(error) : null;
+      const backups = call.writerBackups;
+      if (signal === null || backups === undefined) throw error;
+      const backup = pickBackupStoryteller({ candidates: backups.candidates, firstRef: call.writerRef, checkerRef: call.checkerRef,
+        makers: backups.makers });
+      const told = { step: "PATH_OUTCOME", round, signal, firstModel: call.writerRef };
+      if (backup === null) {
+        call.log(STORY_BACKUP_UNAVAILABLE, { ...told, reason: "NO_CANDIDATE" });
+        throw error;
+      }
+      call.log(STORY_BACKUP_USED, { ...told, backupModel: backup.providerRef });
+      return await write(backup.providerRef);
+    }
   };
   /** The check, by the member `checkerRef` names; a backup checker's (`backup`) at the backup call site. */
   const checkWith = (checkerRef: string, backup: boolean): StoryLoopDependencies<PathOutcomeDraft>["checkStory"] => async ({ round, candidate }) => {

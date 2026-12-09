@@ -220,7 +220,7 @@ import {
 import { LivenessRepository, verdictDerivationOfPaths } from "@debateai/serve";
 import { storyLengthField, withoutStoryNodeIds } from "@debateai/story";
 import {
-  PATH_OUTCOME_FAILED, pathCopyStops, pathInvestigationShares, pathOutcomesJobFor, pathReviewFactsOf, pathRunInvestigationsOf, pathsFinalSeatsOf,
+  PATH_OUTCOME_FAILED, pathCopyStops, pathInvestigationShares, pathOutcomeSubjectOf, pathOutcomesJobFor, pathReviewFactsOf, pathRunInvestigationsOf, pathsFinalSeatsOf,
   runPathChains, runPathOutcomeFor, type PathOutcomesJob, type PathOutcomesPath, type PathOutcomesSeat
 } from "./path-outcomes.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
@@ -357,7 +357,7 @@ import {
   pathClimbCallSiteRole, pathRewriteCallSiteRole
 } from "./path-rewrite-scope.js";
 // V4 start step, Task 49: PATH_OUTCOME_CALL_SITE_PREFIX, each path's answer so far, booked on the debate's attempts and never walled.
-import { INVESTIGATION_REPORT_CALL_SITE_PREFIX, PATH_OUTCOME_CALL_SITE_PREFIX, investigationReportCallSiteRole } from "@debateai/story";
+import { INVESTIGATION_REPORT_CALL_SITE_PREFIX, PATH_OUTCOME_CALL_SITE_PREFIX, investigationReportCallSiteRole, pathOutcomeCallSiteKey } from "@debateai/story";
 // Side-by-side spec §13 (S6): the per-version settings types (type-only: run-settings.ts imports this module) and the one
 // debate-member mapping, from its own module so this one never loads the loader.
 import type { RunFinalWriterTerms, RunnerSettingsResolution, RunSettingsVersions } from "./run-settings.js";
@@ -11023,9 +11023,9 @@ export class WalkingSkeletonRunner {
     const pathsGateway: ProviderGateway = pathsStops.gateway;
     /**
      * Who may check in GLM's place when its check of an answer so far or of the main answer cannot be completed, and who may write the
-     * main answer in Haiku's place: the members the paths' gateway routes to, in the run's panel order, each called through that
-     * gateway (so a stop that ends this copy is still kept), and every claim-eligible member's company before the sit-out filter, so a
-     * benched writer or checker still excludes its company.
+     * main answer or a path's answer so far in Haiku's place: the members the paths' gateway routes to, in the run's panel order, each
+     * called through that gateway (so a stop that ends this copy is still kept), and every claim-eligible member's company before the
+     * sit-out filter, so a benched writer or checker still excludes its company.
      */
     const pathsCheckerBackups: StoryCheckerBackups = Object.freeze({
       candidates: storyBackupCandidatesFrom({ panelRefs: run.discoveredPanel.map((member) => member.provider_ref),
@@ -11179,7 +11179,22 @@ export class WalkingSkeletonRunner {
           if (pathOutcomesBase === null) {
             throw new TypedDomainError("PATHS_FINAL_SEATS_UNRESOLVED", "A path's answer so far needs a writer and a checker of two makers");
           }
-          return runPathOutcomeFor(pathOutcomesJobFor({ base: pathOutcomesBase, path: jobPath }), pathId);
+          // A resumed copy: what an earlier copy's calls for this path's answer got answered (their own subject) comes back from the
+          // record, a backup writer's and a backup checker's too, so nothing is bought twice. Who an earlier copy already asked as a
+          // backup and got answered comes first, in the order asked, whatever a newer release's price rows say; the members never
+          // asked follow cheapest first (`askedFirstThenCheapest`), as the main answer's backups.
+          const book = await readReplayBook(this.pool, run.runId, pathOutcomeSubjectOf(pathId));
+          const gateway: ProviderGateway = book.pending === 0 && (book.redoCredits ?? 0) === 0 ? pathOutcomesBase.gateway
+            : replayingGateway(book, pathOutcomesBase.gateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
+          const backupsOf = (answered: readonly string[]): StoryCheckerBackups => Object.freeze({ ...pathsCheckerBackups,
+            candidates: Object.freeze(askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,
+              (candidate) => pathsFinalMembers.find((member) => member.providerRef === candidate.providerRef)?.model, answered)
+              .map((candidate) => Object.freeze({ ...candidate, provider: gateway }))) });
+          const writerSite = pathOutcomeCallSiteKey("WRITER", jobPath.pathNo, 1);
+          return runPathOutcomeFor(pathOutcomesJobFor({ base: Object.freeze({ ...pathOutcomesBase, gateway,
+            writerBackups: backupsOf(book.answeredBy((key) => key === writerSite)),
+            checkerBackups: backupsOf(book.answeredBy((key) => key.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)
+              && firstCheckerKeyOfBackup(key) !== null)) }), path: jobPath }), pathId);
         },
         found: (foundPath: PathId, nodeId: string, trust: TrustWord) => { pathMarks.found(foundPath, nodeId, trust); },
         failed: async () => {

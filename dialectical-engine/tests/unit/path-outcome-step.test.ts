@@ -1,6 +1,6 @@
 // tests/unit/path-outcome-step.test.ts
 // V4 start step, Task 49 (spec 2026-11-03 §4.3): each path's answer so far, as soon as that path's own checks end. One path's writer
-// (Haiku) and checker (GLM) rounds on the served lane, 2 on a paid plan and 1 on Free, no backup writer; satisfied → READY, still
+// (Haiku) and checker (GLM) rounds on the served lane, 2 on a paid plan and 1 on Free (its backup writer: path-outcome-backup-writer.test.ts); satisfied → READY, still
 // objected after the last round → READY_WITH_RESERVATION, no draft or no root → FAILED. The trust word is code's (FELL → DIDNT_HOLD,
 // else the weakest word of the points the changes rest on, or of every point under the root), the person's own words are quoted in
 // order, and the outcome is stored at once and read back on a re-run. The material keeps whole points only (all, 40, 20, 10, none),

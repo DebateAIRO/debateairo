@@ -204,12 +204,25 @@ describe("the main answer, the story and every path's answer so far sit on the f
     const basis = pathBasis("plus", 5, "RUN_BUILT");
     expect(admittedShapeV2Of(basis)!.counts.pathOutcomeSites).toBe(20);
     const { denominator, shares } = sharesOf(basis);
-    expect(ofType(shares, "PATH_OUTCOME_WRITER")).toEqual([{ model: HAIKU, type: "PATH_OUTCOME_WRITER", numerator: 10n * denominator }]);
+    // The writer's 10 on Haiku, then a backup writer's on the one gate whose panel holds a company that is neither Haiku's nor GLM's
+    // (DeepInfra's: MiMo and DeepSeek, at its dearest for that call): it may write every round of a path whose first write failed.
+    expect(ofType(shares, "PATH_OUTCOME_WRITER")).toEqual([{ model: HAIKU, type: "PATH_OUTCOME_WRITER", numerator: 10n * denominator },
+      { model: MIMO, type: "PATH_OUTCOME_WRITER", numerator: 10n * denominator }]);
     expect(ofType(shares, "PATH_OUTCOME_CHECKER")).toEqual([{ model: GLM, type: "PATH_OUTCOME_CHECKER", numerator: 10n * denominator }]);
     for (const [type, model] of [["PATH_OUTCOME_WRITER", HAIKU], ["PATH_OUTCOME_CHECKER", GLM]] as const) {
       const at = shares.findIndex((share) => share.type === type);
       expect(shares[at + 1]).toEqual({ model, type: "UNBILLED_RETRY", numerator: 10n * denominator });
     }
+    const backupAt = shares.findIndex((share) => share.type === "PATH_OUTCOME_WRITER" && share.model === MIMO);
+    expect(shares[backupAt + 1]).toEqual({ model: MIMO, type: "UNBILLED_RETRY", numerator: 10n * denominator });
+  });
+
+  it("a path's backup writer is counted only where a company of neither final seat's could write it", () => {
+    const basis = pathBasis("plus", 5, "RUN_BUILT");
+    const twoCompanies = Object.freeze([GLM, HAIKU].map((model_id, index) => Object.freeze({ provider_ref: `preview:m${index}`, model_id })));
+    const { shares } = previewCallShares({ basis, panel: twoCompanies, roleModels: ROLES, roleProviderRefs: [], storyRounds: STORY_ROUNDS,
+      maxCooldownHoldsPerRun: 2, dearestFor });
+    expect(ofType(shares, "PATH_OUTCOME_WRITER").map((share) => share.model)).toEqual([HAIKU]);
   });
 });
 

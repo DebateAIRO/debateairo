@@ -27,8 +27,9 @@ import { fitPathOutcomeToTokenLine } from "./token-line.js";
 /**
  * V4 start step, Task 49 (spec 2026-11-03 §4.3): EACH PATH'S ANSWER SO FAR, as soon as that path's own arguing and checks end (Task
  * 54 starts one chain per path, `runPathChains`, each on a one-path job, `pathOutcomesJobFor`). For one path: the material (below), the writer (Haiku) and the checker (GLM) rounds of
- * packages/story/src/path-outcome.ts on the served lane, 2 on a paid plan and 1 on Free, no backup writer, a backup checker of a third
- * company when GLM's check cannot be completed (`checkerBackups`); then code's outcome:
+ * packages/story/src/path-outcome.ts on the served lane, 2 on a paid plan and 1 on Free, a backup writer of a third company when Haiku's
+ * first write gives nothing usable (`writerBackups`), a backup checker of a third company when GLM's check cannot be completed
+ * (`checkerBackups`); then code's outcome:
  *  - satisfied → READY; still objected after the last round → READY_WITH_RESERVATION; no root, no material that fits, or no
  *    draft → FAILED (no root and no fit: no call);
  *  - the trust word is code's, never the AI's: FELL → DIDNT_HOLD, else `pathTrustWordOf` over the points the changes rest on (none
@@ -86,8 +87,19 @@ export type PathOutcomesJob = Readonly<{
    * be completed, one model of a third company runs it (the write-and-check loop's rule). Absent: no backup checker.
    */
   checkerBackups?: StoryCheckerBackups;
+  /**
+   * The run's members a backup writer may be, in the order they are asked, and every member's company: when Haiku's first write of a
+   * path's answer is still refused after its own tries, or Haiku cannot be reached, one model of a company that is neither the
+   * writer's nor the checker's writes its own new answer (packages/story path-outcome.ts `writerBackups`). Absent: no backup writer.
+   */
+  writerBackups?: StoryCheckerBackups;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>;
+
+/** The subject every call of one path's answer so far is recorded under (its record, which a resumed copy reads back). */
+export function pathOutcomeSubjectOf(pathId: PathId): string {
+  return `path-outcome:${pathId}`;
+}
 
 /** The seats a path's answer so far sits in: Haiku writes, GLM checks, two makers; null when the members hold no such pair. */
 export function pathsFinalSeatsOf<T extends Readonly<{ model: string; maker: string }>>(members: readonly T[]):
@@ -271,7 +283,7 @@ async function writtenOutcome(job: PathOutcomesJob, path: PathOutcomesPath, log:
   const lock = pathOutcomeLockOf(job.language);
   const written = await writePathOutcome({
     runId: job.runId,
-    subjectItemId: `path-outcome:${path.pathId}`,
+    subjectItemId: pathOutcomeSubjectOf(path.pathId),
     contractHash: engineContractHash(),
     pathNo: path.pathNo,
     maxRounds: job.free ? PATH_REWRITE_POLICY.freeMaxRounds : PATH_REWRITE_POLICY.maxRounds,
@@ -285,6 +297,7 @@ async function writtenOutcome(job: PathOutcomesJob, path: PathOutcomesPath, log:
     writerLanguageCheck: replyLanguageCheckFor(job.question.line, lock, PATH_OUTCOME_PROSE),
     checkerLanguageCheck: replyLanguageCheckFor(job.question.line, lock, PATH_OUTCOME_CHECKER_PROSE),
     ...(job.checkerBackups === undefined ? {} : { checkerBackups: job.checkerBackups }),
+    ...(job.writerBackups === undefined ? {} : { writerBackups: job.writerBackups }),
     log
   });
   if (written.outcome === "FAILED") {
