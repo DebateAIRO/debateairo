@@ -3187,7 +3187,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0242: 0242, `late-work-forward0242.json`, and", "0131 to 0242 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
-  it("chains what a debate was expected to take 0243 after 0242 as an expand step that adds one table and seven functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains what a debate was expected to take 0243 after 0242 as an expand step that adds one table and ten functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
@@ -3212,10 +3212,13 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.replayVerifierSql).toBeUndefined();
     // No amendment: a release already out refuses an amendment made by a step it does not know.
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // Only new objects: one table, its update guard, six definers and their grants; nothing of billing, nothing earlier changed.
+    // Only new objects: one table, its update guard, nine definers and their grants; no billing object made or changed, nothing earlier
+    // changed.
     const FUNCTIONS = ["ledger.reject_run_expected_figure_update()",
       "ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer)",
-      "ledger.read_run_expected_high(uuid)", "ledger.read_own_run_expected(uuid,uuid)", "ledger.read_expected_comparison(integer,integer)",
+      "ledger.read_run_expected_high(uuid)", "ledger.run_own_work_micros(uuid)",
+      "ledger.read_expected_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[])",
+      "ledger.read_expected_call_charges(date,integer)", "ledger.read_own_run_expected(uuid,uuid)", "ledger.read_expected_comparison(integer,integer)",
       "staff.read_expected_comparison(jsonb,text,integer,integer)", "identity.forget_erased_debate_expected_figure(uuid)"];
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
     expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
@@ -3223,13 +3226,21 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
       "GRANT EXECUTE ON FUNCTION ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION ledger.read_run_expected_high(uuid) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION ledger.run_own_work_micros(uuid) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION ledger.read_expected_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[]) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION ledger.read_expected_call_charges(date,integer) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION ledger.read_own_run_expected(uuid,uuid) TO debateai_billing_runtime;",
       "GRANT EXECUTE ON FUNCTION staff.read_expected_comparison(jsonb,text,integer,integer) TO debateai_billing_runtime;",
       "GRANT EXECUTE ON FUNCTION ledger.read_expected_comparison(integer,integer) TO debateai_staff_security_owner;",
       "GRANT EXECUTE ON FUNCTION identity.forget_erased_debate_expected_figure(uuid) TO debateai_erasure_runtime;"
     ]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
-    expect(statements).not.toMatch(/\bbilling\.|\bCREATE POLICY\b|\bALTER TABLE\b/u);
+    // Billing is only read, once: the person's read asks 0084's charge scope whose debate it is, as the shares are read.
+    expect([...statements.matchAll(/\bbilling\.[a-z_]+/gu)].map(([name]) => name)).toEqual(["billing.run_charge_scope"]);
+    expect(statements).not.toMatch(/\bCREATE POLICY\b|\bALTER TABLE\b/u);
+    // A dig is told by what the run is, never by where its paths came from.
+    expect(statements).not.toMatch(/paths_source/u);
+    expect(statements).toContain("COALESCE(identity.run_is_dig(candidate.run_id), false) = p_dig");
     // Its only DROP is its own trigger, just before it is created again on its own new table.
     expect([...statements.matchAll(/\bDROP\b[^\n]*/gu)].map(([line]) => line.trim())).toEqual([
       "DROP TRIGGER IF EXISTS reject_update ON ledger.run_expected_figure;"]);
@@ -3240,6 +3251,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       statements.indexOf("CREATE OR REPLACE FUNCTION ledger.read_expected_comparison"));
     expect(own).not.toMatch(/_micros\b/u);
     expect(own).toContain("identity.request_owner_matches(p_owner_ref)");
+    expect(own).toContain("scope.owner_ref = p_owner_ref");
     expect(statements.match(/staff\.require_http_authority\(p_context,p_token,'TEAM_GRANT'\)/gu)).toHaveLength(2);
     const loader = await readFile(new URL("migration-forward0243.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0242_late_work.sql";');

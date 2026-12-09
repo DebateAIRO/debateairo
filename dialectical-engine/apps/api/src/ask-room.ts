@@ -96,7 +96,7 @@ export type RoomQuestion = Readonly<{
    * The ask's own choices for its expected figure (`expectedQuestionOf`), set by the ask, where the room read derives them from
    * `start` or `dig`: a debate's start or a dig, the web depth its receipt reads at (null: none), and where its paths come from.
    */
-  expected?: Readonly<{ origin: "START" | "DIG"; web: "QUICK" | "THOROUGH" | null; pathsSource: ExpectedPathsSource }>;
+  expected?: Readonly<{ origin: "START" | "DIG"; web: "QUICK" | "THOROUGH" | null; pathsSource: ExpectedPathsSource; digLevel: number }>;
 }>;
 
 /** Where a path debate's paths come from: the person's menu, the run's own list, or a dig's picks. */
@@ -112,6 +112,8 @@ export type ExpectedQuestion = Readonly<{
   web: "QUICK" | "THOROUGH" | null;
   origin: "START" | "DIG";
   pathsSource: ExpectedPathsSource;
+  /** A dig's level (1 for a dig of the first debate; 1 for a start): the paths above it its climb rewrites. */
+  digLevel: number;
 }>;
 
 /** A settings version's expected figure (apps/api/src/expected-room.ts); null when it cannot plan the question (no path debate). */
@@ -121,8 +123,9 @@ export interface ExpectedRoomEstimator {
 
 /**
  * The expected question for `paths` paths: null for a class without a shape (no path debate to plan). The ask's own choices
- * (`RoomQuestion.expected`) when it names them; else a dig's (its paths' web depth, its picks) or a start's (its web depth, the
- * person's menu), as the room read is asked them.
+ * (`RoomQuestion.expected`) when it names them; else a dig's or a start's, as the ask itself will choose them (`askStartShapeOf`): a
+ * dig with picks argues them (DIG_PICKS), a dig with none builds its own list (RUN_BUILT, apps/api/src/debate-shape-ask.ts
+ * DIG_RUN_BUILT), a start argues the person's menu; a dig's web depth is its paths', a start's its own, and a dig's level its own.
  */
 export function expectedQuestionOf(question: RoomQuestion, paths: number): ExpectedQuestion | null {
   const shape = question.settingsClass.shape;
@@ -131,10 +134,12 @@ export function expectedQuestionOf(question: RoomQuestion, paths: number): Expec
   const asked = question.expected;
   const origin = asked?.origin ?? (dig === undefined ? "START" as const : "DIG" as const);
   const web = asked !== undefined ? asked.web : dig !== undefined ? dig.paths?.web ?? null : question.start?.web ?? null;
-  const pathsSource = asked?.pathsSource ?? (origin === "DIG" ? "DIG_PICKS" as const : "MENU" as const);
+  const digPicks = dig === undefined ? 0 : dig.picks ?? 0;
+  const pathsSource = asked?.pathsSource ?? (origin === "START" ? "MENU" as const : digPicks > 0 ? "DIG_PICKS" as const : "RUN_BUILT" as const);
+  const digLevel = asked?.digLevel ?? dig?.level ?? 1;
   return Object.freeze({
     settingsClass: Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths }) }),
-    paths, web, origin, pathsSource
+    paths, web, origin, pathsSource, digLevel
   });
 }
 
@@ -206,8 +211,8 @@ export interface AskRoomSpend {
   readOwnerChargesMicros?(ownerRef: string, from: Date, to: Date): Promise<ReadonlyArray<Readonly<{ runId: string; chargeMicros: number }>>>;
   /** 0243: the expected figure a run was asked with, written once on the decision's transaction; absent: nothing is stored. */
   recordExpectedFigure?(client: PoolClient, input: Readonly<{ runId: string; figure: ExpectedFigure; share: StoredExpectedShare | null }>): Promise<void>;
-  /** 0243: a waiting run's stored high member, read on its start's transaction; absent, or null: the run has none. */
-  readExpectedHighMicros?(client: PoolClient, runId: string): Promise<number | null>;
+  /** 0243: a waiting run's stored high member, read on its start's transaction or the room's pool; absent, or null: the run has none. */
+  readExpectedHighMicros?(client: Pick<PoolClient, "query">, runId: string): Promise<number | null>;
 }
 
 /** The shares an expected figure was shown as, as 0243 stores them: the month's three, and the day's where the plan has one. */
@@ -1083,8 +1088,11 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
   async #computeExpectedStart(runId: string, now: Date): Promise<ExpectedStart | null> {
     const run = await this.#options.line.readWaiting(runId);
     if (run === null) return null;
-    // Side-by-side spec §13 (S10): at the version the run was stamped with.
-    const estimateMicros = await (await this.#estimatorFor(run.registerVersion)).estimateMicros(settingsClassOfWaitingRun(run));
+    // 0243: the high member the run was asked with, the room its start will hold; side-by-side spec §13 (S10): else the estimate at the
+    // version the run was stamped with.
+    const stored = await this.#options.spend.readExpectedHighMicros?.(this.#options.lockPool, run.runId) ?? null;
+    const estimateMicros = stored !== null ? stored
+      : await (await this.#estimatorFor(run.registerVersion)).estimateMicros(settingsClassOfWaitingRun(run));
     const { rooms } = await this.#measure(accessOfWaitingRun(run), estimateMicros, now, run.runId);
     const until = waitingUntil({ rooms, nextTickAt: nextWholeMinute(now) });
     return Object.freeze({ waitsUntil: until.waitsUntil, scope: until.worstScope, ...waitsForOf(until) });

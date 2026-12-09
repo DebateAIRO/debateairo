@@ -14,7 +14,7 @@ import {
 } from "../../apps/api/src/ask-room.js";
 import type { WaitingRun } from "@debateai/db";
 import { expectedChoicesOfAsk } from "../../apps/api/src/index.js";
-import { expectedPlanOf } from "../../apps/api/src/expected-room.js";
+import { expectedPlanOf, expectedRoomEstimatorOf } from "../../apps/api/src/expected-room.js";
 
 const NOW = new Date("2026-12-09T12:00:00.000Z");
 const OWNER = "7e1f6c1a-3b9d-4d5e-8f00-000000000243";
@@ -103,7 +103,7 @@ describe("the room read on the expected figure", () => {
     expect(answer.startShareByPaths).toEqual([4, 9, 13, 18, 22]);
     // The question's own share of today, in steps of 5: its high member, 132 000, with nothing added on top.
     expect(answer.startSharePercent).toBe(15);
-    expect(asked[0]).toEqual({ settingsClass: PLUS_CLASS, paths: 3, web: "QUICK", origin: "START", pathsSource: "MENU" });
+    expect(asked[0]).toEqual({ settingsClass: PLUS_CLASS, paths: 3, web: "QUICK", origin: "START", pathsSource: "MENU", digLevel: 1 });
   });
 
   it("'should fit / may pause' and CLOSE read the high member, not today's figure", async () => {
@@ -160,7 +160,7 @@ describe("the read and the ask agree", () => {
     const view = { engineVersionPolicy: engineVersionPolicyStartValues() };
     const choices = expectedChoicesOfAsk(view, { depth_params: { depth: 1 } }, "plus", { shape: { paths: 3, pathsSource: "MENU" } }, false);
     // This site has no search gate here, so neither the ask nor the read reads the web.
-    expect(choices).toEqual({ origin: "START", web: null, pathsSource: "MENU" });
+    expect(choices).toEqual({ origin: "START", web: null, pathsSource: "MENU", digLevel: 1 });
     const read: RoomQuestion = { ...READ, start: { maxPaths: 5, web: null } };
     const ask: RoomQuestion = { access: ACCESS, settingsClass: PLUS_CLASS, expected: choices };
     expect(expectedQuestionOf(ask, ownPathsOf(ask)!)).toEqual(expectedQuestionOf(read, ownPathsOf(read)!));
@@ -180,10 +180,67 @@ describe("the read and the ask agree", () => {
   it("a dig's ask and a dig's read agree too", () => {
     const view = { engineVersionPolicy: engineVersionPolicyStartValues() };
     const choices = expectedChoicesOfAsk(view, { depth_params: { depth: 1 }, parent: { parent_run_id: DIG_PARENT, mode: "quick", places: [] } } as never,
-      "plus", { shape: { paths: 2, pathsSource: "DIG_PICKS" } }, true);
+      "plus", { shape: { paths: 2, pathsSource: "DIG_PICKS" } }, true, 3);
     const ask: RoomQuestion = { access: ACCESS, settingsClass: { ...PLUS_CLASS, shape: { ...SHAPE, paths: 2 } }, expected: choices };
-    const read: RoomQuestion = { ...DIG_READ, dig: { ...DIG_READ.dig!, paths: { maxPaths: 3, web: null } } };
+    const read: RoomQuestion = { ...DIG_READ, dig: { ...DIG_READ.dig!, level: 3, paths: { maxPaths: 3, web: null } } };
     expect(expectedQuestionOf(ask, ownPathsOf(ask)!)).toEqual(expectedQuestionOf(read, ownPathsOf(read)!));
+    expect(expectedQuestionOf(read, 2)).toMatchObject({ pathsSource: "DIG_PICKS", digLevel: 3, origin: "DIG" });
+  });
+
+  it("a dig with no pick: the read plans it as the ask runs it, one path of its own list, and both ask the same figure", async () => {
+    const view = { engineVersionPolicy: engineVersionPolicyStartValues() };
+    // The ask: no pick, so the run builds its own list of one path (debate-shape-ask.ts askStartShapeOf, DIG_RUN_BUILT).
+    const choices = expectedChoicesOfAsk(view, { depth_params: { depth: 1 }, parent: { parent_run_id: DIG_PARENT, mode: "quick", places: [] } } as never,
+      "plus", { shape: { paths: 1, pathsSource: "RUN_BUILT" } }, true, 2);
+    const ask: RoomQuestion = { access: ACCESS, settingsClass: { ...PLUS_CLASS, shape: { ...SHAPE, paths: 1 } }, expected: choices };
+    const read: RoomQuestion = { ...DIG_READ, dig: { ...DIG_READ.dig!, picks: null, level: 2, paths: { maxPaths: 3, web: null } } };
+    const asked = expectedQuestionOf(ask, ownPathsOf(ask)!);
+    expect(asked).toEqual(expectedQuestionOf(read, ownPathsOf(read)!));
+    expect(asked).toMatchObject({ paths: 1, pathsSource: "RUN_BUILT", origin: "DIG", digLevel: 2 });
+    // FIRST: one plan for both, with its own list's writers, merge and choose and the climb; MEASURED: one kind for both, a dig's.
+    const policy = debateShapePolicyStartValues();
+    const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017"];
+    const planOf = (question: RoomQuestion) => expectedPlanOf({ question: expectedQuestionOf(question, ownPathsOf(question)!)!, shapePolicy: policy,
+      enginePolicy: null, panelModels: panel });
+    expect(planOf(ask)).toEqual(planOf(read));
+    expect(planOf(ask)?.some((call) => call.kind === "MAP:merge")).toBe(true);
+    expect(planOf(ask)?.find((call) => call.kind === "PATH_CLIMB:WRITER")?.calls).toBe(1);
+    const kinds: unknown[] = [];
+    const estimator = expectedRoomEstimatorOf({ estimator: { expectedCost: async ({ kind }) => { kinds.push(kind); return figureFor({ ...asked!, paths: 1 }); } },
+      shapePolicy: policy, enginePolicy: null, previewConfig: undefined });
+    await estimator.expected(expectedQuestionOf(ask, 1)!);
+    await estimator.expected(expectedQuestionOf(read, 1)!);
+    expect(kinds[0]).toEqual(kinds[1]);
+    expect(kinds[0]).toMatchObject({ origin: "DIG", paths: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" });
+  });
+
+  it("a waiting run's expected start is measured with its stored high member, as its start will hold it", async () => {
+    const run = Object.freeze({ runId: "11111111-1111-4111-8111-111111111246", waitingSince: NOW, releaseKey: "legacy", ownerRef: OWNER,
+      legacyAskerId: null, planTier: "premium", compositionBudgetTier: "low", depth: 1, makerCount: 4, waitsFor: "SITE", personRecheckAt: null,
+      reasonAt: NOW }) as WaitingRun;
+    const readHigh: string[] = [];
+    let estimated = 0;
+    const room = new AskRoom({
+      lockPool: lockPool(),
+      spend: {
+        readDaySpentMicros: async () => 0, readSiteCountedHoldsMicros: async () => 0, readOwnerSpentMicros: async () => 8_900_000,
+        readOwnerCountedHoldsMicros: async () => 0, openHold: async () => undefined,
+        readExpectedHighMicros: async (_client, runId) => { readHigh.push(runId); return 50_000; }
+      },
+      line: {
+        siteLineBlocking: async () => false, wakeCandidates: async () => [], waitingForOwner: async () => [],
+        waitingForLegacyAsker: async () => [], readWaiting: async () => run, isWaiting: async () => true,
+        enterWait: async () => undefined, recordReason: async () => undefined, markStarted: async () => undefined
+      },
+      // The stored figure is the one measured: today's estimator is not asked.
+      estimator: { estimateMicros: async () => { estimated += 1; return 200_000; } },
+      personAllowance: { read: async () => [PAID_MONTH] },
+      entitlements: null,
+      dailyCeilingMicros: 1_000_000_000, closeBasisPoints: 9_500, waitingLinePerPerson: 1, clock: () => NOW
+    });
+    expect(await room.expectedStart(run.runId)).not.toBeNull();
+    expect(readHigh).toEqual([run.runId]);
+    expect(estimated).toBe(0);
   });
 
   it("what is stored is what the decision returned: the figure and the shares as shown; nothing without a store", async () => {

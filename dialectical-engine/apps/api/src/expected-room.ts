@@ -32,8 +32,9 @@ export function expectedRoomEstimatorOf(input: Readonly<{
       if (plan === null) return null;
       const settings = question.settingsClass;
       return input.estimator.expectedCost({
-        kind: Object.freeze({ planTier: settings.planTier, panel: settings.shape.plan, depth: settings.depth, web: question.web !== null,
-          origin: question.origin, paths: question.paths }),
+        kind: Object.freeze({ planTier: settings.planTier, panel: settings.shape.plan, depth: settings.depth,
+          depthMode: settings.shape.depthMode, scrutiny: settings.shape.scrutiny, answerLength: settings.shape.answerLength,
+          web: question.web !== null, origin: question.origin, paths: question.paths }),
         plan
       });
     }
@@ -80,9 +81,9 @@ export function expectedPlanOf(input: Readonly<{
   return plannedCallsOfPathDebate({
     shape, depth: settings.depth, panelModels: input.panelModels,
     comparingJudges: engine?.sites.comparingJudges ?? 0,
-    // A paid path debate looks up at least one point a path (Task 54e); Free keeps the row's cap.
+    // A paid path debate looks up at least one point a path; Free keeps the row's cap.
     investigations: engine === null ? 0 : settings.shape.plan === "free" ? engine.sites.investigations
       : pathRunInvestigations(engine.sites.investigations, question.paths),
-    web, origin: question.origin
+    web, origin: question.origin, digLevel: question.digLevel
   });
 }

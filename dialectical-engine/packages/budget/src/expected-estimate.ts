@@ -1,12 +1,13 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { crossAccount } from "@debateai/db";
+import { AnswerLengthSchema, DepthModeSchema, ScrutinySchema, type AnswerLength, type DepthMode, type Scrutiny } from "@debateai/contract";
 import {
   DEBATE_SHAPE_PLAN_KEYS, debateShapeSiteCountsV2, type CostEstimateStartPolicy, type DebateShapePlanKey, type DebateShapeV2Input,
   type WebSites
 } from "@debateai/register";
 import { costStepCode } from "./cost-readout.js";
 import { BUDGET_WALL_STOP_KINDS, BUDGET_WALL_STOP_REASONS } from "./estimate.js";
-import { TYPICAL_RUN_SPEND_SOURCES, typicalStartPerPathMicros } from "./typical-estimate.js";
+import { typicalStartPerPathMicros } from "./typical-estimate.js";
 import { isWebSearchProviderRef } from "./web-charge.js";
 
 /**
@@ -15,10 +16,13 @@ import { isWebSearchProviderRef } from "./web-charge.js";
  * figure, a low one and a high one ("rarely more than"), and its basis.
  *
  * - MEASURED: five or more finished runs of the same KIND exist. A kind is what drives the cost: the plan tier, the plan's panel
- *   (the shape plan its receipt names), the depth, whether it reads the web, a first debate or a dig, and the exact number of
+ *   (the shape plan its receipt names), the depth, the depth mode, the scrutiny and the answer length the person chose, whether it
+ *   reads the web, a first debate or a dig (told by what the run is, never by where its paths came from), and the exact number of
  *   paths. A run is never divided by its paths: the parts that do not grow with paths (the main answer, the story, a dig's
- *   updates) would be scaled away. Typical is the median of what those runs were charged, low and high the 10th and 90th
- *   percentiles (nearest rank), widened to at least the spread measured on the live site.
+ *   updates) would be scaled away. What a run was charged is its own work as its person is charged for it (0243's
+ *   ledger.run_own_work_micros: its debate, its story and what follows a dig on it, less what the site took over), the scope the run
+ *   read compares with. Typical is the median, low and high the 10th and 90th percentiles (nearest rank), widened to at least the
+ *   spread measured on the live site.
  * - FIRST: fewer than five. The figure is built from the debate's own planned AI calls (`plannedCallsOfPathDebate`: every
  *   planned call site once, each loop at its first round) times what one answered call of that kind on that AI really cost
  *   lately on this site (`CallCostTable`: the median, and the 10th and 90th percentiles for low and high), web reading
@@ -33,13 +37,20 @@ export type ExpectedRunKind = Readonly<{
   /** The plan's panel: the shape plan its receipt names. */
   panel: DebateShapePlanKey;
   depth: number;
+  /** The three settings the person chooses that change the calls or their size: how deep the rounds go, how hard points are tested, how long the answer is. */
+  depthMode: DepthMode;
+  scrutiny: Scrutiny;
+  answerLength: AnswerLength;
   /** The run reads the web. */
   web: boolean;
-  /** A debate's start, or a dig. */
+  /** A debate's start, or a dig (told by what the run is, never by where its paths came from). */
   origin: "START" | "DIG";
   /** The paths it argues, 1 to 8. */
   paths: number;
 }>;
+
+/** A kind without its number of paths: the runs of every width of it are read together. */
+export type ExpectedKindFamily = Omit<ExpectedRunKind, "paths">;
 
 export type ExpectedBasis = "MEASURED" | "FIRST";
 
@@ -67,8 +78,12 @@ export interface CallCostTable {
 }
 
 export interface ExpectedRunSampleSource {
-  /** What each recent finished run of `kind` was charged, newest first, at most `limit`, at most `maxPerOwner` of one owner. */
-  readExpectedRunSamples(input: Readonly<{ kind: ExpectedRunKind; since: Date; limit: number; maxPerOwner: number }>): Promise<readonly number[]>;
+  /**
+   * What each recent finished run of `family` was charged for its own work, by its number of paths (1 to 8), newest first, at most
+   * `perPaths` of one width and `perOwner` of one owner and width.
+   */
+  readExpectedRunSamples(input: Readonly<{ family: ExpectedKindFamily; since: Date; perPaths: number; perOwner: number }>):
+    Promise<ReadonlyMap<number, readonly number[]>>;
 }
 
 export interface CallChargeSource {
@@ -95,9 +110,15 @@ const CALL_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1_000;
 const CALL_ROWS_MAX = 20_000;
 /** The answered calls of one kind on one AI (or of one kind, or of any kind) needed before their median is used. */
 const MIN_CALLS = 3;
-/** How long one process keeps a kind's sample, and the call table. */
+/**
+ * How long one process keeps a family's sample and the call table fresh. Past that the last good one is still answered at once while
+ * one read refreshes it behind; only a process that has none yet waits, at most the read's own statement time.
+ */
 const SAMPLE_CACHE_MS = 60_000;
 const CALL_CACHE_MS = 5 * 60_000;
+/** The most one read may take in the database before it is stopped; the estimator then keeps its last good figure. */
+const SAMPLE_READ_TIMEOUT_MS = 1_500;
+const CALL_READ_TIMEOUT_MS = 3_000;
 /**
  * The narrowest band, in hundredths of the typical figure. A measured figure: low at most 80, high at least 125 (what measured
  * figures were really off by on the live site). A first figure: low at most 75, high at least 180 (the spread of the first figures
@@ -121,12 +142,20 @@ function wholeAtLeast(value: unknown, least: number): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= least;
 }
 
-/** A kind's key; a kind that is not well formed is refused. */
+/** A family's key; a family that is not well formed is refused. */
+export function expectedFamilyKey(family: ExpectedKindFamily): string {
+  if ((family?.planTier !== "free" && family?.planTier !== "premium") || !(DEBATE_SHAPE_PLAN_KEYS as readonly string[]).includes(family.panel)
+    || !wholeAtLeast(family.depth, 1) || !DepthModeSchema.safeParse(family.depthMode).success || !ScrutinySchema.safeParse(family.scrutiny).success
+    || !AnswerLengthSchema.safeParse(family.answerLength).success || typeof family.web !== "boolean"
+    || (family.origin !== "START" && family.origin !== "DIG")) invalid();
+  return `${family.planTier}|${family.panel}|${family.depth}|${family.depthMode}|${family.scrutiny}|${family.answerLength}`
+    + `|${family.web ? "web" : "noweb"}|${family.origin}`;
+}
+
+/** A kind's key: its family's and its paths; a kind that is not well formed is refused. */
 export function expectedKindKey(kind: ExpectedRunKind): string {
-  if ((kind?.planTier !== "free" && kind?.planTier !== "premium") || !(DEBATE_SHAPE_PLAN_KEYS as readonly string[]).includes(kind.panel)
-    || !wholeAtLeast(kind.depth, 1) || typeof kind.web !== "boolean" || (kind.origin !== "START" && kind.origin !== "DIG")
-    || !wholeAtLeast(kind.paths, 1) || kind.paths > PATHS_MOST) invalid();
-  return `${kind.planTier}|${kind.panel}|${kind.depth}|${kind.web ? "web" : "noweb"}|${kind.origin}|${kind.paths}`;
+  if (!wholeAtLeast(kind?.paths, 1) || kind.paths > PATHS_MOST) invalid();
+  return `${expectedFamilyKey(kind)}|${kind.paths}`;
 }
 
 /**
@@ -257,7 +286,7 @@ function planFigureOf(plan: readonly PlannedCall[], table: CallCostTable): Reado
 
 /** What the planner needs to know about one path debate or dig. */
 export type PlannedDebate = Readonly<{
-  /** The sizes admission resolves for it (`resolveDebateShapeV2`). */
+  /** The sizes admission resolves for it (`resolveDebateShapeV2`): its paths, where they come from, its list writers and gap rounds. */
   shape: DebateShapeV2Input;
   depth: number;
   /** The AIs of the plan's panel the arguing and grading calls are spread over. */
@@ -268,20 +297,27 @@ export type PlannedDebate = Readonly<{
   /** The web part its receipt would carry (null: it does not read the web). */
   web: WebSites | null;
   origin: "START" | "DIG";
+  /** A dig's level (1 for a dig of the first debate): the paths above it its climb rewrites. 1 for a start. */
+  digLevel: number;
 }>;
 
 /**
- * THE DEBATE'S PLANNED CALLS at their typical count (the call sites the gates' estimate enumerates, each once, never its worst
- * case): every path's position, its points (and the deeper rounds and the scrutiny exchanges), the panel's graders and one review
- * on every point, the gap rounds, engine 2's comparing judges and look-ups, each path's answer so far once (a writer and a checker), and then
- * a first debate's main answer and story (a writer and a checker each), or a dig's own rewrite and the main answer's update (a
- * writer and a checker each). With a web part: its planner, every planned search, reader 1's batches, the pick and readers 2 and
- * 3. A loop's further rounds, a repair, a backup, a retry and a deeper dig's climb (a rewrite of each level above it that changed,
- * which the ask cannot know before it starts) are left to the high figure, and to the measured runs once there are five.
+ * THE DEBATE'S PLANNED CALLS at their typical count (the call sites the gates' estimate enumerates, each once, never its worst case),
+ * by family (`EXPECTED_PLAN_FAMILIES` names every family the runner makes and why FIRST counts it or leaves it out):
+ * - every path's position, its points (with the deeper rounds and the scrutiny exchanges), the panel's graders and one review on every
+ *   point; a run that builds its own list (RUN_BUILT, a dig with no pick among them) its list writers, their merge and its choose; the
+ *   gap rounds; engine 2's comparing judges and look-ups; each path's answer so far once (a writer and a checker);
+ * - a first debate's main answer and its story (a writer and a checker each) and the story's charts;
+ * - a dig's own rewrite (a writer and a checker) and, on a paid plan, the suggestions of what to dig next on each of its paths and on
+ *   the path it rewrote; its climb (a writer and a checker for each of the `digLevel - 1` paths above it); and the main answer's update
+ *   (a writer and a checker);
+ * - with a web part: its planner, every planned search, reader 1's batches, on a dig's Quick look the choice of pages each path reads
+ *   whole, the pick and readers 2 and 3.
+ * A loop's later rounds, a repair, a backup and a retry are left to the high figure, and to the measured runs once there are five.
  */
 export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly PlannedCall[] {
   if (!wholeAtLeast(debate.depth, 1) || !wholeAtLeast(debate.comparingJudges, 0) || !wholeAtLeast(debate.investigations, 0)
-    || (debate.origin !== "START" && debate.origin !== "DIG")
+    || (debate.origin !== "START" && debate.origin !== "DIG") || !wholeAtLeast(debate.digLevel, 1)
     || !Array.isArray(debate.panelModels) || debate.panelModels.length === 0) invalid();
   const counts = debateShapeSiteCountsV2(debate.shape, debate.depth);
   const panel = debate.panelModels;
@@ -289,23 +325,33 @@ export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly Planne
   const add = (kind: string, calls: number, models: readonly string[] = []): void => {
     if (calls > 0) plan.push(Object.freeze({ kind, calls, models: Object.freeze([...models]) }));
   };
+  const paths = debate.shape.paths;
   add("JUDGE:root", counts.positionNodes, panel);
   add("JUDGE:points", counts.nodes - counts.positionNodes, panel);
   add("PANEL", counts.nodes * debate.shape.graders, panel);
   add("JUDGE:review", counts.nodes, panel);
-  add("MAP:gap-paths", counts.mapSites, panel);
+  // The map's sites: a run's own list (its writers, their merge, its choose), then the gap rounds (debateShapeSiteCountsV2's mapSites).
+  const ownList = debate.shape.pathsSource === "RUN_BUILT";
+  add("MAP:list", ownList ? debate.shape.runListWriters : 0, panel);
+  add("MAP:merge", ownList ? 1 : 0, panel);
+  add("MAP:choose", ownList ? 1 : 0, panel);
+  add("MAP:gap-paths", debate.shape.gapRounds, panel);
   add("VERDICT:judge", debate.comparingJudges, panel);
   add("VERDICT:investigate", debate.investigations, panel);
-  add("PATH_OUTCOME:WRITER", debate.shape.paths);
-  add("PATH_OUTCOME:CHECKER", debate.shape.paths);
+  add("PATH_OUTCOME:WRITER", paths);
+  add("PATH_OUTCOME:CHECKER", paths);
   if (debate.origin === "START") {
     add("COMPOSER:SYNTHESIZER", 1);
     add("POST_COMPOSE_R9:EVALUATOR", 1);
     add("STORY:STORYTELLER", 1);
     add("STORY:CHECKER", 1);
+    add("STORY:CHARTS", 1);
   } else {
     add("PATH_REWRITE:WRITER", 1);
     add("PATH_REWRITE:CHECKER", 1);
+    add("PATH_REWRITE:SUGGEST", debate.shape.plan === "free" ? 0 : paths + 1);
+    add("PATH_CLIMB:WRITER", debate.digLevel - 1);
+    add("PATH_CLIMB:CHECKER", debate.digLevel - 1);
     add("ANSWER_UPDATE:ANSWER", 1);
     add("ANSWER_UPDATE:ANSWER_CHECK", 1);
   }
@@ -314,15 +360,131 @@ export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly Planne
     add("WEB:plan", web.plannerCalls);
     add("WEB_SEARCH", web.searches);
     add("WEB:read1", web.readerOneBatchesPerPack * web.packs);
+    add("WEB:prepick", debate.origin === "DIG" && web.depth === "QUICK" ? web.packs : 0);
     add("WEB:pick", web.pickCalls);
     add("WEB:read-top", web.topReaderCalls);
   }
   return Object.freeze(plan);
 }
 
+/** How FIRST treats one family of call: counted under a kind of its plan, or left out, with why. */
+export type ExpectedPlanTreatment = Readonly<{ counted: string }> | Readonly<{ leftOut: string }>;
+
+const LATER_ROUND = "a loop's later round or a second try, sent only after the first was refused: left to the high figure";
+const NOT_THE_RUNS = "charged before the run exists or outside it, never the run's own work";
+const NO_CALL = "a charge with no call on record: there is no kind of call to price it by";
+
 /**
- * The expected figure from recent real charges. Each kind's sample is read once per SAMPLE_CACHE_MS and the call table once per
- * CALL_CACHE_MS, per process.
+ * EVERY FAMILY OF CALL the runner makes (packages/budget cost-readout.ts `COST_STEP_WORDS`, and the call sites in the runner's and the
+ * map's sources) and how the first figure treats it. tests/architecture/expected-plan-families.test.ts fails when the runner names a
+ * family this list does not, so a new kind of call is never silently left out of the first figure.
+ */
+export const EXPECTED_PLAN_FAMILIES: Readonly<Record<string, ExpectedPlanTreatment>> = Object.freeze({
+  "JUDGE": { counted: "JUDGE:root" },
+  "JUDGE:root": { counted: "JUDGE:root" },
+  "JUDGE:defender": { counted: "JUDGE:points" },
+  "JUDGE:critic": { counted: "JUDGE:points" },
+  "JUDGE:cross-root": { leftOut: "positions answering each other belong to a debate before paths; a path debate has no cross replies" },
+  "PANEL": { counted: "PANEL" },
+  "JUDGE:review": { counted: "JUDGE:review" },
+  "VERDICT:judge": { counted: "VERDICT:judge" },
+  "VERDICT:investigate": { counted: "VERDICT:investigate" },
+  "STOPPING:round": { leftOut: "a step of the propagation the ledger records, not an AI call: never charged" },
+  "MAP:list": { counted: "MAP:list" },
+  "MAP:merge": { counted: "MAP:merge" },
+  "MAP:choose": { counted: "MAP:choose" },
+  "MAP:gap": { leftOut: "the gap round of a debate before paths; a path debate's is MAP:gap-paths" },
+  "MAP:gap-paths": { counted: "MAP:gap-paths" },
+  "MAP:angles": { leftOut: "the angles of a debate before paths; a path debate's paths come from its menu or from its own list writers" },
+  "MAP:check": { leftOut: "engine 2's answer check, a call only when the map opens a debate before paths; none on a path debate" },
+  "WEB:plan": { counted: "WEB:plan" },
+  "WEB:read1": { counted: "WEB:read1" },
+  "WEB:pick": { counted: "WEB:pick" },
+  "WEB:prepick": { counted: "WEB:prepick" },
+  "WEB:read-top": { counted: "WEB:read-top" },
+  "WEB_RESEARCHED:read1": { leftOut: "a page the person adds later: not part of the debate as it is asked" },
+  "WEB_RESEARCHED:read-top": { leftOut: "a page the person adds later: not part of the debate as it is asked" },
+  "WEB_SEARCH": { counted: "WEB_SEARCH" },
+  "PATH_OUTCOME:WRITER": { counted: "PATH_OUTCOME:WRITER" },
+  "PATH_OUTCOME:CHECKER": { counted: "PATH_OUTCOME:CHECKER" },
+  "COMPOSER:SYNTHESIZER": { counted: "COMPOSER:SYNTHESIZER" },
+  "POST_COMPOSE_R9:EVALUATOR": { counted: "POST_COMPOSE_R9:EVALUATOR" },
+  "REPAIR:STRUCTURE": { leftOut: "a broken reply put back into its form, only after a broken reply: left to the high figure" },
+  "RUN": { leftOut: NO_CALL },
+  "RUN_UNANSWERED": { leftOut: "a call sent and never answered: no person is charged for it" },
+  "STORY": { leftOut: NO_CALL },
+  "STORY:STORYTELLER": { counted: "STORY:STORYTELLER" },
+  "STORY:CHECKER": { counted: "STORY:CHECKER" },
+  "STORY:CHARTS": { counted: "STORY:CHARTS" },
+  "STORY_UNANSWERED": { leftOut: "a call sent and never answered: no person is charged for it" },
+  "PATH_REWRITE": { leftOut: NO_CALL },
+  "PATH_REWRITE:WRITER": { counted: "PATH_REWRITE:WRITER" },
+  "PATH_REWRITE:CHECKER": { counted: "PATH_REWRITE:CHECKER" },
+  "PATH_REWRITE:SUGGEST": { counted: "PATH_REWRITE:SUGGEST" },
+  "PATH_CLIMB": { leftOut: NO_CALL },
+  "PATH_CLIMB:WRITER": { counted: "PATH_CLIMB:WRITER" },
+  "PATH_CLIMB:CHECKER": { counted: "PATH_CLIMB:CHECKER" },
+  "ANSWER_UPDATE": { leftOut: NO_CALL },
+  "ANSWER_UPDATE:ANSWER": { counted: "ANSWER_UPDATE:ANSWER" },
+  "ANSWER_UPDATE:ANSWER_ASKED": { leftOut: "the update's writer asking to see paths it was not given: a second writer call only then, left to the high figure" },
+  "ANSWER_UPDATE:ANSWER_CHECK": { counted: "ANSWER_UPDATE:ANSWER_CHECK" },
+  "INVESTIGATION_REPORT": { leftOut: "the final report, a step of its own after the debate: never the debate's own work" },
+  "INVESTIGATION_REPORT:ANSWER": { leftOut: "the final report, a step of its own after the debate: never the debate's own work" },
+  "INVESTIGATION_REPORT:ANSWER_ASKED": { leftOut: "the final report, a step of its own after the debate: never the debate's own work" },
+  "INVESTIGATION_REPORT:ANSWER_CHECK": { leftOut: "the final report, a step of its own after the debate: never the debate's own work" },
+  "INVESTIGATION_REPORT:STORY": { leftOut: "the final report, a step of its own after the debate: never the debate's own work" },
+  "INVESTIGATION_REPORT:STORY_CHECK": { leftOut: "the final report, a step of its own after the debate: never the debate's own work" },
+  "CONTRIBUTION_CHECK": { leftOut: NO_CALL },
+  "CONTRIBUTION_CHECK:CHECKER": { leftOut: "the check of a dig on someone else's public debate, which the ask does not plan: one call, left to the high figure" },
+  "PUBLIC_REPORT": { leftOut: "a report asked on a public debate: its own step, charged under its own source" },
+  "PUBLIC_REPORT:ANSWER": { leftOut: "a report asked on a public debate: its own step, charged under its own source" },
+  "PUBLIC_REPORT:ANSWER_ASKED": { leftOut: "a report asked on a public debate: its own step, charged under its own source" },
+  "PUBLIC_REPORT:ANSWER_CHECK": { leftOut: "a report asked on a public debate: its own step, charged under its own source" },
+  "PUBLIC_REPORT:STORY": { leftOut: "a report asked on a public debate: its own step, charged under its own source" },
+  "PUBLIC_REPORT:STORY_CHECK": { leftOut: "a report asked on a public debate: its own step, charged under its own source" },
+  "SYNTHESIS_CHECK": { leftOut: "the safety check of an answer: the site's, never charged to the person" },
+  "LANGUAGE_CHECK": { leftOut: NOT_THE_RUNS },
+  "QUESTION_CHECK": { leftOut: NOT_THE_RUNS },
+  "ASK_CLARIFY": { leftOut: NOT_THE_RUNS },
+  "PRE_START": { leftOut: NOT_THE_RUNS },
+  "SUPPORT": { leftOut: NOT_THE_RUNS }
+});
+
+/**
+ * EVERY KIND OF CALL the gates' estimate enumerates (apps/api/src/preview-budget-estimate.ts `PreviewCallType`, and its web part's
+ * roles, `webCallTokens`) and the families the first figure counts it under, or why it leaves it out. The same architecture test fails
+ * when the gates name a kind this list does not.
+ */
+export const EXPECTED_GATE_CALLS: Readonly<Record<string, Readonly<{ counted: readonly string[] }> | Readonly<{ leftOut: string }>>> = Object.freeze({
+  DEBATE: { counted: ["JUDGE:root", "JUDGE:points", "PANEL", "JUDGE:review", "MAP:list", "MAP:choose", "MAP:gap-paths", "VERDICT:judge",
+    "VERDICT:investigate"] },
+  ANSWER_WRITER: { counted: ["COMPOSER:SYNTHESIZER"] },
+  ANSWER_CHECKER: { counted: ["POST_COMPOSE_R9:EVALUATOR"] },
+  MAP_MERGE: { counted: ["MAP:merge"] },
+  MAP_CHOOSE: { counted: ["MAP:choose"] },
+  STORYTELLER: { counted: ["STORY:STORYTELLER"] },
+  STORYTELLER_RETRY: { leftOut: LATER_ROUND },
+  STORY_CHECKER: { counted: ["STORY:CHECKER"] },
+  STORY_CHECKER_RETRY: { leftOut: LATER_ROUND },
+  STRUCTURE_REPAIR: { leftOut: "a broken reply put back into its form, only after a broken reply: left to the high figure" },
+  PATH_OUTCOME_WRITER: { counted: ["PATH_OUTCOME:WRITER"] },
+  PATH_OUTCOME_CHECKER: { counted: ["PATH_OUTCOME:CHECKER"] },
+  PROBE: { leftOut: "a health check of an AI: never charged to a person's month" },
+  UNBILLED_RETRY: { leftOut: "a call the gate proved unbilled, sent again: it costs nothing" },
+  readerOne: { counted: ["WEB:read1"] },
+  pick: { counted: ["WEB:pick"] },
+  topReaders: { counted: ["WEB:read-top"] },
+  planner: { counted: ["WEB:plan"] },
+  pack: { leftOut: "not a call: a pack is read inside the arguing calls, whose real charges already hold it" }
+});
+
+/** One kept read: its value, when it was read, and the read under way (only one at a time). */
+type Kept<T> = { at: number; value: T | null; pending: Promise<T> | null };
+
+/**
+ * The expected figure from recent real charges. Per process, a family's sample (every width of a kind, one read) is fresh for
+ * SAMPLE_CACHE_MS and the call table for CALL_CACHE_MS; past that the last good one is answered at once while one read refreshes it
+ * behind, and a read that fails keeps it. Only a process with none yet waits, at most the read's own statement time.
  */
 export class RecentChargesExpectedEstimator implements ExpectedCostEstimator {
   readonly #samples: ExpectedRunSampleSource;
@@ -330,8 +492,8 @@ export class RecentChargesExpectedEstimator implements ExpectedCostEstimator {
   readonly #maximumMicros: number;
   readonly #start: CostEstimateStartPolicy | null;
   readonly #clock: () => Date;
-  readonly #sampleCache = new Map<string, Readonly<{ at: number; samples: readonly number[] }>>();
-  #table: Readonly<{ at: number; table: Promise<CallCostTable> }> | null = null;
+  readonly #families = new Map<string, Kept<ReadonlyMap<number, readonly number[]>>>();
+  readonly #table: Kept<CallCostTable> = { at: 0, value: null, pending: null };
 
   constructor(options: Readonly<{
     samples: ExpectedRunSampleSource;
@@ -351,133 +513,107 @@ export class RecentChargesExpectedEstimator implements ExpectedCostEstimator {
   }
 
   async expectedCost(ask: ExpectedAsk): Promise<ExpectedFigure> {
-    const key = expectedKindKey(ask.kind);
+    expectedKindKey(ask.kind);
     const now = this.#clock().getTime();
-    const kept = this.#sampleCache.get(key);
-    let samples = kept !== undefined && now - kept.at < SAMPLE_CACHE_MS ? kept.samples : null;
-    if (samples === null) {
-      samples = await this.#samples.readExpectedRunSamples({
-        kind: ask.kind, since: new Date(now - RUN_LOOKBACK_MS), limit: SAMPLE_SIZE, maxPerOwner: MAX_PER_OWNER
-      });
-      this.#sampleCache.set(key, Object.freeze({ at: now, samples }));
+    const { paths, ...family } = ask.kind;
+    const familyKey = expectedFamilyKey(family);
+    let kept = this.#families.get(familyKey);
+    if (kept === undefined) {
+      kept = { at: 0, value: null, pending: null };
+      this.#families.set(familyKey, kept);
     }
-    const fallbackTypicalMicros = Math.max(1, typicalStartPerPathMicros(ask.kind, this.#start) * ask.kind.paths);
+    const byWidth = await this.#fresh(kept, now, SAMPLE_CACHE_MS, () => this.#samples.readExpectedRunSamples({
+      family, since: new Date(now - RUN_LOOKBACK_MS), perPaths: SAMPLE_SIZE, perOwner: MAX_PER_OWNER }));
+    const samples = byWidth.get(paths) ?? [];
+    const fallbackTypicalMicros = Math.max(1, typicalStartPerPathMicros(ask.kind, this.#start) * paths);
     // The table is read only when the kind is short of measured runs.
-    const table = samples.length >= MIN_RUNS ? callCostTableOf([]) : await this.#tableAt(now);
+    const table = samples.length >= MIN_RUNS ? callCostTableOf([])
+      : await this.#fresh(this.#table, now, CALL_CACHE_MS, async () => callCostTableOf(await this.#calls.readCallCharges({
+        since: new Date(now - CALL_LOOKBACK_MS), limit: CALL_ROWS_MAX })));
     return expectedFigureOf({ samples, plan: ask.plan, table, maximumMicros: this.#maximumMicros, fallbackTypicalMicros });
   }
 
-  #tableAt(now: number): Promise<CallCostTable> {
-    const kept = this.#table;
-    if (kept !== null && now - kept.at < CALL_CACHE_MS) return kept.table;
-    const table = this.#calls.readCallCharges({ since: new Date(now - CALL_LOOKBACK_MS), limit: CALL_ROWS_MAX }).then(callCostTableOf);
-    const entry = Object.freeze({ at: now, table });
-    this.#table = entry;
-    // A read that fails is not kept.
-    table.catch(() => { if (this.#table === entry) this.#table = null; });
-    return table;
+  /** A kept read: fresh, or the last good one while one read refreshes it, or (none yet) that read itself. */
+  #fresh<T>(kept: Kept<T>, now: number, keepMs: number, read: () => Promise<T>): Promise<T> {
+    if (kept.value !== null && now - kept.at < keepMs) return Promise.resolve(kept.value);
+    if (kept.pending === null) {
+      const pending = read().then((value) => {
+        kept.value = value;
+        kept.at = now;
+        return value;
+      }).finally(() => {
+        if (kept.pending === pending) kept.pending = null;
+      });
+      kept.pending = pending;
+      // A refresh behind the last good value that fails is not an unhandled failure: the last good value stays.
+      if (kept.value !== null) pending.catch(() => undefined);
+    }
+    return kept.value !== null ? Promise.resolve(kept.value) : kept.pending;
   }
 }
 
-function sampleNumber(text: string, least: number): number {
-  const value = Number(text);
-  if (!wholeAtLeast(value, least)) throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_UNREPRESENTABLE");
-  return value;
+function sampleNumber(value: unknown, least: number): number {
+  const number = typeof value === "string" ? Number(value) : value;
+  if (!wholeAtLeast(number, least)) throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_UNREPRESENTABLE");
+  return number;
 }
 
 /**
- * The kind's sample, read from `core.run`, `core.work_item` and `ledger.model_spend` by `PostgresTypicalRunSampleSource`'s rules
- * (settled, no DAILY or ALLOWANCE wall stop, at most `maxPerOwner` runs of one owner, newest first by its last counted charge), for
- * the kind's plan tier, depth, web part and origin, and also its panel (the shape plan its receipt names) and its exact number of
- * paths. A run whose receipt names no paths is never a sample. Its cost: the sum of its `TYPICAL_RUN_SPEND_SOURCES` charges.
+ * One read on its own connection inside a read-only transaction whose statements stop after `timeoutMs` (`SET LOCAL`, so the bound
+ * never outlives it), as the AI cost reads bound theirs. A connection whose rollback fails is not given back to the pool.
+ */
+async function boundedRead<T>(pool: Pool, timeoutMs: number, read: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  let broken: Error | undefined;
+  try {
+    await client.query("BEGIN READ ONLY");
+    await client.query(`SET LOCAL statement_timeout = '${String(timeoutMs)}ms'`);
+    const value = await read(client);
+    await client.query("COMMIT");
+    return value;
+  } catch (error) {
+    await client.query("ROLLBACK").catch((rollback: unknown) => { broken = rollback instanceof Error ? rollback : new Error("ROLLBACK_FAILED"); });
+    throw error;
+  } finally {
+    client.release(broken);
+  }
+}
+
+/**
+ * A family's sample through 0243's `ledger.read_expected_samples` (its rules are there: settled, no wall stop, a dig told by what the
+ * run is, the person's own-work charge of each run, at most `perOwner` runs of one owner and `perPaths` of one width), every width in
+ * one read, bounded by SAMPLE_READ_TIMEOUT_MS.
  */
 export class PostgresExpectedRunSampleSource implements ExpectedRunSampleSource {
   constructor(private readonly pool: Pool) {}
 
-  async readExpectedRunSamples(input: Readonly<{ kind: ExpectedRunKind; since: Date; limit: number; maxPerOwner: number }>): Promise<readonly number[]> {
+  async readExpectedRunSamples(input: Readonly<{ family: ExpectedKindFamily; since: Date; perPaths: number; perOwner: number }>):
+    Promise<ReadonlyMap<number, readonly number[]>> {
     // Row-level security S01 (X20): the recent runs of every account, read on the pool's cross-account target.
     return crossAccount("X20", async () => {
-      expectedKindKey(input.kind);
-      if (!wholeAtLeast(input.limit, 1) || input.limit > 1_000) throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_SIZE_INVALID");
-      if (!wholeAtLeast(input.maxPerOwner, 1) || input.maxPerOwner > input.limit) throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_SIZE_INVALID");
-      const result = await this.pool.query<{ cost_micros: string }>(
-        `WITH candidate AS (
-           SELECT run.run_id, run.asker_id, sum(spend.charge_micros) AS cost_micros, max(spend.recorded_at) AS last_charged_at
-           FROM core.run AS run
-           JOIN ledger.model_spend AS spend
-             ON spend.run_id = run.run_id AND spend.spend_source = ANY($9::text[])
-           WHERE run.plan_tier = $1
-             AND run.depth_params->>'depth' = $2
-             AND COALESCE(jsonb_typeof(run.envelope_basis->'web') = 'object', false) = $3
-             AND (COALESCE(run.envelope_basis->'shape'->>'paths_source', '') = 'DIG_PICKS') = $4
-             AND COALESCE(run.envelope_basis->'shape'->>'paths', '') = $11
-             AND COALESCE(run.envelope_basis->'shape'->>'plan', '') = $12
-             AND EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id = run.run_id)
-             AND NOT EXISTS (
-               SELECT 1 FROM core.work_item AS work
-               WHERE work.run_id = run.run_id AND work.state IN ('READY','CLAIMED','FAILED')
-             )
-             AND NOT EXISTS (
-               SELECT 1 FROM serve.answer AS answer
-               JOIN serve.condition_mark AS mark
-                 ON mark.answer_id = answer.answer_id AND mark.answer_version = answer.answer_version
-               WHERE answer.run_id = run.run_id AND mark.reason = ANY($7::text[])
-             )
-             AND NOT EXISTS (
-               SELECT 1 FROM serve.serve_disclosure AS disclosure
-               WHERE disclosure.run_id = run.run_id
-                 AND (disclosure.body_stop = ANY($8::text[]) OR disclosure.serve_stop = ANY($8::text[]))
-             )
-           GROUP BY run.run_id
-           HAVING max(spend.recorded_at) >= $5
-         ), ranked AS (
-           SELECT candidate.run_id, candidate.cost_micros, candidate.last_charged_at,
-                  row_number() OVER (
-                    PARTITION BY CASE
-                      WHEN latest.owner_ref IS NOT NULL THEN latest.owner_ref::text
-                      WHEN candidate.asker_id LIKE 'owner:%' THEN substr(candidate.asker_id, 7)
-                      ELSE 'asker:' || candidate.asker_id
-                    END
-                    ORDER BY candidate.last_charged_at DESC, candidate.run_id
-                  ) AS owner_rank
-           FROM candidate
-           LEFT JOIN LATERAL (
-             SELECT event.owner_ref FROM core.run_ownership_event AS event
-             WHERE event.run_id = candidate.run_id
-             ORDER BY event.at_seq DESC
-             LIMIT 1
-           ) AS latest ON true
-         )
-         SELECT ranked.cost_micros::text AS cost_micros
-         FROM ranked
-         WHERE ranked.owner_rank <= $10
-         ORDER BY ranked.last_charged_at DESC, ranked.run_id
-         LIMIT $6`,
-        [
-          input.kind.planTier,
-          String(input.kind.depth),
-          input.kind.web,
-          input.kind.origin === "DIG",
-          input.since,
-          input.limit,
-          [...BUDGET_WALL_STOP_REASONS],
-          [...BUDGET_WALL_STOP_KINDS],
-          [...TYPICAL_RUN_SPEND_SOURCES],
-          input.maxPerOwner,
-          String(input.kind.paths),
-          input.kind.panel
-        ]
-      );
-      return Object.freeze(result.rows.map((row) => sampleNumber(row.cost_micros, 0)));
+      expectedFamilyKey(input.family);
+      if (!wholeAtLeast(input.perPaths, 1) || input.perPaths > 1_000) throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_SIZE_INVALID");
+      if (!wholeAtLeast(input.perOwner, 1) || input.perOwner > input.perPaths) throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_SIZE_INVALID");
+      const { family } = input;
+      const rows = await boundedRead(this.pool, SAMPLE_READ_TIMEOUT_MS, async (client) => (await client.query<{ paths: number; cost_micros: string }>(
+        `SELECT paths, cost_micros::text AS cost_micros FROM ledger.read_expected_samples($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text[], $13::text[])`,
+        [family.planTier, family.panel, family.depth, family.depthMode, family.scrutiny, family.answerLength, family.web, family.origin === "DIG",
+          input.since, input.perPaths, input.perOwner, [...BUDGET_WALL_STOP_REASONS], [...BUDGET_WALL_STOP_KINDS]])).rows);
+      const byWidth = new Map<number, number[]>();
+      for (const row of rows) {
+        const paths = sampleNumber(row.paths, 1);
+        byWidth.set(paths, [...(byWidth.get(paths) ?? []), sampleNumber(row.cost_micros, 0)]);
+      }
+      return new Map([...byWidth].map(([paths, costs]) => [paths, Object.freeze(costs)] as const));
     });
   }
 }
 
 /**
- * The answered calls of the last days, newest first: each call's charges added up once (a call charged in two rows is one call),
- * of the sources a person is charged for (`TYPICAL_RUN_SPEND_SOURCES`), with the call site and the outcome of its newest ledger row.
- * A model call counts only when that row is OK; a web search (no call row) always. `modelOf` names the AI a charge's provider ref
- * stands for (the ref itself when it names none), so the table and the plan speak of the same AIs.
+ * The answered calls of the last days through 0243's `ledger.read_expected_call_charges` (each call once, of the sources a run's own
+ * work is charged under, less what the site took over, with the call site of its newest ledger row), bounded by CALL_READ_TIMEOUT_MS.
+ * A model call needs its call site; a web search is charged with none. `modelOf` names the AI a charge's provider ref stands for (the
+ * ref itself when it names none), so the table and the plan speak of the same AIs.
  */
 export class PostgresCallChargeSource implements CallChargeSource {
   constructor(private readonly pool: Pool, private readonly modelOf: (providerRef: string) => string = (ref) => ref) {}
@@ -486,35 +622,12 @@ export class PostgresCallChargeSource implements CallChargeSource {
     // Row-level security S01 (X20): the recent calls of every account, read on the pool's cross-account target.
     return crossAccount("X20", async () => {
       if (!wholeAtLeast(input.limit, 1) || input.limit > CALL_ROWS_MAX) throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_SIZE_INVALID");
-      // The calls by 0066's day index; their rows by 0210's ledger_entry_run index, one read for all their runs; a uuid inside a call
-      // site key reads as '#', as the cost read-out reads it.
-      const result = await this.pool.query<{ spend_source: string; provider_ref: string; call_site_key: string | null; charge_micros: string }>(
-        `WITH call AS MATERIALIZED (
-           SELECT spend.run_id, spend.attempt_id, min(spend.spend_source) AS spend_source, min(spend.provider_ref) AS provider_ref,
-                  sum(spend.charge_micros) AS charge_micros, max(spend.recorded_at) AS recorded_at
-           FROM ledger.model_spend AS spend
-           WHERE spend.charged_on >= $1::date AND spend.run_id IS NOT NULL AND spend.spend_source = ANY($3::text[])
-           GROUP BY spend.run_id, spend.attempt_id, COALESCE(spend.attempt_id::text, spend.spend_id::text)
-           ORDER BY max(spend.recorded_at) DESC
-           LIMIT $2
-         ), entry AS MATERIALIZED (
-           SELECT DISTINCT ON (row.attempt_id) row.attempt_id, row.call_site_key, row.outcome
-           FROM ledger.ledger_entry AS row
-           WHERE row.run_id IN (SELECT DISTINCT call.run_id FROM call) AND row.action_kind = 'MODEL_CALL' AND row.attempt_id IS NOT NULL
-           ORDER BY row.attempt_id, row.sequence DESC
-         )
-         SELECT call.spend_source, call.provider_ref,
-                regexp_replace(entry.call_site_key, '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '#', 'gi') AS call_site_key,
-                call.charge_micros::text AS charge_micros
-         FROM call
-         LEFT JOIN entry ON entry.attempt_id = call.attempt_id
-         WHERE entry.attempt_id IS NULL OR entry.outcome = 'OK'
-         ORDER BY call.recorded_at DESC`,
-        [input.since.toISOString().slice(0, 10), input.limit, [...TYPICAL_RUN_SPEND_SOURCES]]
-      );
+      const rows = await boundedRead(this.pool, CALL_READ_TIMEOUT_MS, async (client) => (await client.query<{ spend_source: string;
+        provider_ref: string; call_site_key: string | null; charge_micros: string }>(
+        "SELECT spend_source, provider_ref, call_site_key, charge_micros::text AS charge_micros FROM ledger.read_expected_call_charges($1::date, $2)",
+        [input.since.toISOString().slice(0, 10), input.limit])).rows);
       const charges: CallCharge[] = [];
-      for (const row of result.rows) {
-        // A model call needs its call row; a web search is charged with none.
+      for (const row of rows) {
         if (row.call_site_key === null && !isWebSearchProviderRef(row.provider_ref)) continue;
         charges.push(Object.freeze({
           kind: expectedCallKindOf({ spendSource: row.spend_source, callSiteKey: row.call_site_key, providerRef: row.provider_ref }),

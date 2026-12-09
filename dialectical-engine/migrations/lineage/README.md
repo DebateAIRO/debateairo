@@ -3604,7 +3604,7 @@ expected-estimate.ts). Until this step the figure shown was stored nowhere: the 
 after it ended, and nothing compared it with what the debate really took. This step keeps it, once per debate or dig asked after it.
 
 - `0243_run_expected_figure.sql`, `run-expected-figure-forward0243.json`, `packages/db/src/migration-forward0243.ts`
-  (`loadForward0243`, appended last to `STEPS`, `MIGRATION_FORWARD0243_` refusals): one table and seven functions.
+  (`loadForward0243`, appended last to `STEPS`, `MIGRATION_FORWARD0243_` refusals): one table and ten functions.
   - `ledger.run_expected_figure`: one row per run (`core.run`), written once in the transaction that writes the ask's hold or its
     place in line, and never changed (`ledger.reject_run_expected_figure_update()`, `RUN_EXPECTED_FIGURE_WRITTEN_ONCE`): the expected
     figure's typical, low and high members in millionths of a dollar, its basis (`MEASURED` from 5 to 1000 finished runs of its kind,
@@ -3613,13 +3613,23 @@ after it ended, and nothing compared it with what the debate really took. This s
     on it.
   - The ask, on `debateai_rls_all_accounts` (the room's decision login, which writes the hold): `ledger.record_run_expected_figure`
     (`RUN_EXPECTED_FIGURE_INPUT_INVALID` for a run that is not there; the key refuses a second row, the table's checks a figure out of
-    its rules). The waiting line, on the same login: `ledger.read_run_expected_high(uuid)`, the room a waiting run's start holds.
+    its rules). The waiting line, on the same login: `ledger.read_run_expected_high(uuid)`, the room a waiting run's start holds and
+    the start time it is measured with.
+  - The estimator, on the same login: `ledger.run_own_work_micros(uuid)`, what one run's own work was charged to its person (its
+    debate, its story and what follows a dig on it: the six sources of packages/budget `TYPICAL_RUN_SPEND_SOURCES`, less 0123's waiver
+    of the run through 0168's `ledger.spend_waived_until` and 0165's waived calls; never a report, a check before Start or a call never
+    answered); `ledger.read_expected_samples`, one kind's finished runs for every number of paths at once (its plan tier, panel, depth,
+    depth mode, scrutiny, answer length, web part, and whether it is a dig, told by `identity.run_is_dig` and never by where its paths
+    came from), each with its own work; and `ledger.read_expected_call_charges`, the recent answered calls of those sources with their
+    call sites, less what the site took over. The estimator reads them in a read-only transaction with a statement time limit.
   - The person's page, on `debateai_billing_runtime` inside the owner's own request: `ledger.read_own_run_expected(uuid,uuid)`, the
-    month's shares and the basis (`identity.request_owner_matches` and 0131's `identity.page_memory_run_owned`, null otherwise), never
-    an amount.
+    month's shares and the basis, never an amount, only for the person the debate's charges count against, as the shares are read
+    (`identity.request_owner_matches` and 0084's `billing.run_charge_scope`: its owner, a subscription run; a debate handed to someone
+    else, an internal grant's run or anyone else's: null). It reads the charge scope only; it adds no billing object.
   - The Owner, on `debateai_billing_runtime` through `staff.read_expected_comparison`, owned by `debateai_staff_security_owner`,
     behind TEAM_GRANT asked before and after, as 0207's money: `ledger.read_expected_comparison(integer,integer)`, the runs whose
-    figure was written in the last 1 to 90 UTC days, each with what it was expected to take, what its own work was charged, and
+    figure was written in the last 1 to 90 UTC days, each with what it was expected to take, what its own work was charged
+    (`ledger.run_own_work_micros`, the scope the figure predicts), and
     whether it is running, stopped or finished, and one summary line over the finished ones (how many, the median of what each took
     over its typical figure, how many took more than their high figure, how many were `FIRST`).
   - The erasure, on `debateai_erasure_runtime`: `identity.forget_erased_debate_expected_figure(uuid)`, an erased debate's row in the
@@ -3628,8 +3638,8 @@ after it ended, and nothing compared it with what the debate really took. This s
 - A debate asked before this step has no row: every reader answers nothing for it, and its pages read as before. Ids, codes, counts,
   amounts, shares and times only. Its behaviour on real rows: `tests/integration/run-expected-figure-0243.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and seven new functions the release before never reads
-or calls; no earlier table, function, CHECK or grant changes; no billing relation or function, so its manifest names 0130's verifier
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and ten new functions the release before never reads
+or calls; no earlier table, function, CHECK or grant changes; no billing relation or function is added, so its manifest names 0130's verifier
 (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. No statement needs a `-- n1: reviewed <reason>`
 line: its one trigger is on its own new table. It amends no earlier step and has no `replayVerifierSql`: its check is its postcondition
 digest (the functions' owner, definer flag, settings, volatility, body and ACL; the table's owner, ACL, columns, constraints, indexes

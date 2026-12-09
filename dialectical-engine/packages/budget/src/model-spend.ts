@@ -31,6 +31,7 @@ import {
 import type { Pool, PoolClient } from "pg";
 import { crossAccount } from "@debateai/db";
 import type { ExpectedFigure } from "./expected-estimate.js";
+import { TYPICAL_RUN_SPEND_SOURCES } from "./typical-estimate.js";
 import {
   COST_ENVELOPE_CHARGE_UNREPRESENTABLE,
   chargeMicrosForUsage,
@@ -265,6 +266,8 @@ export const OWNER_SPEND_SOURCES = Object.freeze(["RUN", "STORY", "PATH_REWRITE"
   "CONTRIBUTION_CHECK"] as const);
 /** The same list as SQL text (`'RUN','STORY',…`), for the readers' `spend_source IN (…)`. */
 export const OWNER_SPEND_SOURCES_SQL = OWNER_SPEND_SOURCES.map((source) => `'${source}'`).join(",");
+/** A run's own-work sources as SQL text (`TYPICAL_RUN_SPEND_SOURCES`), for `readOwnerRunOwnWork`. */
+const TYPICAL_SOURCES_SQL = TYPICAL_RUN_SPEND_SOURCES.map((source) => `'${source}'`).join(",");
 
 /** V4 start step (0158): which small AI before Start a charge paid for. */
 export const PRE_START_CHARGE_KINDS = Object.freeze(["ANGLES", "LIST", "MERGE", "MERGE_LATE", "COMBINE", "FIT"] as const);
@@ -2039,6 +2042,24 @@ export class PostgresModelSpendStore implements ModelSpendStore {
          AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = spend.run_id
            AND spend.recorded_at < ledger.spend_waived_until(spend.run_id))
          AND NOT EXISTS (SELECT 1 FROM unnest(ledger.call_waived_attempts($1::uuid)) AS waived(attempt_id) WHERE waived.attempt_id = spend.attempt_id)`;
+  /** `#ownerSpendFrom` with a run's own-work sources (`readOwnerRunOwnWork`): the same rules, never a report. */
+  static readonly #ownerOwnWorkFrom = `FROM billing.run_charge_scope AS scope
+       JOIN ledger.model_spend AS spend ON spend.run_id = scope.run_id
+       WHERE scope.owner_ref = $1::uuid AND scope.funding_kind='SUBSCRIPTION'
+         AND NOT EXISTS (
+           SELECT 1 FROM core.run AS run
+           WHERE run.run_id = scope.run_id AND run.plan_tier = 'premium'
+             AND CASE WHEN EXISTS (
+               SELECT 1 FROM serve.synthesis_check_result AS checked
+               WHERE checked.run_id = run.run_id
+             ) THEN serve.run_removed_by_synthesis_check(run.run_id) ELSE false END
+         )
+         AND scope.admitted_at < $3
+         AND spend.spend_source IN (${TYPICAL_SOURCES_SQL})
+         AND spend.recorded_at >= $2 AND spend.recorded_at < $3
+         AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = spend.run_id
+           AND spend.recorded_at < ledger.spend_waived_until(spend.run_id))
+         AND NOT EXISTS (SELECT 1 FROM unnest(ledger.call_waived_attempts($1::uuid)) AS waived(attempt_id) WHERE waived.attempt_id = spend.attempt_id)`;
 
   /**
    * The money rule (owner, 31 Oct): the person's spend in each of several windows of one month, in ONE query, for the
@@ -2083,6 +2104,24 @@ export class PostgresModelSpendStore implements ModelSpendStore {
     const result = await this.pool.query<{ plan_id: string | null; total: string }>(
       `SELECT pinned.plan_id,
          (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerSpendFrom} AND spend.run_id = $4::uuid)::text AS total
+       FROM billing.run_charge_scope AS pinned
+       WHERE pinned.run_id = $4::uuid AND pinned.owner_ref = $1::uuid AND pinned.funding_kind = 'SUBSCRIPTION'`,
+      [ownerRef, "-infinity", "infinity", runId]
+    );
+    const row = result.rows[0];
+    if (row === undefined || typeof row.plan_id !== "string") return null;
+    return Object.freeze({ planId: row.plan_id, chargeMicros: this.#total(row.total) });
+  }
+
+  /**
+   * What ONE debate or dig's OWN WORK took from its owner's quota: `readOwnerRunCharge`'s charges by the same rules (the run pinned to
+   * this owner's subscription, waivers left out), of the sources a run's own work is charged under (`TYPICAL_RUN_SPEND_SOURCES`: its
+   * debate, its story and what follows a dig on it), so never a report charged on the run. The scope the expected figure predicts.
+   */
+  async readOwnerRunOwnWork(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number }> | null> {
+    const result = await this.pool.query<{ plan_id: string | null; total: string }>(
+      `SELECT pinned.plan_id,
+         (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerOwnWorkFrom} AND spend.run_id = $4::uuid)::text AS total
        FROM billing.run_charge_scope AS pinned
        WHERE pinned.run_id = $4::uuid AND pinned.owner_ref = $1::uuid AND pinned.funding_kind = 'SUBSCRIPTION'`,
       [ownerRef, "-infinity", "infinity", runId]

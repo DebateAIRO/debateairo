@@ -2162,14 +2162,16 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0242_late_work.sql",
   "grants": ["EXECUTE ON FUNCTION identity.forget_erased_debate_late_work(uuid)"]
 },
-// 0243: what a debate was expected to take. The ask's writer and the waiting line's read on the cross-account marker; the person's
+// 0243: what a debate was expected to take. The ask's writer, the waiting line's read and the estimator's three reads on the cross-account marker; the person's
 // own read and the Owner's comparison door on the API's billing role; the door's body for the staff owner, who owns the door; the
 // erasure's forget on the erasure login.
 {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0243_run_expected_figure.sql",
   "grants": ["EXECUTE ON FUNCTION ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer)",
-    "EXECUTE ON FUNCTION ledger.read_run_expected_high(uuid)"]
+    "EXECUTE ON FUNCTION ledger.read_run_expected_high(uuid)", "EXECUTE ON FUNCTION ledger.run_own_work_micros(uuid)",
+    "EXECUTE ON FUNCTION ledger.read_expected_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[])",
+    "EXECUTE ON FUNCTION ledger.read_expected_call_charges(date,integer)"]
 },
 {
   "roleName": "debateai_billing_runtime",
@@ -3583,8 +3585,8 @@ it("discloses exactly 0243's grants: the writer and the waiting line's read to t
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  // Six functions and no table grant: no login reads or writes the figures' table; its update guard is nobody's.
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(6);
+  // Nine functions and no table grant: no login reads or writes the figures' table; its update guard is nobody's.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(9);
   expect(sql).not.toMatch(/GRANT[^;]*reject_run_expected_figure_update[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON ledger\.run_expected_figure /u);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);

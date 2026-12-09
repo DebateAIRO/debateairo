@@ -1907,7 +1907,12 @@ export interface AskApplication {
    * V4 start step, Task 35: `startHandOver` is the route's hand-over of the paths and the check verified at Start (Task 36),
    * bound to the plan and settings version they were signed for; absent, the ask is today's (or RUN_BUILT on a v2 version).
    */
-  submit(ask: AskRequest, session: Session, principal: AskPrincipal, startHandOver?: AskStartHandOver): Promise<AskAccepted>;
+  /**
+   * `admitted`: what the route's admission read of a dig that the ask does not carry, its level (the expected figure's climb, as the room
+   * read counts it); absent for a new question, and for a dig whose level could not be read (then counted as a dig of the first debate).
+   */
+  submit(ask: AskRequest, session: Session, principal: AskPrincipal, startHandOver?: AskStartHandOver,
+    admitted?: Readonly<{ digLevel?: number }>): Promise<AskAccepted>;
   readAnswer(answerId: string, session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Answer | null>;
   readRunAnswer(runId: string, session: Session, ownership: RunOwnershipAccess): Promise<Answer | null>;
   /** Decision 12: what the AIs found on a debate set aside; asked only after that debate's owner-gated read. */
@@ -3993,7 +3998,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // V4 start step, Task 56: the refusal is answered as data (askAsOwner's, shared with the carry-on), never sent here.
   const digRefusal = async (request: AskerOfRequest, parent: AskParent,
     settings: Pick<AskRequest, "plan_tier" | "composition_budget_tier" | "depth_params">
-  ): Promise<Readonly<{ refused: RouteAnswer }> | Readonly<{ positionRef: string | null }>> => {
+  ): Promise<Readonly<{ refused: RouteAnswer }> | Readonly<{ positionRef: string | null; level?: number }>> => {
     const digModel = options.digModel;
     if (digModel === undefined) return { positionRef: null };
     const ownerRef = request.authenticatedSession?.ownerRef;
@@ -4004,7 +4009,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       readPathIndex: (_owner, runId) => digPathIndexFor(request, runId)
     });
     switch (admission.kind) {
-      case "ADMIT": return { positionRef: admission.positionRef };
+      case "ADMIT": return { positionRef: admission.positionRef, level: admission.parentLevel + 1 };
       case "NOT_FOUND": return { refused: { status: 404, body: { error: "RUN_NOT_FOUND" } } };
       case "TOO_DEEP":
         return { refused: { status: 409, body: DigTooDeepSchema.parse({ error: DIG_TOO_DEEP, message: DIG_TOO_DEEP, level_max: DIG_LEVEL_MAX }) } };
@@ -4987,12 +4992,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     const digParent = options.digModel === undefined || publicAdmission !== null ? undefined : ask.parent;
     let digPositionRef: string | null = null;
+    // The dig's level, as the room read counts it for its share: the own dig's admission reads it, a public dig's admission names it.
+    let digLevel: number | undefined = publicAdmission?.level;
     if (digParent !== undefined) {
       const admitted = await digRefusal(request, digParent, {
         plan_tier: ask.plan_tier, composition_budget_tier: ask.composition_budget_tier, depth_params: ask.depth_params
       });
       if ("refused" in admitted) return refusedWith(admitted.refused);
       digPositionRef = admitted.positionRef;
+      digLevel = admitted.level;
     }
     // V4 start step, Task 75c (owner answer Q15, 5 Nov): a dig, own or public, is written at its parent debate's reading level,
     // whatever this request names (another is ignored, never refused); a parent asked without one gives the dig none. Read from the
@@ -5092,7 +5100,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       owner === null
         ? Object.freeze({ kind: "legacy" as const, legacyAskerId: request.session.asker_id })
         : Object.freeze({ kind: "server" as const, userId: owner.userId, ownerRef: owner.ownerRef, ...extras.principal }),
-      ...handOver
+      handOver[0],
+      digLevel === undefined ? undefined : Object.freeze({ digLevel })
     ));
     // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A and its follow-up: a failed question gives back its path-list charge): the
     // debate takes the charges before Start of each try this Start names (the reading's random id its check carries, Task 57d; a combine
@@ -8031,7 +8040,8 @@ export class PostgresAskApplication implements AskApplication {
     requestedAsk: AskRequest,
     session: Session,
     principal: AskPrincipal,
-    startHandOver?: AskStartHandOver
+    startHandOver?: AskStartHandOver,
+    admitted?: Readonly<{ digLevel?: number }>
   ): Promise<AskAccepted> {
     // Side-by-side spec §13 (S10): the active settings version, read ONCE, first, before anything is decided; every
     // step of this ask, and everything frozen at its admission, reads `settings` (that version over the process members).
@@ -8169,7 +8179,7 @@ export class PostgresAskApplication implements AskApplication {
     if (settings.room !== undefined) {
       const accepted = await this.#submitWithRoom(
         settings, ask, plannedAsk, session, principal, ownership, settings.room, substitutedAt, shapePlan, questionLanguageLock,
-        settingsUnavailable, digRun, start, fundingBasis
+        settingsUnavailable, digRun, start, fundingBasis, admitted?.digLevel
       );
       return Object.freeze({ ...accepted, ...appliedField });
     }
@@ -8434,7 +8444,8 @@ export class PostgresAskApplication implements AskApplication {
     settingsUnavailable: boolean,
     digRun: boolean,
     start: AskStart | null,
-    fundingBasis?: FundingBasis
+    fundingBasis?: FundingBasis,
+    digLevel?: number
   ): Promise<AskAccepted> {
     if (!Object.hasOwn(PLAN_TIER_ROSTERS, ask.plan_tier as string)) {
       throw new AskRefusal(new TypedDomainError("ASK_PLAN_TIER_INVALID", "The plan tier must be free or premium"));
@@ -8445,7 +8456,7 @@ export class PostgresAskApplication implements AskApplication {
     const unavailable = settingsUnavailable ? { settingsUnavailable: true as const } : {};
     // The expected figure's choices for this ask, as GET /v1/asks/room derives them for the same choices: a debate's start or a dig,
     // the web depth its receipt would read at (`webSitesForAsk`, this site's search gate), and where its paths come from.
-    const expectedChoices = start === null ? {} : { expected: expectedChoicesOfAsk(settings, ask, shapePlan, start, digRun) };
+    const expectedChoices = start === null ? {} : { expected: expectedChoicesOfAsk(settings, ask, shapePlan, start, digRun, digLevel) };
     // V4 start step, Task 37: the room estimates a path debate for the start's paths (the person's, or the default width).
     const question = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(ask,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...unavailable, ...expectedChoices, ...(fundingBasis === undefined ? {} : {fundingBasis}) });
     const admissionPool = principal.kind === "server"
@@ -9557,17 +9568,19 @@ export class PostgresAskApplication implements AskApplication {
 
 /**
  * The expected figure's choices for an ask with a start (ask-room.ts `RoomQuestion.expected`): a dig or a debate's start, the web depth
- * its receipt would read at (`webSitesForAsk` for its plan and paths, this site's search gate), and where its paths come from. The
- * room read derives the same from its `start` or `dig` member, so a read and an ask with the same choices are expected alike.
+ * its receipt would read at (`webSitesForAsk` for its plan and paths, this site's search gate), where its paths come from, and a dig's
+ * level (absent: a dig of the first debate). The room read derives the same from its `start` or `dig` member, so a read and an ask with
+ * the same choices are expected alike.
  */
 export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig" | "engineVersionPolicy">,
   ask: Pick<AskRequest, "depth_params" | "parent" | "public_parent">, shapePlan: DebateShapePlanKey, start: Pick<AskStart, "shape">,
-  digRun: boolean): NonNullable<RoomQuestion["expected"]> {
+  digRun: boolean, digLevel?: number): NonNullable<RoomQuestion["expected"]> {
   const config = settings.previewProviderTestConfig;
   const web = webSitesForAsk({ searchGate: config !== undefined && previewGateSocket(config, "perplexity") !== undefined, shape: null,
     shapeV2: { plan: shapePlan, paths: start.shape.paths, pathsSource: start.shape.pathsSource }, engine: settings.engineVersionPolicy ?? null,
     depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
-  return Object.freeze({ origin: digRun ? "DIG" as const : "START" as const, web: web?.depth ?? null, pathsSource: start.shape.pathsSource });
+  return Object.freeze({ origin: digRun ? "DIG" as const : "START" as const, web: web?.depth ?? null, pathsSource: start.shape.pathsSource,
+    digLevel: digRun ? digLevel ?? 1 : 1 });
 }
 
 /**

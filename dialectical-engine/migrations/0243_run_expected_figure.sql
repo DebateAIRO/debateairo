@@ -12,8 +12,13 @@
 --                                              a percent (none for a team-funded person, who is shown none).
 --   ledger.record_run_expected_figure          the ask's writer, on the room's decision login (the cross-account marker).
 --   ledger.read_run_expected_high              the waiting line's read of a waiting run's high member: the room it holds when it starts.
+--   ledger.run_own_work_micros                 what one run's own work was charged to its person: its debate, story and what follows a
+--                                              dig on it (never a report, a check before Start or a call the site took over).
+--   ledger.read_expected_samples               the estimator's finished runs of one kind, for every number of paths at once, each with
+--                                              its own work's charge; a dig told apart by what it is (identity.run_is_dig).
+--   ledger.read_expected_call_charges          the estimator's recent answered calls, each with its call site and its charge.
 --   ledger.read_own_run_expected               the person's own read of their debate's shares (never an amount), on the API's billing
---                                              role, only for the debate's owner on their own connection.
+--                                              role, only for the person the debate's charges count against (0084's charge scope).
 --   ledger.read_expected_comparison            the Owner's comparison over the last days: per debate what was expected and what it
 --                                              took, and one summary line; staff.read_expected_comparison its door, behind TEAM_GRANT,
 --                                              as the AI cost tab's money.
@@ -23,10 +28,11 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: one new table, one trigger and seven new functions, which the release before never reads, writes or
+--   expand          additive only: one new table, one trigger and ten new functions, which the release before never reads, writes or
 --                   calls; no earlier table, function, trigger or grant changes.
 -- n1: keeps-verifier
---   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
+--   keeps-verifier  it adds no billing relation or billing function (the person's read only reads 0084's billing.run_charge_scope, as
+--                   0165's waiver reader does), so lineage/verify-effective-capabilities-130.sql stays in force.
 --   row security    outside 0130's scope rule: no login has any right on the new table; it is written and read only through the
 --                   definers below.
 --
@@ -100,25 +106,137 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT figure.high_micros FROM ledger.run_expected_figure AS figure WHERE figure.run_id = p_run_id
 $$;
 
--- 4. The person's own read (the API's billing role) ----------------------------------------------------------------------------
--- {basis, month_permille, month_low_permille, month_high_permille}: the month's shares as the person was shown them before Start. SQL
--- NULL when the connection is not this owner's, the debate is not theirs (0131's rule: its latest owner, an active account, not
--- erased), it has no row, or nothing was shown (a team-funded debate). Never an amount.
+-- 4. The estimator's reads (the cross-account marker: the room's estimator) -------------------------------------------------------
+-- What one run's own work was charged to its person: its debate, its story and what follows a dig on it (the sources of
+-- packages/budget TYPICAL_RUN_SPEND_SOURCES, the same six), less what the site took over (0123's waiver of a run, read through 0168's
+-- ledger.spend_waived_until, and 0165's waived calls). A report, a check before Start and a call never answered are never a run's own
+-- work. 0 for a run charged nothing.
+CREATE OR REPLACE FUNCTION ledger.run_own_work_micros(p_run_id uuid) RETURNS bigint
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT COALESCE(pg_catalog.sum(spend.charge_micros), 0)::bigint
+  FROM ledger.model_spend AS spend
+  WHERE spend.run_id = p_run_id
+    AND spend.spend_source IN ('RUN','STORY','PATH_REWRITE','PATH_CLIMB','ANSWER_UPDATE','CONTRIBUTION_CHECK')
+    AND spend.recorded_at >= ledger.spend_waived_until(p_run_id)
+    AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waived
+      WHERE waived.attempt_id = spend.attempt_id)
+$$;
+
+-- The finished runs of one kind, for every number of paths at once (1 to 8; a run whose receipt names none is never one): the plan
+-- tier, the plan's panel (the shape plan its receipt names), the depth, the depth mode, the scrutiny and the answer length its ask
+-- stored, whether its receipt names a web part, and whether it is a dig, told by what it is (identity.run_is_dig), never by where its
+-- paths came from. Settled (a work item, none READY, CLAIMED or FAILED), no run a wall in p_wall_reasons or p_wall_kinds stopped, at
+-- most p_per_owner of one owner and p_per_paths of one width, newest first by its last own-work charge since p_since; each with its own
+-- work's charge (ledger.run_own_work_micros).
+CREATE OR REPLACE FUNCTION ledger.read_expected_samples(p_plan_tier text, p_panel text, p_depth integer, p_depth_mode text, p_scrutiny text,
+  p_answer_length text, p_web boolean, p_dig boolean, p_since timestamptz, p_per_paths integer, p_per_owner integer, p_wall_reasons text[],
+  p_wall_kinds text[]) RETURNS TABLE (paths integer, cost_micros bigint)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  WITH candidate AS MATERIALIZED (
+    SELECT run.run_id, run.asker_id, (run.envelope_basis->'shape'->>'paths')::integer AS paths,
+      pg_catalog.max(spend.recorded_at) AS last_charged_at
+    FROM core.run AS run
+    JOIN ledger.model_spend AS spend ON spend.run_id = run.run_id
+      AND spend.spend_source IN ('RUN','STORY','PATH_REWRITE','PATH_CLIMB','ANSWER_UPDATE','CONTRIBUTION_CHECK')
+    WHERE run.plan_tier = p_plan_tier
+      AND run.depth_params->>'depth' = p_depth::text
+      AND COALESCE(run.depth_params->>'depthMode', '') = p_depth_mode
+      AND COALESCE(run.depth_params->>'scrutiny', '') = p_scrutiny
+      AND COALESCE(run.depth_params->>'answerLength', '') = p_answer_length
+      AND COALESCE(run.envelope_basis->'shape'->>'plan', '') = p_panel
+      AND COALESCE(pg_catalog.jsonb_typeof(run.envelope_basis->'web') = 'object', false) = p_web
+      AND COALESCE(run.envelope_basis->'shape'->>'paths', '') ~ '^[1-8]$'
+      AND EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id = run.run_id)
+      AND NOT EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id = run.run_id AND work.state IN ('READY','CLAIMED','FAILED'))
+      AND NOT EXISTS (SELECT 1 FROM serve.answer AS answer JOIN serve.condition_mark AS mark
+          ON mark.answer_id = answer.answer_id AND mark.answer_version = answer.answer_version
+        WHERE answer.run_id = run.run_id AND mark.reason = ANY (p_wall_reasons))
+      AND NOT EXISTS (SELECT 1 FROM serve.serve_disclosure AS disclosure
+        WHERE disclosure.run_id = run.run_id AND (disclosure.body_stop = ANY (p_wall_kinds) OR disclosure.serve_stop = ANY (p_wall_kinds)))
+    GROUP BY run.run_id
+    HAVING pg_catalog.max(spend.recorded_at) >= p_since
+  ), kind AS MATERIALIZED (
+    SELECT candidate.* FROM candidate WHERE COALESCE(identity.run_is_dig(candidate.run_id), false) = p_dig
+  ), owned AS (
+    SELECT kind.run_id, kind.paths, kind.last_charged_at,
+      pg_catalog.row_number() OVER (PARTITION BY kind.paths, CASE
+          WHEN latest.owner_ref IS NOT NULL THEN latest.owner_ref::text
+          WHEN kind.asker_id LIKE 'owner:%' THEN pg_catalog.substr(kind.asker_id, 7)
+          ELSE 'asker:' || kind.asker_id END
+        ORDER BY kind.last_charged_at DESC, kind.run_id) AS owner_rank
+    FROM kind
+    LEFT JOIN LATERAL (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = kind.run_id
+      ORDER BY event.at_seq DESC LIMIT 1) AS latest ON true
+  ), widths AS (
+    SELECT owned.run_id, owned.paths, owned.last_charged_at,
+      pg_catalog.row_number() OVER (PARTITION BY owned.paths ORDER BY owned.last_charged_at DESC, owned.run_id) AS width_rank
+    FROM owned WHERE owned.owner_rank <= p_per_owner
+  )
+  SELECT widths.paths, ledger.run_own_work_micros(widths.run_id)
+  FROM widths WHERE widths.width_rank <= p_per_paths
+  ORDER BY widths.paths, widths.last_charged_at DESC, widths.run_id
+$$;
+
+-- The answered calls charged since p_since (a UTC day), newest first, at most p_limit (1 to 20,000): each call's own-work charges added
+-- up once (a call charged in two rows is one call), less what the site took over, with the call site of its newest ledger row (a uuid
+-- inside it reads as '#', as the cost read-out reads it). A model call counts only when that row is OK; a web search (no call row)
+-- always.
+CREATE OR REPLACE FUNCTION ledger.read_expected_call_charges(p_since date, p_limit integer)
+  RETURNS TABLE (spend_source text, provider_ref text, call_site_key text, charge_micros bigint)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  IF p_since IS NULL OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 20000 THEN
+    RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='EXPECTED_CALLS_INPUT_INVALID';
+  END IF;
+  RETURN QUERY
+    WITH charged AS MATERIALIZED (
+      SELECT spend.run_id, spend.attempt_id, pg_catalog.min(spend.spend_source) AS spend_source, pg_catalog.min(spend.provider_ref) AS provider_ref,
+        pg_catalog.sum(spend.charge_micros)::bigint AS charge_micros, pg_catalog.max(spend.recorded_at) AS recorded_at
+      FROM ledger.model_spend AS spend
+      WHERE spend.charged_on >= p_since AND spend.run_id IS NOT NULL
+        AND spend.spend_source IN ('RUN','STORY','PATH_REWRITE','PATH_CLIMB','ANSWER_UPDATE','CONTRIBUTION_CHECK')
+        AND spend.recorded_at >= ledger.spend_waived_until(spend.run_id)
+        AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waived
+          WHERE waived.attempt_id = spend.attempt_id)
+      GROUP BY spend.run_id, spend.attempt_id, COALESCE(spend.attempt_id::text, spend.spend_id::text)
+      ORDER BY pg_catalog.max(spend.recorded_at) DESC
+      LIMIT p_limit
+    ), entry AS MATERIALIZED (
+      SELECT DISTINCT ON (row.attempt_id) row.attempt_id, row.call_site_key, row.outcome
+      FROM ledger.ledger_entry AS row
+      WHERE row.run_id IN (SELECT DISTINCT charged.run_id FROM charged) AND row.action_kind = 'MODEL_CALL' AND row.attempt_id IS NOT NULL
+      ORDER BY row.attempt_id, row.sequence DESC
+    )
+    SELECT charged.spend_source, charged.provider_ref,
+      pg_catalog.regexp_replace(entry.call_site_key, '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '#', 'gi'),
+      charged.charge_micros
+    FROM charged LEFT JOIN entry ON entry.attempt_id = charged.attempt_id
+    WHERE entry.attempt_id IS NULL OR entry.outcome = 'OK'
+    ORDER BY charged.recorded_at DESC;
+END
+$$;
+
+-- 5. The person's own read (the API's billing role) ----------------------------------------------------------------------------
+-- {basis, month_permille, month_low_permille, month_high_permille}: the month's shares as the person was shown them before Start. Only
+-- for the person the debate's charges count against, as the finished and running shares are read (0084's charge scope: its owner, a
+-- subscription run), on their own connection; SQL NULL otherwise (another person, the debate's later owner after a hand-over, an
+-- internal grant's run), and for a debate with no row or none shown. Never an amount.
 CREATE OR REPLACE FUNCTION ledger.read_own_run_expected(p_owner_ref uuid, p_run_id uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT CASE WHEN p_owner_ref IS NULL OR p_run_id IS NULL OR NOT identity.request_owner_matches(p_owner_ref)
-      OR NOT identity.page_memory_run_owned(p_owner_ref, p_run_id) THEN NULL
+      OR NOT EXISTS (SELECT 1 FROM billing.run_charge_scope AS scope WHERE scope.run_id = p_run_id AND scope.owner_ref = p_owner_ref
+        AND scope.funding_kind = 'SUBSCRIPTION') THEN NULL
     ELSE (SELECT pg_catalog.jsonb_build_object('basis', figure.basis, 'month_permille', figure.month_permille,
         'month_low_permille', figure.month_low_permille, 'month_high_permille', figure.month_high_permille)
       FROM ledger.run_expected_figure AS figure
       WHERE figure.run_id = p_run_id AND figure.month_permille IS NOT NULL) END
 $$;
 
--- 5. The Owner's comparison -----------------------------------------------------------------------------------------------------
+-- 6. The Owner's comparison -----------------------------------------------------------------------------------------------------
 -- The runs whose figure was written in the last p_days UTC days (1 to 90), newest first, at most p_limit (1 to 500) listed:
 -- {from, to, debates, rows: [{run_id, recorded_at, dig, basis, measured_runs, typical_micros, low_micros, high_micros, took_micros,
--- state}], summary: {finished, median_took_over_typical, above_high, first}}. A run's took_micros is what its own work was charged (the
--- estimator's sources: RUN, STORY, PATH_REWRITE, PATH_CLIMB, ANSWER_UPDATE, CONTRIBUTION_CHECK). Its state: RUNNING while it has work
+-- state}], summary: {finished, median_took_over_typical, above_high, first}}. A run's took_micros is what its own work was charged
+-- (ledger.run_own_work_micros: the same scope the expected figure predicts). Its state: RUNNING while it has work
 -- ready or claimed, STOPPED when work failed, FINISHED otherwise. The summary counts the FINISHED ones: how many, the median of what
 -- each took over its typical figure (two decimals), how many took more than their high figure, and how many were FIRST.
 CREATE OR REPLACE FUNCTION ledger.read_expected_comparison(p_days integer, p_limit integer) RETURNS jsonb
@@ -138,9 +256,7 @@ BEGIN
       WHERE figure.recorded_at >= (v_from::timestamp AT TIME ZONE 'UTC')
     ), measured AS MATERIALIZED (
       SELECT shown.run_id, shown.recorded_at, shown.basis, shown.measured_runs, shown.typical_micros, shown.low_micros, shown.high_micros,
-        COALESCE((SELECT pg_catalog.sum(spend.charge_micros) FROM ledger.model_spend AS spend
-          WHERE spend.run_id = shown.run_id
-            AND spend.spend_source IN ('RUN','STORY','PATH_REWRITE','PATH_CLIMB','ANSWER_UPDATE','CONTRIBUTION_CHECK')), 0)::bigint AS took_micros,
+        ledger.run_own_work_micros(shown.run_id) AS took_micros,
         COALESCE(identity.run_is_dig(shown.run_id), false) AS dig,
         CASE
           WHEN EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id = shown.run_id AND work.state IN ('READY','CLAIMED')) THEN 'RUNNING'
@@ -182,7 +298,7 @@ BEGIN
  RETURN v_result;
 END $$;
 
--- 6. The erasure (debateai_erasure_runtime) -----------------------------------------------------------------------------------
+-- 7. The erasure (debateai_erasure_runtime) -----------------------------------------------------------------------------------
 -- An erased debate's row, in the erasure's own transaction (beside 0242's identity.forget_erased_debate_late_work). Refuses 55000
 -- RUN_EXPECTED_FIGURE_DEBATE_NOT_ERASED without the tombstone, deleting nothing. Returns how many rows went.
 CREATE OR REPLACE FUNCTION identity.forget_erased_debate_expected_figure(p_run_id uuid) RETURNS integer
@@ -199,7 +315,7 @@ BEGIN
 END
 $$;
 
--- 7. Owners and grants --------------------------------------------------------------------------------------------------------
+-- 8. Owners and grants --------------------------------------------------------------------------------------------------------
 -- The door belongs to the staff owner, as 0207's and 0236's do; the read it calls keeps the migration's owner, and the staff owner may
 -- call it. Only the new objects get grants.
 ALTER FUNCTION staff.read_expected_comparison(jsonb,text,integer,integer) OWNER TO debateai_staff_security_owner;
@@ -207,17 +323,22 @@ REVOKE ALL ON ledger.run_expected_figure
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION ledger.reject_run_expected_figure_update(),
   ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer),
-  ledger.read_run_expected_high(uuid), ledger.read_own_run_expected(uuid,uuid), ledger.read_expected_comparison(integer,integer),
+  ledger.read_run_expected_high(uuid), ledger.run_own_work_micros(uuid),
+  ledger.read_expected_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[]),
+  ledger.read_expected_call_charges(date,integer), ledger.read_own_run_expected(uuid,uuid), ledger.read_expected_comparison(integer,integer),
   staff.read_expected_comparison(jsonb,text,integer,integer), identity.forget_erased_debate_expected_figure(uuid)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION ledger.read_run_expected_high(uuid) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION ledger.run_own_work_micros(uuid) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION ledger.read_expected_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[]) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION ledger.read_expected_call_charges(date,integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION ledger.read_own_run_expected(uuid,uuid) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION staff.read_expected_comparison(jsonb,text,integer,integer) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION ledger.read_expected_comparison(integer,integer) TO debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION identity.forget_erased_debate_expected_figure(uuid) TO debateai_erasure_runtime;
 
--- 8. THE CONTRACT THIS FILE CLAIMS, checked rather than assumed ---------------------------------------------------------------
+-- 9. THE CONTRACT THIS FILE CLAIMS, checked rather than assumed ---------------------------------------------------------------
 DO $run_expected_figure_contract$
 DECLARE
   v_table regclass := pg_catalog.to_regclass('ledger.run_expected_figure');
@@ -240,7 +361,9 @@ BEGIN
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY[
     'ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer)',
-    'ledger.read_run_expected_high(uuid)', 'ledger.read_own_run_expected(uuid,uuid)', 'ledger.read_expected_comparison(integer,integer)',
+    'ledger.read_run_expected_high(uuid)', 'ledger.run_own_work_micros(uuid)',
+    'ledger.read_expected_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[])',
+    'ledger.read_expected_call_charges(date,integer)', 'ledger.read_own_run_expected(uuid,uuid)', 'ledger.read_expected_comparison(integer,integer)',
     'staff.read_expected_comparison(jsonb,text,integer,integer)', 'identity.forget_erased_debate_expected_figure(uuid)'
   ] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name)
@@ -248,14 +371,18 @@ BEGIN
         AND (v_name NOT LIKE 'staff.%' OR pg_catalog.pg_get_userbyid(p.proowner) = 'debateai_staff_security_owner')) THEN
       RAISE EXCEPTION 'RUN_EXPECTED_FIGURE_CONTRACT definers %', v_name;
     END IF;
-    -- At most one of the seven roles may call each: the marker the writer and the waiting line's read, the API's role the person's
-    -- read and the Owner's door, the erasure login the forget; the comparison's body is the door's alone.
+    -- At most one of the seven roles may call each: the marker the writer, the waiting line's read and the estimator's three reads, the
+    -- API's role the person's read and the Owner's door, the erasure login the forget; the comparison's body is the door's alone.
     FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
       'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
       IF pg_catalog.has_function_privilege(v_role, v_name, 'EXECUTE') IS DISTINCT FROM (v_role = CASE v_name
           WHEN 'ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer)'
             THEN 'debateai_rls_all_accounts'
           WHEN 'ledger.read_run_expected_high(uuid)' THEN 'debateai_rls_all_accounts'
+          WHEN 'ledger.run_own_work_micros(uuid)' THEN 'debateai_rls_all_accounts'
+          WHEN 'ledger.read_expected_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[])'
+            THEN 'debateai_rls_all_accounts'
+          WHEN 'ledger.read_expected_call_charges(date,integer)' THEN 'debateai_rls_all_accounts'
           WHEN 'ledger.read_own_run_expected(uuid,uuid)' THEN 'debateai_billing_runtime'
           WHEN 'staff.read_expected_comparison(jsonb,text,integer,integer)' THEN 'debateai_billing_runtime'
           WHEN 'identity.forget_erased_debate_expected_figure(uuid)' THEN 'debateai_erasure_runtime'

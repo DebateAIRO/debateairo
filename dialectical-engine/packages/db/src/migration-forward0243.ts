@@ -6,9 +6,10 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 /**
  * 0243, what a debate was expected to take (expand; migrations/lineage/README.md "What a debate was expected to take (0243)"): one
  * table (the expected figure each debate or dig was asked with, written once: its typical, low and high members, its basis, how many
- * runs it was measured from, and the shares the person was shown), its update guard, and seven functions: the ask's writer and the
- * waiting line's read on the cross-account marker, the person's own read and the Owner's comparison door on the API's billing role,
- * the comparison's body for the staff owner, and the erasure's forget.
+ * runs it was measured from, and the shares the person was shown), its update guard, and nine more functions: the ask's writer, the
+ * waiting line's read and the estimator's three reads (a run's own work, a kind's finished runs, the recent answered calls) on the
+ * cross-account marker, the person's own read and the Owner's comparison door on the API's billing role, the comparison's body for the
+ * staff owner, and the erasure's forget.
  * No CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
  * replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
@@ -17,11 +18,14 @@ const VERSION = "run-expected-figure-forward0243-v1";
 const MANIFEST_PATH = "lineage/run-expected-figure-forward0243.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0242_late_work.sql";
-/** The seven functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The ten functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "ledger.reject_run_expected_figure_update()",
   "ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer)",
   "ledger.read_run_expected_high(uuid)",
+  "ledger.run_own_work_micros(uuid)",
+  "ledger.read_expected_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[])",
+  "ledger.read_expected_call_charges(date,integer)",
   "ledger.read_own_run_expected(uuid,uuid)",
   "ledger.read_expected_comparison(integer,integer)",
   "staff.read_expected_comparison(jsonb,text,integer,integer)",
