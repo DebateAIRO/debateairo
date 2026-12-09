@@ -1236,7 +1236,7 @@ export function estimateUnfinishedRunHolds(run: PreviewUnfinishedRun, settings: 
 }
 
 /**
- * Web search (plan 2026-10-30, W2-2): the preview's web roles. Reader 1 and the pick are Claude Haiku (Anthropic gate), each
+ * Web search: the preview's web roles. Reader 1 and the pick are Claude Haiku (Anthropic gate), each
  * call counted once more on the DeepInfra gate for reader 1's backup (GLM or DeepSeek, at the dearer);
  * readers 2 and 3 are two other companies (the runner's WEB_TOP_READER_MODEL_ORDER: DeepSeek and GPT-6 Luna, GLM as the
  * other choice and the backup of a failed reader), priced at the dearest of them; the planner is an open owner choice (Q11: Haiku, DeepSeek or Qwen), priced at the dearest of them on EACH of

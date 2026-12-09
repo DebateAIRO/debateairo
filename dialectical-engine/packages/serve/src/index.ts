@@ -4153,7 +4153,7 @@ export class ServeRepository {
   }
 
   /**
-   * W4-3 (0141): each path's newest set of the AI's suggestions, by its position in lower case, each opened under its own run's key;
+   * Each path's newest set of the AI's suggestions in the suggestions store, by its position in lower case, each opened under its own run's key;
    * and the positions whose newest set says the AI could not make suggestions this time (`failed`).
    */
   async #readPathSuggestions(runId: string): Promise<PathSuggestionSets> {

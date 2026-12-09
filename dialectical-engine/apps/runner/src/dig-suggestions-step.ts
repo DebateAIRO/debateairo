@@ -460,7 +460,7 @@ export async function writeFirstDebateSuggestions(job: FirstDebateSuggestionsJob
           const suggestions = webSuggestionsKept(parsed.value, all.map((point) => point.ref)).map((entry, order): DigSuggestion => ({
             suggestion_id: digSuggestionIdOf(job.runId, path.positionRef, order + 1), kind: "HELPS_MAIN_QUESTION" as const,
             side: entry.side === "for" ? "FOR" as const : "AGAINST" as const, text: suggestionText(entry.question, entry.why), places: [`path:${path.positionRef}`],
-            // V4 start step, Task 79a: a path debate's path (b<n>) names the points the suggestion rests on; an R22 path none.
+            // A path debate's path (b<n>) names the points the suggestion rests on; an R22 path none.
             ...withPoints(path.positionRef, entry.rests_on, pointOf)
           }));
           content = Object.freeze({ suggestions: Object.freeze(suggestions) });

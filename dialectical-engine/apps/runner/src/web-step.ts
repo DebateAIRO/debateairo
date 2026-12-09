@@ -946,7 +946,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     if (asked?.kind === "ANSWERED") {
       return { kind: "ANSWERED", content: asked.value.content, maker: asked.value.maker, rawArtifactRef: asked.value.rawArtifactRef };
     }
-    // Task 91j D: a reply cut off at its output room: reader 1 keeps its whole entries and sends the rest again.
+    // A reply cut off at its output room: reader 1 keeps its whole entries and sends the rest again.
     return asked !== null && cutOffError(asked.error)
       ? { kind: "UNAVAILABLE", cutOff: { maker: asked.member.maker, rawArtifactRef: asked.error.lastRawArtifactRef } }
       : { kind: "UNAVAILABLE" };
