@@ -301,6 +301,7 @@ import {
   type SeatSlot
 } from "./run-seats.js";
 import type { Hatchet, TaskWorkflowDeclaration } from "@hatchet-dev/typescript-sdk";
+import { cheapestFirst } from "./cheapest-first.js";
 import { CONTENT_REFUSED_HALT_REASON, buildStoryRunSnapshot, storyAlsoRaisedFrom, storyAnswersNoteFrom, storyBackupCandidatesFrom, storyBackupMakersFrom, storyPathsInputOf, storyPathsPointsOfRun, storyRotationRoleMakers, storySeatRoleMaker } from "./story-snapshot.js";
 import { runDigPathRewrite, suggestAndUpdateAfterStory, type PathRewriteRunnerSettings } from "./path-rewrite.js";
 import { pokeInvestigationClosing, type InvestigationCloseSettings } from "./investigation-close.js";
@@ -6667,14 +6668,18 @@ export class WalkingSkeletonRunner {
     // each (`answerRoleFallbackCovered`). Only with no member left at all does the role refuse with today's J24 below. The
     // pin stays the disclosure's planned ref, so the stand-in is recorded as that role's fallback for ROLE_UNAVAILABLE
     // (`rotationStandIns`). The writer's role is settled first; the checker's stand-in then avoids the writer it will check.
+    // After the sealed ref, the others are tried cheapest first (`cheapestFirst`, the panel's stored models at the reviewed rows'
+    // prices, ties in panel order), so a claim made again chooses as the first did.
     const claimEligibleRef = (ref: string): boolean => configuredMakers.some((maker) => maker.providerRef === ref);
     const rotationMakers = storyBackupMakersFrom(run.discoveredPanel.map((member) => Object.freeze({
       providerRef: member.provider_ref, maker: member.maker })));
+    const storedModelOf = (ref: string): string | undefined => run.discoveredPanel.find((member) => member.provider_ref === ref)?.model_id;
     const standInFor = (pinnedRef: string, sealedRef: string, otherRoleRef: string): string | null => {
       if (claimEligibleRef(pinnedRef)) return null;
       const sealedFirst = sealedRef !== pinnedRef && claimEligibleRef(sealedRef)
         && run.discoveredPanel.some((member) => member.provider_ref === sealedRef) ? [sealedRef] : [];
-      const inOrder = [...sealedFirst, ...configuredMakers.map((maker) => maker.providerRef).filter((ref) => ref !== sealedRef)];
+      const inOrder = [...sealedFirst, ...cheapestFirst(configuredMakers.map((maker) => maker.providerRef).filter((ref) => ref !== sealedRef),
+        storedModelOf)];
       return answerRoleStandIn({
         candidates: inOrder.flatMap((ref) => rotationMakers.filter((member) => member.providerRef === ref)),
         failedRefs: [pinnedRef], otherRoleRef, makers: rotationMakers,
@@ -12069,9 +12074,12 @@ export class WalkingSkeletonRunner {
       const writerMaker = answerMakerOf(writerRef);
       return writerMaker === null || answerMakerOf(candidate.providerRef) !== writerMaker;
     };
+    // A rescue is tried cheapest first (`cheapestFirst`): the run's stored panel models at the reviewed rows' prices, the ones the
+    // estimate before Start knows, ties in the stored panel's order; never today's server prices, so a resumed copy asks in the
+    // same order as the first.
     const answerBackupsOf = (otherRoleRef: string, round: number, alsoNotRefs: readonly string[] = []): AnswerBackups => Object.freeze({
-      candidates: () => storyBackupCandidatesFrom({ panelRefs: run.discoveredPanel.map((member) => member.provider_ref),
-        claimEligible: synthesisMakers.filter((member) => sitOut?.sitsOut(member.providerRef) !== true) }),
+      candidates: () => cheapestFirst(storyBackupCandidatesFrom({ panelRefs: run.discoveredPanel.map((member) => member.provider_ref),
+        claimEligible: synthesisMakers.filter((member) => sitOut?.sitsOut(member.providerRef) !== true) }), (member) => panelModelIds.get(member.providerRef)),
       makers: answerMakers,
       ...(sitOut === null ? {} : { sitsOut: (providerRef: string) => sitOut.sitsOut(providerRef) }),
       deadTransport: (failure: unknown) => seatFailureCause(failure) !== null,
@@ -12529,8 +12537,11 @@ export class WalkingSkeletonRunner {
             const mainAnswerBook = await readReplayBook(this.pool, run.runId, PATHS_MAIN_ANSWER_SUBJECT);
             const mainAnswerGateway: ProviderGateway = mainAnswerBook.pending === 0 && (mainAnswerBook.redoCredits ?? 0) === 0 ? pathsGateway
               : replayingGateway(mainAnswerBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
+            // Tried cheapest first, as the classic answer's backups (`cheapestFirst` over the members' models, ties in panel order).
             const mainAnswerBackups: StoryCheckerBackups = Object.freeze({ ...pathsCheckerBackups,
-              candidates: Object.freeze(pathsCheckerBackups.candidates.map((candidate) => Object.freeze({ ...candidate, provider: mainAnswerGateway }))) });
+              candidates: Object.freeze(cheapestFirst(pathsCheckerBackups.candidates, (candidate) => pathsFinalMembers
+                .find((member) => member.providerRef === candidate.providerRef)?.model)
+                .map((candidate) => Object.freeze({ ...candidate, provider: mainAnswerGateway }))) });
             main = await runPathsMainAnswer({ runId: run.runId, free: pathsFree,
               answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords,
               // Task 50's note: the main answer reads the language lock and the reading level from its question.

@@ -14,7 +14,8 @@ import { RUN_HANDOVER_IMPOSSIBLE } from "./run-replay.js";
  * A debate that does not argue paths writes its answer with one writer and checks it with one checker, each a sealed role or
  * a seat. Each call is first asked again of the same AI inside the call itself (the gateway's repairs and its second send), and
  * a seat with a runner-up hands a dead transport to it. When the reply is still refused after all of that, or the AI could not be
- * reached, the call goes to an AI of another company taken from the run's own line-up, in the run's panel order: at most
+ * reached, the call goes to an AI of another company taken from the run's own line-up, cheapest first (apps/runner
+ * cheapest-first.ts: the run's stored panel models at the reviewed rows' prices, ties in the panel's order): at most
  * ANSWER_BACKUPS_PER_SITE of them, each in turn. With none left, the round ends with nothing to serve (`SYNTHESIS_NO_ARTIFACT`,
  * or the planned call's own dead transport), which the serve chain already answers: round 1 is served as the debate's components,
  * a later round keeps the last complete round. The debate is served, never failed, for a refused or unreachable answer.
@@ -130,7 +131,10 @@ export function answerBackupSignalOf(error: unknown, facts: AnswerFailureFacts):
 
 /** The lists a backup is taken from, and where its choice is told. */
 export type AnswerBackups = Readonly<{
-  /** The run's own members in its stored panel's order, without those sitting out the rest of the run; read at each pick. */
+  /**
+   * The run's own members, cheapest first (ties in its stored panel's order), without those sitting out the rest of the run; read at
+   * each pick. The first eligible one is asked.
+   */
   candidates: () => readonly StoryBackupCandidate[];
   /** Every claim-eligible member's company, before the sit-out filter, so a role's company is known even when it is benched. */
   makers: readonly StoryBackupMaker[];
