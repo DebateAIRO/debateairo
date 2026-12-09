@@ -8497,14 +8497,22 @@ export class WalkingSkeletonRunner {
     const scrutinyChosen = settable<readonly { readonly position: number; readonly nodeId: string }[]>();
     if (shapePlan === null || shapePlan.scrutiny.count === 0) scrutinyChosen.resolve([]);
     /**
+     * The saves this copy has started and not yet finished: each node saved and each review recorded, from the moment its
+     * recorder starts it. The keep-alive stop (below) leaves the calls in flight behind but waits for these, so a save is
+     * never still running once the copy has ended and given its content lease back: its transaction would hold the run's
+     * graph-write lock and the ledger's sequence row while the next copy waits for them.
+     */
+    const savesInFlight = new Set<Promise<unknown>>();
+    /**
      * An ordered recorder (ordered-recorder.ts) whose positions are each claimed once: committed, or given up by a
      * chain that has nothing (more) to write there (`skip`, harmless for a position already claimed), so no later
      * position ever waits on a chain that stopped, was dropped or failed. `skipBelow` gives up every unclaimed
      * earlier position — for the serial phases, where none of them can be claimed any more. V4 start step, Task 53b: with
      * `partOf` (a path debate), one ordered recorder per path over that path's own positions (`createPartedOrderedRecorder`), so
-     * no path's saves wait on another's; without it (every other run), the one plan order, as before.
+     * no path's saves wait on another's; without it (every other run), the one plan order, as before. With `saves`, each write
+     * is one of `savesInFlight` from the moment it starts until it settles.
      */
-    const positionRecorder = (size: number, partOf: ((position: number) => number | null) | null = null) => {
+    const positionRecorder = (size: number, partOf: ((position: number) => number | null) | null = null, saves = false) => {
       const recorder: OrderedRecorder = partOf === null ? createOrderedRecorder(size) : createPartedOrderedRecorder(size, partOf);
       const claimed = new Set<number>();
       /** Each position's turn, over: its write has settled, or it was given up. */
@@ -8515,11 +8523,18 @@ export class WalkingSkeletonRunner {
         recorder.skip(position);
         settled[position]!.resolve();
       };
+      const started = <T>(write: () => Promise<T>) => (): Promise<T> => {
+        const saving = write();
+        savesInFlight.add(saving);
+        const over = (): void => { savesInFlight.delete(saving); };
+        saving.then(over, over);
+        return saving;
+      };
       return Object.freeze({
         /** Ordered-recorder rule: the write may START inside this call; everything it reads is set up before. */
         commit: <T>(position: number, write: () => Promise<T>): Promise<T> => {
           claimed.add(position);
-          const written = recorder.commit(position, write);
+          const written = recorder.commit(position, saves ? started(write) : write);
           written.then(() => settled[position]!.resolve(), () => settled[position]!.resolve());
           return written;
         },
@@ -8548,11 +8563,11 @@ export class WalkingSkeletonRunner {
     const pathPartOf = pathsRunPaths === null || shapePlan === null ? null
       : (position: number): number | null => position < rootCount ? position : shapeLegAt(position)?.rootIndex ?? null;
     /** Nodes, in plan order (on a path debate, each path's in its own). */
-    const nodeRecorder = positionRecorder(totalPlannedNodes, pathPartOf);
+    const nodeRecorder = positionRecorder(totalPlannedNodes, pathPartOf, true);
     /** Each node's reviewer choice, in review order (spec §2.2: the reviewer turn never depends on who finished first). */
     const reviewChoices = positionRecorder(totalPlannedNodes, pathPartOf);
     /** Each node's review, recorded in review order. */
-    const reviewRecorder = positionRecorder(totalPlannedNodes, pathPartOf);
+    const reviewRecorder = positionRecorder(totalPlannedNodes, pathPartOf, true);
     /**
      * Spec §2.3 — A FAILURE THAT ENDS THE DEBATE, WITH CALLS IN FLIGHT. The chain that meets it records it with its
      * place in today's serial order (`rank`) and stops the lane: no new call starts, and a call still waiting for a
@@ -9777,7 +9792,7 @@ export class WalkingSkeletonRunner {
       let pending = givenBack;
       for (let pass = 1; pending.length > 0 && !arguingStopped(); pass += 1) {
         const choices = positionRecorder(pending.length);
-        const reviews = positionRecorder(pending.length);
+        const reviews = positionRecorder(pending.length, null, true);
         const batch: ReviewBatch = Object.freeze({
           latest: new Map<string, string | null>(), ready: Promise.resolve(), givenBack: [] as AuthoredDebateNode[], path
         });
@@ -10756,6 +10771,10 @@ export class WalkingSkeletonRunner {
       const keepAliveRefusal = await Promise.race([allSettled.then(() => null), keepAliveStopped.promise]);
       if (keepAliveRefusal !== null) {
         for (const abandoned of [allSettled, ...chains, everyBoundaryDecided, earlierBatches]) abandoned.catch(() => undefined);
+        // A save already started is the one thing waited for: a few database statements, never a call. It finishes (or
+        // fails) while this copy still holds its content lease; none starts now, since every save first checks that the
+        // body has not failed.
+        while (savesInFlight.size > 0) await Promise.allSettled([...savesInFlight]);
         throw keepAliveRefusal;
       }
       throwBodyFailure();

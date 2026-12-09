@@ -14,6 +14,7 @@
 // Task 12 (part 3 of 3): stops and failures while calls are in flight (spec §2.3).
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createPool, migrate, type Pool } from "@debateai/db";
+import { GraphWriter } from "@debateai/graph";
 import { JudgementRepository } from "@debateai/judgement";
 import { TypedDomainError } from "@debateai/kernel";
 import { PREVIEW_PROVIDER_REF_MODELS } from "@debateai/providers";
@@ -68,6 +69,13 @@ const heldCalls = (ms: (request: GateRequest) => number) => (request: GateReques
 
 /** The arrivals of one kind, in arrival order. */
 const arrivalsOf = (arrivals: readonly GateArrival[], kind: GateArrival["kind"]) => arrivals.filter((arrival) => arrival.kind === kind);
+
+/** A promise the test settles itself. */
+function settledLater(): { readonly promise: Promise<void>; resolve(): void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((settle) => { resolve = settle; });
+  return { promise, resolve };
+}
 
 describe("parallel calls: the opening positions (Task 10)", () => {
   it("roots and their panels run together: roots 1-3's author calls and root 0's panel all start before any of them is answered", async () => {
@@ -749,6 +757,67 @@ describe("parallel calls: stops and failures with calls in flight (Task 12)", ()
     // Nothing was saved: not root 0 (its panel landed after the stop), not the replies (their panels were refused).
     expect({ nodes: await nodeCount(debate.runId), reviews: await reviewCount(debate.runId) }).toEqual({ nodes: 0, reviews: 0 });
     expect(composed.lanes[0]!.stats().running).toBe(0);
+  }, 300_000);
+
+  /**
+   * Spec §2.3, case (c) with a save under way: the keep-alive stop comes while a node's save is inside its graph write
+   * (its transaction open, holding the run's graph-write lock). The calls in flight are still abandoned,
+   * but that save is not: the work item ends only once it has finished, under the copy's own content lease. Before, the
+   * copy ended and gave its lease back with the save still open, and the save's last check went to the given-back
+   * connection, where it could wait for ever behind the next copy's wait for the same lock. Nothing is saved after the end.
+   */
+  it("a keep-alive stop while a node's save is inside its graph write: the work item ends once that save has finished, and nothing is saved after", async () => {
+    const debate = await harness.admittedRun("keep-alive-mid-save", { panelRefs: PANEL_REFS, depth: 1 });
+    const task = new AbortController();
+    const inside = settledLater();
+    const finish = settledLater();
+    const addNode = GraphWriter.prototype.addNode;
+    let held = false;
+    let authorsInFlightAtHold = 0;
+    const holding = vi.spyOn(GraphWriter.prototype, "addNode").mockImplementation(async function (this: GraphWriter, ...args) {
+      if (!held) {
+        // The first node saved (root 0's), inside its transaction, which holds the run's graph-write lock. The task gives
+        // up now; the save waits, then inserts its node. (Held before the insert, so the sequence row stays free and the
+        // receipts of the calls in flight are written, as they would be.)
+        held = true;
+        authorsInFlightAtHold = gates.arrivals.filter((arrival) => arrival.kind === "JUDGE" && arrival.answeredAt === null).length;
+        task.abort();
+        inside.resolve();
+        await finish.promise;
+      }
+      return addNode.apply(this, args);
+    });
+    // Root 0's author call and every panel call answer at once, so root 0 is saved while the other roots' author calls
+    // and root 0's replies are still held: when they land, their chains' next calls meet the keep-alive's refusal.
+    const gates = await harness.startGates({}, undefined, undefined,
+      heldCalls((request) => isRootZeroAuthor(request) || request.kind === "PANEL" ? 10 : 1_500));
+    const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY });
+    try {
+      const ended = composed.runner.executeWorkItem(debate.workItemId, { executionLimitMs: 3_600_000, signal: task.signal });
+      let endedAt: number | null = null;
+      ended.then(() => { endedAt = performance.now(); }, () => { endedAt = performance.now(); });
+      await inside.promise;
+      expect(authorsInFlightAtHold).toBeGreaterThan(0);
+      // Every call sent lands (the next one any chain asks is the keep-alive's refusal), and the copy has met the stop.
+      await untilAbandonedCallsLand(gates.arrivals);
+      expect(composed.laneEvents.some((event) => event.kind === "FAILED"
+        && [event.error, (event.error as { cause?: unknown } | null)?.cause]
+          .some((one) => (one as { code?: unknown } | null)?.code === "RUNNER_TIME_LIMIT_REACHED"))).toBe(true);
+      expect(endedAt, "the work item ended while the save it had started was still inside its transaction").toBeNull();
+      const finishedAt = performance.now();
+      finish.resolve();
+      await expect(ended).rejects.toMatchObject({ code: "RUNNER_TIME_LIMIT_REACHED" });
+      expect(endedAt).toBeGreaterThanOrEqual(finishedAt);
+      // The held save was finished before the end, and kept; nothing more is saved afterwards.
+      const savedAtEnd = { nodes: await nodeCount(debate.runId), reviews: await reviewCount(debate.runId) };
+      expect(savedAtEnd.nodes).toBeGreaterThanOrEqual(1);
+      await untilAbandonedCallsLand(gates.arrivals);
+      expect({ nodes: await nodeCount(debate.runId), reviews: await reviewCount(debate.runId) }).toEqual(savedAtEnd);
+      expect(composed.lanes[0]!.stats().running).toBe(0);
+    } finally {
+      finish.resolve();
+      holding.mockRestore();
+    }
   }, 300_000);
 
   /**
