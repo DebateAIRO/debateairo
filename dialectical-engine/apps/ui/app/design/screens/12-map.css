@@ -690,3 +690,9 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 .m4DigBriefQuestion{min-width:0;margin:0;padding:0;border:0}
 .m4DigBriefGoal{margin:0;font-weight:600;text-wrap:pretty}
 .m4DigBrief ul{margin:0;padding-inline-start:18px}
+/* the live line while a debate runs (components/v4/V4LiveShare.tsx): what its own work used so far, with a small bar of the expected high
+   figure; the bar is the sentence drawn, so it is hidden from screen readers. Past the expected figure the bar is full and says so in red. */
+.m4LiveShare{display:flex;align-items:baseline;gap:10px;margin:0}
+.m4LiveBar{flex:none;display:inline-block;width:72px;height:6px;border-radius:3px;background:var(--line);vertical-align:2px;overflow:hidden}
+.m4LiveBar i{display:block;height:100%;background:var(--ink)}
+.m4LiveShare[data-live-share="over"] .m4LiveBar i{background:var(--bad)}

@@ -132,6 +132,17 @@ describe("before a dig: the typical line, when the room read carries one", () =>
     expect(panel().querySelector(".m4DigPeriod")?.textContent).toBe("Usually about 15% of this month, rarely more than 21%. You can still finish your report.");
   });
 
+  it("a first estimate for its kind: the dig's range of the month, keeping 'You can still finish your report.'", async () => {
+    harness.room = room({ dig_share_percent: 20, dig_typical_share: { month_permille: 4, month_low_permille: 3, month_high_permille: 9,
+      day_permille: 36, day_low_permille: 27, day_high_permille: 81, basis: "FIRST" } });
+    await mountMap();
+    await openPath(PATHS.smr);
+    expect(panel().querySelector(".m4DigPeriod")?.textContent)
+      .toBe("This dig will use between 0.3% and 0.9% of your month. It is a first estimate for this kind of dig. You can still finish your report.");
+    // The button's "up to" stays the high figure of today, as before: no new element.
+    expect(buttonsNamed(`${CATALOG["v4.panel.dig"]} · ${word("v4.undo.barShare", { percent: 8 })}`, panel())).toHaveLength(1);
+  });
+
   it("without one: today's line, unchanged", async () => {
     harness.room = room({ dig_share_percent: 20 });
     await mountMap();

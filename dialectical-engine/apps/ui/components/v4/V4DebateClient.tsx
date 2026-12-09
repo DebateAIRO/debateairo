@@ -41,7 +41,7 @@ import { CARRY_ON_REPORT_POLL_MS, runIsRunning, V4RunRoot } from "@/components/v
 import { V4Outline } from "@/components/v4/V4Outline";
 import { V4Panel } from "@/components/v4/V4Panel";
 import { V4PendingMap } from "@/components/v4/V4PendingMap";
-import { useQuestionShare, V4QuestionShareLine } from "@/components/v4/V4QuestionShare";
+import { useLiveShare, V4LiveShareLine } from "@/components/v4/V4LiveShare";
 import { AiNotice } from "@/components/AiNotice";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
 import { V4DebateHead, V4PublicHeadActs, type V4HeadByline } from "@/components/v4/V4DebateHead";
@@ -97,7 +97,7 @@ import { V4MakePublic, type MadePublicBecause } from "@/components/v4/V4MakePubl
 import { CheckRemovalNotice } from "@/components/CheckRemovalNotice";
 import { buildV4Map, buildV4PendingMap, buildV4RunMap, rewriteByDig, rewriteWaiting, uniqueOpenQuestions } from "@/lib/v4/mapModel";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
-import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLine, typicalShareLine, type MoneyLine } from "@/lib/v4/money";
+import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLines, typicalShareLine, type MoneyLine, type RunShareRead } from "@/lib/v4/money";
 import { digBriefWideOf, digHoldsPicks, digNamesItsBriefPlace, type DigBriefWide } from "@/lib/v4/digBriefWide";
 import { quotaByPaths, withPlaceWords, type V4DigQuota } from "@/lib/v4/digQuota";
 import { usePointAngles, type V4PointAngleChoice } from "@/lib/v4/usePointAngles";
@@ -615,6 +615,9 @@ function V4Debate({
   // (lib/v4/mapModel.ts buildV4RunMap; null for an R22 run read and for a failed run). The page DRAWS `map ?? runMap`;
   // everything that digs, picks, tours or keeps news reads `map` (the served one), so during the wait none of them exists.
   const runRead = load?.kind === "RUN" ? load.run : null;
+  // While it runs: what its own work used so far beside the figure stored at Start (the run read's, or the ask's own answer until the
+  // read carries it), taken from the run read above at a calm pace (components/v4/V4LiveShare.tsx); nothing once it ends.
+  const liveShare = useLiveShare(runRead, handOff?.expected ?? null);
   const runMap = useMemo<V4Map | null>(() => (runRead === null ? null : buildV4RunMap({ runId, run: runRead })), [runId, runRead]);
   const drawn: V4Map | null = map ?? runMap;
 
@@ -654,8 +657,9 @@ function V4Debate({
   }, [servedRunId, carryShown]);
 
   // A finished debate or dig tells its owner what share of their month it took (the run read's `quota_share_basis_points`,
-  // carried for the owner alone). Asked once the answer is served, and again while the run is still settling its last charges.
-  const [runShare, setRunShare] = useState<Readonly<{ runId: string; basisPoints: number | null }> | null>(null);
+  // carried for the owner alone), and with the figure stored at Start what its own work took beside what was expected
+  // (lib/v4/money.ts runShareLines). Asked once the answer is served, and again while the run is still settling its last charges.
+  const [runShare, setRunShare] = useState<Readonly<{ runId: string; read: RunShareRead }> | null>(null);
   useEffect(() => {
     if (servedRunId === null) return;
     let active = true;
@@ -665,7 +669,7 @@ function V4Debate({
       reads += 1;
       const share = await readRunShare(servedRunId);
       if (!active) return;
-      setRunShare({ runId: servedRunId, basisPoints: share.basisPoints });
+      setRunShare({ runId: servedRunId, read: share });
       if (!share.final && reads < RUN_SHARE_READS_MAX) timer = window.setTimeout(() => void read(), RUN_SHARE_RETRY_MS);
     };
     void read();
@@ -967,7 +971,6 @@ function V4Debate({
     digQuotaRef.current = digQuota;
   });
   // map-f9: "This question: 11% of today", when the run read says it (an optional server field), read again on each moment.
-  const questionShare = useQuestionShare(servedRunId);
 
   // ── The money rule (owner, 31 Oct): what running work borrowed from tomorrow or next week; map-f9: read again ─────
   // after each quota moment and when the person comes back to the tab (lib/v4/useBorrowed.ts).
@@ -1285,7 +1288,7 @@ function V4Debate({
   };
   const report = useMapReport({
     runId, servedRunId, isDig, answer: served?.answer,
-    free: map?.webNote === "FREE" || planTier === "free", sharesShown: planTier !== "free",
+    free: map?.webNote === "FREE" || planTier === "free",
     // Task 76l (owner, 5 Nov: no level is ever taken from the address on V4 pages): the links into the report carry none; the
     // report page reads the debate's own level from its loader.
     digsKey: linkKey, level: null, barJobRef, catalog, locale,
@@ -1502,7 +1505,7 @@ function V4Debate({
     return digBriefWideOf({ room: digRoom, locale, picks: digHoldsPicks(target),
       line: (share) => {
         if (digPeriod === null) return null;
-        const typical = typicalShareLine(share.typical, true, locale);
+        const typical = typicalShareLine(share.typical, "dig", locale);
         return typical !== null ? t(catalog, typical.key, typical.values) : digButtonShareLine(share.percent, digPeriod, catalog);
       } });
   }), [digBriefOf, digRoom, digPeriod, locale, catalog]);
@@ -2140,13 +2143,14 @@ function V4Debate({
       catalog={catalog}
       locale={locale}
       pauseFocusAfter={firstCardHeading}
+      usage={<V4LiveShareLine shown={liveShare} dig={isDigPage || recordParent !== null} catalog={catalog} locale={locale} />}
     />
   ) : null;
   // The design (12-map.js Map, MapDigRunning, MapPhone) keeps the whole answer card above the map, whatever is open beside
   // it and whatever the window's height. Only a phone away from "Your question", a screen the design does not draw, keeps it
   // as one line, which goes back to "Your question".
-  const shareLine = runShare !== null && runShare.runId === servedRunId
-    ? runShareLine(runShare.basisPoints, view.dig !== null && view.dig !== undefined, locale) : null;
+  const shareLines = runShare !== null && runShare.runId === servedRunId
+    ? runShareLines(runShare.read, view.dig !== null && view.dig !== undefined, locale) : [];
   const rootShown = shownSelection === "root";
   const answerFolded = layout === "phone" && !rootShown;
   const answerCard = (
@@ -2181,7 +2185,8 @@ function V4Debate({
     >
       {/* Task 61 / 62: on a path debate, how sure the main answer is, worked out from its paths' words. */}
       <V4MainAnswer mainAnswer={null} mainTrust={view.mainTrust ?? null} catalog={catalog} locale={locale} />
-      {shareLine === null ? null : <p className="sm mut">{t(catalog, shareLine.key, shareLine.values)}</p>}
+      {shareLines.length === 0 ? null
+        : <p className="sm mut" data-run-share="">{shareLines.map((line) => t(catalog, line.key, line.values)).join(" ")}</p>}
     </V4AnswerCard>
   );
   // The tray of picks (components/v4/V4DigTray.tsx). dig-f4 / map-f14 (3 Nov): on a computer the tray shows from the second
@@ -2291,8 +2296,6 @@ function V4Debate({
   const acts = runPhase || isDigMap ? null
     : stagePending ? <V4PublicHeadActs publicRef={null} held catalog={catalog} />
       : publicRef === null ? null : <V4PublicHeadActs publicRef={publicRef} catalog={catalog} />;
-  // On a phone away from the question's own screen, the pinned bar says the question's share instead (said once).
-  const ownerShare = runPhase || (layout === "phone" && !rootShown) ? null : questionShare;
   if (removedByCheck !== null) {
     return (
       <div className="main wide" data-removed-by-check={removedByCheck}>
@@ -2343,7 +2346,7 @@ function V4Debate({
               byline={byline}
               {...(publicCopy?.vote_count === undefined ? {} : { votes: publicCopy.vote_count })}
               changedAfterReview={publicCopy?.changed_after_review === true}
-              owner={<V4OwnerHeadLines stage={publicStage} share={ownerShare} placeRef={markPlaceRef} catalog={catalog}
+              owner={<V4OwnerHeadLines stage={publicStage} placeRef={markPlaceRef} catalog={catalog}
                 makePublic={canMakePublic && servedRunId !== null ? (
                   <V4MakePublic runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} placeRef={markPlaceRef}
                     holdRoom={served === null || !ranOnFree(served.answer)}
@@ -2572,8 +2575,6 @@ function V4Debate({
           // says when, greyed).
           goodTime={goodTime && report.waitLine === null}
           reportHref={reportHref}
-          {...(layout === "phone" && !rootShown && questionShare !== null
-            ? { status: <V4QuestionShareLine share={questionShare} catalog={catalog} /> } : {})}
           {...(report.writeFromBar === undefined ? {} : { onWriteReport: report.writeFromBar })}
           strip={layout === "phone" ? report.bottomStrip : null}
           // Question 18 A (Task 76j): it says, before the browser paints, whether it shows "Write my report" now.

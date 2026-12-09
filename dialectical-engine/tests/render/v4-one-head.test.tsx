@@ -511,7 +511,7 @@ describe("the owner's controls on the public address", () => {
       const main = await mountPublic();
       // A visitor's page never asks; another person's asks and is told nothing.
       expect(scene.ownReads).toEqual(who === "OUT" ? [] : [REF]);
-      expect(main.querySelector("[data-debate-owner], [data-public-stage], [data-owner-notes], .m4DigsDid, [data-dig-progress], .m4QuestionShare")).toBeNull();
+      expect(main.querySelector("[data-debate-owner], [data-public-stage], [data-owner-notes], .m4DigsDid, [data-dig-progress], [data-live-share]")).toBeNull();
       expect(main.querySelector("[data-debate-head] [data-public-votes]")).not.toBeNull();
       expect(main.querySelector("[data-debate-head] [data-public-acts] [data-public-copy-link]")).not.toBeNull();
       expect(main.querySelector("[data-debate-head] [data-public-acts] [data-public-report]")).not.toBeNull();

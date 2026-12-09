@@ -224,21 +224,15 @@ describe("report-d1: \"Write my report\" turns into a short strip in the same sp
     expect(header().contains(document.activeElement)).toBe(true);
   });
 
-  it("says what the digs found when there are digs, and the report's share of today once the server says it", async () => {
+  it("says what the digs found when there are digs, and no share of the report before it (the debate's finished line says it after)", async () => {
     const runId = crypto.randomUUID();
+    // An older stand-in's field is never read: the strip guesses no share.
     reports.load = async () => investigation(runId, "OPEN", [], 2, { report_share_percent: 5 });
     await mountMap(1600, runId);
     await click(topButton()!);
     expect(flat(strip())).toContain(CATALOG["v4.reportStrip.covers"]);
-    expect(flat(strip()!.querySelector("[data-report-share]"))).toBe(word("v4.reportStrip.share", { percent: 5 }));
-    // A Free person never sees a share (the report comes from the small reserve).
-    await unmountMap();
-    harness.planTier = "free";
-    const free = crypto.randomUUID();
-    reports.load = async () => investigation(free, "OPEN", [], 2, { report_share_percent: 5 });
-    await mountMap(1600, free);
-    await click(topButton()!);
     expect(strip()!.querySelector("[data-report-share]")).toBeNull();
+    expect(flat(strip())).not.toContain("5%");
   });
 
   it("Write it sends at once; the map shows the report being written, since the press, and dig buttons rest; then its ready moment", async () => {

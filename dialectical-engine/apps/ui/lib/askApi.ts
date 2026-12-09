@@ -21,6 +21,7 @@ import {
   type ContractClient,
   type DepthParams,
   type QuestionLanguageChoice,
+  type RunQuotaExpected,
   type SiteLanguage,
   type StartCheck,
   type StartPaths
@@ -136,7 +137,7 @@ export async function createDebate(
    * does not parse is refused before anything is sent.
    */
   startLane?: Readonly<{ startCheck?: StartCheck; startPaths?: StartPaths; carryOnToReport?: true; savedQuestionId?: string }>
-): Promise<{ id: string; public_dig_not_joined?: boolean }> {
+): Promise<{ id: string; public_dig_not_joined?: boolean; quota_expected?: RunQuotaExpected }> {
   const riskTier = requiredString(config, "risk_tier");
   if (!RISK_TIERS.has(riskTier)) throw new Error("ASK_FIELD_REQUIRED: risk_tier must be casual, standard, or high-stakes.");
   const planTier = requiredString(config, "plan_tier");
@@ -188,9 +189,12 @@ export async function createDebate(
   requireToken(token);
   if (language === undefined) {                                   // today's call, unchanged
     const accepted = await client.submitAsk(ask);
-    return { id: accepted.run_ref, ...(accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}) };
+    return { id: accepted.run_ref, ...(accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}),
+      ...(accepted.quota_expected === undefined ? {} : { quota_expected: accepted.quota_expected }) };
   }
   const outcome = await client.submitAskOrLanguageChoice(ask);
   if (outcome.kind === "LANGUAGE_CHOICE_NEEDED") throw new QuestionLanguageChoiceNeededError(outcome.offer);
-  return { id: outcome.accepted.run_ref, ...(outcome.accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}) };
+  // The figure stored with the debate at Start (`quota_expected`): from now on the page shows it, never a fresh room read.
+  return { id: outcome.accepted.run_ref, ...(outcome.accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}),
+    ...(outcome.accepted.quota_expected === undefined ? {} : { quota_expected: outcome.accepted.quota_expected }) };
 }

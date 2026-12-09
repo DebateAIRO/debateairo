@@ -3,9 +3,10 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   canAskForReport, carryOnOf, digsRestFor, loadRunPublished, mayBeWaitedFor, newWritingClock, noteWritingRead, PRESS_MATCH_MS,
-  reportMomentAllowed, reportSharePercentOf, reportStageOf, reportWaitLineOf, slowFromOf, waitingDigQuestionOf,
+  reportMomentAllowed, reportStageOf, reportWaitLineOf, slowFromOf, waitingDigQuestionOf,
   writingStartOf, type WaitedDig, reportCoversChanges, reportOlderOnMap
 } from "../../apps/ui/lib/v4/reportWriting.js";
+import * as reportWriting from "../../apps/ui/lib/v4/reportWriting.js";
 import { InvestigationReportsSchema, type Answer, type InvestigationReports, type InvestigationReportVersion } from "../../packages/contract/src/index.js";
 
 /*
@@ -143,14 +144,11 @@ describe("when writing started is said only when this visit knows it (the report
 });
 
 describe("what the page reads that the server does not send yet, or sends elsewhere", () => {
-  it("report-d1: the report's share of today only when the read says a whole percent above 0, never guessed", () => {
-    const base = read("OPEN", [], 0);
-    expect(reportSharePercentOf(null)).toBeNull();
-    expect(reportSharePercentOf(base)).toBeNull();
-    expect(reportSharePercentOf({ ...base, report_share_percent: 5 } as InvestigationReports)).toBe(5);
-    for (const share of [0, -5, 12.5, "5", 101]) {
-      expect(reportSharePercentOf({ ...base, report_share_percent: share } as unknown as InvestigationReports), String(share)).toBeNull();
-    }
+  it("report-d1: no share of the report is read before it (the server never sent `report_share_percent`); the debate's finished line says it after", () => {
+    expect(Object.keys(reportWriting).filter((name) => /share/iu.test(name))).toEqual([]);
+    const catalog = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
+    expect("v4.reportStrip.share" in catalog).toBe(false);
+    expect(catalog["v4.share.reportAdded"]).toBe("The report used a further {percent}%.");
   });
 
   it("report-d1: the start step's \"carry on to the report\" box, from the answer's branches once the server sends them", () => {

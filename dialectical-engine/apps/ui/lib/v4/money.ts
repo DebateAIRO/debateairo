@@ -5,6 +5,7 @@ import {
   type ContractClient,
   type MonthPause,
   type RunProjection,
+  type RunQuotaExpected,
   type StartStepRoom,
   type TypicalShare,
   type UsageBorrow
@@ -136,12 +137,32 @@ export function sharePermilleText(permille: number, locale: string): string {
 }
 
 /**
- * Before a new question or a dig: what similar finished runs usually take of this month, and of today on a plan with a day,
- * and the most they rarely go past, of the month: "Usually about 1.2% of this month (5.4% of today), rarely more than 2.0%."
- * (Free: the month alone). A dig's line keeps "You can still finish your report." (`dig`). Null without a share to say.
+ * Whom a sentence before Start speaks of: a new question ("debate"), a dig of the person's own debate ("dig", which adds "You can still
+ * finish your report."), or a dig of someone else's public debate ("publicDig": a dig's words, without the report's line).
  */
-export function typicalShareLine(share: TypicalShare | null | undefined, dig: boolean, locale: string): MoneyLine | null {
-  if (share === null || share === undefined || !(share.month_permille > 0)) return null;
+export type ShareSentenceKind = "debate" | "dig" | "publicDig";
+
+/**
+ * Before a new question or a dig. Measured from five or more finished debates of its kind (MEASURED, or a server that names no basis):
+ * what such runs usually take of this month, and of today on a plan with a day, and the most they rarely go past, of the month:
+ * "Usually about 1.2% of this month (5.4% of today), rarely more than 2.0%." (Free: the month alone; a public dig's line as a new
+ * question's). A first estimate for its kind (FIRST): the range of the month it will use, "This debate will use between 0.8% and 2.4% of
+ * your month. It is a first estimate for this kind of debate." ("This dig …" for a dig). A dig of the person's own debate keeps "You can
+ * still finish your report." Null without a share to say.
+ */
+export function typicalShareLine(share: TypicalShare | null | undefined, kind: ShareSentenceKind, locale: string): MoneyLine | null {
+  if (share === null || share === undefined) return null;
+  if (share.basis === "FIRST") {
+    if (!(share.month_high_permille > 0)) return null;
+    const low = sharePermilleText(Math.min(share.month_low_permille ?? share.month_permille, share.month_permille), locale);
+    const high = sharePermilleText(Math.max(share.month_high_permille, share.month_permille), locale);
+    return Object.freeze({
+      key: kind === "dig" ? "v4.share.first.dig" : kind === "publicDig" ? "v4.share.first.publicDig" : "v4.share.first.debate",
+      values: { low, high }
+    });
+  }
+  if (!(share.month_permille > 0)) return null;
+  const dig = kind === "dig";
   const month = sharePermilleText(share.month_permille, locale);
   const high = sharePermilleText(Math.max(share.month_high_permille, share.month_permille), locale);
   if (share.day_permille === undefined || !(share.day_permille > 0)) {
@@ -316,32 +337,6 @@ export function readDigRoom(query: AskRoomQuery, client: Pick<ContractClient, "g
 }
 
 /**
- * map-f9: what this question (the debate with its digs) has used of the person's window, "This question: 11% of today".
- * The run read may carry it in an optional `question_share` ({ scope, percent }; not in the contract yet, the stand-in
- * shows it on its draft view). Null when the read fails or does not say it (today's server): the page then shows nothing.
- */
-export const QUESTION_SHARE_FIELD = "question_share";
-export type QuestionShare = Readonly<{ scope: SharePeriod; percent: number }>;
-
-export function questionShareOf(run: unknown): QuestionShare | null {
-  if (run === null || typeof run !== "object") return null;
-  const share = (run as Readonly<Record<string, unknown>>)[QUESTION_SHARE_FIELD];
-  if (share === null || typeof share !== "object") return null;
-  const { scope, percent } = share as Readonly<Record<string, unknown>>;
-  const window = personScope(typeof scope === "string" ? scope : null);
-  if (window === null || typeof percent !== "number" || !Number.isInteger(percent) || percent < 0) return null;
-  return Object.freeze({ scope: window, percent });
-}
-
-export async function readQuestionShare(runId: string, client: Pick<ContractClient, "readRun"> = contractClient): Promise<QuestionShare | null> {
-  try {
-    return questionShareOf(await Promise.resolve().then(() => client.readRun(runId)));
-  } catch {
-    return null;
-  }
-}
-
-/**
  * The ask page's step 1 (ask-f18, ask-d4 C): when new questions wait for a reset, the ONE line above the question box,
  * naming the window that binds — "You've used today's quota. New questions start after 08:00." (a clock time), or this
  * week's or this month's quota (Free counts by the month) "… start on 1 December." (a date). null otherwise. public-f24:
@@ -434,11 +429,96 @@ async function sendContinue(runId: string, client: Pick<ContractClient, "continu
  * line with one decimal; a share under 0.1% says "less than 0.1%". Nothing when the read carries no share. Never an amount.
  */
 export function runShareLine(basisPoints: number | null | undefined, dig: boolean, locale: string): MoneyLine | null {
-  if (typeof basisPoints !== "number" || !Number.isInteger(basisPoints) || basisPoints < 0) return null;
+  if (!isBasisPoints(basisPoints)) return null;
   if (basisPoints < 10) return { key: dig ? "v4.share.digUsedTiny" : "v4.share.debateUsedTiny", values: {} };
-  const tenths = Math.round(basisPoints / 10) / 10;
-  return { key: dig ? "v4.share.digUsed" : "v4.share.debateUsed",
-    values: { percent: formatNumber(dateLocale(locale), tenths, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) } };
+  return { key: dig ? "v4.share.digUsed" : "v4.share.debateUsed", values: { percent: basisPointsText(basisPoints, locale) } };
+}
+
+function isBasisPoints(value: number | null | undefined): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+/** Basis points as the finished line writes a share: one decimal ("3.2"; 320 basis points), in the page's own number form. */
+function basisPointsText(basisPoints: number, locale: string): string {
+  return formatNumber(dateLocale(locale), Math.round(basisPoints / 10) / 10, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+/** Whether a stored expected figure has anything to say: a measured one its typical share, a first estimate its high one. */
+function expectedSays(expected: RunQuotaExpected | null | undefined): expected is RunQuotaExpected {
+  if (expected === null || expected === undefined) return false;
+  return expected.basis === "FIRST" ? expected.month_high_permille > 0 : expected.month_permille > 0;
+}
+
+/** The expected figure's own values, as the sentence before Start said them: "about {expected}", or "between {low} and {high}". */
+function expectedValues(expected: RunQuotaExpected, locale: string): Readonly<Record<string, string>> {
+  if (expected.basis !== "FIRST") return { expected: sharePermilleText(expected.month_permille, locale) };
+  return {
+    low: sharePermilleText(Math.min(expected.month_low_permille, expected.month_permille), locale),
+    high: sharePermilleText(Math.max(expected.month_high_permille, expected.month_permille), locale)
+  };
+}
+
+/** The live line while a debate or dig runs, and how full its small bar is (0 to 1, of the expected high figure). */
+export type LiveShare = Readonly<{ line: MoneyLine; fill: number; over: boolean }>;
+
+/**
+ * While a debate or dig runs, what its own work has used so far (`quota_so_far_basis_points`, read afresh) beside what it was expected to
+ * take (`quota_expected`, the figure stored at Start and shown before it): "Used so far: 1.2% of your month, of about 3.0% expected." (a
+ * first estimate: "of between 2.0% and 4.5% expected."). Once its use passes the expected high figure the line stays truthful: "Used so
+ * far: 5.1% of your month. This debate is taking more than the about 3.0% we expected." Null without both (a team-funded person, a debate
+ * asked before the figure was stored, a read that carries no use yet): the page then shows nothing new.
+ */
+export function liveShareLine(soFarBasisPoints: number | null | undefined, expected: RunQuotaExpected | null | undefined, dig: boolean,
+  locale: string): LiveShare | null {
+  if (!isBasisPoints(soFarBasisPoints) || !expectedSays(expected)) return null;
+  const first = expected.basis === "FIRST";
+  const highBasisPoints = Math.max(expected.month_high_permille, expected.month_permille) * 10;
+  const tiny = soFarBasisPoints < 10;
+  const over = !tiny && soFarBasisPoints > highBasisPoints;
+  const values = { ...expectedValues(expected, locale), ...(tiny ? {} : { used: basisPointsText(soFarBasisPoints, locale) }) };
+  const key = over
+    ? (first ? (dig ? "v4.share.live.overBetweenDig" : "v4.share.live.overBetween") : (dig ? "v4.share.live.overAboutDig" : "v4.share.live.overAbout"))
+    : tiny ? (first ? "v4.share.live.betweenTiny" : "v4.share.live.aboutTiny")
+      : (first ? "v4.share.live.between" : "v4.share.live.about");
+  const fill = highBasisPoints <= 0 ? 1 : Math.min(1, soFarBasisPoints / highBasisPoints);
+  return Object.freeze({ line: Object.freeze({ key, values }), fill, over });
+}
+
+/**
+ * How often the live line takes a new figure from the run read the page already makes while a debate runs (no read of its own): a calm
+ * pace, and the header's quota circle reads again at the same moments, when the figure moved.
+ */
+export const LIVE_SHARE_EVERY_MS = 30_000;
+
+/** What a finished debate's or dig's run read says of its share: the whole, its own work's, and what it was expected to take. */
+export type RunShareRead = Readonly<{
+  basisPoints: number | null;
+  ownWorkBasisPoints: number | null;
+  expected: RunQuotaExpected | null;
+}>;
+
+/**
+ * After a debate or dig: what it used of its owner's month. With the figure stored at Start (`quota_expected`) and its own work's share
+ * (`quota_own_work_basis_points`, the scope the figure predicts): "This debate used 2.9% of your month's quota. We expected about 3.0%."
+ * (a first estimate: "We expected between 2.0% and 4.5%."). A debate that also wrote its report says what the report added, so the two
+ * figures add up to the whole and never contradict it: "The report used a further 1.1%." (only when it added something). Without the
+ * stored figure (a debate asked before it was stored, a team-funded person): today's one line of the whole. A failed debate never reaches
+ * here (its run read carries no share; its own sentences stay). Empty: nothing to say.
+ */
+export function runShareLines(read: RunShareRead | null, dig: boolean, locale: string): readonly MoneyLine[] {
+  if (read === null) return [];
+  if (!expectedSays(read.expected) || !isBasisPoints(read.ownWorkBasisPoints)) {
+    const whole = runShareLine(read.basisPoints, dig, locale);
+    return whole === null ? [] : [whole];
+  }
+  const own = runShareLine(read.ownWorkBasisPoints, dig, locale)!;
+  const expected = Object.freeze({ key: read.expected.basis === "FIRST" ? "v4.share.expectedBetween" : "v4.share.expectedAbout",
+    values: expectedValues(read.expected, locale) });
+  const added = isBasisPoints(read.basisPoints) ? read.basisPoints - read.ownWorkBasisPoints : 0;
+  if (dig || added <= 0) return [own, expected];
+  const report = added < 10 ? Object.freeze({ key: "v4.share.reportAddedTiny", values: {} })
+    : Object.freeze({ key: "v4.share.reportAdded", values: { percent: basisPointsText(added, locale) } });
+  return [own, expected, report];
 }
 
 /** How long the page waits before asking again for a share the run read did not carry yet (its last charges still settling). */
@@ -448,14 +528,16 @@ export const RUN_SHARE_READS_MAX = 6;
 
 /**
  * The run read's share, asked once the answer is served; while the run is not finished yet (its story or closing still being
- * charged) it is asked again later, up to RUN_SHARE_READS_MAX reads. `null`: nothing to show. Never throws.
+ * charged) it is asked again later, up to RUN_SHARE_READS_MAX reads. Beside the whole share, its own work's and the figure it was
+ * expected at (`runShareLines`). `null` members: nothing to show of them. Never throws.
  */
 export async function readRunShare(runId: string, client: Pick<ContractClient, "readRun"> = contractClient):
-  Promise<Readonly<{ basisPoints: number | null; final: boolean }>> {
+  Promise<RunShareRead & Readonly<{ final: boolean }>> {
   try {
     const run = await Promise.resolve().then(() => client.readRun(runId));
-    return { basisPoints: run.quota_share_basis_points ?? null, final: run.state === "SETTLED" || run.state === "FAILED" };
+    return { basisPoints: run.quota_share_basis_points ?? null, ownWorkBasisPoints: run.quota_own_work_basis_points ?? null,
+      expected: run.quota_expected ?? null, final: run.state === "SETTLED" || run.state === "FAILED" };
   } catch {
-    return { basisPoints: null, final: false };
+    return { basisPoints: null, ownWorkBasisPoints: null, expected: null, final: false };
   }
 }
