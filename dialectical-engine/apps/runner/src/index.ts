@@ -326,8 +326,8 @@ import {
 } from "./web-packs.js";
 import { EVALUATOR_LENGTH_READER_SOURCES_PROMPT_CONTRACT, EVALUATOR_LENGTH_SOURCES_PROMPT_CONTRACT } from "./answer-checker-sources.js";
 import {
-  ANSWER_CHECKER_IS_WRITER_COMPANY, ANSWER_CHECKER_SAME_COMPANY, answerBackupSignalOf, answerBackupWouldAsk, askAnswerBackups,
-  backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups
+  ANSWER_CHECKER_IS_WRITER_COMPANY, ANSWER_CHECKER_SAME_COMPANY, answerBackupSignalOf, answerBackupWouldAsk, answerRoleStandIn,
+  askAnswerBackups, backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups
 } from "./answer-backups.js";
 import {
   pathsRootHandOver, shapeDistinctMakers, shapeHandOverRoot, shapeMakerBar, shapeRootMakerBar, shapeSeatOrder, shapeSpareForRefusedRoot,
@@ -6657,23 +6657,37 @@ export class WalkingSkeletonRunner {
         "Every provider pinned at ask time was absent when the runner claimed the work item"
       );
     }
-    // Role rotation, Task 11 (orchestrator ruling 2026-10-11 under the owner's delegation, "always an answer"): a
-    // pinned answer member that is not claim-eligible hands its role back to the SEALED register ref for that role —
-    // today's unpinned role, with today's off-panel probe and today's J24 below — when the debate's estimate already
-    // covers that ref's model (`answerRoleFallbackCovered`). Task 12: the sealed ref must itself be one of the debate's
-    // panel REFS (not merely a panel model), so a stand-in was priced, switched on and health-checked with the panel and
-    // never needs an off-panel probe the estimate did not count. Not a panel ref, not covered, or the sealed ref is the
-    // pinned one: no stand-in, and the pinned role refuses with today's J24. The pin stays the disclosure's planned ref,
-    // so the stand-in is recorded as that role's fallback for ROLE_UNAVAILABLE (`rotationStandIns`).
-    const standInFor = (pinnedRef: string, sealedRef: string): string | null =>
-      configuredMakers.some((maker) => maker.providerRef === pinnedRef) || sealedRef === pinnedRef
-        || !run.discoveredPanel.some((member) => member.provider_ref === sealedRef)
-        || !(settings.answerRoleFallbackCovered?.({ roleRef: sealedRef, panel: run.discoveredPanel }) ?? true)
-        ? null
-        : sealedRef;
+    // Role rotation: a debate is never refused because the AI chosen at Start for an answer role failed its check at pickup.
+    // The role goes to a stand-in that passed its check: the SEALED register ref for that role first, when it is one of the
+    // debate's panel REFS (not merely a panel model), so it was priced, switched on and health-checked with the panel and
+    // never needs an off-panel probe the estimate did not count; then every other member that passed, by the answer
+    // backups' rules (`answerRoleStandIn`: another company first, the other role's company only as the last resort). A
+    // rotated debate's estimate counts the writer's and the checker's calls on every gate at that gate's dearest panel
+    // member, so a panel stand-in stays inside what was counted before Start; the estimate's own answer is still asked of
+    // each (`answerRoleFallbackCovered`). Only with no member left at all does the role refuse with today's J24 below. The
+    // pin stays the disclosure's planned ref, so the stand-in is recorded as that role's fallback for ROLE_UNAVAILABLE
+    // (`rotationStandIns`). The writer's role is settled first; the checker's stand-in then avoids the writer it will check.
+    const claimEligibleRef = (ref: string): boolean => configuredMakers.some((maker) => maker.providerRef === ref);
+    const rotationMakers = storyBackupMakersFrom(run.discoveredPanel.map((member) => Object.freeze({
+      providerRef: member.provider_ref, maker: member.maker })));
+    const standInFor = (pinnedRef: string, sealedRef: string, otherRoleRef: string): string | null => {
+      if (claimEligibleRef(pinnedRef)) return null;
+      const sealedFirst = sealedRef !== pinnedRef && claimEligibleRef(sealedRef)
+        && run.discoveredPanel.some((member) => member.provider_ref === sealedRef) ? [sealedRef] : [];
+      const inOrder = [...sealedFirst, ...configuredMakers.map((maker) => maker.providerRef).filter((ref) => ref !== sealedRef)];
+      return answerRoleStandIn({
+        candidates: inOrder.flatMap((ref) => rotationMakers.filter((member) => member.providerRef === ref)),
+        failedRefs: [pinnedRef], otherRoleRef, makers: rotationMakers,
+        covered: (roleRef) => settings.answerRoleFallbackCovered?.({ roleRef, panel: run.discoveredPanel }) ?? true
+      });
+    };
+    const rotationWriterStandIn = settings.synthesisRolePolicy === undefined || rotationPin === null ? null
+      : standInFor(rotationPin.answerWriter.providerRef, settings.synthesisRolePolicy.synthesizerRoleRef,
+        rotationPin.answerChecker.providerRef);
     const rotationStandIns = settings.synthesisRolePolicy === undefined || rotationPin === null ? null : Object.freeze({
-      writerRef: standInFor(rotationPin.answerWriter.providerRef, settings.synthesisRolePolicy.synthesizerRoleRef),
-      checkerRef: standInFor(rotationPin.answerChecker.providerRef, settings.synthesisRolePolicy.evaluatorRoleRef)
+      writerRef: rotationWriterStandIn,
+      checkerRef: standInFor(rotationPin.answerChecker.providerRef, settings.synthesisRolePolicy.evaluatorRoleRef,
+        rotationWriterStandIn ?? rotationPin.answerWriter.providerRef)
     });
     // Role rotation: a rotated run's per-claim policy is the boot policy with the two answer-role refs
     // replaced by the pin's, or by a role's stand-in (bounds and loop bound unchanged). Every per-run use below

@@ -254,6 +254,54 @@ export async function askAnswerBackups<T>(input: AnswerBackups & Readonly<{
 }
 
 /**
+ * WHO TAKES AN ANSWER ROLE WHOSE AI, CHOSEN AT START, CANNOT BE ASKED WHEN THE DEBATE IS PICKED UP.
+ *
+ * A rotated debate's writer and checker are chosen at Start from its own panel. When the AI chosen for a role does not pass its
+ * check at pickup, the role goes to another member that did, by the backups' rules: first a member of neither a company that
+ * failed here nor the other role's company; then another model of a company that failed (its own check passed), still not of the
+ * other role's company; and only as the last resort a member of the other role's company, whose check of the draft is then told
+ * as the answer's last resort is (the owner's row for one ref, ANSWER_CHECKER_SAME_COMPANY for two models of one company). Only
+ * a member the estimate before Start covers (`covered`) is ever taken; it is asked of a member only when that member is next in
+ * line. Within each step the members are taken in the order given. Nobody: null, and the debate ends as it did before, with the
+ * ordinary failure.
+ */
+export function answerRoleStandIn(input: Readonly<{
+  /** The run's members that passed their check at pickup, in the order they are tried. */
+  candidates: readonly StoryBackupMaker[];
+  /** The AIs that cannot take the role: the one chosen at Start (and any other member found absent). */
+  failedRefs: readonly string[];
+  /** The other answer role's AI: the checker, for the writer's role; the writer, for the checker's. */
+  otherRoleRef: string;
+  /** Every member's company, those that did not pass their check included. */
+  makers: readonly StoryBackupMaker[];
+  covered: (providerRef: string) => boolean;
+}>): string | null {
+  const known: readonly StoryBackupMaker[] = [...input.makers, ...input.candidates];
+  const makerOf = (ref: string): string | null => known.find((member) => member.providerRef === ref)?.maker ?? null;
+  const failedMakers = new Set(input.failedRefs.map(makerOf).filter((maker): maker is string => maker !== null));
+  const otherMaker = makerOf(input.otherRoleRef);
+  const verdicts = new Map<string, boolean>();
+  const covered = (ref: string): boolean => {
+    const known = verdicts.get(ref);
+    if (known !== undefined) return known;
+    const verdict = input.covered(ref);
+    verdicts.set(ref, verdict);
+    return verdict;
+  };
+  const open = input.candidates.filter((candidate) => !input.failedRefs.includes(candidate.providerRef));
+  const steps: readonly ((candidate: StoryBackupMaker) => boolean)[] = [
+    (candidate) => !failedMakers.has(candidate.maker) && candidate.maker !== otherMaker,
+    (candidate) => candidate.maker !== otherMaker,
+    () => true
+  ];
+  for (const step of steps) {
+    const chosen = open.find((candidate) => step(candidate) && covered(candidate.providerRef));
+    if (chosen !== undefined) return chosen.providerRef;
+  }
+  return null;
+}
+
+/**
  * The owner's disclosure row for a round a backup wrote or checked: the backup is that role's planned AI, as a seat's backup
  * switch is (the row calls only a money substitution a fallback). The backup and the AI it stood in for are on the log line
  * `askAnswerBackups` writes, and the planned AI's refused attempts on the ledger.

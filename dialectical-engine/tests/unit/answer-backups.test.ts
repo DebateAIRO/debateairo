@@ -16,7 +16,7 @@ import {
 } from "@debateai/story";
 import {
   ANSWER_BACKUPS_PER_SITE, ANSWER_CHECKER_IS_WRITER_COMPANY, ANSWER_CHECKER_SAME_COMPANY, ANSWER_REPLY_REFUSAL_CODES, answerBackupSignalOf,
-  answerBackupWouldAsk, askAnswerBackups, backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups
+  answerBackupWouldAsk, answerRoleStandIn, askAnswerBackups, backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups
 } from "../../apps/runner/src/answer-backups.js";
 import {
   buildServeDisclosureRecord, callServeRoleWithBackups, callSynthesisRole, fallbackContentRefusal, type ServeRoleMaker
@@ -482,8 +482,61 @@ describe("the owner's row for a round a backup wrote or checked", () => {
   });
 });
 
+describe("an answer role whose AI, chosen at Start, fails its check when the debate is picked up", () => {
+  /** A panel: the writer chosen at Start (company A), a second model of A, the checker chosen at Start (B), and D, E. */
+  const makers = [
+    { providerRef: "ref:writer", maker: "Company A" }, { providerRef: "ref:twin-a", maker: "Company A" },
+    { providerRef: "ref:checker", maker: "Company B" }, { providerRef: "ref:d", maker: "Company D" }, { providerRef: "ref:e", maker: "Company E" }
+  ] as const;
+  const passed = (...refs: string[]) => makers.filter((member) => refs.includes(member.providerRef));
+  const everyone = () => true;
+
+  it("goes to the first member that passed of neither the failed company nor the other role's company", () => {
+    expect(answerRoleStandIn({ candidates: passed("ref:twin-a", "ref:checker", "ref:d", "ref:e"), failedRefs: ["ref:writer"],
+      otherRoleRef: "ref:checker", makers, covered: everyone })).toBe("ref:d");
+    // The checker's role: never the company of the writer it will check.
+    expect(answerRoleStandIn({ candidates: passed("ref:writer", "ref:twin-a", "ref:e"), failedRefs: ["ref:checker"],
+      otherRoleRef: "ref:writer", makers, covered: everyone })).toBe("ref:e");
+  });
+
+  it("with no third company: another model of the failed company, still not the other role's company", () => {
+    expect(answerRoleStandIn({ candidates: passed("ref:twin-a", "ref:checker"), failedRefs: ["ref:writer"],
+      otherRoleRef: "ref:checker", makers, covered: everyone })).toBe("ref:twin-a");
+  });
+
+  it("a debate that started with two companies, one of them failed: the other role's company as the last resort", () => {
+    // The writer's role goes to the checker itself; its check of its own draft is then told as the answer's last resort.
+    expect(answerRoleStandIn({ candidates: passed("ref:checker"), failedRefs: ["ref:writer"],
+      otherRoleRef: "ref:checker", makers, covered: everyone })).toBe("ref:checker");
+  });
+
+  it("only a member the estimate covers, asked only when it is next in line; nobody covered: null (the ordinary failure)", () => {
+    const asked: string[] = [];
+    const covered = (ref: string) => { asked.push(ref); return ref !== "ref:d"; };
+    expect(answerRoleStandIn({ candidates: passed("ref:checker", "ref:d", "ref:e"), failedRefs: ["ref:writer"],
+      otherRoleRef: "ref:checker", makers, covered })).toBe("ref:e");
+    expect(asked).toEqual(["ref:d", "ref:e"]);
+    expect(answerRoleStandIn({ candidates: passed("ref:checker", "ref:d"), failedRefs: ["ref:writer"],
+      otherRoleRef: "ref:checker", makers, covered: () => false })).toBeNull();
+    expect(answerRoleStandIn({ candidates: [], failedRefs: ["ref:writer"], otherRoleRef: "ref:checker", makers, covered: everyone })).toBeNull();
+  });
+
+  it("the order given decides between members of the same step", () => {
+    expect(answerRoleStandIn({ candidates: passed("ref:e", "ref:d").reverse(), failedRefs: ["ref:writer"],
+      otherRoleRef: "ref:checker", makers, covered: everyone })).toBe("ref:e");
+  });
+});
+
 describe("wired into the shipped runner", () => {
   const runner = readFileSync(join(process.cwd(), "apps/runner/src/index.ts"), "utf8");
+
+  it("a rotated debate's answer role chosen at Start goes to a stand-in at pickup, the writer's first, never refused while one is left", () => {
+    expect(runner).toContain("const standInFor = (pinnedRef: string, sealedRef: string, otherRoleRef: string): string | null => {");
+    expect(runner).toContain("return answerRoleStandIn({");
+    expect(runner).toContain("covered: (roleRef) => settings.answerRoleFallbackCovered?.({ roleRef, panel: run.discoveredPanel }) ?? true");
+    expect(runner).toContain("checkerRef: standInFor(rotationPin.answerChecker.providerRef, settings.synthesisRolePolicy.evaluatorRoleRef,\n"
+      + "        rotationWriterStandIn ?? rotationPin.answerWriter.providerRef)");
+  });
 
   it("both answer calls go through the backups, the writer's excluding the round's checker's company, the checker's the draft writer's (and the first-asked writer's when those are one)", () => {
     expect(runner.split("callServeRoleWithBackups({").length - 1).toBe(2);

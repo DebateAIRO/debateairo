@@ -54,6 +54,7 @@ import {
   RUN_RESILIENCE,
   SEALED_WRITER_REF,
   UNBILLED_RESEND_MS,
+  configured,
   previewDebateHarness,
   rotationPick
 } from "../support/preview-debate-harness.js";
@@ -146,18 +147,24 @@ describe("a preview debate admitted without busy GLM runs to an answer and a sto
     expect(gates.requests.some((request) => request.model === MIMO && request.kind !== "PROBE")).toBe(true);
   });
 
-  it("control: the claim probe before the fix (one probe, no resend) loses the pinned writer and J24 refuses the run", async () => {
-    // Without this, a scenario whose writer never met the refusal would pass the test above for the wrong reason.
+  it("control: the claim probe before the fix (one probe, no resend) loses the pinned writer; another member writes, told as ROLE_UNAVAILABLE", async () => {
+    // Without this, a scenario whose writer never met the refusal would pass the test above for the wrong reason. The
+    // debate is not refused for it: the writer's role goes to the first member that passed its check of neither the lost
+    // writer's company nor the checker's.
     const debate = await admittedRun("control");
-    const gates = await startGates({ [debate.rotated.answerWriter.modelId]: ["UNBILLED", "OK"] });
+    const writer = debate.rotated.answerWriter;
+    const gates = await startGates({ [writer.modelId]: ["UNBILLED", "OK"] });
     const composed = await previewRunner(gates, "single");
-    await expect(composed.runner.executeWorkItem(debate.workItemId)).rejects.toMatchObject({
-      code: "SYNTHESIS_ROLE_PROVIDER_ABSENT_AT_CLAIM",
-      message: expect.stringContaining(`pinned SYNTHESIZER role ref ${debate.rotated.answerWriter.providerRef} was absent at claim (PROVIDER_PROBE_UNBILLED_REFUSAL)`)
-    });
+    const result = await completedRun(composed, debate, gates);
     expect(composed.probeSleeps).toEqual([]);
-    expect(gates.requests.filter((request) => request.kind !== "PROBE")).toEqual([]);
+    expect(gates.requests.filter((request) => request.model === writer.modelId).map((request) => request.kind)).toEqual(["PROBE"]);
     expect(gates.requests.filter((request) => request.model === GLM)).toEqual([]);
+    const calls = await modelCalls(debate.runId);
+    const writers = calls.filter((call) => call.call_site_key === "COMPOSER:SYNTHESIZER:INITIAL:1").map((call) => call.actor_ref);
+    expect(writers).toHaveLength(1);
+    expect(PANEL_REFS.filter((ref) => ref !== writer.providerRef)).toContain(writers[0]);
+    expect(configured(writers[0]!).maker).not.toBe(debate.rotated.answerChecker.maker);
+    expect(await disclosureOf(result.answerId)).toMatchObject({ fallback_reason: null, writer_fallback_reason: "ROLE_UNAVAILABLE" });
   });
 });
 
@@ -218,20 +225,29 @@ describe("a member whose check fails when the debate is picked up is dropped and
     expect(probeRow.rows).toEqual([{ state: "ABSENT", failure_code: code }]);
   });
 
-  it("the pinned answer writer missing at pickup with a billed failure ends as a busy one does: refused before any call", async () => {
-    // The control above is the busy case (one check, no resend). With no stand-in for the writer's role (the sealed writer is
-    // not in this panel), both end at pickup with the same refusal; only the check's code differs.
+  it("the pinned answer writer missing at pickup with a billed failure ends as a busy one does: another member writes and the debate is served", async () => {
+    // The control above is the busy case (one check, no resend). The sealed writer is not in this panel, so the writer's role
+    // goes to another member that passed its check, by the answer backups' rules; only the check's code differs.
     const debate = await admittedRun("writer-missing-at-pickup");
     const writer = debate.rotated.answerWriter;
     const gates = await startGates({}, undefined,
       (request) => request.model === writer.modelId && request.kind === "PROBE" ? { vendorStatus: 500 } : null);
     const composed = await previewRunner(gates, "resend");
-    await expect(composed.runner.executeWorkItem(debate.workItemId)).rejects.toMatchObject({
-      code: "SYNTHESIS_ROLE_PROVIDER_ABSENT_AT_CLAIM",
-      message: expect.stringContaining(`pinned SYNTHESIZER role ref ${writer.providerRef} was absent at claim (PROVIDER_PROBE_HTTP_500)`)
-    });
+    const result = await completedRun(composed, debate, gates);
     expect(composed.probeSleeps).toEqual([]);
-    expect(gates.requests.filter((request) => request.kind !== "PROBE")).toEqual([]);
+    expect(gates.requests.filter((request) => request.model === writer.modelId).map((request) => request.kind)).toEqual(["PROBE"]);
+    const calls = await modelCalls(debate.runId);
+    expect(calls.filter((call) => call.actor_ref === writer.providerRef)).toEqual([]);
+    const writers = calls.filter((call) => call.call_site_key === "COMPOSER:SYNTHESIZER:INITIAL:1").map((call) => call.actor_ref);
+    expect(writers).toHaveLength(1);
+    expect(configured(writers[0]!).maker).not.toBe(debate.rotated.answerChecker.maker);
+    const { answer, workItem } = await servedAnswer(debate, result.answerId);
+    expect(["COMPOSED", "RECOMPOSED_ONCE"]).toContain(answer!.serve_state);
+    expect(workItem).toEqual({ state: "DONE", terminal_reason: null });
+    expect(answer!.condition_mark_records.filter((record) => record.reason.includes("CLAIM_PANEL_REVISED:"))).toEqual([expect.objectContaining({
+      reason: `CLAIM_PANEL_REVISED:${writer.providerRef}=PROVIDER_PROBE_HTTP_500`
+    })]);
+    expect(await disclosureOf(result.answerId)).toMatchObject({ fallback_reason: null, writer_fallback_reason: "ROLE_UNAVAILABLE" });
   });
 });
 

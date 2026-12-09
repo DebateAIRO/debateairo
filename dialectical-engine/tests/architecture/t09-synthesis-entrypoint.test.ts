@@ -187,14 +187,15 @@ describe("T9 production entry point wiring", () => {
   });
 
   /**
-   * Role rotation, Task 11 (orchestrator ruling 2026-10-11, "always an answer"): a pinned answer member that is not
-   * claim-eligible hands its role to the SEALED register ref, only when the debate's estimate covers that ref
-   * (`answerRoleFallbackCovered`), BEFORE today's off-panel probe and J24 refusal run on the per-claim policy. The
-   * disclosure keeps the pin as planned and receives the stand-ins, so the stand-in is a fallback for ROLE_UNAVAILABLE.
+   * Role rotation ("always an answer"): a pinned answer member that is not claim-eligible hands its role to a stand-in
+   * that is: the SEALED register ref first when it is a claim-eligible panel ref, then the other claim-eligible members by
+   * the answer backups' rules, each only when the debate's estimate covers it (`answerRoleFallbackCovered`), BEFORE
+   * today's off-panel probe and J24 refusal run on the per-claim policy. The disclosure keeps the pin as planned and
+   * receives the stand-ins, so the stand-in is a fallback for ROLE_UNAVAILABLE.
    */
-  it("lets the sealed answer role stand in for an unavailable pinned member, before today's probe and J24 (Task 11)", async () => {
+  it("lets a stand-in take an unavailable pinned member's answer role, before today's probe and J24", async () => {
     const source = await readFile(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
-    const standIn = source.indexOf("const standInFor = (pinnedRef: string, sealedRef: string): string | null =>");
+    const standIn = source.indexOf("const standInFor = (pinnedRef: string, sealedRef: string, otherRoleRef: string): string | null => {");
     const policy = source.indexOf("const synthesisRolePolicy = settings.synthesisRolePolicy === undefined");
     const probe = source.indexOf("const sealedRefRoles = SYNTHESIS_ROLES.filter((role) => {");
     const refusal = source.indexOf("reason: `SYNTHESIS_ROLE_PROVIDER_ABSENT_AT_CLAIM:${role}`");
@@ -203,15 +204,15 @@ describe("T9 production entry point wiring", () => {
     expect(probe).toBeGreaterThan(policy);
     expect(refusal).toBeGreaterThan(probe);
     const rule = source.slice(standIn, policy);
-    // Only for a member not claim-eligible, never the pinned ref itself, only a panel REF (Task 12: never an off-panel
-    // route the estimate did not count or a probe the panel did not run), and only when the estimate covers the ref.
-    expect(rule).toContain("configuredMakers.some((maker) => maker.providerRef === pinnedRef) || sealedRef === pinnedRef");
-    expect(rule).toContain("|| !run.discoveredPanel.some((member) => member.provider_ref === sealedRef)");
-    expect(rule.indexOf("|| !run.discoveredPanel.some((member) => member.provider_ref === sealedRef)"))
-      .toBeLessThan(rule.indexOf("settings.answerRoleFallbackCovered?.("));
-    expect(rule).toContain("|| !(settings.answerRoleFallbackCovered?.({ roleRef: sealedRef, panel: run.discoveredPanel }) ?? true)");
-    expect(rule).toContain("standInFor(rotationPin.answerWriter.providerRef, settings.synthesisRolePolicy.synthesizerRoleRef)");
-    expect(rule).toContain("standInFor(rotationPin.answerChecker.providerRef, settings.synthesisRolePolicy.evaluatorRoleRef)");
+    // Only for a member not claim-eligible; the sealed ref first only when it is a claim-eligible panel REF (never an
+    // off-panel route the estimate did not count or a probe the panel did not run); every stand-in only from the
+    // claim-eligible members and only when the estimate covers it.
+    expect(rule).toContain("if (claimEligibleRef(pinnedRef)) return null;");
+    expect(rule).toContain("const sealedFirst = sealedRef !== pinnedRef && claimEligibleRef(sealedRef)\n"
+      + "        && run.discoveredPanel.some((member) => member.provider_ref === sealedRef) ? [sealedRef] : [];");
+    expect(rule).toContain("covered: (roleRef) => settings.answerRoleFallbackCovered?.({ roleRef, panel: run.discoveredPanel }) ?? true");
+    expect(rule).toContain("standInFor(rotationPin.answerWriter.providerRef, settings.synthesisRolePolicy.synthesizerRoleRef,");
+    expect(rule).toContain("standInFor(rotationPin.answerChecker.providerRef, settings.synthesisRolePolicy.evaluatorRoleRef,");
     // The disclosure plans the pin's refs and is told the stand-ins.
     expect(source).toContain(": { writerRef: rotationPin.answerWriter.providerRef, checkerRef: rotationPin.answerChecker.providerRef },");
     expect(source).toContain("...(rotationStandIns === null ? {} : { standIns: rotationStandIns })");
