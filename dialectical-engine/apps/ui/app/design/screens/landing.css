@@ -41,10 +41,11 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .links{display:flex;align-items:center;gap:28px;font-weight:500}
 .de .links a{color:var(--text-2);text-decoration:none}
 .de .links a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
-.de .tgl{display:inline-grid;align-items:center;justify-items:center;padding:7px 12px;border:1px solid var(--line-strong);border-radius:8px;background:transparent;font-size:.875rem;font-weight:500;line-height:1.2;cursor:pointer;color:var(--ink)}
+.de .tgl{display:inline-grid;align-items:center;justify-items:center;width:36px;height:36px;padding:0;border:1px solid var(--line-strong);border-radius:8px;background:transparent;font-size:.875rem;font-weight:500;line-height:1.2;cursor:pointer;color:var(--ink)}
 .de .tgl:hover{border-color:var(--muted)}
-.de .tl{grid-area:1/1;opacity:0}
+.de .tl{grid-area:1/1;display:inline-flex;opacity:0}
 .de .tl.on{opacity:1}
+.de .tl svg{width:18px;height:18px}
 
 /* ---------- headline ---------- */
 .de .top{position:relative;z-index:1;padding-top:4px;text-align:center}
@@ -680,18 +681,13 @@ html:has(.de){scroll-behavior:smooth}
 @media (max-width:759px){.de.plansPanel .pl-place{padding-bottom:14px}}
 
 
-/* Owner, 28 Nov 2026: on a phone the top bar keeps the language and the theme as their marks alone (the footers no
-   longer hold them), and its button says "Ask", so the bar holds on one line down to 320px. */
-.de .tgl .tglMark{display:none}
-.de .tgl .tglMark svg{width:18px;height:18px}
+/* Owner, 28 Nov 2026: on a phone the top bar keeps the language as its mark alone (the footers no
+   longer hold it; the theme switch is a mark at every width), and its button says "Ask", so the bar holds on one line down to 320px. */
 @media (max-width:759px){
   .de .links{gap:6px}
   .de .lang{width:36px;height:36px;padding:0;justify-content:center}
   .de .lang .languageSwitcherCode,.de .lang .languageSwitcherCaret{display:none}
   .de .lang > .srOnly{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-  .de .tgl{width:36px;height:36px;padding:0;place-items:center}
-  .de .tgl .tl{display:none}
-  .de .tgl .tglMark{display:inline-flex}
   .de .links a.navCta{margin-left:4px}
 }
 @media (max-width:759px){

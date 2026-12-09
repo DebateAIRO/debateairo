@@ -192,7 +192,5 @@
   "home.landing.topBy": "A legtöbb olvasói szavazat",
   "home.landing.topVotes": "Szavazatok: {count}",
   "home.landing.aiNote": "A Dialectical Engine egy MI-rendszer. A létrehozott szöveg géppel olvasható jelölést kap, és pontatlan lehet. Ítélje meg, ne hagyatkozzon rá.",
-  "home.landing.dark": "Sötét",
-  "home.landing.light": "Világos",
   "home.landing.aboutSite": "Az oldalról"
 }

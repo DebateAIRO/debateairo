@@ -192,7 +192,5 @@
   "home.landing.topBy": "Okurlardan en çok oy alanlar",
   "home.landing.topVotes": "Oylar: {count}",
   "home.landing.aiNote": "Dialectical Engine bir yapay zekâ sistemidir. Üretilen metin makinece okunabilir biçimde işaretlenir ve hatalı olabilir. Değerlendirin, ona güvenmeyin.",
-  "home.landing.dark": "Koyu",
-  "home.landing.light": "Açık",
   "home.landing.aboutSite": "Bu site hakkında"
 }

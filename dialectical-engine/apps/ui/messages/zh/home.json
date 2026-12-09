@@ -190,7 +190,5 @@
   "home.landing.topBy": "读者投票最多",
   "home.landing.topVotes": "票数：{count}",
   "home.landing.aiNote": "Dialectical Engine 是一个 AI 系统。生成文本带有机器可读标记，也可能不准确。请自行评判，不要依赖。",
-  "home.landing.dark": "深色",
-  "home.landing.light": "浅色",
   "home.landing.aboutSite": "关于本站"
 }

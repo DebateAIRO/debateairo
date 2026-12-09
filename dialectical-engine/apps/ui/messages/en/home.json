@@ -192,7 +192,5 @@
   "home.landing.topBy": "Most upvoted by readers",
   "home.landing.topVotes": "Upvotes: {count}",
   "home.landing.aiNote": "Dialectical Engine is an AI system. Generated text is machine-readably marked and may be inaccurate. Judge it, don't rely on it.",
-  "home.landing.dark": "Dark",
-  "home.landing.light": "Light",
   "home.landing.aboutSite": "About this site"
 }

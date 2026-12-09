@@ -196,7 +196,5 @@
   "home.landing.topBy": "Найбільше голосів читачів",
   "home.landing.topVotes": "Голоси: {count}",
   "home.landing.aiNote": "Dialectical Engine є системою ШІ. Згенерований текст має машинозчитуване маркування й може бути неточним. Оцінюйте його, не покладайтеся на нього.",
-  "home.landing.dark": "Темна",
-  "home.landing.light": "Світла",
   "home.landing.aboutSite": "Про цей сайт"
 }

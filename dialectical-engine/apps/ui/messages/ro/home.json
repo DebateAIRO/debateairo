@@ -194,7 +194,5 @@
   "home.landing.topBy": "Cele mai votate de cititori",
   "home.landing.topVotes": "Voturi: {count}",
   "home.landing.aiNote": "Dialectical Engine este un sistem IA. Textul generat este marcat într-un format care poate fi citit automat și poate fi inexact. Evaluați-l, nu vă bazați pe el.",
-  "home.landing.dark": "Întunecat",
-  "home.landing.light": "Luminos",
   "home.landing.aboutSite": "Despre acest site"
 }

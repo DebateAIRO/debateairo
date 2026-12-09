@@ -192,7 +192,5 @@
   "home.landing.topBy": "Flest stemmer fra læserne",
   "home.landing.topVotes": "Stemmer: {count}",
   "home.landing.aiNote": "Dialectical Engine er et AI-system. Genereret tekst er maskinlæsbart markeret og kan være unøjagtig. Bedøm det, stol ikke på det.",
-  "home.landing.dark": "Mørk",
-  "home.landing.light": "Lys",
   "home.landing.aboutSite": "Om dette websted"
 }
