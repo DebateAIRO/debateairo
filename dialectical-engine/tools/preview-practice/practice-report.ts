@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import type { PracticeDebateResult, PracticeLanguageFollowUpRow, PracticeRepairRow, PracticeUnrepairedRow } from "./practice-debate.js";
 import type { PracticeFormatsResult, PracticeSample } from "./practice-formats.js";
-import { practiceStopIsPause, type PracticeGateName, type PracticeGateObserver, type PracticeGateSummary } from "./practice-gate-observer.js";
+import { PRACTICE_GATE_NAMES, practiceStopIsPause, type PracticeGateName, type PracticeGateObserver, type PracticeGateSummary } from "./practice-gate-observer.js";
 import {
   practiceDebateLanguageLines,
   practiceLanguageLines,
@@ -28,6 +28,7 @@ import { practiceLengthBlockLines, type PracticeLengthBlock } from "./practice-l
 import { practiceParallelLines, type PracticeParallelBlock } from "./practice-parallel.js";
 import { practicePinsNotHeld, practiceWriterPinsLines, type PracticeWriterPinsBlock } from "./practice-pins.js";
 import { practiceShapeLines, type PracticeShapeBlock } from "./practice-shape.js";
+import { practiceLevelSentText } from "./practice-side-by-side.js";
 import { practiceStoryLengthFromSamples, practiceStoryLengthLines, type PracticeStoryJsonBreakRow, type PracticeStoryLengthRow } from "./practice-story-length.js";
 import { practiceStoryEngineLines, type PracticeStoryBackupRow, type PracticeStoryReadyRate, type PracticeStoryRoundRow } from "./practice-story-rounds.js";
 import { practiceLengthLines, practiceTokenLines, type PracticeLengthRow, type PracticeTokenRow } from "./practice-tokens.js";
@@ -48,7 +49,27 @@ import {
 } from "./practice-verdict.js";
 
 export const PRACTICE_REPORT_SCHEMA = "preview-practice-report-v1" as const;
-export const GATES: readonly PracticeGateName[] = ["deepinfra", "anthropic"];
+
+/** A gate's "what is left today" before and after the run, either null when it was not read. */
+export type PracticeGateRemainingPair = Readonly<{
+  before: import("@debateai/providers").PreviewGateRemaining | null; after: import("@debateai/providers").PreviewGateRemaining | null;
+}>;
+/** Each gate the run used: DeepInfra's and Anthropic's always, NanoGPT's and Bedrock's when the run seated an AI there. */
+export type PracticeGatesRemaining = Readonly<Partial<Record<PracticeGateName, PracticeGateRemainingPair>>>;
+
+/**
+ * The gates a report lists: the two every practice uses and every other gate the run read or sent to, in the observer's
+ * order (practice-gate-observer.ts PRACTICE_GATE_NAMES). A run of the two gates lists exactly those two, as before.
+ */
+export function reportGates(observer: PracticeGateObserver, remaining?: PracticeGatesRemaining | null): readonly PracticeGateName[] {
+  const seen = new Set<string>([...observer.gates(), ...Object.keys(remaining ?? {})]);
+  return PRACTICE_GATE_NAMES.filter((gate) => seen.has(gate));
+}
+
+/** Each gate's answer after the run, for the gates that were read. */
+function afterOf(remaining: PracticeGatesRemaining): Readonly<Partial<Record<PracticeGateName, unknown>>> {
+  return Object.fromEntries(Object.entries(remaining).map(([gate, pair]) => [gate, pair?.after ?? null]));
+}
 
 /** The default report folder: a fresh folder under the system temp folder. */
 export function defaultReportDirectory(mode: string, now: Date = new Date()): string {
@@ -120,10 +141,10 @@ export function p90ByModel(rows: readonly Readonly<{ model: string; latencies: r
   return out;
 }
 
-export function gateHalted(observer: PracticeGateObserver, after: Readonly<Record<PracticeGateName, unknown>> | null): boolean {
-  const refused = GATES.some((gate) => observer.summary(gate).gateRefused > 0 || observer.summary(gate).vendorError > 0);
-  const notActive = after === null ? false : GATES.some((gate) => {
-    const value = after[gate] as { state?: string } | null;
+export function gateHalted(observer: PracticeGateObserver, after: Readonly<Partial<Record<PracticeGateName, unknown>>> | null): boolean {
+  const refused = reportGates(observer).some((gate) => observer.summary(gate).gateRefused > 0 || observer.summary(gate).vendorError > 0);
+  const notActive = after === null ? false : PRACTICE_GATE_NAMES.some((gate) => {
+    const value = after[gate] as { state?: string } | null | undefined;
     return value !== null && value !== undefined && value.state !== "active";
   });
   return refused || notActive;
@@ -131,7 +152,7 @@ export function gateHalted(observer: PracticeGateObserver, after: Readonly<Recor
 
 /** The brake stopped a gate for a refusal, a vendor error or an unreadable answer (not the operator, not its own pauses). */
 export function gateStopped(observer: PracticeGateObserver): boolean {
-  return GATES.some((gate) => {
+  return reportGates(observer).some((gate) => {
     const stop = observer.stopped(gate);
     return stop !== null && !/^OPERATOR_/u.test(stop.reason) && !practiceStopIsPause(stop);
   });
@@ -139,7 +160,7 @@ export function gateStopped(observer: PracticeGateObserver): boolean {
 
 /** The gates the practice paused itself for connection failures in a row, as `gate:reason`. */
 export function gatePauses(observer: PracticeGateObserver): readonly string[] {
-  return GATES.flatMap((gate) => {
+  return reportGates(observer).flatMap((gate) => {
     const stop = observer.stopped(gate);
     return practiceStopIsPause(stop) ? [`${gate}:${stop!.reason}`] : [];
   });
@@ -264,6 +285,71 @@ export function levelsBlock(samples: readonly PracticeSample[]): Readonly<Record
   return Object.freeze(out);
 }
 
+/** What a count the vendor left out of its reply is shown as: never 0. */
+export const PRACTICE_NOT_REPORTED = "not reported" as const;
+/** The run of a job whose model was given no levels in a `--levels` run: the server's own table decided its level. */
+export const PRACTICE_SERVER_SETTING_RUN = "server setting" as const;
+
+/**
+ * One job of a `--levels` run, as the report records it for every AI alike: the level asked (null for a model given no
+ * levels), the level its requests REALLY carried, read from each request at the gate ("high", or "high then low" when a
+ * retry thought less; "not sent" for a job never sent), the thinking tokens and the visible output tokens (the output
+ * less the thinking; "not reported" when the vendor left the thinking count out), the output tokens, cut off or not,
+ * the job's time, first try or repaired and by which rung (PATCH the short follow-up, FULL the full re-ask, RESEND the
+ * same request again), and the rule codes of any refusal (the first refused reply's check, and a refusal after it).
+ */
+export type PracticeLevelJobRow = Readonly<{
+  model: string; gate: string; run: string; lane: string; sample: number; questionId: string;
+  levelAsked: string | null; levelSent: string;
+  thinkingTokens: number | typeof PRACTICE_NOT_REPORTED; visibleOutputTokens: number | typeof PRACTICE_NOT_REPORTED;
+  outputTokens: number | typeof PRACTICE_NOT_REPORTED;
+  cutOff: boolean; latencyMs: number; status: string; firstTry: boolean; repairedBy: string | null; ruleCodes: readonly string[];
+}>;
+
+/** Every job of a `--levels` run (its samples carry `levelsSent`), in the log's order; null for a run without levels. */
+export function levelJobsBlock(samples: readonly PracticeSample[]): readonly PracticeLevelJobRow[] | null {
+  const levelled = samples.filter((sample) => sample.levelsSent !== undefined);
+  if (levelled.length === 0) return null;
+  return Object.freeze(levelled.map((sample): PracticeLevelJobRow => {
+    const thinking = typeof sample.reasoningTokens === "number" ? sample.reasoningTokens : null;
+    const output = typeof sample.outputTokens === "number" ? sample.outputTokens : null;
+    const codes = [...sample.issues, ...sample.recheckIssues].map((issue) => issue.split("@")[0]!)
+      .concat(sample.status === "POST_CHECK_FAILED" && sample.errorCode !== null ? [sample.errorCode] : []);
+    return Object.freeze({
+      model: sample.model, gate: sample.gate, run: sample.levelRun ?? PRACTICE_SERVER_SETTING_RUN, lane: sample.lane,
+      sample: sample.sample, questionId: sample.questionId, levelAsked: sample.thinkingLevel ?? null,
+      levelSent: practiceLevelSentText(sample.levelsSent ?? []),
+      thinkingTokens: thinking ?? PRACTICE_NOT_REPORTED,
+      visibleOutputTokens: thinking === null || output === null || thinking > output ? PRACTICE_NOT_REPORTED : output - thinking,
+      outputTokens: output ?? PRACTICE_NOT_REPORTED,
+      cutOff: sample.cutOff === true, latencyMs: sample.latencyMs, status: sample.status,
+      firstTry: sample.status === "PARSED", repairedBy: sample.status === "REPAIRED" ? sample.repairKind ?? "not recorded" : null,
+      ruleCodes: Object.freeze([...new Set(codes)])
+    });
+  }));
+}
+
+/** Per model and run, the levels its jobs' first requests really carried, counted ("low ×34, default ×2"). */
+function levelsSentByRun(rows: readonly PracticeLevelJobRow[]): readonly string[] {
+  const counts = new Map<string, Map<string, number>>();
+  for (const row of rows) {
+    if (row.levelSent === "not sent") continue;
+    const key = `${row.model} ${row.run}${row.levelAsked === null ? "" : ` (asked ${row.levelAsked})`}`;
+    const first = row.levelSent.split(" then ")[0]!;
+    const mine = counts.get(key) ?? new Map<string, number>();
+    mine.set(first, (mine.get(first) ?? 0) + 1);
+    counts.set(key, mine);
+  }
+  return [...counts.entries()].map(([key, mine]) => `${key}: sent ${[...mine.entries()].map(([level, n]) => `${level} ×${String(n)}`).join(", ")}`);
+}
+
+/** The words a job's outcome is shown in: first try, the rung that repaired it, or its status. */
+function jobOutcomeWords(row: PracticeLevelJobRow): string {
+  if (row.firstTry) return "first try";
+  if (row.repairedBy !== null) return `repaired (${row.repairedBy})`;
+  return row.status;
+}
+
 /**
  * Spec 2026-10-12 §6 (the noise band): for a model with a level run twice (`<level>#1` and `<level>#2`, the first such
  * level), the gaps between the two runs, as one line under its rows; null when it has none.
@@ -283,7 +369,7 @@ function chanceBandLine(model: string, runs: Readonly<Record<string, PracticeLev
 export function formatsReport(input: Readonly<{
   result: PracticeFormatsResult;
   observer: PracticeGateObserver;
-  remaining: Readonly<Record<PracticeGateName, Readonly<{ before: import("@debateai/providers").PreviewGateRemaining | null; after: import("@debateai/providers").PreviewGateRemaining | null }>>>;
+  remaining: PracticeGatesRemaining;
   startedAt: Date;
   finishedAt: Date;
   /** The operator interrupted once: the calls in flight finished, the rest were skipped (NOT_PROVEN). */
@@ -330,12 +416,12 @@ export function formatsReport(input: Readonly<{
     callsByModel,
     busyRuns,
     failedCalls,
-    gateHalted: gateHalted(input.observer, { deepinfra: input.remaining.deepinfra.after, anthropic: input.remaining.anthropic.after }),
+    gateHalted: gateHalted(input.observer, afterOf(input.remaining)),
     gateStopped: gateStopped(input.observer),
     gatePauses: gatePauses(input.observer),
     notExercisedModels: input.result.models.filter((model) => !exercised.has(model)),
     busyModels: input.result.busyModels,
-    unbilledRefusals: GATES.reduce((sum, gate) => sum + input.observer.summary(gate).unbilled, 0),
+    unbilledRefusals: reportGates(input.observer, input.remaining).reduce((sum, gate) => sum + input.observer.summary(gate).unbilled, 0),
     p90ByModel: p90ByModel(samples.filter((sample) => sample.status !== "SKIPPED_GATE_STOPPED" && sample.status !== "SKIPPED_MODEL_BUSY")
       .map((sample) => ({ model: sample.model, latencies: sample.attempts.map((attempt) => attempt.latencyMs) })))
   });
@@ -351,6 +437,7 @@ export function formatsReport(input: Readonly<{
       costUsd: usd(cost), unbilledRefusals: mine.reduce((sum, sample) => sum + sample.unbilledRefusals, 0) });
   }));
   const levels = levelsBlock(samples);
+  const levelJobs = levelJobsBlock(samples);
   return Object.freeze({
     schema: PRACTICE_REPORT_SCHEMA, mode: "formats", ...verdict,
     startedAt: input.startedAt.toISOString(), finishedAt: input.finishedAt.toISOString(),
@@ -361,7 +448,9 @@ export function formatsReport(input: Readonly<{
     byModelAndLane,
     // Spec 2026-10-12 §4.8: only in a --levels run.
     ...(levels === null ? {} : { levels }),
-    gates: Object.fromEntries(GATES.map((gate) => [gate, gateBlock(input.observer, gate, input.remaining[gate])])),
+    // Every job of a --levels run, every AI alike, with the level its requests really carried (absent in older logs).
+    ...(levelJobs === null ? {} : { levelJobs }),
+    gates: Object.fromEntries(reportGates(input.observer, input.remaining).map((gate) => [gate, gateBlock(input.observer, gate, input.remaining[gate])])),
     totals: Object.freeze({
       samples: samples.length,
       costUsd: usd(samples.reduce((sum, sample) => sum + BigInt(sample.costNanoUsd ?? "0"), 0n)),
@@ -402,7 +491,7 @@ export function debateReport(input: Readonly<{
     callsByModel: r.callsByModel ?? {},
     busyRuns,
     failedCalls: r.failedCalls,
-    gateHalted: gateHalted(input.observer, { deepinfra: r.remaining.deepinfra.after, anthropic: r.remaining.anthropic.after }),
+    gateHalted: gateHalted(input.observer, afterOf(r.remaining)),
     gateStopped: gateStopped(input.observer),
     gatePauses: gatePauses(input.observer),
     notExercisedModels: r.admission.satOut.map((entry) => entry.model),
@@ -413,7 +502,7 @@ export function debateReport(input: Readonly<{
     // A path debate whose settings version asks for grouped scoring, yet no grouped panel call was answered.
     panelNotGrouped: r.panelScoring !== undefined && r.panelScoring.mode === "PER_PATH" && r.panelScoring.paths
       && r.panelScoring.groupedCalls === 0,
-    unbilledRefusals: GATES.reduce((sum, gate) => sum + input.observer.summary(gate).unbilled, 0),
+    unbilledRefusals: reportGates(input.observer, r.remaining).reduce((sum, gate) => sum + input.observer.summary(gate).unbilled, 0),
     p90ByModel: Object.fromEntries(Object.entries(r.byModelAndSite.reduce<Record<string, number>>((acc, row) => {
       if (row.latencyMs.p90 !== null) acc[row.model] = Math.max(acc[row.model] ?? 0, row.latencyMs.p90);
       return acc;
@@ -465,7 +554,7 @@ export function debateReport(input: Readonly<{
     ...(r.storyEngine === undefined ? {} : {
       storyRounds: r.storyEngine.storyRounds, storyBackups: r.storyEngine.storyBackups, storyReadyRate: r.storyEngine.storyReadyRate
     }),
-    gates: Object.fromEntries(GATES.map((gate) => [gate, gateBlock(input.observer, gate, r.remaining[gate])])),
+    gates: Object.fromEntries(reportGates(input.observer, r.remaining).map((gate) => [gate, gateBlock(input.observer, gate, r.remaining[gate])])),
     totals: Object.freeze({
       calls: r.byModelAndSite.reduce((sum, row) => sum + row.calls, 0),
       costUsd: usd(r.byModelAndSite.reduce((sum, row) => sum + BigInt(row.costNanoUsd), 0n)),
@@ -495,7 +584,7 @@ export function abortedReport(mode: string, code: string, startedAt: Date, obser
     gatePauses: observer === null ? [] : gatePauses(observer), notExercisedModels: [], unbilledRefusals: 0, p90ByModel: {} });
   return Object.freeze({ schema: PRACTICE_REPORT_SCHEMA, mode, ...verdict, startedAt: startedAt.toISOString(),
     finishedAt: new Date().toISOString(),
-    ...(observer === null ? {} : { gates: Object.fromEntries(GATES.map((gate) => [gate, gateBlock(observer, gate)])) }) });
+    ...(observer === null ? {} : { gates: Object.fromEntries(reportGates(observer).map((gate) => [gate, gateBlock(observer, gate)])) }) });
 }
 
 export function harnessErrorReport(mode: string, code: string, startedAt: Date, observer: PracticeGateObserver | null): PracticeReport {
@@ -503,7 +592,7 @@ export function harnessErrorReport(mode: string, code: string, startedAt: Date, 
     failedCalls: 0, gateHalted: false, gateStopped: false, notExercisedModels: [], unbilledRefusals: 0, p90ByModel: {} });
   return Object.freeze({ schema: PRACTICE_REPORT_SCHEMA, mode, ...verdict, startedAt: startedAt.toISOString(),
     finishedAt: new Date().toISOString(),
-    ...(observer === null ? {} : { gates: Object.fromEntries(GATES.map((gate) => [gate, observer.summary(gate)])) }) });
+    ...(observer === null ? {} : { gates: Object.fromEntries(reportGates(observer).map((gate) => [gate, observer.summary(gate)])) }) });
 }
 
 /** The short, content-free summary a person reads first. No reply text, ever. */
@@ -743,6 +832,23 @@ export function reportMarkdown(report: PracticeReport): string {
       if (band !== null) bands.push(band);
     }
     lines.push("", ...bands.map((band) => `- ${band}`), ...(bands.length === 0 ? [] : [""]));
+  }
+  const levelJobs = report.levelJobs as readonly PracticeLevelJobRow[] | undefined;
+  if (levelJobs !== undefined && levelJobs.length > 0) {
+    // The level each run REALLY ran at, read from its requests at the gate, never from what it asked for.
+    lines.push("Thinking levels really sent (read from each request at its gate; the first request of each job):", "",
+      ...levelsSentByRun(levelJobs).map((line) => `- ${line}`), "",
+      "Thinking levels, job by job (\"not reported\": the vendor's reply left that count out; visible output is the output "
+        + "less the thinking; repaired: PATCH the short follow-up, FULL the full re-ask, RESEND the same request again):", "",
+      "| model | run | job | sample | question | level asked | level sent | thinking | visible output | output | cut off | time s | outcome | rule codes |",
+      "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for (const row of levelJobs) {
+      lines.push(`| ${row.model} | ${row.run} | ${row.lane} | ${String(row.sample)} | ${row.questionId} | ${row.levelAsked ?? "the server's"} | `
+        + `${row.levelSent} | ${String(row.thinkingTokens)} | ${String(row.visibleOutputTokens)} | ${String(row.outputTokens)} | `
+        + `${row.cutOff ? "yes" : "no"} | ${(row.latencyMs / 1_000).toFixed(1)} | ${jobOutcomeWords(row)} | `
+        + `${row.ruleCodes.length === 0 ? "-" : row.ruleCodes.join(", ")} |`);
+    }
+    lines.push("");
   }
   const failures = report.failures as readonly unknown[] | undefined;
   // Openings keep reply text in "failures" only for a call whose format never passed, and (item 0, 9 Nov) each listed

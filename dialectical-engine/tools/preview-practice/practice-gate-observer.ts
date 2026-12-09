@@ -1,11 +1,12 @@
 /**
- * Preview practice: the watcher on the two spending gates.
+ * Preview practice: the watcher on the spending gates.
  *
- * Plain words: every paid call of a practice goes through one of the two gates (DeepInfra, Anthropic) over the
- * gate's own local protocol. This wraps the real gate port the app already uses (createPreviewBudgetRpcPort), so
- * nothing about the request or the gate's answer changes. It only watches: which model was asked, how long the gate
- * took, whether the vendor answered, whether the gate refused the call as "not billed", and the token counts the
- * vendor reported (with the part read from the vendor's prompt cache). It keeps no request or reply text.
+ * Plain words: every paid call of a practice goes through one of the model gates (DeepInfra and Anthropic always;
+ * NanoGPT and Amazon Bedrock when the run seats an AI there) over the gate's own local protocol. This wraps the real
+ * gate port the app already uses (createPreviewBudgetRpcPorts), so nothing about the request or the gate's answer
+ * changes. It only watches: which model was asked, the thinking level the request carried, how long the gate took,
+ * whether the vendor answered, whether the gate refused the call as "not billed", and the token counts the vendor
+ * reported (with the part read from the vendor's prompt cache). It keeps no request or reply text.
  *
  * It is also the brake, a safety net behind the per-model rule (formats: a model whose call ends refused as busy is
  * skipped for the rest of the practice; debate: the runner makes it sit out). The live gate halts on its own at five
@@ -49,10 +50,37 @@ import {
   PreviewUnbilledRefusal,
   PreviewVendorRefusedUnbilled,
   type PreviewBudgetExecution,
-  type PreviewBudgetPort
+  type PreviewBudgetPort,
+  type PreviewProviderName
 } from "@debateai/providers";
 
-export type PracticeGateName = "deepinfra" | "anthropic";
+/** A model gate: one per provider the preview has rows for. */
+export type PracticeGateName = PreviewProviderName;
+/** Every model gate, in the order reports list them: the two every practice uses, then the others. */
+export const PRACTICE_GATE_NAMES: readonly PracticeGateName[] = Object.freeze(["deepinfra", "anthropic", "nanogpt", "bedrock"]);
+/** The gates every practice uses, whatever its line-up: the settings must name both. */
+export const PRACTICE_ALWAYS_GATES: readonly PracticeGateName[] = Object.freeze(["deepinfra", "anthropic"]);
+
+/** What a request that names no thinking level runs at: the vendor's own default. */
+export const PRACTICE_LEVEL_DEFAULT = "default" as const;
+
+/**
+ * The thinking level one request carried, read from the body exactly as it went to the gate: Anthropic's
+ * `output_config.effort`, every other gate's `reasoning_effort` (the OpenAI-compatible member DeepInfra, NanoGPT and
+ * Amazon Bedrock take); "default" when the body names none (the vendor's own default). Null for a body that cannot be
+ * read, or a member that is not a word.
+ */
+export function practiceLevelSent(gate: PracticeGateName, requestBody: string): string | null {
+  let body: unknown;
+  try { body = JSON.parse(requestBody); } catch { return null; }
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
+  const row = body as Record<string, unknown>;
+  const member = gate === "anthropic"
+    ? Object.hasOwn(row, "output_config") ? (row.output_config as { effort?: unknown } | null)?.effort : undefined
+    : row.reasoning_effort;
+  if (member === undefined) return PRACTICE_LEVEL_DEFAULT;
+  return typeof member === "string" && /^[a-z]+$/u.test(member) ? member : null;
+}
 
 /** The brake in a row: one below the gate's own five-in-a-row halt (provider_unreachable). */
 const PRACTICE_MAX_CONSECUTIVE_NOT_REACHED = 4;
@@ -117,6 +145,11 @@ export type PracticeWireEvent = Readonly<{
    * prices its output at the final-writer bound; absent on a standard request (and in older logs).
    */
   callTier?: "FINAL_WRITER";
+  /**
+   * The thinking level this request carried (`practiceLevelSent`), on every request that went to the gate; absent on a
+   * call the brake never sent, on a body that could not be read, and in older logs.
+   */
+  levelSent?: string;
 }>;
 
 export type PracticeGateStop = Readonly<{ gate: PracticeGateName; reason: string; atSeq: number }>;
@@ -200,7 +233,8 @@ function count(value: unknown): number | null {
 }
 
 /**
- * The vendor's own usage block, read leniently (DeepInfra: OpenAI-shaped; Anthropic: Messages-shaped).
+ * The vendor's own usage block, read leniently (DeepInfra, NanoGPT and Amazon Bedrock: OpenAI-shaped; Anthropic:
+ * Messages-shaped). A count the vendor leaves out stays null (NanoGPT may leave out the thinking count): never 0.
  *
  * Input tokens are counted as the engine counts them (packages/providers/src/anthropic-messages.ts
  * anthropicUsageAsEngineUsage): for Anthropic `input_tokens` + `cache_creation_input_tokens` + `cache_read_input_tokens`
@@ -278,7 +312,7 @@ export class PracticeGateObserver {
     this.#maxConsecutiveNotReached = limit;
     this.#atStart = Object.freeze({ ...atStart });
     this.#now = options.now ?? (() => performance.now());
-    for (const gate of ["deepinfra", "anthropic"] as const) {
+    for (const gate of PRACTICE_GATE_NAMES) {
       // The run the gate already has counts toward the brake, so the practice never takes the gate to its own halt.
       const streak = this.#atStart[gate] ?? 0;
       this.#consecutive.set(gate, streak);
@@ -288,6 +322,15 @@ export class PracticeGateObserver {
   }
 
   get events(): readonly PracticeWireEvent[] { return this.#events; }
+
+  /**
+   * The gates this run used, in PRACTICE_GATE_NAMES order: the two every practice uses, and any other gate that was
+   * given a streak at the start, saw a call or was stopped. A run of the two gates only lists exactly those two.
+   */
+  gates(): readonly PracticeGateName[] {
+    return PRACTICE_GATE_NAMES.filter((gate) => PRACTICE_ALWAYS_GATES.includes(gate) || this.#atStart[gate] !== undefined
+      || this.#stops.has(gate) || this.#events.some((event) => event.gate === gate));
+  }
 
   /** The calls sent to a gate that have not settled yet. */
   inFlight(gate: PracticeGateName): number { return this.#inFlight.get(gate) ?? 0; }
@@ -443,12 +486,15 @@ export class PracticeGateObserver {
           this.#record({ ...base, latencyMs: 0, outcome: "STOPPED", vendorStatus: null, refusalCode: PRACTICE_GATE_STOPPED });
           throw new TypedDomainError(PRACTICE_GATE_STOPPED, `The practice stopped sending to the ${gate} gate`);
         }
+        // Sent: the level is read from the body as it goes to the gate, never from what the run asked for.
+        const level = practiceLevelSent(gate, input.requestBody);
+        const sent = { ...base, ...(level === null ? {} : { levelSent: level }) };
         const started = this.#now();
         try {
           const result = await port.execute(input, signal);
           const latencyMs = Math.round(this.#now() - started);
           const { cachedInputTokens, ...usage } = vendorUsage(gate, result.body);
-          this.#record({ ...base, latencyMs, outcome: result.status === 200 ? "VENDOR_OK" : "VENDOR_ERROR",
+          this.#record({ ...sent, latencyMs, outcome: result.status === 200 ? "VENDOR_OK" : "VENDOR_ERROR",
             vendorStatus: result.status, refusalCode: null, ...usage, ...(cachedInputTokens === null ? {} : { cachedInputTokens }) });
           return result;
         } catch (error: unknown) {
@@ -456,16 +502,16 @@ export class PracticeGateObserver {
           const code = error instanceof TypedDomainError ? error.code : "UNTYPED";
           if (error instanceof PreviewUnbilledRefusal) {
             const unbilledKind = practiceUnbilledKind(error);
-            this.#record({ ...base, latencyMs, outcome: "UNBILLED", vendorStatus: null, refusalCode: code,
+            this.#record({ ...sent, latencyMs, outcome: "UNBILLED", vendorStatus: null, refusalCode: code,
               concurrencyLimit: unbilledKind === "GATE_IN_FLIGHT", unbilledKind,
               retryAfterSeconds: error instanceof PreviewModelCooling ? error.retryAfterSeconds ?? null : null });
           } else if (error instanceof PreviewChargeBookedMax) {
-            this.#record({ ...base, latencyMs, outcome: "BOOKED_MAX", vendorStatus: null, refusalCode: PROVIDER_CHARGE_BOOKED_MAX });
+            this.#record({ ...sent, latencyMs, outcome: "BOOKED_MAX", vendorStatus: null, refusalCode: PROVIDER_CHARGE_BOOKED_MAX });
           } else if (code === "DAILY_COST_ENVELOPE_REACHED" || code === "RUN_COST_ENVELOPE_MONEY_REACHED"
             || code === PROVIDER_GATE_UNAVAILABLE) {
-            this.#record({ ...base, latencyMs, outcome: "GATE_REFUSED", vendorStatus: null, refusalCode: code });
+            this.#record({ ...sent, latencyMs, outcome: "GATE_REFUSED", vendorStatus: null, refusalCode: code });
           } else {
-            this.#record({ ...base, latencyMs, outcome: "TRANSPORT_FAILED", vendorStatus: null, refusalCode: code });
+            this.#record({ ...sent, latencyMs, outcome: "TRANSPORT_FAILED", vendorStatus: null, refusalCode: code });
           }
           throw error;
         } finally {

@@ -3,19 +3,21 @@
 ## What this is, in plain words
 
 The owner's rule: before ANY upload to the v3 preview, a practice with every real AI of the line-up must pass:
-GLM-5.3-Flash, DeepSeek-V4.1-Flash and MiMo-V2.6-Pro (through the DeepInfra spending gate) and Claude Haiku 5.5
-(through the Anthropic spending gate). Qwen3.8-Flash is no longer one of them: DeepInfra passes its requests to a
+GLM-5.3-Flash, DeepSeek-V4.1-Flash and MiMo-V2.6-Pro (through the DeepInfra spending gate), Claude Haiku 5.5
+(through the Anthropic spending gate) and, when the line-up seats it, GPT-6 Luna (through the NanoGPT spending gate; an
+AI seated on the Amazon Bedrock gate goes through that gate the same way). See "The gates a run uses" below.
+Qwen3.8-Flash is no longer one of them: DeepInfra passes its requests to a
 partner company it does not name, so no settings version seats it (`deploy/preview-release/v1/README.md`, "Taking Qwen
 out of the live line-up"), and a practice line-up that names it is refused
 (`PRACTICE_LINE_UP_INVALID PREVIEW_LINE_UP_POLICY_INVALID:<list>:partner_served`). Nothing is published, nothing
 reaches the site, and no person's question is used.
 
 The practice runs on the operator's Mac, from the candidate code in a worktree. It keeps everything in a throwaway
-database that is deleted at the end. The only thing it shares with the live preview is the two spending gates on the
+database that is deleted at the end. The only thing it shares with the live preview is the spending gates on the
 server, because only they hold the keys. The Mac never sees a key:
 
 - a tiny relay (`gate-relay.py`) runs on the server as the runner account (uid 992), the account the gates answer;
-- the Mac reaches the relay through two SSH-forwarded unix sockets;
+- the Mac reaches the relay through one SSH-forwarded unix socket per gate the run uses (two, or three with NanoGPT);
 - the relay copies bytes between the Mac's forward and the gate, and never reads them.
 
 It spends real money from the same daily pots as the site, a little (see "Money and time").
@@ -55,6 +57,31 @@ comparison, never as a release check.
 The practice works for both kinds of preview: the local-mode preview of today and the hosted preview with
 NETOPIA's sandbox (`deploy/preview-release/v1/README.md`, "Hosted preview with NETOPIA sandbox billing"). The
 practice reads which one it is from the exported settings; "Practising the hosted preview" below says what changes.
+
+## The gates a run uses
+
+The site calls each AI through the spending gate of the company that serves it. A practice does the same, through the
+app's own port and request code for each gate, so a practice call is the call the site would send for that AI: its
+own thinking member (`reasoning_effort` on DeepInfra, NanoGPT and Bedrock, `output_config.effort` on Anthropic, none at
+all for a level of `default`), its own answer limit member (`max_completion_tokens` on NanoGPT and Bedrock,
+`max_tokens` on the others) and its own prompt-cache members (where the settings' `cache_member_gates` names the gate).
+
+| Gate | AIs (today) | Used by a run | Relay option (S-4) | Forwarded socket (S-5) | Mac variable | Status flag (S-3) |
+|---|---|---|---|---|---|---|
+| DeepInfra | GLM, DeepSeek, MiMo | always | (always relayed) | `deepinfra.sock` | `PRACTICE_DEEPINFRA_SOCKET` | `--gate-status-deepinfra` |
+| Anthropic | Claude Haiku | always | (always relayed) | `anthropic.sock` | `PRACTICE_ANTHROPIC_SOCKET` | `--gate-status-anthropic` |
+| NanoGPT | GPT-6 Luna | when the line-up seats an AI there | `--nanogpt-gate` | `nanogpt.sock` | `PRACTICE_NANOGPT_SOCKET` | `--gate-status-nanogpt` |
+| Amazon Bedrock | none seated now | when the line-up seats an AI there | `--bedrock-gate` | `bedrock.sock` | `PRACTICE_BEDROCK_SOCKET` | `--gate-status-bedrock` |
+
+Which AIs count: in formats, the AIs the run asks (`--models`, else the line-up's Premium list); in every other mode,
+the line-up's Free and Premium AIs; a Plus start-step debate also adds the gate of its web readers where the settings
+name that gate's socket, as the site's runner reads with them there. The settings must name the socket of every gate a
+seated AI uses (`PRACTICE_GATE_NOT_IN_SETTINGS` otherwise). For every gate the run uses, before anything is sent, the
+practice needs the forwarded socket (`PRACTICE_SOCKET_MISSING: PRACTICE_NANOGPT_SOCKET ...` names the one missing) and
+root's fresh status of that gate (`PRACTICE_FLAG_REQUIRED: --gate-status-nanogpt`), held to the same start rules as the
+other two; a status flag of a gate the run does not use is refused (`PRACTICE_FLAG_VALUE_INVALID`), so a stray flag
+never hides a missing one. The report lists every gate the run used, each with its calls, refusals and spend by the
+gate's own count.
 
 ## Practice money counts as team
 
@@ -929,11 +956,23 @@ also-raised claims are sent whole (LG-C part 2, Task 15).
 
 ## Safety rules built in
 
-- It refuses to start unless `PRACTICE_ACK=spends-real-money` is set and both forwarded sockets exist.
-- It refuses to start unless root's fresh `status` of each gate says `active`, and unless each gate's count of
+- It refuses to start unless `PRACTICE_ACK=spends-real-money` is set and the forwarded socket of every gate the run
+  uses exists (DeepInfra's and Anthropic's always, NanoGPT's or Bedrock's when the line-up seats an AI there: "The
+  gates a run uses").
+- It refuses to start unless root's fresh `status` of each gate it uses says `active`, and unless each gate's count of
   "could not reach the AI company" answers in a row (the status field `unsent_streak`) is below three; the refusal
   prints the count it found. The gate itself halts at five. There is no daily cap: "too busy" refusals never stop a
   start. It also refuses unless each gate's own read-only "what is left today" answer says active and open.
+- Formats mode: before the first call it prints, for every gate it uses, what the run may take there (`room: <gate>
+  (<AIs>): this run may take up to $… and N calls there ...; the gate has $… and M calls left today`), worked out by
+  the site's own start-of-debate rule: every job's call once (a story job's call and its one repair in each round),
+  its prompt at a realistic 64 KiB (a story call's at the largest story request), its answer at the full length that
+  call may ask, at the AI's list price; then 15% more, and the gate's own calls in flight at its largest hold. A gate
+  with less money or fewer calls left than that refuses the run before the first call
+  (`PRACTICE_GATE_ROOM_TOO_SMALL`, naming each such gate); fewer `--samples`, `--lanes` or `--levels` runs need less.
+  The figure is a ceiling, far above what a run really spends; the gates' own limits are untouched. Debate mode prints
+  each gate's room too, and the site's own start-of-debate check (per gate, every gate the line-up uses) decides
+  whether the debate fits, as before.
 - The settings file may hold only non-secret settings from an allow-list; a database address, a team list or
   anything key-shaped refuses. A hosted settings file may also carry the hosted API's country-file and billing
   settings: they are set aside unread (see "Practising the hosted preview").
@@ -973,7 +1012,7 @@ also-raised claims are sent whole (LG-C part 2, Task 15).
   mid-flight can halt the gate.
 - Formats mode: one call at a time per model, about a second apart (a slightly random gap, `--gap-ms`, default 1000),
   at most the gate's own number of calls at once per gate (root's status `max_concurrent_calls` when it names it, else
-  4 for DeepInfra and 1 for Anthropic), and at most 5 calls at once in all (`--max-in-flight`). The relay must accept
+  4 for DeepInfra and 1 for Anthropic, NanoGPT and Bedrock), and at most 5 calls at once in all (`--max-in-flight`). The relay must accept
   at least 3 more connections than `--max-in-flight` (S-4 starts it with `--max-connections 20`, enough for either
   mode); a relay that refuses a connection makes that call fail and stops the gate. `--sequential`: one call at a time, a 2-second gap.
 - Debate mode: the runner sends a debate's AI calls at the same time, as the live preview does, within the
@@ -1044,7 +1083,8 @@ for d in node_modules/.pnpm/@embedded-postgres+darwin-arm64@*/node_modules/@embe
 shasum -a 256 tools/preview-practice/gate-relay.py
 ```
 
-The digest printed must be `fd449eee1d05c5745f51adb5d47e27bc1a39338c4802d621ccf0b3fafba5b206` (the relay of the web-search gate's third socket,
+The digest printed must be `47a9d921cbf88191cfea54463b15feddd59abee91dbab02435ac18f465b41387` (the relay that can also carry the NanoGPT and
+Amazon Bedrock gates' sockets, `--nanogpt-gate` and `--bedrock-gate`, on the relay of the web-search gate's socket,
 `--perplexity-gate`, plan 2026-10-30 W1-1, on the relay of the slow-answer ruling, 2026-10-12: it keeps a quiet connection
 open 1,500 s and lets an in-flight call finish for up to 1,500 s, past the gate's 1,200 s vendor deadline and the app's
 1,290 s socket timeout). Copy the relay to the server (the server checks the same digest in S-4):
@@ -1211,6 +1251,21 @@ install -d -o ubuntu -g ubuntu -m 0700 /home/ubuntu/practice
 install -o ubuntu -g ubuntu -m 0600 /root/practice/register-export.json /root/practice/settings.env /root/practice/deepinfra-status.json /root/practice/anthropic-status.json /home/ubuntu/practice/
 ```
 
+When the line-up seats an AI on the NanoGPT gate (GPT-6 Luna today; "The gates a run uses"), also that gate's status,
+each time with the two above:
+
+```sh
+/usr/bin/python3 -I /opt/debateai-v3-preview/operator/nanogpt-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-nanogpt-authority-v1 > /root/practice/nanogpt-status.json
+install -o ubuntu -g ubuntu -m 0600 /root/practice/nanogpt-status.json /home/ubuntu/practice/
+```
+
+And when it seats one on the Amazon Bedrock gate (none today), that gate's the same way:
+
+```sh
+/usr/bin/python3 -I /opt/debateai-v3-preview/operator/bedrock-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-bedrock-authority-v1 > /root/practice/bedrock-status.json
+install -o ubuntu -g ubuntu -m 0600 /root/practice/bedrock-status.json /home/ubuntu/practice/
+```
+
 Before the start-step Plus debate (S-6, `--start-step premium:5`, V4 Task 91f), also the web-search gate's status (that debate
 searches the web as the site does for a Plus run, through this gate; README-perplexity.md in deploy/preview-gate/v3):
 
@@ -1266,7 +1321,7 @@ forward can open them; the relay runs with `ubuntu` as a supplementary group so 
 versions of this step named a group `debateai-practice`; it does not exist on the server, and the relay refuses an
 unknown group, `GATE_RELAY_UNKNOWN_GROUP`. Nothing has to be created once per server.)
 
-Each time: install the relay (the digest printed must be `fd449eee1d05c5745f51adb5d47e27bc1a39338c4802d621ccf0b3fafba5b206`, the one printed on the Mac in S-0), then start it
+Each time: install the relay (the digest printed must be `47a9d921cbf88191cfea54463b15feddd59abee91dbab02435ac18f465b41387`, the one printed on the Mac in S-0), then start it
 as the runner account, sandboxed: no network but unix sockets, read-only system, no new privileges, ends by itself
 after 8 hours. It closes a connection only after 1,500 s with no bytes either way, and at its end (or a stop) lets a
 call in flight finish for up to 1,500 s: a model call may take up to the gate's 1,200 s (slow answer, 2026-10-12).
@@ -1299,7 +1354,22 @@ The folder then holds three sockets (`perplexity.sock` beside the other two), th
 and the relay refuses to start (`GATE_RELAY_GATE_MISSING:perplexity`) while that gate is not running. Without the
 option nothing changes.
 
-### S-5, Mac: forward the two sockets
+**NanoGPT and Amazon Bedrock.** When the line-up seats an AI on the NanoGPT gate (GPT-6 Luna today; "The gates a run
+uses"), the relay carries that gate too: the relay command above with `--nanogpt-gate
+/run/debateai-v3-preview/nanogpt-budget-v1.sock` at its end (the install and the sha256 check are the same):
+
+```sh
+systemd-run --unit=debateai-preview-practice-relay --collect -p User=debateai-preview-runner -p Group=debateai-preview-runner -p SupplementaryGroups=ubuntu -p RuntimeDirectory=debateai-practice -p RuntimeDirectoryMode=0711 -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes -p PrivateNetwork=yes -p RestrictAddressFamilies=AF_UNIX -p IPAddressDeny=any -p CapabilityBoundingSet= -p AmbientCapabilities= -p RestrictSUIDSGID=yes -p LockPersonality=yes -p UMask=0077 -p RuntimeMaxSec=30600 -p TimeoutStopSec=1560 -p KillMode=mixed /usr/bin/python3 -I /usr/local/lib/debateai-practice/gate-relay.py --listen-dir /run/debateai-practice --group ubuntu --mode 0660 --max-connections 20 --lifetime-seconds 28800 --drain-seconds 1500 --idle-timeout-seconds 1500 --nanogpt-gate /run/debateai-v3-preview/nanogpt-budget-v1.sock
+```
+
+The folder then holds `nanogpt.sock` beside the other two, and the relay refuses to start
+(`GATE_RELAY_GATE_MISSING:nanogpt`) while that gate is not running. An AI seated on the Amazon Bedrock gate (none
+today) needs `--bedrock-gate /run/debateai-v3-preview/bedrock-budget-v1.sock` the same way (`bedrock.sock`). The
+options add up: for the start-step sitting's Plus run with Luna seated, put `--nanogpt-gate
+/run/debateai-v3-preview/nanogpt-budget-v1.sock --perplexity-gate /run/debateai-v3-preview/perplexity-budget-v1.sock`
+at the end of the same command. Each relayed socket needs its own forward in S-5.
+
+### S-5, Mac: forward the sockets
 
 A short private folder (macOS limits a socket path to 104 bytes), the settings copied down, then the forward. Leave
 the `ssh -N` running in its own terminal.
@@ -1317,10 +1387,26 @@ With the relay started with `--perplexity-gate` (S-4, the start-step sitting), f
 ssh -N -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -o StreamLocalBindMask=0177 -L "$D/deepinfra.sock:/run/debateai-practice/deepinfra.sock" -L "$D/anthropic.sock:/run/debateai-practice/anthropic.sock" -L "$D/perplexity.sock:/run/debateai-practice/perplexity.sock" "$PREVIEW_SSH"
 ```
 
+With the relay started with `--nanogpt-gate` (S-4, an AI seated on the NanoGPT gate), forward its socket too:
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -o StreamLocalBindMask=0177 -L "$D/deepinfra.sock:/run/debateai-practice/deepinfra.sock" -L "$D/anthropic.sock:/run/debateai-practice/anthropic.sock" -L "$D/nanogpt.sock:/run/debateai-practice/nanogpt.sock" "$PREVIEW_SSH"
+```
+
+Each further relayed socket adds its own `-L` the same way: `-L "$D/bedrock.sock:/run/debateai-practice/bedrock.sock"`
+for the Amazon Bedrock gate, `-L "$D/perplexity.sock:/run/debateai-practice/perplexity.sock"` for the search gate.
+
 ### S-6, Mac: run formats, then debate (and openings, when the owners ask for it)
 
 In a second terminal, from the worktree's `dialectical-engine` folder (set `D` and `P` to the same folders as in
 S-5):
+
+When the line-up seats an AI on the NanoGPT gate (GPT-6 Luna today), every command of this section also needs
+`PRACTICE_NANOGPT_SOCKET="$D/nanogpt.sock"` beside the other `PRACTICE_*_SOCKET` values and `--gate-status-nanogpt
+"$P/nanogpt-status.json"` beside the other two status flags (and an AI on the Amazon Bedrock gate,
+`PRACTICE_BEDROCK_SOCKET="$D/bedrock.sock"` and `--gate-status-bedrock "$P/bedrock-status.json"`). Without them the
+practice refuses before anything is sent, naming what is missing (`PRACTICE_SOCKET_MISSING: PRACTICE_NANOGPT_SOCKET`,
+`PRACTICE_FLAG_REQUIRED: --gate-status-nanogpt`). S-6b's commands carry them.
 
 formats asks with the line-up of the settings copy or of a `--line-up` file; it never reads the export. When the
 settings version carries the line-up (S-1 printed `line-up row: yes`), S-2's copy holds no line-up, so the first line
@@ -1337,7 +1423,7 @@ echo "exit: $?"
 The `jq` line prints nothing; it ends with exit 4 and leaves an empty file when that version has no line-up row
 (formats then refuses the file before anything is spent).
 
-Only after formats passes: repeat S-3 (fresh gate status) and copy the two status files down again, then run the
+Only after formats passes: repeat S-3 (fresh gate status) and copy the status files down again, then run the
 debate. Until the owners publish a register version that carries this code's prompt fingerprints, it runs with
 `--register-next` (see "The new debate shape"): without it, the debate is refused before it starts.
 
@@ -1352,7 +1438,7 @@ runs: first the 6 Romanian questions, then the 6 English ones, each into its own
 comparison takes several hours and may outlast the relay, which S-4 starts with an 8-hour lifetime. Each half seats the
 AIs exactly as one full run would (by each question's fixed place). Run it dry first (see "The openings record").
 
-Before each half: repeat S-3 (fresh gate status) and copy the two status files down again. The Romanian half:
+Before each half: repeat S-3 (fresh gate status) and copy the status files down again. The Romanian half:
 
 ```sh
 scp "$PREVIEW_SSH:/home/ubuntu/practice/*-status.json" "$P/"
@@ -1493,6 +1579,10 @@ whatever S-3b's copy says (V4 Task 90c).
 
 Optional flags:
 
+- every mode that reads the settings: `--gate-status-nanogpt FILE` and `--gate-status-bedrock FILE`, root's fresh
+  status of the NanoGPT or Amazon Bedrock gate (S-3), required exactly when the run seats an AI on that gate and refused
+  otherwise ("The gates a run uses"), with that gate's forwarded socket in `PRACTICE_NANOGPT_SOCKET` or
+  `PRACTICE_BEDROCK_SOCKET`.
 - formats: `--samples N` (1 to 10, default 2), `--gap-ms MS` (between one model's calls, default 1000; with
   `--sequential` between all calls, default 2000), `--max-in-flight N` (1 to 20, default 5), `--sequential`,
   `--busy-wait-minutes N` (0 to 240, default 30: how long in all one busy model may wait before its remaining jobs are
@@ -1512,7 +1602,8 @@ Optional flags:
   the two `--gate-status-*` flags are refused with `--dry`, so a mistyped flag can never start the paid run.
 - report: `report --out DIR` builds DIR/report.json and DIR/report.md again from DIR/openings.jsonl when DIR holds one
   (an openings run), else from DIR/samples.jsonl. `report --side-by-side FILE --out DIR` writes only
-  DIR/side-by-side.html from a formats samples log (see S-6b).
+  DIR/side-by-side.html from a formats samples log (see S-6b); with `--blind` also DIR/side-by-side-blind.html (the run
+  labels replaced by letters) and its key DIR/side-by-side-blind-key.json. `--blind` is refused anywhere else.
 - debate: `--depth 1|2`, `--question ro|en`, one of the comparison's ids (`ro-euro`, `ro-strainatate`, `en-nuclear`,
   `en-social-media-age`, see S-8) or a language case's id (for example `lang-en-hukou`, see "The question language"),
   `--call-concurrency A/B/default=N,deepinfra=N,anthropic=N` (A: calls at
@@ -1553,8 +1644,10 @@ Optional flags:
 §4.8). Its value is `<model>=<level>,<level>,...;<model>=...`:
 
 - each level must be on that model's reviewed menu (GLM: high, low; DeepSeek: high, low, none; MiMo: default, none;
-  Haiku: high, medium, low), and each model must be in this run (`--models`, or the preview's roster without it; Qwen
-  is in neither any more). Anything else refuses before a gate is asked (`PRACTICE_LEVELS_INVALID`);
+  Haiku: high, medium, low; GPT-6 Luna, on the NanoGPT gate: high, medium, low, none), and each model must be in this
+  run (`--models`, or the preview's roster without it; Qwen is in neither any more). Anything else refuses before a
+  gate is asked (`PRACTICE_LEVELS_INVALID`), a level off the menu in plain words: `openai/gpt-6-luna has no thinking
+  level "xhigh"; its levels are high, medium, low, none`;
 - a level listed twice is run twice (`high#1`, `high#2`): the gap between those two runs shows how much the results
   move by chance alone (the "chance band" line under the table in `report.md`);
 - the runs take turns per job (A, B, C, then B, C, A, ...), one after another, never at once, so a slow or busy hour
@@ -1562,23 +1655,46 @@ Optional flags:
 - each run sends only its own level (the server's per-step levels are left out: a pure A/B). A model not listed runs
   once, at the server's levels, as without `--levels`;
 - each sample in `samples.jsonl` also carries its run, level, thinking tokens, whether a reply stopped at max_tokens,
-  and its accepted answer (key-shaped strings blanked, at most 64 KiB). `report.json` gets a `levels` block and
-  `report.md` a "Thinking levels" table: per model and run, answered / jobs, first try, repaired, format failed (a reply
-  in the wrong format for good), call failed (the call itself failed or was refused, not billed), cut off, thinking
-  median and total, time median / p90, cost per job and total, and over bar (this run alone over the slip bar;
-  information only).
+  and its accepted answer (key-shaped strings blanked, at most 64 KiB), and the level each of its requests REALLY
+  carried, read from the request at its gate (`levelsSent`), every AI of the run alike (a model given no levels too).
+  `report.json` gets a `levels` block and `report.md` a "Thinking levels" table: per model and run, answered / jobs,
+  first try, repaired, format failed (a reply in the wrong format for good), call failed (the call itself failed or was
+  refused, not billed), cut off, thinking median and total, time median / p90, cost per job and total, and over bar
+  (this run alone over the slip bar; information only);
+- the level a run really ran at is the one its requests carried, never the one it asked for: an AI with no line in the
+  thinking table runs at the code's level for the step, so the two can differ. `report.md` says it per run ("Thinking
+  levels really sent": `<model> <run> (asked <level>): sent <level> ×N`), and `report.json` `levelJobs` (and the
+  report.md table under it) holds one line per job: the AI, its run, the job, the level asked and the level sent ("high
+  then low" when a retry after a cut-off thought less), the thinking tokens, the visible output tokens (the output less
+  the thinking), the output tokens, cut off or not, the time, first try or repaired and by which rung (PATCH the short
+  follow-up, FULL the full re-ask, RESEND the same request again), and the rule codes of any refusal. A count the
+  vendor left out of its reply (NanoGPT may leave out the thinking count) is "not reported", never 0.
 
-To read the answers themselves, side by side: `node_modules/.bin/tsx tools/preview-practice/practice.ts report --side-by-side "$P/levels-step-b/samples.jsonl" --out "$P/levels-page"` writes `$P/levels-page/side-by-side.html` from a finished run's samples log, sending nothing and writing no report files. Open it in a browser. It shows the four chosen jobs only (PANEL, SYNTHESIZER, STORYTELLER, REVIEW); `--lanes PANEL,SYNTHESIZER` names other jobs, checked the same way as in formats mode. Each model has its own block, and each job a block per sample and question, with one labelled column per run: the accepted answer (or why there is none), then its status, thinking tokens, time, cost in US dollars, and "cut off" when a reply stopped at the length limit. Its header explains the labels: "high#2" is the same level run a second time, so you can see what changes by chance alone; "default" is the AI's own setting; "none" means thinking is switched off. The file holds the answers, so keep it in `$P` with the reports; it has no script, every value on it is escaped, and it is readable only by you.
+To read the answers themselves, side by side: `node_modules/.bin/tsx tools/preview-practice/practice.ts report --side-by-side "$P/levels-step-b/samples.jsonl" --out "$P/levels-page"` writes `$P/levels-page/side-by-side.html` from a finished run's samples log, sending nothing and writing no report files. Open it in a browser. It shows the four chosen jobs only (PANEL, SYNTHESIZER, STORYTELLER, REVIEW); `--lanes PANEL,SYNTHESIZER` names other jobs, checked the same way as in formats mode. Each model has its own block, and each job a block per sample and question, with one labelled column per run: the level its requests really carried (and the level asked, where the two differ), the accepted answer (or why there is none), then its status, thinking tokens, time, cost in US dollars, and "cut off" when a reply stopped at the length limit. Its header explains the labels: "high#2" is the same level run a second time, so you can see what changes by chance alone; "default" is the AI's own setting; "none" means thinking is switched off. The file holds the answers, so keep it in `$P` with the reports; it has no script, every value on it is escaped, and it is readable only by you.
 
-The tool does not count the testing day's budget itself: before a `--levels` run, read both gates' day spend (S-3)
-and keep the day's total under the owner's limits. The run can be stopped at any time with Ctrl-C (the report is
-still written).
+To read them blind, add `--blind` to the same command: it also writes `$P/levels-page/side-by-side-blind.html`, the
+same answers with each run's label replaced by a letter ("Answer A", "Answer B", ...: within one AI the same letter is
+the same run everywhere on the page, the letters given out in a random order, the columns in letter order), and without
+the facts that would give the level away (the level, thinking tokens, time, cost, the cut-off mark). The key, letter to
+run for each AI, goes to `$P/levels-page/side-by-side-blind-key.json`: read the blind page and choose first, then open
+the key. Both files are private like the page.
+
+Before the first call, the run prints what it may take on each gate it uses beside what that gate has left today, and
+refuses to start when any of them has too little room ("Safety rules built in"). That figure is a ceiling, not the
+day's budget: before a `--levels` run, still read each gate's day spend (S-3) and keep the day's total under the
+owner's limits. The run can be stopped at any time with Ctrl-C (the report is still written).
 
 Step A (spec 2026-10-12 §6, a few small calls): does each level really work? One job, one question, every level once. Same
-`D` and `P` as in S-5, fresh status files from S-3:
+`D` and `P` as in S-5, fresh status files from S-3. The commands of this section are written for today's line-up,
+which seats GPT-6 Luna on the NanoGPT gate: the relay started with `--nanogpt-gate` (S-4), its socket forwarded (S-5),
+its status copied down (S-3), and the line-up file S-6's first line writes (`$P/line-up.json`; leave out `--line-up`
+when S-1 printed `line-up row: no`). For a line-up without Luna, leave out `PRACTICE_NANOGPT_SOCKET`,
+`--gate-status-nanogpt` and Luna's part of `--levels`. To see each AI's level today (the table of the line-up row;
+an AI without a line runs at its menu's first word, unless the code sets the step's level): `jq '.thinking_levels'
+"$P/line-up.json"`.
 
 ```sh
-PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --lanes PANEL --samples 1 --levels "zai-org/GLM-5.3-Flash=high,low;deepseek-ai/DeepSeek-V4.1-Flash-1017=high,low,none;XiaomiMiMo/MiMo-V2.6-Pro=default,none;claude-haiku-5-5=high,medium,low" --out "$P/levels-step-a"
+PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" PRACTICE_NANOGPT_SOCKET="$D/nanogpt.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --gate-status-nanogpt "$P/nanogpt-status.json" --line-up "$P/line-up.json" --lanes PANEL --samples 1 --levels "zai-org/GLM-5.3-Flash=high,low;deepseek-ai/DeepSeek-V4.1-Flash-1017=high,low,none;XiaomiMiMo/MiMo-V2.6-Pro=default,none;claude-haiku-5-5=high,medium,low;openai/gpt-6-luna=high,medium,low,none" --out "$P/levels-step-a"
 echo "exit: $?"
 ```
 
@@ -1591,18 +1707,33 @@ English and the Romanian practice question, each twice), today's level run twice
 | DeepSeek | high, high, low, none |
 | MiMo | default, default, none |
 | Haiku | high, high, medium, low |
+| GPT-6 Luna | medium, medium, low |
 
-Take out of the `--levels` value any level Step A showed refused or ignored, then (fresh status files from S-3 again):
+Take out of the `--levels` value any level Step A showed refused or ignored (and run each AI's level of today twice:
+the "level sent" of Step A's report shows it), then (fresh status files from S-3 again):
 
 ```sh
-PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --samples 4 --busy-wait-minutes 30 --levels "zai-org/GLM-5.3-Flash=high,high,low;deepseek-ai/DeepSeek-V4.1-Flash-1017=high,high,low,none;XiaomiMiMo/MiMo-V2.6-Pro=default,default,none;claude-haiku-5-5=high,high,medium,low" --out "$P/levels-step-b"
+PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" PRACTICE_NANOGPT_SOCKET="$D/nanogpt.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --gate-status-nanogpt "$P/nanogpt-status.json" --line-up "$P/line-up.json" --samples 4 --busy-wait-minutes 30 --levels "zai-org/GLM-5.3-Flash=high,high,low;deepseek-ai/DeepSeek-V4.1-Flash-1017=high,high,low,none;XiaomiMiMo/MiMo-V2.6-Pro=default,default,none;claude-haiku-5-5=high,high,medium,low;openai/gpt-6-luna=medium,medium,low" --out "$P/levels-step-b"
 echo "exit: $?"
 ```
 
-That is 14 runs of 36 jobs, about 500 jobs. The verdict stays per model, with all of that model's runs counted
+That is 17 runs of 36 jobs, about 600 jobs. The verdict stays per model, with all of that model's runs counted
 together (a slip fixed by the second try is a warning; a step failed for good, or more than 1 slip in 10 of the
 model's answered calls, fails). Each run's own bar is shown, for the comparison only, in the levels table's "over
 bar" column; its "answered / jobs" column shows the jobs a busy model skipped.
+
+The arguing and judging test with every AI (Phase 1 of the side-by-side thinking test): the jobs that argue and judge,
+the answer check and the story check, four samples per run, each AI's level of today twice. Same `D` and `P`, fresh
+status files from S-3:
+
+```sh
+PRACTICE_ACK=spends-real-money PRACTICE_DEEPINFRA_SOCKET="$D/deepinfra.sock" PRACTICE_ANTHROPIC_SOCKET="$D/anthropic.sock" PRACTICE_NANOGPT_SOCKET="$D/nanogpt.sock" node_modules/.bin/tsx tools/preview-practice/practice.ts formats --settings "$P/settings.env" --gate-status-deepinfra "$P/deepinfra-status.json" --gate-status-anthropic "$P/anthropic-status.json" --gate-status-nanogpt "$P/nanogpt-status.json" --line-up "$P/line-up.json" --lanes JUDGE_POSITION,JUDGE_ATTACK,JUDGE_CROSS,PANEL,REVIEW,EVALUATOR,STORY_CHECKER --samples 4 --busy-wait-minutes 30 --levels "zai-org/GLM-5.3-Flash=high,high,low;claude-haiku-5-5=high,high,medium,medium,low;XiaomiMiMo/MiMo-V2.6-Pro=default,default,none;deepseek-ai/DeepSeek-V4.1-Flash-1017=none,none,low;openai/gpt-6-luna=medium,medium,low" --out "$P/levels-phase-1"
+echo "exit: $?"
+node_modules/.bin/tsx tools/preview-practice/practice.ts report --side-by-side "$P/levels-phase-1/samples.jsonl" --lanes JUDGE_POSITION,JUDGE_ATTACK,JUDGE_CROSS,PANEL,REVIEW,EVALUATOR,STORY_CHECKER --out "$P/levels-phase-1-page" --blind
+```
+
+That is 17 runs of 28 jobs, about 480 jobs. The second line writes the page, its blind copy and the blind copy's key
+into `$P/levels-phase-1-page`, sending nothing.
 
 ### S-6c, Mac: the LG-B proof (between the LG-B gates' phase 2 and the LG-B app upload)
 
@@ -1840,8 +1971,8 @@ Mac: stop the `ssh -N` (Ctrl-C in its terminal), then:
 rm -rf "$D"
 ```
 
-Server, root: stop the relay (it lets a call in flight finish first), check both gates are still active with no new
-halt, and remove the copies:
+Server, root: stop the relay (it lets a call in flight finish first), check each gate the practice used is still
+active with no new halt (with NanoGPT or Bedrock, also S-3's `status` line of that gate), and remove the copies:
 
 ```sh
 systemctl stop debateai-preview-practice-relay
@@ -1851,7 +1982,7 @@ journalctl -u debateai-preview-practice-relay -o cat --no-pager | tail -n 3
 rm -rf /root/practice /home/ubuntu/practice /home/ubuntu/gate-relay.py
 ```
 
-The two `status` lines print each gate's pot and the day's spend: on your screen only, never pasted.
+The `status` lines print each gate's pot and the day's spend: on your screen only, never pasted.
 
 `$P` holds the owner's figures from the server (the register export, the hosted billing, the gates' status files) as
 well as the reports. Keep it private, and remove it with `rm -rf "$P"` when the reports are no longer needed.
@@ -1864,7 +1995,9 @@ well as the reports. Keep it private, and remove it with `rm -rf "$P"` when the 
   `main.ts` files compose them on the preview, in local or hosted mode (hosted: the money wiring, with billing kept off
   in the ask). `tests/unit/preview-practice-wiring-drift.test.ts` fails if they drift.
 - `practice-lanes.ts`, `practice-formats.ts`: the jobs and the formats mode; `practice-levels.ts`: its `--levels`
-  plan; `practice-side-by-side.ts`: the side-by-side page (`report --side-by-side`). `practice-debate.ts`,
+  plan; `practice-side-by-side.ts`: the side-by-side page (`report --side-by-side`) and its blind copy (`--blind`).
+  `practice-gates.ts`: which gates a run uses, their sockets, status flags and ports; `practice-gate-room.ts`: formats
+  mode's room on each gate before the first call. `practice-debate.ts`,
   `practice-throwaway-db.ts`, `practice-register-import.ts`: the debate mode (`practice-debate.ts` also builds the
   report's two LG-A tables, `repairsByKind` and `unrepaired`); `practice-transcript.ts`: its `--transcript` file.
 - `practice-engine-graph.ts`: the transcript's engine graph (A15, `structure.engineGraph`); `practice-rescore.ts`: the
@@ -1920,5 +2053,7 @@ well as the reports. Keep it private, and remove it with `rm -rf "$P"` when the 
   `tests/unit/practice-story-length.test.ts`,
   `tests/unit/practice-story-rounds.test.ts`,
   `tests/unit/lg-a-practice-repairs.test.ts` (the two LG-A tables, the step keys, a structure-repair try read as its step),
+  `tests/unit/practice-every-gate.test.ts` (a `--levels` run with every seated AI, the NanoGPT and Bedrock gates
+  included, against the stand-in gates; the room check; the blind copy),
   `tests/integration/preview-practice-run.test.ts` (both modes against the scripted gate doubles in
   `tests/support/preview-gate-stubs.ts`; no vendor is contacted).

@@ -297,7 +297,8 @@ export function buildTranscriptAttempts(input: Readonly<{
     const recorded = typeof artifact?.metadata === "object" && artifact.metadata !== null
       ? (artifact.metadata as { usage?: unknown }).usage ?? null : null;
     const recordedRow = typeof recorded === "object" && recorded !== null ? recorded as Record<string, unknown> : {};
-    const gate = row?.provider === "anthropic" ? "anthropic" : "deepinfra";
+    // The try's own gate reads its vendor's usage block (Anthropic's Messages shape, every other gate's OpenAI shape).
+    const gate = row?.provider ?? "deepinfra";
     const fromVendor = artifact === undefined ? null : vendorUsage(gate, artifact.rawText);
     const inputTokens = fromVendor?.inputTokens ?? finiteOrNull(recordedRow.prompt_tokens);
     const outputTokens = fromVendor?.outputTokens ?? finiteOrNull(recordedRow.completion_tokens);

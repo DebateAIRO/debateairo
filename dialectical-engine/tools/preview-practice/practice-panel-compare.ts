@@ -54,7 +54,6 @@ export const PRACTICE_PANEL_COMPARE_FILES = Object.freeze({ transcript: "transcr
 export const PRACTICE_PANEL_COMPARE_DEFAULTS = Object.freeze({ threshold: 0.35 } as const);
 /** The most a grouped call may ask for, whatever the single calls' ceilings add up to (the final writers' own standard). */
 const GROUP_TOKEN_CEILING_MAX = 32_768;
-const GATE_NAMES = Object.freeze(["deepinfra", "anthropic"] as const);
 const PANEL_PREFIX = "PANEL:";
 
 /** One model's recorded per-argument score of one argument, with what it cost. */
@@ -537,7 +536,7 @@ export async function runPracticePanelCompareMode(input: PracticePanelCompareRun
       const groups = practicePanelCompareGroups(plan);
       groupsPlanned += groups.length;
       for (const group of groups) {
-        stopped = GATE_NAMES.map((gate) => input.observer.stopped(gate)?.reason ?? null).find((reason) => reason !== null) ?? null;
+        stopped = input.observer.gates().map((gate) => input.observer.stopped(gate)?.reason ?? null).find((reason) => reason !== null) ?? null;
         if (stopped !== null || input.shouldStop?.() === true) break;
         const members = group.keys.map((key) => byKey.get(key)!);
         const recordedOf = (key: string): PanelCompareRecorded => byKey.get(key)!.graders.find((grader) => grader.providerRef === group.providerRef)!;
@@ -639,7 +638,7 @@ export async function runPracticePanelCompareMode(input: PracticePanelCompareRun
       ...practicePanelCompareVerdict({ groups: groupsPlanned, asked, summary, skipped, stopped }),
       startedAt: input.startedAt.toISOString(), finishedAt: finishedAt.toISOString(),
       transcripts: files.length, summary, scores: Object.freeze(scores), costs: Object.freeze(costs), skipped: Object.freeze(skipped),
-      gates: Object.fromEntries(GATE_NAMES.map((gate) => [gate, input.observer.summary(gate)]))
+      gates: Object.fromEntries(input.observer.gates().map((gate) => [gate, input.observer.summary(gate)]))
     });
   } finally {
     log.close();

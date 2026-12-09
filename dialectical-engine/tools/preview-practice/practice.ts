@@ -1,10 +1,11 @@
 /**
  * Preview practice: the command.
  *
- * Plain words: before anything is uploaded to the v3 preview, this runs a PRACTICE with all five real AIs from the
- * candidate code on this computer. Nothing is published and nothing reaches the site: the debate lives in a
- * throwaway database that is deleted at the end. The only thing it shares with the live preview is the two spending
- * gates on the server (they hold the keys; this computer never sees one), reached through SSH-forwarded sockets and a
+ * Plain words: before anything is uploaded to the v3 preview, this runs a PRACTICE with every real AI of the line-up from
+ * the candidate code on this computer. Nothing is published and nothing reaches the site: the debate lives in a
+ * throwaway database that is deleted at the end. The only thing it shares with the live preview is the spending gates
+ * on the server (they hold the keys; this computer never sees one): DeepInfra's and Anthropic's always, NanoGPT's and
+ * Amazon Bedrock's when the line-up seats an AI there (practice-gates.ts), reached through SSH-forwarded sockets and a
  * small relay on the server (gate-relay.py). It spends real money, a little: see the README.
  *
  * Five modes, and two more commands (report and rescore):
@@ -44,7 +45,8 @@
  *             report.md. It spends real money (one call per path and model, plus fallbacks); --dry answers from a script.
  *  - report:  builds report.json and report.md again from <out>/openings.jsonl when the folder holds one, else from
  *             <out>/samples.jsonl (sends nothing, needs no gate). With --side-by-side <samples.jsonl> it writes
- *             <out>/side-by-side.html instead (spec 2026-10-12 §4.8).
+ *             <out>/side-by-side.html instead (spec 2026-10-12 §4.8); --blind also writes the same page with each run's
+ *             label replaced by a letter, and the letters' key in a file of its own (practice-side-by-side.ts).
  *  - rescore: (R2, E12) reads every transcript.json under --transcripts again with no AI call: first the engine's own
  *             arithmetic must give back exactly the strengths it served, then each debate is scored with engine 2's honest
  *             scores and link rules, a "cannot assess" link at 0.5 / 0.66 / 0.75 / 1.0, investigations applied and not;
@@ -60,10 +62,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { mapPromptContractHash } from "@debateai/map";
 import {
-  createPreviewBudgetRpcPort,
   previewFinalWriterTierUnreadLine,
   previewGateSocket,
-  previewModelRow,
   type PreviewBudgetPorts,
   type PreviewGateRemaining,
   type PreviewProviderTestConfig,
@@ -71,8 +71,19 @@ import {
 } from "@debateai/providers";
 import { readOperatorCommandEnvironment } from "@debateai/register";
 import { loadStoryPack, resolveStoryPackDir } from "@debateai/story";
+import { PREVIEW_WEB_ROLE_MODELS } from "../../apps/api/src/preview-budget-estimate.js";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
-import { practiceRemainingPorts, practiceSearchRemainingPort } from "./practice-ask-composition.js";
+import { practiceRemainingPorts, practiceSearchRemainingPort, type PracticeRemainingPorts } from "./practice-ask-composition.js";
+import {
+  PRACTICE_GATE_STATUS_FLAGS,
+  PRACTICE_OPTIONAL_GATE_STATUS_FLAGS,
+  PRACTICE_SOCKET_ENV_KEYS,
+  practiceBudgetPorts,
+  practiceGateOfModel,
+  practiceRunGates,
+  practiceRunSockets
+} from "./practice-gates.js";
+import { assertPracticeGateRooms, practiceFormatsGateNeeds, practiceGateRoomLine, practiceGateRooms } from "./practice-gate-room.js";
 import { runPracticeDebate } from "./practice-debate.js";
 import {
   onePerModel,
@@ -81,10 +92,10 @@ import {
   practiceRunnerPolicy,
   runPracticeFormats
 } from "./practice-formats.js";
-import { PracticeGateObserver, type PracticeGateName } from "./practice-gate-observer.js";
+import { PRACTICE_ALWAYS_GATES, PRACTICE_GATE_NAMES, PracticeGateObserver, type PracticeGateName } from "./practice-gate-observer.js";
 import { parsePracticeLevels, type PracticeLevelPlan } from "./practice-levels.js";
 import { practiceInterruptGate, takeOverSignals } from "./practice-interrupt.js";
-import { PRACTICE_CONTRACT_HASHES, PRACTICE_LANES, type PracticeLane } from "./practice-lanes.js";
+import { PRACTICE_CONTRACT_HASHES, PRACTICE_LANES, practiceStoryPolicy, type PracticeLane } from "./practice-lanes.js";
 import { openingsDryConfig, openingsDryPorts, openingsDryTargets } from "./practice-openings-dry.js";
 import { OPENINGS_FILE, OPENINGS_SCHEMA, OpeningsLog, openingsReportFromLog, readOpeningsLog } from "./practice-openings-log.js";
 import {
@@ -120,6 +131,7 @@ import {
   defaultReportDirectory,
   harnessErrorReport,
   PRACTICE_REPORT_SCHEMA,
+  usd,
   writeReport,
   type PracticeReport
 } from "./practice-report.js";
@@ -136,7 +148,7 @@ import { PRACTICE_START_FLAGS, practiceStartStepFromArgs } from "./practice-star
 import { practiceLengthOverrideFromArgs } from "./practice-length.js";
 import { PRACTICE_ENGINE_FLAGS, practiceEngineOverrideFromArgs, practiceRegisterHasLengthRow } from "./practice-engine.js";
 import { PRACTICE_PIN_FLAGS, practicePinsGiven, practiceWriterPinsFromArgs } from "./practice-pins.js";
-import { writeSideBySideFile } from "./practice-side-by-side.js";
+import { writeBlindSideBySideFiles, writeSideBySideFile } from "./practice-side-by-side.js";
 import {
   assertGateStatusAllowsPractice,
   PracticeRefusal,
@@ -185,7 +197,9 @@ const REGISTER_NEXT_INPUT_FLAGS = Object.freeze(["--hosted-billing", "--checker"
 /** V4 start step, Task 91f: root's status of the web-search gate, read only by a debate that searches (`--start-step premium:N`). */
 const SEARCH_GATE_STATUS_FLAG = "--gate-status-perplexity" as const;
 
-const VALUE_FLAGS = new Set(["--settings", "--register-export", "--gate-status-deepinfra", "--gate-status-anthropic", SEARCH_GATE_STATUS_FLAG, "--out",
+const VALUE_FLAGS = new Set(["--settings", "--register-export", "--gate-status-deepinfra", "--gate-status-anthropic",
+  // The NanoGPT and Bedrock gates' status: read only by a run that seats an AI on that gate (practice-gates.ts).
+  ...PRACTICE_OPTIONAL_GATE_STATUS_FLAGS, SEARCH_GATE_STATUS_FLAG, "--out",
   "--samples", "--gap-ms", "--models", "--lanes", "--depth", "--question", "--max-in-flight", "--busy-wait-minutes", "--levels",
   "--side-by-side", "--questions", "--arms", "--call-concurrency", "--shape-policy", "--depth-mode", "--scrutiny",
   "--answer-length", "--site-language", "--language-choice", "--transcripts", "--length-policy", "--engine-policy",
@@ -195,30 +209,35 @@ const VALUE_FLAGS = new Set(["--settings", "--register-export", "--gate-status-d
   // V4 start step, Task 91b (practice-start-step.ts): debate mode only.
   ...PRACTICE_START_FLAGS,
   ...REGISTER_NEXT_INPUT_FLAGS]);
-const SWITCHES = new Set<string>(["--sequential", "--transcript", "--dry", "--register-next", "--story-length", "--control"]);
+/** `--blind` (report mode with --side-by-side): also write the page with the run labels hidden behind letters, and its key apart. */
+const BLIND_SWITCH = "--blind" as const;
+const SWITCHES = new Set<string>(["--sequential", "--transcript", "--dry", "--register-next", "--story-length", "--control", BLIND_SWITCH]);
+
+/** Every gate's status flag: a real run of any mode that reads the settings takes the ones of the gates it uses. */
+const GATE_STATUS_FLAGS: readonly string[] = ["--gate-status-deepinfra", "--gate-status-anthropic", ...PRACTICE_OPTIONAL_GATE_STATUS_FLAGS];
 
 /**
  * The flags openings reads; every other flag is refused there, so a typo (--question for --questions) can never start
  * the full paid comparison. A dry run reads no settings and no gate status, so those are refused with --dry.
  */
 const OPENINGS_FLAGS: ReadonlySet<string> = new Set(["--out", "--questions", "--arms", "--busy-wait-minutes", "--max-in-flight", "--dry",
-  "--settings", "--gate-status-deepinfra", "--gate-status-anthropic", "--line-up"]);
-const OPENINGS_REAL_RUN_ONLY: ReadonlySet<string> = new Set(["--settings", "--gate-status-deepinfra", "--gate-status-anthropic", "--line-up"]);
+  "--settings", ...GATE_STATUS_FLAGS, "--line-up"]);
+const OPENINGS_REAL_RUN_ONLY: ReadonlySet<string> = new Set(["--settings", ...GATE_STATUS_FLAGS, "--line-up"]);
 /** The flags language reads (practice-language.ts); every other flag is refused there. A dry run reads no settings, gate status or export. */
-const LANGUAGE_FLAGS: ReadonlySet<string> = new Set(["--out", "--settings", "--gate-status-deepinfra", "--gate-status-anthropic", "--register-export", "--dry",
+const LANGUAGE_FLAGS: ReadonlySet<string> = new Set(["--out", "--settings", ...GATE_STATUS_FLAGS, "--register-export", "--dry",
   "--line-up"]);
-const LANGUAGE_REAL_RUN_ONLY: ReadonlySet<string> = new Set(["--settings", "--gate-status-deepinfra", "--gate-status-anthropic", "--register-export",
+const LANGUAGE_REAL_RUN_ONLY: ReadonlySet<string> = new Set(["--settings", ...GATE_STATUS_FLAGS, "--register-export",
   "--line-up"]);
 /** The flags rescore reads (practice-rescore.ts); every other flag is refused there. It reads no settings, gate or socket. */
 const RESCORE_FLAGS: ReadonlySet<string> = new Set(["--transcripts", "--out", "--engine-policy"]);
 /** The flags judge-order reads (practice-judge-order.ts); every other flag is refused there. A dry run reads no settings or gate status. */
-const JUDGE_ORDER_FLAGS: ReadonlySet<string> = new Set(["--transcripts", "--out", "--settings", "--gate-status-deepinfra",
-  "--gate-status-anthropic", "--dry", "--control", "--line-up"]);
-const JUDGE_ORDER_REAL_RUN_ONLY: ReadonlySet<string> = new Set(["--settings", "--gate-status-deepinfra", "--gate-status-anthropic", "--line-up"]);
+const JUDGE_ORDER_FLAGS: ReadonlySet<string> = new Set(["--transcripts", "--out", "--settings", ...GATE_STATUS_FLAGS,
+  "--dry", "--control", "--line-up"]);
+const JUDGE_ORDER_REAL_RUN_ONLY: ReadonlySet<string> = new Set(["--settings", ...GATE_STATUS_FLAGS, "--line-up"]);
 /** The flags panel-compare reads (practice-panel-compare.ts); every other flag is refused there. A dry run reads no settings or gate status. */
-const PANEL_COMPARE_FLAGS: ReadonlySet<string> = new Set(["--transcripts", "--out", "--run", "--threshold", "--settings", "--gate-status-deepinfra",
-  "--gate-status-anthropic", "--dry", "--control", "--line-up"]);
-const PANEL_COMPARE_REAL_RUN_ONLY: ReadonlySet<string> = new Set(["--settings", "--gate-status-deepinfra", "--gate-status-anthropic", "--line-up"]);
+const PANEL_COMPARE_FLAGS: ReadonlySet<string> = new Set(["--transcripts", "--out", "--run", "--threshold", "--settings", ...GATE_STATUS_FLAGS,
+  "--dry", "--control", "--line-up"]);
+const PANEL_COMPARE_REAL_RUN_ONLY: ReadonlySet<string> = new Set(["--settings", ...GATE_STATUS_FLAGS, "--line-up"]);
 
 /** panel-compare's grades: each transcript's own scoring, else the start values' (the rescore's start file). */
 function panelCompareScoring(): ReturnType<typeof practicePanelCompareScoring> {
@@ -269,11 +288,31 @@ function required(args: Args, flag: string): string {
 }
 
 /** Every model must be enabled at its own gate, by the gate's own read-only answer (formats and openings). */
-function assertEnabledAtGates(models: readonly string[], before: Readonly<Record<PracticeGateName, PreviewGateRemaining | null>>): void {
+function assertEnabledAtGates(models: readonly string[], before: Readonly<Partial<Record<PracticeGateName, PreviewGateRemaining | null>>>): void {
   for (const model of models) {
-    const gate = previewModelRow(model)?.provider === "anthropic" ? "anthropic" : "deepinfra";
-    if (!before[gate]!.enabledModels.includes(model)) throw new PracticeRefusal("PRACTICE_MODEL_NOT_ENABLED_AT_GATE", model);
+    const gate = practiceGateOfModel(model);
+    const answer = gate === undefined ? undefined : before[gate];
+    if (answer === undefined || answer === null || !answer.enabledModels.includes(model)) {
+      throw new PracticeRefusal("PRACTICE_MODEL_NOT_ENABLED_AT_GATE", model);
+    }
   }
+}
+
+/** Each gate's "what is left today" as a log line keeps it, for every gate read (in PRACTICE_GATE_NAMES order). */
+function remainingLines(values: Readonly<Partial<Record<PracticeGateName, PreviewGateRemaining | null>>>):
+  Readonly<Partial<Record<PracticeGateName, ReturnType<typeof remainingLine>>>> {
+  return Object.freeze(Object.fromEntries(PRACTICE_GATE_NAMES.filter((gate) => Object.hasOwn(values, gate))
+    .map((gate) => [gate, remainingLine(values[gate] ?? null)])));
+}
+
+/** Each forwarded gate's "what is left today" after the run (null for a gate that did not answer). */
+async function readRemainingAfter(ports: PracticeRemainingPorts): Promise<Partial<Record<PracticeGateName, PreviewGateRemaining | null>>> {
+  const after: Partial<Record<PracticeGateName, PreviewGateRemaining | null>> = {};
+  for (const gate of PRACTICE_GATE_NAMES) {
+    const read = ports[gate];
+    if (read !== undefined) after[gate] = await read().catch(() => null);
+  }
+  return after;
 }
 
 /** The jobs a `--lanes` value names: each must be a practice lane (formats and report mode check it alike); undefined without the flag. */
@@ -344,8 +383,7 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
   const stop = () => {
     stopRequested = true;
     interrupted.abort();
-    observer?.stop("deepinfra", "OPERATOR_INTERRUPT");
-    observer?.stop("anthropic", "OPERATOR_INTERRUPT");
+    for (const gate of observer?.gates() ?? []) observer?.stop(gate, "OPERATOR_INTERRUPT");
   };
   const write = (report: PracticeReport): PracticeRunResult => {
     if (directory !== null) {
@@ -405,10 +443,10 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
     ports: PreviewBudgetPorts;
     dry: boolean;
     folder: string;
-    unsentStreakAtStart: Readonly<Record<PracticeGateName, number>>;
-    gateLimits: Readonly<Record<PracticeGateName, number>>;
-    before: Readonly<Record<PracticeGateName, PreviewGateRemaining | null>>;
-    remainingPorts: ReturnType<typeof practiceRemainingPorts> | null;
+    unsentStreakAtStart: Readonly<Partial<Record<PracticeGateName, number>>>;
+    gateLimits: Readonly<Partial<Record<PracticeGateName, number>>>;
+    before: Readonly<Partial<Record<PracticeGateName, PreviewGateRemaining | null>>>;
+    remainingPorts: PracticeRemainingPorts | null;
     questions: readonly OpeningsQuestion[];
     arms: readonly OpeningsArm[];
     busyWaitMs: number;
@@ -429,7 +467,7 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
       models: setup.targets.map((target) => target.model), questions: setup.questions.map((question) => question.id),
       questionDigests: openingsQuestionDigests(setup.questions), arms: setup.arms,
       busyWaitMs: setup.busyWaitMs, unsentStreakAtStart: setup.unsentStreakAtStart,
-      remainingBefore: { deepinfra: remainingLine(setup.before.deepinfra), anthropic: remainingLine(setup.before.anthropic) } });
+      remainingBefore: remainingLines(setup.before) });
     setup.watched.listen({ event: (event) => opened.append({ kind: "wire", event }), stop: (gateStop) => opened.append({ kind: "stop", stop: gateStop }) });
     log(`openings: ${opened.path}`);
     log(`openings: ${String(setup.questions.length)} question(s), arms ${setup.arms.join(",")}, ${String(setup.targets.length)} AIs`
@@ -454,13 +492,11 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
       onClarify: (line) => opened.append(line)
     });
     if (settled !== null) return settled;
-    const after = setup.remainingPorts === null ? { deepinfra: null, anthropic: null } : {
-      deepinfra: await setup.remainingPorts.deepinfra().catch(() => null),
-      anthropic: await setup.remainingPorts.anthropic().catch(() => null)
-    };
+    const after = setup.remainingPorts === null ? Object.fromEntries(Object.keys(setup.before).map((gate) => [gate, null]))
+      : await readRemainingAfter(setup.remainingPorts);
     if (settled !== null) return settled;
     opened.append({ kind: "end", finishedAt: new Date().toISOString(), interrupted: stopRequested,
-      remainingAfter: { deepinfra: remainingLine(after.deepinfra), anthropic: remainingLine(after.anthropic) } });
+      remainingAfter: remainingLines(after) });
     opened.close();
     // The report is built from the log on the disk, as formats builds its own.
     return finish(openingsReportFromLog(readOpeningsLog(setup.folder)));
@@ -596,6 +632,9 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
     if (args.flags.has("--side-by-side") && args.mode !== "report") {
       throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", "--side-by-side (report mode only)");
     }
+    if (args.switches.has(BLIND_SWITCH) && (args.mode !== "report" || !args.flags.has("--side-by-side"))) {
+      throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", `${BLIND_SWITCH} (report --side-by-side only)`);
+    }
     const nextInputFlag = REGISTER_NEXT_INPUT_FLAGS.find((flag) => args.flags.has(flag));
     if (nextInputFlag !== undefined && !args.switches.has("--register-next")) {
       throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", `${nextInputFlag} (with --register-next only)`);
@@ -614,6 +653,12 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
         directory = assertOutsideRepository(folder, repositoryRoot());
         const samples = lines.flatMap((line) => line.kind === "sample" ? [line.sample] : []);
         log(`side-by-side: ${writeSideBySideFile(directory, samples, lanes === undefined ? {} : { lanes })}`);
+        if (args.switches.has(BLIND_SWITCH)) {
+          // The same page with each run's label replaced by a letter, and the letters' key in a file of its own.
+          const blind = writeBlindSideBySideFiles(directory, samples, lanes === undefined ? {} : { lanes });
+          log(`side-by-side, blind: ${blind.page}`);
+          log(`side-by-side, the blind page's key (open it only after reading): ${blind.key}`);
+        }
         return Object.freeze({ exitCode: 0, report: practiceReportFromLog(lines), directory });
       }
       // Rebuilds the report from an existing log; nothing is sent. On a refusal nothing is written there. A folder that
@@ -742,7 +787,8 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
     }
     const levelsText = args.flags.get("--levels");
     const levels: PracticeLevelPlan | undefined = levelsText === undefined ? undefined : parsePracticeLevels(levelsText, wanted);
-    const unsentStreakAtStart: Record<PracticeGateName, number> = { deepinfra: 0, anthropic: 0 };
+    // Root's streak at the start of each gate the run uses (the two here; NanoGPT's or Bedrock's below, once the line-up is known).
+    const unsentStreakAtStart: Partial<Record<PracticeGateName, number>> = { deepinfra: 0, anthropic: 0 };
     const gateLimits: Record<PracticeGateName, number> = { ...PRACTICE_FORMATS_DEFAULTS.gateLimits };
     for (const gate of ["deepinfra", "anthropic"] as const) {
       const status = readGateStatus(gate, required(args, `--gate-status-${gate}`));
@@ -802,25 +848,50 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
     // version's roster); checked here, before any gate is asked. Role rotation off in the practice register is refused by
     // the ask composition, before any AI call.
     const pins = practiceWriterPinsFromArgs(args.mode, args.flags, lined.previewConfig.premium_model_ids);
+    /*
+     * The model gates this run uses: DeepInfra's and Anthropic's always, and the gate of every AI the run asks (formats: its
+     * models; every other mode: its line-up's AIs), NanoGPT's or Amazon Bedrock's included; a Plus debate's web readers add
+     * their gate where the settings name it, as the site's runner reads with them there. Each such gate needs its forwarded
+     * socket and root's fresh status, held to the same start rule as the other two, all read here before any gate is asked.
+     * A status flag of a gate the run does not use is refused, so a stray flag never hides a missing one.
+     */
+    const runModels = mode === "formats" ? wanted
+      : [...new Set([...lined.previewConfig.free_model_ids, ...lined.previewConfig.premium_model_ids])];
+    const webModels = searches ? [PREVIEW_WEB_ROLE_MODELS.readerOne, PREVIEW_WEB_ROLE_MODELS.pick, ...PREVIEW_WEB_ROLE_MODELS.readerOneBackups,
+      ...PREVIEW_WEB_ROLE_MODELS.topReaders, ...PREVIEW_WEB_ROLE_MODELS.planner] : [];
+    const runGates = practiceRunGates(settings.runner.PREVIEW_GATE_SETTINGS, runModels, webModels);
+    for (const gate of PRACTICE_GATE_NAMES) {
+      if (!runGates.includes(gate) && args.flags.has(PRACTICE_GATE_STATUS_FLAGS[gate])) {
+        throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", `${PRACTICE_GATE_STATUS_FLAGS[gate]} (this run seats no AI on the ${gate} gate)`);
+      }
+    }
+    const runSockets = practiceRunSockets(env, runGates, sockets, searchSocket);
+    for (const gate of runGates) {
+      if (PRACTICE_ALWAYS_GATES.includes(gate)) continue;
+      const status = readGateStatus(gate, required(args, PRACTICE_GATE_STATUS_FLAGS[gate]));
+      assertGateStatusAllowsPractice(gate, status);
+      unsentStreakAtStart[gate] = status.unsentStreak;
+      if (status.maxConcurrentCalls !== null) gateLimits[gate] = status.maxConcurrentCalls;
+    }
     // The brake counts connection failures in a row, from root's streak at the start (practice-gate-observer.ts).
-    observer = new PracticeGateObserver({ unsentStreakAtStart });
-    options.onObserver?.(observer, stop);
-    // Each port's third parameter (left at its default, as main.ts's createPreviewBudgetRpcPorts leaves it) is the same
-    // forwarded socket's read-only /remaining: after a STOPPED refusal the port asks it, and a halted gate is then
-    // PROVIDER_GATE_UNAVAILABLE (run resilience fix (c)), never a money stop.
-    const budgetPorts = Object.freeze({
-      deepinfra: observer.wrap("deepinfra", createPreviewBudgetRpcPort(settings.runner.PREVIEW_GATE_SETTINGS, sockets.deepinfra)),
-      anthropic: observer.wrap("anthropic", createPreviewBudgetRpcPort(settings.runner.PREVIEW_GATE_SETTINGS, sockets.anthropic)),
-      // Task 91f: the search gate's own port on its forwarded socket (its third parameter, as above: the same socket's /remaining,
-      // so a halted search gate is PROVIDER_GATE_UNAVAILABLE); the runner's search port sends through it (runnerWebSearchSettings).
-      ...(searchSocket === null ? {} : { perplexity: createPreviewBudgetRpcPort(settings.runner.PREVIEW_GATE_SETTINGS, searchSocket) })
-    });
-    // The gates' own read-only answer: both must be open before anything paid is sent.
-    const remainingPorts = practiceRemainingPorts(settings, sockets);
-    const before: Record<PracticeGateName, PreviewGateRemaining | null> = { deepinfra: null, anthropic: null };
-    for (const gate of ["deepinfra", "anthropic"] as const) {
+    const watched = new PracticeGateObserver({ unsentStreakAtStart });
+    observer = watched;
+    options.onObserver?.(watched, stop);
+    // Each gate's port is the app's own, built as main.ts's createPreviewBudgetRpcPorts builds it, on the gate's forwarded
+    // socket: the same request code and scope (practice-gates.ts). Each port's /remaining is the same forwarded socket's:
+    // after a STOPPED refusal the port asks it, and a halted gate is then PROVIDER_GATE_UNAVAILABLE (run resilience fix
+    // (c)), never a money stop. The search gate's own port too when the debate searches; the runner's search port sends
+    // through it (runnerWebSearchSettings).
+    const budgetPorts = practiceBudgetPorts(settings.runner.PREVIEW_GATE_SETTINGS, runSockets, searchSocket,
+      (gate, port) => watched.wrap(gate, port));
+    // The gates' own read-only answer: each gate the run uses must be open before anything paid is sent.
+    const remainingPorts = practiceRemainingPorts(settings, runSockets);
+    const before: Partial<Record<PracticeGateName, PreviewGateRemaining | null>> = {};
+    for (const gate of runGates) {
+      const read = remainingPorts[gate];
+      if (read === undefined) throw new PracticeRefusal("PRACTICE_GATE_UNREACHABLE", gate);
       let answer: PreviewGateRemaining;
-      try { answer = await remainingPorts[gate](); } catch { throw new PracticeRefusal("PRACTICE_GATE_UNREACHABLE", gate); }
+      try { answer = await read(); } catch { throw new PracticeRefusal("PRACTICE_GATE_UNREACHABLE", gate); }
       if (answer.state !== "active" || !answer.windowOpen) throw new PracticeRefusal("PRACTICE_GATE_NOT_OPEN", `${gate}: ${answer.state}`);
       before[gate] = answer;
     }
@@ -887,6 +958,13 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
       // Each model's budget of busy waits (0: a busy model's remaining jobs are skipped at once, the old rule).
       const busyWaitMs = wholeNumber(args, "--busy-wait-minutes", 30, 0, 240) * 60_000;
       const targets = onePerModel(declared, wanted);
+      // Before the first call: what the run may take on each gate it uses, beside what that gate has left today, printed
+      // for every gate; a gate with less room refuses the run here, before the samples log is opened (practice-gate-room.ts).
+      const rooms = practiceGateRooms(practiceFormatsGateNeeds({ models: targets.map((target) => target.model), lanes, samples,
+        ...(levels === undefined ? {} : { levels }), judgeTokenCeiling: policy.bounds.JUDGE.tokenCeiling,
+        storyRounds: practiceStoryPolicy().loopMaxRounds }), before);
+      for (const room of rooms) log(practiceGateRoomLine(room));
+      assertPracticeGateRooms(rooms);
       // The samples log: opened before the first paid call; every finished job, call and stop goes in at once.
       try { samplesLog = PracticeSampleLog.create(directory); } catch (error) {
         if (error instanceof Error && error.message === "PRACTICE_OUT_ALREADY_HOLDS_SAMPLES") {
@@ -899,12 +977,13 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
       const sampleLog = samplesLog;
       sampleLog.append({ kind: "start", schema: "preview-practice-samples-v1", mode: "formats", startedAt: startedAt.toISOString(),
         models: targets.map((target) => target.model), lanes, samples, parallel, busyWaitMs, unsentStreakAtStart,
-        remainingBefore: { deepinfra: remainingLine(before.deepinfra), anthropic: remainingLine(before.anthropic) },
+        remainingBefore: remainingLines(before),
         ...(levels === undefined ? {} : { levels: Object.fromEntries(Object.entries(levels).map(([model, runs]) => [model, runs.map((run) => run.run)])) }) });
-      observer.listen({ event: (event) => sampleLog.append({ kind: "wire", event }), stop: (gateStop) => sampleLog.append({ kind: "stop", stop: gateStop }) });
+      watched.listen({ event: (event) => sampleLog.append({ kind: "wire", event }), stop: (gateStop) => sampleLog.append({ kind: "stop", stop: gateStop }) });
       log(`samples: ${sampleLog.path}`);
       log(parallel
-        ? `formats: ${String(targets.length)} models at once, one call each at a time (at once at most: deepinfra ${String(gateLimits.deepinfra)}, anthropic ${String(gateLimits.anthropic)}, all ${String(maxInFlight)})`
+        ? `formats: ${String(targets.length)} models at once, one call each at a time (at once at most: `
+          + `${runGates.map((gate) => `${gate} ${String(gateLimits[gate])}`).join(", ")}, all ${String(maxInFlight)})`
         : "formats: one call at a time (--sequential)");
       for (const [model, runs] of Object.entries(levels ?? {})) {
         log(`levels: ${model}: ${runs.map((run) => run.run).join(", ")} (each job once per run, the runs taking turns)`);
@@ -941,20 +1020,26 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
         ...(levels === undefined ? {} : { levels })
       });
       if (settled !== null) return settled;
-      const after = {
-        deepinfra: await remainingPorts.deepinfra().catch(() => null),
-        anthropic: await remainingPorts.anthropic().catch(() => null)
-      };
+      const after = await readRemainingAfter(remainingPorts);
       if (settled !== null) return settled;
       sampleLog.append({ kind: "end", finishedAt: new Date().toISOString(), interrupted: stopRequested,
-        remainingAfter: { deepinfra: remainingLine(after.deepinfra), anthropic: remainingLine(after.anthropic) } });
+        remainingAfter: remainingLines(after) });
       sampleLog.close();
       // The report is built from the log on the disk, the same way `report --out` builds it.
       return finish(practiceReportFromLog(readPracticeSampleLog(directory)));
     }
+    // Debate: the site's own start-of-debate check decides, per gate, whether the debate fits (each gate its line-up uses
+    // is asked, through the forwarded sockets); what each gate has left is printed first.
+    for (const gate of runGates) {
+      const answer = before[gate];
+      if (answer !== null && answer !== undefined) {
+        log(`room: ${gate}: the gate has $${usd(answer.remainingNanoUsd)} and ${String(answer.remainingCalls)} calls left today; `
+          + "the site's own start-of-debate check decides whether this debate fits");
+      }
+    }
     const result = await runPracticeDebate({
-      settings: lined, sockets, register: register!, registerNext,
-      budgetPorts, observer, depth: wholeNumber(args, "--depth", 1, 1, 2),
+      settings: lined, sockets: runSockets, register: register!, registerNext,
+      budgetPorts, observer: watched, depth: wholeNumber(args, "--depth", 1, 1, 2),
       questionId: debateQuestionId,
       ...(shapeOverride === null ? {} : { shape: shapeOverride }),
       ...(lengthOverride === null ? {} : { length: lengthOverride }),
@@ -1034,7 +1119,9 @@ if (invokedDirectly) {
   });
   // ADR-0027: an operator command names the keys it reads; the register's loader is the one reader of the environment.
   // Task 91f: PRACTICE_PERPLEXITY_SOCKET is read only by a debate that searches (`--start-step premium:N`, a search gate named).
-  const env = readOperatorCommandEnvironment(["PRACTICE_ACK", "PRACTICE_DEEPINFRA_SOCKET", "PRACTICE_ANTHROPIC_SOCKET", "PRACTICE_PERPLEXITY_SOCKET"]);
+  // The NanoGPT and Bedrock gates' sockets are read only by a run that seats an AI on that gate (practice-gates.ts).
+  const env = readOperatorCommandEnvironment(["PRACTICE_ACK", ...PRACTICE_GATE_NAMES.map((gate) => PRACTICE_SOCKET_ENV_KEYS[gate]),
+    "PRACTICE_PERPLEXITY_SOCKET"]);
   const outcome = await runPractice(process.argv.slice(2), env, { onControl: (given) => {
     control = given;
     // Once more as the run starts, in case anything loaded since added its own.

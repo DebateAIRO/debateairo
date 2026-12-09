@@ -44,7 +44,6 @@ import { PRACTICE_EXIT_CODES, type PracticeVerdict } from "./practice-verdict.js
 
 export const PRACTICE_JUDGE_ORDER_SCHEMA = "preview-practice-judge-order-v1" as const;
 export const PRACTICE_JUDGE_ORDER_FILES = Object.freeze({ transcript: "transcript.json", log: "judge-order.jsonl" });
-const GATE_NAMES = Object.freeze(["deepinfra", "anthropic"] as const);
 const UNREADABLE = "PRACTICE_JUDGE_ORDER_PROMPT_UNREADABLE";
 
 class JudgeOrderSkip extends Error {
@@ -322,7 +321,7 @@ export async function runPracticeJudgeOrderMode(input: PracticeJudgeOrderRunInpu
     log.append({ kind: "start", schema: PRACTICE_JUDGE_ORDER_SCHEMA, dry: input.dry, control: input.control,
       startedAt: input.startedAt.toISOString(), transcripts: files.length, planned: planned.length });
     for (const entry of planned) {
-      stopped = GATE_NAMES.map((gate) => input.observer.stopped(gate)?.reason ?? null).find((reason) => reason !== null) ?? null;
+      stopped = input.observer.gates().map((gate) => input.observer.stopped(gate)?.reason ?? null).find((reason) => reason !== null) ?? null;
       if (stopped !== null || input.shouldStop?.() === true) break;
       const target = input.targets.find((candidate) => candidate.model === entry.model);
       if (target === undefined) {
@@ -369,7 +368,7 @@ export async function runPracticeJudgeOrderMode(input: PracticeJudgeOrderRunInpu
       startedAt: input.startedAt.toISOString(), finishedAt: finishedAt.toISOString(),
       transcripts: files.length, asks: Object.freeze(asks), skipped: Object.freeze(skipped),
       byMaker: practiceJudgeOrderByMaker(asks),
-      gates: Object.fromEntries(GATE_NAMES.map((gate) => [gate, input.observer.summary(gate)]))
+      gates: Object.fromEntries(input.observer.gates().map((gate) => [gate, input.observer.summary(gate)]))
     });
   } finally {
     log.close();

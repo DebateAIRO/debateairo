@@ -52,7 +52,7 @@ import { ELD_TUNING, eldConfident, eldSeesMix } from "../../apps/api/src/questio
 import { createFastCheck, QUESTION_LANGUAGE_CHECK_CONTRACT_ID, type FastCheckReading } from "../../apps/api/src/question-language/fast-check.js";
 import { anthropicFastCheckTransport } from "../../apps/api/src/question-language/transport.js";
 import { errorCodeOf, practiceJobGateway, practiceTurnOrder } from "./practice-formats.js";
-import type { PracticeGateName, PracticeGateObserver } from "./practice-gate-observer.js";
+import type { PracticeGateObserver } from "./practice-gate-observer.js";
 import { openingsDryContent, openingsDryPacket, openingsDryVendorReply } from "./practice-openings-dry.js";
 import { PRACTICE_LANGUAGE_CASES, type PracticeLanguageCase } from "./practice-questions.js";
 import { reportableReplyText } from "./practice-redaction.js";
@@ -64,7 +64,6 @@ import { PRACTICE_EXIT_CODES, type PracticeVerdict } from "./practice-verdict.js
 
 const primary = (code: string): string => code.split("-")[0]!.toLowerCase();
 const sha256 = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
-const GATE_NAMES: readonly PracticeGateName[] = ["deepinfra", "anthropic"];
 /** A failing eld is no reading (never block), exactly as the decider reads it (decider.ts NO_READING; pre-flight PF-D21). */
 const NO_ELD_READING: EldReading = Object.freeze({ code: null, reliable: false, letters: 0, segments: Object.freeze([]) });
 /**
@@ -424,7 +423,7 @@ export function practiceLanguageReport(input: Readonly<{ dry: boolean; startedAt
     policy: Object.freeze({ source: input.policySource, fastCheckModel: input.fastCheckModel }),
     cases: input.records,
     notRun: input.notRun,
-    gates: Object.fromEntries(GATE_NAMES.map((gate) => [gate, input.observer.summary(gate)]))
+    gates: Object.fromEntries(input.observer.gates().map((gate) => [gate, input.observer.summary(gate)]))
   });
 }
 
@@ -526,7 +525,7 @@ async function runPracticeLanguage(input: PracticeLanguageRunInput): Promise<Rea
   const records: PracticeLanguageCaseRecord[] = [];
   const notRun: PracticeLanguageNotRun[] = [];
   for (const [index, entry] of (input.cases ?? PRACTICE_LANGUAGE_CASES).entries()) {
-    const stop = GATE_NAMES.map((gate) => input.observer.stopped(gate)).find((gateStop) => gateStop !== null) ?? null;
+    const stop = input.observer.gates().map((gate) => input.observer.stopped(gate)).find((gateStop) => gateStop !== null) ?? null;
     if (stop !== null || input.shouldStop?.() === true) {
       const skipped = Object.freeze({ id: entry.id, code: stop?.reason ?? "PRACTICE_INTERRUPTED" });
       notRun.push(skipped);

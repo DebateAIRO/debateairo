@@ -267,7 +267,7 @@ export async function composePracticeRunner(input: Readonly<{
   const runnerCallScheduler = callStats.observeScheduler(createCallScheduler({ policy: callPolicy }));
   await applyPreviewGateCapacities({
     scheduler: runnerCallScheduler,
-    // A gate the practice was given no reader for (it forwards the DeepInfra and Anthropic gates only) is not read.
+    // A gate the practice was given no reader for (it forwards only the gates its line-up seats an AI on) is not read.
     gates: previewGateNames(previewGate).flatMap((gate) => {
       const remaining = input.remaining[gate];
       return remaining === undefined ? [] : [{ gate, remaining }];
