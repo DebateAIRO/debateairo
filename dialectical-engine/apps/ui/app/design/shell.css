@@ -158,3 +158,19 @@
   .topbar .wm{font-size:1rem}
   .topbar .beta{font-size:.75rem}
 }
+
+/* The signed-in bar's two lists as one switch (owner, 9 Dec 2026, draft B): Debates (the library) and My questions. The place
+   the person is on is the raised pill; the bar's pro/con underline is the plain links' mark, so the switch draws none. */
+.topSwitch{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:var(--raised)}
+.topSwitch .topLink{gap:6px;height:34px;padding:0 14px;border-radius:999px;transition:color .2s var(--ease),background-color .2s var(--ease)}
+.topSwitch .topLink.on{background:var(--surface);box-shadow:0 1px 2px var(--pill-shadow)}
+.topSwitch .topLink.on::after{display:none}
+.topSwitch .topLink svg{flex:none;width:16px;height:16px}
+/* Between a phone and 1024px the bar cannot hold the switch's words in every language (Greek needs 1004px), so the switch
+   shows its marks alone there; the words stay its links' names (and their hover titles). Below 760px it is gone (.hideS),
+   and the account menu holds both places. */
+@media (max-width:1023px){
+  .topSwitch .topLink{padding:0 11px}
+  .topSwitchWords{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+}
+@media (forced-colors: active){.topSwitch{border:1px solid CanvasText}.topSwitch .topLink.on{outline:2px solid Highlight}}

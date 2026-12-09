@@ -185,10 +185,11 @@ describe("ask-d6 A: the round account button", () => {
     }
   });
 
-  it("the menu holds My questions, Language, Light or dark, Settings, Report a problem, then Log out, and no classic view", async () => {
+  it("the menu holds Debates, My questions, Language, Light or dark, Settings, Report a problem, then Log out, and no classic view", async () => {
     await mount(<TopBar />);
     await openMenu();
     expect(items().map((item) => item.textContent)).toEqual([
+      CHROME["chrome.debates"],
       CHROME["chrome.myQuestions"],
       CHROME["chrome.language"],
       CHROME["chrome.lightOrDark"],
@@ -196,14 +197,16 @@ describe("ask-d6 A: the round account button", () => {
       CHROME["chrome.beta.report"],
       CHROME["chrome.logout"]
     ]);
-    expect(["My questions", "Language", "Light or dark", "Settings", "Report a problem", "Log out"]).toEqual(items().map((item) => item.textContent));
+    expect(["Debates", "My questions", "Language", "Light or dark", "Settings", "Report a problem", "Log out"]).toEqual(items().map((item) => item.textContent));
     expect(menu()!.getAttribute("aria-label")).toBe(CHROME["chrome.yourAccount"]);
+    // Owner, 9 Dec 2026 (draft B): Debates is the library at the home page; on a phone the menu is the only way to it.
+    expect(items()[0]!.getAttribute("href")).toBe("/");
     // ask-d5 B: "My questions" is All my maps, with no level (the 5 Nov ruling), though the page's address holds one.
-    expect(items()[0]!.getAttribute("href")).toBe("/debates?maps=all");
-    expect(items()[3]!.getAttribute("href")).toBe("/settings");
+    expect(items()[1]!.getAttribute("href")).toBe("/debates?maps=all");
+    expect(items()[4]!.getAttribute("href")).toBe("/settings");
     // While the site is in Beta: a report starts as a mail to the support address.
-    expect(items()[4]!.getAttribute("href")).toMatch(/^mailto:support@dezbatere\.ro\?subject=/u);
-    expect(items()[5]!.hasAttribute("data-account-logout")).toBe(true);
+    expect(items()[5]!.getAttribute("href")).toMatch(/^mailto:support@dezbatere\.ro\?subject=/u);
+    expect(items()[6]!.hasAttribute("data-account-logout")).toBe(true);
     expect(document.querySelectorAll("[data-v4-menu=classic], a[href^='/debate/']")).toHaveLength(0);
   });
 
@@ -213,15 +216,15 @@ describe("ask-d6 A: the round account button", () => {
     await openMenu();
     const hrefs = [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].map((link) => link.getAttribute("href")!);
     // The report's mail is not a page of the site, and carries no level either.
-    // The wordmark (home), My questions, Help and Ask; the menu's My questions and Settings.
-    expect(hrefs.filter((href) => !href.startsWith("mailto:")).sort()).toEqual(["/", "/help", "/debates", "/debates?maps=all", "/debates?maps=all", "/settings"].sort());
+    // The wordmark (home), Debates (home), My questions, Help and Ask; the menu's Debates, My questions and Settings.
+    expect(hrefs.filter((href) => !href.startsWith("mailto:")).sort()).toEqual(["/", "/", "/", "/help", "/debates", "/debates?maps=all", "/debates?maps=all", "/settings"].sort());
     expect(hrefs.every((href) => !/level|expert/u.test(href))).toBe(true);
   });
 
   it("Language closes the menu and opens the site's language list under the button; Escape gives focus back to it", async () => {
     await mount(<TopBar />);
     await openMenu();
-    await act(async () => items()[1]!.click());
+    await act(async () => items()[2]!.click());
     expect(menu()).toBeNull();
     await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
     const list = document.querySelector<HTMLElement>("[role=dialog]")!;
@@ -240,17 +243,17 @@ describe("ask-d6 A: the round account button", () => {
     try {
       await openMenu();
       // ACCESS-13 (WCAG 2.5.3): its name says what a press does, after the words it shows.
-      expect(items()[2]!.getAttribute("aria-label")).toBe(CHROME["chrome.lightOrDarkToDark"]);
-      expect(items()[2]!.getAttribute("aria-label")!.startsWith(items()[2]!.textContent!)).toBe(true);
-      await act(async () => items()[2]!.click());
+      expect(items()[3]!.getAttribute("aria-label")).toBe(CHROME["chrome.lightOrDarkToDark"]);
+      expect(items()[3]!.getAttribute("aria-label")!.startsWith(items()[3]!.textContent!)).toBe(true);
+      await act(async () => items()[3]!.click());
       expect(document.documentElement.dataset.mode).toBe("chamber");
       expect(localStorage.getItem("debateai.mode")).toBe("chamber");
       expect(transition).not.toHaveBeenCalled();
       expect(menu()).toBeNull();
       await openMenu();
-      expect(items()[2]!.getAttribute("aria-label")).toBe(CHROME["chrome.lightOrDarkToLight"]);
-      expect(items()[2]!.getAttribute("aria-label")!.startsWith(items()[2]!.textContent!)).toBe(true);
-      await act(async () => items()[2]!.click());
+      expect(items()[3]!.getAttribute("aria-label")).toBe(CHROME["chrome.lightOrDarkToLight"]);
+      expect(items()[3]!.getAttribute("aria-label")!.startsWith(items()[3]!.textContent!)).toBe(true);
+      await act(async () => items()[3]!.click());
       expect(document.documentElement.dataset.mode).toBe("terracotta");
     } finally {
       delete (document as Document & { startViewTransition?: unknown }).startViewTransition;
