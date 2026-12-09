@@ -165,6 +165,8 @@ export type V4Path = Readonly<{
    * answer from before R22, a level-10 dig, whose paths cannot be dug).
    */
   suggestions?: readonly DigSuggestion[];
+  /** The AI could not make suggestions for this path this time: the page says so, never "none offered". Absent: it could. */
+  suggestionsFailed?: true;
   /**
    * W4-6: the story position (or the dig's own path) this path stands for; `id` adds "#2" to a repeated one. Task 60: on a
    * path debate, the path id (b1..b8), the position everywhere. Task 60 (map-f4): the map draws no stand-in path any more.

@@ -11,6 +11,7 @@ import {
 import { createPerplexitySearchPort, previewThinkingStepOf, readPromptFrame, type PromptPacket, type ProviderCallRequest } from "@debateai/providers";
 import { addressKey, selectPathPages } from "../../packages/evidence/src/host-filter.js";
 import type { DigSuggestion } from "@debateai/contract";
+import { TypedDomainError } from "@debateai/kernel";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import {
   digSuggestionIdOf, ownPathSuggestionsSetIdOf, pathSuggestionsSetIdOf, refreshPathSuggestions, writeDigSuggestions, writeFirstDebateSuggestions, writeOwnPathSuggestions,
@@ -475,24 +476,41 @@ describe("W4-3 the suggestions on a dig's own paths", () => {
     expect([all.asked.length, digests]).toEqual([0, 0]);
   });
 
-  it("a failed call keeps an empty set (no suggestions, and nothing asks again); offering none too; a path with no point keeps one with no call", async () => {
+  it("a failed call keeps an empty set marked failed (never 'none offered', and nothing asks again); offering none keeps a plain empty one; a path with no point keeps one with no call", async () => {
     const lines: string[] = [];
     const failing = jobOf({ send: async () => { throw new Error("vendor down"); }, log: (event) => { lines.push(event); } });
     const failed = keeping();
     await writeOwnPathSuggestions(failing.job, failed.store, async () => "[]", "seal");
-    expect(byPath(failed.kept).map((set) => [set.positionRef, set.content.suggestions])).toEqual([["pos-1", []], ["pos-2", []]]);
+    expect(byPath(failed.kept).map((set) => [set.positionRef, set.content])).toEqual([
+      ["pos-1", { suggestions: [], failed: true }], ["pos-2", { suggestions: [], failed: true }]]);
     expect(lines).toContain("DIG_SUGGESTION_CALL_FAILED");
+    // A reply the gateway let through that does not read as suggestions is a failure too, never "none offered".
+    const unread = jobOf({ send: async () => ({ content: "{ not suggestions" }) as never });
+    const unreadKept = keeping();
+    await writeOwnPathSuggestions(unread.job, unreadKept.store, async () => "[]", "seal");
+    expect(byPath(unreadKept.kept).map((set) => set.content)).toEqual([{ suggestions: [], failed: true }, { suggestions: [], failed: true }]);
     const none = jobOf({ send: async (_maker, request) => { request.classifyContent?.(JSON.stringify({ suggestions: [] }), undefined);
       return { content: JSON.stringify({ suggestions: [] }) } as never; } });
     const empty = keeping();
     await writeOwnPathSuggestions(none.job, empty.store, async () => "[]", "seal");
-    expect(byPath(empty.kept).map((set) => set.content.suggestions)).toEqual([[], []]);
+    expect(byPath(empty.kept).map((set) => set.content)).toEqual([{ suggestions: [] }, { suggestions: [] }]);
     // Every path ends with a set, so the page can tell nothing more is coming: one with no point gets an empty one at once.
     const pointless = jobOf({ digPaths: [{ ...digPaths[0]!, points: [] }, digPaths[1]!] });
     const both = keeping();
     await writeOwnPathSuggestions(pointless.job, both.store, async () => "[]", "seal");
     expect(pointless.asked.map((request) => request.callSiteKey)).toEqual(["PATH_REWRITE:SUGGEST:2"]);
     expect(byPath(both.kept).map((set) => [set.positionRef, set.content.suggestions.length])).toEqual([["pos-1", 0], ["pos-2", 1]]);
+    expect(byPath(both.kept)[0]!.content).toEqual({ suggestions: [] });
+  });
+
+  it("a copy stopped during the call (its claim lost) keeps nothing for the path, so a later copy or the sweep asks again", async () => {
+    const lines: string[] = [];
+    const stopped = jobOf({ send: async () => { throw new TypedDomainError("RUNNER_CLAIM_LOST", "lost"); }, log: (event) => { lines.push(event); } });
+    const { kept, store } = keeping();
+    await writeOwnPathSuggestions(stopped.job, store, async () => "[]", "seal");
+    expect(kept).toEqual([]);
+    expect(lines).toContain("DIG_SUGGESTION_CALL_STOPPED");
+    expect(lines).not.toContain("DIG_SUGGESTION_CALL_FAILED");
   });
 
   it("Free and level 10 read nothing and ask nothing; a store that cannot be read asks nothing; one set not kept costs the other nothing", async () => {
@@ -565,6 +583,16 @@ describe("W4-3 a first debate's paths, and a path a rewrite changed (0141)", () 
     const againStore = storeOf(["pos-1", "pos-2"]);
     await writeFirstDebateSuggestions(firstJob(again.send), againStore.store, "seal");
     expect([again.asked, againStore.kept]).toEqual([[], []]);
+  });
+
+  it("a first debate's failed call keeps an empty set marked failed, so its page never reads 'none offered'; a stopped copy keeps nothing", async () => {
+    const failing = storeOf();
+    await writeFirstDebateSuggestions(firstJob((async () => { throw new Error("vendor down"); }) as never), failing.store, "seal");
+    expect(failing.kept.map((entry) => [entry.positionRef, entry.content]).sort()).toEqual([
+      ["pos-1", { suggestions: [], failed: true }], ["pos-2", { suggestions: [], failed: true }]]);
+    const stopped = storeOf();
+    await writeFirstDebateSuggestions(firstJob((async () => { throw new TypedDomainError("RUNNER_RETIRING", "retiring"); }) as never), stopped.store, "seal");
+    expect(stopped.kept).toEqual([]);
   });
 
   const refreshOf = (send: never, overrides: object = {}) => ({ digRunId: "22222222-2222-4222-8222-222222222222", workItemId: "w", free: false,

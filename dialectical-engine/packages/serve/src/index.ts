@@ -55,7 +55,10 @@ import { judgesComparisonOf, judgesRecountApplies, servedPositionOf } from "./ju
 import type { EngineVerdictTrigger } from "./engine-verdict.js";
 import { SynthesisCheckRepository, synthesisTextOf, verdictOfRecord } from "./synthesis-check.js";
 import { PublicationReviewRepository, reviewStateOf } from "./publication-review.js";
-import { digLeadSuggestions, digLeadsOfPack, digSuggestionsPending, pathSuggestionsOfSet, webWithDigSuggestions } from "./dig-suggestions.js";
+import { digLeadSuggestions, digLeadsOfPack, digSuggestionsPending, pathSuggestionsFailed, pathSuggestionsOfSet, webWithDigSuggestions } from "./dig-suggestions.js";
+
+/** 0141 read for one debate: each path's newest set of the AI's suggestions, and the paths whose newest set says the AI could not make any. */
+type PathSuggestionSets = Readonly<{ sets: ReadonlyMap<string, readonly DigSuggestion[]>; failed: ReadonlySet<string> }>;
 import {
   digPicksAtMapPaths, serveWebEvidence, webPathRootsOf, webPathsAtRoots, webPlanReasonOf, withWebSources, type ServedWeb
 } from "./web-sources.js";
@@ -3032,7 +3035,8 @@ export class ServeRepository {
     const digModel = access.ownerRef === null || isRunContentLeaseHeld() ? {}
       : { ...await this.#readPathRewrites(row.run_id), ...await this.#readMainAnswerAndLines(row.run_id) };
     // W4-3 (0141): the AI's newest suggestions per path, read here for the same reason: each set is sealed under the run that paid for it.
-    const pathSuggestions = access.ownerRef === null || isRunContentLeaseHeld() ? new Map<string, readonly DigSuggestion[]>() : await this.#readPathSuggestions(row.run_id);
+    const pathSuggestions: PathSuggestionSets = access.ownerRef === null || isRunContentLeaseHeld() ? { sets: new Map(), failed: new Set() }
+      : await this.#readPathSuggestions(row.run_id);
     return this.#memory.withDisclosureContentLease([row.run_id],async () => {
     const [runContent, factContent, composedContent, answerContent, conformanceContent] = await Promise.all([
       decryptContentForRun<{ questionLine: string }>(
@@ -3341,13 +3345,15 @@ export class ServeRepository {
       // W4-3: the kinds code finds on each path joined the AI's (`#readServedWeb`); none at level 10, which cannot be dug.
       // V4 start step, Task 55b (owner F14): a path debate's web paths are its path ids, so code reads the points under each path's root in
       // force (0160's, as the branches name them); an R22 answer hands none (today's bytes).
-      ...(servedWeb === null ? {} : { web: webWithDigSuggestions(servedWeb.web, nodes, edges, digModel.dig?.level ?? null, pathSuggestions,
-        branches === null ? undefined : new Map(branches.paths.flatMap((path) => path.root_node_id === null ? [] : [[path.path_id, path.root_node_id] as const]))) }),
+      ...(servedWeb === null ? {} : { web: webWithDigSuggestions(servedWeb.web, nodes, edges, digModel.dig?.level ?? null, pathSuggestions.sets,
+        branches === null ? undefined : new Map(branches.paths.flatMap((path) => path.root_node_id === null ? [] : [[path.path_id, path.root_node_id] as const])),
+        // A path whose AI suggestions could not be made this time says so, never "none offered".
+        pathSuggestions.failed) }),
       // Dig-model revision W4-5: each rewritten path and, on a dig, what it dug; absent when no dig touched the debate.
       ...digModel,
       ...digResults,
       // On a dig, whether the AI's suggestions for its own paths may still arrive, so its page keeps reading until they do.
-      ...(digModel.dig !== undefined && digSuggestionsPending({ dig: digModel.dig, web: servedWeb?.web ?? null, sets: new Set(pathSuggestions.keys()), now: Date.now() })
+      ...(digModel.dig !== undefined && digSuggestionsPending({ dig: digModel.dig, web: servedWeb?.web ?? null, sets: new Set(pathSuggestions.sets.keys()), now: Date.now() })
         ? { dig: { ...digModel.dig, suggestions_pending: true as const } } : {}),
       // V4 start step, Task 58: a path debate's paths (each its own branch); absent on every R22 answer.
       ...(branches === null ? {} : { branches })
@@ -4146,27 +4152,35 @@ export class ServeRepository {
     return new Set(asked.filter((id) => !seen.has(id)));
   }
 
-  /** W4-3 (0141): each path's newest set of the AI's suggestions, by its position in lower case, each opened under its own run's key. */
-  async #readPathSuggestions(runId: string): Promise<ReadonlyMap<string, readonly DigSuggestion[]>> {
+  /**
+   * W4-3 (0141): each path's newest set of the AI's suggestions, by its position in lower case, each opened under its own run's key;
+   * and the positions whose newest set says the AI could not make suggestions this time (`failed`).
+   */
+  async #readPathSuggestions(runId: string): Promise<PathSuggestionSets> {
     const sets = new Map<string, readonly DigSuggestion[]>();
+    const failed = new Set<string>();
     const rows = await new PostgresPathSuggestionsRepository(this.pool).readOfRun(runId);
-    if (rows === null || rows.length === 0) return sets;
+    if (rows === null || rows.length === 0) return { sets, failed };
     const scope = [...new Set(rows.map((row) => row.run_id.toLowerCase()))];
     try {
       return await withRunContentLease(this.pool, scope, async () => {
         const ciphers = await prepareLeasedContentEncryptionForRuns(this.pool, scope);
         try {
           for (const row of rows) {
-            sets.set(row.position_ref.toLowerCase(), pathSuggestionsOfSet(decryptLeasedContentForRun<unknown>(ciphers.get(row.run_id.toLowerCase())!,
-              PATH_SUGGESTIONS_CARRIER, row.set_id, row.content, null)));
+            const opened = decryptLeasedContentForRun<unknown>(ciphers.get(row.run_id.toLowerCase())!, PATH_SUGGESTIONS_CARRIER, row.set_id, row.content, null);
+            const position = row.position_ref.toLowerCase();
+            sets.set(position, pathSuggestionsOfSet(opened));
+            // The newest set decides: a failed one that a later set replaced is no longer said.
+            if (pathSuggestionsFailed(opened)) failed.add(position);
+            else failed.delete(position);
           }
-          return sets;
+          return { sets, failed };
         } finally {
           await ciphers.get(scope[0]!)?.close();
         }
       });
     } catch (error) {
-      if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return new Map();
+      if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return { sets: new Map(), failed: new Set() };
       throw error;
     }
   }

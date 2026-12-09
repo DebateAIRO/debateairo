@@ -772,6 +772,7 @@
   "v4.suggest.tooLong": "请控制在 {count} 个字符以内。",
   "v4.suggest.pick": "选中以深挖：{text}",
   "v4.suggest.none": "这条路径没有建议。您可以添加自己的观点。",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "面板中还有 {count} 项",
   "v4.suggest.editLabel": "您的措辞",
   "v4.suggest.editDone": "完成",

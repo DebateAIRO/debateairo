@@ -783,6 +783,7 @@
   "v4.suggest.tooLong": "Please keep it under {count} characters.",
   "v4.suggest.pick": "Pick to dig: {text}",
   "v4.suggest.none": "No suggestions for this path. You can add your own view.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "{count} more in the panel",
   "v4.suggest.editLabel": "Your wording",
   "v4.suggest.editDone": "Done",

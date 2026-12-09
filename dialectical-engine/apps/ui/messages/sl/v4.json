@@ -805,6 +805,7 @@
   "v4.suggest.tooLong": "Besedilo naj ima manj kot {count} znakov.",
   "v4.suggest.pick": "Izberite za poglobitev: {text}",
   "v4.suggest.none": "Za to pot ni predlogov. Dodate lahko svoje stališče.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Še {count} v podoknu",
   "v4.suggest.editLabel": "Vaše besedilo",
   "v4.suggest.editDone": "Končano",

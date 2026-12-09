@@ -17,6 +17,7 @@ import {
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import { pathRewriteSuggestCallSiteKey, type StoryRoleMaker } from "@debateai/story";
 import { engineContractHash } from "./engine-contracts.js";
+import { endsThisCopy } from "./engine-judging.js";
 import { readAlreadyInvestigated } from "./investigation-digest.js";
 import type { PathRewriteDigPath, PathRewriteQuestion } from "./path-rewrite-material.js";
 
@@ -42,11 +43,13 @@ import type { PathRewriteDigPath, PathRewriteQuestion } from "./path-rewrite-mat
  * - Money: every call is the dig's, `PATH_REWRITE:SUGGEST:<path>` on the story lane, charged on the same never-walled seam as
  *   its rewrite (`pathRewriteSeam`): a dig that started always gets them.
  * - A call that fails leaves that path without suggestions (the person may still add their own view); nothing stops the rewrite.
+ *   The set it keeps says it failed (`failed`), never that none were offered, so the page tells the two apart.
  * - Slips: code's salvage first (a suggestion resting on a point this path does not have is dropped, the rest kept), then the
- *   gateway's smallest follow-up, then none. Never a backup: this is a small extra, and its absence is harmless.
+ *   gateway's smallest follow-up, then none. No backup AI yet: one would have to be counted in the share shown before a dig.
  */
 
-export type DigPathSuggestions = Readonly<{ position_ref: string; suggestions: readonly DigSuggestion[] }>;
+/** One path's offer: the suggestions kept, and `failed` when the call failed or its reply did not parse (nothing was offered). */
+export type DigPathSuggestions = Readonly<{ position_ref: string; suggestions: readonly DigSuggestion[]; failed?: true }>;
 
 /** One dig's suggestions to write, handed by the rewrite (path-rewrite.ts). */
 export type DigSuggestionsJob = Readonly<{
@@ -68,8 +71,11 @@ export function digSuggestionIdOf(digRunId: string, positionRef: string, at: num
   return `s-${createHash("sha256").update(["debateai.dig-suggestion.v1", digRunId.toLowerCase(), positionRef, String(at)].join("\0"), "utf8").digest("hex").slice(0, 32)}`;
 }
 
-/** A set of suggestions as 0141 seals it. */
-export type PathSuggestionsContent = Readonly<{ suggestions: readonly DigSuggestion[] }>;
+/**
+ * A set of suggestions as 0141 seals it. `failed`: the AI could not make suggestions this time (its call failed, or its reply did
+ * not parse), so the empty list is not "none offered".
+ */
+export type PathSuggestionsContent = Readonly<{ suggestions: readonly DigSuggestion[]; failed?: true }>;
 /** 0141's store, as the steps use it: the positions a debate already has a set for, and one set to keep under the paying run's key. */
 export type PathSuggestionsStore = Readonly<{
   positionsOf: (debateRunId: string) => Promise<ReadonlySet<string>>;
@@ -124,9 +130,19 @@ function materialOf(job: DigSuggestionsJob, path: PathRewriteDigPath, alreadyInv
   });
 }
 
-/** One path's call. Never rejects: a failure is a path with no suggestions and one code line. */
+/** A call this copy of the run had to stop (a lost claim, its time up, a retiring release): nothing is kept, a later copy asks. */
+const COPY_STOPPED = Symbol("COPY_STOPPED");
+
+/**
+ * One path's call. Never rejects: a failure is a path with no suggestions marked `failed`, and one code line. Null: a path with no
+ * point, which is not asked. COPY_STOPPED: the copy stopped during the call, so nothing is settled for the path.
+ */
 async function suggestOnPath(job: DigSuggestionsJob, path: PathRewriteDigPath, at: number, alreadyInvestigated: string,
-  contractHash: string, idScope: string = job.digRunId): Promise<DigPathSuggestions | null> {
+  contractHash: string, idScope: string = job.digRunId): Promise<DigPathSuggestions | null | typeof COPY_STOPPED> {
+  const failed = (code: string): DigPathSuggestions => {
+    job.log("DIG_SUGGESTION_CALL_FAILED", { runId: job.digRunId, path: at + 1, code });
+    return Object.freeze({ position_ref: path.positionRef, suggestions: Object.freeze([]), failed: true as const });
+  };
   try {
     // A path with no point has nothing a suggestion could start from.
     if (path.points.length === 0) return null;
@@ -145,7 +161,7 @@ async function suggestOnPath(job: DigSuggestionsJob, path: PathRewriteDigPath, a
       buildRepairPacket: (rejected: RejectedProviderContent) => buildFramedRepairPrompt(framed, schemaFailureLocator(rejected))
     }));
     const parsed = parseStructuredArtifact(result.content, webSuggestDigReplySchema, reading.acceptedAs(result.content).reply);
-    if (parsed.kind !== "PARSED") return null;
+    if (parsed.kind !== "PARSED") return failed("DIG_SUGGESTION_REPLY_UNREAD");
     const kept = parsed.value.suggestions.filter((entry) => entry.rests_on.every((ref) => refs.has(ref)));
     const place = `path:${path.positionRef}`;
     return Object.freeze({ position_ref: path.positionRef, suggestions: Object.freeze(kept.map((entry, order): DigSuggestion => ({
@@ -157,9 +173,11 @@ async function suggestOnPath(job: DigSuggestionsJob, path: PathRewriteDigPath, a
       ...withPoints(path.positionRef, entry.rests_on, pointOf)
     }))) });
   } catch (error) {
-    job.log("DIG_SUGGESTION_CALL_FAILED", { runId: job.digRunId, path: at + 1,
-      code: error instanceof TypedDomainError ? error.code : "UNTYPED" });
-    return null;
+    if (endsThisCopy(error)) {
+      job.log("DIG_SUGGESTION_CALL_STOPPED", { runId: job.digRunId, path: at + 1, code: (error as TypedDomainError).code });
+      return COPY_STOPPED;
+    }
+    return failed(error instanceof TypedDomainError ? error.code : "UNTYPED");
   }
 }
 
@@ -169,7 +187,7 @@ async function suggestOnPath(job: DigSuggestionsJob, path: PathRewriteDigPath, a
  */
 export type DigSuggestionsEach = Readonly<{
   wanted?: (path: PathRewriteDigPath) => boolean;
-  /** Handed each asked path's offer (null: the call failed, or its reply did not parse). Must not reject. */
+  /** Handed each asked path's offer (`failed`: the call failed, or its reply did not parse). Must not reject. */
   answered?: (path: PathRewriteDigPath, offered: DigPathSuggestions | null) => Promise<void>;
 }>;
 
@@ -192,6 +210,8 @@ export async function writeDigSuggestions(job: DigSuggestionsJob, alreadyInvesti
   }
   const done = await Promise.all(paths.map(async ({ path, at }) => {
     const offered = await suggestOnPath(job, path, at, known, contractHash);
+    // A stopped copy settles nothing for the path: a later copy, or the sweep, asks again.
+    if (offered === COPY_STOPPED) return null;
     await each.answered?.(path, offered);
     return offered;
   }));
@@ -210,8 +230,9 @@ export const ownPathSuggestionsSetIdOf = (digRunId: string, positionRef: string)
  *  - Every path of the dig ends with a set, so the page can tell when nothing more is coming (serve's `digSuggestionsPending`).
  *  - A path that has a set already is not asked again: a run again pays nothing, and a set a deeper dig's rewrite of the path wrote
  *    stays the newest. One that lands while the call is out stays the newest too.
- *  - A call that failed, or whose reply did not parse, keeps an empty set: the path has no suggestions and nothing asks again. A path
- *    with no point has nothing a suggestion could start from: it keeps an empty set at once, with no call.
+ *  - A call that failed, or whose reply did not parse, keeps an empty set marked `failed`: the page says suggestions could not be
+ *    made this time, never that none were offered, and nothing asks again. A path with no point has nothing a suggestion could
+ *    start from: it keeps an empty set at once, with no call (none offered).
  *  - The store cannot be read, or the digest of what was investigated cannot: nothing is asked; the sweep asks again later.
  *  - None on Free, none at level 10: no call, nothing read.
  * Never rejects.
@@ -233,7 +254,8 @@ export async function writeOwnPathSuggestions(job: DigSuggestionsJob, store: Pat
     try {
       if ((await setsOn()).has(path.positionRef.toLowerCase())) return;
       await store.record({ setId: ownPathSuggestionsSetIdOf(job.digRunId, path.positionRef), runId: job.digRunId, debateRunId: job.digRunId,
-        positionRef: path.positionRef, content: Object.freeze({ suggestions: offered?.suggestions ?? Object.freeze([]) }) });
+        positionRef: path.positionRef, content: Object.freeze({ suggestions: offered?.suggestions ?? Object.freeze([]),
+          ...(offered?.failed === true ? { failed: true as const } : {}) }) });
     } catch (error) {
       job.log("DIG_SUGGESTIONS_NOT_KEPT", { runId: job.digRunId, code: codeOf(error) });
     }
@@ -302,8 +324,8 @@ export async function refreshPathSuggestions(input: PathSuggestionsRefresh, stor
       digPaths: [], whatChanged: input.whatChanged, writer: input.writer, send: input.send, log: input.log }),
     Object.freeze({ positionRef: input.positionRef, statement: input.line, points: input.points, extracts: [] }), 97 - input.step, known, contractHash,
     `${input.debateRunId}:${String(input.step)}`);
-    // A failed call answered null: the old set stays. A call that offered none clears it.
-    if (offered === null) return;
+    // A failed call keeps the old set offered. A call that offered none clears it.
+    if (offered === null || offered === COPY_STOPPED || offered.failed === true) return;
     await store.record({ setId: pathSuggestionsSetIdOf(input.digRunId, input.debateRunId, input.positionRef, input.step), runId: input.digRunId,
       debateRunId: input.debateRunId, positionRef: input.positionRef, content: Object.freeze({ suggestions: offered.suggestions }) });
   } catch (error) {
@@ -340,6 +362,10 @@ export async function writeFirstDebateSuggestions(job: FirstDebateSuggestionsJob
     const kept = await store.positionsOf(job.runId);
     await Promise.all(job.paths.slice(0, WEB_CONTRACT_LIMITS.pathsMax).map(async (path, at) => {
       if (kept.has(path.positionRef) || path.points.length === 0) return;
+      // A call that failed, or whose reply did not parse, keeps an empty set marked `failed`, so the page says suggestions could not
+      // be made this time rather than that none were offered.
+      const failedSet: PathSuggestionsContent = Object.freeze({ suggestions: Object.freeze([]), failed: true as const });
+      let content: PathSuggestionsContent;
       try {
         const name = (side: "for" | "against", letter: string) => path.points.filter((point) => (point.side ?? "for") === side)
           .map((point, order) => Object.freeze({ ref: `${letter}${String(order + 1)}`, id: point.id, text: point.text, disputed: point.disputed }));
@@ -362,16 +388,28 @@ export async function writeFirstDebateSuggestions(job: FirstDebateSuggestionsJob
           buildRepairPacket: (rejected: RejectedProviderContent) => buildFramedRepairPrompt(framed, schemaFailureLocator(rejected))
         }));
         const parsed = parseStructuredArtifact(result.content, webSuggestReplySchema, reading.acceptedAs(result.content).reply);
-        if (parsed.kind !== "PARSED") return;
-        const pointOf = new Map(all.map((point) => [point.ref, point.id] as const));
-        const suggestions = webSuggestionsKept(parsed.value, all.map((point) => point.ref)).map((entry, order): DigSuggestion => ({
-          suggestion_id: digSuggestionIdOf(job.runId, path.positionRef, order + 1), kind: "HELPS_MAIN_QUESTION" as const,
-          side: entry.side === "for" ? "FOR" as const : "AGAINST" as const, text: suggestionText(entry.question, entry.why), places: [`path:${path.positionRef}`],
-          // V4 start step, Task 79a: a path debate's path (b<n>) names the points the suggestion rests on; an R22 path none.
-          ...withPoints(path.positionRef, entry.rests_on, pointOf)
-        }));
+        if (parsed.kind !== "PARSED") {
+          job.log("FIRST_DEBATE_SUGGESTION_FAILED", { runId: job.runId, path: at + 1, code: "DIG_SUGGESTION_REPLY_UNREAD" });
+          content = failedSet;
+        } else {
+          const pointOf = new Map(all.map((point) => [point.ref, point.id] as const));
+          const suggestions = webSuggestionsKept(parsed.value, all.map((point) => point.ref)).map((entry, order): DigSuggestion => ({
+            suggestion_id: digSuggestionIdOf(job.runId, path.positionRef, order + 1), kind: "HELPS_MAIN_QUESTION" as const,
+            side: entry.side === "for" ? "FOR" as const : "AGAINST" as const, text: suggestionText(entry.question, entry.why), places: [`path:${path.positionRef}`],
+            // V4 start step, Task 79a: a path debate's path (b<n>) names the points the suggestion rests on; an R22 path none.
+            ...withPoints(path.positionRef, entry.rests_on, pointOf)
+          }));
+          content = Object.freeze({ suggestions: Object.freeze(suggestions) });
+        }
+      } catch (error) {
+        job.log("FIRST_DEBATE_SUGGESTION_FAILED", { runId: job.runId, path: at + 1, code: error instanceof TypedDomainError ? error.code : "UNTYPED" });
+        // A stopped copy settles nothing for the path: a later copy asks again.
+        if (endsThisCopy(error)) return;
+        content = failedSet;
+      }
+      try {
         await store.record({ setId: pathSuggestionsSetIdOf(job.runId, job.runId, path.positionRef, 0), runId: job.runId, debateRunId: job.runId,
-          positionRef: path.positionRef, content: Object.freeze({ suggestions: Object.freeze(suggestions) }) });
+          positionRef: path.positionRef, content });
       } catch (error) {
         job.log("FIRST_DEBATE_SUGGESTION_FAILED", { runId: job.runId, path: at + 1, code: error instanceof TypedDomainError ? error.code : "UNTYPED" });
       }
