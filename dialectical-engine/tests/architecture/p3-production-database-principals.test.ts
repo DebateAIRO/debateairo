@@ -2139,7 +2139,7 @@ describe("P3-01 production database-principal manifest", () => {
     "EXECUTE ON FUNCTION identity.take_late_work_try(text,uuid)", "EXECUTE ON FUNCTION identity.wait_late_work_try(text,uuid)",
     "EXECUTE ON FUNCTION identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)", "EXECUTE ON FUNCTION identity.end_late_work(text,uuid,text,text)",
     "EXECUTE ON FUNCTION identity.retire_late_work(integer)", "EXECUTE ON FUNCTION identity.read_late_work_site_owed(integer)",
-    "EXECUTE ON FUNCTION identity.mark_late_work_site_settled(text,uuid)", "EXECUTE ON FUNCTION identity.run_story_is_late(uuid)",
+    "EXECUTE ON FUNCTION identity.mark_late_work_site_settled(text,uuid,timestamptz)", "EXECUTE ON FUNCTION identity.run_story_is_late(uuid)",
     "EXECUTE ON FUNCTION identity.run_story_late_try_running(uuid)", "EXECUTE ON FUNCTION identity.read_late_work_room_due(integer)",
     "EXECUTE ON FUNCTION identity.grant_late_work_room(text,uuid)", "EXECUTE ON FUNCTION identity.claim_late_work_mail(integer)",
     "EXECUTE ON FUNCTION identity.complete_late_work_mail(text,uuid,uuid,boolean)"]

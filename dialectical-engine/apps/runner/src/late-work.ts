@@ -335,14 +335,29 @@ async function storeFailedAndEnd(settings: LateStorySettings, due: LateStoryDue,
 
 /**
  * One late story to act on: taken, then written again from its material (or, when it can no longer be tried, its ordinary FAILED
- * story stored), and its end or its next try recorded. Never rejects; an error leaves the item as it was, the take's two hours then
- * bringing the next try.
+ * story stored), and its end or its next try recorded. Never rejects. A taken try that does not run, or whose write throws before
+ * anything is recorded, ends its running hold at once (`wait`: ten minutes, nothing counted); any other error leaves the item as it
+ * was, the take's two hours then bringing the next try.
  */
 export async function retryLateStory(settings: LateStorySettings, due: LateStoryDue): Promise<LateStoryTryOutcome> {
   const log = safe(settings.log);
   const ids = { runId: due.run_id, answerId: due.item_id };
+  let takenNow = false;
+  let wrote = false;
+  let recorded: "RETRYING" | "GIVEN_UP" | "NOT_LATE" | null = null;
+  // The try did not run (or stopped before anything was recorded): its hold ends now, and nothing is counted.
+  const release = async (reason: string): Promise<void> => {
+    if (!takenNow || wrote || recorded !== null) return;
+    try {
+      await settings.repository.wait("STORY", due.item_id);
+      log("LATE_STORY_WAITING", { ...ids, reason });
+    } catch (error) {
+      log("LATE_STORY_HOLD_UNRELEASED", { ...ids, code: codeOf(error) });
+    }
+  };
   try {
     const taken = await settings.repository.takeTry("STORY", due.item_id);
+    takenNow = taken.outcome === "TAKEN";
     if (taken.outcome === "NOT_DUE" || taken.outcome === "PAUSED" || taken.outcome === "SETTLED") return taken.outcome;
     // No fresh grant of room from the API (late-work-room.ts there): it waits for one, and nothing is counted.
     if (taken.outcome === "NO_ROOM") return "WAITING";
@@ -363,7 +378,9 @@ export async function retryLateStory(settings: LateStorySettings, due: LateStory
     if (opened === null) {
       // The debate's content is gone (erased) or the kept material is not one this release can read: nothing can be written, so the
       // ordinary FAILED story is stored from the ids alone.
-      return await storeFailedAndEnd(settings, due, taken, "UNREADABLE");
+      const ended = await storeFailedAndEnd(settings, due, taken, "UNREADABLE");
+      if (ended === "UNRECORDED") await release("NOT_STORED");
+      return ended;
     }
     // The gates' room, asked when the try is taken: none, and the try waits without counting.
     if (settings.roomFor !== undefined && !(await settings.roomFor(opened.allowedRefs).catch(() => false))) {
@@ -374,30 +391,30 @@ export async function retryLateStory(settings: LateStorySettings, due: LateStory
     try {
       await settings.mapRun?.(due.run_id);
     } catch (error) {
-      // The try did not start: the take's two hours pass and the next comes then; nothing is counted.
+      // The try did not start: nothing is counted.
       log("LATE_STORY_UNMAPPED", { ...ids, code: codeOf(error) });
+      await release("UNMAPPED");
       return "UNMAPPED";
     }
     const lease = settings.stepLease(due.run_id);
     const base = String(opened.input.workItemId);
-    // A try that ended without its share settled (a crash) is settled first; this try's own, once it ends.
+    // The site's share is handed over once this try's calls are made, and marked up to this try's own take time: every try taken up
+    // to it has made its calls by then. Nothing is marked before; an earlier try's share left owed is handed over with this one's.
     const settle = async (): Promise<void> => {
       try {
-        if (settings.settleSiteShare === undefined) return;
+        if (settings.settleSiteShare === undefined || taken.lastTakenAt === null) return;
         await settings.settleSiteShare(due.run_id, base);
-        await settings.repository.markSiteSettled("STORY", due.item_id);
+        await settings.repository.markSiteSettled("STORY", due.item_id, taken.lastTakenAt);
       } catch (error) {
         // Owed still: the sweep (`sweepLateStories`) makes it once no try runs, even after the item ended.
         log("LATE_STORY_SITE_SHARE_UNSETTLED", { ...ids, code: codeOf(error) });
       }
     };
-    await settle();
     const earlier = await lease(() => settings.trySubjectsOf(due.run_id, base));
     const subject = trySubjectOf(base, earlier);
     const book = await lease(() => settings.replayBookOf(due.run_id, earlier.length === 0 ? [base] : earlier));
     const input = lateStoryWriteInput(opened, { members: settings.members, subject, stepLease: lease, fenceOf: settings.fenceOf,
       wrap: (provider) => replayingGateway(book, provider) });
-    let recorded: "RETRYING" | "GIVEN_UP" | "NOT_LATE" | null = null;
     let unrecorded = false;
     const written = await settings.writer.writeWithOutcome(input, {
       // A FAILED try is always held: never stored, so the item stays late. Its failure is recorded; a record that cannot be written
@@ -415,6 +432,7 @@ export async function retryLateStory(settings: LateStorySettings, due: LateStory
         return true;
       }
     });
+    wrote = true;
     await settle();
     log("LATE_STORY_TRIED", { ...ids, subject, outcome: written.outcome, failureCode: written.failureCode, stored: written.stored, recorded });
     if (written.stored === "INSERTED" || written.stored === "ALREADY_PRESENT") {
@@ -434,8 +452,9 @@ export async function retryLateStory(settings: LateStorySettings, due: LateStory
     }
     return unrecorded ? "UNRECORDED" : recorded ?? "NOT_LATE";
   } catch (error) {
-    // The store could not be read or written: the take's two hours pass and the next try comes then.
+    // A try taken that threw before anything was recorded ends its hold now; otherwise the take's two hours bring the next try.
     log("LATE_STORY_TRY_FAILED", { ...ids, code: codeOf(error) });
+    await release("THREW");
     return "NOT_LATE";
   }
 }
@@ -444,7 +463,8 @@ export const LATE_STORY_SWEEP = Object.freeze({ everyMs: 60_000, limit: 10, reti
 
 /**
  * The handovers still owed (a try taken after the last one, a crash or a failed waiver call between a store and its handover), for
- * stories and reports alike, once no try runs on the item: each made and marked. Safe to run again: the waiver takes each attempt once.
+ * stories and reports alike, once no try runs on the item: each made and marked up to the take time read before it began, so a try
+ * taken between the read and the mark stays owed. Safe to run again: the waiver takes each attempt once.
  */
 export async function settleOwedSiteShares(settings: Pick<LateStorySettings, "repository" | "settleSiteShare" | "log">): Promise<number> {
   if (settings.settleSiteShare === undefined) return 0;
@@ -452,7 +472,7 @@ export async function settleOwedSiteShares(settings: Pick<LateStorySettings, "re
   for (const owed of await settings.repository.readSiteOwed(LATE_STORY_SWEEP.owed)) {
     try {
       await settings.settleSiteShare(owed.run_id, owed.base_subject);
-      await settings.repository.markSiteSettled(owed.kind, owed.item_id);
+      await settings.repository.markSiteSettled(owed.kind, owed.item_id, owed.last_taken_at);
       settled += 1;
     } catch (error) {
       safe(settings.log)("LATE_WORK_SITE_SHARE_UNSETTLED", { kind: owed.kind, itemId: owed.item_id, code: codeOf(error) });

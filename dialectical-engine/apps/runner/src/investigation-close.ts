@@ -327,9 +327,10 @@ export async function closeInvestigation(settings: InvestigationCloseSettings, c
     // before anything is stored or charged and marked done; one that fails stays owed and the late sweep makes it.
     if (retry || storeNow) {
       try {
-        if (settings.lateWork?.settleSiteShare !== undefined) {
+        // Marked up to the take time read before the handover (this try's when taken), never "now": a later take stays owed.
+        if (settings.lateWork?.settleSiteShare !== undefined && late !== null && late.lastTakenAt !== null) {
           await settings.lateWork.settleSiteShare(closing.rootRunId, investigationReportSubjectOf(reportId));
-          await settings.lateWork.repository.markSiteSettled(kind, reportId);
+          await settings.lateWork.repository.markSiteSettled(kind, reportId, late.lastTakenAt);
         }
       } catch (error) {
         // Owed still: the late sweep (late-work.ts `settleOwedSiteShares`) makes it once no try runs, even after the version is stored.

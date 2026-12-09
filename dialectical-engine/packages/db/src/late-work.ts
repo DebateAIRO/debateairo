@@ -55,7 +55,14 @@ export type LateWorkTry = Readonly<{
   /** The last failure's code and the step it stopped at. */
   lastFailureCode: string | null;
   lastFailureStep: string | null;
+  /**
+   * This try's take time when TAKEN, else the last try's (null when none was ever taken), as the database wrote it (microseconds kept:
+   * it goes back unchanged to `markSiteSettled`).
+   */
+  lastTakenAt: string | null;
 }>;
+/** A late item whose handover is still owed, with the take time its handover marks up to. */
+export type LateWorkSiteOwed = Readonly<{ kind: LateWorkKind; item_id: string; run_id: string; base_subject: string; last_taken_at: string }>;
 
 /** One item still late, as the debate's own page reads it. */
 export type LateWorkOwnItem = Readonly<{
@@ -123,12 +130,14 @@ export class PostgresLateWorkRunnerRepository {
   /** Before a try calls any AI; nothing is counted here. NONE when the item is not late: a first write goes on as before. */
   async takeTry(kind: LateWorkKind, itemId: string): Promise<LateWorkTry> {
     const taken = (await this.pool.query<{ taken: { outcome: LateWorkTry["outcome"]; round?: number; tries?: number; last_failure_code?: string;
-      last_failure_step?: string } }>("SELECT identity.take_late_work_try($1,$2::uuid) AS taken", [kind, itemId])).rows[0]!.taken;
+      last_failure_step?: string; last_taken_at?: string | null } }>("SELECT identity.take_late_work_try($1,$2::uuid) AS taken", [kind, itemId]))
+      .rows[0]!.taken;
     return Object.freeze({ outcome: taken.outcome, round: taken.round ?? null, tries: taken.tries ?? null,
-      lastFailureCode: taken.last_failure_code ?? null, lastFailureStep: taken.last_failure_step ?? null });
+      lastFailureCode: taken.last_failure_code ?? null, lastFailureStep: taken.last_failure_step ?? null,
+      lastTakenAt: typeof taken.last_taken_at === "string" ? taken.last_taken_at : null });
   }
 
-  /** The gates had no room for a taken try: it waits and nothing is counted. */
+  /** A taken try that did not run (the gates had no room, or it failed before it began): it waits, nothing is counted, its hold ends. */
   async wait(kind: LateWorkKind, itemId: string): Promise<"WAITING" | "NOT_LATE"> {
     return (await this.pool.query<{ outcome: "WAITING" | "NOT_LATE" }>("SELECT identity.wait_late_work_try($1,$2::uuid) AS outcome", [kind, itemId]))
       .rows[0]!.outcome;
@@ -152,15 +161,17 @@ export class PostgresLateWorkRunnerRepository {
   }
 
   /** The items whose share of calls the site is still owed and on which no try runs now, oldest first (1 to 50). */
-  async readSiteOwed(limit: number): Promise<readonly Readonly<{ kind: LateWorkKind; item_id: string; run_id: string; base_subject: string }>[]> {
-    return (await this.pool.query<{ owed: Array<{ kind: LateWorkKind; item_id: string; run_id: string; base_subject: string }> }>(
-      "SELECT identity.read_late_work_site_owed($1) AS owed", [limit])).rows[0]!.owed;
+  async readSiteOwed(limit: number): Promise<readonly LateWorkSiteOwed[]> {
+    return (await this.pool.query<{ owed: LateWorkSiteOwed[] }>("SELECT identity.read_late_work_site_owed($1) AS owed", [limit])).rows[0]!.owed;
   }
 
-  /** The site was handed the item's share of calls now. */
-  async markSiteSettled(kind: LateWorkKind, itemId: string): Promise<"RECORDED" | "NOT_FOUND"> {
-    return (await this.pool.query<{ outcome: "RECORDED" | "NOT_FOUND" }>("SELECT identity.mark_late_work_site_settled($1,$2::uuid) AS outcome",
-      [kind, itemId])).rows[0]!.outcome;
+  /**
+   * The site was handed the item's share of the calls of every try taken up to `upTo`: the take time read BEFORE the handover began
+   * (`LateWorkTry.lastTakenAt` after a try's calls, `LateWorkSiteOwed.last_taken_at` in the sweep), never "now".
+   */
+  async markSiteSettled(kind: LateWorkKind, itemId: string, upTo: string): Promise<"RECORDED" | "NOT_FOUND"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "NOT_FOUND" }>(
+      "SELECT identity.mark_late_work_site_settled($1,$2::uuid,$3::timestamptz) AS outcome", [kind, itemId, upTo])).rows[0]!.outcome;
   }
 
   /** The retention, at most `limit` rows a call: ended rows 30 days on, and a given-up report's row. How many changed. */
@@ -214,22 +225,60 @@ export class PostgresLateWorkStaffRepository {
   }
 }
 
-/** A late story due for a try with no fresh grant of room, with what the estimate prices one write of it by. */
+/** A late story the API may grant room to now (0242's list), with what the estimate prices one write of it by. */
 export type LateWorkRoomDue = Readonly<{ item_id: string; run_id: string; envelope_basis: unknown; discovered_panel: unknown;
   composition_budget_tier: unknown; register_version: number }>;
 
+/**
+ * One grant's own transaction, opened before the admission lock is taken, so the lock never waits for a connection. `grant` runs the
+ * grant and commits it; the database stops each of its statements after `LATE_WORK_GRANT_STATEMENT_MS`. `close` returns the connection,
+ * and a grant not committed by then is never committed.
+ */
+export type LateWorkRoomGrant = Readonly<{ grant: (itemId: string) => Promise<"GRANTED" | "NOT_DUE">; close: () => void }>;
+export const LATE_WORK_GRANT_STATEMENT_MS = 1_000;
+
 /** The API's grant of room for late stories' tries (its system login outside any request). */
 export class PostgresLateWorkRoomRepository {
-  constructor(private readonly pool: Executor) {}
+  constructor(private readonly pool: Pick<Pool, "query" | "connect">) {}
 
   async readRoomDue(limit: number): Promise<readonly LateWorkRoomDue[]> {
     return (await this.pool.query<{ due: LateWorkRoomDue[] }>("SELECT identity.read_late_work_room_due($1) AS due", [limit])).rows[0]!.due;
   }
 
-  /** The room was found: GRANTED, held from now for two minutes or until the try is taken; NOT_DUE otherwise. */
-  async grantRoom(itemId: string): Promise<"GRANTED" | "NOT_DUE"> {
-    return (await this.pool.query<{ outcome: "GRANTED" | "NOT_DUE" }>("SELECT identity.grant_late_work_room('STORY',$1::uuid) AS outcome", [itemId]))
-      .rows[0]!.outcome;
+  /** GRANTED: the room is held from now for two minutes or until the try is taken; NOT_DUE: the story is not on the list now. */
+  async openGrant(): Promise<LateWorkRoomGrant> {
+    const client = await this.pool.connect();
+    let done = false;
+    const close = (error?: Error): void => {
+      if (done) return;
+      done = true;
+      client.release(error);
+    };
+    try {
+      await client.query("BEGIN");
+      await client.query(`SET LOCAL statement_timeout = '${String(LATE_WORK_GRANT_STATEMENT_MS)}ms'`);
+    } catch (error) {
+      close(error instanceof Error ? error : new Error("LATE_WORK_GRANT_UNOPENED"));
+      throw error;
+    }
+    return Object.freeze({
+      grant: async (itemId: string) => {
+        if (done) throw new TypeError("LATE_WORK_GRANT_CLOSED");
+        try {
+          const outcome = (await client.query<{ outcome: "GRANTED" | "NOT_DUE" }>(
+            "SELECT identity.grant_late_work_room('STORY',$1::uuid) AS outcome", [itemId])).rows[0]!.outcome;
+          await client.query("COMMIT");
+          close();
+          return outcome;
+        } catch (error) {
+          // A connection whose grant or COMMIT failed is destroyed, never reused with the transaction possibly open.
+          close(error instanceof Error ? error : new Error("LATE_WORK_GRANT_FAILED"));
+          throw error;
+        }
+      },
+      // Not committed: the connection is destroyed, so its transaction ends without the grant.
+      close: () => { close(done ? undefined : new Error("LATE_WORK_GRANT_ABANDONED")); }
+    });
   }
 }
 

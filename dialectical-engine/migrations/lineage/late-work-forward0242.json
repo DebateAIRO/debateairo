@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0242_late_work.sql",
-    "sha256": "7dd330ea2fe45137ff993d926d0d6ce2f8f6ca3c624100209104bf077133d4ad"
+    "sha256": "8660b6c481f84c3da4eb645dc0446b043108959a199604414b118c1224e50a2c"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

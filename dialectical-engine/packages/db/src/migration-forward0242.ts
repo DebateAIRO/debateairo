@@ -38,7 +38,7 @@ const FUNCTIONS: readonly string[] = [
   "identity.end_late_work(text,uuid,text,text)",
   "identity.retire_late_work(integer)",
   "identity.read_late_work_site_owed(integer)",
-  "identity.mark_late_work_site_settled(text,uuid)",
+  "identity.mark_late_work_site_settled(text,uuid,timestamptz)",
   "identity.run_story_late_try_running(uuid)",
   "identity.read_late_work_room_due(integer)",
   "identity.grant_late_work_room(text,uuid)",

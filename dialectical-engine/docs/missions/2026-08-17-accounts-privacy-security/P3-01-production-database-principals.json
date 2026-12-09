@@ -4099,7 +4099,7 @@
         "EXECUTE ON FUNCTION identity.end_late_work(text,uuid,text,text)",
         "EXECUTE ON FUNCTION identity.retire_late_work(integer)",
         "EXECUTE ON FUNCTION identity.read_late_work_site_owed(integer)",
-        "EXECUTE ON FUNCTION identity.mark_late_work_site_settled(text,uuid)",
+        "EXECUTE ON FUNCTION identity.mark_late_work_site_settled(text,uuid,timestamptz)",
         "EXECUTE ON FUNCTION identity.run_story_is_late(uuid)",
         "EXECUTE ON FUNCTION identity.run_story_late_try_running(uuid)",
         "EXECUTE ON FUNCTION identity.read_late_work_room_due(integer)",

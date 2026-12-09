@@ -129,6 +129,9 @@ function writerHarness(stored: "INSERTED" | "ALREADY_PRESENT" = "INSERTED") {
 type Failure = Readonly<{ item: string; code: string; step: string; final: boolean; repeatEnds: boolean }>;
 type TakeOutcome = LateWorkTry["outcome"];
 
+/** A take time as the database writes it (microseconds): it goes back to the mark unchanged. */
+const TAKEN_AT = "2026-12-09T10:00:00.123456+00:00";
+
 /** The late row's ports in memory: what was opened, each failure, wait and end, and the material sealed as JSON. */
 function memoryLate() {
   const opened: unknown[] = [];
@@ -140,13 +143,14 @@ function memoryLate() {
   let openAnswer: "OPENED" | "ALREADY" | "CLOSED" | "NOT_LIVE" = "OPENED";
   let failureThrows = false;
   let sealedEnvelope: unknown = null;
-  const owed: Array<{ kind: LateWorkKind; item_id: string; run_id: string; base_subject: string }> = [];
-  const marked: Array<readonly [string, string]> = [];
+  const owed: Array<{ kind: LateWorkKind; item_id: string; run_id: string; base_subject: string; last_taken_at: string }> = [];
+  const marked: Array<readonly [string, string, string]> = [];
   const ports: LateStoryPorts = {
     repository: {
       open: async (input) => { opened.push(input); return openAnswer; },
       readStoriesDue: async () => [],
-      takeTry: async () => ({ outcome: take, round: 1, tries: 1, lastFailureCode: "STORY_CHECK_UNAVAILABLE", lastFailureStep: "round:1" }),
+      takeTry: async () => ({ outcome: take, round: 1, tries: 1, lastFailureCode: "STORY_CHECK_UNAVAILABLE", lastFailureStep: "round:1",
+        lastTakenAt: TAKEN_AT }),
       wait: async (_kind, item) => { waits.push(item); return "WAITING" as const; },
       recordFailure: async (_kind, item, failure) => {
         if (failureThrows) throw Object.assign(new Error("connection lost"), { code: "08006" });
@@ -157,7 +161,7 @@ function memoryLate() {
       end: async (_kind, item, outcome, reason) => { ends.push([item, outcome, reason]); return "RECORDED" as const; },
       retire: async () => { retired += 1; return 0; },
       readSiteOwed: async () => owed,
-      markSiteSettled: async (kind, item) => { marked.push([kind, item]); return "RECORDED" as const; }
+      markSiteSettled: async (kind, item, upTo) => { marked.push([kind, item, upTo]); return "RECORDED" as const; }
     },
     seal: async (_run, _answer, material) => { sealedEnvelope = JSON.parse(JSON.stringify(material)); return { envelope: sealedEnvelope, attestation: Buffer.alloc(32) }; },
     open: async (_run, _answer, envelope) => envelope
@@ -461,11 +465,12 @@ describe("late, not lost: a report's closing", () => {
         open: async (input) => { calls.push(`open:${input.step}`); rows.set(input.itemId, { state: "RETRYING", code: input.failureCode, step: input.step }); return "OPENED" as const; },
         takeTry: async (_kind: LateWorkKind, item: string) => {
           const row = rows.get(item);
-          const none = { round: null, tries: null, lastFailureCode: null, lastFailureStep: null };
-          if (take !== null) return { outcome: take, round: 1, tries: 1, lastFailureCode: row?.code ?? "INVESTIGATION_REPORT_CHECK_UNAVAILABLE", lastFailureStep: row?.step ?? null };
+          const none = { round: null, tries: null, lastFailureCode: null, lastFailureStep: null, lastTakenAt: null };
+          if (take !== null) return { outcome: take, round: 1, tries: 1, lastFailureCode: row?.code ?? "INVESTIGATION_REPORT_CHECK_UNAVAILABLE",
+            lastFailureStep: row?.step ?? null, lastTakenAt: TAKEN_AT };
           if (row === undefined) return { outcome: "NONE" as const, ...none };
-          if (row.state !== "RETRYING") return { outcome: row.state, round: 1, tries: 1, lastFailureCode: row.code, lastFailureStep: row.step };
-          return { outcome: "TAKEN" as const, round: 1, tries: 1, lastFailureCode: row.code, lastFailureStep: row.step };
+          if (row.state !== "RETRYING") return { outcome: row.state, round: 1, tries: 1, lastFailureCode: row.code, lastFailureStep: row.step, lastTakenAt: TAKEN_AT };
+          return { outcome: "TAKEN" as const, round: 1, tries: 1, lastFailureCode: row.code, lastFailureStep: row.step, lastTakenAt: TAKEN_AT };
         },
         wait: async () => { calls.push("wait"); return "WAITING" as const; },
         recordFailure: async (_kind: LateWorkKind, item: string, failure) => {
@@ -476,7 +481,7 @@ describe("late, not lost: a report's closing", () => {
           if (failure.final || repeated) row.state = "GIVEN_UP";
           return row.state === "GIVEN_UP" ? "GIVEN_UP" as const : "RETRYING" as const;
         },
-        markSiteSettled: async () => "RECORDED" as const,
+        markSiteSettled: async (_kind: LateWorkKind, _item: string, upTo: string) => { calls.push(`marked:${upTo}`); return "RECORDED" as const; },
         end: async (_kind: LateWorkKind, item: string, outcome: "FINISHED" | "ENDED", reason: LateWorkEndReason) => {
           calls.push(`end:${outcome}:${reason}`);
           const row = rows.get(item);
@@ -513,6 +518,14 @@ describe("late, not lost: a report's closing", () => {
     expect(vendors.glm.requests.at(-1)!.subjectItemId).toBe(`investigation-report:${reportId}:try-2`);
     expect(late.rows.get(reportId)?.state).toBe("FINISHED");
     expect(late.calls).toEqual([expect.stringMatching(/^open:answer:\d+\.story:\d+\.ladder:\d+$/u), "end:FINISHED:WRITTEN"]);
+    // Without a hand-over port nothing is marked; with one, the mark is up to this try's take time, never "now".
+    const marking = lateReports();
+    const handed: string[] = [];
+    const withShare = { ...settingsOver({ store: memoryReports(), vendors: team({ glm: () => { throw down(); } }) }),
+      lateWork: { ...marking.ports, settleSiteShare: async (_run: string, base: string) => { handed.push(base); return 0; } } };
+    expect(await closeInvestigation(withShare, closingOf())).toBe("DELAYED");
+    expect(await closeInvestigation(withShare, closingOf())).toBe("DELAYED");
+    expect([handed, marking.calls.filter((call) => call.startsWith("marked:"))]).toEqual([[`investigation-report:${reportId}`], [`marked:${TAKEN_AT}`]]);
   });
 
   it("once its day is over the version is stored FAILED as before (its person may write it again) without asking any AI, and stays with the team", async () => {
@@ -630,16 +643,67 @@ describe("late, not lost: who pays for the tries (the person, capped at one writ
     expect(site).toBe(31 * oneWrite);
   });
 
-  it("each try of a late story hands the site its share before it starts (a crashed try's) and once it ends; a hand-over that fails never fails the try", async () => {
+  it("a try hands the site its share only once its calls are made, marked up to its own take time; nothing is marked at its start, and a failed hand-over stays owed", async () => {
     const late = memoryLate();
     const { writer, inserted } = writerHarness();
-    const settled: unknown[] = [];
-    const settings = settingsOf(late, writer, [{ provider: vendor(byContract).provider, providerRef: "provider:storyteller", maker: "maker-a" },
+    const order: string[] = [];
+    const teller = vendor((request) => { order.push("call"); return byContract(request); });
+    let failing = false;
+    const settings = settingsOf(late, writer, [{ provider: teller.provider, providerRef: "provider:storyteller", maker: "maker-a" },
       { provider: vendor(byContract).provider, providerRef: "provider:checker", maker: "maker-b" }],
-    { settleSiteShare: async (runId, base) => { settled.push([runId, base]); if (settled.length === 1) throw new Error("down"); return 0; } });
+    { settleSiteShare: async (runId, base) => { order.push(`settle:${runId}:${base}`); if (failing) throw new Error("down"); return 0; } });
     expect(await retryLateStory(settings, dueOf())).toBe("FINISHED");
-    expect(settled).toEqual([[RUN, WORK], [RUN, WORK]]);
+    // One hand-over, after the try's calls, marked up to the take time read before it (never the time it ended).
+    expect(order.filter((step) => step !== "call")).toEqual([`settle:${RUN}:${WORK}`]);
+    expect(order.indexOf(`settle:${RUN}:${WORK}`)).toBeGreaterThan(order.lastIndexOf("call"));
+    expect(late.marked).toEqual([["STORY", ANSWER, TAKEN_AT]]);
     expect(inserted.map((record) => record.outcome)).toEqual(["READY"]);
+    // A hand-over that fails never fails the try, and nothing is marked: the sweep makes it once no try runs.
+    const again = memoryLate();
+    failing = true;
+    expect(await retryLateStory({ ...settingsOf(again, writerHarness().writer, settings.members), settleSiteShare: settings.settleSiteShare! }, dueOf()))
+      .toBe("FINISHED");
+    expect(again.marked).toEqual([]);
+  });
+
+  it("the sweep hands over what is owed and marks each item up to the take time it read, so a try taken meanwhile stays owed", async () => {
+    const late = memoryLate();
+    const { writer } = writerHarness();
+    late.owed.push({ kind: "STORY", item_id: ANSWER, run_id: RUN, base_subject: WORK, last_taken_at: TAKEN_AT },
+      { kind: "REPORT", item_id: "report-1", run_id: RUN, base_subject: "investigation-report:report-1", last_taken_at: "2026-12-09T09:00:00.000001+00:00" });
+    const settled: unknown[] = [];
+    await sweepLateStories({ ...settingsOf(late, writer, []), settleSiteShare: async (runId, base) => { settled.push([runId, base]); return 0; } });
+    expect(settled).toEqual([[RUN, WORK], [RUN, "investigation-report:report-1"]]);
+    expect(late.marked).toEqual([["STORY", ANSWER, TAKEN_AT], ["REPORT", "report-1", "2026-12-09T09:00:00.000001+00:00"]]);
+  });
+
+  it("a taken try that does not run, or throws before anything is recorded, ends its running hold at once; one that ran keeps its record", async () => {
+    // It could not be mapped to its settings version: it waits, nothing asked, nothing counted.
+    const unmapped = memoryLate();
+    let asked = 0;
+    const members = [{ provider: vendor(() => { asked += 1; return story(); }).provider, providerRef: "provider:storyteller", maker: "maker-a" }];
+    expect(await retryLateStory({ ...settingsOf(unmapped, writerHarness().writer, members), mapRun: async () => { throw new Error("down"); } }, dueOf()))
+      .toBe("UNMAPPED");
+    expect([unmapped.waits, unmapped.failures.length, asked]).toEqual([[ANSWER], 0, 0]);
+    // Its earlier tries could not be read: it waits.
+    const unread = memoryLate();
+    expect(await retryLateStory({ ...settingsOf(unread, writerHarness().writer, members), trySubjectsOf: async () => { throw new Error("down"); } }, dueOf()))
+      .toBe("NOT_LATE");
+    expect([unread.waits, asked]).toEqual([[ANSWER], 0]);
+    // The write itself threw before recording anything: it waits.
+    const threw = memoryLate();
+    const throwing = { writeWithOutcome: async () => { throw new Error("boom"); }, storeFailure: async () => { throw new Error("unused"); } };
+    expect(await retryLateStory({ ...settingsOf(threw, writerHarness().writer, members), writer: throwing }, dueOf())).toBe("NOT_LATE");
+    expect(threw.waits).toEqual([ANSWER]);
+    // A try not taken (not due) waits for nothing; a try that ran and recorded its failure keeps that record's spacing.
+    const notDue = memoryLate();
+    notDue.setTake("NOT_DUE");
+    expect(await retryLateStory(settingsOf(notDue, writerHarness().writer, members), dueOf())).toBe("NOT_DUE");
+    const ran = memoryLate();
+    const checkerDown = [{ provider: vendor(byContract).provider, providerRef: "provider:storyteller", maker: "maker-a" },
+      { provider: vendor(() => down()).provider, providerRef: "provider:checker", maker: "maker-b" }];
+    expect(await retryLateStory(settingsOf(ran, writerHarness().writer, checkerDown), dueOf())).toBe("RETRYING");
+    expect([notDue.waits, ran.waits, ran.failures.length]).toEqual([[], [], 1]);
   });
 
   it("a step a later try reaches first is the person's once; a repair inside the first write's own call stays theirs, as today", () => {

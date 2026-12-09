@@ -3551,20 +3551,26 @@ a person to stop an ended debate; reopening its investigation is the one step of
   through 0165's `ledger.record_call_waiver`, which every person's window, a funded grant's and the team's leave out. The story's own
   ceiling and a closing's reserve still bound every charge, the site's included, as 0165's waiver keeps them. Only attempts a person is
   charged for count (never a `*_UNANSWERED` one). The handover is certain: each take of a try is remembered (`last_taken_at`), each
-  handover marked (`identity.mark_late_work_site_settled`), and the runner's sweep makes every one still owed once no try runs
-  (`identity.read_late_work_site_owed`), even after the item ended; a row is not removed while one is owed.
+  handover marked up to the take time it read before it began, never the time it ended (`identity.mark_late_work_site_settled`, so a
+  try taken meanwhile stays owed), a try's own handover only once its calls are made, and the runner's sweep makes every one still
+  owed once no try runs (`identity.read_late_work_site_owed`, its own partial index), even after the item ended or a runner died
+  mid-try; a row is not removed while one is owed.
 - The estimate holds a late story's try only from its grant of room until it ends (`identity.run_story_late_try_running`), never between
-  tries, and never counts it towards the unfinished debates' bound. The grant is the API's (apps/api late-work-room.ts): under the Starts'
-  admission lock it runs the same check a Start gets for one write of the story (`identity.read_late_work_room_due`), then grants
-  (`identity.grant_late_work_room`), valid two minutes; the runner takes a story's try only on a fresh grant (`NO_ROOM` otherwise). A
-  late report's try is not granted: the estimate cannot price a closing's calls today, so it stays bounded by its closing's reserve. A story given up for money is not pressed (`MONEY_USED`); an item paused for 30
+  tries, and never counts it towards the unfinished debates' bound; more late holds than its read brings refuses as unavailable, never
+  counted short. A try taken that does not run ends its hold at once (`identity.wait_late_work_try`). The grant is the API's (apps/api
+  late-work-room.ts): it reads each gate's figure first, then under the Starts' own admission lock, with its own short bounds, it runs
+  the database part of the check a Start gets for one write of the story and grants (`identity.grant_late_work_room`), valid two
+  minutes; the runner takes a story's try only on a fresh grant (`NO_ROOM` otherwise, noted as its ask, `room_asked_at`). Grants follow
+  the runner (`identity.read_late_work_room_due`): one at a time, only for a story the runner asked for within a grant's life and whose
+  account holds, none after a grant ran out untaken until the runner asks again. A late report's try is not granted: the estimate cannot
+  price a closing's calls today, so it stays bounded by its closing's reserve. A story given up for money is not pressed (`MONEY_USED`); an item paused for 30
   days ends with its ordinary final state; the team's email counts claims a day, not rows.
 - Retention: a story's material goes when the story is written, when the item ends, and 30 days after it was given up; rows that
   ended keep ids and codes only and go 30 days later. Not in the person's export: a row is a pending state the debate's page shows,
   and the only content it holds is a working copy of the debate's own material, which the export carries as the debate. Its
   behaviour on real rows: `tests/integration/late-work-0242.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and twenty-five new functions the release before never
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and thirty-two new functions the release before never
 reads or calls; no earlier table, function, CHECK or grant changes (the two `_v2` lists are new functions; 0136's and 0147's stay as
 they are); no billing relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
 `previous.verifierSha256` and its own. No statement needs a `-- n1: reviewed <reason>` line: its one trigger pair is on its own new
