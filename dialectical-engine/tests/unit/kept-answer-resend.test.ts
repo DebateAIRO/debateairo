@@ -118,8 +118,8 @@ describe("a lost send is sent again with the same bytes, once, and its answer is
     expect(again!.execution.requestBody).toBe(lost!.execution.requestBody);
     expect(again!.execution.requestSha256).toBe(lost!.execution.requestSha256);
     expect(again!.options).toEqual({ keepUntaken: true });
-    // Charged once at the vendor's own figure. The lost send was charged as unanswered (the site's, never the person's), the
-    // double count on the site's own books that the owner accepted.
+    // Charged once at the vendor's own figure. The lost send was charged as unanswered (the site's, never the person's): the
+    // site's own books count that one bill twice, which is accepted.
     expect(runner.charged).toEqual([USAGE]);
     expect(runner.unanswered).toHaveLength(1);
     // Once: the next ask of the same prompt is framed afresh again.

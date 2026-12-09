@@ -2942,7 +2942,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
          * any reply, with the vendor's own usage: it is charged here once, at the real figure, and the gate added nothing to
          * its own pot for it. When the earlier send was already charged as unanswered (`recordUnanswered`, which no person
          * pays), that row stays, as the spend ledger never changes a row: the site's own books then count that one vendor
-         * bill twice, its estimate and its real figure. The owner accepted that rare double count; the person pays once.
+         * bill twice, its estimate and its real figure. That rare double count is accepted: the person pays once.
          */
         chargeReached = true;
         await request.costEnvelope?.recordCall({

@@ -1757,6 +1757,7 @@ packages/providers/src/anthropic-token-count.ts
 packages/providers/src/content-follow-up.ts
 packages/providers/src/content-rule.ts
 packages/providers/src/index.ts
+packages/providers/src/kept-answer-mark.ts
 packages/providers/src/model-json.ts
 packages/providers/src/patch-follow-up.ts
 packages/providers/src/perplexity-search.ts
