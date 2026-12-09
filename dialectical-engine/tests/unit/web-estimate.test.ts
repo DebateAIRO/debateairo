@@ -403,6 +403,24 @@ describe("W2-2 · the preview's gate check counts the web calls on their own gat
         .rejects.toMatchObject({ code: "DAILY_COST_ENVELOPE_REACHED" });
     });
 
+    it("halted or closed BECAUSE its day's money or calls are used up (the figures say so): refused exactly as before, never passed over", async () => {
+      // The gate's /remaining names no halt reason: a gate halted for overrunning its day's money reports none left.
+      for (const anthropic of [async () => remaining({ state: "halted", remainingNanoUsd: 0n }),
+        async () => remaining({ state: "halted", remainingCalls: 0 }), async () => remaining({ windowOpen: false, remainingNanoUsd: 0n })]) {
+        await expect(assertPreviewBudgetAdmits(gate({ deepinfra, anthropic }), ask)).rejects.toMatchObject({ code: "ASK_MODEL_CANDIDATE_UNAVAILABLE" });
+      }
+    });
+
+    it("a debate with a member on that gate still needs it: halted, it refuses as before", async () => {
+      const withHaiku = [...PANEL, { provider_ref: "preview:claude-haiku-5-5", model_id: "claude-haiku-5-5" }];
+      const basis = Object.freeze({ ...WITH_WEB, panel_size: 3 });
+      const needs = estimatePreviewGateNeeds({ basis, panel: withHaiku, ...SETTINGS });
+      expect(needs.find((need) => need.gate === "anthropic")).not.toHaveProperty("webOnly");
+      await expect(assertPreviewBudgetAdmits(gate({ deepinfra: async () => remaining({ enabledModels: [GLM, DS] }),
+        anthropic: async () => remaining({ state: "halted", enabledModels: ["claude-haiku-5-5"] }) }), { basis, panel: withHaiku }))
+        .rejects.toMatchObject({ code: "ASK_MODEL_CANDIDATE_UNAVAILABLE" });
+    });
+
     it("the DeepInfra gate halted still refuses: it carries the panel and the backups", async () => {
       await expect(assertPreviewBudgetAdmits(gate({ deepinfra: async () => remaining({ state: "halted" }), anthropic: async () => remaining() }), ask))
         .rejects.toMatchObject({ code: "ASK_MODEL_CANDIDATE_UNAVAILABLE" });

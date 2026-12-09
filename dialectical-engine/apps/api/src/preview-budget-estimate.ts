@@ -1098,8 +1098,9 @@ export type PreviewGateNeed = Readonly<{
   callsNanoUsd: bigint;
   /**
    * A gate the debate asks only for its web part's calls, each of which has a backup counted on the DeepInfra gate (reader 1, its
-   * pick and the planner): halted, closed or unreachable, it never refuses the Start while that gate is in the needs, since the
-   * backups read in its place. A shortfall of its money or calls still refuses, as a money stop is never a reason for a backup.
+   * pick and the planner): closed, halted for a reason other than money, unreachable or missing, it never refuses the Start while
+   * that gate is in the needs, since the backups read in its place. Its money or calls used up still refuse, halted or not: money is
+   * never a reason to ask a backup. A gate the debate has a member or a role on is never web-only.
    */
   webOnly?: true;
 }>;
@@ -1367,8 +1368,10 @@ function withPreviewWebNeeds(needs: readonly PreviewGateNeed[], basis: Readonly<
 export const PREVIEW_WEB_BACKUP_GATE: PreviewGateKey = "deepinfra";
 
 /**
- * Whether a web-only gate's refusal may be passed over at admission: only an `unavailable` one (halted, closed, unreachable, no
- * port), only while the backups' gate is among the needs (it carries the backups of every web call counted on the other gate).
+ * Whether a web-only gate's refusal may be passed over at admission: only while the backups' gate is among the needs (it carries
+ * the backups of every web call counted on the other gate), and only for a gate that cannot serve for a reason other than money
+ * (`assertPreviewBudgetAdmits`). The pass-over applies only when the debate uses that gate for web calls alone; a debate with a
+ * member or a role on that gate still needs it.
  */
 export function previewWebOnlyGateMayBeShut(need: PreviewGateNeed, needs: readonly PreviewGateNeed[]): boolean {
   return need.webOnly === true && needs.some((other) => other.gate === PREVIEW_WEB_BACKUP_GATE);
@@ -1431,6 +1434,17 @@ export function previewGateRefusal(
   if (!remaining.windowOpen) return { kind: "unavailable", reason: "gate window closed" };
   const disabled = need.modelIds.filter((model) => !remaining.enabledModels.includes(model));
   if (disabled.length > 0) return { kind: "unavailable", reason: `gate does not serve ${disabled.join(", ")}` };
+  return previewGateShortfall(need, remaining, held);
+}
+
+/**
+ * Pure: the money and calls part of `previewGateRefusal`, whatever the gate's state: a shortfall when what the gate has left today
+ * (less what unfinished debates hold) cannot carry the debate, else null. A halted gate reports its figures too: one halted because
+ * its own day's money was overrun has none left.
+ */
+export function previewGateShortfall(
+  need: PreviewGateNeed, remaining: PreviewGateRemaining, held: PreviewGateHeld = { calls: 0, nanoUsd: 0n }
+): PreviewGateRefusal | null {
   const calls = previewGateEstimateCalls(need, remaining);
   if (remaining.remainingCalls - held.calls < calls) {
     return { kind: "shortfall", reason: `gate has ${String(remaining.remainingCalls)} calls left, ${String(held.calls)} held by unfinished debates, the debate needs ${String(calls)}` };
@@ -1731,13 +1745,15 @@ export async function assertPreviewBudgetAdmits(
     return unavailable(error instanceof Error ? error.message : "estimate failed");
   }
   for (const need of needs) {
-    // A gate asked only for web calls whose backups the DeepInfra gate carries: shut now, its calls go to the backups, and the
-    // debate starts (one line for the operator). Its money or calls running short still refuse.
+    // A gate asked only for web calls whose backups the DeepInfra gate carries, and that cannot serve now for a reason other than
+    // money: its calls go to the backups, and the debate starts (one line for the operator). A gate whose own money or calls for
+    // the day are used up refuses as before, whatever its state: money is never a reason to ask a backup.
     const mayBeShut = previewWebOnlyGateMayBeShut(need, needs);
     const shut = (reason: string): void => {
       if (!mayBeShut) unavailable(reason);
       console.warn(JSON.stringify({ event: "preview.estimate.web_gate_shut", gate: need.gate, reason }));
     };
+    // Missing or unreachable: no figures to read, so not a gate whose money is known to be used up.
     const port = gate!.remaining[need.gate];
     if (port === undefined) { shut(`no remaining port for gate ${need.gate}`); continue; }
     let remaining: PreviewGateRemaining;
@@ -1750,6 +1766,10 @@ export async function assertPreviewBudgetAdmits(
     const refusal = previewGateRefusal(need, remaining, held.get(need.gate));
     if (refusal === null) continue;
     if (refusal.kind === "shortfall") shortfall(refusal.reason);
+    // Closed or halted: the gate's /remaining names no halt reason, so its figures decide. Money or calls it has left that cannot
+    // carry the debate (a gate halted for its day's money has none) refuse exactly as before; enough left means it stopped for
+    // another reason, and only then is it passed over.
+    else if (previewGateShortfall(need, remaining, held.get(need.gate)) !== null) unavailable(refusal.reason);
     else shut(refusal.reason);
   }
 }
