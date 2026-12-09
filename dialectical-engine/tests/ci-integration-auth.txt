@@ -241,3 +241,6 @@ tests/integration/late-work-0242.test.ts
 # member; the person's own shares and nothing for anyone else, a team-funded debate or an older one; the Owner's comparison; an
 # erased debate; who may call what; and the step applied twice.
 tests/integration/run-expected-figure-0243.test.ts
+# The call records by debate (0244): the index is there, valid and on its table, and the runner's read of one debate's recent call
+# records is answered by a search of it.
+tests/integration/call-prompt-run-recorded-0244.test.ts

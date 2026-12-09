@@ -3280,6 +3280,53 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0243: 0243, `run-expected-figure-forward0243.json`, and", "0131 to 0243 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
+  it("chains the call records by debate 0244 after 0243 as an outside-transaction step of one concurrent index that keeps 0130's verifier, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
+    // step-before pointer, below.
+    const at = names.indexOf("0244_call_prompt_run_recorded.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0243_run_expected_figure.sql", "0244_call_prompt_run_recorded.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: true,
+      concurrentIndex: { schema: "ledger", table: "call_prompt", name: "call_prompt_run_recorded" } });
+    expect(step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--"))).toEqual([
+      "CREATE INDEX CONCURRENTLY IF NOT EXISTS call_prompt_run_recorded ON ledger.call_prompt (run_id, recorded_at);"]);
+    expect(JSON.parse((await bytesOf("lineage/call-prompt-run-recorded-forward0244.json")).toString("utf8"))).toEqual({
+      version: "call-prompt-run-recorded-forward0244-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0243_run_expected_figure.sql", manifestSha256: sha256(await bytesOf("lineage/run-expected-figure-forward0243.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0244_call_prompt_run_recorded.sql", sha256: sha256(await bytesOf("0244_call_prompt_run_recorded.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) }
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/call-prompt-run-recorded-forward0244.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    const loader = await readFile(new URL("migration-forward0244.ts", DB_SOURCE), "utf8");
+    for (const needle of ["name:'0244_call_prompt_run_recorded.sql'", "previous:'0243_run_expected_figure.sql'", "refusal:'MIGRATION_FORWARD0244_'",
+      "schema:'ledger',table:'call_prompt',index:'call_prompt_run_recorded'", "loadConcurrentIndexStep"]) expect(loader, needle).toContain(needle);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## Call records by debate (0244)"));
+    expect(section.startsWith("## Call records by debate (0244)")).toBe(true);
+    for (const needle of ["0243", "0244_call_prompt_run_recorded.sql", "call-prompt-run-recorded-forward0244.json",
+      "packages/db/src/migration-forward0244.ts", "packages/db/src/migration-forward-concurrent-index.ts", "MIGRATION_FORWARD0244_",
+      "`ledger.call_prompt_run_recorded`", "-- n1: expand", "-- n1: outside-transaction", "-- n1: keeps-verifier", "replayVerifierSql",
+      "previous.manifestSha256", "migration.sha256", "MIGRATION_OUTSIDE_TRANSACTION_INDEX_INVALID", "verify-effective-capabilities-130.sql",
+      "renumber", "tests/integration/call-prompt-run-recorded-0244.test.ts"]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and the call records by debate \(0244, below\) the one hundred and thirty-third[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0244_call_prompt_run_recorded.sql") {
+      expect(flat).toContain("(0244, below) the one hundred and thirty-third. A step is added");
+      for (const needle of ["(after 0244: 0244, `call-prompt-run-recorded-forward0244.json`, and", "0131 to 0244 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

@@ -1,0 +1,18 @@
+-- 0244 · ledger.call_prompt by run_id and time (migrations/lineage/README.md "Call records by debate (0244)"): when a debate
+-- is taken up again after its runner died, the runner reads that debate's own call records of the last 80 minutes whose
+-- send got no answer, so it can send the same bytes again and take the answer the spending gate kept for them. Without the
+-- index that read goes through the whole table, which holds every attempt of every debate.
+--
+-- n1 (side-by-side spec §5, the database rule):
+-- n1: expand
+-- n1: keeps-verifier
+-- n1: outside-transaction
+--   expand               additive only: one new index on an existing table. CONCURRENTLY takes SHARE UPDATE
+--                        EXCLUSIVE only, so the release before keeps reading and writing the table during the build.
+--   keeps-verifier       no billing relation or billing function, so the effective-capability verifier in force
+--                        (0130's, migrations/lineage/README.md step 3) stays in force and the manifest names it.
+--   outside-transaction  a concurrent build cannot run inside a transaction block, so this is its own step and its
+--                        whole body is the one statement below. migrate() builds it on its session first, then
+--                        records the step in a step transaction that refuses unless the index is valid and on this
+--                        table (packages/db/src/migration-forward-chain.ts runOutsideTransactionStep).
+CREATE INDEX CONCURRENTLY IF NOT EXISTS call_prompt_run_recorded ON ledger.call_prompt (run_id, recorded_at);

@@ -146,7 +146,8 @@ const STEPS: ReadonlyArray<readonly [name: string, n1: ForwardStepN1]> = [
   ["0240_backups_in_ai_reads.sql", "expand"],
   ["0241_export_improve_setting_and_publish_waits.sql", "expand"],
   ["0242_late_work.sql", "expand"],
-  ["0243_run_expected_figure.sql", "expand"]
+  ["0243_run_expected_figure.sql", "expand"],
+  ["0244_call_prompt_run_recorded.sql", "expand, outside transaction"]
 ];
 
 /** Every step's file name, in chain order. */
