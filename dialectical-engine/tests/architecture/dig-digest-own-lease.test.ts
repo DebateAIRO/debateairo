@@ -21,7 +21,9 @@ describe("a dig reads its investigation's other debates without widening its own
   it("the lease guard still refuses a widening: a nested lease never adds a run to the one held", async () => {
     const database = await read("packages/db/src/index.ts");
     const nested = between(database, "export async function withRunContentLease<T>(", "\n}\n");
-    expect(nested).toContain("if (current?.pool === pool) {");
+    // The lease borrowed is the one this context holds on the pool while it is still held (a given-back one is not borrowed).
+    expect(nested).toContain("const current = heldContentLeaseScope(pool);");
+    expect(nested).toContain("if (current !== undefined) {");
     expect(nested).toContain("if (!requested.every((runId) => current.lease.runIds.includes(runId))) {");
     expect(nested).toContain('"CONTENT_LEASE_SCOPE_EXPANSION_FORBIDDEN"');
     const prepared = between(database, "export async function prepareLeasedContentEncryptionForRuns(", "\n}\n");
