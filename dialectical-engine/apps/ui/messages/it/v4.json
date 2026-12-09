@@ -811,6 +811,7 @@
   "v4.suggest.tooLong": "Non superare i {count} caratteri.",
   "v4.suggest.pick": "Scegli per approfondire: {text}",
   "v4.suggest.none": "Nessun suggerimento per questo percorso. Puoi aggiungere il tuo punto di vista.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "{count} altri nel pannello",
   "v4.suggest.editLabel": "La tua formulazione",
   "v4.suggest.editDone": "Fatto",

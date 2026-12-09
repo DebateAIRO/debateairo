@@ -817,6 +817,7 @@
   "v4.suggest.tooLong": "Wpisz mniej niż {count} znaków.",
   "v4.suggest.pick": "Wybierz do pogłębienia: {text}",
   "v4.suggest.none": "Brak propozycji dla tej ścieżki. Możesz dodać własny pogląd.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Jeszcze {count} w panelu",
   "v4.suggest.editLabel": "Twoje sformułowanie",
   "v4.suggest.editDone": "Gotowe",

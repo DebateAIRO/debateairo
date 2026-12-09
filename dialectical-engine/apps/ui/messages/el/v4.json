@@ -795,6 +795,7 @@
   "v4.suggest.tooLong": "Γράψτε λιγότερους από {count} χαρακτήρες.",
   "v4.suggest.pick": "Επιλογή για εμβάθυνση: {text}",
   "v4.suggest.none": "Δεν υπάρχουν προτάσεις για αυτή τη διαδρομή. Μπορείτε να προσθέσετε τη δική σας άποψη.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "{count} ακόμη στο πάνελ",
   "v4.suggest.editLabel": "Η διατύπωσή σας",
   "v4.suggest.editDone": "Τέλος",

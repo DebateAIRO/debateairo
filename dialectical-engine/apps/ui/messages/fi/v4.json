@@ -795,6 +795,7 @@
   "v4.suggest.tooLong": "Pidä teksti alle {count} merkin mittaisena.",
   "v4.suggest.pick": "Valitse syvennettäväksi: {text}",
   "v4.suggest.none": "Tälle polulle ei ole ehdotuksia. Voit lisätä oman näkemyksesi.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "{count} lisää paneelissa",
   "v4.suggest.editLabel": "Sanamuotosi",
   "v4.suggest.editDone": "Valmis",

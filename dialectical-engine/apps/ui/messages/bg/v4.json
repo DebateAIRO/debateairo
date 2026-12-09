@@ -795,6 +795,7 @@
   "v4.suggest.tooLong": "Моля, не надвишавайте {count} знака.",
   "v4.suggest.pick": "Изберете за задълбочаване: {text}",
   "v4.suggest.none": "Няма предложения за пътя. Можете да добавите собствена гледна точка.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Още {count} в панела",
   "v4.suggest.editLabel": "Вашата формулировка",
   "v4.suggest.editDone": "Готово",

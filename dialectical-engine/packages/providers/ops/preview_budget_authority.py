@@ -157,6 +157,21 @@ refused or lost calls back to 0, and status shows them.
   vendor_cost_unreported (a NanoGPT reply with every count and no cost of its own, charged at the list prices) grows
   'vendor_cost_unreported_streak'; a settled reply without the mark ends it; five in a row halt (vendor_cost_unreported).
   status: vendor_cost_unreported_streak, today_vendor_cost_unreported.
+Answers kept for a later send of the same bytes (KeptAnswers): under a GO that sets keep_untaken_answers, an answer that
+was settled normally (a 200 reply with its real charge on the record) for a request that carried "keepUntaken": true (the
+app marks only a debate's calls so) and that could not be written to its caller is kept in this process's memory, in
+plain text, for at most KEPT_ANSWER_SECONDS by the steady clock from the moment it was kept. It still counts as an answer
+not handed over, exactly as above. A later /complete whose scope, SHA-256 of the exact body and model are the same is
+answered with it (take_kept), before any slot, reservation, key read or vendor contact, at most once, and only while the
+gate is active in its window under the activated GO: nothing is reserved, sent or added to the ledger, the pot or the
+day's call count, because the first call's settlement already holds the one charge. A take whose own hand-over fails puts
+the answer back with its first time. Nothing of a kept answer is ever written to disk, logged or shown: the journal and
+status carry its entry id, its size and the day's counts (today_kept, today_kept_taken, today_kept_expired,
+today_kept_dropped). At most KEPT_ANSWERS_MAX answers and KEPT_ANSWER_BYTES_MAX bytes are kept; past either the oldest
+goes, an answer larger than the bound is not kept, and no call is ever refused because of them. A restart keeps none.
+/remaining tells a request that asks ("keeps_untaken": true) whether this gate keeps answers, so the app sends the member
+only to a gate that takes it.
+
 The IPC handler halts (ipc_or_delivery_failure) for a failure after a reservation only when nothing else recorded the
 call's outcome: never for a provably unsent call, a booking, or a call whose own settlement already wrote its halt
 (OutcomeRecorded). A probe's entry left in flight still halts (interrupted_probe; at serve start, as before).
@@ -242,6 +257,7 @@ the new day's pot is already open. A probe runs beside serve, so for its one cal
 max_concurrent_calls + 1 calls may be in flight; the pot itself is still checked under the lock.
 """
 import argparse
+import collections
 import fcntl
 import hashlib
 import http.client
@@ -328,6 +344,14 @@ UNDELIVERED_HALT_STREAK = 5
 # The same request refused again on the same day counts once: a caller that asks again gets the same refusal, and one
 # refused request should not use up the day's count by itself.
 REFUSED_OR_LOST_DAY_LIMIT = 3
+# Answers kept for a later send of the same bytes (KeptAnswers): how long one is kept by the steady clock, and how many
+# answers and bytes (of the replies as they would have been handed over) one gate keeps at most. Past either bound the
+# oldest goes; a single answer larger than the byte bound is not kept.
+KEPT_ANSWER_SECONDS = 3600
+KEPT_ANSWERS_MAX = 64
+KEPT_ANSWER_BYTES_MAX = 64 * 1024 * 1024
+# How long the serve loop's sweep waits for the state lock to count the answers whose hour ended (a count, never a halt).
+KEPT_COUNT_LOCK_SECONDS = 1.0
 REFUSED_REQUEST_REASON = 'vendor_refused_request'
 LOST_CALL_REASON = 'interrupted_before_reconciliation'
 # Per-model cool-off (owner direction 2026-10-11): this many unbilled refusals for one model with no
@@ -371,7 +395,7 @@ PUBLIC_REFUSALS = frozenset({'TEAM_DAILY_BUDGET_REACHED', 'DAILY_CALL_LIMIT_REAC
 GO_REQUIRED = frozenset({'schema', 'allow_paid_calls', 'bridge_sha256', 'helper_sha256', 'provider', 'enabled_models',
                          'scope_id', 'target_host', 'allowed_peer_uids', 'daily_budget_usd', 'max_paid_posts_per_day',
                          'max_concurrent_calls', 'open_days'})
-GO_OPTIONAL = frozenset({'predecessor_ledger_sha256', 'max_final_writer_calls', 'reopen_peer_uids'})
+GO_OPTIONAL = frozenset({'predecessor_ledger_sha256', 'max_final_writer_calls', 'reopen_peer_uids', 'keep_untaken_answers'})
 DAY_PATTERN = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
 SOCKET_PATTERN = re.compile(r'/run/debateai-v3-preview/[a-z0-9-]+\.sock')
 # v1's and v2's names: a client still configured for an older gate must never reach this one.
@@ -865,7 +889,14 @@ def valid_go(go):
         and ('max_final_writer_calls' not in go or (_int_in(go['max_final_writer_calls'], 1, go['max_concurrent_calls'])
                                                     and final_writer_models_valid(profile, go['enabled_models'])))
         and _int_in(go['open_days'], 1, 31)
+        # The switch for answers kept for a later send of the same bytes: a GO without it keeps none.
+        and ('keep_untaken_answers' not in go or type(go['keep_untaken_answers']) is bool)
         and isinstance(predecessor, str) and re.fullmatch(r'[0-9a-f]{64}', predecessor))
+
+
+def keeps_untaken_answers(go):
+    """Whether this GO switches on answers kept for a later send of the same bytes (off unless set to true)."""
+    return go.get('keep_untaken_answers') is True
 
 
 def load_go(path):
@@ -1328,9 +1359,9 @@ def day_count(control, name, day):
     return 0
 
 
-def grow_day_count(control, name, day):
-    """One more on this day's count of a per-day record; returns the new count."""
-    count = day_count(control, name, day) + 1
+def grow_day_count(control, name, day, by=1):
+    """`by` more (one by default) on this day's count of a per-day record; returns the new count."""
+    count = day_count(control, name, day) + by
     control[name] = {'day': day, 'count': count}
     return count
 
@@ -1409,6 +1440,11 @@ def day_summary(control, ledger, moment):
             'undelivered_streak': control_count(control, 'undelivered_streak'),
             'today_undelivered': day_count(control, 'undelivered', ledger['day']),
             'today_refused_or_lost': day_count(control, 'refused_or_lost', ledger['day']),
+            # Answers kept for a later send of the same bytes (KeptAnswers): counts only, never an answer's text.
+            'today_kept': day_count(control, 'kept', ledger['day']),
+            'today_kept_taken': day_count(control, 'kept_taken', ledger['day']),
+            'today_kept_expired': day_count(control, 'kept_expired', ledger['day']),
+            'today_kept_dropped': day_count(control, 'kept_dropped', ledger['day']),
             'in_flight': len(control['in_flight']),
             'today_uncertain': sum(1 for entry in ledger['entries'].values() if entry['state'] == 'uncertain'),
             'today_by_model': spend_by_model(ledger),
@@ -1551,8 +1587,12 @@ def validate_request(input, go, probe=False, moment=None):
     profile = profile_of(go['provider'])
     if profile is None:
         raise SafetyError('ROOT_GO_INVALID')
+    # keepUntaken: the app's mark of a debate's call, present only as true itself (KeptAnswers): such a call's answer
+    # may be kept if it cannot be handed over. Every other request is exactly today's.
     if not isinstance(input, dict) \
-            or set(input) - {'callTier'} != {'scope_id', 'operationId', 'requestBody', 'requestSha256', 'reservedUsd'} \
+            or set(input) - {'callTier', 'keepUntaken'} != {'scope_id', 'operationId', 'requestBody', 'requestSha256',
+                                                             'reservedUsd'} \
+            or 'keepUntaken' in input and input['keepUntaken'] is not True \
             or input['scope_id'] != go['scope_id'] or not isinstance(input['operationId'], str) \
             or not re.fullmatch(r'[A-Za-z0-9-]{1,96}', input['operationId']) or not isinstance(input['requestBody'], str) \
             or hashlib.sha256(input['requestBody'].encode()).hexdigest() != input['requestSha256']:
@@ -1983,9 +2023,15 @@ class CallSlots:
 
 def execute_request(private, go_path, input, *, peer_uid, slots, dispatch=None, key_loader=None, host=None,
                     platform=None, now=None, slot_wait=SLOT_WAIT_SECONDS, cancelled=None, on_reserved=None,
-                    probe=False, on_settled=None):
+                    probe=False, on_settled=None, kept=None, on_taken=None, on_keepable=None):
     """One paid call. probe is only ever passed by probe() (root, checked there): it allows a
-    reviewed model the GO does not enable and root as the caller; everything else is the same."""
+    reviewed model the GO does not enable and root as the caller; everything else is the same.
+
+    kept (serve's KeptAnswers, under a GO that sets keep_untaken_answers): a request whose scope, exact bytes and model
+    are those of a kept answer is answered with it (take_kept), and on_taken gets that answer, so the handler can put it
+    back if its own hand-over fails. Otherwise, for a request marked keepUntaken whose reply settles normally,
+    on_keepable gets the reply's key (scope, request SHA-256, model) before the reply is returned, so the handler can
+    keep the reply if it cannot be written."""
     accepted = time.monotonic()
     now = now or helper.utc_now
     go, go_sha = load_go(go_path)
@@ -1999,6 +2045,14 @@ def execute_request(private, go_path, input, *, peer_uid, slots, dispatch=None, 
         raise SafetyError('EXECUTION_AUTHORITY_REFUSED')
     if slots.limit != go['max_concurrent_calls'] or getattr(slots, 'final_writer_limit', 0) != final_writer_slots(go):
         raise SafetyError('SERVE_RESTART_REQUIRED')
+    keeping = kept is not None and not probe and keeps_untaken_answers(go)
+    kept_key = (input['scope_id'], input['requestSha256'], row.model)
+    if keeping and not slots.tripped:
+        taken = take_kept(private, go, go_sha, kept, kept_key, host, now, input['operationId'])
+        if taken is not None:
+            if on_taken is not None:
+                on_taken(taken)
+            return dict(taken.reply, kept=True)
     # LG-B (fix round 1): a final writer first takes one of the GO's final-writer slots, waiting for it while it holds
     # nothing, and only then a general slot; either refusal is unbilled, like a full gate. No deadlock: only a final
     # writer ever waits on the final-writer slots, and it does so before it holds a general slot, so no holder of a
@@ -2180,6 +2234,9 @@ def execute_request(private, go_path, input, *, peer_uid, slots, dispatch=None, 
             # Opaque to the caller (STOPPED): this call was reserved and sent. AUTHORITY_HALTED is
             # only ever the state check before a reservation.
             raise OutcomeRecorded('SETTLED_INTO_HALT')
+        # Settled normally, with its real charge on the record: a debate's answer may be kept if it cannot be handed over.
+        if keeping and input.get('keepUntaken') is True and on_keepable is not None:
+            on_keepable(kept_key)
         return reply
     finally:
         slots.release()  # In reverse: the general slot, then the final-writer slot.
@@ -2233,10 +2290,12 @@ def nano_text(amount, rounding):
 
 
 def remaining_input_valid(input):
-    """Exactly {"scope_id": s}, or (V4 start step, Task 6) {"scope_id": s, "daily_pot": true} with true itself."""
+    """{"scope_id": s}, with (V4 start step, Task 6) "daily_pot": true, with "keeps_untaken": true (KeptAnswers), or
+    both; each of the two only as true itself."""
     if not isinstance(input, dict) or not isinstance(input.get('scope_id'), str):
         return False
-    return set(input) == {'scope_id'} or (set(input) == {'scope_id', 'daily_pot'} and input['daily_pot'] is True)
+    asks = set(input) - {'scope_id'}
+    return asks <= {'daily_pot', 'keeps_untaken'} and all(input[name] is True for name in asks)
 
 
 def slots_serving(control, slots):
@@ -2275,7 +2334,7 @@ def remaining_snapshot(private, go_path, slots=None, now=None):
         go, go_sha = load_go(go_path)
         go_current, allowed = go_sha == control['go_sha256'], frozenset(go['allowed_peer_uids'])
     except SafetyError:
-        go_current, allowed = False, frozenset()
+        go, go_current, allowed = None, False, frozenset()
     limits = control['limits']
     budget, spend = Decimal(limits['daily_budget_usd']), day_spend(ledger)
     profile = profile_of(control['provider'])
@@ -2299,6 +2358,9 @@ def remaining_snapshot(private, go_path, slots=None, now=None):
     # V4 start step, Task 6: the day's pot, kept in the one read and answered only to a request that asks for it
     # (remaining_answer); rounded DOWN like what is left, never in the app's favour.
     reply['daily_pot_usd'] = nano_text(budget, ROUND_FLOOR)
+    # Whether a debate's call may carry keepUntaken here: the GO on disk, the one activated, switches keeping on. Answered
+    # only to a request that asks, so an older app reads today's reply.
+    reply['keeps_untaken_answers'] = bool(go_current and keeps_untaken_answers(go))
     return control['scope_id'], allowed, reply
 
 
@@ -2308,15 +2370,15 @@ def remaining_answer(snapshot, input, uid):
         raise SafetyError('IPC_REQUEST_REFUSED')
     if input['scope_id'] != scope_id:
         raise SafetyError('REMAINING_REQUEST_INVALID')
-    # V4 start step, Task 6: a plain request gets today's reply, without the pot.
-    if input.get('daily_pot') is True:
-        return dict(reply)
-    return {key: value for key, value in reply.items() if key != 'daily_pot_usd'}
+    # V4 start step, Task 6: a plain request gets today's reply, without the pot; the same for whether answers are kept.
+    left_out = {name for name, asked in (('daily_pot_usd', 'daily_pot'), ('keeps_untaken_answers', 'keeps_untaken'))
+                if input.get(asked) is not True}
+    return {key: value for key, value in reply.items() if key not in left_out}
 
 
 def remaining_report(private, go_path, input, slots=None, now=None, uid=None):
-    """One /remaining answer for exactly {"scope_id": <this state's scope>}, or that plus
-    "daily_pot": true (and, with uid, a peer the GO on disk allows); anything else refuses."""
+    """One /remaining answer for exactly {"scope_id": <this state's scope>}, or that plus "daily_pot": true and/or
+    "keeps_untaken": true (and, with uid, a peer the GO on disk allows); anything else refuses."""
     if not remaining_input_valid(input):
         raise SafetyError('REMAINING_REQUEST_INVALID')
     return remaining_answer(remaining_snapshot(private, go_path, slots, now), input, uid)
@@ -3038,22 +3100,28 @@ def count_tokens(private, go_path, input, *, peer_uid, slots, dispatch=None, key
     return {'input_tokens': tokens}
 
 
-def record_undelivered(private, entry_id, now=None):
+def record_undelivered(private, entry_id, now=None, kept=False, dropped=0):
     """Lock, count one answer that was priced and recorded but could not be handed to its caller, unlock. Its charge is
     already on the record; only the answer is lost, so this alone never halts: the streak and today's count grow by one
     (note_undelivered), and at UNDELIVERED_HALT_STREAK in a row the gate halts (ipc_or_delivery_failure, naming the
-    entry). One journal line names the entry."""
+    entry). One journal line names the entry. kept: the answer was kept for a later send of the same bytes (today's
+    'kept' count grows too); dropped: how many kept answers keeping it pushed out (today's 'kept_dropped')."""
     now = now or helper.utc_now
     with TeamStore(private) as store:
         control = store.control()
         moment = current(now)
         day = bucharest_day(moment)
         streak = note_undelivered(control, day)
+        if kept:
+            grow_day_count(control, 'kept', day)
+        if dropped:
+            grow_day_count(control, 'kept_dropped', day, dropped)
         if streak >= UNDELIVERED_HALT_STREAK:
             _halt(control, 'ipc_or_delivery_failure', moment, entry_id)
         store.save_control(control)
     log_event({'event': 'preview_provider_answer_undelivered', 'entry_id': entry_id, 'undelivered_streak': streak,
-               'today_undelivered': day_count(control, 'undelivered', day), 'authority': control['state']})
+               'today_undelivered': day_count(control, 'undelivered', day), 'authority': control['state'],
+               **({'kept': True} if kept else {})})
     return streak
 
 
@@ -3072,6 +3140,161 @@ def stored_undelivered_streak(private):
         return control_count(store.control(), 'undelivered_streak')
 
 
+KeptAnswer = collections.namedtuple('KeptAnswer', 'key entry_id reply size kept_at kept_at_utc')
+
+
+class KeptAnswers:
+    """Answers kept for a later send of the same bytes, in this process's memory only (module docstring). One store per
+    serve process (the serve lock allows one per state), one lock around every change, so an answer is handed out at
+    most once even when two copies of a debate send the same bytes together: the first take removes it, the second finds
+    nothing and is an ordinary call. Kept answers are in plain text here, never on disk; a restart keeps none. Each is
+    kept for `seconds` by the steady clock from the moment it was first kept, a put-back never extends that, and at most
+    `max_answers` answers and `max_bytes` bytes are held: past either the oldest goes. Only ever an entry id and a size
+    of one leave this class for a log or a count."""
+
+    def __init__(self, clock=time.monotonic, seconds=KEPT_ANSWER_SECONDS, max_answers=KEPT_ANSWERS_MAX,
+                 max_bytes=KEPT_ANSWER_BYTES_MAX):
+        self.clock, self.seconds, self.max_answers, self.max_bytes = clock, seconds, max_answers, max_bytes
+        self._lock, self._items, self._bytes = threading.Lock(), [], 0  # Oldest first.
+
+    def __len__(self):
+        with self._lock:
+            return len(self._items)
+
+    @property
+    def bytes(self):
+        with self._lock:
+            return self._bytes
+
+    def _expired(self, item, moment):
+        return moment - item.kept_at >= self.seconds
+
+    def _insert(self, item):
+        """Under the lock: place item by its first time, then drop the oldest past the bounds. Returns what was dropped."""
+        at = len(self._items)
+        while at > 0 and self._items[at - 1].kept_at > item.kept_at:
+            at -= 1
+        self._items.insert(at, item)
+        self._bytes += item.size
+        dropped = []
+        while len(self._items) > self.max_answers or self._bytes > self.max_bytes:
+            oldest = self._items.pop(0)
+            self._bytes -= oldest.size
+            dropped.append(oldest)
+        return dropped
+
+    def keep(self, key, entry_id, reply, size, kept_at_utc):
+        """Keep one answer. Returns (kept, dropped): kept is False for an answer larger than the byte bound (it alone is
+        dropped); dropped lists the answers that went to make room, the oldest first."""
+        item = KeptAnswer(key, entry_id, reply, size, self.clock(), kept_at_utc)
+        if size > self.max_bytes:
+            return False, [item]
+        with self._lock:
+            dropped = self._insert(item)
+        return not any(gone is item for gone in dropped), dropped
+
+    def holds(self, key):
+        """Whether an answer for key is kept and still inside its hour (no change)."""
+        moment = self.clock()
+        with self._lock:
+            return any(item.key == key and not self._expired(item, moment) for item in self._items)
+
+    def take(self, key):
+        """Remove and return the oldest answer kept for key that is still inside its hour, or None."""
+        moment = self.clock()
+        with self._lock:
+            for index, item in enumerate(self._items):
+                if item.key == key and not self._expired(item, moment):
+                    del self._items[index]
+                    self._bytes -= item.size
+                    return item
+        return None
+
+    def put_back(self, item):
+        """A taken answer whose hand-over failed goes back with its first time. Returns (kept, dropped) as keep does; an
+        answer whose hour has ended meanwhile is not put back (kept False, dropped empty: the sweep has nothing of it)."""
+        with self._lock:
+            if self._expired(item, self.clock()):
+                return False, []
+            dropped = self._insert(item)
+        return not any(gone is item for gone in dropped), dropped
+
+    def sweep(self):
+        """Remove and return every answer whose hour has ended."""
+        moment = self.clock()
+        with self._lock:
+            expired = [item for item in self._items if self._expired(item, moment)]
+            if expired:
+                self._items = [item for item in self._items if not self._expired(item, moment)]
+                self._bytes = sum(item.size for item in self._items)
+        return expired
+
+
+def log_kept(event, item, **facts):
+    """One journal line about a kept answer: its gate entry id and its size, never any of its text."""
+    log_event({'event': event, 'entry_id': item.entry_id, 'bytes': item.size, **facts})
+
+
+def count_kept(private, name, by, now=None, lock_timeout=None):
+    """Best effort: `by` more on today's count `name` of kept answers. A count that cannot be written is left out, never a
+    halt and never a refusal: the answers it counts are already handled."""
+    now = now or helper.utc_now
+    try:
+        with TeamStore(private, lock_timeout=lock_timeout) as store:
+            control = store.control()
+            grow_day_count(control, name, bucharest_day(current(now)), by)
+            store.save_control(control)
+    except Exception:  # noqa: BLE001 - a count, never a reason to fail
+        pass
+
+
+def take_kept(private, go, go_sha, kept, key, host, now, operation_id):
+    """The kept answer for key, removed under the state lock, or None. Only while the gate is active in its window under
+    the GO it activated on this host: a halted, stopped or expired gate hands out nothing (the answer stays kept until
+    its hour ends, so root's re-activation within it still lets it out). Nothing is reserved, sent, settled or added to
+    the ledger, the pot or the day's call count: the first call's settlement holds the one charge.
+
+    Who could take it. Only a peer the GO allows reaches /complete (the socket refuses every other uid before it reads a
+    byte, by the kernel's own peer credentials: the API's and the runner's users), and it must send the exact bytes of
+    the lost request: the gate hashes the body it receives (validate_request), so knowing the SHA-256 is not enough. Those
+    bytes hold the call's own random fence and marker, so only a copy of the same debate re-reading that call's record in
+    the database (sealed under the debate's own key) can send them again, or someone with root on this server, who can
+    read this process's memory anyway."""
+    if not kept.holds(key):
+        return None
+    with TeamStore(private) as store:
+        control = store.control()
+        moment = current(now)
+        if control['state'] != 'active' or control['go_sha256'] != go_sha or control['active_host'] != host \
+                or control['scope_id'] != go['scope_id'] or moment >= datetime.fromisoformat(control['open_until_utc']):
+            return None
+        item = kept.take(key)
+        if item is None:
+            return None
+        grow_day_count(control, 'kept_taken', bucharest_day(moment))
+        try:
+            store.save_control(control)
+        except Exception:  # noqa: BLE001 - the count is left out; the answer still goes to the one who asked
+            pass
+    log_kept('preview_provider_kept_answer_taken', item, operation_id=operation_id,
+             age_seconds=round(kept.clock() - item.kept_at, 3))
+    return item
+
+
+def sweep_kept(private, kept, now=None):
+    """The serve loop's sweep: every kept answer whose hour has ended goes, with one journal line each and today's
+    'kept_expired' count (best effort, with a short lock wait, so the loop never waits long). Never raises."""
+    try:
+        expired = kept.sweep()
+        for item in expired:
+            log_kept('preview_provider_kept_answer_expired', item)
+        if expired:
+            count_kept(private, 'kept_expired', len(expired), now=now, lock_timeout=KEPT_COUNT_LOCK_SECONDS)
+        return len(expired)
+    except Exception:  # noqa: BLE001 - the loop must keep serving
+        return 0
+
+
 class Deliveries:
     """One server's handing over of answers. pending says the control file may hold an undelivered streak above 0 (set
     when a lost answer was counted, and at serve start when the stored streak is above 0), so a delivered answer writes
@@ -3082,10 +3305,10 @@ class Deliveries:
         self.private, self.now, self.pending = private, now, pending
         self._lock = threading.Lock()
 
-    def lost(self, entry_id):
+    def lost(self, entry_id, kept=False, dropped=0):
         """Count one answer the caller did not get (record_undelivered). False when the count could not be written."""
         try:
-            record_undelivered(self.private, entry_id, now=self.now)
+            record_undelivered(self.private, entry_id, now=self.now, kept=kept, dropped=dropped)
             counted = True
         except BaseException:  # noqa: BLE001 - the caller halts instead
             counted = False
@@ -3106,7 +3329,10 @@ class Deliveries:
 
 
 def make_handler(private, allowed_uids, execute, slots, peer_uid_of=linux_peer_uid, now=None, remaining=None, count=None,
-                 deliveries=None, state=None, reopen=None):
+                 deliveries=None, state=None, reopen=None, kept=None):
+    """kept: serve's KeptAnswers. With it, execute is also given on_taken and on_keepable (execute_request's), so a reply
+    that settled normally for a debate's call and cannot be written is kept, and a taken answer whose own hand-over fails
+    is put back with its first time."""
     deliveries = Deliveries(private, now) if deliveries is None else deliveries
 
     class Handler(BaseHTTPRequestHandler):
@@ -3133,11 +3359,39 @@ def make_handler(private, allowed_uids, execute, slots, peer_uid_of=linux_peer_u
             except BaseException:
                 slots.trip()
 
-        def lost_answer(self, entry_id):
+        def lost_answer(self, entry_id, key=None, reply=None, size=0):
             # Priced and recorded, only not handed over: counted (UNDELIVERED_HALT_STREAK in a row halt). If even the
-            # count cannot be written, halt as for any lost reply.
-            if not deliveries.lost(entry_id):
+            # count cannot be written, halt as for any lost reply. A debate's answer (key) is kept first, in memory only.
+            kept_it, dropped = False, []
+            if key is not None and kept is not None:
+                try:
+                    kept_it, dropped = kept.keep(key, entry_id, reply, size, iso(current(now or helper.utc_now)))
+                    if kept_it:
+                        log_event({'event': 'preview_provider_kept_answer_kept', 'entry_id': entry_id, 'bytes': size})
+                    for item in dropped:
+                        log_kept('preview_provider_kept_answer_dropped', item,
+                                 reason='too_large' if item.entry_id == entry_id and not kept_it else 'bound')
+                except BaseException:  # noqa: BLE001 - not kept; the answer is counted as lost, as before
+                    kept_it, dropped = False, []
+            if not deliveries.lost(entry_id, kept=kept_it, dropped=len(dropped)):
                 self.stop_gate(entry_id)
+
+        def put_back(self, item):
+            # A taken answer the caller did not get: back with its first time, counted nowhere twice (its loss was
+            # counted when it was first kept). Nothing here can halt: no charge is in question.
+            try:
+                kept_it, dropped = kept.put_back(item)
+                for gone in dropped:
+                    log_kept('preview_provider_kept_answer_dropped', gone, reason='bound')
+                if kept_it:
+                    log_kept('preview_provider_kept_answer_put_back', item)
+                elif not dropped:  # Its hour ended while it was being handed over.
+                    log_kept('preview_provider_kept_answer_expired', item)
+                    count_kept(private, 'kept_expired', 1, now=now)
+                if dropped:
+                    count_kept(private, 'kept_dropped', len(dropped), now=now)
+            except BaseException:  # noqa: BLE001 - a put-back never fails the handler
+                pass
 
         def answer_remaining(self):
             # Read-only: nothing is reserved, so a refused or lost reply needs no halt.
@@ -3209,14 +3463,18 @@ def make_handler(private, allowed_uids, execute, slots, peer_uid_of=linux_peer_u
             if self.path == '/reopen':
                 self.answer_unreserved(reopen, reopen_refusal_body)
                 return
-            reserved = []
+            reserved, taken, keepable = [], [], []
             try:
                 uid = peer_uid_of(self.connection)
                 length = int(self.headers.get('content-length', '0'))
                 if self.path != '/complete' or uid not in allowed_uids or not 1 <= length <= MAX_IPC_BYTES:
                     raise SafetyError('IPC_REQUEST_REFUSED')
                 data = json.loads(self.rfile.read(length))
-                result = execute(data, uid, lambda: caller_canceled(self.connection), reserved.append)
+                if kept is None:
+                    result = execute(data, uid, lambda: caller_canceled(self.connection), reserved.append)
+                else:
+                    result = execute(data, uid, lambda: caller_canceled(self.connection), reserved.append,
+                                     on_taken=taken.append, on_keepable=keepable.append)
                 encoded = json.dumps(result, ensure_ascii=True).encode('ascii')
             except BaseException as error:
                 if reserved and not isinstance(error, (CallNotSent, ChargeBookedMax, OutcomeRecorded)):
@@ -3233,7 +3491,11 @@ def make_handler(private, allowed_uids, execute, slots, peer_uid_of=linux_peer_u
             try:
                 self.reply(200, encoded)
             except BaseException:
-                self.lost_answer(reserved[0] if reserved else None)
+                if taken:
+                    self.put_back(taken[0])
+                else:
+                    self.lost_answer(reserved[0] if reserved else None, keepable[0] if keepable else None, result,
+                                     len(encoded))
             else:
                 deliveries.delivered()
     return Handler
@@ -3249,12 +3511,18 @@ class UnixThreadingServer(ThreadingMixIn, HTTPServer):
     # refuses a non-blocking Unix connect at once (EAGAIN) instead of queueing it.
     request_queue_size = MAX_IPC_CONNECTIONS
 
-    def __init__(self, *args, allowed_uids=None, peer_uid_of=None, **kwargs):
+    def __init__(self, *args, allowed_uids=None, peer_uid_of=None, on_poll=None, **kwargs):
         self.connection_slots = threading.BoundedSemaphore(self.max_connections)
         # With allowed_uids, a peer outside them is closed before it gets a thread or a slot, so it
         # cannot hold connections (or a stop) open by sending headers slowly.
         self.allowed_uids, self.peer_uid_of = allowed_uids, peer_uid_of or linux_peer_uid
+        # on_poll: run by the accept loop at each poll (every SERVE_POLL_SECONDS): serve's sweep of kept answers.
+        self.on_poll = on_poll
         super().__init__(*args, **kwargs)
+
+    def service_actions(self):
+        if self.on_poll is not None:
+            self.on_poll()
 
     def verify_request(self, request, client_address):
         if self.allowed_uids is None:
@@ -3386,9 +3654,12 @@ def serve(private, go_path, socket_path, platform=None, uid=None, host=None, own
         # A streak of answers not handed over survives a restart; the first answer delivered after it resets it.
         deliveries = Deliveries(private, pending=stored_undelivered_streak(private) > 0)
 
-        def execute(data, uid, cancelled, on_reserved):
+        # Answers kept for a later send of the same bytes: this process's memory only, so a restart keeps none.
+        kept = KeptAnswers()
+
+        def execute(data, uid, cancelled, on_reserved, on_taken=None, on_keepable=None):
             return execute_request(private, go_path, data, peer_uid=uid, slots=slots, cancelled=cancelled,
-                                   on_reserved=on_reserved)
+                                   on_reserved=on_reserved, kept=kept, on_taken=on_taken, on_keepable=on_keepable)
         # Stop signals are blocked before any thread exists, so every thread inherits the block and
         # this (main) thread takes them with sigwait: no Python signal handler runs at all. A stop
         # signal that came earlier ended the process the default way (the next start recovers).
@@ -3402,8 +3673,10 @@ def serve(private, go_path, socket_path, platform=None, uid=None, host=None, own
                                                                     deliveries=deliveries,
                                                                     state=state,
                                                                     reopen=ReopenAnswers(private, go_path, slots, state),
+                                                                    kept=kept,
                                                                     remaining=RemainingAnswers(private, go_path, slots)),
-                                     allowed_uids=frozenset(go['allowed_peer_uids']))
+                                     allowed_uids=frozenset(go['allowed_peer_uids']),
+                                     on_poll=lambda: sweep_kept(private, kept))
         info = os.stat(socket_path, follow_symlinks=False)
         bound, failure = (info.st_dev, info.st_ino), []
 

@@ -859,6 +859,7 @@
   "v4.suggest.tooLong": "يُرجى ألا يتجاوز النص {count} حرفًا.",
   "v4.suggest.pick": "اختر للتعمّق: {text}",
   "v4.suggest.none": "لا اقتراحات لهذا المسار. يمكنك إضافة وجهة نظرك.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "{count} أخرى في اللوحة",
   "v4.suggest.editLabel": "صياغتك",
   "v4.suggest.editDone": "تم",

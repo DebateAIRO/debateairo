@@ -811,6 +811,7 @@
   "v4.suggest.tooLong": "נא לכתוב פחות מ־{count} תווים.",
   "v4.suggest.pick": "בחירה להעמקה: {text}",
   "v4.suggest.none": "אין הצעות למסלול הזה. אפשר להוסיף את הדעה שלכם.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "עוד {count} בחלונית",
   "v4.suggest.editLabel": "הניסוח שלכם",
   "v4.suggest.editDone": "סיום",

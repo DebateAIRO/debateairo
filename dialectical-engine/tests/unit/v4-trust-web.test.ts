@@ -187,4 +187,12 @@ describe("each path's web part and the debate's note (W2-6)", () => {
     expect(pathWebOf(mixed, "a")?.search.status).toBe("FAILED");
     expect(webNoteOf(off)).toBe("SWITCHED_OFF");
   });
+
+  it("a path whose found pages no reader could read says it went without the web and still lists them, to be added and read", () => {
+    const other = { page_ref: "p1", title: "Ferry riders", site: "news.example.org", link: "https://news.example.org/ferry", read_depth: "WHOLE",
+      explanation: null } as unknown as WebPath["other_pages"][number];
+    const unread = answerWith([], { web: { paths: [webPath("a", { status: "FAILED" }, { other_pages: [other] })] } });
+    expect(pathWebOf(unread, "a")).toEqual({ search: { status: "FAILED" }, otherPages: [other] });
+    expect(webNoteOf(unread)).toBe("FAILED");
+  });
 });

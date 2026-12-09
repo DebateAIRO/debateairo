@@ -12853,9 +12853,10 @@ describe("role rotation (spec 2026-10-11 Part 6): a pinned debate's roles come f
   });
 
   /**
-   * Task 11 (orchestrator ruling 2026-10-11, "always an answer"): a pinned answer member not claim-eligible hands its
-   * role to the SEALED register ref (today's unpinned role, today's probe and J24), when the debate's estimate covers
-   * that ref's model. The disclosure keeps the pin as planned and names the reason ROLE_UNAVAILABLE for that role.
+   * "Always an answer": a pinned answer member not claim-eligible hands its role to the SEALED register ref when that is
+   * a claim-eligible panel ref the debate's estimate covers, else to another claim-eligible panel member by the answer
+   * backups' rules; only with nobody left does the claim refuse (J24). The disclosure keeps the pin as planned and names
+   * the reason ROLE_UNAVAILABLE for that role.
    */
   it("a pinned writer absent at claim: the sealed writer serves, disclosed as a fallback for ROLE_UNAVAILABLE", async () => {
     const covered = coverage(true);
@@ -12911,9 +12912,11 @@ describe("role rotation (spec 2026-10-11 Part 6): a pinned debate's roles come f
     expect(row).not.toHaveProperty("writerFallbackReason");
   });
 
-  it("a sealed checker off the panel never stands in, even with its model on the panel: no off-panel probe, today's J24", async () => {
-    // Task 12: the sealed checker is the twin route, whose MODEL is the primary's (on the frozen panel) but whose REF is
-    // not on the panel. A stand-in must be a panel ref, so the estimate never meets a health check it did not count.
+  it("a sealed checker off the panel never stands in, even with its model on the panel: no off-panel probe; a panel member of another company checks", async () => {
+    // The sealed checker is the twin route, whose MODEL is the primary's (on the frozen panel) but whose REF is not on the
+    // panel. A stand-in must be a panel ref, so the estimate never meets a health check it did not count. The debate is not
+    // refused for it: the pinned checker's role goes to the first claim-eligible panel member of neither the absent
+    // checker's company nor the writer's, the primary, and that is disclosed as a fallback for ROLE_UNAVAILABLE.
     const probed: string[] = [];
     const covered = coverage(true);
     const scenario = await executeSeatScenario({
@@ -12929,46 +12932,50 @@ describe("role rotation (spec 2026-10-11 Part 6): a pinned debate's roles come f
         }
       }
     });
-    expect(scenario.error).toMatchObject({ code: "SYNTHESIS_ROLE_PROVIDER_ABSENT_AT_CLAIM" });
+    expect(scenario.error).toBeNull();
     expect(probed).toEqual([]);
-    expect(covered.asked).toEqual([]);
-    expect(scenario.calls).toEqual([]);
-    expect(await workItemOf(scenario.runId))
-      .toEqual([{ state: "FAILED", terminal_reason: "SYNTHESIS_ROLE_PROVIDER_ABSENT_AT_CLAIM:EVALUATOR" }]);
-    expect(await j24Events(scenario.runId)).toEqual([{
-      state: "SYNTHESIS_ROLE_PROVIDER_ABSENT",
-      call_site_key: `EVALUATOR:${SEAT_ROUTES.third.providerRef}`,
-      role_ref: SEAT_ROUTES.third.providerRef,
-      role: "EVALUATOR",
-      absent_failure_code: "CLAIM_PROVIDER_ABSENT"
-    }]);
+    expect(covered.asked).toEqual([{ roleRef: SEAT_ROUTES.primary.providerRef, panel: PANEL_REFS }]);
+    const answerId = answerIdOf(scenario);
+    expect(await servedRoundMakers(answerId)).toEqual([expect.objectContaining({
+      writer: SEAT_ROUTES.secondary.providerRef, checker: SEAT_ROUTES.primary.providerRef
+    })]);
+    expect(await disclosureRowOf(answerId)).toMatchObject({
+      checkerPlannedRef: SEAT_ROUTES.third.providerRef, checkerServedRef: SEAT_ROUTES.primary.providerRef,
+      checkerFallback: true, checkerFallbackReason: "ROLE_UNAVAILABLE", fallbackReason: null, checkerSameAsWriter: false
+    });
+    expect(await workItemOf(scenario.runId)).toEqual([{ state: "DONE", terminal_reason: null }]);
+    expect(await j24Events(scenario.runId)).toEqual([]);
   });
 
-  it("a pinned writer absent and the sealed writer absent too: today's J24 refusal, naming the sealed ref", async () => {
+  it("a pinned writer absent and the sealed writer absent too: the one member left writes and checks, told on the owner's row", async () => {
+    // Before, this debate was refused at pickup. Only the third passed its check: it is the pinned checker, so it takes the
+    // writer's role as the last resort (no company is left that is neither the failed writer's nor the checker's), and its
+    // check of its own draft is marked on the owner's row (one ref for both roles).
     const scenario = await executeSeatScenario({
-      label: "rotation-both-absent", rotation: ROTATION, panelSize: 3, ...rotationDoubles("rotation-both-absent", "primary", "third"),
+      label: "rotation-both-absent", rotation: ROTATION, panelSize: 3, ...rotationDoubles("rotation-both-absent", "third", "third"),
       settings: { claimTimeProbe: absentFor(SEAT_ROUTES.secondary.providerRef, SEALED_REF) }
     });
-    expect(scenario.error).toMatchObject({ code: "SYNTHESIS_ROLE_PROVIDER_ABSENT_AT_CLAIM" });
-    expect(scenario.calls).toEqual([]);
-    expect(await workItemOf(scenario.runId))
-      .toEqual([{ state: "FAILED", terminal_reason: "SYNTHESIS_ROLE_PROVIDER_ABSENT_AT_CLAIM:SYNTHESIZER" }]);
-    expect(await j24Events(scenario.runId)).toEqual([{
-      state: "SYNTHESIS_ROLE_PROVIDER_ABSENT",
-      call_site_key: `SYNTHESIZER:${SEALED_REF}`,
-      role_ref: SEALED_REF,
-      role: "SYNTHESIZER",
-      absent_failure_code: "CLAIM_PROVIDER_ABSENT"
-    }]);
+    expect(scenario.error).toBeNull();
+    const answerId = answerIdOf(scenario);
+    expect(await servedRoundMakers(answerId)).toEqual([expect.objectContaining({
+      writer: SEAT_ROUTES.third.providerRef, checker: SEAT_ROUTES.third.providerRef
+    })]);
+    expect(await disclosureRowOf(answerId)).toMatchObject({
+      writerPlannedRef: SEAT_ROUTES.secondary.providerRef, writerServedRef: SEAT_ROUTES.third.providerRef,
+      writerFallback: true, writerFallbackReason: "ROLE_UNAVAILABLE", checkerSameAsWriter: true
+    });
+    expect(await workItemOf(scenario.runId)).toEqual([{ state: "DONE", terminal_reason: null }]);
+    expect(await j24Events(scenario.runId)).toEqual([]);
   });
 
-  it("a pinned writer absent at claim whose sealed writer the estimate does not cover refuses with J24, terminally, with today's event", async () => {
+  it("a pinned writer absent at claim and no member the estimate covers to stand in: J24, terminally, with today's event", async () => {
     const covered = coverage(false);
     const scenario = await executeSeatScenario({
       label: "rotation-absent", rotation: ROTATION, panelSize: 3, ...rotationDoubles("rotation-absent", "secondary", "third"),
       settings: { claimTimeProbe: absentFor(SEAT_ROUTES.secondary.providerRef), answerRoleFallbackCovered: covered.answerRoleFallbackCovered }
     });
-    expect(covered.asked).toEqual([{ roleRef: SEALED_REF, panel: PANEL_REFS }]);
+    // Every claim-eligible panel member is asked about once, the sealed ref first; none is covered.
+    expect(covered.asked).toEqual([{ roleRef: SEALED_REF, panel: PANEL_REFS }, { roleRef: SEAT_ROUTES.third.providerRef, panel: PANEL_REFS }]);
     expect(scenario.error).toMatchObject({ code: "SYNTHESIS_ROLE_PROVIDER_ABSENT_AT_CLAIM" });
     expect(scenario.calls).toEqual([]);
     expect(await workItemOf(scenario.runId))

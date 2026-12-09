@@ -1109,6 +1109,11 @@ export type ReportRunCall = Readonly<{
   checkerBackups?: StoryCheckerBackups;
   /** The most backup checkers one check asks (`storyBackupCheckerOf`'s `limit`); absent, every remaining company in turn. */
   checkerBackupLimit?: number;
+  /**
+   * A writer refused because an earlier copy of the run spent its call site's allowance goes to the backup writers too
+   * (`runWithBackupWriters`' `spentEarlier`): a path debate's main answer, whose attempts are counted across copies. Absent: as before.
+   */
+  writerSpentEarlier?: true;
   material: ReportCallMaterial;
   send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
   /** The 100K guard on every packet sent; throws to refuse before sending. */
@@ -1324,6 +1329,7 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
   // Each backup writer in turn, each loop on the rounds after the first loop's (a loop that failed at its first write used none).
   return runWithBackupWriters<D>({ first, firstWrite, candidates: call.backupCandidates, makers: call.backupMakers,
     writerRef: call.writer.providerRef, checkerRef: call.checker.providerRef, step: `INVESTIGATION_REPORT_${step.writerSite}`, log: call.log,
+    ...(call.writerSpentEarlier === true ? { spentEarlier: true } : {}),
     loop: (teller, avoidRefs, loopWrite) => runStoryLoop<D>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1 },
       { writeStory: writeWith(teller, loopWrite, call.maxRounds + 1), checkStory: check, backupChecker: backupChecker(avoidRefs) }) });
 }

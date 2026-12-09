@@ -795,6 +795,7 @@
   "v4.suggest.tooLong": "कृपया इसे {count} वर्णों से कम रखें।",
   "v4.suggest.pick": "गहरी खोज के लिए चुनें: {text}",
   "v4.suggest.none": "इस राह के लिए कोई सुझाव नहीं है। आप अपनी राय जोड़ सकते हैं।",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "पैनल में {count} और",
   "v4.suggest.editLabel": "आपके शब्द",
   "v4.suggest.editDone": "हो गया",

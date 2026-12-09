@@ -795,6 +795,7 @@
   "v4.suggest.tooLong": "Lütfen {count} karakterden kısa tutun.",
   "v4.suggest.pick": "Derinlemesine incelemek için seç: {text}",
   "v4.suggest.none": "Bu yol için öneri yok. Kendi görüşünüzü ekleyebilirsiniz.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Panelde {count} tane daha",
   "v4.suggest.editLabel": "Sizin ifadeniz",
   "v4.suggest.editDone": "Tamam",

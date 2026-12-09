@@ -795,6 +795,7 @@
   "v4.suggest.tooLong": "Kérjük, {count} karakter alatt maradjon.",
   "v4.suggest.pick": "Kijelölés vizsgálatra: {text}",
   "v4.suggest.none": "Ehhez az útvonalhoz nincs javaslat. Hozzáadhatja a saját nézőpontját.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "{count} további a panelben",
   "v4.suggest.editLabel": "Az Ön megfogalmazása",
   "v4.suggest.editDone": "Kész",

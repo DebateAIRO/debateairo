@@ -795,6 +795,7 @@
   "v4.suggest.tooLong": "Palun jääge alla {count} tähemärgi.",
   "v4.suggest.pick": "Valige süvenemiseks: {text}",
   "v4.suggest.none": "Selle suuna kohta soovitusi pole. Võite lisada oma seisukoha.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Paneelis veel {count}",
   "v4.suggest.editLabel": "Teie sõnastus",
   "v4.suggest.editDone": "Valmis",

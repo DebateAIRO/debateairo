@@ -795,6 +795,7 @@
   "v4.suggest.tooLong": "Hold det venligst under {count} tegn.",
   "v4.suggest.pick": "Vælg til fordybelse: {text}",
   "v4.suggest.none": "Ingen forslag til denne argumentsti. Du kan tilføje din egen holdning.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "{count} til i panelet",
   "v4.suggest.editLabel": "Din formulering",
   "v4.suggest.editDone": "Færdig",

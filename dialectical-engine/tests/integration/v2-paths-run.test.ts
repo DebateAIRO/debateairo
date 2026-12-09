@@ -16,7 +16,8 @@ import { LivenessRepository, ServeRepository, verdictDerivationOfPaths } from "@
 // Part II (Task 54): the paths' answers so far, the main answer, the story, and the run's money.
 import { WEB_CONTRACT_LIMITS, mainAnswerTrustWordOf, trustOfPoint, type PathOutcome, type PurposeLines } from "@debateai/contract";
 import { CostEnvelopeGuard, PostgresModelSpendStore, attemptCeilingForPhase, parseCostEnvelopeBasis } from "@debateai/budget";
-import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
+import { PREVIEW_PROVIDER_REF_MODELS, type ProviderCostEnvelopeSeam } from "@debateai/providers";
+import { cheapestFirst } from "../../apps/runner/src/cheapest-first.js";
 import { REPORT_ANSWER_V6_PROMPT_CONTRACT, StoryRepository } from "@debateai/story";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
@@ -1012,15 +1013,17 @@ describe("each path's answer so far as soon as its own checks end, then the main
       before: (request) => request.kind === "REPORT_ANSWER" && request.model === HAIKU ? { content: "not a main answer" } : null });
     expect(run.result.kind).toBe("COMPLETED");
     const main = run.called.filter((call) => /^(COMPOSER|POST_COMPOSE_R9):/u.test(call.key)).map((call) => [call.key, call.actor, call.outcome]);
-    const backupRef = PANEL_REFS[0]!;
-    // Haiku twice (its own call's second send), then the first company in panel order that is neither Haiku's nor GLM's, on round 3.
+    // The backup: the cheapest member (the reviewed rows' prices, ties in panel order) of neither Haiku's company nor GLM's.
+    const backupRef = cheapestFirst(PANEL_REFS.filter((ref) => ![HAIKU, GLM].includes(PREVIEW_PROVIDER_REF_MODELS[ref]!)),
+      (ref) => PREVIEW_PROVIDER_REF_MODELS[ref])[0]!;
+    // Haiku twice (its own call's second send), then that backup, on round 3.
     expect(main).toEqual([
       ["COMPOSER:SYNTHESIZER:INITIAL:1", expect.stringMatching(/haiku/iu), "FAILED"],
       ["COMPOSER:SYNTHESIZER:INITIAL:1", expect.stringMatching(/haiku/iu), "FAILED"],
       ["COMPOSER:SYNTHESIZER:RETRY:3", backupRef, "OK"],
       ["POST_COMPOSE_R9:EVALUATOR:3", expect.stringMatching(/fixture-a|glm/iu), "OK"]]);
     expect(run.gates.requests.filter((request) => request.kind === "REPORT_ANSWER").map((request) => [request.model, request.answer]))
-      .toEqual([[HAIKU, "OK"], [HAIKU, "OK"], [DEEPSEEK, "OK"]]);
+      .toEqual([[HAIKU, "OK"], [HAIKU, "OK"], [PREVIEW_PROVIDER_REF_MODELS[backupRef], "OK"]]);
     // Served as the backup wrote it: the main answer's segments, not one line per path.
     const outcomes = await outcomesOf(run.debate.runId);
     const answer = await new ServeRepository(database.pool).readAnswerProjection(run.result.answerId, { ownerRef: own().ownerRef, legacyAskerId: null });

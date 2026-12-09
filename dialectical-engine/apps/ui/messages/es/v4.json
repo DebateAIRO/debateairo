@@ -811,6 +811,7 @@
   "v4.suggest.tooLong": "Use menos de {count} caracteres, por favor.",
   "v4.suggest.pick": "Elegir para indagar: {text}",
   "v4.suggest.none": "No hay sugerencias para este camino. Puede añadir su propio punto de vista.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "{count} más en el panel",
   "v4.suggest.editLabel": "Su redacción",
   "v4.suggest.editDone": "Listo",

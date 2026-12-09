@@ -811,6 +811,7 @@
   "v4.suggest.tooLong": "Vă rugăm să rămâneți sub limita de caractere ({count}).",
   "v4.suggest.pick": "Selectați pentru aprofundare: {text}",
   "v4.suggest.none": "Nu există sugestii pentru această cale. Puteți adăuga propria opinie.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Încă {count} în panou",
   "v4.suggest.editLabel": "Formularea dvs.",
   "v4.suggest.editDone": "Gata",

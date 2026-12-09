@@ -30,6 +30,11 @@ export type PreviewGateRemaining = Readonly<{
    * (`createPreviewRemainingRpcPort(…, { dailyPot: true })`) and the gate answered it. Absent: not asked.
    */
   dailyPotNanoUsd?: bigint;
+  /**
+   * Whether this gate keeps a debate's answer it could not hand over, for a later send of the same bytes: present only
+   * when the app asked (`createPreviewRemainingRpcPort(…, { keepsUntaken: true })`). Absent: not asked.
+   */
+  keepsUntakenAnswers?: boolean;
 }>;
 
 export interface PreviewRemainingPort {
@@ -69,10 +74,15 @@ export function previewUsdTextToNano(value: unknown): bigint | undefined {
   return BigInt(match[1]!) * 1_000_000_000n + BigInt((match[2] ?? "").padEnd(9, "0"));
 }
 
-/** Contract A §5's reply, read strictly; undefined for any other shape. */
-export function parsePreviewGateRemaining(value: unknown): PreviewGateRemaining | undefined {
+/**
+ * Contract A §5's reply, read strictly; undefined for any other shape. `asked.keepsUntaken`: the request asked whether the
+ * gate keeps answers, so the reply must say it (a boolean `keeps_untaken_answers`) beside one of the four member sets;
+ * not asked, that member is not the contract's answer.
+ */
+export function parsePreviewGateRemaining(value: unknown, asked?: Readonly<{ keepsUntaken?: true }>): PreviewGateRemaining | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
-  const row = value as Record<string, unknown>;
+  const { keeps_untaken_answers: keeps, ...row } = value as Record<string, unknown>;
+  if (asked?.keepsUntaken === true ? typeof keeps !== "boolean" : Object.hasOwn(value, "keeps_untaken_answers")) return undefined;
   const keys = Object.keys(row).sort();
   const expected = REPLY_KEY_SETS.get(keys.length);
   if (expected === undefined || keys.some((key, index) => key !== expected[index])) return undefined;
@@ -107,6 +117,7 @@ export function parsePreviewGateRemaining(value: unknown): PreviewGateRemaining 
     ...(finalWriter ? { largestFinalWriterReservationNanoUsd: largestFinalWriterReservationNanoUsd!,
       finalWriterMaxInFlight: finalWriterMaxInFlight as number } : {}),
     ...(pot ? { dailyPotNanoUsd: dailyPotNanoUsd! } : {}),
+    ...(typeof keeps === "boolean" ? { keepsUntakenAnswers: keeps } : {}),
     enabledModels: Object.freeze([...(models as string[])])
   });
 }
@@ -122,15 +133,19 @@ export function previewGateOffersFinalWriterTier(remaining: PreviewGateRemaining
 
 /**
  * Local IPC only, on the same socket and allow-list as `/complete`. Read-only. V4 start step, Task 5: with `dailyPot`
- * the request also asks for the day's pot (`"daily_pot":true`); without it the body is exactly today's.
+ * the request also asks for the day's pot (`"daily_pot":true`); with `keepsUntaken`, whether the gate keeps a debate's
+ * answer it could not hand over (`"keeps_untaken":true`, which a gate from before that refuses); without either the body
+ * is exactly today's.
  */
 export function createPreviewRemainingRpcPort(
   config: Readonly<{ budget_socket: string; scope_id: string }>,
   timeoutMs: number = PREVIEW_REMAINING_TIMEOUT_MS,
-  options?: Readonly<{ dailyPot?: true }>
+  options?: Readonly<{ dailyPot?: true; keepsUntaken?: true }>
 ): PreviewRemainingPort {
   const socketPath = config.budget_socket;
-  const data = JSON.stringify(options?.dailyPot === true ? { scope_id: config.scope_id, daily_pot: true } : { scope_id: config.scope_id });
+  const asked = options?.keepsUntaken === true ? Object.freeze({ keepsUntaken: true as const }) : undefined;
+  const data = JSON.stringify({ scope_id: config.scope_id, ...(options?.dailyPot === true ? { daily_pot: true } : {}),
+    ...(asked === undefined ? {} : { keeps_untaken: true }) });
   return Object.freeze({ remaining(signal?: AbortSignal) {
     return new Promise<PreviewGateRemaining>((resolve, reject) => {
       const request = httpRequest({ socketPath, path: "/remaining", method: "POST",
@@ -149,7 +164,7 @@ export function createPreviewRemainingRpcPort(
           if (response.statusCode !== 200) { reject(unreachable(`status ${String(response.statusCode)}`)); return; }
           let parsed: unknown;
           try { parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { reject(unreachable("reply invalid")); return; }
-          const remaining = parsePreviewGateRemaining(parsed);
+          const remaining = parsePreviewGateRemaining(parsed, asked);
           if (remaining === undefined) { reject(unreachable("reply shape invalid")); return; }
           resolve(remaining);
         });

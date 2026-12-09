@@ -214,9 +214,17 @@ export function serveWebEvidence(input: Readonly<{
     return pages;
   };
 
+  // A path whose searches found pages that no reader 1 read (none could be asked, or every one asked failed) really went on
+  // without the web: it says so as a path whose search failed does, never as one that looked things up.
+  const readByReaderOne = new Set((evidence?.readings ?? []).filter((reading) => reading.reader === 1 && reading.outcome === "READ")
+    .map((reading) => reading.pageId));
+  const foundButUnread = (pathRef: string): boolean => {
+    const found = (evidence?.pages ?? []).filter((page) => pathOfSearch.get(page.searchId) === pathRef);
+    return found.length > 0 && !found.some((page) => readByReaderOne.has(page.pageId));
+  };
   const searchStatus = (pathRef: string): WebSearchStatus => {
     const answered = searches.some((search) => search.pathRef === pathRef && (search.outcome === "FOUND" || search.outcome === "EMPTY"));
-    if (answered) return { status: "SEARCHED" };
+    if (answered) return foundButUnread(pathRef) ? { status: "FAILED" } : { status: "SEARCHED" };
     const decided = plan.find((record) => record.pathId === pathRef);
     const status = decided?.status;
     switch (status) {
@@ -239,7 +247,8 @@ export function serveWebEvidence(input: Readonly<{
     if (paths.length >= WEB_CONTRACT_LIMITS.pathsMax) break;
     const search = searchStatus(pathRef);
     const parsed = WebPathSchema.safeParse({
-      position_ref: pathRef, search, other_pages: search.status === "SEARCHED" ? otherPages(pathRef) : [], suggestions: []
+      // A path whose found pages no reader read is FAILED and keeps them listed, so one may be added to be read now.
+      position_ref: pathRef, search, other_pages: search.status === "SEARCHED" || search.status === "FAILED" ? otherPages(pathRef) : [], suggestions: []
     });
     if (parsed.success) paths.push(parsed.data);
   }

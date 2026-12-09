@@ -18,6 +18,7 @@ import {
   rebuildRecordedCallContent,
   structureCopyAccepts,
   structureReplayReaders,
+  ProviderCallFailedError,
   type PromptPacket,
   type ProviderCallRequest,
   type ProviderCallResult,
@@ -26,6 +27,7 @@ import {
 } from "@debateai/providers";
 import { TypedDomainError } from "@debateai/kernel";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
+import { CALL_CONCURRENCY_LIMITS } from "@debateai/register";
 import { seatBaseCallSiteKey } from "@debateai/serve";
 import { passageRecordedPacket } from "./passage-record.js";
 
@@ -66,6 +68,17 @@ export interface RecordedAttempt {
    * text itself or a stored reply's name); null when it cannot be read.
    */
   readonly copiedReply?: string | null;
+}
+
+/**
+ * A send of this run that got no answer this copy could read: its attempt, its prompt's fingerprint (the scorecard's, the
+ * per-call fence and marker masked) and its exact recorded messages (the fence and the marker included). The preview gate
+ * may have kept that answer (its caller had gone), for an hour, for a later send of exactly the same bytes.
+ */
+export interface LostSend {
+  readonly attemptId: string;
+  readonly fingerprint: string;
+  readonly messages: PromptPacket["messages"];
 }
 
 /** The key prefix of a structure-repair call (the copy of another call's reply whose form was broken). */
@@ -346,6 +359,15 @@ export interface ReplayBook {
    * attempts at the same call (any seat, any member) that never got an answer.
    */
   takeRedo?(request: Readonly<{ callSiteKey: string; providerRef: string }>, spoiled: TakenReplay | null): readonly string[] | null;
+  /** How many sends of this run that got no answer this copy may still send again byte for byte (each once). */
+  readonly lostSends?: number;
+  /** The newest such send whose prompt has `fingerprint`, taken now (never again), or null. */
+  takeLostSend?(fingerprint: string): LostSend | null;
+  /**
+   * A call of this copy failed after its attempt's ledger row `ledgerEntryRef` was written: when that attempt was sent and
+   * got no answer, it becomes a lost send. Never throws: a send that cannot be read is simply not sent again.
+   */
+  noteFailedSend?(ledgerEntryRef: string): Promise<void>;
 }
 
 /** A site's place on a member's site: the site itself, or the site with a seat or a route after it. */
@@ -386,9 +408,16 @@ export function createReplayBook(input: Readonly<{
   runId?: string;
   /** V4 start step, Task 57f: what earlier copies paid for, call by call (`callCreditsOf`); absent, none. */
   credits?: readonly CallCredit[];
+  /** The reader of one failed attempt as a lost send (`noteFailedSend`), or null when it is none; absent, none is kept. */
+  readLostSend?: (ledgerEntryRef: string) => Promise<LostSend | null>;
+  /** The lost sends found at claim, the oldest first (`readLostSendRows`: an earlier copy's, its runner dead); absent, none. */
+  lostSends?: readonly LostSend[];
 }>): ReplayBook {
   const pending = [...input.calls];
   const credits = [...(input.credits ?? [])];
+  /** This copy's lost sends not sent again yet (oldest first), and every attempt already taken or known. */
+  const lost: LostSend[] = [...(input.lostSends ?? [])];
+  const seenLost = new Set<string>(lost.map((send) => send.attemptId));
   /** The credit of a recorded call (its answer's ledger row is one of the credit's). */
   const creditIndexOf = (replay: TakenReplay): number => credits.findIndex((credit) => credit.ledgerEntryRefs.includes(replay.accepted.ledgerEntryRef));
   const earliestByReply = new Map<string, string>();
@@ -411,6 +440,22 @@ export function createReplayBook(input: Readonly<{
     get pending() { return pending.length; },
     get stood() { return stood; },
     get redoCredits() { return credits.length; },
+    get lostSends() { return lost.length; },
+    takeLostSend(fingerprint) {
+      const index = lost.findLastIndex((send) => send.fingerprint === fingerprint);
+      return index < 0 ? null : lost.splice(index, 1)[0]!;
+    },
+    async noteFailedSend(ledgerEntryRef) {
+      if (input.readLostSend === undefined) return;
+      try {
+        const send = await input.readLostSend(ledgerEntryRef);
+        if (send === null || seenLost.has(send.attemptId)) return;
+        seenLost.add(send.attemptId);
+        lost.push(send);
+      } catch {
+        // Not read: that send is simply not sent again.
+      }
+    },
     settleReplay(replay) {
       const index = creditIndexOf(replay);
       if (index >= 0) credits.splice(index, 1);
@@ -502,6 +547,7 @@ export function createReplayBook(input: Readonly<{
       }
       pending.splice(0, pending.length);
       credits.splice(0, credits.length);
+      lost.splice(0, lost.length);
       earliestByReply.clear();
     }
   };
@@ -561,9 +607,30 @@ export function replayingGateway(
    */
   waiveCalls?: (runId: string, attemptIds: readonly string[]) => Promise<void>
 ): ProviderGateway {
+  /**
+   * A call asked anew. When this copy sent the same prompt before and got no answer (a lost send of the same fingerprint),
+   * it is sent again with that send's exact recorded messages, its per-call fence and marker included, so the bytes the
+   * gate sees are the same and an answer the gate kept for them is handed over instead of being bought again; a gate that
+   * kept nothing makes an ordinary call. A call that fails notes its last attempt as a lost send for the next ask. A send recorded
+   * under an older release's wording has another fingerprint and is never matched; one whose call's settings changed since (another
+   * thinking level, a length retry's larger limit) builds other bytes around the same messages, so the gate holds nothing for them
+   * and the call is paid as before.
+   */
+  const askAnew = async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
+    const lost = (book.lostSends ?? 0) > 0 && request.runId !== null
+      ? book.takeLostSend?.(canonicalPromptFingerprint(passageRecordedPacket(request.runId, request.packet).messages)) ?? null
+      : null;
+    try {
+      return await inner.call(lost === null ? request
+        : Object.freeze({ ...request, packet: Object.freeze({ ...request.packet, messages: lost.messages }) }));
+    } catch (error) {
+      if (request.runId !== null && error instanceof ProviderCallFailedError) await book.noteFailedSend?.(error.lastLedgerEntryRef);
+      throw error;
+    }
+  };
   /** Task 57f: bought (answered) `request` again: the earlier call it replaces is the site's. A waiver not written never fails the call. */
   const boughtAgain = async (request: ProviderCallRequest, spoiled: TakenReplay | null): Promise<ProviderCallResult> => {
-    const bought = await inner.call(request);
+    const bought = await askAnew(request);
     const earlier = waiveCalls === undefined ? null : book.takeRedo?.(request, spoiled) ?? null;
     if (earlier !== null && earlier.length > 0 && request.runId !== null) {
       try {
@@ -577,7 +644,7 @@ export function replayingGateway(
   return Object.freeze({
     call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const redo = waiveCalls !== undefined && (book.redoCredits ?? 0) > 0;
-      if (book.pending === 0 && !redo) return inner.call(request);
+      if (book.pending === 0 && !redo) return askAnew(request);
       mayCall();
       const replay = book.pending === 0 ? null : book.take({
         callSiteKey: request.callSiteKey,
@@ -588,7 +655,7 @@ export function replayingGateway(
       });
       if (replay === null) {
         book.askedAnew?.(request.callSiteKey);
-        return redo ? boughtAgain(request, null) : inner.call(request);
+        return redo ? boughtAgain(request, null) : askAnew(request);
       }
       const { accepted, answered, repairAttempts, copy } = replay;
       const content = copy !== undefined ? copiedContentOf(replay, request, structureReplay)
@@ -603,7 +670,7 @@ export function replayingGateway(
           throw new TypedDomainError(RUN_HANDOVER_IMPOSSIBLE, "A recorded answer cannot be read and its step has answers standing");
         }
         book.askedAnew?.(request.callSiteKey);
-        return redo ? boughtAgain(request, replay) : inner.call(request);
+        return redo ? boughtAgain(request, replay) : askAnew(request);
       }
       book.settleReplay?.(replay);
       return Object.freeze({
@@ -648,8 +715,128 @@ export function copiedReplyOf(promptText: string | null): string | null {
  * every model call the run's earlier copies recorded for it, and every node they saved. Empty on a first claim. Given
  * several subjects (a step's earlier tries, path-climb.ts `trySubjectOf`), every call recorded under any of them, in ledger order.
  */
+/** A recorded prompt read back as a lost send, or null when its fingerprint or its messages are not the recorded shape. */
+export function lostSendOf(attemptId: string, prompt: Readonly<{ promptFingerprint?: unknown; promptText?: unknown }> | null): LostSend | null {
+  if (prompt === null || typeof prompt.promptFingerprint !== "string" || !/^[0-9a-f]{64}$/u.test(prompt.promptFingerprint)
+    || typeof prompt.promptText !== "string") return null;
+  let messages: unknown;
+  try {
+    messages = JSON.parse(prompt.promptText);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(messages) || messages.length === 0 || messages.some((message: unknown) => typeof message !== "object" || message === null
+    || !["system", "user", "assistant"].includes((message as { role?: unknown }).role as string)
+    || typeof (message as { content?: unknown }).content !== "string")) return null;
+  return Object.freeze({ attemptId, fingerprint: prompt.promptFingerprint,
+    messages: Object.freeze((messages as PromptPacket["messages"]).map((message) => Object.freeze({ role: message.role, content: message.content }))) });
+}
+
+const LEDGER_ENTRY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/**
+ * One attempt of `runId` as a lost send: its ledger row says it was sent and got no reply (FAILED or TIMED_OUT, no reply
+ * stored), and its prompt is on record (read inside the run's content lease). Null for any other attempt.
+ */
+export async function readLostSend(pool: Pool, runId: string, ledgerEntryRef: string): Promise<LostSend | null> {
+  if (!LEDGER_ENTRY_ID.test(ledgerEntryRef)) return null;
+  const rows = await pool.query<{ attempt_id: string; prompt_fingerprint: string | null; prompt_text: string | null;
+    prompt_ciphertext: CryptoEnvelope | null }>(
+    `SELECT entry.attempt_id::text, prompt.prompt_fingerprint, prompt.prompt_text, prompt.content_ciphertext AS prompt_ciphertext
+       FROM ledger.ledger_entry AS entry
+       JOIN ledger.call_prompt AS prompt ON prompt.attempt_id = entry.attempt_id AND prompt.run_id = entry.run_id
+      WHERE entry.ledger_entry_id = $1::uuid AND entry.run_id = $2 AND entry.action_kind = 'MODEL_CALL'
+        AND entry.raw_artifact_ref IS NULL AND entry.outcome IN ('FAILED', 'TIMED_OUT')`, [ledgerEntryRef, runId]);
+  const row = rows.rows[0];
+  if (row === undefined) return null;
+  const leased = await prepareLeasedContentEncryptionForRun(pool, runId);
+  try {
+    const prompt = decryptLeasedContentForRun<Readonly<{ promptFingerprint?: unknown; promptText?: unknown }>>(
+      leased, "ledger.call_prompt", row.attempt_id, row.prompt_ciphertext,
+      { promptFingerprint: row.prompt_fingerprint, promptText: row.prompt_text });
+    await leased.assertLive();
+    return lostSendOf(row.attempt_id, prompt);
+  } finally {
+    await leased.close();
+  }
+}
+
+/**
+ * The bounds of the claim's read of its own sends that got no answer.
+ * - windowMinutes: how far back it looks. A spending gate keeps such an answer for an hour from the moment it could not hand it
+ *   over, which is at most its 20-minute call limit after the send was recorded.
+ * - cap: the most sends one claim loads, the newest first; past it the oldest are left out and their calls are simply paid again.
+ *   A healthy debate does not reach it: a runner that dies leaves at most its debate's calls on their way without an answer, and
+ *   the register refuses more calls at once in one debate than CALL_CONCURRENCY_LIMITS.perDebateMax, the cap; reaching it takes
+ *   more sends without an answer in 80 minutes than one runner's death can leave.
+ * - waitMs: how long the claim waits for the read; past it the claim goes on without it: a kept answer is a saving, never a
+ *   condition for running.
+ */
+export const LOST_SEND_BOUNDS = Object.freeze({ windowMinutes: 80, cap: CALL_CONCURRENCY_LIMITS.perDebateMax, waitMs: 5_000 });
+
+/** One call record of a send that got no answer, as read (its prompt still sealed on an encrypted debate). */
+export type LostSendRow = Readonly<{ attempt_id: string; prompt_fingerprint: string | null; prompt_text: string | null;
+  prompt_ciphertext: CryptoEnvelope | null; recorded_at: Date }>;
+
+/**
+ * The claimed debate's own call records of the last `windowMinutes` whose send got no answer, the newest `cap` first, through
+ * 0246's index: no ledger row of that attempt holds a stored reply or an unbilled refusal (a send whose runner died has no ledger
+ * row at all). Read inside the run's content lease, as the book's other reads. A read that fails, or takes longer than `waitMs`,
+ * is none: the claim goes on without it.
+ */
+export async function readLostSendRows(pool: Pick<Pool, "query">, runId: string,
+  bounds: Readonly<{ windowMinutes?: number; cap?: number; waitMs?: number }> = {}): Promise<readonly LostSendRow[]> {
+  const read = pool.query<LostSendRow>(
+    `SELECT prompt.attempt_id::text, prompt.prompt_fingerprint, prompt.prompt_text, prompt.content_ciphertext AS prompt_ciphertext,
+            prompt.recorded_at
+       FROM ledger.call_prompt AS prompt
+      WHERE prompt.run_id = $1 AND prompt.recorded_at > clock_timestamp() - make_interval(mins => $2::integer)
+        AND NOT EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry
+                         WHERE entry.run_id = prompt.run_id AND entry.attempt_id = prompt.attempt_id
+                           AND (entry.raw_artifact_ref IS NOT NULL OR entry.outcome = 'REFUSED'))
+      ORDER BY prompt.recorded_at DESC
+      LIMIT $3`, [runId, bounds.windowMinutes ?? LOST_SEND_BOUNDS.windowMinutes, bounds.cap ?? LOST_SEND_BOUNDS.cap])
+    .then((result) => result.rows, () => [] as LostSendRow[]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<readonly LostSendRow[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), bounds.waitMs ?? LOST_SEND_BOUNDS.waitMs);
+    timer.unref();
+  });
+  try {
+    return await Promise.race([read, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The lost sends of those rows, the oldest first: each prompt opened with the run's key (a record that cannot be opened or read is
+ * left out), and a send left out when a later send of the same prompt (the same masked fingerprint) got an answer this book reads.
+ */
+function lostSendsOf(leased: Parameters<typeof decryptLeasedContentForRun>[0], rows: readonly LostSendRow[],
+  answered: readonly Readonly<{ fingerprint: string; at: Date }>[]): readonly LostSend[] {
+  const sends: LostSend[] = [];
+  for (const row of [...rows].reverse()) {
+    let send: LostSend | null;
+    try {
+      send = lostSendOf(row.attempt_id, decryptLeasedContentForRun<Readonly<{ promptFingerprint?: unknown; promptText?: unknown }>>(
+        leased, "ledger.call_prompt", row.attempt_id, row.prompt_ciphertext,
+        { promptFingerprint: row.prompt_fingerprint, promptText: row.prompt_text }));
+    } catch {
+      send = null;
+    }
+    if (send === null) continue;
+    const fingerprint = send.fingerprint;
+    if (answered.some((later) => later.fingerprint === fingerprint && later.at.getTime() > row.recorded_at.getTime())) continue;
+    sends.push(send);
+  }
+  return sends;
+}
+
 export async function readReplayBook(pool: Pool, runId: string, workItemId: string | readonly string[]): Promise<ReplayBook> {
   const subjects = typeof workItemId === "string" ? [workItemId] : [...workItemId];
+  // A call of this copy that fails after its send leaves a lost send the next ask of the same prompt sends again.
+  const lostSendReader = (ledgerEntryRef: string) => readLostSend(pool, runId, ledgerEntryRef);
   const nodes = await pool.query<{ node_id: string; provenance_ref: string | null }>(
     `SELECT node_id::text, provenance_ref::text FROM core.node WHERE run_id=$1 ORDER BY created_at_seq`, [runId]);
   const rows = await pool.query<{
@@ -658,11 +845,11 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
     prompt_fingerprint: string | null; prompt_text: string | null; prompt_ciphertext: CryptoEnvelope | null;
     raw_text: string | null; artifact_ciphertext: CryptoEnvelope | null; provider: string | null; model_id: string | null;
     maker: string | null; model_version: string | null; thinking_tokens: number | null; reply_attempt: string | null;
-    charged: boolean;
+    charged: boolean; prompt_recorded_at: Date | null;
   }>(
     `SELECT entry.call_site_key, entry.actor_ref, entry.outcome, entry.ledger_entry_id::text,
             entry.raw_artifact_ref::text, entry.thinking_level, entry.attempt_id::text, entry.contract_hash,
-            prompt.prompt_fingerprint, prompt.prompt_text, prompt.content_ciphertext AS prompt_ciphertext,
+            prompt.prompt_fingerprint, prompt.prompt_text, prompt.content_ciphertext AS prompt_ciphertext, prompt.recorded_at AS prompt_recorded_at,
             artifact.raw_text, artifact.content_ciphertext AS artifact_ciphertext, artifact.provider, artifact.model_id,
             artifact.maker, artifact.model_version, artifact.thinking_tokens,
             artifact.metadata_json->>'attempt' AS reply_attempt,
@@ -674,7 +861,11 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
        LEFT JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = entry.raw_artifact_ref AND artifact.run_id = entry.run_id
       WHERE entry.run_id=$1 AND entry.subject_item_id = ANY($2::text[]) AND entry.action_kind='MODEL_CALL'
       ORDER BY entry.sequence`, [runId, subjects]);
-  if (rows.rows.length === 0 && nodes.rows.length === 0) return EMPTY_REPLAY_BOOK;
+  // An earlier copy's sends that got no answer (its runner died): the gate may still keep their answers for the same bytes.
+  const lostRows = await readLostSendRows(pool, runId);
+  if (rows.rows.length === 0 && nodes.rows.length === 0 && lostRows.length === 0) {
+    return createReplayBook({ calls: [], earlierNodes: [], runId, readLostSend: lostSendReader });
+  }
   const leased = await prepareLeasedContentEncryptionForRun(pool, runId);
   try {
     // R22 (0139): a reader's reply is recorded by name; its bytes come back from their own store while the debate runs. A name
@@ -696,11 +887,16 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
       const id = webReplyTextIdOf(reply.rawText);
       return id === null ? reply.rawText : storedReplies.get(id) ?? null;
     };
+    /** The prompts this book reads that got a reply, and when each was recorded: a lost send of the same prompt before one is not needed. */
+    const answered: Array<Readonly<{ fingerprint: string; at: Date }>> = [];
     const attempts = rows.rows.map((row, index): RecordedAttempt => {
       const prompt = row.attempt_id === null || (row.prompt_text === null && row.prompt_ciphertext === null) ? null
         : decryptLeasedContentForRun<Readonly<{ promptFingerprint?: unknown; promptText?: unknown }>>(
           leased, "ledger.call_prompt", row.attempt_id, row.prompt_ciphertext,
           { promptFingerprint: row.prompt_fingerprint, promptText: row.prompt_text });
+      if (row.raw_artifact_ref !== null && row.prompt_recorded_at !== null && typeof prompt?.promptFingerprint === "string") {
+        answered.push(Object.freeze({ fingerprint: prompt.promptFingerprint, at: row.prompt_recorded_at }));
+      }
       const replyText = replyOf(opened[index] ?? null);
       const copy = row.call_site_key.startsWith(STRUCTURE_REPAIR_KEY_PREFIX)
         ? { copiedReply: copiedReplyOf(typeof prompt?.promptText === "string" ? prompt.promptText : null) } : {};
@@ -723,9 +919,12 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
         ...copy
       });
     });
+    const lostSends = lostSendsOf(leased, lostRows, answered);
     await leased.assertLive();
     return createReplayBook({
       runId,
+      readLostSend: lostSendReader,
+      lostSends,
       calls: recordedCalls(attempts),
       credits: callCreditsOf(attempts),
       earlierNodes: nodes.rows.map((row) => Object.freeze({ nodeId: row.node_id, provenanceRef: row.provenance_ref }))

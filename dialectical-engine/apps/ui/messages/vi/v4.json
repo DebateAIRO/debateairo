@@ -784,6 +784,7 @@
   "v4.suggest.tooLong": "Vui lòng giữ dưới {count} ký tự.",
   "v4.suggest.pick": "Chọn để đào sâu: {text}",
   "v4.suggest.none": "Không có gợi ý nào cho nhánh này. Bạn có thể thêm quan điểm riêng của mình.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Còn {count} mục khác trong bảng bên",
   "v4.suggest.editLabel": "Cách diễn đạt của bạn",
   "v4.suggest.editDone": "Xong",

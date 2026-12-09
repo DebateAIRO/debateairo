@@ -795,6 +795,7 @@
   "v4.suggest.tooLong": "Använd färre än {count} tecken.",
   "v4.suggest.pick": "Välj för fördjupning: {text}",
   "v4.suggest.none": "Inga förslag för det här spåret. Du kan lägga till din egen synpunkt.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "{count} till i panelen",
   "v4.suggest.editLabel": "Din formulering",
   "v4.suggest.editDone": "Klar",

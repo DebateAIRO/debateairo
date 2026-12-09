@@ -806,6 +806,7 @@
   "v4.suggest.tooLong": "Use menos de {count} caracteres, por favor.",
   "v4.suggest.pick": "Escolher para aprofundar: {text}",
   "v4.suggest.none": "Não há sugestões para este percurso. Pode acrescentar a sua própria opinião.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Mais {count} no painel",
   "v4.suggest.editLabel": "A sua formulação",
   "v4.suggest.editDone": "Concluído",

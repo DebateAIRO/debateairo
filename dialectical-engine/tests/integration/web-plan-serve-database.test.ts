@@ -103,6 +103,11 @@ async function searchedPath(runId: string): Promise<void> {
         about: cipher.seal(WEB_EVIDENCE_CARRIERS.page, pageId, { url: `https://news.example.org/ferry-${String(rank + 1)}`,
           site: "news.example.org", title: `Ferry riders ${String(rank + 1)}`, date: "2026-09-30" }) })).toBe("RECORDED");
     }
+    // Reader 1 read the top page, as it does before any pick (a path whose found pages no reader 1 read went on without the web).
+    const readingId = webStepRowId(runId, "reading", pages[0]!, "1");
+    expect(await store.recordReading({ runId, readingId, pageId: pages[0]!, reader: 1, maker: "anthropic", outcome: "READ", grade: 2,
+      settingsVersion: null, line: cipher.seal(WEB_EVIDENCE_CARRIERS.reading, readingId, { line: "It counts ferry riders.", language: "en" }) }))
+      .toBe("RECORDED");
     expect(await store.recordPicks(runId, "a1", [pages[0]!])).toBe("RECORDED");
   } finally {
     await ports.close();

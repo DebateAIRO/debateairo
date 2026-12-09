@@ -806,6 +806,7 @@
   "v4.suggest.tooLong": "Lūdzu, nepārsniedziet {count} rakstzīmes.",
   "v4.suggest.pick": "Atzīmēt, lai iedziļinātos: {text}",
   "v4.suggest.none": "Šim ceļam ieteikumu nav. Varat pievienot savu viedokli.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Vēl {count} panelī",
   "v4.suggest.editLabel": "Jūsu formulējums",
   "v4.suggest.editDone": "Gatavs",

@@ -811,6 +811,7 @@
   "v4.suggest.tooLong": "Molimo, neka bude kraće od {count} znakova.",
   "v4.suggest.pick": "Odaberite za produbljivanje: {text}",
   "v4.suggest.none": "Nema prijedloga za ovaj pravac. Možete dodati svoje mišljenje.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Još {count} na ploči",
   "v4.suggest.editLabel": "Vaša formulacija",
   "v4.suggest.editDone": "Gotovo",
