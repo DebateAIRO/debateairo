@@ -154,10 +154,11 @@ describe("the short follow-up on the preview's DeepInfra wire", () => {
     expect(result.repairForm).toBe("FULL");
     expect(result.repairAttempts).toBe(2);
     expect(JSON.parse(result.content)).toMatchObject({ value_laden: true });
-    // The full re-ask is today's repair packet for the FIRST reply: the original messages + one code-and-path block.
+    // The full re-ask describes the FIRST reply: the original messages, that reply as the AI's own turn, one code-and-path block.
     const [first, third] = [bodyOf(executions[0]!), bodyOf(executions[2]!)];
     expect(third.messages.slice(0, 2)).toEqual(first.messages);
-    expect(third.messages.map((message) => message.role)).toEqual(["system", "user", "user"]);
+    expect(third.messages.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(third.messages[2]!.content).toBe(POSITION_SLIP);
     expect(readPromptFrame({ messages: third.messages as never }).fields.slice(-2)).toEqual([
       { name: "machine_rejection_code", content: "SCHEMA_FAILED" },
       { name: "machine_rejection_path", content: "value_laden" }
@@ -189,7 +190,9 @@ describe("the short follow-up on the preview's DeepInfra wire", () => {
     const { gateway, executions } = deepInfraHarness([{ content: "I think the answer is yes." }, { content: "still prose" }, { content: fixedPosition(true) }]);
     await expect(gateway.call(positionRequest())).rejects.toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 2 });
     expect(executions).toHaveLength(2);
-    expect(bodyOf(executions[1]!).messages.map((message) => message.role)).toEqual(["system", "user", "user"]);
+    // The full re-ask shows the AI its own reply, as its own turn, before the block.
+    expect(bodyOf(executions[1]!).messages.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(bodyOf(executions[1]!).messages[2]!.content).toBe("I think the answer is yes.");
   });
 
   it("within the sealed bound: with two POSTs left for this maker, the patch is the last one", async () => {

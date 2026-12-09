@@ -139,6 +139,101 @@ describe("a path debate whose checker cannot be reached", () => {
   }, 1_800_000);
 });
 
+/*
+ * A path's answer so far whose writer stays refused, across copies of the run: Haiku's every write of it is refused, so a backup writer
+ * of a third company writes it. Each AI's attempts at the writer's call site are counted across copies by the runner's own counter (the
+ * ledger's rows), so a copy lost partway leaves the next copy what is left of Haiku's allowance, and a copy that finds it spent goes to
+ * the backup as the lost copy's refusals did. A backup's answer an earlier copy got comes back from the record, and Haiku's refused
+ * write is not bought again.
+ */
+describe("a path's answer so far whose writer stays refused, across copies of the run", () => {
+  const WRITER_SITE = "PATH_OUTCOME:WRITER:1:1";
+  const haikuWritesRefused = (request: GateRequest): GateOverride | null =>
+    request.kind === "PATH_OUTCOME_WRITER" && request.model === HAIKU ? { content: "not an answer so far" } : null;
+  /** A write the gates saw from a model of neither final seat (neither Haiku nor GLM). */
+  const neitherSeat = (write: string): boolean => ![HAIKU, GLM].some((model) => write.endsWith(` ${model}`));
+
+  /**
+   * One path debate on the five companies, one path, run in `copies` copies: copy n runs until `loseAt(request)` says so (that
+   * request is still answered, as `answer` says when it names it; the keep-alive refuses the copy's next call, as a lost claim does),
+   * its claim lapses and the next copy claims the run; the last copy runs to its end. Every write and check of the path's answer so
+   * far the gates saw, by copy and model.
+   */
+  async function runInCopies(label: string, copies: number, loseAt: (request: GateRequest) => boolean,
+    answer: (request: GateRequest, copy: number) => GateOverride | null = () => null) {
+    const shape = pathsShapeOf("plus", 1, "MENU", FIVE_MAKER_REFS.length);
+    const length = resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan: "plus", answerLength: PATHS_SETTINGS.answerLength });
+    const engine = engineSettingsOf(engineVersionPolicyStartValues(), { makers: FIVE_MAKER_REFS.length, mapOpening: false });
+    const debate = await harness.admittedRun(label, { panelRefs: FIVE_MAKER_REFS, depth: 1, shapeV2: shape, settings: PATHS_SETTINGS, length, engine,
+      owner: own() });
+    expect(await new PostgresStartPathsStore(database.pool).recordStartPaths(storedPathsOf(debate.runId, 1))).toBe("RECORDED");
+    const scripted = scriptedShapeAnswers(debate.question);
+    let copy = 1;
+    let abort = new AbortController();
+    const writes: string[] = [];
+    const checks: string[] = [];
+    const gates = await harness.startGates({}, { unbilled: [] }, (request, chat) => {
+      if (request.kind === "PATH_OUTCOME_WRITER") writes.push(`copy ${String(copy)} ${request.model}`);
+      if (request.kind === "PATH_OUTCOME_CHECKER") checks.push(`copy ${String(copy)} ${request.model}`);
+      const answered = answer(request, copy);
+      if (copy < copies && !abort.signal.aborted && loseAt(request)) abort.abort();
+      return answered ?? haikuWritesRefused(request) ?? scripted(request, chat);
+    });
+    const runner = () => harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY,
+      debateShape: { mapContractHash: mapPromptContractHash() }, engine: { engineContractHash: engineContractHash() } });
+    for (; copy < copies; copy += 1) {
+      const lost = await runner();
+      await expect(lost.runner.executeWorkItem(debate.workItemId, { executionLimitMs: 3_600_000, signal: abort.signal }))
+        .rejects.toMatchObject({ code: "RUNNER_TIME_LIMIT_REACHED" });
+      await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`,
+        [debate.workItemId]);
+      abort = new AbortController();
+    }
+    const result = await harness.completedRun(await runner(), debate, gates);
+    const outcome = (await new PostgresPathResultsRepository(database.pool).readPathOutcomes(debate.runId)).get("b1");
+    const writerCalls = (await calledOf(debate.runId)).filter((call) => call.key === WRITER_SITE);
+    return { result, writes, checks, outcome, writerCalls };
+  }
+
+  it("Haiku's allowance spent over two lost copies: the third copy is refused it by the counter, and the backup writes the path's answer", async () => {
+    let haikuWrites = 0;
+    // Copy 1 is lost at Haiku's second write (its own call's second send), copy 2 at its third, the last its allowance holds.
+    const run = await runInCopies("paths-outcome-backup-writer-spent", 3,
+      (request) => request.kind === "PATH_OUTCOME_WRITER" && request.model === HAIKU && (haikuWrites += 1) >= 2);
+    expect(run.result.kind).toBe("COMPLETED");
+    const lastCopy = run.writes.filter((write) => write.startsWith("copy 3 "));
+    // Copy 3 sends Haiku nothing: the counter refuses it its spent allowance, and that refusal hands the write to the backup.
+    expect(run.writes.filter((write) => write.endsWith(` ${HAIKU}`))).toEqual([`copy 1 ${HAIKU}`, `copy 1 ${HAIKU}`, `copy 2 ${HAIKU}`]);
+    expect(lastCopy).toHaveLength(1);
+    expect(neitherSeat(lastCopy[0]!)).toBe(true);
+    expect(run.writerCalls.filter((call) => HAIKU_REF.test(call.actor)).map((call) => call.outcome)).not.toContain("OK");
+    const answered = run.writerCalls.filter((call) => call.outcome === "OK");
+    expect(answered).toHaveLength(1);
+    expect(isThirdCompany(answered[0]!.actor)).toBe(true);
+    expect(run.outcome?.state).toMatch(/^READY/u);
+  }, 2_700_000);
+
+  it("lost after the backup answered: the next copy sends Haiku nothing, the backup's answer comes back from the record, and GLM checks it", async () => {
+    // Copy 1's check is not one GLM's form allows, its own second send neither, and the copy is lost at it before any other AI checks:
+    // the path's answer is not stored, so copy 2 writes it again.
+    const run = await runInCopies("paths-outcome-backup-writer-answered", 2, (request) => request.kind === "PATH_OUTCOME_CHECKER",
+      (request, copy) => (copy === 1 && request.kind === "PATH_OUTCOME_CHECKER" ? { content: "not a verdict" } : null));
+    expect(run.result.kind).toBe("COMPLETED");
+    // Copy 1: Haiku's two refused tries, then the backup, whose answer was recorded before the copy was lost at GLM's check.
+    expect(run.writes).toHaveLength(3);
+    expect(run.writes.slice(0, 2)).toEqual([`copy 1 ${HAIKU}`, `copy 1 ${HAIKU}`]);
+    expect(run.writes[2]).toMatch(/^copy 1 /u);
+    expect(neitherSeat(run.writes[2]!)).toBe(true);
+    // Copy 2 checked the path's answer again (it was not stored), and wrote nothing anew: one answer at the writer's site, the backup's.
+    expect(run.checks).toEqual([`copy 1 ${GLM}`, `copy 1 ${GLM}`, `copy 2 ${GLM}`]);
+    const answered = run.writerCalls.filter((call) => call.outcome === "OK");
+    expect(answered).toHaveLength(1);
+    expect(isThirdCompany(answered[0]!.actor)).toBe(true);
+    expect(run.writerCalls).toHaveLength(3);
+    expect(run.outcome?.state).toMatch(/^READY/u);
+  }, 1_800_000);
+});
+
 describe("a dig whose rewrite checker cannot be reached", () => {
   it("the parent's path is rewritten, checked by a third company at PATH_REWRITE:CHECKER:1:BACKUP on the dig's run", async () => {
     const parent = await runOnFive("paths-backup-checker-parent", { count: 3, set: (runId) => storedPathsOf(runId, 3) });

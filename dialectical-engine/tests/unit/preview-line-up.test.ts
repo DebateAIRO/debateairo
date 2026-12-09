@@ -314,14 +314,14 @@ describe("the call policy reads each run's own thinking table (addition D17)", (
     await gateway.call(supportAttack(null));
     expect(efforts()).toEqual(["high"]);
   });
-  it("slip_fix follows the same run's table", async () => {
+  it("a follow-up keeps the call's level from the same run's table (slip_fix is the copy call's only)", async () => {
     const fixed = "{\"value_laden\": false}";
     const one = harness(undefined, byRun, [POSITION_SLIP, fixed]);
     expect((await one.gateway.call(panel("r1"))).repairForm).toBe("PATCH");
-    expect(one.efforts()).toEqual(["high", "low"]);
+    expect(one.efforts()).toEqual(["high", "high"]);
     const two = harness(undefined, byRun, [POSITION_SLIP, fixed]);
     expect((await two.gateway.call(panel("r2"))).repairForm).toBe("PATCH");
-    expect(two.efforts()).toEqual(["low", "none"]);
+    expect(two.efforts()).toEqual(["low", "low"]);
   });
   it("without the option the config's own table is used (preview-thinking-policy.test.ts's expectation)", async () => {
     const { gateway, efforts } = harness({ [DEEPSEEK]: { level: "low", steps: { judge_panel: "none" } } });

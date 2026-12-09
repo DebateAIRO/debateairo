@@ -317,6 +317,45 @@ export const PATH_REWRITE_V4_SEALED_CONTRACTS: readonly PromptContract[] = Objec
   PATH_REWRITE_WRITER_V4_PROMPT_CONTRACT, PATH_REWRITE_CHECKER_V4_PROMPT_CONTRACT
 ]);
 
+/* ----------------------------------------------------------------- the rules code holds a rewrite to, in the writer's form */
+
+/**
+ * The writer's forms with the rules code's checks hold every rewrite to said where the AI reads them (code's forms, not the owners'
+ * wording): each "what changed" sentence rests on at least one point, by a ref the material gives (`rests_on` has at least one
+ * entry; a sentence naming any other ref is dropped, and a rewrite left with none is refused), no text a reader meets names a ref
+ * (PATH_REWRITE_REF_IN_PROSE), and a source in another language is said in a faithful translation, never quoted in its own words
+ * (the reply-language check refuses a quoted span of six words or more that reads as another language). The instructions are the
+ * sealed ones, word for word: a dig's own rewrite asks writer v5 (v4's instruction), a climb asks the climb's writer v1 (v3's
+ * instruction). SEALED, in the engine's seal; writer v3 and v4 stay sealed, unused.
+ */
+const PATH_REWRITE_RESTS_ON_SENTENCE = "rests_on names every point it rests on, by its ref.";
+// Code's sentences.
+export const PATH_REWRITE_RESTS_ON_RULE = "rests_on names at least one point the sentence rests on, and only refs given in path or "
+  + "dig_paths: a sentence naming any other ref is left out, and a rewrite left with no sentence is refused.";
+export const PATH_REWRITE_PLAIN_TEXT_RULE = "No text names a ref (such as P1 or D2): refs stand only in rests_on and position_ref, and a "
+  + "text says in plain words what a point says. Write every text in the question's language; a source in another language is said in "
+  + "a faithful translation, never quoted in its own words.";
+const PATH_REWRITE_REVISION_SENTENCE_START = "When a later block carries revision_problems";
+function withCodeRules(form: string): string {
+  if (!form.includes(PATH_REWRITE_RESTS_ON_SENTENCE) || !form.includes(PATH_REWRITE_REVISION_SENTENCE_START)) {
+    throw new TypedDomainError("PATH_REWRITE_FORM_WORDS_MOVED", "the writer's form no longer holds the sentences the code's rules join");
+  }
+  return form.replace(PATH_REWRITE_RESTS_ON_SENTENCE, PATH_REWRITE_RESTS_ON_RULE)
+    .replace(PATH_REWRITE_REVISION_SENTENCE_START, `${PATH_REWRITE_PLAIN_TEXT_RULE} ${PATH_REWRITE_REVISION_SENTENCE_START}`);
+}
+export const PATH_REWRITE_WRITER_V5_ANSWER_FORM = withCodeRules(PATH_REWRITE_WRITER_V4_ANSWER_FORM);
+export const PATH_REWRITE_CLIMB_WRITER_ANSWER_FORM = withCodeRules(PATH_REWRITE_WRITER_ANSWER_FORM);
+export const PATH_REWRITE_WRITER_V5_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: "path-rewrite.writer.v5", instruction: PATH_REWRITE_WRITER_V4_INSTRUCTION, answerForm: PATH_REWRITE_WRITER_V5_ANSWER_FORM
+});
+export const PATH_REWRITE_CLIMB_WRITER_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: "path-rewrite.climb-writer.v1", instruction: PATH_REWRITE_WRITER_V3_INSTRUCTION, answerForm: PATH_REWRITE_CLIMB_WRITER_ANSWER_FORM
+});
+/** The two writers that say the code's rules, in the order engineSealedContracts() appends them. */
+export const PATH_REWRITE_V5_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
+  PATH_REWRITE_WRITER_V5_PROMPT_CONTRACT, PATH_REWRITE_CLIMB_WRITER_PROMPT_CONTRACT
+]);
+
 /** Which pair a rewrite asks: v4 for a dig's own rewrite, v3 for a climb's rewrite of a path above. */
 export type PathRewriteVersion = "v3" | "v4";
 
@@ -485,8 +524,10 @@ export const PATH_REWRITE_REPLY_ISSUES = Object.freeze({
   newPathSetAside: "PATH_REWRITE_NEW_PATH_SET_ASIDE"
 } as const);
 
+/** Every content code a rewrite can be refused under, from code's checks (each with its own follow-up sentence). */
+export type PathRewriteReplyCode = typeof PATH_REWRITE_REPLY_ISSUES[keyof typeof PATH_REWRITE_REPLY_ISSUES];
 type Issue = Readonly<{ code: "custom"; path: readonly (string | number)[]; message: string }>;
-const issueAt = (message: string, path: readonly (string | number)[]): Issue => Object.freeze({ code: "custom", path, message });
+const issueAt = (message: PathRewriteReplyCode, path: readonly (string | number)[]): Issue => Object.freeze({ code: "custom", path, message });
 
 /** The sentences code keeps: those whose every ref is one the material gives (salvage in code: the rest are dropped). */
 function keptSentences(reply: PathRewriteDraft, index: PathRewriteIndex): PathRewriteDraft["what_changed"] {
@@ -763,7 +804,8 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
   if ((call.material.index.version ?? "v3") !== version) {
     throw new TypedDomainError("PATH_REWRITE_VERSION_MISMATCH", "The material is built for the writer the rewrite asks");
   }
-  const writerContract = version === "v4" ? PATH_REWRITE_WRITER_V4_PROMPT_CONTRACT : PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT;
+  // The writers that say the code's rules in their form: v5 for a dig's own rewrite (v4's words), the climb's writer (v3's words).
+  const writerContract = version === "v4" ? PATH_REWRITE_WRITER_V5_PROMPT_CONTRACT : PATH_REWRITE_CLIMB_WRITER_PROMPT_CONTRACT;
   const checkerContract = version === "v4" ? PATH_REWRITE_CHECKER_V4_PROMPT_CONTRACT : PATH_REWRITE_CHECKER_V3_PROMPT_CONTRACT;
   const draftWriter = new Map<number, StoryRoleMaker>();
   const firstWrite: StoryFirstWrite = { failed: false, error: null };

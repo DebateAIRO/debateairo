@@ -98,7 +98,7 @@ const changing = (): R22Script => (contract, _request, _chat, field) => {
     view: own ? { outcome: "NOT_SETTLED", scope: "PATH", reason: "The person's view was weighed against the follow-up debate." } : null,
     dig_paths: digPaths.map((digPath) => ({ position_ref: digPath.ref, line: `A dig path line in draft number ${String(writes)}.`, fate: "HELD_UP" })),
     // A dig's own rewrite (the v4 writer) also says what it settled and left open: nothing of either here.
-    ...(contract === "path-rewrite.writer.v4" ? { settled: "", still_open: null } : {}) }) };
+    ...(contract === "path-rewrite.writer.v5" ? { settled: "", still_open: null } : {}) }) };
 };
 const spendOf = async (runId: string): Promise<number> => Number((await world.database.pool.query<{ total: string }>("SELECT coalesce(sum(charge_micros),0)::text AS total FROM ledger.model_spend WHERE run_id=$1", [runId])).rows[0]!.total);
 const listedRef = async (question: string): Promise<string | undefined> => (await world.stranger.readPublicDebates(50, 0) as unknown as { items: { public_ref: string; question: string }[] }).items.find((item) => item.question === question)?.public_ref;
@@ -334,7 +334,7 @@ describe("R22 on the real API", () => {
       return { content: JSON.stringify({ line: path.line, summary: path.summary ?? "The path stands as it did.", what_changed: [{ text: "The follow-up debate changed nothing here.", rests_on: [refs[0] ?? "P1"] }], fate: path.fate,
         view: own ? { outcome: "NOT_SETTLED", scope: "PATH", reason: "The person's view was weighed against the follow-up debate." } : null,
         dig_paths: digPaths.map((digPath) => ({ position_ref: digPath.ref, line: "A dig path line.", fate: "HELD_UP" })),
-        ...(contract === "path-rewrite.writer.v4" ? { settled: "", still_open: null } : {}) }) };
+        ...(contract === "path-rewrite.writer.v5" ? { settled: "", still_open: null } : {}) }) };
     }, panelAgrees));
     const parent = await readPage(ana, digRun);
     const path = parent.map.paths[0]!;

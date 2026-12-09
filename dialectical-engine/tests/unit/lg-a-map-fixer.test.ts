@@ -69,7 +69,7 @@ describe("LG-A: the map repairs form and ids in code", () => {
   it("a member the fixer moved, then refused by the content check, is refused with the schema's own issues on the reply as written", () => {
     const schema = z.object({ note: z.string().optional(), part: z.object({ label: z.string() }).strict() }).strict();
     const reply = JSON.stringify({ part: { label: "Prices.", note: "Too deep." } });
-    const refuseNote = (value: z.infer<typeof schema>) => (value.note === undefined ? [] : [{ path: ["note"], code: "MAP_NOTE_REFUSED" }]);
+    const refuseNote = (value: z.infer<typeof schema>) => (value.note === undefined ? [] : [{ path: ["note"], code: "MAP_ANSWER_NO_WORDS" as const }]);
     expect(mapClassifyReply(reply, STOP, schema, refuseNote).classification).toEqual({ parseStatus: "SCHEMA_FAILED",
       parseError: JSON.stringify([{ code: "unrecognized_keys", path: ["part"], message: "SCHEMA_FAILED" }]) });
     // The same move with nothing for the check to refuse is accepted and named.

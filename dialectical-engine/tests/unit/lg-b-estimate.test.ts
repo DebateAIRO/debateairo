@@ -31,12 +31,14 @@ describe("the realistic worst case prices the final writers at what they can ask
     expect(price(row(GLM), "DEBATE")).toBe(IN * 150n + 8192n * 500n);
   });
   it("the storyteller at its row's allowance (slow 16,384, retry 32,768; fast its maximum twice), the checker at the maximum", () => {
+    // A retry's re-ask may hand the refused reply back: up to 4 bytes per token of the first attempt's limit, at 3 bytes per token.
+    const handedBack = (limit: bigint): bigint => (4n * limit + 2n) / 3n;
     expect([price(row(GLM), "STORYTELLER"), price(row(GLM), "STORYTELLER_RETRY")])
-      .toEqual([STORY * 150n + 16_384n * 500n, STORY * 150n + 32_768n * 500n]);
+      .toEqual([STORY * 150n + 16_384n * 500n, (STORY + handedBack(16_384n)) * 150n + 32_768n * 500n]);
     expect([price(row(DEEPSEEK), "STORYTELLER"), price(row(DEEPSEEK), "STORYTELLER_RETRY")])
-      .toEqual([STORY * 200n + 131_072n * 600n, STORY * 200n + 131_072n * 600n]);
+      .toEqual([STORY * 200n + 131_072n * 600n, (STORY + handedBack(131_072n)) * 200n + 131_072n * 600n]);
     expect([price(row(GLM), "STORY_CHECKER"), price(row(GLM), "STORY_CHECKER_RETRY")])
-      .toEqual([CHECK * 150n + 131_072n * 500n, CHECK * 150n + 131_072n * 500n]);
+      .toEqual([CHECK * 150n + 131_072n * 500n, (CHECK + handedBack(131_072n)) * 150n + 131_072n * 500n]);
   });
   it("a register without a story prices no story output", () => {
     const none = realisticWorstCasePricer({ debate: 8192, storyteller: 0, storytellerRetry: 0, storyChecker: 0 }, "high");

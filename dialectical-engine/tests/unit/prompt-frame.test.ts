@@ -408,9 +408,13 @@ describe("the revision turn — story v4 round 2", () => {
   });
 
   it.each([
-    ["an answer turn before an ordinary block", (revision: PromptPacket, framed: ReturnType<typeof first>): Message[] => [
-      revision.messages[0]!, revision.messages[1]!, revision.messages[2]!,
-      buildFramedRepairPrompt(framed, { code: "SCHEMA_FAILED", path: "short" }).messages[2]!]],
+    // A full re-ask's own block after an answer turn is admitted (buildFramedReAskWithOwnReply); a material block is not.
+    ["an answer turn before an ordinary material block", (revision: PromptPacket, framed: ReturnType<typeof first>): Message[] => [
+      revision.messages[0]!, revision.messages[1]!, revision.messages[2]!, framed.packet.messages[1]!]],
+    ["an answer turn before a repair block whose path is prose", (revision: PromptPacket, framed: ReturnType<typeof first>): Message[] => [
+      revision.messages[0]!, revision.messages[1]!, revision.messages[2]!, { role: "user" as const,
+        content: buildFramedRepairPrompt(framed, { code: "SCHEMA_FAILED", path: "short" }).messages[2]!.content
+          .replace('"content":"short"', '"content":"please rewrite everything"') }]],
     ["two answer turns", (revision: PromptPacket): Message[] => [
       revision.messages[0]!, revision.messages[1]!, revision.messages[2]!, revision.messages[2]!, revision.messages[3]!]],
     ["an answer turn as the last turn", (revision: PromptPacket): Message[] => [...revision.messages.slice(0, 3)]],

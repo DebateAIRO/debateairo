@@ -24,7 +24,7 @@ import {
   withQuestionStrayScript,
   type ReplyLanguageExpectation
 } from "@debateai/kernel";
-import { decodeModelJson, schemaFailureLocator } from "@debateai/providers";
+import { CONTENT_FOLLOW_UP_SENTENCES, decodeModelJson, schemaFailureLocator } from "@debateai/providers";
 import { STORY_BODY_PROSE, STORY_CHECKER_PROSE } from "@debateai/story";
 import { COMPOSED_PROSE, EVALUATOR_PROSE } from "../../apps/runner/src/index.js";
 
@@ -381,7 +381,7 @@ describe("a few Chinese characters inside a sentence in the question's language 
 });
 
 describe("the re-ask's code", () => {
-  it("a reply refused only for its language is re-asked under the language code; any other refusal keeps SCHEMA_FAILED", () => {
+  it("a reply refused for its language is re-asked under the language code; a mixed refusal names its first rule, and the reason every rule", () => {
     const language = JSON.stringify([{ code: TEXT_NOT_IN_QUESTION_LANGUAGE, path: ["reasons", 0], message: TEXT_NOT_IN_QUESTION_LANGUAGE }]);
     expect(schemaFailureLocator({ parseStatus: "SCHEMA_FAILED", parseError: language }))
       .toEqual({ code: TEXT_NOT_IN_QUESTION_LANGUAGE, path: "reasons.0" });
@@ -389,6 +389,9 @@ describe("the re-ask's code", () => {
       { code: TEXT_NOT_IN_QUESTION_LANGUAGE, path: ["reasons", 0], message: TEXT_NOT_IN_QUESTION_LANGUAGE },
       { code: "custom", path: ["objection"], message: "STORY_CHECKER_OBJECTION_REQUIRED" }
     ]);
-    expect(schemaFailureLocator({ parseStatus: "SCHEMA_FAILED", parseError: mixed })).toEqual({ code: "SCHEMA_FAILED", path: "reasons.0" });
+    // The block's code and place describe the first failure (follow-up-names-the-rule.test.ts); a routed call's reason names both rules.
+    expect(schemaFailureLocator({ parseStatus: "SCHEMA_FAILED", parseError: mixed })).toEqual({ code: TEXT_NOT_IN_QUESTION_LANGUAGE, path: "reasons.0" });
+    expect(schemaFailureLocator({ parseStatus: "SCHEMA_FAILED", parseError: mixed, failureClass: "CONTENT" }).reason).toBe(
+      `${CONTENT_FOLLOW_UP_SENTENCES.TEXT_NOT_IN_QUESTION_LANGUAGE}\n${CONTENT_FOLLOW_UP_SENTENCES.STORY_CHECKER_OBJECTION_REQUIRED}`);
   });
 });

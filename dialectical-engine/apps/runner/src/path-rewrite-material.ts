@@ -2,7 +2,7 @@ import { publicAddedPathPlaceOf, type StoryFate } from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
 import { buildFramedPrompt, type FramedMaterialField, type PromptPacket } from "@debateai/providers";
 import {
-  PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, PATH_REWRITE_WRITER_V4_PROMPT_CONTRACT, ordinaryRefWordsOf, withoutStoryNodeIds, type PathRewriteCallMaterial,
+  PATH_REWRITE_CLIMB_WRITER_PROMPT_CONTRACT, PATH_REWRITE_WRITER_V5_PROMPT_CONTRACT, ordinaryRefWordsOf, withoutStoryNodeIds, type PathRewriteCallMaterial,
   type PathRewriteDraft, type PathRewritePickMark, type PathRewriteVersion, type StoryNodeEnrichment, type StoryWriteInput
 } from "@debateai/story";
 
@@ -288,9 +288,9 @@ function closing(input: PathRewriteMaterialInput, fields: readonly FramedMateria
   return Object.freeze(withQuestionLanguageField(withReaderField(fields, input.question.readingLevel), input.question.language));
 }
 
-/** The writer a material is measured for and sent to: v4 for a dig's own rewrite, v3 for a climb's. */
+/** The writer a material is measured for and sent to: v5 for a dig's own rewrite, the climb's writer for a climb's. */
 export function pathRewriteWriterContractOf(version: PathRewriteVersion | undefined) {
-  return version === "v4" ? PATH_REWRITE_WRITER_V4_PROMPT_CONTRACT : PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT;
+  return version === "v4" ? PATH_REWRITE_WRITER_V5_PROMPT_CONTRACT : PATH_REWRITE_CLIMB_WRITER_PROMPT_CONTRACT;
 }
 
 /**

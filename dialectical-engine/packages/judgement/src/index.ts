@@ -28,9 +28,12 @@ import {
 import {
   ProviderCallFailedError,
   ProviderContentUnacceptedError,
+  CONTENT_FOLLOW_UP_REASON_MAX_SENTENCES,
   CONTENT_FOLLOW_UP_SENTENCES,
   buildFramedPrompt,
+  buildFramedReAskWithOwnReply,
   buildFramedRepairPrompt,
+  fullReAskOwnReplyMaxBytes,
   lengthRetryTokenCeiling,
   providerTargetPrice,
   rememberingAcceptedReply,
@@ -823,13 +826,24 @@ export function rootPositionRequestBytesBound(input: RootPositionBoundInput): nu
  * (`appendFramedRejection` refuses longer ones), made of characters that do not grow on the way, so no real repair of
  * the same root frames longer. Measured as `rootPositionRequestBytesBound` measures the first packet.
  *
- * LG-A (spec 2026-10-15, L33; Task 13): with the structure-repair route wired (the preview provider config), a routed
- * call's full re-ask also carries `machine_rejection_reason`, one of CONTENT_FOLLOW_UP_SENTENCES, so the bound carries
- * the longest of them too. Today's unrouted re-ask never carries one: there the bound is a few hundred bytes above it,
- * never below (the room never under-counts).
+ * With the structure-repair route wired (the preview provider config), a routed call's full re-ask also carries
+ * `machine_rejection_reason`, up to eight of CONTENT_FOLLOW_UP_SENTENCES, so the bound carries the longest eight of them
+ * too. An unrouted re-ask carries none: there the bound is a few hundred bytes above it.
+ *
+ * The gateway's full re-ask shows the AI its own refused reply as its own earlier turn, before the block, when that reply is
+ * no longer than `fullReAskOwnReplyMaxBytes` of the output limit of the attempt that gave it (`buildFramedReAskWithOwnReply`),
+ * so the bound carries a reply of exactly that length at `completionTokenCeiling`: the re-ask sent as the call's second
+ * attempt, after its first reply at that limit, which is the one retry root 0's room pays for (apps/runner map-stage.ts
+ * `rootZeroRoomAttempts`). A re-ask sent after a length retry may hand back up to that many bytes of the raised limit, so it can
+ * be larger than this bound; it is a third attempt, and the room counts no third attempt of any kind. The short follow-up
+ * carries the same reply and a block of the same size, so the bound covers it too while the reply is within that length.
  */
 export function rootPositionRepairRequestBytesBound(input: RootPositionBoundInput): number {
-  return rootPositionBodyBytesBound(input, (framed) => buildFramedRepairPrompt(framed, LONGEST_REPAIR_LOCATOR));
+  const ownReply = "a".repeat(Math.max(1, fullReAskOwnReplyMaxBytes(input.completionTokenCeiling) - 2));
+  return rootPositionBodyBytesBound(input, (framed) => {
+    const reAsk = buildFramedRepairPrompt(framed, LONGEST_REPAIR_LOCATOR);
+    return buildFramedReAskWithOwnReply(framed.packet, reAsk, ownReply) ?? reAsk;
+  });
 }
 
 type RootPositionBoundInput = Readonly<{
@@ -855,11 +869,12 @@ type RootPositionBoundInput = Readonly<{
 
 /**
  * The longest typed code (`[A-Z][A-Z0-9_]{0,63}`) and machine path (200 characters) a repair packet may carry, and
- * (LG-A) the longest plain-word reason, by its bytes once escaped twice (the block, then the body).
+ * the longest plain-word reason: the most sentences a reason holds, the longest by their bytes once escaped twice
+ * (the block, then the body), one per line.
  */
 const LONGEST_REPAIR_LOCATOR = Object.freeze({ code: "A".repeat(64), path: "a".repeat(200),
-  reason: Object.values(CONTENT_FOLLOW_UP_SENTENCES).reduce((longest, sentence) =>
-    (escapedBytes(sentence) > escapedBytes(longest) ? sentence : longest)) });
+  reason: [...new Set(Object.values(CONTENT_FOLLOW_UP_SENTENCES))].sort((left, right) => escapedBytes(right) - escapedBytes(left))
+    .slice(0, CONTENT_FOLLOW_UP_REASON_MAX_SENTENCES).join("\n") });
 function escapedBytes(text: string): number {
   return Buffer.byteLength(JSON.stringify(JSON.stringify(text)), "utf8");
 }

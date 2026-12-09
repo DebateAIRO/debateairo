@@ -167,7 +167,19 @@ export type MapGapReplyV2 = z.infer<typeof mapGapReplySchemaV2>;
 export type MapChooseReplyV2 = z.infer<typeof mapChooseReplySchemaV2>;
 export type MapCheckReply = z.infer<typeof mapCheckReplySchema>;
 
-export type MapReplyIssue = Readonly<{ path: readonly (string | number)[]; code: string }>;
+/**
+ * Every content code the map's checks and the step before Start's write into a refusal. Each has its own plain sentence for the
+ * follow-up to the same AI (packages/providers content-follow-up.ts), pinned by tests/unit/follow-up-names-the-rule.test.ts.
+ */
+export const MAP_REPLY_CODES = Object.freeze([
+  "MAP_WRONG_LANGUAGE", "MAP_ANSWER_NAMES_FIELD", "MAP_ANSWER_NO_WORDS", "MAP_UNKNOWN_ITEM_ID", "MAP_UNKNOWN_KEY_POINT_ID", "MAP_UNKNOWN_RIVAL",
+  "MAP_ANGLE_ID_REUSED", "MAP_ANGLE_KINDS_WRONG", "MAP_GROUP_ID_REUSED", "MAP_ITEM_ID_REUSED", "MAP_MERGE_EMPTY", "MAP_ANSWER_ID_REUSED",
+  "MAP_KEY_POINT_REPEATED", "MAP_ANSWER_DUPLICATE", "MAP_ID_FORM", "MAP_CHECK_UNKNOWN_ID", "MAP_CHECK_ID_REPEATED", "MAP_CHECK_ID_MISSING",
+  "MAP_CHECK_REASON_MISSING", "START_LIST_EMPTY", "START_MERGE_EMPTY", "START_COMBINE_TEXT_UNUSABLE", "START_COMBINE_RESTATES_MAIN_QUESTION",
+  "START_FIT_UNKNOWN_KEY"
+] as const);
+export type MapReplyCode = typeof MAP_REPLY_CODES[number];
+export type MapReplyIssue = Readonly<{ path: readonly (string | number)[]; code: MapReplyCode }>;
 export type MapReplyCheck<T> = (value: T) => readonly MapReplyIssue[];
 
 /** Engine 2 (P2.3, INTERFACE §10.5): `exactLimits` keeps zod's limit members, so the follow-up states the exact limit. */
@@ -187,7 +199,8 @@ function mapSchemaIssues(issues: readonly z.core.$ZodIssue[], options: MapClassi
     if (options.exactLimits !== true) return { code: issue.code, path, message: "SCHEMA_FAILED" };
     const last = path.at(-1);
     if (issue.code === "invalid_format" && (issue as { format?: unknown }).format === "regex") {
-      return { code: "custom", path, message: last === "check_id" ? "MAP_CHECK_UNKNOWN_ID" : "MAP_ID_FORM" };
+      const message: MapReplyCode = last === "check_id" ? "MAP_CHECK_UNKNOWN_ID" : "MAP_ID_FORM";
+      return { code: "custom", path, message };
     }
     const limits = Object.fromEntries(LIMIT_MEMBERS.flatMap((member) => (member in issue ? [[member, (issue as unknown as Record<string, unknown>)[member]]] : [])));
     return { code: issue.code, path, message: "SCHEMA_FAILED", ...limits };

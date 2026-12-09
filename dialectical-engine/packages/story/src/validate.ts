@@ -149,13 +149,13 @@ const StoryCheckerCriteriaSchema = z.object({
 function checkerRules(verdict: Readonly<{ satisfied: boolean; objection: string | null; criteria: Readonly<Record<string, boolean>> }>,
   context: z.RefinementCtx): void {
   if (verdict.satisfied && Object.values(verdict.criteria).some((met) => !met)) {
-    context.addIssue({ code: "custom", path: ["satisfied"], message: "STORY_CHECKER_SATISFIED_WITH_UNMET_CRITERION" });
+    context.addIssue({ code: "custom", path: ["satisfied"], message: "STORY_CHECKER_SATISFIED_WITH_UNMET_CRITERION" satisfies StoryReplyCode });
   }
   if (verdict.objection !== null && STORY_TEXT_FORBIDDEN.test(verdict.objection)) {
-    context.addIssue({ code: "custom", path: ["objection"], message: "STORY_TEXT_CONTROL_CHARACTER" });
+    context.addIssue({ code: "custom", path: ["objection"], message: "STORY_TEXT_CONTROL_CHARACTER" satisfies StoryReplyCode });
   }
   if (!verdict.satisfied && verdict.objection === null) {
-    context.addIssue({ code: "custom", path: ["objection"], message: "STORY_CHECKER_OBJECTION_REQUIRED" });
+    context.addIssue({ code: "custom", path: ["objection"], message: "STORY_CHECKER_OBJECTION_REQUIRED" satisfies StoryReplyCode });
   }
 }
 
@@ -171,7 +171,7 @@ export const StoryCheckerVerdictSchema = z.object({
 /** v4's one rule more (and v5's): a misleading problem is one the checker names, so it needs satisfied false and an objection. */
 function misleadingRule(verdict: Readonly<{ satisfied: boolean; misleading: boolean; objection: string | null }>, context: z.RefinementCtx): void {
   if (verdict.misleading && (verdict.satisfied || verdict.objection === null)) {
-    context.addIssue({ code: "custom", path: ["misleading"], message: "STORY_CHECKER_MISLEADING_WITHOUT_OBJECTION" });
+    context.addIssue({ code: "custom", path: ["misleading"], message: "STORY_CHECKER_MISLEADING_WITHOUT_OBJECTION" satisfies StoryReplyCode });
   }
 }
 
@@ -228,10 +228,23 @@ export type StoryCheckerVerdict = z.infer<typeof StoryCheckerVerdictSchema> & { 
 /** The form the checker answered in: v3's, or v4's with `misleading`. */
 type StoryCheckerSchema = z.ZodType<StoryCheckerVerdict>;
 
+/**
+ * Every content code the story's checks write into a refusal (the story's texts, its paths and citations, and its checker's
+ * verdict). Each has its own plain sentence for the follow-up to the same AI (packages/providers content-follow-up.ts), pinned by
+ * tests/unit/follow-up-names-the-rule.test.ts.
+ */
+export const STORY_REPLY_CODES = Object.freeze([
+  "STORY_UNKNOWN_NODE_REF", "STORY_UNKNOWN_SHAPE", "STORY_TEXT_CONTROL_CHARACTER", "STORY_TEXT_SCORE_VALUE", "STORY_TEXT_ENGINE_TOKEN",
+  "STORY_SHORT_POINT_NUMBER", "STORY_NOT_A_POSITION", "STORY_DUPLICATE_POSITION", "STORY_PATH_NOT_AMONG_STRONGEST", "STORY_POSITION_COVERAGE",
+  "STORY_PATHS_PATH_MISSING", "STORY_PATHS_PATH_UNKNOWN", "STORY_PATHS_ORDER", "STORY_PATHS_NODE_REF_UNKNOWN",
+  "STORY_CHECKER_SATISFIED_WITH_UNMET_CRITERION", "STORY_CHECKER_OBJECTION_REQUIRED", "STORY_CHECKER_MISLEADING_WITHOUT_OBJECTION"
+] as const);
+export type StoryReplyCode = typeof STORY_REPLY_CODES[number];
+
 interface StoryIssue {
   readonly code: "custom";
   readonly path: readonly (string | number)[];
-  readonly message: string;
+  readonly message: StoryReplyCode;
 }
 
 /** Enough issues to name the first few problems; the locator reads only the first. */
@@ -286,7 +299,7 @@ export const STORY_PATHS_ISSUES = Object.freeze({
 
 export function storyPathsIssues(body: StoryBody, pathIds: readonly string[], pointRefs: ReadonlySet<string>): readonly StoryIssue[] {
   const issues: StoryIssue[] = [];
-  const issue = (path: readonly (string | number)[], message: string): void => {
+  const issue = (path: readonly (string | number)[], message: StoryReplyCode): void => {
     issues.push(Object.freeze({ code: "custom", path: Object.freeze([...path]), message }));
   };
   const known = new Set(pathIds);
@@ -316,7 +329,7 @@ export function storyPathsIssues(body: StoryBody, pathIds: readonly string[], po
 
 function storyContentIssues(body: StoryBody, index: StoryMaterialIndex): readonly StoryIssue[] {
   const issues: StoryIssue[] = [];
-  const issue = (path: readonly (string | number)[], message: string): void => {
+  const issue = (path: readonly (string | number)[], message: StoryReplyCode): void => {
     issues.push(Object.freeze({ code: "custom", path: Object.freeze([...path]), message }));
   };
   // Story v5 (Task 51): a path run's paths and citations are `storyPathsIssues`'s, below; the text checks stay these.

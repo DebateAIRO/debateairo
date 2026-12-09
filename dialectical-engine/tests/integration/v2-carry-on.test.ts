@@ -9,7 +9,9 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StartPathsSchema, type Answer, type PathId, type StartPaths } from "@debateai/contract";
 import { PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresPublicTreeRepository, RunRepository } from "@debateai/db";
+import { previewNanoUsdText } from "@debateai/providers";
 import { topDigSuggestionOf } from "../../apps/api/src/carry-on.js";
+import { previewAdmissionFigures, previewGateEstimateNanoUsd, previewGateShortfall } from "../../apps/api/src/preview-budget-estimate.js";
 import { COOKIE_SESSION_MARKER, createDebate } from "../../apps/ui/lib/api.js";
 import { TEST_OWNER_BILLING_PLANS } from "../support/hostedRegisterRows.js";
 import { FREE, PREMIUM, newDebateCatalog, panelAgrees, type V4AskSettings } from "../support/r22-pages.js";
@@ -141,6 +143,65 @@ const workStatesOf = async (runId: string): Promise<string[]> => (await q<{ stat
 /** Each dig's picks (0135), opened on the runner's pool (the reader 0135 grants it). */
 const picksOf = (digRunId: string) => new PostgresDigPicksRunnerRepository(world.runnerPool).read(digRunId);
 
+/** What each gate has left today until a case sizes it: more than any case here needs (made-up). */
+const AMPLE_TODAY = Object.freeze({ usd: "100000.000000000", calls: 1_000_000 });
+
+/**
+ * One carry-on tick whose made-up gate pots follow a dig's own estimate rather than a fixed amount, so a case keeps meaning what it
+ * says whatever a dig's estimate becomes. Each gate has plenty until the carry-on has started its first dig; before it looks at room
+ * for the second, each gate that dig needs is set to carry `fit` digs at once and not one more, from the admission check's own
+ * figures (`previewAdmissionFigures`) for the first dig's receipt with that dig still running: what one more dig needs of the gate,
+ * its calls in flight included (`previewGateEstimateNanoUsd`), plus what `fit - 1` running digs hold, plus half of one dig's hold.
+ * Every dig of the tick has the first dig's receipt (checked here), so each needs and holds the same. `between`: what runs before
+ * each later dig's room look, once the pots are set. The tick's result, the gates sized, and each dig's share as the carry-on read it.
+ */
+async function tickWithPotsFor(rootRunId: string, fit: number, between?: () => Promise<void>) {
+  const gate = (await world.previewBudgetGate())!;
+  for (const each of ["deepinfra", "anthropic"] as const) world.stubs.setRemainingToday(each, AMPLE_TODAY);
+  // Nothing else holds the gates: the first debate has settled.
+  expect(await gate.readUnfinishedRuns()).toEqual([]);
+  const sized: string[] = [];
+  const shares: number[] = [];
+  const sizePots = async (): Promise<void> => {
+    const running = await gate.readUnfinishedRuns();
+    expect(running).toHaveLength(1);
+    const first = running[0]!;
+    const { needs, held } = await previewAdmissionFigures(gate, { basis: first.basis, panel: first.panel,
+      ...(first.storyTier === undefined ? {} : { storyTier: first.storyTier }), ...(first.rotated === true ? { rotated: true } : {}) });
+    for (const need of needs) {
+      const hold = held.get(need.gate)!;
+      const pot = previewGateEstimateNanoUsd(need, await gate.remaining[need.gate]!()) + BigInt(fit - 1) * hold.nanoUsd + hold.nanoUsd / 2n;
+      world.stubs.setRemainingToday(need.gate, { usd: previewNanoUsdText(pot), calls: AMPLE_TODAY.calls });
+      // Through the check's own rule: `fit` digs fit at once, one more does not.
+      const figures = await gate.remaining[need.gate]!();
+      const digsRunning = (digs: number) => ({ calls: digs * hold.calls, nanoUsd: BigInt(digs) * hold.nanoUsd });
+      expect(previewGateShortfall(need, figures, digsRunning(fit - 1))).toBeNull();
+      expect(previewGateShortfall(need, figures, digsRunning(fit))).toMatchObject({ kind: "shortfall" });
+      sized.push(need.gate);
+    }
+  };
+  const share = world.askRoom.digShareMicros.bind(world.askRoom);
+  const spy = vi.spyOn(world.askRoom, "digShareMicros").mockImplementation(async (question) => {
+    if (shares.length === 1) await sizePots();
+    if (shares.length > 0) await between?.();
+    const value = await share(question); shares.push(value); return value;
+  });
+  let tick: unknown;
+  try {
+    tick = await world.api.carryOnTick();
+  } finally {
+    spy.mockRestore();
+  }
+  // What the estimate reads of each dig: its receipt, its panel's members (each one's probe is its own), its story size and version.
+  const receipts = await q<{ receipt: string }>(`SELECT jsonb_build_array(envelope_basis,
+      (SELECT jsonb_agg(jsonb_build_array(member->>'provider_ref', member->>'model_id')) FROM jsonb_array_elements(discovered_panel) AS member),
+      composition_budget_tier, register_version)::text AS receipt FROM core.run WHERE run_id = ANY($1::uuid[])`,
+    [(await digsOf(rootRunId)).map((dig) => dig.run_id)]);
+  expect(receipts.length).toBeGreaterThan(0);
+  expect(new Set(receipts.map((row) => row.receipt)).size).toBe(1);
+  return { tick, sized, shares };
+}
+
 describe("Task 56 on the real API: the AIs carry on to the report", () => {
   it("without the box: the debate settles, nothing is marked, the tick does nothing", async () => {
     const ana = await world.account("carry-none", PAID);
@@ -168,21 +229,11 @@ describe("Task 56 on the real API: the AIs carry on to the report", () => {
     expect(tops.every((top) => top !== null)).toBe(true);
     const before = await runsOf(ana);
     // Made-up figures only: each dig's share as the carry-on measured it, and the site's day so far (printed to read a failure by).
-    // A runner beside the API takes each dig as it starts: the made-up gate's pot (9.5 dollars) holds only four premium digs' booked
-    // estimates at once (the next case shows the fifth refused while four still run), so the digs started so far settle before the
-    // carry-on measures the next one; the last one is still running when the tick presses.
-    const shares: number[] = [];
-    const share = world.askRoom.digShareMicros.bind(world.askRoom);
-    const spy = vi.spyOn(world.askRoom, "digShareMicros").mockImplementation(async (question) => {
-      if (shares.length > 0) await settleAll();
-      const value = await share(question); shares.push(value); return value;
-    });
-    let tick: unknown;
-    try {
-      tick = await world.api.carryOnTick();
-    } finally {
-      spy.mockRestore();
-    }
+    // A runner beside the API takes each dig as it starts: the made-up gate pots carry only four digs at once (the next case shows the
+    // fifth refused while four still run), so the digs started so far settle before the carry-on measures the next one; the last one
+    // is still running when the tick presses.
+    const { tick, sized, shares } = await tickWithPotsFor(root, 4, settleAll);
+    expect(sized.length).toBeGreaterThan(0);
     const day = (await q<{ total: string }>("SELECT coalesce(sum(charge_micros),0)::text AS total FROM ledger.model_spend WHERE charged_on = (now() AT TIME ZONE 'UTC')::date", []))[0]!.total;
     console.info(`SEEN 56 five paths: tick ${JSON.stringify(tick)}; dig shares ${shares.join(",")}; site day spent ${day} (made-up)`);
     expect(tick).toEqual({ begun: 1, digs: 5, pressed: 0, waiting: 1 });
@@ -220,7 +271,10 @@ describe("Task 56 on the real API: the AIs carry on to the report", () => {
     await settleAll();
     const errors = vi.spyOn(console, "error");
     try {
-      expect(await world.api.carryOnTick()).toEqual({ begun: 1, digs: 4, pressed: 0, waiting: 1 });
+      // The pots carry four digs at once, sized from the dig's own estimate: four start, the fifth is refused by a gate.
+      const { tick, sized } = await tickWithPotsFor(root, 4);
+      expect(sized.length).toBeGreaterThan(0);
+      expect(tick).toEqual({ begun: 1, digs: 4, pressed: 0, waiting: 1 });
       expect(errors.mock.calls.map(([line]) => String(line)))
         .toContain(JSON.stringify({ event: "api.carry_on.stopped", stop: "REFUSED", code: "DAILY_COST_ENVELOPE_REACHED" }));
     } finally {
@@ -241,7 +295,7 @@ describe("Task 56 on the real API: the AIs carry on to the report", () => {
     const failing = "Made-up path three that never gets an answer";
     // The third path's answer-so-far writer (its own title in the material) never sends a draft, so that path ends FAILED and the
     // debate still answers.
-    world.setScript((contract, request, chat, field) => contract === "path.outcome.v1" && chat.includes(failing)
+    world.setScript((contract, request, chat, field) => contract === "path.outcome.v2" && chat.includes(failing)
       ? { content: "no draft here" } : panelAgrees(contract, request, chat, field));
     try {
       const { runId: root } = await startPathDebate(ana, "Should Harbour Town open the old fort to visitors?", { settings: PREMIUM, width: 5, carryOn: true,
@@ -249,7 +303,8 @@ describe("Task 56 on the real API: the AIs carry on to the report", () => {
       await settleAll();
       const { answer } = await topsOf(ana, root, 5);
       expect(answer.branches?.paths.map((path) => path.state)).toEqual(["ARGUED", "ARGUED", "FAILED", "ARGUED", "ARGUED"]);
-      expect(await world.api.carryOnTick()).toMatchObject({ begun: 1, digs: 4 });
+      // The pots carry the four digs at once, whatever a dig's estimate: only the FAILED path decides how many start.
+      expect((await tickWithPotsFor(root, 4)).tick).toMatchObject({ begun: 1, digs: 4 });
       expect((await digsOf(root)).map((dig) => dig.places)).toEqual([["path:b1"], ["path:b2"], ["path:b4"], ["path:b5"]]);
       await settleAll();
       expect(await world.api.carryOnTick()).toEqual({ begun: 0, digs: 0, pressed: 1, waiting: 0 });
@@ -387,7 +442,8 @@ describe("Task 56 on the real API: the AIs carry on to the report", () => {
     const ana = await world.account("carry-wall", WALL_PLAN.plan_id);
     const { runId: root } = await startPathDebate(ana, "Should Harbour Town move the bandstand?", { settings: PREMIUM, width: 3, carryOn: true });
     await settleAll();
-    expect(await world.api.carryOnTick()).toMatchObject({ begun: 1, digs: 3 });
+    // The pots carry the three digs at once, whatever a dig's estimate: the month wall, not a gate, is what this case meets.
+    expect((await tickWithPotsFor(root, 3)).tick).toMatchObject({ begun: 1, digs: 3 });
     const [b1, b2, b3] = await digsOf(root);
     const held = takeJob(b2!.run_id);
     await settleAll();
@@ -414,7 +470,8 @@ describe("Task 56 on the real API: the AIs carry on to the report", () => {
     const { runId: root } = await startPathDebate(ana, "Should Harbour Town ring the harbour bell at noon?", { settings: PREMIUM, width: 3, carryOn: true });
     await settleAll();
     await world.database.pool.query("UPDATE identity.session SET revoked_at = clock_timestamp() WHERE session_id = $1", [ana.identity.authenticated.session.session_id]);
-    expect(await world.api.carryOnTick()).toEqual({ begun: 1, digs: 3, pressed: 0, waiting: 1 });
+    // The pots carry the three digs at once, whatever a dig's estimate: being signed out is what this case is about.
+    expect((await tickWithPotsFor(root, 3)).tick).toEqual({ begun: 1, digs: 3, pressed: 0, waiting: 1 });
     expect((await digsOf(root)).map((dig) => dig.mode)).toEqual(["quick", "quick", "quick"]);
     await settleAll();
     expect(await world.api.carryOnTick()).toEqual({ begun: 0, digs: 0, pressed: 1, waiting: 0 });

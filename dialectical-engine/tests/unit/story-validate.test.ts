@@ -83,6 +83,18 @@ const STATED_SIZE_LIMITS: Readonly<Record<string, Omit<FramedSizeLimit, "path">>
   "a reason over 5000 characters": { bound: "at most", size: 5000, unit: "characters" }
 };
 
+/** The refusals below that broke one of the story's own rules: their repair names that rule's code; every other is the schema's. */
+const CONTENT_CODES: Readonly<Record<string, string>> = {
+  "a path whose position_ref is not a position": "STORY_NOT_A_POSITION",
+  "the same position twice": "STORY_DUPLICATE_POSITION",
+  "a position left out": "STORY_POSITION_COVERAGE",
+  "a shape that is not offered": "STORY_UNKNOWN_SHAPE",
+  "an unknown citation in the change text": "STORY_UNKNOWN_NODE_REF",
+  "an unknown citation in a path line": "STORY_UNKNOWN_NODE_REF",
+  "an unknown citation in the reviewer's note": "STORY_UNKNOWN_NODE_REF",
+  "an unknown citation in a reason": "STORY_UNKNOWN_NODE_REF"
+};
+
 describe("verdict story — the story classifier", () => {
   it("accepts a well-formed story and parses it unchanged", () => {
     const content = JSON.stringify(story());
@@ -114,7 +126,7 @@ describe("verdict story — the story classifier", () => {
     const body = story();
     body.long.sections[1]!.paragraphs[0]!.node_refs = ["P1", "node:invented-by-the-model"];
     const result = classifyStoryContent(JSON.stringify(body), INDEX);
-    expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path: "long.sections.1.paragraphs.0.node_refs.1" });
+    expect(refused(result)).toEqual({ code: "STORY_UNKNOWN_NODE_REF", path: "long.sections.1.paragraphs.0.node_refs.1" });
     expect(result.parseError).not.toContain("invented-by-the-model");
     expect(() => parseStoryBody(JSON.stringify(body), INDEX))
       .toThrowError(expect.objectContaining({ code: "STORY_CONTENT_INVALID" }));
@@ -184,7 +196,7 @@ describe("verdict story — the story classifier", () => {
     // Practice 2026-10-14: a size refusal's repair also states the limit; every other refusal is a code and a path.
     const limit = STATED_SIZE_LIMITS[name];
     expect(refused(classifyStoryContent(JSON.stringify(body), INDEX)))
-      .toEqual({ code: "SCHEMA_FAILED", path, ...(limit === undefined ? {} : { limit: { path, ...limit } }) });
+      .toEqual({ code: CONTENT_CODES[name] ?? "SCHEMA_FAILED", path, ...(limit === undefined ? {} : { limit: { path, ...limit } }) });
   });
 
   it.each([
@@ -219,7 +231,7 @@ describe("verdict story — the story classifier", () => {
     const body = story();
     mutate(body);
     const result = classifyStoryContent(JSON.stringify(body), INDEX);
-    expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path });
+    expect(refused(result)).toEqual({ code: "STORY_TEXT_CONTROL_CHARACTER", path });
     expect(result.parseError).toContain("STORY_TEXT_CONTROL_CHARACTER");
     expect(result.parseError).not.toMatch(/Fund the|dleh|cost objection|really|leans on|worth its cost|ridership|forecast|savings/u);
   });
@@ -248,7 +260,7 @@ describe("verdict story — the story classifier", () => {
       const body = story();
       mutate(body);
       const result = classifyStoryContent(JSON.stringify(body), INDEX);
-      expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path });
+      expect(refused(result)).toEqual({ code: "STORY_SHORT_POINT_NUMBER", path });
       expect(result.parseError).toContain("STORY_SHORT_POINT_NUMBER");
       expect(result.parseError).not.toMatch(/carries it|mainly on|cost objection|ridership|leans on|as long as/u);
       expect(() => parseStoryBody(JSON.stringify(body), INDEX))
@@ -293,7 +305,7 @@ describe("verdict story — the story classifier", () => {
       const body = story();
       body.long.sections[1]!.paragraphs[0]!.text = "Mutarea treptat\u0103 a ob\u021binut 0,64.";
       const result = classifyStoryContent(JSON.stringify(body), INDEX);
-      expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path: "long.sections.1.paragraphs.0.text" });
+      expect(refused(result)).toEqual({ code: "STORY_TEXT_SCORE_VALUE", path: "long.sections.1.paragraphs.0.text" });
       expect(result.parseError).toContain("STORY_TEXT_SCORE_VALUE");
       expect(result.parseError).not.toMatch(/Mutarea|ob\u021binut|0,64/u);
       expect(() => parseStoryBody(JSON.stringify(body), INDEX))
@@ -304,7 +316,7 @@ describe("verdict story — the story classifier", () => {
       const body = story();
       body.why.reasons[0]!.text = "The savings argument scored 0.64 once the objections were counted.";
       const result = classifyStoryContent(JSON.stringify(body), INDEX);
-      expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path: "why.reasons.0.text" });
+      expect(refused(result)).toEqual({ code: "STORY_TEXT_SCORE_VALUE", path: "why.reasons.0.text" });
       expect(result.parseError).toContain("STORY_TEXT_SCORE_VALUE");
     });
 
@@ -312,7 +324,7 @@ describe("verdict story — the story classifier", () => {
       const body = story();
       body.long.sections[2]!.paragraphs[0]!.text = "Nicio variant\u0103 nu a ajuns la pragul de 0,7.";
       const result = classifyStoryContent(JSON.stringify(body), INDEX);
-      expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path: "long.sections.2.paragraphs.0.text" });
+      expect(refused(result)).toEqual({ code: "STORY_TEXT_SCORE_VALUE", path: "long.sections.2.paragraphs.0.text" });
       expect(result.parseError).toContain("STORY_TEXT_SCORE_VALUE");
     });
 
@@ -332,7 +344,7 @@ describe("verdict story — the story classifier", () => {
       const body = story();
       mutate(body);
       const result = classifyStoryContent(JSON.stringify(body), INDEX);
-      expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path });
+      expect(refused(result)).toEqual({ code: "STORY_TEXT_SCORE_VALUE", path });
       expect(result.parseError).toContain("STORY_TEXT_SCORE_VALUE");
     });
 
@@ -358,7 +370,7 @@ describe("verdict story — the story classifier", () => {
         const body = story();
         body.short.summary = text;
         const result = classifyStoryContent(JSON.stringify(body), INDEX);
-        expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path: "short.summary" });
+        expect(refused(result)).toEqual({ code: "STORY_TEXT_SCORE_VALUE", path: "short.summary" });
         expect(result.parseError).toContain("STORY_TEXT_SCORE_VALUE");
       }
     });
@@ -415,7 +427,7 @@ describe("verdict story — the story classifier", () => {
       const body = story();
       mutate(body);
       const result = classifyStoryContent(JSON.stringify(body), INDEX);
-      expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path });
+      expect(refused(result)).toEqual({ code: "STORY_TEXT_ENGINE_TOKEN", path });
       expect(result.parseError).toContain("STORY_TEXT_ENGINE_TOKEN");
       expect(result.parseError).not.toMatch(/Fund it|scrutiny|savings|fare model|what would|Fairly sure|Inside|hides/u);
     });
@@ -441,7 +453,7 @@ describe("verdict story — the story classifier", () => {
       expect(classifyStoryContent(JSON.stringify(body), { ...INDEX, engineTokens: withoutRan }))
         .toEqual({ parseStatus: "PARSED", parseError: null });
       // The same text against the full set is refused: the exemption comes from the index alone.
-      expect(refused(classifyStoryContent(JSON.stringify(body), INDEX))).toEqual({ code: "SCHEMA_FAILED", path: "short.summary" });
+      expect(refused(classifyStoryContent(JSON.stringify(body), INDEX))).toEqual({ code: "STORY_TEXT_ENGINE_TOKEN", path: "short.summary" });
       // And every other token still is.
       body.short.summary = "Open RAN is SUPPORTED.";
       expect(classifyStoryContent(JSON.stringify(body), { ...INDEX, engineTokens: withoutRan }).parseError)
@@ -499,7 +511,7 @@ describe("verdict story — the story classifier", () => {
 
     it("refuses 8 entries that drop the strongest, at the entry that is not among the 8 strongest", () => {
       const result = classifyStoryContent(withPaths(positions.slice(1, 9)), wide);
-      expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path: "short.paths.7.position_ref" });
+      expect(refused(result)).toEqual({ code: "STORY_PATH_NOT_AMONG_STRONGEST", path: "short.paths.7.position_ref" });
       expect(result.parseError).toContain("STORY_PATH_NOT_AMONG_STRONGEST");
     });
 
@@ -507,12 +519,12 @@ describe("verdict story — the story classifier", () => {
       const weakestFirst: StoryMaterialIndex = { ...wide, positionOrder: [...positions].reverse() };
       expect(classifyStoryContent(withPaths(positions.slice(1, 9)), weakestFirst).parseStatus).toBe("PARSED");
       expect(refused(classifyStoryContent(withPaths(positions.slice(0, 8)), weakestFirst))).toEqual({
-        code: "SCHEMA_FAILED", path: "short.paths.0.position_ref"
+        code: "STORY_PATH_NOT_AMONG_STRONGEST", path: "short.paths.0.position_ref"
       });
     });
 
     it("refuses 7 entries for 9 positions", () => {
-      expect(refused(classifyStoryContent(withPaths(positions.slice(0, 7)), wide))).toEqual({ code: "SCHEMA_FAILED", path: "short.paths" });
+      expect(refused(classifyStoryContent(withPaths(positions.slice(0, 7)), wide))).toEqual({ code: "STORY_POSITION_COVERAGE", path: "short.paths" });
     });
 
     it("refuses 9 entries: the form caps the paths at 8", () => {
@@ -576,7 +588,7 @@ describe("verdict story — the checker classifier", () => {
 
   it("refuses an unsatisfied verdict that gives no objection, at the objection's path", () => {
     const content = JSON.stringify({ ...SATISFIED, satisfied: false });
-    expect(refused(classifyCheckerContent(content))).toEqual({ code: "SCHEMA_FAILED", path: "objection" });
+    expect(refused(classifyCheckerContent(content))).toEqual({ code: "STORY_CHECKER_OBJECTION_REQUIRED", path: "objection" });
   });
 
   it.each([
@@ -587,7 +599,7 @@ describe("verdict story — the checker classifier", () => {
       ...SATISFIED, satisfied: false, objection, criteria: { ...SATISFIED.criteria, agrees_with_label: false }
     });
     const result = classifyCheckerContent(content);
-    expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path: "objection" });
+    expect(refused(result)).toEqual({ code: "STORY_TEXT_CONTROL_CHARACTER", path: "objection" });
     expect(result.parseError).toContain("STORY_TEXT_CONTROL_CHARACTER");
     expect(result.parseError).not.toContain("calls the answer");
   });
@@ -595,7 +607,7 @@ describe("verdict story — the checker classifier", () => {
   it("refuses a satisfied verdict with an unmet criterion, at satisfied", () => {
     const content = JSON.stringify({ ...SATISFIED, criteria: { ...SATISFIED.criteria, no_overstatement: false } });
     const result = classifyCheckerContent(content);
-    expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path: "satisfied" });
+    expect(refused(result)).toEqual({ code: "STORY_CHECKER_SATISFIED_WITH_UNMET_CRITERION", path: "satisfied" });
     expect(result.parseError).toContain("STORY_CHECKER_SATISFIED_WITH_UNMET_CRITERION");
     expect(() => parseCheckerVerdict(content))
       .toThrowError(expect.objectContaining({ code: "STORY_CHECKER_CONTENT_INVALID" }));
@@ -614,7 +626,7 @@ describe("verdict story — the checker classifier", () => {
 
   it("refuses a satisfied verdict for a story that does not speak to the person", () => {
     const content = JSON.stringify({ ...SATISFIED, criteria: { ...SATISFIED.criteria, speaks_to_the_person: false } });
-    expect(refused(classifyCheckerContent(content))).toEqual({ code: "SCHEMA_FAILED", path: "satisfied" });
+    expect(refused(classifyCheckerContent(content))).toEqual({ code: "STORY_CHECKER_SATISFIED_WITH_UNMET_CRITERION", path: "satisfied" });
     const objected = {
       ...SATISFIED,
       satisfied: false,
@@ -659,7 +671,7 @@ describe("story v4 — the shape is set by code, and still checked against the p
 
   it("still refuses a shape the pack does not offer, at shape_id (an index built with a foreign shape)", () => {
     const result = classifyStoryContent(JSON.stringify(withoutShape()), { ...INDEX, fixedShapeId: "legal" });
-    expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path: "shape_id" });
+    expect(refused(result)).toEqual({ code: "STORY_UNKNOWN_SHAPE", path: "shape_id" });
     expect(result.parseError).toContain("STORY_UNKNOWN_SHAPE");
   });
 
@@ -710,13 +722,13 @@ describe("story v4 — the checker's misleading", () => {
 
   it("refuses misleading with a satisfied verdict, at misleading", () => {
     const result = classifyCheckerContent(JSON.stringify({ ...V4_SATISFIED, misleading: true }), undefined, undefined, true);
-    expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path: "misleading" });
+    expect(refused(result)).toEqual({ code: "STORY_CHECKER_MISLEADING_WITHOUT_OBJECTION", path: "misleading" });
     expect(result.parseError).toContain("STORY_CHECKER_MISLEADING_WITHOUT_OBJECTION");
   });
 
   it("refuses misleading without an objection: v3's rule speaks first, the misleading rule too", () => {
     const result = classifyCheckerContent(JSON.stringify({ ...MISLEADING, objection: null }), undefined, undefined, true);
-    expect(refused(result)).toEqual({ code: "SCHEMA_FAILED", path: "objection" });
+    expect(refused(result)).toEqual({ code: "STORY_CHECKER_OBJECTION_REQUIRED", path: "objection" });
     expect(result.parseError).toContain("STORY_CHECKER_OBJECTION_REQUIRED");
     expect(result.parseError).toContain("STORY_CHECKER_MISLEADING_WITHOUT_OBJECTION");
     expect(() => parseCheckerVerdict(JSON.stringify({ ...MISLEADING, objection: null }), undefined, true))
@@ -727,12 +739,12 @@ describe("story v4 — the checker's misleading", () => {
     expect(refused(classifyCheckerContent(JSON.stringify(SATISFIED), undefined, undefined, true)))
       .toEqual({ code: "SCHEMA_FAILED", path: "misleading" });
     expect(refused(classifyCheckerContent(JSON.stringify({ ...V4_SATISFIED, criteria: { ...SATISFIED.criteria, citations_correct: false } }),
-      undefined, undefined, true))).toEqual({ code: "SCHEMA_FAILED", path: "satisfied" });
+      undefined, undefined, true))).toEqual({ code: "STORY_CHECKER_SATISFIED_WITH_UNMET_CRITERION", path: "satisfied" });
     expect(refused(classifyCheckerContent(JSON.stringify({ ...WORDING_NOTE, objection: null }), undefined, undefined, true)))
-      .toEqual({ code: "SCHEMA_FAILED", path: "objection" });
+      .toEqual({ code: "STORY_CHECKER_OBJECTION_REQUIRED", path: "objection" });
     const hidden = classifyCheckerContent(JSON.stringify({ ...WORDING_NOTE, objection: "Fix the ‮headline‬." }),
       undefined, undefined, true);
-    expect(refused(hidden)).toEqual({ code: "SCHEMA_FAILED", path: "objection" });
+    expect(refused(hidden)).toEqual({ code: "STORY_TEXT_CONTROL_CHARACTER", path: "objection" });
     expect(hidden.parseError).toContain("STORY_TEXT_CONTROL_CHARACTER");
   });
 

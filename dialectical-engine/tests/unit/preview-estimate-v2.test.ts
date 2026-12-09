@@ -204,12 +204,25 @@ describe("the main answer, the story and every path's answer so far sit on the f
     const basis = pathBasis("plus", 5, "RUN_BUILT");
     expect(admittedShapeV2Of(basis)!.counts.pathOutcomeSites).toBe(20);
     const { denominator, shares } = sharesOf(basis);
-    expect(ofType(shares, "PATH_OUTCOME_WRITER")).toEqual([{ model: HAIKU, type: "PATH_OUTCOME_WRITER", numerator: 10n * denominator }]);
+    // The writer's 10 on Haiku, then a backup writer's on the one gate whose panel holds a company that is neither Haiku's nor GLM's
+    // (DeepInfra's: MiMo and DeepSeek, at its dearest for that call): it may write every round of a path whose first write failed.
+    expect(ofType(shares, "PATH_OUTCOME_WRITER")).toEqual([{ model: HAIKU, type: "PATH_OUTCOME_WRITER", numerator: 10n * denominator },
+      { model: MIMO, type: "PATH_OUTCOME_WRITER", numerator: 10n * denominator }]);
     expect(ofType(shares, "PATH_OUTCOME_CHECKER")).toEqual([{ model: GLM, type: "PATH_OUTCOME_CHECKER", numerator: 10n * denominator }]);
     for (const [type, model] of [["PATH_OUTCOME_WRITER", HAIKU], ["PATH_OUTCOME_CHECKER", GLM]] as const) {
       const at = shares.findIndex((share) => share.type === type);
       expect(shares[at + 1]).toEqual({ model, type: "UNBILLED_RETRY", numerator: 10n * denominator });
     }
+    const backupAt = shares.findIndex((share) => share.type === "PATH_OUTCOME_WRITER" && share.model === MIMO);
+    expect(shares[backupAt + 1]).toEqual({ model: MIMO, type: "UNBILLED_RETRY", numerator: 10n * denominator });
+  });
+
+  it("a path's backup writer is counted only where a company of neither final seat's could write it", () => {
+    const basis = pathBasis("plus", 5, "RUN_BUILT");
+    const twoCompanies = Object.freeze([GLM, HAIKU].map((model_id, index) => Object.freeze({ provider_ref: `preview:m${index}`, model_id })));
+    const { shares } = previewCallShares({ basis, panel: twoCompanies, roleModels: ROLES, roleProviderRefs: [], storyRounds: STORY_ROUNDS,
+      maxCooldownHoldsPerRun: 2, dearestFor });
+    expect(ofType(shares, "PATH_OUTCOME_WRITER").map((share) => share.model)).toEqual([HAIKU]);
   });
 });
 
@@ -221,15 +234,15 @@ describe("the run's final-writer terms and output tokens come from its own recei
     expect(previewFinalWriterPricingOf(legacy)).toBeNull();
   });
 
-  it("each path's answer so far asks 8,192 on the preview (writer and checker), its body at the end-of-debate line", () => {
+  it("each path's answer so far asks 8,192 for the writer and 16,384 for the checker on the preview, its body at the end-of-debate line", () => {
     const outputs = previewOutputTokensForBasis(OUTPUT, pathBasis("plus", 5, "MENU"));
-    expect(outputs).toMatchObject({ pathOutcomeWriter: 8192, pathOutcomeChecker: 8192 });
+    expect(outputs).toMatchObject({ pathOutcomeWriter: 8192, pathOutcomeChecker: 16_384 });
     expect(previewOutputTokensForBasis(OUTPUT, r22Basis())).not.toHaveProperty("pathOutcomeWriter");
     expect(previewOutputTokensForBasis(OUTPUT, legacy)).toBe(OUTPUT);
     const pricer = realisticWorstCasePricer(outputs, "high", { plan: "paid" });
     expect(pricer(row(HAIKU), "PATH_OUTCOME_WRITER")).toBe(previewCallNanoUsd(row(HAIKU), PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS, 8192));
-    expect(pricer(row(GLM), "PATH_OUTCOME_CHECKER")).toBe(previewCallNanoUsd(row(GLM), PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS, 8192));
-    expect([pricer(row(HAIKU), "PATH_OUTCOME_WRITER"), pricer(row(GLM), "PATH_OUTCOME_CHECKER")]).toEqual([10_694_400n, 13_993_600n]);
+    expect(pricer(row(GLM), "PATH_OUTCOME_CHECKER")).toBe(previewCallNanoUsd(row(GLM), PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS, 16_384));
+    expect([pricer(row(HAIKU), "PATH_OUTCOME_WRITER"), pricer(row(GLM), "PATH_OUTCOME_CHECKER")]).toEqual([10_694_400n, 18_089_600n]);
   });
 });
 

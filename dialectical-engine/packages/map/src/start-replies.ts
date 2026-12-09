@@ -7,7 +7,7 @@ import type { StartListViewpoint, StartMenu } from "@debateai/contract";
 import type { FramedMaterialField, MapReplySalvageRepair, ModelReplyFacts } from "@debateai/providers";
 import { mapNamesInternalWord } from "./internal-words.js";
 import { mapContractInLanguage } from "./prompts.js";
-import { mapClassifyReply, type MapReplyCheck, type MapReplyIssue } from "./replies.js";
+import { mapClassifyReply, type MapReplyCheck, type MapReplyCode, type MapReplyIssue } from "./replies.js";
 import type { MapReplySalvage, MapSalvaged } from "./salvage.js";
 import { mapLockedLanguage, type MapSpecContext, type MapStepSpec } from "./specs.js";
 import { START_INTERNAL_FIELD_NAMES, START_STEP_CONTRACTS, type StartContractName } from "./start-prompts.js";
@@ -190,7 +190,7 @@ function groupsOf(groups: readonly z.infer<typeof GroupShape>[], ids: ReadonlySe
   return { paths, numbers };
 }
 
-const issue = (path: readonly (string | number)[], code: string): MapReplyIssue => Object.freeze({ path, code });
+const issue = (path: readonly (string | number)[], code: MapReplyCode): MapReplyIssue => Object.freeze({ path, code });
 const languageIssues = (texts: readonly string[], expected: ReplyLanguageExpectation, path: readonly (string | number)[]): readonly MapReplyIssue[] =>
   texts.length > 0 && mapWrongLanguage(texts.join(" "), expected) ? [issue(path, "MAP_WRONG_LANGUAGE")] : [];
 

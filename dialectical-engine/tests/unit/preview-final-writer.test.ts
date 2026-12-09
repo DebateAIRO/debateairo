@@ -31,7 +31,7 @@ function rowOf(model: string): PreviewModelRow {
 /** The expected [maxTokens, tier] of a role on a plan, for a fast row (Haiku, DeepSeek) or a slow one (GLM, MiMo, Qwen). */
 function expected(role: PreviewFinalWriterRole, plan: PreviewFinalWriterPlan, slow: boolean): readonly [number, string] {
   if (role === "ANSWER_WRITER") return [16_384, "STANDARD"];
-  if (role === "ANSWER_CHECKER" || role === "STORY_CHECKER") return [8_192, "STANDARD"];
+  if (role === "ANSWER_CHECKER" || role === "STORY_CHECKER") return [16_384, "STANDARD"];
   if (slow || plan === "free") return [16_384, "STANDARD"];
   return [81_920, "FINAL_WRITER"];
 }
@@ -42,9 +42,9 @@ describe("the shared final-writer rule", () => {
       answer: INVESTIGATION_REPORT_POLICY.answerBound.tokenCeiling, checker: INVESTIGATION_REPORT_POLICY.firstDebateCheckerBound.tokenCeiling,
       story: INVESTIGATION_REPORT_POLICY.storyBound.tokenCeiling, freeStory: INVESTIGATION_REPORT_POLICY.freeStoryBound.tokenCeiling
     });
-    // Un-pinned on purpose: the report's checks have room for thinking, while the first debate's two checkers stay at the cap the
-    // price shown before Start counts.
-    expect(PREVIEW_FINAL_WRITER_F3_CAPS.checker).toBe(8_192);
+    // Un-pinned on purpose: the report's checks have the most room for thinking; the first debate's two checkers have 16,384, which
+    // the price shown before Start counts.
+    expect(PREVIEW_FINAL_WRITER_F3_CAPS.checker).toBe(16_384);
     expect(INVESTIGATION_REPORT_POLICY.checkerBound.tokenCeiling).toBe(32_768);
   });
 

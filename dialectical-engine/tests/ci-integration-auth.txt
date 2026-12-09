@@ -260,3 +260,6 @@ tests/integration/past-refusal-reasons-database.test.ts
 # real migrations behind stand-in gates on local sockets (no network, no keys) survives a busy model and a halted gate and is
 # served, and a halted gate is told from its own answer without a /remaining read during the run. About 40 s alone on the Mac.
 tests/integration/preview-busy-model-run.test.ts
+# The AIs carry a path debate on to its report: a dig per path's top suggestion, then the report, on real migrations behind stand-in
+# gates whose pots are sized from a dig's own estimate, and the search stand-in (no network, no keys). About 18 minutes alone on the Mac.
+tests/integration/v2-carry-on.test.ts
