@@ -2348,6 +2348,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0242: "Try again" of a late story, by the Owner or a member given "may read AI work", and what the site took over on a debate's
     // runs, for the Owner alone; each gated as 0235's opening of a reply is.
     "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)", "staff.read_site_share(jsonb,text,uuid[])",
+    // 0245: a team member's note asking for the hour of unlocked team tools, and what the page shows, gated by the staff context and
+    // session token they are handed through 0087's staff.read_current_context, as staff.require_http_authority is.
+    "staff.request_tools_unlock(jsonb,text)", "staff.read_tools_unlock(jsonb,text)",
     // 0208, remember this device. Gated as the sign-in functions beside them are: the login challenge's token, the browser's
     // binding and the device token's hash it is handed (the remembered sign-in), or the session's current token (remembering a
     // browser right after its sign-in, the count, and "forget them all").

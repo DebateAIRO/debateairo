@@ -3187,6 +3187,79 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0242: 0242, `late-work-forward0242.json`, and", "0131 to 0242 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
+  it("chains the key touch unlocks the team tools 0245 after 0242 as an expand step that adds one table and seven functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // A team member's fresh key touch writes a note; root's request service takes it once and starts the hour. Found by name, so a later
+    // step leaves this test as it is; while it is the chain head it also pins the list's end and the step-before pointer, below.
+    const at = names.indexOf("0245_team_tools_unlock.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0242_late_work.sql", "0245_team_tools_unlock.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/team-tools-unlock-forward0245.json")).toString("utf8"))).toEqual({
+      version: "team-tools-unlock-forward0245-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0242_late_work.sql", manifestSha256: sha256(await bytesOf("lineage/late-work-forward0242.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0245_team_tools_unlock.sql", sha256: sha256(await bytesOf("0245_team_tools_unlock.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/team-tools-unlock-forward0245.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects: one table, seven functions, its two triggers and their grants; nothing of billing, nothing earlier changed.
+    const FUNCTIONS = ["staff.guard_tools_unlock_request()", "staff.tools_unlock_standing_internal(timestamptz)", "staff.request_tools_unlock(jsonb,text)",
+      "staff.read_tools_unlock(jsonb,text)", "staff.take_tools_unlock_request()", "staff.read_tools_unlock_unalerted(integer)",
+      "staff.record_tools_unlock_alert(uuid,jsonb)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) /gmu)].map((match) => match[1])).toEqual(["staff.tools_unlock_request"]);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION staff.request_tools_unlock(jsonb,text) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION staff.read_tools_unlock(jsonb,text) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION staff.read_tools_unlock_unalerted(integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION staff.record_tools_unlock_alert(uuid,jsonb) TO debateai_rls_all_accounts;"
+    ]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bCREATE POLICY\b|\bALTER TABLE (?!staff\.tools_unlock_request OWNER TO)/u);
+    // Its only DROPs are its own two triggers, each just before it is created again on its own new table.
+    expect([...statements.matchAll(/\bDROP\b[^\n]*/gu)].map(([line]) => line.trim())).toEqual([
+      "DROP TRIGGER IF EXISTS guard_tools_unlock_request ON staff.tools_unlock_request;", "DROP TRIGGER IF EXISTS tools_unlock_request_kept ON staff.tools_unlock_request;"]);
+    // Its rules: a fresh touch of 5 minutes, a note fresh for 2, an hour starting for 5, the hour of 60, ten a UTC day.
+    expect(statements).toContain("IF v_touched IS NULL OR v_touched<=clock_timestamp()-interval '5 minutes' THEN");
+    expect(statements).toContain("'dayLimit',10,");
+    expect(statements).toContain("r.requested_at>p_now-interval '2 minutes'");
+    expect(statements).toContain("max(r.taken_at)+interval '60 minutes'");
+    expect(statements).toContain("(date_trunc('day',p_now AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')");
+    // The note's audit row: 0085's GRANT by the member, reason SECURITY_RESPONSE, reference team-tools-unlock.
+    expect(statements).toContain("jsonb_build_object('code','SECURITY_RESPONSE','ticketRef','team-tools-unlock')");
+    const loader = await readFile(new URL("migration-forward0245.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0242_late_work.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    expect(loader).toContain('"staff.tools_unlock_request"');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## The key touch unlocks the team tools (0245)"));
+    expect(section.startsWith("## The key touch unlocks the team tools (0245)")).toBe(true);
+    for (const needle of ["0242", "0245_team_tools_unlock.sql", "team-tools-unlock-forward0245.json", "packages/db/src/migration-forward0245.ts",
+      "MIGRATION_FORWARD0245_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_billing_runtime", "debateai_rls_all_accounts",
+      "debateai_staff_security_owner", "staff.tools_unlock_request", "tests/integration/team-tools-unlock-0245.test.ts", "team-tools-unlock",
+      "TOOLS_UNLOCK_TOUCH_STALE", "TOOLS_UNLOCK_DAY_LIMIT", "KEYTOUCH",
+      ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and the key touch unlocks the team tools \(0245, below\) the one hundred and thirty-second[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0245_team_tools_unlock.sql") {
+      expect(flat).toContain("(0245, below) the one hundred and thirty-second. A step is added");
+      for (const needle of ["(after 0245: 0245, `team-tools-unlock-forward0245.json`, and", "0131 to 0245 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

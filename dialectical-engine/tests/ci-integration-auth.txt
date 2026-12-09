@@ -237,3 +237,7 @@ tests/integration/export-improve-setting-and-publish-waits-0241.test.ts
 # after a day one email, ids and codes only; a money stop; the Owner's press of a story and not of a report; the person's page and
 # the estimate's hold; an erased debate; who may call what; the team's list; the account's deletion; and the step applied twice.
 tests/integration/late-work-0242.test.ts
+# The key touch unlocks the team tools (0245): a fresh touch writes one note and a repeat while it waits writes none; a stale touch,
+# a disabled member and the day's limit are refused; root takes a note once and never a stale one; the audit row only once the
+# tools are unlocked; who may call what; and the step applied twice.
+tests/integration/team-tools-unlock-0245.test.ts
