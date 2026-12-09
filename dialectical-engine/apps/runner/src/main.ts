@@ -44,7 +44,7 @@ import {
 // ONE line on purpose: `tests/architecture/dev-runner-provider-set.test.ts` pins this
 // import line so `probeTarget` — the persisting probe — cannot enter this module under
 // any local name (codex r2 B1). A multi-line import hides the specifiers from that pin.
-import { createPreviewGuardedFetch, createPreviewBudgetRpcPorts, createPreviewBusyCoordinator, previewRunResilience, withPreviewProviderCallPolicy, previewProbeControls, previewSealedRoleFallbackCovered, previewTargetGatewayControls, PREVIEW_GLM_DEADLINE_MS, observeClaimTimeTarget, providerTargetGatewayControls, providerTargetPrice, previewTargetChargePrice, resolveProviderTargetCredentials, previewStructureRepairRoute, previewStructureRepairCeiling, withStructureRepair, previewFinalWriterTierUnreadLine, type PreviewFinalWriterTierUnread, type PreviewGateRemaining, type ProviderGateway } from "@debateai/providers";
+import { createPreviewGuardedFetch, createPreviewBudgetRpcPorts, createPreviewBusyCoordinator, learnPreviewKeepsUntaken, previewRunResilience, withPreviewProviderCallPolicy, previewProbeControls, previewSealedRoleFallbackCovered, previewTargetGatewayControls, PREVIEW_GLM_DEADLINE_MS, observeClaimTimeTarget, providerTargetGatewayControls, providerTargetPrice, previewTargetChargePrice, resolveProviderTargetCredentials, previewStructureRepairRoute, previewStructureRepairCeiling, withStructureRepair, previewFinalWriterTierUnreadLine, type PreviewFinalWriterTierUnread, type PreviewGateRemaining, type ProviderGateway } from "@debateai/providers";
 import {
   STORY_SHAPES_DIR_ENV_KEY,
   StoryWriter,
@@ -184,7 +184,8 @@ const modelCalls = createModelCallCounter();
  */
 const { site: runnerSite } = await readRunnerSiteContext({ pool, environment, moneyInFlight });
 const { declaredProviderTargets, envelopeBand } = runnerSite;
-const previewFetch = previewGate === undefined ? fetch : createPreviewGuardedFetch(createPreviewBudgetRpcPorts(previewGate));
+const previewPorts = previewGate === undefined ? undefined : createPreviewBudgetRpcPorts(previewGate);
+const previewFetch = previewPorts === undefined ? fetch : createPreviewGuardedFetch(previewPorts);
 const hatchet = new Hatchet({
   token: environment.HATCHET_CLIENT_TOKEN, host_port: environment.HATCHET_HOST_PORT,
   api_url: environment.HATCHET_API_URL, tenant_id: environment.HATCHET_TENANT_ID,
@@ -246,6 +247,9 @@ const runnerCallScheduler = createCallScheduler({
 if (previewGate !== undefined) {
   await applyPreviewGateCapacities({ scheduler: runnerCallScheduler, gates: previewGateRemainingReaders(previewGate) });
 }
+// Whether each gate keeps a debate's answer it could not hand over, asked once here and never by a debate's call: a gate that
+// does not say so (or cannot be read, or refuses the question) is never sent the keepUntaken member by this runner.
+if (previewPorts !== undefined) await learnPreviewKeepsUntaken(previewPorts);
 /**
  * Pre-flight PF-B2.3 (LG-B): each preview gate's read-only `/remaining`, by gate, for the call policy: a final writer's
  * call asks its gate once and gets the final-writer tier only when the gate serves it (a gate older than LG-B: STANDARD).
