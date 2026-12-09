@@ -30,6 +30,7 @@ import {
 } from "@debateai/register";
 import type { Pool, PoolClient } from "pg";
 import { crossAccount } from "@debateai/db";
+import type { ExpectedFigure } from "./expected-estimate.js";
 import {
   COST_ENVELOPE_CHARGE_UNREPRESENTABLE,
   chargeMicrosForUsage,
@@ -1839,6 +1840,35 @@ export class PostgresModelSpendStore implements ModelSpendStore {
        VALUES (gen_random_uuid(), $1, $2, clock_timestamp())`,
       [input.runId, input.heldMicros]
     );
+  }
+
+  /**
+   * The expected figure a run was asked with, written once on the transaction that writes its hold or its place in line (0243's
+   * `ledger.record_run_expected_figure`, the room's decision login): its typical, low and high members, its basis and how many runs
+   * it was measured from, and the shares the person was shown (null: none was shown). A second write for one run is refused.
+   */
+  async recordExpectedFigure(client: Pick<PoolClient, "query">, input: Readonly<{ runId: string; figure: ExpectedFigure;
+    share: Readonly<{ monthPermille: number; monthLowPermille: number; monthHighPermille: number;
+      day: Readonly<{ permille: number; lowPermille: number; highPermille: number }> | null }> | null }>): Promise<void> {
+    if (typeof input?.runId !== "string" || input.runId.trim() === "") throw new TypeError("MODEL_SPEND_EXPECTED_RUN_REQUIRED");
+    const { figure, share } = input;
+    await client.query(
+      `SELECT ledger.record_run_expected_figure($1::uuid, $2::bigint, $3::bigint, $4::bigint, $5::text, $6::integer, $7::integer,
+         $8::integer, $9::integer, $10::integer, $11::integer, $12::integer)`,
+      [input.runId, figure.typicalMicros, figure.lowMicros, figure.highMicros, figure.basis, figure.measuredRuns,
+        share?.monthPermille ?? null, share?.monthLowPermille ?? null, share?.monthHighPermille ?? null,
+        share?.day?.permille ?? null, share?.day?.lowPermille ?? null, share?.day?.highPermille ?? null]
+    );
+  }
+
+  /** A waiting run's stored high member (0243's `ledger.read_run_expected_high`), the room its start holds; null without a row. */
+  async readExpectedHighMicros(client: Pick<PoolClient, "query">, runId: string): Promise<number | null> {
+    const result = await client.query<{ high: string | null }>("SELECT ledger.read_run_expected_high($1::uuid)::text AS high", [runId]);
+    const high = result.rows[0]?.high ?? null;
+    if (high === null) return null;
+    const value = Number(high);
+    if (!Number.isSafeInteger(value) || value < 1) throw new TypeError("MODEL_SPEND_EXPECTED_UNREPRESENTABLE");
+    return value;
   }
 
   /**

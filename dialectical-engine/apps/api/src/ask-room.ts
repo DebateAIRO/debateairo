@@ -204,6 +204,22 @@ export interface AskRoomSpend {
     funding?: FundingBasis): Promise<readonly number[]>;
   /** The money rule's borrow notice: the window's charges, oldest first, with their runs; absent: no notice is named. */
   readOwnerChargesMicros?(ownerRef: string, from: Date, to: Date): Promise<ReadonlyArray<Readonly<{ runId: string; chargeMicros: number }>>>;
+  /** 0243: the expected figure a run was asked with, written once on the decision's transaction; absent: nothing is stored. */
+  recordExpectedFigure?(client: PoolClient, input: Readonly<{ runId: string; figure: ExpectedFigure; share: StoredExpectedShare | null }>): Promise<void>;
+  /** 0243: a waiting run's stored high member, read on its start's transaction; absent, or null: the run has none. */
+  readExpectedHighMicros?(client: PoolClient, runId: string): Promise<number | null>;
+}
+
+/** The shares an expected figure was shown as, as 0243 stores them: the month's three, and the day's where the plan has one. */
+export type StoredExpectedShare = Readonly<{ monthPermille: number; monthLowPermille: number; monthHighPermille: number;
+  day: Readonly<{ permille: number; lowPermille: number; highPermille: number }> | null }>;
+
+/** A share as shown, as 0243 stores it (a share without a low member stores its typical one as its low). */
+export function storedExpectedShareOf(share: TypicalShare): StoredExpectedShare {
+  const day = share.dayPermille === undefined || share.dayHighPermille === undefined ? null
+    : Object.freeze({ permille: share.dayPermille, lowPermille: share.dayLowPermille ?? share.dayPermille, highPermille: share.dayHighPermille });
+  return Object.freeze({ monthPermille: share.monthPermille, monthLowPermille: share.monthLowPermille ?? share.monthPermille,
+    monthHighPermille: share.monthHighPermille, day });
 }
 
 /** B3's `RunWaitRepository`, as the room reads and writes the line. */
@@ -359,6 +375,8 @@ export interface AskRoomPort {
     now: Date;
   }>): Promise<void>;
   expectedStart(runId: string): Promise<ExpectedStart | null>;
+  /** 0243: the decision's expected figure stored for the run, on the decision's transaction (only there), after its hold or wait. */
+  recordExpected?(tx: PoolClient, runId: string, expected: ExpectedAtDecision): Promise<void>;
 }
 
 /** A waiting run's expected start and the limit it waits for; `waitsFor` only when no reset is what it waits for. */
@@ -1012,6 +1030,17 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
   }
 
   /**
+   * The expected figure the decision measured the question with, and its shares as the person was shown them, stored once for the
+   * run on the decision's own transaction (0243), after its hold or its place in line. Nothing where the spend cannot store it.
+   */
+  async recordExpected(tx: PoolClient, runId: string, expected: ExpectedAtDecision): Promise<void> {
+    const spend = this.#options.spend;
+    if (spend.recordExpectedFigure === undefined) return;
+    await spend.recordExpectedFigure(tx, { runId, figure: expected.figure,
+      share: expected.share === null ? null : storedExpectedShareOf(expected.share) });
+  }
+
+  /**
    * A waiting run's expected start (budget spec §2.7), and why when no reset is what it waits for.
    * P4-G: computed at most once per run per short window (`EXPECTED_START_KEEP_MS`, and never past the
    * waker's next tick); reads inside the window, concurrent ones included, share that one computation.
@@ -1236,7 +1265,9 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
       // Side-by-side spec §13 (S10): at the version the run was stamped with (its own per-run cap).
       // Side-by-side C11: a re-admission is a new admission, measured with its plan's own hold (step 4). S13: else with
       // the estimator of the version the new run is admitted on (the active one), as an ask on it is estimated.
-      const estimateMicros = readmit === null
+      // 0243: a run asked with an expected figure starts holding its high member, as an ask that starts at once holds it.
+      const stored = readmit === null ? await this.#options.spend.readExpectedHighMicros?.(tx, run.runId) ?? null : null;
+      const estimateMicros = stored !== null ? stored : readmit === null
         ? await (await this.#estimatorFor(run.registerVersion)).estimateMicros(settingsClassOfWaitingRun(run))
         : readmit.holdMicros ?? await (await this.#estimatorFor(readmission?.registerVersion)).estimateMicros(readmit.settingsClass);
       const { rooms, personUses, waitReason, ownerShareFull } = await this.#measure(access, estimateMicros, now, run.runId);

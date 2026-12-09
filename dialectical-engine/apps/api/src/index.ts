@@ -8472,7 +8472,7 @@ export class PostgresAskApplication implements AskApplication {
         }
         if (swappedEvaluation instanceof AskRefusal) throw swappedEvaluation;
         const startEvaluation = swappedEvaluation;
-        const decided = await room.decide(decisionQuestion, async ({ admission, estimateMicros, now, tx }): Promise<RoomOutcome> => {
+        const decided = await room.decide(decisionQuestion, async ({ admission, estimateMicros, expected, now, tx }): Promise<RoomOutcome> => {
           // B8 (A5, spec §2.3.4): only a START runs on the swapped roster. A
           // question that WAITs is stored on its plan's roster and settings.
           // Nothing is written yet, so a refusal of the plan's own admission
@@ -8578,6 +8578,8 @@ export class PostgresAskApplication implements AskApplication {
           if (admission.kind === "WAIT") {
             setupStep = "WAITING_LINE";
             await room.enterWait(tx, runId, now);
+            // 0243: what the person was shown, stored with the run's place in line (its start holds the same high member).
+            if (expected !== undefined) await room.recordExpected?.(tx, runId, expected);
             return Object.freeze({
               kind: "WAIT" as const, runId, waitsUntil: admission.waitsUntil, scope: admission.worstScope,
               waitsFor: admission.waitsFor ?? null, cause: admission.cause ?? null
@@ -8598,6 +8600,8 @@ export class PostgresAskApplication implements AskApplication {
           // the run maximum when it could not make one); B6b's settings-class estimate otherwise.
           // A START never keeps the plan's ask, so `evaluated` is S2's `chosen` here.
           await room.openStart(tx, { runId, access: ownership, heldMicros: evaluated.pickedHoldMicros ?? estimateMicros, now });
+          // 0243: what the person was shown before Start, stored with the hold, so the page shows this figure from now on.
+          if (expected !== undefined) await room.recordExpected?.(tx, runId, expected);
           // LAST: nothing may follow the first job inside the decision (see RunSetupStep).
           setupStep = "WORK_QUEUE";
           const workItemId = await this.#work.enqueueOn(tx, { runId, ...firstRunJob(runId), nodeSet: [] });

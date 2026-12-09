@@ -9,9 +9,10 @@ import type { Pool } from "pg";
 import type { ExpectedFigure, PersonWindow, RunSettingsClass } from "@debateai/budget";
 import { debateShapePolicyStartValues, engineVersionPolicyStartValues } from "@debateai/register";
 import {
-  AskRoom, expectedQuestionOf, expectedShareOf, ownPathsOf, type AskRoomOptions, type ExpectedQuestion, type ExpectedRoomEstimator,
-  type RoomDecisionContext, type RoomQuestion
+  AskRoom, expectedQuestionOf, expectedShareOf, ownPathsOf, storedExpectedShareOf, type AskRoomOptions, type AskRoomSpend, type ExpectedQuestion,
+  type ExpectedRoomEstimator, type RoomDecisionContext, type RoomQuestion
 } from "../../apps/api/src/ask-room.js";
+import type { WaitingRun } from "@debateai/db";
 import { expectedChoicesOfAsk } from "../../apps/api/src/index.js";
 import { expectedPlanOf } from "../../apps/api/src/expected-room.js";
 
@@ -33,6 +34,8 @@ const { shape: _noShape, ...PLUS_DIG_CLASS } = PLUS_CLASS;
 const DIG_READ: RoomQuestion = Object.freeze({ access: ACCESS, settingsClass: Object.freeze({ ...PLUS_DIG_CLASS, shape: Object.freeze({ ...SHAPE }) }),
   dig: Object.freeze({ parentRunId: DIG_PARENT, mode: "quick" as const, picks: 2, paths: Object.freeze({ maxPaths: 3, web: "QUICK" as const }) }) });
 
+type StoredExpected = Parameters<NonNullable<AskRoomSpend["recordExpectedFigure"]>>[1];
+
 /** Made-up expected figure: 22 000 typical, 11 000 low, 44 000 high per path, FIRST below 4 paths; MEASURED from 4. */
 function figureFor(question: ExpectedQuestion): ExpectedFigure {
   const paths = question.paths;
@@ -51,16 +54,18 @@ function lockPool(): Pool {
 
 /** Today's room figure, 100 000 a path, and its shares' parts: 5 000 of web per path, 2 000 of updates after a dig. */
 function roomWith(input: Readonly<{ windows: readonly PersonWindow[]; spentMicros?: number; expected?: AskRoomOptions["expectedEstimatorFor"];
-  openHold?: (held: number) => void; grant?: boolean }>): AskRoom {
+  openHold?: (held: number) => void; grant?: boolean; stored?: StoredExpected[]; storedHigh?: number | null; waiting?: boolean }>): AskRoom {
   return new AskRoom({
     lockPool: lockPool(),
     spend: {
       readDaySpentMicros: async () => 0, readSiteCountedHoldsMicros: async () => 0, readOwnerSpentMicros: async () => input.spentMicros ?? 0,
-      readOwnerCountedHoldsMicros: async () => 0, openHold: async (_client, hold) => input.openHold?.(hold.heldMicros)
+      readOwnerCountedHoldsMicros: async () => 0, openHold: async (_client, hold) => input.openHold?.(hold.heldMicros),
+      ...(input.stored === undefined ? {} : { recordExpectedFigure: async (_client, stored) => { input.stored!.push(stored); } }),
+      ...(input.storedHigh === undefined ? {} : { readExpectedHighMicros: async () => input.storedHigh! })
     },
     line: {
       siteLineBlocking: async () => false, wakeCandidates: async () => [], waitingForOwner: async () => [],
-      waitingForLegacyAsker: async () => [], readWaiting: async () => null, isWaiting: async () => false,
+      waitingForLegacyAsker: async () => [], readWaiting: async () => null, isWaiting: async () => input.waiting === true,
       enterWait: async () => undefined, recordReason: async () => undefined, markStarted: async () => undefined
     },
     estimator: {
@@ -179,6 +184,34 @@ describe("the read and the ask agree", () => {
     const ask: RoomQuestion = { access: ACCESS, settingsClass: { ...PLUS_CLASS, shape: { ...SHAPE, paths: 2 } }, expected: choices };
     const read: RoomQuestion = { ...DIG_READ, dig: { ...DIG_READ.dig!, paths: { maxPaths: 3, web: null } } };
     expect(expectedQuestionOf(ask, ownPathsOf(ask)!)).toEqual(expectedQuestionOf(read, ownPathsOf(read)!));
+  });
+
+  it("what is stored is what the decision returned: the figure and the shares as shown; nothing without a store", async () => {
+    const stored: StoredExpected[] = [];
+    const room = roomWith({ windows: [PAID_DAY, PAID_MONTH], expected: async () => expectedEstimator(), stored });
+    const runId = "11111111-1111-4111-8111-111111111244";
+    const context = await room.decide(READ, async (decided: RoomDecisionContext) => {
+      await room.recordExpected(decided.tx, runId, decided.expected!);
+      return decided;
+    });
+    expect(stored).toEqual([{ runId, figure: context.expected!.figure, share: storedExpectedShareOf(context.expected!.share!) }]);
+    expect(stored[0]!.share).toEqual({ monthPermille: 7, monthLowPermille: 3, monthHighPermille: 13, day: { permille: 66, lowPermille: 33, highPermille: 132 } });
+    // Without a store (a spend that cannot write it), nothing happens.
+    const bare = roomWith({ windows: [PAID_DAY, PAID_MONTH], expected: async () => expectedEstimator() });
+    await bare.decide(READ, async (decided) => bare.recordExpected(decided.tx, runId, decided.expected!));
+  });
+
+  it("a waiting run starts holding its stored high member; one asked before the step holds today's figure", async () => {
+    const run: WaitingRun = Object.freeze({ runId: "11111111-1111-4111-8111-111111111245", waitingSince: NOW, releaseKey: "legacy", ownerRef: OWNER,
+      legacyAskerId: null, planTier: "premium", compositionBudgetTier: "low", depth: 1, makerCount: 4, waitsFor: "SITE", personRecheckAt: null,
+      reasonAt: NOW }) as WaitingRun;
+    for (const [storedHigh, held] of [[77_000, 77_000], [null, 100_000]] as const) {
+      const holds: number[] = [];
+      const room = roomWith({ windows: [PAID_DAY, PAID_MONTH], storedHigh, waiting: true, openHold: (micros) => holds.push(micros) });
+      const started = await room.startWaiting(run, async () => "queued");
+      expect(started).toMatchObject({ kind: "STARTED", runId: run.runId });
+      expect(holds).toEqual([held]);
+    }
   });
 
   it("the share stored is the share shown: of the whole month and day, as the read shows it", () => {

@@ -237,3 +237,7 @@ tests/integration/export-improve-setting-and-publish-waits-0241.test.ts
 # after a day one email, ids and codes only; a money stop; the Owner's press of a story and not of a report; the person's page and
 # the estimate's hold; an erased debate; who may call what; the team's list; the account's deletion; and the step applied twice.
 tests/integration/late-work-0242.test.ts
+# What a debate was expected to take (0243): the ask's figure written once and never changed; the waiting line's read of its high
+# member; the person's own shares and nothing for anyone else, a team-funded debate or an older one; the Owner's comparison; an
+# erased debate; who may call what; and the step applied twice.
+tests/integration/run-expected-figure-0243.test.ts

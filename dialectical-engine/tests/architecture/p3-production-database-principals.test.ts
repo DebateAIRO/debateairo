@@ -2161,6 +2161,30 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_erasure_runtime",
   "source": "migrations/0242_late_work.sql",
   "grants": ["EXECUTE ON FUNCTION identity.forget_erased_debate_late_work(uuid)"]
+},
+// 0243: what a debate was expected to take. The ask's writer and the waiting line's read on the cross-account marker; the person's
+// own read and the Owner's comparison door on the API's billing role; the door's body for the staff owner, who owns the door; the
+// erasure's forget on the erasure login.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0243_run_expected_figure.sql",
+  "grants": ["EXECUTE ON FUNCTION ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer)",
+    "EXECUTE ON FUNCTION ledger.read_run_expected_high(uuid)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0243_run_expected_figure.sql",
+  "grants": ["EXECUTE ON FUNCTION ledger.read_own_run_expected(uuid,uuid)", "EXECUTE ON FUNCTION staff.read_expected_comparison(jsonb,text,integer,integer)"]
+},
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0243_run_expected_figure.sql",
+  "grants": ["EXECUTE ON FUNCTION ledger.read_expected_comparison(integer,integer)"]
+},
+{
+  "roleName": "debateai_erasure_runtime",
+  "source": "migrations/0243_run_expected_figure.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.forget_erased_debate_expected_figure(uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3543,6 +3567,26 @@ it("discloses exactly 0242's grants: the runner's, the estimate's and the email'
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(27);
   expect(sql).not.toMatch(/GRANT[^;]*(?:enforce_late_work_content|guard_late_work|late_work_standing_internal|late_work_settled_internal|late_work_wait_internal)[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON identity\.late_work /u);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0243's grants: the writer and the waiting line's read to the cross-account marker, the person's read and the door to the API's billing role, the door's body to the staff owner, the forget to the erasure login", async () => {
+  const SOURCE = "migrations/0243_run_expected_figure.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Six functions and no table grant: no login reads or writes the figures' table; its update guard is nobody's.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(6);
+  expect(sql).not.toMatch(/GRANT[^;]*reject_run_expected_figure_update[^;]*TO debateai_/u);
+  expect(sql).not.toMatch(/GRANT [^;]* ON ledger\.run_expected_figure /u);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
