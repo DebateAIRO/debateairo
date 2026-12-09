@@ -85,6 +85,40 @@ describe("the replay book reads what the recording gateway wrote", () => {
     }, 60_000);
   }
 
+  // The gate keeps an answer its caller could not take, for a later send of the same bytes. A call of this copy that failed
+  // after its send is read back from what the recording gateway wrote (its FAILED row, its prompt, sealed on an encrypted
+  // run), and the next ask of the same step, framed afresh, sends that send's exact bytes again, once.
+  for (const kind of ["encrypted", "legacy"] as const) {
+    it(`a ${kind} run's call that got no answer is sent again byte for byte by the next ask of the same step`, async () => {
+      const question = `Should parks be free? (${kind})`;
+      const runId = kind === "encrypted" ? await fixture.createEncryptedRun(question) : await fixture.createLegacyRun(question);
+      const bodies: string[] = [];
+      const gateway = createPostgresProviderGateway(db(), {
+        endpoint: "http://127.0.0.1:9/v1", model: "vendor/model-1", maker: "vendor",
+        fetchImplementation: async (_url, init) => {
+          bodies.push(String(init?.body));
+          if (bodies.length === 1) throw new Error("synthetic: the reply was cut off after the send");
+          return vendorReply(ANSWER);
+        }
+      });
+      // One send per call, as the preview's call policy sends it; the step's lifetime allowance leaves room for the retries.
+      const once = (asked: ProviderCallRequest): ProviderCallRequest => ({ ...asked, maxAttemptsThisCall: 1,
+        bound: { ...asked.bound, maxAttempts: 3 } });
+      const book = await withRunContentLease(db(), [runId], () => readReplayBook(db(), runId, "work-item:reclaim"));
+      const replaying = replayingGateway(book, gateway);
+      await expect(withRunContentLease(db(), [runId], () => replaying.call(once(request(runId, question)))))
+        .rejects.toMatchObject({ code: "PROVIDER_CALL_FAILED" });
+      expect(book.lostSends).toBe(1);
+      const answered = await withRunContentLease(db(), [runId], () => replaying.call(once(request(runId, question))));
+      expect(answered.content).toBe(ANSWER);
+      expect(bodies).toHaveLength(2);
+      expect(bodies[1]).toBe(bodies[0]);
+      expect(book.lostSends).toBe(0);
+      await withRunContentLease(db(), [runId], () => replaying.call(once(request(runId, question))));
+      expect(bodies[2]).not.toBe(bodies[0]);
+    }, 60_000);
+  }
+
   it("another work item's calls, and a different question, are not in the book's reach", async () => {
     const question = "Should trams be free?";
     const runId = await fixture.createEncryptedRun(question);

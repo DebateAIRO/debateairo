@@ -31,6 +31,7 @@ import { replyWordCount } from "./reply-words.js";
 import { replyFailureClassOf, type ReplyFailureClass } from "./reply-fixer.js";
 import { contentFollowUpSentence } from "./content-follow-up.js";
 import { refusalIssuesOfRefusal, refusalNamesOf } from "./refusal-record.js";
+import { withKeepUntakenMark } from "./kept-answer-mark.js";
 
 // T9 (goal 232-235): SYNTHESIZER and EVALUATOR are NAMED PROVIDER ROLES,
 // not organ aliases. A debater's model may hold either role; the CALL is
@@ -2672,6 +2673,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         // ledger shows as sent — a transport failure included — has its prompt
         // on record. A call with no run records none (the support chat).
         // W3-0: the RECORDED form (`attemptPacket`, the page references), never `sentPacket`.
+        let promptRecorded = false;
         if (request.runId !== null && this.#options.persistCallPrompt !== undefined) {
           try {
             await this.#options.persistCallPrompt({
@@ -2680,18 +2682,23 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
               promptText: JSON.stringify(attemptPacket.messages),
               messages: attemptPacket.messages
             });
+            promptRecorded = true;
           } catch (promptError) {
             promptRecordFailed = true;
             throw promptError;
           }
         }
         sent = true;
-        const response = await fetcher(`${this.#options.endpoint}${this.#anthropic ? ANTHROPIC_MESSAGES_PATH : "/chat/completions"}`, {
+        const init: RequestInit = {
           method: "POST",
           headers,
           signal: AbortSignal.timeout(request.bound.deadlineMs),
           body
-        });
+        };
+        // A debate's call whose exact prompt is on record carries the mark (kept-answer-mark.ts): the preview gate may keep
+        // its answer if it cannot hand it over, for a later send of these same bytes.
+        const response = await fetcher(`${this.#options.endpoint}${this.#anthropic ? ANTHROPIC_MESSAGES_PATH : "/chat/completions"}`,
+          promptRecorded ? withKeepUntakenMark(init) : init);
         fetchReturned = true;
         const rawText = await readBoundedResponseText(response);
         let decoded: unknown;
@@ -2930,6 +2937,12 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
          * goes on to accept, refuse or retry it changes nothing about the money.
          * It sits after `persistRawArtifact` so a charge is never recorded
          * against a call the ledger cannot show.
+         *
+         * An answer the preview gate kept (its caller had gone) and handed to a later send of the same bytes arrives here as
+         * any reply, with the vendor's own usage: it is charged here once, at the real figure, and the gate added nothing to
+         * its own pot for it. When the earlier send was already charged as unanswered (`recordUnanswered`, which no person
+         * pays), that row stays, as the spend ledger never changes a row: the site's own books then count that one vendor
+         * bill twice, its estimate and its real figure. The owner accepted that rare double count; the person pays once.
          */
         chargeReached = true;
         await request.costEnvelope?.recordCall({
@@ -3736,6 +3749,7 @@ export {
 export * from "./preview-models.js";
 export * from "./prompt-cache.js";
 export * from "./preview-remaining.js";
+export * from "./kept-answer-mark.js";
 // The gate's /state and /reopen, for the Owner's Gates tab on the Team page.
 export * from "./preview-gate-state.js";
 // Spec 2026-10-12 §4.2–§4.4: the owner's thinking-level table, the step names and the level lookup.
