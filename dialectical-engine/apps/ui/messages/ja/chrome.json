@@ -103,6 +103,7 @@
   "chrome.beta.mailSubject": "Dialectical Engine ベータ版：問題またはアイデア",
   "chrome.beta.mailPage": "ページ：{address}",
   "chrome.beta.mailPrompt": "何が起きたか、または改善できる点：",
+  "chrome.debates": "ディベート",
   "chrome.myQuestions": "自分の質問",
   "chrome.language": "言語",
   "chrome.lightOrDark": "ライト／ダーク",

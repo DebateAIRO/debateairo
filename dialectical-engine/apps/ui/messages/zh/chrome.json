@@ -103,6 +103,7 @@
   "chrome.beta.mailSubject": "Dialectical Engine Beta：问题或想法",
   "chrome.beta.mailPage": "Page: {address}",
   "chrome.beta.mailPrompt": "发生了什么，或者哪些地方可以改进：",
+  "chrome.debates": "辩论",
   "chrome.myQuestions": "我的问题",
   "chrome.language": "语言",
   "chrome.lightOrDark": "浅色或深色",

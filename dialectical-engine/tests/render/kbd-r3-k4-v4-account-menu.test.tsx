@@ -102,8 +102,9 @@ describe("the top bar's account menu by keyboard", () => {
     await mount();
     await pressTrigger();
     const all = items();
-    // My questions, Language, Light or dark, Settings, Report a problem, Log out (kit.accountMenu).
-    expect(all).toHaveLength(6);
+    // Debates, My questions, Language, Light or dark, Settings, Report a problem, Log out (kit.accountMenu; Debates since the
+    // owner's draft B, 9 Dec 2026).
+    expect(all).toHaveLength(7);
     expect(all.at(-1)!.textContent).toBe(CHROME["chrome.logout"]);
     for (let index = 1; index < all.length; index += 1) {
       await key(document.activeElement!, { key: "ArrowDown" });
