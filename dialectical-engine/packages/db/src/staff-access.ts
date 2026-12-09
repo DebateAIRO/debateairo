@@ -1,5 +1,6 @@
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { cancelAndDestroyPrivateClient } from './private-stream.js';
+import { authorityCheckLimit } from './authority-check-limit.js';
 import type { InvitationContext, InvitationProof, OwnerPossessionContext, Reason, SecurityReceipt, StaffCapability, StaffContext, StaffProof, TeamLimitAuthority } from '@debateai/kernel';
 import type { CryptoEnvelope } from '@debateai/crypto';
 import type { AuthSourceContext } from './identity.js';
@@ -39,8 +40,11 @@ export type StaffAuthenticationRecord = Readonly<{
 }>;
 /** Only narrow authority reads use this deadline; no pool/global database setting changes.
  * Abort destroys this dedicated connection, including a blocked query. A late acquired
- * connection is released without running SQL, so a cancelled poll cannot admit work. */
+ * connection is released without running SQL, so a cancelled poll cannot admit work.
+ * The deadline is 750 ms on the live site with a 700 ms statement limit inside it (./authority-check-limit.ts);
+ * it is read once when the check starts. */
 export async function guardedAuthorityQuery<T extends QueryResultRow>(pool: Pool, sql: string, values: readonly unknown[], signal?: AbortSignal): Promise<QueryResult<T>> {
+    const limit = authorityCheckLimit();
     let client: PoolClient | undefined;
     let released = false;
     let stopped = false;
@@ -51,7 +55,7 @@ export async function guardedAuthorityQuery<T extends QueryResultRow>(pool: Pool
         released = true;
         void cancelAndDestroyPrivateClient(pool, client).catch(() => {});
     } refuse(new Error('AUTHORITY_CHECK_UNAVAILABLE')); };
-    const timer = setTimeout(abort, 750);
+    const timer = setTimeout(abort, limit.wallMs);
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted)
         abort();
@@ -67,7 +71,7 @@ export async function guardedAuthorityQuery<T extends QueryResultRow>(pool: Pool
         }
         try {
             await acquired.query('BEGIN');
-            await acquired.query("SET LOCAL statement_timeout='700ms'");
+            await acquired.query(`SET LOCAL statement_timeout='${limit.statementMs}ms'`);
             const result = await acquired.query<T>(sql, [...values]);
             await acquired.query('COMMIT');
             return result;
