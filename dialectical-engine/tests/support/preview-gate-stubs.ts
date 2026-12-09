@@ -611,6 +611,11 @@ export type PreviewGateStubs = Readonly<{
   cooling: ReadonlyMap<string, number>;
   /** DeepInfra's and Anthropic's always; NanoGPT's and Bedrock's when the scenario asked for them (`extraGates`). */
   sockets: Readonly<Record<GateProvider, string> & Partial<Record<StubExtraGate, string>>>;
+  /**
+   * What one gate's /remaining says is left today from now on, before any figures the doubles were started with (a test that sizes a
+   * gate to its own debates' estimates, once it has read them); null: as the doubles were started.
+   */
+  setRemainingToday(gate: StubGate, today: Readonly<{ usd: string; calls: number }> | null): void;
   close(): Promise<void>;
 }>;
 
@@ -705,6 +710,8 @@ export async function startPreviewGateStubs(input: Readonly<{
   // Task 85: the final writers each gate holds, and what its billed calls have spent today.
   const holdingFinalWriters = perGate(() => 0);
   const spent = perGate(() => ({ nanoUsd: 0n, calls: 0 }));
+  /** What a test set as left today on a gate (`setRemainingToday`), before every other figure. */
+  const todaySet = new Map<StubGate, Readonly<{ usd: string; calls: number }>>();
   const maxCallsOf = (provider: StubGate): number => input.remaining?.[provider]?.maxConcurrentCalls
     ?? (provider === "anthropic" ? 2 : provider === "deepinfra" ? 10 : 4);
   const overSlots = (provider: StubGate, finalWriter: boolean): boolean => {
@@ -726,8 +733,9 @@ export async function startPreviewGateStubs(input: Readonly<{
    */
   const remainingAnswer = (provider: StubGate, state: "active" | "halted", askedPot: boolean): Readonly<Record<string, unknown>> => {
     const figures = input.remaining?.[provider];
-    const usd = figures?.usd ?? input.remainingToday?.usd ?? "9.500000000";
-    const calls = figures?.calls ?? input.remainingToday?.calls ?? 1900;
+    const set = todaySet.get(provider);
+    const usd = set?.usd ?? figures?.usd ?? input.remainingToday?.usd ?? "9.500000000";
+    const calls = set?.calls ?? figures?.calls ?? input.remainingToday?.calls ?? 1900;
     const leftNano = (previewUsdTextToNano(usd) ?? 0n) - spent[provider].nanoUsd;
     return {
       state, window_open: true,
@@ -954,6 +962,10 @@ export async function startPreviewGateStubs(input: Readonly<{
     cooling,
     concurrency,
     sockets,
+    setRemainingToday(gate: StubGate, today: Readonly<{ usd: string; calls: number }> | null) {
+      if (today === null) todaySet.delete(gate);
+      else todaySet.set(gate, Object.freeze({ ...today }));
+    },
     async close() {
       for (const response of held.splice(0)) response.destroy();
       await Promise.all(servers.splice(0).map((server) => new Promise<void>((done) => server.close(() => done()))));
