@@ -1,7 +1,7 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import * as contract from "@debateai/contract";
 import { buildAiCostDebate, buildAiCostPage, type AiCostDebateAnswer, type AiCostSpanAnswer } from "@debateai/budget";
-import type { PostgresAiCostRepository } from "@debateai/db";
+import type { LateWorkSiteShare, PostgresAiCostRepository } from "@debateai/db";
 import { previewModelRowForRef } from "@debateai/providers";
 import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
 
@@ -19,6 +19,11 @@ export class AiCostHttpError extends Error {
 }
 export interface AiCostStaffService {
   repository: Pick<PostgresAiCostRepository, "readSpan" | "readDebate">;
+  /**
+   * Late, not lost (0242): what the site took over on the debate's runs (0165's call waiver: a later try's call at a step its first write
+   * already paid for, and a call a Continue bought again), the Owner's alone. Absent: the debate's page says nothing of it.
+   */
+  siteShare?: (context: StaffAuthentication["context"], tokenHash: string, runIds: readonly string[]) => Promise<LateWorkSiteShare>;
 }
 
 /** How many of a span's dearest debates the page lists: the contract's most. */
@@ -87,6 +92,10 @@ export function registerAiCostRoutes(route: Route, service: () => AiCostStaffSer
     const repository = present().repository;
     const answer = await read(() => repository.readDebate(authentication.context, authentication.baseSession.tokenHash, ref));
     if (answer === null || answer === undefined) throw new AiCostHttpError(404, "NOT_FOUND");
-    return shaped(contract.AiCostDebateSchema, () => buildAiCostDebate(answer as AiCostDebateAnswer));
+    const debate = shaped(contract.AiCostDebateSchema, () => buildAiCostDebate(answer as AiCostDebateAnswer));
+    // 0242: the site's share of the same money, in every sum above too; a read that fails leaves the page as it was.
+    const runs = [...new Set([debate.root_run_id, ...debate.parts.map((part) => part.run_id)])].slice(0, 600);
+    const share = await present().siteShare?.(authentication.context, authentication.baseSession.tokenHash, runs).catch(() => null) ?? null;
+    return share === null ? debate : shaped(contract.AiCostDebateSchema, () => ({ ...debate, site: share.site }));
   });
 }

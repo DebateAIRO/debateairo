@@ -69,9 +69,13 @@ export type LateWorkListed = Readonly<{
   report_version: number | null; first_failed_at: string; round: number; tries: number; last_tried_at: string;
   last_failure_code: string; last_failure_step: string; next_try_at: string; state: LateWorkState; state_at: string;
   given_up_reason: LateWorkGivenUpReason | null; end_reason: LateWorkEndReason | null; pressed_at: string | null;
+  /** The staff member who pressed "Try again" last (the Owner or a member given "may read AI work"); null when nobody pressed. */
+  pressed_by: string | null;
   mail_state: "QUEUED" | "SENT" | "FAILED" | null;
 }>;
 export type LateWorkList = Readonly<{ items: readonly LateWorkListed[]; may_press: boolean }>;
+/** What the site took over on some runs of one debate, and everything they were charged: the person's share is the second less the first. */
+export type LateWorkSiteShare = Readonly<{ site: Readonly<{ charge_micros: number; charges: number }>; all: Readonly<{ charge_micros: number; charges: number }> }>;
 export type LateWorkPressed = Readonly<{
   outcome: "PRESSED" | "ALREADY" | "NOT_FOUND" | "NOT_LIVE" | "NOT_STUCK" | "MATERIAL_GONE"; round: number | null;
 }>;
@@ -178,12 +182,21 @@ export class PostgresLateWorkStaffRepository {
       [context, tokenHash, days, offered])).rows[0]!.list;
   }
 
-  /** "Try again": the Owner only, with the independent alert; its audit row is written in the same transaction. */
+  /**
+   * "Try again": the Owner, or a member given "may read AI work" while `offered` (the server's IMPROVE_READING_OFFERED), with the
+   * independent alert; its audit row, naming who pressed, is written in the same transaction.
+   */
   async press(input: Readonly<{ context: StaffContext; tokenHash: string; kind: LateWorkKind; itemId: string; operationId: string;
-    alert: unknown }>): Promise<LateWorkPressed> {
-    return (await this.pool.query<{ pressed: LateWorkPressed }>("SELECT staff.press_late_work($1::jsonb,$2,$3,$4::uuid,$5::uuid,$6::jsonb) AS pressed",
-      [input.context, input.tokenHash, input.kind, input.itemId, input.operationId, input.alert === null ? null : JSON.stringify(input.alert)]))
+    alert: unknown; offered: boolean }>): Promise<LateWorkPressed> {
+    return (await this.pool.query<{ pressed: LateWorkPressed }>("SELECT staff.press_late_work($1::jsonb,$2,$3,$4::uuid,$5::uuid,$6::jsonb,$7) AS pressed",
+      [input.context, input.tokenHash, input.kind, input.itemId, input.operationId, input.alert === null ? null : JSON.stringify(input.alert), input.offered]))
       .rows[0]!.pressed;
+  }
+
+  /** The Owner's alone: what the site took over on these runs of one debate, beside all they were charged (1 to 600 runs). */
+  async readSiteShare(context: StaffContext, tokenHash: string, runIds: readonly string[]): Promise<LateWorkSiteShare> {
+    return (await guardedAuthorityQuery<{ share: LateWorkSiteShare }>(this.pool, "SELECT staff.read_site_share($1::jsonb,$2,$3::uuid[]) AS share",
+      [context, tokenHash, [...runIds]])).rows[0]!.share;
   }
 }
 

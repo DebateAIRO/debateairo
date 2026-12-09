@@ -2128,7 +2128,7 @@ describe("P3-01 production database-principal manifest", () => {
 },
 // 0242: late, not lost. The runner's open, queues, take, wait, failure, end and retention and the ordinary lists without the late
 // items, the estimate's read and the email's claim and completion on the cross-account marker; the person's two reads and the team's
-// two doors on the API's billing role; the doors' two bodies for the staff owner, who owns the doors; the erasure's forget on the
+// three doors on the API's billing role; the doors' three bodies for the staff owner, who owns the doors; the erasure's forget on the
 // erasure login.
 {
   "roleName": "debateai_rls_all_accounts",
@@ -2145,12 +2145,14 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0242_late_work.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_own_late_work(uuid,uuid)", "EXECUTE ON FUNCTION identity.read_own_late_public_reports(uuid,uuid)",
-    "EXECUTE ON FUNCTION staff.read_late_work(jsonb,text,integer,boolean)", "EXECUTE ON FUNCTION staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)"]
+    "EXECUTE ON FUNCTION staff.read_late_work(jsonb,text,integer,boolean)", "EXECUTE ON FUNCTION staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)",
+    "EXECUTE ON FUNCTION staff.read_site_share(jsonb,text,uuid[])"]
 },
 {
   "roleName": "debateai_staff_security_owner",
   "source": "migrations/0242_late_work.sql",
-  "grants": ["EXECUTE ON FUNCTION identity.late_work_list_internal(integer)", "EXECUTE ON FUNCTION identity.press_late_work_internal(text,uuid,uuid,uuid)"]
+  "grants": ["EXECUTE ON FUNCTION identity.late_work_list_internal(integer)", "EXECUTE ON FUNCTION identity.press_late_work_internal(text,uuid,uuid,uuid)",
+    "EXECUTE ON FUNCTION identity.late_work_site_share_internal(uuid[])"]
 },
 {
   "roleName": "debateai_erasure_runtime",
@@ -3533,9 +3535,9 @@ it("discloses exactly 0242's grants: the runner's, the estimate's and the email'
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  // Twenty functions and no table grant: no login reads or writes the late items' table; the triggers, the standing, the settled read
+  // Twenty-two functions and no table grant: no login reads or writes the late items' table; the triggers, the standing, the settled read
   // and the wait are nobody's.
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(20);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(22);
   expect(sql).not.toMatch(/GRANT[^;]*(?:enforce_late_work_content|guard_late_work|late_work_standing_internal|late_work_settled_internal|late_work_wait_internal)[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON identity\.late_work /u);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);

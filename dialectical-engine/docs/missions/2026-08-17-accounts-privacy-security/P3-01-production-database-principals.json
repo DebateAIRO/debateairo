@@ -4110,7 +4110,8 @@
         "EXECUTE ON FUNCTION identity.read_own_late_work(uuid,uuid)",
         "EXECUTE ON FUNCTION identity.read_own_late_public_reports(uuid,uuid)",
         "EXECUTE ON FUNCTION staff.read_late_work(jsonb,text,integer,boolean)",
-        "EXECUTE ON FUNCTION staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)"
+        "EXECUTE ON FUNCTION staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)",
+        "EXECUTE ON FUNCTION staff.read_site_share(jsonb,text,uuid[])"
       ]
     },
     {
@@ -4118,7 +4119,8 @@
       "source": "migrations/0242_late_work.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.late_work_list_internal(integer)",
-        "EXECUTE ON FUNCTION identity.press_late_work_internal(text,uuid,uuid,uuid)"
+        "EXECUTE ON FUNCTION identity.press_late_work_internal(text,uuid,uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.late_work_site_share_internal(uuid[])"
       ]
     },
     {

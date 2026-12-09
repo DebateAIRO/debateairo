@@ -1,7 +1,7 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import * as contract from "@debateai/contract";
 import { buildAiCallsPage, buildAiProblemsPage, type AiCallsAnswer, type AiProblemsSpanAnswer } from "@debateai/budget";
-import type { PostgresAiProblemsRepository } from "@debateai/db";
+import type { LateWorkSiteShare, PostgresAiProblemsRepository } from "@debateai/db";
 import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
 
 /**
@@ -29,6 +29,8 @@ export interface AiProblemsStaffService {
   repository: Pick<PostgresAiProblemsRepository, "readSpan" | "readDebateCalls">;
   /** The server's setting IMPROVE_READING_OFFERED. */
   readingOffered: boolean;
+  /** Late, not lost (0242): what the site took over on the debate's runs, the Owner's alone (only a page with money asks). Absent: none. */
+  siteShare?: (context: StaffAuthentication["context"], tokenHash: string, runIds: readonly string[]) => Promise<LateWorkSiteShare>;
 }
 
 /**
@@ -122,6 +124,11 @@ export function registerAiProblemRoutes(route: Route, service: () => AiProblemsS
     try { page = arrangedCalls(answer, value.readingOffered); } catch { throw UNAVAILABLE(); }
     const checked = contract.AiCallsTabSchema.safeParse(page);
     if (!checked.success) throw UNAVAILABLE();
-    return checked.data;
+    // 0242: on the Owner's page (with money), what the site took over of these runs' charges; a read that fails leaves the page as it was.
+    if (checked.data.money !== true || value.siteShare === undefined) return checked.data;
+    const share = await value.siteShare(authentication.context, authentication.baseSession.tokenHash,
+      checked.data.runs.map((run) => run.run_id).slice(0, 600)).catch(() => null);
+    const withShare = share === null ? null : contract.AiCallsTabSchema.safeParse({ ...checked.data, site: share.site });
+    return withShare?.success === true ? withShare.data : checked.data;
   });
 }

@@ -97,7 +97,7 @@ describe("a late report's versions", () => {
 });
 
 describe("the team's list and Try again", () => {
-  function world(input: Readonly<{ designation?: string; unlocked?: boolean }> = {}) {
+  function world(input: Readonly<{ designation?: string; unlocked?: boolean; refused?: boolean }> = {}) {
     const handlers = new Map<string, (request: unknown, reply: unknown) => Promise<unknown>>();
     const presses: unknown[] = [];
     const alerts: unknown[] = [];
@@ -107,7 +107,13 @@ describe("the team's list and Try again", () => {
     registerLateWorkRoutes((method, path, handler) => { handlers.set(`${method} ${path}`, handler as never); },
       () => ({ readingOffered: true, repository: {
         readList: async (_context, _token, days, offered) => { reads.push([days, offered]); return { items: [], may_press: input.designation !== "MEMBER" }; },
-        press: async (value) => { presses.push(value); pressed += 1; return { outcome: pressed === 1 ? "PRESSED" as const : "ALREADY" as const, round: 2 }; } } }),
+        press: async (value) => {
+          presses.push(value);
+          // The database's door refuses a member without "may read AI work" (or while the reading is not offered).
+          if (input.refused === true) throw new Error("STAFF_AUTHORITY_INVALID");
+          pressed += 1;
+          return { outcome: pressed === 1 ? "PRESSED" as const : "ALREADY" as const, round: 2 };
+        } } }),
       () => ({ requireCapability: async () => undefined, assertCurrent: async () => undefined }) as never,
       () => ({ mutation: async (value: unknown) => { alerts.push(value); return { schema: "staff-alert-v1" } as never; } }),
       () => authentication as never, async () => input.unlocked ?? true);
@@ -123,17 +129,23 @@ describe("the team's list and Try again", () => {
     expect(here.reads).toEqual([[30, true]]);
   });
 
-  it("Try again: the Owner only, with the alert; a member is refused and nothing is pressed; locked tools change nothing", async () => {
-    const member = world({ designation: "MEMBER" });
-    await expect(member.call("POST /v1/admin/late-work/:kind/:item/retry", press)).rejects.toMatchObject({ status: 403, code: "STAFF_REQUEST_REFUSED" });
-    expect([member.presses, member.alerts]).toEqual([[], []]);
+  it("Try again: the database's door decides (the Owner, or a member given \"may read AI work\" while it is offered), with the alert naming who pressed; locked tools change nothing", async () => {
+    // A member the door refuses: the refusal travels (the staff routes answer it 403), and nothing is pressed.
+    const refused = world({ designation: "MEMBER", refused: true });
+    await expect(refused.call("POST /v1/admin/late-work/:kind/:item/retry", press)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
+    expect(refused.presses).toEqual([expect.objectContaining({ offered: true })]);
+    // A member the Owner allowed: pressed, the alert in their own name.
+    const gifted = world({ designation: "MEMBER" });
+    expect(await gifted.call("POST /v1/admin/late-work/:kind/:item/retry", press)).toEqual({ outcome: "PRESSED", round: 2 });
+    expect(gifted.alerts).toEqual([expect.objectContaining({ event: "GRANT", actorStaffId: "s", keyUserId: "u",
+      reason: { code: "SECURITY_RESPONSE", ticketRef: `late-work:${ITEM}` } })]);
     const locked = world({ unlocked: false });
     await expect(locked.call("POST /v1/admin/late-work/:kind/:item/retry", press)).rejects.toMatchObject({ status: 503, code: "STAFF_ALERT_UNAVAILABLE" });
     expect(locked.presses).toEqual([]);
     const owner = world();
     expect(await owner.call("POST /v1/admin/late-work/:kind/:item/retry", press)).toEqual({ outcome: "PRESSED", round: 2 });
     expect(owner.presses).toEqual([expect.objectContaining({ kind: "STORY", itemId: ITEM, operationId: press.body.operation_id })]);
-    expect(owner.alerts).toEqual([expect.objectContaining({ event: "GRANT", reason: { code: "SECURITY_RESPONSE" } })]);
+    expect(owner.alerts).toEqual([expect.objectContaining({ event: "GRANT", reason: { code: "SECURITY_RESPONSE", ticketRef: `late-work:${ITEM}` } })]);
     // A second press while the first one's try is queued does nothing twice: the database answers ALREADY.
     expect(await owner.call("POST /v1/admin/late-work/:kind/:item/retry", press)).toEqual({ outcome: "ALREADY", round: 2 });
     expect(LateWorkPressParamsSchema.safeParse({ kind: "OTHER", item: ITEM }).success).toBe(false);

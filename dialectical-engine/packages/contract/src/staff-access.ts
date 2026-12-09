@@ -429,8 +429,8 @@ export const DigRetryResponseSchema = z.object({
 /**
  * Late, not lost (migration 0242): the stories and reports whose writers all failed on our side, as the AI problems tab lists them
  * under "Stories and reports that did not finish". Ids, codes, counts and times: never the account, the question or a reply. A story
- * given up after its day of tries may be pressed "Try again" by the Owner (`may_press`); a report was stored FAILED and its person
- * may write it again.
+ * given up after its day of tries may be pressed "Try again" by whoever may read the list (`may_press`: the Owner, or a member given
+ * "may read AI work" while it is offered); a report was stored FAILED and its person may write it again.
  */
 const LateWorkInstantSchema = z.iso.datetime({ offset: true });
 export const LateWorkKindSchema = z.enum(["STORY", "REPORT", "PUBLIC_REPORT"]);
@@ -445,6 +445,8 @@ export const LateWorkItemSchema = z.object({
     given_up_reason: z.enum(["DAY", "REPEATED", "FINAL"]).nullable(),
     end_reason: z.enum(["WRITTEN", "FAILED_STORED", "GONE", "REOPENED", "EXPIRED", "UNREADABLE", "WRITTEN_AGAIN"]).nullable(),
     pressed_at: LateWorkInstantSchema.nullable(),
+    // The staff member who pressed "Try again" last: the Owner or a member given "may read AI work"; null when nobody pressed.
+    pressed_by: z.uuid().nullable(),
     mail_state: z.enum(["QUEUED", "SENT", "FAILED"]).nullable()
 }).strict();
 export type LateWorkItem = z.infer<typeof LateWorkItemSchema>;
@@ -530,7 +532,12 @@ export const AiCostDebateSchema = z.object({
     steps: z.array(z.object({ code: z.string().min(1).max(240), name: AiCostStepNameSchema, words: z.string().max(200).nullable(), ...AiCostLineShape }).strict()).max(400),
     models: z.array(z.object({ provider_ref: z.string().min(1).max(200), maker: z.string().max(200).nullable(), model_id: z.string().max(200).nullable(),
         ...AiCostLineShape }).strict()).max(200),
-    unanswered: z.object({ charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict()
+    unanswered: z.object({ charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict(),
+    /**
+     * Migration 0242: the charges the site took over, which no person's month counts (a later try's call at a step the first write
+     * already paid for, and a call a Continue bought again); in every sum above too. Absent when it could not be read.
+     */
+    site: z.object({ charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict().optional()
 }).strict();
 export type AiCostDebate = z.infer<typeof AiCostDebateSchema>;
 
@@ -677,7 +684,9 @@ export type AiCallsPage = z.infer<typeof AiCallsPageSchema>;
  * null: the database leaves them out of a member's answer.
  */
 export const AiCallsTabSchema = z.discriminatedUnion("money", [
-    z.object({ ...AiCallsPageSchema.shape, reading: z.boolean(), money: z.literal(true) }).strict(),
+    // Migration 0242: on the Owner's page, `site`: the charges of these runs the site took over (no person's month counts them).
+    z.object({ ...AiCallsPageSchema.shape, reading: z.boolean(), money: z.literal(true),
+        site: z.object({ charge_micros: AiProblemCountSchema, charges: AiProblemCountSchema }).strict().optional() }).strict(),
     z.object({ ...AiCallsPageSchema.shape, reading: z.boolean(), money: z.literal(false),
         rows: z.array(AiCallRowSchema.extend({ charge_micros: z.null() }).strict()).max(AI_CALLS_PAGE_ROWS) }).strict()
 ]);

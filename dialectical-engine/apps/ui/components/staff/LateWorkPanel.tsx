@@ -30,7 +30,8 @@ export function lateWorkPressable(item: LateWorkItem): boolean {
  * writers all failed on our side, still late or changed in the last 30 days: which one, its debate, how many tries, the last failure's
  * code, when the next try may start and whether the team's email went out; ids and codes only, never the person's words. Its tries'
  * own calls are the debate's: open them under "Every AI call" with the debate's id. "Try again" (the Owner only) starts one more day
- * of tries of a story given up, from where it stopped. The server is the only judge of who may read and press: any failed read renders
+ * of tries of a story given up, from where it stopped: the Owner, or a member the Owner allowed to read AI work while it is offered, as
+ * the list says (`may_press`); the list names who pressed last. The server is the only judge of who may read and press: any failed read renders
  * nothing at all.
  */
 export function LateWorkPanel({ client, catalog = staffEnglish, locale = "en" }: { client?: LateWorkClient; catalog?: MessageCatalog; locale?: LocaleCode }) {
@@ -95,6 +96,8 @@ export function LateWorkPanel({ client, catalog = staffEnglish, locale = "en" }:
             <p className="sm t2">{t(catalog, `${K}.times`, { first: when(item.first_failed_at), last: when(item.last_tried_at) })}
               {item.state === "RETRYING" ? <>{" · "}{t(catalog, `${K}.next`, { at: when(item.next_try_at) })}</> : null}
               {item.mail_state === null ? null : <>{" · "}{t(catalog, `${K}.mail.${item.mail_state}`)}</>}</p>
+            {item.pressed_at !== null && item.pressed_by !== null ? <p className="sm t2" data-late-work-pressed-by={item.pressed_by}>
+              {t(catalog, `${K}.pressedBy`, { at: when(item.pressed_at), staff: item.pressed_by })}</p> : null}
             {item.state === "GIVEN_UP" && item.kind !== "STORY" ? <p className="sm t2" data-late-work-report>{t(catalog, `${K}.reportAgain`)}</p> : null}
             {pressable ? <div className="row g8">
               <Plain cls="sm" disabled={busy} onClick={() => { setMessage(null); setPending(item.item_id); }}>{t(catalog, `${K}.retry`)}</Plain>

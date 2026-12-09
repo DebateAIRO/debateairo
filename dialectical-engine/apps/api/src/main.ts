@@ -113,7 +113,7 @@ import { PostgresReportMailSweepRepository, PostgresReportMailWishRepository } f
 // by tools/orphan-audit; the module's state is process-global, so this instance routes the same pools).
 import { assertAccountContextLogins, attestEveryRoute, onOwnConnections } from "../../../packages/db/src/account-context.js";
 import { WorkItemRepository } from "@debateai/battery";
-import { TypedDomainError } from "@debateai/kernel";
+import { TypedDomainError, type StaffContext } from "@debateai/kernel";
 import { readDeploymentMakerCapability } from "@debateai/critique";
 import {
   assertBillingReady,
@@ -1364,10 +1364,12 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   // 0196: a public dig's last steps that failed, and another try (the Owner's, on the API's billing role, as the buyers' list).
   failedSteps: { repository: new PostgresFailedDigStepsRepository(pool) },
   // The Owner's AI cost reads, on the API's billing role, as the failed steps' list.
-  aiCost: { repository: new PostgresAiCostRepository(pool) },
+  aiCost: { repository: new PostgresAiCostRepository(pool),
+    siteShare: (context: StaffContext, tokenHash: string, runIds: readonly string[]) => new PostgresLateWorkStaffRepository(pool).readSiteShare(context, tokenHash, runIds) },
   // The AI problems read (0234, through 0235's door for the Owner or a reader) and every AI call of one debate (0236, the same door
   // rule), on the API's billing role, as the AI cost reads.
-  aiProblems: { repository: new PostgresAiProblemsRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
+  aiProblems: { repository: new PostgresAiProblemsRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true",
+    siteShare: (context: StaffContext, tokenHash: string, runIds: readonly string[]) => new PostgresLateWorkStaffRepository(pool).readSiteShare(context, tokenHash, runIds) },
   // Late, not lost (0242): the stories and reports that did not finish, behind the same door rule, and the Owner's "Try again".
   lateWork: { repository: new PostgresLateWorkStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
   // Reading the AIs' work (0235): its doors on the API's billing role, as the AI problems read; the seal opened by openProblemReply.

@@ -57,10 +57,13 @@
 -- The team (debateai_billing_runtime, through the staff doors):
 --   staff.read_late_work(...)                    the Owner, or a member the Owner gave "may read AI work" (0235) while the server
 --                                                offers the reading: every item late now and those of the last 1 to 30 days.
---   staff.press_late_work(...)                   "Try again", the Owner only (TEAM_GRANT): a given-up story starts one more day
---                                                of tries at once; a press while one is queued or running does nothing twice.
---                                                Its audit row is 0085's change under TEAM_GRANT (GRANT), reason
+--   staff.press_late_work(...)                   "Try again": the Owner, or a member the Owner gave "may read AI work" while the
+--                                                server offers the reading (the list's own rule): a given-up story starts one more
+--                                                day of tries at once; a press while one is queued or running does nothing twice.
+--                                                Its audit row is 0085's change (GRANT) by the staff member who pressed, reason
 --                                                SECURITY_RESPONSE, reference "late-work:<item>", with the independent alert.
+--   staff.read_site_share(...)                   the Owner alone: what the site took over on a debate's runs (calls a later try
+--                                                bought again, and 0165's calls a Continue bought again), beside all it was charged.
 -- The email (the API's system login outside any request, the cross-account marker):
 --   identity.claim_late_work_mail(limit), identity.complete_late_work_mail(kind, item, claim, sent): each claim counts as a try,
 --   so a send that crashed before it was marked is sent again at most twice more; at most 20 claims a UTC day.
@@ -75,7 +78,7 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: one new table and twenty-five new functions, which the release before never reads, writes or
+--   expand          additive only: one new table and twenty-seven new functions, which the release before never reads, writes or
 --                   calls; no earlier table, function, trigger or grant changes.
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
@@ -606,7 +609,7 @@ $$;
 
 -- 6. The team's doors (debateai_billing_runtime, as 0196's and 0235's) -------------------------------------------------------
 -- The list, behind 0235's door: the Owner always; a member the Owner gave "may read AI work" only while the server offers the
--- reading (p_offered). Every item still late and every item whose state changed in the last p_days (1..30) UTC days, newest
+-- reading (p_offered); whoever may read it may press "Try again" (`may_press`). Every item still late and every item whose state changed in the last p_days (1..30) UTC days, newest
 -- first, at most 200: ids, codes, counts and times; never the account or the material. A story given up more than 30 days ago (its
 -- material going) and one whose material went are no longer listed. Asked before anything is read and again at the end.
 CREATE OR REPLACE FUNCTION identity.late_work_list_internal(p_days integer) RETURNS jsonb
@@ -618,7 +621,7 @@ BEGIN
       'report_version', listed.report_version, 'first_failed_at', listed.first_failed_at, 'round', listed.round, 'tries', listed.tries,
       'last_tried_at', listed.last_tried_at, 'last_failure_code', listed.last_failure_code, 'last_failure_step', listed.last_failure_step,
       'next_try_at', listed.next_try_at, 'state', listed.state, 'state_at', listed.state_at, 'given_up_reason', listed.given_up_reason,
-      'end_reason', listed.end_reason, 'pressed_at', listed.pressed_at, 'mail_state', listed.mail_state)
+      'end_reason', listed.end_reason, 'pressed_at', listed.pressed_at, 'pressed_by', listed.press_staff_id, 'mail_state', listed.mail_state)
       ORDER BY listed.state_at DESC, listed.item_id)
     FROM (SELECT late.* FROM identity.late_work AS late
       WHERE NOT (late.state = 'GIVEN_UP' AND late.kind = 'STORY' AND late.state_at <= clock_timestamp() - interval '30 days')
@@ -635,7 +638,7 @@ DECLARE v_access text; v_result jsonb;
 BEGIN
  v_access := staff.ai_work_access_internal(p_context, p_token);
  IF v_access IS NULL OR (v_access = 'READER' AND p_offered IS DISTINCT FROM true) THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID'; END IF;
- v_result := pg_catalog.jsonb_build_object('items', identity.late_work_list_internal(p_days), 'may_press', v_access = 'OWNER');
+ v_result := pg_catalog.jsonb_build_object('items', identity.late_work_list_internal(p_days), 'may_press', true);
  IF staff.ai_work_access_internal(p_context, p_token) IS DISTINCT FROM v_access THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID'; END IF;
  RETURN v_result;
 END $$;
@@ -679,25 +682,59 @@ BEGIN
 END
 $$;
 
--- The Owner's door to the press: TEAM_GRANT (the Owner's alone) before anything and again at the end, and the team tools open (the
--- API hands the independent alert). A press that did something has its audit row, 0085's change under TEAM_GRANT (GRANT) with the
--- reason SECURITY_RESPONSE and the reference "late-work:<item>", as 0196's "Try again" is written down.
+-- The door to the press, under the list's own rule: the Owner, or a member the Owner gave "may read AI work" while the server offers the
+-- reading (p_offered), asked before anything and again at the end, with the team tools open (the API hands the independent alert). A
+-- press that did something has its audit row, 0085's change (GRANT) with the reason SECURITY_RESPONSE and the reference
+-- "late-work:<item>", by the staff member who pressed (the actor, never the Owner in a member's place), as 0235's opening of a reply is
+-- written down; the row stands before the press is answered. Its new calls are the person's only where the story's first write did not
+-- already pay for the step; the rest are the site's.
 CREATE OR REPLACE FUNCTION staff.press_late_work(p_context jsonb, p_token text, p_kind text, p_item_id uuid, p_operation uuid,
-  p_alert jsonb) RETURNS jsonb
+  p_alert jsonb, p_offered boolean) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE v_staff uuid := (p_context->>'staffId')::uuid; v_user uuid := (p_context->>'userId')::uuid; v_pressed jsonb;
+DECLARE v_staff uuid := (p_context->>'staffId')::uuid; v_user uuid := (p_context->>'userId')::uuid; v_access text; v_pressed jsonb;
 BEGIN
  IF p_kind IS NULL OR p_item_id IS NULL OR p_operation IS NULL THEN RAISE EXCEPTION 'LATE_WORK_INVALID'; END IF;
- PERFORM staff.require_http_authority(p_context, p_token, 'TEAM_GRANT');
+ v_access := staff.ai_work_access_internal(p_context, p_token);
+ IF v_access IS NULL OR (v_access = 'READER' AND p_offered IS DISTINCT FROM true) THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID'; END IF;
  IF p_alert IS NULL THEN RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='STAFF_ALERT_UNAVAILABLE'; END IF;
  v_pressed := identity.press_late_work_internal(p_kind, p_item_id, p_operation, v_staff);
  IF v_pressed->>'outcome' IN ('PRESSED','NOT_LIVE') THEN
   PERFORM staff.record_mutation(p_operation, 'GRANT', v_staff, v_staff,
    jsonb_build_object('code', 'SECURITY_RESPONSE', 'ticketRef', 'late-work:' || p_item_id::text), v_user, p_alert,
    jsonb_build_array(v_staff, p_kind, p_item_id, p_operation, v_pressed->>'outcome', v_pressed->'round'));
+  IF NOT EXISTS (SELECT 1 FROM staff.audit_event AS audit WHERE audit.operation_id = p_operation AND audit.actor_staff_id = v_staff
+    AND audit.ticket_ref = 'late-work:' || p_item_id::text) THEN
+   RAISE EXCEPTION 'LATE_WORK_NOT_AUDITED';
+  END IF;
  END IF;
- PERFORM staff.require_http_authority(p_context, p_token, 'TEAM_GRANT');
+ IF staff.ai_work_access_internal(p_context, p_token) IS DISTINCT FROM v_access THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID'; END IF;
  RETURN v_pressed;
+END $$;
+
+-- What the site took over on some runs of one debate (the Owner's AI cost and "Every AI call"): the charges of the attempts 0165's call
+-- waiver names (a later try's call at a step its first write already paid for, and a call a Continue bought again), and every charge
+-- of those runs, so the person's share is the second less the first. {site: {charge_micros, charges}, all: {charge_micros, charges}}.
+-- At most 600 runs a call.
+CREATE OR REPLACE FUNCTION identity.late_work_site_share_internal(p_runs uuid[]) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT pg_catalog.jsonb_build_object(
+    'site', (SELECT pg_catalog.jsonb_build_object('charge_micros', COALESCE(pg_catalog.sum(spend.charge_micros), 0)::bigint, 'charges', pg_catalog.count(*))
+      FROM ledger.model_spend AS spend JOIN ledger.model_spend_call_waiver AS waived ON waived.attempt_id = spend.attempt_id AND waived.run_id = spend.run_id
+      WHERE spend.run_id = ANY (p_runs)),
+    'all', (SELECT pg_catalog.jsonb_build_object('charge_micros', COALESCE(pg_catalog.sum(spend.charge_micros), 0)::bigint, 'charges', pg_catalog.count(*))
+      FROM ledger.model_spend AS spend WHERE spend.run_id = ANY (p_runs)))
+  WHERE p_runs IS NOT NULL AND pg_catalog.cardinality(p_runs) BETWEEN 1 AND 600
+$$;
+
+CREATE OR REPLACE FUNCTION staff.read_site_share(p_context jsonb, p_token text, p_runs uuid[]) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_result jsonb;
+BEGIN
+ IF staff.ai_work_access_internal(p_context, p_token) IS DISTINCT FROM 'OWNER' THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID'; END IF;
+ IF p_runs IS NULL OR pg_catalog.cardinality(p_runs) NOT BETWEEN 1 AND 600 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='LATE_WORK_INPUT_INVALID'; END IF;
+ v_result := identity.late_work_site_share_internal(p_runs);
+ IF staff.ai_work_access_internal(p_context, p_token) IS DISTINCT FROM 'OWNER' THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID'; END IF;
+ RETURN v_result;
 END $$;
 
 -- 7. The email (the API's system login outside any request, the cross-account marker) -----------------------------------------
@@ -770,9 +807,10 @@ END
 $$;
 
 -- 9. Owners and grants --------------------------------------------------------------------------------------------------------
--- The two doors belong to the staff owner, as 0234's and 0236's do; only the new objects get grants.
+-- The three doors belong to the staff owner, as 0234's and 0236's do; only the new objects get grants.
 ALTER FUNCTION staff.read_late_work(jsonb,text,integer,boolean) OWNER TO debateai_staff_security_owner;
-ALTER FUNCTION staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb) OWNER TO debateai_staff_security_owner;
+ALTER FUNCTION staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean) OWNER TO debateai_staff_security_owner;
+ALTER FUNCTION staff.read_site_share(jsonb,text,uuid[]) OWNER TO debateai_staff_security_owner;
 REVOKE ALL ON identity.late_work
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION identity.enforce_late_work_content(), identity.guard_late_work(), identity.late_work_standing_internal(uuid,uuid),
@@ -783,7 +821,8 @@ REVOKE ALL ON FUNCTION identity.enforce_late_work_content(), identity.guard_late
   identity.end_late_work(text,uuid,text,text), identity.retire_late_work(integer), identity.read_own_late_work(uuid,uuid),
   identity.read_own_late_public_reports(uuid,uuid), identity.run_story_is_late(uuid), identity.late_work_list_internal(integer),
   identity.press_late_work_internal(text,uuid,uuid,uuid), identity.claim_late_work_mail(integer), identity.complete_late_work_mail(text,uuid,uuid,boolean), identity.forget_erased_debate_late_work(uuid),
-  staff.read_late_work(jsonb,text,integer,boolean), staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)
+  identity.late_work_site_share_internal(uuid[]), staff.read_late_work(jsonb,text,integer,boolean),
+  staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean), staff.read_site_share(jsonb,text,uuid[])
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts;
 -- The runner: the first failure, its queues and the ordinary lists without the late items, each try, a wait, a failure, an end and
 -- the retention.
@@ -804,11 +843,13 @@ GRANT EXECUTE ON FUNCTION identity.complete_late_work_mail(text,uuid,uuid,boolea
 -- The person's pages, on the API's request login inside the owner's own request.
 GRANT EXECUTE ON FUNCTION identity.read_own_late_work(uuid,uuid) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION identity.read_own_late_public_reports(uuid,uuid) TO debateai_billing_runtime;
--- The team's two doors, on the API's billing role; their bodies' own functions to the doors' owner.
+-- The team's three doors, on the API's billing role; their bodies' own functions to the doors' owner.
 GRANT EXECUTE ON FUNCTION staff.read_late_work(jsonb,text,integer,boolean) TO debateai_billing_runtime;
-GRANT EXECUTE ON FUNCTION staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb) TO debateai_billing_runtime;
+GRANT EXECUTE ON FUNCTION staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean) TO debateai_billing_runtime;
+GRANT EXECUTE ON FUNCTION staff.read_site_share(jsonb,text,uuid[]) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION identity.late_work_list_internal(integer) TO debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION identity.press_late_work_internal(text,uuid,uuid,uuid) TO debateai_staff_security_owner;
+GRANT EXECUTE ON FUNCTION identity.late_work_site_share_internal(uuid[]) TO debateai_staff_security_owner;
 -- The erasure of one debate, beside 0237's identity.forget_erased_debate_publish_wait.
 GRANT EXECUTE ON FUNCTION identity.forget_erased_debate_late_work(uuid) TO debateai_erasure_runtime;
 
@@ -843,8 +884,8 @@ BEGIN
     'identity.end_late_work(text,uuid,text,text)', 'identity.retire_late_work(integer)', 'identity.read_own_late_work(uuid,uuid)',
     'identity.read_own_late_public_reports(uuid,uuid)', 'identity.run_story_is_late(uuid)', 'identity.late_work_list_internal(integer)', 'identity.press_late_work_internal(text,uuid,uuid,uuid)',
     'identity.claim_late_work_mail(integer)', 'identity.complete_late_work_mail(text,uuid,uuid,boolean)',
-    'identity.forget_erased_debate_late_work(uuid)', 'staff.read_late_work(jsonb,text,integer,boolean)',
-    'staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)'
+    'identity.forget_erased_debate_late_work(uuid)', 'identity.late_work_site_share_internal(uuid[])', 'staff.read_late_work(jsonb,text,integer,boolean)',
+    'staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)', 'staff.read_site_share(jsonb,text,uuid[])'
   ] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name)
         AND p.prosecdef AND p.proconfig = '{search_path=pg_catalog}'::text[]
@@ -873,7 +914,8 @@ BEGIN
           WHEN 'identity.read_own_late_work(uuid,uuid)' THEN 'debateai_billing_runtime'
           WHEN 'identity.read_own_late_public_reports(uuid,uuid)' THEN 'debateai_billing_runtime'
           WHEN 'staff.read_late_work(jsonb,text,integer,boolean)' THEN 'debateai_billing_runtime'
-          WHEN 'staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)' THEN 'debateai_billing_runtime'
+          WHEN 'staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)' THEN 'debateai_billing_runtime'
+          WHEN 'staff.read_site_share(jsonb,text,uuid[])' THEN 'debateai_billing_runtime'
           WHEN 'identity.forget_erased_debate_late_work(uuid)' THEN 'debateai_erasure_runtime'
           ELSE '' END) THEN
         RAISE EXCEPTION 'LATE_WORK_CONTRACT privileges % %', v_role, v_name;
@@ -881,7 +923,8 @@ BEGIN
     END LOOP;
   END LOOP;
   IF NOT pg_catalog.has_function_privilege('debateai_staff_security_owner', 'identity.late_work_list_internal(integer)', 'EXECUTE')
-    OR NOT pg_catalog.has_function_privilege('debateai_staff_security_owner', 'identity.press_late_work_internal(text,uuid,uuid,uuid)', 'EXECUTE') THEN
+    OR NOT pg_catalog.has_function_privilege('debateai_staff_security_owner', 'identity.press_late_work_internal(text,uuid,uuid,uuid)', 'EXECUTE')
+    OR NOT pg_catalog.has_function_privilege('debateai_staff_security_owner', 'identity.late_work_site_share_internal(uuid[])', 'EXECUTE') THEN
     RAISE EXCEPTION 'LATE_WORK_CONTRACT door bodies';
   END IF;
 END

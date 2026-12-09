@@ -20,7 +20,7 @@ import { runSeatedModelsOf } from "./final-step-backups.js";
 import { targetTokenCounter } from "./token-line.js";
 import { closingRandomBytes, pokeInvestigationClosing, startInvestigationCloseSweep } from "./investigation-close.js";
 import { lateStoryHold, startLateStorySweep } from "./late-work.js";
-import { lateStoryPortsOf } from "./late-work-sources.js";
+import { lateStoryPortsOf, settleLateSiteShare } from "./late-work-sources.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { startPathRewriteSweep } from "./path-rewrite-sweep.js";
 import { startTreeSweep } from "./path-climb.js";
@@ -732,6 +732,8 @@ const lateStorySweep = retireRequestStanding ? null : startLateStorySweep({
   ...lateStories, writer: storyWriter, fenceOf: closingRandomBytes,
   members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
   stepLease: (runId: string) => (use) => lateStoryMemory.withDisclosureContentLease([runId], use),
+  // Who pays (late-work.ts `lateSiteShareOf`): a later try's calls at a step the first write already paid for are the site's.
+  settleSiteShare: (runId: string, base: string) => settleLateSiteShare(pool, runId, base),
   roomFor: (providerRefs: readonly string[]) => lateWorkRoomFor(providerRefs),
   trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base),
   replayBookOf: (runId: string, subjects: readonly string[]) => readReplayBook(pool, runId, subjects),

@@ -3075,7 +3075,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0241: 0241, `export-improve-setting-and-publish-waits-forward0241.json`, and", "0131 to 0241 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
-  it("chains late, not lost 0242 after 0241 as an expand step that adds one table and twenty-five functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains late, not lost 0242 after 0241 as an expand step that adds one table and twenty-seven functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // A story or a report whose writers all failed on our side, kept as late and tried again. Found by name, so a later step leaves this
@@ -3100,7 +3100,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.replayVerifierSql).toBeUndefined();
     // No amendment: a release already out refuses an amendment made by a step it does not know.
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // Only new objects: one table, twenty-five functions, its two triggers and their grants; nothing of billing, nothing earlier changed.
+    // Only new objects: one table, twenty-seven functions, its two triggers and their grants; nothing of billing, nothing earlier changed.
     const FUNCTIONS = ["identity.enforce_late_work_content()", "identity.guard_late_work()", "identity.late_work_standing_internal(uuid,uuid)",
       "identity.late_work_settled_internal(text,uuid,integer,uuid,integer)", "identity.late_work_wait_internal(integer)",
       "identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea)", "identity.read_late_stories_due(integer)",
@@ -3109,9 +3109,9 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)", "identity.end_late_work(text,uuid,text,text)",
       "identity.retire_late_work(integer)", "identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)",
       "identity.run_story_is_late(uuid)", "identity.late_work_list_internal(integer)", "staff.read_late_work(jsonb,text,integer,boolean)",
-      "identity.press_late_work_internal(text,uuid,uuid,uuid)", "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)",
-      "identity.claim_late_work_mail(integer)", "identity.complete_late_work_mail(text,uuid,uuid,boolean)",
-      "identity.forget_erased_debate_late_work(uuid)"];
+      "identity.press_late_work_internal(text,uuid,uuid,uuid)", "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)",
+      "identity.late_work_site_share_internal(uuid[])", "staff.read_site_share(jsonb,text,uuid[])", "identity.claim_late_work_mail(integer)",
+      "identity.complete_late_work_mail(text,uuid,uuid,boolean)", "identity.forget_erased_debate_late_work(uuid)"];
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
     expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) /gmu)].map((match) => match[1])).toEqual(["identity.late_work"]);
@@ -3132,9 +3132,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "GRANT EXECUTE ON FUNCTION identity.read_own_late_work(uuid,uuid) TO debateai_billing_runtime;",
       "GRANT EXECUTE ON FUNCTION identity.read_own_late_public_reports(uuid,uuid) TO debateai_billing_runtime;",
       "GRANT EXECUTE ON FUNCTION staff.read_late_work(jsonb,text,integer,boolean) TO debateai_billing_runtime;",
-      "GRANT EXECUTE ON FUNCTION staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION staff.read_site_share(jsonb,text,uuid[]) TO debateai_billing_runtime;",
       "GRANT EXECUTE ON FUNCTION identity.late_work_list_internal(integer) TO debateai_staff_security_owner;",
       "GRANT EXECUTE ON FUNCTION identity.press_late_work_internal(text,uuid,uuid,uuid) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION identity.late_work_site_share_internal(uuid[]) TO debateai_staff_security_owner;",
       "GRANT EXECUTE ON FUNCTION identity.forget_erased_debate_late_work(uuid) TO debateai_erasure_runtime;"
     ]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
@@ -3145,13 +3147,15 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     // No question, answer, report or reply text is read; the one sealed column is a story's own material, checked by 0132's three checks.
     expect(statements).not.toMatch(/\bquestion_line\b|\braw_text\b|\bparse_error\b/u);
     expect(statements).toContain("core.content_envelope_attestation_bytes(NEW.run_id, 'identity.late_work', NEW.item_id::text, 'content_ciphertext', NEW.content_ciphertext)");
-    // Bounded: a round lasts a day, at most twenty rounds, the spacing a dig step's, the press the Owner's alone (TEAM_GRANT); the
+    // Bounded: a round lasts a day, at most twenty rounds, the spacing a dig step's; the
     // material and the ended rows go 30 days on; the team's email is claimed at most three times and twenty times a day.
     expect(statements.match(/interval '24 hours'/gu)).toHaveLength(2);
     expect(statements).toContain("mail_tries BETWEEN 0 AND 3");
     expect(statements).toContain("v_room := 20 - ");
     expect(statements).toContain("CHECK (round BETWEEN 1 AND 20)");
-    expect(statements).toContain("PERFORM staff.require_http_authority(p_context, p_token, 'TEAM_GRANT');");
+    // The press under the list's own rule (the Owner, or a member given "may read AI work" while it is offered), audited as who pressed.
+    expect(statements).toContain("IF v_access IS NULL OR (v_access = 'READER' AND p_offered IS DISTINCT FROM true) THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID'; END IF;");
+    expect(statements).toContain("AND audit.ticket_ref = 'late-work:' || p_item_id::text) THEN");
     const loader = await readFile(new URL("migration-forward0242.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0241_export_improve_setting_and_publish_waits.sql";');
     for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);

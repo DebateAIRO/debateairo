@@ -26,6 +26,7 @@ import { backfillShownQuotes } from "./passage-sweep.js";
 import { pathOutcomeBaseOf, pointsOf, pointsUnderRoot, storedDigPathsOf } from "./path-rewrite-sources.js";
 import { trustWordsOf } from "./trust-words.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
+import { settleLateSiteShare } from "./late-work-sources.js";
 import type { LateReportPorts } from "./late-work.js";
 import { addedPagesOf } from "./web-researched-read.js";
 
@@ -702,6 +703,8 @@ export function lateReportPortsOf(pool: Pool, roomFor?: () => Promise<boolean>):
   return Object.freeze({
     repository: new PostgresLateWorkRunnerRepository(pool),
     trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base),
+    // Who pays (late-work.ts `lateSiteShareOf`): the calls a later try bought again at a step an earlier one paid for are the site's.
+    settleSiteShare: (runId: string, base: string) => settleLateSiteShare(pool, runId, base),
     ...(roomFor === undefined ? {} : { roomFor })
   });
 }

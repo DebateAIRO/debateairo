@@ -3496,7 +3496,7 @@ FAILED state is stored, then the item ends), the investigation reopened (a repor
 a person to stop an ended debate; reopening its investigation is the one step of theirs that makes a late report moot.
 
 - `0242_late_work.sql`, `late-work-forward0242.json`, `packages/db/src/migration-forward0242.ts` (`loadForward0242`, appended last
-  to `STEPS`, `MIGRATION_FORWARD0242_` refusals): one table and twenty-five functions.
+  to `STEPS`, `MIGRATION_FORWARD0242_` refusals): one table and twenty-seven functions.
   - `identity.late_work`: one row per late item, keyed by its kind (`STORY`, `REPORT`, `PUBLIC_REPORT`) and its id (a story's answer
     id, a report's id): the run whose calls it makes and its account (`ON DELETE CASCADE`), a story's answer version or a report's
     closing, when it first failed, its `round` (1, one more for each press, at most 20), how many tries failed in all (`tries`) and in
@@ -3528,19 +3528,28 @@ a person to stop an ended debate; reopening its investigation is the one step of
   - The admission estimate (X21), on the marker: `identity.run_story_is_late(uuid)`, so a late story is never held among the
     unfinished debates and late stories can never fill that bound and refuse anyone's new debate; a try asks the gates for room
     when it is taken instead, and each of its calls is reserved by its gate before it is sent.
-  - The team, on `debateai_billing_runtime` through two doors owned by `debateai_staff_security_owner`: `staff.read_late_work` (0235's
-    door, `staff.ai_work_access_internal`: the Owner, or a member who may read AI work while `IMPROVE_READING_OFFERED` is on; asked
-    before and after) over `identity.late_work_list_internal`, and `staff.press_late_work` (TEAM_GRANT, the Owner's alone, before and
-    after, with the independent alert) over `identity.press_late_work_internal`: a given-up story starts one more round at once
-    (`PRESSED`); a press while a try is queued or running, or the same operation again, is `ALREADY`; a report is `NOT_STUCK`; a
-    story given up more than 30 days ago is `MATERIAL_GONE`. A press that did something is written down as 0196's is: the existing
-    event of a change under TEAM_GRANT (GRANT), reason `SECURITY_RESPONSE`, reference `late-work:<item>`.
+  - The team, on `debateai_billing_runtime` through three doors owned by `debateai_staff_security_owner`. `staff.read_late_work`
+    (0235's door, `staff.ai_work_access_internal`: the Owner, who holds TEAM_GRANT, or a member who may read AI work while
+    `IMPROVE_READING_OFFERED` is on; asked before and after) over `identity.late_work_list_internal`, which names who pressed and
+    when. `staff.press_late_work` under the same rule, before and after, with the independent alert, over
+    `identity.press_late_work_internal`: a given-up story starts one more round at once (`PRESSED`); a press while a try is queued or
+    running, or the same operation again, is `ALREADY`; a report is `NOT_STUCK`; a story given up more than 30 days ago is
+    `MATERIAL_GONE`. A press that did something is written down as 0235's opening of a reply is: 0085's change event (GRANT) whose
+    actor is the staff member who pressed, reason `SECURITY_RESPONSE`, reference `late-work:<item>`, standing before the press is
+    answered. `staff.read_site_share`, the Owner's alone, over `identity.late_work_site_share_internal`: what the site took over on a
+    debate's runs (0165's call waiver: a later try's call at a step its first write already paid for, and a call a Continue bought
+    again) beside all they were charged, for the AI cost tab and "Every AI call".
   - The email, on `debateai_rls_all_accounts` (the API's system login): `identity.claim_late_work_mail` (five-minute claims, each
     counted, at most three, at most 20 a UTC day) and `identity.complete_late_work_mail` (`SENT`, or queued again; `FAILED` once its
     claims are used). One email per round that gave up.
   - The erasure, on `debateai_erasure_runtime`: `identity.forget_erased_debate_late_work(uuid)`, an erased debate's rows in the
     erasure's own transaction (`packages/db/src/erasure-page-memory.ts` `finalizeWithPageMemory`, beside 0237's forget); without the
     tombstone it refuses, `LATE_WORK_DEBATE_NOT_ERASED`.
+- Who pays (the runner, apps/runner/src/late-work.ts `lateSiteShareOf`): the person's month counts each step of a late story or report
+  at most once. For each call site, the charged attempts of the first subject (the first write, then `:try-<n>` in order, across every
+  round a press starts) that called it stay the person's; a later subject's charged attempts at the same site are the site's, written
+  through 0165's `ledger.record_call_waiver`, which every person's window, a funded grant's and the team's leave out. The story's own
+  ceiling and a closing's reserve still bound every charge, the site's included, as 0165's waiver keeps them.
 - Retention: a story's material goes when the story is written, when the item ends, and 30 days after it was given up; rows that
   ended keep ids and codes only and go 30 days later. Not in the person's export: a row is a pending state the debate's page shows,
   and the only content it holds is a working copy of the debate's own material, which the export carries as the debate. Its

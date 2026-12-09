@@ -16,7 +16,8 @@ import { PATH_REWRITE_POLICY } from "@debateai/register";
 import { publicReportCallSiteKey, type StoryRoleMaker, type StoryWriteInput } from "@debateai/story";
 import type { ProviderTargetPrice } from "@debateai/budget";
 import { engineContractHash } from "./engine-contracts.js";
-import { closeInvestigation, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
+import { closeInvestigation, investigationReportSubjectOf, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
+import { settleLateSiteShare } from "./late-work-sources.js";
 import { investigationReportAttemptMicros, investigationReportProjectedMicros, lateReportPortsOf } from "./investigation-close-sources.js";
 import {
   DIG_RESULT_RETRY, DIG_STEP_ATTEMPTS, climbFrom, retriableOnOurSide, trySubjectOf, writePublicDigLevel, type DelayedDigs, type TreeAdvance, type TreeUpdateSettings
@@ -373,8 +374,11 @@ export function composePublicReport(input: Readonly<{
         const row = rows.get(record.reportId.toLowerCase());
         // Who pays first: the charge names the writer once (its id is the report's), and the report row then says it is over.
         if (row?.writer_ref !== null && row?.writer_ref !== undefined) {
+          // Late, not lost (0242): the person pays each step of a late report once (late-work.ts `lateSiteShareOf`); what a later try bought
+          // again is the site's and is not in their charge (nothing, for a report written at its first try).
+          const siteMicros = await settleLateSiteShare(pool, row.carrier_run_id, investigationReportSubjectOf(record.reportId));
           await contributions.recordReportCharge({ spendId: uuidOf(`debateai.public-report-charge.v1:${record.reportId.toLowerCase()}`), ownerRef: row.writer_ref, investigationId: record.reportId,
-            reportVersion: record.reportVersion, chargeMicros: record.spentMicros });
+            reportVersion: record.reportVersion, chargeMicros: Math.max(0, record.spentMicros - siteMicros) });
         }
         const stored = await publicTree.recordReport({ reportId: record.reportId, outcome: record.outcome, storyOutcome: record.storyOutcome, failureCode: record.failureCode,
           fingerprint: record.dossierFingerprint, ladderStep: record.ladderStep, leftOut: record.leftOut, answerRounds: record.answerRounds, storyRounds: record.storyRounds,

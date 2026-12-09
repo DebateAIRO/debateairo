@@ -71,14 +71,36 @@ export function lateReportStepOf(record: Readonly<{ answerRounds: number; storyR
   return `answer:${n(record.answerRounds)}.story:${n(record.storyRounds)}.ladder:${n(record.ladderStep)}`;
 }
 
+/** One charged attempt of a late item's calls: under which subject (its first write, or `<base>:try-<n>`), at which call site. */
+export type LateChargedAttempt = Readonly<{ subject: string; callSiteKey: string; attemptId: string; chargeMicros: number }>;
+
 /**
- * Who pays for a later try, in one place. Today a try is paid work of the same debate, as a failed first write is: its calls go
- * through the debate's own gateways and seams (the story's money ceiling summed over every try, its call allowance per try, the
- * gates' reservation of each call before it is sent), so the person's month counts the calls each try had answered. A change of who
- * is charged for tries that fail is made here, for stories and reports alike.
+ * WHO PAYS FOR A LATE ITEM'S TRIES, IN ONE PLACE (the owner's rule: "the person, capped at one story"). The person's month counts each
+ * step of a late story or report at most once: for each call site, the charged attempts of the FIRST subject that called it (the first
+ * write, then `:try-2`, `:try-3`… in order, across every round a press starts) stay the person's; every charged attempt at the same site
+ * under a later subject (a draft bought again because the first was refused, a check asked again) is the site's. What the first write
+ * paid stays as it is; a call a later try replays costs nothing. So a person never pays more than one complete write, whether or not it
+ * ever succeeds. The site's attempts are handed over through 0165's call waiver, which every person's window, a funded grant's and the
+ * team's leave out; the story's own ceiling and a closing's reserve still count them, so the TOTAL a late item can spend stays bounded
+ * by one ceiling (or reserve), summed over every try and round. Returns the site's attempts, in the order given.
  */
-export function lateTryGateway(provider: ProviderGateway): ProviderGateway {
-  return provider;
+export function lateSiteShareOf(base: string, attempts: readonly LateChargedAttempt[]): readonly LateChargedAttempt[] {
+  const order = (subject: string): number => {
+    if (subject === base) return 1;
+    const tried = subject.startsWith(`${base}:try-`) ? subject.slice(`${base}:try-`.length) : "";
+    return /^[1-9][0-9]{0,3}$/u.test(tried) ? Number(tried) : Number.NaN;
+  };
+  const firstAt = new Map<string, number>();
+  for (const attempt of attempts) {
+    const at = order(attempt.subject);
+    if (!Number.isInteger(at)) continue;
+    const before = firstAt.get(attempt.callSiteKey);
+    if (before === undefined || at < before) firstAt.set(attempt.callSiteKey, at);
+  }
+  return Object.freeze(attempts.filter((attempt) => {
+    const at = order(attempt.subject);
+    return Number.isInteger(at) && at > firstAt.get(attempt.callSiteKey)!;
+  }));
 }
 
 type Log = (event: string, detail: Record<string, unknown>) => void;
@@ -279,6 +301,8 @@ export type LateStorySettings = LateStoryPorts & Readonly<{
   replayBookOf: (runId: string, subjects: readonly string[]) => Promise<ReplayBook>;
   /** Whether the gates have room for a try asking these members now; absent: always (a site with no gates). */
   roomFor?: (providerRefs: readonly string[]) => Promise<boolean>;
+  /** Hands the site its share of the item's calls so far (`lateSiteShareOf`); absent: nothing handed over. Never asked to fail a try. */
+  settleSiteShare?: (runId: string, base: string) => Promise<unknown>;
   /** Maps the run to the settings version it owns now before any call (run-settings.ts `runVersionMapper`); absent: none. */
   mapRun?: (runId: string) => Promise<void>;
   /** Once a late story is written: what follows a story (a closing waiting on it may start). Never rejects. */
@@ -350,11 +374,20 @@ export async function retryLateStory(settings: LateStorySettings, due: LateStory
     }
     const lease = settings.stepLease(due.run_id);
     const base = String(opened.input.workItemId);
+    // A try that ended without its share settled (a crash) is settled first; this try's own, once it ends.
+    const settle = async (): Promise<void> => {
+      try {
+        await settings.settleSiteShare?.(due.run_id, base);
+      } catch (error) {
+        log("LATE_STORY_SITE_SHARE_UNSETTLED", { ...ids, code: codeOf(error) });
+      }
+    };
+    await settle();
     const earlier = await lease(() => settings.trySubjectsOf(due.run_id, base));
     const subject = trySubjectOf(base, earlier);
     const book = await lease(() => settings.replayBookOf(due.run_id, earlier.length === 0 ? [base] : earlier));
     const input = lateStoryWriteInput(opened, { members: settings.members, subject, stepLease: lease, fenceOf: settings.fenceOf,
-      wrap: (provider) => lateTryGateway(replayingGateway(book, provider)) });
+      wrap: (provider) => replayingGateway(book, provider) });
     let recorded: "RETRYING" | "GIVEN_UP" | "NOT_LATE" | null = null;
     let unrecorded = false;
     const written = await settings.writer.writeWithOutcome(input, {
@@ -373,6 +406,7 @@ export async function retryLateStory(settings: LateStorySettings, due: LateStory
         return true;
       }
     });
+    await settle();
     log("LATE_STORY_TRIED", { ...ids, subject, outcome: written.outcome, failureCode: written.failureCode, stored: written.stored, recorded });
     if (written.stored === "INSERTED" || written.stored === "ALREADY_PRESENT") {
       // The stored row decides: a FAILED one already there reads as ended, never as written.
@@ -444,6 +478,8 @@ export function startLateStorySweep(settings: LateStorySettings & Readonly<{ eve
 export type LateReportPorts = Readonly<{
   repository: Pick<PostgresLateWorkRunnerRepository, "open" | "takeTry" | "wait" | "recordFailure" | "end">;
   trySubjectsOf: (runId: string, base: string) => Promise<readonly string[]>;
+  /** Hands the site its share of the item's calls so far (`lateSiteShareOf`); absent: nothing handed over. */
+  settleSiteShare?: (runId: string, base: string) => Promise<unknown>;
   /** Whether the gates have room for a try now; absent: always. */
   roomFor?: () => Promise<boolean>;
 }>;

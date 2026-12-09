@@ -7,16 +7,18 @@
 // alone is moved by hand: a try is made due, or a round's day, or 30 days, made over, instead of waiting; and the conditions a person or
 // the site sets elsewhere (an account suspended, a closing asked for, a debate handed over, an investigation reopened) are set on their
 // rows. Data is made up.
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   PostgresInvestigationReportRunnerRepository, PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRunnerRepository,
-  configureContentEncryption, contentCipherFor, createPool, migrate, type Pool
+  PostgresLateWorkStaffRepository, configureContentEncryption, contentCipherFor, createPool, migrate, type Pool
 } from "@debateai/db";
 import { investigationReportIdOf } from "../../apps/runner/src/investigation-close.js";
 import { lateStoryMaterialFrom, lateStoryMaterialOf } from "../../apps/runner/src/late-work.js";
-import { lateStoryPortsOf } from "../../apps/runner/src/late-work-sources.js";
+import { lateStoryPortsOf, settleLateSiteShare } from "../../apps/runner/src/late-work-sources.js";
+import { PostgresModelSpendStore } from "@debateai/budget";
+import { authorizeStaffAlertFixture } from "../support/staffAlertReadiness.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, seedSessionAccount, type RlsLogins, type RlsTestAccount } from "../support/rls-logins.js";
 import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -24,19 +26,23 @@ import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js
 const FUNCTIONS = ["identity.enforce_late_work_content()", "identity.guard_late_work()", "identity.late_work_standing_internal(uuid,uuid)",
   "identity.late_work_settled_internal(text,uuid,integer,uuid,integer)", "identity.late_work_wait_internal(integer)",
   "identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea)", "identity.read_late_stories_due(integer)",
-  "identity.read_late_reports_due(text,integer)", "identity.read_unreported_closings_v2(integer)", "identity.read_public_reports_unwritten_v2(integer)",
-  "identity.take_late_work_try(text,uuid)", "identity.wait_late_work_try(text,uuid)", "identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)",
-  "identity.end_late_work(text,uuid,text,text)", "identity.retire_late_work(integer)", "identity.read_own_late_work(uuid,uuid)",
-  "identity.read_own_late_public_reports(uuid,uuid)", "identity.run_story_is_late(uuid)", "identity.late_work_list_internal(integer)",
-  "staff.read_late_work(jsonb,text,integer,boolean)", "identity.press_late_work_internal(text,uuid,uuid,uuid)", "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)",
-  "identity.claim_late_work_mail(integer)", "identity.complete_late_work_mail(text,uuid,uuid,boolean)", "identity.forget_erased_debate_late_work(uuid)"] as const;
+  "identity.read_late_reports_due(text,integer)", "identity.read_unreported_closings_v2(integer)",
+  "identity.read_public_reports_unwritten_v2(integer)", "identity.take_late_work_try(text,uuid)", "identity.wait_late_work_try(text,uuid)",
+  "identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)", "identity.end_late_work(text,uuid,text,text)",
+  "identity.retire_late_work(integer)", "identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)",
+  "identity.run_story_is_late(uuid)", "identity.late_work_list_internal(integer)", "staff.read_late_work(jsonb,text,integer,boolean)",
+  "identity.press_late_work_internal(text,uuid,uuid,uuid)", "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)",
+  "identity.late_work_site_share_internal(uuid[])", "staff.read_site_share(jsonb,text,uuid[])", "identity.claim_late_work_mail(integer)",
+  "identity.complete_late_work_mail(text,uuid,uuid,boolean)", "identity.forget_erased_debate_late_work(uuid)"] as const;
 const RUNNER_ONES = ["identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea)", "identity.read_late_stories_due(integer)",
-  "identity.read_late_reports_due(text,integer)", "identity.read_unreported_closings_v2(integer)", "identity.read_public_reports_unwritten_v2(integer)",
-  "identity.take_late_work_try(text,uuid)", "identity.wait_late_work_try(text,uuid)", "identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)",
-  "identity.end_late_work(text,uuid,text,text)", "identity.retire_late_work(integer)", "identity.run_story_is_late(uuid)", "identity.claim_late_work_mail(integer)",
+  "identity.read_late_reports_due(text,integer)", "identity.read_unreported_closings_v2(integer)",
+  "identity.read_public_reports_unwritten_v2(integer)", "identity.take_late_work_try(text,uuid)", "identity.wait_late_work_try(text,uuid)",
+  "identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)", "identity.end_late_work(text,uuid,text,text)",
+  "identity.retire_late_work(integer)", "identity.run_story_is_late(uuid)", "identity.claim_late_work_mail(integer)",
   "identity.complete_late_work_mail(text,uuid,uuid,boolean)"];
-const REQUEST_ONES = ["identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)", "staff.read_late_work(jsonb,text,integer,boolean)",
-  "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)"];
+const REQUEST_ONES = ["identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)",
+  "staff.read_late_work(jsonb,text,integer,boolean)", "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)",
+  "staff.read_site_share(jsonb,text,uuid[])"];
 const ROLES = ["debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay",
   "debateai_data_export_worker", "debateai_rls_all_accounts"] as const;
 
@@ -486,7 +492,8 @@ describe("0242: late, not lost", () => {
       expect(allowed, signature).toEqual(expected);
       expect(await may("public", signature), signature).toBe(false);
     }
-    for (const body of ["identity.late_work_list_internal(integer)", "identity.press_late_work_internal(text,uuid,uuid,uuid)"]) {
+    for (const body of ["identity.late_work_list_internal(integer)", "identity.press_late_work_internal(text,uuid,uuid,uuid)",
+      "identity.late_work_site_share_internal(uuid[])"]) {
       expect(await may("debateai_staff_security_owner", body), body).toBe(true);
     }
     for (const role of [...ROLES, "debateai_staff_security_owner"]) {
@@ -498,12 +505,14 @@ describe("0242: late, not lost", () => {
     const api = createPool(logins.url("DATABASE_URL"), { max: 1 });
     try {
       await expect(api.query("SELECT staff.read_late_work($1::jsonb,$2,7,true)", [context, `sha256:${"0".repeat(64)}`])).rejects.toThrow();
-      await expect(api.query("SELECT staff.press_late_work($1::jsonb,$2,'STORY',$3,$4,'{}'::jsonb)", [context, `sha256:${"0".repeat(64)}`, randomUUID(), randomUUID()]))
+      await expect(api.query("SELECT staff.press_late_work($1::jsonb,$2,'STORY',$3,$4,'{}'::jsonb,true)", [context, `sha256:${"0".repeat(64)}`, randomUUID(), randomUUID()]))
         .rejects.toThrow();
+      await expect(api.query("SELECT staff.read_site_share($1::jsonb,$2,$3::uuid[])", [context, `sha256:${"0".repeat(64)}`, [randomUUID()]])).rejects.toThrow();
     } finally {
       await api.end();
     }
-    for (const door of ["staff.read_late_work(jsonb,text,integer,boolean)", "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)"]) {
+    for (const door of ["staff.read_late_work(jsonb,text,integer,boolean)", "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)",
+      "staff.read_site_share(jsonb,text,uuid[])"]) {
       expect((await database.pool.query<{ owner: string }>("SELECT pg_get_userbyid(proowner) AS owner FROM pg_proc WHERE oid = $1::regprocedure", [door])).rows[0]!.owner)
         .toBe("debateai_staff_security_owner");
     }
@@ -514,8 +523,8 @@ describe("0242: late, not lost", () => {
     const listed = ((await database.pool.query<{ items: Array<Record<string, unknown>> }>("SELECT identity.late_work_list_internal(30) AS items")).rows[0]!.items)
       .find((item) => item.item_id === story.answerId)!;
     expect(Object.keys(listed).sort()).toEqual(["answer_version", "end_reason", "first_failed_at", "given_up_reason", "investigation_id", "item_id", "kind",
-      "last_failure_code", "last_failure_step", "last_tried_at", "mail_state", "next_try_at", "pressed_at", "report_version", "round", "run_id", "state",
-      "state_at", "tries"]);
+      "last_failure_code", "last_failure_step", "last_tried_at", "mail_state", "next_try_at", "pressed_at", "pressed_by", "report_version", "round", "run_id",
+      "state", "state_at", "tries"]);
     expect(listed).toMatchObject({ kind: "STORY", run_id: story.runId, state: "RETRYING", tries: 1, last_failure_step: "round:1" });
   }, 120_000);
 
@@ -537,5 +546,140 @@ describe("0242: late, not lost", () => {
     const before = (await database.pool.query<{ n: number }>("SELECT count(*)::int AS n FROM identity.late_work")).rows[0]!.n;
     await database.pool.query(await readFile(new URL("../../migrations/0242_late_work.sql", import.meta.url), "utf8"));
     expect((await database.pool.query<{ n: number }>("SELECT count(*)::int AS n FROM identity.late_work")).rows[0]!.n).toBe(before);
+  }, 120_000);
+});
+
+/* ------------------------------------------------------------------------------------------------ who pays, and who presses */
+
+const hash = (value: string = randomUUID()) => `sha256:${createHash("sha256").update(value).digest("hex")}`;
+type Actor = Readonly<{ userId: string; sessionId: string; staffId: string; privilegeId: string; context: Record<string, unknown> }>;
+
+/** Rows written with their triggers off, as the runner's definers and the ledger's writers would have written them. */
+async function seeded(statements: ReadonlyArray<readonly [string, readonly unknown[]]>): Promise<void> {
+  const seed = await database.pool.connect();
+  try {
+    await seed.query("BEGIN");
+    await seed.query("SET LOCAL session_replication_role = 'replica'");
+    for (const [sql, values] of statements) await seed.query(sql, [...values]);
+    await seed.query("COMMIT");
+  } finally {
+    seed.release();
+  }
+}
+
+/** A staff member as the staff ceremony leaves one, with its privilege session (0235's own fixture); the Owner holds TEAM_GRANT and the designation. */
+async function staffActor(api: Pool, designated: boolean): Promise<Actor> {
+  const userId = randomUUID(), sessionId = randomUUID(), staffId = randomUUID(), privilegeId = randomUUID(), q = database.pool;
+  await q.query(`INSERT INTO identity."user" (user_id,email_blind_index,email_ciphertext,recovery_email_ciphertext,password_hash,pseudonym,state,adult_affirmed_at)
+    VALUES($1,$2,'{}','{}','fixture-password',$3,'active',now())`, [userId, createHash("sha256").update(userId).digest(), userId]);
+  await q.query(`INSERT INTO identity.mfa_factor(mfa_factor_id,user_id,factor_type,secret_ciphertext,state,created_at,verified_at,last_accepted_step)
+    VALUES($1,$2,'totp','{}','active',now(),now(),1)`, [randomUUID(), userId]);
+  await q.query("INSERT INTO identity.channel_binding(user_id,channel_type,address_ciphertext,state,created_at,verified_at) VALUES($1,'email','{}','verified',now(),now())", [userId]);
+  await q.query(`INSERT INTO identity.session(session_id,user_id,token_hash,csrf_token_hash,binding_context,idle_expires_at,absolute_expires_at,last_mfa_at)
+    VALUES($1,$2,$3,$4,'{}',now()+interval '1 hour',now()+interval '2 hours',now())`, [sessionId, userId, hash(sessionId), hash("csrf" + sessionId)]);
+  await q.query("INSERT INTO staff.subject(staff_id,user_id,capabilities) VALUES($1,$2,$3)", [staffId, userId,
+    designated ? ["TEAM_READ", "TEAM_INVITE", "TEAM_GRANT", "TEAM_DISABLE", "AUDIT_READ", "EMERGENCY_DISABLE"] : ["TEAM_READ", "AUDIT_READ", "EMERGENCY_DISABLE"]]);
+  if (designated) {
+    await q.query("UPDATE staff.owner_designation SET active=false WHERE active");
+    await q.query("INSERT INTO staff.owner_designation(staff_id) VALUES($1)", [staffId]);
+  }
+  await q.query(`INSERT INTO staff.privilege_session(privilege_session_id,staff_id,user_id,ordinary_session_id,token_hash,csrf_token_hash,security_epoch,account_security_epoch,grant_revision,idle_expires_at,absolute_expires_at)
+    VALUES($1,$2,$3,$4,$5,$6,0,0,0,now()+interval '15 minutes',now()+interval '2 hours')`, [privilegeId, staffId, userId, sessionId, hash(privilegeId), hash("staff-csrf" + privilegeId)]);
+  const context = (await api.query("SELECT staff.read_context($1,$2,$3) AS context", [userId, sessionId, hash(privilegeId)])).rows[0].context as Record<string, unknown>;
+  return { userId, sessionId, staffId, privilegeId, context };
+}
+
+describe("0242: who pays for a late item's tries, and who may press Try again", () => {
+  let api: Pool;
+  let ownerStaff: Actor;
+  let member: Actor;
+  let gifted: Actor;
+  beforeAll(async () => {
+    api = createPool(logins.url("DATABASE_URL"));
+    ownerStaff = await staffActor(api, true);
+    member = await staffActor(api, false);
+    gifted = await staffActor(api, false);
+    // The Owner's gift of "may read AI work" (0235), as its own door writes it.
+    await database.pool.query(`INSERT INTO staff.ai_work_reader (staff_id, granted_by_staff_id, granted_designation_id, granted_operation_id)
+      VALUES ($1,$2,(SELECT designation_id FROM staff.owner_designation WHERE active),$3)`, [gifted.staffId, ownerStaff.staffId, randomUUID()]);
+  }, 120_000);
+  afterAll(async () => { await api?.end(); });
+
+  it("the person's month counts each step once: a later try's repeats are the site's; the Owner's read shows the site's share, and the two add up", async () => {
+    const story = await lateStory("who-pays");
+    await seeded([[`INSERT INTO billing.run_charge_scope (run_id, owner_ref, plan_id, entitlement_event_id, admitted_at, funding_kind)
+      VALUES ($1,$2,'PLUS',$3,clock_timestamp() - interval '1 hour','SUBSCRIPTION')`, [story.runId, owner.ownerRef, randomUUID()]]]);
+    const base = `work-${randomUUID()}`;
+    // The first write (two steps), a second try repeating both, and a third try repeating both and reaching a step of its own.
+    const calls: Array<readonly [string, string, number]> = [[base, "STORY:STORYTELLER:1", 100], [base, "STORY:CHECKER:1", 20],
+      [`${base}:try-2`, "STORY:STORYTELLER:1", 100], [`${base}:try-2`, "STORY:CHECKER:1", 20],
+      [`${base}:try-3`, "STORY:STORYTELLER:1", 100], [`${base}:try-3`, "STORY:CHECKER:1", 20], [`${base}:try-3`, "STORY:STORYTELLER:2", 50]];
+    for (const [subject, site, micros] of calls) {
+      const attemptId = randomUUID();
+      await seeded([
+        [`INSERT INTO ledger.ledger_entry (sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome, actor_ref,
+            input_hash, contract_hash, started_at, finished_at)
+          VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL',$3,$4,'UNASSIGNED','OK','provider:a','input','contract',clock_timestamp(),clock_timestamp())`,
+        [story.runId, attemptId, site, subject]],
+        [`INSERT INTO ledger.model_spend (spend_id,spend_source,run_id,provider_ref,charged_on,charge_micros,input_tokens,output_tokens,attempt_id)
+          VALUES ($1,'STORY',$2,'provider:a',current_date,$3,10,5,$4)`, [randomUUID(), story.runId, micros, attemptId]]]);
+    }
+    const month = () => new PostgresModelSpendStore(database.pool).readOwnerSpentMicros(owner.ownerRef, new Date(Date.now() - 86_400_000), new Date(Date.now() + 60_000));
+    const before = await month();
+    // The runner hands the site its share: the four repeats of the two first steps; the third try's new step stays the person's.
+    expect(await settleLateSiteShare(runner, story.runId, base)).toBe(240);
+    expect(await month()).toBe(before - 240);
+    // Handed once: a second hand-over writes nothing new.
+    expect(await settleLateSiteShare(runner, story.runId, base)).toBe(240);
+    expect((await database.pool.query<{ n: number }>("SELECT count(*)::int AS n FROM ledger.model_spend_call_waiver WHERE run_id=$1", [story.runId])).rows[0]!.n).toBe(4);
+    expect(await month()).toBe(before - 240);
+    // The Owner's read: the site's share and everything, which add up (the person's share is the rest: 170).
+    const share = await new PostgresLateWorkStaffRepository(api).readSiteShare(ownerStaff.context as never, hash(ownerStaff.sessionId), [story.runId]);
+    expect(share).toEqual({ site: { charge_micros: 240, charges: 4 }, all: { charge_micros: 410, charges: 7 } });
+    expect(share.all.charge_micros - share.site.charge_micros).toBe(170);
+    // The Owner's alone: a member, even one given "may read AI work", is refused by the database.
+    for (const actor of [member, gifted]) {
+      await expect(new PostgresLateWorkStaffRepository(api).readSiteShare(actor.context as never, hash(actor.sessionId), [story.runId]))
+        .rejects.toThrow("STAFF_AUTHORITY_INVALID");
+    }
+  }, 120_000);
+
+  it("Try again: a member given \"may read AI work\" presses, audited as themselves; one without it, or while the reading is not offered, is refused by the database; the Owner as before", async () => {
+    const pressOf = async (actor: Actor, item: string, offered = true) => {
+      const operationId = randomUUID();
+      await authorizeStaffAlertFixture(database.pool, operationId);
+      const alert = { schema: "staff-alert-v1", event: "GRANT", operationId,
+        envelope: { v: 1, keyId: "fixture-key", nonce: "AAAAAAAAAAAAAAAA", tag: "AAAAAAAAAAAAAAAAAAAAAA==", ct: "YQ==" } };
+      const pressed = await new PostgresLateWorkStaffRepository(api).press({ context: actor.context as never, tokenHash: hash(actor.sessionId),
+        kind: "STORY", itemId: item, operationId, alert, offered });
+      return { operationId, pressed };
+    };
+    const repository = new PostgresLateWorkRunnerRepository(runner);
+    const story = await lateStory("member-press");
+    await dayOver(story.answerId);
+    expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("GIVEN_UP");
+    // A member without the gift, and the gifted member while the server does not offer the reading: refused, nothing done.
+    await expect(pressOf(member, story.answerId)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
+    await expect(pressOf(gifted, story.answerId, false)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
+    expect(await row("STORY", story.answerId)).toMatchObject({ state: "GIVEN_UP", pressed: false });
+    // The gifted member presses: done, and the audit row and the list name them, not the Owner.
+    const done = await pressOf(gifted, story.answerId);
+    expect(done.pressed).toEqual({ outcome: "PRESSED", round: 2 });
+    expect((await database.pool.query<{ actor: string; ticket: string; event: string }>(
+      "SELECT actor_staff_id::text AS actor, ticket_ref AS ticket, event_type AS event FROM staff.audit_event WHERE operation_id=$1", [done.operationId])).rows)
+      .toEqual([{ actor: gifted.staffId, ticket: `late-work:${story.answerId}`, event: "GRANT" }]);
+    const listed = ((await database.pool.query<{ items: Array<Record<string, unknown>> }>("SELECT identity.late_work_list_internal(30) AS items")).rows[0]!.items)
+      .find((item) => item.item_id === story.answerId)!;
+    expect(listed).toMatchObject({ state: "RETRYING", round: 2, pressed_by: gifted.staffId });
+    // The other guards stay: a press while its try is queued does nothing twice.
+    expect((await pressOf(gifted, story.answerId)).pressed).toEqual({ outcome: "ALREADY", round: 2 });
+    // The Owner, as before.
+    const owned = await lateStory("owner-press");
+    await dayOver(owned.answerId);
+    expect((await repository.takeTry("STORY", owned.answerId)).outcome).toBe("GIVEN_UP");
+    const byOwner = await pressOf(ownerStaff, owned.answerId, false);
+    expect(byOwner.pressed).toEqual({ outcome: "PRESSED", round: 2 });
+    expect((await database.pool.query<{ actor: string }>("SELECT actor_staff_id::text AS actor FROM staff.audit_event WHERE operation_id=$1",
+      [byOwner.operationId])).rows).toEqual([{ actor: ownerStaff.staffId }]);
   }, 120_000);
 });

@@ -20,7 +20,7 @@ import {
 import { DIG_RESULT_RETRY } from "../../apps/runner/src/dig-retry.js";
 import { closeInvestigation, closingRandomBytes, investigationReportIdOf, sweepInvestigationClosings } from "../../apps/runner/src/investigation-close.js";
 import {
-  LATE_WORK_RETRY, holdFirstStoryFailure, lateReportStepOf, lateStoryHold, lateStoryMaterialFrom, lateStoryMaterialOf, lateStoryStepOf,
+  LATE_WORK_RETRY, holdFirstStoryFailure, lateReportStepOf, lateSiteShareOf, lateStoryHold, lateStoryMaterialFrom, lateStoryMaterialOf, lateStoryStepOf,
   lateStoryWriteInput, lateWorkMoneyStop, lateWorkRepeatEnds, lateWorkRetriable, retryLateStory, sweepLateStories, type LateReportPorts,
   type LateStoryPorts, type LateStorySettings
 } from "../../apps/runner/src/late-work.js";
@@ -588,5 +588,63 @@ describe("late, not lost: a report's closing", () => {
     const vendors = team({ glm: () => { throw down(); } });
     expect(await closeInvestigation(settingsOver({ store, vendors }), closingOf())).toBe("RECORDED");
     expect(store.records.map((record) => record.outcome)).toEqual(["FAILED"]);
+  });
+});
+
+describe("late, not lost: who pays for the tries (the person, capped at one write)", () => {
+  const BASE = "work-1";
+  const call = (subject: string, callSiteKey: string, chargeMicros: number, attemptId = `${subject}/${callSiteKey}/${String(chargeMicros)}`) =>
+    ({ subject, callSiteKey, attemptId, chargeMicros });
+  const split = (attempts: ReturnType<typeof call>[]) => {
+    const site = new Set(lateSiteShareOf(BASE, attempts).map((attempt) => attempt.attemptId));
+    const sum = (list: ReturnType<typeof call>[]) => list.reduce((total, attempt) => total + attempt.chargeMicros, 0);
+    return { person: sum(attempts.filter((attempt) => !site.has(attempt.attemptId))), site: sum(attempts.filter((attempt) => site.has(attempt.attemptId))),
+      siteSubjects: [...new Set(attempts.filter((attempt) => site.has(attempt.attemptId)).map((attempt) => attempt.subject))] };
+  };
+
+  it("a draft refused twice and accepted on the third try: the person pays one draft and one check per round they would have had; the rest is the site's", () => {
+    const attempts = [
+      // The first write: two rounds, every draft refused by its check.
+      call(BASE, "STORY:STORYTELLER:1", 100), call(BASE, "STORY:CHECKER:1", 20), call(BASE, "STORY:STORYTELLER:2", 100), call(BASE, "STORY:CHECKER:2", 20),
+      // The second try: the same two rounds, refused again.
+      call(`${BASE}:try-2`, "STORY:STORYTELLER:1", 100), call(`${BASE}:try-2`, "STORY:CHECKER:1", 20),
+      call(`${BASE}:try-2`, "STORY:STORYTELLER:2", 100), call(`${BASE}:try-2`, "STORY:CHECKER:2", 20),
+      // The third try: accepted at its first round.
+      call(`${BASE}:try-3`, "STORY:STORYTELLER:1", 100), call(`${BASE}:try-3`, "STORY:CHECKER:1", 20)];
+    expect(split(attempts)).toEqual({ person: 240, site: 360, siteSubjects: [`${BASE}:try-2`, `${BASE}:try-3`] });
+  });
+
+  it("a story that never succeeds charges the person no more than one complete write, however many tries and rounds; a team press's repeats are the site's", () => {
+    const sites = ["STORY:STORYTELLER:1", "STORY:CHECKER:1", "STORY:STORYTELLER:2", "STORY:CHECKER:2"];
+    const write = (subject: string) => sites.map((site, at) => call(subject, site, 10 * (at + 1)));
+    const oneWrite = write(BASE).reduce((total, attempt) => total + attempt.chargeMicros, 0);
+    // A first day of 16 tries, then a press and a second day continuing the numbering.
+    const tries = Array.from({ length: 31 }, (_, at) => write(`${BASE}:try-${String(at + 2)}`)).flat();
+    const { person, site } = split([...write(BASE), ...tries]);
+    expect(person).toBe(oneWrite);
+    expect(site).toBe(31 * oneWrite);
+  });
+
+  it("each try of a late story hands the site its share before it starts (a crashed try's) and once it ends; a hand-over that fails never fails the try", async () => {
+    const late = memoryLate();
+    const { writer, inserted } = writerHarness();
+    const settled: unknown[] = [];
+    const settings = settingsOf(late, writer, [{ provider: vendor(byContract).provider, providerRef: "provider:storyteller", maker: "maker-a" },
+      { provider: vendor(byContract).provider, providerRef: "provider:checker", maker: "maker-b" }],
+    { settleSiteShare: async (runId, base) => { settled.push([runId, base]); if (settled.length === 1) throw new Error("down"); return 0; } });
+    expect(await retryLateStory(settings, dueOf())).toBe("FINISHED");
+    expect(settled).toEqual([[RUN, WORK], [RUN, WORK]]);
+    expect(inserted.map((record) => record.outcome)).toEqual(["READY"]);
+  });
+
+  it("a step a later try reaches first is the person's once; a repair inside the first write's own call stays theirs, as today", () => {
+    const attempts = [
+      call(BASE, "STORY:STORYTELLER:1", 100, "a1"), call(BASE, "STORY:STORYTELLER:1", 100, "a1-repair"), call(BASE, "STORY:CHECKER:1", 20, "a2"),
+      call(`${BASE}:try-2`, "STORY:STORYTELLER:1", 100, "a3"), call(`${BASE}:try-2`, "STORY:CHECKER:1", 20, "a4"),
+      // Round 2 was never reached by the first write: its first call is the person's, its repeat the site's.
+      call(`${BASE}:try-2`, "STORY:STORYTELLER:2", 50, "a5"), call(`${BASE}:try-3`, "STORY:STORYTELLER:2", 50, "a6")];
+    expect(lateSiteShareOf(BASE, attempts).map((attempt) => attempt.attemptId)).toEqual(["a3", "a4", "a6"]);
+    // Another item's calls (a different subject) are never counted here.
+    expect(lateSiteShareOf(BASE, [call("work-2", "STORY:STORYTELLER:1", 100), call("work-2:try-2", "STORY:STORYTELLER:1", 100)])).toEqual([]);
   });
 });

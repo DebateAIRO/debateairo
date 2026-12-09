@@ -7,7 +7,7 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
  * 0242, late, not lost (expand; migrations/lineage/README.md "Late, not lost (0242)"): one table (a story or a report whose writers all
  * failed on our side, kept as late: the item, the run whose calls it makes and its account, when it first failed, its round and tries,
  * the last failure's code and step, when the next try may start, its state and why it stopped or ended, the Owner's last press and the
- * team's email for each round; for a story, its own material sealed under the debate's key) and twenty-five functions: the runner's
+ * team's email for each round; for a story, its own material sealed under the debate's key) and twenty-seven functions: the runner's
  * open, queues, take, wait, failure, end and retention and the ordinary lists without the late items on the cross-account marker, the
  * estimate's read and the email's claim and completion on the same marker, the person's two reads on the API's billing role, the team's
  * list and press doors and their two bodies, the erasure's forget, and the two triggers, the standing, the settled read and the wait the
@@ -20,7 +20,7 @@ const VERSION = "late-work-forward0242-v1";
 const MANIFEST_PATH = "lineage/late-work-forward0242.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0241_export_improve_setting_and_publish_waits.sql";
-/** The twenty-five functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The twenty-seven functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "identity.enforce_late_work_content()",
   "identity.guard_late_work()",
@@ -43,7 +43,9 @@ const FUNCTIONS: readonly string[] = [
   "identity.late_work_list_internal(integer)",
   "staff.read_late_work(jsonb,text,integer,boolean)",
   "identity.press_late_work_internal(text,uuid,uuid,uuid)",
-  "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)",
+  "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)",
+  "identity.late_work_site_share_internal(uuid[])",
+  "staff.read_site_share(jsonb,text,uuid[])",
   "identity.claim_late_work_mail(integer)",
   "identity.complete_late_work_mail(text,uuid,uuid,boolean)",
   "identity.forget_erased_debate_late_work(uuid)"

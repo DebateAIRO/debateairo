@@ -21,7 +21,7 @@ import type { PathRewriteRoles } from "./path-rewrite.js";
 import { backupCandidatesOfRun } from "./final-step-backups.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { trySubjectOf } from "./dig-retry.js";
-import { lateReportStepOf, lateTryGateway, lateWorkRepeatEnds, lateWorkRetriable, type LateReportPorts } from "./late-work.js";
+import { lateReportStepOf, lateWorkRepeatEnds, lateWorkRetriable, type LateReportPorts } from "./late-work.js";
 
 /**
  * "WRITE MY REPORT" — THE CLOSING (plan 2026-10-30 task W5-1; design W0-1 with the owner's answers F1-F14, the dig-model
@@ -323,6 +323,15 @@ export async function closeInvestigation(settings: InvestigationCloseSettings, c
         Object.freeze({ dossier: null, failureCode: null }), await spentOf(settings, closing.rootRunId, log), null), payer: null }
       : await composeRecord(settings, closing, log, retry);
     const { record, payer } = composed;
+    // Who pays (late-work.ts `lateSiteShareOf`): every try's calls at a step an earlier try already paid for are the site's, handed over
+    // before anything is stored or charged; a hand-over that fails is logged and made again at the next try or store.
+    if (retry || storeNow) {
+      try {
+        await settings.lateWork?.settleSiteShare?.(closing.rootRunId, investigationReportSubjectOf(reportId));
+      } catch (error) {
+        log("INVESTIGATION_REPORT_SITE_SHARE_UNSETTLED", { investigationId: closing.investigationId, reportVersion: closing.reportVersion, code: codeOf(error) });
+      }
+    }
     if (settings.lateWork !== undefined && late !== null && !storeNow && record.outcome === "FAILED" && record.failureCode !== null) {
       const kept = await keptLate(settings.lateWork, kind, closing, reportId, record, retry);
       log("INVESTIGATION_REPORT_LATE", { investigationId: closing.investigationId, reportVersion: closing.reportVersion,
@@ -456,8 +465,7 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   const attemptMicros = settings.admission.attemptMicros;
   const send = async (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
     await admitted(request.callSiteKey, settings.admission.projectedMicros(request));
-    const provider = retry ? lateTryGateway(maker.provider) : maker.provider;
-    const gateway = book === null ? provider : replayingGateway(book, provider);
+    const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider);
     // Every later send inside the call (a repair, a length retry, the structure-repair model's copy) is admitted the same way, on
     // what the gateway is about to send, with what this closing has been charged by then; the call's first send was admitted above.
     const admitAttempt = attemptMicros === undefined ? undefined : async (attempt: AttemptProjection): Promise<void> => {
