@@ -79,6 +79,7 @@ import {
 import { WEB_CALL_ALLOWANCES, type WebSearchCostSeam } from "@debateai/budget";
 import { WEB_SITES_LIMITS, webOriginOfPaths, webSearchCapForPaths, webSitesOf, type PlanId, type WebOrigin } from "@debateai/register";
 import { laneSearchPort } from "./call-lane-gateway.js";
+import { cheapestFirst } from "./cheapest-first.js";
 import type { CallScheduler, CallSubject, DebateCallLane } from "./call-scheduler.js";
 import { readAlreadyInvestigated } from "./investigation-digest.js";
 import { isMonthPausedStop } from "./month-pause.js";
@@ -87,7 +88,9 @@ import {
   planDigWebSearches, planPathWebSearches, planWebSearches, webPlannerSeats, webPlanPathStatuses, type WebDigPlannerInputPick,
   type WebPathsPlannerPath, type WebPlanOutcome, type WebPlanPathStatus
 } from "./web-planner.js";
-import { WEB_READER_ONE_LIMITS, readAllPages, type ReaderOneCall, type ReaderOnePage, type ReaderOnePageRead } from "./web-reader-all.js";
+import {
+  WEB_READER_INPUT_OVER_LIMIT, WEB_READER_ONE_LIMITS, readAllPages, type ReaderOneCall, type ReaderOnePage, type ReaderOnePageRead
+} from "./web-reader-all.js";
 import { runWebTopReaders, webMaterialWithPageTexts, type WebTopReaderCall, type WebTopReadersResult } from "./web-readers-top.js";
 import {
   postgresWebReuseSource, reusedOfReadingContent, reusedReaderOneExtracts, reusedReadingContent, type WebReuseSource,
@@ -98,6 +101,30 @@ import {
 
 /** Reader 1 (owner, 30 Oct): Claude Haiku, the cheapest reader and the best at copying word for word. */
 export const WEB_READER_ONE_MODEL = "claude-haiku-5-5" as const;
+/**
+ * Reader 1's backups: small models of other companies behind the DeepInfra gate, on which the estimate before Start counts every
+ * reader-1 call (the pick and the page choice included) once more (apps/api preview-budget-estimate.ts `previewWebGateShares`), so
+ * a backup never asks for room nobody counted. Luna reads as reader 2 or 3, and Qwen is partner-served (never sent debate text),
+ * so neither is here.
+ */
+export const WEB_READER_ONE_BACKUP_MODELS = Object.freeze(["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"] as const);
+
+const sameMakerName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/**
+ * Who reads as reader 1, in the order each reader-1 call asks them (the owner's rule for every AI call: the same AI is asked again
+ * inside its own call first, then another): Claude Haiku, then the cheapest backup of another company (`cheapestFirst`). At most
+ * one AI behind each gate the estimate counted reader 1's calls on, so no call goes out beyond what was counted before Start. With
+ * Haiku missing from the server, or its gate halted, the backup reads every page; with neither, nobody does (the page then says the
+ * part was not looked up). The same order for every call, so a resumed copy asks as the first copy did.
+ */
+export function webReaderOneLadder<T extends Readonly<{ model: string; maker: string }>>(members: readonly T[]): readonly T[] {
+  const first = members.find((member) => member.model === WEB_READER_ONE_MODEL);
+  const backups = cheapestFirst(WEB_READER_ONE_BACKUP_MODELS.flatMap((model) => members.filter((member) => member.model === model).slice(0, 1)),
+    (member) => member.model);
+  const backup = backups.find((member) => first === undefined || !sameMakerName(member.maker, first.maker));
+  return Object.freeze([...(first === undefined ? [] : [first]), ...(backup === undefined ? [] : [backup])]);
+}
 /**
  * Readers 2 and 3, in order: DeepSeek and GPT-6 Luna through NanoGPT, GLM as the other choice. They are
  * taken from every model the server has an address for, whether or not the line-up seats it, so Luna reads only where its
@@ -614,12 +641,12 @@ export async function runWebStep(input: WebStepInput): Promise<WebStepResult> {
     }
     if (stored === null) return unsearched("WEB_EVIDENCE_NOT_LIVE");
     const evidence = stored;
-    const readerOne = input.members.find((member) => member.model === WEB_READER_ONE_MODEL) ?? null;
+    const readersOne = webReaderOneLadder(input.members);
     const topMembers = WEB_TOP_READER_MODEL_ORDER.flatMap((model) => input.members.filter((member) => member.model === model).slice(0, 1));
     // The same words from two picks are one search: the first to ask sends it, the other is handed its answer (R22).
     const oneSearch = new Map<string, Promise<OneSearchAnswer>>();
     const settled = await Promise.allSettled(plan.groups.map((group) =>
-      runGroup({ input, ports, evidence, group, readerOne, topMembers, keepRoom, stops, log, oneSearch })));
+      runGroup({ input, ports, evidence, group, readersOne, topMembers, keepRoom, stops, log, oneSearch })));
     const abandoned = settled.find((entry): entry is PromiseRejectedResult => entry.status === "rejected" && stops(entry.reason));
     if (abandoned !== undefined) throw abandoned.reason;
     const outcomes = new Map<string, Readonly<{ group: StepGroup; outcome: GroupOutcome | null; code: string | null }>>();
@@ -667,7 +694,8 @@ type GroupContext = Readonly<{
   ports: WebStepPorts;
   evidence: WebEvidenceRead;
   group: StepGroup;
-  readerOne: WebStepMember | null;
+  /** Reader 1 and its backup, in the order each reader-1 call asks them (`webReaderOneLadder`); empty: nobody can read. */
+  readersOne: readonly WebStepMember[];
   topMembers: readonly WebStepMember[];
   keepRoom: Readonly<{ keepRoomMicros?: number }>;
   stops: (error: unknown) => boolean;
@@ -862,7 +890,11 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
       top: Object.freeze([...top]), packId, extractLabels: Object.freeze([...labels]) }), reused, refetched });
   if (!answeredAny) return outcome(firstFailure);
   if (pages.length === 0) return outcome(null);
-  if (context.readerOne === null) return outcome("WEB_READER_ONE_NO_SEAT");
+  if (context.readersOne.length === 0) {
+    // Nobody can read the pages: the path goes on without them, and the page says it was not looked up (its pages have no reading).
+    log("WEB_READER_ONE_NO_SEAT", { runId, path: index, pages: pages.length });
+    return outcome("WEB_READER_ONE_NO_SEAT");
+  }
 
   // A group read back from the store sends its texts as the store holds them (the real decrypt, the digests checked).
   const fromStore = resumed
@@ -885,22 +917,22 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
 
   // Reader 1 and its pick (a reused page is not read again: its reading joins the pick as it was given). A reading call asks
   // its output room (web-reader-all.ts `readerOneRoundRoom`), never less than the run's own bound; the pick keeps the bound.
-  const readerOne = context.readerOne;
+  // A call reader 1 cannot answer goes to its backup (`askReadersOne`).
+  const readerOne = context.readersOne[0]!;
   const readerOneCall: ReaderOneCall = async (request) => {
-    try {
-      const result = await readerOne.provider.call({ ...call, callSiteKey: request.callSiteKey, providerRef: readerOne.providerRef,
-        bound: withOutputRoom(call.bound, request.outputRoom),
-        packet: request.packet, vendorPacketOf: fromStore ?? request.vendorPacketOf,
-        sentInputTokensBelow: WEB_READER_ONE_LIMITS.callInputTokensBelow, classifyContent: request.classifyContent, ...replyRecord });
-      return { kind: "ANSWERED", content: result.content, maker: result.maker, rawArtifactRef: result.rawArtifactRef };
-    } catch (error) {
-      if (stops(error)) throw error;
-      log("WEB_READER_CALL_UNAVAILABLE", { runId, path: index, callSiteKey: request.callSiteKey, code: codeOf(error) });
-      // Task 91j D: a reply cut off at its output room: reader 1 keeps its whole entries and sends the rest again.
-      return cutOffError(error)
-        ? { kind: "UNAVAILABLE", cutOff: { maker: readerOne.maker, rawArtifactRef: error.lastRawArtifactRef } }
-        : { kind: "UNAVAILABLE" };
+    const asked = await askReadersOne({ readers: context.readersOne, stops, moneyStop: (error) => input.stopsHere?.(error) === true, log,
+      detail: { runId, path: index, callSiteKey: request.callSiteKey } }, (member, backup) => member.provider.call({ ...call,
+      callSiteKey: request.callSiteKey, providerRef: member.providerRef, ...(backup ? { attemptScope: "actor" as const } : {}),
+      bound: withOutputRoom(call.bound, request.outputRoom),
+      packet: request.packet, vendorPacketOf: fromStore ?? request.vendorPacketOf,
+      sentInputTokensBelow: WEB_READER_ONE_LIMITS.callInputTokensBelow, classifyContent: request.classifyContent, ...replyRecord }));
+    if (asked?.kind === "ANSWERED") {
+      return { kind: "ANSWERED", content: asked.value.content, maker: asked.value.maker, rawArtifactRef: asked.value.rawArtifactRef };
     }
+    // Task 91j D: a reply cut off at its output room: reader 1 keeps its whole entries and sends the rest again.
+    return asked !== null && cutOffError(asked.error)
+      ? { kind: "UNAVAILABLE", cutOff: { maker: asked.member.maker, rawArtifactRef: asked.error.lastRawArtifactRef } }
+      : { kind: "UNAVAILABLE" };
   };
   const asReaderPage = (page: StepPage): ReaderOnePage => Object.freeze({ pageId: page.pageId, title: page.title ?? page.site,
     site: page.site, date: page.date, text: page.text, textDigest: page.textDigest });
@@ -947,6 +979,9 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     readerOne: toRead.flatMap((pageId) => { const got = readOf.get(pageId); return got === undefined ? []
       : [{ pageId, grade: got.grade, extracts: got.extracts.map((extract) => extract.text) }]; }),
     readerOneMaker: readerOne.maker,
+    // A page reader 1's backup read: no reader 2 or 3 of the backup's company either (0132 keeps one reading per company and page).
+    otherReaderOneMakers: [...new Set(toRead.flatMap((pageId) => { const got = readOf.get(pageId); return got === undefined ? [] : [got.maker]; }))]
+      .filter((maker) => !sameMakerName(maker, readerOne.maker)),
     candidates: context.topMembers.map((member) => Object.freeze({ maker: member.maker, providerRef: member.providerRef })),
     verbatim: (pageText, extract) => findVerbatim(pageText, extract) !== null,
     call: topCall,
@@ -1038,8 +1073,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
 async function prePickedPages<T extends Readonly<{ title: string | null; url: string; date: string | null; text: string }>>(
   context: GroupContext, pages: readonly Readonly<{ key: string; page: T }>[]): Promise<readonly T[] | null> {
   const { input, log, stops, group } = context;
-  const readerOne = context.readerOne;
-  if (readerOne === null) return null;
+  if (context.readersOne.length === 0) return null;
   const promptIds = pages.map((_, at) => `p${String(at + 1)}`);
   const openings = pages.map(({ page }) => cutQuoteAtWordEdge(page.text, WEB_PREPICK_OPENING_CHARS));
   const material = webPrePickMaterialFields({ question: input.question, answer: group.answer, readMax: WEB_DIG_QUICK_PAGES_READ_MAX,
@@ -1062,18 +1096,55 @@ async function prePickedPages<T extends Readonly<{ title: string | null; url: st
     return parsedWithRepairs(decodedRepairsOf(decoded));
   };
   const remembered = rememberingAcceptedReply(classify);
-  try {
-    const result = await readerOne.provider.call({ ...callShape(input, context.keepRoom), callSiteKey: webPrePickCallSiteKey(group.index),
-      providerRef: readerOne.providerRef, packet, vendorPacketOf: (recorded: PromptPacket) => packetWithPageTexts(recorded, texts),
-      classifyContent: remembered.classifyContent });
-    const decoded = decodeModelJson(result.content, remembered.acceptedAs(result.content).reply);
-    const chosen = decoded.ok ? chosenOf(decoded.value) : null;
-    return chosen === null ? null : Object.freeze(chosen.map((at) => pages[at]!.page));
-  } catch (error) {
-    if (stops(error)) throw error;
-    log("WEB_PREPICK_UNAVAILABLE", { runId: input.runId, path: group.index, code: codeOf(error) });
+  const callSiteKey = webPrePickCallSiteKey(group.index);
+  // Reader 1's choice, or its backup's when reader 1 cannot answer (`askReadersOne`).
+  const asked = await askReadersOne({ readers: context.readersOne, stops, moneyStop: (error) => input.stopsHere?.(error) === true, log,
+    detail: { runId: input.runId, path: group.index, callSiteKey } }, (member, backup) => member.provider.call({
+    ...callShape(input, context.keepRoom), callSiteKey, providerRef: member.providerRef, ...(backup ? { attemptScope: "actor" as const } : {}),
+    packet, vendorPacketOf: (recorded: PromptPacket) => packetWithPageTexts(recorded, texts), classifyContent: remembered.classifyContent }));
+  if (asked?.kind !== "ANSWERED") {
+    log("WEB_PREPICK_UNAVAILABLE", { runId: input.runId, path: group.index, code: asked === null ? "WEB_READER_ONE_NO_SEAT" : codeOf(asked.error) });
     return null;
   }
+  const decoded = decodeModelJson(asked.value.content, remembered.acceptedAs(asked.value.content).reply);
+  const chosen = decoded.ok ? chosenOf(decoded.value) : null;
+  return chosen === null ? null : Object.freeze(chosen.map((at) => pages[at]!.page));
+}
+
+/** One reader-1 call's end, as `askReadersOne` gives it: the reply and who wrote it, or the last failure and whose it was. */
+type ReaderOneAsked<T> = Readonly<{ kind: "ANSWERED"; value: T; member: WebStepMember }>
+  | Readonly<{ kind: "FAILED"; error: unknown; member: WebStepMember }>;
+
+/**
+ * One reader-1 call (a reading, the pick, the page choice), asked of reader 1 and, when its call ends without a usable reply
+ * after the same AI was asked again inside it or its gate cannot serve it, of its backup (`webReaderOneLadder`): the same request
+ * at the same key, the backup's attempts counted as its own (`send`'s second argument). Never a backup after a stop (rethrown), a
+ * money stop, a reply cut off at its output room (its whole entries are kept and the rest sent again, as before) or a packet too
+ * large for any reader. Each failure and each backup is logged by codes and refs only. Null: nobody to ask.
+ */
+async function askReadersOne<T>(input: Readonly<{
+  readers: readonly WebStepMember[];
+  stops: (error: unknown) => boolean;
+  moneyStop: (error: unknown) => boolean;
+  log: (event: string, detail: Readonly<Record<string, unknown>>) => void;
+  detail: Readonly<Record<string, unknown>>;
+}>, send: (member: WebStepMember, backup: boolean) => Promise<T>): Promise<ReaderOneAsked<T> | null> {
+  let last: ReaderOneAsked<T> | null = null;
+  for (const [at, member] of input.readers.entries()) {
+    if (last !== null) {
+      if (last.kind !== "FAILED" || input.moneyStop(last.error) || cutOffError(last.error) || codeOf(last.error) === WEB_READER_INPUT_OVER_LIMIT) break;
+      input.log("WEB_READER_ONE_BACKUP_USED", { ...input.detail, firstModel: input.readers[0]!.providerRef, backupModel: member.providerRef,
+        code: codeOf(last.error) });
+    }
+    try {
+      return Object.freeze({ kind: "ANSWERED", value: await send(member, at > 0), member });
+    } catch (error) {
+      if (input.stops(error)) throw error;
+      input.log("WEB_READER_CALL_UNAVAILABLE", { ...input.detail, code: codeOf(error) });
+      last = Object.freeze({ kind: "FAILED", error, member });
+    }
+  }
+  return last;
 }
 
 /** What every web reader call shares (the planner's shape): the run, the work item, the seal, the bound, root 0's room. */

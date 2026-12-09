@@ -249,6 +249,22 @@ describe("W3-3 · each path's web status", () => {
     expect(serveWebEvidence({ evidence: null, plan: plan("PLANNED") })!.web.paths[0]!.search).toEqual({ status: "FAILED" });
   });
 
+  it("FAILED when the path's searches found pages but no reader 1 read any of them: the debate went on without them, and says so", () => {
+    // Nobody could read (no reader 1 on the server), or reader 1 and its backup both failed: the pages are kept, none is read.
+    const unread = evidence({ readings: evidence().readings.map((reading) => ({ ...reading, outcome: "FAILED", line: null })),
+      extracts: [], picks: [] });
+    const served = serveWebEvidence({ evidence: unread, plan: plan("PLANNED") })!;
+    expect(served.web.paths[0]!.search).toEqual({ status: "FAILED" });
+    // Its found pages stay listed, so the person may add one to be read now; the contract takes it.
+    expect(served.web.paths[0]!.other_pages.map((page) => page.page_ref)).toContain("p2");
+    parses([], served.web);
+    expect(serveWebEvidence({ evidence: evidence({ readings: [], extracts: [], picks: [] }), plan: null })!.web.paths[0]!.search)
+      .toEqual({ status: "FAILED" });
+    // One page read by reader 1 is enough: the path looked things up.
+    const one = evidence({ readings: [{ pageId: "p3", reader: 1, outcome: "READ", line: null }], extracts: [], picks: [] });
+    expect(serveWebEvidence({ evidence: one, plan: null })!.web.paths[0]!.search).toEqual({ status: "SEARCHED" });
+  });
+
   it("NOT_ON_PLAN (Free) and SWITCHED_OFF (the setting), with no pages", () => {
     for (const status of ["NOT_ON_PLAN", "SWITCHED_OFF"] as const) {
       const served = serveWebEvidence({ evidence: null, plan: [{ pathId: "pos-a", status, reason: null }, { pathId: "pos-b", status, reason: null }] })!;

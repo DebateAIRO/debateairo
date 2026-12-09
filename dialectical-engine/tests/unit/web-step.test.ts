@@ -8,10 +8,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { WEB_CALL_ALLOWANCES } from "@debateai/budget";
 import { webPageTextRef, type WebSealed } from "@debateai/db";
-import { ProviderContentUnacceptedError, readPromptFrame, type PromptPacket, type ProviderGateway } from "@debateai/providers";
+import { PreviewGateUnavailable, ProviderContentUnacceptedError, readPromptFrame, type PromptPacket, type ProviderGateway } from "@debateai/providers";
 import { webReceipt, webReceiptAnySchema, webSitesOf, webSitesOfReceipt } from "@debateai/register";
 import {
-  WEB_PACK_EXTRACTS_MAX, WEB_TOP_READER_OUTPUT_ROOM, runWebStep, webMakerSlug, webReaderOneCallsReserved, webStepRowId, webTopRecordedPacket
+  WEB_PACK_EXTRACTS_MAX, WEB_READER_ONE_BACKUP_MODELS, WEB_TOP_READER_OUTPUT_ROOM, runWebStep, webMakerSlug, webReaderOneCallsReserved, webReaderOneLadder,
+  webStepRowId, webTopRecordedPacket
 } from "../../apps/runner/src/web-step.js";
 import {
   CANARY, ORDERS, QUERIES, RUN_ID, digestOf, membersOf, memoryStore, noWeb, openedNonText, openedValue, pageText,
@@ -213,9 +214,30 @@ describe("W3-1 the web step: when a search or a reader fails, the debate goes on
     expect(money.charged).toHaveLength(4);
   });
 
-  it("a garbled reader reply: the pages stay unread, the path keeps its searches and pages, the debate goes on", async () => {
+  it("a garbled reader-1 reply: its backup of another company (GLM) reads the same pages at the same key; readers 2 and 3 are of neither", async () => {
     const ais = team({ haiku: { garbled: true } });
-    // Haiku garbles everything: its backup (Qwen) plans, and reader 1 (Haiku) can read nothing.
+    // Haiku garbles everything: its backup (Qwen) plans, and reader 1's backup, GLM, reads every page Haiku could not.
+    const store = memoryStore();
+    const input = stepInput({ members: membersOf(ais.all), search: perplexity().port, prepare: store.prepare });
+    const result = await runWebStep(input);
+    expect(result.paths.map((path) => [path.status, path.code])).toEqual([["SEARCHED", null], ["SEARCHED", null]]);
+    expect(result.paths.every((path) => path.top.length > 0)).toBe(true);
+    const readerOne = [...store.readings.values()].filter((row) => row.reader === 1);
+    expect(readerOne.length).toBeGreaterThan(0);
+    expect(readerOne.every((row) => row.outcome === "READ" && row.maker === webMakerSlug("Z.AI"))).toBe(true);
+    // Every reader-1 call Haiku could not answer was asked of GLM at the same key, the backup's attempts its own.
+    const haikuKeys = ais.haiku.requests.filter((request) => request.callSiteKey.startsWith("WEB:read1:") || request.callSiteKey.startsWith("WEB:pick:"))
+      .map((request) => request.callSiteKey);
+    const glmRequests = ais.glm.requests.filter((request) => request.callSiteKey.startsWith("WEB:read1:") || request.callSiteKey.startsWith("WEB:pick:"));
+    expect(glmRequests.map((request) => request.callSiteKey)).toEqual(haikuKeys);
+    expect(glmRequests.every((request) => request.attemptScope === "actor")).toBe(true);
+    expect(input.logged).toContain("WEB_READER_ONE_BACKUP_USED");
+    // Readers 2 and 3: never GLM, whose model read the pages as reader 1.
+    expect([...store.readings.values()].filter((row) => row.reader !== 1).every((row) => row.maker !== webMakerSlug("Z.AI"))).toBe(true);
+  });
+
+  it("reader 1 and its backup both garbled: the pages stay unread, the path keeps its searches and pages, the debate goes on", async () => {
+    const ais = team({ haiku: { garbled: true }, glm: { garbled: true } });
     const store = memoryStore();
     const result = await runWebStep(stepInput({ members: membersOf(ais.all), search: perplexity().port, prepare: store.prepare }));
     expect(result.paths.map((path) => [path.status, path.code])).toEqual([
@@ -223,7 +245,41 @@ describe("W3-1 the web step: when a search or a reader fails, the debate goes on
     expect(result.paths.every((path) => path.top.length === 0)).toBe(true);
     expect(store.pages.size).toBe(8);
     expect([...store.readings.values()].every((row) => row.outcome === "FAILED" && row.line === null)).toBe(true);
+    // One backup per reader-1 call: DeepSeek (also behind the DeepInfra gate) is never asked to read.
     expect(ais.deepseek.bodies).toHaveLength(0);
+  });
+
+  it("Haiku missing from the server: its backup reads every page as reader 1, so the debate is not silently left without its pages", async () => {
+    const ais = team();
+    const store = memoryStore();
+    const input = stepInput({ members: membersOf(ais.all.filter((entry) => entry.name !== "haiku")), search: perplexity().port, prepare: store.prepare });
+    const result = await runWebStep(input);
+    expect(result.paths.map((path) => [path.status, path.code])).toEqual([["SEARCHED", null], ["SEARCHED", null]]);
+    expect(result.paths.every((path) => path.packId !== null)).toBe(true);
+    expect([...store.readings.values()].filter((row) => row.reader === 1).every((row) => row.outcome === "READ" && row.maker === webMakerSlug("Z.AI")))
+      .toBe(true);
+    expect(input.logged).not.toContain("WEB_READER_ONE_NO_SEAT");
+  });
+
+  it("Haiku's gate halted: every reader-1 call goes to the backup, and the paths are read and packed", async () => {
+    const ais = team();
+    const store = memoryStore();
+    const members = membersOf(ais.all).map((member) => member.model !== "claude-haiku-5-5" ? member
+      : { ...member, provider: { call: async () => { throw new PreviewGateUnavailable(); } } });
+    const result = await runWebStep(stepInput({ members, search: perplexity().port, prepare: store.prepare }));
+    expect(result.paths.map((path) => [path.status, path.code])).toEqual([["SEARCHED", null], ["SEARCHED", null]]);
+    expect(store.packs.size).toBe(2);
+  });
+
+  it("no reader 1 and no backup on the server: the pages are kept unread and the step says so in a line", async () => {
+    const ais = team();
+    const store = memoryStore();
+    const input = stepInput({ members: membersOf(ais.all.filter((entry) => entry.name === "qwen")),
+      search: perplexity().port, prepare: store.prepare });
+    const result = await runWebStep(input);
+    expect(result.paths.map((path) => path.code)).toEqual(["WEB_READER_ONE_NO_SEAT", "WEB_READER_ONE_NO_SEAT"]);
+    expect(input.logged).toContain("WEB_READER_ONE_NO_SEAT");
+    expect(store.packs.size).toBe(0);
   });
 
   it("one path fails (its store write refused): that path FAILED, the other path read and packed", async () => {
@@ -252,6 +308,17 @@ describe("W3-1 the web step: when a search or a reader fails, the debate goes on
 });
 
 describe("W3-1 the web step's own rules", () => {
+  it("reader 1 is Haiku, then the cheapest backup of another company behind the DeepInfra gate: one AI per gate the estimate counted", () => {
+    const m = (model: string, maker: string) => ({ model, maker, providerRef: `ref:${model}` });
+    const haiku = m("claude-haiku-5-5", "Anthropic"), glm = m("zai-org/GLM-5.3-Flash", "Z.AI");
+    const deepseek = m("deepseek-ai/DeepSeek-V4.1-Flash-1017", "DeepSeek"), qwen = m("Qwen/Qwen3.8-Flash", "Alibaba");
+    expect(webReaderOneLadder([deepseek, glm, qwen, haiku])).toEqual([haiku, glm]);
+    expect(webReaderOneLadder([deepseek, qwen, haiku])).toEqual([haiku, deepseek]);
+    expect(webReaderOneLadder([deepseek, glm, qwen])).toEqual([glm]);
+    expect(webReaderOneLadder([qwen])).toEqual([]);
+    expect([...WEB_READER_ONE_BACKUP_MODELS]).toEqual(["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"]);
+  });
+
   it("row ids are worked out from the run and the key: the same each time, uuid-shaped, distinct per key", () => {
     const id = webStepRowId(RUN_ID, "page", "s", "1");
     expect(id).toBe(webStepRowId(RUN_ID, "page", "s", "1"));

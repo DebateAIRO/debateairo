@@ -1096,6 +1096,12 @@ export type PreviewGateNeed = Readonly<{
   callsWithMargin: number;
   /** ceil(the gate's calls at the active pricing x 1.15), before the gate's in-flight holds. */
   callsNanoUsd: bigint;
+  /**
+   * A gate the debate asks only for its web part's calls, each of which has a backup counted on the DeepInfra gate (reader 1, its
+   * pick and the planner): halted, closed or unreachable, it never refuses the Start while that gate is in the needs, since the
+   * backups read in its place. A shortfall of its money or calls still refuses, as a money stop is never a reason for a backup.
+   */
+  webOnly?: true;
 }>;
 
 /**
@@ -1229,7 +1235,8 @@ export function estimateUnfinishedRunHolds(run: PreviewUnfinishedRun, settings: 
 }
 
 /**
- * Web search (plan 2026-10-30, W2-2): the preview's web roles. Reader 1 and the pick are Claude Haiku (Anthropic gate);
+ * Web search (plan 2026-10-30, W2-2): the preview's web roles. Reader 1 and the pick are Claude Haiku (Anthropic gate), each
+ * call counted once more on the DeepInfra gate for reader 1's backup (GLM or DeepSeek, at the dearer);
  * readers 2 and 3 are two other companies (the runner's WEB_TOP_READER_MODEL_ORDER: DeepSeek and GPT-6 Luna, GLM as the
  * other choice and the backup of a failed reader), priced at the dearest of them; the planner is an open owner choice (Q11: Haiku, DeepSeek or Qwen), priced at the dearest of them on EACH of
  * their gates (one of the two is over-counted, never under).
@@ -1237,6 +1244,11 @@ export function estimateUnfinishedRunHolds(run: PreviewUnfinishedRun, settings: 
 export const PREVIEW_WEB_ROLE_MODELS = Object.freeze({
   readerOne: "claude-haiku-5-5",
   pick: "claude-haiku-5-5",
+  /**
+   * Reader 1's backups (the runner's WEB_READER_ONE_BACKUP_MODELS): when Haiku cannot answer a reader-1 call (the pick and the
+   * page choice included) or its gate is halted, one of them reads in its place, on the DeepInfra gate.
+   */
+  readerOneBackups: Object.freeze(["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"]),
   topReaders: Object.freeze(["deepseek-ai/DeepSeek-V4.1-Flash-1017", "openai/gpt-6-luna", "zai-org/GLM-5.3-Flash"]),
   planner: Object.freeze(["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "Qwen/Qwen3.8-Flash"])
 });
@@ -1292,6 +1304,12 @@ export function previewWebGateShares(sites: WebSites, panelRows: readonly Previe
   add(readerOne, tokens.readerOne.calls, previewWebCallNanoUsd(readerOne, tokens.readerOne, true));
   const pick = previewRowOrThrow(PREVIEW_WEB_ROLE_MODELS.pick);
   add(pick, tokens.pick.calls, previewWebCallNanoUsd(pick, tokens.pick, true));
+  // Reader 1's backup: every reader-1 and pick call may be asked once more, of the backup, when Haiku cannot answer it or its gate
+  // is halted; so the backups' gate carries them all again, at its dearest backup.
+  const readerOneBackup = dearestRow(PREVIEW_WEB_ROLE_MODELS.readerOneBackups, tokens.readerOne);
+  add(readerOneBackup, tokens.readerOne.calls, previewWebCallNanoUsd(readerOneBackup, tokens.readerOne, true));
+  const pickBackup = dearestRow(PREVIEW_WEB_ROLE_MODELS.readerOneBackups, tokens.pick);
+  add(pickBackup, tokens.pick.calls, previewWebCallNanoUsd(pickBackup, tokens.pick, true));
   // Every reader 2 and 3 call is counted on the DeepInfra gate, at its dearest reader: a Luna read whose call fails is read
   // again there by GLM, so that gate must be able to hold them all. The NanoGPT gate is not asked at admission: while it is
   // not running a debate still starts, and a Luna call it refuses is read by GLM instead.
@@ -1340,9 +1358,20 @@ function withPreviewWebNeeds(needs: readonly PreviewGateNeed[], basis: Readonly<
   for (const [gate, share] of shares) {
     if (needs.some((need) => need.gate === gate)) continue;
     merged.push(Object.freeze({ gate, modelIds: Object.freeze([]), expectedCalls: share.calls, callsWithMargin: share.calls,
-      callsNanoUsd: share.nanoUsd }));
+      callsNanoUsd: share.nanoUsd, ...(gate === PREVIEW_WEB_BACKUP_GATE ? {} : { webOnly: true as const }) }));
   }
   return Object.freeze(merged);
+}
+
+/** The gate the web roles' backups are counted on (reader 1's, the pick's and the planner's): DeepInfra. */
+export const PREVIEW_WEB_BACKUP_GATE: PreviewGateKey = "deepinfra";
+
+/**
+ * Whether a web-only gate's refusal may be passed over at admission: only an `unavailable` one (halted, closed, unreachable, no
+ * port), only while the backups' gate is among the needs (it carries the backups of every web call counted on the other gate).
+ */
+export function previewWebOnlyGateMayBeShut(need: PreviewGateNeed, needs: readonly PreviewGateNeed[]): boolean {
+  return need.webOnly === true && needs.some((other) => other.gate === PREVIEW_WEB_BACKUP_GATE);
 }
 
 /**
@@ -1702,16 +1731,26 @@ export async function assertPreviewBudgetAdmits(
     return unavailable(error instanceof Error ? error.message : "estimate failed");
   }
   for (const need of needs) {
+    // A gate asked only for web calls whose backups the DeepInfra gate carries: shut now, its calls go to the backups, and the
+    // debate starts (one line for the operator). Its money or calls running short still refuse.
+    const mayBeShut = previewWebOnlyGateMayBeShut(need, needs);
+    const shut = (reason: string): void => {
+      if (!mayBeShut) unavailable(reason);
+      console.warn(JSON.stringify({ event: "preview.estimate.web_gate_shut", gate: need.gate, reason }));
+    };
     const port = gate!.remaining[need.gate];
-    if (port === undefined) return unavailable(`no remaining port for gate ${need.gate}`);
+    if (port === undefined) { shut(`no remaining port for gate ${need.gate}`); continue; }
     let remaining: PreviewGateRemaining;
     try {
       remaining = await port();
     } catch (error) {
-      return unavailable(error instanceof TypedDomainError ? error.code : "gate unreachable");
+      shut(error instanceof TypedDomainError ? error.code : "gate unreachable");
+      continue;
     }
     const refusal = previewGateRefusal(need, remaining, held.get(need.gate));
-    if (refusal !== null) (refusal.kind === "shortfall" ? shortfall : unavailable)(refusal.reason);
+    if (refusal === null) continue;
+    if (refusal.kind === "shortfall") shortfall(refusal.reason);
+    else shut(refusal.reason);
   }
 }
 

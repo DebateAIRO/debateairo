@@ -417,6 +417,7 @@ apps/runner/src/answer-backups.ts
 apps/runner/src/answer-checker-sources.ts
 apps/runner/src/call-lane-gateway.ts
 apps/runner/src/call-scheduler.ts
+apps/runner/src/cheapest-first.ts
 apps/runner/src/cost-readout-cli.ts
 apps/runner/src/debate-shape-boot.ts
 apps/runner/src/dev-api-environment-cli.ts
