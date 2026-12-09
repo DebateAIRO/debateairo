@@ -98,6 +98,17 @@ const accepted = (outcome: string): void => {
 export const webResearchedSubjectOf = (runId: string, pageId: string): string => webStepRowId(runId, "researched", pageId);
 
 /**
+ * What every reader call of an added page shares: the page's own run and subject, a judge's role on the story lane (charged to the
+ * run's owner, never walled once started), the rewrite writer's bound. The page is added after the debate, so no estimate before
+ * Start counts these calls; the press is admitted by the person's quota (apps/api web-researched.ts), and the gate holds each call's
+ * own room before it is sent.
+ */
+export function webResearchedCallOf(input: Readonly<{ runId: string; pageId: string; contractHash: string }>) {
+  return Object.freeze({ runId: input.runId, subjectItemId: webResearchedSubjectOf(input.runId, input.pageId), role: "JUDGE" as const,
+    lane: "story" as const, bound: PATH_REWRITE_POLICY.writerBound, contractHash: input.contractHash });
+}
+
+/**
  * What the readers read the page against, as the debate read it: a first debate's path is its position's own words, a dig's pick is
  * the pick's text; with neither, the question.
  */
@@ -186,8 +197,7 @@ export async function weighAddedPage(settings: WebResearchedSettings, chosen: Re
       },
       refOf: webReplyTextRef
     });
-    const call = Object.freeze({ runId, subjectItemId, role: "JUDGE" as const, lane: "story" as const, bound: PATH_REWRITE_POLICY.writerBound,
-      contractHash: settings.contractHash ?? engineContractHash(), replyRecord });
+    const call = Object.freeze({ ...webResearchedCallOf({ runId, pageId, contractHash: settings.contractHash ?? engineContractHash() }), replyRecord });
 
     const question = ask.questionLine;
     const answer = await pathAnswerOf(pool, runId, foundBy.path_ref, question);

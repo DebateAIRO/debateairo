@@ -846,7 +846,10 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   const capped = group.searchMode === "DIG" && input.mode === "quick";
   const newPages = chosen.filter((page) => !reusedHere(page));
   let readNew = new Set(newPages);
+  // The choice is one of reader 1's calls the estimate reserved for the pack: the reading calls get what is left of that reserve.
+  let readerOneChoices = 0;
   if (capped && newPages.length > WEB_DIG_QUICK_PAGES_READ_MAX) {
+    if (context.readersOne.length > 0) readerOneChoices = 1;
     const picked = await prePickedPages(context, newPages.map((page) => Object.freeze({ key: `${page.searchId}:${String(page.rank)}`, page })));
     readNew = new Set(picked ?? [...newPages].sort((a, b) => a.rank - b.rank || a.order - b.order).slice(0, WEB_DIG_QUICK_PAGES_READ_MAX));
     log(picked === null ? "WEB_DIG_PAGES_CAPPED_BY_RANK" : "WEB_DIG_PAGES_CHOSEN", { runId, path: index, found: newPages.length, kept: readNew.size });
@@ -939,12 +942,12 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   const readerOneReserve = webReaderOneCallsReserved(input);
   const read = await readAllPages({ answerIndex: index, question: input.question, answer: group.answer,
     siteLanguage: input.siteLanguage.name, topCount: WEB_TOP_COUNT_BY_MODE[input.mode], pages: pages.map(asReaderPage), call: readerOneCall,
-    callsMax: readerOneReserve,
+    callsMax: Math.max(0, readerOneReserve - readerOneChoices),
     ...(known.size === 0 ? {} : { known: new Map([...known].map(([pageId, page]) => [pageId, Object.freeze({ grade: page.grade,
       adds: page.line, note: page.note, extracts: reusedReaderOneExtracts(page), maker: page.readerOneMaker })])) }) });
   // Task 91k: follow-ups never pass the reserve, so only a first round larger than it can; one line, never a stop. The pick
-  // is its own call, counted apart (`pickCalls`), never against reader 1's reserve.
-  const readerOneSent = read.calls.filter((entry) => entry.callSiteKey !== webPickCallSiteKey(index)).length;
+  // is its own call, counted apart (`pickCalls`), never against reader 1's reserve; the page choice is one of reader 1's.
+  const readerOneSent = read.calls.filter((entry) => entry.callSiteKey !== webPickCallSiteKey(index)).length + readerOneChoices;
   if (readerOneSent > readerOneReserve) {
     log("WEB_READER_ONE_PAST_RESERVE", { runId, path: index, calls: readerOneSent, reserved: readerOneReserve });
   }
