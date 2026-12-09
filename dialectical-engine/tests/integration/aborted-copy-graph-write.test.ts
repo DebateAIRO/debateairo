@@ -5,6 +5,8 @@
 // connection now, and when that was the next writer waiting for the same lock, neither ever moved. Postgres cannot see
 // such a wait (one half of it is a queue inside node-postgres), so it never ends it. Here the order is forced step by
 // step, never left to timing: the copy's pool hands its one idle connection, the given-back lease's, to the next writer.
+// Then the work that runs on after a copy ended: never on the given-back connection, and its own leases taken in turns, so
+// a burst of late receipts cannot take the whole pool.
 // Integration suites are skipped by the CI gate; this one runs in CI's integration job (tests/ci-integration-auth.txt).
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -22,13 +24,25 @@ const STUCK_MS = 5_000;
 
 let database: TestDatabase;
 let copyPool: pg.Pool;
+/** Every statement the copy's pool's connections were sent, in order: which connection, and the statement. */
+const sent: { readonly connection: number; readonly statement: string }[] = [];
 
 beforeAll(async () => {
   database = await startTestDatabase();
   await migrate(database.pool);
   copyPool = new pg.Pool({ connectionString: database.connectionString, max: 4, application_name: COPY });
-  // A session this file ends while it is checked out reports on its client: heard here, never an unhandled error.
-  copyPool.on("connect", (client) => { client.on("error", () => undefined); });
+  let connections = 0;
+  copyPool.on("connect", (client) => {
+    // A session this file ends while it is checked out reports on its client: heard here, never an unhandled error.
+    client.on("error", () => undefined);
+    const connection = connections++;
+    const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+    (client as unknown as { query: (...args: unknown[]) => unknown }).query = (...args: unknown[]) => {
+      const text = typeof args[0] === "string" ? args[0] : String((args[0] as { text?: unknown } | undefined)?.text ?? "");
+      sent.push({ connection, statement: text.replace(/\s+/gu, " ").trim() });
+      return query(...args);
+    };
+  });
   copyPool.on("error", () => undefined);
 }, 240_000);
 
@@ -72,6 +86,28 @@ async function untilACopySessionWaitsOnALock(): Promise<void> {
   }
   throw new Error("test: no session of the copy's pool waited on a lock");
 }
+
+/**
+ * For each liveness check sent from place `from` of the log on: whether its connection held a run's lease at that moment
+ * (it had taken one and not given it back). A check on a given-back lease's connection holds none.
+ */
+function checksUnderALease(from: number): boolean[] {
+  const holding = new Map<number, number>();
+  const checks: boolean[] = [];
+  sent.forEach((entry, place) => {
+    if (entry.statement.includes("pg_try_advisory_lock_shared")) holding.set(entry.connection, (holding.get(entry.connection) ?? 0) + 1);
+    else if (entry.statement.includes("pg_advisory_unlock_shared")) holding.set(entry.connection, (holding.get(entry.connection) ?? 0) - 1);
+    else if (place >= from && entry.statement.includes("run_private_content_is_live")) checks.push((holding.get(entry.connection) ?? 0) > 0);
+  });
+  return checks;
+}
+
+const receiptOf = (runId: string) => ({
+  artifactId: randomUUID(), attemptId: randomUUID(), runId, providerRef: "provider:ferry",
+  provider: "test-layer", model: "model:ferry", maker: "maker:ferry", modelVersion: "model:ferry",
+  rawText: "{}", metadata: {}, parseStatus: "PARSED" as const,
+  inputHash: "a".repeat(64), contractHash: "b".repeat(64), contentHash: "c".repeat(64)
+});
 
 const nodesOf = async (runId: string): Promise<number> => Number((await database.pool.query<{ nodes: string }>(
   "SELECT count(*)::text AS nodes FROM core.node WHERE run_id=$1", [runId])).rows[0]!.nodes);
@@ -140,28 +176,29 @@ describe("a copy that ended while its work was still finishing", () => {
       landed = withRunContentLease(copyPool, [runId], async () => {
         entered.resolve();
         await resume.promise;
-        return ledger.appendRawArtifact({
-          artifactId: randomUUID(), attemptId: randomUUID(), runId, providerRef: "provider:ferry",
-          provider: "test-layer", model: "model:ferry", maker: "maker:ferry", modelVersion: "model:ferry",
-          rawText: "{}", metadata: {}, parseStatus: "PARSED",
-          inputHash: "a".repeat(64), contractHash: "b".repeat(64), contentHash: "c".repeat(64)
-        });
+        return ledger.appendRawArtifact(receiptOf(runId));
       });
       landed.catch(() => undefined);
       await entered.promise;
     });
+    const givenBackAt = sent.length;
     resume.resolve();
     const written = await settledWithin(landed!, STUCK_MS);
     expect(written.state).toBe("FULFILLED");
     const artifacts = await database.pool.query("SELECT 1 FROM ledger.raw_artifact WHERE run_id=$1", [runId]);
     expect(artifacts.rowCount).toBe(1);
+    // Every check made once the copy's lease was given back (the receipt's own and the borrower's last) ran on a
+    // connection that held a lease of the run at that moment, never on the given-back connection holding none.
+    const checks = checksUnderALease(givenBackAt);
+    expect(checks.length).toBeGreaterThan(0);
+    expect(checks).not.toContain(false);
   }, 30_000);
 
-  it("a write that starts after the copy gave its lease back takes a lease of its own, never the given-back one", async () => {
+  it("work that starts after the copy gave its lease back never uses the given-back connection: each check is made under a lease of its own", async () => {
     const runId = await createLegacyStoryRun(database.pool, "Should the lighthouse be lit again?", "asker:aborted-copy-late");
     const ended = deferred();
     let given: RunContentLease | undefined;
-    let late: Promise<RunContentLease> | undefined;
+    let late: Promise<void> | undefined;
     await withRunContentLease(copyPool, [runId], async (lease) => {
       given = lease;
       // Started inside the copy's lease, running on once the copy has ended (as the copy's own async work does).
@@ -170,17 +207,58 @@ describe("a copy that ended while its work was still finishing", () => {
         const leased = await prepareLeasedContentEncryptionForRun(copyPool, runId);
         try {
           await leased.assertLive();
-          return leased.lease;
         } finally {
           await leased.close();
         }
       })();
       late.catch(() => undefined);
     });
+    const givenBackAt = sent.length;
     ended.resolve();
-    const taken = await settledWithin(late!, STUCK_MS);
-    expect(taken.state).toBe("FULFILLED");
-    expect((taken as { value: RunContentLease }).value).not.toBe(given);
+    expect((await settledWithin(late!, STUCK_MS)).state).toBe("FULFILLED");
+    const checks = checksUnderALease(givenBackAt);
+    expect(checks.length).toBeGreaterThan(0);
+    expect(checks).not.toContain(false);
     await expect(given!.assertLive()).rejects.toThrow("PRIVATE_STREAM_CLOSED");
   }, 30_000);
+
+  it("forty receipts that land at once after their copy ended: all are written, and late leases never hold more than their part of the pool", async () => {
+    const runId = await createLegacyStoryRun(database.pool, "Should the canal be dredged?", "asker:aborted-copy-burst");
+    // A small pool with a short wait for a connection, as the runner's has one: eight connections, an eighth of them for
+    // late leases, so one late lease and its transaction at a time; the others wait their turn holding nothing.
+    const burstPool = new pg.Pool({ connectionString: database.connectionString, max: 8, connectionTimeoutMillis: 3_000,
+      application_name: COPY });
+    burstPool.on("connect", (client) => { client.on("error", () => undefined); });
+    burstPool.on("error", () => undefined);
+    const count = { out: 0, peak: 0 };
+    burstPool.on("acquire", () => { count.out += 1; count.peak = Math.max(count.peak, count.out); });
+    burstPool.on("release", () => { count.out -= 1; });
+    try {
+      const ledger = new LedgerRepository(burstPool);
+      const ended = deferred();
+      const receipts: Promise<string>[] = [];
+      await withRunContentLease(burstPool, [runId], async () => {
+        for (let call = 0; call < 40; call += 1) {
+          const receipt = (async () => {
+            await ended.promise;
+            return ledger.appendRawArtifact(receiptOf(runId));
+          })();
+          receipt.catch(() => undefined);
+          receipts.push(receipt);
+        }
+      });
+      count.peak = count.out;
+      ended.resolve();
+      const outcome = await settledWithin(Promise.allSettled(receipts), 60_000);
+      expect(outcome.state).toBe("FULFILLED");
+      const failures = (outcome as { value: PromiseSettledResult<string>[] }).value
+        .flatMap((settled) => settled.status === "rejected" ? [String((settled.reason as Error)?.message ?? settled.reason)] : []);
+      expect(failures).toEqual([]);
+      const artifacts = await database.pool.query("SELECT 1 FROM ledger.raw_artifact WHERE run_id=$1", [runId]);
+      expect(artifacts.rowCount).toBe(40);
+      expect(count.peak).toBeLessThanOrEqual(2);
+    } finally {
+      await burstPool.end().catch(() => undefined);
+    }
+  }, 120_000);
 });

@@ -687,9 +687,9 @@ const NATIVE_ONCE_RECIPE_SHA256 = "3ad4ca844799fa0e498124250dba11683d0e305a2e357
 // Publishing waits for its checks (0237): the module exports the wait's repository. migrate() is byte-identical.
 // Late, not lost (0242): the module exports the late items' repositories. migrate() is byte-identical.
 // The key touch unlocks the team tools (0245): the module exports the note's two repositories. migrate() is byte-identical.
-// A run content lease given back is never asked again, and late work takes a lease of its own (no step): the module's lease
-// helpers change. migrate() is byte-identical.
-const NATIVE_MIGRATE_MODULE_SHA256 = "8f32fe282e2e62b67639a38da6f2b4e871fc16ad864886e1167d8f4c55a5d269";
+// A run content lease given back is never asked again, and late work takes a lease of its own on a late-lease turn (no
+// step): the module's lease helpers change. migrate() is byte-identical.
+const NATIVE_MIGRATE_MODULE_SHA256 = "73ee1ed4f16d2381f79de3be3f2ac330a9e197e041d4c8e428316e00ceb66968";
 // Side-by-side releases A6 (2026-10-22, spec 2026-10-21 §5): the reviewed per-step transaction module, with its own
 // ordered controls (BEGIN, the step's 2 s lock wait, COMMIT, ROLLBACK and the rethrow after it, then the one retried
 // SQLSTATE). A6 review (2026-10-22): its doc gained one sentence (a step holds its locks until COMMIT; 2 s bounds each

@@ -268,7 +268,9 @@ type DebateAiDatabaseGlobals = typeof globalThis & {
   __debateaiRunContentLeaseLiveV1?: WeakMap<PoolClient, RunContentLease>;
   __debateaiRoutedLeasePoolsV1?: WeakSet<Pool>;
   __debateaiRunContentLeaseSourceV1?: WeakMap<RunContentLease, AccountContextSource>;
+  __debateaiLateLeaseTurnsV1?: WeakMap<Pool, LateLeaseTurns>;
 };
+type LateLeaseTurns = { active: number; readonly waiting: (() => void)[] };
 const databaseGlobals = globalThis as DebateAiDatabaseGlobals;
 // Workspace packages can load distinct @debateai/db module instances under tsx.
 // The lease scope must therefore be process-global or a nested read can acquire
@@ -284,6 +286,8 @@ const routedLeasePools = databaseGlobals.__debateaiRoutedLeasePoolsV1 ??= new We
 // lease its client, process-global like the map above. The router compares it with each body statement's own source.
 const runContentLeaseSources = databaseGlobals.__debateaiRunContentLeaseSourceV1
   ??= new WeakMap<RunContentLease, AccountContextSource>();
+// The late-lease turns of each pool (`lateLeaseTurn`), process-global like the scope, so every module instance counts the same.
+const lateLeaseTurns = databaseGlobals.__debateaiLateLeaseTurnsV1 ??= new WeakMap<Pool, LateLeaseTurns>();
 const ownerAskAdmissionScope = new AsyncLocalStorage<Readonly<{
   lease: OwnerAskAdmissionLease;
 }>>();
@@ -678,18 +682,73 @@ function runContentLeaseHeld(lease: RunContentLease): boolean {
 /**
  * The lease the calling context holds on `pool`, to borrow. A scope whose lease was given back holds none. Work its holder
  * started can outlive the lease: a copy of a debate that ended leaves the calls it had already sent, and their receipts are
- * written after it. Such work takes a lease of its own, as a caller outside any lease does.
+ * written after it. Such late work, entering a lease of its own (`withRunContentLease`, `withOwnRunContentLease`), holds it
+ * for the whole of its work, as a caller outside any lease does, but only on one of the pool's late-lease turns
+ * (`lateLeaseTurn`). Prepared content (`prepareLeasedContentEncryptionForRuns`) borrows even a given-back lease and makes
+ * each of its checks through `onBorrowedLease`.
  */
 function heldContentLeaseScope(pool: Pool): ContentLeaseScopeState | undefined {
   const current = contentLeaseScope.getStore();
   return current?.pool === pool && runContentLeaseHeld(current.lease) ? current : undefined;
 }
 
+/** True when the calling context's lease on `pool` was given back: work its holder started, still running. */
+function inGivenBackContentLeaseScope(pool: Pool): boolean {
+  const current = contentLeaseScope.getStore();
+  return current?.pool === pool && !runContentLeaseHeld(current.lease);
+}
+
+/**
+ * How many late leases (taken because the context's lease was given back) may be open on one pool at once: an eighth of
+ * the pool, at least one. A late writer holds its lease's connection and, while it writes, one more for its transaction,
+ * so late writers together hold at most a quarter of the pool; the others wait for a turn holding no connection, and the
+ * rest of the pool stays free for everything else. A release that retires ends all its copies at once, each with calls
+ * still out, and their receipts arrive together: without the turns they could take every connection, each lease waiting
+ * for a transaction's connection that no one gives back before the pool's connection wait runs out.
+ */
+function lateLeaseTurnCount(pool: Pool): number {
+  const max = (pool as unknown as { options?: { max?: number } }).options?.max;
+  return Math.max(1, Math.floor((typeof max === "number" && max > 0 ? max : 10) / 8));
+}
+
+/**
+ * For late work (`late`): waits for one of `pool`'s late-lease turns and answers the function that gives it back (once).
+ * Inside a write transaction late work fails at once instead: it would hold the transaction's connection while it waits
+ * for another. A turn is held only around one lease, inside whose scope nested work borrows that lease, and around a
+ * short check of our own: no holder of a turn waits for a second one, so turns never wait on each other. Any other work
+ * has no turn to wait for.
+ */
+async function lateLeaseTurn(pool: Pool, late: boolean): Promise<() => void> {
+  if (!late) return () => undefined;
+  if (writeTransaction.getStore() === true) throw new Error("PRIVATE_STREAM_CLOSED");
+  let turns = lateLeaseTurns.get(pool);
+  if (turns === undefined) {
+    turns = { active: 0, waiting: [] };
+    lateLeaseTurns.set(pool, turns);
+  }
+  const state = turns;
+  if (state.active < lateLeaseTurnCount(pool)) state.active += 1;
+  else await new Promise<void>((resolve) => { state.waiting.push(resolve); });
+  let given = false;
+  return () => {
+    if (given) return;
+    given = true;
+    // Handed straight to the next in line, so the count of turns out stays the same.
+    const next = state.waiting.shift();
+    if (next !== undefined) next();
+    else state.active -= 1;
+  };
+}
+
 /**
  * Runs `use` on a lease this context borrowed: on that lease while it is held. It can be given back while its borrower is
  * still working, and its connection is then never used again (see `assertLive`). Inside a write transaction the borrower
  * fails at once, so the transaction rolls back and lets its locks go (taking another connection there would keep it open
- * while waiting). Outside one, `use` runs on a short lease of the same runs of its own.
+ * while waiting). Outside one, `use` runs on a short lease of the same runs of its own, on a late-lease turn. A check made
+ * so says the runs were live at that moment and no more: the borrower's work around it is no longer held by any lease,
+ * so an erasure may come between that check and the borrower's next write. (Before, such a borrower used the given-back
+ * connection, which held nothing either.) Work that enters `withRunContentLease` after the lease was given back has no
+ * such gap: it holds a lease of its own for the whole of that work.
  */
 async function onBorrowedLease<T>(
   pool: Pool,
@@ -697,8 +756,12 @@ async function onBorrowedLease<T>(
   use: (held: RunContentLease) => Promise<T>
 ): Promise<T> {
   if (runContentLeaseHeld(lease)) return use(lease);
-  if (writeTransaction.getStore() === true) throw new Error("PRIVATE_STREAM_CLOSED");
-  return contentLeaseScope.exit(() => withRunContentLease(pool, lease.runIds, use));
+  const giveTurnBack = await lateLeaseTurn(pool, true);
+  try {
+    return await contentLeaseScope.exit(() => withRunContentLease(pool, lease.runIds, use));
+  } finally {
+    giveTurnBack();
+  }
 }
 
 export async function withRunContentLease<T>(
@@ -720,17 +783,22 @@ export async function withRunContentLease<T>(
     await onBorrowedLease(pool, current.lease, (held) => held.assertLive());
     return value;
   }
-  const lease = await acquireRunContentLease(pool, runIds);
+  const giveTurnBack = await lateLeaseTurn(pool, inGivenBackContentLeaseScope(pool));
   try {
-    await lease.assertLive();
-    const value = await contentLeaseScope.run(
-      Object.freeze({ pool, lease }),
-      () => use(lease)
-    );
-    await lease.assertLive();
-    return value;
+    const lease = await acquireRunContentLease(pool, runIds);
+    try {
+      await lease.assertLive();
+      const value = await contentLeaseScope.run(
+        Object.freeze({ pool, lease }),
+        () => use(lease)
+      );
+      await lease.assertLive();
+      return value;
+    } finally {
+      await lease.release();
+    }
   } finally {
-    await lease.release();
+    giveTurnBack();
   }
 }
 
@@ -756,27 +824,33 @@ export async function withOwnRunContentLease<T>(
   if (current !== undefined && current.lease.runIds.includes(runId)) {
     return withRunContentLease(pool, [runId], use);
   }
-  return contentLeaseScope.exit(async () => {
-    const waited = new AbortController();
-    const timer = setTimeout(() => { waited.abort(); }, OWN_RUN_CONTENT_LEASE_WAIT_MS);
-    let lease: RunContentLease;
-    try {
-      lease = await acquireRunContentLease(pool, [runId], waited.signal);
-    } finally {
-      clearTimeout(timer);
-    }
-    try {
-      await lease.assertLive();
-      const value = await contentLeaseScope.run(
-        Object.freeze({ pool, lease }),
-        () => use(lease)
-      );
-      await lease.assertLive();
-      return value;
-    } finally {
-      await lease.release();
-    }
-  });
+  // A late reader (its context's lease was given back) takes this lease on a late-lease turn.
+  const giveTurnBack = await lateLeaseTurn(pool, inGivenBackContentLeaseScope(pool));
+  try {
+    return await contentLeaseScope.exit(async () => {
+      const waited = new AbortController();
+      const timer = setTimeout(() => { waited.abort(); }, OWN_RUN_CONTENT_LEASE_WAIT_MS);
+      let lease: RunContentLease;
+      try {
+        lease = await acquireRunContentLease(pool, [runId], waited.signal);
+      } finally {
+        clearTimeout(timer);
+      }
+      try {
+        await lease.assertLive();
+        const value = await contentLeaseScope.run(
+          Object.freeze({ pool, lease }),
+          () => use(lease)
+        );
+        await lease.assertLive();
+        return value;
+      } finally {
+        await lease.release();
+      }
+    });
+  } finally {
+    giveTurnBack();
+  }
 }
 
 /**
@@ -835,17 +909,20 @@ export async function prepareLeasedContentEncryptionForRuns(
   signal?: AbortSignal
 ): Promise<ReadonlyMap<string, LeasedPreparedRunContentCipher>> {
   const requested = [...new Set(requestedRunIds)].sort();
-  const current = heldContentLeaseScope(pool);
-  if (current !== undefined
+  // The lease the context holds on this pool is borrowed, and so is one it held and gave back. What this returns is used
+  // until its holder closes it, maybe long after, so for late work it keeps no connection of its own: every check and read
+  // on a lease given back goes through `onBorrowedLease` (a short lease on a late-lease turn, or, inside a write
+  // transaction, a failure at once).
+  const current = contentLeaseScope.getStore();
+  if (current?.pool === pool
     && !requested.every((runId) => current.lease.runIds.includes(runId))) {
     throw new TypedDomainError(
       "CONTENT_LEASE_SCOPE_EXPANSION_FORBIDDEN",
       "A nested private-content lease cannot expand its run scope"
     );
   }
-  const borrowed = current !== undefined;
-  const lease = current !== undefined ? current.lease : await acquireRunContentLease(pool, requested, signal);
-  // A borrowed lease can be given back while this works, or while its holder still uses what this returns (`onBorrowedLease`).
+  const borrowed = current?.pool === pool;
+  const lease = borrowed ? current.lease : await acquireRunContentLease(pool, requested, signal);
   const onLease = <T>(use: (held: RunContentLease) => Promise<T>): Promise<T> =>
     borrowed ? onBorrowedLease(pool, lease, use) : use(lease);
   const assertLive = (): Promise<void> => onLease((held) => held.assertLive());
