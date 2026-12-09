@@ -103,6 +103,9 @@ const MIN_RUNS = 5;
 /** The runs one kind's sample holds, newest first, and the runs of one owner it may hold. */
 const SAMPLE_SIZE = 20;
 const MAX_PER_OWNER = 3;
+/** The most of each 0243's `ledger.read_expected_samples` reads (it refuses more). */
+const SAMPLE_SIZE_LIMIT = 20;
+const PER_OWNER_LIMIT = 5;
 /** How far back the runs and the calls are read. */
 const RUN_LOOKBACK_MS = 60 * 24 * 60 * 60 * 1_000;
 const CALL_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1_000;
@@ -112,11 +115,13 @@ const CALL_ROWS_MAX = 20_000;
 const MIN_CALLS = 3;
 /**
  * How long one process keeps a family's sample and the call table fresh. Past that the last good one is still answered at once while
- * one read refreshes it behind; only a process that has none yet waits, at most the read's own statement time.
+ * one read refreshes it behind; only a process that has none yet waits, at most the read's own time (`boundedRead`).
  */
 const SAMPLE_CACHE_MS = 60_000;
 const CALL_CACHE_MS = 5 * 60_000;
-/** The most one read may take in the database before it is stopped; the estimator then keeps its last good figure. */
+/**
+ * The most one read may take, the wait for a connection included, before it is stopped; the estimator then keeps its last good figure.
+ */
 const SAMPLE_READ_TIMEOUT_MS = 1_500;
 const CALL_READ_TIMEOUT_MS = 3_000;
 /**
@@ -569,21 +574,50 @@ function sampleNumber(value: unknown, least: number): number {
   return number;
 }
 
+/** A read that did not end within its time: the last good figure answers, as for any failed read. */
+const EXPECTED_READ_TIMEOUT = "EXPECTED_READ_TIMEOUT";
+
 /**
- * One read on its own connection inside a read-only transaction whose statements stop after `timeoutMs` (`SET LOCAL`, so the bound
- * never outlives it), as the AI cost reads bound theirs. A connection whose rollback fails is not given back to the pool.
+ * `work` when it settles within `ms`, else EXPECTED_READ_TIMEOUT at `ms`; what it settles to after that is handed to `late` (a
+ * connection given back), and a late refusal is dropped.
+ */
+function withinTime<T>(work: Promise<T>, ms: number, late: (value: T) => void): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let over = false;
+    const timer = setTimeout(() => { over = true; reject(new Error(EXPECTED_READ_TIMEOUT)); }, Math.max(0, ms));
+    timer.unref?.();
+    work.then((value) => {
+      if (over) late(value);
+      else { over = true; clearTimeout(timer); resolve(value); }
+    }, (error: unknown) => {
+      if (!over) { over = true; clearTimeout(timer); reject(error instanceof Error ? error : new Error(String(error))); }
+    });
+  });
+}
+
+/**
+ * One read on its own connection inside a read-only transaction, the whole of it within `timeoutMs` from the call: the wait for a
+ * connection (a busy pool), then the transaction, whose statements also stop at the time left (`SET LOCAL`, so the bound never outlives
+ * it), as the AI cost reads bound theirs. A connection that comes after the time is given straight back; one whose transaction ran out
+ * of time or whose rollback failed is not given back to the pool.
  */
 async function boundedRead<T>(pool: Pool, timeoutMs: number, read: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
+  const deadline = Date.now() + timeoutMs;
+  const client = await withinTime(pool.connect(), timeoutMs, (late) => late.release());
   let broken: Error | undefined;
   try {
-    await client.query("BEGIN READ ONLY");
-    await client.query(`SET LOCAL statement_timeout = '${String(timeoutMs)}ms'`);
-    const value = await read(client);
-    await client.query("COMMIT");
-    return value;
+    const left = deadline - Date.now();
+    if (left < 1) throw new Error(EXPECTED_READ_TIMEOUT);
+    return await withinTime((async () => {
+      await client.query("BEGIN READ ONLY");
+      await client.query(`SET LOCAL statement_timeout = '${String(left)}ms'`);
+      const value = await read(client);
+      await client.query("COMMIT");
+      return value;
+    })(), left, () => undefined);
   } catch (error) {
-    await client.query("ROLLBACK").catch((rollback: unknown) => { broken = rollback instanceof Error ? rollback : new Error("ROLLBACK_FAILED"); });
+    if (error instanceof Error && error.message === EXPECTED_READ_TIMEOUT) broken = error;
+    else await client.query("ROLLBACK").catch((rollback: unknown) => { broken = rollback instanceof Error ? rollback : new Error("ROLLBACK_FAILED"); });
     throw error;
   } finally {
     client.release(broken);
@@ -603,8 +637,10 @@ export class PostgresExpectedRunSampleSource implements ExpectedRunSampleSource 
     // Row-level security S01 (X20): the recent runs of every account, read on the pool's cross-account target.
     return crossAccount("X20", async () => {
       expectedFamilyKey(input.family);
-      if (!wholeAtLeast(input.perPaths, 1) || input.perPaths > 1_000) throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_SIZE_INVALID");
-      if (!wholeAtLeast(input.perOwner, 1) || input.perOwner > input.perPaths) throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_SIZE_INVALID");
+      if (!wholeAtLeast(input.perPaths, 1) || input.perPaths > SAMPLE_SIZE_LIMIT) throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_SIZE_INVALID");
+      if (!wholeAtLeast(input.perOwner, 1) || input.perOwner > Math.min(input.perPaths, PER_OWNER_LIMIT)) {
+        throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_SIZE_INVALID");
+      }
       const { family } = input;
       const rows = await boundedRead(this.pool, SAMPLE_READ_TIMEOUT_MS, async (client) => (await client.query<{ paths: number; cost_micros: string }>(
         `SELECT paths, cost_micros::text AS cost_micros FROM ledger.read_expected_samples($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text[], $13::text[])`,

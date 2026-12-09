@@ -3615,13 +3615,17 @@ after it ended, and nothing compared it with what the debate really took. This s
     (`RUN_EXPECTED_FIGURE_INPUT_INVALID` for a run that is not there; the key refuses a second row, the table's checks a figure out of
     its rules). The waiting line, on the same login: `ledger.read_run_expected_high(uuid)`, the room a waiting run's start holds and
     the start time it is measured with.
-  - The estimator, on the same login: `ledger.run_own_work_micros(uuid)`, what one run's own work was charged to its person (its
-    debate, its story and what follows a dig on it: the six sources of packages/budget `TYPICAL_RUN_SPEND_SOURCES`, less 0123's waiver
-    of the run through 0168's `ledger.spend_waived_until` and 0165's waived calls; never a report, a check before Start or a call never
-    answered); `ledger.read_expected_samples`, one kind's finished runs for every number of paths at once (its plan tier, panel, depth,
-    depth mode, scrutiny, answer length, web part, and whether it is a dig, told by `identity.run_is_dig` and never by where its paths
-    came from), each with its own work; and `ledger.read_expected_call_charges`, the recent answered calls of those sources with their
-    call sites, less what the site took over. The estimator reads them in a read-only transaction with a statement time limit.
+  - The estimator, on the same login: `ledger.read_expected_samples`, one kind's finished runs for every number of paths at once (its
+    plan tier, panel, depth, depth mode, scrutiny, answer length, web part, and whether it is a dig, told by `identity.run_is_dig` and
+    never by where its paths came from; no premium debate its synthesis check removed), at most 1 to 20 of one width and 1 to 5 of one
+    owner (`EXPECTED_SAMPLES_INPUT_INVALID` otherwise), only charges since the window's start joined, each with its own work; and
+    `ledger.read_expected_call_charges`, the recent answered calls of those sources with their call sites, less what the site took over.
+    The estimator reads them in a read-only transaction, the wait for a connection and the statements under one time limit.
+  - `ledger.run_own_work_micros(uuid)`, no login's, called only by the samples and the comparison: what one run's own work was charged
+    to its person (its debate, its story and what follows a dig on it: the six sources of packages/budget `TYPICAL_RUN_SPEND_SOURCES`,
+    less 0123's waiver of the run through 0168's `ledger.spend_waived_until` and 0165's waived calls; never a report, a check before
+    Start or a call never answered; 0 for a premium debate its synthesis check removed, through 0126's
+    `serve.run_removed_by_synthesis_check`, as the person's own spend readers leave it out).
   - The person's page, on `debateai_billing_runtime` inside the owner's own request: `ledger.read_own_run_expected(uuid,uuid)`, the
     month's shares and the basis, never an amount, only for the person the debate's charges count against, as the shares are read
     (`identity.request_owner_matches` and 0084's `billing.run_charge_scope`: its owner, a subscription run; a debate handed to someone

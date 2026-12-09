@@ -3226,7 +3226,6 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
       "GRANT EXECUTE ON FUNCTION ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION ledger.read_run_expected_high(uuid) TO debateai_rls_all_accounts;",
-      "GRANT EXECUTE ON FUNCTION ledger.run_own_work_micros(uuid) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION ledger.read_expected_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[]) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION ledger.read_expected_call_charges(date,integer) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION ledger.read_own_run_expected(uuid,uuid) TO debateai_billing_runtime;",
@@ -3241,6 +3240,12 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     // A dig is told by what the run is, never by where its paths came from.
     expect(statements).not.toMatch(/paths_source/u);
     expect(statements).toContain("COALESCE(identity.run_is_dig(candidate.run_id), false) = p_dig");
+    // The samples join only the charges since the window's start (no bound left to the end), check their sizes, and leave out a premium
+    // debate its synthesis check removed, whose own work reads 0, as the person's own spend readers leave it out.
+    expect(statements).not.toMatch(/\bHAVING\b/u);
+    expect(statements).toContain("AND spend.recorded_at >= p_since");
+    expect(statements).toContain("p_per_paths NOT BETWEEN 1 AND 20 OR p_per_owner IS NULL OR p_per_owner NOT BETWEEN 1 AND 5");
+    expect(statements.match(/THEN serve\.run_removed_by_synthesis_check\(run\.run_id\) ELSE false END/gu)).toHaveLength(2);
     // Its only DROP is its own trigger, just before it is created again on its own new table.
     expect([...statements.matchAll(/\bDROP\b[^\n]*/gu)].map(([line]) => line.trim())).toEqual([
       "DROP TRIGGER IF EXISTS reject_update ON ledger.run_expected_figure;"]);

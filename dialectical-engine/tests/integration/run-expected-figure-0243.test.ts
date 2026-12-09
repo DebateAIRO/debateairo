@@ -3,8 +3,8 @@
 // written by the code that writes it in the product (the room's spend store, on the API's system login, inside a transaction), read by
 // the waiting line on the same login, by the person on the API's request login inside their own request, and forgotten on the erasure
 // login. The debates are the story suites' encrypted runs; the Owner's comparison is read through its body, the door being TEAM_GRANT's.
-// The estimator's reads (a run's own work, a kind's finished runs, the recent answered calls) are read on the system login through the
-// product's own sources. The conditions set elsewhere in the product (a charge scope, a dig's mark, a waived call, a call's ledger row) are
+// The estimator's reads (a kind's finished runs, each with its own work, and the recent answered calls) are read on the system login
+// through the product's own sources. The conditions set elsewhere in the product (a charge scope, a dig's mark, a waived call, a call's ledger row) are
 // set on their rows, their checks set aside for those rows. Data is made up.
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -28,7 +28,6 @@ const ROLES = ["debateai_runtime", "debateai_billing_runtime", "debateai_authori
 const MAY: Readonly<Record<string, readonly string[]>> = Object.freeze({
   "ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer)": ["debateai_rls_all_accounts"],
   "ledger.read_run_expected_high(uuid)": ["debateai_rls_all_accounts"],
-  "ledger.run_own_work_micros(uuid)": ["debateai_rls_all_accounts"],
   "ledger.read_expected_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[])": ["debateai_rls_all_accounts"],
   "ledger.read_expected_call_charges(date,integer)": ["debateai_rls_all_accounts"],
   "ledger.read_own_run_expected(uuid,uuid)": ["debateai_billing_runtime"],
@@ -103,12 +102,13 @@ const FAMILY: ExpectedKindFamily = Object.freeze({ planTier: "premium", panel: "
   answerLength: "detailed", web: false, origin: "START" });
 
 /** A legacy asker's settled run of the family: its receipt names its paths and where they came from; a dig is marked as the product marks one. */
-async function settledRun(input: Readonly<{ paths: number; pathsSource: "MENU" | "RUN_BUILT" | "DIG_PICKS"; dig: boolean; scrutiny?: string }>): Promise<string> {
+async function settledRun(input: Readonly<{ paths: number; pathsSource: "MENU" | "RUN_BUILT" | "DIG_PICKS"; dig: boolean; scrutiny?: string;
+  depth?: number }>): Promise<string> {
   const runId = await new RunRepository(database.pool).startRun({
     questionLine: "Does the expected figure read a dig as a dig?", principal: { kind: "legacy", legacyAskerId: `expected:${randomUUID()}` },
     sessionId: randomUUID(), callerScope: "ASKER", asOf: new Date(), askerRiskTier: "casual", effectiveRiskTier: "casual", tierSource: "ASKER",
     tierProvenanceRef: "asker:test", compositionBudgetTier: "low", planTier: "premium",
-    depthParams: { depth: 1, depthMode: "adaptive", scrutiny: input.scrutiny ?? "deep", answerLength: "detailed" },
+    depthParams: { depth: input.depth ?? 1, depthMode: "adaptive", scrutiny: input.scrutiny ?? "deep", answerLength: "detailed" },
     discoveredPanel: fixtureDiscoveredPanel(2), strangerSampleRate: 0,
     envelopeBasis: { ...fixtureStructuralCeiling(4), shape: { plan: "plus", paths: input.paths, paths_source: input.pathsSource } },
     registerVersion: 1, batteryVersion: "test", askContract: {}, batteryRows: []
@@ -120,16 +120,32 @@ async function settledRun(input: Readonly<{ paths: number; pathsSource: "MENU" |
   return runId;
 }
 
-async function charge(runId: string, source: string, chargeMicros: number, options: Readonly<{ attemptId?: string; providerRef?: string }> = {}): Promise<void> {
-  const at = new Date(Date.now() - HOUR);
+async function charge(runId: string, source: string, chargeMicros: number,
+  options: Readonly<{ attemptId?: string; providerRef?: string; at?: Date }> = {}): Promise<void> {
+  const at = options.at ?? new Date(Date.now() - HOUR);
   await database.pool.query(`INSERT INTO ledger.model_spend
       (spend_id, spend_source, run_id, provider_ref, charged_on, charge_micros, input_tokens, output_tokens, recorded_at, attempt_id)
     VALUES ($1,$2,$3,$4,$5::date,$6,1,1,$7,$8)`,
     [randomUUID(), source, runId, options.providerRef ?? "provider:cheap", at.toISOString().slice(0, 10), chargeMicros, at, options.attemptId ?? null]);
 }
 
-const samples = () => new PostgresExpectedRunSampleSource(system).readExpectedRunSamples({ family: FAMILY, since: new Date(Date.now() - 24 * HOUR),
-  perPaths: 20, perOwner: 3 });
+const samples = (family: ExpectedKindFamily = FAMILY, sizes: Readonly<{ perPaths: number; perOwner: number }> = { perPaths: 20, perOwner: 3 }) =>
+  new PostgresExpectedRunSampleSource(system).readExpectedRunSamples({ family, since: new Date(Date.now() - 24 * HOUR), ...sizes });
+
+/** A premium debate its synthesis check removed: its check's result and the removal it asked for. */
+async function removedByCheck(runId: string): Promise<void> {
+  const attemptId = randomUUID();
+  const resultId = randomUUID();
+  await seeded([
+    [`INSERT INTO serve.synthesis_check_attempt (attempt_id,run_id,answer_id,answer_version,origin,request_id)
+      VALUES ($1,$2,$3,1,'PUBLISH',NULL)`, [attemptId, runId, randomUUID()]],
+    [`INSERT INTO serve.synthesis_check_result (result_id,attempt_id,run_id,answer_id,answer_version,synthesis_origin_version,final,
+        failure_code,policy_version,content)
+      VALUES ($1,$2,$3,$4,1,1,true,NULL,'synthesis.content-check.v1@0123456789abcdef',
+        '{"verdict":"FLAGGED","categories":["SUICIDE_OR_HARM_TO_OTHERS"]}'::jsonb)`, [resultId, attemptId, runId, randomUUID()]],
+    ["INSERT INTO serve.synthesis_check_removal_request (request_id,result_id,run_id) VALUES ($1,$2,$3)", [randomUUID(), resultId, runId]]
+  ]);
+}
 
 beforeAll(async () => {
   database = await startTestDatabase();
@@ -215,7 +231,8 @@ describe("0243: what a debate was expected to take", () => {
     }
     await charge(runId, "RUN", 11_000, { attemptId: waived });
     await seeded([["INSERT INTO ledger.model_spend_call_waiver (attempt_id, run_id) VALUES ($1,$2)", [waived, runId]]]);
-    expect((await system.query<{ own: string }>("SELECT ledger.run_own_work_micros($1)::text AS own", [runId])).rows[0]!.own).toBe("1518");
+    // Read as the estimator reads it, through its samples (the sum itself is no login's): the run is the one of its kind and width.
+    expect(Object.fromEntries(await samples({ ...FAMILY, scrutiny: "standard" }))[2]).toEqual([1_518]);
     // The person's own-work share reads the same scope by the finished share's own rules.
     await pinned(runId, owner.ownerRef);
     expect(await new PostgresModelSpendStore(database.pool).readOwnerRunOwnWork(owner.ownerRef, runId)).toEqual({ planId: "PLUS", chargeMicros: 1_518 });
@@ -262,6 +279,44 @@ describe("0243: what a debate was expected to take", () => {
     const calls = (await new PostgresCallChargeSource(system).readCallCharges({ since: new Date(Date.now() - 24 * HOUR), limit: 20_000 }))
       .filter((call) => call.model === "provider:expected-calls" || call.model === "search:expected-calls");
     expect(calls.map((call) => [call.kind, call.chargeMicros]).sort()).toEqual([["JUDGE:points", 1_210], ["WEB_SEARCH", 440]]);
+  }, 120_000);
+
+  it("a run charged across the window's start is read with all its own work, one charged only before it is not; the sizes are checked", async () => {
+    // Its own kind: two rounds deep.
+    const family = { ...FAMILY, depth: 2 };
+    const straddling = await settledRun({ paths: 4, pathsSource: "MENU", dig: false, depth: 2 });
+    await charge(straddling, "RUN", 1_100, { at: new Date(Date.now() - 48 * HOUR) });
+    await charge(straddling, "STORY", 220);
+    const before = await settledRun({ paths: 4, pathsSource: "MENU", dig: false, depth: 2 });
+    await charge(before, "RUN", 3_300, { at: new Date(Date.now() - 48 * HOUR) });
+    expect(Object.fromEntries(await samples(family))).toEqual({ 4: [1_320] });
+    expect(Object.fromEntries(await samples(family, { perPaths: 1, perOwner: 1 }))).toEqual({ 4: [1_320] });
+    // The read checks its sizes itself, whoever calls it on the marker's login; the source refuses them before it asks.
+    const direct = (perPaths: number, perOwner: number) => system.query<{ paths: number; cost_micros: string }>(
+      "SELECT paths, cost_micros::text AS cost_micros FROM ledger.read_expected_samples('premium','plus',2,'adaptive','deep','detailed',false,false,$1,$2,$3,'{}'::text[],'{}'::text[])",
+      [new Date(Date.now() - 24 * HOUR), perPaths, perOwner]);
+    for (const [perPaths, perOwner] of [[0, 3], [21, 3], [20, 0], [20, 6], [1_000, 3]] as const) {
+      await expect(direct(perPaths, perOwner), `${String(perPaths)} ${String(perOwner)}`)
+        .rejects.toMatchObject({ code: "22023", message: "EXPECTED_SAMPLES_INPUT_INVALID" });
+    }
+    expect((await direct(20, 5)).rows).toEqual([{ paths: 4, cost_micros: "1320" }]);
+    await expect(samples(family, { perPaths: 21, perOwner: 3 })).rejects.toThrow("EXPECTED_ESTIMATE_SAMPLE_SIZE_INVALID");
+    await expect(samples(family, { perPaths: 20, perOwner: 6 })).rejects.toThrow("EXPECTED_ESTIMATE_SAMPLE_SIZE_INVALID");
+  }, 120_000);
+
+  it("a premium debate its synthesis check removed is no sample, and in the comparison it took nothing", async () => {
+    // Its own kind: three rounds deep.
+    const family = { ...FAMILY, depth: 3 };
+    const kept = await settledRun({ paths: 2, pathsSource: "MENU", dig: false, depth: 3 });
+    await charge(kept, "RUN", 2_200);
+    const removed = await settledRun({ paths: 2, pathsSource: "MENU", dig: false, depth: 3 });
+    await charge(removed, "RUN", 4_400);
+    await record(removed, FIRST, null);
+    expect(Object.fromEntries(await samples(family))).toEqual({ 2: [4_400, 2_200] });
+    await removedByCheck(removed);
+    expect(Object.fromEntries(await samples(family))).toEqual({ 2: [2_200] });
+    const read = (await database.pool.query<{ read: Record<string, unknown> }>("SELECT ledger.read_expected_comparison(30, 500) AS read")).rows[0]!.read;
+    expect((read.rows as Array<Record<string, unknown>>).find((entry) => entry.run_id === removed)).toMatchObject({ took_micros: 0, state: "FINISHED" });
   }, 120_000);
 
   it("the Owner's comparison lists each debate with what it was expected and what it took, and sums the finished ones", async () => {

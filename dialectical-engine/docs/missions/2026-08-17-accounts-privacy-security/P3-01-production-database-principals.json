@@ -4141,7 +4141,6 @@
       "grants": [
         "EXECUTE ON FUNCTION ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer)",
         "EXECUTE ON FUNCTION ledger.read_run_expected_high(uuid)",
-        "EXECUTE ON FUNCTION ledger.run_own_work_micros(uuid)",
         "EXECUTE ON FUNCTION ledger.read_expected_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[])",
         "EXECUTE ON FUNCTION ledger.read_expected_call_charges(date,integer)"
       ]

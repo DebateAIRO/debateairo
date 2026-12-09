@@ -7,9 +7,9 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
  * 0243, what a debate was expected to take (expand; migrations/lineage/README.md "What a debate was expected to take (0243)"): one
  * table (the expected figure each debate or dig was asked with, written once: its typical, low and high members, its basis, how many
  * runs it was measured from, and the shares the person was shown), its update guard, and nine more functions: the ask's writer, the
- * waiting line's read and the estimator's three reads (a run's own work, a kind's finished runs, the recent answered calls) on the
- * cross-account marker, the person's own read and the Owner's comparison door on the API's billing role, the comparison's body for the
- * staff owner, and the erasure's forget.
+ * waiting line's read and the estimator's two reads (a kind's finished runs, the recent answered calls) on the cross-account marker, a
+ * run's own work (called by the samples and the comparison alone, no login), the person's own read and the Owner's comparison door on
+ * the API's billing role, the comparison's body for the staff owner, and the erasure's forget.
  * No CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
  * replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */

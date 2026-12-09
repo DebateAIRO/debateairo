@@ -4,8 +4,11 @@
  * Every figure here is made up (multiples of eleven where they stand for a charge). The first block replays the three misses the
  * live records showed: each is shown failing today's typical figure (typical-estimate.ts) and held by the expected one.
  */
-import { describe, expect, it } from "vitest";
+import type { Pool } from "pg";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  PostgresCallChargeSource,
+  PostgresExpectedRunSampleSource,
   RecentChargesExpectedEstimator,
   callCostTableOf,
   expectedCallKindOf,
@@ -272,6 +275,56 @@ describe("plannedCallsOfPathDebate", () => {
     // A dig of picks builds none.
     const picked = Object.fromEntries(plannedCallsOfPathDebate(debate(1, { origin: "DIG" })).map((call) => [call.kind, call.calls]));
     expect(picked["MAP:list"]).toBeUndefined();
+  });
+});
+
+describe("the estimator's reads end within their time, the wait for a connection included", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const family = { planTier: "premium", panel: "plus", depth: 1, ...STANDARD, web: false, origin: "START" } as const;
+  const sampleRead = (pool: Pool) => new PostgresExpectedRunSampleSource(pool).readExpectedRunSamples({ family, since: new Date(0),
+    perPaths: 20, perOwner: 3 });
+
+  it("a pool with no connection to give: the samples' read ends at 1.5 s and the calls' at 3 s; a connection given later goes straight back", async () => {
+    vi.useFakeTimers();
+    const given: Array<(client: unknown) => void> = [];
+    const pool = { connect: () => new Promise((resolve) => { given.push(resolve); }) } as unknown as Pool;
+    const samples = expect(sampleRead(pool)).rejects.toThrow("EXPECTED_READ_TIMEOUT");
+    const calls = expect(new PostgresCallChargeSource(pool).readCallCharges({ since: new Date(0), limit: 10 })).rejects.toThrow("EXPECTED_READ_TIMEOUT");
+    let samplesOver = false;
+    void samples.then(() => { samplesOver = true; });
+    await vi.advanceTimersByTimeAsync(1_499);
+    expect(samplesOver).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await samples;
+    await vi.advanceTimersByTimeAsync(1_500);
+    await calls;
+    const late = { query: vi.fn(), release: vi.fn() };
+    for (const give of given) give(late);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(late.release.mock.calls).toEqual([[], []]);
+    expect(late.query).not.toHaveBeenCalled();
+  });
+
+  it("a connection given after 1 s: its statements stop at the 0.5 s left, and a read still running then is not given back", async () => {
+    vi.useFakeTimers();
+    const statements: string[] = [];
+    const client = {
+      query: vi.fn((sql: string) => {
+        statements.push(sql);
+        return sql.startsWith("SELECT") ? new Promise(() => undefined) : Promise.resolve({ rows: [] });
+      }),
+      release: vi.fn()
+    };
+    const pool = { connect: () => new Promise((resolve) => { setTimeout(() => resolve(client), 1_000); }) } as unknown as Pool;
+    const read = expect(sampleRead(pool)).rejects.toThrow("EXPECTED_READ_TIMEOUT");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(statements.slice(0, 2)).toEqual(["BEGIN READ ONLY", "SET LOCAL statement_timeout = '500ms'"]);
+    await vi.advanceTimersByTimeAsync(500);
+    await read;
+    expect(client.release).toHaveBeenCalledTimes(1);
+    expect(client.release.mock.calls[0]![0]).toBeInstanceOf(Error);
   });
 });
 
