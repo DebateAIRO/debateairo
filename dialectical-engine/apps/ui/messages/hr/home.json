@@ -194,7 +194,5 @@
   "home.landing.topBy": "Najviše glasova čitatelja",
   "home.landing.topVotes": "Glasovi: {count}",
   "home.landing.aiNote": "Dialectical Engine je sustav umjetne inteligencije. Generirani tekst nosi strojno čitljivu oznaku i može biti netočan. Procijenite ga, nemojte se na njega oslanjati.",
-  "home.landing.dark": "Tamno",
-  "home.landing.light": "Svijetlo",
   "home.landing.aboutSite": "O ovoj stranici"
 }

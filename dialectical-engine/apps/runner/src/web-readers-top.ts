@@ -153,14 +153,17 @@ export const WEB_TOP_READERS_THINKING: Readonly<{ step: PreviewThinkingStep; lev
 /* ----------------------------------------------------------------- the company rotation */
 
 const sameMaker = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+/** Reader 1's company, and every other company whose model read these pages in reader 1's place (its backup). */
+const readerOneMakersOf = (input: Readonly<{ readerOneMaker: string; otherReaderOneMakers?: readonly string[] }>): readonly string[] =>
+  [input.readerOneMaker, ...(input.otherReaderOneMakers ?? [])];
 
 /**
  * Readers 2 and 3 for one path: the first two seats, in the order given (the runner's WEB_TOP_READER_MODEL_ORDER), whose
- * makers are neither reader 1's nor each other's. The two take turns as reader 2, path by path. With only one other
- * company there is one reader; with none, none.
+ * makers are neither reader 1's (nor that of reader 1's backup, when it read one of these pages) nor each other's. The two take
+ * turns as reader 2, path by path. With only one other company there is one reader; with none, none.
  */
 export function webTopReaderSeats(input: Readonly<{
-  pathIndex: number; readerOneMaker: string; candidates: readonly WebTopReaderSeat[];
+  pathIndex: number; readerOneMaker: string; otherReaderOneMakers?: readonly string[]; candidates: readonly WebTopReaderSeat[];
 }>): readonly Readonly<{ reader: WebTopReader; seat: WebTopReaderSeat }>[] {
   if (!Number.isSafeInteger(input.pathIndex) || input.pathIndex < 0) {
     throw new TypedDomainError("WEB_TOP_READERS_PATH_INVALID", "A path index is a whole number");
@@ -168,7 +171,7 @@ export function webTopReaderSeats(input: Readonly<{
   const chosen: WebTopReaderSeat[] = [];
   for (const seat of input.candidates) {
     if (chosen.length === 2) break;
-    if (sameMaker(seat.maker, input.readerOneMaker) || chosen.some((other) => sameMaker(other.maker, seat.maker))) continue;
+    if (readerOneMakersOf(input).some((maker) => sameMaker(seat.maker, maker)) || chosen.some((other) => sameMaker(other.maker, seat.maker))) continue;
     chosen.push(seat);
   }
   const ordered = chosen.length === 2 && input.pathIndex % 2 === 1 ? [chosen[1]!, chosen[0]!] : chosen;
@@ -271,6 +274,8 @@ export async function runWebTopReaders(input: Readonly<{
   pages: readonly WebTopPage[];
   readerOne: readonly WebReaderOneReading[];
   readerOneMaker: string;
+  /** The companies of reader 1's backup that read any of these pages in its place; absent: none. */
+  otherReaderOneMakers?: readonly string[];
   candidates: readonly WebTopReaderSeat[];
   verbatim: WebVerbatimCheck;
   call: WebTopReaderCall;
@@ -320,7 +325,7 @@ export async function runWebTopReaders(input: Readonly<{
         return Object.freeze({ kind: "FAILED", failure: "UNAVAILABLE", backup: got.noBackup !== true });
       }
       const maker = got.kind === "ANSWERED" ? got.maker : got.cutOff!.maker;
-      if ([input.readerOneMaker, ...others].some((other) => sameMaker(other, maker))) return Object.freeze({ kind: "FAILED", failure: "SAME_MAKER", backup: false });
+      if ([...readerOneMakersOf(input), ...others].some((other) => sameMaker(other, maker))) return Object.freeze({ kind: "FAILED", failure: "SAME_MAKER", backup: false });
       const reply = got.kind === "ANSWERED" ? readReply(got.content, got.reply) : cut;
       if (reply === null) return Object.freeze({ kind: "FAILED", failure: "UNREADABLE", backup: true });
       return Object.freeze({ kind: "READ", maker, reply });
@@ -338,7 +343,7 @@ export async function runWebTopReaders(input: Readonly<{
     // A reader whose call failed (no usable reply, and no money stop) is replaced once by the next seat in the
     // order of another company, which reads the same pages under the same reader number. Each spare reads for one reader.
     const spares = input.candidates.filter((candidate) => !seats.some(({ seat }) => seat.providerRef === candidate.providerRef)
-      && !sameMaker(candidate.maker, input.readerOneMaker));
+      && !readerOneMakersOf(input).some((maker) => sameMaker(candidate.maker, maker)));
     const swaps: Array<Readonly<{ reader: WebTopReader; seat: WebTopReaderSeat }>> = [];
     for (const { reader } of seats) {
       const first = final.get(reader)!;

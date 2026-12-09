@@ -168,8 +168,8 @@ describe("W1-6 the web part of each path", () => {
     for (const status of ["FAILED", "NOT_ON_PLAN", "SWITCHED_OFF"]) {
       expect(WebPathSchema.safeParse(path({ status })).success, status).toBe(true);
       expect(WebPathSchema.safeParse(path({ status, reason: "x" })).success, status).toBe(false);
-      // Pages exist only where a search ran.
-      expect(WebPathSchema.safeParse(path({ status }, [OTHER_PAGE])).success, status).toBe(false);
+      // Pages exist only where a search found them: a path that searched, or one whose found pages no reader could read (FAILED).
+      expect(WebPathSchema.safeParse(path({ status }, [OTHER_PAGE])).success, status).toBe(status === "FAILED");
     }
     expect(WebPathSchema.safeParse(path({ status: "SKIPPED" })).success).toBe(false);
   });
@@ -370,7 +370,8 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // Every AI call of one debate (0236): GET /v1/admin/ai-calls/{ref}.
     // Publishing waits for its checks (0237): POST /v1/runs/{id}/publish-wait/cancel.
     // Late, not lost (0242): GET /v1/admin/late-work, POST /v1/admin/late-work/{kind}/{item}/retry.
-    expect(contractInventory.routes).toHaveLength(256);
+    // The key touch unlocks the team tools (0245): GET and POST /v1/admin/tools-unlock.
+    expect(contractInventory.routes).toHaveLength(258);
   });
 });
 

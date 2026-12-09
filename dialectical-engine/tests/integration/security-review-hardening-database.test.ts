@@ -2192,6 +2192,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0242: the debate's late story or report, for its own page, and the person's own late reports on a public page; each asks
     // identity.request_owner_matches first.
     "identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)",
+    // 0243: what the person was shown before their debate started (shares, never an amount); it asks identity.request_owner_matches
+    // first.
+    "ledger.read_own_run_expected(uuid,uuid)",
     "identity.read_ask_clarify_spent(uuid,timestamp with time zone,timestamp with time zone)",
     "identity.read_data_export_status(uuid)", "identity.read_debate_last_visit(uuid,uuid)", "identity.read_dig_level(uuid,uuid)",
     "identity.read_dig_links(uuid,uuid)", "identity.read_dig_picks_of_run(uuid)", "identity.read_email_settings(uuid,uuid)",
@@ -2241,6 +2244,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_dig_attempts(uuid)",
     // 0207: the Owner's two reads of the AI cost, a span of days and one debate, behind a staff privilege token.
     "staff.read_ai_cost(jsonb,text,integer,integer)", "staff.read_ai_cost_debate(jsonb,text,uuid)",
+    // 0243: the Owner's comparison of what debates were expected to take and what they took, behind a staff privilege token.
+    "staff.read_expected_comparison(jsonb,text,integer,integer)",
     // 0234: the Owner's read of the AI problems of a span of days, behind a staff privilege token.
     "staff.read_ai_problems(jsonb,text,integer)",
     // 0235: the Owner's list of who may read AI work, behind a staff privilege token.
@@ -2348,6 +2353,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0242: "Try again" of a late story, by the Owner or a member given "may read AI work", and what the site took over on a debate's
     // runs, for the Owner alone; each gated as 0235's opening of a reply is.
     "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)", "staff.read_site_share(jsonb,text,uuid[])",
+    // 0245: a team member's note asking for the hour of unlocked team tools, and what the page shows, gated by the staff context and
+    // session token they are handed through 0087's staff.read_current_context, as staff.require_http_authority is.
+    "staff.request_tools_unlock(jsonb,text)", "staff.read_tools_unlock(jsonb,text)",
     // 0208, remember this device. Gated as the sign-in functions beside them are: the login challenge's token, the browser's
     // binding and the device token's hash it is handed (the remembered sign-in), or the session's current token (remembering a
     // browser right after its sign-in, the count, and "forget them all").

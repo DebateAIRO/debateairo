@@ -215,7 +215,7 @@ describe("0132: the web evidence store step", () => {
     expect(pageMemory).toBeGreaterThan(0);
     expect([pageMemory, investigation, web, commit].every((value, index, all) => index === 0 || value > all[index - 1]!)).toBe(true);
     expect(read("packages/db/src/account-erasure.ts")).toMatch(
-      /const ERASURE_FUNCTION_SIGNATURES = Object\.freeze\(\[[\s\S]*?FORGET_ERASED_DEBATE_PAGE_MEMORY,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_WEB_EVIDENCE,\n {2}FORGET_ERASED_DEBATE_INVESTIGATION,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_DIG_MODEL,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_DIG_PICKS,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLIC,\n {2}FORGET_ERASED_DEBATE_TREE_UPDATES,\n {2}FORGET_ERASED_DEBATE_PASSAGES,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PATH_SUGGESTIONS,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLIC_TREE,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLISH_WAIT,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_LATE_WORK\n\] as const\);/u);
+      /const ERASURE_FUNCTION_SIGNATURES = Object\.freeze\(\[[\s\S]*?FORGET_ERASED_DEBATE_PAGE_MEMORY,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_WEB_EVIDENCE,\n {2}FORGET_ERASED_DEBATE_INVESTIGATION,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_DIG_MODEL,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_DIG_PICKS,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLIC,\n {2}FORGET_ERASED_DEBATE_TREE_UPDATES,\n {2}FORGET_ERASED_DEBATE_PASSAGES,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PATH_SUGGESTIONS,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLIC_TREE,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLISH_WAIT,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_LATE_WORK,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_EXPECTED_FIGURE\n\] as const\);/u);
   });
 
   it("C-R is documented as the twenty-second step", () => {

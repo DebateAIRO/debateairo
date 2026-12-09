@@ -1,0 +1,165 @@
+"use client";
+
+import { useId, useState } from "react";
+import { followShift, teaserOf, type Edges } from "@/lib/v4/answerTeasers";
+import { I } from "@/components/ui/kit";
+
+/*
+ * V 2026-12-09 (canvas "C. Focus: ring, knots and peek"): the answer is not shown all at once. Each long paragraph shows its
+ * first sentence, and the reader chooses which one to open:
+ *   - a number, and under it one knot for each part inside; the arrow in a ring of as many arcs. Marks only, no words;
+ *   - the peek: one line of what follows, fading out, so it is plain there is more to read. Opened, that line stays where it is
+ *     and the rest unfolds under it, each part coming into focus in turn as its knot fills;
+ *   - one paragraph is open at a time: it is lit, the others step back;
+ *   - a paragraph low in the window opens upward: the page follows it, so its end stays in view and nobody has to scroll.
+ * Closed, the whole item is the button. Open, only its first sentence is, so the text can be selected.
+ * The whole paragraph is always in the page (a screen reader reads it through; the rest is only clipped for the eye), and the
+ * pieces put together are the paragraph to the letter. An answer with no long paragraph is drawn as it always was.
+ * The look is in app/design/screens/12-map.css (.m4Tz…); where a paragraph is cut is in lib/v4/answerTeasers.ts.
+ */
+
+/** The room kept between an opening paragraph and the window's edge, and how long the page follows it (the unfolding, and a little). */
+const FOLLOW_MARGIN = 24;
+const FOLLOW_MS = 560;
+/** The most the page moves in one frame: more than the unfolding ever asks for, so a paragraph half under the edge is met in a few frames, not one jump. */
+const FOLLOW_STEP = 48;
+/** The ring is measured as this, so its arcs are plain parts of it; the gap after each arc. */
+const RING = 100;
+const RING_GAP = 6;
+
+/** The nearest part of the page that scrolls by itself around `element`; null when the window does. */
+function scrollerOf(element: HTMLElement): HTMLElement | null {
+  for (let parent = element.parentElement; parent !== null && parent !== document.body && parent !== document.documentElement; parent = parent.parentElement) {
+    const overflow = getComputedStyle(parent).overflowY;
+    if ((overflow === "auto" || overflow === "scroll") && parent.scrollHeight > parent.clientHeight) return parent;
+  }
+  return null;
+}
+
+/** A bar pinned over the page at this point (the phone's action bar, a sticky head), unless it holds `item` itself. */
+function pinnedAt(x: number, y: number, item: HTMLElement): Element | null {
+  if (typeof document.elementFromPoint !== "function") return null;
+  for (let hit = document.elementFromPoint(x, y); hit !== null && hit !== document.body && hit !== document.documentElement; hit = hit.parentElement) {
+    if (hit.contains(item)) return null;
+    const position = getComputedStyle(hit).position;
+    if (position === "fixed" || position === "sticky") return hit;
+  }
+  return null;
+}
+
+/** What the reader can see of the page around `item`: the window, or the part that scrolls, less any bar pinned to its edges. */
+function viewAround(item: HTMLElement, scroller: HTMLElement | null): Edges {
+  const whole = document.documentElement.clientHeight;
+  const frame = scroller?.getBoundingClientRect();
+  let top = Math.max(0, frame?.top ?? 0);
+  let bottom = Math.min(whole, frame?.bottom ?? whole);
+  const box = item.getBoundingClientRect();
+  const x = box.left + box.width / 2;
+  const above = pinnedAt(x, top + 2, item);
+  if (above !== null) top = Math.max(top, above.getBoundingClientRect().bottom);
+  const below = pinnedAt(x, bottom - 2, item);
+  if (below !== null) bottom = Math.min(bottom, below.getBoundingClientRect().top);
+  return { top, bottom };
+}
+
+/**
+ * Opening upward: while `item` unfolds, the page follows it frame by frame, so its end stays in view (followShift). Each move is
+ * made at once, never handed to the browser's own smooth scroll: the unfolding is the motion, and a second easing would lag behind
+ * it and overshoot. It lets go the moment the reader scrolls by hand.
+ */
+function followOpening(item: HTMLElement): void {
+  if (typeof requestAnimationFrame !== "function") return;
+  const scroller = scrollerOf(item);
+  const view = viewAround(item, scroller);
+  const from = performance.now();
+  let released = false;
+  const release = (): void => { released = true; };
+  window.addEventListener("wheel", release, { passive: true, once: true });
+  window.addEventListener("touchmove", release, { passive: true, once: true });
+  const step = (now: number): void => {
+    if (released || !item.isConnected || now - from > FOLLOW_MS) {
+      window.removeEventListener("wheel", release);
+      window.removeEventListener("touchmove", release);
+      return;
+    }
+    const box = item.getBoundingClientRect();
+    const by = followShift({ top: box.top, bottom: box.bottom }, view, FOLLOW_MARGIN);
+    if (by !== 0) (scroller ?? window).scrollBy({ top: Math.sign(by) * Math.min(Math.abs(by), FOLLOW_STEP), left: 0, behavior: "instant" });
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/** The arrow in its ring: one arc for each part inside; opened, a whole ring is drawn over them (the stylesheet moves it). */
+function Ring(props: Readonly<{ parts: number }>) {
+  const arc = RING / props.parts - RING_GAP;
+  return (
+    <span className="m4TzRing" aria-hidden="true">
+      <svg className="m4TzArcs" viewBox="0 0 32 32" focusable="false">
+        <circle className="m4TzArc" cx="16" cy="16" r="13" pathLength={RING} strokeDasharray={`${String(arc)} ${String(RING_GAP)}`} strokeDashoffset={-RING_GAP / 2} />
+        <circle className="m4TzWhole" cx="16" cy="16" r="13" pathLength={RING} />
+      </svg>
+      <I.chev />
+    </span>
+  );
+}
+
+/**
+ * The paragraphs of an answer, the long ones as teasers. `className` gives each paragraph the type classes it had before (the
+ * caller's own rule for the first and the others).
+ */
+export function V4AnswerTeasers(props: Readonly<{ paragraphs: readonly string[]; className: (index: number) => string }>) {
+  const id = useId();
+  // The open paragraph is kept with its words: when the answer changes under it (a new version arrives), nothing is open.
+  const [opened, setOpened] = useState<Readonly<{ at: number; text: string }> | null>(null);
+  const cuts = props.paragraphs.map((paragraph) => teaserOf(paragraph));
+  if (cuts.every((cut) => cut === null)) {
+    return <>{props.paragraphs.map((paragraph, at) => <p key={at} className={props.className(at)} dir="auto">{paragraph}</p>)}</>;
+  }
+  const openAt = opened !== null && props.paragraphs[opened.at] === opened.text ? opened.at : null;
+  return (
+    <div className={openAt === null ? "m4TzList" : "m4TzList m4TzHasOpen"}>
+      {props.paragraphs.map((paragraph, at) => {
+        const cut = cuts[at] ?? null;
+        if (cut === null) {
+          return (
+            <p key={at} className={`${props.className(at)} m4Tz m4TzPlain`} dir="auto">
+              <span className="m4TzHead"><span className="m4TzNum" aria-hidden="true" /><span className="m4TzFirst">{paragraph}</span></span>
+            </p>
+          );
+        }
+        const open = openAt === at;
+        const first = cut.first.trimEnd();
+        return (
+          <p key={at} className={`${props.className(at)} m4Tz${open ? " m4TzOpen" : ""}`} dir="auto">
+            <button
+              type="button"
+              className="m4TzHead"
+              aria-expanded={open}
+              aria-controls={`${id}-${String(at)}`}
+              onClick={(event) => {
+                if (open) {
+                  setOpened(null);
+                  return;
+                }
+                setOpened({ at, text: paragraph });
+                const item = event.currentTarget.closest<HTMLElement>(".m4Tz");
+                if (item !== null) followOpening(item);
+              }}
+            >
+              <span className="m4TzNum" aria-hidden="true"><span className="m4TzKnots">{cut.rest.map((_, part) => <i key={part} />)}</span></span>
+              <span className="m4TzFirst">{first}</span>
+              <Ring parts={cut.rest.length} />
+            </button>
+            {cut.first.slice(first.length)}
+            <span className="m4TzBody" id={`${id}-${String(at)}`}>
+              <span className="m4TzClip">
+                <span className="m4TzRest">{cut.rest.map((part, index) => <span key={index} className="m4TzS">{part}</span>)}</span>
+              </span>
+            </span>
+          </p>
+        );
+      })}
+    </div>
+  );
+}

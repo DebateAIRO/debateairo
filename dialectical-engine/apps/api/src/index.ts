@@ -241,6 +241,7 @@ import type { OwnClosingsStore } from "@debateai/db";
 import { PostgresDigPicksRunnerRepository } from "@debateai/db";
 import { WEB_CONTRACT_LIMITS } from "@debateai/contract";
 import type { CarryOnPart } from "@debateai/contract";
+import type { RunQuotaExpected } from "@debateai/contract";
 import { carryOnPartOf, carryOnReportOfInvestigation, carryOnReportOfPublic, type CarryOnReportState } from "./carry-on-part.js";
 // V4 start step, Task 56 ("Let the AIs carry on to the report"): the carry-on's pure steps, driven here through the routes' own steps.
 import {
@@ -1906,7 +1907,12 @@ export interface AskApplication {
    * V4 start step, Task 35: `startHandOver` is the route's hand-over of the paths and the check verified at Start (Task 36),
    * bound to the plan and settings version they were signed for; absent, the ask is today's (or RUN_BUILT on a v2 version).
    */
-  submit(ask: AskRequest, session: Session, principal: AskPrincipal, startHandOver?: AskStartHandOver): Promise<AskAccepted>;
+  /**
+   * `admitted`: what the route's admission read of a dig that the ask does not carry, its level (the expected figure's climb, as the room
+   * read counts it); absent for a new question, and for a dig whose level could not be read (then counted as a dig of the first debate).
+   */
+  submit(ask: AskRequest, session: Session, principal: AskPrincipal, startHandOver?: AskStartHandOver,
+    admitted?: Readonly<{ digLevel?: number }>): Promise<AskAccepted>;
   readAnswer(answerId: string, session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Answer | null>;
   readRunAnswer(runId: string, session: Session, ownership: RunOwnershipAccess): Promise<Answer | null>;
   /** Decision 12: what the AIs found on a debate set aside; asked only after that debate's owner-gated read. */
@@ -2212,6 +2218,17 @@ export interface ApiOptions {
    * is not their subscription run or took nothing. Absent: no run read carries a share.
    */
   readonly runQuotaShare?: (ownerRef: string, runId: string) => Promise<number | null>;
+  /**
+   * What a debate or dig was expected to take of its owner's month, as they were shown it before Start (0243: the basis and the month's
+   * typical, low and high shares), or null for anyone else's, a debate shown nothing and one asked before the figure was stored. Absent:
+   * no run read carries it.
+   */
+  readonly runQuotaExpected?: (ownerRef: string, runId: string) => Promise<RunQuotaExpected | null>;
+  /**
+   * A debate's or dig's own work as a share of its owner's month, in basis points (./billing/usage.ts runOwnWorkShareOf: its debate, its
+   * story and what follows a dig on it, never a report): the scope `runQuotaExpected` predicts, read for the same person as the share.
+   */
+  readonly runQuotaOwnWork?: (ownerRef: string, runId: string) => Promise<number | null>;
   /** R22 W3-8: after Continue, the paused debate's work item is handed to its runner again (./month-pause.ts). */
   readonly continuedRunWake?: ContinuedRunWake;
   /** Decision 12 (./month-pause.ts): where Continue hands a debate of another release; absent: Continue resumes it where it is. */
@@ -3986,7 +4003,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // V4 start step, Task 56: the refusal is answered as data (askAsOwner's, shared with the carry-on), never sent here.
   const digRefusal = async (request: AskerOfRequest, parent: AskParent,
     settings: Pick<AskRequest, "plan_tier" | "composition_budget_tier" | "depth_params">
-  ): Promise<Readonly<{ refused: RouteAnswer }> | Readonly<{ positionRef: string | null }>> => {
+  ): Promise<Readonly<{ refused: RouteAnswer }> | Readonly<{ positionRef: string | null; level?: number }>> => {
     const digModel = options.digModel;
     if (digModel === undefined) return { positionRef: null };
     const ownerRef = request.authenticatedSession?.ownerRef;
@@ -3997,7 +4014,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       readPathIndex: (_owner, runId) => digPathIndexFor(request, runId)
     });
     switch (admission.kind) {
-      case "ADMIT": return { positionRef: admission.positionRef };
+      case "ADMIT": return { positionRef: admission.positionRef, level: admission.parentLevel + 1 };
       case "NOT_FOUND": return { refused: { status: 404, body: { error: "RUN_NOT_FOUND" } } };
       case "TOO_DEEP":
         return { refused: { status: 409, body: DigTooDeepSchema.parse({ error: DIG_TOO_DEEP, message: DIG_TOO_DEEP, level_max: DIG_LEVEL_MAX }) } };
@@ -4980,12 +4997,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     const digParent = options.digModel === undefined || publicAdmission !== null ? undefined : ask.parent;
     let digPositionRef: string | null = null;
+    // The dig's level, as the room read counts it for its share: the own dig's admission reads it, a public dig's admission names it.
+    let digLevel: number | undefined = publicAdmission?.level;
     if (digParent !== undefined) {
       const admitted = await digRefusal(request, digParent, {
         plan_tier: ask.plan_tier, composition_budget_tier: ask.composition_budget_tier, depth_params: ask.depth_params
       });
       if ("refused" in admitted) return refusedWith(admitted.refused);
       digPositionRef = admitted.positionRef;
+      digLevel = admitted.level;
     }
     // V4 start step, Task 75c (owner answer Q15, 5 Nov): a dig, own or public, is written at its parent debate's reading level,
     // whatever this request names (another is ignored, never refused); a parent asked without one gives the dig none. Read from the
@@ -5079,14 +5099,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // whole `question_line`, as the person sent it. Task 56: the carry-on's dig adds its `carryOn` to the server principal.
     const handOver: readonly [] | readonly [AskStartHandOver] = start === null ? []
       : [Object.freeze({ binding: start.binding, verified: start.verified, lock: start.lock })];
-    const accepted = AskAcceptedSchema.parse(await options.application.submit(
-      ask,
-      request.session,
-      owner === null
-        ? Object.freeze({ kind: "legacy" as const, legacyAskerId: request.session.asker_id })
-        : Object.freeze({ kind: "server" as const, userId: owner.userId, ownerRef: owner.ownerRef, ...extras.principal }),
-      ...handOver
-    ));
+    const principal: AskPrincipal = owner === null
+      ? Object.freeze({ kind: "legacy" as const, legacyAskerId: request.session.asker_id })
+      : Object.freeze({ kind: "server" as const, userId: owner.userId, ownerRef: owner.ownerRef, ...extras.principal });
+    // A dig's level comes fifth, after the hand-over (undefined in its place when there is none); an ask that is no dig is submitted
+    // as before.
+    const tail = (digLevel === undefined ? handOver : [handOver[0], Object.freeze({ digLevel })]) as
+      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number }>];
+    const accepted = AskAcceptedSchema.parse(await options.application.submit(ask, request.session, principal, ...tail));
     // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A and its follow-up: a failed question gives back its path-list charge): the
     // debate takes the charges before Start of each try this Start names (the reading's random id its check carries, Task 57d; a combine
     // over a dig's picks, from its parent), once, so 0165 gives them back if it fails. A link that fails never changes the 202 (the
@@ -6126,19 +6146,33 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     // W3-2 (the money rule): a debate paused at the month wall says until when, and whether Continue is offered.
     const ownerRef = request.authenticatedSession?.ownerRef;
+    // 0243: what the debate was expected to take, as its owner was shown it before Start; nothing where the server cannot say.
+    const expected = ownerRef === undefined || options.runQuotaExpected === undefined ? null
+      : await options.runQuotaExpected(ownerRef, runId).catch(() => null);
+    const expectedMember = expected === null ? {} : { quota_expected: expected };
     if (run.state === "SETTLED") {
       // A finished debate or dig tells its owner what share of their month it took; nothing where the server cannot say.
       const share = ownerRef === undefined || options.runQuotaShare === undefined ? null
         : await options.runQuotaShare(ownerRef, runId).catch(() => null);
-      return reply.send(share === null ? run : RunProjectionSchema.parse({ ...run, quota_share_basis_points: share }));
+      // Beside what was expected, its own work's share, the scope the expected figure predicts (the whole share may hold a report).
+      const ownWork = expected === null || ownerRef === undefined || options.runQuotaOwnWork === undefined ? null
+        : await options.runQuotaOwnWork(ownerRef, runId).catch(() => null);
+      return reply.send(share === null && expected === null ? run
+        : RunProjectionSchema.parse({ ...run, ...(share === null ? {} : { quota_share_basis_points: share }), ...expectedMember,
+          ...(ownWork === null ? {} : { quota_own_work_basis_points: ownWork }) }));
     }
+    // While it runs: what its own work used so far (the scope the expected figure predicts), read afresh, beside what was expected.
+    // Read only for a debate that was shown a figure, so a debate asked before the figure was stored costs no more reads than before.
+    const soFar = expected === null || ownerRef === undefined || options.runQuotaOwnWork === undefined ? null
+      : await options.runQuotaOwnWork(ownerRef, runId).catch(() => null);
+    const live = expected === null ? run : RunProjectionSchema.parse({ ...run, ...expectedMember, ...(soFar === null ? {} : { quota_so_far_basis_points: soFar }) });
     if (options.digModel === undefined || ownerRef === undefined
-      || !(run.state === "CLAIMED" || run.state === "RUNNING" || run.state === "HOLDING")) return reply.send(run);
+      || !(run.state === "CLAIMED" || run.state === "RUNNING" || run.state === "HOLDING")) return reply.send(live);
     const pause = await options.digModel.readPause(ownerRef, runId);
-    if (pause?.state !== "PAUSED") return reply.send(run);
+    if (pause?.state !== "PAUSED") return reply.send(live);
     const now = new Date();
     const monthPause = monthPauseOf(pause, await options.monthRoom?.monthHasRoom(ownerRef, now) ?? false);
-    return reply.send(monthPause === null ? run : RunProjectionSchema.parse({ ...run, month_pause: monthPause }));
+    return reply.send(monthPause === null ? live : RunProjectionSchema.parse({ ...live, month_pause: monthPause }));
   });
   api.get<{ Params: { id: string } }>(
     "/v1/runs/:id/visibility",
@@ -8014,7 +8048,8 @@ export class PostgresAskApplication implements AskApplication {
     requestedAsk: AskRequest,
     session: Session,
     principal: AskPrincipal,
-    startHandOver?: AskStartHandOver
+    startHandOver?: AskStartHandOver,
+    admitted?: Readonly<{ digLevel?: number }>
   ): Promise<AskAccepted> {
     // Side-by-side spec §13 (S10): the active settings version, read ONCE, first, before anything is decided; every
     // step of this ask, and everything frozen at its admission, reads `settings` (that version over the process members).
@@ -8152,7 +8187,7 @@ export class PostgresAskApplication implements AskApplication {
     if (settings.room !== undefined) {
       const accepted = await this.#submitWithRoom(
         settings, ask, plannedAsk, session, principal, ownership, settings.room, substitutedAt, shapePlan, questionLanguageLock,
-        settingsUnavailable, digRun, start, fundingBasis
+        settingsUnavailable, digRun, start, fundingBasis, admitted?.digLevel
       );
       return Object.freeze({ ...accepted, ...appliedField });
     }
@@ -8417,7 +8452,8 @@ export class PostgresAskApplication implements AskApplication {
     settingsUnavailable: boolean,
     digRun: boolean,
     start: AskStart | null,
-    fundingBasis?: FundingBasis
+    fundingBasis?: FundingBasis,
+    digLevel?: number
   ): Promise<AskAccepted> {
     if (!Object.hasOwn(PLAN_TIER_ROSTERS, ask.plan_tier as string)) {
       throw new AskRefusal(new TypedDomainError("ASK_PLAN_TIER_INVALID", "The plan tier must be free or premium"));
@@ -8426,8 +8462,11 @@ export class PostgresAskApplication implements AskApplication {
     // locked decision re-checks that this release has passed that version (SWITCHING if not); a version this API could
     // not load (`settingsUnavailable`, ruling R47) is held SWITCHING, so the ask waits in line on the site version.
     const unavailable = settingsUnavailable ? { settingsUnavailable: true as const } : {};
+    // The expected figure's choices for this ask, as GET /v1/asks/room derives them for the same choices: a debate's start or a dig,
+    // the web depth its receipt would read at (`webSitesForAsk`, this site's search gate), and where its paths come from.
+    const expectedChoices = start === null ? {} : { expected: expectedChoicesOfAsk(settings, ask, shapePlan, start, digRun, digLevel) };
     // V4 start step, Task 37: the room estimates a path debate for the start's paths (the person's, or the default width).
-    const question = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(ask,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...unavailable, ...(fundingBasis === undefined ? {} : {fundingBasis}) });
+    const question = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(ask,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...unavailable, ...expectedChoices, ...(fundingBasis === undefined ? {} : {fundingBasis}) });
     const admissionPool = principal.kind === "server"
       ? this.#serverAskAdmissionPool : this.#legacyAskAdmissionPool;
     let createdRunId: string | undefined;
@@ -8436,7 +8475,10 @@ export class PostgresAskApplication implements AskApplication {
     // A20 (S1a): the assignment the decision pinned, read after the lease; a holder, so
     // the closure's assignment is never narrowed away by the compiler.
     // S2: it is the plan the decision actually pinned — the wake plan, or the plan for NOW.
-    const pinned: { assignment?: AdmittedModelAssignment; personRoomTight?: boolean } = {};
+    // 0243 (`storedExpected`): the expected figure as stored with the hold or the place in line. A room read before Start and this ask can
+    // measure a kind differently (it reached five finished runs in between, or a run of it ended); the stored figure is the one that holds
+    // from Start on, so the ask answers it, and the page shows it from then on (here, then GET /v1/runs/:id `quota_expected`).
+    const pinned: { assignment?: AdmittedModelAssignment; personRoomTight?: boolean; storedExpected?: RunQuotaExpected | null } = {};
     try {
       outcome = await withOwnerAskAdmissionLease(admissionPool, ownership, async (lease) => {
         // S2: the room's unlocked first look measured the person's windows; the
@@ -8464,12 +8506,12 @@ export class PostgresAskApplication implements AskApplication {
           startAsk = plannedAsk;
           swappedAt = null;
           swappedEvaluation = plannedEvaluation;
-          decisionQuestion = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(plannedAsk,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...unavailable, ...(fundingBasis === undefined ? {} : {fundingBasis}) });
+          decisionQuestion = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(plannedAsk,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...unavailable, ...expectedChoices, ...(fundingBasis === undefined ? {} : {fundingBasis}) });
           await room.precheck(decisionQuestion);
         }
         if (swappedEvaluation instanceof AskRefusal) throw swappedEvaluation;
         const startEvaluation = swappedEvaluation;
-        const decided = await room.decide(decisionQuestion, async ({ admission, estimateMicros, now, tx }): Promise<RoomOutcome> => {
+        const decided = await room.decide(decisionQuestion, async ({ admission, estimateMicros, expected, now, tx }): Promise<RoomOutcome> => {
           // B8 (A5, spec §2.3.4): only a START runs on the swapped roster. A
           // question that WAITs is stored on its plan's roster and settings.
           // Nothing is written yet, so a refusal of the plan's own admission
@@ -8575,6 +8617,8 @@ export class PostgresAskApplication implements AskApplication {
           if (admission.kind === "WAIT") {
             setupStep = "WAITING_LINE";
             await room.enterWait(tx, runId, now);
+            // 0243: what the person was shown, stored with the run's place in line (its start holds the same high member).
+            if (expected !== undefined) pinned.storedExpected = await room.recordExpected?.(tx, runId, expected) ?? null;
             return Object.freeze({
               kind: "WAIT" as const, runId, waitsUntil: admission.waitsUntil, scope: admission.worstScope,
               waitsFor: admission.waitsFor ?? null, cause: admission.cause ?? null
@@ -8595,6 +8639,8 @@ export class PostgresAskApplication implements AskApplication {
           // the run maximum when it could not make one); B6b's settings-class estimate otherwise.
           // A START never keeps the plan's ask, so `evaluated` is S2's `chosen` here.
           await room.openStart(tx, { runId, access: ownership, heldMicros: evaluated.pickedHoldMicros ?? estimateMicros, now });
+          // 0243: what the person was shown before Start, stored with the hold, so the page shows this figure from now on.
+          if (expected !== undefined) pinned.storedExpected = await room.recordExpected?.(tx, runId, expected) ?? null;
           // LAST: nothing may follow the first job inside the decision (see RunSetupStep).
           setupStep = "WORK_QUEUE";
           const workItemId = await this.#work.enqueueOn(tx, { runId, ...firstRunJob(runId), nodeSet: [] });
@@ -8612,9 +8658,12 @@ export class PostgresAskApplication implements AskApplication {
       }
       throw error;
     }
-    const strengthFields = pinned.assignment === undefined ? {} : {
-      model_strength_applied: pinned.assignment.appliedStrength,
-      model_strength_stepped_down: pinned.assignment.steppedDown
+    const decidedFields = {
+      ...(pinned.assignment === undefined ? {} : {
+        model_strength_applied: pinned.assignment.appliedStrength,
+        model_strength_stepped_down: pinned.assignment.steppedDown
+      }),
+      ...(pinned.storedExpected === undefined || pinned.storedExpected === null ? {} : { quota_expected: pinned.storedExpected })
     };
     if (outcome.kind === "WAIT") {
       // Final fix wave S8b: a wait the hold alone decided (a switch, or the version not passed: SWITCHING; the site's cap:
@@ -8629,7 +8678,7 @@ export class PostgresAskApplication implements AskApplication {
         waits_until: outcome.waitsUntil.toISOString(),
         waiting_scope: outcome.scope,
         ...(outcome.waitsFor === null ? {} : { waits_for: outcome.waitsFor }),
-        ...strengthFields
+        ...decidedFields
       });
     }
     try {
@@ -8645,7 +8694,7 @@ export class PostgresAskApplication implements AskApplication {
     if (pinned.personRoomTight === true) {
       console.info(JSON.stringify(Object.freeze({ event: "api.ask.person_room_tight", runId: outcome.runId })));
     }
-    return Object.freeze({ run_ref: outcome.runId, status: "QUEUED" as const, ...strengthFields });
+    return Object.freeze({ run_ref: outcome.runId, status: "QUEUED" as const, ...decidedFields });
   }
 
   /**
@@ -9529,6 +9578,23 @@ export class PostgresAskApplication implements AskApplication {
       settled: row.settled === true
     });
   }
+}
+
+/**
+ * The expected figure's choices for an ask with a start (ask-room.ts `RoomQuestion.expected`): a dig or a debate's start, the web depth
+ * its receipt would read at (`webSitesForAsk` for its plan and paths, this site's search gate), where its paths come from, and a dig's
+ * level (absent: a dig of the first debate). The room read derives the same from its `start` or `dig` member, so a read and an ask with
+ * the same choices are expected alike.
+ */
+export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig" | "engineVersionPolicy">,
+  ask: Pick<AskRequest, "depth_params" | "parent" | "public_parent">, shapePlan: DebateShapePlanKey, start: Pick<AskStart, "shape">,
+  digRun: boolean, digLevel?: number): NonNullable<RoomQuestion["expected"]> {
+  const config = settings.previewProviderTestConfig;
+  const web = webSitesForAsk({ searchGate: config !== undefined && previewGateSocket(config, "perplexity") !== undefined, shape: null,
+    shapeV2: { plan: shapePlan, paths: start.shape.paths, pathsSource: start.shape.pathsSource }, engine: settings.engineVersionPolicy ?? null,
+    depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
+  return Object.freeze({ origin: digRun ? "DIG" as const : "START" as const, web: web?.depth ?? null, pathsSource: start.shape.pathsSource,
+    digLevel: digRun ? digLevel ?? 1 : 1 });
 }
 
 /**

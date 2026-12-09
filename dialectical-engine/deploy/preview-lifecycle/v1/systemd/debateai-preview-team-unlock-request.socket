@@ -1,0 +1,32 @@
+# Install as /etc/systemd/system/debateai-preview-team-unlock-request.socket (root:root 0644), together with its
+# debateai-preview-team-unlock-request@.service (README "The key touch starts the hour", KEYTOUCH).
+#   systemctl enable --now debateai-preview-team-unlock-request.socket    the key touch may start the hour
+#   systemctl disable --now debateai-preview-team-unlock-request.socket   back to the hour by hand only
+# After a team member's fresh key touch on the Team page wrote a note in the database, the API opens this socket. Nothing it
+# sends is trusted: root's request service reads the note from the database itself and starts debateai-preview-team-unlock only
+# for a note the database hands it. Anyone on the server may connect, as to the spending gates' sockets beside it, because a
+# connection carries no authority.
+[Unit]
+Description=DebateAI preview: the socket where the site asks root to start the hour of unlocked team tools
+Documentation=file:///opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1/README.md
+# A flood past the trigger limit below stops this socket (the key touch then starts nothing, as before this change):
+# the failure emails the owner.
+OnFailure=debateai-preview-alert@%n.service
+
+[Socket]
+ListenStream=/run/debateai-v3-preview/team-unlock-request.sock
+SocketUser=root
+SocketGroup=root
+SocketMode=0666
+# The folder the boot makes again (the gate guide's tmpfiles line, 0755 root root); the same mode if this socket comes first.
+DirectoryMode=0755
+# One service instance per connection, and one connection at a time: a second one is closed at once and the site tries again.
+Accept=yes
+MaxConnections=1
+# At most 60 connections a minute; more stop the socket (OnFailure above). The site makes at most three per key touch.
+TriggerLimitIntervalSec=60s
+TriggerLimitBurst=60
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

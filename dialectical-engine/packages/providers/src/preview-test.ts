@@ -10,6 +10,7 @@ import { assertFramedPrompt } from "./prompt-frame.js";
 import type { StructureRepairRoute } from "./structure-repair.js";
 import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
 import { createPreviewRemainingRpcPort, previewGateOffersFinalWriterTier, type PreviewGateRemaining, type PreviewRemainingPort } from "./preview-remaining.js";
+import { keepUntakenMarked } from "./kept-answer-mark.js";
 import { NO_BUSY_COORDINATION, type PreviewBusyCoordinator } from "./preview-busy.js";
 import {
   PREVIEW_ANTHROPIC_COUNT_TOKENS_URL, PREVIEW_ANTHROPIC_MESSAGES_URL, PREVIEW_BEDROCK_CHAT_COMPLETIONS_URL, PREVIEW_CALL_TIER_LIMITS,
@@ -1088,9 +1089,14 @@ export interface PreviewBudgetExecution {
   /** LG-B deviation 2: only on a final-writer request (the gate's sixth key); a standard request's message is today's. */
   readonly callTier?: "FINAL_WRITER";
 }
+/**
+ * A debate's call (kept-answer-mark.ts): the gate may keep its answer, if it cannot hand it over, for a later send of the same
+ * bytes. The port sends the gate's `keepUntaken` member only to a gate that says it keeps answers.
+ */
+export type PreviewBudgetExecuteOptions = Readonly<{ keepUntaken?: true }>;
 /** Root-owned authority reserves atomically before any paid POST, then records or retains its charge. */
 export interface PreviewBudgetPort {
-  execute(input: PreviewBudgetExecution, signal?: AbortSignal): Promise<Readonly<{ status: number; body: string }>>;
+  execute(input: PreviewBudgetExecution, signal?: AbortSignal, options?: PreviewBudgetExecuteOptions): Promise<Readonly<{ status: number; body: string }>>;
   /** R22 decision 28: the gate's free token count (its /count). Absent, or a refusal: the app falls back to its byte guard. */
   count?(requestBody: string, signal?: AbortSignal): Promise<number>;
 }
@@ -1314,9 +1320,13 @@ export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudg
       }
       const reserved = previewReservationNanoUsd(reviewed, bodyBytes,
         { cacheWrite: provider === "anthropic" && anthropicBodyAsksCacheWrite(value), tier });
-      const result = await port.execute({ operationId: randomUUID(), requestBody: body,
+      const execution: PreviewBudgetExecution = { operationId: randomUUID(), requestBody: body,
         requestSha256: createHash("sha256").update(body).digest("hex"), reservedUsd: previewNanoUsdText(reserved),
-        ...(tier === "FINAL_WRITER" ? { callTier: "FINAL_WRITER" as const } : {}) }, init!.signal ?? undefined);
+        ...(tier === "FINAL_WRITER" ? { callTier: "FINAL_WRITER" as const } : {}) };
+      const signal = init!.signal ?? undefined;
+      // A debate's call (its prompt on record) says so to its port, which tells only a gate that keeps answers.
+      const result = await (keepUntakenMarked(init) ? port.execute(execution, signal, { keepUntaken: true })
+        : port.execute(execution, signal));
       return new Response(result.body, { status: result.status, headers: { "content-type": "application/json" } });
     };
     // A gate this process found taking no prompt-cache member gets every body without one, so a call's later sends still
@@ -1528,14 +1538,41 @@ export function previewRunResilience(config: PreviewGateSettings | undefined): R
  * a caller whose own limit is far inside the gate's call deadline (the API's fast language check), so the gate never
  * meets a lost paid reply from it.
  */
-export type PreviewBudgetRpcOptions = Readonly<{ onAbort?: "DESTROY" | "HALF_CLOSE" }>;
+export type PreviewBudgetRpcOptions = Readonly<{
+  onAbort?: "DESTROY" | "HALF_CLOSE";
+  /** The tests' seam: where the port asks whether its gate keeps answers (default: the gate's own `/remaining`), and its clock. */
+  keepsUntaken?: Readonly<{ remaining?: PreviewRemainingPort; now?: () => number }>;
+}>;
+/** How long a port trusts its gate's answer to "do you keep a debate's answer you could not hand over?" before asking again. */
+export const PREVIEW_KEEPS_UNTAKEN_READ_MS = 300_000 as const;
+/**
+ * Whether the gate keeps answers, read from its `/remaining` with `"keeps_untaken":true` at most once per
+ * PREVIEW_KEEPS_UNTAKEN_READ_MS (one read at a time). A gate from before kept answers refuses that read: no, as does any
+ * failed read, so the member is then never sent to it.
+ */
+function keepsUntakenReader(port: PreviewRemainingPort, now: () => number): Readonly<{ keeps(): Promise<boolean>; fresh(): Promise<boolean> }> {
+  let known: Readonly<{ keeps: boolean; at: number }> | null = null;
+  let reading: Promise<boolean> | null = null;
+  const fresh = (): Promise<boolean> => reading ??= port.remaining().then((answer) => answer.keepsUntakenAnswers === true, () => false)
+    .then((keeps) => { known = Object.freeze({ keeps, at: now() }); reading = null; return keeps; });
+  return Object.freeze({
+    keeps: () => known !== null && now() - known.at < PREVIEW_KEEPS_UNTAKEN_READ_MS ? Promise.resolve(known.keeps) : fresh(),
+    fresh
+  });
+}
 /** Local IPC only: application principals never receive the provider credential or ledger write access. */
 export function createPreviewBudgetRpcPort(
   config: PreviewGateSettings, socketPath: string = config.budget_socket,
   // Fix (c): the same gate's read-only `/remaining`, asked only after a STOPPED refusal.
-  remaining: PreviewRemainingPort = createPreviewRemainingRpcPort({ budget_socket: socketPath, scope_id: config.scope_id }),
+  handedRemaining?: PreviewRemainingPort,
   options: PreviewBudgetRpcOptions = {}
 ): PreviewBudgetPort {
+  const remaining = handedRemaining ?? createPreviewRemainingRpcPort({ budget_socket: socketPath, scope_id: config.scope_id });
+  // Whether the gate keeps answers is asked of its own `/remaining`; a caller that hands in its own `/remaining` port is asked
+  // through that one, and an answer that does not say so means no.
+  const keepsUntaken = keepsUntakenReader(options.keepsUntaken?.remaining ?? handedRemaining
+    ?? createPreviewRemainingRpcPort({ budget_socket: socketPath, scope_id: config.scope_id }, undefined, { keepsUntaken: true }),
+  options.keepsUntaken?.now ?? Date.now);
   return Object.freeze({ count(requestBody: string, signal?: AbortSignal) {
     return new Promise<number>((resolve, reject) => {
       const data = JSON.stringify({ scope_id: config.scope_id, requestBody });
@@ -1561,7 +1598,23 @@ export function createPreviewBudgetRpcPort(
       request.on("error", () => reject(new TypedDomainError("PROVIDER_TOKEN_COUNT_UNAVAILABLE", "No token count")));
       request.end(data);
     });
-  }, execute(input: PreviewBudgetExecution, signal?: AbortSignal) {
+  }, execute(input: PreviewBudgetExecution, signal?: AbortSignal, executeOptions?: PreviewBudgetExecuteOptions) {
+    if (executeOptions?.keepUntaken !== true) return post(input, signal);
+    return keepsUntaken.keeps().then(async (keeps) => {
+      if (!keeps) return post(input, signal);
+      try {
+        return await post({ ...input, keepUntaken: true }, signal);
+      } catch (error) {
+        // A gate from before kept answers (an upload rolled back) refuses the member before it reserves anything and stays
+        // active, which reads as PreviewAuthorityStoppedWhileActive. Asked again, a gate that now says it keeps none gets
+        // the same send without the member; any other refusal goes on as it is.
+        if (!(error instanceof PreviewAuthorityStoppedWhileActive) || await keepsUntaken.fresh()) throw error;
+        return post(input, signal);
+      }
+    });
+  } });
+  /** One /complete. `keepUntaken`: the gate's own member, only on a debate's call to a gate that keeps answers. */
+  function post(input: PreviewBudgetExecution & Readonly<{ keepUntaken?: true }>, signal?: AbortSignal) {
     return new Promise<Readonly<{ status: number; body: string }>>((resolve, reject) => {
       const data = JSON.stringify({ scope_id: config.scope_id, ...input });
       const request = httpRequest({ socketPath, path: "/complete", method: "POST",
@@ -1612,7 +1665,7 @@ export function createPreviewBudgetRpcPort(
       request.on("error", () => reject(new TypedDomainError("PROVIDER_USAGE_UNREPORTED", "Private preview authority unavailable")));
       request.end(data);
     });
-  } });
+  }
 }
 /**
  * PR B: one RPC port per gate this config names (DeepInfra on `budget_socket`, Anthropic on

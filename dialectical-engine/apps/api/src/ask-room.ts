@@ -1,6 +1,6 @@
 import { validatePreviewProviderTestConfig, previewPlanTierRosters, type PreviewProviderTestConfig } from "@debateai/providers";
 import type { Pool, PoolClient } from "pg";
-import { PLAN_TIER_ROSTERS, digSharePercent, type AskRequest, type DigLinkMode } from "@debateai/contract";
+import { PLAN_TIER_ROSTERS, digSharePercent, type AskRequest, type DigLinkMode, type RunQuotaExpected } from "@debateai/contract";
 import { exhaustive, TypedDomainError, type FundingBasis, type InternalGrant, type InternalRunFundingState } from "@debateai/kernel";
 import {
   BORROW_CARRIES_ACROSS_MONTH,
@@ -16,6 +16,7 @@ import {
   type Admission,
   type AdmissionHold,
   type CostEstimator,
+  type ExpectedFigure,
   type PersonAllowanceSource,
   type PersonWindow,
   type RunSettingsClass,
@@ -30,7 +31,7 @@ import {
 import { recordRunSupersession, settingsRefusalCode, type RunOwnershipAccess, type WaitReason, type WaitingRun, type WaitingRunCursor, type WaitingRunRef } from "@debateai/db";
 import { debateShapePlanKeyOf, planById, type BillingPlans, type DebateShapePlanKey, type PlanId } from "@debateai/register";
 import { journalSettingsCode } from "./admission-alarm.js";
-import { runShapeClassOf } from "./debate-shape-ask.js";
+import { carriedPicksOf, runShapeClassOf, startShapeOfCarried, type CarriedPaths } from "./debate-shape-ask.js";
 import type { ReadmissionPlan } from "./readmission.js";
 
 /**
@@ -91,11 +92,79 @@ export type RoomQuestion = Readonly<{
    * part, as on Free or with no search gate). The answer then carries the share of today for each path count up to it.
    */
   start?: Readonly<{ maxPaths: number; web: "QUICK" | "THOROUGH" | null }>;
+  /**
+   * The ask's own choices for its expected figure (`expectedQuestionOf`), set by the ask, where the room read derives them from
+   * `start` or `dig`: a debate's start or a dig, the web depth its receipt reads at (null: none), and where its paths come from.
+   */
+  expected?: Readonly<{ origin: "START" | "DIG"; web: "QUICK" | "THOROUGH" | null; pathsSource: ExpectedPathsSource; digLevel: number }>;
 }>;
+
+/** Where a path debate's paths come from: the person's menu, the run's own list, or a dig's picks. */
+export type ExpectedPathsSource = "MENU" | "RUN_BUILT" | "DIG_PICKS";
+
+/**
+ * One question's expected figure as the room asks for it: the question's class at the width asked (its shape's `paths`), its web
+ * depth, a debate's start or a dig, and where its paths come from. The version's estimator works out the kind and the planned calls.
+ */
+export type ExpectedQuestion = Readonly<{
+  settingsClass: RunSettingsClass & Readonly<{ shape: NonNullable<RunSettingsClass["shape"]> }>;
+  paths: number;
+  web: "QUICK" | "THOROUGH" | null;
+  origin: "START" | "DIG";
+  pathsSource: ExpectedPathsSource;
+  /** A dig's level (1 for a dig of the first debate; 1 for a start): the paths above it its climb rewrites. */
+  digLevel: number;
+}>;
+
+/** A settings version's expected figure (apps/api/src/expected-room.ts); null when it cannot plan the question (no path debate). */
+export interface ExpectedRoomEstimator {
+  expected(question: ExpectedQuestion): Promise<ExpectedFigure | null>;
+}
+
+/**
+ * The expected question for `paths` paths: null for a class without a shape (no path debate to plan). The ask names its own choices
+ * (`RoomQuestion.expected`, from the start shape it will run: debate-shape-ask.ts `askStartShapeOf`). A room read plans what the page
+ * sends for the choice it shows through the same rule (`startShapeOfCarried`): a first debate of `paths` paths chosen from its menu; a
+ * dig at its own width carries its picks (one path per pick, `carriedPicksOf`; none: it builds one path of its own), and at another
+ * width that many combined picks. A dig's web depth is its paths', a start's its own, and a dig's level its own.
+ */
+export function expectedQuestionOf(question: RoomQuestion, paths: number): ExpectedQuestion | null {
+  const shape = question.settingsClass.shape;
+  if (shape === undefined || !Number.isSafeInteger(paths) || paths < 1) return null;
+  const dig = question.dig;
+  const asked = question.expected;
+  const origin = asked?.origin ?? (dig === undefined ? "START" as const : "DIG" as const);
+  const web = asked !== undefined ? asked.web : dig !== undefined ? dig.paths?.web ?? null : question.start?.web ?? null;
+  const carried: CarriedPaths = origin === "START" ? Object.freeze({ source: "MENU" as const, count: paths })
+    : paths === ownPathsOf(question) ? carriedPicksOf(Math.max(dig?.picks ?? 0, 0)) : Object.freeze({ source: "DIG_PICKS" as const, count: paths });
+  const run = asked !== undefined ? { paths, pathsSource: asked.pathsSource } : startShapeOfCarried(carried, origin === "DIG", paths);
+  // A level below a dig of the first debate (a public tree's first level reads as 0 there) climbs nothing either.
+  const digLevel = Math.max(1, asked?.digLevel ?? dig?.level ?? 1);
+  return Object.freeze({
+    settingsClass: Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths: run.paths }) }),
+    paths: run.paths, web, origin, pathsSource: run.pathsSource, digLevel
+  });
+}
+
+/** The width a question is asked for: its class's paths, else a dig's picks (one at least); null for a start without paths. */
+export function ownPathsOf(question: RoomQuestion): number | null {
+  const paths = question.settingsClass.shape?.paths;
+  if (paths !== undefined) return paths;
+  return question.dig === undefined ? null : Math.max(question.dig.picks ?? 1, 1);
+}
+
+/**
+ * The expected figure the locked decision measured the question with, and its shares as the person is shown them (null for a
+ * team-funded ask, which is shown none, or without a month to show them of). The ask stores both with its run.
+ */
+export type ExpectedAtDecision = Readonly<{ figure: ExpectedFigure; share: TypicalShare | null }>;
+
 export type RoomDecision = Extract<Admission, { kind: "START" | "WAIT" }>;
 export type RoomDecisionContext = Readonly<{
   admission: RoomDecision;
   estimateMicros: number;
+  /** The question's expected figure, when the room measured it with one (its high figure is then `estimateMicros`). */
+  expected?: ExpectedAtDecision;
   /** The instant the decision was measured at, read under its locks. */
   now: Date;
   /** The decision's own transaction: write the hold or the wait row on it. */
@@ -143,6 +212,22 @@ export interface AskRoomSpend {
     funding?: FundingBasis): Promise<readonly number[]>;
   /** The money rule's borrow notice: the window's charges, oldest first, with their runs; absent: no notice is named. */
   readOwnerChargesMicros?(ownerRef: string, from: Date, to: Date): Promise<ReadonlyArray<Readonly<{ runId: string; chargeMicros: number }>>>;
+  /** 0243: the expected figure a run was asked with, written once on the decision's transaction; absent: nothing is stored. */
+  recordExpectedFigure?(client: PoolClient, input: Readonly<{ runId: string; figure: ExpectedFigure; share: StoredExpectedShare | null }>): Promise<void>;
+  /** 0243: a waiting run's stored high member, read on its start's transaction or the room's pool; absent, or null: the run has none. */
+  readExpectedHighMicros?(client: Pick<PoolClient, "query">, runId: string): Promise<number | null>;
+}
+
+/** The shares an expected figure was shown as, as 0243 stores them: the month's three, and the day's where the plan has one. */
+export type StoredExpectedShare = Readonly<{ monthPermille: number; monthLowPermille: number; monthHighPermille: number;
+  day: Readonly<{ permille: number; lowPermille: number; highPermille: number }> | null }>;
+
+/** A share as shown, as 0243 stores it (a share without a low member stores its typical one as its low). */
+export function storedExpectedShareOf(share: TypicalShare): StoredExpectedShare {
+  const day = share.dayPermille === undefined || share.dayHighPermille === undefined ? null
+    : Object.freeze({ permille: share.dayPermille, lowPermille: share.dayLowPermille ?? share.dayPermille, highPermille: share.dayHighPermille });
+  return Object.freeze({ monthPermille: share.monthPermille, monthLowPermille: share.monthLowPermille ?? share.monthPermille,
+    monthHighPermille: share.monthHighPermille, day });
 }
 
 /** B3's `RunWaitRepository`, as the room reads and writes the line. */
@@ -246,6 +331,13 @@ export type AskRoomOptions = Readonly<{
    * read carries no typical share, and the page shows today's line.
    */
   typicalEstimatorFor?: (registerVersion: number | undefined) => Promise<TypicalCostEstimator | null>;
+  /**
+   * The expected figure's estimator for a settings version (undefined: the site version's). Where it answers for a question, the
+   * room measures the question with the figure's HIGH member instead of `estimator`'s (CLOSE, "should fit / may pause", the shares
+   * and the hold), and shows its typical, low and high members as the typical shares. Absent, null, one that cannot be had, or
+   * a question it cannot plan: today's figures.
+   */
+  expectedEstimatorFor?: (registerVersion: number | undefined) => Promise<ExpectedRoomEstimator | null>;
   personAllowance: PersonAllowanceSource;
   entitlements: AskRoomEntitlements | null;
   /**
@@ -291,6 +383,12 @@ export interface AskRoomPort {
     now: Date;
   }>): Promise<void>;
   expectedStart(runId: string): Promise<ExpectedStart | null>;
+  /**
+   * 0243: the decision's expected figure stored for the run, on the decision's transaction (only there), after its hold or wait; it
+   * answers the figure as stored, as the person reads it back (`ledger.read_own_run_expected`: the basis and the month's shares), or
+   * null when nothing was stored or none is shown (a team-funded person).
+   */
+  recordExpected?(tx: PoolClient, runId: string, expected: ExpectedAtDecision): Promise<RunQuotaExpected | null>;
 }
 
 /** A waiting run's expected start and the limit it waits for; `waitsFor` only when no reset is what it waits for. */
@@ -354,7 +452,9 @@ export type AskRoomAnswer = Readonly<{
  * A typical figure and its high one as shares, in tenths of a percent (`sharePermille`), of the person's month and, on a plan
  * with a day, of today. Each is of the window's whole limit, as the usage bars and a finished run's share are.
  */
-export type TypicalShare = Readonly<{ monthPermille: number; monthHighPermille: number; dayPermille?: number; dayHighPermille?: number }>;
+export type TypicalShare = Readonly<{ monthPermille: number; monthHighPermille: number; dayPermille?: number; dayHighPermille?: number;
+  /** From the expected figure only: its low member's shares and its basis (MEASURED, or FIRST: the page then shows a range). */
+  monthLowPermille?: number; dayLowPermille?: number; basis?: "MEASURED" | "FIRST" }>;
 
 export interface AskRoomReader {
   readRoom(question: RoomQuestion): Promise<AskRoomAnswer>;
@@ -458,6 +558,8 @@ export type QuotaLimits = Readonly<{ monthMicros: number | null; dayMicros: numb
 
 type RoomEvaluation = Readonly<{
   admission: Admission;
+  /** The question's expected figure at its own width; null: measured with `estimator`'s figure, as before. */
+  expected: ExpectedFigure | null;
   rooms: ReadonlyArray<ScopeRoom>;
   personUses: ReadonlyArray<RoomWindowUse>;
   waitReason: WaitReason;
@@ -465,7 +567,7 @@ type RoomEvaluation = Readonly<{
   quotaLimits: QuotaLimits;
   estimateMicros: number;
   waiting: ReadonlyArray<WaitingRunRef>;
-  expected: Readonly<{ waitsUntil: Date; worstScope: SpendScope; waitsFor?: WaitsFor }>;
+  waits: Readonly<{ waitsUntil: Date; worstScope: SpendScope; waitsFor?: WaitsFor }>;
 }>;
 
 /** A billingPlans v4 window, under the owner's money rule (31 Oct): a borrowing day or week, or a month with its reserve. */
@@ -520,15 +622,35 @@ export function typicalShareOf(cost: TypicalRunCost, limits: QuotaLimits & Reado
   });
 }
 
-/** A typical share as the room read's body carries it (the contract's TypicalShareSchema). */
+/** An expected figure's typical, low and high members as shares of the month and, when there is one, of the day, with its basis. */
+export function expectedShareOf(figure: ExpectedFigure, limits: QuotaLimits & Readonly<{ monthMicros: number }>): TypicalShare {
+  const day = limits.dayMicros;
+  return Object.freeze({
+    monthPermille: sharePermille(figure.typicalMicros, limits.monthMicros),
+    monthHighPermille: sharePermille(figure.highMicros, limits.monthMicros),
+    monthLowPermille: sharePermille(figure.lowMicros, limits.monthMicros),
+    ...(day === null ? {} : { dayPermille: sharePermille(figure.typicalMicros, day), dayHighPermille: sharePermille(figure.highMicros, day),
+      dayLowPermille: sharePermille(figure.lowMicros, day) }),
+    basis: figure.basis
+  });
+}
+
+/**
+ * A typical share as the room read's body carries it (the contract's TypicalShareSchema): with an expected figure's, also its low
+ * members and its basis.
+ */
 export function typicalShareBody(share: TypicalShare): Readonly<{
   month_permille: number; month_high_permille: number; day_permille?: number; day_high_permille?: number;
+  month_low_permille?: number; day_low_permille?: number; basis?: "MEASURED" | "FIRST";
 }> {
+  const withDay = share.dayPermille !== undefined && share.dayHighPermille !== undefined;
   return Object.freeze({
     month_permille: share.monthPermille,
     month_high_permille: share.monthHighPermille,
-    ...(share.dayPermille === undefined || share.dayHighPermille === undefined ? {}
-      : { day_permille: share.dayPermille, day_high_permille: share.dayHighPermille })
+    ...(!withDay ? {} : { day_permille: share.dayPermille, day_high_permille: share.dayHighPermille }),
+    ...(share.monthLowPermille === undefined ? {} : { month_low_permille: share.monthLowPermille }),
+    ...(!withDay || share.dayLowPermille === undefined ? {} : { day_low_permille: share.dayLowPermille }),
+    ...(share.basis === undefined ? {} : { basis: share.basis })
   });
 }
 
@@ -560,6 +682,24 @@ function monthFitOf(evaluation: RoomEvaluation, digPartsMicros: number): Pick<As
   const month = evaluation.personUses.find((use) => use.scope === "PERSON_MONTH");
   if (month === undefined) return {};
   return { monthFit: month.usedMicros + evaluation.estimateMicros + digPartsMicros <= month.limitMicros ? "FITS" : "MAY_PAUSE" };
+}
+
+/** The month and day limits an expected figure is shown as shares of: none without a month (as the typical shares). */
+function expectedLimitsOf(evaluation: Pick<RoomEvaluation, "quotaLimits">): (QuotaLimits & Readonly<{ monthMicros: number }>) | null {
+  const monthMicros = evaluation.quotaLimits.monthMicros;
+  if (monthMicros === null || monthMicros < 1) return null;
+  const dayMicros = evaluation.quotaLimits.dayMicros;
+  return Object.freeze({ monthMicros, dayMicros: dayMicros !== null && dayMicros >= 1 ? dayMicros : null });
+}
+
+/**
+ * The expected figure's shares as a room read shows them to the person, under the typical shares' conditions (the money rule, a
+ * window to show them of, a month); null where it shows none.
+ */
+function expectedShareShown(evaluation: RoomEvaluation, figure: ExpectedFigure): TypicalShare | null {
+  if (!evaluation.moneyRule || todayOf(evaluation) === undefined) return null;
+  const limits = expectedLimitsOf(evaluation);
+  return limits === null ? null : expectedShareOf(figure, limits);
 }
 
 /** What running work borrowed into one day or week window, and what that window is borrowing from the next. */
@@ -770,7 +910,7 @@ export function accessOfWaitingRun(run: WaitingRun): RunOwnershipAccess {
 function alreadyWaiting(evaluation: RoomEvaluation): AskAlreadyWaitingError {
   const oldest = evaluation.waiting[0];
   if (oldest === undefined) throw new TypeError("ASK_ROOM_WAITING_LINE_INCONSISTENT");
-  return new AskAlreadyWaitingError(oldest.runId, evaluation.expected.waitsUntil, evaluation.expected.waitsFor ?? null);
+  return new AskAlreadyWaitingError(oldest.runId, evaluation.waits.waitsUntil, evaluation.waits.waitsFor ?? null);
 }
 
 /**
@@ -795,6 +935,8 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
   readonly #fundingDecisions = new WeakMap<PoolClient, Readonly<{ownerRef: string; basis: FundingBasis}>>();
   /** Side-by-side spec §13 (S10): the versions whose estimator fell back, each said once (content-free). */
   readonly #estimatorFallbacksSaid = new Set<number>();
+  /** The expected figure's failures, each code said once (content-free). */
+  readonly #expectedFailuresSaid = new Set<string>();
 
   constructor(options: AskRoomOptions) {
     for (const value of [options.dailyCeilingMicros, options.closeBasisPoints, options.waitingLinePerPerson]) {
@@ -851,14 +993,19 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
         ? holdWaitReason(admission.cause, now)
         : evaluation.waitReason);
       const ownerRef = question.access.ownerRef;
+      let teamFunded = false;
       if (ownerRef !== null && this.#options.entitlements !== null) {
         const basis = this.#options.funding === undefined ? this.#subscriptionBasis(await this.#options.entitlements.current(ownerRef, now))
           : await this.#options.funding.resolveAskFunding(ownerRef, now);
         if (question.fundingBasis !== undefined && !this.#sameFunding(question.fundingBasis, basis)) throw new TypedDomainError("RUN_FUNDING_BASIS_CONFLICT", "Funding changed before admission");
         this.#fundingDecisions.set(tx, {ownerRef, basis});
+        teamFunded = basis.kind === "INTERNAL";
       }
+      // The expected figure the question was measured with, and its shares as the room read shows them: none to a team-funded person.
+      const expected = evaluation.expected === null ? {}
+        : { expected: Object.freeze({ figure: evaluation.expected, share: teamFunded ? null : expectedShareShown(evaluation, evaluation.expected) }) };
       try {
-        return await apply(Object.freeze({ admission, estimateMicros: evaluation.estimateMicros, now, tx }));
+        return await apply(Object.freeze({ admission, estimateMicros: evaluation.estimateMicros, now, tx, ...expected }));
       } finally {
         this.#waitReasons.delete(tx);
         this.#fundingDecisions.delete(tx);
@@ -902,6 +1049,19 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
   }
 
   /**
+   * The expected figure the decision measured the question with, and its shares as the person was shown them, stored once for the
+   * run on the decision's own transaction (0243), after its hold or its place in line. Nothing where the spend cannot store it.
+   */
+  async recordExpected(tx: PoolClient, runId: string, expected: ExpectedAtDecision): Promise<RunQuotaExpected | null> {
+    const spend = this.#options.spend;
+    if (spend.recordExpectedFigure === undefined) return null;
+    const share = expected.share === null ? null : storedExpectedShareOf(expected.share);
+    await spend.recordExpectedFigure(tx, { runId, figure: expected.figure, share });
+    return share === null ? null : Object.freeze({ basis: expected.figure.basis, month_permille: share.monthPermille,
+      month_low_permille: share.monthLowPermille, month_high_permille: share.monthHighPermille });
+  }
+
+  /**
    * A waiting run's expected start (budget spec §2.7), and why when no reset is what it waits for.
    * P4-G: computed at most once per run per short window (`EXPECTED_START_KEEP_MS`, and never past the
    * waker's next tick); reads inside the window, concurrent ones included, share that one computation.
@@ -937,8 +1097,11 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
   async #computeExpectedStart(runId: string, now: Date): Promise<ExpectedStart | null> {
     const run = await this.#options.line.readWaiting(runId);
     if (run === null) return null;
-    // Side-by-side spec §13 (S10): at the version the run was stamped with.
-    const estimateMicros = await (await this.#estimatorFor(run.registerVersion)).estimateMicros(settingsClassOfWaitingRun(run));
+    // 0243: the high member the run was asked with, the room its start will hold; side-by-side spec §13 (S10): else the estimate at the
+    // version the run was stamped with.
+    const stored = await this.#options.spend.readExpectedHighMicros?.(this.#options.lockPool, run.runId) ?? null;
+    const estimateMicros = stored !== null ? stored
+      : await (await this.#estimatorFor(run.registerVersion)).estimateMicros(settingsClassOfWaitingRun(run));
     const { rooms } = await this.#measure(accessOfWaitingRun(run), estimateMicros, now, run.runId);
     const until = waitingUntil({ rooms, nextTickAt: nextWholeMinute(now) });
     return Object.freeze({ waitsUntil: until.waitsUntil, scope: until.worstScope, ...waitsForOf(until) });
@@ -954,7 +1117,9 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     const planId = grant !== null || this.#options.entitlements === null || ownerRef === null ? null
       : (await this.#options.entitlements.current(ownerRef, now)).planId;
     const funding = grant === null ? {} : {funding: Object.freeze({kind:"INTERNAL" as const, expiresAt:grant.expiresAt})};
-    const digPartsMicros = grant === null ? await this.#digWebPartMicros(question) + await this.#digUpdatesPartMicros(question) : 0;
+    // The expected figure plans a dig's web part and what follows it; only today's figure adds them on top.
+    const digPartsMicros = grant === null && evaluation.expected === null
+      ? await this.#digWebPartMicros(question) + await this.#digUpdatesPartMicros(question) : 0;
     const money = grant === null ? {
       ...moneyRuleMembers(question, evaluation, digPartsMicros),
       ...await this.#startShareByPaths(question, evaluation),
@@ -966,11 +1131,11 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
       case "REFUSE_ALREADY_WAITING":
         return Object.freeze({
           room: "ALREADY_WAITING" as const,
-          scope: evaluation.expected.worstScope,
-          resetsAt: evaluation.expected.waitsUntil,
+          scope: evaluation.waits.worstScope,
+          resetsAt: evaluation.waits.waitsUntil,
           waitingRunRef: evaluation.waiting[0]?.runId ?? null,
           planId, ...funding,
-          ...waitsForOf(evaluation.expected), ...money
+          ...waitsForOf(evaluation.waits), ...money
         });
       case "WAIT": {
         // The money rule: new starts wait for the reset of a person window full on what was used (and borrowed).
@@ -1124,7 +1289,9 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
       // Side-by-side spec §13 (S10): at the version the run was stamped with (its own per-run cap).
       // Side-by-side C11: a re-admission is a new admission, measured with its plan's own hold (step 4). S13: else with
       // the estimator of the version the new run is admitted on (the active one), as an ask on it is estimated.
-      const estimateMicros = readmit === null
+      // 0243: a run asked with an expected figure starts holding its high member, as an ask that starts at once holds it.
+      const stored = readmit === null ? await this.#options.spend.readExpectedHighMicros?.(tx, run.runId) ?? null : null;
+      const estimateMicros = stored !== null ? stored : readmit === null
         ? await (await this.#estimatorFor(run.registerVersion)).estimateMicros(settingsClassOfWaitingRun(run))
         : readmit.holdMicros ?? await (await this.#estimatorFor(readmission?.registerVersion)).estimateMicros(readmit.settingsClass);
       const { rooms, personUses, waitReason, ownerShareFull } = await this.#measure(access, estimateMicros, now, run.runId);
@@ -1298,6 +1465,9 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
    * Deciding nothing and writing nothing; never the bare estimate `precheck` answers.
    */
   async digShareMicros(question: RoomQuestion): Promise<number> {
+    const paths = ownPathsOf(question);
+    const expected = paths === null ? null : await this.#expectedFor(question, paths);
+    if (expected !== null) return expected.highMicros;
     const estimateMicros = await (await this.#estimatorFor(question.registerVersion)).estimateMicros(question.settingsClass);
     return estimateMicros + await this.#digWebPartMicros(question) + await this.#digUpdatesPartMicros(question);
   }
@@ -1338,6 +1508,12 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     const estimator = await this.#estimatorFor(question.registerVersion);
     const shares: number[] = [];
     for (let paths = 1; paths <= start.maxPaths; paths += 1) {
+      // The expected figure's high member for that width where it answers: its plan holds the web part already.
+      const expected = await this.#expectedFor(question, paths);
+      if (expected !== null) {
+        shares.push(wholeSharePercent(expected.highMicros, today.limitMicros));
+        continue;
+      }
       const arguing = await estimator.estimateMicros(Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths }) }));
       const web = start.web === null ? 0 : estimator.pathsWebPartMicros?.({ depth: start.web, paths }) ?? 0;
       shares.push(wholeSharePercent(arguing + web, today.limitMicros));
@@ -1364,6 +1540,12 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     const updates = await this.#digUpdatesPartMicros(question);
     const shares: number[] = [];
     for (let count = 1; count <= paths.maxPaths; count += 1) {
+      // The expected figure's high member for that width where it answers: its plan holds the web part and what follows a dig.
+      const expected = await this.#expectedFor(question, count);
+      if (expected !== null) {
+        shares.push(wholeSharePercent(expected.highMicros, today.limitMicros));
+        continue;
+      }
       const arguing = await estimator.estimateMicros(Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths: count }) }));
       const web = paths.web === null ? 0 : estimator.pathsWebPartMicros?.({ depth: paths.web, paths: count, origin: "DIG" }) ?? 0;
       shares.push(wholeSharePercent(arguing + web + updates, today.limitMicros));
@@ -1383,6 +1565,7 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     "startTypicalShare" | "digTypicalShare" | "startTypicalShareByPaths" | "digTypicalShareByPaths">> {
     const monthMicros = evaluation.quotaLimits.monthMicros;
     if (!evaluation.moneyRule || todayOf(evaluation) === undefined || monthMicros === null || monthMicros < 1) return {};
+    if (evaluation.expected !== null) return this.#expectedShares(question, evaluation, evaluation.expected);
     const estimator = await this.#typicalEstimatorFor(question.registerVersion);
     if (estimator === null) return {};
     const dayMicros = evaluation.quotaLimits.dayMicros;
@@ -1413,6 +1596,56 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
       console.error(JSON.stringify({ kind: "DEBATEAI_TYPICAL_SHARE", code: "TYPICAL_SHARE_UNAVAILABLE",
         cause: error instanceof TypeError ? error.message : "UNTYPED" }));
       return {};
+    }
+  }
+
+  /**
+   * The typical shares from the expected figure: the question's own (measured at its own width by the evaluation) and, with a start's
+   * or a path debate's dig's widths, each width's, each with its low member and its basis. A width it cannot answer for leaves the
+   * widths out (the page then shows the question's own sentence).
+   */
+  async #expectedShares(question: RoomQuestion, evaluation: RoomEvaluation, own: ExpectedFigure): Promise<Pick<AskRoomAnswer,
+    "startTypicalShare" | "digTypicalShare" | "startTypicalShareByPaths" | "digTypicalShareByPaths">> {
+    const limits = expectedLimitsOf(evaluation);
+    if (limits === null) return {};
+    const byPaths = async (maxPaths: number): Promise<readonly TypicalShare[] | null> => {
+      const shares: TypicalShare[] = [];
+      for (let paths = 1; paths <= maxPaths; paths += 1) {
+        const figure = await this.#expectedFor(question, paths);
+        if (figure === null) return null;
+        shares.push(expectedShareOf(figure, limits));
+      }
+      return Object.freeze(shares);
+    };
+    const share = expectedShareOf(own, limits);
+    const shape = question.settingsClass.shape;
+    if (question.dig === undefined) {
+      const widths = question.start === undefined || shape === undefined ? null : await byPaths(question.start.maxPaths);
+      return { startTypicalShare: share, ...(widths === null ? {} : { startTypicalShareByPaths: widths }) };
+    }
+    const maxPaths = question.dig.paths?.maxPaths;
+    const widths = maxPaths === undefined || shape === undefined ? null : await byPaths(maxPaths);
+    return { digTypicalShare: share, ...(widths === null ? {} : { digTypicalShareByPaths: widths }) };
+  }
+
+  /**
+   * The expected figure of `question` at `paths` paths, or null: no expected estimator for its version, a question it cannot plan,
+   * or a read that failed (said once per process and code; the room then measures with today's figure).
+   */
+  async #expectedFor(question: RoomQuestion, paths: number | null): Promise<ExpectedFigure | null> {
+    if (paths === null || this.#options.expectedEstimatorFor === undefined) return null;
+    const asked = expectedQuestionOf(question, paths);
+    if (asked === null) return null;
+    try {
+      const estimator = await this.#options.expectedEstimatorFor(question.registerVersion);
+      return estimator === null ? null : await estimator.expected(asked);
+    } catch (error) {
+      const cause = error instanceof TypeError || error instanceof TypedDomainError ? error.message : "UNTYPED";
+      if (!this.#expectedFailuresSaid.has(cause)) {
+        this.#expectedFailuresSaid.add(cause);
+        console.error(JSON.stringify({ kind: "DEBATEAI_EXPECTED_FIGURE", code: "EXPECTED_FIGURE_UNAVAILABLE", cause }));
+      }
+      return null;
     }
   }
 
@@ -1478,8 +1711,11 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
   }
 
   async #evaluate(question: RoomQuestion, now: Date, hold: AdmissionHold | null): Promise<RoomEvaluation> {
-    // Side-by-side spec §13 (S10): the question's own version's estimate (precheck, the locked decision, the room read).
-    const estimateMicros = await (await this.#estimatorFor(question.registerVersion)).estimateMicros(question.settingsClass);
+    // The expected figure's high member at the question's own width where it answers (precheck, the locked decision and the room
+    // read alike); else, side-by-side spec §13 (S10), the question's own version's estimate.
+    const expected = await this.#expectedFor(question, ownPathsOf(question));
+    const estimateMicros = expected !== null ? expected.highMicros
+      : await (await this.#estimatorFor(question.registerVersion)).estimateMicros(question.settingsClass);
     const { rooms, personUses, waitReason, moneyRule, quotaLimits } = await this.#measure(question.access, estimateMicros, now);
     const waiting = await this.#waitingOf(question.access);
     const nextTickAt = nextWholeMinute(now);
@@ -1497,7 +1733,7 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
       hold
     });
     return Object.freeze({
-      admission, rooms, personUses, waitReason, moneyRule, quotaLimits, estimateMicros, waiting, expected: waitingUntil({ rooms, nextTickAt })
+      admission, expected, rooms, personUses, waitReason, moneyRule, quotaLimits, estimateMicros, waiting, waits: waitingUntil({ rooms, nextTickAt })
     });
   }
 

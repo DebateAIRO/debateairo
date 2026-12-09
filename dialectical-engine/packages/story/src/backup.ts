@@ -40,10 +40,14 @@ export const STORY_BACKUP_USED = "STORY_BACKUP_USED" as const;
 /** The code logged when a signal was given but no backup could be asked (no candidate of another maker, or no round left). */
 export const STORY_BACKUP_UNAVAILABLE = "STORY_BACKUP_UNAVAILABLE" as const;
 
-/** The sealed record: the code, the signal, and the first storyteller's provider ref (`firstModel`). */
+/**
+ * The sealed record: the code, the signal, and the first storyteller's provider ref (`firstModel`). SPENT_EARLIER comes only from a
+ * step that reads an earlier copy's spent allowance as a signal (`runWithBackupWriters`' `spentEarlier`); a story never does, so a
+ * story's sealed record keeps the four signals its stored schema reads.
+ */
 export type StoryBackupRecord = Readonly<{
   code: typeof STORY_BACKUP_USED;
-  signal: StoryBackupSignal;
+  signal: StoryBackupSignal | "SPENT_EARLIER";
   firstModel: string;
 }>;
 
@@ -229,10 +233,19 @@ export async function runWithBackupWriters<B>(input: Readonly<{
   step: string;
   log: (event: string, detail: Record<string, unknown>) => void;
   loop: (teller: StoryRoleMaker, avoidRefs: readonly string[], firstWrite: StoryFirstWrite) => Promise<StoryLoopOutcome<B>>;
+  /**
+   * A write refused because its call site's allowance was spent by an earlier copy of the run (CALL_BUDGET_EXHAUSTED) is a signal
+   * too (SPENT_EARLIER), as the backup checker's is (`storyCheckerBackupSignalOf`): a resumed copy then reaches the backup writer it
+   * is owed, and an answer the earlier copy got from it is replayed from the record. For a step whose attempts are counted across
+   * copies under one subject (a path debate's main answer). Absent: the four signals, as every story.
+   */
+  spentEarlier?: boolean;
 }>): Promise<Readonly<{ outcome: StoryLoopOutcome<B>; rounds: readonly StoryRoundRecord[]; backup: StoryBackupRecord | null }>> {
   const writeFailed = (outcome: StoryLoopOutcome<B>, write: StoryFirstWrite) => outcome.outcome === "FAILED" && outcome.rounds.length === 0 && write.failed;
   if (!writeFailed(input.first, input.firstWrite)) return Object.freeze({ outcome: input.first, rounds: input.first.rounds, backup: null });
-  const firstSignal = storyBackupSignalOf(input.firstWrite.error);
+  const signalOf = (error: unknown): StoryBackupSignal | "SPENT_EARLIER" | null =>
+    input.spentEarlier === true ? storyCheckerBackupSignalOf(error) : storyBackupSignalOf(error);
+  const firstSignal = signalOf(input.firstWrite.error);
   if (firstSignal === null) return Object.freeze({ outcome: input.first, rounds: input.first.rounds, backup: null });
   const known: readonly StoryBackupMaker[] = [...(input.makers ?? []), ...input.candidates];
   const makerOf = (ref: string): string | null => known.find((member) => member.providerRef === ref)?.maker ?? null;
@@ -241,7 +254,7 @@ export async function runWithBackupWriters<B>(input: Readonly<{
   const rounds: StoryRoundRecord[] = [...input.first.rounds];
   let backup: StoryBackupRecord | null = null;
   let write = input.firstWrite;
-  let signal: StoryBackupSignal | null = firstSignal;
+  let signal: StoryBackupSignal | "SPENT_EARLIER" | null = firstSignal;
   while (signal !== null && writeFailed(outcome, write)) {
     const failedMakers = new Set(failedRefs.map(makerOf).filter((maker): maker is string => maker !== null));
     const chosen = pickBackupStoryteller({ candidates: input.candidates.filter((candidate) => !failedRefs.includes(candidate.providerRef)
@@ -257,7 +270,7 @@ export async function runWithBackupWriters<B>(input: Readonly<{
     outcome = await input.loop(chosen, Object.freeze([...failedRefs]), write);
     rounds.push(...outcome.rounds);
     failedRefs.push(chosen.providerRef);
-    signal = storyBackupSignalOf(write.error);
+    signal = signalOf(write.error);
   }
   return Object.freeze({ outcome, rounds: Object.freeze(rounds), backup });
 }

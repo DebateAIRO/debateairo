@@ -805,6 +805,7 @@
   "v4.suggest.tooLong": "Будь ласка, напишіть менше ніж {count} символів.",
   "v4.suggest.pick": "Вибрати для поглиблення: {text}",
   "v4.suggest.none": "Для цього шляху пропозицій немає. Можете додати власний погляд.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Ще {count} на панелі",
   "v4.suggest.editLabel": "Ваше формулювання",
   "v4.suggest.editDone": "Готово",

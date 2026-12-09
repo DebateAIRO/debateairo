@@ -14,7 +14,9 @@ import { RUN_HANDOVER_IMPOSSIBLE } from "./run-replay.js";
  * A debate that does not argue paths writes its answer with one writer and checks it with one checker, each a sealed role or
  * a seat. Each call is first asked again of the same AI inside the call itself (the gateway's repairs and its second send), and
  * a seat with a runner-up hands a dead transport to it. When the reply is still refused after all of that, or the AI could not be
- * reached, the call goes to an AI of another company taken from the run's own line-up, in the run's panel order: at most
+ * reached, the call goes to an AI of another company taken from the run's own line-up: first those an earlier copy of the run
+ * already asked at that site and got answered, in the order asked, then the rest cheapest first (apps/runner cheapest-first.ts
+ * `askedFirstThenCheapest`: the run's stored panel models at the reviewed rows' prices, ties in the panel's order): at most
  * ANSWER_BACKUPS_PER_SITE of them, each in turn. With none left, the round ends with nothing to serve (`SYNTHESIS_NO_ARTIFACT`,
  * or the planned call's own dead transport), which the serve chain already answers: round 1 is served as the debate's components,
  * a later round keeps the last complete round. The debate is served, never failed, for a refused or unreachable answer.
@@ -26,12 +28,14 @@ import { RUN_HANDOVER_IMPOSSIBLE } from "./run-replay.js";
  * ANSWER_CHECKER_SAME_COMPANY when it is another model of that company): a draft checked by its own company and marked is better
  * than one nobody checked. When other companies could check and every one asked failed, the round ends with no checker.
  *
- * A RESUMED COPY of the run asks again whatever the lost copy did not get answered: a classic answer's prompt names the copy's own
- * points, so a recorded answer is never replayed into a new copy. Each AI's allowance at a call site is counted across all copies
- * (the call site's rows in the ledger, per AI), so the planned AI is sent only what is left of its allowance there, and a call
- * refused because that allowance is spent (`CALL_BUDGET_EXHAUSTED`) goes to the backups as the lost copy's refusal did. That is
- * not always the lost copy's outcome: the site may have been spent on dead transports rather than refusals, or the planned AI may
- * have answered on its last allowed try in the lost copy and the resumed copy then pays a backup for the same round; a late copy
+ * A RESUMED COPY of the run asks again whatever the lost copy did not get answered. Every member's calls go through the run's
+ * replay, so an answer the lost copy got is handed back, free, when this copy sends the very same request (the site, the AI and the
+ * prompt); a prompt that differs is asked again. A backup the lost copy asked and got answered keeps its place ahead of the others,
+ * whatever a newer release's price rows say, so the resumed copy reaches it first. Each AI's allowance at a call site is counted
+ * across all copies (the call site's rows in the ledger, per AI), so the planned AI is sent only what is left of its allowance
+ * there, and a call refused because that allowance is spent (`CALL_BUDGET_EXHAUSTED`) goes to the backups as the lost copy's
+ * refusal did. That is not always the lost copy's outcome: the site may have been spent on dead transports rather than refusals,
+ * or the planned AI may have answered on its last allowed try in the lost copy and the resumed copy then pays a backup for the same round; a late copy
  * whose backups are spent too ends that round with nothing to serve although a backup had answered in an earlier copy. It stays
  * bounded: each AI's allowance at a site holds across copies, at most ANSWER_BACKUPS_PER_SITE backups are asked per site and copy,
  * and the run's attempt ceiling counts every copy's attempts.
@@ -130,7 +134,10 @@ export function answerBackupSignalOf(error: unknown, facts: AnswerFailureFacts):
 
 /** The lists a backup is taken from, and where its choice is told. */
 export type AnswerBackups = Readonly<{
-  /** The run's own members in its stored panel's order, without those sitting out the rest of the run; read at each pick. */
+  /**
+   * The run's own members, those an earlier copy asked at this site and got answered first, then cheapest first (ties in its stored
+   * panel's order), without those sitting out the rest of the run; read at each pick. The first eligible one is asked.
+   */
   candidates: () => readonly StoryBackupCandidate[];
   /** Every claim-eligible member's company, before the sit-out filter, so a role's company is known even when it is benched. */
   makers: readonly StoryBackupMaker[];
@@ -251,6 +258,54 @@ export async function askAnswerBackups<T>(input: AnswerBackups & Readonly<{
       signal = next;
     }
   }
+}
+
+/**
+ * WHO TAKES AN ANSWER ROLE WHOSE AI, CHOSEN AT START, CANNOT BE ASKED WHEN THE DEBATE IS PICKED UP.
+ *
+ * A rotated debate's writer and checker are chosen at Start from its own panel. When the AI chosen for a role does not pass its
+ * check at pickup, the role goes to another member that did, by the backups' rules: first a member of neither a company that
+ * failed here nor the other role's company; then another model of a company that failed (its own check passed), still not of the
+ * other role's company; and only as the last resort a member of the other role's company, whose check of the draft is then told
+ * as the answer's last resort is (the owner's row for one ref, ANSWER_CHECKER_SAME_COMPANY for two models of one company). Only
+ * a member the estimate before Start covers (`covered`) is ever taken; it is asked of a member only when that member is next in
+ * line. Within each step the members are taken in the order given. Nobody: null, and the debate ends as it did before, with the
+ * ordinary failure.
+ */
+export function answerRoleStandIn(input: Readonly<{
+  /** The run's members that passed their check at pickup, in the order they are tried. */
+  candidates: readonly StoryBackupMaker[];
+  /** The AIs that cannot take the role: the one chosen at Start (and any other member found absent). */
+  failedRefs: readonly string[];
+  /** The other answer role's AI: the checker, for the writer's role; the writer, for the checker's. */
+  otherRoleRef: string;
+  /** Every member's company, those that did not pass their check included. */
+  makers: readonly StoryBackupMaker[];
+  covered: (providerRef: string) => boolean;
+}>): string | null {
+  const known: readonly StoryBackupMaker[] = [...input.makers, ...input.candidates];
+  const makerOf = (ref: string): string | null => known.find((member) => member.providerRef === ref)?.maker ?? null;
+  const failedMakers = new Set(input.failedRefs.map(makerOf).filter((maker): maker is string => maker !== null));
+  const otherMaker = makerOf(input.otherRoleRef);
+  const verdicts = new Map<string, boolean>();
+  const covered = (ref: string): boolean => {
+    const known = verdicts.get(ref);
+    if (known !== undefined) return known;
+    const verdict = input.covered(ref);
+    verdicts.set(ref, verdict);
+    return verdict;
+  };
+  const open = input.candidates.filter((candidate) => !input.failedRefs.includes(candidate.providerRef));
+  const steps: readonly ((candidate: StoryBackupMaker) => boolean)[] = [
+    (candidate) => !failedMakers.has(candidate.maker) && candidate.maker !== otherMaker,
+    (candidate) => candidate.maker !== otherMaker,
+    () => true
+  ];
+  for (const step of steps) {
+    const chosen = open.find((candidate) => step(candidate) && covered(candidate.providerRef));
+    if (chosen !== undefined) return chosen.providerRef;
+  }
+  return null;
 }
 
 /**

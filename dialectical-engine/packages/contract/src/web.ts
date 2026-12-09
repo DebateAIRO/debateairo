@@ -265,10 +265,14 @@ export const WebPathSchema = z.object({
   position_ref: PositionRefSchema,
   search: WebSearchStatusSchema,
   other_pages: z.array(WebOtherPageSchema).max(WEB_CONTRACT_LIMITS.otherPagesPerPathMax),
-  suggestions: z.array(DigSuggestionSchema).max(WEB_CONTRACT_LIMITS.suggestionsPerPathMax)
+  suggestions: z.array(DigSuggestionSchema).max(WEB_CONTRACT_LIMITS.suggestionsPerPathMax),
+  /** The AI could not make suggestions for this path this time (its call failed); absent: it offered what `suggestions` holds. */
+  suggestions_failed: z.literal(true).optional()
 }).strict().superRefine((path, context) => {
-  if (path.search.status !== "SEARCHED" && path.other_pages.length > 0) {
-    context.addIssue({ code: "custom", message: "only a path that searched lists other pages" });
+  // A path whose searches found pages no reader could read is FAILED (it went on without the web) and still lists them, so the
+  // person may add one to be read now.
+  if (path.search.status !== "SEARCHED" && path.search.status !== "FAILED" && path.other_pages.length > 0) {
+    context.addIssue({ code: "custom", message: "only a path whose searches found pages lists other pages" });
   }
 });
 export type WebPath = z.infer<typeof WebPathSchema>;
@@ -344,13 +348,20 @@ export const DigSharePercentSchema = z.number().int().min(0).max(100).multipleOf
  * The typical share shown before a new question or a dig starts: what similar finished runs usually take, and the most they
  * rarely go past, each in tenths of a percent (12 is 1.2%; 0 for nothing, otherwise 1 to 1000), of the person's month and,
  * on a plan with a day, of today. `month_high_permille` is never below `month_permille`, nor the day's high below its own.
+ * From the expected figure (packages/budget expected-estimate.ts) also its low member (`month_low_permille`, and the day's with the
+ * day) and its `basis`: MEASURED from five or more finished debates of its kind, or FIRST, a first estimate the page says as a range
+ * ("between low and high"). An older server sends neither, and the page reads it as today's sentence.
  */
 const SharePermilleSchema = z.number().int().min(0).max(1000);
+export const ExpectedBasisSchema = z.enum(["MEASURED", "FIRST"]);
 export const TypicalShareSchema = z.object({
   month_permille: SharePermilleSchema,
   month_high_permille: SharePermilleSchema,
   day_permille: SharePermilleSchema.optional(),
-  day_high_permille: SharePermilleSchema.optional()
+  day_high_permille: SharePermilleSchema.optional(),
+  month_low_permille: SharePermilleSchema.optional(),
+  day_low_permille: SharePermilleSchema.optional(),
+  basis: ExpectedBasisSchema.optional()
 }).strict().superRefine((share, context) => {
   if (share.month_high_permille < share.month_permille) {
     context.addIssue({ code: "custom", path: ["month_high_permille"], message: "the high share is never below the typical one" });
@@ -360,7 +371,29 @@ export const TypicalShareSchema = z.object({
   } else if (share.day_permille !== undefined && share.day_high_permille! < share.day_permille) {
     context.addIssue({ code: "custom", path: ["day_high_permille"], message: "the high share is never below the typical one" });
   }
+  if (share.month_low_permille !== undefined && share.month_low_permille > share.month_permille) {
+    context.addIssue({ code: "custom", path: ["month_low_permille"], message: "the low share is never above the typical one" });
+  }
+  if (share.day_low_permille !== undefined && (share.day_permille === undefined || share.day_low_permille > share.day_permille)) {
+    context.addIssue({ code: "custom", path: ["day_low_permille"], message: "a day's low share comes with its day and is never above its typical one" });
+  }
 });
+
+/**
+ * What a debate or dig was expected to take of its owner's month, as the person was shown it before Start (stored with the run, step
+ * 0243): the typical, low and high shares in tenths of a percent, and its basis. Never an amount of money.
+ */
+export const RunQuotaExpectedSchema = z.object({
+  basis: ExpectedBasisSchema,
+  month_permille: SharePermilleSchema,
+  month_low_permille: SharePermilleSchema,
+  month_high_permille: SharePermilleSchema
+}).strict().superRefine((expected, context) => {
+  if (expected.month_low_permille > expected.month_permille || expected.month_high_permille < expected.month_permille) {
+    context.addIssue({ code: "custom", path: ["month_permille"], message: "low <= typical <= high" });
+  }
+});
+export type RunQuotaExpected = z.infer<typeof RunQuotaExpectedSchema>;
 export type TypicalShare = z.infer<typeof TypicalShareSchema>;
 
 /** The share of `dayLimitMicros` that `digEstimateMicros` takes, rounded half up to the nearest 5%, within 5-100 when > 0. */

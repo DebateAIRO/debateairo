@@ -772,6 +772,7 @@
   "v4.suggest.tooLong": "{count}자 이내로 써 주세요.",
   "v4.suggest.pick": "파고들 항목으로 고르기: {text}",
   "v4.suggest.none": "이 경로에 대한 제안이 없습니다. 내 견해를 추가할 수 있습니다.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "패널에 {count}개 더",
   "v4.suggest.editLabel": "내 표현",
   "v4.suggest.editDone": "완료",

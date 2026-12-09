@@ -41,8 +41,9 @@ export function ranOnFree(answer: Answer): boolean {
 export function pathWebOf(answer: Answer, positionRef: string): V4PathWeb | undefined {
   const path = (answer.web?.paths ?? []).find((candidate) => candidate.position_ref === positionRef);
   if (path === undefined) return undefined;
-  // Only a path that searched lists other pages (the contract's rule); a page without a plain web link is left out.
-  const otherPages: readonly WebOtherPage[] = path.search.status === "SEARCHED"
+  // Only a path whose searches found pages lists them (the contract's rule): one that searched, or one whose pages no reader could
+  // read (FAILED); a page without a plain web link is left out.
+  const otherPages: readonly WebOtherPage[] = path.search.status === "SEARCHED" || path.search.status === "FAILED"
     ? Object.freeze(path.other_pages.filter(shownPage))
     : Object.freeze([]);
   return Object.freeze({ search: path.search, otherPages });

@@ -18,7 +18,7 @@ import {
   type StoryFate
 } from "@debateai/contract";
 import { digResultViewOf, digRunOfPathRef, dugCardPlaces, newestRewriteResult, stillOpenId, stillOpenItems, type V4CardResult } from "./digResult.js";
-import { pathSuggestionsOf } from "./suggestions.js";
+import { pathSuggestionsFailed, pathSuggestionsOf } from "./suggestions.js";
 import { countTrust, emptyCounts, pointsOf, servedRewriteCounts, servedRewriteWords } from "./trust.js";
 import type {
   RewriteState,
@@ -144,12 +144,13 @@ function stillArgued(points: readonly V4Point[], pathId: string | null): V4OpenQ
 }
 
 function pathOf(id: string, fate: V4Path["fate"], line: string, points: readonly V4Point[], web?: V4PathWeb,
-  suggestions: readonly DigSuggestion[] = []): V4Path {
+  suggestions: readonly DigSuggestion[] = [], suggestionsFailed = false): V4Path {
   const { counts, unchecked } = countTrust(points);
   return {
     id, fate, line, points, counts, unchecked, open: stillArgued(points, id),
     ...(web === undefined ? {} : { web }),
-    ...(suggestions.length === 0 ? {} : { suggestions })
+    ...(suggestions.length === 0 ? {} : { suggestions }),
+    ...(suggestionsFailed ? { suggestionsFailed: true as const } : {})
   };
 }
 
@@ -379,7 +380,7 @@ function placePaths(answer: Answer, specs: ReadonlyArray<PathSpec & { rewrites?:
       points.push(point);
     }
     const path = pathOf(spec.id, spec.fate, spec.line, points, pathWebOf(answer, spec.positionRef),
-      diggable ? pathSuggestionsOf(answer, spec.positionRef) : []);
+      diggable ? pathSuggestionsOf(answer, spec.positionRef) : [], diggable && pathSuggestionsFailed(answer, spec.positionRef));
     // W4-8 (owner Q-D3): a rewritten path counts the words the server worked out (its own points plus the dig's points
     // its newest rewrite rests on); a path no dig rewrote, or one served without them, keeps its own points' counts.
     const served = servedRewriteCounts(spec.rewrites?.history);

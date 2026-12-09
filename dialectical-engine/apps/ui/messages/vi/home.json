@@ -190,7 +190,5 @@
   "home.landing.topBy": "Được độc giả bình chọn nhiều nhất",
   "home.landing.topVotes": "Lượt bình chọn: {count}",
   "home.landing.aiNote": "Dialectical Engine là một hệ thống AI. Văn bản được tạo ra có dấu hiệu nhận dạng cho máy và có thể không chính xác. Hãy đánh giá, đừng dựa vào đó.",
-  "home.landing.dark": "Tối",
-  "home.landing.light": "Sáng",
   "home.landing.aboutSite": "Giới thiệu trang web"
 }

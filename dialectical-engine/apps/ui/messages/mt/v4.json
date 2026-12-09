@@ -816,6 +816,7 @@
   "v4.suggest.tooLong": "Jekk jogħġbok żommha taħt {count} karattru.",
   "v4.suggest.pick": "Agħżel biex tħaffer: {text}",
   "v4.suggest.none": "M’hemmx suġġerimenti għal din it-triq. Tista’ żżid il-fehma tiegħek.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "{count} oħra fil-pannell",
   "v4.suggest.editLabel": "Il-kliem tiegħek",
   "v4.suggest.editDone": "Lest",

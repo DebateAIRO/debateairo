@@ -102,7 +102,7 @@ import {
 import type { PreparedPublicationCipher } from "@debateai/crypto";
 import type { CryptoEnvelope } from "@debateai/crypto";
 import { decryptContentForRun, PostgresAiWorkReadRepository, PostgresImproveSettingRepository, withRunContentLease } from "@debateai/db";
-import { PostgresAiCostRepository, PostgresAiProblemsRepository, PostgresGateReopenRepository, PostgresFailedDigStepsRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresLegacyRunClaimRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
+import { PostgresAiCostRepository, PostgresAiProblemsRepository, PostgresGateReopenRepository, PostgresToolsUnlockRepository, PostgresFailedDigStepsRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresLegacyRunClaimRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
 import { recordSpendWaiver } from "@debateai/db";
 import { crossAccount, crossAccountPool, outsideRequestScope, setCrossAccountTarget } from "@debateai/db";
 import { PostgresRegistrationCountryReader } from "@debateai/db";
@@ -185,7 +185,7 @@ import { CountryGate, countryPolicyInForce } from "./country-gate.js";
 import { composeGeoLookup } from "./italy-approval.js";
 import { AskRoom, everyWholeMinute } from "./ask-room.js";
 import type { AskBilling } from "./ask-billing.js";
-import { PersonUsageReader, runQuotaShareOf } from "./billing/usage.js";
+import { PersonUsageReader, runOwnWorkShareOf, runQuotaShareOf } from "./billing/usage.js";
 import type { BillingRouteOptions } from "./billing/index.js";
 import { consoleBillingAudit } from "./billing/audit.js";
 import { NetopiaNoticeIntake } from "./billing/netopia-intake.js";
@@ -224,6 +224,7 @@ import { startLateWorkRoom } from "./late-work-room.js";
 import { startThreatReportErasure } from "./staff/threat-report-closure.js";
 import { accountEmailReader } from "./staff/account-email.js";
 import { gateStatePortsOf } from "./staff/gates.js";
+import { createToolsUnlockSocketPoke } from "./staff/tools-unlock.js";
 import { openedReplyOf } from "./staff/ai-work-read.js";
 import { PublicationReviewRefusal, PublicationReviewRepository, SynthesisCheckRepository, originVersionOf, readSynthesisTexts, synthesisCheckWindowMs, synthesisTextOf, verdictOfRecord } from "@debateai/serve";
 import { ownerSession, readOwnerAnswer } from "./owner-read.js";
@@ -929,6 +930,9 @@ const askRoomComposition = askRoomReadiness === undefined ? undefined : boot.run
     // The typical shares a room read shows (they decide nothing): the site version's, or the question's version's.
     typicalEstimatorFor: async (version) => (version === undefined ? siteAdmission : await admissionCache.admissionSettingsFor(version))
       .typicalEstimator ?? null,
+    // The expected figure: where it answers, the room measures, shows and holds a question by it (the same versions as above).
+    expectedEstimatorFor: async (version) => (version === undefined ? siteAdmission : await admissionCache.admissionSettingsFor(version))
+      .expectedEstimator ?? null,
     personAllowance,
     entitlements,
     billingPlans,
@@ -1307,7 +1311,7 @@ const staffAccess = environment.STAFF_ACCESS.policyVersion === 2
 // and each staff action re-checks readiness, so an operator unlock needs no restart. A staff change's alert maps its
 // key user on the system login (X14, 0171); the dispatcher drains on `pool`, outside any request, so on it too.
 const staffAlerts = environment.STAFF_ACCESS.policyVersion === 2
-  ? await boot.run("staff-activation", () => createStaffRuntime({environment:environment.STAFF_ACCESS as Extract<typeof environment.STAFF_ACCESS,{policyVersion:2}>,registerVersion:environment.REGISTER_VERSION,publicAppUrl:environment.PUBLIC_APP_URL,pool,mappingPool:crossAccountPool(pool, "X14"),keys:dekStore,deploymentMode:environment.DEPLOYMENT_MODE,billingPlans:askRoomComposition?.billingPlans??null,providerTargets:declaredProviderTargets,log:code=>console.error('[STAFF_ALERT_FAILURE]',code)})) : undefined;
+  ? await boot.run("staff-activation", () => createStaffRuntime({environment:environment.STAFF_ACCESS as Extract<typeof environment.STAFF_ACCESS,{policyVersion:2}>,registerVersion:environment.REGISTER_VERSION,publicAppUrl:environment.PUBLIC_APP_URL,pool,mappingPool:crossAccountPool(pool, "X14"),keys:dekStore,deploymentMode:environment.DEPLOYMENT_MODE,billingPlans:askRoomComposition?.billingPlans??null,providerTargets:declaredProviderTargets,toolsUnlockAlerts:environment.STAFF_TOOLS_UNLOCK_SOCKET_PATH!==undefined,log:code=>console.error('[STAFF_ALERT_FAILURE]',code)})) : undefined;
 if (staffAlerts !== undefined) boot.hold({end:()=>staffAlerts.close()});
 // Row-level security (X27, merge onto synthesis-flag S04): the staff notice loops read another account's address, another
 // account's identity row, so the reader runs on the cross-account target.
@@ -1377,7 +1381,11 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   aiWork: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresAiWorkReadRepository(pool), openSealed: openProblemReply },
   // The Owner's spending gates, on the preview only: each gate's socket in the gate settings, and 0209's door (the key proof
   // used and the audit row written before a gate is asked to re-open) on the API's billing role, as the recovery permits' door.
-  ...(previewGate === undefined ? {} : { gates: { ports: gateStatePortsOf(previewGate), repository: new PostgresGateReopenRepository(pool) } })
+  ...(previewGate === undefined ? {} : { gates: { ports: gateStatePortsOf(previewGate), repository: new PostgresGateReopenRepository(pool) } }),
+  // The key touch unlocks the team tools (0245), only where the server names root's request service: the member's note and read on
+  // the API's billing role, as 0242's doors, and the socket that wakes root, which reads the note from the database itself.
+  ...(environment.STAFF_TOOLS_UNLOCK_SOCKET_PATH === undefined ? {} : { toolsUnlock: { repository: new PostgresToolsUnlockRepository(pool),
+    poke: createToolsUnlockSocketPoke(environment.STAFF_TOOLS_UNLOCK_SOCKET_PATH) } })
 };
 // Self-service profile/recovery capabilities use the existing authorization
 // role and account DEK custody, beside purpose-bound TOTP grant rotation.
@@ -2428,7 +2436,10 @@ const api = buildApi({
   // hand-over are the two above.
   // A finished debate's or dig's share of the owner's month: its counted charges over the monthly quota of the plan it ran on.
   ...(askRoomReadiness === undefined || askRoomReadiness.billingPlans === null ? {}
-    : { runQuotaShare: runQuotaShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }),
+    : { runQuotaShare: runQuotaShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans),
+      // 0243: what the person was shown before their debate started, read inside their own request, and its own work's share beside it.
+      runQuotaExpected: (ownerRef: string, runId: string) => new PostgresModelSpendStore(pool).readOwnRunExpected(ownerRef, runId),
+      runQuotaOwnWork: runOwnWorkShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }),
   failedRunContinue: {
     store: {
       readContinue: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunContinue(ownerRef, runId),

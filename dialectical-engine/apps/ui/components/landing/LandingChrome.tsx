@@ -29,7 +29,6 @@ export function LandingChrome({ catalog, pricingHref = "#pricing" }: { catalog: 
           {/* The app's language list, in the landing's look (app/design/screens/landing.css names the language). */}
           <span className="landingLang"><LanguageSwitcher /></span>
           <LandingThemeToggle
-            dark={t(catalog, "home.landing.dark")} light={t(catalog, "home.landing.light")}
             toDark={t(catalog, "chrome.switchToDark")} toLight={t(catalog, "chrome.switchToLight")}
           />
           {/* The landing renders only without a session cookie, so the visitor is signed out. */}

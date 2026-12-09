@@ -4134,6 +4134,54 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.forget_erased_debate_late_work(uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0243_run_expected_figure.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer)",
+        "EXECUTE ON FUNCTION ledger.read_run_expected_high(uuid)",
+        "EXECUTE ON FUNCTION ledger.read_expected_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[])",
+        "EXECUTE ON FUNCTION ledger.read_expected_call_charges(date,integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0243_run_expected_figure.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION ledger.read_own_run_expected(uuid,uuid)",
+        "EXECUTE ON FUNCTION staff.read_expected_comparison(jsonb,text,integer,integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0243_run_expected_figure.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION ledger.read_expected_comparison(integer,integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_erasure_runtime",
+      "source": "migrations/0243_run_expected_figure.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.forget_erased_debate_expected_figure(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0245_team_tools_unlock.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.request_tools_unlock(jsonb,text)",
+        "EXECUTE ON FUNCTION staff.read_tools_unlock(jsonb,text)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0245_team_tools_unlock.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.read_tools_unlock_unalerted(integer)",
+        "EXECUTE ON FUNCTION staff.record_tools_unlock_alert(uuid,jsonb)"
+      ]
     }
   ],
   "privilegeRevocations": [

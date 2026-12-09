@@ -71,6 +71,11 @@ export function digSuggestionsPending(input: Readonly<{ dig: AnswerDig; web: Ans
   return rewrite.dig_paths.slice(0, WEB_CONTRACT_LIMITS.pathsMax).some((path) => !input.sets.has(path.position_ref.toLowerCase()));
 }
 
+/** 0141's opened set: whether it says the AI could not make suggestions this time (its call failed), never "none offered". */
+export function pathSuggestionsFailed(opened: unknown): boolean {
+  return typeof opened === "object" && opened !== null && (opened as { readonly failed?: unknown }).failed === true;
+}
+
 /** 0141's opened set: the suggestions that parse, one by one; none when it is not a set. */
 export function pathSuggestionsOfSet(opened: unknown): readonly DigSuggestion[] {
   const list = typeof opened === "object" && opened !== null ? (opened as { readonly suggestions?: unknown }).suggestions : undefined;
@@ -102,10 +107,13 @@ export function digPointSuggestions(positionRef: string, points: readonly Node[]
  * path id's root in force, 0160) says where its points hang; each suggestion still hangs under its path, "path:b<n>". Absent (R22):
  * the path's own ref is its root, as today.
  * Task 79a: a path the root map names is a path debate's, so what code finds on it names its point (`points`); an R22 path never.
+ * `failed`: the paths (in lower case) whose newest set says the AI could not make suggestions this time; such a path says so
+ * (`suggestions_failed`), so the page never reads it as "none offered".
  */
 export function webWithDigSuggestions(web: AnswerWeb, nodes: readonly Node[],
   edges: readonly Pick<Edge, "from_node_ref" | "target_kind" | "target_ref">[], level: number | null,
-  newest: ReadonlyMap<string, readonly DigSuggestion[]> = new Map(), rootOf?: ReadonlyMap<string, string>): AnswerWeb {
+  newest: ReadonlyMap<string, readonly DigSuggestion[]> = new Map(), rootOf?: ReadonlyMap<string, string>,
+  failed: ReadonlySet<string> = new Set()): AnswerWeb {
   if (level !== null && level >= DIG_LEVEL_MAX) return { paths: web.paths.map((path) => ({ ...path, suggestions: [] })) };
   return { paths: web.paths.map((path) => {
     const seen = new Set<string>();
@@ -117,6 +125,7 @@ export function webWithDigSuggestions(web: AnswerWeb, nodes: readonly Node[],
     const suggestions = [...offered, ...digPointSuggestions(path.position_ref, pointsUnder(root ?? path.position_ref, nodes, edges), root !== undefined)]
       .filter((suggestion) => { if (seen.has(suggestion.suggestion_id)) return false; seen.add(suggestion.suggestion_id); return true; })
       .slice(0, WEB_CONTRACT_LIMITS.suggestionsPerPathMax);
-    return { ...path, suggestions };
+    const aiFailed = set !== undefined && set.length === 0 && failed.has(path.position_ref.toLowerCase());
+    return { ...path, suggestions, ...(aiFailed ? { suggestions_failed: true as const } : {}) };
   }) };
 }

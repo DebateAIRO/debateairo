@@ -20,6 +20,7 @@ import {
   STORY_CHECKER_BACKUP_USED,
   pickBackupChecker,
   pickBackupStoryteller,
+  runWithBackupWriters,
   storyBackupCheckerOf,
   storyBackupSignalOf,
   storyCheckerBackupSignalOf,
@@ -321,5 +322,33 @@ describe("the backup checker's pick", () => {
     expect(dependency({ round: 1, writerRef: WRITER.providerRef, signal: "TOO_SLOW", failedRefs: [OTHER.providerRef, FOURTH.providerRef] })).toBeNull();
     expect(logged.at(-1)).toEqual({ event: STORY_CHECKER_BACKUP_UNAVAILABLE, detail: { step: "PATH_CLIMB", round: 1, signal: "TOO_SLOW", firstModel: CHECKER.providerRef,
       failedModels: [OTHER.providerRef, FOURTH.providerRef], reason: "NO_CANDIDATE" } });
+  });
+});
+
+describe("the backup writers on a resumed copy (an earlier copy spent the first writer's allowance)", () => {
+  const spent = new TypedDomainError("CALL_BUDGET_EXHAUSTED", "the call site's attempts are spent");
+  const failedLoop = Object.freeze({ outcome: "FAILED" as const, failureCode: "STORY_WRITE_FAILED", cause: "CALL_BUDGET_EXHAUSTED", rounds: Object.freeze([]) });
+  const members: readonly StoryBackupCandidate[] = [
+    Object.freeze({ provider: {} as never, providerRef: "ref-writer", maker: "Company A" }),
+    Object.freeze({ provider: {} as never, providerRef: "ref-checker", maker: "Company B" }),
+    Object.freeze({ provider: {} as never, providerRef: "ref-backup", maker: "Company C" })
+  ];
+  const run = (spentEarlier: boolean) => {
+    const asked: string[] = [];
+    return { asked, ran: runWithBackupWriters({ first: failedLoop, firstWrite: { failed: true, error: spent }, candidates: members,
+      writerRef: "ref-writer", checkerRef: "ref-checker", step: "TEST", log: () => undefined, ...(spentEarlier ? { spentEarlier: true } : {}),
+      loop: async (teller) => { asked.push(teller.providerRef); return failedLoop; } }) };
+  };
+
+  it("with `spentEarlier` (a path debate's main answer), the allowance an earlier copy spent asks the backup writer it is owed", async () => {
+    const { asked, ran } = run(true);
+    expect((await ran).backup).toEqual({ code: STORY_BACKUP_USED, signal: "SPENT_EARLIER", firstModel: "ref-writer" });
+    expect(asked).toEqual(["ref-backup"]);
+  });
+
+  it("without it (every story and report), as before: no backup, so a late story's retry keeps the AIs its first write could ask", async () => {
+    const { asked, ran } = run(false);
+    expect((await ran).backup).toBeNull();
+    expect(asked).toEqual([]);
   });
 });

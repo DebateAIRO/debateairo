@@ -79,6 +79,8 @@
   "auth.recoveryHelp.sent.status": "Must read the same for every address: it never says whether an account exists. Keep the 30 minutes.",
   "auth.recoveryHelp.finishWait.when": "{date} is a date and time, already written in the reader's language.",
   "auth.recoveryHelp.invalid.description": "One sentence for every reason a link stops working; never add a reason.",
+  "staff.toolsUnlock.unlockedUntil": "Shown on the Team page while the team tools are unlocked; {time} is the hour and minute they lock again, already written in the reader's language.",
+  "staff.toolsUnlock.dayLimit": "{count} is the most times a day the team tools may be unlocked by a key touch. 'By hand on the server' is the operator's own unlock.",
   "staff.recoveryPermits.title": "The Owner's box on the Team page: requests from people locked out of their account. Only the Owner sees it.",
   "staff.recoveryPermits.confirmApprove": "{address} is the shortened address the page shows (for example ste•••n.n•••our@example.com): never translate or change it.",
   "staff.recoveryPermits.used": "{count} is how many requests were approved in the last 24 hours; {cap} is the most allowed.",

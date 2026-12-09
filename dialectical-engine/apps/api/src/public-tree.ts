@@ -430,6 +430,8 @@ export type PublicCard = Readonly<{ place: string; text: string }>;
 
 export type PublicDigAdmission =
   | Readonly<{ kind: "ADMIT"; positionRef: string; parentRunId: string; publicationRef: string; picks: NonNullable<AskParent["picks"]>; places: readonly string[]; mode: "quick" | "thorough";
+    /** The dig's level on the public tree, as the room read names it (the expected figure's climb); absent from an admission built without it. */
+    level?: number;
     /** V4 start step, Task 75d: the level the page was asked at, as its public read says; absent on a page published without one. */
     readingLevel?: ReadingLevel;
     /** A dig on a card under the main question: the card it adds a path from (`positionRef` names it), its text sealed into the dig's copy. */
@@ -483,7 +485,7 @@ export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; 
   const shape = { parent_run_id: "00000000-0000-4000-8000-000000000000", places: parent.places, mode: parent.mode, ...(parent.picks === undefined ? {} : { picks: parent.picks }) } as AskParent;
   if (!digPicksOnOnePath(shape, index)) return Object.freeze({ kind: "MALFORMED", reason: "PICKS_NOT_ON_ONE_PATH" });
   const admitted = (positionRef: string, card?: PublicCard): PublicDigAdmission => Object.freeze({ kind: "ADMIT", positionRef, parentRunId: read.parent_run_id,
-    publicationRef: parent.public_ref, picks: parent.picks ?? [], places: parent.places, mode: parent.mode,
+    publicationRef: parent.public_ref, picks: parent.picks ?? [], places: parent.places, mode: parent.mode, level: read.level,
     ...(debate.reading_level === undefined ? {} : { readingLevel: debate.reading_level }), ...(card === undefined ? {} : { card }) });
   const positionRef = digAnchorOf(shape, index);
   if (positionRef !== null) {

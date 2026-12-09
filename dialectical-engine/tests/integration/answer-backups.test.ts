@@ -17,6 +17,7 @@ import {
   DEEPSEEK, GLM, HAIKU, INCIDENT_PIN, PANEL_REFS, RUN_RESILIENCE, configured, previewDebateHarness, rotationPick, type AdmittedRun
 } from "../support/preview-debate-harness.js";
 import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js";
+import { cheapestFirst } from "../../apps/runner/src/cheapest-first.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 let database: TestDatabase;
@@ -33,12 +34,16 @@ const NOT_A_COMPOSITION = "this is not a composition";
 const NOT_A_VERDICT = "this is not a verdict";
 const makerOf = (providerRef: string): string => configured(providerRef).maker;
 
-/** The run's planned writer and checker (its pin's), and each role's first backup by the rule: the run's panel order, another company. */
+/**
+ * The run's planned writer and checker (its pin's), and each role's first backup by the rule: another company, cheapest first by the
+ * reviewed rows (ties in the run's panel order).
+ */
 function rolesOf(debate: AdmittedRun) {
   const writer = debate.rotated.answerWriter;
   const checker = debate.rotated.answerChecker;
   expect(writer.maker).not.toBe(checker.maker);
-  const others = PANEL_REFS.filter((ref) => makerOf(ref) !== writer.maker && makerOf(ref) !== checker.maker);
+  const others = cheapestFirst(PANEL_REFS.filter((ref) => makerOf(ref) !== writer.maker && makerOf(ref) !== checker.maker),
+    (ref) => PREVIEW_PROVIDER_REF_MODELS[ref]);
   expect(others).toHaveLength(2);
   return { writer, checker, firstBackup: others[0]!, secondBackup: others[1]! };
 }

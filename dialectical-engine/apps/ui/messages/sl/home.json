@@ -196,7 +196,5 @@
   "home.landing.topBy": "Največ glasov bralcev",
   "home.landing.topVotes": "Glasovi: {count}",
   "home.landing.aiNote": "Dialectical Engine je sistem UI. Ustvarjeno besedilo je strojno berljivo označeno in je lahko netočno. Presodite ga in se ne zanašajte nanj.",
-  "home.landing.dark": "Temno",
-  "home.landing.light": "Svetlo",
   "home.landing.aboutSite": "O tem spletnem mestu"
 }

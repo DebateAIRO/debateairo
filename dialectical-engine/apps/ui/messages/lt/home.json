@@ -196,7 +196,5 @@
   "home.landing.topBy": "Daugiausia skaitytojų balsų",
   "home.landing.topVotes": "Balsai: {count}",
   "home.landing.aiNote": "Dialectical Engine yra DI sistema. Sugeneruotas tekstas pažymėtas kompiuterio skaitoma žyma ir gali būti netikslus. Vertinkite jį, juo nepasikliaukite.",
-  "home.landing.dark": "Tamsus",
-  "home.landing.light": "Šviesus",
   "home.landing.aboutSite": "Apie šią svetainę"
 }
