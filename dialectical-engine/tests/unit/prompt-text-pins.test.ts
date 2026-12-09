@@ -993,16 +993,16 @@ describe("LG-A — the structure-repair contract and the follow-up sentences", (
       COMPOSED_TEXT_PRINTS_A_SCORE: "A text of the earlier answer prints a decimal number that equals one of the scores the material shows "
         + "(such as 0.64 or 0,64), which a reader cannot use: a score is said in words. A decimal that the question or a position states "
         + "itself may stay.",
-      COMPOSED_TEXT_USES_ENGINE_CODE: "A text of the earlier answer uses one of the material's code words (a member name or a code label, "
-        + "such as finalStrength or REASONING), which a reader cannot use.",
+      COMPOSED_TEXT_USES_ENGINE_CODE: "A text of the earlier answer uses one of the material's code words (a member name or a code "
+        + "label), which a reader cannot use.",
       STORY_UNKNOWN_SHAPE: "The earlier answer's shape_id is not one of the shapes the material gives.",
       STORY_TEXT_CONTROL_CHARACTER: "A text of the earlier answer holds a hidden or control character, which a reader cannot see.",
       STORY_TEXT_SCORE_VALUE: "A text of the earlier answer prints a number that is one of the material's scores, which a reader cannot use: "
         + "a score is said in words.",
-      STORY_TEXT_ENGINE_TOKEN: "A text of the earlier answer uses one of the material's code words (a member name or a code label, such as "
-        + "SUPPORTED or known_by), which a reader cannot use.",
+      STORY_TEXT_ENGINE_TOKEN: "A text of the earlier answer uses one of the material's code words (a member name or a code label), which "
+        + "a reader cannot use.",
       STORY_SHORT_POINT_NUMBER: "A text of the earlier answer that the site shows names a point by its number (such as P3), which a reader "
-        + "there cannot see: only the long version and the node_refs lists may name points that way.",
+        + "there cannot see: only the long version, the reasons (why.reasons) and the node_refs lists may name points that way.",
       STORY_NOT_A_POSITION: "The earlier answer's short.paths names a position_ref that is not one of the material's positions.",
       STORY_DUPLICATE_POSITION: "The earlier answer's short.paths names the same position twice.",
       STORY_PATH_NOT_AMONG_STRONGEST: "The earlier answer's short.paths names a position that is not among the strongest ones the "
@@ -1039,8 +1039,8 @@ describe("LG-A — the structure-repair contract and the follow-up sentences", (
       INVESTIGATION_REPORT_CARD_INVALID: "The earlier answer's how_it_went does not name each card at most once, each one the material "
         + "gives, in the order the material gives them.",
       INVESTIGATION_REPORT_ASK_NAMES_NOTHING_ON_THE_LIST: "The earlier answer's ask_for names nothing on the list of debates it may ask for.",
-      INVESTIGATION_REPORT_ASK_NOT_ALLOWED_NOW: "The earlier answer asks for more debates (ask_for), but this answer may not ask: it is the "
-        + "answer itself.",
+      INVESTIGATION_REPORT_ASK_NOT_ALLOWED_NOW: "The earlier answer asks for more debates (ask_for), but this answer may not ask: ask_for "
+        + "must be empty in this answer.",
       INVESTIGATION_REPORT_REF_IN_PROSE: "A text of the earlier answer that a reader sees names a ref of the material (such as G1, A2, P5 "
         + "or W3): refs stand only in the members that cite them, and a text says in plain words what they say.",
       REPORT_STORY_WOULD_CHANGE_IS_A_DUG_CARD: "The earlier answer's what_would_change names again a point that a follow-up debate already "
@@ -1052,7 +1052,8 @@ describe("LG-A — the structure-repair contract and the follow-up sentences", (
       WEB_REPLY_UNKNOWN_ID: "The earlier answer names an id that was not shown.",
       WEB_REPLY_IDS_INCOMPLETE: "The earlier answer does not give every id that was shown, each exactly once.",
       WEB_REPLY_SEARCHES_INVALID: "An entry of the earlier answer does not keep the search rule: with needs_search true it gives a pace and "
-        + "the stated number of searches, one for each side; with needs_search false it gives a reason, no pace and no search.",
+        + "the stated number of searches, one for each side, and the search for and the search against are different words even with "
+        + "dates, instruction words and letter case set aside; with needs_search false it gives a reason, no pace and no search.",
       WEB_REPLY_COUNTRY_INVALID: "The earlier answer names a country other than the one the material gives.",
       WEB_PREPICK_IDS_UNKNOWN: "The earlier answer names no page id that was shown.",
       MAP_ANGLE_ID_REUSED: "The earlier answer gives the same angle_id to two angles.",
