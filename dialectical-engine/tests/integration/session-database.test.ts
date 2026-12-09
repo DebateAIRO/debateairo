@@ -99,6 +99,7 @@ async function fixtureSession(userId: string, tokenHash: string, csrfHash: strin
 }> = {}): Promise<string> {
   const sessionId = randomUUID();
   const now = new Date();
+  const absoluteExpiresAt = input.absoluteExpiresAt ?? new Date(now.getTime() + 7 * 86_400_000);
   await database.pool.query(`
     INSERT INTO identity.session (
       session_id,user_id,token_hash,csrf_token_hash,binding_context,
@@ -108,8 +109,10 @@ async function fixtureSession(userId: string, tokenHash: string, csrfHash: strin
     sessionId, userId, tokenHash, csrfHash,
     JSON.stringify({ user_agent_hash: input.bindingHash ?? hash("b") }),
     now,
-    input.idleExpiresAt ?? new Date(now.getTime() + 86_400_000),
-    input.absoluteExpiresAt ?? new Date(now.getTime() + 7 * 86_400_000)
+    // A caller's absolute expiry is computed before this function reads the clock, so "a day from now" there can be a
+    // millisecond earlier than a day from `now` here; the default idle expiry never passes it (idle_expires_at <= absolute_expires_at).
+    input.idleExpiresAt ?? new Date(Math.min(now.getTime() + 86_400_000, absoluteExpiresAt.getTime())),
+    absoluteExpiresAt
   ]);
   return sessionId;
 }
