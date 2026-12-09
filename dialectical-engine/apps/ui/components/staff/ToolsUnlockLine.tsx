@@ -86,7 +86,8 @@ export function ToolsUnlockLine({ client, catalog = staffEnglish, locale = "en",
   }, [api, touches]);
 
   // While the hour is being started, read again every few seconds, for at most five minutes; once an hour asked this way runs, read
-  // once when it ends. Nothing else is read until the next key touch.
+  // once when it ends, then, while still unlocked with no end known, every half minute at most six times. Nothing else is read until
+  // the next key touch.
   useEffect(() => {
     if (view === null) return;
     const { state } = view;
