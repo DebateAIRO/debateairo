@@ -4166,6 +4166,22 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.forget_erased_debate_expected_figure(uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0245_team_tools_unlock.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.request_tools_unlock(jsonb,text)",
+        "EXECUTE ON FUNCTION staff.read_tools_unlock(jsonb,text)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0245_team_tools_unlock.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.read_tools_unlock_unalerted(integer)",
+        "EXECUTE ON FUNCTION staff.record_tools_unlock_alert(uuid,jsonb)"
+      ]
     }
   ],
   "privilegeRevocations": [

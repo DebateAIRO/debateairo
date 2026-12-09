@@ -634,6 +634,13 @@ const apiEnvironmentShape = {
      */
     LATE_WORK_NOTICE_TO: z.string().max(254).refine((value) => isMailAddress(value)).optional(),
     /**
+     * The key touch unlocks the team tools (migration 0245): the Unix socket of root's request service on the server
+     * (deploy/preview-lifecycle/v1/README.md, KEYTOUCH). Set, a team member's fresh key touch on the Team page asks root for the
+     * hour of unlocked team tools by itself, and the page shows whether they are locked, being unlocked or unlocked until when.
+     * Unset (the default), the page and every staff route answer as before: the tools stay locked until root unlocks them by hand.
+     */
+    STAFF_TOOLS_UNLOCK_SOCKET_PATH: z.string().max(103).regex(/^\/(?!.*(?:^|\/)\.\.?(?:\/|$))[^\0]*\.sock$/u).optional(),
+    /**
      * NV-03: the API's copy of the UI-to-API proof (0600, owner-only, in the 0700 API key folder). The API honours a
      * forwarded client address and the edge country only from a loopback peer that carries the same bytes; the
      * hosted API refuses to start without it (UI_API_PROOF_REQUIRED, checked at main.ts's composition root).

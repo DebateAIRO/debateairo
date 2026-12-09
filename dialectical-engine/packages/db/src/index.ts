@@ -69,6 +69,8 @@ export * from "./publish-wait.js";
 export * from "./late-work.js";
 // The Owner's re-open of a halted spending gate: the door that uses the key proof and writes the audit row (0209).
 export * from "./gate-reopen.js";
+// The key touch unlocks the team tools (0245): the member's note and read, and the audit row once the hour has started.
+export * from "./tools-unlock.js";
 export { recordRunSupersession, resolveRunRef } from "./run-supersession.js";
 export { SPEND_WAIVER_REASONS, recordSpendWaiver, type SpendWaiverReason } from "./spend-waiver.js";
 export {

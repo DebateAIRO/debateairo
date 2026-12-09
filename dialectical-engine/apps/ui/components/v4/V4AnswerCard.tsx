@@ -6,6 +6,7 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { OPEN_NOW_SHOWN } from "@/lib/v4/digResult";
 import { cardLabel } from "@/lib/v4/mapLooks";
 import type { V4Map } from "@/lib/v4/types";
+import { V4AnswerTeasers } from "./V4AnswerTeasers";
 import { shortText } from "./V4MapTree";
 import { V4TrustBar } from "./V4TrustBar";
 import { I, ShadeKey } from "@/components/ui/kit";
@@ -22,6 +23,9 @@ import { Fold } from "@/components/ui/live";
  *     is one button near the top of the page, and its own page).
  *   - map-f8: the "How sure" line, built from the findings' trust words, beside the four-shade bar.
  * The fold is one of the six approved moves (under half a second; instant under reduced motion, app/design/screens/12-map.css).
+ * V 2026-12-09: the current answer's long paragraphs are teasers (V4AnswerTeasers): the first sentence shows, a press opens the
+ * rest. That holds for the answer rewritten after a dig and for the long first answer when no short one was written; the story's
+ * short answer, and the earlier versions in their fold, are read whole.
  * Nothing here fetches or stores anything; no score, price or model reaches it.
  */
 
@@ -127,7 +131,9 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
         ? (
           <>
             <div className="stack g12 m4AnswerFallback" data-ai-generated="true">
-              {fallback.map((paragraph, index) => <p key={index} className={props.lead ? "lead t2 m4AnswerText" : "t2 m4AnswerText"}>{paragraph}</p>)}
+              {props.lead
+                ? <V4AnswerTeasers paragraphs={fallback} className={() => "lead t2 m4AnswerText"} />
+                : fallback.map((paragraph, index) => <p key={index} className="t2 m4AnswerText">{paragraph}</p>)}
             </div>
             {noStory ? null : <p className="sm mut m4AnswerNote">{t(catalog, lateKey ?? missingKey)}</p>}
           </>
@@ -176,9 +182,11 @@ function Segments(props: Readonly<{ segments: readonly string[]; lead: boolean; 
   return (
     <div className="stack g12" {...aiMarks(props.lang)} {...(props.update === true ? { "data-answer-update": "" } : {})}>
       {props.lead && !headline ? <h2 className="sr">{props.heading}</h2> : null}
-      {paragraphs.map((paragraph, index) => (headline && index === 0
-        ? <h2 key={index} className="mp-ansH m4AnswerHeadline" dir="auto">{paragraph}</h2>
-        : <p key={index} className={props.lead ? (index === 0 && !headline ? "lead m4AnswerText" : "lead t2 m4AnswerText") : "t2 m4AnswerText"} dir="auto">{paragraph}</p>))}
+      {headline ? <h2 className="mp-ansH m4AnswerHeadline" dir="auto">{paragraphs[0]}</h2> : null}
+      {props.lead
+        // The current answer: its long paragraphs as teasers. With no headline the first paragraph keeps the answer's own ink.
+        ? <V4AnswerTeasers paragraphs={headline ? paragraphs.slice(1) : paragraphs} className={(index) => (index === 0 && !headline ? "lead m4AnswerText" : "lead t2 m4AnswerText")} />
+        : paragraphs.map((paragraph, index) => <p key={index} className="t2 m4AnswerText" dir="auto">{paragraph}</p>)}
     </div>
   );
 }

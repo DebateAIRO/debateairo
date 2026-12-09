@@ -44,8 +44,16 @@ export function ModeToggle({ compact = false }: { compact?: boolean } = {}): JSX
   const { catalog } = useChromeI18n();
   const [mode, setMode] = useState<Mode>("terracotta");
 
+  // It follows the theme wherever it changes (another switch on the page, the system), so its mark stays true.
   useEffect(() => {
-    setMode(currentMode());
+    const sync = (): void => setMode(currentMode());
+    sync();
+    const Observer = window.MutationObserver;
+    const observer = typeof Observer === "function" ? new Observer(sync) : null;
+    observer?.observe(document.documentElement, { attributes: true, attributeFilter: ["data-mode"] });
+    const scheme = window.matchMedia?.("(prefers-color-scheme: dark)");
+    scheme?.addEventListener?.("change", sync);
+    return () => { observer?.disconnect(); scheme?.removeEventListener?.("change", sync); };
   }, []);
 
   const chamber = mode === "chamber";
@@ -63,8 +71,8 @@ export function ModeToggle({ compact = false }: { compact?: boolean } = {}): JSX
       aria-label={t(catalog, chamber ? "chrome.switchToLight" : "chrome.switchToDark")}
       onClick={toggleMode}
     >
-      {/* The design's theme button (build/app/kit.js tgl) shows the moon in both themes; its name says what a press does. */}
-      <I.moon />
+      {/* Owner, 9 Dec 2026: the moon while the page is light, the sun while it is dark; its name says what a press does. */}
+      {chamber ? <I.sun /> : <I.moon />}
     </button>
   );
 }

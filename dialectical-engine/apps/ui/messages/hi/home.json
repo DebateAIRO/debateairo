@@ -192,7 +192,5 @@
   "home.landing.topBy": "पाठकों के सबसे ज़्यादा वोट",
   "home.landing.topVotes": "वोट: {count}",
   "home.landing.aiNote": "Dialectical Engine एक AI प्रणाली है। जनरेट किए गए पाठ पर मशीन-पठनीय चिह्न होता है और वह गलत हो सकता है। उसका मूल्यांकन करें, उस पर निर्भर न रहें।",
-  "home.landing.dark": "गहरा",
-  "home.landing.light": "हल्का",
   "home.landing.aboutSite": "इस साइट के बारे में"
 }
