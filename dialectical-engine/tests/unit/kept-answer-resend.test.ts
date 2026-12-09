@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   OpenAICompatibleProviderGateway, PreviewAuthorityStoppedWhileActive, ProviderCallFailedError, buildFramedPrompt, createPreviewBudgetRpcPort, createPreviewGuardedFetch,
-  keepUntakenMarked, parsePreviewGateRemaining, parsePreviewProviderTestConfig, PREVIEW_KEEPS_UNTAKEN_READ_MS, previewModelRow,
+  keepUntakenMarked, parsePreviewGateRemaining, parsePreviewProviderTestConfig, learnPreviewKeepsUntaken, previewModelRow,
   previewTargetGatewayControls, withKeepUntakenMark,
   type CallPromptRecordInput, type PreviewBudgetExecuteOptions, type PreviewBudgetExecution, type PreviewGateSettings,
   type ProviderCallRequest
@@ -238,50 +238,58 @@ describe("the gate is asked whether it keeps answers, and only a gate that says 
     return { socket, seen };
   }
   const execution: PreviewBudgetExecution = Object.freeze({ operationId: "op-1", requestBody: "{}", requestSha256: "0".repeat(64), reservedUsd: "0.01" });
-  const portOf = (socket: string, now?: () => number) => createPreviewBudgetRpcPort({ scope_id: "s", budget_socket: socket } as PreviewGateSettings,
-    socket, undefined, now === undefined ? {} : { keepsUntaken: { now } });
+  const portOf = (socket: string) => createPreviewBudgetRpcPort({ scope_id: "s", budget_socket: socket } as PreviewGateSettings, socket);
 
-  it("a gate that keeps answers gets the member on a debate's call; no other call asks or sends it", async () => {
+  it("the question is asked once, when the runner starts, and a call never asks it", async () => {
     const gate = await standIn(() => true);
     const port = portOf(gate.socket);
-    await port.execute(execution);
-    expect(gate.seen.remaining).toEqual([]);
+    // Before the runner's start asked: no question during a call, and no member.
     await port.execute(execution, undefined, { keepUntaken: true });
+    expect(gate.seen.remaining).toEqual([]);
+    expect(await port.learnKeepsUntaken!()).toBe(true);
     expect(gate.seen.remaining).toEqual([{ scope_id: "s", keeps_untaken: true }]);
-    expect(gate.seen.complete).toEqual([{ scope_id: "s", ...execution }, { scope_id: "s", ...execution, keepUntaken: true }]);
+    await port.execute(execution, undefined, { keepUntaken: true });
+    await port.execute(execution);
+    expect(gate.seen.remaining).toHaveLength(1);
+    expect(gate.seen.complete).toEqual([{ scope_id: "s", ...execution }, { scope_id: "s", ...execution, keepUntaken: true },
+      { scope_id: "s", ...execution }]);
   });
 
-  it("a gate that says no, or that refuses the ask (a gate from before), never gets the member", async () => {
+  it("a gate that says no, or that refuses the question (a gate from before), never gets the member", async () => {
     for (const keeps of [false, "REFUSED"] as const) {
       const gate = await standIn(() => keeps);
-      await portOf(gate.socket).execute(execution, undefined, { keepUntaken: true });
+      const port = portOf(gate.socket);
+      expect(await port.learnKeepsUntaken!()).toBe(false);
+      await port.execute(execution, undefined, { keepUntaken: true });
       expect(gate.seen.complete).toEqual([{ scope_id: "s", ...execution }]);
     }
   });
 
-  it("the answer is trusted for five minutes, then asked again", async () => {
-    let clock = 0;
-    const gate = await standIn(() => true);
-    const port = portOf(gate.socket, () => clock);
-    await port.execute(execution, undefined, { keepUntaken: true });
-    clock += PREVIEW_KEEPS_UNTAKEN_READ_MS - 1;
-    await port.execute(execution, undefined, { keepUntaken: true });
-    expect(gate.seen.remaining).toHaveLength(1);
-    clock += 1;
-    await port.execute(execution, undefined, { keepUntaken: true });
-    expect(gate.seen.remaining).toHaveLength(2);
-    expect(PREVIEW_KEEPS_UNTAKEN_READ_MS).toBe(300_000);
+  it("the runner's start asks every model gate once and never the web search gate", async () => {
+    const asked: string[] = [];
+    const port = (gate: string) => ({ execute: async () => ({ status: 200, body: "{}" }), learnKeepsUntaken: async () => { asked.push(gate); return true; } });
+    await learnPreviewKeepsUntaken({ deepinfra: port("deepinfra"), anthropic: port("anthropic"), nanogpt: port("nanogpt"), perplexity: port("perplexity"),
+      bedrock: { execute: async () => ({ status: 200, body: "{}" }) } });
+    expect(asked.sort()).toEqual(["anthropic", "deepinfra", "nanogpt"]);
   });
 
-  it("a gate rolled back under a running app refuses the member and gets the same send without it", async () => {
-    // Still keeping: a refusal of a send with the member is not about the member, and goes on as it is.
-    const keeping = await standIn(() => true, ["STOPPED"]);
-    await expect(portOf(keeping.socket).execute(execution, undefined, { keepUntaken: true })).rejects.toBeInstanceOf(PreviewAuthorityStoppedWhileActive);
-    expect(keeping.seen.complete).toEqual([{ scope_id: "s", ...execution, keepUntaken: true }]);
-    // Rolled back after the port last asked: the older gate refuses the member before it reserves anything, then refuses the ask.
-    let asks = 0;
-    const rolledBack = await standIn(() => (asks++ === 0 ? true : "REFUSED"), ["STOPPED", "OK"]);
-    expect(await portOf(rolledBack.socket).execute(execution, undefined, { keepUntaken: true })).toEqual({ status: 200, body: "{}" });
-    expect(rolledBack.seen.complete).toEqual([{ scope_id: "s", ...execution, keepUntaken: true }, { scope_id: "s", ...execution }]);
+  it("a gate rolled back under a running runner refuses the member and gets the same send without it", async () => {
+    // Still keeping: a refusal that is not about the member is refused again without it and goes on as it is; the member stays.
+    const keeping = await standIn(() => true, ["STOPPED", "STOPPED", "OK"]);
+    const still = portOf(keeping.socket);
+    await still.learnKeepsUntaken!();
+    await expect(still.execute(execution, undefined, { keepUntaken: true })).rejects.toBeInstanceOf(PreviewAuthorityStoppedWhileActive);
+    await still.execute(execution, undefined, { keepUntaken: true });
+    expect(keeping.seen.complete).toEqual([{ scope_id: "s", ...execution, keepUntaken: true }, { scope_id: "s", ...execution },
+      { scope_id: "s", ...execution, keepUntaken: true }]);
+    // Rolled back after the runner asked: the older gate refuses the member before it reserves anything; the same send without it
+    // is answered, and the member is not sent to that gate again.
+    const rolledBack = await standIn(() => true, ["STOPPED", "OK", "OK"]);
+    const port = portOf(rolledBack.socket);
+    await port.learnKeepsUntaken!();
+    expect(await port.execute(execution, undefined, { keepUntaken: true })).toEqual({ status: 200, body: "{}" });
+    await port.execute(execution, undefined, { keepUntaken: true });
+    expect(rolledBack.seen.complete).toEqual([{ scope_id: "s", ...execution, keepUntaken: true }, { scope_id: "s", ...execution },
+      { scope_id: "s", ...execution }]);
   });
 });
