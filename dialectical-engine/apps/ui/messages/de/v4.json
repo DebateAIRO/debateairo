@@ -783,6 +783,7 @@
   "v4.suggest.tooLong": "Bitte bleiben Sie unter {count} Zeichen.",
   "v4.suggest.pick": "Zur Vertiefung auswählen: {text}",
   "v4.suggest.none": "Keine Vorschläge für diesen Pfad. Sie können Ihren eigenen Standpunkt hinzufügen.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "{count} weitere im Seitenbereich",
   "v4.suggest.editLabel": "Ihr Wortlaut",
   "v4.suggest.editDone": "Fertig",

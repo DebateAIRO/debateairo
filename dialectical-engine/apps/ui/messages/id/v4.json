@@ -772,6 +772,7 @@
   "v4.suggest.tooLong": "Mohon tulis kurang dari {count} karakter.",
   "v4.suggest.pick": "Pilih untuk ditelusuri: {text}",
   "v4.suggest.none": "Tidak ada saran untuk jalur ini. Anda dapat menambahkan pandangan Anda sendiri.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "{count} lagi di panel",
   "v4.suggest.editLabel": "Kata-kata Anda",
   "v4.suggest.editDone": "Selesai",

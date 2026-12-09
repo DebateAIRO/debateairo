@@ -783,6 +783,7 @@
   "v4.suggest.tooLong": "Gebruik alstublieft minder dan {count} tekens.",
   "v4.suggest.pick": "Kiezen om te verdiepen: {text}",
   "v4.suggest.none": "Geen suggesties voor dit pad. U kunt uw eigen standpunt toevoegen.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Nog {count} in het paneel",
   "v4.suggest.editLabel": "Uw formulering",
   "v4.suggest.editDone": "Klaar",

@@ -12,7 +12,8 @@ import {
   type PathRewriteWritten, type StoryBackupCandidate, type StoryNodeEnrichment, type StoryRoleMaker, type StoryWriteInput
 } from "@debateai/story";
 import {
-  writeFirstDebateSuggestions, type DigPathSuggestions, type DigSuggestionsJob, type PathSuggestionsRefresh, type PathSuggestionsStore
+  DIG_SUGGESTIONS_ASKS, writeFirstDebateSuggestions, type DigPathSuggestions, type DigSuggestionsJob, type OwedSuggestions,
+  type PathSuggestionsRefresh, type PathSuggestionsStore
 } from "./dig-suggestions-step.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { fitRewriteToTokenLine } from "./token-line.js";
@@ -48,8 +49,9 @@ import { backupCandidatesOfRun } from "./final-step-backups.js";
  *     main answer (`afterStored`, path-climb.ts). With the tree's settings the turn in 1 and 2 is held to the path's whole line (0138).
  * The suggestions in 5 are never in front of the row or the climb: the rewrite is what the person waits for, and the suggestions are a
  * small extra whose calls can take minutes. The checked rewrite is stored as soon as it is written, and the suggestion calls run BESIDE
- * the climb; the climb marks the dig settled only once they are in (`afterStored`'s `alongside`), and this task ends only then, so the
- * sweep never starts a second copy beside them. A runner that stops in between leaves them to the tree's sweep (`owedDigSuggestions`).
+ * the climb; the climb marks the dig settled only once they are in and none is left to ask again (`afterStored`'s `alongside`), and
+ * this task ends only then, so the sweep never starts a second copy beside them. A runner that stops in between leaves them to the
+ * tree's sweep (`owedDigSuggestions`), which also asks again for a failed set.
  *
  * W3-7: before it takes its turn, the dig's own paths are stored (0135's identity.path_rewrite_input, `recordInput`), so
  * a rewrite whose runner stopped is built again by the sweep from the store alone, byte for byte, its answered calls
@@ -270,7 +272,8 @@ export type PathRewriteRunnerSettings = Readonly<{
   line?: PathRewriteLine;
   /**
    * Once the dig's row is stored, the climb and the main answer (path-climb.ts). Never rejects. `alongside` is the suggestions' work,
-   * running beside it (never rejects); the mark that nothing more is bought for the dig waits for it.
+   * running beside it (never rejects); the mark that nothing more is bought for the dig waits for it, and is not written while it
+   * resolves to a failed set that may be asked again (`OwedSuggestions` with a time).
    */
   afterStored?: (digRunId: string, lease: StepLease, alongside?: Promise<unknown>) => Promise<unknown>;
   /**
@@ -285,7 +288,8 @@ export type PathRewriteRunnerSettings = Readonly<{
   afterRewrite?: (settled: PathRewriteSettled) => Promise<void> | void;
   /**
    * The AI's suggestions for the dig's own paths (dig-suggestions-step.ts `writeOwnPathSuggestions`): asked once the row is stored,
-   * beside the climb, each path's set kept in the suggestions store; a call already answered is replayed free. Never rejects. Absent: none.
+   * beside the climb, each path's set kept in the suggestions store; a call already answered is replayed free. Resolves to what they
+   * left (`OwedSuggestions`). Never rejects. Absent: none.
    */
   suggest?: (input: DigSuggestionsJob) => Promise<unknown>;
   /** Once the row is stored, the rewritten path's suggestions again, beside the climb (dig-suggestions-step.ts `refreshPathSuggestions`). */
@@ -575,7 +579,7 @@ async function rewriteOnItsTurn(settings: PathRewriteRunnerSettings, job: PathRe
     const textRewriteId = front.lineBase === undefined ? baseRewriteId : front.lineBase?.kind === "PATH_REWRITE" ? front.lineBase.id : null;
     const textUpdateId = front.lineBase?.kind === "PATH_UPDATE" ? front.lineBase.id : null;
     let record: PathRewriteRecord;
-    let suggestAfter: (() => Promise<void>) | null = null;
+    let suggestAfter: (() => Promise<unknown>) | null = null;
     if (job.dig === null || job.digPaths === null) {
       record = failedRecord({ rewriteId, digRunId, parent: await parentCodesFor(settings, job, textRewriteId, textUpdateId, log, true), baseRewriteId,
         failureCode: job.failureCode ?? "PATH_REWRITE_DIG_UNREAD", written: null });
@@ -628,8 +632,9 @@ async function rewriteOnItsTurn(settings: PathRewriteRunnerSettings, job: PathRe
     if (stored === "BASE_MOVED" || stored === "WAIT_TURN") continue;
     if (stored === "RECORDED" || stored === "ALREADY") {
       // The row is stored; what to dig next is worked out beside the climb, never in front of it. Only the copy that recorded the
-      // row asks (a second copy's ALREADY buys nothing more), and this task ends once they are in.
-      const beside = stored === "RECORDED" && suggestAfter !== null ? (suggestAfter as () => Promise<void>)().catch((error: unknown) => {
+      // row asks (a second copy's ALREADY buys nothing more), and this task ends once they are in. What they leave (a failed set
+      // that may be asked again later) goes to the climb, which then does not mark the dig settled.
+      const beside: Promise<unknown> = stored === "RECORDED" && suggestAfter !== null ? (suggestAfter as () => Promise<unknown>)().catch((error: unknown) => {
         log("PATH_REWRITE_SUGGESTIONS_FAILED", { runId: digRunId, code: codeOf(error) });
       }) : Promise.resolve();
       try {
@@ -661,8 +666,11 @@ type Compose = Readonly<{
   rewriteId: string; baseRewriteId: string | null; book: ReplayBook | null; log: Log;
   /** The subject this try's calls are asked under (dig-retry.ts `trySubjectOf`), and the attempt with the Owner's writer and checker, if chosen. */
   subject: string; attempt: RewriteAttempt;
-  /** What to do once this rewrite's row is stored, beside the climb: the dig's own paths' suggestions and the rewritten path's. */
-  onStored: (suggest: () => Promise<void>) => void;
+  /**
+   * What to do once this rewrite's row is stored, beside the climb: the dig's own paths' suggestions and the rewritten path's. It
+   * resolves to what the dig's own suggestions left (`OwedSuggestions`), or to nothing.
+   */
+  onStored: (suggest: () => Promise<unknown>) => void;
 }>;
 
 function failedRecord(input: Readonly<{ rewriteId: string; digRunId: string; parent: PathRewriteParentPath; baseRewriteId: string | null;
@@ -750,9 +758,10 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   const refresh = settings.refreshSuggestions;
   if (suggest !== undefined || refresh !== undefined) {
     compose.onStored(async () => {
-      await Promise.all([
+      const [own] = await Promise.all([
         suggest === undefined ? undefined : suggest(Object.freeze({ digRunId, workItemId: job.workItemId, level: dig.level, free: dig.free,
-          question: dig.question, digPaths: compose.digPaths, whatChanged: content.what_changed, writer, send, log })).catch((error: unknown) => {
+          question: dig.question, digPaths: compose.digPaths, whatChanged: content.what_changed, writer, send, log,
+          ...(settings.now === undefined ? {} : { now: () => settings.now!().getTime() }) })).catch((error: unknown) => {
           log("DIG_SUGGESTIONS_FAILED", { runId: digRunId, code: codeOf(error) });
         }),
         refresh === undefined ? undefined : refresh(Object.freeze({ digRunId, workItemId: job.workItemId, free: dig.free, question: dig.question,
@@ -761,6 +770,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
           log("PATH_SUGGESTIONS_REFRESH_FAILED", { runId: digRunId, code: codeOf(error) });
         })
       ]);
+      return owedSuggestionsOf(own);
     });
   }
   return Object.freeze({
@@ -835,40 +845,60 @@ export function contentOf(draft: PathRewriteDraft, pointIds: ReadonlyMap<string,
  * never answered is bought once, on the dig's run and the rewrite's seam (`suggest`, which asks only the paths with no set yet). A dig
  * whose suggestions are all in costs a few reads and no call. Nothing for a dig with no finished rewrite of its own (none yet, FAILED,
  * a dig on a public debate: its own pipeline asks none), on Free, or at level 10. A read that fails leaves them for a later pass.
- * Never rejects.
+ * A path whose newest set says the AI failed is asked again too, by the same call, once its pause is over, while it has asks left
+ * and while the dig's room is still held (dig-suggestions-step.ts DIG_SUGGESTIONS_ASKS); `askAgain` false leaves a due ask to a
+ * later pass (the sweep's cap per pass). When every path has its set, only a failed one can still be owed, and only while the dig's
+ * newest call is recent enough: past that, nothing is opened. Returns what the suggestions left (`OwedSuggestions`: when a failed
+ * set may next be asked again), or null when nothing was asked. Never rejects.
  */
 export async function owedDigSuggestions(settings: PathRewriteRunnerSettings, roles: PathRewriteRoles, store: PathSuggestionsStore,
-  digRunId: string): Promise<void> {
+  digRunId: string, askAgain = true): Promise<OwedSuggestions | null> {
   const suggest = settings.suggest;
   const sources = settings.sources;
-  if (suggest === undefined || sources.ownWhatChangedOf === undefined || sources.storedInputOf === undefined) return;
+  if (suggest === undefined || sources.ownWhatChangedOf === undefined || sources.storedInputOf === undefined) return null;
   const log = safeLog(settings);
+  const now = (): number => (settings.now?.() ?? new Date()).getTime();
   try {
     const whatChanged = await sources.ownWhatChangedOf(digRunId);
-    if (whatChanged === null) return;
+    if (whatChanged === null) return null;
     const stored = await sources.storedInputOf(digRunId);
     if (stored === null) {
       log("DIG_SUGGESTIONS_OWED_UNREAD", { runId: digRunId });
-      return;
+      return null;
     }
     const kept = new Set([...await store.positionsOf(digRunId)].map((positionRef) => positionRef.toLowerCase()));
-    if (!stored.digPaths.slice(0, WEB_CONTRACT_LIMITS.pathsMax).some((path) => !kept.has(path.positionRef.toLowerCase()))) return;
+    if (!stored.digPaths.slice(0, WEB_CONTRACT_LIMITS.pathsMax).some((path) => !kept.has(path.positionRef.toLowerCase()))) {
+      if (store.lastCallAtOf !== undefined) {
+        const lastAt = Date.parse((await store.lastCallAtOf(digRunId)) ?? "");
+        if (Number.isNaN(lastAt) || now() - lastAt > DIG_SUGGESTIONS_ASKS.heldForMs) return null;
+      }
+      if (![...(await store.failedOf?.(digRunId) ?? new Map()).values()].some((failed) => failed.asks < DIG_SUGGESTIONS_ASKS.most)) return null;
+    }
     const dig = await sources.digOf(digRunId);
-    if (dig === null || dig.free || dig.level >= DIG_LEVEL_MAX) return;
+    if (dig === null || dig.free || dig.level >= DIG_LEVEL_MAX) return null;
     const writer = roles.resolveProvider?.(settings.writerRoleRef) ?? null;
     if (writer === null) {
       log("DIG_SUGGESTIONS_OWED_NO_WRITER", { runId: digRunId });
-      return;
+      return null;
     }
     // Read before any call: a record that cannot be read leaves the suggestions for a later pass, never an empty set bought anew.
     const book = settings.replayBookOf === undefined ? null : await settings.replayBookOf(digRunId, stored.workItemId);
     log("DIG_SUGGESTIONS_OWED", { runId: digRunId });
-    await suggest(Object.freeze({ digRunId, workItemId: stored.workItemId, level: dig.level, free: dig.free, question: dig.question,
-      digPaths: stored.digPaths, whatChanged: Object.freeze([...whatChanged]), writer, log,
-      send: (maker: StoryRoleMaker, request: ProviderCallRequest) => (book === null ? maker.provider : replayingGateway(book, maker.provider)).call(request) }));
+    return owedSuggestionsOf(await suggest(Object.freeze({ digRunId, workItemId: stored.workItemId, level: dig.level, free: dig.free,
+      question: dig.question, digPaths: stored.digPaths, whatChanged: Object.freeze([...whatChanged]), writer, log, askAgain, now,
+      send: (maker: StoryRoleMaker, request: ProviderCallRequest) => (book === null ? maker.provider : replayingGateway(book, maker.provider)).call(request) })));
   } catch (error) {
     log("DIG_SUGGESTIONS_OWED_FAILED", { runId: digRunId, code: codeOf(error) });
+    return null;
   }
+}
+
+/** What `suggest` resolved to, read as what the suggestions left: anything but `OwedSuggestions` is null (nothing more owed). */
+export function owedSuggestionsOf(value: unknown): OwedSuggestions | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { askedAgain, nextAskAt } = value as Readonly<{ askedAgain?: unknown; nextAskAt?: unknown }>;
+  return typeof askedAgain === "number" && (nextAskAt === null || typeof nextAskAt === "number")
+    ? Object.freeze({ askedAgain, nextAskAt }) : null;
 }
 
 /**

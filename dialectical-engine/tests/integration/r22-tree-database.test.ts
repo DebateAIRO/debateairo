@@ -4,6 +4,8 @@
 // definers answer. A chain of digs is built the way the site builds it: each dig joined at start with its picks kept, then settled, and
 // its rewrite run by the runner's composition on the runner's own login. Data is made up.
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
 import { AnswerSchema, StoryBodySchema, type Answer } from "@debateai/contract";
@@ -20,9 +22,14 @@ import {
   PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite
 } from "../../apps/runner/src/path-rewrite-composition.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
-import { ownPathSuggestionsSetIdOf, pathSuggestionsSetIdOf } from "../../apps/runner/src/dig-suggestions-step.js";
+import {
+  ownPathSuggestionsAnswerSetIdOf, ownPathSuggestionsSetIdOf, pathSuggestionsSetIdOf, postgresPathSuggestionsStore, writeOwnPathSuggestions,
+  type DigSuggestionsJob
+} from "../../apps/runner/src/dig-suggestions-step.js";
+import { PATH_REWRITE_POLICY } from "@debateai/register";
 import { advanceTree, pathUpdateIdOf, sweepTreeUpdates } from "../../apps/runner/src/path-climb.js";
-import { runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
+import { owedDigSuggestions, runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
+import { PREVIEW_UNFINISHED_RUNS_SQL } from "../../apps/api/src/preview-budget-estimate.js";
 import { sweepPathRewrites } from "../../apps/runner/src/path-rewrite-sweep.js";
 import { asRequestOf, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
@@ -114,7 +121,9 @@ function sameRewrite(packet: PromptPacket): string {
 }
 
 /** Haiku and GLM through the REAL gateway on the runner's login, each vendor a scripted fetch that reads what it was sent. */
-type Behaviour = Readonly<{ writeSame?: (packet: PromptPacket) => boolean; failWriterWhen?: (packet: PromptPacket) => boolean; metered?: boolean }>;
+type Behaviour = Readonly<{ writeSame?: (packet: PromptPacket) => boolean; failWriterWhen?: (packet: PromptPacket) => boolean; metered?: boolean;
+  /** The suggestion calls are refused while this says so. */
+  failSuggestWhen?: () => boolean }>;
 const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
 /** The money seams as main.ts builds them, on the ledger, with made-up ceilings. */
 function meteredSeams() {
@@ -134,6 +143,7 @@ function vendors(behaviour: Behaviour = {}) {
       const packet = { messages: (JSON.parse(String(init?.body)) as { messages: PromptPacket["messages"] }).messages };
       sent[name].push(packet);
       if (behaviour.failWriterWhen?.(packet) === true) return new Response("{}", { status: 400 });
+      if (contractOf(packet).startsWith("web.suggest") && behaviour.failSuggestWhen?.() === true) return new Response("{}", { status: 400 });
       const content = contractOf(packet).startsWith("web.suggest") ? JSON.stringify({ suggestions: [] })
         : contractOf(packet).includes("check") || isChecker(packet) ? SATISFIED
         : contractOf(packet).startsWith("report.") ? JSON.stringify({ segments: [{ text: `The whole debate now points to version ${String(++texts)}.`, rests_on: [] }] })
@@ -465,6 +475,74 @@ describe("decision 2: a rewrite that really changed a path rewrites the path abo
     // Another pass: every path has its set, so nothing more is asked or paid.
     await sweepTreeUpdates({ ...composed(vendors().members).treeSweep, now: later });
     expect(await ownSites()).toEqual(["PATH_REWRITE:SUGGEST:1", "PATH_REWRITE:SUGGEST:2"]);
+  }, 180_000);
+
+  /**
+   * A dig of level 2 whose own suggestions are refused while `failing()` says so (each refused call is sent its whole allowance of
+   * attempts), with the estimate's own read of what it holds room for, and the sweep of a runner at a later time on this dig alone.
+   */
+  async function digWithFailedSuggestions(failing: () => boolean) {
+    const { root, position } = await firstDebate();
+    const { digs: [one] } = await chain(root, position, 1);
+    const settled = await settledDig(one!, nodesOf(one!).no, 2);
+    const team = vendors({ failSuggestWhen: failing });
+    const composition = composed(team.members);
+    await runDigPathRewrite(composition.settings, snapshotOf(settled.dig, settled.workItemId, team.members));
+    const ownSites = async () => (await allCallSitesOf(settled.dig)).filter((key) => ["PATH_REWRITE:SUGGEST:1", "PATH_REWRITE:SUGGEST:2"].includes(key));
+    const isSettled = async () => (await database.pool.query<{ settled: boolean }>("SELECT identity.dig_is_settled($1) AS settled", [settled.dig])).rows[0]!.settled;
+    const held = async () => (await database.pool.query<{ held: number }>(`SELECT count(*)::int AS held FROM (${PREVIEW_UNFINISHED_RUNS_SQL}) AS unfinished`,
+      [true, PREVIEW_STORY_HOLD_WINDOW_SECONDS])).rows[0]!.held;
+    /** `minutes` from now, the asks sent under `contractHash` (another release's, after an upload; the same one, absent). */
+    const sweepAt = (minutes: number, contractHash?: string) => {
+      const at = () => new Date(Date.now() + minutes * 60_000);
+      const store = postgresPathSuggestionsStore(runner);
+      const settings = { ...composition.settings, now: at,
+        ...(contractHash === undefined ? {} : { suggest: (job: DigSuggestionsJob) => writeOwnPathSuggestions(job, store, async () => "[]", contractHash) }) };
+      return { ...composition.treeSweep, now: at, list: async () => [settled.dig],
+        owed: (digRunId: string, askAgain: boolean) => owedDigSuggestions(settings, composition.sweep.roles, store, digRunId, askAgain) };
+    };
+    return { dig: settled.dig, ownSites, isSettled, held, sweepAt };
+  }
+  /** Each refused ask is sent its whole allowance at each of the dig's two own paths. */
+  const SENDS_PER_ASK = 2 * PATH_REWRITE_POLICY.writerBound.maxAttempts;
+  /** The estimate's hold window, module-private in apps/api preview-budget-estimate.ts (a source constant), read from its source. */
+  const PREVIEW_STORY_HOLD_WINDOW_SECONDS = Number(/const PREVIEW_STORY_HOLD_WINDOW_SECONDS = (\d+);/u.exec(
+    readFileSync(join(process.cwd(), "apps/api/src/preview-budget-estimate.ts"), "utf8"))![1]);
+
+  it("a dig whose own suggestions failed stays held by the estimate before Start between the AI's asks; three asks in all, however many uploads give its call site a fresh allowance; then it is marked and no longer held", async () => {
+    const dig = await digWithFailedSuggestions(() => true);
+    // The first asks failed: the dig is not marked settled, so the estimate holds its room.
+    expect(await dig.ownSites()).toHaveLength(SENDS_PER_ASK);
+    expect(await dig.isSettled()).toBe(false);
+    const heldBetween = await dig.held();
+    // Twenty-one minutes on, after an upload (another contract hash, so a fresh allowance at the site): the second asks, counted
+    // first, fail too. Still not marked, still held.
+    await sweepTreeUpdates(dig.sweepAt(21, "b".repeat(64)));
+    expect(await dig.ownSites()).toHaveLength(2 * SENDS_PER_ASK);
+    expect(await dig.isSettled()).toBe(false);
+    expect(await dig.held()).toBe(heldBetween);
+    // Thirty-one minutes on, after another upload: the third and last asks fail. Nothing more will be asked, so the dig is marked
+    // and the estimate stops holding it.
+    await sweepTreeUpdates(dig.sweepAt(31, "c".repeat(64)));
+    expect(await dig.ownSites()).toHaveLength(3 * SENDS_PER_ASK);
+    expect(await dig.isSettled()).toBe(true);
+    expect(await dig.held()).toBe(heldBetween - 1);
+    // A fourth release would have a fresh allowance again: the store's count is the bound, so nothing is asked.
+    await sweepTreeUpdates(dig.sweepAt(45, "d".repeat(64)));
+    expect(await dig.ownSites()).toHaveLength(3 * SENDS_PER_ASK);
+  }, 180_000);
+
+  it("within one release, an ask again finds its call site's allowance used up: the set stays failed for good, and the dig is marked and no longer held", async () => {
+    const dig = await digWithFailedSuggestions(() => true);
+    expect(await dig.isSettled()).toBe(false);
+    const heldBetween = await dig.held();
+    await sweepTreeUpdates(dig.sweepAt(21));
+    expect(await dig.ownSites()).toHaveLength(SENDS_PER_ASK);
+    expect(await dig.isSettled()).toBe(true);
+    expect(await dig.held()).toBe(heldBetween - 1);
+    for (const ref of [nodesOf(dig.dig).no, nodesOf(dig.dig).yes]) {
+      expect((await setsOn(dig.dig, ref)).at(-1)!.set_id).toBe(ownPathSuggestionsAnswerSetIdOf(dig.dig, ref, 2));
+    }
   }, 180_000);
 
   it("rewrites of one path stay in order: a dig behind an unfinished climb waits, then writes on the climb's text", async () => {

@@ -805,6 +805,7 @@
   "v4.suggest.tooLong": "Skráťte text, prosím, na menej ako {count} znakov.",
   "v4.suggest.pick": "Vybrať na prehĺbenie: {text}",
   "v4.suggest.none": "Pre túto cestu nie sú žiadne návrhy. Môžete pridať svoj názor.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Ešte {count} v paneli",
   "v4.suggest.editLabel": "Vaše znenie",
   "v4.suggest.editDone": "Hotovo",

@@ -79,6 +79,11 @@ export function pathSuggestionsOf(answer: Answer, positionRef: string): readonly
   return Object.freeze(kept);
 }
 
+/** Whether the AI could not make suggestions for this path this time (`suggestions_failed`), so the page never says "none offered". */
+export function pathSuggestionsFailed(answer: Answer, positionRef: string): boolean {
+  return (answer.web?.paths ?? []).find((candidate) => candidate.position_ref === positionRef)?.suggestions_failed === true;
+}
+
 /** One line of text: runs of spaces and line breaks become one space. */
 function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();

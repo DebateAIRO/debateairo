@@ -726,7 +726,8 @@ export function V4DigCompose(props: Readonly<{ path: V4Path; choice: V4DigChoice
       {full && choice.planTier !== "free" ? <p className="sm mut m4PanelHint">{t(catalog, "v4.suggest.full")}</p> : null}
       {pathsFull ? <p className="sm mut m4PanelHint">{refusalLine("PATHS_FULL", choice.planTier, catalog)}</p> : null}
       {suggestions.length === 0
-        ? <p className="sm t2">{t(catalog, "v4.suggest.none")}</p>
+        // A failure to make suggestions is said as one, never as "none offered"; the person can still add their own view.
+        ? <p className="sm t2">{t(catalog, path.suggestionsFailed === true ? "v4.suggest.failed" : "v4.suggest.none")}</p>
         : suggestionsByKind(suggestions).map((group) => (
           <div key={group.group} className="stack g8 m4SugGroup">
             <h4 className="sm b m4PanelSmallHead">{t(catalog, group.key)}</h4>
