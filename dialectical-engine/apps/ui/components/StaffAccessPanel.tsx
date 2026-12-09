@@ -27,11 +27,16 @@ function failureKey(failure: unknown): string {
         return "staff.signIn";
     return "staff.failed";
 }
-/** The audit row of an hour of unlocked team tools asked by a key touch (migration 0245): 0085's change event with its own reference. */
+/**
+ * The audit row of an ask for the team tools' hour made by a key touch (migration 0245): 0085's change event, with the site's own
+ * reference, reason SECURITY_RESPONSE, and the member who touched the key as both actor and subject. The site refuses that
+ * reference in any reason a person types, and the label asks for all of it, so no typed ticket reads as such a row.
+ */
 const TOOLS_UNLOCK_REFERENCE = "team-tools-unlock";
 function auditEventLabel(catalog: MessageCatalog, event: StaffAuditPage["events"][number]): string {
-    if (event.event === "GRANTS_CHANGED" && "reason" in event && event.reason?.ticket_ref === TOOLS_UNLOCK_REFERENCE)
-        return t(catalog, "staff.event.TEAM_TOOLS_UNLOCKED");
+    if (event.event === "GRANTS_CHANGED" && "reason" in event && event.reason?.ticket_ref === TOOLS_UNLOCK_REFERENCE
+        && event.reason.code === "SECURITY_RESPONSE" && event.actor_staff_id !== null && event.actor_staff_id === event.subject_staff_id)
+        return t(catalog, "staff.event.TEAM_TOOLS_UNLOCK_ASKED");
     return t(catalog, `staff.event.${event.event}`);
 }
 function capabilityLabel(catalog: MessageCatalog, capability: string) {

@@ -219,27 +219,70 @@ describe("the line never keeps a team session alive, and never shows what it can
   });
 });
 
+describe("after an hour asked by a key touch, the tools may lock a little later than its end", () => {
+  const hourThatEnds = () => ({ state: "UNLOCKED" as const, until: new Date(Date.now() + 1_000).toISOString(), used_today: 1, day_limit: 10 });
+  const stillOpen: ToolsUnlockState = { state: "UNLOCKED", until: null, used_today: 1, day_limit: 10 };
+
+  it("still unlocked at the end: read again every half minute; locked at the second read again, the lock and one more touch", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const here = lock([hourThatEnds(), stillOpen, stillOpen, LOCKED]);
+    await mount(here.client);
+    await touch();
+    await act(async () => { await vi.advanceTimersByTimeAsync(7_000); });
+    await settle();
+    expect(here.calls).toEqual(["read", "read"]);
+    expect(content()).toContain(E["staff.toolsUnlock.unlocked"]);
+    for (let n = 0; n < 2; n++) { await act(async () => { await vi.advanceTimersByTimeAsync(30_000); }); await settle(); }
+    expect(here.calls).toEqual(["read", "read", "read", "read"]);
+    expect(host.querySelector("[data-tools-unlock]")?.getAttribute("data-tools-unlock")).toBe("LOCKED");
+    expect(content()).toContain(E["staff.toolsUnlock.ended"]);
+    expect(button(E["staff.toolsUnlock.again"]!)).toBeDefined();
+    await act(async () => { await vi.advanceTimersByTimeAsync(30 * 60_000); });
+    expect(here.calls).toHaveLength(4);
+  });
+
+  it("still unlocked after the last read again (an hour started by hand): plain 'unlocked', and nothing more is read", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const here = lock([hourThatEnds(), stillOpen]);
+    await mount(here.client);
+    await touch();
+    await act(async () => { await vi.advanceTimersByTimeAsync(7_000); });
+    for (let n = 0; n < 10; n++) { await act(async () => { await vi.advanceTimersByTimeAsync(30_000); }); await settle(); }
+    // The read after the touch, the read at the hour's end, and six more half a minute apart: three minutes at most.
+    expect(here.calls).toHaveLength(1 + 1 + 6);
+    expect(host.querySelector("[data-tools-unlock]")?.getAttribute("data-tools-unlock")).toBe("UNLOCKED");
+    expect(content()).toContain(E["staff.toolsUnlock.unlocked"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60 * 60_000); });
+    expect(here.calls).toHaveLength(8);
+  });
+});
+
 describe("the texts and the audit list", () => {
   it("English and Romanian hold the same keys; the Romanian buttons speak formally", () => {
-    const keys = Object.keys(E).filter((key) => key.startsWith("staff.toolsUnlock.") || key === "staff.event.TEAM_TOOLS_UNLOCKED").sort();
+    const keys = Object.keys(E).filter((key) => key.startsWith("staff.toolsUnlock.") || key === "staff.event.TEAM_TOOLS_UNLOCK_ASKED").sort();
     expect(keys).toHaveLength(11);
     const ro = staffRomanian as Record<string, string>;
-    expect(Object.keys(ro).filter((key) => key.startsWith("staff.toolsUnlock.") || key === "staff.event.TEAM_TOOLS_UNLOCKED").sort()).toEqual(keys);
+    expect(Object.keys(ro).filter((key) => key.startsWith("staff.toolsUnlock.") || key === "staff.event.TEAM_TOOLS_UNLOCK_ASKED").sort()).toEqual(keys);
     for (const key of ["staff.toolsUnlock.again", "staff.toolsUnlock.stale", "staff.toolsUnlock.notFinished", "staff.toolsUnlock.refused"])
       expect(ro[key], key).toMatch(/Atingeți|Încercați/u);
     for (const key of keys) expect(ro[key], key).not.toMatch(/(?<![\p{L}-])(?:atinge|încearcă|ta|tău|te)(?![\p{L}])/iu);
   });
 
-  it("the hour's audit row reads as the unlock, not as a change of permissions", async () => {
+  it("the ask's audit row reads as the ask, not as a change of permissions; a row like it in any other way does not", async () => {
+    const otherId = "44444444-4444-4444-8444-444444444444";
+    const row = (id: string, actor: string, subject: string | null, reason: Record<string, unknown>) => ({ event_id: id, actor_staff_id: actor,
+      subject_staff_id: subject, event: "GRANTS_CHANGED", recorded_at: "2026-12-09T10:00:00.000Z", reason, delivery_state: "DELIVERED" });
     audit = [
-      { event_id: "22222222-2222-4222-8222-222222222222", actor_staff_id: selfId, subject_staff_id: selfId, event: "GRANTS_CHANGED",
-        recorded_at: "2026-12-09T10:00:00.000Z", reason: { code: "SECURITY_RESPONSE", ticket_ref: "team-tools-unlock" }, delivery_state: "DELIVERED" },
-      { event_id: "33333333-3333-4333-8333-333333333333", actor_staff_id: selfId, subject_staff_id: selfId, event: "GRANTS_CHANGED",
-        recorded_at: "2026-12-09T10:01:00.000Z", reason: { code: "GRANT_CHANGE" }, delivery_state: "DELIVERED" }
+      row("22222222-2222-4222-8222-222222222222", selfId, selfId, { code: "SECURITY_RESPONSE", ticket_ref: "team-tools-unlock" }),
+      row("33333333-3333-4333-8333-333333333333", selfId, selfId, { code: "GRANT_CHANGE" }),
+      // The same reference on a change of another member's permissions, or under another reason: a change of permissions.
+      row("55555555-5555-4555-8555-555555555555", selfId, otherId, { code: "SECURITY_RESPONSE", ticket_ref: "team-tools-unlock" }),
+      row("66666666-6666-4666-8666-666666666666", selfId, selfId, { code: "GRANT_CHANGE", ticket_ref: "team-tools-unlock" })
     ];
     await mount();
     await touch();
-    const rows = [...host.querySelectorAll("[data-staff-audit-event]")].map((row) => row.querySelector("td")?.textContent);
-    expect(rows).toEqual([E["staff.event.TEAM_TOOLS_UNLOCKED"], E["staff.event.GRANTS_CHANGED"]]);
+    const rows = [...host.querySelectorAll("[data-staff-audit-event]")].map((tr) => tr.querySelector("td")?.textContent);
+    expect(rows).toEqual([E["staff.event.TEAM_TOOLS_UNLOCK_ASKED"], E["staff.event.GRANTS_CHANGED"], E["staff.event.GRANTS_CHANGED"], E["staff.event.GRANTS_CHANGED"]]);
+    expect(E["staff.event.TEAM_TOOLS_UNLOCK_ASKED"]).toBe("A key touch asked to unlock the team tools");
   });
 });

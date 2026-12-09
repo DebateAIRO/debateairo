@@ -51,7 +51,7 @@
   "staff.toolsUnlock.stale": "Atingeți din nou cheia pentru a debloca instrumentele echipei.",
   "staff.toolsUnlock.dayLimit": "Astăzi s-a atins numărul maxim de deblocări de acest fel pentru o zi ({count}). Instrumentele pot fi deblocate în continuare manual, pe server.",
   "staff.toolsUnlock.refused": "Instrumentele echipei nu au putut fi deblocate acum. Încercați din nou peste un minut.",
-  "staff.event.TEAM_TOOLS_UNLOCKED": "Instrumentele echipei au fost deblocate prin atingerea cheii",
+  "staff.event.TEAM_TOOLS_UNLOCK_ASKED": "O atingere a cheii a cerut deblocarea instrumentelor echipei",
   "staff.signIn": "Autentifică-te pentru a verifica pregătirea contului.",
   "staff.webauthn": "Verificarea cheii de securitate este indisponibilă sau anulată. Încearcă din nou cu cheia ta verificată.",
   "staff.stale": "Revizia s-a modificat. Datele curente au fost actualizate; verifică și confirmă o operațiune nouă.",

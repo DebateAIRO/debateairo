@@ -51,7 +51,7 @@
   "staff.toolsUnlock.stale": "Touch your key again to unlock the team tools.",
   "staff.toolsUnlock.dayLimit": "Today the team tools were already unlocked this way {count} times, the most for one day. They can still be unlocked by hand on the server.",
   "staff.toolsUnlock.refused": "The team tools could not be unlocked just now. Try again in a minute.",
-  "staff.event.TEAM_TOOLS_UNLOCKED": "Team tools unlocked with a key touch",
+  "staff.event.TEAM_TOOLS_UNLOCK_ASKED": "A key touch asked to unlock the team tools",
   "staff.signIn": "Sign in to check account readiness.",
   "staff.webauthn": "Security key verification unavailable or cancelled. Try again with your verified key.",
   "staff.stale": "Revision changed. Current data has been refreshed; review and confirm a new operation.",

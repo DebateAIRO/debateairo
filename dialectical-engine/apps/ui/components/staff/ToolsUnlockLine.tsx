@@ -12,15 +12,19 @@ const K = "staff.toolsUnlock";
 /**
  * The only reads the line makes by itself, besides the read and the ask right after a key touch. Every staff read slides the team
  * session's 15-minute idle limit, so the line never reads on a schedule that could keep a forgotten page signed in: while the hour
- * is being started it reads every few seconds, for at most five minutes in all; at the end of an hour asked this way it reads once.
- * An hour started by hand (no end known) is not read again until the next key touch.
+ * is being started it reads every few seconds, for at most five minutes in all; at the end of an hour asked this way it reads once,
+ * and, while the tools still answer unlocked with no end (the hour began a little after its ask, so it ends a little later), again
+ * every half minute, at most six times. Then, and for an hour started by hand, it reads nothing until the next key touch.
  */
 const UNLOCKING_POLL_MS = 5_000;
 const UNLOCKING_LIMIT_MS = 5 * 60_000;
 /** A moment past the hour's end, when the lock is read again. */
 const AFTER_END_MS = 5_000;
+const AFTER_END_REREAD_MS = 30_000;
+const AFTER_END_REREADS = 6;
 
-type View = Readonly<{ state: ToolsUnlockState; note: string | null }>;
+/** `afterEnd`: how many reads followed an hour's end that still answered unlocked with no end; absent outside that. */
+type View = Readonly<{ state: ToolsUnlockState; note: string | null; afterEnd?: number }>;
 
 /** The words of a refused ask, by the server's code; a 404 means this server cannot start the hour itself: nothing is shown. */
 function refusalNote(failure: unknown): string | null | "OFF" {
@@ -98,6 +102,8 @@ export function ToolsUnlockLine({ client, catalog = staffEnglish, locale = "en",
       delay = Math.min(UNLOCKING_POLL_MS, unlockingSince.current! + UNLOCKING_LIMIT_MS - Date.now());
     } else if (state.state === "UNLOCKED" && state.until !== null) {
       delay = Math.max(1_000, Date.parse(state.until) - Date.now() + AFTER_END_MS);
+    } else if (state.state === "UNLOCKED" && view.afterEnd !== undefined && view.afterEnd < AFTER_END_REREADS) {
+      delay = AFTER_END_REREAD_MS;
     }
     if (delay === null) return;
     const mine = reads.current;
@@ -106,7 +112,9 @@ export function ToolsUnlockLine({ client, catalog = staffEnglish, locale = "en",
         if (mine !== reads.current) return;
         // Locked again: after an hour that ran, it ended; after one that was being started, it did not finish.
         const note = next.state !== "LOCKED" ? null : state.state === "UNLOCKED" ? `${K}.ended` : `${K}.notFinished`;
-        setView({ state: next, note });
+        // After an hour's end, still unlocked with no end known: counted, so the reads after the end stop at their limit.
+        const afterEnd = state.state === "UNLOCKED" && next.state === "UNLOCKED" && next.until === null ? (view.afterEnd ?? -1) + 1 : undefined;
+        setView(afterEnd === undefined ? { state: next, note } : { state: next, note, afterEnd });
       }, () => {
         if (mine !== reads.current) return;
         // The read failed (the team session may have ended): the line never keeps saying what it can no longer know. At the end
