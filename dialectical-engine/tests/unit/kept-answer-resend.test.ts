@@ -19,7 +19,7 @@ import {
   type ProviderCallRequest
 } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
-import { createReplayBook, lostSendOf, replayingGateway, type LostSend } from "../../apps/runner/src/run-replay.js";
+import { createReplayBook, lostSendOf, readLostSendRows, replayingGateway, type LostSend } from "../../apps/runner/src/run-replay.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
 /** The preview's settings, GLM's gate taking the prompt-cache members: the body carries the cache key as on the site. */
@@ -160,6 +160,21 @@ describe("a lost send is sent again with the same bytes, once, and its answer is
     expect(book.takeLostSend!("f".repeat(64))).toBeNull();
     book.close();
     expect(book.lostSends).toBe(0);
+  });
+
+  it("the lost sends found at claim are in the book, each once, and a failed or slow read at claim is none", async () => {
+    const found: LostSend = { attemptId: "a", fingerprint: "f".repeat(64), messages: [{ role: "user", content: "lost" }] };
+    const book = createReplayBook({ calls: [], earlierNodes: [], lostSends: [found], readLostSend: async () => found });
+    await book.noteFailedSend!("a");
+    expect(book.lostSends).toBe(1);
+    expect(book.takeLostSend!("f".repeat(64))).toBe(found);
+    expect(book.lostSends).toBe(0);
+    const failing = { query: async () => { throw new Error("synthetic: the database is away"); } };
+    expect(await readLostSendRows(failing as never, "11111111-1111-4111-8111-111111111111")).toEqual([]);
+    const stuck = { query: () => new Promise<never>(() => undefined) };
+    const started = Date.now();
+    expect(await readLostSendRows(stuck as never, "11111111-1111-4111-8111-111111111111", { waitMs: 20 })).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 
   it("only a recorded prompt of the recorded shape is a lost send", () => {
