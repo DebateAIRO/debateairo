@@ -14,16 +14,18 @@
 --     session lasts up to 8 hours, longer than the hour, so "after the hour, one more touch" holds: the page asks for the
 --     key again before it asks for another hour;
 --   - it does NOT need the alert proof: that proof is exactly what the hour brings.
--- At most one note waits at a time (a note is fresh for 2 minutes), none is written while an hour that root took a note for is
--- starting (5 minutes), and at most ten notes a UTC day are taken; starting the hour by hand on the server is not counted
--- and not limited.
+-- At most one note waits at a time (a note is fresh for 2 minutes), at most ten notes a UTC day are taken, and none is written
+-- while an hour that root took a note for is starting (5 minutes); starting the hour by hand on the server is not counted and
+-- not limited.
 --
 -- The alert. The staff audit row and its alert cannot be written while the tools are locked: 0088's guards on staff.audit_event
 -- and staff.alert_outbox refuse every event but DISABLE without the alert proof, and changing those guards is no expand step.
--- So the note is the record until the hour starts; then the API, outside any request, writes one audit row for the note
--- (0085's change event GRANT, as 0196's "Try again", 0209's re-open and 0242's press, by the member who touched the key, reason
--- SECURITY_RESPONSE, reference "team-tools-unlock") with its independent alert, which the dispatcher sends at once: one
--- email for each hour started this way.
+-- So the note is the record until the tools are unlocked; then the API, outside any request, writes one audit row for each note
+-- root took (0085's change event GRANT, as 0196's "Try again", 0209's re-open and 0242's press, by the member who touched the
+-- key, reason SECURITY_RESPONSE, reference "team-tools-unlock") with its independent alert, which the dispatcher sends at once.
+-- The row says what always happened: a member's key touch asked for the team tools to be unlocked, and root took the ask. It is
+-- written at the next unlock within a day of the take: normally the hour that note started, or, if that hour did not start (or
+-- the site's program was down for all of it), the next hour, by hand or asked again.
 --
 --   staff.tools_unlock_request    one row per note: who (the staff member and the staff session that touched the key), the
 --                                 audit row's operation, when it was asked, when root took it, when its audit row and alert
@@ -36,12 +38,13 @@
 --   staff.read_tools_unlock(context, token)      what the page shows: a note waits, an hour is starting, until when the hour
 --                                                root took the newest note for lasts, how many were taken today, the limit.
 -- Root (the postgres administrator on the server's own socket; no login is granted it):
---   staff.take_tools_unlock_request()            the newest fresh note of a member still active, with a current staff session,
---                                                taken once: TAKEN, or NO_REQUEST, STARTING or DAY_LIMIT.
+--   staff.take_tools_unlock_request()            the newest fresh note whose member and staff session still pass the check of
+--                                                every staff door (0092's staff.context_internal), taken once: TAKEN, or
+--                                                DAY_LIMIT, STARTING or NO_REQUEST.
 -- The API's system login outside any request (the cross-account marker, debateai_rls_all_accounts, as 0088's alert claim since 0171):
 --   staff.read_tools_unlock_unalerted(limit)     the notes taken in the last 24 hours whose audit row is not written yet.
 --   staff.record_tools_unlock_alert(note, alert) the note's audit row and alert, once; refused while the tools are locked
---                                                (0088's guards), so it is written when the hour has started.
+--                                                (0088's guards), so it is written at the next unlock.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
@@ -57,7 +60,7 @@
 -- 1. The notes ------------------------------------------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS staff.tools_unlock_request (
  request_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
- -- The operation of the audit row written for the note once the hour has started (staff.audit_event.operation_id).
+ -- The operation of the audit row written for the note at the next unlock (staff.audit_event.operation_id).
  operation_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
  staff_id uuid NOT NULL REFERENCES staff.subject,
  -- The staff session the key touch opened. No foreign key: a session row goes with its account, a note stays.
@@ -140,11 +143,11 @@ BEGIN
  IF (v_standing->>'pending')::boolean THEN
   RETURN jsonb_build_object('outcome','PENDING');
  END IF;
- IF v_standing->>'startedAt' IS NOT NULL THEN
-  RETURN jsonb_build_object('outcome','STARTING');
- END IF;
  IF (v_standing->>'usedToday')::integer>=(v_standing->>'dayLimit')::integer THEN
   RAISE EXCEPTION USING ERRCODE='P0001',MESSAGE='TOOLS_UNLOCK_DAY_LIMIT';
+ END IF;
+ IF v_standing->>'startedAt' IS NOT NULL THEN
+  RETURN jsonb_build_object('outcome','STARTING');
  END IF;
  INSERT INTO staff.tools_unlock_request(staff_id,privilege_session_id,requested_at) VALUES(v_staff,v_privilege,v_now);
  RETURN jsonb_build_object('outcome','REQUESTED');
@@ -160,10 +163,13 @@ BEGIN
 END $$;
 
 -- 4. Root's take ---------------------------------------------------------------------------------------------------------------
--- Called by root's request service as the postgres administrator; no login is granted it. It takes the newest note asked at
--- most 2 minutes ago by a member who is still active, with the staff session of the note still current and unchanged (a
--- disable, a sign-out, a grant change or a held account voids it), unless an hour root took a note for is starting or ten were
--- taken this UTC day. A taken note is never taken again. Root starts the hour only on TAKEN.
+-- Called by root's request service as the postgres administrator; no login is granted it. Unless ten were taken this UTC day or
+-- an hour root took a note for is starting, it takes the newest note asked at most 2 minutes ago whose member and staff session
+-- still pass 0092's staff.context_internal, the check every staff door makes: the member active, the staff session the key
+-- opened not ended and unchanged (epochs, grant revision, idle and absolute limits), and 0085's staff.live_account: the
+-- account active and not held, its email verified, its authenticator active, no erasure asked, and its sign-in session neither
+-- signed out nor expired. So a disable, a sign-out (one or everywhere), a lost second step, an unverified email or a requested
+-- erasure within those two minutes voids the note. A taken note is never taken again. Root starts the hour only on TAKEN.
 CREATE OR REPLACE FUNCTION staff.take_tools_unlock_request() RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -172,22 +178,20 @@ BEGIN
  PERFORM pg_advisory_xact_lock(hashtextextended('staff:tools-unlock',0));
  v_now:=clock_timestamp();
  v_standing:=staff.tools_unlock_standing_internal(v_now);
+ IF (v_standing->>'usedToday')::integer>=(v_standing->>'dayLimit')::integer THEN
+  RETURN jsonb_build_object('outcome','DAY_LIMIT');
+ END IF;
  IF v_standing->>'startedAt' IS NOT NULL THEN
   RETURN jsonb_build_object('outcome','STARTING');
  END IF;
  SELECT r.* INTO v_note FROM staff.tools_unlock_request AS r
   JOIN staff.subject AS s ON s.staff_id=r.staff_id
   JOIN staff.privilege_session AS p ON p.privilege_session_id=r.privilege_session_id AND p.staff_id=r.staff_id AND p.user_id=s.user_id
-  WHERE r.taken_at IS NULL AND r.requested_at>v_now-interval '2 minutes' AND r.requested_at<=v_now
-   AND s.state='ACTIVE' AND s.user_id IS NOT NULL AND NOT identity.read_account_security_hold(s.user_id)
-   AND p.revoked_at IS NULL AND p.idle_expires_at>v_now AND p.absolute_expires_at>v_now
-   AND p.security_epoch=s.security_epoch AND p.grant_revision=s.grant_revision AND p.account_security_epoch=staff.account_epoch(s.user_id)
+  WHERE r.taken_at IS NULL AND r.requested_at>v_now-interval '2 minutes' AND r.requested_at<=v_now AND s.user_id IS NOT NULL
+   AND staff.context_internal(s.user_id,p.ordinary_session_id,p.privilege_session_id) IS NOT NULL
   ORDER BY r.requested_at DESC,r.request_id LIMIT 1 FOR UPDATE OF r;
  IF NOT FOUND THEN
   RETURN jsonb_build_object('outcome','NO_REQUEST');
- END IF;
- IF (v_standing->>'usedToday')::integer>=(v_standing->>'dayLimit')::integer THEN
-  RETURN jsonb_build_object('outcome','DAY_LIMIT');
  END IF;
  UPDATE staff.tools_unlock_request SET taken_at=v_now WHERE request_id=v_note.request_id AND taken_at IS NULL;
  IF NOT FOUND THEN RAISE EXCEPTION 'TOOLS_UNLOCK_TAKE_LOST'; END IF;
@@ -195,7 +199,7 @@ BEGIN
   'usedToday',(v_standing->>'usedToday')::integer+1,'dayLimit',(v_standing->>'dayLimit')::integer);
 END $$;
 
--- 5. The audit row and the alert, once the hour has started ---------------------------------------------------------------------
+-- 5. The audit row and the alert, at the next unlock ------------------------------------------------------------------------------
 -- The API's system login outside any request (the cross-account marker). The newest first, so one that cannot be written never
 -- holds the others back; a note taken more than a day ago is no longer offered.
 CREATE OR REPLACE FUNCTION staff.read_tools_unlock_unalerted(p_limit integer) RETURNS jsonb

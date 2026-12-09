@@ -3663,8 +3663,8 @@ step then before it.
 
 The one hundred and thirty-third chain step, after what a debate was expected to take (0243); the chain has no 0244.
 Every change on the Team page sends an independent security alert, and the site refuses a change unless the alert path was
-proven a moment ago; only root's unlock service on the server renews that proof, for one hour (`debateai-preview-team-unlock`). Root used to start it by hand. Now the key touch that opens
-the Team page asks for the hour by itself: the API writes a note, pokes root's request service through a socket, and that service
+proven a moment ago; only root's unlock service on the server renews that proof, for one hour (`debateai-preview-team-unlock`).
+Root used to start it by hand. Now the key touch that opens the Team page asks for the hour by itself: the API writes a note, pokes root's request service through a socket, and that service
 asks this database for a fresh note, takes it once and starts the hour. The socket carries no authority; the note is the authority,
 and only a member's fresh key touch writes one (deploy/preview-lifecycle/v1/README.md "The key touch starts the hour (KEYTOUCH)").
 
@@ -3679,18 +3679,22 @@ and only a member's fresh key touch writes one (deploy/preview-lifecycle/v1/READ
     the unlock service's `WINDOW_MS`), how many were taken this UTC day, and the day's limit of 10.
   - The member's two doors, on `debateai_billing_runtime` inside the member's own request: `staff.request_tools_unlock(jsonb,text)`
     (0087's `staff.read_current_context`: an active member with a current staff session, the Owner or not; the staff session opened
-    by a key touch at most 5 minutes ago, else `TOOLS_UNLOCK_TOUCH_STALE`; then `PENDING` while a note waits, `STARTING` while an
-    hour starts, `TOOLS_UNLOCK_DAY_LIMIT` at 10 taken this UTC day, else a note, `REQUESTED`) and `staff.read_tools_unlock(jsonb,text)`.
+    by a key touch at most 5 minutes ago, else `TOOLS_UNLOCK_TOUCH_STALE`; then `PENDING` while a note waits,
+    `TOOLS_UNLOCK_DAY_LIMIT` at 10 taken this UTC day, `STARTING` while an hour starts, else a note, `REQUESTED`) and `staff.read_tools_unlock(jsonb,text)`.
     It does not ask for the alert proof: the hour is what brings it.
   - Root's take, granted to no login (root runs it as the postgres administrator on the server's own socket):
-    `staff.take_tools_unlock_request()`, the newest note asked at most 2 minutes ago by a member still `ACTIVE`, not held, whose staff
-    session is still current and unchanged (`TAKEN`), or `NO_REQUEST`, `STARTING` or `DAY_LIMIT`. A note is taken once.
+    `staff.take_tools_unlock_request()`: `DAY_LIMIT` at 10 taken this UTC day, `STARTING` while an hour starts, else the newest note
+    asked at most 2 minutes ago whose member and staff session still pass 0092's `staff.context_internal`, the check every staff door
+    makes (the member active; the staff session not ended and unchanged; 0085's `staff.live_account`: the account active and not
+    held, its email verified, its authenticator active, no erasure asked, its sign-in session neither signed out nor expired), taken
+    once (`TAKEN`), or `NO_REQUEST`.
   - The audit row, on `debateai_rls_all_accounts` (the API's system login outside any request, as 0088's alert claim since 0171):
     `staff.read_tools_unlock_unalerted(integer)` (taken in the last 24 hours, not alerted, newest first) and
     `staff.record_tools_unlock_alert(uuid,jsonb)`: 0085's change event (GRANT) by the member who touched the key, reason
-    `SECURITY_RESPONSE`, reference `team-tools-unlock`, with its independent alert, once per note. 0088's guards refuse it while the
-    tools are locked, so the API writes it once the hour has started; the dispatcher sends the alert at once: one email per hour
-    started this way.
+    `SECURITY_RESPONSE`, reference `team-tools-unlock`, with its independent alert, once per note root took. The row says what always
+    happened: a key touch asked for the team tools to be unlocked, and root took the ask. 0088's guards refuse it while the tools are
+    locked, so the API writes it at the next unlock within a day of the take: normally the hour that note started; if that hour did
+    not start, or the site's program was down for all of it, a later one. The dispatcher then sends the alert at once.
 - Why the audit row is not written with the note: 0088's guards on `staff.audit_event` and `staff.alert_outbox` refuse every event but
   DISABLE without the alert proof, and redefining them is no expand step.
 - Its behaviour on real rows: `tests/integration/team-tools-unlock-0245.test.ts`.

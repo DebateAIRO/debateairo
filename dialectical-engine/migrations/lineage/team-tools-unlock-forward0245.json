@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0245_team_tools_unlock.sql",
-    "sha256": "6628ebcf5abf0e309e3143a67cba82e823879ab17b8b0ae5dddd736aecc4345d"
+    "sha256": "33245dccfa53cd29bf23eb99211c3f2a49bb1d2010017ca4978025b81302dea6"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

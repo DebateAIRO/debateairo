@@ -155,12 +155,14 @@ describe("root's take", () => {
     expect(await noteRows(m.staffId)).toMatchObject([{ taken: false }]);
   });
 
-  it("a note whose member was disabled, whose session ended or changed, or whose account is held is never taken", async () => {
+  it("a note is never taken once its member was disabled, its staff session ended or changed, its account held, or its sign-in signed out", async () => {
     const voids: Array<(m: Member) => Promise<unknown>> = [
       (m) => database.pool.query("UPDATE staff.subject SET state='DISABLED' WHERE staff_id=$1", [m.staffId]),
       (m) => database.pool.query("UPDATE staff.privilege_session SET revoked_at=now() WHERE privilege_session_id=$1", [m.privilegeId]),
       (m) => database.pool.query("UPDATE staff.subject SET grant_revision=grant_revision+1 WHERE staff_id=$1", [m.staffId]),
-      (m) => database.pool.query("INSERT INTO identity.account_security_hold(user_id,held) VALUES($1,true) ON CONFLICT(user_id) DO UPDATE SET held=true", [m.userId])
+      (m) => database.pool.query("INSERT INTO identity.account_security_hold(user_id,held) VALUES($1,true) ON CONFLICT(user_id) DO UPDATE SET held=true", [m.userId]),
+      // A sign-out: the ordinary session the key touch was made in ends, and its staff session is left as it was.
+      (m) => database.pool.query("UPDATE identity.session SET revoked_at=now() WHERE session_id=$1", [m.sessionId])
     ];
     for (const voidIt of voids) {
       await clearBoard();
@@ -173,15 +175,14 @@ describe("root's take", () => {
   });
 
   it("ten taken this UTC day: a fresh touch is refused (TOOLS_UNLOCK_DAY_LIMIT) and a note written anyway is not taken (DAY_LIMIT)", async () => {
-    const dayStart = (await database.pool.query<{ start: Date; now: Date }>(
-      "SELECT date_trunc('day',clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS start, clock_timestamp() AS now")).rows[0]!;
-    // Ten hours taken earlier today, none of them starting now. In the first minutes after midnight UTC there is no such earlier
-    // today; the day's count is then measured in the next run.
-    if (dayStart.now.getTime() - dayStart.start.getTime() < 7 * 60_000) return;
+    // Ten hours taken at the very start of the database's own UTC day. The day's limit is asked before whether an hour is starting,
+    // so the answers are the same at any time of the day, the first minutes after midnight included.
+    const dayStart = (await database.pool.query<{ start: Date }>(
+      "SELECT date_trunc('day',clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS start")).rows[0]!.start;
     const m = await member();
     for (let n = 0; n < 10; n++) {
       await byHand(`INSERT INTO staff.tools_unlock_request(staff_id,privilege_session_id,requested_at,taken_at)
-        VALUES($1,$2,$3::timestamptz+interval '1 second',$3::timestamptz+interval '2 seconds')`, [m.staffId, m.privilegeId, dayStart.start]);
+        VALUES($1,$2,$3::timestamptz,$3::timestamptz)`, [m.staffId, m.privilegeId, dayStart]);
     }
     expect((await notes.read(m.context as never, m.token)).usedToday).toBe(10);
     await expect(api.query(REQUEST, [m.context, m.token])).rejects.toMatchObject({ code: "P0001", message: "TOOLS_UNLOCK_DAY_LIMIT" });
