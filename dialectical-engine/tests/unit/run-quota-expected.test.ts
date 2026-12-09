@@ -1,8 +1,9 @@
 /**
  * What a debate was expected to take, on the wire (packages/contract, apps/api/src/index.ts GET /v1/runs/{id} and GET /v1/asks/room):
- * the run read carries what its owner was shown before Start (`quota_expected`, the shares 0243 stored) and, while it runs, what it used
- * so far (`quota_so_far_basis_points`, the finished share's same counted charges, read afresh); a room read's typical share carries the
- * expected figure's low members and its basis. Never an amount. Every question, run and share is made up.
+ * the run read carries what its owner was shown before Start (`quota_expected`, the shares 0243 stored); while it runs, what its own work
+ * used so far (`quota_so_far_basis_points`); once finished, what its own work took (`quota_own_work_basis_points`) beside the whole share
+ * (`quota_share_basis_points`, which may hold a report). A room read's typical share carries the expected figure's low members and its
+ * basis. Never an amount. Every question, run and share is made up.
  */
 import { describe, expect, it } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
@@ -16,12 +17,13 @@ const BASE: RunProjection = Object.freeze({ run_ref: RUN_ID, question_line: "Sho
   terminal_reason: null, hold_until: null });
 const SHOWN: RunQuotaExpected = Object.freeze({ basis: "FIRST", month_permille: 22, month_low_permille: 17, month_high_permille: 40 });
 
-function harness(run: RunProjection, input: Readonly<{ expected?: RunQuotaExpected | null; share?: number | null }>) {
+function harness(run: RunProjection, input: Readonly<{ expected?: RunQuotaExpected | null; share?: number | null; ownWork?: number | null }>) {
   const asked: string[] = [];
   const application = { readRun: async () => run, readRunQuotaUsed: async () => null } as unknown as AskApplication;
   const api = buildApi({
     application, sessions: testSessionApplication([IDENTITY]), allowedOrigin: TEST_APP_ORIGIN,
     ...(input.share === undefined ? {} : { runQuotaShare: async (ownerRef: string) => { asked.push(`share:${ownerRef}`); return input.share; } }),
+    ...(input.ownWork === undefined ? {} : { runQuotaOwnWork: async (ownerRef: string) => { asked.push(`own:${ownerRef}`); return input.ownWork; } }),
     ...(input.expected === undefined ? {} : { runQuotaExpected: async (ownerRef: string) => { asked.push(`expected:${ownerRef}`); return input.expected; } })
   } as never);
   const read = async () => {
@@ -32,14 +34,19 @@ function harness(run: RunProjection, input: Readonly<{ expected?: RunQuotaExpect
   return { api, asked, read };
 }
 
+const OWNER = IDENTITY.authenticated.ownerRef;
+
 describe("the run read's expected figure (contract)", () => {
-  it("rides any run but a failed one; what was used so far rides a run that still runs; both last and optional", () => {
+  it("rides any run but a failed one; what was used so far rides a run that still runs, what its own work took a finished one", () => {
     expect(RunProjectionSchema.safeParse({ ...BASE, quota_expected: SHOWN, quota_so_far_basis_points: 120 }).success).toBe(true);
-    expect(RunProjectionSchema.safeParse({ ...BASE, state: "SETTLED", quota_expected: SHOWN, quota_share_basis_points: 210 }).success).toBe(true);
+    expect(RunProjectionSchema.safeParse({ ...BASE, state: "SETTLED", quota_expected: SHOWN, quota_share_basis_points: 260,
+      quota_own_work_basis_points: 210 }).success).toBe(true);
     expect(RunProjectionSchema.safeParse({ ...BASE, state: "SETTLED", quota_so_far_basis_points: 210 }).success).toBe(false);
+    expect(RunProjectionSchema.safeParse({ ...BASE, quota_own_work_basis_points: 210 }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...BASE, state: "FAILED", terminal_reason: "X", quota_expected: SHOWN }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...BASE, state: "FAILED", terminal_reason: "X", quota_so_far_basis_points: 1 }).success).toBe(false);
-    expect(Object.keys(RunProjectionSchema.shape).slice(-3)).toEqual(["quota_share_basis_points", "quota_expected", "quota_so_far_basis_points"]);
+    expect(Object.keys(RunProjectionSchema.shape).slice(-4))
+      .toEqual(["quota_share_basis_points", "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points"]);
   });
 
   it("is shares and a basis only: low <= typical <= high, tenths of a percent from 0 to 1000, nothing else", () => {
@@ -52,35 +59,37 @@ describe("the run read's expected figure (contract)", () => {
 });
 
 describe("GET /v1/runs/{id}: what was expected and what was used", () => {
-  it("while it runs: what was shown, and what it used so far, for its owner", async () => {
-    const h = harness(BASE, { expected: SHOWN, share: 120 });
+  it("while it runs: what was shown, and what its own work used so far, for its owner", async () => {
+    const h = harness(BASE, { expected: SHOWN, share: 150, ownWork: 120 });
     expect(await h.read()).toEqual({ ...BASE, quota_expected: SHOWN, quota_so_far_basis_points: 120 });
-    expect(h.asked).toEqual([`expected:${IDENTITY.authenticated.ownerRef}`, `share:${IDENTITY.authenticated.ownerRef}`]);
+    expect(h.asked).toEqual([`expected:${OWNER}`, `own:${OWNER}`]);
     await h.api.close();
   });
 
-  it("finished: what it took beside what was shown", async () => {
-    const h = harness({ ...BASE, state: "SETTLED" }, { expected: SHOWN, share: 210 });
-    expect(await h.read()).toEqual({ ...BASE, state: "SETTLED", quota_share_basis_points: 210, quota_expected: SHOWN });
+  it("finished: the whole share, what was shown, and what its own work took beside them", async () => {
+    // A carried-on report is charged on the debate's run: the whole share holds it, the own-work share does not.
+    const h = harness({ ...BASE, state: "SETTLED" }, { expected: SHOWN, share: 260, ownWork: 210 });
+    expect(await h.read()).toEqual({ ...BASE, state: "SETTLED", quota_share_basis_points: 260, quota_expected: SHOWN, quota_own_work_basis_points: 210 });
     await h.api.close();
   });
 
-  it("a debate asked before the figure was stored, or shown nothing: today's read, and no read of what it used so far", async () => {
-    const running = harness(BASE, { expected: null, share: 120 });
+  it("a debate asked before the figure was stored, or shown nothing (another owner, an internal grant): today's read, no more reads", async () => {
+    const running = harness(BASE, { expected: null, share: 120, ownWork: 100 });
     expect(await running.read()).toEqual(BASE);
-    expect(running.asked).toEqual([`expected:${IDENTITY.authenticated.ownerRef}`]);
+    expect(running.asked).toEqual([`expected:${OWNER}`]);
     await running.api.close();
-    const finished = harness({ ...BASE, state: "SETTLED" }, { expected: null, share: 210 });
+    const finished = harness({ ...BASE, state: "SETTLED" }, { expected: null, share: 210, ownWork: 200 });
     expect(await finished.read()).toEqual({ ...BASE, state: "SETTLED", quota_share_basis_points: 210 });
+    expect(finished.asked).toEqual([`expected:${OWNER}`, `share:${OWNER}`]);
     await finished.api.close();
-    const nothingYet = harness(BASE, { expected: SHOWN, share: null });
+    const nothingYet = harness(BASE, { expected: SHOWN, share: null, ownWork: null });
     expect(await nothingYet.read()).toEqual({ ...BASE, quota_expected: SHOWN });
     await nothingYet.api.close();
   });
 
   it("a failed debate keeps its own sentences: no expected figure", async () => {
     const failed: RunProjection = { ...BASE, state: "FAILED", terminal_reason: "RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM" };
-    const h = harness(failed, { expected: SHOWN, share: 120 });
+    const h = harness(failed, { expected: SHOWN, share: 120, ownWork: 100 });
     expect(await h.read()).toEqual(failed);
     expect(h.asked).toEqual([]);
     await h.api.close();
@@ -89,7 +98,7 @@ describe("GET /v1/runs/{id}: what was expected and what was used", () => {
   it("a read that fails says nothing more", async () => {
     const application = { readRun: async () => BASE } as unknown as AskApplication;
     const api = buildApi({ application, sessions: testSessionApplication([IDENTITY]), allowedOrigin: TEST_APP_ORIGIN,
-      runQuotaExpected: async () => { throw new Error("DATABASE_DOWN"); }, runQuotaShare: async () => 120 } as never);
+      runQuotaExpected: async () => { throw new Error("DATABASE_DOWN"); }, runQuotaShare: async () => 120, runQuotaOwnWork: async () => 100 } as never);
     const response = await api.inject({ method: "GET", url: `/v1/runs/${RUN_ID}`, headers: testSessionHeaders(IDENTITY) });
     expect(response.json()).toEqual(BASE);
     await api.close();

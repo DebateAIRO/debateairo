@@ -32,8 +32,8 @@ describe("the run read's quota_used (contract)", () => {
     expect(RunProjectionSchema.safeParse({ ...FAILED, quota_used: "ALL" }).success).toBe(false);
     // Task 57f's `continuable` of a failed run (57e's `reusable`, renamed) comes after it, then Task 57m's `keeps_failing`, then a
     // finished run's share of the month, then (0243) what the debate was expected to take and what a running one used so far.
-    expect(Object.keys(RunProjectionSchema.shape).slice(-6)).toEqual(["quota_used", "continuable", "keeps_failing", "quota_share_basis_points",
-      "quota_expected", "quota_so_far_basis_points"]);
+    expect(Object.keys(RunProjectionSchema.shape).slice(-7)).toEqual(["quota_used", "continuable", "keeps_failing", "quota_share_basis_points",
+      "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points"]);
   });
 });
 

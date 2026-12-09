@@ -1141,9 +1141,13 @@ export const RunProjectionSchema = z.object({
   // stored figure, RunQuotaExpectedSchema). Absent for a debate asked before the figure was stored, on an internal grant's run (shown
   // nothing), on a FAILED one (its own sentences stay), and to anyone else.
   quota_expected: RunQuotaExpectedSchema.optional(),
-  // While it runs, read by its owner, last: what it has used of their month so far, in basis points, the same counted charges a finished
-  // one's `quota_share_basis_points` counts, read afresh. Absent once it ended, when nothing was taken yet, and as above.
-  quota_so_far_basis_points: z.number().int().min(0).max(100_000_000).optional()
+  // While it runs, read by its owner, last: what its own work has used of their month so far, in basis points (its debate, its story and
+  // what follows a dig on it, never a report: the scope `quota_expected` predicts), read afresh. Absent once it ended, when nothing was
+  // taken yet, and as above.
+  quota_so_far_basis_points: z.number().int().min(0).max(100_000_000).optional(),
+  // A finished debate or dig with `quota_expected`, read by its owner, last: what its own work took of their month (the same scope as
+  // `quota_so_far_basis_points`), beside `quota_share_basis_points`, which counts everything charged on the run, a report included.
+  quota_own_work_basis_points: z.number().int().min(0).max(100_000_000).optional()
 }).strict().superRefine((run, context) => {
   if (run.found !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", message: "only a debate that stopped lists what was found so far" });
@@ -1153,6 +1157,9 @@ export const RunProjectionSchema = z.object({
   }
   if (run.quota_so_far_basis_points !== undefined && (run.state === "SETTLED" || run.state === "FAILED")) {
     context.addIssue({ code: "custom", path: ["quota_so_far_basis_points"], message: "only a debate that still runs says what it used so far" });
+  }
+  if (run.quota_own_work_basis_points !== undefined && run.state !== "SETTLED") {
+    context.addIssue({ code: "custom", path: ["quota_own_work_basis_points"], message: "only a finished debate says what its own work took" });
   }
   if (run.quota_expected !== undefined && run.state === "FAILED") {
     context.addIssue({ code: "custom", path: ["quota_expected"], message: "a failed debate keeps its own sentences" });

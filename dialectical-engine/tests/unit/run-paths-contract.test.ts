@@ -100,9 +100,9 @@ describe("the run read's progress and paths", () => {
 
   it("comes last, after the paths (Task 57c's quota_used of a failed run after it, then Task 57f's continuable and Task 57m's keeps_failing)", () => {
     // 0243: what the debate was expected to take, and what a running one used so far, after a finished run's share.
-    expect(Object.keys(RunProjectionSchema.shape).slice(-9))
+    expect(Object.keys(RunProjectionSchema.shape).slice(-10))
       .toEqual(["branches", "path_progress", "carry_on_part", "quota_used", "continuable", "keeps_failing", "quota_share_basis_points",
-        "quota_expected", "quota_so_far_basis_points"]);
+        "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points"]);
   });
 });
 

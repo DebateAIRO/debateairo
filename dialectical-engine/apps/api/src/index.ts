@@ -2224,6 +2224,11 @@ export interface ApiOptions {
    * no run read carries it.
    */
   readonly runQuotaExpected?: (ownerRef: string, runId: string) => Promise<RunQuotaExpected | null>;
+  /**
+   * A debate's or dig's own work as a share of its owner's month, in basis points (./billing/usage.ts runOwnWorkShareOf: its debate, its
+   * story and what follows a dig on it, never a report): the scope `runQuotaExpected` predicts, read for the same person as the share.
+   */
+  readonly runQuotaOwnWork?: (ownerRef: string, runId: string) => Promise<number | null>;
   /** R22 W3-8: after Continue, the paused debate's work item is handed to its runner again (./month-pause.ts). */
   readonly continuedRunWake?: ContinuedRunWake;
   /** Decision 12 (./month-pause.ts): where Continue hands a debate of another release; absent: Continue resumes it where it is. */
@@ -6150,13 +6155,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // A finished debate or dig tells its owner what share of their month it took; nothing where the server cannot say.
       const share = ownerRef === undefined || options.runQuotaShare === undefined ? null
         : await options.runQuotaShare(ownerRef, runId).catch(() => null);
+      // Beside what was expected, its own work's share, the scope the expected figure predicts (the whole share may hold a report).
+      const ownWork = expected === null || ownerRef === undefined || options.runQuotaOwnWork === undefined ? null
+        : await options.runQuotaOwnWork(ownerRef, runId).catch(() => null);
       return reply.send(share === null && expected === null ? run
-        : RunProjectionSchema.parse({ ...run, ...(share === null ? {} : { quota_share_basis_points: share }), ...expectedMember }));
+        : RunProjectionSchema.parse({ ...run, ...(share === null ? {} : { quota_share_basis_points: share }), ...expectedMember,
+          ...(ownWork === null ? {} : { quota_own_work_basis_points: ownWork }) }));
     }
-    // While it runs: what it used so far, the finished share's same counted charges read afresh, beside what was expected. Read only
-    // for a debate that was shown a figure, so a debate asked before the figure was stored costs no more reads than before.
-    const soFar = expected === null || ownerRef === undefined || options.runQuotaShare === undefined ? null
-      : await options.runQuotaShare(ownerRef, runId).catch(() => null);
+    // While it runs: what its own work used so far (the scope the expected figure predicts), read afresh, beside what was expected.
+    // Read only for a debate that was shown a figure, so a debate asked before the figure was stored costs no more reads than before.
+    const soFar = expected === null || ownerRef === undefined || options.runQuotaOwnWork === undefined ? null
+      : await options.runQuotaOwnWork(ownerRef, runId).catch(() => null);
     const live = expected === null ? run : RunProjectionSchema.parse({ ...run, ...expectedMember, ...(soFar === null ? {} : { quota_so_far_basis_points: soFar }) });
     if (options.digModel === undefined || ownerRef === undefined
       || !(run.state === "CLAIMED" || run.state === "RUNNING" || run.state === "HOLDING")) return reply.send(live);

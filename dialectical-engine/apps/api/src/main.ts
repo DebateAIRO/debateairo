@@ -185,7 +185,7 @@ import { CountryGate, countryPolicyInForce } from "./country-gate.js";
 import { composeGeoLookup } from "./italy-approval.js";
 import { AskRoom, everyWholeMinute } from "./ask-room.js";
 import type { AskBilling } from "./ask-billing.js";
-import { PersonUsageReader, runQuotaShareOf } from "./billing/usage.js";
+import { PersonUsageReader, runOwnWorkShareOf, runQuotaShareOf } from "./billing/usage.js";
 import type { BillingRouteOptions } from "./billing/index.js";
 import { consoleBillingAudit } from "./billing/audit.js";
 import { NetopiaNoticeIntake } from "./billing/netopia-intake.js";
@@ -2432,8 +2432,9 @@ const api = buildApi({
   // A finished debate's or dig's share of the owner's month: its counted charges over the monthly quota of the plan it ran on.
   ...(askRoomReadiness === undefined || askRoomReadiness.billingPlans === null ? {}
     : { runQuotaShare: runQuotaShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans),
-      // 0243: what the person was shown before their debate started, read inside their own request.
-      runQuotaExpected: (ownerRef: string, runId: string) => new PostgresModelSpendStore(pool).readOwnRunExpected(ownerRef, runId) }),
+      // 0243: what the person was shown before their debate started, read inside their own request, and its own work's share beside it.
+      runQuotaExpected: (ownerRef: string, runId: string) => new PostgresModelSpendStore(pool).readOwnRunExpected(ownerRef, runId),
+      runQuotaOwnWork: runOwnWorkShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }),
   failedRunContinue: {
     store: {
       readContinue: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunContinue(ownerRef, runId),
