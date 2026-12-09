@@ -37,6 +37,7 @@ import { crossAccount } from "@debateai/db";
 import { exhaustive, TypedDomainError } from "@debateai/kernel";
 import {
   createPreviewRemainingRpcPort,
+  fullReAskOwnReplyMaxBytes,
   lengthRetryTokenCeiling,
   PREVIEW_CALL_TIER_LIMITS,
   PREVIEW_FINAL_WRITER_LIMITS,
@@ -226,7 +227,8 @@ export type PreviewStoryTier = "low" | "medium" | "high";
  * The largest story request of each story size, in bytes, measured on 2026-10-10 with the real prompt
  * frame, today's story pack (storyteller instruction 29,514 B, checker 8,193 B), material filled to the
  * size's budget (40,000 / 80,000 / 120,000 B) with dense quoting, and for the checker a 48 KB candidate
- * story; each rounded up to whole KiB. The storyteller's repair is priced like its first attempt.
+ * story; each rounded up to whole KiB. The storyteller's repair is priced like its first attempt, plus the refused reply a
+ * full re-ask hands back (`sentOutputPricer`'s `retryHandsBack`).
  */
 export const PREVIEW_STORY_REQUEST_BYTES: Readonly<Record<PreviewStoryTier, Readonly<{ storyteller: number; storyChecker: number }>>> = Object.freeze({
   low: Object.freeze({ storyteller: 96 * 1024, storyChecker: 119 * 1024 }),
@@ -307,8 +309,8 @@ export type PreviewCallOutputTokens = Readonly<{
   mapMerge?: number;
   mapChoose?: number;
   /**
-   * V4 start step, Task 40: a path debate's answer so far, its writer's and its checker's max_tokens (8,192 and 16,384 on
-   * the preview, `previewOutputTokensForBasis`); absent on every other receipt (a debate call's then).
+   * A path debate's answer so far: its writer's and its checker's max_tokens (8,192 and 16,384 on the preview,
+   * `previewOutputTokensForBasis`); absent on every other receipt (a debate call's then).
    */
   pathOutcomeWriter?: number;
   pathOutcomeChecker?: number;
@@ -507,7 +509,7 @@ export function calibratedEstimatePricer(measured: PreviewMeasuredCallUsage): Pr
  * when the receipt sets none.
  */
 function sentOutputPricer(inputTokens: Readonly<Record<Exclude<PreviewBilledCallType, "PROBE">, bigint>>,
-  output: PreviewCallOutputTokens, finalWriters: PreviewFinalWriterPricing | null = null): PreviewCallPricer {
+  output: PreviewCallOutputTokens, finalWriters: PreviewFinalWriterPricing | null = null, retryHandsBack = false): PreviewCallPricer {
   const outputOf = (row: PreviewModelRow, type: Exclude<PreviewBilledCallType, "PROBE" | "STRUCTURE_REPAIR">): number => {
     switch (type) {
       case "DEBATE": return output.debate;
@@ -523,19 +525,32 @@ function sentOutputPricer(inputTokens: Readonly<Record<Exclude<PreviewBilledCall
       default: return exhaustive(type);
     }
   };
-  // V4 start step, Task 4: a v2 final writer at the rule's ask and tier; a register without a story still prices none.
+  /**
+   * A story retry that is a full re-ask hands the refused reply back as the AI's own turn (packages/providers
+   * `fullReAskOwnReplyMaxBytes`): up to that many bytes of the first attempt's output limit, on top of the first attempt's
+   * request. With `retryHandsBack` they are counted in the retry's input, at the estimate's bytes per token; a story not priced
+   * hands nothing back. The strict bound's input is already the largest body the cap lets through, so it adds none.
+   */
+  const handedBack = (row: PreviewModelRow, type: Exclude<PreviewBilledCallType, "PROBE" | "STRUCTURE_REPAIR">): bigint => {
+    const first = type === "STORYTELLER_RETRY" ? "STORYTELLER" : type === "STORY_CHECKER_RETRY" ? "STORY_CHECKER" : null;
+    if (!retryHandsBack || first === null || (first === "STORYTELLER" ? output.storyteller : output.storyChecker) === 0) return 0n;
+    const limit = finalWriters === null ? outputOf(row, first) : previewFinalWriterAsk(row, FINAL_WRITER_CALLS[first][0], 1, finalWriters.plan).maxTokens;
+    const perToken = BigInt(PREVIEW_ESTIMATE_BYTES_PER_TOKEN);
+    return (BigInt(fullReAskOwnReplyMaxBytes(limit)) + perToken - 1n) / perToken;
+  };
+  // A v2 final writer at the rule's ask and tier; a register without a story still prices none.
   const v2FinalWriter = (row: PreviewModelRow, type: PreviewFinalWriterCallType, terms: PreviewFinalWriterPricing): bigint => {
     const [role, attempt] = FINAL_WRITER_CALLS[type];
     const ask = previewFinalWriterAsk(row, role, attempt, terms.plan);
     const noStory = (role === "STORYTELLER" && output.storyteller === 0) || (role === "STORY_CHECKER" && output.storyChecker === 0);
-    return previewCallNanoUsd(row, inputTokens[type], noStory ? 0 : ask.maxTokens, ask.tier);
+    return previewCallNanoUsd(row, inputTokens[type] + handedBack(row, type), noStory ? 0 : ask.maxTokens, ask.tier);
   };
   return (row, type) => type === "PROBE"
     ? previewCallNanoUsd(row, PREVIEW_STRICT_PROBE_INPUT_TOKENS, PREVIEW_GLM_GENERATION_TOKEN_FLOOR)
     : type === "STRUCTURE_REPAIR" ? structureRepairNanoUsd(row, inputTokens.STRUCTURE_REPAIR)
     : finalWriters !== null && Object.hasOwn(FINAL_WRITER_CALLS, type)
       ? v2FinalWriter(row, type as PreviewFinalWriterCallType, finalWriters)
-      : previewCallNanoUsd(row, inputTokens[type], outputOf(row, type), previewCallTypeTier(type));
+      : previewCallNanoUsd(row, inputTokens[type] + handedBack(row, type), outputOf(row, type), previewCallTypeTier(type));
 }
 const everyCallAt = (tokens: bigint) => ({ DEBATE: tokens, ANSWER_WRITER: tokens, ANSWER_CHECKER: tokens, MAP_MERGE: tokens, MAP_CHOOSE: tokens,
   STORYTELLER: tokens, STORYTELLER_RETRY: tokens, STORY_CHECKER: tokens, STORY_CHECKER_RETRY: tokens, STRUCTURE_REPAIR: tokens,
@@ -561,6 +576,7 @@ export function strictUpperBoundPricer(output: PreviewCallOutputTokens, finalWri
  * generation floor, as in the strict bound. V4 start step, Task 4: a v2 run's final writers (`finalWriters` given) at
  * the end-of-debate line in (PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS) and the shared rule's ask out. Task 40: a path's
  * answer-so-far calls take their body at that line too (the runner holds them under it, as the final writers).
+ * A story retry (the storyteller's, the story checker's) adds to its input the refused reply its full re-ask may hand back.
  */
 export function realisticWorstCasePricer(output: PreviewCallOutputTokens, storyTier: PreviewStoryTier = PREVIEW_STORY_TIER_FALLBACK,
   finalWriters: PreviewFinalWriterPricing | null = null): PreviewCallPricer {
@@ -572,7 +588,7 @@ export function realisticWorstCasePricer(output: PreviewCallOutputTokens, storyT
     MAP_MERGE: PREVIEW_REALISTIC_INPUT_TOKENS_PER_CALL, MAP_CHOOSE: PREVIEW_REALISTIC_INPUT_TOKENS_PER_CALL,
     STORYTELLER: storyteller, STORYTELLER_RETRY: storyteller,
     STORY_CHECKER: storyChecker, STORY_CHECKER_RETRY: storyChecker, STRUCTURE_REPAIR: PREVIEW_REALISTIC_REPAIR_INPUT_TOKENS,
-    PATH_OUTCOME_WRITER: PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS, PATH_OUTCOME_CHECKER: PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS }, output, finalWriters);
+    PATH_OUTCOME_WRITER: PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS, PATH_OUTCOME_CHECKER: PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS }, output, finalWriters, true);
 }
 
 export type PreviewPricingMode = "REALISTIC_WORST_CASE" | "CALIBRATED_ESTIMATE" | "STRICT_BOUND";

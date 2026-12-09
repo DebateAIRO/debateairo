@@ -102,8 +102,10 @@ describe("the estimate prices v2 final writers by the rule the call policy sends
 
   it("prices a paid and a free v2 run's final writers at the rule's caps", () => {
     const paid = realisticWorstCasePricer(OUTPUT, "high", { plan: "paid" });
+    // The storyteller's retry adds the refused reply its re-ask may hand back: 4 bytes per token of 81,920 at 3 bytes per token,
+    // 109,227 tokens at Haiku's 100 nano-USD (47,558,400 before).
     expect([paid(row(HAIKU), "STORYTELLER"), paid(row(HAIKU), "STORYTELLER_RETRY"), paid(row(HAIKU), "ANSWER_WRITER"), paid(row(GLM), "STORY_CHECKER")])
-      .toEqual([47_558_400n, 47_558_400n, 14_790_400n, 18_089_600n]);
+      .toEqual([47_558_400n, 58_481_100n, 14_790_400n, 18_089_600n]);
     expect(realisticWorstCasePricer(OUTPUT, "high", { plan: "free" })(row(HAIKU), "STORYTELLER")).toBe(14_790_400n);
   });
 
