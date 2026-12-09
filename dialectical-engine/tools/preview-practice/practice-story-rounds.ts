@@ -19,7 +19,7 @@ import {
   decodeModelJson, isPatchPath, mergePatchReply, structureRepairOriginalKey, type PromptPacket
 } from "@debateai/providers";
 import { engineOfRun } from "@debateai/register";
-import type { StoryBackupRecord, StoryBackupSignal } from "@debateai/story";
+import type { StoryBackupRecord } from "@debateai/story";
 import { practiceIsRevisionPrompt, practiceModelOfRef, replyContentOf } from "./practice-lanes.js";
 
 /** VERDICT_UNREAD (fix round 1): the checker answered through the patch follow-up and its earlier try could not be read. */
@@ -29,7 +29,7 @@ export type PracticeStoryRoundRow = Readonly<{
   model: string; round: number; misleading: boolean | null; wordingNoteOnly: boolean; revisedOwnDraft: boolean;
   outcome: PracticeStoryRoundOutcome;
 }>;
-export type PracticeStoryBackupRow = Readonly<{ firstModel: string; signal: StoryBackupSignal; backupModel: string | null; outcome: string }>;
+export type PracticeStoryBackupRow = Readonly<{ firstModel: string; signal: StoryBackupRecord["signal"]; backupModel: string | null; outcome: string }>;
 export type PracticeStoryReadyRate = Readonly<{ ready: number; readyWithReservation: number; failed: number }>;
 export type PracticeStoryEngineBlock = Readonly<{
   engine: 1 | 2;

@@ -265,10 +265,14 @@ export const WebPathSchema = z.object({
   position_ref: PositionRefSchema,
   search: WebSearchStatusSchema,
   other_pages: z.array(WebOtherPageSchema).max(WEB_CONTRACT_LIMITS.otherPagesPerPathMax),
-  suggestions: z.array(DigSuggestionSchema).max(WEB_CONTRACT_LIMITS.suggestionsPerPathMax)
+  suggestions: z.array(DigSuggestionSchema).max(WEB_CONTRACT_LIMITS.suggestionsPerPathMax),
+  /** The AI could not make suggestions for this path this time (its call failed); absent: it offered what `suggestions` holds. */
+  suggestions_failed: z.literal(true).optional()
 }).strict().superRefine((path, context) => {
-  if (path.search.status !== "SEARCHED" && path.other_pages.length > 0) {
-    context.addIssue({ code: "custom", message: "only a path that searched lists other pages" });
+  // A path whose searches found pages no reader could read is FAILED (it went on without the web) and still lists them, so the
+  // person may add one to be read now.
+  if (path.search.status !== "SEARCHED" && path.search.status !== "FAILED" && path.other_pages.length > 0) {
+    context.addIssue({ code: "custom", message: "only a path whose searches found pages lists other pages" });
   }
 });
 export type WebPath = z.infer<typeof WebPathSchema>;

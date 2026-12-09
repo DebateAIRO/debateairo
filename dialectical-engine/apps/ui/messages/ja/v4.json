@@ -772,6 +772,7 @@
   "v4.suggest.tooLong": "{count}文字未満にしてください。",
   "v4.suggest.pick": "掘り下げる項目に選ぶ：{text}",
   "v4.suggest.none": "この道筋には提案がありません。自分の見解を加えることができます。",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "パネルにほか{count}件",
   "v4.suggest.editLabel": "あなたの表現",
   "v4.suggest.editDone": "完了",

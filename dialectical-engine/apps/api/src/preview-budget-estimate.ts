@@ -259,7 +259,9 @@ const PREVIEW_LATE_TRIES_HELD_MAX = 32;
  * finished within this window: longer than any gap between two calls of a live story (one call's
  * deadline plus the unbilled retry's cooldown), so a story that died without a row stops holding.
  * A dig writes no story: its rewrite, climb and any main-answer update take the story's place and its hold, until 0153's
- * mark says they have ended (identity.dig_is_settled), so a finished dig stops holding at once.
+ * mark says they have ended (identity.dig_is_settled), so a finished dig stops holding at once. A dig with a failed set of
+ * suggestions still to be asked again is left unmarked, and the runner asks it only while its newest call is within this window
+ * (apps/runner dig-suggestions-step.ts DIG_SUGGESTIONS_ASKS.heldForMs), so that ask's room is held.
  * A story kept late (0242) holds nothing between its tries. From the grant of room for a try and while it runs, its story is held here
  * like any unfinished work, so a new debate's admission sees that need; it never counts towards the unfinished debates' bound. Every
  * call a try sends is reserved by its gate first.
@@ -1096,6 +1098,13 @@ export type PreviewGateNeed = Readonly<{
   callsWithMargin: number;
   /** ceil(the gate's calls at the active pricing x 1.15), before the gate's in-flight holds. */
   callsNanoUsd: bigint;
+  /**
+   * A gate the debate asks only for its web part's calls, each of which has a backup counted on the DeepInfra gate (reader 1, its
+   * pick and the planner): closed, halted for a reason other than money, unreachable or missing, it never refuses the Start while
+   * that gate is in the needs, since the backups read in its place. Its money or calls used up still refuse, halted or not: money is
+   * never a reason to ask a backup. A gate the debate has a member or a role on is never web-only.
+   */
+  webOnly?: true;
 }>;
 
 /**
@@ -1229,7 +1238,8 @@ export function estimateUnfinishedRunHolds(run: PreviewUnfinishedRun, settings: 
 }
 
 /**
- * Web search (plan 2026-10-30, W2-2): the preview's web roles. Reader 1 and the pick are Claude Haiku (Anthropic gate);
+ * Web search: the preview's web roles. Reader 1 and the pick are Claude Haiku (Anthropic gate), each
+ * call counted once more on the DeepInfra gate for reader 1's backup (GLM or DeepSeek, at the dearer);
  * readers 2 and 3 are two other companies (the runner's WEB_TOP_READER_MODEL_ORDER: DeepSeek and GPT-6 Luna, GLM as the
  * other choice and the backup of a failed reader), priced at the dearest of them; the planner is an open owner choice (Q11: Haiku, DeepSeek or Qwen), priced at the dearest of them on EACH of
  * their gates (one of the two is over-counted, never under).
@@ -1237,6 +1247,11 @@ export function estimateUnfinishedRunHolds(run: PreviewUnfinishedRun, settings: 
 export const PREVIEW_WEB_ROLE_MODELS = Object.freeze({
   readerOne: "claude-haiku-5-5",
   pick: "claude-haiku-5-5",
+  /**
+   * Reader 1's backups (the runner's WEB_READER_ONE_BACKUP_MODELS): when Haiku cannot answer a reader-1 call (the pick and the
+   * page choice included) or its gate is halted, one of them reads in its place, on the DeepInfra gate.
+   */
+  readerOneBackups: Object.freeze(["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"]),
   topReaders: Object.freeze(["deepseek-ai/DeepSeek-V4.1-Flash-1017", "openai/gpt-6-luna", "zai-org/GLM-5.3-Flash"]),
   planner: Object.freeze(["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "Qwen/Qwen3.8-Flash"])
 });
@@ -1292,6 +1307,12 @@ export function previewWebGateShares(sites: WebSites, panelRows: readonly Previe
   add(readerOne, tokens.readerOne.calls, previewWebCallNanoUsd(readerOne, tokens.readerOne, true));
   const pick = previewRowOrThrow(PREVIEW_WEB_ROLE_MODELS.pick);
   add(pick, tokens.pick.calls, previewWebCallNanoUsd(pick, tokens.pick, true));
+  // Reader 1's backup: every reader-1 and pick call may be asked once more, of the backup, when Haiku cannot answer it or its gate
+  // is halted; so the backups' gate carries them all again, at its dearest backup.
+  const readerOneBackup = dearestRow(PREVIEW_WEB_ROLE_MODELS.readerOneBackups, tokens.readerOne);
+  add(readerOneBackup, tokens.readerOne.calls, previewWebCallNanoUsd(readerOneBackup, tokens.readerOne, true));
+  const pickBackup = dearestRow(PREVIEW_WEB_ROLE_MODELS.readerOneBackups, tokens.pick);
+  add(pickBackup, tokens.pick.calls, previewWebCallNanoUsd(pickBackup, tokens.pick, true));
   // Every reader 2 and 3 call is counted on the DeepInfra gate, at its dearest reader: a Luna read whose call fails is read
   // again there by GLM, so that gate must be able to hold them all. The NanoGPT gate is not asked at admission: while it is
   // not running a debate still starts, and a Luna call it refuses is read by GLM instead.
@@ -1340,9 +1361,22 @@ function withPreviewWebNeeds(needs: readonly PreviewGateNeed[], basis: Readonly<
   for (const [gate, share] of shares) {
     if (needs.some((need) => need.gate === gate)) continue;
     merged.push(Object.freeze({ gate, modelIds: Object.freeze([]), expectedCalls: share.calls, callsWithMargin: share.calls,
-      callsNanoUsd: share.nanoUsd }));
+      callsNanoUsd: share.nanoUsd, ...(gate === PREVIEW_WEB_BACKUP_GATE ? {} : { webOnly: true as const }) }));
   }
   return Object.freeze(merged);
+}
+
+/** The gate the web roles' backups are counted on (reader 1's, the pick's and the planner's): DeepInfra. */
+export const PREVIEW_WEB_BACKUP_GATE: PreviewGateKey = "deepinfra";
+
+/**
+ * Whether a web-only gate's refusal may be passed over at admission: only while the backups' gate is among the needs (it carries
+ * the backups of every web call counted on the other gate), and only for a gate that cannot serve for a reason other than money
+ * (`assertPreviewBudgetAdmits`). The pass-over applies only when the debate uses that gate for web calls alone; a debate with a
+ * member or a role on that gate still needs it.
+ */
+export function previewWebOnlyGateMayBeShut(need: PreviewGateNeed, needs: readonly PreviewGateNeed[]): boolean {
+  return need.webOnly === true && needs.some((other) => other.gate === PREVIEW_WEB_BACKUP_GATE);
 }
 
 /**
@@ -1402,6 +1436,17 @@ export function previewGateRefusal(
   if (!remaining.windowOpen) return { kind: "unavailable", reason: "gate window closed" };
   const disabled = need.modelIds.filter((model) => !remaining.enabledModels.includes(model));
   if (disabled.length > 0) return { kind: "unavailable", reason: `gate does not serve ${disabled.join(", ")}` };
+  return previewGateShortfall(need, remaining, held);
+}
+
+/**
+ * Pure: the money and calls part of `previewGateRefusal`, whatever the gate's state: a shortfall when what the gate has left today
+ * (less what unfinished debates hold) cannot carry the debate, else null. A halted gate reports its figures too: one halted because
+ * its own day's money was overrun has none left.
+ */
+export function previewGateShortfall(
+  need: PreviewGateNeed, remaining: PreviewGateRemaining, held: PreviewGateHeld = { calls: 0, nanoUsd: 0n }
+): PreviewGateRefusal | null {
   const calls = previewGateEstimateCalls(need, remaining);
   if (remaining.remainingCalls - held.calls < calls) {
     return { kind: "shortfall", reason: `gate has ${String(remaining.remainingCalls)} calls left, ${String(held.calls)} held by unfinished debates, the debate needs ${String(calls)}` };
@@ -1702,16 +1747,32 @@ export async function assertPreviewBudgetAdmits(
     return unavailable(error instanceof Error ? error.message : "estimate failed");
   }
   for (const need of needs) {
+    // A gate asked only for web calls whose backups the DeepInfra gate carries, and that cannot serve now for a reason other than
+    // money: its calls go to the backups, and the debate starts (one line for the operator). A gate whose own money or calls for
+    // the day are used up refuses as before, whatever its state: money is never a reason to ask a backup.
+    const mayBeShut = previewWebOnlyGateMayBeShut(need, needs);
+    const shut = (reason: string): void => {
+      if (!mayBeShut) unavailable(reason);
+      console.warn(JSON.stringify({ event: "preview.estimate.web_gate_shut", gate: need.gate, reason }));
+    };
+    // Missing or unreachable: no figures to read, so not a gate whose money is known to be used up.
     const port = gate!.remaining[need.gate];
-    if (port === undefined) return unavailable(`no remaining port for gate ${need.gate}`);
+    if (port === undefined) { shut(`no remaining port for gate ${need.gate}`); continue; }
     let remaining: PreviewGateRemaining;
     try {
       remaining = await port();
     } catch (error) {
-      return unavailable(error instanceof TypedDomainError ? error.code : "gate unreachable");
+      shut(error instanceof TypedDomainError ? error.code : "gate unreachable");
+      continue;
     }
     const refusal = previewGateRefusal(need, remaining, held.get(need.gate));
-    if (refusal !== null) (refusal.kind === "shortfall" ? shortfall : unavailable)(refusal.reason);
+    if (refusal === null) continue;
+    if (refusal.kind === "shortfall") shortfall(refusal.reason);
+    // Closed or halted: the gate's /remaining names no halt reason, so its figures decide. Money or calls it has left that cannot
+    // carry the debate (a gate halted for its day's money has none) refuse exactly as before; enough left means it stopped for
+    // another reason, and only then is it passed over.
+    else if (previewGateShortfall(need, remaining, held.get(need.gate)) !== null) unavailable(refusal.reason);
+    else shut(refusal.reason);
   }
 }
 

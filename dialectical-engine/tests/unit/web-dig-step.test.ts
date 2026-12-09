@@ -9,10 +9,16 @@
 import { describe, expect, it } from "vitest";
 import type { WebSealed } from "@debateai/db";
 import { WEB_DIG_PLANNER_V4_CONTRACT_ID, WEB_PREPICK_INSTRUCTION, WEB_PREPICK_SEALED_CONTRACTS } from "@debateai/judgement";
-import { createPerplexitySearchPort, readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderGateway } from "@debateai/providers";
+import {
+  PREVIEW_CODE_STEP_LEVELS, createPerplexitySearchPort, previewCallTierOf, previewFinalWriterRoleOf, previewModelRow, previewReservationNanoUsd,
+  previewThinkingStepOf, readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderGateway
+} from "@debateai/providers";
+import { webSitesOf } from "@debateai/register";
 import { addressKey, selectPathPages } from "../../packages/evidence/src/host-filter.js";
 import { createReplayBook, recordedCalls, replayingGateway } from "../../apps/runner/src/run-replay.js";
-import { WEB_DIG_QUICK_PAGES_READ_MAX, runRunnerWebStep, runWebStep, storedAskSiteLanguage, webModeOfReceipt, webStepRowId, type WebStepDig } from "../../apps/runner/src/web-step.js";
+import {
+  WEB_DIG_QUICK_PAGES_READ_MAX, runRunnerWebStep, runWebStep, storedAskSiteLanguage, webModeOfReceipt, webReaderOneCallsReserved, webStepRowId, type WebStepDig
+} from "../../apps/runner/src/web-step.js";
 import type { WebReuseSource, WebReusedPage } from "../../apps/runner/src/web-reuse.js";
 import {
   CANARY, RUN_ID, membersOf, memoryStore, openedValue, recorded, searchMoney, stepInput, team
@@ -153,6 +159,56 @@ describe("W4-2 a dig's web step: one search per pick, 5 results, the readers, on
     const result = await runWebStep(digInput({ members: membersOf(ais.all), search: search.port, prepare: store.prepare, planId: "FREE" }));
     expect(result.paths.map((path) => path.status)).toEqual(["NOT_ON_PLAN", "NOT_ON_PLAN"]);
     expect({ bodies: ais.haiku.bodies.length, searches: search.queries.length, prepared: store.prepared() }).toEqual({ bodies: 0, searches: 0, prepared: 0 });
+  });
+});
+
+describe("the page choice before reading (WEB:prepick): what is held before it, how hard it thinks, what the estimate counts", () => {
+  const haiku = previewModelRow("claude-haiku-5-5")!;
+
+  it("a STANDARD call at the run's own bound, at web_pick (low); the gate holds its body and the row's whole standard answer", async () => {
+    const ais = team({ haiku: { planner: PLAN_TWO } });
+    const input = digInput({ members: membersOf(ais.all), search: digPerplexity().port, prepare: memoryStore().prepare });
+    await runWebStep(input);
+    const choices = ais.haiku.requests.filter((request) => request.callSiteKey.startsWith("WEB:prepick:"));
+    expect(choices.map((request) => request.callSiteKey)).toEqual(["WEB:prepick:0", "WEB:prepick:1"]);
+    for (const choice of choices) {
+      // The run's own bound, never the reading calls' larger room; the served lane, as a judge's call.
+      expect(choice.bound).toEqual(input.bound);
+      expect([choice.lane, choice.role]).toEqual(["served", "JUDGE"]);
+      expect(previewThinkingStepOf(choice)).toBe("web_pick");
+      expect(previewCallTierOf(choice)).toBe("STANDARD");
+      expect(previewFinalWriterRoleOf(choice)).toBeNull();
+    }
+    expect(PREVIEW_CODE_STEP_LEVELS.web_pick).toBe("low");
+    // What the gate holds before it is sent: the body's bytes and 2,048 at the row's input price, and the row's standard output bound
+    // (never the request's smaller max_tokens: a vendor may count thinking outside it).
+    const body = ais.haiku.bodies.find((entry) => contractOf(entry) === "web.prepick.v1")!;
+    const bytes = Buffer.byteLength(body, "utf8");
+    expect(haiku.outputBound).toBe(32_768);
+    expect(previewReservationNanoUsd(haiku, bytes)).toBe((BigInt(bytes) + 2048n) * haiku.inputNanoUsdPerToken + 32_768n * haiku.outputNanoUsdPerToken);
+  });
+
+  it("is counted before Start as one of reader 1's calls the pack reserved: with it, a path never sends more reader-1 calls than that", async () => {
+    // Reader 1 answers for one page of each batch only, so a follow-up would be sent for the rest; the pack reserved 2 reader-1 calls,
+    // which the choice and the first batch use up: the follow-up is not sent, and those pages stay unread.
+    const oneEntry = (gateway: ProviderGateway): ProviderGateway => ({ call: async (request) => {
+      const result = await gateway.call(request);
+      if (!request.callSiteKey.startsWith("WEB:read1:")) return result;
+      const value = JSON.parse(result.content) as { pages: unknown[] };
+      return { ...result, content: JSON.stringify({ pages: value.pages.slice(0, 1) }) };
+    } });
+    const ais = team({ haiku: { planner: PLAN_TWO } });
+    const input = digInput({ members: membersOf(ais.all, oneEntry), search: digPerplexity().port, prepare: memoryStore().prepare,
+      readerOneCallsReserved: 2 });
+    await runWebStep(input);
+    for (const path of [0, 1]) {
+      const sent = ais.haiku.requests.filter((request) => request.callSiteKey.startsWith(`WEB:read1:${String(path)}:`)
+        || request.callSiteKey === `WEB:prepick:${String(path)}`).map((request) => request.callSiteKey);
+      expect(sent).toEqual([`WEB:prepick:${String(path)}`, `WEB:read1:${String(path)}:0`]);
+    }
+    // The estimate's reserve for a Quick dig's pack is the one the step reads when the receipt names none (webSitesOf).
+    const { readerOneCallsReserved: _, ...unnamed } = input;
+    expect(webReaderOneCallsReserved(unnamed)).toBe(webSitesOf({ kind: "DIG", depth: "QUICK", digPicks: PICKS.length }).readerOneCallsPerPack);
   });
 });
 
