@@ -13,11 +13,13 @@
  *
  * Only the runner's account holds the debates' keys, so it runs as the runner, with the runner's own settings: `DATABASE_URL`
  * and the key settings (`CONTENT_ENCRYPTION_ENABLED`, `KEK_PATH`, `KEK_PREVIOUS_PATH`, `USER_DEK_STORE_PATH`,
- * `DEBATEAI_CUSTODY_GROUP`), read through the register's `loadPastRefusalReasonsEnvironment()`. On the host:
+ * `DEBATEAI_CUSTODY_GROUP`), read through the register's `loadPastRefusalReasonsEnvironment()`. On the host it also needs the
+ * custody group, which the runner's own unit adds by name (deploy/vps/systemd/debateai-runner@.service: with a user and a group
+ * both given, systemd adds no other group), or every user key read refuses:
  *
  *   systemd-run --pipe --wait --collect --uid=debateai-runner --gid=debateai-runner \
- *     --property=EnvironmentFile=/etc/debateai/runner.env --working-directory=/opt/debateai/dialectical-engine \
- *     /usr/bin/pnpm ops:past-refusal-reasons --dry-run
+ *     --property=SupplementaryGroups=debateai-custody --property=EnvironmentFile=/etc/debateai/runner.env \
+ *     --working-directory=/opt/debateai/dialectical-engine /usr/bin/pnpm ops:past-refusal-reasons --dry-run
  *
  * The connections are READ-ONLY (`default_transaction_read_only`, checked before any read) with a statement timeout, the read is
  * one read-only transaction, and in production the principal must be the runner's own (`debateai_prod_runner_runtime`). Two

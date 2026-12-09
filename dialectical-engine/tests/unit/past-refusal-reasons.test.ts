@@ -408,6 +408,7 @@ describe("the past refusals command", () => {
     for (const source of [cli, core]) expect(source).not.toContain(["process", "env"].join("."));
     expect(cli).toContain("loadPastRefusalReasonsEnvironment()");
     expect(cli).toContain("--property=EnvironmentFile=/etc/debateai/runner.env");
+    expect(cli).toContain("--property=SupplementaryGroups=debateai-custody");
     // The only sealed carrier it opens is the reply record's; it never reads the reply's clear column or a prompt.
     expect([...core.matchAll(/"(?:ledger|core|identity|serve)\.[a-z_]+"/gu)].map(([carrier]) => carrier)).toEqual(['"ledger.raw_artifact"']);
     expect(core).not.toMatch(/raw_text|call_prompt|rawText\b(?!, parseErrorDetail)/u);
