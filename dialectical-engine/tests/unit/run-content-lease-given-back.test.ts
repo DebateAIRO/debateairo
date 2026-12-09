@@ -328,6 +328,33 @@ describe("a run content lease once given back", () => {
     expect(await aLateWriteGetsATurn(pool, runA)).toBe(true);
   });
 
+  it("work a turn's work left running, which asks after the turn was given back, waits for a turn of its own; the holder itself still fails at once", async () => {
+    // One turn, and a long wait for it.
+    const { pool } = standInPool(8, 2_000);
+    const runA = randomUUID();
+    const runB = randomUUID();
+    const turnGivenBack = deferred();
+    let leftRunning: Promise<string> | undefined;
+    const copy = await copyThatEnds(pool, [runA, runB], async () => {
+      const leased = await prepareLeasedContentEncryptionForRun(pool, runB);
+      return withRunContentLease(pool, [runA], async () => {
+        // Started inside the turn and not awaited: it asks for late work once the turn has been given back.
+        leftRunning = (async () => {
+          await turnGivenBack.promise;
+          return withRunContentLease(pool, [runA], async () => "LANDED");
+        })();
+        leftRunning.catch(() => undefined);
+        // The holder, still inside its turn, never queues for a second one.
+        return leased.assertLive().then(() => "SERVED", (error: unknown) => String((error as { code?: unknown }).code));
+      });
+    });
+    const started = Date.now();
+    expect(await copy.end()).toBe("CONTENT_LEASE_TURN_UNAVAILABLE");
+    expect(Date.now() - started).toBeLessThan(500);
+    turnGivenBack.resolve();
+    expect(await leftRunning).toBe("LANDED");
+  });
+
   it("a turn is given back however its work ends: the work throws, the connection cannot be had, the lease's release throws", async () => {
     // One turn, and a short wait for it: a turn that leaked would make the next late write fail after 300 ms.
     const { pool, faults } = standInPool(8, 300);

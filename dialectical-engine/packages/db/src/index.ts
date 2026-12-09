@@ -269,9 +269,11 @@ type DebateAiDatabaseGlobals = typeof globalThis & {
   __debateaiRoutedLeasePoolsV1?: WeakSet<Pool>;
   __debateaiRunContentLeaseSourceV1?: WeakMap<RunContentLease, AccountContextSource>;
   __debateaiLateLeaseTurnsV1?: WeakMap<Pool, LateLeaseTurns>;
-  __debateaiLateLeaseTurnHoldersV1?: AsyncLocalStorage<ReadonlySet<Pool>>;
+  __debateaiLateLeaseTurnHoldersV1?: AsyncLocalStorage<ReadonlyMap<Pool, LateLeaseTurnHeld>>;
 };
 type LateLeaseTurns = { active: number; readonly waiting: (() => void)[] };
+/** One turn, as the work it was taken for sees it: held until the turn is given back. */
+type LateLeaseTurnHeld = { held: boolean };
 const databaseGlobals = globalThis as DebateAiDatabaseGlobals;
 // Workspace packages can load distinct @debateai/db module instances under tsx.
 // The lease scope must therefore be process-global or a nested read can acquire
@@ -289,9 +291,11 @@ const runContentLeaseSources = databaseGlobals.__debateaiRunContentLeaseSourceV1
   ??= new WeakMap<RunContentLease, AccountContextSource>();
 // The late-lease turns of each pool (`lateLeaseTurn`), process-global like the scope, so every module instance counts the same.
 const lateLeaseTurns = databaseGlobals.__debateaiLateLeaseTurnsV1 ??= new WeakMap<Pool, LateLeaseTurns>();
-// The pools whose late-lease turn the calling context holds (`onLateLeaseTurn`), process-global like the scope.
+// The late-lease turns the calling context was given, by pool (`onLateLeaseTurn`), process-global like the scope. Work a
+// turn's work started and left running keeps this context after the turn is given back, so each turn says whether it is
+// still held.
 const lateLeaseTurnHolders = databaseGlobals.__debateaiLateLeaseTurnHoldersV1
-  ??= new AsyncLocalStorage<ReadonlySet<Pool>>();
+  ??= new AsyncLocalStorage<ReadonlyMap<Pool, LateLeaseTurnHeld>>();
 const ownerAskAdmissionScope = new AsyncLocalStorage<Readonly<{
   lease: OwnerAskAdmissionLease;
 }>>();
@@ -775,7 +779,8 @@ async function lateLeaseTurn(pool: Pool): Promise<() => void> {
  * - inside a write transaction fails at once (PRIVATE_STREAM_CLOSED): it would hold the transaction's connection while it
  *   waits for another;
  * - that already holds a turn of this pool fails at once (CONTENT_LEASE_TURN_UNAVAILABLE) instead of asking for a second
- *   one, so turns never wait on each other;
+ *   one, so turns never wait on each other; work a turn's work left running, which asks after that turn was given back,
+ *   holds none and waits for a turn of its own like any other late work;
  * - waits for its turn at most as long as the pool waits for a connection, then fails (CONTENT_LEASE_TURN_UNAVAILABLE). A
  *   receipt that fails so is one the gateway could not store, and is charged as unanswered.
  * Any other work runs at once, with no turn.
@@ -784,13 +789,15 @@ async function onLateLeaseTurn<T>(pool: Pool, late: boolean, work: () => Promise
   if (!late) return work();
   if (writeTransaction.getStore() === true) throw new Error("PRIVATE_STREAM_CLOSED");
   const holding = lateLeaseTurnHolders.getStore();
-  if (holding?.has(pool) === true) {
+  if (holding?.get(pool)?.held === true) {
     throw new TypedDomainError(CONTENT_LEASE_TURN_UNAVAILABLE, "Late work that holds a turn of its lease never waits for another");
   }
   const giveTurnBack = await lateLeaseTurn(pool);
+  const turn: LateLeaseTurnHeld = { held: true };
   try {
-    return await lateLeaseTurnHolders.run(new Set([...(holding ?? []), pool]), work);
+    return await lateLeaseTurnHolders.run(new Map([...(holding ?? []), [pool, turn]]), work);
   } finally {
+    turn.held = false;
     giveTurnBack();
   }
 }
