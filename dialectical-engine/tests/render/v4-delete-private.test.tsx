@@ -183,6 +183,20 @@ describe("the dialog", () => {
     expect(host.querySelector("[data-delete-private-open]")).toBeNull();
   });
 
+  it("a read that fails as it opens: no warning, no security check, a plain sentence", async () => {
+    const client = clientWith();
+    const { host, onDeleted } = await shown(client);
+    client.readRunVisibility.mockRejectedValue(lost());
+    await openIt(host);
+    expect(refused()?.getAttribute("data-delete-private-refused")).toBe("READ_FAILED");
+    expect(refused()?.textContent).toBe(C["v4.deletePrivate.readFailed"]);
+    expect(dialog()!.querySelector("[data-delete-private-confirm], [data-delete-private-ack]")).toBeNull();
+    expect(client.deletePrivateDebate).not.toHaveBeenCalled();
+    expect(onDeleted).not.toHaveBeenCalled();
+    await click(document.body, C["v4.deletePrivate.close"]!);
+    expect(host.querySelector("[data-delete-private-open]")).not.toBeNull();
+  });
+
   it("reads again just before sending: a debate that went public meanwhile is not sent, and the confirmation stays unused", async () => {
     const client = clientWith();
     const { host } = await shown(client);
@@ -275,6 +289,8 @@ describe("what the delete answers", () => {
     ["no answer (the connection dropped)", lost()],
     ["a 5xx with no refusal of the server's", http(502, null)],
     ["the confirmation no longer accepted (the background finished and spent it)", notFound()],
+    ["a debate saved the older way", http(409, "LEGACY_CONTENT_RETAINED")],
+    ["deleting switched off", http(503, "ACCOUNT_ERASURE_UNAVAILABLE")],
     ["too many tries", http(429, "RATE_LIMITED")]
   ])("PENDING, then %s: being deleted, never \"nothing was deleted\"", async (_name, failure) => {
     const client = clientWith({ deletePrivateDebate: vi.fn().mockResolvedValueOnce({ status: "PENDING" }).mockRejectedValueOnce(failure) });
@@ -286,6 +302,9 @@ describe("what the delete answers", () => {
 
   it.each([
     ["the first send's answer lost", lost()],
+    // The API answers 404 NOT_FOUND also for a deletion that was marked but could not be verified (INVALID_EVIDENCE): never "not accepted".
+    ["a 404 with the server's NOT_FOUND", notFound()],
+    ["a 404 without a code", http(404, null)],
     ["the first send failing with a 5xx and no refusal of the server's", http(500, null)],
     ["a proxy error page", http(504, null)],
     ["an answer that cannot be read", new ContractHttpError("INVALID_RESPONSE", 200, "Invalid response")]
@@ -303,7 +322,8 @@ describe("what the delete answers", () => {
   it.each([
     ["the must-be-private refusal", http(409, "DEBATE_MUST_BE_PRIVATE"), "MUST_BE_PRIVATE", P["public.publication.mustBePrivate"]],
     ["a debate saved the older way", http(409, "LEGACY_CONTENT_RETAINED"), "LEGACY", C["v4.deletePrivate.legacy"]],
-    ["a confirmation not accepted", notFound(), "NOT_ACCEPTED", C["v4.deletePrivate.notAccepted"]],
+    ["a session refusal (401 with the server's code)", http(401, "SESSION_REQUIRED"), "NOT_ACCEPTED", C["v4.deletePrivate.notAccepted"]],
+    ["a permission refusal (403 with the server's code)", http(403, "CSRF_REJECTED"), "NOT_ACCEPTED", C["v4.deletePrivate.notAccepted"]],
     ["deleting switched off", http(503, "ACCOUNT_ERASURE_UNAVAILABLE"), "UNAVAILABLE", C["v4.deletePrivate.unavailable"]]
   ])("%s, stated by the server: a plain sentence, nothing handed on", async (_name, failure, refusal, sentence) => {
     const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(failure) });
@@ -315,6 +335,16 @@ describe("what the delete answers", () => {
     expect(refused()?.textContent).toBe(sentence);
     expect(dialog()!.textContent).toContain(C["v4.deletePrivate.notDeletedTitle"]);
     expect(dialog()!.textContent).not.toMatch(/DEBATE_MUST_BE_PRIVATE|LEGACY_CONTENT_RETAINED|NOT_FOUND|ACCOUNT_ERASURE_UNAVAILABLE|409|404|503/u);
+  });
+
+  it("PENDING, then the must-be-private refusal (given only when nothing is marked): the debate is public and stays, said so", async () => {
+    const client = clientWith({ deletePrivateDebate: vi.fn().mockResolvedValueOnce({ status: "PENDING" })
+      .mockRejectedValueOnce(http(409, "DEBATE_MUST_BE_PRIVATE")) });
+    const { host, onDeleted } = await shown(client);
+    await deleteIt(host);
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(refused()?.getAttribute("data-delete-private-refused")).toBe("MUST_BE_PRIVATE");
+    expect(refused()?.textContent).toBe(P["public.publication.mustBePrivate"]);
   });
 
   it("the must-be-private refusal takes the line away once the dialog closes", async () => {

@@ -1054,7 +1054,7 @@
   "v4.deletePrivate.unavailable": "Deleting is not available right now, so nothing was deleted. Try again later.",
   "v4.deletePrivate.notPrivateNow": "This debate is no longer only private (for example, it is waiting to go public), so it cannot be deleted. Nothing was deleted.",
   "v4.deletePrivate.digStarted": "A dig of this debate started, so nothing was deleted. You can delete the debate once the dig has finished.",
-  "v4.deletePrivate.readFailed": "We could not check the debate just now, so nothing was sent. Try again in a moment.",
+  "v4.deletePrivate.readFailed": "We could not check the debate just now, so nothing was deleted. Try again in a moment.",
   "v4.deletePrivate.unconfirmedTitle": "We could not confirm the delete",
   "v4.deletePrivate.unconfirmed": "We did not get a clear answer, so we cannot say whether the debate was deleted. Check My questions in a minute: if it is still there, open it and try again.",
   "v4.deletePrivate.deleted": "Your debate was deleted.",

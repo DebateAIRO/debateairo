@@ -30,10 +30,14 @@ import publicEnglish from "@/messages/en/public.json";
  *
  * What the route's answers mean (core.prepare_private_run_erasure, migration 0123): 200 CLEANED is deleted, also for a debate deleted
  * already (another tab). 202 PENDING is a deletion that was marked and is being finished in the background, or one that could not start
- * just then; the same confirmation may be sent again, so the page asks again a few times, and once any send said PENDING every later
- * failure ends as "being deleted", never as "nothing was deleted". "Nothing was deleted" is said only for a refusal the server states
- * itself (must be private, saved the older way, deleting switched off, the confirmation not accepted); an answer that is lost, or a
- * failure with no refusal of the server's (no connection, a 5xx, a proxy error), says only that the delete could not be confirmed.
+ * just then; the same confirmation may be sent again, so the page asks again a few times. Once any send said PENDING, every later
+ * failure ends as "being deleted", never as "nothing was deleted", but for DEBATE_MUST_BE_PRIVATE: that refusal comes only from prepare,
+ * which runs only when no deletion is marked under the confirmation (resume runs first and finishes a marked one), so the debate is
+ * public and stays. "Nothing was deleted" is said only for a refusal the server states before anything is marked: must be private, saved
+ * the older way, deleting switched off, or a session or permission refusal (401/403, said by the route's policy before its handler runs).
+ * A 404 is not one of them: the API answers 404 NOT_FOUND also for a deletion that was marked but could not be verified
+ * (INVALID_EVIDENCE, apps/api/src/account-erasure.ts), so it says, like an answer that is lost or a failure with no refusal of the
+ * server's (no connection, a 5xx, a proxy error), only that the delete could not be confirmed.
  */
 
 type Client = Pick<ContractClient, "readRunVisibility" | "deletePrivateDebate"> & SecurityConfirmationClient;
@@ -71,8 +75,9 @@ function refusalOfSend(failure: unknown): Refusal {
   if (code === "DEBATE_MUST_BE_PRIVATE") return "MUST_BE_PRIVATE";
   if (code === "LEGACY_CONTENT_RETAINED") return "LEGACY";
   if (code === "ACCOUNT_ERASURE_UNAVAILABLE") return "UNAVAILABLE";
-  // The route's 404 NOT_FOUND (and a session or permission refusal) is said before anything is marked: the confirmation was not taken.
-  if ((failure.status === 401 || failure.status === 403 || failure.status === 404) && typeof code === "string" && code !== "") return "NOT_ACCEPTED";
+  // A session or permission refusal is said by the route's policy before its handler runs: nothing was marked. A 404 may follow a marked
+  // deletion that could not be verified, so it is not one (see the head of this file).
+  if ((failure.status === 401 || failure.status === 403) && typeof code === "string" && code !== "") return "NOT_ACCEPTED";
   return "UNCONFIRMED";
 }
 
@@ -192,8 +197,9 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
         pendingSeen = true;
       } catch (failure) {
         if (!live.current) return;
-        // Once a send said PENDING the deletion may be marked already, and the background finishes it: never "nothing was deleted".
-        if (pendingSeen) break;
+        // Once a send said PENDING the deletion may be marked already, and the background finishes it: never "nothing was deleted",
+        // but for the must-be-private refusal, which the server gives only when nothing is marked (the head of this file).
+        if (pendingSeen && !(failure instanceof ContractHttpError && failure.serverCode === "DEBATE_MUST_BE_PRIVATE")) break;
         refuse(refusalOfSend(failure));
         return;
       }
