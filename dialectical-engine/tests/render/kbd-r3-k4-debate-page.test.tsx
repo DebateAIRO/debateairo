@@ -54,11 +54,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
-vi.mock("@/lib/debateHeaderOverflow", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/ui/lib/debateHeaderOverflow.js")>();
-  return { ...actual, measureDebateHeaderCollapse: () => ({ collapse: false }) };
-});
-
 vi.mock("@/components/PublicationControl", () => ({ PublicationControl: () => <div /> }));
 
 vi.mock("next/link", () => ({

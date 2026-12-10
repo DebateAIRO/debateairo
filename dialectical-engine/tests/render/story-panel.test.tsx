@@ -199,8 +199,6 @@ describe("StoryPanel in the question's language (R2, spec §14.2, §14.3)", () =
   });
 
   it("never renders model text as HTML", () => {
-    for (const file of ["StoryPanel.tsx", "StoryShortBlocks.tsx"]) {
-      expect(readFileSync(resolve(process.cwd(), "apps/ui/components", file), "utf8")).not.toContain("dangerouslySetInnerHTML");
-    }
+    expect(readFileSync(resolve(process.cwd(), "apps/ui/components/StoryPanel.tsx"), "utf8")).not.toContain("dangerouslySetInnerHTML");
   });
 });

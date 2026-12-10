@@ -16,7 +16,6 @@ const sourceFiles = [
   "components/GuideModal.tsx",
   "components/DebateWorkspaceDrawer.tsx",
   "components/InvestigationDrawer.tsx",
-  "components/RecommendedInvestigations.tsx",
   "components/ChallengePopover.tsx"
 ];
 const read = (path) => readFileSync(join(root, path), "utf8");

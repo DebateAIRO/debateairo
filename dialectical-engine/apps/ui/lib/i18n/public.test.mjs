@@ -12,17 +12,14 @@ const sourcePaths = [
   "app/public/debate/[id]/page.tsx",
   "components/PublicDebateOverview.tsx",
   "components/PublicAnswerDisclosure.tsx",
-  "components/PublicHonestyDrawer.tsx",
   "components/PublicationControl.tsx",
   "components/PublicationReviewPanel.tsx",
   "components/auth/SecurityActionResume.tsx",
   "lib/publicDebatePresentation.ts",
-  "lib/v3/publicAnswerExport.ts",
-  // The verdict story's words (R2): the owner's panel, the shared short-story
-  // blocks, the words helpers and the PDF's model read `public.story.*` and
-  // `public.report.*` from the QUESTION's `public` catalogue.
+  // The verdict story's words (R2): the owner's panel, the words helpers and
+  // the PDF's model read `public.story.*` and `public.report.*` from the
+  // QUESTION's `public` catalogue.
   "components/StoryPanel.tsx",
-  "components/StoryShortBlocks.tsx",
   "lib/v3/storyWords.ts",
   "lib/v3/storyView.ts",
   "lib/report/reportModel.ts",

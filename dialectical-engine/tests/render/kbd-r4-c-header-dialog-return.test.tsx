@@ -25,8 +25,7 @@ const mocks = vi.hoisted(() => ({
   readLedgerDigest: vi.fn(),
   readPublicationReview: vi.fn(),
   readRunVisibility: vi.fn(),
-  takeRemovalNotice: vi.fn(),
-  collapse: false
+  takeRemovalNotice: vi.fn()
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -52,12 +51,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
     getDebateBundle: (id: string, token: string, _client?: unknown, options?: unknown) =>
       actual.getDebateBundle(id, token, readClient as never, options as never)
   };
-});
-
-// The header's fit is measured from layout jsdom does not do; the test decides it.
-vi.mock("@/lib/debateHeaderOverflow", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/ui/lib/debateHeaderOverflow.js")>();
-  return { ...actual, measureDebateHeaderCollapse: () => ({ collapse: mocks.collapse }) };
 });
 
 vi.mock("@/components/PublicationControl", () => ({ PublicationControl: () => null }));
@@ -119,13 +112,6 @@ async function click(element: Element): Promise<void> {
   await settle();
 }
 
-async function resize(collapse: boolean): Promise<void> {
-  mocks.collapse = collapse;
-  await act(async () => {
-    window.dispatchEvent(new Event("resize"));
-  });
-}
-
 async function escape(): Promise<void> {
   act(() => {
     (document.activeElement ?? document.body).dispatchEvent(
@@ -160,7 +146,6 @@ function refuseFocusOnTheHiddenCopy(): void {
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", ResizeObserverStub);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  mocks.collapse = false;
   mocks.readRun.mockReset().mockResolvedValue(run);
   mocks.readRunAnswer.mockReset();
   mocks.readAnswer.mockReset();

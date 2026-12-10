@@ -9,10 +9,7 @@ const componentPaths = [
   "components/DebateCanvas.tsx",
   "components/DebateThread.tsx",
   "components/DebateSplit.tsx",
-  "components/DebateTree.tsx",
   "components/DebateMap.tsx",
-  "components/DebateOutline.tsx",
-  "components/ArgumentFocusView.tsx",
   "components/ReferenceNodeMeta.tsx"
 ];
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -112,8 +109,7 @@ test("known role labels and regeneration capability copy go through debateViews"
   for (const path of [
     "components/DebateCanvas.tsx",
     "components/DebateThread.tsx",
-    "components/DebateSplit.tsx",
-    "components/DebateOutline.tsx"
+    "components/DebateSplit.tsx"
   ]) {
     assert.doesNotMatch(sources.get(path), /\{roleLabel\(/, `${path} renders roleLabel directly`);
   }
@@ -124,8 +120,7 @@ test("known role labels and regeneration capability copy go through debateViews"
   );
   for (const path of [
     "components/DebateCanvas.tsx",
-    "components/DebateThread.tsx",
-    "components/DebateTree.tsx"
+    "components/DebateThread.tsx"
   ]) {
     assert.doesNotMatch(
       sources.get(path),
