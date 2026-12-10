@@ -323,6 +323,14 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
       FROM pg_catalog.pg_proc AS procedure
       JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
       WHERE namespace.nspname IN ('erasure_reconcile','erasure_digs')
+    ), helper AS (
+      -- The sensitive helpers, found through the catalog: a login without USAGE on a helper's schema (0247's erasure_digs) could
+      -- not resolve its signature as text. Each must be found, below, so a missing one is not read as no right.
+      SELECT procedure.oid
+      FROM pg_catalog.pg_proc AS procedure
+      JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
+      WHERE namespace.nspname||'.'||procedure.proname||'('
+        ||replace(pg_catalog.oidvectortypes(procedure.proargtypes),', ',',')||')'=ANY($4::text[])
     )
     SELECT session_user AS session_principal,current_user AS principal,
       role.rolsuper,role.rolcreaterole,role.rolcreatedb,role.rolreplication,
@@ -384,9 +392,9 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         AND has_function_privilege(current_user,reconcile.oid,'EXECUTE')) AS reconcile_function_count,
       EXISTS (
         SELECT 1 FROM unnest($3::text[]) AS forbidden_role(role_name)
-        CROSS JOIN unnest($4::text[]) AS helper(signature)
-        WHERE has_function_privilege(forbidden_role.role_name,helper.signature,'EXECUTE')
-      ) AS sensitive_helper_privilege,
+        CROSS JOIN helper
+        WHERE has_function_privilege(forbidden_role.role_name,helper.oid,'EXECUTE')
+      ) OR (SELECT count(*) FROM helper)<>cardinality($4::text[]) AS sensitive_helper_privilege,
       capability.rolcanlogin AS capability_role_login,
       capability.rolinherit AS capability_role_inherit
     FROM pg_catalog.pg_roles AS role
