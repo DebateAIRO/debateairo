@@ -45,7 +45,7 @@ import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./q
 import { askTextGoesPublic } from "./question-check/public-text.js";
 import { questionCheckFirstPart } from "./question-check/verdict.js";
 import { digBriefLinesOf, provenTextsOf, questionLineTypedPart, stringsOf, typedTextsOfPublicDig } from "./question-check/typed-texts.js";
-import { shippedDigFraming } from "./question-check/dig-framing.js";
+import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
@@ -239,7 +239,7 @@ import {
 import type { OwnClosingsStore } from "@debateai/db";
 // V4 start step, Task 79c: a dig's first pick (0135), for its card on "Your maps" when it was made on someone else's public page.
 import { PostgresDigPicksRunnerRepository } from "@debateai/db";
-import { WEB_CONTRACT_LIMITS, type QuestionCheckTypedText } from "@debateai/contract";
+import { WEB_CONTRACT_LIMITS, type DigPick, type QuestionCheckTypedText } from "@debateai/contract";
 import type { CarryOnPart } from "@debateai/contract";
 import type { RunQuotaExpected } from "@debateai/contract";
 import { carryOnPartOf, carryOnReportOfInvestigation, carryOnReportOfPublic, type CarryOnReportState } from "./carry-on-part.js";
@@ -2846,6 +2846,10 @@ function sendAnswer(reply: FastifyReply, answer: RouteAnswer): FastifyReply {
 
 export function buildApi(options: ApiOptions): FastifyInstance {
   const processNetworkPseudonym = createProcessNetworkPseudonym();
+  // The page's framing sentences of a dig's question, read once here where digs on public debates are served; a catalogue that could not
+  // be read is said in one line, by code only, and its lines are judged as typed.
+  const digFraming = options.publicTree === undefined ? null
+    : loadShippedDigFraming((line) => { console.error(JSON.stringify(Object.freeze({ event: line.event, code: line.code }))); });
   const previewConfig=validatePreviewProviderTestConfig(options.previewProviderTestConfig);
   /**
    * Side-by-side spec §13 (Task S10): the version the pages are answered from, asked once per request — the active one
@@ -5032,10 +5036,22 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     let questionRewritable = false;
     const typed = !publicDig || publicAdmission === null || owner === null ? null : await (async () => {
       const debate = await publicDebateTextsOf(publicAdmission.publicationRef);
-      const publicTexts = provenTextsOf(debate.texts);
-      // The dig's question line: the lines the server can prove are not the person's (the brief it signed for this person, debate, point and
-      // page, kept word for word; the page's texts and the picks, alone or in the page's own framing sentences) go as context; the rest is
-      // theirs. A brief reference that does not verify proves nothing, so a page that only claims its line is the brief's is judged as typed.
+      // Only the texts a person reads on the page prove anything: never its ids, dates, numbers or links.
+      const publicTexts = provenTextsOf(debate.texts, true);
+      // A suggestion is compared with the one the server stored: on the person's own map, their debate's answer (which they may read); on
+      // someone else's page, what that public page holds. A suggestion the server holds nowhere counts as typed.
+      const storedSuggestions = await Promise.all(publicAdmission.picks.map(async (pick) => {
+        if (pick.suggestion_id === null) return null;
+        if (ask.parent === undefined) return publicTexts.has(pick.text) ? pick.text : null;
+        return await digSuggestionText(owner.ownerRef, ask.parent.parent_run_id, pick.suggestion_id).catch(() => null);
+      }));
+      const asStored = (pick: DigPick, at: number): boolean => pick.kind !== "OWN_VIEW" && storedSuggestions[at] !== null
+        && storedSuggestions[at]!.trim() === pick.text.trim();
+      const paths = ask.start_paths === undefined ? null : start?.verified?.paths ?? null;
+      // The dig's question line: the lines the server can prove are not the person's go as context (the brief it signed for this person,
+      // debate, point and page, kept word for word; the page's readable texts and the picks taken as stored, alone or in the page's own
+      // framing sentences); a line that carries a typed pick or path is left to that pick's or path's own judging, never sent as context; the
+      // rest is theirs. A brief reference that does not verify proves nothing, so a page that only claims its line is the brief's is typed.
       const ownerScope = ownerScopeOf({ kind: "server", ownerRef: owner.ownerRef });
       const places = [...new Set([...publicAdmission.places, ...publicAdmission.picks.map((pick) => pick.place)])];
       const now = new Date();
@@ -5043,19 +5059,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         : places.map((place) => digBriefLineHashes(options.startStepKey!, { ownerScope, parentRunId: publicAdmission.parentRunId, place,
           publicationRef: publicAdmission.publicationRef }, extras.digBriefRef, now)).find((lines) => lines !== null) ?? null;
       const proven = provenTextsOf([...debate.texts, ...(publicAdmission.card === undefined ? [] : [publicAdmission.card.text]),
-        ...publicAdmission.picks.map((pick) => pick.text)]);
-      const question = questionLineTypedPart({ questionLine: wholeLine, briefLines, proven, framing: shippedDigFraming(), hashOf: briefLineHash });
+        ...publicAdmission.picks.filter(asStored).map((pick) => pick.text)], true);
+      const typedWords = provenTextsOf([...publicAdmission.picks.filter((pick, at) => !asStored(pick, at)).map((pick) => pick.text),
+        ...(paths ?? []).flatMap((path) => path.ownWords)]);
+      const question = questionLineTypedPart({ questionLine: wholeLine, briefLines, proven, typedWords, framing: digFraming ?? shippedDigFraming(), hashOf: briefLineHash });
       questionRewritable = question.typed?.rewritable === true;
       return typedTextsOfPublicDig({
         picks: publicAdmission.picks,
-        // A suggestion is compared with the one the server stored: on the person's own map, their debate's answer (which they may read); on
-        // someone else's page, what that public page holds. A suggestion the server holds nowhere counts as typed.
-        storedSuggestions: await Promise.all(publicAdmission.picks.map(async (pick) => {
-          if (pick.suggestion_id === null) return null;
-          if (ask.parent === undefined) return publicTexts.has(pick.text) ? pick.text : null;
-          return await digSuggestionText(owner.ownerRef, ask.parent.parent_run_id, pick.suggestion_id).catch(() => null);
-        })),
-        paths: ask.start_paths === undefined ? null : start?.verified?.paths ?? null,
+        storedSuggestions,
+        paths,
         question: question.typed,
         context: [...(publicAdmission.card === undefined ? [] : [publicAdmission.card.text]), ...debate.question, ...question.known]
       });

@@ -52,15 +52,19 @@ export function defaultMessagesRoot(): URL {
   return new URL("../../../ui/messages/", import.meta.url);
 }
 
-/** Every shipped language's framing sentences, read once. A catalogue that cannot be read gives none: its lines then count as typed. */
-export function readDigFraming(root: URL = defaultMessagesRoot()): DigFraming {
+/**
+ * Every shipped language's framing sentences. A catalogue that cannot be read gives none, so its lines count as typed (they are judged):
+ * `unreadable` counts them, the folder itself included when it cannot be listed, for the one line said at start-up.
+ */
+export function readDigFraming(root: URL = defaultMessagesRoot()): Readonly<{ framing: DigFraming; unreadable: number }> {
   const sentences: string[] = [];
   let locales: string[] = [];
   try {
     locales = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   } catch {
-    return digFramingOf([]);
+    return Object.freeze({ framing: digFramingOf([]), unreadable: 1 });
   }
+  let unreadable = locales.length === 0 ? 1 : 0;
   for (const locale of locales) {
     try {
       const catalogue = JSON.parse(readFileSync(new URL(`${locale}/v4.json`, root), "utf8")) as Record<string, unknown>;
@@ -69,15 +73,25 @@ export function readDigFraming(root: URL = defaultMessagesRoot()): DigFraming {
         if (typeof value === "string") sentences.push(value);
       }
     } catch {
-      // A locale without a readable catalogue adds nothing.
+      unreadable += 1;
     }
   }
-  return digFramingOf(sentences);
+  return Object.freeze({ framing: digFramingOf(sentences), unreadable });
 }
 
 let framing: DigFraming | null = null;
-/** The framing the API compares with, read on first use. */
+/**
+ * The framing the API compares with. Read once, when the API is built (loadShippedDigFraming); a catalogue that could not be read is said
+ * then, in one line, by code only, and the API carries on judging those lines as typed.
+ */
+export function loadShippedDigFraming(report: (line: Readonly<{ event: string; code: string }>) => void, root: URL = defaultMessagesRoot()): DigFraming {
+  const read = readDigFraming(root);
+  if (read.unreadable > 0) report({ event: "api.dig_framing.catalogue_unreadable", code: "DIG_FRAMING_CATALOGUE_UNREADABLE" });
+  framing = read.framing;
+  return framing;
+}
+/** The framing read at start-up (or now, by a caller with no start-up of its own, such as a test). */
 export function shippedDigFraming(): DigFraming {
-  framing ??= readDigFraming();
+  framing ??= readDigFraming().framing;
   return framing;
 }

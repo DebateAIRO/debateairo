@@ -638,8 +638,8 @@ describe("a card under the main question (what would change the answer, an objec
     await mount(debate());
     await open("w");
     await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
-    // The page names the card only.
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ public_ref: PUBLIC_REF, place: "w" });
+    // The page names the card only, and that it reads the brief's signed lines.
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, place: "w" });
     const box = cardOf("w").querySelector("[data-public-dig]")!;
     expect(box.querySelector("[data-dig-brief-goal]")!.textContent).toBe(goal);
     expect(box.querySelector("[data-dig-brief-found]")!.textContent).toContain("Buses fill up at rush hour.");
@@ -781,7 +781,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     expect(how.querySelector(".foldH")!.textContent).toBe("How this works");
     expect(how.textContent).toContain("it stays private to you and the page is unchanged. If a later part of the update doesn't pass, the page keeps its older text and that part still counts in your quota.");
     // The brief of the whole path, as the owner's map asks it: the page names the path only.
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ public_ref: PUBLIC_REF, place: "path:p-fares" });
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, place: "path:p-fares" });
     // Opening the box puts focus on the brief's first line; Cancel gives it back to "Dig here".
     expect(document.activeElement).toBe(box.querySelector(".m4DigBriefStatus"));
     await click(box.querySelector<HTMLButtonElement>("[data-dig-brief-cancel]")!);
@@ -986,7 +986,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     const under = await openPlace(firstSub());
     await click(under.querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
     // The brief of the dig's own path names the dig it hangs under.
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ public_ref: PUBLIC_REF, dig_ref: PUBLIC_UPDATE_REF, place: "path:p-towns" });
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, dig_ref: PUBLIC_UPDATE_REF, place: "path:p-towns" });
     await write(under.querySelector<HTMLTextAreaElement>(VIEW)!, "Mine.");
     await click(under.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await undoRunsOut();

@@ -17,7 +17,8 @@ export type QuestionCheckAnswer =
  * each typed text the server gave the judge, by its id, with the words a rewrite of it is compared with (the whole text, or the question's
  * first part), and the ids it gave the context's texts (named, never rewritten).
  */
-export type QuestionCheckTypedRule = Readonly<{ subjectIds: readonly string[]; texts: ReadonlyMap<string, string>; contextIds: ReadonlySet<string> }>;
+export type QuestionCheckTypedRule = Readonly<{ subjectIds: readonly string[]; texts: ReadonlyMap<string, string>; contextIds: ReadonlySet<string>;
+  contextHolds: ReadonlyMap<string, readonly string[]> }>;
 
 /**
  * Where an answer may carry "alternative" (an ask whose text will be public): the subjects it may come with, and the judged text's
@@ -86,7 +87,9 @@ function foundTexts(found: unknown, rewrites: unknown, rule: QuestionCheckTypedR
     && typeof one.id === "string" && typeof one.text === "string"))) return null;
   const named = [...new Set((found ?? []) as string[])];
   const context = named.some((id) => rule.contextIds.has(id));
-  const ids = named.filter((id) => rule.texts.has(id));
+  // A context text that holds a typed text's words stands for that typed text: naming it names them.
+  const ids = [...new Set(named.flatMap((id) => (rule.contextIds.has(id) ? [...(rule.contextHolds.get(id) ?? [])] : [id])))]
+    .filter((id) => rule.texts.has(id));
   const offered = new Map<string, string>();
   for (const one of (rewrites ?? []) as Array<{ id: string; text: string }>) {
     if (!ids.includes(one.id) || offered.has(one.id)) continue;

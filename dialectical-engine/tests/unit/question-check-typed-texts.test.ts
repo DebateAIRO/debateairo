@@ -2,17 +2,15 @@
 // Before a dig on a public debate starts, the question check reads what the person typed apart from what they did not write. Which texts
 // are typed is decided on the server (typedTextsOfPublicDig, questionLineTypedPart); the judge, in the same one call, names each text it
 // finds details in that could identify a person, by the id the server gave it, with a proposed rewrite of each typed one; code keeps only
-// what it can stand behind. The dig's question lines here are the page's own (lib/v4/publicPage.ts publicDigAsk, with the shipped
-// catalogues). No real AI judges anything here: the judge is a stand-in.
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+// what it can stand behind. The page's own dig lines go through the route (question-check-personal-details.test.ts). No real AI judges
+// anything here: the judge is a stand-in.
 import { describe, expect, it } from "vitest";
-import { purposeAnswerSentence, QUESTION_CHECK_ALTERNATIVE_MAX_CHARS, type DigBrief, type DigPick, type DigSuggestion } from "@debateai/contract";
+import { purposeAnswerSentence, QUESTION_CHECK_ALTERNATIVE_MAX_CHARS, type DigBrief, type DigPick } from "@debateai/contract";
 import {
   BRIEF_WORDS_LIFETIME_MS, briefLineHash, digBriefLineHashes, newStartStepKey, signDigBriefWords, type BriefWordsBinding
 } from "../../apps/api/src/start-step/signing.js";
 import { createQuestionCheck } from "../../apps/api/src/question-check/check.js";
-import { digFramingOf, shippedDigFraming } from "../../apps/api/src/question-check/dig-framing.js";
+import { digFramingOf, loadShippedDigFraming, shippedDigFraming } from "../../apps/api/src/question-check/dig-framing.js";
 import {
   QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID, QUESTION_CHECK_TYPED_TEXTS_CONTRACT_ID, questionCheckContract
 } from "../../apps/api/src/question-check/instruction.js";
@@ -22,15 +20,12 @@ import {
   digBriefLinesOf, provenTextsOf, questionLineTypedPart, stringsOf, typedTextsOfPublicDig
 } from "../../apps/api/src/question-check/typed-texts.js";
 import { SUPPORT_RELAY_PROVIDER_REF } from "../../apps/api/src/support/model.js";
-import { publicDigAsk } from "../../apps/ui/lib/v4/publicPage.js";
-import type { DigBriefChoice } from "../../apps/ui/lib/v4/types.js";
 
 const SUBJECTS = readQuestionSubjects();
 const view = (text: string): DigPick => ({ kind: "OWN_VIEW", suggestion_id: null, place: "path:b1", text });
 const suggestion = (text: string, id = "s1"): DigPick => ({ kind: "UNDOCUMENTED", suggestion_id: id, place: "path:b1", text });
 const LINE = "Should the town build a second ferry pier? Dig: the winters.";
-const catalogue = (locale: string) =>
-  JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/${locale}/v4.json`), "utf8")) as Record<string, string>;
+const CHIP_TEXT = "Would a second pier keep winter crossings going?";
 
 describe("which texts of a public dig the person typed, by the server's own records", () => {
   it("own views, a reworded suggestion and the question are typed; a suggestion as stored and the given context are not", () => {
@@ -73,88 +68,92 @@ describe("which texts of a public dig the person typed, by the server's own reco
 });
 
 /*
- * The dig's question line, as the page writes it. The public debate the person digs, as the server reads it: its question, a path's line and
- * the chips the page offers under it (any string the page holds proves a text the person did not type).
+ * The line rules on their own (the page's real lines go through the route in tests/unit/question-check-personal-details.test.ts). A public
+ * page as the server reads it: its readable texts, and ids, dates and links that prove nothing.
  */
 const PARENT_Q = "Should the town build a second ferry pier?";
 const PATH_LINE = "Winter crossings fail most years.";
-const CHIP: DigSuggestion = { suggestion_id: "pub-1", kind: "UNDOCUMENTED", side: null, text: "Would a second pier keep winter crossings going?",
-  places: ["path:p1"] };
-const OTHER_CHIP: DigSuggestion = { ...CHIP, suggestion_id: "pub-2", text: "Do ferries run in ice at all?" };
-const DEBATE = Object.freeze({ question: PARENT_Q, paths: [{ position_ref: "p1", line: PATH_LINE }],
-  dig_suggestions: [{ position_ref: "p1", suggestions: [CHIP, OTHER_CHIP] }] });
-const PATH = { ref: "p1", digRef: null, line: PATH_LINE, fate: "PARTLY_HELD" as const };
+const CHIP = "Would a second pier keep winter crossings going?";
+const LONG = "Would a second pier keep the winter crossings going in the worst storms of the last ten winters, and at what cost?";
+const PAGE = Object.freeze({ public_ref: "4f3a9c1e-0722-4b1d-9a7e-123456789abc", question: PARENT_Q, published_at: "2026-12-10T10:00:00.000Z",
+  source: "https://example.org/ferries/report-2026-winter-crossings-and-the-cost-of-a-second-pier-for-small-towns", paths: [{ line: PATH_LINE }],
+  suggestions: [{ text: CHIP }, { text: LONG }] });
+const NONE = provenTextsOf([]);
+const read = (line: string, typedWords = NONE) => questionLineTypedPart({ questionLine: line, briefLines: null,
+  proven: provenTextsOf(stringsOf(PAGE), true), typedWords, framing: shippedDigFraming(), hashOf: briefLineHash });
 
-/** What the server decides for a dig on DEBATE, exactly as POST /v1/asks reads it (apps/api/src/index.ts askAsOwner). */
-function serverReads(sent: Readonly<{ questionLine: string; parent: Readonly<{ picks?: readonly DigPick[] | undefined }> }>,
-  briefLines: ReadonlySet<string> | null = null, debate: unknown = DEBATE) {
-  const picks = sent.parent.picks ?? [];
-  const publicTexts = provenTextsOf(stringsOf(debate));
-  const proven = provenTextsOf([...stringsOf(debate), ...picks.map((pick) => pick.text)]);
-  const question = questionLineTypedPart({ questionLine: sent.questionLine, briefLines, proven, framing: shippedDigFraming(), hashOf: briefLineHash });
-  return typedTextsOfPublicDig({ picks, storedSuggestions: picks.map((pick) => (pick.suggestion_id !== null && publicTexts.has(pick.text) ? pick.text : null)),
-    paths: null, question: question.typed, context: [PARENT_Q, ...question.known] }).forJudge.typed;
-}
-const ask = (locale: string, language: string, input: Partial<Parameters<typeof publicDigAsk>[0]> = {}) => publicDigAsk({ publicRef:
-  "33333333-3333-4333-8333-333333333333", question: PARENT_Q, path: PATH, views: [], catalog: catalogue(locale), locale, language, ...input })!;
-
-describe("a dig built only from the page and its chips, in the page's own words, in any shipped language: nothing is typed, no call", () => {
-  it.each([["en", "en"], ["ro", "en"], ["de", "en"], ["fr", "fr"]])("two chips on a path, page %s, debate %s", (locale, language) => {
-    const sent = ask(locale, language, { chips: [CHIP, OTHER_CHIP] });
-    // The page's real line: framing sentences, the path's line and both chips, then the earlier question.
-    expect(sent.questionLine).toContain(CHIP.text);
-    expect(serverReads(sent)).toEqual([]);
+describe("a line of the dig's question, against what the page holds", () => {
+  it("the page's own items, numbered 1 and 2 after the framing sentence, and the earlier question: nothing typed", () => {
+    const line = `Please look into these questions together:\n1. Look deeper into this part of the answer: ${PATH_LINE}\n2. Look into this: ${CHIP}\n\n`
+      + `This follows from an earlier question: “${PARENT_Q}”`;
+    expect(read(line).typed).toBeNull();
   });
 
-  it("a single chip off English: the line's first part is the chip itself", () => {
-    const sent = ask("ro", "ro", { chips: [CHIP] });
-    expect(sent.questionLine.split("\n\n")[0]).toContain(CHIP.text);
-    expect(serverReads(sent)).toEqual([]);
+  it.each([
+    ["a phone number as an item number", `0722123456. Look into this: ${CHIP}\n\n“${PARENT_Q}”`],
+    ["an identity number as an item number", `1850101123456. ${CHIP}`],
+    ["an item number on a line of the earlier question's part", `${CHIP}\n\n0722123456. ${PATH_LINE}`],
+    ["item numbers out of order", `Please look into these questions together:\n2. Look into this: ${CHIP}\n1. Look deeper into this part of the answer: ${PATH_LINE}`],
+    ["an item number with a leading zero", `Please look into these questions together:\n01. Look into this: ${CHIP}\n2. Look deeper into this part of the answer: ${PATH_LINE}`],
+    ["an item number on a dig of one item", `1. ${CHIP}`]
+  ])("%s: typed", (_name, line) => {
+    expect(read(line).typed).not.toBeNull();
   });
 
-  it("a whole path dug with nothing picked (the brief came back empty: the point's own words, as they were)", () => {
-    for (const [locale, language] of [["en", "en"], ["de", "de"]] as const) expect(serverReads(ask(locale, language, { whole: true }))).toEqual([]);
+  it.each([
+    ["the start of an id", "4f3a…"], ["the start of a date", "2026…"], ["a phone's start", "0722…"],
+    ["a short start of a sentence", "Would a second…"], ["a whole id", "4f3a9c1e-0722-4b1d-9a7e-123456789abc"], ["a whole date", "2026-12-10T10:00:00.000Z"],
+    ["the start of a link", `${PAGE.source.slice(0, 90)}…`]
+  ])("%s on a line: typed (only a cut the page makes, of a text a person reads, is the page's)", (_name, words) => {
+    expect(read(`${CHIP}\n\n${words}`).typed?.text).toBe(words);
   });
 
-  it("a chip on someone else's page that their page does not hold is the person's", () => {
-    const sent = ask("en", "en", { chips: [{ ...CHIP, suggestion_id: "pub-9", text: "Is Ion Exemplu the ferry's captain?" }] });
-    expect(serverReads(sent).map((one) => one.id)).toEqual(["pick:0"]);
-  });
-});
-
-describe("any word the person added counts as typed, and only those words are named", () => {
-  it("one view beside a chip: the view alone is typed (the line that carries it is the page's)", () => {
-    const sent = ask("en", "en", { chips: [CHIP], views: ["Ask Ion Exemplu of Strada Inventată 4."] });
-    expect(serverReads(sent)).toEqual([{ id: "pick:1", text: "Ask Ion Exemplu of Strada Inventată 4." }]);
+  it("a cut the page makes (at least 80 characters of a sentence it holds): the page's", () => {
+    expect(read(`${CHIP}\n\n“${LONG.slice(0, 85).trimEnd()}…”`).typed).toBeNull();
   });
 
-  it("one word added to the line itself: that line is typed", () => {
-    const sent = ask("en", "en", { chips: [CHIP, OTHER_CHIP] });
-    const added = { ...sent, questionLine: sent.questionLine.replace(CHIP.text, `${CHIP.text} Ion`) };
-    expect(serverReads(added)).toEqual([{ id: "question", text: `2. Look into this: ${CHIP.text} Ion` }]);
+  it("a line that carries a typed view in the page's framing is never sent as context (the view is judged as itself)", () => {
+    const view = "Ask Ion Exemplu of Strada Inventata 4.";
+    const line = `Please look into these questions together:\n1. Look into this: ${CHIP}\n2. My own view, to be checked and not taken as a finding: ${view}`;
+    const part = read(line, provenTextsOf([view]));
+    expect(part.typed).toBeNull();
+    expect(part.known.some((known) => known.includes(view))).toBe(false);
+    expect(part.known).toEqual(["Please look into these questions together:", `1. Look into this: ${CHIP}`]);
   });
 
-  it("the page's quote marks around words the page does not hold, or a cut of them with words after it: typed", () => {
-    const sent = ask("ro", "ro", { chips: [CHIP] });
-    for (const tail of ["“Should Ion Exemplu sell the ferry?”", "“Should the town…” Ion lives at Strada 4"]) {
-      expect(serverReads({ ...sent, questionLine: `${sent.questionLine.split("\n\n")[0]}\n\n${tail}` }).map((one) => one.text)).toEqual([tail]);
-    }
+  it("a page with very many texts and a line of very many cuts: each line costs a few comparisons", () => {
+    const many = provenTextsOf(Array.from({ length: 20_000 }, (_one, at) => `zz ${String(at)} some public line number ${String(at)} with words`), true);
+    const lines = Array.from({ length: 1_600 }, (_one, at) => `${String(at % 9 + 1)}. q${String(at)} zz some public line number with words and more…`).join("\n");
+    const started = performance.now();
+    questionLineTypedPart({ questionLine: lines, briefLines: null, proven: many, typedWords: NONE, framing: shippedDigFraming(), hashOf: briefLineHash });
+    questionLineTypedPart({ questionLine: Array.from({ length: 700 }, () => `Look into this: ${"q ".repeat(50)}…`).join("\n"), briefLines: null,
+      proven: many, typedWords: NONE, framing: shippedDigFraming(), hashOf: briefLineHash });
+    expect(performance.now() - started).toBeLessThan(400);
   });
 
   it("framing of a language the site does not ship is the person's (the page's word on its language is never taken)", () => {
     const framing = digFramingOf(["Look into this: {text}"]);
-    const proven = provenTextsOf([CHIP.text]);
-    const read = (line: string) => questionLineTypedPart({ questionLine: line, briefLines: null, proven, framing, hashOf: briefLineHash }).typed;
-    expect(read(`Look into this: ${CHIP.text}`)).toBeNull();
-    expect(read(`Uita-te la asta: ${CHIP.text}`)).toEqual({ text: `Uita-te la asta: ${CHIP.text}`, rewritable: true });
+    const proven = provenTextsOf([CHIP]);
+    const line = (words: string, with_ = framing) =>
+      questionLineTypedPart({ questionLine: words, briefLines: null, proven, typedWords: NONE, framing: with_, hashOf: briefLineHash }).typed;
+    expect(line(`Look into this: ${CHIP}`)).toBeNull();
+    expect(line(`Uita-te la asta: ${CHIP}`)).toEqual({ text: `Uita-te la asta: ${CHIP}`, rewritable: true });
     // A shipped translation is read as the page writes it.
-    const translated = digFramingOf(["Uita-te la asta: {text}"]);
-    expect(questionLineTypedPart({ questionLine: `Uita-te la asta: ${CHIP.text}`, briefLines: null, proven, framing: translated, hashOf: briefLineHash }).typed)
-      .toBeNull();
+    expect(line(`Uita-te la asta: ${CHIP}`, digFramingOf(["Uita-te la asta: {text}"]))).toBeNull();
+  });
+
+  it("the catalogues are read once at start-up; one that cannot be read is said in one line, by code only, and its lines stay typed", () => {
+    const said: string[] = [];
+    const framing = loadShippedDigFraming((line) => { said.push(`${line.event}:${line.code}`); }, new URL("file:///no/such/messages/"));
+    expect(said).toEqual(["api.dig_framing.catalogue_unreadable:DIG_FRAMING_CATALOGUE_UNREADABLE"]);
+    expect(framing.frames(`Look into this: ${CHIP}`, () => true)).toBe(false);
+    const shipped: string[] = [];
+    loadShippedDigFraming((line) => { shipped.push(line.event); });
+    expect(shipped).toEqual([]);
   });
 });
 
-describe("a dig started from its brief: the brief's lines the server signed, kept as they were, are not the person's", () => {
+describe("the brief's signed lines", () => {
   const KEY = newStartStepKey();
   const NOW = new Date("2026-12-10T10:00:00.000Z");
   const BINDING: BriefWordsBinding = Object.freeze({ ownerScope: "owner:made-up", parentRunId: "11111111-1111-4111-8111-111111111111", place: "path:p1",
@@ -166,38 +165,19 @@ describe("a dig started from its brief: the brief's lines the server signed, kep
   };
   const ref = signDigBriefWords(KEY, BINDING, digBriefLinesOf(BRIEF), NOW);
   const lines = (r: string = ref, b: BriefWordsBinding = BINDING, at: Date = NOW) => digBriefLineHashes(KEY, b, r, at);
-  /** The brief's Start as V4DigBrief sends it (the question as the person left it, the answers chosen or typed, the note for one path). */
-  const choice = (question: string, answer: string, other = false): DigBriefChoice => ({ question, answers: [{ question: "Which winters?", answer }],
-    note: BRIEF.note_for_debaters, ownWords: [...(question === BRIEF.goal_question ? [] : [question]), ...(other ? [answer] : [])] });
 
-  it("the brief's question and an offered answer, untouched, on the page's real line: nothing typed", () => {
-    for (const [locale, language] of [["en", "en"], ["ro", "ro"]] as const) {
-      expect(serverReads(ask(locale, language, { whole: true, brief: choice(BRIEF.goal_question, "The last five") }), lines())).toEqual([]);
-    }
+  it("hold the goal question, the notes and each offered answer as the page carries it", () => {
+    expect(lines()).toEqual(new Set(["Would a second pier keep crossings going in winter?", "Weigh both candidates.", "Argue how likely your candidate is.",
+      purposeAnswerSentence({ question: "Which winters?", answer: "The last five" }), purposeAnswerSentence({ question: "Which winters?", answer: "Any" })]
+      .map(briefLineHash)));
   });
 
-  it("the question edited by one character: the person's, and a rewrite of it can go back in its box", () => {
-    const sent = ask("en", "en", { whole: true, brief: choice("Would a second pier keep crossings going in winter!", "Any") });
-    expect(serverReads(sent, lines())).toEqual([{ id: "question", text: "Would a second pier keep crossings going in winter!" }]);
-    const part = questionLineTypedPart({ questionLine: sent.questionLine, briefLines: lines(), proven: provenTextsOf(stringsOf(DEBATE)),
-      framing: shippedDigFraming(), hashOf: briefLineHash });
-    expect(part.typed?.rewritable).toBe(true);
-  });
-
-  it("an answer typed under \"Other…\": that sentence alone is the person's, and no rewrite of it has a box to go in", () => {
-    const sent = ask("en", "en", { whole: true, brief: choice(BRIEF.goal_question, "Ion Exemplu's winters", true) });
-    const sentence = purposeAnswerSentence({ question: "Which winters?", answer: "Ion Exemplu's winters" });
-    expect(serverReads(sent, lines())).toEqual([{ id: "question", text: sentence }]);
-  });
-
-  it("a reference of another key, debate, point, person or page, signed while the debate was private, too old, or none: all the person's", () => {
-    const sent = ask("en", "en", { whole: true, brief: choice(BRIEF.goal_question, "Any") });
+  it("prove nothing for another key, debate, point, person or page, once signed while the debate was private, or too old", () => {
     const later = new Date(NOW.getTime() + BRIEF_WORDS_LIFETIME_MS + 1);
     for (const briefLines of [lines(ref, { ...BINDING, place: "path:p2" }), lines(ref, { ...BINDING, ownerScope: "owner:other" }),
       lines(ref, { ...BINDING, publicationRef: null }), lines(signDigBriefWords(KEY, { ...BINDING, publicationRef: null }, digBriefLinesOf(BRIEF), NOW)),
       lines(`${ref.slice(0, -2)}xx`), lines(signDigBriefWords(newStartStepKey(), BINDING, digBriefLinesOf(BRIEF), NOW)), lines(ref, BINDING, later)]) {
       expect(briefLines).toBeNull();
-      expect(serverReads(sent, briefLines).map((one) => one.id)).toEqual(["question"]);
     }
     expect(lines(ref, BINDING, new Date(NOW.getTime() + BRIEF_WORDS_LIFETIME_MS))).not.toBeNull();
   });
@@ -309,6 +289,16 @@ describe("the one call for a public dig", () => {
       expect(await check.check(LINE, typedAsk)).toEqual({ ...REFUSED, found: [{ id: "pick:0" }, { id: "pick:1" }, { id: "pick:2" }, { id: "question" }] });
       expect(packets).toHaveLength(4);
       expect(events).toContain("api.question_check.named_no_text:QUESTION_CHECK_ANSWER_SCHEMA");
+    });
+
+    it("a context text that holds a typed text's words (it never should): naming it names that typed text, so the dig is refused there", async () => {
+      const view = "Ask Ion Exemplu of Strada Inventata 4.";
+      const dig = typedTextsOfPublicDig({ picks: [suggestion(CHIP_TEXT), { ...suggestion(view), kind: "OWN_VIEW", suggestion_id: null }],
+        storedSuggestions: [CHIP_TEXT, null], paths: null, question: null,
+        context: [`3. My own view, to be checked and not taken as a finding:   ${view}`] });
+      expect(dig.forJudge.contextHolds).toEqual(new Map([["context:1", ["pick:1"]]]));
+      const { check } = checkOver([{ subject: "PERSONAL_DETAILS", healthy: false, found: ["context:1"] }], { backups: 2 });
+      expect(await check.check(LINE, { textGoesPublic: true, typed: dig.forJudge })).toEqual({ ...REFUSED, found: [{ id: "pick:1" }] });
     });
 
     it("tries of both kinds: nothing starts (fails closed), as before", async () => {

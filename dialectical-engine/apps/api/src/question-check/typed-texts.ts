@@ -17,10 +17,11 @@ export type TypedTextForCheck = Readonly<{ id: string; text: string }>;
 /**
  * What the judge is given for a dig on a public debate: the typed texts, each once, and the texts the person did not write (`context`),
  * which help the judge read the typed ones and are never rewritten. `compareWith`: for each typed id, the words a rewrite of it must not
- * merely repeat (the whole text; for the question, its first part, the part the person reads as the dig's question).
+ * merely repeat (the whole text; for the question, its first part, the part the person reads as the dig's question). `contextHolds`: for a
+ * context text that holds a typed text's words (it never should), the typed ids it holds: a judge naming that context text names them.
  */
 export type TypedTextsForCheck = Readonly<{ typed: readonly TypedTextForCheck[]; context: readonly TypedTextForCheck[];
-  compareWith: ReadonlyMap<string, string> }>;
+  compareWith: ReadonlyMap<string, string>; contextHolds: ReadonlyMap<string, readonly string[]> }>;
 
 /** A chosen path as the server verified it: the words of it the person wrote. */
 export type TypedPath = Readonly<{ ownWords: readonly string[] }>;
@@ -32,8 +33,6 @@ const BLANK_LINE = /\n[^\S\n]*\n/u;
 const QUOTE_OPEN = "“";
 const QUOTE_CLOSE = "”";
 const ELLIPSIS = "…";
-/** A numbered item of a dig of several things, as the page writes it ("2. …"). */
-const NUMBERED = /^\d+\.\s+/u;
 
 /**
  * A dig brief's own lines as the page writes them into the dig's question when the person keeps them (apps/ui/lib/v4/askText.ts
@@ -49,22 +48,51 @@ export function digBriefLinesOf(brief: DigBrief): readonly string[] {
 }
 
 /**
- * Texts the server can prove are not this person's typing: every string the public page it read holds (whatever its field), each also as
- * its first part and line by line, and the dig's picks (the typed ones are judged as picks of their own). A text is proven when it is
- * one of them word for word, spaces closed up, or the page's cut of one ("…" after a part of it).
+ * A set of texts a line of a dig's question is compared with: `has` is true for one of them word for word (spaces closed up), or for the
+ * page's cut of one ("…" after its first part). Indexed once (a set, and a sorted list searched by halves), so a line costs a few
+ * comparisons however many texts the page holds.
  */
 export type ProvenTexts = Readonly<{ has: (text: string) => boolean }>;
 
-export function provenTextsOf(texts: readonly string[]): ProvenTexts {
+/**
+ * The shortest part of a text the page keeps when it cuts one to fit a dig's question (apps/ui/lib/v4/askText.ts fitDig): an item is never
+ * cut below DIG_ITEM_FLOOR (80 characters) and the earlier question never below ROOT_QUESTION_KEEP (160). A cut shorter than this is no cut
+ * the page makes, and 80 characters cannot be a short code (a phone number, an identity number, a date) passing as a text's beginning.
+ */
+export const TYPED_TEXT_LIMITS = Object.freeze({ pageCutMinChars: 80 });
+
+/**
+ * A text a person reads on the page: it has letters and spaces between words, and is not a link. Ids, dates, numbers and links the page
+ * holds are never texts a dig's question carries, so they prove nothing.
+ */
+export function isReadableText(text: string): boolean {
+  return /\p{L}/u.test(text) && /\s/u.test(text.trim()) && !/^(?:https?:\/\/|www\.)/iu.test(text.trim());
+}
+
+/**
+ * The texts given, each also as its first part and line by line. `readableOnly`: only texts a person reads (isReadableText): for the strings
+ * of a public page, which also holds ids, dates and links.
+ */
+export function provenTextsOf(texts: readonly string[], readableOnly = false): ProvenTexts {
   const all = new Set<string>();
   for (const text of texts) {
     const at = text.search(BLANK_LINE);
     for (const part of [text, at === -1 ? text : text.slice(0, at), ...text.split("\n")]) {
       const words = oneLine(part);
-      if (words.length > 0) all.add(words);
+      if (words.length > 0 && (!readableOnly || isReadableText(words))) all.add(words);
     }
   }
-  const list = [...all];
+  const sorted = [...all].sort();
+  const startsOne = (kept: string): boolean => {
+    let low = 0;
+    let high = sorted.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (sorted[middle]! < kept) low = middle + 1;
+      else high = middle;
+    }
+    return low < sorted.length && sorted[low]!.startsWith(kept);
+  };
   return Object.freeze({
     has: (text: string): boolean => {
       const words = oneLine(text);
@@ -72,7 +100,7 @@ export function provenTextsOf(texts: readonly string[]): ProvenTexts {
       if (all.has(words)) return true;
       if (!words.endsWith(ELLIPSIS)) return false;
       const kept = words.slice(0, -ELLIPSIS.length).trimEnd();
-      return kept.length > 0 && list.some((one) => one.startsWith(kept));
+      return Array.from(kept).length >= TYPED_TEXT_LIMITS.pageCutMinChars && startsOne(kept);
     }
   });
 }
@@ -89,38 +117,52 @@ export function stringsOf(value: unknown, into: string[] = []): string[] {
 export type QuestionTypedPart = Readonly<{ text: string; rewritable: boolean }>;
 
 /**
- * What of a dig's question line the person wrote, line by line, from what the server can prove; null when every line is proven not
- * theirs. A line is not theirs when, its item number ("2. ") aside, it is word for word:
+ * What of a dig's question line the person wrote, line by line, from what the server can prove; null when no line is theirs beyond the
+ * picks and paths already judged. A line is proven when it is word for word:
  * - a line of the brief the server signed for this person, debate, point and page, within its lifetime (`briefLines`, their hashes;
  *   null: no brief that verifies);
- * - a proven text (`proven`), alone or in the page's quote marks;
- * - or one of the page's framing sentences, in any language the site ships, around a proven text, or alone (`framing`).
- * Any other line is theirs: an edited question, an answer typed under "Other…", a word added to a pick's line, or a page that writes
- * something no shipped page writes. The first part (before the first blank line) is the dig's own question: when it is one line and theirs,
- * a rewrite of it can go back in the brief's question box. `known`: the lines proven, which go to the judge as context.
+ * - a text nobody typed (`proven`: the public page's readable texts, the dug card, the picks taken as stored), alone or in the page's quote
+ *   marks;
+ * - a typed pick or path the check judges on its own (`typedWords`), alone or in the page's quote marks;
+ * - or one of the page's framing sentences, in any language the site ships, around one of those, or alone (`framing`).
+ * In the first part (before the first blank line), when it holds several items, each after the first framing sentence carries the item
+ * number the page writes, "1. ", "2. " and so on in order, which is set aside; no other number is. Any other line is theirs: an edited
+ * question, an answer typed under "Other…", a word added to a pick's line, or a page that writes something no shipped page writes. When the
+ * first part is one line and theirs, a rewrite of it can go back in the brief's question box. `known`: the lines proven only by texts
+ * nobody typed, which go to the judge as context (a line that carries a typed pick or path is never context: that text is judged as its own).
  */
 export function questionLineTypedPart(input: Readonly<{ questionLine: string; briefLines: ReadonlySet<string> | null; proven: ProvenTexts;
-  framing: DigFraming; hashOf: (line: string) => string }>): Readonly<{ typed: QuestionTypedPart | null; known: readonly string[] }> {
+  typedWords: ProvenTexts; framing: DigFraming; hashOf: (line: string) => string }>): Readonly<{ typed: QuestionTypedPart | null; known: readonly string[] }> {
   const text = input.questionLine.trim();
   const at = text.search(BLANK_LINE);
   const linesOf = (part: string): string[] => part.split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
   const firstLines = linesOf(at === -1 ? text : text.slice(0, at));
   const rest = at === -1 ? [] : linesOf(text.slice(at));
   const isBrief = (line: string): boolean => input.briefLines?.has(input.hashOf(line)) === true;
-  const provenAlone = (words: string): boolean => {
-    if (isBrief(words) || input.proven.has(words)) return true;
-    return words.length > QUOTE_OPEN.length + QUOTE_CLOSE.length && words.startsWith(QUOTE_OPEN) && words.endsWith(QUOTE_CLOSE)
-      && input.proven.has(words.slice(QUOTE_OPEN.length, -QUOTE_CLOSE.length));
+  const quoted = (words: string): string | null => words.length > QUOTE_OPEN.length + QUOTE_CLOSE.length && words.startsWith(QUOTE_OPEN)
+    && words.endsWith(QUOTE_CLOSE) ? words.slice(QUOTE_OPEN.length, -QUOTE_CLOSE.length) : null;
+  const byNobody = (words: string): boolean => isBrief(words) || input.proven.has(words) || input.proven.has(quoted(words) ?? "");
+  const byTyped = (words: string): boolean => input.typedWords.has(words) || input.typedWords.has(quoted(words) ?? "");
+  /** "context": proven by texts nobody typed; "judged": it carries a typed pick or path; null: the person's. */
+  const proofOf = (words: string): "context" | "judged" | null => {
+    if (byNobody(words) || input.framing.frames(words, byNobody)) return "context";
+    if (byTyped(words) || input.framing.frames(words, byTyped)) return "judged";
+    return null;
   };
-  const isKnown = (line: string): boolean => {
-    for (const words of NUMBERED.test(line) ? [line, line.replace(NUMBERED, "")] : [line]) {
-      if (provenAlone(words) || input.framing.frames(words, provenAlone)) return true;
-    }
-    return false;
-  };
-  const firstTheirs = firstLines.filter((line) => !isKnown(line));
-  const restTheirs = rest.filter((line) => !isKnown(line));
-  const known = [...firstLines, ...rest].filter((line) => isKnown(line));
+  // The page's item numbers: only in a first part of several lines, after its first line when that is a framing sentence alone, in order.
+  let item = 1;
+  const numbered = firstLines.map((line, index) => {
+    if (firstLines.length < 2 || (index === 0 && input.framing.frames(line, () => false))) return line;
+    const mark = `${String(item)}. `;
+    if (!line.startsWith(mark)) return line;
+    item += 1;
+    return line.slice(mark.length);
+  });
+  const firstProofs = numbered.map(proofOf);
+  const restProofs = rest.map(proofOf);
+  const firstTheirs = firstLines.filter((_line, index) => firstProofs[index] === null);
+  const restTheirs = rest.filter((_line, index) => restProofs[index] === null);
+  const known = [...firstLines.filter((_line, index) => firstProofs[index] === "context"), ...rest.filter((_line, index) => restProofs[index] === "context")];
   if (firstTheirs.length === 0 && restTheirs.length === 0) return Object.freeze({ typed: null, known: Object.freeze(known) });
   const words = [firstTheirs.join("\n"), restTheirs.join("\n")].filter((part) => part.length > 0).join("\n\n");
   return Object.freeze({ typed: Object.freeze({ text: words, rewritable: firstLines.length === 1 && firstTheirs.length === 1 }),
@@ -178,9 +220,14 @@ export function typedTextsOfPublicDig(input: Readonly<{
   // a box, so any rewrite of it is compared with its whole text, and dropped by the caller (`rewritable`).
   const compareWith = new Map(typed.map((one) => [one.id,
     one.id === "question" && input.question?.rewritable === true ? questionCheckFirstPart(one.text) : one.text] as const));
+  const contextTexts = contextOnce.map((text, at) => Object.freeze({ id: `context:${String(at)}`, text }));
+  // A second guard: a context text that holds a typed text's words, spaces closed up, stands for that typed text when a judge names it.
+  const contextHolds = new Map(contextTexts.map((one) => [one.id,
+    Object.freeze(typed.filter((mine) => oneLine(one.text).includes(oneLine(mine.text))).map((mine) => mine.id))] as const)
+    .filter(([, held]) => held.length > 0));
   return Object.freeze({
     forJudge: Object.freeze({ typed: Object.freeze(typed.map((one) => Object.freeze({ ...one }))),
-      context: Object.freeze(contextOnce.map((text, at) => Object.freeze({ id: `context:${String(at)}`, text }))), compareWith }),
+      context: Object.freeze(contextTexts), compareWith, contextHolds }),
     refsOf: (id: string) => Object.freeze([...(refs.get(id) ?? [])])
   });
 }

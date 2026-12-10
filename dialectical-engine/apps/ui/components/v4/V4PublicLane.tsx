@@ -425,7 +425,8 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   // debate's own, or a dig's). The box shows its brief, as the owner's map does, and the dig starts from the brief's Start; the person's own
   // views (and a path's suggestions) are welcome, never required.
   const place = path.card?.place ?? path.point?.place ?? `path:${path.ref}`;
-  const briefRequest = { public_ref: publicRef, ...(path.digRef === null ? {} : { dig_ref: path.digRef }), place };
+  // The brief of a dig on this public page: its signed lines are asked for, so the check can tell the ones the person kept.
+  const briefRequest = { public_ref: publicRef, ...(path.digRef === null ? {} : { dig_ref: path.digRef }), place, reads_words_ref: true as const };
   const start = (brief?: DigBriefChoice): void => {
     if (locked || checking) return;
     setRefusal(null);

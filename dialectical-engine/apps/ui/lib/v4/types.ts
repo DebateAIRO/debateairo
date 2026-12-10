@@ -387,6 +387,8 @@ export type V4StartHandOver = Readonly<{
   savedQuestionId?: string;
   /** A dig started from its brief: the brief's own lines as the server signed them (the ask's `dig_brief_ref`). Absent: none. */
   digBriefRef?: string;
+  /** A dig of the person's own debate once it is public: it reads a refusal named text by text, as a public page's dig does. */
+  digOnPublic?: true;
 }>;
 
 /**

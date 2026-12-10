@@ -39,8 +39,21 @@ export async function readDigBrief(request: DigBriefRequest, signal: AbortSignal
   const stop = (): void => controller.abort();
   signal.addEventListener("abort", stop, { once: true });
   const timer = setTimeout(stop, DIG_BRIEF_PAGE_WAIT_MS);
+  // A server of the release before reads the brief's request strictly and refuses `reads_words_ref` as malformed: once, the same request
+  // goes again without it, and its brief comes in the older shape (no signed lines, so the dig's question counts as the person's).
+  const { reads_words_ref: _reads, ...older } = request;
+  void _reads;
+  const readOnce = async (): Promise<DigBriefResponse> => {
+    try {
+      return await read(request, controller.signal);
+    } catch (failure) {
+      if (request.reads_words_ref !== true || !(failure instanceof ContractHttpError) || failure.status !== 400
+        || failure.serverCode !== "MALFORMED_REQUEST") throw failure;
+      return await read(older as DigBriefRequest, controller.signal);
+    }
+  };
   try {
-    const answer = await Promise.race([read(request, controller.signal), new Promise<null>((resolve) => {
+    const answer = await Promise.race([readOnce(), new Promise<null>((resolve) => {
       controller.signal.addEventListener("abort", () => resolve(null), { once: true });
     })]);
     return answer?.source === "AI" ? Object.freeze({ kind: "READY", brief: answer.brief, candidatePaths: answer.candidate_paths ?? null,

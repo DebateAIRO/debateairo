@@ -9,6 +9,7 @@ import {
 } from "../../apps/ui/lib/v4/publicPage.js";
 import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import { ownViewPick } from "../../apps/ui/lib/v4/suggestions.js";
+import { readDigBrief } from "../../apps/ui/lib/v4/digBrief.js";
 import { seedPublicDebates, PUBLIC_REF, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
 
 /*
@@ -412,5 +413,47 @@ describe("the ask on the wire", () => {
     await createDebate("Look deeper.", config, "test-token", wire.client, undefined, undefined, undefined, { publicParent });
     expect(wire.submitAsk.mock.calls[0]![0].public_parent).toEqual(publicParent);
     expect(wire.submitAsk.mock.calls[0]![0]).not.toHaveProperty("parent");
+  });
+
+  describe("what a dig says it reads, and a server of the release before", () => {
+    const publicParent = { public_ref: PUBLIC_REF, places: ["path:p-fares"], mode: "quick" as const };
+    const ownParent = { parent_run_id: "11111111-1111-4111-8111-111111111111", places: ["path:p-fares"], mode: "quick" as const };
+    const malformed = () => new ContractHttpError("MALFORMED_REQUEST", 400, "MALFORMED_REQUEST", "MALFORMED_REQUEST");
+    const dig = (wire: ReturnType<typeof client>, lane: Parameters<typeof createDebate>[7], parent?: typeof ownParent, start?: Parameters<typeof createDebate>[8]) =>
+      createDebate("Look deeper.", config, "test-token", wire.client, undefined, parent, undefined, lane, start);
+
+    it("a dig on a public page, or on the person's own debate once public, says it reads a refusal named text by text; a private debate's dig does not", async () => {
+      const wire = client();
+      await dig(wire, { publicParent });
+      await dig(wire, undefined, ownParent, { digOnPublic: true });
+      await dig(wire, undefined, ownParent);
+      expect(wire.submitAsk.mock.calls.map(([ask]) => ask.reads_typed_texts)).toEqual([true, true, undefined]);
+    });
+
+    it("refused as malformed (a server of the release before): sent once more without the new members, which it then takes", async () => {
+      const wire = client();
+      wire.submitAsk.mockRejectedValueOnce(malformed());
+      const ref = "c2lnbmVk.bGluZXM";
+      await expect(dig(wire, { publicParent }, undefined, { digBriefRef: ref })).resolves.toMatchObject({ id: "run:wire" });
+      expect(wire.submitAsk.mock.calls.map(([ask]) => [ask.reads_typed_texts, ask.dig_brief_ref])).toEqual([[true, ref], [undefined, undefined]]);
+    });
+
+    it("refused as malformed with nothing new in it, or refused for another reason: no second send", async () => {
+      for (const [lane, failure] of [[undefined, malformed()], [{ publicParent }, new ContractHttpError("SERVER_FAILURE", 409, "X", "PUBLIC_DIG_CARD_DUG")]] as const) {
+        const wire = client();
+        wire.submitAsk.mockRejectedValueOnce(failure);
+        await expect(dig(wire, lane)).rejects.toBe(failure);
+        expect(wire.submitAsk).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it("the brief: asked with its signed lines; refused as malformed, asked once more without, in the older shape", async () => {
+      const read = vi.fn(async (asked: Record<string, unknown>) => {
+        if (asked.reads_words_ref === true) throw malformed();
+        return { source: "NONE" as const };
+      });
+      expect(await readDigBrief({ public_ref: PUBLIC_REF, place: "w", reads_words_ref: true }, new AbortController().signal, read as never)).toEqual({ kind: "NONE" });
+      expect(read.mock.calls.map(([asked]) => asked)).toEqual([{ public_ref: PUBLIC_REF, place: "w", reads_words_ref: true }, { public_ref: PUBLIC_REF, place: "w" }]);
+    });
   });
 });

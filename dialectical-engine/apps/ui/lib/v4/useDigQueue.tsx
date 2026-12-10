@@ -100,10 +100,12 @@ export function useDigQueue(input: Readonly<{
   debateLanguage?: string | null;
   /** At each send: the tray's key of each pick it sends, in order (a refusal that names the n-th pick is about that key). */
   onSending?: (pickKeys: readonly string[]) => void;
+  /** The debate is public, so its digs go public too (they read a refusal named text by text). Absent or false: a private debate. */
+  digsGoPublic?: boolean;
 }>): DigQueue {
   const {
     map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, sentDigMode, draftRef, commitDraft,
-    setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage, onSending
+    setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage, onSending, digsGoPublic
   } = input;
   const restRef = useRef(digsRest);
   useEffect(() => {
@@ -137,10 +139,12 @@ export function useDigQueue(input: Readonly<{
       onSending?.(digPickKeysOf(dig.target));
       // The brief's signed lines go with it, so the check can tell the ones the person kept from the ones they wrote.
       const briefRef = dig.brief?.wordsRef;
-      outcome = await (paths === undefined && briefRef === undefined
+      // A dig of a public debate says the page reads a refusal named text by text; a private debate's dig goes as before.
+      outcome = await (paths === undefined && briefRef === undefined && digsGoPublic !== true
         ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target))
         : ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), { questionLine: question,
-          ...(paths === undefined ? {} : { startPaths: paths }), ownWords: [], ...(briefRef === undefined ? {} : { digBriefRef: briefRef }) }));
+          ...(paths === undefined ? {} : { startPaths: paths }), ownWords: [], ...(briefRef === undefined ? {} : { digBriefRef: briefRef }),
+          ...(digsGoPublic === true ? { digOnPublic: true as const } : {}) }));
     } catch {
       outcome = { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
     }

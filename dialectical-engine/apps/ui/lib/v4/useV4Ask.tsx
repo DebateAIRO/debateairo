@@ -123,7 +123,8 @@ function startLaneOf(handOver: V4StartHandOver | undefined): Parameters<typeof c
     ...(handOver.carryOnToReport === true ? { carryOnToReport: true as const } : {}),
     // V4 start step, Task 76f (saved-questions spec §3.7): the question the account keeps, removed once the debate is accepted.
     ...(handOver.savedQuestionId === undefined ? {} : { savedQuestionId: handOver.savedQuestionId }),
-    ...(handOver.digBriefRef === undefined ? {} : { digBriefRef: handOver.digBriefRef })
+    ...(handOver.digBriefRef === undefined ? {} : { digBriefRef: handOver.digBriefRef }),
+    ...(handOver.digOnPublic === true ? { digOnPublic: true as const } : {})
   };
   return Object.keys(lane).length === 0 ? undefined : lane;
 }

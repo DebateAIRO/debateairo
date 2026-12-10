@@ -99,7 +99,8 @@ export function createQuestionCheck(deps: {
         questionLine = [...ask.typed.typed, ...ask.typed.context].map((one) => one.text).join("\n\n");
       }
       const typedRule = typed === undefined ? undefined
-        : Object.freeze({ subjectIds: publicOnlyIds, texts: typed.compareWith, contextIds: new Set(typed.context.map((one) => one.id)) });
+        : Object.freeze({ subjectIds: publicOnlyIds, texts: typed.compareWith, contextIds: new Set(typed.context.map((one) => one.id)),
+          contextHolds: typed.contextHolds });
       const alternativeRule = publicOnlyIds.length === 0 || typed !== undefined ? undefined
         : Object.freeze({ subjectIds: publicOnlyIds, firstPart: questionCheckFirstPart(questionLine) });
       const port = deps.port();

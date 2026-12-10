@@ -1514,6 +1514,8 @@ function V4Debate({
     digsRest: report.digsRest, settlePaths: digPathPlan.settledPaths, catalog, locale,
     // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
     debateLanguage: served?.language ?? served?.story?.language ?? null,
+    // Once this debate is public its digs go public too: they say the page reads a refusal named text by text.
+    digsGoPublic: publicStage?.kind === "PUBLIC",
     // A new send starts the check again: the notes of the last refusal go, and its picks are the ones a new note is about.
     onSending: (keys) => {
       sentPickKeys.current = keys;
@@ -1555,10 +1557,13 @@ function V4Debate({
   const [openBrief, setOpenBrief] = useState<Readonly<{ place: string; at: number }> | null>(null);
   const clearOpenBrief = useCallback(() => setOpenBrief(null), []);
   // The dig brief: one point of this debate, named by its place; the server reads its words. Only once the answer is served.
+  // A dig of this debate once it is public: the brief's signed lines are asked for (and its refusal read text by text), so the check can tell
+  // the lines the person kept from the ones they wrote. A private debate's digs ask for neither, as before.
+  const digsGoPublic = publicStage?.kind === "PUBLIC";
   const digBriefOf = useMemo(() => (servedRunId === null || !canDig ? undefined : (target: DigTarget): DigBriefRequest | null => {
     const place = briefPlaceOf(target);
-    return place === null ? null : { parent_run_id: servedRunId, place };
-  }), [servedRunId, canDig]);
+    return place === null ? null : { parent_run_id: servedRunId, place, ...(digsGoPublic ? { reads_words_ref: true as const } : {}) };
+  }), [servedRunId, canDig, digsGoPublic]);
   // How wide in the brief: one path for each candidate, beside one path, each with its usual share as the room read for the dig gives it,
   // in the panel's own words. Only for a dig that names exactly the place the brief was asked for: the candidates are signed for that
   // place alone, so a dig naming more places could not send them.

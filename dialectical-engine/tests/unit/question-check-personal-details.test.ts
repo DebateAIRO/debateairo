@@ -10,6 +10,9 @@ import { z } from "zod";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { publicDigAsk } from "../../apps/ui/lib/v4/publicPage.js";
+import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
+import { askParentOf, ownViewPick, suggestionPick } from "../../apps/ui/lib/v4/suggestions.js";
+import type { DigBriefChoice, V4Path } from "../../apps/ui/lib/v4/types.js";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import {
   QUESTION_CHECK_ALTERNATIVE_MAX_CHARS, QuestionNotStartedSchema, StartMenuSchema, purposeAnswerSentence, type Answer, type AskRequest, type DigBrief, type DigPick, type DigSuggestion, type PathId, type PurposeAnswer,
@@ -516,11 +519,111 @@ describe("at the route, with the page's own line: a dig made only of what the pa
   const chip = (text: string): DigSuggestion => ({ suggestion_id: "pub-1", kind: "UNDOCUMENTED", side: null, text, places: ["path:pos-a"] });
   const CHIP = chip("Would a second pier keep winter crossings going?");
   const PAGE = { paths: [{ position_ref: "pos-a", line: PATH_LINE }], dig_suggestions: [{ position_ref: "pos-a", suggestions: [CHIP] }] };
-  const pageDig = (chips: readonly DigSuggestion[], views: readonly string[] = []): AskRequest => {
+  const OTHER = chip("Do ferries run in ice at all?");
+  const PAGE_TWO = { ...PAGE, dig_suggestions: [{ position_ref: "pos-a", suggestions: [CHIP, { ...OTHER, suggestion_id: "pub-2" }] }] };
+  const catalogueOf = (locale: string) => locale === "en" ? V4_CATALOG
+    : JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/${locale}/v4.json`), "utf8")) as Record<string, string>;
+  const pageDig = (chips: readonly DigSuggestion[], views: readonly string[] = [], options: Readonly<{ locale?: string; language?: string;
+    brief?: DigBriefChoice; whole?: true }> = {}): AskRequest => {
     const sent = publicDigAsk({ publicRef: PUBLIC_REF, question: Q, path: { ref: "pos-a", digRef: null, line: PATH_LINE, fate: "PARTLY_HELD" },
-      views, chips, catalog: V4_CATALOG, locale: "en", language: "en" })!;
+      views, chips, catalog: catalogueOf(options.locale ?? "en"), locale: options.locale ?? "en", language: options.language ?? "en",
+      ...(options.brief === undefined ? {} : { brief: options.brief }), ...(options.whole === undefined ? {} : { whole: true }) })!;
     return digOf("premium", { question_line: sent.questionLine, public_parent: sent.parent });
   };
+
+  it.each([["en", "en"], ["ro", "en"], ["de", "en"], ["fr", "fr"]])("two chips as they were, page %s, debate %s: no call", async (locale, language) => {
+    const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE_TWO });
+    await expectStarted(h, pageDig([CHIP, { ...OTHER, suggestion_id: "pub-2" }], [], { locale, language }));
+    expect(h.calls).toEqual([]);
+    await h.api.close();
+  });
+
+  it("a single chip off English (the line's first part is the chip itself), and a whole path with no brief: no call", async () => {
+    for (const ask of [pageDig([CHIP], [], { locale: "ro", language: "ro" }), pageDig([], [], { whole: true }), pageDig([], [], { whole: true, language: "de" })]) {
+      const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE });
+      await expectStarted(h, ask);
+      expect(h.calls).toEqual([]);
+      await h.api.close();
+    }
+  });
+
+  it("one word added to the line the page wrote: that line alone is typed and judged", async () => {
+    const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE_TWO });
+    const ask = pageDig([CHIP, { ...OTHER, suggestion_id: "pub-2" }]);
+    await expectRefused(h, { ...ask, question_line: ask.question_line.replace(OTHER.text, `${OTHER.text} ${FLAGGED}`) }, ["question"]);
+    expect(typedOf(h)?.typed).toEqual([{ id: "question", text: `3. Look into this: ${OTHER.text} ${FLAGGED}` }]);
+    await h.api.close();
+  });
+
+  it("a phone number standing as an item number: typed and judged", async () => {
+    const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE });
+    await expectStarted(h, { ...pageDig([CHIP]), question_line: `0722123456. Look into this: ${CHIP.text}\n\n“${Q}”` });
+    expect(typedOf(h)?.typed).toEqual([{ id: "question", text: `0722123456. Look into this: ${CHIP.text}` }]);
+    await h.api.close();
+  });
+
+  it("a view beside a chip: the view is judged as itself, and the line that carries it is never sent as context", async () => {
+    const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE });
+    await expectRefused(h, pageDig([CHIP], [`Ask ${FLAGGED}.`]), ["pick:1"]);
+    const typed = typedOf(h)!;
+    expect(typed.typed).toEqual([{ id: "pick:1", text: `Ask ${FLAGGED}.` }]);
+    expect(typed.context.some((text) => text.includes(FLAGGED))).toBe(false);
+    await h.api.close();
+  });
+
+  describe("started from the brief, on the page's real line", () => {
+    const GOAL = "Would a second pier keep the winter crossings going?";
+    const BRIEF: DigBrief = { goal_question: GOAL, candidates: ["Yes", "No"], done_when: "When it is clear.", already_found: [],
+      questions: [{ text: "Which winters?", answers: ["The last five", "Any"] }], needs_facts: false, note_for_debaters: "Weigh both candidates." };
+    const signed = signDigBriefWords(KEY, { ownerScope: `owner:${OWNER}`, parentRunId: PUBLIC_ROOT, place: "path:pos-a", publicationRef: PUBLIC_REF },
+      digBriefLinesOf(BRIEF), new Date());
+    const choice = (question: string, answer: string, other = false): DigBriefChoice => ({ question, answers: [{ question: "Which winters?", answer }],
+      note: BRIEF.note_for_debaters, ownWords: [...(question === GOAL ? [] : [question]), ...(other ? [answer] : [])], wordsRef: signed });
+    const briefAsk = (brief: DigBriefChoice): AskRequest => ({ ...pageDig([], [], { whole: true, brief }), dig_brief_ref: signed });
+
+    it("kept as it was, with an offered answer: no call", async () => {
+      const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE });
+      await expectStarted(h, briefAsk(choice(GOAL, "The last five")));
+      expect(h.calls).toEqual([]);
+      await h.api.close();
+    });
+
+    it("its question edited: the question is the person's, judged", async () => {
+      const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE });
+      await expectRefused(h, briefAsk(choice(`${GOAL} Ask ${FLAGGED}.`, "Any")), ["question"]);
+      await h.api.close();
+    });
+
+    it("an answer typed under \"Other…\": that sentence is the person's, judged, with no rewrite (no box to put it back in)", async () => {
+      const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE, offers: "Some winters." });
+      const response = await h.post(briefAsk(choice(GOAL, `${FLAGGED}'s winters`, true)));
+      expect(response.json()).toEqual({ ...PERSONAL, typed_texts: [{ ref: "question" }] });
+      expect(typedOf(h)?.typed).toEqual([{ id: "question", text: purposeAnswerSentence({ question: "Which winters?", answer: `${FLAGGED}'s winters` }) }]);
+      await h.api.close();
+    });
+  });
+
+  it("the owner's own map of the debate once public, with the map's own line (the own-view framing): only the view is typed", async () => {
+    const STORED = "Would a second pier keep the winter crossings going?";
+    const path: V4Path = { id: "pos-a", fate: "PARTLY_HELD", line: PATH_LINE, points: [], counts: { SURE: 0, SURE_FOR_CASE: 0, STILL_ARGUED: 0, DIDNT_HOLD: 0 },
+      unchecked: 0, open: [] };
+    const stored: DigSuggestion = { suggestion_id: "undoc-1", kind: "UNDOCUMENTED", side: null, text: STORED, places: ["path:pos-a"] };
+    const target = { kind: "picks" as const, path, picks: [suggestionPick("pos-a", stored), ownViewPick("pos-a", `Ask ${FLAGGED}.`, 0)] };
+    const line = digQuestion(target, Q, V4_CATALOG, "en");
+    expect(line).toContain("My own view, to be checked and not taken as a finding:");
+    const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE, ownSuggestion: STORED });
+    await expectRefused(h, digOf("premium", { question_line: line, parent: askParentOf(OWN_PUBLIC_RUN, target, "quick")! }), ["pick:1"]);
+    const typed = typedOf(h)!;
+    expect(typed.typed).toEqual([{ id: "pick:1", text: `Ask ${FLAGGED}.` }]);
+    expect(typed.context.some((text) => text.includes(FLAGGED))).toBe(false);
+    // Without the view, nothing of the person's: no call.
+    const none = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE, ownSuggestion: STORED });
+    const alone = { kind: "picks" as const, path, picks: [suggestionPick("pos-a", stored)] };
+    await expectStarted(none, digOf("premium", { question_line: digQuestion(alone, Q, V4_CATALOG, "en"), parent: askParentOf(OWN_PUBLIC_RUN, alone, "quick")! }));
+    expect(none.calls).toEqual([]);
+    await h.api.close();
+    await none.api.close();
+  });
 
   it("a chip of someone else's page, picked as it was: no call, and the dig starts", async () => {
     const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE });
