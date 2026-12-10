@@ -6,7 +6,9 @@ import { PrivateRunErasureCoordinator } from "../../packages/db/src/account-eras
  * OF THE DEBATE. One deletion request marks every run of a re-admitted debate's chain, each with its own erasure; the
  * coordinator completes the first, then asks resume for the next one still pending under the same grant until none is
  * left. It answers CLEANED only when none is left: a busy resume is CONTENDED (the page shows "pending"), an id named
- * twice (never finalized) is CONTENDED too, and a run that does not complete stops the request with its own outcome.
+ * twice (never finalized) is CONTENDED too, and a run that does not complete stops the request: with its own outcome when it is
+ * the first, CONTENDED once a run of the deletion is finished (the rest stay marked for the background pass; since 0247 a
+ * deletion also holds the debate's digs, and a part-done deletion is never answered "not found").
  * Each erasure is completed the real way: its manifest read (the run and its first owner, while the cleanup intent
  * stands), the run's key destroyed in the key store, then finalize answering COMMITTED (0040's
  * core.private_run_erasure_status only ever answers PREPARED or NOT_FOUND, so it is never the way to completion here).
@@ -102,12 +104,18 @@ describe("side-by-side A-x3: the private erasure coordinator completes every mar
     expect(finalized).toEqual([FIRST, SECOND]);
   });
 
-  it("a run that does not complete stops the request with its own outcome, and the next run is not touched", async () => {
+  it("a later run that does not complete stops the request as pending, and the next run is not touched", async () => {
     const { coordinator, destroyed, finalized, resumeCalls } = arrange([pending(SECOND), pending(THIRD)],
       (erasureId) => erasureId === SECOND ? "NOT_FOUND" : "COMMITTED");
-    await expect(coordinator.execute(INPUT)).resolves.toBe("NOT_FOUND");
+    await expect(coordinator.execute(INPUT)).resolves.toBe("CONTENDED");
     expect(destroyed).toEqual([RUN_OF[FIRST], RUN_OF[SECOND]]);
     expect(finalized).toEqual([FIRST]);
     expect(resumeCalls()).toBe(2);
+  });
+
+  it("the first run that does not complete answers with its own outcome: nothing of the deletion is finished yet", async () => {
+    const { coordinator, finalized } = arrange([pending(SECOND)], (erasureId) => erasureId === FIRST ? "NOT_FOUND" : "COMMITTED");
+    await expect(coordinator.execute(INPUT)).resolves.toBe("NOT_FOUND");
+    expect(finalized).toEqual([]);
   });
 });

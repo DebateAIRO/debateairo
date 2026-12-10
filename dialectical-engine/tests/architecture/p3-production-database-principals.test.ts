@@ -379,7 +379,7 @@ describe("P3-01 production database-principal manifest", () => {
           effectiveMemberships: [],
           ownsDatabases: ["debateai"],
           ownsSchemas: [
-            "audit_crypto_internal", "billing", "core", "erasure_reconcile", "evidence", "identity", "ledger", "legal",
+            "audit_crypto_internal", "billing", "core", "erasure_digs", "erasure_reconcile", "evidence", "identity", "ledger", "legal",
             "memory", "obs", "observation", "register", "rls", "scorecard", "serve", "support"
           ]
         });
@@ -2203,6 +2203,16 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0245_team_tools_unlock.sql",
   "grants": ["EXECUTE ON FUNCTION staff.read_tools_unlock_unalerted(integer)", "EXECUTE ON FUNCTION staff.record_tools_unlock_alert(uuid,jsonb)"]
+},
+// 0247: deleting a debate takes its digs. Its own schema, which the release before does not count, and in it the person's prepare,
+// resume and finalize and the check's prepare on the erasure login, as 0178's entry point; the two helpers are no login's.
+{
+  "roleName": "debateai_erasure_runtime",
+  "source": "migrations/0247_delete_takes_the_digs.sql",
+  "grants": ["USAGE ON SCHEMA erasure_digs", "EXECUTE ON FUNCTION erasure_digs.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
+    "EXECUTE ON FUNCTION erasure_digs.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
+    "EXECUTE ON FUNCTION erasure_digs.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer)",
+    "EXECUTE ON FUNCTION erasure_digs.prepare_synthesis_check_erasures_with_digs(integer)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3628,6 +3638,26 @@ it("discloses exactly 0245's grants: the member's two doors to the API's billing
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(4);
   expect(sql).not.toMatch(/GRANT[^;]*(?:guard_tools_unlock_request|tools_unlock_standing_internal|take_tools_unlock_request)[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON staff\.tools_unlock_request /u);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0247's grants: its schema and the four entry points to the erasure login, the two helpers to no login", async () => {
+  const SOURCE = "migrations/0247_delete_takes_the_digs.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // The schema's USAGE and four functions, no table; the two helpers are nobody's.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(5);
+  expect(sql).not.toMatch(/GRANT[^;]*(?:private_erasure_dig_runs|private_erasure_lock_digs)[^;]*TO debateai_/u);
+  expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

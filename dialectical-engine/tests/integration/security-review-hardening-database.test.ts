@@ -3905,7 +3905,7 @@ describe("F2: no dig is published, by the owner's decision", () => {
     });
   });
 
-  it("no role reaches a dig's row, and no role may write one: only the run's creation, the question and the forget reach it", async () => {
+  it("no role reaches a dig's row, and no role may write one: only the run's creation, the question, the forget and the erasure's dig search reach it", async () => {
     const roles = ["debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay", "debateai_data_export_worker",
       "debateai_content_provision"];
     expect((await database.pool.query<{ role: string }>(`SELECT role FROM unnest($1::text[]) AS role
@@ -3916,9 +3916,19 @@ describe("F2: no dig is published, by the owner's decision", () => {
     }
     // The asks route's old writer is gone: no function writes a dig's row but the run's creation and the forget that takes it.
     expect((await database.pool.query("SELECT 1 FROM pg_proc WHERE proname='record_dig_run'")).rowCount).toBe(0);
+    // Four functions name it: the run's creation (writes it), the forget (deletes it), the question (reads it), and since 0247 the
+    // erasure's dig search, which only reads it (a run is taken with its debate only when it carries the mark) and no login may call.
     expect((await database.pool.query<{ fn: string }>(`SELECT p.oid::regprocedure::text AS fn FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid=p.pronamespace
       WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND p.prosrc ~ 'identity\\.dig_run\\M' ORDER BY 1`)).rows.map(({ fn }) => fn))
-      .toEqual(["core.create_encrypted_run(jsonb,uuid,uuid,jsonb)", "identity.forget_erased_debate_page_memory(uuid)", "identity.run_is_dig(uuid)"]);
+      .toEqual(["core.create_encrypted_run(jsonb,uuid,uuid,jsonb)", "erasure_digs.private_erasure_dig_runs(uuid[],uuid)",
+        "identity.forget_erased_debate_page_memory(uuid)", "identity.run_is_dig(uuid)"]);
+    // The dig search reads the mark and writes nothing, and no login may run it.
+    const search = (await database.pool.query<{ src: string }>(
+      "SELECT prosrc AS src FROM pg_proc WHERE oid='erasure_digs.private_erasure_dig_runs(uuid[],uuid)'::regprocedure")).rows[0]!.src;
+    expect([...search.matchAll(/identity\.dig_run\b[^\n]*/gu)].map(([line]) => line.trim())).toEqual(["identity.dig_run AS mark WHERE mark.run_id = copy.run_id)"]);
+    expect(search).not.toMatch(/\b(?:INSERT|UPDATE|DELETE)\b/u);
+    expect((await database.pool.query<{ role: string }>(`SELECT role FROM unnest($1::text[]) AS role
+      WHERE has_function_privilege(role,'erasure_digs.private_erasure_dig_runs(uuid[],uuid)','EXECUTE')`, [[...roles, "public"]])).rows).toEqual([]);
   });
 
   it("a dig's own row alone makes it a dig, and keeps it one when its parent is deleted and when it is re-admitted; the Free sweep leaves it out", async () => {

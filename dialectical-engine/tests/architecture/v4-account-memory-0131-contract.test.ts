@@ -186,7 +186,8 @@ describe("0131: the V4 account memory step", () => {
     const commit = helper.indexOf('client.query("COMMIT")');
     expect([begin, finalize, committed, forgetCall, commit].every((at, index, all) => at > 0 && (index === 0 || at > all[index - 1]!))).toBe(true);
     const erasure = read("packages/db/src/account-erasure.ts");
-    expect(erasure).toContain("finalizeWithPageMemory<PrivateRunErasureOutcome>(this.pool, input.erasureId,\n      `SELECT core.finalize_private_run_erasure($1,$2,$3,$4,$5) AS outcome`");
+    // Since 0247 the person's finalize is 0247's entry point, which hands a run of the debate's own chain to 0123's finalize unchanged.
+    expect(erasure).toContain("finalizeWithPageMemory<PrivateRunErasureOutcome>(this.pool, input.erasureId,\n      `SELECT erasure_digs.finalize_private_run_erasure_with_digs($1,$2,$3,$4,$5) AS outcome`");
     // 0132 and 0133 append their own deletions after it (the web evidence, the investigation rows).
     expect(erasure).toMatch(/const ERASURE_FUNCTION_SIGNATURES = Object\.freeze\(\[[\s\S]*?FORGET_ERASED_DEBATE_PAGE_MEMORY,\n[\s\S]*?\] as const\);/u);
     expect(read("packages/db/src/synthesis-check-erasure.ts"))

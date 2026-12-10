@@ -370,7 +370,8 @@ describe("side-by-side A-x3: deleting a re-admitted debate erases every run of i
     const [oldest, middle, newest] = await readmittedDebate(question, 2) as [string, string, string];
     const grant = await deletionGrant(owner, newest);
     failDestroyOnce = middle;
-    expect((await deleteDebate(owner, newest, grant)).status).toBe(500);
+    // The run named is finished before the middle run's key store fails: since 0247 a part-done deletion answers pending.
+    expect(await deleteDebate(owner, newest, grant)).toEqual({ status: 202, body: JSON.stringify({ status: "PENDING" }) });
     expect(failDestroyOnce).toBeNull();
     // Already nothing is readable: every run of the chain was marked in the one prepare transaction.
     for (const runId of [oldest, middle, newest]) {

@@ -31,7 +31,8 @@ export const FORGET_ERASED_DEBATE_EXPECTED_FIGURE = "identity.forget_erased_deba
  * (0131: its last-visit row and every dig link where it is the parent or the child; since 0171, its own dig row as a
  * dig, never its digs' rows) in the SAME transaction as the rest of that deletion, the one that writes the run's
  * erasure tombstone. `finalizeSql` is that finalize statement
- * (0040/0123's core.finalize_private_run_erasure or 0126's core.finalize_synthesis_check_erasure), one row with an
+ * (0247's erasure_digs.finalize_private_run_erasure_with_digs, which hands a run of the debate's own chain to 0123's
+ * core.finalize_private_run_erasure, or 0126's core.finalize_synthesis_check_erasure), one row with an
  * `outcome` column. The run is read from 0040's manifest first (finalize deletes the intent it names); only a COMMITTED
  * finalize, which has just written the tombstone, is followed by the deletion. Any error rolls the whole transaction
  * back, so the run stays marked and the next try (the same request again, or the reconciler) finishes both together.
