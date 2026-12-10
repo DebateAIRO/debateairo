@@ -75,8 +75,7 @@ const rows: readonly Row[] = [
   // DECISIONS.md:810). It is not a pnpm workspace member and ships no
   // package.json on either merge parent, so the unguarded manifest read below
   // threw ENOENT and the architecture audit crashed instead of reporting.
-  ["tools/orphan-audit", "tools/orphan-audit", ["kernel", "contract"]],
-  ["tools/acceptance-bundle", "tools/acceptance-bundle", ["kernel", "contract", "register", "db"]]
+  ["tools/orphan-audit", "tools/orphan-audit", ["kernel", "contract"]]
 ];
 
 function workspaceName(dependency: string): string | null {
@@ -1071,8 +1070,7 @@ export async function auditOrphans(): Promise<{
       { package: "packages/critique.CritiqueRepository", reason: "callers are test fixtures; production CROSS-loop attachment follows the ruled Q42 recording migration (DR-141(4))." },
       { package: "packages/providers.selectProviderAdapter", reason: "callers are test fixtures; production configured-provider selection belongs to the provider composition slice." },
       { package: "packages/providers.VllmOpenAICompatibleProviderGateway", reason: "compiled adapter is present; production selection awaits the configured-provider register row." },
-      { package: "apps/replay", reason: "S00 pins its isolated arithmetic surface; the launch ceremony closes in the deployment tail" },
-      { package: "tools/acceptance-bundle", reason: "S00 scaffolds its read edges; S15 owns invocation" }
+      { package: "apps/replay", reason: "S00 pins its isolated arithmetic surface; the launch ceremony closes in the deployment tail" }
     ],
     s04Surface: deriveSurfaceRows([
       { package: "packages/judgement.runJudgePanel", evidence: "T3/S2-2: the runner's per-node panel routes every other healthy maker through the P15 producer bulkhead" },
