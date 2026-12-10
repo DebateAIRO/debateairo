@@ -155,7 +155,7 @@ export class DataExportApplication {
     try {
       const snapshot = await this.deps.collect(claim, workerId);
       if (leaseLost) { await discard(); return; }
-      const archive = buildArchive(snapshot, this.deps.archiveCatalog(claim.locale));
+      const archive = buildArchive(snapshot, this.deps.archiveCatalog(claim.locale), this.deps.publicAppUrl);
       await store.write(claim.exportId, claim.userId, archive.zip);
       if (leaseLost) { await discard(); return; }
       const token = (this.deps.randomBytes ?? randomBytes)(32).toString("base64url");

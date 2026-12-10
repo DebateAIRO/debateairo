@@ -111,9 +111,11 @@ apps/api/src/country-gate.ts
 apps/api/src/data-export/ai-disclosure.ts
 apps/api/src/data-export/archive-catalog.ts
 apps/api/src/data-export/archive.ts
+apps/api/src/data-export/digs.ts
 apps/api/src/data-export/html-page.ts
 apps/api/src/data-export/mail.ts
 apps/api/src/data-export/owner-view-adapter.ts
+apps/api/src/data-export/raw-rows.ts
 apps/api/src/data-export/readme.ts
 apps/api/src/data-export/run-content.ts
 apps/api/src/data-export/service.ts

@@ -30,5 +30,14 @@
   "archive.publicationReview": "Gennemgang før offentliggørelse",
   "archive.reviewAsked": "Anmodet",
   "archive.reviewApproved": "Godkendt",
-  "archive.reviewRefused": "Afvist"
+  "archive.reviewRefused": "Afvist",
+  "archive.digsUnder": "Fordybelser i denne debat",
+  "archive.digsOnPublicHeading": "Dine fordybelser i andres offentlige debatter",
+  "archive.digsOnPublicDebate": "Lavet i den offentlige debat på {address}",
+  "archive.digsGoneHeading": "Fordybelser, hvis debat ikke længere findes",
+  "archive.contributionAllowed": "Bestod kontrollen til den offentlige debat",
+  "archive.contributionKeptPrivate": "Ikke i den offentlige debat",
+  "archive.contributionWaiting": "Intet resultat af kontrollen, så den er ikke i den offentlige debat",
+  "archive.digRecordsUnreadable": "Nogle gemte oplysninger kunne ikke åbnes, så de står uden deres tekst.",
+  "archive.digsNotYoursHeading": "Dine fordybelser i debatter, der ikke er dine"
 }

@@ -126,18 +126,17 @@ const WORKER_FUNCTIONS = [
   // (debates.json web_sources; account.json investigations and reserve_events).
   "identity.read_data_export_web_evidence(uuid,uuid)",
   "identity.read_data_export_investigations(uuid,uuid)",
-  // The new dig model and the month pause (0134): the dig levels, the path rewrites (sealed under each dig's run key)
-  // and the pauses. Its archive section is not wired yet (apps/api/src/data-export); the boot check already pins that
-  // the worker reaches it.
+  // The new dig model and the month pause (0134): the dig levels, the path rewrites (sealed under each dig's run key),
+  // the pauses and the web plans. Wired, into debates.json, beside each dig or debate (apps/api/src/data-export/digs.ts).
   "identity.read_data_export_dig_model(uuid,uuid)",
-  // A dig's picks and its path rewrite's material (0135), sealed under each dig's run key. Its archive section is not
-  // wired yet either; the boot check pins that the worker reaches it.
+  // A dig's picks and its path rewrite's material (0135), sealed under each dig's run key. Wired, into debates.json, beside each dig.
   "identity.read_data_export_dig_picks(uuid,uuid)",
   // The final reports over the account's investigations (0136), codes only. Its archive section is not wired yet either;
   // the boot check pins that the worker reaches it.
   "identity.read_data_export_investigation_reports(uuid,uuid)",
-  // The owner's changes of 31 Oct (0137 to 0139): contributions and Free asks, tree and answer updates, shown quotes and wipes. Their archive
-  // sections are not wired yet either; the boot check pins that the worker reaches them.
+  // Contributions to public debates and the Free plan's publications (0137), the path and main-answer updates digs cause (0138),
+  // and the quotes kept after a page's text is wiped (0139). The contributions, Free publications, public reports, public dig
+  // records and updates are wired, into debates.json (digs.ts); the kept quotes join each debate's web sources.
   "identity.read_data_export_public_debates(uuid,uuid)",
   "identity.read_data_export_public_tree(uuid,uuid)",
   "identity.read_data_export_tree_updates(uuid,uuid)",
@@ -229,7 +228,8 @@ export class PostgresDataExportSource implements DataExportSourcePort {
 
   async readRaw(exportId: string, workerId: string): Promise<RawExportRows> {
     const row = (await this.pool.query<{ snapshot: RawExportRows; threat_reports: unknown; page_memory: Record<string, unknown> | null;
-      web_evidence: unknown; investigations: Record<string, unknown> | null; passage_retention: Readonly<{ web_shown_quotes?: unknown }> | null; ask_clarify_calls: unknown; pre_start_calls: unknown; public_flags: unknown; moderation: unknown; saved_questions: unknown; public_debate_upvotes: unknown; dig_attempts: unknown; report_mail_wishes: unknown; email_sign_in: Readonly<{ email_code_setting?: unknown; sign_in_steps?: unknown }> | null; new_passkeys: unknown; remembered_devices: unknown; improve_setting: unknown; publish_waits: unknown }>(
+      web_evidence: unknown; investigations: Record<string, unknown> | null; passage_retention: Readonly<{ web_shown_quotes?: unknown }> | null; ask_clarify_calls: unknown; pre_start_calls: unknown; public_flags: unknown; moderation: unknown; saved_questions: unknown; public_debate_upvotes: unknown; dig_attempts: unknown; report_mail_wishes: unknown; email_sign_in: Readonly<{ email_code_setting?: unknown; sign_in_steps?: unknown }> | null; new_passkeys: unknown; remembered_devices: unknown; improve_setting: unknown; publish_waits: unknown;
+      dig_model: unknown; dig_picks: unknown; public_debates: unknown; public_tree: unknown; tree_updates: unknown }>(
       "SELECT identity.read_data_export_snapshot_v2($1,$2) snapshot, identity.read_data_export_threat_reports($1,$2) threat_reports, "
         + "identity.read_data_export_page_memory($1,$2) page_memory, identity.read_data_export_web_evidence($1,$2) web_evidence, "
         + "identity.read_data_export_investigations($1,$2) investigations, identity.read_data_export_passage_retention($1,$2) passage_retention, identity.read_data_export_ask_clarify($1,$2) ask_clarify_calls, "
@@ -238,7 +238,10 @@ export class PostgresDataExportSource implements DataExportSourcePort {
         + "identity.read_data_export_dig_attempts($1,$2) dig_attempts, identity.read_data_export_report_mail_wishes($1,$2) report_mail_wishes, "
         + "identity.read_data_export_email_sign_in($1,$2) email_sign_in, identity.read_data_export_new_passkeys($1,$2) new_passkeys, "
         + "identity.read_data_export_remembered_devices($1,$2) remembered_devices, identity.read_data_export_improve_setting($1,$2) improve_setting, "
-        + "identity.read_data_export_publish_waits($1,$2) publish_waits",
+        + "identity.read_data_export_publish_waits($1,$2) publish_waits, "
+        + "identity.read_data_export_dig_model($1,$2) dig_model, identity.read_data_export_dig_picks($1,$2) dig_picks, "
+        + "identity.read_data_export_public_debates($1,$2) public_debates, identity.read_data_export_public_tree($1,$2) public_tree, "
+        + "identity.read_data_export_tree_updates($1,$2) tree_updates",
       [exportId, workerId])).rows[0]!;
     // 0131's reader answers {page_reading_level, debate_visits, dig_links}; a missing member stays missing, so the
     // snapshot's exact-section check refuses the export rather than leaving the records out.
@@ -250,6 +253,8 @@ export class PostgresDataExportSource implements DataExportSourcePort {
       ...row.snapshot, threat_reports: row.threat_reports, ask_clarify_calls: row.ask_clarify_calls, pre_start_calls: row.pre_start_calls, public_flags: row.public_flags, moderation: row.moderation,
       saved_questions: row.saved_questions, public_debate_upvotes: row.public_debate_upvotes, dig_attempts: row.dig_attempts, report_mail_wishes: row.report_mail_wishes,
       new_passkeys: row.new_passkeys, remembered_devices: row.remembered_devices, improve_setting: row.improve_setting, publish_waits: row.publish_waits,
+      // A dig's records: each reader's whole object, its members checked where the archive arranges them (digs.ts).
+      dig_model: row.dig_model, dig_picks: row.dig_picks, public_debates: row.public_debates, public_tree: row.public_tree, tree_updates: row.tree_updates,
       // 0200's reader answers {email_code_setting, sign_in_steps}; a missing member stays missing, so the export is refused.
       ...("email_code_setting" in emailSignIn ? { email_code_setting: emailSignIn.email_code_setting } : {}),
       ...("sign_in_steps" in emailSignIn ? { sign_in_steps: emailSignIn.sign_in_steps } : {}),

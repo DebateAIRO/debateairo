@@ -30,5 +30,14 @@
   "archive.publicationReview": "Granskning inför publicering",
   "archive.reviewAsked": "Begärt",
   "archive.reviewApproved": "Godkänt",
-  "archive.reviewRefused": "Avslaget"
+  "archive.reviewRefused": "Avslaget",
+  "archive.digsUnder": "Fördjupningar i den här debatten",
+  "archive.digsOnPublicHeading": "Dina fördjupningar i andras offentliga debatter",
+  "archive.digsOnPublicDebate": "Gjord i den offentliga debatten på {address}",
+  "archive.digsGoneHeading": "Fördjupningar vars debatt inte längre finns",
+  "archive.contributionAllowed": "Klarade granskningen för den offentliga debatten",
+  "archive.contributionKeptPrivate": "Inte i den offentliga debatten",
+  "archive.contributionWaiting": "Inget granskningsresultat, så den finns inte i den offentliga debatten",
+  "archive.digRecordsUnreadable": "Vissa sparade uppgifter kunde inte öppnas, så de visas utan sin text.",
+  "archive.digsNotYoursHeading": "Dina fördjupningar i debatter som inte är dina"
 }
