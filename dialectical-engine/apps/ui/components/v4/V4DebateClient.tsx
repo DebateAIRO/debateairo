@@ -914,7 +914,11 @@ function V4Debate({
   // names a parent), so it offers "Dig here too" on every path, and the API refuses one past the deepest level.
   const mapLevel = map?.digLevel ?? null;
   const isDigMap = mapLevel !== null ? mapLevel > 0 : isDigPage || recordParent !== null;
-  const canDig = mapLevel === null || canDigFromLevel(mapLevel);
+  // A dig that keeps a page of its own (lib/v4/digApart.ts: one made on a public debate, or one whose debate is gone) offers no dig
+  // from it: what it found is shown, and digging goes on from the debate it belongs to.
+  const [digGoneSeen, setDigGoneSeen] = useState(false);
+  const digOff = served?.answer.contribution !== undefined || digGoneSeen;
+  const canDig = !digOff && (mapLevel === null || canDigFromLevel(mapLevel));
 
   // ── What the person chose to dig (W3-4): picks of one path, kept in memory only ─────────────────────────────────
   const [draft, setDraft] = useState<V4DigDraft>(EMPTY_DRAFT);
@@ -1746,6 +1750,9 @@ function V4Debate({
     visibilityDig: visibilityDig !== null && visibilityDig.runId === servedRunId ? visibilityDig.dig : null,
     answerDig: served.answer.dig !== undefined, records: digRecords, foundByText: parent !== null
   } : null);
+  useEffect(() => {
+    setDigGoneSeen(apart.kind === "GONE");
+  }, [apart.kind]);
   // Delete on such a page is sent only while the page, read again, still says it may be (V4DeletePrivate asks just before sending).
   const apartKind = apart.kind;
   const stillApart = useCallback(async (): Promise<boolean | null> => {
@@ -1780,7 +1787,8 @@ function V4Debate({
     map, digs, changed, shownSelection, select
   });
   // report-d2: while the report waits, is written or stands, no "good time to write your report" moment.
-  const moment = report.momentAllowed ? viewMoment : null;
+  // A dig with a page of its own has no report of its own, so no moment for one.
+  const moment = report.momentAllowed && apart.kind === "NONE" ? viewMoment : null;
 
   // ── Layout ──────────────────────────────────────────────────────────────────────────────────────────────────────
   // R2REG-5: links carry only a level the person chose (none chosen: /debates still offers its one-time choice); the report
@@ -2155,6 +2163,9 @@ function V4Debate({
   };
   const phoneJob: V4BarJob = waitBar !== null
     ? waitBar
+    // A dig with a page of its own: no dig and no report from here, so the bar holds the map alone.
+    : apart.kind !== "NONE"
+    ? { kind: "none" }
     : digRest !== null && phoneDig !== null
     ? phoneDig
     : report.barStatus !== null
@@ -2385,15 +2396,15 @@ function V4Debate({
       </div>
     );
   }
-  // A dig that keeps a page of its own shows its short page in place of a debate's map: what it was made on, what became of it, and Delete
-  // where it is offered (lib/v4/digApart.ts).
-  if (apart.kind !== "NONE" && served !== null && servedRunId !== null) {
-    return (
-      <V4DigApart apart={apart} runId={servedRunId} questionLine={served.answer.question_line} catalog={catalog}
-        publicCatalog={publicCatalog} stillApart={stillApart}
-        onDeleted={(news) => setDeletedHere(news === "DONE" || news === "DIG_DONE" ? "DIG_DONE" : "DIG_PENDING")} />
-    );
-  }
+  // A dig that keeps a page of its own (lib/v4/digApart.ts) has its own head in place of a debate's: what it was made on, what became of
+  // it, and Delete where it is offered. What it found (its map, its paths' points and sources) stays below; what only a debate of its own
+  // has (its answer block, report, Make public, public buttons, digging from it) is left out.
+  const apartHead = apart.kind !== "NONE" && served !== null && servedRunId !== null ? (
+    <V4DigApart apart={apart} runId={servedRunId} questionLine={served.answer.question_line} catalog={catalog}
+      publicCatalog={publicCatalog} stillApart={stillApart}
+      onDeleted={(news) => setDeletedHere(news === "DONE" || news === "DIG_DONE" ? "DIG_DONE" : "DIG_PENDING")} />
+  ) : null;
+  const apartShown = apartHead !== null;
   if (removedByCheck !== null) {
     return (
       <div className="main wide" data-removed-by-check={removedByCheck}>
@@ -2432,7 +2443,7 @@ function V4Debate({
       {/* UI-6: while the phone map is open, everything behind it is inert (the sheet is a real modal). */}
       <div key={HEADER_FRAME} className={`mp-main m4DebBehind${runPhase ? " mp-mainRun" : ""}`} inert={sheetOpen}>
           <div className="stack g16 m4DebHeadFrame">
-            <V4DebateHead
+            {apartHead ?? <V4DebateHead
               question={ownWords(view.question)}
               // While the AIs look into it, the question is drawn as it was sent, its answers' sentences in it (the words the map's first
               // card held); the title says the person's own words.
@@ -2474,7 +2485,7 @@ function V4Debate({
               publicCatalog={publicCatalog}
               homeCatalog={homeCatalog}
               locale={locale}
-            />
+            />}
             {/* The site's AI line under the head, as on the debate's public page. */}
             {runPhase ? null : <AiNotice catalog={homeCatalog} />}
           </div>
@@ -2508,7 +2519,7 @@ function V4Debate({
           {view.dig !== null && view.dig !== undefined ? (
             <V4LevelTrail level={view.dig.level} trail={trail} linkLevel={null} catalog={catalog} />
           ) : null}
-          <V4ContributionNote contribution={served?.answer.contribution} catalog={catalog} />
+          {apartShown ? null : <V4ContributionNote contribution={served?.answer.contribution} catalog={catalog} />}
           {/* Task 62 (wait-f9): while an old debate's short answer is written, the map's first card stands above the answer. */}
           {storyWait ? (
             <section className="stack g8 m4DebFirstCard" aria-label={t(catalog, "v4.debate.yourQuestion")}>
@@ -2517,12 +2528,12 @@ function V4Debate({
             </section>
           ) : null}
           {/* Task 62: the answer card waits for the answer (during the run the map's first card is the question). */}
-          {runPhase ? null : answerCard}
+          {runPhase || apartShown ? null : answerCard}
           {/* report-d2: the report waiting for digs, being written or not written, in the shared waiting card. */}
-          {runPhase || storyWait ? null : report.waitCard}
+          {runPhase || storyWait || apartShown ? null : report.waitCard}
           {/* dig-f19 / map-f17: once a report exists and the map moved on, the paths it does not have yet, named (that the report is
               older, and the way to a newer one, are the report button's at the top). */}
-          {runPhase || storyWait || map === null ? null : (
+          {runPhase || storyWait || map === null || apartShown ? null : (
             <V4ChangedSince
               changedSince={map.changedSince}
               // Item 21 (this side's follow-up, 9 Nov): named from the same read as the server's count, with the counted version's
@@ -2539,7 +2550,7 @@ function V4Debate({
           )}
           {/* journey-f10 / dig-f3: "What your digs did", which is also the finished-dig notice. wait-f9 / map-f21: the
               short answer being written is said once, in the answer card, not here as well. */}
-          {runPhase || storyWait || map === null ? null : (
+          {runPhase || storyWait || map === null || apartShown ? null : (
             <V4ChangesBar
               headline={ready.notice.headline}
               stops={ready.notice.stops}
@@ -2553,7 +2564,7 @@ function V4Debate({
             />
           )}
           {/* W3-4: the deepest level offers no dig anywhere on its map; this line says so once, at the top. */}
-          {canDig ? null : (
+          {canDig || digOff ? null : (
             <div className="note quiet m4DebNote m4DebDeepest" role="note"><I.info /><p className="t2">{t(catalog, "v4.nest.deepest")}</p></div>
           )}
           {/* map-f9: on the phone, the borrow notices on every screen but the question's own (it has them in its notes). */}
@@ -2567,7 +2578,7 @@ function V4Debate({
           {/* map-f23: on the phone's "Your question", the paths looked into come right under the answer (12-map.js .mp-ph).
               Task 62: during the wait they are the waiting card's "Your paths" (in the question's screen), so not here as well. */}
           {layout === "phone" && rootShown && !runPhase && !storyWait ? (
-            <V4PathList map={view} onSelect={select} catalog={catalog}>{rail("notes")}</V4PathList>
+            <V4PathList map={view} onSelect={select} catalog={catalog}>{apartShown ? null : rail("notes")}</V4PathList>
           ) : null}
 
           {storyWait ? null : (
@@ -2575,7 +2586,8 @@ function V4Debate({
             {layout !== "phone" ? (
               <section className={`mp-map${runPhase ? " mp-run" : ""} m4DebMapCol`} aria-label={t(catalog, "v4.debate.mapRegion")}>
                 {/* The rounds and the one count, a line above the map (the steps are at the top of the page). */}
-                {runPhase ? null : rail("column")}
+                {/* A dig with a page of its own: no rounds line, as it links to a report the dig does not have. */}
+                {runPhase || apartShown ? null : rail("column")}
                 {/* map-f10: past the map in one step, to the answer of the question open in the panel. */}
                 {/* Task 62: during the wait, with the question open, there is no panel to skip to. */}
                 {panelShown ? <V4SkipToAnswer onSkip={() => headingRef.current?.focus()} catalog={catalog} /> : null}
@@ -2631,6 +2643,7 @@ function V4Debate({
                 pointAngles={pointAngles}
                 digPathLine={trail?.steps.at(-1)?.line ?? null}
                 answerOnTop
+                digOff={digOff}
                 {...(choice === undefined ? {} : { choice })}
                 {...(failedDigs === undefined ? {} : { failedDigs })}
                 headingRef={headingRef}
@@ -2678,8 +2691,8 @@ function V4Debate({
           // says when, greyed).
           goodTime={goodTime && report.waitLine === null}
           reportHref={reportHref}
-          {...(report.writeFromBar === undefined ? {} : { onWriteReport: report.writeFromBar })}
-          strip={layout === "phone" ? report.bottomStrip : null}
+          {...(report.writeFromBar === undefined || apartShown ? {} : { onWriteReport: report.writeFromBar })}
+          strip={layout === "phone" && !apartShown ? report.bottomStrip : null}
           // Question 18 A (Task 76j): it says, before the browser paints, whether it shows "Write my report" now.
           onReportShown={setBottomShowsReport}
           catalog={catalog}

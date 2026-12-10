@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Answer } from "../../packages/contract/src/index.js";
 import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import type { DigTarget, V4Path } from "../../apps/ui/lib/v4/types.js";
-import { CATALOG, advance, digPart, harness, mountMap, page, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
+import { CATALOG, PATHS, advance, branch, buttonsNamed, digPart, harness, mountMap, openPath, page, panel, resetHarness, seededAnswer, settle, unmountMap }
+  from "./v4-debate-harness.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
@@ -18,9 +19,10 @@ vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness
 /*
  * A dig never stands alone: what a dig's own address (`/debates/<dig>`) shows, decided from what the page already reads.
  *   - a dig made on a public debate that is on that page when the address is opened: the public page at its path, replacing the address;
- *   - any other dig made on a public debate: its own short page, which names the public debate and links to it, says what became of the
- *     dig, and has no map, answer block, report, Make public or public buttons; Delete only where the check refused it;
- *   - a dig whose own debate is gone: its own short page that says so, with Delete when it has no digs of its own;
+ *   - any other dig made on a public debate: a dig's own head in place of a debate's, which names the public debate and links to it and
+ *     says what became of the dig; Delete only where the check refused it, else a line that says what the person can do; under it what
+ *     the dig found (its map, its paths' points), with no answer block, report, Make public, public buttons or dig from it;
+ *   - a dig whose own debate is gone: the same, saying so, with Delete when it has no digs of its own;
  *   - a dig of the person's own debate that is still there: the page as before.
  * The answer list and the visibility read are stood in with the server's shapes (made-up ids and texts).
  */
@@ -101,12 +103,25 @@ const rowFor = (runId: string, extra: Record<string, unknown>) => ({
   serve_state: "COMPOSED", staleness_state: "FRESH", builds_on_previous: false, created_at_sequence: 7, dug_on_public: true, ...extra
 });
 
-/** Nothing on the page offers what a debate of its own has. */
+/** Nothing on the page offers what a debate of its own has: its head, answer block, report, Make public, public buttons, digging. */
 function noDebateParts(): void {
-  for (const part of ["[data-debate-head]", ".m4DebGrid", "[data-make-public]", "[data-debate-report]", "[data-public-acts]", "[data-public-acts-held]",
-    ".m4AnswerHeadline", ".mp-map", "[data-debate-title]"]) {
+  for (const part of ["[data-debate-head]", "[data-make-public]", "[data-debate-report]", "[data-public-acts]", "[data-public-acts-held]",
+    ".m4AnswerHeadline", "[data-debate-title]", ".m4DebDeepest", "a[href$='/report']"]) {
     expect(page().querySelector(part), part).toBeNull();
   }
+  expect(page().textContent).not.toContain(CATALOG["v4.nest.deepest"]);
+}
+
+/** What the dig found is on the page as before (its map and the panel of its paths, with their points), and no dig is offered from it. */
+async function digContentShown(): Promise<void> {
+  expect(page().querySelector(".mp-map")).not.toBeNull();
+  expect(branch(PATHS.renew).textContent!.length).toBeGreaterThan(0);
+  await openPath(PATHS.renew);
+  expect(panel().querySelector("h2, h3")).not.toBeNull();
+  expect(panel().textContent!.length).toBeGreaterThan(100);
+  expect(buttonsNamed(CATALOG["v4.panel.dig"]!, panel())).toHaveLength(0);
+  expect(buttonsNamed(CATALOG["v4.suggest.ownView"]!, panel())).toHaveLength(0);
+  expect(panel().textContent).not.toContain(CATALOG["v4.nest.deepest"]);
 }
 
 describe("a dig the check refused: its own short page", () => {
@@ -125,7 +140,21 @@ describe("a dig the check refused: its own short page", () => {
     noDebateParts();
     const opener = page().querySelector<HTMLButtonElement>("[data-delete-dig] [data-delete-private-open]");
     expect(opener?.textContent).toBe("Delete this dig");
+    expect(page().querySelector("[data-dig-apart-no-delete]")).toBeNull();
     expect(page().querySelector("a[href='/debates?maps=all']")!.textContent).toBe("Back to My questions");
+    await digContentShown();
+  });
+
+  it("its rewrite of the path, where there is one, is shown under the head with the state", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = publicDig(runId, "KEPT_PRIVATE", { rewrite: { line: "A rewritten line.", summary: "What the rewrite says.", fate: "PARTLY_HELD", what_changed: ["One thing changed."] } });
+    await mountMap(1600, runId);
+    await settle();
+    const rewrite = apartPage()!.querySelector("[data-contribution-rewrite=READY]")!;
+    expect(rewrite.textContent).toContain("A rewritten line.");
+    expect(rewrite.textContent).toContain("One thing changed.");
+    // Said once: the head's note is the page's only one.
+    expect(page().querySelectorAll(".m4ContributionNote")).toHaveLength(1);
   });
 
   it("no Delete when the read says it is no dig, or when the answer read again no longer says the check refused it", async () => {
@@ -179,8 +208,11 @@ describe("after Delete on a dig's short page", () => {
 });
 
 describe("any other dig made on a public debate and not on its page: its own short page, never Delete", () => {
-  for (const state of ["CHECKING", "DELAYED", "NOT_FINISHED", "KEPT_PRIVATE_BY_REVIEW", "OFF_THE_PAGE_FOR_REVIEW", "REMOVED_AFTER_REVIEW"] as const) {
-    it(state, async () => {
+  const AFTER_CHECK = "If the check keeps this dig private, you can delete it here once the check has answered.";
+  const BY_REQUEST = "To have this dig deleted, write to support@dezbatere.ro.";
+  for (const [state, line] of [["CHECKING", AFTER_CHECK], ["DELAYED", AFTER_CHECK], ["NOT_FINISHED", BY_REQUEST],
+    ["KEPT_PRIVATE_BY_REVIEW", BY_REQUEST], ["OFF_THE_PAGE_FOR_REVIEW", BY_REQUEST], ["REMOVED_AFTER_REVIEW", BY_REQUEST]] as const) {
+    it(`${state}: what it found, and what the person can do instead of Delete`, async () => {
       const runId = crypto.randomUUID();
       harness.answer = publicDig(runId, state);
       await mountMap(1600, runId);
@@ -190,7 +222,9 @@ describe("any other dig made on a public debate and not on its page: its own sho
       expect(page().querySelector("[data-dig-apart-made-on] a")!.getAttribute("href")).toBe(`/public/debate/${REF}`);
       noDebateParts();
       expect(deleteLine()).toBeNull();
+      expect(apartPage()!.querySelector("[data-dig-apart-no-delete]")!.textContent).toBe(line);
       expect(scene.visibilityReads).toBe(0);
+      await digContentShown();
     });
   }
 
@@ -204,6 +238,7 @@ describe("any other dig made on a public debate and not on its page: its own sho
     await settle();
     expect(page().querySelector(".m4ContributionNote")!.getAttribute("data-state")).toBe("KEPT_PRIVATE");
     expect(page().querySelector("[data-delete-dig] [data-delete-private-open]")).not.toBeNull();
+    expect(page().querySelector("[data-dig-apart-no-delete]")).toBeNull();
   });
 });
 
@@ -262,6 +297,8 @@ describe("a dig whose own debate is gone", () => {
     expect(page().querySelector("[data-dig-apart-words]")!.textContent).toBe("Look deeper into this part of the answer: Shops lose trade.");
     noDebateParts();
     expect(page().querySelector("[data-delete-dig] [data-delete-private-open]")?.textContent).toBe("Delete this dig");
+    // It can be read before it is deleted.
+    await digContentShown();
   });
 
   it("a dig with digs of its own: no Delete, and a line that says why", async () => {
@@ -272,7 +309,7 @@ describe("a dig whose own debate is gone", () => {
     await settle();
     expect(apartPage()?.dataset.digApart).toBe("GONE");
     expect(deleteLine()).toBeNull();
-    expect(page().querySelector("[data-dig-apart-has-digs]")!.textContent).toBe(CATALOG["v4.digApart.hasDigs"]);
+    expect(page().querySelector("[data-dig-apart-no-delete]")!.textContent).toBe(CATALOG["v4.digApart.hasDigs"]);
   });
 
   const asBefore: [string, () => void][] = [
@@ -306,6 +343,9 @@ describe("a dig of the person's own debate", () => {
     for (const part of ["[data-debate-head]", ".m4DebGrid", ".mp-map", "[data-debate-title]"]) expect(page().querySelector(part), part).not.toBeNull();
     expect(leavePage).not.toHaveBeenCalled();
     expect(scene.visibilityReads).toBe(0);
+    // Its paths still offer a dig, so their absence on a page of its own means something.
+    await openPath(PATHS.renew);
+    expect(buttonsNamed(CATALOG["v4.panel.dig"]!, panel()).length + buttonsNamed(CATALOG["v4.suggest.ownView"]!, panel()).length).toBeGreaterThan(0);
   });
 
   it("a debate that is no dig reads nothing more and is drawn as before", async () => {

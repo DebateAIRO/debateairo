@@ -1062,6 +1062,8 @@
   "v4.digApart.openDebate": "Open the public debate",
   "v4.digApart.gone": "We can't find the debate this dig was made from. It was most likely deleted.",
   "v4.digApart.hasDigs": "Other digs were made from this dig, so it cannot be deleted here. Write to us and we will help.",
+  "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
+  "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
   "v4.public.refusal.notFound": "Questo dibattito non può accogliere un approfondimento in questo momento, quindi non è partito. Non è stata usata la tua quota.",
   "v4.public.refusal.needsAPath": "Un approfondimento richiede un percorso mostrato in questa pagina, quindi non è partito. Non è stata usata la tua quota.",

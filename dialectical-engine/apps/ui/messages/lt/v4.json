@@ -1069,6 +1069,8 @@
   "v4.digApart.openDebate": "Open the public debate",
   "v4.digApart.gone": "We can't find the debate this dig was made from. It was most likely deleted.",
   "v4.digApart.hasDigs": "Other digs were made from this dig, so it cannot be deleted here. Write to us and we will help.",
+  "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
+  "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
   "v4.public.refusal.notFound": "Šiuo metu į šiuos debatus gilintis negalima, todėl gilinimasis nebuvo pradėtas. Iš jūsų kvotos nieko nepanaudota.",
   "v4.public.refusal.needsAPath": "Gilinimuisi reikia vienos šiame puslapyje rodomos krypties, todėl jis nebuvo pradėtas. Iš jūsų kvotos nieko nepanaudota.",

@@ -215,6 +215,11 @@ type PanelProps = Readonly<{
    * the evidence, not a second copy of the answer. Absent or false: the panel shows the answer as before.
    */
   answerOnTop?: boolean;
+  /**
+   * A dig that keeps a page of its own (lib/v4/digApart.ts) offers no dig from its map: where a dig button would be, nothing is drawn
+   * (not the deepest level's line, which would not be true). Absent or false: as before.
+   */
+  digOff?: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   /**
    * V4 screen review (3 Nov 2026): what sits right under the where-you-are line — map-f19's "Since you last looked:
@@ -658,7 +663,7 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
   }, [askedAt, briefAsked, briefPlace, panel]);
   const shown = panel.choice === undefined || panel.choice.canDig;
   usePinRoom(block, shown);
-  if (!shown) return <DeepestLine catalog={panel.catalog} />;
+  if (!shown) return panel.digOff === true ? null : <DeepestLine catalog={panel.catalog} />;
   const quota = panel.digQuota;
   const label = quota === undefined ? digWords(props.target, panel.catalog, panel.locale) : quota.label(props.target);
   const waitLine = quota?.waitLine ?? null;
@@ -1405,7 +1410,7 @@ function DigAgain(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
   const { panel } = props;
   const { dig, home } = props.resolved;
   if (panel.choice === undefined || dig.state === "FAILED" || digWorking(dig)) return null;
-  if (!panel.choice.canDig) return <DeepestLine catalog={panel.catalog} />;
+  if (!panel.choice.canDig) return panel.digOff === true ? null : <DeepestLine catalog={panel.catalog} />;
   // A dig of a path, or of a narrower point left open on one, is dug again from that path.
   const pathPlace = dig.link.openQuestionIds.find((id) => id.startsWith("path:") || openPointPathOf(id) !== null);
   if (pathPlace !== undefined && home.path !== null) {

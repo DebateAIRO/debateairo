@@ -10,13 +10,25 @@ import { ownWords, parseDigDetail } from "@/lib/v4/askText";
 import type { DigApart } from "@/lib/v4/digApart";
 
 /*
- * The short page of a dig that keeps an address of its own (lib/v4/digApart.ts): never a debate's page. Its heading says it is a dig, with
- * the words it was asked with; then, for a dig made on a public debate, which debate (a link to its public page) and what became of the
- * dig (V4ContributionNote: its state, the check's reason, and its rewrite of the path when there is one); for a dig whose own debate is
- * gone, that it is gone. No map, no answer block, no report, no Make public, no share or report buttons: a dig is part of the debate it
- * was made on and is never published. Delete is the debate page's own (V4DeletePrivate, with its warning, acknowledgement, security check
- * and re-reads) in its dig words, drawn only where lib/v4/digApart.ts offers it.
+ * The head of a dig that keeps an address of its own (lib/v4/digApart.ts), drawn by the debate page in place of a debate's head. It says
+ * it is a dig, with the words it was asked with; then, for a dig made on a public debate, which debate (a link to its public page) and what
+ * became of the dig (V4ContributionNote: its state, the check's reason, and its rewrite of the path when there is one); for a dig whose own
+ * debate is gone, that it is gone. Then Delete where lib/v4/digApart.ts offers it (the debate page's own V4DeletePrivate in its dig
+ * words), else one line that says what the person can do. What the dig found (its paths, their points and sources) stays on the page
+ * under this head; the page leaves out what only a debate of its own has: its answer block, report, Make public and public buttons, and
+ * any dig from here.
  */
+
+/** What a person can do to have a dig deleted that has no Delete here, by what became of it (null: nothing to add). */
+function noDeleteLineKey(apart: Exclude<DigApart, { kind: "NONE" }>): string | null {
+  if (apart.deletable) return null;
+  if (apart.kind === "GONE") return "v4.digApart.hasDigs";
+  // Still checked: a refusal makes it deletable here; an allowed dig never is, so the line says "if".
+  const state = apart.contribution.state;
+  if (state === "CHECKING" || state === "DELAYED") return "v4.digApart.deleteAfterCheck";
+  return "v4.digApart.deleteByRequest";
+}
+
 export function V4DigApart({ apart, runId, questionLine, catalog, publicCatalog, stillApart, onDeleted }: Readonly<{
   apart: Exclude<DigApart, { kind: "NONE" }>;
   runId: string;
@@ -31,9 +43,10 @@ export function V4DigApart({ apart, runId, questionLine, catalog, publicCatalog,
 }>) {
   const words = ownWords(questionLine);
   const debateQuestion = parseDigDetail(questionLine, catalog)?.parentQuestion.trim() ?? "";
+  const noDelete = noDeleteLineKey(apart);
   return (
-    <div className="main wide stack g16" data-dig-apart={apart.kind}>
-      <div className="pageHead stack g8">
+    <header className="stack g16" data-dig-apart={apart.kind}>
+      <div className="stack g8">
         <h1 className="h-page" tabIndex={-1}>{t(catalog, "v4.digApart.title")}</h1>
         {/* Who wrote the dig's words is not known here, so they keep the AI mark, as a dig's line in "My questions" does. */}
         {words.length === 0 ? null : <p className="q" dir="auto" data-ai-generated="true" data-dig-apart-words="">{words}</p>}
@@ -49,14 +62,11 @@ export function V4DigApart({ apart, runId, questionLine, catalog, publicCatalog,
         <div data-dig-apart-gone=""><Note kind="tell">{t(catalog, "v4.digApart.gone")}</Note></div>
       )}
       {apart.kind === "PUBLIC" ? <V4ContributionNote contribution={apart.contribution} catalog={catalog} /> : null}
-      {apart.kind === "GONE" && !apart.deletable
-        ? <p className="sm t2" data-dig-apart-has-digs="">{t(catalog, "v4.digApart.hasDigs")}</p>
-        : null}
+      {noDelete === null ? null : <p className="sm t2" data-dig-apart-no-delete={noDelete}>{t(catalog, noDelete)}</p>}
       {apart.deletable ? (
-        <V4DeletePrivate runId={runId} catalog={catalog} publicCatalog={publicCatalog} dig={{ stillApart }}
-          onDeleted={onDeleted} />
+        <V4DeletePrivate runId={runId} catalog={catalog} publicCatalog={publicCatalog} dig={{ stillApart }} onDeleted={onDeleted} />
       ) : null}
       <p className="sm"><Link className="link" href={allMapsHref()}>{t(catalog, "v4.digApart.toList")}</Link></p>
-    </div>
+    </header>
   );
 }

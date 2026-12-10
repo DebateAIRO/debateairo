@@ -1033,6 +1033,8 @@
   "v4.digApart.openDebate": "Open the public debate",
   "v4.digApart.gone": "We can't find the debate this dig was made from. It was most likely deleted.",
   "v4.digApart.hasDigs": "Other digs were made from this dig, so it cannot be deleted here. Write to us and we will help.",
+  "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
+  "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
   "v4.public.refusal.notFound": "このディベートは現在掘り下げを受け付けられないため、開始しませんでした。利用枠は使われていません。",
   "v4.public.refusal.needsAPath": "掘り下げには、このページに表示されている道筋が1つ必要なため、開始しませんでした。利用枠は使われていません。",
