@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "Twoje pogłębienia w publicznych debatach innych osób",
   "archive.digsOnPublicDebate": "Wykonane w publicznej debacie pod adresem {address}",
   "archive.digsGoneHeading": "Pogłębienia, których debata już nie istnieje",
-  "archive.contributionAllowed": "Dodane do publicznej debaty",
-  "archive.contributionKeptPrivate": "Pozostało prywatne: nie dodano go do publicznej debaty",
-  "archive.contributionWaiting": "Jeszcze niesprawdzone, więc nie dodano go do publicznej debaty",
-  "archive.digRecordsUnreadable": "Części zapisanych szczegółów tego pogłębienia nie udało się otworzyć, więc są wymienione bez tekstu."
+  "archive.contributionAllowed": "Przeszło kontrolę dla publicznej debaty",
+  "archive.contributionKeptPrivate": "Nie ma go w publicznej debacie: pozostało prywatne",
+  "archive.contributionWaiting": "Brak wyniku kontroli, więc nie ma go w publicznej debacie",
+  "archive.digRecordsUnreadable": "Części zapisanych szczegółów nie udało się otworzyć, więc są wymienione bez tekstu.",
+  "archive.digsNotYoursHeading": "Twoje pogłębienia w debatach, które nie są Twoje"
 }

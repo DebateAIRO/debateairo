@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "Các lần đào sâu của bạn vào cuộc tranh luận công khai của người khác",
   "archive.digsOnPublicDebate": "Thực hiện trên cuộc tranh luận công khai tại {address}",
   "archive.digsGoneHeading": "Các lần đào sâu mà cuộc tranh luận của chúng không còn nữa",
-  "archive.contributionAllowed": "Đã thêm vào cuộc tranh luận công khai",
-  "archive.contributionKeptPrivate": "Được giữ riêng tư: không thêm vào cuộc tranh luận công khai",
-  "archive.contributionWaiting": "Chưa được kiểm tra, nên chưa thêm vào cuộc tranh luận công khai",
-  "archive.digRecordsUnreadable": "Không thể mở một số chi tiết đã lưu của lần đào sâu này, nên chúng được liệt kê mà không có nội dung."
+  "archive.contributionAllowed": "Đã qua kiểm tra cho cuộc tranh luận công khai",
+  "archive.contributionKeptPrivate": "Không có trong cuộc tranh luận công khai: vẫn riêng tư",
+  "archive.contributionWaiting": "Không có kết quả kiểm tra, nên không có trong cuộc tranh luận công khai",
+  "archive.digRecordsUnreadable": "Không thể mở một số chi tiết đã lưu, nên chúng được liệt kê mà không có nội dung.",
+  "archive.digsNotYoursHeading": "Các lần đào sâu của bạn vào những cuộc tranh luận không phải của bạn"
 }

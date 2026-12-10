@@ -38,7 +38,12 @@ function storyTexts(value: unknown): string[] {
  */
 const AI = ' data-ai-generated="true"';
 
-/** A dig's own lines: how its contribution to a public debate ended, and whether some of its saved details could not be opened. */
+/**
+ * A debate's or dig's own lines: what the stored outcome of a contribution to a public debate says, and whether some of its
+ * saved details could not be opened. Each outcome line says only what the stored outcome proves: ALLOWED means it passed the
+ * check (the team may have taken it off the page since, which this record does not say); REFUSED or UNAVAILABLE means it never
+ * went on the page; no outcome means no check result was recorded, whether one is still coming or never will.
+ */
 function digLines(entry: DebateEntry, catalog: ArchiveCatalog): string {
   const contribution = entry.dig?.public_contribution ?? null;
   const outcome = contribution === null ? undefined : contribution.outcome;
@@ -107,13 +112,15 @@ function renderDebate(entry: DebateEntry, catalog: ArchiveCatalog, locale: strin
 }
 
 /**
- * The digs with no debate of the person's to sit under, in two named groups: those on someone else's public debate, each
- * group with that debate's public address, and those whose debate no longer exists.
+ * The digs with no debate of the person's to sit under, in three named groups: those on someone else's public debate, each
+ * group with that debate's public address; those whose own debate was deleted; and those made on a debate that is not the
+ * person's, which no public debate names, so the page names no debate for them.
  */
 function renderDigGroups(snapshot: ExportSnapshot, catalog: ArchiveCatalog, siteAddress: string): string {
   const locale = snapshot.locale;
   const onPublic = snapshot.debates.digs_on_public_debates ?? [];
   const gone = snapshot.debates.digs_whose_debate_is_gone ?? [];
+  const notYours = snapshot.debates.digs_on_debates_not_yours ?? [];
   const digs = (list: readonly DebateEntry[]) => [...list].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
     .map((dig) => renderDebate(dig, catalog, locale)).join("\n");
   const address = (reference: string) => `${siteAddress.replace(/\/+$/, "")}/public/debate/${encodeURIComponent(reference)}`;
@@ -121,7 +128,8 @@ function renderDigGroups(snapshot: ExportSnapshot, catalog: ArchiveCatalog, site
     .replace("{address}", address(group.public_debate_reference)))}</p>\n${digs(group.digs)}</div>`).join("\n");
   const goneGroups = gone.map((group) => `<div class="dig-group">${digs(group.digs)}</div>`).join("\n");
   return (onPublic.length ? `<section class="debates-section"><h2>${escapeHtml(catalog["archive.digsOnPublicHeading"])}</h2>\n${publicGroups}</section>\n` : "")
-    + (gone.length ? `<section class="debates-section"><h2>${escapeHtml(catalog["archive.digsGoneHeading"])}</h2>\n${goneGroups}</section>\n` : "");
+    + (gone.length ? `<section class="debates-section"><h2>${escapeHtml(catalog["archive.digsGoneHeading"])}</h2>\n${goneGroups}</section>\n` : "")
+    + (notYours.length ? `<section class="debates-section"><h2>${escapeHtml(catalog["archive.digsNotYoursHeading"])}</h2>\n${digs(notYours)}</section>\n` : "");
 }
 
 /** `siteAddress`: the site's own address, so a public debate's address reads in full; without it the address starts at its path. */

@@ -71,19 +71,33 @@ describe("data export readable page", () => {
     const goneAt = html.indexOf("Digs whose debate no longer exists");
     expect(publicAt).toBeGreaterThan(html.indexOf("<h3>MARK-Q1</h3>"));
     expect(html).toContain("Made on the public debate at https://site.example.test/public/debate/10000000-0000-4000-8000-000000000050");
-    expect(html).toMatch(/<h3>MARK-DIG6<\/h3>[\s\S]*?<p class="meta">Added to the public debate<\/p>/);
-    expect(html).toMatch(/<h3>MARK-DIG7<\/h3>[\s\S]*?<p class="meta">Kept private: not added to the public debate<\/p>/);
+    expect(html).toMatch(/<h3>MARK-DIG6<\/h3>[\s\S]*?<p class="meta">Passed the check for the public debate<\/p>/);
+    expect(html).toMatch(/<h3>MARK-DIG7<\/h3>[\s\S]*?<p class="meta">Not on the public debate: it stayed private<\/p>/);
     expect(goneAt).toBeGreaterThan(publicAt);
     expect(html.indexOf("<h3>MARK-DIG8</h3>")).toBeGreaterThan(goneAt);
-    expect(html.slice(goneAt)).toContain("Some saved details of this dig could not be opened, so they are listed without their text.");
-    expect(html.slice(0, goneAt)).not.toContain("Some saved details of this dig could not be opened");
+    expect(html.slice(goneAt)).toContain("Some saved details could not be opened, so they are listed without their text.");
+    expect(html.slice(0, goneAt)).not.toContain("Some saved details could not be opened");
     // Without the site's address, the public address starts at its path; never a link (the page loads nothing).
     expect(page()).toContain("Made on the public debate at /public/debate/10000000-0000-4000-8000-000000000050");
     expect(html).not.toMatch(/href=/);
   });
+  it("H-16 lists a dig made on a debate that is not the person's under its own heading, naming no debate", () => {
+    const html = renderYourDataHtml(snapshotA, loadArchiveCatalog("en"));
+    const notYoursAt = html.indexOf("Your digs on debates that are not yours");
+    expect(notYoursAt).toBeGreaterThan(html.indexOf("Digs whose debate no longer exists"));
+    expect(html.indexOf("<h3>MARK-DIG9</h3>")).toBeGreaterThan(notYoursAt);
+    expect(html.slice(notYoursAt)).not.toContain("/public/debate/");
+  });
+  it("H-17 says a debate's own saved details did not open in words true of a debate that is not a dig", () => {
+    const debate = { ...snapshotA.debates.debates[0]!, records_content_status: "UNREADABLE" as const };
+    const html = renderYourDataHtml({ ...snapshotA, debates: { ...snapshotA.debates, debates: [debate], digs_on_public_debates: [], digs_whose_debate_is_gone: [], digs_on_debates_not_yours: [] } }, loadArchiveCatalog("en"));
+    expect(html).toContain("Some saved details could not be opened, so they are listed without their text.");
+    expect(html).not.toMatch(/this dig/);
+  });
   it("H-15 draws no dig group when there is none", () => {
-    const html = renderYourDataHtml({ ...snapshotA, debates: { ...snapshotA.debates, digs_on_public_debates: [], digs_whose_debate_is_gone: [] } }, loadArchiveCatalog("en"));
+    const html = renderYourDataHtml({ ...snapshotA, debates: { ...snapshotA.debates, digs_on_public_debates: [], digs_whose_debate_is_gone: [], digs_on_debates_not_yours: [] } }, loadArchiveCatalog("en"));
     expect(html).not.toContain("Your digs on other people");
+    expect(html).not.toContain("Your digs on debates that are not yours");
     expect(html).not.toContain("Digs whose debate no longer exists");
   });
   it("H-8 has one dark mode rule, escapes user text, and follows S5 structure", () => {

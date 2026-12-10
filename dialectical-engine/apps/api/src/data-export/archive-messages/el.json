@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "Οι εμβαθύνσεις σας σε δημόσιες αντιπαραθέσεις άλλων",
   "archive.digsOnPublicDebate": "Έγινε στη δημόσια αντιπαράθεση στη διεύθυνση {address}",
   "archive.digsGoneHeading": "Εμβαθύνσεις των οποίων η αντιπαράθεση δεν υπάρχει πια",
-  "archive.contributionAllowed": "Προστέθηκε στη δημόσια αντιπαράθεση",
-  "archive.contributionKeptPrivate": "Έμεινε ιδιωτική: δεν προστέθηκε στη δημόσια αντιπαράθεση",
-  "archive.contributionWaiting": "Δεν έχει ελεγχθεί ακόμη, οπότε δεν προστέθηκε στη δημόσια αντιπαράθεση",
-  "archive.digRecordsUnreadable": "Ορισμένα αποθηκευμένα στοιχεία αυτής της εμβάθυνσης δεν άνοιξαν, γι’ αυτό εμφανίζονται χωρίς το κείμενό τους."
+  "archive.contributionAllowed": "Πέρασε τον έλεγχο για τη δημόσια αντιπαράθεση",
+  "archive.contributionKeptPrivate": "Δεν βρίσκεται στη δημόσια αντιπαράθεση: έμεινε ιδιωτική",
+  "archive.contributionWaiting": "Χωρίς αποτέλεσμα ελέγχου, οπότε δεν βρίσκεται στη δημόσια αντιπαράθεση",
+  "archive.digRecordsUnreadable": "Ορισμένα αποθηκευμένα στοιχεία δεν άνοιξαν, γι’ αυτό εμφανίζονται χωρίς το κείμενό τους.",
+  "archive.digsNotYoursHeading": "Οι εμβαθύνσεις σας σε αντιπαραθέσεις που δεν είναι δικές σας"
 }

@@ -90,6 +90,7 @@ export type SupportContentContext = Readonly<Record<string, unknown>>;
 /** 0132's carriers the archive opens. A page's text (identity.web_page_text) and a path's pack are never among them. */
 export type WebExportCarrier = "identity.web_search" | "identity.web_page" | "identity.web_reading" | "identity.web_extract" | "identity.web_shown_quote";
 export type RunContentItem = Readonly<{ carrier: WebExportCarrier | DigExportCarrier; primaryKey: string; envelope: unknown }>;
+export type RunRecordOpened = Readonly<{ opened: true; value: unknown }> | Readonly<{ opened: false }>;
 export interface ExportDecryptors {
   /** A report's own words, under its debate's publication key (0151). Throws when they cannot be opened: an export refuses rather than leave them out. */
   openPublicFlag(publicationRef: string, runId: string, envelope: unknown): Promise<unknown>;
@@ -99,6 +100,12 @@ export interface ExportDecryptors {
   /** One debate's sealed web values or dig records, opened under its run key in one content lease, in order; null when the
    * debate's private content was erased meanwhile (./run-content.ts). */
   openRunContent(runId: string, items: readonly RunContentItem[]): Promise<readonly unknown[] | null>;
+  /**
+   * One run's dig records, opened in one content lease, record by record: `{ opened: false }` for a record that does not
+   * authenticate under the run's key; null when the run's private content was erased; throws on any other fault
+   * (./run-content.ts runRecordsOpener). Absent: an export that holds a sealed dig record fails rather than leave its text out.
+   */
+  openRunRecords?(runId: string, items: readonly RunContentItem[]): Promise<readonly RunRecordOpened[] | null>;
   /**
    * V4 start step, Task 39e: one part of a question not started yet, opened with the question's own key under the claim's account
    * (../saved-questions/service.ts savedQuestionOpener); null when its key is gone (the question is deleted in effect); throws when a
@@ -295,7 +302,10 @@ async function newestRunOf(ownerView: OwnerViewPort, runId: string): Promise<str
 
 const isReportRun = (depth: unknown): boolean => typeof depth === "object" && depth !== null && !Array.isArray(depth) && Object.hasOwn(depth, PUBLIC_REPORT_CARRIER_MARK);
 
-/** The debates in the account's order, and for each of its runs the run exported in its place (side-by-side C9). */
+/**
+ * The debates in the account's order, and for each of its runs the run exported in its place: a run that was later admitted
+ * again as a new run is exported as that newest run, so a dig's records about the old run still find their debate.
+ */
 async function collectDebates(raw: RawExportRows, ownerView: OwnerViewPort, ownerRef: string): Promise<{ entries: DebateEntry[]; newestOf: Map<string, string> }> {
   const tombstones = new Map(rows(raw.erasure_tombstones).map((item) => [string(item.run_id), string(item.completed_at)]));
   const visibility = rows(raw.visibility_events);

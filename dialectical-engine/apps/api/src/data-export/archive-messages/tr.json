@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "Başkalarının herkese açık tartışmalarındaki derinlemesine incelemeleriniz",
   "archive.digsOnPublicDebate": "{address} adresindeki herkese açık tartışmada yapıldı",
   "archive.digsGoneHeading": "Tartışması artık var olmayan derinlemesine incelemeler",
-  "archive.contributionAllowed": "Herkese açık tartışmaya eklendi",
-  "archive.contributionKeptPrivate": "Gizli kaldı: herkese açık tartışmaya eklenmedi",
-  "archive.contributionWaiting": "Henüz denetlenmedi, bu yüzden herkese açık tartışmaya eklenmedi",
-  "archive.digRecordsUnreadable": "Bu derinlemesine incelemenin kayıtlı ayrıntılarından bazıları açılamadı, bu yüzden metinleri olmadan listeleniyor."
+  "archive.contributionAllowed": "Herkese açık tartışma için denetimi geçti",
+  "archive.contributionKeptPrivate": "Herkese açık tartışmada değil: gizli kaldı",
+  "archive.contributionWaiting": "Denetim sonucu yok, bu yüzden herkese açık tartışmada değil",
+  "archive.digRecordsUnreadable": "Kayıtlı ayrıntılardan bazıları açılamadı, bu yüzden metinleri olmadan listeleniyor.",
+  "archive.digsNotYoursHeading": "Size ait olmayan tartışmalardaki derinlemesine incelemeleriniz"
 }

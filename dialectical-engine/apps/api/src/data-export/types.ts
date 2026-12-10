@@ -82,7 +82,7 @@ export type DebateEntry = Readonly<{
  * reference, never by its author's own debate. Null where the account's records do not say.
  */
 export type DigFacts = Readonly<{
-  /** The person's own debate (or dig) it was dug from; null when that is someone else's public debate or no record says. */
+  /** The person's own debate (or dig) it was dug from; null when it was dug from a debate that is not theirs or no record says. */
   dug_from_reference: string | null;
   /** The public debate it was made on, when it was made on one (the person's own public debate included). */
   public_debate_reference: string | null;
@@ -111,13 +111,8 @@ export type DigFacts = Readonly<{
 /** Digs made on someone else's public debate, one group per public debate. */
 export type DigsOnPublicDebate = Readonly<{ public_debate_reference: string; digs: DebateEntry[] }>;
 
-/**
- * Digs whose debate is gone: DELETED when it is listed in `debates` as deleted, NOT_FOUND when no debate of the account has
- * that reference any more.
- */
-export type DigsWhoseDebateIsGone = Readonly<{
-  debate_reference: string; debate_status: "DELETED" | "NOT_FOUND"; deleted_at: string | null; digs: DebateEntry[];
-}>;
+/** Digs whose own debate was deleted: that debate stays listed in `debates`, without content, under the same reference. */
+export type DigsWhoseDebateIsGone = Readonly<{ debate_reference: string; deleted_at: string; digs: DebateEntry[] }>;
 
 /**
  * The Perplexity plan's web step (migration 0132), one debate's: its searches, the pages found (a page with no top_rank is
@@ -179,13 +174,14 @@ export type ExportSnapshot = Readonly<{
   security: Readonly<{ mfa_factors: Row[]; passkeys: Row[]; recovery_codes: Row | null; sessions: Row[]; social_identities: Row[]; email_changes: Row[]; recovery_email_changes: Row[]; recovery_requests: Row[]; email_codes: Row | null; sign_in_steps: Row[]; new_passkeys: Row[]; remembered_devices: Row[] }>;
   consents: Readonly<{ legal_acceptances: Row[]; sensitive_data_consents: Row[] }>;
   /**
-   * `debates`: the person's own debates, each dig under the debate it was dug from. `digs_on_public_debates` and
-   * `digs_whose_debate_is_gone`: the digs that have no debate of the person's to sit under. `records_of_debates_not_listed`:
+   * `debates`: the person's own debates, each dig under the debate it was dug from. `digs_on_public_debates`,
+   * `digs_whose_debate_is_gone` and `digs_on_debates_not_yours` (named by no reference, the debate being someone else's): the
+   * digs that have no debate of the person's to sit under. `records_of_debates_not_listed`:
    * dig records whose debate is not among the listed ones (kept so nothing is left out). The public reports the person asked
    * for and wrote, codes only.
    */
   debates: Readonly<{ debates: DebateEntry[]; digs_on_public_debates: DigsOnPublicDebate[]; digs_whose_debate_is_gone: DigsWhoseDebateIsGone[];
-    records_of_debates_not_listed: Row[]; public_report_requests: Row[]; public_reports_written: Row[]; web_sources: WebSourceEntry[] }>;
+    digs_on_debates_not_yours: DebateEntry[]; records_of_debates_not_listed: Row[]; public_report_requests: Row[]; public_reports_written: Row[]; web_sources: WebSourceEntry[] }>;
   billing: Readonly<{ customers: Row[]; customer_xmoney: Row[]; customer_profile_events: Row[]; quotes: Row[]; subscription_events: Row[]; entitlement_events: Row[]; run_charge_scopes: Row[]; charges: Row[]; internal_grants: Row[]; withdrawal_owner_settlements: Row[]; charge_events: Row[]; quote_uses: Row[]; invoice_intents: Row[]; invoices: Row[]; location_evidence: Row[] }>;
   support: Readonly<{ sessions: SupportSessionEntry[]; cases: SupportCaseEntry[] }>;
   activity: Readonly<{ events: Readonly<{ type: string; at: string }>[] }>;

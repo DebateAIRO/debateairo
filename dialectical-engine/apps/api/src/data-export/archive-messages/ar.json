@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "تعمّقاتك في مناظرات عامة لأشخاص آخرين",
   "archive.digsOnPublicDebate": "أُجري على المناظرة العامة في {address}",
   "archive.digsGoneHeading": "تعمّقات لم تعد مناظرتها موجودة",
-  "archive.contributionAllowed": "أُضيف إلى المناظرة العامة",
-  "archive.contributionKeptPrivate": "بقي خاصًا: لم يُضَف إلى المناظرة العامة",
-  "archive.contributionWaiting": "لم يُفحص بعد، لذلك لم يُضَف إلى المناظرة العامة",
-  "archive.digRecordsUnreadable": "تعذّر فتح بعض التفاصيل المحفوظة لهذا التعمّق، لذلك تُدرج بلا نصها."
+  "archive.contributionAllowed": "اجتاز الفحص للمناظرة العامة",
+  "archive.contributionKeptPrivate": "ليس في المناظرة العامة: بقي خاصًا",
+  "archive.contributionWaiting": "لا توجد نتيجة فحص، لذلك ليس في المناظرة العامة",
+  "archive.digRecordsUnreadable": "تعذّر فتح بعض التفاصيل المحفوظة، لذلك تُدرج بلا نصها.",
+  "archive.digsNotYoursHeading": "تعمّقاتك في مناظرات ليست لك"
 }

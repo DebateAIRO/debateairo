@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "Vaša produbljivanja u javnim raspravama drugih ljudi",
   "archive.digsOnPublicDebate": "Napravljeno u javnoj raspravi na adresi {address}",
   "archive.digsGoneHeading": "Produbljivanja čija rasprava više ne postoji",
-  "archive.contributionAllowed": "Dodano u javnu raspravu",
-  "archive.contributionKeptPrivate": "Ostalo privatno: nije dodano u javnu raspravu",
-  "archive.contributionWaiting": "Još nije provjereno, pa nije dodano u javnu raspravu",
-  "archive.digRecordsUnreadable": "Neki spremljeni podaci ovog produbljivanja nisu se mogli otvoriti, pa su navedeni bez teksta."
+  "archive.contributionAllowed": "Prošlo je provjeru za javnu raspravu",
+  "archive.contributionKeptPrivate": "Nije u javnoj raspravi: ostalo je privatno",
+  "archive.contributionWaiting": "Nema rezultata provjere, pa nije u javnoj raspravi",
+  "archive.digRecordsUnreadable": "Neki spremljeni podaci nisu se mogli otvoriti, pa su navedeni bez teksta.",
+  "archive.digsNotYoursHeading": "Vaša produbljivanja rasprava koje nisu vaše"
 }

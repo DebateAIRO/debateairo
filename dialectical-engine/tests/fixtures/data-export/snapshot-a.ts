@@ -73,7 +73,7 @@ export const snapshotA: ExportSnapshot = {
     sessions: [], social_identities: [], email_changes: [], recovery_email_changes: [], recovery_requests: [], email_codes: null, sign_in_steps: [], new_passkeys: [], remembered_devices: [] },
   consents: { legal_acceptances: [], sensitive_data_consents: [] },
   // Debate 2 has a dig (MARK-DIG4) with a dig of its own (MARK-DIG5); MARK-DIG6 and MARK-DIG7 were made on someone else's
-  // public debate (one added, one kept private); MARK-DIG8 was dug from debate 3, which is deleted.
+  // public debate (one passed the check, one did not); MARK-DIG8 was dug from debate 3, which is deleted.
   debates: { debates: [readable(1, "2026-10-08T09:00:00.000Z", "SUPPORTED"),
     { ...readable(2, "2026-10-09T09:00:00.000Z", "CONTESTED"), digs: [
       dig(4, "2026-10-10T09:00:00.000Z", digFacts(4, { dug_from_reference: uuid(2) }), [
@@ -85,8 +85,10 @@ export const snapshotA: ExportSnapshot = {
     digs_on_public_debates: [{ public_debate_reference: uuid(50), digs: [
       dig(6, "2026-10-11T09:00:00.000Z", digFacts(6, { public_debate_reference: uuid(50), public_contribution: contribution("ALLOWED") })),
       dig(7, "2026-10-12T09:00:00.000Z", digFacts(7, { public_debate_reference: uuid(50), public_contribution: contribution("REFUSED") }))] }],
-    digs_whose_debate_is_gone: [{ debate_reference: uuid(3), debate_status: "DELETED", deleted_at: "2026-01-01T00:00:00.000Z",
+    digs_whose_debate_is_gone: [{ debate_reference: uuid(3), deleted_at: "2026-01-01T00:00:00.000Z",
       digs: [{ ...dig(8, "2025-06-01T00:00:00.000Z", digFacts(8, { dug_from_reference: uuid(3) })), records_content_status: "UNRECOVERABLE" }] }],
+    // MARK-DIG9 was dug from a debate that is not the person's, and no public debate names it.
+    digs_on_debates_not_yours: [dig(9, "2026-10-13T09:00:00.000Z", digFacts(9))],
     records_of_debates_not_listed: [], public_report_requests: [], public_reports_written: [],
     web_sources: [] },
   billing: { customers: [], customer_xmoney: [], customer_profile_events: [], quotes: [], subscription_events: [],

@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "Your digs on other people's public debates",
   "archive.digsOnPublicDebate": "Made on the public debate at {address}",
   "archive.digsGoneHeading": "Digs whose debate no longer exists",
-  "archive.contributionAllowed": "Added to the public debate",
-  "archive.contributionKeptPrivate": "Kept private: not added to the public debate",
-  "archive.contributionWaiting": "Not checked yet, so not added to the public debate",
-  "archive.digRecordsUnreadable": "Some saved details of this dig could not be opened, so they are listed without their text."
+  "archive.contributionAllowed": "Passed the check for the public debate",
+  "archive.contributionKeptPrivate": "Not on the public debate: it stayed private",
+  "archive.contributionWaiting": "No check result, so it is not on the public debate",
+  "archive.digRecordsUnreadable": "Some saved details could not be opened, so they are listed without their text.",
+  "archive.digsNotYoursHeading": "Your digs on debates that are not yours"
 }

@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "Teie süvauuringud teiste inimeste avalikes väitlustes",
   "archive.digsOnPublicDebate": "Tehtud avalikus väitluses aadressil {address}",
   "archive.digsGoneHeading": "Süvauuringud, mille väitlust enam ei ole",
-  "archive.contributionAllowed": "Lisatud avalikku väitlusse",
-  "archive.contributionKeptPrivate": "Jäi privaatseks: avalikku väitlusse ei lisatud",
-  "archive.contributionWaiting": "Veel kontrollimata, seega avalikku väitlusse lisamata",
-  "archive.digRecordsUnreadable": "Selle süvauuringu mõnda salvestatud üksikasja ei õnnestunud avada, seega on need loetletud ilma tekstita."
+  "archive.contributionAllowed": "Läbis avaliku väitluse kontrolli",
+  "archive.contributionKeptPrivate": "Pole avalikus väitluses: jäi privaatseks",
+  "archive.contributionWaiting": "Kontrolli tulemust pole, seega pole see avalikus väitluses",
+  "archive.digRecordsUnreadable": "Mõnda salvestatud üksikasja ei õnnestunud avada, seega on need loetletud ilma tekstita.",
+  "archive.digsNotYoursHeading": "Teie süvauuringud väitlustes, mis pole teie omad"
 }

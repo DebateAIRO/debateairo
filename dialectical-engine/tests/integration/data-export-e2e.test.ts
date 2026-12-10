@@ -16,7 +16,7 @@ import { renderMail } from "@debateai/mail-templates";
 import { DataExportApplication } from "../../apps/api/src/data-export/service.js";
 import { FileDataExportStore } from "../../apps/api/src/data-export/store.js";
 import { collectSnapshot, type ExportDecryptors, type OwnerViewPort } from "../../apps/api/src/data-export/snapshot.js";
-import { runContentOpener } from "../../apps/api/src/data-export/run-content.js";
+import { runContentOpener, runRecordsOpener } from "../../apps/api/src/data-export/run-content.js";
 import { loadArchiveCatalog } from "../../apps/api/src/data-export/archive-catalog.js";
 import { TemplatedDataExportMail } from "../../apps/api/src/data-export/mail.js";
 import type { TemplatedMail } from "../../apps/api/src/mail-channel.js";
@@ -121,7 +121,8 @@ describe("data export over a real database and encrypted file store", () => {
 
   function application(directory: string, email: string, workerId = randomUUID(), recoveryEmail?: string, recordsKey?: Buffer,
     userKey?: Buffer, actualOwnerView?: OwnerViewPort,
-    runContent: ExportDecryptors["openRunContent"] = async () => { throw Error("RUN_CONTENT_NOT_EXPECTED"); }) {
+    runContent: ExportDecryptors["openRunContent"] = async () => { throw Error("RUN_CONTENT_NOT_EXPECTED"); },
+    runRecords?: ExportDecryptors["openRunRecords"]) {
     const repo = new PostgresDataExportRepository(runtime, workerRuntime, {
       hashSourceIp: async () => "a".repeat(64), hashUserAgent: async () => "b".repeat(64)
     } as never);
@@ -141,7 +142,8 @@ describe("data export over a real database and encrypted file store", () => {
           : decrypt(userKey, envelope as Parameters<typeof decrypt>[1],
             ["identity", field, userId, "run:none", userId, `user-dek:${userId}`, "1"]).toString("utf8"),
           openRecord: (aad, ciphertext) => recordsKey === undefined ? "{}" : openRecord(recordsKey, aad, ciphertext).toString("utf8"),
-          openSupport: async () => "fixture-support", openRunContent: runContent }, now: () => new Date() }); }
+          openSupport: async () => "fixture-support", openRunContent: runContent,
+          ...(runRecords === undefined ? {} : { openRunRecords: runRecords }) }, now: () => new Date() }); }
         catch (error) { if (actualOwnerView) { let current: unknown = error; for (let i = 0; i < 5 && current instanceof Error; i++) { lines.push(`E3:${current.stack ?? current}`); current = current.cause; } } throw error; }
       },
       archiveCatalog: loadArchiveCatalog, mail, publicAppUrl: "https://example.test", workerId,
@@ -1209,7 +1211,8 @@ describe("data export over a real database and encrypted file store", () => {
         readAnswer: async () => null, readInspection: async () => null, readLedgerDigest: async () => null, readStory: async () => null,
         readDisclosure: async () => null, readNode: async () => null, readSynthesisChecks: async () => [], readPublicationReviews: async () => []
       };
-      const fixture = application(join(root, randomUUID()), a.email, randomUUID(), undefined, undefined, undefined, ownerView, runContentOpener(contentPool));
+      const fixture = application(join(root, randomUUID()), a.email, randomUUID(), undefined, undefined, undefined, ownerView, runContentOpener(contentPool),
+        runRecordsOpener(contentPool));
       await accepted(a, fixture.app);
       await fixture.app.runOnce();
       const row = (await db.pool.query("SELECT * FROM identity.data_export WHERE user_id=$1 ORDER BY requested_at DESC LIMIT 1", [a.userId])).rows[0];
@@ -1229,6 +1232,13 @@ describe("data export over a real database and encrypted file store", () => {
       const all = JSON.stringify(archive);
       for (const absent of [theirRun, other.ownerRef, "e19-their-question"]) expect(all, absent).not.toContain(absent);
       expect(archive["your-data.html"]).toContain(`Made on the public debate at https://example.test/public/debate/${publicRef}`);
+      expect(archive["your-data.html"]).toContain("Passed the check for the public debate");
+      expect(archive["your-data.html"]).toContain("Not on the public debate: it stayed private");
+      // The records opener, under the real key: a record bound to the wrong key does not open, the run's other record still does.
+      const envelope = (await db.pool.query<{ content_ciphertext: unknown }>("SELECT content_ciphertext FROM identity.dig_pick WHERE run_id=$1 AND pick_no=1", [dig])).rows[0]!.content_ciphertext;
+      expect(await runRecordsOpener(contentPool)(dig, [
+        { carrier: "identity.dig_pick", primaryKey: "1", envelope },
+        { carrier: "identity.dig_pick", primaryKey: "2", envelope }])).toEqual([{ opened: true, value: { text: "e19-pick-text" } }, { opened: false }]);
     } finally { await seedPool.end(); }
   });
 });

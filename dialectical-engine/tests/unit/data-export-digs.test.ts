@@ -4,14 +4,17 @@
  * records the account keeps of it (apps/api/src/data-export/digs.ts). raw-digs.json lays these over raw-a.json:
  *   run-root      a debate of the person's, later published; dig-1 is dug from it, dig-2 from dig-1, and pub-own is the person's
  *                 own dig on their own public debate.
- *   pub-allowed   a dig on someone else's public debate, allowed; pub-refused, one the check refused (its records do not open).
- *   deleted-root  a deleted debate; dig-orphan was dug from it (only its picks still say so).
- *   dig-lost      dug from a debate the account no longer has at all.
+ *   pub-allowed   a dig on someone else's public debate, allowed; pub-refused, one the check refused (one of its records does
+ *                 not open, the other does).
+ *   deleted-root  a deleted debate; dig-orphan was dug from it (only its picks still say so); pub-after-deleted, a public dig
+ *                 whose recorded parent is deleted-root, with a contribution naming pub-ref-2 that has no check result.
+ *   dig-lost      dug from run-gone, which is not the person's run, and no contribution names a public debate.
+ *   stranger-dig  another person's run, a member of the person's investigation.
  *   run-unlisted  records of a run that is not among the listed debates.
  */
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { collectSnapshot, type RawExportRows, type RunContentItem } from "../../apps/api/src/data-export/snapshot.js";
+import { collectSnapshot, type RawExportRows, type RunContentItem, type RunRecordOpened } from "../../apps/api/src/data-export/snapshot.js";
 import { buildArchive } from "../../apps/api/src/data-export/archive.js";
 import { loadArchiveCatalog } from "../../apps/api/src/data-export/archive-catalog.js";
 import { readZip } from "../support/zip-reader.js";
@@ -40,11 +43,11 @@ function harness() {
     openUserField: vi.fn(async (_user: string, field: string) => `PLAIN:${field}`),
     openRecord: vi.fn(() => "PLAIN:record"),
     openSupport: vi.fn(async () => "PLAIN:support"),
-    // pub-refused's records do not open: the export lists them without text and still succeeds.
-    openRunContent: vi.fn(async (run: string, items: readonly RunContentItem[]): Promise<readonly unknown[] | null> => {
-      if (run === "pub-refused") throw new Error("does not open");
-      return items.map((item) => ({ opened: `${item.carrier}|${item.primaryKey}` }));
-    }),
+    // The web sources' opener: this fixture has none.
+    openRunContent: vi.fn(async (): Promise<readonly unknown[] | null> => []),
+    // pub-refused's public answer update (pa-1) does not authenticate; every other record opens.
+    openRunRecords: vi.fn(async (_run: string, items: readonly RunContentItem[]): Promise<readonly RunRecordOpened[] | null> =>
+      items.map((item) => item.primaryKey === "pa-1" ? { opened: false as const } : { opened: true as const, value: { opened: `${item.carrier}|${item.primaryKey}` } })),
   };
   const collect = () => collectSnapshot({ claim, workerId: "worker-1", source: { readRaw: async () => raw as unknown as RawExportRows },
     ownerView: ownerView as never, decrypt, now: () => new Date("2026-10-10T01:00:00.000Z") });
@@ -113,7 +116,7 @@ describe("data export: digs under their debate", () => {
 
   it("groups the digs on someone else's public debate by its public reference, allowed and refused, never naming that person's debate", async () => {
     const { debates } = await harness().collect();
-    expect(debates.digs_on_public_debates.map((group) => [group.public_debate_reference, refs(group.digs)])).toEqual([["pub-ref-1", ["pub-allowed", "pub-refused"]]]);
+    expect(debates.digs_on_public_debates.map((group) => [group.public_debate_reference, refs(group.digs)])).toEqual([["pub-ref-1", ["pub-allowed", "pub-refused"]], ["pub-ref-2", ["pub-after-deleted"]]]);
     const [allowed, refused] = debates.digs_on_public_debates[0]!.digs;
     expect(allowed!.dig).toMatchObject({ dug_from_reference: null, public_debate_reference: "pub-ref-1",
       public_contribution: { public_debate_reference: "pub-ref-1", position_ref: "path:x", outcome: "ALLOWED" },
@@ -125,14 +128,28 @@ describe("data export: digs under their debate", () => {
     expect(text).not.toContain("other-dig");
   });
 
-  it("lists a dig whose records do not open without their text, and the export still succeeds", async () => {
+  it("lists one record that does not open without its text, the run's other records still open, and the export succeeds", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const refused = (await harness().collect()).debates.digs_on_public_debates[0]!.digs[1]!;
+      expect(refused.reference).toBe("pub-refused");
       expect(refused.records_content_status).toBe("UNREADABLE");
       expect(refused.dig?.public_answer_updates).toEqual([{ answer_seq: 1, outcome: "FAILED", recorded_at: "2026-10-06T00:02:00.000Z", content: null }]);
-      expect(errors.mock.calls.map((call) => String(call[0]))).toEqual([JSON.stringify({ event: "api.data_export.dig_records_unreadable" })]);
+      expect(refused.dig?.public_material_given).toEqual([{ recorded_at: "2026-10-06T00:01:00.000Z", content: opened("identity.public_dig_input", "pub-refused") }]);
+      expect(errors.mock.calls.map((call) => String(call[0]))).toEqual([JSON.stringify({ event: "api.data_export.dig_record_unreadable" })]);
     } finally { errors.mockRestore(); }
+  });
+
+  it("fails the whole export, so the worker tries again, when opening a run's records meets any other fault", async () => {
+    const h = harness();
+    h.decrypt.openRunRecords.mockImplementation(async (run: string, items: readonly RunContentItem[]) => {
+      if (run === "dig-1") throw new Error("connection terminated");
+      return items.map(() => ({ opened: true as const, value: null }));
+    });
+    await expect(h.collect()).rejects.toMatchObject({ code: "DATA_EXPORT_DECRYPT_FAILED" });
+    const absent = harness();
+    delete (absent.decrypt as { openRunRecords?: unknown }).openRunRecords;
+    await expect(absent.collect()).rejects.toMatchObject({ code: "DATA_EXPORT_DECRYPT_FAILED" });
   });
 
   it("lists a dig whose key is gone with its records and no text, and opens nothing under that key", async () => {
@@ -140,8 +157,8 @@ describe("data export: digs under their debate", () => {
     const dig2 = (await h.collect()).debates.debates[0]!.digs![0]!.digs![0]!;
     expect(dig2.records_content_status).toBe("UNRECOVERABLE");
     expect(dig2.dig?.path_rewrites).toEqual([expect.objectContaining({ state: "READY", content: null })]);
-    expect(h.decrypt.openRunContent.mock.calls.map(([run]) => run)).not.toContain("dig-2");
-    expect(h.decrypt.openRunContent.mock.calls.find(([run]) => run === "dig-1")?.[1]).toEqual([
+    expect(h.decrypt.openRunRecords.mock.calls.map(([run]) => run)).not.toContain("dig-2");
+    expect(h.decrypt.openRunRecords.mock.calls.find(([run]) => run === "dig-1")?.[1]).toEqual([
       { carrier: "identity.path_rewrite", primaryKey: "rw-1", envelope: { sealed: "rw-1" } },
       { carrier: "identity.dig_pick", primaryKey: "1", envelope: { sealed: "pick" } },
       { carrier: "identity.path_rewrite_input", primaryKey: "dig-1", envelope: { sealed: "input" } },
@@ -149,15 +166,39 @@ describe("data export: digs under their debate", () => {
     ]);
   });
 
-  it("groups the digs whose debate is gone: deleted (still listed without content) or no longer found", async () => {
+  it("groups the digs whose own debate was deleted, that debate still listed without content", async () => {
     const { debates } = await harness().collect();
     expect(debates.digs_whose_debate_is_gone.map(({ digs, ...group }) => ({ ...group, digs: refs(digs) }))).toEqual([
-      { debate_reference: "deleted-root", debate_status: "DELETED", deleted_at: "2026-10-07T00:00:00.000Z", digs: ["dig-orphan"] },
-      { debate_reference: "run-gone", debate_status: "NOT_FOUND", deleted_at: null, digs: ["dig-lost"] },
+      { debate_reference: "deleted-root", deleted_at: "2026-10-07T00:00:00.000Z", digs: ["dig-orphan"] },
     ]);
     // The dig itself is readable and keeps its own content; only its debate is gone.
     expect(debates.digs_whose_debate_is_gone[0]!.digs[0]).toMatchObject({ content_status: "READABLE", question: "Q:dig-orphan",
       dig: { dug_from_reference: "deleted-root", picked_on_path: "path:o1" } });
+  });
+
+  it("lists a dig dug from a debate that is not the person's, with no contribution, apart and naming no debate", async () => {
+    const { debates } = await harness().collect();
+    expect(refs(debates.digs_on_debates_not_yours)).toEqual(["dig-lost"]);
+    expect(debates.digs_on_debates_not_yours[0]!.dig).toMatchObject({ dug_from_reference: null, public_debate_reference: null, picked_on_path: "path:l1" });
+    const text = JSON.stringify(debates);
+    expect(text).not.toContain("run-gone");
+    expect(text).not.toContain("NOT_FOUND");
+    expect(refs(debates.debates)).not.toContain("dig-lost");
+  });
+
+  it("never names another person's run that is a member of the person's investigation", async () => {
+    const { debates } = await harness().collect();
+    expect(JSON.stringify(debates)).not.toContain("stranger-dig");
+    expect(debates.records_of_debates_not_listed.map((listed) => listed.debate_reference)).toEqual(["run-unlisted"]);
+    expect(refs(debates.debates[0]!.digs)).toEqual(["dig-1", "pub-own"]);
+  });
+
+  it("puts a public dig whose own parent was deleted under the public debate its contribution names, with no check result", async () => {
+    const { debates } = await harness().collect();
+    const group = debates.digs_on_public_debates.find((candidate) => candidate.public_debate_reference === "pub-ref-2");
+    expect(refs(group?.digs)).toEqual(["pub-after-deleted"]);
+    expect(group!.digs[0]!.dig).toMatchObject({ dug_from_reference: "deleted-root", public_contribution: { outcome: null, checked_at: null } });
+    expect(debates.digs_whose_debate_is_gone.flatMap((gone) => refs(gone.digs))).not.toContain("pub-after-deleted");
   });
 
   it("keeps the records of a debate that is not listed, and the public reports asked for and written", async () => {

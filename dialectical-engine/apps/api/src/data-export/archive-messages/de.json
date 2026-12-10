@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "Ihre Vertiefungen in öffentlichen Debatten anderer",
   "archive.digsOnPublicDebate": "Erstellt in der öffentlichen Debatte unter {address}",
   "archive.digsGoneHeading": "Vertiefungen, deren Debatte nicht mehr existiert",
-  "archive.contributionAllowed": "Zur öffentlichen Debatte hinzugefügt",
-  "archive.contributionKeptPrivate": "Privat geblieben: nicht zur öffentlichen Debatte hinzugefügt",
-  "archive.contributionWaiting": "Noch nicht geprüft, daher nicht zur öffentlichen Debatte hinzugefügt",
-  "archive.digRecordsUnreadable": "Einige gespeicherte Angaben zu dieser Vertiefung ließen sich nicht öffnen; sie sind ohne ihren Text aufgeführt."
+  "archive.contributionAllowed": "Hat die Prüfung für die öffentliche Debatte bestanden",
+  "archive.contributionKeptPrivate": "Nicht in der öffentlichen Debatte: privat geblieben",
+  "archive.contributionWaiting": "Kein Prüfergebnis, daher nicht in der öffentlichen Debatte",
+  "archive.digRecordsUnreadable": "Einige gespeicherte Angaben ließen sich nicht öffnen; sie sind ohne ihren Text aufgeführt.",
+  "archive.digsNotYoursHeading": "Ihre Vertiefungen in Debatten, die nicht Ihre sind"
 }

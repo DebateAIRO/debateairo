@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "Jūsu iedziļināšanās citu cilvēku publiskajās debatēs",
   "archive.digsOnPublicDebate": "Veikta publiskajās debatēs adresē {address}",
   "archive.digsGoneHeading": "Iedziļināšanās, kuru debates vairs nepastāv",
-  "archive.contributionAllowed": "Pievienota publiskajām debatēm",
-  "archive.contributionKeptPrivate": "Palika privāta: netika pievienota publiskajām debatēm",
-  "archive.contributionWaiting": "Vēl nav pārbaudīta, tāpēc nav pievienota publiskajām debatēm",
-  "archive.digRecordsUnreadable": "Dažas šīs iedziļināšanās saglabātās detaļas nevarēja atvērt, tāpēc tās ir uzskaitītas bez teksta."
+  "archive.contributionAllowed": "Izturēja publisko debašu pārbaudi",
+  "archive.contributionKeptPrivate": "Nav publiskajās debatēs: palika privāta",
+  "archive.contributionWaiting": "Nav pārbaudes rezultāta, tāpēc nav publiskajās debatēs",
+  "archive.digRecordsUnreadable": "Dažas saglabātās detaļas nevarēja atvērt, tāpēc tās ir uzskaitītas bez teksta.",
+  "archive.digsNotYoursHeading": "Jūsu iedziļināšanās debatēs, kas nav jūsu"
 }

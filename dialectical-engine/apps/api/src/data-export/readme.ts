@@ -30,10 +30,11 @@ export function renderReadme(): string {
     "debates.json — owned debates, their content status, answer versions, each debate's model rotation record and its web sources: searches, pages found, readers' lines, short quotes and pages added to researched. "
       + "Each dig is listed under the debate it was dug from (a dig of a dig under its dig), with its picks, the material it was given, "
       + "the path rewrites and updates it made and, on a public debate, which path it joined, when and how the check ended. "
-      + "Digs made on someone else's public debate are listed apart, by that debate's public reference, and so are digs whose debate "
-      + "no longer exists. A debate also lists the main answer's new versions its digs caused, its purpose lines, its pauses and web "
+      + "Digs made on someone else's public debate are listed apart, by that debate's public reference; so are digs whose own debate "
+      + "was deleted, and digs made on a debate that is not yours, which name no debate. A public dig's outcome is the check's stored "
+      + "result. A debate also lists the main answer's new versions its digs caused, its purpose lines, its pauses and web "
       + "plans, and the Free plan's publication of it; and the file lists the reports on public debates you asked for or wrote. "
-      + "A dig's saved detail that can no longer be opened is listed with its content empty, and records_content_status says why.",
+      + "A saved detail that can no longer be opened is listed with its content empty, and records_content_status says why.",
     "billing.json — billing profile and transactions.",
     "support.json — support sessions, cases and messages.",
     "activity.json — account activity event types and times.",

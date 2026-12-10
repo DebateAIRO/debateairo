@@ -134,9 +134,9 @@ const WORKER_FUNCTIONS = [
   // The final reports over the account's investigations (0136), codes only. Its archive section is not wired yet either;
   // the boot check pins that the worker reaches it.
   "identity.read_data_export_investigation_reports(uuid,uuid)",
-  // The owner's changes of 31 Oct (0137 to 0139): contributions and Free asks, tree and answer updates, shown quotes and wipes. The
-  // contributions, Free asks, public reports, public dig records and tree updates are wired, into debates.json (digs.ts); the shown
-  // quotes join each debate's web sources.
+  // Contributions to public debates and the Free plan's publications (0137), the path and main-answer updates digs cause (0138),
+  // and the quotes kept after a page's text is wiped (0139). The contributions, Free publications, public reports, public dig
+  // records and updates are wired, into debates.json (digs.ts); the kept quotes join each debate's web sources.
   "identity.read_data_export_public_debates(uuid,uuid)",
   "identity.read_data_export_public_tree(uuid,uuid)",
   "identity.read_data_export_tree_updates(uuid,uuid)",

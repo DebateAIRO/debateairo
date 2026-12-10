@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "It-tħaffiriet tiegħek fuq dibattiti pubbliċi ta’ nies oħra",
   "archive.digsOnPublicDebate": "Saret fuq id-dibattitu pubbliku f’{address}",
   "archive.digsGoneHeading": "Tħaffiriet li d-dibattitu tagħhom ma għadux jeżisti",
-  "archive.contributionAllowed": "Miżjuda mad-dibattitu pubbliku",
-  "archive.contributionKeptPrivate": "Inżammet privata: ma ġietx miżjuda mad-dibattitu pubbliku",
-  "archive.contributionWaiting": "Għadha ma ġietx iċċekkjata, għalhekk ma ġietx miżjuda mad-dibattitu pubbliku",
-  "archive.digRecordsUnreadable": "Xi dettalji ssejvjati ta’ din it-tħaffira ma setgħux jinfetħu, għalhekk huma elenkati mingħajr it-test tagħhom."
+  "archive.contributionAllowed": "Għaddiet mill-verifika għad-dibattitu pubbliku",
+  "archive.contributionKeptPrivate": "Mhix fid-dibattitu pubbliku: baqgħet privata",
+  "archive.contributionWaiting": "M’hemmx riżultat tal-verifika, għalhekk mhix fid-dibattitu pubbliku",
+  "archive.digRecordsUnreadable": "Xi dettalji ssejvjati ma setgħux jinfetħu, għalhekk huma elenkati mingħajr it-test tagħhom.",
+  "archive.digsNotYoursHeading": "It-tħaffiriet tiegħek fuq dibattiti li mhumiex tiegħek"
 }

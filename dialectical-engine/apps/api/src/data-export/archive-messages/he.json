@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "ההעמקות שלכם בדיונים ציבוריים של אחרים",
   "archive.digsOnPublicDebate": "נעשתה בדיון הציבורי בכתובת {address}",
   "archive.digsGoneHeading": "העמקות שהדיון שלהן כבר לא קיים",
-  "archive.contributionAllowed": "נוספה לדיון הציבורי",
-  "archive.contributionKeptPrivate": "נשארה פרטית: לא נוספה לדיון הציבורי",
-  "archive.contributionWaiting": "עדיין לא נבדקה, ולכן לא נוספה לדיון הציבורי",
-  "archive.digRecordsUnreadable": "חלק מהפרטים השמורים של ההעמקה הזו לא נפתחו, ולכן הם מופיעים בלי הטקסט שלהם."
+  "archive.contributionAllowed": "עברה את הבדיקה לדיון הציבורי",
+  "archive.contributionKeptPrivate": "לא בדיון הציבורי: נשארה פרטית",
+  "archive.contributionWaiting": "אין תוצאת בדיקה, ולכן היא לא בדיון הציבורי",
+  "archive.digRecordsUnreadable": "חלק מהפרטים השמורים לא נפתחו, ולכן הם מופיעים בלי הטקסט שלהם.",
+  "archive.digsNotYoursHeading": "ההעמקות שלכם בדיונים שאינם שלכם"
 }

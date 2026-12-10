@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "Вашите задълбочавания в публични дебати на други хора",
   "archive.digsOnPublicDebate": "Направено в публичния дебат на {address}",
   "archive.digsGoneHeading": "Задълбочавания, чийто дебат вече не съществува",
-  "archive.contributionAllowed": "Добавено към публичния дебат",
-  "archive.contributionKeptPrivate": "Останало лично: не е добавено към публичния дебат",
-  "archive.contributionWaiting": "Още не е проверено, затова не е добавено към публичния дебат",
-  "archive.digRecordsUnreadable": "Някои запазени подробности за това задълбочаване не можаха да бъдат отворени, затова са изброени без текста си."
+  "archive.contributionAllowed": "Премина проверката за публичния дебат",
+  "archive.contributionKeptPrivate": "Не е в публичния дебат: остана лично",
+  "archive.contributionWaiting": "Няма резултат от проверка, затова не е в публичния дебат",
+  "archive.digRecordsUnreadable": "Някои запазени подробности не можаха да бъдат отворени, затова са изброени без текста си.",
+  "archive.digsNotYoursHeading": "Вашите задълбочавания в дебати, които не са Ваши"
 }

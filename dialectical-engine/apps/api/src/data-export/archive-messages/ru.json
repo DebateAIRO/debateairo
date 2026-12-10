@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "Ваши разборы в публичных дебатах других людей",
   "archive.digsOnPublicDebate": "Сделан в публичных дебатах по адресу {address}",
   "archive.digsGoneHeading": "Разборы, дебатов которых больше нет",
-  "archive.contributionAllowed": "Добавлен в публичные дебаты",
-  "archive.contributionKeptPrivate": "Остался личным: не добавлен в публичные дебаты",
-  "archive.contributionWaiting": "Ещё не проверен, поэтому не добавлен в публичные дебаты",
-  "archive.digRecordsUnreadable": "Некоторые сохранённые сведения об этом разборе не удалось открыть, поэтому они приведены без текста."
+  "archive.contributionAllowed": "Прошёл проверку для публичных дебатов",
+  "archive.contributionKeptPrivate": "Нет в публичных дебатах: остался личным",
+  "archive.contributionWaiting": "Нет результата проверки, поэтому его нет в публичных дебатах",
+  "archive.digRecordsUnreadable": "Некоторые сохранённые сведения не удалось открыть, поэтому они приведены без текста.",
+  "archive.digsNotYoursHeading": "Ваши разборы в дебатах, которые не ваши"
 }

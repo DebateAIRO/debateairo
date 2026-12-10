@@ -35,8 +35,9 @@
   "archive.digsOnPublicHeading": "Az Ön vizsgálatai mások nyilvános vitáiban",
   "archive.digsOnPublicDebate": "A(z) {address} címen elérhető nyilvános vitában készült",
   "archive.digsGoneHeading": "Vizsgálatok, amelyek vitája már nem létezik",
-  "archive.contributionAllowed": "Hozzáadva a nyilvános vitához",
-  "archive.contributionKeptPrivate": "Privát maradt: nem került a nyilvános vitába",
-  "archive.contributionWaiting": "Még nincs ellenőrizve, ezért nem került a nyilvános vitába",
-  "archive.digRecordsUnreadable": "A vizsgálat néhány mentett adatát nem sikerült megnyitni, ezért szöveg nélkül szerepelnek."
+  "archive.contributionAllowed": "Átment a nyilvános vita ellenőrzésén",
+  "archive.contributionKeptPrivate": "Nincs a nyilvános vitában: privát maradt",
+  "archive.contributionWaiting": "Nincs ellenőrzési eredmény, ezért nincs a nyilvános vitában",
+  "archive.digRecordsUnreadable": "Néhány mentett adatot nem sikerült megnyitni, ezért szöveg nélkül szerepelnek.",
+  "archive.digsNotYoursHeading": "Az Ön vizsgálatai olyan vitákban, amelyek nem az Önéi"
 }
