@@ -6,22 +6,14 @@ import { judgeInstructionsWithSources } from "./web-prompts.js";
 /**
  * V4 start step, Task 46 (spec 2026-11-03 §4.3, §6 item 5) — THE PATH ROOT WRITER: on a path debate each chosen path is
  * its own root, and one AI writes what the path's angle shows about the person's question and where it comes out; other
- * companies' AIs then argue for and against it with today's legs. Four NEW contracts, one per claim branch, with and
+ * companies' AIs then argue for and against it with today's legs. Four contracts, one per claim branch, with and
  * without the path's sources (the sources variant takes item 5's sentence in place of the locator sentence, as every
- * arguing leg that reads a pack does). Drafts: they await the owners' wording and are sealed only at Task 92 (engine
- * seal, never the judge seal), so `engineSealedContracts()` does not hold them yet. Always lengthed.
+ * arguing leg that reads a pack does), in the engine seal (never the judge seal). Always lengthed.
  *
  * The root claim is text the person reads on the map, so it is written at their reading level by the story's rule
  * (`storyContractForReader`, packages/story/src/contracts.ts): with a level, code adds the writers' reader sentence
  * after a blank line and the `reader` field after `length`; without one, neither. The language line stays last.
  */
-// OWNER WORDING — approve before switch-on (draft of 2026-11-04; no reader sentence: code adds it with a level).
-export const JUDGE_PATH_ROOT_DIRECTIVE = "Write one claim on what this angle shows about the person's question, and where it "
-  + "comes out. Argue it with the views and the points you were given, where they help. Words the person wrote are theirs: "
-  + "weigh them, but never present them as a finding. When the claim needs a fact the question does not give, say plainly "
-  + "that it is an assumption. Never mention the material you were given or how the debate works, and never restate the "
-  + "main question.";
-
 // OWNER WORDING — approved; sealed in version 2 (the owner's words of 4 Nov, AI instructions batch 1).
 export const PATH_ROOT_NO_INVENTION_SENTENCE = "Never invent evidence, citations, or sources that are outside of the given text.";
 
@@ -44,7 +36,7 @@ function pathRootRulesOf(rules: string): string {
 export const PATH_ROOT_JUDGE_INSTRUCTIONS: string = pathRootRulesOf(JUDGE_INSTRUCTIONS);
 /**
  * The same, from the judge's sources rules (item 5's sentence in place of the locator sentence), with the sentence that quotes an
- * extract in another language in a faithful translation: this draft is unsealed, so it reads as the second sources version does.
+ * extract in another language in a faithful translation, as the second sources version does.
  */
 export const PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES: string = pathRootRulesOf(judgeInstructionsWithSources(2));
 
@@ -54,36 +46,14 @@ export const JUDGE_PATH_ROOT_MATERIAL_FIELDS = Object.freeze(
 export const JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS = Object.freeze(
   ["question_line", "path_title", "path_question", "viewpoints", "points_raised", "sources", "length", "reader"] as const);
 
-export function judgePathRootPromptContract(claim: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS): PromptContract {
-  return Object.freeze({
-    contractId: `judge.path-root.${claim}.v1`,
-    instruction: [JUDGE_PATH_ROOT_DIRECTIVE, PATH_ROOT_JUDGE_INSTRUCTIONS, JUDGE_CLAIM_TYPE_INSTRUCTIONS[claim], LENGTH_SENTENCE_WRITING].join(" "),
-    answerForm: JUDGE_ANSWER_FORM
-  });
-}
-
-export function judgePathRootSourcesPromptContract(claim: keyof typeof JUDGE_CLAIM_TYPE_INSTRUCTIONS): PromptContract {
-  return Object.freeze({
-    contractId: `judge.path-root.${claim}.sources.v1`,
-    instruction: [JUDGE_PATH_ROOT_DIRECTIVE, PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_CLAIM_TYPE_INSTRUCTIONS[claim],
-      LENGTH_SENTENCE_WRITING].join(" "),
-    answerForm: JUDGE_ANSWER_FORM
-  });
-}
-
-/** The four drafts, in seal order (Task 92 appends them to `engineSealedContracts()` once approved). */
-export const PATH_ROOT_DRAFT_CONTRACTS: readonly PromptContract[] = Object.freeze([
-  judgePathRootPromptContract("unknown"), judgePathRootPromptContract("resolved"),
-  judgePathRootSourcesPromptContract("unknown"), judgePathRootSourcesPromptContract("resolved")
-]);
-
 /**
- * VERSION 2 OF THE PATH ROOT WRITER. Real claims obeyed half of v1's assumption sentence and broke the other half ("the question
- * gives no data on…", "since the material offers no points…"), and called the reader by a role ("the voter should…"). Version 2
- * says the person's words as theirs or leaves them out, states an assumption as one about the world, assumes nothing about where
- * the person lives or what they are, and speaks to the person as "you"; the familiar form of "you" is the language sentence's, which
- * every call of it carries. Every other word, the shared rules and the forms are v1's.
- * SEALED, in the engine's seal; v1 stays a draft, in no seal, and is no longer asked.
+ * VERSION 2 OF THE PATH ROOT WRITER. Real claims obeyed half of the first draft's assumption sentence and broke the other half
+ * ("the question gives no data on…", "since the material offers no points…"), and called the reader by a role ("the voter
+ * should…"). Version 2 says the person's words as theirs or leaves them out, states an assumption as one about the world, assumes
+ * nothing about where the person lives or what they are, and speaks to the person as "you"; the familiar form of "you" is the
+ * language sentence's, which every call of it carries. The shared rules and the forms are the first draft's. SEALED, in the
+ * engine's seal. The first draft was asked by earlier releases and then replaced by this version; nothing asks it now, so it
+ * is gone.
  */
 // OWNER WORDING — approved; sealed (no reader sentence: code adds it with a level).
 export const JUDGE_PATH_ROOT_V2_DIRECTIVE = "Write one claim on what this angle shows about the person's question, and where it "
@@ -119,7 +89,7 @@ export const PATH_ROOT_V2_SEALED_CONTRACTS: readonly PromptContract[] = Object.f
 
 /**
  * The reader sentence, the storyteller's rule mirrored exactly: no level (null), the same contract; a level, the writers'
- * sentence (READER_SENTENCE_WRITING) after a blank line, the id unchanged. Code's sentence, never sealed with the draft.
+ * sentence (READER_SENTENCE_WRITING) after a blank line, the id unchanged. Code's sentence, never sealed with the contract.
  * Call it before the language step, so the language line stays last.
  */
 export function judgePathRootContractForReader(contract: PromptContract, readingLevel: ReadingLevel | null): PromptContract {

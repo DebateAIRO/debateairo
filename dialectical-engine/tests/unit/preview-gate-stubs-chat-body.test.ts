@@ -8,11 +8,11 @@
 // cache-split story's repair threw inside the gate's request handler, which then never answered. Every text here is made up.
 import { request } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import { judgePathRootPromptContract } from "@debateai/judgement";
+import { judgePathRootV2PromptContract } from "@debateai/judgement";
 import {
   anthropicMessagesRequestBody, buildFramedPrompt, buildFramedRepairPrompt, readPromptFrame, type FramedMaterialField, type PromptPacket
 } from "@debateai/providers";
-import { STORY_PATHS_CONTRACT_ID, STORY_PATHS_PROMPT_CONTRACT } from "@debateai/story";
+import { STORY_PATHS_V6_CONTRACT_ID, STORY_PATHS_V6_PROMPT_CONTRACT } from "@debateai/story";
 import { readFramedMaterial, wirePacket } from "../support/framed-packet.js";
 import { classifyGateRequest, startPreviewGateStubs, stubChatBody, type PreviewGateStubs } from "../support/preview-gate-stubs.js";
 
@@ -27,7 +27,7 @@ const ROOT_MATERIAL: readonly FramedMaterialField[] = Object.freeze([
   { name: "viewpoints", content: JSON.stringify([{ title: "T2", question: "Q2?" }]) },
   { name: "points_raised", content: "[]" }
 ]);
-/** A path story's material (story.paths.v5): its five shared fields (no length table), then one of its own. */
+/** A path story's material (story.paths.v6): its five shared fields (no length table), then one of its own. */
 const SHARED = 5;
 const STORY_MATERIAL: readonly FramedMaterialField[] = Object.freeze([
   { name: "question_line", content: "Should the town build a tram line?" },
@@ -48,7 +48,7 @@ const anthropicBody = (packet: PromptPacket, form: Readonly<{ marked: boolean; s
 
 describe("the stand-in reads an Anthropic request as the packet the app built (Task 54d)", () => {
   it("a path root's full re-ask, marked or not: the judge call it is, with its title and its rejection block", () => {
-    const root = buildFramedPrompt({ contract: judgePathRootPromptContract("unknown"), material: ROOT_MATERIAL });
+    const root = buildFramedPrompt({ contract: judgePathRootV2PromptContract("unknown"), material: ROOT_MATERIAL });
     const reAsk = repairOf(root);
     for (const marked of [true, false]) {
       const chat = stubChatBody("anthropic", anthropicBody(reAsk, { marked }));
@@ -63,14 +63,14 @@ describe("the stand-in reads an Anthropic request as the packet the app built (T
   });
 
   it("a request of one block per turn reads exactly as before: the packet's own messages", () => {
-    const root = buildFramedPrompt({ contract: judgePathRootPromptContract("unknown"), material: ROOT_MATERIAL });
+    const root = buildFramedPrompt({ contract: judgePathRootV2PromptContract("unknown"), material: ROOT_MATERIAL });
     for (const marked of [true, false]) {
       expect(stubChatBody("anthropic", anthropicBody(root.packet, { marked }))).toBe(JSON.stringify({ messages: root.packet.messages }));
     }
   });
 
-  it("a cache-split v5 story's format repair answers instead of throwing: the story call, its fields whole, then the rejection", () => {
-    const story = buildFramedPrompt({ contract: STORY_PATHS_PROMPT_CONTRACT, material: STORY_MATERIAL });
+  it("a cache-split path story's format repair answers instead of throwing: the story call, its fields whole, then the rejection", () => {
+    const story = buildFramedPrompt({ contract: STORY_PATHS_V6_PROMPT_CONTRACT, material: STORY_MATERIAL });
     const sharedFirstFieldCount = SHARED;
     // The wire really did split it: the shared fields first, under the cache mark (F5).
     const first = (anthropicBody(story.packet, { marked: true, sharedFirstFieldCount }).messages as { content: unknown[] }[])[0]!;
@@ -81,7 +81,7 @@ describe("the stand-in reads an Anthropic request as the packet the app built (T
     const chat = stubChatBody("anthropic", body);
     expect(kindAtGate(chat)).toBe("STORY_PATHS");
     expect(readFramedMaterial(wirePacket(chat))).toEqual(readFramedMaterial(repair));
-    expect(readFramedMaterial(wirePacket(chat)).contractId).toBe(STORY_PATHS_CONTRACT_ID);
+    expect(readFramedMaterial(wirePacket(chat)).contractId).toBe(STORY_PATHS_V6_CONTRACT_ID);
     expect(readPromptFrame(repair).fields.slice(-2).map((field) => field.name)).toEqual(["machine_rejection_code", "machine_rejection_path"]);
     // Without a repair the split story still reads as one block, as before.
     expect(readFramedMaterial(wirePacket(stubChatBody("anthropic", anthropicBody(story.packet, { marked: true, sharedFirstFieldCount })))))
@@ -112,7 +112,7 @@ describe("over its socket, the stand-in answers a cache-split story's repair (Ta
   // A short limit of its own: before Task 54d the stand-in threw in its request handler and this request was never answered.
   it("answers it as the story call it is, with a story", async () => {
     gates = await startPreviewGateStubs({ storyDefaultShape: "made-up-shape" });
-    const repair = repairOf(buildFramedPrompt({ contract: STORY_PATHS_PROMPT_CONTRACT, material: STORY_MATERIAL }));
+    const repair = repairOf(buildFramedPrompt({ contract: STORY_PATHS_V6_PROMPT_CONTRACT, material: STORY_MATERIAL }));
     const body = JSON.stringify(anthropicBody(repair, { marked: true, sharedFirstFieldCount: SHARED }));
     const answered = await complete(gates.sockets.anthropic, body);
     expect([answered.status, answered.json.status]).toEqual([200, 200]);

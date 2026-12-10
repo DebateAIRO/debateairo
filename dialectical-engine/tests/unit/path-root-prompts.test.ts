@@ -1,7 +1,7 @@
 // tests/unit/path-root-prompts.test.ts
-// V4 start step, Task 46 (spec 2026-11-03 §4.3, §6 item 5): the path root writer's four drafted contracts and its judge leg.
-// The drafts await the owners' wording; what code fixes is pinned here: the ids, the shared judge rules and form, the closed
-// material, the reader sentence's place (the story's rule: only with a level) and the language line last. Data is made up.
+// The path root writer's four contracts (version 2, sealed) and its judge leg, on a path debate where each chosen path is its own
+// root. What code fixes is pinned here: the ids, the shared judge rules and form, the closed material, the reader sentence's
+// place (the story's rule: only with a level) and the language line last. Data is made up.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -11,9 +11,9 @@ import {
 } from "@debateai/kernel";
 import {
   JUDGE_ANSWER_FORM, JUDGE_CLAIM_TYPE_INSTRUCTIONS, JUDGE_INSTRUCTIONS, JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_LEG_KINDS, WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE,
-  JUDGE_PATH_ROOT_DIRECTIVE, JUDGE_PATH_ROOT_MATERIAL_FIELDS, JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS, JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT,
-  PATH_ROOT_DRAFT_CONTRACTS, PATH_ROOT_JUDGE_INSTRUCTIONS, PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES, PATH_ROOT_NO_INVENTION_SENTENCE, framedJudgePromptForTest, judgeLegFrameSpec, judgeLegLengthStep, judgeLegModelRole, judgePathRootContractForReader,
-  judgePathRootPromptContract, judgePathRootSourcesPromptContract, judgePathRootSourcesV2PromptContract, judgePathRootV2PromptContract, type JudgeLeg
+  JUDGE_PATH_ROOT_V2_DIRECTIVE, JUDGE_PATH_ROOT_MATERIAL_FIELDS, JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS, JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT,
+  PATH_ROOT_V2_SEALED_CONTRACTS, PATH_ROOT_JUDGE_INSTRUCTIONS, PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES, PATH_ROOT_NO_INVENTION_SENTENCE, framedJudgePromptForTest, judgeLegFrameSpec, judgeLegLengthStep, judgeLegModelRole, judgePathRootContractForReader,
+  judgePathRootSourcesV2PromptContract, judgePathRootV2PromptContract, type JudgeLeg
 } from "@debateai/judgement";
 import { readPromptFrame } from "@debateai/providers";
 import { storyContractForReader } from "@debateai/story";
@@ -29,32 +29,34 @@ const leg = (readingLevel: ReadingLevel | null, sources?: string): JudgeLeg => (
 const SOURCES = "[{\"for\":\"path_question\",\"pages\":[],\"extracts\":[]}]";
 const systemOf = (packet: { messages: readonly { role: string; content: string }[] }) => packet.messages.find((m) => m.role === "system")!.content;
 const SRC = join(process.cwd(), "packages/judgement/src");
-const IDS = ["judge.path-root.unknown.v1", "judge.path-root.resolved.v1", "judge.path-root.unknown.sources.v1", "judge.path-root.resolved.sources.v1"];
+const IDS = ["judge.path-root.unknown.v2", "judge.path-root.resolved.v2", "judge.path-root.unknown.sources.v2", "judge.path-root.resolved.sources.v2"];
 
-describe("the four drafted contracts", () => {
-  it("are named in seal order; none is sealed yet, nor in the judge seal", () => {
-    expect(PATH_ROOT_DRAFT_CONTRACTS.map((contract) => contract.contractId)).toEqual(IDS);
-    expect(Object.isFrozen(PATH_ROOT_DRAFT_CONTRACTS)).toBe(true);
+describe("the four contracts", () => {
+  it("are named in seal order and sealed in the engine seal, never in the judge seal; the first draft's ids are gone", () => {
+    expect(PATH_ROOT_V2_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual(IDS);
+    expect(Object.isFrozen(PATH_ROOT_V2_SEALED_CONTRACTS)).toBe(true);
     const sealed = engineSealedContracts().map((contract) => contract.contractId);
     for (const id of IDS) {
-      expect(sealed, id).not.toContain(id);
+      expect(sealed, id).toContain(id);
       expect(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, id).not.toContain(id);
     }
+    for (const id of sealed) expect(id, id).not.toMatch(/^judge\.path-root\..*\.v1$/u);
   });
 
-  it("each is the drafted directive, the path root's shared rules (with sources: item 5's), the claim branch and the length sentence, in the judge form", () => {
+  it("each is the directive, the path root's shared rules (with sources: item 5's), the claim branch and the length sentence, in the judge form", () => {
     for (const claim of ["unknown", "resolved"] as const) {
-      expect(judgePathRootPromptContract(claim)).toEqual({ contractId: `judge.path-root.${claim}.v1`,
-        instruction: [JUDGE_PATH_ROOT_DIRECTIVE, PATH_ROOT_JUDGE_INSTRUCTIONS, JUDGE_CLAIM_TYPE_INSTRUCTIONS[claim], LENGTH_SENTENCE_WRITING].join(" "),
+      expect(judgePathRootV2PromptContract(claim)).toEqual({ contractId: `judge.path-root.${claim}.v2`,
+        instruction: [JUDGE_PATH_ROOT_V2_DIRECTIVE, PATH_ROOT_JUDGE_INSTRUCTIONS, JUDGE_CLAIM_TYPE_INSTRUCTIONS[claim], LENGTH_SENTENCE_WRITING].join(" "),
         answerForm: JUDGE_ANSWER_FORM });
-      expect(judgePathRootSourcesPromptContract(claim)).toEqual({ contractId: `judge.path-root.${claim}.sources.v1`,
-        instruction: [JUDGE_PATH_ROOT_DIRECTIVE, PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_CLAIM_TYPE_INSTRUCTIONS[claim], LENGTH_SENTENCE_WRITING].join(" "),
+      expect(judgePathRootSourcesV2PromptContract(claim)).toEqual({ contractId: `judge.path-root.${claim}.sources.v2`,
+        instruction: [JUDGE_PATH_ROOT_V2_DIRECTIVE, PATH_ROOT_JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_CLAIM_TYPE_INSTRUCTIONS[claim], LENGTH_SENTENCE_WRITING].join(" "),
         answerForm: JUDGE_ANSWER_FORM });
     }
   });
 
   it("the path root writer reads the owner's sentence on sources; every other judge keeps the sealed one", () => {
-    // Task 92a: the owner's words of 4 Nov (page "AI Instructions, Batch 1"), shared by all four drafts.
+    // The path root's own sentence on sources replaces the judges' shared first sentence, in all four contracts; every other judge
+    // keeps the sealed one, so their seals do not move.
     const SEALED_SENTENCE = "Never invent evidence, citations, or sources.";
     expect(PATH_ROOT_NO_INVENTION_SENTENCE).toBe("Never invent evidence, citations, or sources that are outside of the given text.");
     expect(PATH_ROOT_JUDGE_INSTRUCTIONS).toBe(PATH_ROOT_NO_INVENTION_SENTENCE + JUDGE_INSTRUCTIONS.slice(SEALED_SENTENCE.length));
@@ -66,7 +68,7 @@ describe("the four drafted contracts", () => {
       expect(judgePathRootSourcesV2PromptContract(claim).instruction).toContain(WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE);
       expect(judgePathRootV2PromptContract(claim).instruction).not.toContain(WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE);
     }
-    for (const contract of PATH_ROOT_DRAFT_CONTRACTS) {
+    for (const contract of PATH_ROOT_V2_SEALED_CONTRACTS) {
       expect(contract.instruction.split(PATH_ROOT_NO_INVENTION_SENTENCE).length - 1, contract.contractId).toBe(1);
       expect(contract.instruction, contract.contractId).not.toContain(`${SEALED_SENTENCE} `);
     }
@@ -74,19 +76,21 @@ describe("the four drafted contracts", () => {
     expect(JUDGE_INSTRUCTIONS_WITH_SOURCES.startsWith(`${SEALED_SENTENCE} `)).toBe(true);
   });
 
-  it("awaits the owners' wording; the draft names no field, and no base instruction carries the reader sentence", () => {
-    // The v1 directive, a draft, under its marker; the owner's sentence on sources and the v2 directive, sealed in version 2, under theirs.
+  it("holds only approved wording; the directive names no field, and no base instruction carries the reader sentence", () => {
+    // The owner's sentence on sources and the v2 directive, sealed in version 2, under their markers; no draft is left.
     const source = readFileSync(join(SRC, "path-root-prompts.ts"), "utf8");
-    expect(source.split("// OWNER WORDING — approve before switch-on").length - 1).toBe(1);
+    expect(source.split("// OWNER WORDING — approve before switch-on").length - 1).toBe(0);
     expect(source.split("// OWNER WORDING — approved; sealed").length - 1).toBe(2);
-    expect(JUDGE_PATH_ROOT_DIRECTIVE).not.toMatch(/[A-Za-z]+_[A-Za-z]+/u);
-    for (const name of new Set([...JUDGE_PATH_ROOT_MATERIAL_FIELDS, ...JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS, "question_language"])) {
-      expect(JUDGE_PATH_ROOT_DIRECTIVE, name).not.toContain(name);
+    expect(JUDGE_PATH_ROOT_V2_DIRECTIVE).not.toMatch(/[A-Za-z]+_[A-Za-z]+/u);
+    // "reader" is also a plain word: the directive says never to call the person by a role "such as voter or reader".
+    const fieldNames = (fields: readonly string[]) => fields.filter((entry) => entry !== "reader");
+    for (const name of new Set([...fieldNames(JUDGE_PATH_ROOT_MATERIAL_FIELDS), ...fieldNames(JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS), "question_language"])) {
+      expect(JUDGE_PATH_ROOT_V2_DIRECTIVE, name).not.toContain(name);
     }
-    for (const contract of PATH_ROOT_DRAFT_CONTRACTS) {
+    for (const contract of PATH_ROOT_V2_SEALED_CONTRACTS) {
       expect(contract.instruction, contract.contractId).not.toContain(READER_SENTENCE_WRITING);
-      // The approved shared sentences name their own fields by design (the length sentence `length`, item 5 `sources`); the draft's words name none.
-      for (const name of JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS.filter((entry) => entry !== "length" && entry !== "sources")) {
+      // The approved shared sentences name their own fields by design (the length sentence `length`, item 5 `sources`); the directive names none.
+      for (const name of fieldNames(JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS).filter((entry) => entry !== "length" && entry !== "sources")) {
         expect(contract.instruction, `${contract.contractId} ${name}`).not.toContain(name);
       }
     }
@@ -97,7 +101,7 @@ describe("the four drafted contracts", () => {
 });
 
 describe("the reader sentence: the story's rule, mirrored", () => {
-  const C = judgePathRootPromptContract("resolved");
+  const C = judgePathRootV2PromptContract("resolved");
   it("no level: the same contract; a level: the sentence after a blank line, the id unchanged", () => {
     expect(judgePathRootContractForReader(C, null)).toBe(C);
     for (const level of ["plain", "expert"] as const) {
@@ -108,7 +112,7 @@ describe("the reader sentence: the story's rule, mirrored", () => {
     }
   });
   it("gives exactly what the storyteller's rule gives, at every level and none (the drift pin)", () => {
-    for (const contract of PATH_ROOT_DRAFT_CONTRACTS) {
+    for (const contract of PATH_ROOT_V2_SEALED_CONTRACTS) {
       for (const level of [...READING_LEVELS, null]) {
         expect(judgePathRootContractForReader(contract, level), `${contract.contractId} ${String(level)}`)
           .toEqual(storyContractForReader(contract, level, "STORYTELLER"));

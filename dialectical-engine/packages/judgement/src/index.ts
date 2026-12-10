@@ -354,7 +354,7 @@ export type JudgeLeg =
     }
   /**
    * V4 start step, Task 46 (spec 2026-11-03 §4.3): a path debate's root — what the path's angle shows about the question
-   * and where it comes out (`judge.path-root.*`, drafts, always lengthed). Its title, question, viewpoint lines and the
+   * and where it comes out (`judge.path-root.*.v2`, sealed, always lengthed). Its title, question, viewpoint lines and the
    * gap round's points raised for it are material, fenced like every other statement. `sources`: the path's pack (the
    * sources variant). `readingLevel`: the person's level (the story's rule: with a level, the reader sentence and the
    * `reader` field; null, neither).
