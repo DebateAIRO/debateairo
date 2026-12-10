@@ -68,7 +68,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     // came from, the dig's question to the brief. A pick the person only chose (a suggestion as written) has no field, and no note.
     onTypedTexts: (typedTexts) => {
       const place = sentFrom.current;
-      if (place === null) return;
+      if (place === null) return false;
       const views = new Map<number, TypedNote>();
       let question: TypedNote | null = null;
       for (const typed of typedTexts) {
@@ -79,6 +79,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
         if (field !== null) views.set(field, note);
       }
       setTypedNotes((last) => ({ place, serial: (last?.serial ?? 0) + 1, views, question }));
+      return views.size > 0 || question !== null;
     }
   });
   const sentFrom = useRef<string | null>(null);

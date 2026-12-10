@@ -6,15 +6,18 @@ export type QuestionCheckFoundText = Readonly<{ id: string; rewrite?: string }>;
 
 export type QuestionCheckAnswer =
   | { ok: true; subject: string; healthy: boolean; alternative?: string; found?: readonly QuestionCheckFoundText[] }
-  /** `namesNothing`: a refusal for details only typed texts can hold, which names none of them (outside its form; see foundTexts). */
-  | { ok: false; code: "QUESTION_CHECK_ANSWER_NOT_JSON" | "QUESTION_CHECK_ANSWER_SCHEMA"; namesNothing?: true };
+  /**
+   * A refusal for details that could identify a person which names no typed text, both outside its form (sent again): `namedContext`, it
+   * names only texts of the context (the details are in what the person did not write); `namesNothing`, it names no text the server gave.
+   */
+  | { ok: false; code: "QUESTION_CHECK_ANSWER_NOT_JSON" | "QUESTION_CHECK_ANSWER_SCHEMA"; namesNothing?: true; namedContext?: true };
 
 /**
- * Where an answer may name the typed texts it found details in (a dig on a public debate, judged text by text): the subjects it may come
- * with, and each typed text the server gave the judge, by its id, with the words a rewrite of it is compared with (the whole text, or the
- * question's first part).
+ * Where an answer may name the texts it found details in (a dig on a public debate, judged text by text): the subjects it may come with,
+ * each typed text the server gave the judge, by its id, with the words a rewrite of it is compared with (the whole text, or the question's
+ * first part), and the ids it gave the context's texts (named, never rewritten).
  */
-export type QuestionCheckTypedRule = Readonly<{ subjectIds: readonly string[]; texts: ReadonlyMap<string, string> }>;
+export type QuestionCheckTypedRule = Readonly<{ subjectIds: readonly string[]; texts: ReadonlyMap<string, string>; contextIds: ReadonlySet<string> }>;
 
 /**
  * Where an answer may carry "alternative" (an ask whose text will be public): the subjects it may come with, and the judged text's
@@ -76,25 +79,28 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
  * twice, is dropped; a rewrite of a text not in "found", a second rewrite of one text, and a rewrite the page could not use
  * (usableAlternative, against that text) are dropped, never the finding they belong to.
  */
-function foundTexts(found: unknown, rewrites: unknown, rule: QuestionCheckTypedRule): readonly QuestionCheckFoundText[] | null {
+function foundTexts(found: unknown, rewrites: unknown, rule: QuestionCheckTypedRule):
+  Readonly<{ typed: readonly QuestionCheckFoundText[]; context: boolean }> | null {
   if (found !== undefined && (!Array.isArray(found) || !found.every((id) => typeof id === "string"))) return null;
   if (rewrites !== undefined && (!Array.isArray(rewrites) || !rewrites.every((one) => isPlainObject(one) && Object.keys(one).length === 2
     && typeof one.id === "string" && typeof one.text === "string"))) return null;
-  const ids = [...new Set((found ?? []) as string[])].filter((id) => rule.texts.has(id));
+  const named = [...new Set((found ?? []) as string[])];
+  const context = named.some((id) => rule.contextIds.has(id));
+  const ids = named.filter((id) => rule.texts.has(id));
   const offered = new Map<string, string>();
   for (const one of (rewrites ?? []) as Array<{ id: string; text: string }>) {
     if (!ids.includes(one.id) || offered.has(one.id)) continue;
     offered.set(one.id, one.text);
   }
-  return Object.freeze(ids.map((id) => {
+  return Object.freeze({ context, typed: Object.freeze(ids.map((id) => {
     const rewrite = offered.get(id);
     const usable = rewrite === undefined ? null : usableAlternative(rewrite, rule.texts.get(id)!);
     return Object.freeze({ id, ...(usable === null ? {} : { rewrite: usable }) });
-  }));
+  })) });
 }
 
 /**
- * `subject` is one of `subjectIds` or "NONE"; NONE is always healthy (V, 2026-10-28). With `alternative` (an ask whose text will be
+ * `subject` is one of `subjectIds` or "NONE"; NONE is always healthy. With `alternative` (an ask whose text will be
  * public) a fourth member "alternative" is allowed, and only beside one of its subjects found not healthy: anywhere else, or not a
  * string, the answer is outside the form. A string that cannot be used (usableAlternative) is dropped, never the refusal. With `typed`
  * (a dig on a public debate, judged text by text) the members "found" and "rewrites" take its place, on the same terms (foundTexts).
@@ -136,11 +142,12 @@ export function parseQuestionCheckAnswer(text: string, expectedCall: string, sub
     if (object.healthy || !typed.subjectIds.includes(object.subject)) return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA" };
     const found = foundTexts(object.found, object.rewrites, typed);
     if (found === null) return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA" };
-    if (found.length === 0) return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA", namesNothing: true };
-    return { ok: true, subject: object.subject, healthy: false, found };
+    if (found.typed.length > 0) return { ok: true, subject: object.subject, healthy: false, found: found.typed };
+    return found.context ? { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA", namedContext: true }
+      : { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA", namesNothing: true };
   }
-  // Judged text by text, details that could identify a person are judged in the typed texts only: a refusal for them that names no typed
-  // text contradicts its own form.
+  // Judged text by text, details that could identify a person make the question not healthy only in a typed text: a refusal for them that
+  // names no text contradicts its own form.
   if (typed !== undefined && !object.healthy && typed.subjectIds.includes(object.subject)) {
     return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA", namesNothing: true };
   }

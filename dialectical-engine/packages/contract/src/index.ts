@@ -331,7 +331,10 @@ export const AskRequestSchema = z.object({
   // A dig started from its brief, last: the server's signed reference to the brief's own lines (DigBriefResponse `words_ref`), so the
   // question check can tell the lines of the dig's question the person kept from the brief from the ones they wrote. Read only by that
   // check: never stored with the run. A reference that does not verify makes every line count as the person's.
-  dig_brief_ref: StartRefSchema.optional()
+  dig_brief_ref: StartRefSchema.optional(),
+  // The page reads a refusal named text by text (QuestionNotStarted `typed_texts`). Absent (an older page): the refusal keeps its older
+  // shape. Read only by the refusal's shape: never stored with the run.
+  reads_typed_texts: z.literal(true).optional()
   // V4 start step, Task 57f (the owner's 7 Nov answers): Task 57e's `again_of` (a new debate on what a failed question kept) is gone; the
   // same failed debate continues instead (POST /v1/runs/{id}/continue), and changed words are a new question, charged as new.
 }).strict();

@@ -69,8 +69,9 @@ export async function composeQuestionCheck(input: Readonly<{
   const writerPresent = onGate || await input.spend.writerPresent().catch(() => false);
   if (!writerPresent) input.report({ event: "api.question_check.no_spend_writer", code: "QUESTION_CHECK_NOT_CONFIGURED" });
 
-  // Bytes are an upper bound on charged input tokens. Include the instruction built from the subjects file as well.
-  // The longest instruction is a public dig's, judged text by text.
+  // The size the price is chosen for: a question line's bytes at their most (bytes are at least its tokens) and the longest instruction
+  // (a public dig's, judged text by text). A public dig's packet also carries its picks and the page's texts beside its line, so it can be
+  // longer than this, as its one joined text could before; the price is then still the one chosen here.
   const projectedInput = askQuestionMaxBytes() + Math.max(Buffer.byteLength(questionCheckContract(input.subjects).instruction, "utf8"),
     Buffer.byteLength(questionCheckContract(input.subjects, true).instruction, "utf8"));
   let price: Readonly<{ input: number; output: number }> | null = null;

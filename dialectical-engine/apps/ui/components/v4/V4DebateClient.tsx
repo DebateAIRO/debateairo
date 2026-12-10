@@ -962,6 +962,9 @@ function V4Debate({
       }
       setTypedNotes(notes);
       setQuestionNote(question);
+      // Only a view or a suggestion on the tray shows a note under it.
+      return question !== null || [...notes.keys()].some((key) => draftRef.current.picks.some((pick) => pick.key === key
+        && (pick.kind === "OWN_VIEW" || pick.kind === "SUGGESTION")));
     }
   });
   const planTier = ask.planTier;

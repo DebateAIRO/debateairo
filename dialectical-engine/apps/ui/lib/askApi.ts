@@ -186,7 +186,9 @@ export async function createDebate(
     // V4 start step, Task 76f (saved-questions spec §3.7): the question not started yet this ask starts from, last (absent: today's bytes).
     ...(startLane?.savedQuestionId === undefined ? {} : { saved_question_id: SavedQuestionIdSchema.parse(startLane.savedQuestionId) }),
     // A dig started from its brief: the brief's lines as the server signed them, for the question check alone (absent: today's bytes).
-    ...(startLane?.digBriefRef === undefined ? {} : { dig_brief_ref: AskRequestSchema.shape.dig_brief_ref.parse(startLane.digBriefRef) })
+    ...(startLane?.digBriefRef === undefined ? {} : { dig_brief_ref: AskRequestSchema.shape.dig_brief_ref.parse(startLane.digBriefRef) }),
+    // A dig: this page reads a refusal named text by text, so it says so (a page built before gets the refusal's older shape).
+    ...(parent === undefined && publicLane?.publicParent === undefined ? {} : { reads_typed_texts: true as const })
   };
   requireToken(token);
   if (language === undefined) {                                   // today's call, unchanged

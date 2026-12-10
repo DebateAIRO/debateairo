@@ -1089,8 +1089,9 @@ export function createContractClient(
     submitAsk: (input: AskRequest) => request("/v1/asks", AskAcceptedSchema, { method: "POST", body: JSON.stringify(input) }),
     clarifyAsk: (input: AskClarifyRequest, signal?: AbortSignal) => request("/v1/asks/clarify", AskClarifyResponseSchema,
       { method: "POST", body: JSON.stringify(input), ...(signal === undefined ? {} : { signal }) }),
+    // This client reads a brief's signed lines (`words_ref`), so it says so: a page built before them gets the brief's old shape.
     digBrief: (input: DigBriefRequest, signal?: AbortSignal) => request("/v1/asks/dig-brief", DigBriefResponseSchema,
-      { method: "POST", body: JSON.stringify(input), ...(signal === undefined ? {} : { signal }) }),
+      { method: "POST", body: JSON.stringify({ ...input, reads_words_ref: true }), ...(signal === undefined ? {} : { signal }) }),
     submitAskOrLanguageChoice: (input: AskRequest) => requestJson<AskSubmitOutcome>(
       root.href, fetchImplementation, "/v1/asks",
       AskAcceptedSchema.transform((accepted): AskSubmitOutcome => Object.freeze({ kind: "ACCEPTED" as const, accepted })),

@@ -92,8 +92,14 @@ export function createQuestionCheck(deps: {
       const publicOnlyIds = subjects.filter(subject => subject.publicOnly).map(subject => subject.id);
       // A dig on a public debate is judged text by text (its typed texts apart from the rest), and its answer names the typed texts it
       // found details in; every other ask that will be public may carry one wording of its first part, as before.
+      // Without a subject for public text there is nothing to name text by text: the typed texts and the context are judged together as
+      // one text, as before the texts were told apart, so no pick or path goes unjudged.
       const typed = publicOnlyIds.length === 0 ? undefined : ask.typed;
-      const typedRule = typed === undefined ? undefined : Object.freeze({ subjectIds: publicOnlyIds, texts: typed.compareWith });
+      if (typed === undefined && ask.typed !== undefined) {
+        questionLine = [...ask.typed.typed, ...ask.typed.context].map((one) => one.text).join("\n\n");
+      }
+      const typedRule = typed === undefined ? undefined
+        : Object.freeze({ subjectIds: publicOnlyIds, texts: typed.compareWith, contextIds: new Set(typed.context.map((one) => one.id)) });
       const alternativeRule = publicOnlyIds.length === 0 || typed !== undefined ? undefined
         : Object.freeze({ subjectIds: publicOnlyIds, firstPart: questionCheckFirstPart(questionLine) });
       const port = deps.port();
@@ -111,9 +117,11 @@ export function createQuestionCheck(deps: {
       // The first AI's last failure, once a backup is asked, and which backup (0 or 1) gave the readable answer.
       let backupsAfter: QuestionCheckFailureCode | null = null;
       let answeredByBackup: number | null = null;
-      // Sends that went out, and those whose answer refused for details that could identify a person while naming no typed text.
+      // Sends that went out, and those whose answer refused for details that could identify a person while naming no typed text: naming
+      // only context texts (the details are in what the person did not write), or naming no text the server gave.
       let sends = 0;
       let namedNothing = 0;
+      let namedContext = 0;
       const deadline = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           abort.abort();
@@ -154,6 +162,7 @@ export function createQuestionCheck(deps: {
           if (answer.ok) outcome = outcomeOf(answer.subject, answer.healthy, answer.alternative, answer.found);
           else {
             if (answer.namesNothing === true) namedNothing += 1;
+            if (answer.namedContext === true) namedContext += 1;
             failure = answer.code;
             outcome = deferredUnavailable(failure);
           }
@@ -207,12 +216,21 @@ export function createQuestionCheck(deps: {
         // when the spend record is not down and the day pot still has room. Otherwise the first send's end stands, as before.
         // A first send the gate refused because its slots stayed full for its whole slot wait goes to the first backup instead,
         // when there is one: sent to the same gate again it would most likely wait that long again, and leave the backup no time.
-        // Every answer refused for details that could identify a person and named no typed text: there is nothing for the person to
-        // change, so the dig starts; the check after it runs decides what of it may go public. Any other end stands.
+        // Every answer refused for details that could identify a person and named no typed text:
+        // - each named only texts of the context: the details are in what the person did not write, so there is nothing for them to
+        //   change, and the dig starts; the check after it runs decides what of it may go public;
+        // - each named no text the server gave: nobody can say where the details are, so nothing starts, and every typed text is marked
+        //   (with no rewrite) for the person to look over;
+        // - tries of both kinds, or with any other end: that end stands (nothing starts when no try could be read).
         const finalOf = (outcome: QuestionCheckOutcome): QuestionCheckOutcome => {
-          if (outcome.outcome !== "UNAVAILABLE" || sends === 0 || namedNothing !== sends) return outcome;
-          deps.report({ event: "api.question_check.named_no_typed_text", code: outcome.code });
-          return { outcome: "PASS" };
+          if (outcome.outcome !== "UNAVAILABLE" || sends === 0 || typedRule === undefined) return outcome;
+          if (namedContext === sends) {
+            deps.report({ event: "api.question_check.named_context_only", code: outcome.code });
+            return { outcome: "PASS" };
+          }
+          if (namedNothing !== sends) return outcome;
+          deps.report({ event: "api.question_check.named_no_text", code: outcome.code });
+          return outcomeOf(publicOnlyIds[0]!, false, undefined, [...typedRule.texts.keys()].map((id) => Object.freeze({ id })));
         };
         if (deps.secondSend === false || last.failure === null) return finalOf(last.outcome);
         const backups = deps.backups ?? [];

@@ -6,9 +6,13 @@
 // PERSONAL_DETAILS), before anything is reserved or stored. No real AI judges anything here: the judge is a stand-in.
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { publicDigAsk } from "../../apps/ui/lib/v4/publicPage.js";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import {
-  QUESTION_CHECK_ALTERNATIVE_MAX_CHARS, QuestionNotStartedSchema, StartMenuSchema, purposeAnswerSentence, type Answer, type AskRequest, type DigBrief, type DigPick, type PathId, type PurposeAnswer,
+  QUESTION_CHECK_ALTERNATIVE_MAX_CHARS, QuestionNotStartedSchema, StartMenuSchema, purposeAnswerSentence, type Answer, type AskRequest, type DigBrief, type DigPick, type DigSuggestion, type PathId, type PurposeAnswer,
   type StartMenu, type StartPathChoice, type StartPaths
 } from "@debateai/contract";
 import type { CarryOnDue, StoredAsk, StoredStartPathSet } from "@debateai/db";
@@ -38,6 +42,8 @@ const BEFORE = Object.freeze({
   answerForm: "e6134ee20d199ed9b010aa9866a0d95ccc682f320ca2bef7299551769910808f"
 });
 const SUBJECTS = readQuestionSubjects();
+/** The page's own English catalogue: the dig lines here are the ones the public page writes. */
+const V4_CATALOG = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
 
 describe("the subject is given to the judge for an ask whose text will be public, and only then", () => {
   it("a private ask's instruction and frame name are byte for byte what they were", () => {
@@ -197,8 +203,9 @@ const PLANS = billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value,
 const askOf = (extra: Partial<AskRequest> = {}): AskRequest => ({ question_line: Q, risk_tier: "casual", tier_source: "ASKER",
   tier_provenance_ref: "asker:personal", composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "the personal details check",
   as_of: "2026-12-03T00:00:00.000Z", steering_presets: [], plan_tier: "free", steering_annotations: [], free_public_notice: true, ...extra });
+/** A dig as this site's page sends it: it says it reads a refusal named text by text. */
 const digOf = (plan: "free" | "premium", extra: Partial<AskRequest>): AskRequest => {
-  const { free_public_notice: _notice, ...ask } = askOf({ plan_tier: plan, question_line: `${Q} Dig: the winters.`, ...extra });
+  const { free_public_notice: _notice, ...ask } = askOf({ plan_tier: plan, question_line: `${Q} Dig: the winters.`, reads_typed_texts: true, ...extra });
   void _notice;
   return ask;
 };
@@ -260,7 +267,7 @@ type CarryOn = Readonly<{ rootRunId: string; suggestion: string }>;
  * `debateQuestion`: the public debate's own question, as its page shows it. `ownSuggestion`: the suggestion the person's own public
  * debate (OWN_PUBLIC_RUN) offers under "undoc-1", as the server stored it.
  */
-function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: false; carryOn?: CarryOn; offers?: string; debateQuestion?: string;
+function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: false; carryOn?: CarryOn; offers?: string; debateQuestion?: string; page?: Readonly<Record<string, unknown>>;
   ownSuggestion?: string }>) {
   const calls: unknown[][] = [];
   const submitted: unknown[][] = [];
@@ -313,7 +320,7 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
       } as never,
       contributions: { recordFreeNotice, recordPicks: async () => { stored.push("recordPicks"); return "RECORDED"; } } as never,
       readPublicDebate: async (ref: string) => ref === PUBLIC_REF
-        ? { ...(input.debateQuestion === undefined ? {} : { question: input.debateQuestion }),
+        ? { ...(input.debateQuestion === undefined ? {} : { question: input.debateQuestion }), ...input.page,
           story_short: { paths: [{ position_ref: "pos-a", node_refs: [] }, { position_ref: "b1", node_refs: [] }] } } as never : null
     }
   } as never);
@@ -410,7 +417,7 @@ describe("at Start: refused where the text will be public, judged as before ever
 /** What the judge was given for a dig on a public debate: its typed texts (id and words) and its context. */
 const typedOf = (h: ReturnType<typeof apiOver>, call = 0) => {
   const typed = (h.calls[call]![1] as Readonly<{ typed?: TypedTextsForCheck }> | undefined)?.typed;
-  return typed === undefined ? null : { typed: typed.typed.map((one) => ({ ...one })), context: [...typed.context] };
+  return typed === undefined ? null : { typed: typed.typed.map((one) => ({ ...one })), context: typed.context.map((one) => one.text) };
 };
 const LINE = `${Q} Dig: the winters.`;
 
@@ -465,7 +472,7 @@ describe("a dig started from its brief: the brief's lines the server signed, kep
   const BRIEF: DigBrief = { goal_question: GOAL, candidates: ["Yes", "No"], done_when: "When it is clear.", already_found: [], questions: [],
     needs_facts: false, note_for_debaters: "Weigh both candidates." };
   const ref = (key = KEY, place = "path:pos-a") =>
-    signDigBriefWords(key, { ownerScope: `owner:${OWNER}`, parentRunId: PUBLIC_ROOT, place }, digBriefLinesOf(BRIEF));
+    signDigBriefWords(key, { ownerScope: `owner:${OWNER}`, parentRunId: PUBLIC_ROOT, place, publicationRef: PUBLIC_REF }, digBriefLinesOf(BRIEF), new Date());
   const briefDig = (line: string, picks: readonly DigPick[], digBriefRef: string): AskRequest => ({ ...digOf("premium", { question_line: line,
     public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick", ...(picks.length === 0 ? {} : { picks: [...picks] }) } }),
     dig_brief_ref: digBriefRef });
@@ -500,6 +507,69 @@ describe("a dig started from its brief: the brief's lines the server signed, kep
     const h = apiOver({ plan: "PLUS" });
     await expectStarted(h, briefDig(GOAL, [], forged()));
     expect(typedOf(h)?.typed).toEqual([{ id: "question", text: GOAL }]);
+    await h.api.close();
+  });
+});
+
+describe("at the route, with the page's own line: a dig made only of what the page holds starts with no call", () => {
+  const PATH_LINE = "Winter crossings fail most years.";
+  const chip = (text: string): DigSuggestion => ({ suggestion_id: "pub-1", kind: "UNDOCUMENTED", side: null, text, places: ["path:pos-a"] });
+  const CHIP = chip("Would a second pier keep winter crossings going?");
+  const PAGE = { paths: [{ position_ref: "pos-a", line: PATH_LINE }], dig_suggestions: [{ position_ref: "pos-a", suggestions: [CHIP] }] };
+  const pageDig = (chips: readonly DigSuggestion[], views: readonly string[] = []): AskRequest => {
+    const sent = publicDigAsk({ publicRef: PUBLIC_REF, question: Q, path: { ref: "pos-a", digRef: null, line: PATH_LINE, fate: "PARTLY_HELD" },
+      views, chips, catalog: V4_CATALOG, locale: "en", language: "en" })!;
+    return digOf("premium", { question_line: sent.questionLine, public_parent: sent.parent });
+  };
+
+  it("a chip of someone else's page, picked as it was: no call, and the dig starts", async () => {
+    const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE });
+    await expectStarted(h, pageDig([CHIP]));
+    expect(h.calls).toEqual([]);
+    await h.api.close();
+  });
+
+  it("the same chip with a view beside it: one call, the view alone typed", async () => {
+    const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE });
+    await expectRefused(h, pageDig([CHIP], [`Ask ${FLAGGED}.`]), ["pick:1"]);
+    expect(typedOf(h)?.typed).toEqual([{ id: "pick:1", text: `Ask ${FLAGGED}.` }]);
+    await h.api.close();
+  });
+
+  it("a chip the page does not hold (a page that only claims it): typed", async () => {
+    const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE });
+    await expectRefused(h, pageDig([chip(`Is ${FLAGGED} the captain?`)]), ["pick:0"]);
+    await h.api.close();
+  });
+});
+
+describe("a page open since before the upload: the refusal it gets is the shape it was built for", () => {
+  /** QuestionNotStartedSchema as origin/dev ships it, before the refusal could name texts: what a page built then parses. */
+  const OldQuestionNotStartedSchema = z.object({
+    error: z.literal("QUESTION_NOT_STARTED"), message: z.literal("QUESTION_NOT_STARTED"), kind: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/u),
+    screen: z.enum(["REFUSE", "SENSITIVE"]), emergency_number: z.boolean(), alternative: z.string().trim().min(1).max(500).optional()
+  }).strict();
+  const oldPage = (ask: AskRequest): AskRequest => {
+    const { reads_typed_texts: _reads, ...older } = ask;
+    void _reads;
+    return older;
+  };
+
+  it("one own view: the old refusal with its one wording, byte for byte, which the old page parses", async () => {
+    const OFFERED = "Ask the neighbour.";
+    const h = apiOver({ plan: "PLUS", offers: OFFERED });
+    const response = await h.post(oldPage(digOf("premium", { public_parent: publicParent([view(`Ask ${FLAGGED}.`)]) })));
+    expect(response.statusCode).toBe(422);
+    expect(response.body).toBe(JSON.stringify({ ...PERSONAL, alternative: OFFERED }));
+    expect(OldQuestionNotStartedSchema.safeParse(response.json()).success).toBe(true);
+    await h.api.close();
+  });
+
+  it("two views: the old refusal with no wording, which the old page parses", async () => {
+    const h = apiOver({ plan: "PLUS", offers: "Ask the neighbour." });
+    const response = await h.post(oldPage(digOf("premium", { public_parent: publicParent([view(`Ask ${FLAGGED}.`), view(`Tell ${FLAGGED}.`)]) })));
+    expect(response.json()).toEqual(PERSONAL);
+    expect(OldQuestionNotStartedSchema.safeParse(response.json()).success).toBe(true);
     await h.api.close();
   });
 });

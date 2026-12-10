@@ -64,7 +64,7 @@ export function buildQuestionCheckPacket(questionLine: string, subjects: Questio
     contract: questionCheckContract(subjects, typed !== undefined),
     material: typed === undefined ? [{ name: "question", content: questionLine }]
       : [{ name: "typed", content: JSON.stringify(typed.typed.map((one) => ({ id: one.id, text: one.text }))) },
-        ...(typed.context.length === 0 ? [] : [{ name: "context", content: JSON.stringify(typed.context) }])]
+        ...(typed.context.length === 0 ? [] : [{ name: "context", content: JSON.stringify(typed.context.map((one) => ({ id: one.id, text: one.text }))) }])]
   });
   return { packet: framed.packet, expectedCall: judgeCallValue(framed.fence) };
 }

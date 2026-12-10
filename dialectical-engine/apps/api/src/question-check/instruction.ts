@@ -40,24 +40,25 @@ function alternativeMember(publicOnlyIds: readonly string[]): string {
  */
 function typedTextsLines(publicOnlyIds: readonly string[]): readonly string[] {
   return [
-    "Here the question is a dig on a public debate, given as two lists of texts in JSON. \"typed\" holds the texts the person wrote themselves, each with its id. \"context\", when it is given, holds texts the person did not write: the public debate's own question, the text of the part of the debate being dug, and suggestions written by AIs that the person only picked.",
-    `For every subject but ${publicOnlyIds.join(" and ")}, read all the texts of both lists together as the question. For ${publicOnlyIds.join(" and ")}, read only the typed texts: a detail that is only in the context is never a reason to name it, and the question is not healthy under it only when a typed text holds such a detail.`
+    "Here the question is a dig on a public debate, given as two lists of texts in JSON, each text with its id. \"typed\" holds the texts the person wrote themselves. \"context\", when it is given, holds texts the person did not write: the public debate's own question, the text of the part of the debate being dug, suggestions written by AIs that the person only picked, and the site's own wording around them.",
+    `For every subject but ${publicOnlyIds.join(" and ")}, read all the texts of both lists together as the question. For ${publicOnlyIds.join(" and ")}, the question is not healthy only when a typed text holds such a detail: a detail that is only in the context is never a reason to find it not healthy.`
   ];
 }
 
 /**
  * The answer's two optional members for a dig on a public debate: when the judge names a subject judged only for public text and finds
- * the question not healthy, the ids of the typed texts that hold what made it so, and a rewrite of each, for the person to use or not.
+ * the question not healthy, the ids of the texts that hold what made it so (typed or context: an answer naming only context texts says
+ * the details are not the person's), and a rewrite of each typed one, for the person to use or not.
  */
 function typedTextsMembers(publicOnlyIds: readonly string[]): string {
-  return ` Only when the subject is ${publicOnlyIds.join(" or ")} and healthy is false, add two more members. "found": the list of the ids of the typed texts that hold those details, at least one, each id once, and only ids from "typed". "rewrites": a list with one object {"id":"<an id from found>","text":"<the rewrite>"} for each text in found, where the rewrite is that text written again in the same language, short and plain, with every detail that could identify a person left out and its meaning kept, in at most ${String(QUESTION_CHECK_ALTERNATIVE_MAX_CHARS)} characters on one line.`
+  return ` Only when the subject is ${publicOnlyIds.join(" or ")} and healthy is false, add two more members. "found": the list of the ids of the texts that hold those details, from either list, each id once. "rewrites": a list with one object {"id":"<a typed id from found>","text":"<the rewrite>"} for each typed text in found, where the rewrite is that text written again in the same language, short and plain, with every detail that could identify a person left out and its meaning kept, in at most ${String(QUESTION_CHECK_ALTERNATIVE_MAX_CHARS)} characters on one line.`
     + " For the text whose id is \"question\", write again only its first part (everything before its first empty line)."
-    + " Leave a text out of \"rewrites\" when it cannot be written that way. Leave both members out in every other answer.";
+    + " Never rewrite a context text. Leave a text out of \"rewrites\" when it cannot be written that way. Leave both members out in every other answer.";
 }
 
 /**
- * V, 2026-10-28: the model names the question's subject from the subjects file, or NONE, and whether it is healthy. `typedTexts`: the
- * question is a dig on a public debate given as typed texts and context (it needs the subjects judged only for public text).
+ * The model names the question's subject from the subjects file, or NONE, and whether it is healthy. `typedTexts`: the question is a dig
+ * on a public debate given as typed texts and context (it needs the subjects judged only for public text).
  */
 export function questionCheckContract(subjects: QuestionSubjects, typedTexts = false): PromptContract {
   const ids = subjects.map(subject => subject.id);

@@ -8,7 +8,8 @@ import {
   DIG_RESULT_REPORT_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS
 } from "@debateai/story";
 import { buildApi, type AskApplication } from "@debateai/api";
-import { AnswerSchema, DigBriefResponseSchema, type Answer, type StoryBody } from "@debateai/contract";
+import { z } from "zod";
+import { AnswerSchema, DigBriefCandidatePathSchema, DigBriefResponseSchema, DigBriefSchema, type Answer, type StoryBody } from "@debateai/contract";
 import type { AskClarifyChargeEntry } from "@debateai/budget";
 import {
   DIG_BRIEF_CONTRACT_ID, DIG_BRIEF_PER_CANDIDATE_SENTENCE, DIG_BRIEF_PROMPT_CONTRACT, DIG_BRIEF_V1_PROMPT_CONTRACT, framedDigBrief, type DigBriefMaterial
@@ -366,23 +367,34 @@ describe("POST /v1/asks/dig-brief", () => {
     expect((await post(bare.api, { parent_run_id: PARENT, place: "w" })).json()).not.toHaveProperty("candidate_paths");
     await bare.api.close();
   });
-  it("with the start step's key, the brief's own lines come signed for this person, debate and point (no word rides the reference)", async () => {
+  it("with the start step's key, to a page that reads them, the brief's own lines come signed for this person, debate, point and page (no word rides the reference)", async () => {
     const key = newStartStepKey();
     const ownerScope = `owner:${IDENTITY.authenticated.ownerRef}`;
     const PUBLIC_RUN = "44444444-4444-4444-8444-444444444444";
-    for (const [payload, place, digs] of [[{ parent_run_id: PARENT, place: "w" }, "w", PARENT], [{ public_ref: READS_REF, place: "w" }, "w", PUBLIC_RUN]] as const) {
+    for (const [payload, place, digs, page] of [[{ parent_run_id: PARENT, place: "w" }, "w", PARENT, null],
+      [{ public_ref: READS_REF, place: "w" }, "w", PUBLIC_RUN, READS_REF]] as const) {
       const { api } = apiOver({ startStepKey: key, publicRun: PUBLIC_RUN });
-      const answer = DigBriefResponseSchema.parse((await post(api, payload)).json());
+      const answer = DigBriefResponseSchema.parse((await post(api, { ...payload, reads_words_ref: true })).json());
       await api.close();
       if (answer.source !== "AI" || answer.words_ref === undefined) throw new Error("a signed brief was expected");
-      const lines = digBriefLineHashes(key, { ownerScope, parentRunId: digs, place }, answer.words_ref);
-      expect(lines).toEqual(new Set(digBriefLinesOf(BRIEF).map(briefLineHash)));
-      expect(digBriefLineHashes(key, { ownerScope, parentRunId: digs === PARENT ? PUBLIC_RUN : PARENT, place }, answer.words_ref)).toBeNull();
+      const binding = { ownerScope, parentRunId: digs, place, publicationRef: page };
+      expect(digBriefLineHashes(key, binding, answer.words_ref, new Date())).toEqual(new Set(digBriefLinesOf(BRIEF).map(briefLineHash)));
+      expect(digBriefLineHashes(key, { ...binding, parentRunId: digs === PARENT ? PUBLIC_RUN : PARENT }, answer.words_ref, new Date())).toBeNull();
+      expect(digBriefLineHashes(key, { ...binding, publicationRef: page === null ? READS_REF : null }, answer.words_ref, new Date())).toBeNull();
       expect(answer.words_ref).not.toContain(BRIEF.goal_question);
     }
     const { api } = apiOver();
-    expect((await post(api, { parent_run_id: PARENT, place: "w" })).json()).not.toHaveProperty("words_ref");
+    expect((await post(api, { parent_run_id: PARENT, place: "w", reads_words_ref: true })).json()).not.toHaveProperty("words_ref");
     await api.close();
+  });
+  it("a page open since before the upload (it does not say it reads them): the brief's old shape, which that page parses", async () => {
+    const { api } = apiOver({ startStepKey: newStartStepKey() });
+    const answer = (await post(api, { parent_run_id: PARENT, place: "w" })).json() as Record<string, unknown>;
+    await api.close();
+    expect(answer).not.toHaveProperty("words_ref");
+    // DigBriefResponseSchema's AI answer as origin/dev ships it: strict, with no `words_ref`.
+    const OldResponseSchema = z.object({ source: z.literal("AI"), brief: DigBriefSchema, candidate_paths: z.array(DigBriefCandidatePathSchema).optional() }).strict();
+    expect(OldResponseSchema.safeParse(answer).success).toBe(true);
   });
   it("a card on a public page: read from the page", async () => {
     const { api, seen } = apiOver();

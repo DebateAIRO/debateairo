@@ -159,9 +159,10 @@ export function useV4Ask(input: Readonly<{
   /**
    * A dig on a public debate refused for details that could identify a person, with the typed texts they were found in (each place as
    * the server names it, with its proposed rewrite): the page shows a note under each of those boxes instead of the check's screen, and
-   * the dig's outcome is REFUSED with the plain lines of the refusal. Absent: the screen opens as before.
+   * the dig's outcome is REFUSED with the plain lines of the refusal. It answers whether it marked anything (a part the page has no box
+   * for is not marked). Absent: the screen opens as before.
    */
-  onTypedTexts?: (typedTexts: readonly QuestionCheckTypedText[]) => void;
+  onTypedTexts?: (typedTexts: readonly QuestionCheckTypedText[]) => boolean;
 }>): Readonly<{
   /**
    * W3-4: a dig sends its `parent` (the debate it digs, its places, mode and picks); a new question sends none.
@@ -532,9 +533,11 @@ export function useV4Ask(input: Readonly<{
       // A public dig whose details were found text by text: each box says so under it (the page's own notes), with no screen on top.
       const typedTexts = checkAnswer === null || checkAnswer === "UNAVAILABLE" || !isPersonalDetailsRefusal(checkAnswer) ? undefined : checkAnswer.typedTexts;
       if (dig && typedTexts !== undefined && onTypedTextsRef.current !== undefined) {
-        onTypedTextsRef.current(typedTexts);
+        // The plain lines of the refusal, then where to look: under the parts the page marked, or, when it could mark none (a part it has
+        // no box for), take the details out of what was added.
+        const marked = onTypedTextsRef.current(typedTexts);
         return refused([...personalDetailsLinesFor(now.catalog)(checkAnswer as QuestionNotStarted, true)!.slice(0, 3),
-          t(now.catalog, "v4.dig.personalDetails.marked")].join(" "));
+          t(now.catalog, marked ? "v4.dig.personalDetails.marked" : "v4.dig.personalDetails.takeOut")].join(" "));
       }
       if (checkAnswer !== null) {
         if (dig && crisisWordsOf(origin, question, parent, startOwnWords).length === 0) {

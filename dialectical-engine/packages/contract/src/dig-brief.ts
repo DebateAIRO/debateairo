@@ -31,9 +31,11 @@ export const DIG_BRIEF_LIMITS = Object.freeze({
  * hand the AI words of its own. `place` is the map's own name for the point: "w" (what would change the answer), "o:<n>" (an objection),
  * "more-<id>" (a path left out before Start), "p:<node>" (a still-argued point under a path), or "path:<id>" (a whole path).
  */
+/** The page reads the brief's signed lines (`words_ref`): a page that does not say so gets the brief's older shape, without them. */
+const ReadsWordsRef = z.literal(true).optional();
 export const DigBriefRequestSchema = z.union([
-  z.object({ parent_run_id: z.uuid(), place: DigLinkPlaceSchema }).strict(),
-  z.object({ public_ref: z.uuid(), dig_ref: z.uuid().optional(), place: DigLinkPlaceSchema }).strict()
+  z.object({ parent_run_id: z.uuid(), place: DigLinkPlaceSchema, reads_words_ref: ReadsWordsRef }).strict(),
+  z.object({ public_ref: z.uuid(), dig_ref: z.uuid().optional(), place: DigLinkPlaceSchema, reads_words_ref: ReadsWordsRef }).strict()
 ]);
 export type DigBriefRequest = z.infer<typeof DigBriefRequestSchema>;
 
