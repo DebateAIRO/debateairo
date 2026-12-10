@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { followShift, teaserOf, TEASER_MARKS_MAX } from "../../apps/ui/lib/v4/answerTeasers.js";
+import { followShift, headingCutOf, teaserOf, TEASER_MARKS_MAX } from "../../apps/ui/lib/v4/answerTeasers.js";
 
 /*
  * V 2026-12-09 (canvas "C. Focus: ring, knots and peek"): a long paragraph of the answer shows its first sentence; the rest opens
@@ -121,5 +121,50 @@ describe("how far the page follows a paragraph that opens low in the window", ()
   it("counts a bar pinned to the window's edge as the edge", () => {
     expect(followShift({ top: 500, bottom: 760 }, { top: 56, bottom: 700 }, 24)).toBe(84);
     expect(followShift({ top: 60, bottom: 300 }, { top: 56, bottom: 700 }, 24)).toBe(-20);
+  });
+});
+
+/*
+ * V 2026-12-10: a panel's heading that is a whole answer (a path's line with no short label of its own) is not all in heading
+ * type: its first sentence is the heading, the rest stands under it in paragraphs.
+ */
+describe("where a panel's heading is cut", () => {
+  const LINE = "Nu există o dată credibilă la care să poți spune când ajungem la un viitor mai bun, așa că nu ar trebui să te bazezi pe un calendar. "
+    + "Mai util este să urmărești semnale pe care le poți verifica acum. În cursa dintre China și SUA, concurența nu va dispărea. "
+    + "Un punct de plecare realist ar fi un acord restrâns. Verificarea ar putea fi făcută de un auditor independent. "
+    + "Din controlul armelor, merită preluate mecanismele, nu tratatele. Obligațiile ar trebui introduse treptat și extinse doar dacă funcționează. "
+    + "Pragurile măsurabile sunt mai utile decât predicțiile calendaristice. Riscul depinde de context.";
+
+  it("a short heading stays whole", () => {
+    expect(headingCutOf("Mostly renewables, plus some nuclear")).toBeNull();
+    expect(headingCutOf("A narrow agreement is possible. It can be checked. It needs little trust.")).toBeNull();
+  });
+
+  it("one long sentence stays whole: there is nowhere to cut it", () => {
+    expect(headingCutOf(`${"A very long clause, and another one after it, ".repeat(12)}and then it ends.`)).toBeNull();
+  });
+
+  it("a whole answer: its first sentence, then paragraphs of about three sentences, every word kept in order", () => {
+    const cut = headingCutOf(LINE)!;
+    expect(cut.first).toBe("Nu există o dată credibilă la care să poți spune când ajungem la un viitor mai bun, așa că nu ar trebui să te bazezi pe un calendar.");
+    expect(cut.paragraphs).toHaveLength(3);
+    expect(cut.paragraphs[0]).toBe("Mai util este să urmărești semnale pe care le poți verifica acum. În cursa dintre China și SUA, concurența nu va dispărea. Un punct de plecare realist ar fi un acord restrâns.");
+    expect([cut.first, ...cut.paragraphs].join(" ")).toBe(LINE);
+  });
+
+  it("a few sentences too long for a heading: the first, and the rest in even paragraphs", () => {
+    const text = `A narrow agreement is possible. ${"It can be checked by an auditor both sides accept, without opening every system. ".repeat(4).trim()}`;
+    const cut = headingCutOf(text)!;
+    expect(cut.first).toBe("A narrow agreement is possible.");
+    expect(cut.paragraphs).toHaveLength(2);
+    expect([cut.first, ...cut.paragraphs].join(" ")).toBe(text);
+  });
+
+  it("the text's own paragraphs are kept", () => {
+    const text = `First sentence here. Second sentence here.\n\n${"A sentence of its own paragraph, long enough to count. ".repeat(3).trim()}\n\nThe last one. And its end, which is long enough to push the whole text well past what a heading may hold, by a good margin of letters.`;
+    const cut = headingCutOf(text)!;
+    expect(cut.first).toBe("First sentence here.");
+    expect(cut.paragraphs).toHaveLength(3);
+    expect(cut.paragraphs[0]).toBe("Second sentence here.");
   });
 });

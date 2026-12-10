@@ -98,6 +98,41 @@ export function teaserOf(paragraph: string): Teaser | null {
   return { first, rest: inParts(rest, TEASER_MARKS_MAX) };
 }
 
+/**
+ * V 2026-12-10: a panel's heading that is a whole answer (a path's line with no short label of its own) is not set all in heading
+ * type. Its first sentence is the heading; the rest stands under it in paragraphs, which the page draws as teasers.
+ */
+export type HeadingCut = Readonly<{ first: string; paragraphs: readonly string[] }>;
+
+/** The most a heading may hold and stay whole: a few sentences, a few lines (the answer card's own rule for its headline). */
+const HEADING_SENTENCES_MAX = 3;
+const HEADING_WIDTH_MAX = 320;
+/** How many sentences make one paragraph of a text that came with no paragraphs of its own. */
+const PARAGRAPH_SENTENCES = 3;
+
+/**
+ * A long heading cut: its first sentence, and the rest in paragraphs. The text's own paragraphs (a blank line) are kept; a
+ * paragraph of many sentences is cut into even ones of about three. Null when the heading stays whole (short, or one sentence).
+ * The words are the text's own, in order; only the space between two pieces is dropped.
+ */
+export function headingCutOf(text: string): HeadingCut | null {
+  const blocks = text.split(/\n\s*\n/u).map((block) => block.replace(/\s+/gu, " ").trim()).filter((block) => block.length > 0);
+  const sentences = blocks.map((block) => sentencesOf(block));
+  const count = sentences.reduce((sum, block) => sum + block.length, 0);
+  if (count < 2 || (count <= HEADING_SENTENCES_MAX && width(blocks.join(" ")) <= HEADING_WIDTH_MAX)) return null;
+  const opening = sentences[0] ?? [];
+  let first = opening[0] ?? "";
+  let taken = 1;
+  while (taken < opening.length && width(first) < FIRST_MIN) {
+    first += opening[taken]!;
+    taken += 1;
+  }
+  const paragraphs = [opening.slice(taken), ...sentences.slice(1)]
+    .filter((block) => block.length > 0)
+    .flatMap((block) => inParts(block, Math.ceil(block.length / PARAGRAPH_SENTENCES)).map((paragraph) => paragraph.trim()));
+  return paragraphs.length === 0 ? null : { first: first.trim(), paragraphs };
+}
+
 /** A box's top and bottom edges, in the window's own pixels. */
 export type Edges = Readonly<{ top: number; bottom: number }>;
 
