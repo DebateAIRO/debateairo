@@ -1319,6 +1319,8 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     expect(card.querySelector("[data-public-dig-outcome]")).toBe(outcomeLine);
     expect(outcomeLine!.textContent).toContain(V4["v4.public.digCard.onPage"]);
     expect([...card.querySelectorAll("ins")].map((mark) => mark.textContent)).toEqual(["Rural lines too."]);
+    // On this page now: "Open it" goes, as the dig's own address would only bring the person back here.
+    expect(card.querySelector("[data-public-dig-open-it]")).toBeNull();
     await click([...card.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.digCard.seeOnPage"])!);
     expect(lane.refresh).toHaveBeenCalled();
     expect(document.getElementById("public-path-root-p-fares")!.classList.contains("v4Highlight")).toBe(true);
@@ -1343,6 +1345,8 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     expect(card.getAttribute("data-public-dig-card")).toBe(kind);
     expect(card.textContent).toContain(words);
     expect(card.querySelector("[role=alert]")).toBeNull();
+    // "Open it" leads to the dig's own page only where the dig is not on this page.
+    expect(card.querySelector("[data-public-dig-open-it]") === null).toBe(kind === "CONFIRMED");
   });
 });
 

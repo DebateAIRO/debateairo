@@ -53,7 +53,13 @@ function DeleteDialog({ titleId, onClose, children }: { titleId: string; onClose
  * refusal) it is what the person is dealing with, so it takes the crest and the two lights. It closes the page as a
  * normal section: it is no longer pinned to the window's foot.
  */
-export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,client=contractClient,catalog=publicEnglish,freePlanNotice=null }: {
+/**
+ * The Delete's plain endings for a refusal the server states before anything is deleted (migration 0248): a dig that cannot be
+ * deleted here, and a check of that rule that could not be read just now. Sentences in the reader's language, from the page's server.
+ */
+export type DeleteEndings = Readonly<{ notDeletable: string; notChecked: string }>;
+
+export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,client=contractClient,catalog=publicEnglish,freePlanNotice=null,deleteEndings }: {
   readonly runId:string;
   readonly onPrivateDeletion?:(status:PrivateDeletionStatus)=>void;
   readonly onRemovedByCheck?:()=>void;
@@ -65,6 +71,8 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
    * published debate shows it under "Open the public version" (design ClassicVisPublic); null shows nothing.
    */
   readonly freePlanNotice?:string|null;
+  /** The Delete's plain endings for the server's two refusals of migration 0248; absent: the older sentence, as before. */
+  readonly deleteEndings?:DeleteEndings|undefined;
 }) {
   const [visibility, setVisibility] = useState<Visibility | null>(null);
   const [review, setReview] = useState<PublicationReviewState | null | undefined>(undefined);
@@ -221,6 +229,11 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
         say(t(catalog, "public.publication.mustBePrivate"), "tell");
       } else if (failure instanceof ContractHttpError && failure.serverCode === "LEGACY_CONTENT_RETAINED") {
         say(t(catalog, "public.publication.legacyRetained"), "bad");
+      } else if (failure instanceof ContractHttpError && failure.serverCode === "DIG_NOT_DELETABLE" && deleteEndings !== undefined) {
+        // A dig goes with its debate; the server refused it before anything was deleted.
+        say(deleteEndings.notDeletable, "bad");
+      } else if (failure instanceof ContractHttpError && failure.serverCode === "DELETE_NOT_CHECKED" && deleteEndings !== undefined) {
+        say(deleteEndings.notChecked, "bad");
       } else {
         say(t(catalog, "public.publication.deletionUnauthorized"), "bad");
       }
@@ -243,7 +256,9 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
   }
   const pendingReview = review?.flagged === true && review.state !== "APPROVED" ? review : null;
   // Security review F2: a dig is never published, so it is offered neither Publish… nor the review a flagged debate asks for before it; the
-  // server refuses one anyway (409 DIG_NOT_PUBLISHABLE). Deleting it stays.
+  // server refuses one anyway (409 DIG_NOT_PUBLISHABLE). A dig is part of its debate, so this page offers no Delete for it either: it goes
+  // with its debate. The server deletes a dig alone only when the check kept it private or its debate is certainly gone, and nothing was
+  // dug from it (migration 0248); such a dig is deleted from its own page, and every other dig is refused (409 DIG_NOT_DELETABLE).
   const publishable = visibility !== null && visibility.dig !== true;
   // A publishing matter is open: the card is what the screen is about, so it takes the crest and the two lights.
   const live = publishable && visibility.state === "PRIVATE" && (action !== null || statement !== null || pendingReview !== null);
@@ -387,7 +402,7 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
     </DeleteDialog>
   ) : null;
 
-  const aside = visibility?.state === "PRIVATE" ? (
+  const aside = visibility?.state === "PRIVATE" && visibility.dig !== true ? (
     <div className="cl-del stack g12">
       <div className="row g12 nowrap"><Tile icon="trash" kind="bad" size="sm" /><h3 className="b">{t(catalog, "public.publication.deleteHeading")}</h3></div>
       <p className="sm t2">{t(catalog, "public.publication.deleteExplanation")}</p>

@@ -14,7 +14,6 @@ const sourcePaths = [
   "app/debate/[id]/page.tsx",
   "app/debate/[id]/loading.tsx",
   "lib/v3/labels.ts",
-  "lib/scoringStatusCopy.ts",
   "lib/scoringFormat.ts",
   "lib/debatePresentation.ts"
 ];

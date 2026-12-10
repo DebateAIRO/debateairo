@@ -86,8 +86,8 @@ const ERASURE_FUNCTION_SIGNATURES = Object.freeze([
 ] as const);
 /**
  * K02 (0178): erasure capabilities in the erasure_reconcile schema, which the N-1 release of 0178 (counting identity, core, serve) did
- * not attest, and (0247) in the erasure_digs schema, which the release before 0247 (counting those and erasure_reconcile) does not
- * attest. Resolved by OID, never by text, on the attested pool; each entry lands with its step's section.
+ * not attest, (0247) in the erasure_digs schema, which the release before 0247 (counting those and erasure_reconcile) does not
+ * attest, and (0248) in the erasure_dig_rule schema, which the release before 0248 (counting those and erasure_digs) does not attest. Resolved by OID, never by text, on the attested pool; each entry lands with its step's section.
  */
 const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
   "erasure_reconcile.fail_account_erasure_notification(uuid,uuid,text)",
@@ -100,7 +100,10 @@ const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
   "erasure_digs.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
   "erasure_digs.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
   "erasure_digs.finalize_private_run_erasure_with_digs(uuid,timestamp with time zone,timestamp with time zone,integer,integer)",
-  "erasure_digs.prepare_synthesis_check_erasures_with_digs(integer)"
+  "erasure_digs.prepare_synthesis_check_erasures_with_digs(integer)",
+  // 0248: the person's Delete with the rule for a dig, in its own schema, erasure_dig_rule, which the release before (counting those
+  // and erasure_digs) does not attest; this release counts and pins it with the others.
+  "erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)"
 ] as const);
 const ERASURE_ATTESTED_FUNCTION_SIGNATURES = Object.freeze([
   ...ERASURE_FUNCTION_SIGNATURES, ...ERASURE_RECONCILE_FUNCTION_SIGNATURES
@@ -116,7 +119,9 @@ const ERASURE_SENSITIVE_HELPER_SIGNATURES = Object.freeze([
   "core.private_run_erasure_audit_seed(uuid)",
   // 0247: the digs' two helpers, called only by 0247's definers as their owner; no login, the erasure login included, may run them.
   "erasure_digs.private_erasure_dig_runs(uuid[],uuid)",
-  "erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)"
+  "erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)",
+  // 0248: the rule for a dig deleted alone, called only by 0248's entry point as its owner; no login may run it.
+  "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)"
 ] as const);
 
 export type AccountErasureStatus =
@@ -194,7 +199,11 @@ export type PrivateRunErasureOutcome =
   | "NOT_FOUND" | "CONTENDED" | "PUBLISHED" | "ERASED" | "PREPARED"
   | "COMMITTED" | "CLEANED" | "INVALID_EVIDENCE" | "LEGACY_PLAINTEXT_RETAINED"
   /** 0247: the debate's digs could not be marked for a reason other than contention; nothing was deleted or spent. */
-  | "DIGS_UNRESOLVED";
+  | "DIGS_UNRESOLVED"
+  /** 0248: the run is a dig the person may not delete alone; nothing was deleted or spent. */
+  | "DIG_NOT_DELETABLE"
+  /** 0248: the rule for a dig could not be read just now; nothing was deleted or spent, and the person may try again. */
+  | "DIG_RULE_UNREAD";
 
 type PrivateRunErasureManifest = Readonly<{
   runId: string;
@@ -322,7 +331,7 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         ||replace(pg_catalog.oidvectortypes(procedure.proargtypes),', ',',')||')' AS signature
       FROM pg_catalog.pg_proc AS procedure
       JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
-      WHERE namespace.nspname IN ('erasure_reconcile','erasure_digs')
+      WHERE namespace.nspname IN ('erasure_reconcile','erasure_digs','erasure_dig_rule')
     ), helper AS (
       -- The sensitive helpers, found through the catalog: a login without USAGE on a helper's schema (0247's erasure_digs) could
       -- not resolve its signature as text. Each must be found, below, so a missing one is not read as no right.
@@ -352,14 +361,14 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         OR EXISTS (SELECT 1 FROM pg_catalog.pg_namespace AS namespace
           WHERE namespace.nspname=ANY(ARRAY[
             'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-            'erasure_reconcile','erasure_digs'
+            'erasure_reconcile','erasure_digs','erasure_dig_rule'
           ]) AND namespace.nspowner=role.oid)) AS owns_database_or_schema,
       EXISTS (
         SELECT 1 FROM pg_catalog.pg_class AS relation
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=relation.relnamespace
         WHERE namespace.nspname=ANY(ARRAY[
           'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-          'erasure_reconcile','erasure_digs'
+          'erasure_reconcile','erasure_digs','erasure_dig_rule'
         ]) AND relation.relkind IN ('r','p')
           AND has_table_privilege(current_user,relation.oid,
             'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
@@ -369,13 +378,13 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=relation.relnamespace
         WHERE namespace.nspname=ANY(ARRAY[
           'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-          'erasure_reconcile','erasure_digs'
+          'erasure_reconcile','erasure_digs','erasure_dig_rule'
         ]) AND relation.relkind='S'
           AND has_sequence_privilege(current_user,relation.oid,'USAGE,SELECT,UPDATE')
       ) AS any_sequence_privilege,
       (SELECT count(*)::text FROM pg_catalog.pg_proc AS procedure
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
-        WHERE namespace.nspname=ANY(ARRAY['identity','core','serve','erasure_reconcile','erasure_digs'])
+        WHERE namespace.nspname=ANY(ARRAY['identity','core','serve','erasure_reconcile','erasure_digs','erasure_dig_rule'])
           AND has_function_privilege(current_user,procedure.oid,'EXECUTE'))
         AS exact_function_count,
       EXISTS (
@@ -456,6 +465,7 @@ export async function assertAccountErasureDatabaseRole(
       ) AS sensitive_helpers,
       COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_reconcile'),'USAGE'),false)
         OR COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_digs'),'USAGE'),false)
+        OR COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_dig_rule'),'USAGE'),false)
         AS reconcile_schema_usage
     `,[ERASURE_FUNCTION_SIGNATURES,ERASURE_SENSITIVE_HELPER_SIGNATURES]),
     readErasureRoleWitness(erasurePool),
@@ -1094,9 +1104,11 @@ export class PostgresPrivateRunErasureRepository {
   }>): Promise<Readonly<{ outcome: PrivateRunErasureOutcome; erasureId: string | null; failureCode?: string }>> {
     // NV-30 (0178): the grant is checked before any lock, and the named run's content lease is tried, never waited for,
     // inside this one statement; contention answers CONTENDED to an authorized caller only and spends nothing. Since 0247 the
-    // same statement also marks every dig made from the debate (unless the run named is itself a dig), all or nothing.
+    // same statement also marks every dig made from the debate (unless the run named is itself a dig), all or nothing. Since 0248 it
+    // first refuses a dig the person may not delete alone (DIG_NOT_DELETABLE; DIG_RULE_UNREAD when the rule could not be read), before
+    // the grant is used.
     const result = await this.pool.query<{ outcome: PrivateRunErasureOutcome; erasure_id: string | null; failure_code: string | null }>(
-      "SELECT * FROM erasure_digs.prepare_private_run_erasure_with_digs($1,$2,$3,$4,$5)",
+      "SELECT * FROM erasure_dig_rule.prepare_private_run_erasure_checked($1,$2,$3,$4,$5)",
       [input.runId,input.userId,input.ownerRef,input.sessionId,input.grantTokenHash]
     );
     const row = result.rows[0];
@@ -1222,6 +1234,8 @@ export class PrivateRunErasureCoordinator {
       // 0247: the digs could not be marked (more than the limit, a dig without its secret, a broken chain): nothing was deleted,
       // the grant was not spent, and the request ends as unconfirmed; the line says why, with a code and nothing else.
       if (prepared.outcome === "DIGS_UNRESOLVED") this.log(`[PRIVATE_ERASURE_DIGS_UNRESOLVED] ${codeOf(prepared.failureCode)}`);
+      // 0248: a dig refused alone ends here with nothing deleted or spent; when a read of the rule failed, the line names it.
+      if (prepared.outcome === "DIG_RULE_UNREAD") this.log(`[PRIVATE_ERASURE_DIG_RULE_UNREAD] ${codeOf(prepared.failureCode)}`);
       if (prepared.outcome !== "PREPARED" || prepared.erasureId === null) return prepared.outcome;
       erasureId = prepared.erasureId;
     }

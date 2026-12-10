@@ -198,9 +198,10 @@ describe("S6 content-encryption architecture contract", () => {
     const privateStart = erasure.indexOf("class PostgresPrivateRunErasureRepository");
     const privatePrepare = erasure.slice(privateStart, erasure.indexOf("async resume(", privateStart));
     expect(privateStart).toBeGreaterThan(-1);
-    // Since 0247 the entry point is 0247's, which repeats 0178's preauthorization and lease try before 0123's prepare and the digs.
+    // Since 0248 the entry point is 0248's, which repeats 0178's preauthorization and tries the lease, then applies the rule for a dig
+    // and hands over to 0247's prepare (0123's prepare and the digs).
     expect(privatePrepare).toContain(
-      "\"SELECT * FROM erasure_digs.prepare_private_run_erasure_with_digs($1,$2,$3,$4,$5)\""
+      "\"SELECT * FROM erasure_dig_rule.prepare_private_run_erasure_checked($1,$2,$3,$4,$5)\""
     );
     expect(privatePrepare).not.toContain("withErasureContentLeases");
     const accountStart = erasure.indexOf("async prepare(", erasure.indexOf("export class PostgresAccountErasureRepository"));

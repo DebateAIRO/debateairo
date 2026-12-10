@@ -7,6 +7,7 @@ import { SupportWidget } from "@/components/support/SupportWidget";
 import type { DebateDetail } from "@/lib/types";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import type { DeleteEndings } from "@/components/PublicationControl";
 
 /**
  * UI-01 (S05): every V3 read is asker-scoped, so the debate workspace needs
@@ -27,6 +28,7 @@ export default function DebatePageGate({
   composeCatalog,
   homeCatalog,
   newDebateCatalog,
+  deleteEndings,
   questionLocale = null,
   storyLocale,
   storyCatalog,
@@ -48,6 +50,8 @@ export default function DebatePageGate({
   homeCatalog: MessageCatalog;
   /** The session gate's copy lives in `newDebate` (review F2). */
   newDebateCatalog: MessageCatalog;
+  /** The Delete's plain endings for a refusal the server states before anything is deleted, in the reader's language. */
+  deleteEndings?: DeleteEndings | undefined;
   /** The question's locale (spec 2026-09-26 §14.3), for the offer to switch the page to it. */
   questionLocale?: LocaleCode | null;
   /** The verdict story strip's locale: the question's, or the interface's when the server learned none. */
@@ -78,6 +82,7 @@ export default function DebatePageGate({
           publicCatalog={publicCatalog}
           composeCatalog={composeCatalog}
           homeCatalog={homeCatalog}
+          deleteEndings={deleteEndings}
           questionLocale={questionLocale}
           storyLocale={storyLocale}
           storyCatalog={storyCatalog}

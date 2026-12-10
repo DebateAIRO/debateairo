@@ -637,7 +637,6 @@ apps/ui/components/AgeConfirmationFlow.tsx
 apps/ui/components/AiNotice.tsx
 apps/ui/components/AlsoRaisedList.tsx
 apps/ui/components/AnswerHonestyDrawer.tsx
-apps/ui/components/ArgumentFocusView.tsx
 apps/ui/components/AuthGate.tsx
 apps/ui/components/AuthCatalogProvider.tsx
 apps/ui/components/AuthShell.tsx
@@ -650,10 +649,8 @@ apps/ui/components/CrisisSupport.tsx
 apps/ui/components/DataExportCard.tsx
 apps/ui/components/DebateCanvas.tsx
 apps/ui/components/DebateMap.tsx
-apps/ui/components/DebateOutline.tsx
 apps/ui/components/DebateSplit.tsx
 apps/ui/components/DebateThread.tsx
-apps/ui/components/DebateTree.tsx
 apps/ui/components/DebateWorkspaceDrawer.tsx
 apps/ui/components/DebatesBuffer.tsx
 apps/ui/components/DocumentTitle.tsx
@@ -687,7 +684,6 @@ apps/ui/components/PositionTitle.tsx
 apps/ui/components/PreviewBuyersPanel.tsx
 apps/ui/components/PublicAnswerDisclosure.tsx
 apps/ui/components/PublicDebateOverview.tsx
-apps/ui/components/PublicHonestyDrawer.tsx
 apps/ui/components/PublicReviewPanel.tsx
 apps/ui/components/PublicationControl.tsx
 apps/ui/components/PublicationReviewPanel.tsx
@@ -695,7 +691,6 @@ apps/ui/components/PublicationReviewsPanel.tsx
 apps/ui/components/QuestionLanguageChoice.tsx
 apps/ui/components/QuestionLanguageOffer.tsx
 apps/ui/components/QuestionRefusal.tsx
-apps/ui/components/RecommendedInvestigations.tsx
 apps/ui/components/RecoveryPermitsPanel.tsx
 apps/ui/components/ReferenceNodeMeta.tsx
 apps/ui/components/RegionField.tsx
@@ -710,7 +705,6 @@ apps/ui/components/SkipLink.tsx
 apps/ui/components/StaffAccessPanel.tsx
 apps/ui/components/StaffInvitationPanel.tsx
 apps/ui/components/StoryPanel.tsx
-apps/ui/components/StoryShortBlocks.tsx
 apps/ui/components/SynthesisHoldRefresher.tsx
 apps/ui/components/SynthesisPanel.tsx
 apps/ui/components/TeamAllowancePanel.tsx
@@ -858,6 +852,7 @@ apps/ui/components/v4/V4ContributionNote.tsx
 apps/ui/components/v4/V4DebateClient.tsx
 apps/ui/components/v4/V4DebateHead.tsx
 apps/ui/components/v4/V4DeletePrivate.tsx
+apps/ui/components/v4/V4DigApart.tsx
 apps/ui/components/v4/V4DigBrief.tsx
 apps/ui/components/v4/V4DigFailed.tsx
 apps/ui/components/v4/V4DigGaveBack.tsx
@@ -979,7 +974,6 @@ apps/ui/lib/crisisCheck.ts
 apps/ui/lib/crisisCheckPart.ts
 apps/ui/lib/crisisWarmUp.ts
 apps/ui/lib/dataExportPending.ts
-apps/ui/lib/debateHeaderOverflow.ts
 apps/ui/lib/debatePresentation.ts
 apps/ui/lib/debatePresentation.test.mjs
 apps/ui/lib/debateTreeUtils.ts
@@ -1103,8 +1097,6 @@ apps/ui/lib/modelStrength.test.mjs
 apps/ui/lib/modelStrength.ts
 apps/ui/lib/models.ts
 apps/ui/lib/navigationPending.ts
-apps/ui/lib/observability/index.ts
-apps/ui/lib/observability/logger.ts
 apps/ui/lib/observability/suspiciousScoring.ts
 apps/ui/lib/passkeyFirstSignIn.ts
 apps/ui/lib/passkeyNames.ts
@@ -1156,7 +1148,6 @@ apps/ui/lib/scoringFormat.ts
 apps/ui/lib/scoringFormat.test.mjs
 apps/ui/lib/scoringResponse.test.mjs
 apps/ui/lib/scoringResponse.ts
-apps/ui/lib/scoringStatusCopy.ts
 apps/ui/lib/scrutiny.ts
 apps/ui/lib/securityConfirmation.ts
 apps/ui/lib/serverApi.test.mjs
@@ -1185,8 +1176,6 @@ apps/ui/lib/v3/floorAnswer.ts
 apps/ui/lib/v3/labels.ts
 apps/ui/lib/v3/liveEvents.ts
 apps/ui/lib/v3/mapView.ts
-apps/ui/lib/v3/missingCapabilities.ts
-apps/ui/lib/v3/publicAnswerExport.ts
 apps/ui/lib/v3/releaseWatch.ts
 apps/ui/lib/v3/requestFailure.ts
 apps/ui/lib/v3/runFailure.test.mjs
@@ -1213,6 +1202,7 @@ apps/ui/lib/v4/clarifyPlace.ts
 apps/ui/lib/v4/clarifyWait.ts
 apps/ui/lib/v4/clock.ts
 apps/ui/lib/v4/debateLevel.ts
+apps/ui/lib/v4/digApart.ts
 apps/ui/lib/v4/digBrief.ts
 apps/ui/lib/v4/digBriefPlace.ts
 apps/ui/lib/v4/digBriefWide.ts
@@ -1593,6 +1583,7 @@ packages/db/src/migration-forward0243.ts
 packages/db/src/migration-forward0245.ts
 packages/db/src/migration-forward0246.ts
 packages/db/src/migration-forward0247.ts
+packages/db/src/migration-forward0248.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts

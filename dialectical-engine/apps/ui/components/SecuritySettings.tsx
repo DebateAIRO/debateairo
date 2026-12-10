@@ -33,8 +33,8 @@ function waiting(method: AuthMethodsResponse['methods'][number] | undefined): me
 }
 /** The list at the side: its words and whether it offers "Update your card" (read on the server, lib/settingsNav.ts). */
 export type SecurityNav = Readonly<{ labels: SettingsNavLabels; card: boolean }>;
-export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, client = contractClient, resume: provided, nav }: {
-    catalog: MessageCatalog; authCatalog: MessageCatalog; publicCatalog: MessageCatalog; locale: LocaleCode; client?: ContractClient; resume?: SecurityResume | null; nav?: SecurityNav;
+export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteCatalog, locale, client = contractClient, resume: provided, nav }: {
+    catalog: MessageCatalog; authCatalog: MessageCatalog; publicCatalog: MessageCatalog; deleteCatalog?: MessageCatalog | undefined; locale: LocaleCode; client?: ContractClient; resume?: SecurityResume | null; nav?: SecurityNav;
 }) {
     const mfaCatalog = useMfaRecoveryCatalog();
     const router = useRouter();
@@ -391,7 +391,7 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
             {recoveryError ? <div className="note bad"><I.warn /><div><p className="t2" role="alert">{recoveryError}</p></div></div> : null}
             <button type="button" className={off('btn sm', recoveryBusy)} disabled={recoveryBusy} onClick={() => void cancelPendingRecovery()}>{t(catalog, 'settings.security.pendingRecovery.cancel')}</button>
         </section> : recoveryCancelled ? <div className="note tell"><I.tick /><div><p className="t2" role="status" ref={recoveryCancelledLine} tabIndex={-1}>{t(catalog, 'settings.security.pendingRecovery.cancelled')}</p></div></div> : null}
-        <SecurityActionResume catalog={authCatalog} settingsCatalog={catalog} publicCatalog={publicCatalog} locale={locale} client={client} onResume={receive}/>
+        <SecurityActionResume catalog={authCatalog} settingsCatalog={catalog} publicCatalog={publicCatalog} deleteCatalog={deleteCatalog} locale={locale} client={client} onResume={receive}/>
         {notice ? <div className="note tell"><I.tick /><div><p className="t2" role="status">{notice}</p></div></div> : null}
         {/* Always mounted, so a new error is announced as a change; focus lands here when the grant runs out. */}
         <div className={error ? 'note bad' : 'srOnly'}>{error ? <I.warn /> : null}<div><p ref={errorMessage} tabIndex={-1} className={error ? 't2' : undefined} role="alert">{error}</p>
@@ -471,6 +471,6 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
     </SettingsPage>;
 }
 
-export function SecuritySettingsPageClient(props: {catalog: MessageCatalog; authCatalog: MessageCatalog; publicCatalog: MessageCatalog; newDebateCatalog: MessageCatalog; locale: LocaleCode; nav?: SecurityNav}) {
-    return <AuthGate catalog={props.newDebateCatalog} legalGate={false}>{() => <SecuritySettings {...props}/>}</AuthGate>;
+export function SecuritySettingsPageClient(props: {catalog: MessageCatalog; authCatalog: MessageCatalog; publicCatalog: MessageCatalog; deleteCatalog?: MessageCatalog | undefined; newDebateCatalog: MessageCatalog; locale: LocaleCode; nav?: SecurityNav}) {
+    return <AuthGate catalog={props.newDebateCatalog} legalGate={false}>{() => <SecuritySettings {...props} deleteCatalog={props.deleteCatalog}/>}</AuthGate>;
 }
