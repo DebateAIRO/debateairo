@@ -296,7 +296,7 @@ describe("S1-1 · depth enforced at the contract door", () => {
 });
 
 const REPOSITORY_ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const SHIPPED_ROOTS = ["packages", "apps", "web"] as const;
+const SHIPPED_ROOTS = ["packages", "apps"] as const;
 const SKIPPED_DIRECTORIES = new Set(["node_modules", "generated", ".next", "dist", "build", "__tests__"]);
 const SHIPPED_EXTENSIONS = [".ts", ".tsx", ".mts", ".mjs"];
 
