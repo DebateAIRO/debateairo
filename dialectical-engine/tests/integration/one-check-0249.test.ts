@@ -302,6 +302,12 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     } finally {
       deletion.release();
     }
+    // A refused dig whose version waits for room is still a refused dig: it may be deleted, and its version goes with it.
+    const waiting = await joinedDig(bo, debate);
+    expect(await verdict(waiting, 1, await firstRow(bo, debate, waiting), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, waiting, 2, false)).toBe("WAITING");
+    expect(await remove(waiting)).toBe("PREPARED");
+    expect(await asOwner(bo, () => own(bo).openOwnWaiting(bo.ownerRef, waiting))).toBe("NOT_OPEN");
     // The version first: while its transaction holds the lease the Delete is CONTENDED; once it is open, the round is being judged and
     // the dig is not deleted alone.
     const other = await joinedDig(bo, debate);
@@ -323,12 +329,6 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     // A round whose check could not finish (settled UNAVAILABLE, waiting for its retry) is not deleted alone either.
     expect(await new PostgresPublicDebateRunnerRepository(runner).settleCheck(other, "UNAVAILABLE", null)).toBe("RECORDED");
     expect(await remove(other)).toBe("DIG_NOT_DELETABLE");
-    // A refused dig whose version waits for room is still a refused dig: it may be deleted, and its version goes with it.
-    const waiting = await joinedDig(bo, debate);
-    expect(await verdict(waiting, 1, await firstRow(bo, debate, waiting), "REFUSED", "PERSONAL")).toBe("RECORDED");
-    expect(await send(bo, waiting, 2, false)).toBe("WAITING");
-    expect(await remove(waiting)).toBe("PREPARED");
-    expect(await asOwner(bo, () => own(bo).openOwnWaiting(bo.ownerRef, waiting))).toBe("NOT_OPEN");
   }, 300_000);
 
   it("a version sent while the owner's month has no room waits, the dig private, and is opened once there is room", async () => {
