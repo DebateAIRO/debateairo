@@ -155,6 +155,22 @@ describe("'My questions' shows a dig kept off a public page apart", () => {
     reads.gate = null;
   });
 
+  it("starts no further read once the page is left", async () => {
+    const many = Array.from({ length: 8 }, (_, at) => id(200 + at));
+    reads.index = { items: many.map((runRef, at) => row(runRef, 100 - at, `Pick number ${at}`)), open_runs: [], limit: 32, offset: 0, total: many.length } as unknown as AnswerIndex;
+    reads.answers = Object.fromEntries(many.map((runRef) => [runRef, told("KEPT_PRIVATE")]));
+    const waiting: Array<() => void> = [];
+    reads.gate = () => new Promise<void>((resolve) => { waiting.push(resolve); });
+    await mount();
+    expect(reads.answerReads).toHaveLength(3);
+    await act(async () => root!.unmount());
+    root = null;
+    for (const resolve of waiting.splice(0)) resolve();
+    await act(async () => { for (let turn = 0; turn < 30; turn += 1) await Promise.resolve(); });
+    expect(reads.answerReads).toHaveLength(3);
+    reads.gate = null;
+  });
+
   it("with no dig kept off, no heading", async () => {
     reads.answers = {};
     await mount();

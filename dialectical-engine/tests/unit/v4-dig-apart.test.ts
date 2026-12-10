@@ -90,6 +90,27 @@ describe("the whole list, read for a dig whose debate may be gone", () => {
     expect(readAnswerIndex).toHaveBeenCalledTimes(40);
   });
 
+  it("a later page that cannot be read, after earlier pages were read, throws: nothing is concluded", async () => {
+    const rows = [row(DIG, 900, LINE, { dug_on_public: false }), ...Array.from({ length: 300 }, (_, at) => row(id(at), 800 - at, `Question ${at}?`))];
+    const readAnswerIndex = vi.fn(async (limit: number, offset: number) => {
+      if (offset >= 256) throw new Error("down");
+      return { items: rows.slice(offset, offset + limit), open_runs: [], limit, offset, total: rows.length };
+    });
+    await expect(readDigListFacts(DIG, LINE, EN, { readAnswerIndex } as never)).rejects.toThrow("down");
+    expect(readAnswerIndex).toHaveBeenCalledTimes(3);
+  });
+
+  it("stopped part-way (the page was left): no further page is asked for, and nothing is concluded", async () => {
+    const stop = new AbortController();
+    const rows = Array.from({ length: 1000 }, (_, at) => row(id(at), 1000 - at, `Question ${at}?`));
+    const readAnswerIndex = vi.fn(async (limit: number, offset: number) => {
+      if (offset === 128) stop.abort();
+      return { items: rows.slice(offset, offset + limit), open_runs: [], limit, offset, total: rows.length };
+    });
+    await expect(readDigListFacts(DIG, LINE, EN, { readAnswerIndex } as never, stop.signal)).rejects.toThrow();
+    expect(readAnswerIndex).toHaveBeenCalledTimes(2);
+  });
+
   it("a page that cannot be read throws, so nothing is concluded", async () => {
     await expect(readDigListFacts(DIG, LINE, EN, { readAnswerIndex: async () => { throw new Error("down"); } } as never)).rejects.toThrow("down");
   });

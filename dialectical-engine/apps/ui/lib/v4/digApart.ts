@@ -141,16 +141,19 @@ const LIST_PAGES_MAX = 40;
 
 /**
  * Reads the person's list to its end (at most LIST_PAGES_MAX pages, with the dig links): the dig's row, and whether a debate the dig's
- * text names is there (lib/v4/digIndex.ts digParentOf, as the page finds a dig's debate by its text). Throws when a page cannot be read.
+ * text names is there (lib/v4/digIndex.ts digParentOf, as the page finds a dig's debate by its text). Throws when a page cannot be read,
+ * and when `signal` is aborted (the page was left): no further page is asked for, and a stopped read concludes nothing.
  */
 export async function readDigListFacts(runId: string, questionLine: string, catalog: MessageCatalog,
-  client: Pick<ContractClient, "readAnswerIndex"> = contractClient): Promise<DigListFacts> {
+  client: Pick<ContractClient, "readAnswerIndex"> = contractClient, signal?: AbortSignal): Promise<DigListFacts> {
   const wanted = runId.toLowerCase();
   const entries: IndexEntry[] = [];
   let row: DigListFacts["row"] = null;
   let ended = false;
   for (let pageNo = 0; pageNo < LIST_PAGES_MAX && !ended; pageNo += 1) {
+    signal?.throwIfAborted();
     const page = await client.readAnswerIndex(PAGE_ROWS, pageNo * PAGE_ROWS, { digLinks: true });
+    signal?.throwIfAborted();
     for (const item of [...page.items, ...page.open_runs]) {
       entries.push({ runId: item.run_ref, questionLine: item.question_line, createdAtSequence: item.created_at_sequence,
         firstSequence: item.created_at_sequence });

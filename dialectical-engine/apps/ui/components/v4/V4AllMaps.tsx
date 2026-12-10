@@ -121,7 +121,8 @@ function mayBeKeptOff(map: ShelfMap): boolean {
  * the cards shown are asked about, and only those that may be such a dig (mayBeKeptOff): each one's own answer is read once per visit, as
  * its page reads it, KEPT_OFF_AT_ONCE at a time. The list is drawn at once and never waits for them: a card stays where it is until its
  * answer says it was kept off its page, then moves to the part after the list (so no card above it moves); a read that fails leaves it.
- * A later server change could spare these reads: the answer list's row already reads each such dig's contribution and could say its state.
+ * The answer list's row does not say what became of such a dig, so its own answer is the one read that does. Leaving the page stops the
+ * queue: no read starts after it.
  */
 function useKeptOff(maps: readonly ShelfMap[]): ReadonlyMap<string, KeptOff> {
   const [kept, setKept] = useState<ReadonlyMap<string, KeptOff>>(new Map());
@@ -138,7 +139,8 @@ function useKeptOff(maps: readonly ShelfMap[]): ReadonlyMap<string, KeptOff> {
     for (const runId of fresh) asked.current.add(runId);
     queue.current.push(...fresh);
     const pump = (): void => {
-      while (running.current < KEPT_OFF_AT_ONCE && queue.current.length > 0) {
+      // Once the page is left, no further read starts.
+      while (live.current && running.current < KEPT_OFF_AT_ONCE && queue.current.length > 0) {
         const runId = queue.current.shift()!;
         running.current += 1;
         void Promise.resolve().then(() => contractClient.readRunAnswer(runId)).then((answer) => {

@@ -12,7 +12,13 @@ vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
 vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
 vi.mock("@/lib/v4/load", async (original) => (await import("./v4-debate-harness.js")).loadMock(await original()));
-vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
+// The page's own read of the list (the harness's, empty unless a test gives the rows the page has read).
+vi.mock("@/lib/v4/digIndex", async (original) => ({ ...(await original<Record<string, unknown>>()), readQuestionIndex: async () => scene.pageIndex }));
+// The dig's head, counted each time it is drawn (the real one draws).
+vi.mock("@/components/v4/V4DigApart", async (original) => {
+  const real = await original<typeof import("../../apps/ui/components/v4/V4DigApart.js")>();
+  return { ...real, V4DigApart: (props: Parameters<typeof real.V4DigApart>[0]) => { scene.headDraws += 1; return real.V4DigApart(props); } };
+});
 vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
@@ -37,6 +43,10 @@ const OWN_DIG_LINE = `Look deeper into this part of the answer: Shops lose trade
 const PERSONAL = { certainty: "REFUSED", grounds: ["PERSONAL_DATA"] };
 
 const scene = vi.hoisted(() => ({
+  /** What the debate page's own list read gives (lib/v4/digIndex.ts readQuestionIndex). */
+  pageIndex: [] as unknown[],
+  /** How many times the dig's own head was drawn. */
+  headDraws: 0,
   visibility: {} as Record<string, unknown>,
   visibilityReads: 0,
   /** The answer list's row for the dig (null: the list does not have it). */
@@ -90,6 +100,8 @@ vi.mock("@/components/auth/SecurityConfirmation", () => ({
 beforeEach(() => {
   vi.useFakeTimers();
   resetHarness();
+  scene.pageIndex = [];
+  scene.headDraws = 0;
   scene.visibility = { state: "PRIVATE", public_ref: null, dig: true };
   scene.visibilityReads = 0;
   scene.row = null;
@@ -332,6 +344,40 @@ describe("a dig on a public page", () => {
       .toBe("To ask for this dig to be taken off the public page, write to support@dezbatere.ro.");
   });
 
+  it("its first drawn frame is the loading look: the dig's head is never drawn before the list says where the page is", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = publicDig(runId, "ON_THE_PAGE");
+    scene.row = rowFor(runId, { dig_public_ref: REF, dig_public_place: "n-free" });
+    let answerList: () => void = () => undefined;
+    scene.indexGate = new Promise((resolve) => { answerList = resolve; });
+    const leavePage = vi.fn();
+    // The finished dig handed over by the page's server, so its very first render already has the answer.
+    const served = { kind: "SERVED" as const, runId, answer: harness.answer, story: harness.story, level: "background" as const };
+    await mountMap(1600, runId, null, "background", served as never, leavePage);
+    expect(scene.headDraws).toBe(0);
+    expect(apartPage()).toBeNull();
+    await act(async () => { answerList(); });
+    await settle();
+    expect(leavePage).toHaveBeenCalledWith(`/public/debate/${REF}?at=path%3An-free`);
+    expect(scene.headDraws).toBe(0);
+  });
+
+  it("a list that never answers: after a bounded wait, the dig's own page, with no \"gone\" and no Delete", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = publicDig(runId, "ON_THE_PAGE");
+    scene.indexGate = new Promise(() => undefined);
+    const leavePage = vi.fn();
+    await mountMap(1600, runId, null, "background", null, leavePage);
+    await settle();
+    expect(apartPage()).toBeNull();
+    await advance(5_000);
+    await settle();
+    expect(apartPage()?.dataset.digApart).toBe("PUBLIC");
+    expect(leavePage).not.toHaveBeenCalled();
+    expect(page().textContent).not.toContain(CATALOG["v4.digApart.gone"]);
+    expect(deleteLine()).toBeNull();
+  });
+
   it("a dig whose check passes while the person is on its page is not taken away from them", async () => {
     const runId = crypto.randomUUID();
     harness.answer = publicDig(runId, "CHECKING");
@@ -387,6 +433,41 @@ describe("a dig whose own debate is gone", () => {
     await act(async () => { answerList(); });
     await settle();
     expect(apartPage()?.dataset.digApart).toBe("GONE");
+  });
+
+  it("an older dig whose debate the page found by its text reads neither the visibility nor the whole list", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = goneDig(runId);
+    scene.row = goneRow(runId);
+    scene.pageIndex = [
+      { runId, questionLine: OWN_DIG_LINE, createdAtSequence: 20, firstSequence: 20 },
+      { runId: crypto.randomUUID(), questionLine: OWN_QUESTION, createdAtSequence: 10, firstSequence: 10 }
+    ];
+    await mountMap(1600, runId);
+    await advance(10_000);
+    await settle();
+    expect(scene.visibilityReads).toBe(0);
+    expect(scene.indexReads).toBe(0);
+    expect(apartPage()).toBeNull();
+    // Its back link names the debate it found.
+    expect(page().textContent).toContain(OWN_QUESTION);
+  });
+
+  it("leaving the page part-way stops the whole-list read: no further page is asked for, and nothing is concluded", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = goneDig(runId);
+    scene.row = goneRow(runId);
+    scene.longList = true;
+    let answerList: () => void = () => undefined;
+    scene.indexGate = new Promise((resolve) => { answerList = resolve; });
+    await mountMap(1600, runId);
+    await settle();
+    expect(scene.indexReads).toBe(1);
+    await unmountMap();
+    answerList();
+    await settle();
+    await advance(10_000);
+    expect(scene.indexReads).toBe(1);
   });
 
   it("a dig with digs of its own: no Delete, and the line with the same address", async () => {

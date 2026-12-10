@@ -173,6 +173,8 @@ import { useSheetFocusReturn } from "@/lib/v4/useSheetFocusReturn";
  */
 
 const RUN_POLL_MS = 5_000;
+/** How long a dig on a public page waits for the list to say where that page is before its own page shows instead. */
+const PUBLIC_MOVE_WAIT_MS = 5_000;
 const RUN_POLL_AFTER_ERROR_MS = 30_000;
 /** R2TIME-3: while the story is being written it is asked again after 10 s, then 20 s, 40 s, and every 60 s after. */
 const STORY_POLL_FIRST_MS = 10_000;
@@ -1716,46 +1718,59 @@ function V4Debate({
 
   // ── A dig never stands alone (lib/v4/digApart.ts): what this dig's own address shows ─────────────────────────────────
   // A dig made on a public debate that is on that page when its address is opened: the page at its path, in place of this address. Only
-  // the first served read decides, so a dig whose check passes while the person watches is not taken away from under them. Until the
-  // list has answered, the page shows that it is loading, never the dig's own head.
-  const [publicLookup, setPublicLookup] = useState<string | null>(null);
+  // the first served read decides, so a dig whose check passes while the person watches is not taken away from under them.
+  // The decision is the first served read's, taken while that read is drawn (so no frame of the dig's own head comes before the loading
+  // look); until the list answers, the page shows that it is loading, and after PUBLIC_MOVE_WAIT_MS with no answer the dig's own page.
+  const firstServedState = useRef<{ runId: string; state: string | null } | null>(null);
+  if (served !== null && firstServedState.current === null) {
+    firstServedState.current = { runId: served.runId, state: served.answer.contribution?.state ?? null };
+  }
+  const publicLookup = firstServedState.current?.state === "ON_THE_PAGE" ? firstServedState.current.runId : null;
   const [publicLookupDone, setPublicLookupDone] = useState<string | null>(null);
-  const firstServedSeen = useRef(false);
-  useEffect(() => {
-    if (served === null || firstServedSeen.current) return;
-    firstServedSeen.current = true;
-    if (served.answer.contribution?.state === "ON_THE_PAGE") setPublicLookup(served.runId);
-  }, [served]);
   useEffect(() => {
     if (publicLookup === null) return;
     let active = true;
-    // Not found, or not readable: the dig's own page shows, which links to the public debate.
+    // Not found, not readable, or no answer in time: the dig's own page shows, which links to the public debate.
+    const giveUp = window.setTimeout(() => { if (active) setPublicLookupDone(publicLookup); }, PUBLIC_MOVE_WAIT_MS);
     void readPublicDigPage(publicLookup).then((found) => {
       if (!active) return;
       if (found !== null) leavePage(publicDigHref(found));
       else setPublicLookupDone(publicLookup);
     }, () => { if (active) setPublicLookupDone(publicLookup); });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      window.clearTimeout(giveUp);
+    };
   }, [publicLookup, leavePage]);
   const publicMovePending = publicLookup !== null && publicLookupDone !== publicLookup;
-  // A dig whose own debate is gone (lib/v4/digApart.ts debateGone): read only for a dig page whose text says it is a dig and that nothing
-  // else ties to a debate; then the visibility read and the whole list, once.
+  // A dig whose own debate is gone (lib/v4/digApart.ts debateGone): asked only of a dig page whose text says it is a dig and whose debate
+  // the page has found by no cheaper way (no records naming it, no dig part in the answer, and no match by its text in what the page has
+  // read of the list); then the visibility read and, for a private dig, the whole list, once per visit. Leaving stops the list read.
   const goneCandidate = served !== null && servedRunId !== null && served.answer.contribution === undefined && served.answer.dig === undefined
-    && isDigPage && digRecords !== null && digRecords.parent === null;
+    && isDigPage && digRecords !== null && digRecords.parent === null && indexSettled && parent === null;
   const [goneReads, setGoneReads] = useState<Readonly<{ runId: string; visibilityDig: boolean | null; list: DigListFacts | null }> | null>(null);
+  const goneAsked = useRef<string | null>(null);
   useEffect(() => {
-    if (!goneCandidate || servedRunId === null || questionLine === null) return;
-    let active = true;
+    if (!goneCandidate || servedRunId === null || questionLine === null || goneAsked.current === servedRunId) return;
+    goneAsked.current = servedRunId;
+    const stop = new AbortController();
     const line = questionLine;
     // The cheap read first; the whole list only for a run the server says is a private dig. Both after the page is drawn, which they never hold.
+    let finished = false;
     void (async () => {
       const visibilityDig = await Promise.resolve().then(() => contractClient.readRunVisibility(servedRunId))
         .then((read) => read.state === "PRIVATE" && read.dig === true, () => null);
-      const list = visibilityDig !== true || !active ? null
-        : await Promise.resolve().then(() => readDigListFacts(servedRunId, line, catalog)).catch(() => null);
-      if (active) setGoneReads({ runId: servedRunId, visibilityDig, list });
+      const list = visibilityDig !== true || stop.signal.aborted ? null
+        : await Promise.resolve().then(() => readDigListFacts(servedRunId, line, catalog, contractClient, stop.signal)).catch(() => null);
+      if (stop.signal.aborted) return;
+      finished = true;
+      setGoneReads({ runId: servedRunId, visibilityDig, list });
     })();
-    return () => { active = false; };
+    return () => {
+      // A read stopped half-way concluded nothing, so it may be asked again; one that finished is not asked again in this visit.
+      if (!finished && goneAsked.current === servedRunId) goneAsked.current = null;
+      stop.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per dig; the line and catalogue are this dig's.
   }, [goneCandidate, servedRunId]);
   const goneNow = goneReads !== null && goneReads.runId === servedRunId ? goneReads : null;
