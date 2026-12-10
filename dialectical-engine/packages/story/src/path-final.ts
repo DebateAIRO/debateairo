@@ -16,9 +16,8 @@ import { STORY_PATHS_CHECK_CRITERIA, type StoryMaterialIndex } from "./validate.
  * V4 start step, Task 51 (spec 2026-11-03 §4.3 and §6 item 8): STORY V5, ONE ENTRY PER PATH. On a path run each chosen path
  * is its own branch with its answer so far (Task 49), and the main answer weighs every path (Task 50); the story is told
  * from those: the main answer and its trust word, each path's title, question, author mark, answer so far, trust word and
- * what the arguing changed, the points argued, and the gap points no path took up. Two NEW contracts, the storyteller and
- * its check: drafts that await the owners' wording and are sealed only at Task 92, so `engineSealedContracts()` does not
- * hold them yet. Code owns the answer forms.
+ * what the arguing changed, the points argued, and the gap points no path took up. Two contracts, the storyteller and its
+ * check; the ones asked are version 6's below, which are built from these words. Code owns the answer forms.
  *
  * What code fixes:
  *  - `short.paths` has one entry per path, in the person's order, its `position_ref` the path's id (as everywhere on a path
@@ -37,9 +36,6 @@ import { STORY_PATHS_CHECK_CRITERIA, type StoryMaterialIndex } from "./validate.
  * `storyPathsChartsFields`).
  * Without paths nothing here is read: today's story, byte for byte.
  */
-
-export const STORY_PATHS_CONTRACT_ID = "story.paths.v5" as const;
-export const STORY_PATHS_CHECK_CONTRACT_ID = "story.paths-check.v5" as const;
 
 // OWNER WORDING — approved; sealed inside version 6 (no reader sentence and no language line: code adds them).
 export const STORY_PATHS_INSTRUCTION = [
@@ -123,24 +119,13 @@ ${STORY_PATHS_CHECK_CRITERIA.map((name) => `    "${name}": boolean`).join(",\n")
 When satisfied is true, misleading is false and every criterion must be true. When satisfied is false, objection must be a non-empty string, and misleading says whether at least one problem in it would mislead the person. In the objection, name a point by its ref and a path by its id, as the material gives them.
 The criteria object is always required, with all eight booleans, whether satisfied is true or false. ${STORY_QUOTE_SENTENCE}`;
 
-/** The storyteller (draft), sealed only at Task 92. */
-export const STORY_PATHS_PROMPT_CONTRACT: PromptContract = Object.freeze({
-  contractId: STORY_PATHS_CONTRACT_ID, instruction: STORY_PATHS_INSTRUCTION, answerForm: STORY_PATHS_V5_ANSWER_FORM
-});
-/** The check (draft), sealed only at Task 92. */
-export const STORY_PATHS_CHECK_PROMPT_CONTRACT: PromptContract = Object.freeze({
-  contractId: STORY_PATHS_CHECK_CONTRACT_ID, instruction: STORY_PATHS_CHECK_INSTRUCTION, answerForm: STORY_PATHS_CHECK_V5_ANSWER_FORM
-});
-/** The two drafts, in seal order (Task 92 appends them to `engineSealedContracts()` once approved). */
-export const PATH_FINAL_DRAFT_CONTRACTS: readonly PromptContract[] = Object.freeze([STORY_PATHS_PROMPT_CONTRACT, STORY_PATHS_CHECK_PROMPT_CONTRACT]);
-
 /**
  * VERSION 6 of the first debate's story and its check: v5's words, with the person's own words said as theirs (never described as
  * weighed), and one more paragraph before the last: the summary ends with what the findings mean for what the answer is for, nothing
  * is assumed about where the person lives or what they are, and no talk of how the answer was made (the familiar form of address is the
  * language sentence's, which every call of it carries). The
- * check's last criterion says the same. The forms are v5's. SEALED, in the engine's seal (v5's words inside them with them); v5 itself
- * stays a draft, in no seal, and is no longer asked.
+ * check's last criterion says the same. The forms are v5's. SEALED, in the engine's seal (v5's words inside them with them). v5's
+ * own two contracts were asked by earlier releases and then replaced by these; nothing asks them now, so they are gone.
  */
 const STORY_PATHS_V5_OWN_WORDS = "A path the person proposed or rewrote, and any words of their own, are theirs: "
   + "weigh them, and never present them as a finding.";

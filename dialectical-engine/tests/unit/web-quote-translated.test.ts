@@ -9,7 +9,7 @@ import { DIG_RESULT_REPORT_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS } 
 import {
   JUDGE_INSTRUCTIONS_WITH_SOURCES, JUDGE_SOURCES_VERSION_IN_USE, JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS, Judge, PANEL_SOURCES_PROMPT_CONTRACT,
   PANEL_SOURCES_V2_PROMPT_CONTRACT, WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE, WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS, WEB_TRANSLATED_QUOTE_CHECK_SENTENCE,
-  framedJudgePromptForTest, judgePathRootSourcesPromptContract, judgeSourcesSealedContracts, resolveWayOfKnowing, reviewSourcesPromptContract,
+  framedJudgePromptForTest, judgePathRootSourcesV2PromptContract, judgeSourcesSealedContracts, resolveWayOfKnowing, reviewSourcesPromptContract,
   type JudgeInput, type JudgeLeg
 } from "@debateai/judgement";
 import { LENGTH_GUIDANCE_START, replyTextHasForeignQuote, type LengthGuide } from "@debateai/kernel";
@@ -68,8 +68,8 @@ describe("what the arguing AIs are asked", () => {
     expect(plain.messages[0]!.content).not.toContain(WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE);
   });
 
-  it("a path debate's root with sources (an unsealed draft) carries the same sentence", () => {
-    expect(judgePathRootSourcesPromptContract("resolved").instruction).toContain(WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE);
+  it("a path debate's root with sources carries the same sentence", () => {
+    expect(judgePathRootSourcesV2PromptContract("resolved").instruction).toContain(WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE);
     expect(JUDGE_PATH_ROOT_SOURCES_MATERIAL_FIELDS).toContain("sources");
     expect(JUDGE_INSTRUCTIONS_WITH_SOURCES).not.toContain(WEB_QUOTE_IN_DEBATE_LANGUAGE_SENTENCE);
   });

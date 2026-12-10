@@ -1,0 +1,6 @@
+{
+  "about": "The decided adaptive-stopping tolerances a confirmation run is judged against: each changed from its first value to its decided value, set just under the margin by which the measured run's winning answer beat the runner-up.",
+  "globalStopDelta": { "from": 0.02, "to": 0.01 },
+  "branchFreezeEpsilon": { "from": 0.01, "to": 0.005 },
+  "winningMargin": 0.011339
+}

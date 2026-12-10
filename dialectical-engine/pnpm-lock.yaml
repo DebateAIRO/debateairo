@@ -962,21 +962,6 @@ importers:
         specifier: workspace:*
         version: link:../register
 
-  tools/acceptance-bundle:
-    dependencies:
-      '@debateai/contract':
-        specifier: workspace:*
-        version: link:../../packages/contract
-      '@debateai/db':
-        specifier: workspace:*
-        version: link:../../packages/db
-      '@debateai/kernel':
-        specifier: workspace:*
-        version: link:../../packages/kernel
-      '@debateai/register':
-        specifier: workspace:*
-        version: link:../../packages/register
-
   tools/orphan-audit:
     dependencies:
       '@debateai/contract':

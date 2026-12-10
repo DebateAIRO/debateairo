@@ -1296,8 +1296,9 @@ export function estimateUnfinishedRunHolds(run: PreviewUnfinishedRun, settings: 
  * Web search: the preview's web roles. Reader 1 and the pick are Claude Haiku (Anthropic gate), each
  * call counted once more on the DeepInfra gate for reader 1's backup (GLM or DeepSeek, at the dearer);
  * readers 2 and 3 are two other companies (the runner's WEB_TOP_READER_MODEL_ORDER: DeepSeek and GPT-6 Luna, GLM as the
- * other choice and the backup of a failed reader), priced at the dearest of them; the planner is an open owner choice (Q11: Haiku, DeepSeek or Qwen), priced at the dearest of them on EACH of
- * their gates (one of the two is over-counted, never under).
+ * other choice and the backup of a failed reader), priced at the dearest of them; the planner (Haiku or DeepSeek) is priced at the dearest
+ * of them on EACH of their gates (one of the two is over-counted, never under). GLM, the planner's other backup, costs less than
+ * DeepSeek on both counts, so it is covered.
  */
 export const PREVIEW_WEB_ROLE_MODELS = Object.freeze({
   readerOne: "claude-haiku-5-5",
@@ -1308,7 +1309,7 @@ export const PREVIEW_WEB_ROLE_MODELS = Object.freeze({
    */
   readerOneBackups: Object.freeze(["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"]),
   topReaders: Object.freeze(["deepseek-ai/DeepSeek-V4.1-Flash-1017", "openai/gpt-6-luna", "zai-org/GLM-5.3-Flash"]),
-  planner: Object.freeze(["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "Qwen/Qwen3.8-Flash"])
+  planner: Object.freeze(["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017"])
 });
 
 /**

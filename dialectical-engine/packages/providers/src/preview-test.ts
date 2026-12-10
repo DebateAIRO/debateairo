@@ -528,15 +528,14 @@ export function previewCallTierOf(request: Readonly<{ callSiteKey: string; lane:
 /**
  * Story v4 (engine redesign R1d, absorbing LG-D; spec 2026-10-15 §7.4): the story contracts whose native requests keep
  * the one safe repair try: v3, and v4 for an engine-2 debate. An id missing here silently turns that try off.
- * V4 start step (Task 52): story v5, a path run's storyteller and its check (packages/story path-final.ts).
+ * A path run's storyteller and its check ask version 6 (packages/story path-final.ts); version 5, which earlier releases
+ * asked, is no longer asked and is off the list.
  */
 export const PREVIEW_STORY_REPAIR_CONTRACT_IDS = Object.freeze(
   ["story.storyteller.v3", "story.checker.v3", "story.storyteller.v4", "story.checker.v4",
-    // V4 start step (Task 52).
-    "story.paths.v5", "story.paths-check.v5",
-    // The first debate's story in plain words (path-final.ts version 6), the one a path run now asks.
+    // The first debate's story in plain words (path-final.ts version 6), the one a path run asks.
     "story.paths.v6", "story.paths-check.v6"] as const);
-/** Each story site's contract families: a contract keeps the try only on its own site (V4 start step, Task 52: story v5's two). */
+/** Each story site's contract families: a contract keeps the try only on its own site (a path story's two included). */
 const PREVIEW_STORY_SITE_CONTRACT_PREFIXES = Object.freeze({
   STORYTELLER: Object.freeze(["story.storyteller.", "story.paths.v"]),
   CHECKER: Object.freeze(["story.checker.", "story.paths-check.v"])

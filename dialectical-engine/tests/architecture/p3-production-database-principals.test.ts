@@ -2501,7 +2501,7 @@ describe("P3-01 production database-principal manifest", () => {
       "apps/runner/src",
       "apps/scheduler/src",
       // The owner's billing tools that open the API's own pool (N22's NETOPIA recording). Only this folder: the other
-      // tools/ folders (acceptance-bundle, orphan-audit) hold node_modules.
+      // tools/ folders (orphan-audit among them) hold node_modules.
       "tools/billing"
     ];
     const appSourcePaths = (await Promise.all(appSourceRoots.map(async (root) =>

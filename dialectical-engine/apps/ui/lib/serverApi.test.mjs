@@ -109,3 +109,31 @@ test("DL3-F1: every SSR page that reads the API passes the visitor's address", (
     assert.match(source, /readTrustedClientIp\(await headers\(\)\)/, `${page} reads the stamped address through the guarded reader`);
   }
 });
+
+// ------------------------------------------------------------ a debate page's server read: what it tells the page
+
+const { ContractHttpError } = await import("@debateai/contract");
+const notFound = (code) => async () => { throw new ContractHttpError("NOT_FOUND", 404, code); };
+
+test("getDebateServer turns a transport failure into a pending result the page retries, never a throw", async () => {
+  const { getDebateServer } = await load();
+  const client = { readAnswer: async () => { throw new Error("upstream timed out after 20ms"); } };
+  const result = await getDebateServer("debate-1", GOOD, client);
+  assert.deepEqual(result, { ok: false, kind: "pending", message: "upstream timed out after 20ms" });
+});
+
+test("getDebateServer treats a server failure as pending, with its status, not as fatal", async () => {
+  const { getDebateServer } = await load();
+  const client = { readAnswer: async () => { throw new ContractHttpError("SERVER_FAILURE", 503, "SERVICE_UNAVAILABLE"); } };
+  const result = await getDebateServer("debate-1", GOOD, client);
+  assert.deepEqual(result, { ok: false, kind: "pending", message: "SERVER_FAILURE", status: 503 });
+});
+
+test("getDebateServer says not_found only when the answer, the run's answer and the run are all absent", async () => {
+  const { getDebateServer } = await load();
+  const client = { readAnswer: notFound("ANSWER_NOT_FOUND"), readRunAnswer: notFound("ANSWER_NOT_SERVED"), readRun: notFound("RUN_NOT_FOUND") };
+  assert.deepEqual(await getDebateServer("missing-debate", GOOD, client), { ok: false, kind: "not_found" });
+  const running = { run_ref: "run:test", state: "RUNNING", terminal_reason: null };
+  const loading = await getDebateServer("run:test", GOOD, { ...client, readRun: async () => running });
+  assert.deepEqual(loading, { ok: false, kind: "loading", run: running });
+});

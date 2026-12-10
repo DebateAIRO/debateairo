@@ -5,7 +5,7 @@ import { framedJudgePromptForTest, type JudgeLeg } from "@debateai/judgement";
 // V4 start step (Task 76d, read-f1): the clarifying call's version 2 draft and its `earlier` field.
 import { ASK_CLARIFY_V2_DRAFT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, framedAskClarify } from "@debateai/judgement";
 import {
-  REPORT_ANSWER_V4_PROMPT_CONTRACT, STORY_PATHS_PROMPT_CONTRACT, storyContractForReader, storyContractInArgumentLanguage, storyPathsMaterial,
+  REPORT_ANSWER_V4_PROMPT_CONTRACT, STORY_PATHS_V6_PROMPT_CONTRACT, storyContractForReader, storyContractInArgumentLanguage, storyPathsMaterial,
   type StoryPathsMaterialInput
 } from "@debateai/story";
 import { pathOutcomeMaterial, type PathOutcomesPath } from "../../apps/runner/src/path-outcomes.js";
@@ -341,7 +341,7 @@ const storyPathsInputWith = (line: string): StoryPathsMaterialInput => ({
   questionLine: QUESTION, length: null, readingLevel: "plain", language: null
 });
 const storyPathsPacket = (line: string): PromptPacket => buildFramedPrompt({
-  contract: storyContractInArgumentLanguage(storyContractForReader(STORY_PATHS_PROMPT_CONTRACT, "plain", "STORYTELLER"), "English", null),
+  contract: storyContractInArgumentLanguage(storyContractForReader(STORY_PATHS_V6_PROMPT_CONTRACT, "plain", "STORYTELLER"), "English", null),
   material: storyPathsMaterial(storyPathsInputWith(line)).fields
 }).packet;
 /**
