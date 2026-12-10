@@ -1093,8 +1093,6 @@ apps/ui/lib/modelStrength.test.mjs
 apps/ui/lib/modelStrength.ts
 apps/ui/lib/models.ts
 apps/ui/lib/navigationPending.ts
-apps/ui/lib/observability/index.ts
-apps/ui/lib/observability/logger.ts
 apps/ui/lib/observability/suspiciousScoring.ts
 apps/ui/lib/passkeyFirstSignIn.ts
 apps/ui/lib/passkeyNames.ts
