@@ -167,7 +167,17 @@ describe("web sources, investigations and the reserve in the data export", () =>
   });
 
   it("puts the investigations (members, report versions) and the reserve events in account.json under archive names", async () => {
-    const snapshot = await harness().collect();
+    // The person's own two runs (listed as deleted, so no owner read is needed), and another person's dig on their public
+    // debate as a third member: the export never names it, nor its places, mode or time.
+    const raw = rawRows();
+    const ownRun = (run_id: string) => ({ run_id, as_of: "2026-10-30T07:00:00+00:00", composition_budget_tier: "STANDARD", depth_params: {}, plan_tier: "BASIC", role_rotation: null });
+    raw.runs = [ownRun(RUN), ownRun(DIG)];
+    raw.erasure_tombstones = [{ run_id: RUN, completed_at: "2026-10-31T00:00:00+00:00" }, { run_id: DIG, completed_at: "2026-10-31T00:00:00+00:00" }];
+    (raw.investigations as Array<{ members: unknown[] }>)[0]!.members.push(
+      { run_id: "33333333-3333-4333-8333-333333333333", parent_run_id: RUN, places: ["stranger-place"], mode: "thorough", joined_at: "2026-10-30T08:00:00+00:00" });
+    const h = harness(raw);
+    (h.ownerView as Record<string, unknown>).resolveRunRef = async (run: string) => run;
+    const snapshot = await h.collect();
     const archive = readZip(buildArchive(snapshot, loadArchiveCatalog("en")).zip);
     const text = archive.find(entry => entry.name === "account.json")!.bytes.toString("utf8");
     const account = JSON.parse(text);
@@ -186,6 +196,8 @@ describe("web sources, investigations and the reserve in the data export", () =>
         blocked_until: null, recorded_at: "2026-10-30T09:30:00.000Z" },
       { event_no: 3, kind: "BLOCKED", amount_micros: null, investigation_id: null, report_version: null, blocked_window: "month",
         blocked_until: "2026-11-01T00:00:00.000Z", recorded_at: "2026-10-30T09:30:01.000Z" }]);
+    expect(text).not.toContain("33333333-3333-4333-8333-333333333333");
+    expect(text).not.toContain("stranger-place");
     expect(text).not.toContain("secret-owner");
     expect(text).not.toContain('"run_id"');
   });

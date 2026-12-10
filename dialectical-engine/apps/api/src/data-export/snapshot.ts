@@ -450,16 +450,40 @@ async function collectQuestionsNotStarted(raw: RawExportRows, claim: ExportClaim
 }
 
 /** 0133: the account's investigations, a debate named by its reference as in debates.json (never a run_id key). */
-function collectInvestigations(raw: RawExportRows): Row[] {
+/**
+ * Whose runs the account's older dig sections may name. An export never carries another person's internal run ids or their
+ * activity: an investigation member that is not one of the person's runs is left out whole, and a dig dug from a run that is not
+ * theirs says so in a field of its own, with the public debate's reference when a contribution of theirs names one.
+ */
+type OwnRuns = Readonly<{ own: (runId: string) => boolean; publicDebateOf: (digRunId: string) => string | null }>;
+
+function ownRunsOf(raw: RawExportRows): OwnRuns {
+  const ids = new Set(rows(raw.runs).map((run) => string(run.run_id)));
+  // 0137's reader: an empty list stands for a fixture from before it, as in ./digs.ts.
+  const answer = Array.isArray(raw.public_debates) && raw.public_debates.length === 0 ? null : row(raw.public_debates);
+  const named = new Map((answer === null ? [] : rows(answer.public_contributions))
+    .map((contribution) => [string(contribution.dig_run_id), string(contribution.publication_ref)]));
+  return { own: (runId) => ids.has(runId), publicDebateOf: (digRunId) => named.get(digRunId) ?? null };
+}
+
+/** Where a dig of the person's was dug from, without naming a run that is not theirs. */
+function dugFrom(owned: OwnRuns, digRunId: string, parentRunId: string): Row {
+  return owned.own(parentRunId) ? { dug_from_reference: parentRunId }
+    : { dug_from_reference: null, dug_from_a_debate_not_yours: true, public_debate_reference: owned.publicDebateOf(digRunId) };
+}
+
+function collectInvestigations(raw: RawExportRows, owned: OwnRuns): Row[] {
   const keep = KEEP_COLUMNS.investigations;
   return rows(raw.investigations).map((source) => {
     const { root_run_id, members, closings, ...investigation } = project(source, keep.investigation);
     const { investigation_id, state, opened_at, last_activity_at, closed_at, report_version } = investigation;
     return {
       investigation_id, root_debate_reference: string(root_run_id), state, opened_at, last_activity_at, closed_at, report_version,
-      members: rows(members).map((member) => {
-        const { run_id, parent_run_id, places, mode, joined_at } = project(member, keep.members);
-        return { debate_reference: string(run_id), dug_from_reference: parent_run_id === null ? null : string(parent_run_id), places, mode, joined_at };
+      // Another person's dig on the person's public debate is a member too; it is theirs, so it is left out whole.
+      members: rows(members).map((member) => project(member, keep.members)).filter((member) => owned.own(string(member.run_id))).map((member) => {
+        const { run_id, parent_run_id, places, mode, joined_at } = member;
+        const from = parent_run_id === null ? { dug_from_reference: null } : dugFrom(owned, string(run_id), string(parent_run_id));
+        return { debate_reference: string(run_id), ...from, places, mode, joined_at };
       }),
       report_versions: rows(closings).map((closing) => {
         const { report_ref, ...rest } = project(closing, keep.closings);
@@ -575,6 +599,7 @@ export async function collectSnapshot(input: {
   }
   try {
     const { claim, decrypt } = input;
+    const owned = ownRunsOf(raw);
     let account = project(row(raw.user), KEEP_COLUMNS.user);
     const email = await openedUser(decrypt, claim.userId, "user.email_ciphertext", row(raw.user).email_ciphertext);
     account = plain(account, "email_ciphertext", "email", email);
@@ -637,11 +662,11 @@ export async function collectSnapshot(input: {
         reading_level: raw.page_reading_level == null ? null : project(row(raw.page_reading_level), KEEP_COLUMNS.page_reading_level),
         debate_visits: simple("debate_visits").map(({ run_id, seen_at, items }) => ({ debate_reference: string(run_id), seen_at, items: rows(items) })),
         dig_links: simple("dig_links").map(({ parent_run_id, child_run_id, places, mode, created_at }) => ({
-          debate_reference: string(child_run_id), dug_from_reference: string(parent_run_id), places, mode, created_at
+          debate_reference: string(child_run_id), ...dugFrom(owned, string(child_run_id), string(parent_run_id)), places, mode, created_at
         })),
         // The Perplexity plan's investigations (0133): each with its members (the root, then each dig and the debate it
         // was dug from) and its report versions; and the person's reserve, as its event list.
-        investigations: collectInvestigations(raw),
+        investigations: collectInvestigations(raw, owned),
         reserve_events: simple("reserve_events"),
         question_readings: simple("ask_clarify_calls"),
         before_start_readings: simple("pre_start_calls"),
