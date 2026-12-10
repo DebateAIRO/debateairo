@@ -241,7 +241,6 @@ test("the guard sees the English-defaulted components the debate page renders", 
   for (const name of [
     "SynthesisPanel",
     "VerdictBanner",
-    "RecommendedInvestigations",
     "NodeDetailDrawer",
     "ChallengePopover",
     "InvestigationDrawer",

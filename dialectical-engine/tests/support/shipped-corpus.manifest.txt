@@ -689,7 +689,6 @@ apps/ui/components/PublicationReviewsPanel.tsx
 apps/ui/components/QuestionLanguageChoice.tsx
 apps/ui/components/QuestionLanguageOffer.tsx
 apps/ui/components/QuestionRefusal.tsx
-apps/ui/components/RecommendedInvestigations.tsx
 apps/ui/components/RecoveryPermitsPanel.tsx
 apps/ui/components/ReferenceNodeMeta.tsx
 apps/ui/components/RegionField.tsx
