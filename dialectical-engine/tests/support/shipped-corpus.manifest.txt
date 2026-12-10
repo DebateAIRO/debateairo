@@ -1580,6 +1580,7 @@ packages/db/src/migration-forward0243.ts
 packages/db/src/migration-forward0245.ts
 packages/db/src/migration-forward0246.ts
 packages/db/src/migration-forward0247.ts
+packages/db/src/migration-forward0248.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts

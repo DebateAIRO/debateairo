@@ -251,6 +251,11 @@ const flakyKeys = (): RunContentKeyStore => ({
 });
 
 const privateRepository = () => new PostgresPrivateRunErasureRepository(erasurePool, hasher);
+/** 0247's own prepare, called on the erasure login as the release before 0248 called it: no rule for a dig deleted alone. */
+async function deletedAloneBefore0248(runId: string, grant: string): Promise<string> {
+  return (await erasurePool.query<{ outcome: string }>("SELECT outcome FROM erasure_digs.prepare_private_run_erasure_with_digs($1,$2,$3,$4,$5)",
+    [runId, owner.userId, owner.ownerRef, owner.sessionId, hashToken("step-up-grant", grant)])).rows[0]!.outcome;
+}
 const coordinator = () => new PrivateRunErasureCoordinator(privateRepository(), flakyKeys());
 
 async function deleteDebate(who: Person, pathId: string, grant: string) {
@@ -681,10 +686,15 @@ describe("0247: deleting a private debate also deletes every dig made from it", 
     expect(await remains(root)).toEqual(ERASED);
   });
 
-  it("deleting a dig alone stays as it was: the dig and its copy go, the dig dug from it and the debate stay", async () => {
+  it("a dig deleted alone (by 0247's prepare, as the release before 0248 could) takes its copy only; the dig dug from it and the debate stay", async () => {
     const f = await family("dig-alone");
     const grant = await deletionGrant(owner, f.digCopy);
-    expect(await deleteDebate(owner, f.dig, grant)).toEqual({ status: 200, body: JSON.stringify({ status: "CLEANED" }) });
+    // Since 0248 the person's Delete refuses a dig of the person's own debate, with the confirmation unused.
+    expect(await deleteDebate(owner, f.dig, grant)).toEqual({ status: 409, body: JSON.stringify({ error: "DIG_NOT_DELETABLE" }) });
+    expect(await grantConsumed(grant)).toBe(false);
+    // 0247's own prepare, which has no rule for a dig, marks it and its copy; the background pass finishes them.
+    expect(await deletedAloneBefore0248(f.dig, grant)).toBe("PREPARED");
+    await coordinator().reconcile(SOURCE);
     expect(await remains(f.dig)).toEqual(ERASED);
     expect(await remains(f.digCopy)).toEqual(ERASED);
     expect(await remains(f.digOfDig)).toEqual(untouched("dig-alone: dig of the dig"));
@@ -701,7 +711,10 @@ describe("0247: deleting a private debate also deletes every dig made from it", 
   it("a dig erased before keeps its tombstone and is not marked again; the rest of the debate goes", async () => {
     const f = await family("dig-first");
     const digGrant = await deletionGrant(owner, f.second);
-    expect((await deleteDebate(owner, f.second, digGrant)).status).toBe(200);
+    // Erased alone before, by 0247's own prepare (the person's Delete refuses it since 0248), finished by the background pass.
+    expect(await deletedAloneBefore0248(f.second, digGrant)).toBe("PREPARED");
+    await coordinator().reconcile(SOURCE);
+    expect(await remains(f.second)).toEqual(ERASED);
     const before = await audits("debate.private.erased");
     const grant = await deletionGrant(owner, f.oldest);
     expect(await deleteDebate(owner, f.oldest, grant)).toEqual({ status: 200, body: JSON.stringify({ status: "CLEANED" }) });

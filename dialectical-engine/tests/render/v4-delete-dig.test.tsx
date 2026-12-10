@@ -171,6 +171,9 @@ describe("the dig's dialog", () => {
   it.each([
     ["the server says it was saved the older way", http(409, "LEGACY_CONTENT_RETAINED"), C["v4.deleteDig.legacy"], "This dig was not deleted"],
     ["the server says it must be private (never for a dig)", http(409, "DEBATE_MUST_BE_PRIVATE"), C["v4.deleteDig.notOffered"], "This dig was not deleted"],
+    // Migration 0248: the server's rule refuses the dig, or could not be checked just now; nothing was deleted either way.
+    ["the server's rule refuses it", http(409, "DIG_NOT_DELETABLE"), C["v4.deleteDig.notOffered"], "This dig was not deleted"],
+    ["the server could not check its rule just now", http(409, "DELETE_NOT_CHECKED"), C["v4.deleteDig.readFailed"], "This dig was not deleted"],
     ["the answer is lost", lost(), C["v4.deleteDig.unconfirmed"], C["v4.deletePrivate.unconfirmedTitle"]]
   ])("%s: said in a dig's words", async (_name, failure, line, title) => {
     const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(failure) });

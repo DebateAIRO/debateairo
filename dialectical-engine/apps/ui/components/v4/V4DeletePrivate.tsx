@@ -37,10 +37,11 @@ import publicEnglish from "@/messages/en/public.json";
  * What the route's answers mean (core.prepare_private_run_erasure, migration 0123): 200 CLEANED is deleted, also for a debate deleted
  * already (another tab). 202 PENDING is a deletion that was marked and is being finished in the background, or one that could not start
  * just then; the same confirmation may be sent again, so the page asks again a few times. Once any send said PENDING, every later
- * failure ends as "being deleted", never as "nothing was deleted", but for DEBATE_MUST_BE_PRIVATE: that refusal comes only from prepare,
- * which runs only when no deletion is marked under the confirmation (resume runs first and finishes a marked one), so the debate is
- * public and stays. "Nothing was deleted" is said only for a refusal the server states before anything is marked: must be private, saved
- * the older way, deleting switched off, or a session or permission refusal (401/403, said by the route's policy before its handler runs).
+ * failure ends as "being deleted", never as "nothing was deleted", but for DEBATE_MUST_BE_PRIVATE and DIG_NOT_DELETABLE: those refusals
+ * come only from prepare, which runs only when no deletion is marked under the confirmation (resume runs first and finishes a marked one),
+ * so the debate stays. "Nothing was deleted" is said only for a refusal the server states before anything is marked: must be private, a
+ * dig that cannot be deleted alone (migration 0248, said as "cannot be deleted here"), saved the older way, deleting switched off, or a
+ * session or permission refusal (401/403, said by the route's policy before its handler runs).
  * A 404 is not one of them: the API answers 404 NOT_FOUND also for a deletion that was marked but could not be verified
  * (INVALID_EVIDENCE, apps/api/src/account-erasure.ts), so it says, like an answer that is lost or a failure with no refusal of the
  * server's (no connection, a 5xx, a proxy error), only that the delete could not be confirmed.
@@ -89,12 +90,19 @@ function refusalOfSend(failure: unknown): Refusal {
   const code = failure.serverCode;
   if (code === "DEBATE_MUST_BE_PRIVATE") return "MUST_BE_PRIVATE";
   if (code === "LEGACY_CONTENT_RETAINED") return "LEGACY";
+  // A dig is part of its debate: the server refuses deleting one alone but in the few cases it allows (migration 0248).
+  if (code === "DIG_NOT_DELETABLE") return "NOT_OFFERED";
+  // The same rule could not be checked just now: nothing was deleted, try again.
+  if (code === "DELETE_NOT_CHECKED") return "READ_FAILED";
   if (code === "ACCOUNT_ERASURE_UNAVAILABLE") return "UNAVAILABLE";
   // A session or permission refusal is said by the route's policy before its handler runs: nothing was marked. A 404 may follow a marked
   // deletion that could not be verified, so it is not one (see the head of this file).
   if ((failure.status === 401 || failure.status === 403) && typeof code === "string" && code !== "") return "NOT_ACCEPTED";
   return "UNCONFIRMED";
 }
+
+/** Refusals only prepare gives, which runs only when nothing is marked under the confirmation (resume runs first). */
+const NOTHING_MARKED: ReadonlySet<string> = new Set(["DEBATE_MUST_BE_PRIVATE", "DIG_NOT_DELETABLE", "DELETE_NOT_CHECKED"]);
 
 const REFUSAL_KEY: Readonly<Record<Exclude<Refusal, "MUST_BE_PRIVATE">, string>> = {
   LEGACY: "v4.deletePrivate.legacy",
@@ -239,8 +247,8 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
       } catch (failure) {
         if (!live.current) return;
         // Once a send said PENDING the deletion may be marked already, and the background finishes it: never "nothing was deleted",
-        // but for the must-be-private refusal, which the server gives only when nothing is marked (the head of this file).
-        if (pendingSeen && !(failure instanceof ContractHttpError && failure.serverCode === "DEBATE_MUST_BE_PRIVATE")) break;
+        // but for the must-be-private and dig refusals, which the server gives only when nothing is marked (the head of this file).
+        if (pendingSeen && !(failure instanceof ContractHttpError && NOTHING_MARKED.has(failure.serverCode ?? ""))) break;
         refuse(refusalOfSend(failure));
         return;
       }

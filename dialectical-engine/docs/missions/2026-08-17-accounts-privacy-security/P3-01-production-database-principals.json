@@ -526,6 +526,7 @@
         "audit_crypto_internal",
         "billing",
         "core",
+        "erasure_dig_rule",
         "erasure_digs",
         "erasure_reconcile",
         "evidence",
@@ -4201,6 +4202,14 @@
         "EXECUTE ON FUNCTION erasure_digs.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
         "EXECUTE ON FUNCTION erasure_digs.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer)",
         "EXECUTE ON FUNCTION erasure_digs.prepare_synthesis_check_erasures_with_digs(integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_erasure_runtime",
+      "source": "migrations/0248_dig_deleted_alone_rule.sql",
+      "grants": [
+        "USAGE ON SCHEMA erasure_dig_rule",
+        "EXECUTE ON FUNCTION erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)"
       ]
     }
   ],

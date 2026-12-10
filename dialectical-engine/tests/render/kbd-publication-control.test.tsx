@@ -109,7 +109,7 @@ describe("publishing", () => {
     expect([...document.querySelectorAll("section button")]).toEqual([]);
   });
 
-  it("a dig says it is private and offers Delete, but no Publish… and no review of a flagged synthesis (security review F2: a dig is never published)", async () => {
+  it("a dig says it is private and offers no Publish…, no review of a flagged synthesis (security review F2: a dig is never published) and no Delete (a dig goes with its debate)", async () => {
     const api = client({
       readRunVisibility: vi.fn(async () => ({ state: "PRIVATE" as const, public_ref: null, dig: true })),
       readPublicationReview: vi.fn(async () => ({ flagged: true, state: "NONE", categories: ["HATE_SPEECH"], asks_used: 0, may_ask: true, refusal: null }))
@@ -117,13 +117,35 @@ describe("publishing", () => {
     await mount(api);
     for (const part of statusParts(pub["public.publication.privateStatus"])) expect(document.body.textContent).toContain(part);
     expect(document.body.textContent).not.toContain(pub["public.publicationReview.askButton"]);
-    expect([...document.querySelectorAll("section button")].map((node) => node.textContent?.trim()))
-      .toEqual([pub["public.publication.deletePrivateEllipsis"]]);
+    expect([...document.querySelectorAll("section button")]).toEqual([]);
+    expect(document.body.textContent).not.toContain(pub["public.publication.deleteHeading"]);
     expect(api.publishRun).not.toHaveBeenCalled();
+    expect(api.deletePrivateDebate).not.toHaveBeenCalled();
   });
 });
 
 describe("deleting a private debate", () => {
+  it.each([
+    ["DIG_NOT_DELETABLE", "notDeletable"],
+    ["DELETE_NOT_CHECKED", "notChecked"]
+  ] as const)("a delete the server refuses with %s ends with the page's plain sentence: nothing was deleted (migration 0248)", async (code, ending) => {
+    const { ContractHttpError } = await import("@debateai/contract");
+    const endings = { notDeletable: "This debate cannot be deleted here. Nothing was deleted.", notChecked: "We could not check the debate just now, so nothing was deleted. Try again in a moment." };
+    const api = client({ deletePrivateDebate: vi.fn(async () => { throw new ContractHttpError("HTTP_ERROR" as never, 409, "x", code); }) });
+    const host = document.createElement("div"); document.body.append(host); root = createRoot(host);
+    await act(async () => { root!.render(<PublicationControl runId={runId} client={api as never} catalog={pub} deleteEndings={endings}/>); }); await settle();
+    await press(button(pub["public.publication.deletePrivateEllipsis"]));
+    await press(checkbox(pub["public.publication.deleteAcknowledgement"]));
+    await press(button(pub["public.publication.permanentlyDelete"]));
+    await press(passwordWay());
+    await type('input[autocomplete="current-password"]', "test-password");
+    await type('input[autocomplete="one-time-code"]', "123456");
+    await press([...document.querySelectorAll<HTMLButtonElement>(".authSecurityConfirmation button")].find((node) => /confirm/iu.test(node.textContent ?? ""))!);
+    expect(api.deletePrivateDebate).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain(endings[ending]);
+    expect(document.body.textContent).not.toContain(pub["public.publication.deletionUnauthorized"]);
+  });
+
   it("Delete private debate… lands on its acknowledgement, and Cancel lands on the button again", async () => {
     await mount(client());
     await press(button(pub["public.publication.deletePrivateEllipsis"]));

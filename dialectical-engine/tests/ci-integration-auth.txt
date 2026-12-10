@@ -257,6 +257,12 @@ tests/integration/call-prompt-run-recorded-0246.test.ts
 # dig deleted alone takes no other run; the check's deletion of a private debate takes its digs; who may call what; and the step
 # applied twice.
 tests/integration/delete-takes-the-digs-0247.test.ts
+# A dig is deleted alone only when the rule allows it (0248): an allowed dig on a public page, a dig still being checked and a dig of
+# the person's own debate are refused with nothing changed or spent; a refused dig with nothing dug from it and a certain orphan are
+# deleted; a dig made from it (joined, carried on, being made, or a contribution under it) refuses; a page's link makes no plain
+# debate a dig, takes no dig away, hides no child and makes no allowed dig look refused; a plain debate still takes its digs; a
+# deletion marked before the rule still finishes; who may call it; the release before counts nothing new; the step applied twice.
+tests/integration/dig-deleted-alone-rule-0248.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts
