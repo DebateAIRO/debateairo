@@ -25,9 +25,7 @@
 .de .sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .de .wrap{width:min(1200px, calc(100% - var(--gut) * 2));margin-inline:auto}
 
-/* Kokonut Switch reveal: the new theme grows as a circle from the toggle. */
-/* (html[data-theme-reveal]::view-transition-old(root),
-html[data-theme-reveal]::view-transition-new(root): see the app-side rules below) */
+/* The theme switch's move (a slow veil, owner 10 Dec 2026) is the app's own: app/design/app.css, "the theme switch". */
 
 /* ---------- hero shell ---------- */
 .de .hero{position:relative;min-height:100svh;display:flex;flex-direction:column;overflow:hidden}
