@@ -3476,14 +3476,15 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     const turn = "identity.path_update_turn";
     const amendments = [
-      { step: "0137_public_debates.sql", field: "function_definition", functions: ["identity.guard_public_debate_record()"] },
+      { step: "0137_public_debates.sql", field: "function_definition", functions: ["identity.guard_public_debate_record()"], relations: ["identity.public_contribution"] },
       { step: "0138_tree_updates.sql", field: "function_definition", functions: ["identity.path_line_entries(uuid,text)"], relations: [turn],
         constraints: ["path_update_turn_attempt_check"] },
       { step: "0147_public_tree.sql", field: "function_definition", functions: ["identity.read_public_page_owed(integer)"] },
       { step: "0196_dig_step_attempts.sql", field: "function_definition",
-        functions: ["identity.guard_public_debate_record()", "identity.path_line_entries(uuid,text)", "identity.open_dig_attempt(uuid,text,text,text,uuid,uuid,text,text)"],
+        functions: ["identity.guard_public_debate_record()", "identity.path_line_entries(uuid,text)"],
         relations: [turn], constraints: ["path_update_turn_attempt_check"] },
-      { step: "0197_private_dig_rewrite_attempts.sql", field: "function_definition", functions: ["identity.path_line_entries(uuid,text)"] }
+      { step: "0197_private_dig_rewrite_attempts.sql", field: "function_definition", functions: ["identity.path_line_entries(uuid,text)"] },
+      { step: "0206_refusal_reasons_and_report_reservation.sql", field: "function_definition", functions: ["identity.read_own_dig_refusals(uuid,uuid)"] }
     ];
     expect(JSON.parse((await bytesOf("lineage/one-check-with-a-proposed-version-forward0249.json")).toString("utf8"))).toEqual({
       version: "one-check-with-a-proposed-version-forward0249-v1",
@@ -3507,7 +3508,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     // Its own schema, which the release before does not count when it starts; the four earlier functions it restates, by name.
     expect([...step.sql.matchAll(/^CREATE SCHEMA [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual(["CREATE SCHEMA IF NOT EXISTS dig_check;"]);
     const restated = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION (identity\.[a-z_0-9]+)\(/gmu)].map((match) => match[1]);
-    expect(restated).toEqual(["identity.guard_public_debate_record", "identity.path_line_entries", "identity.read_public_page_owed", "identity.open_dig_attempt"]);
+    expect(restated).toEqual(["identity.guard_public_debate_record", "identity.path_line_entries", "identity.read_public_page_owed", "identity.read_own_dig_refusals"]);
     expect(step.sql).not.toContain("current_setting");
     const loader = await readFile(new URL("migration-forward0249.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0247_delete_takes_the_digs.sql";');

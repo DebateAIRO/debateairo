@@ -2219,7 +2219,7 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0249_one_check_with_a_proposed_version.sql",
-  "grants": ["USAGE ON SCHEMA dig_check", "EXECUTE ON FUNCTION dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,bigint)", "EXECUTE ON FUNCTION dig_check.read_rounds(uuid)", "EXECUTE ON FUNCTION dig_check.take_round_turn(uuid,uuid,smallint)", "EXECUTE ON FUNCTION dig_check.read_waiting(integer)", "EXECUTE ON FUNCTION dig_check.open_waiting(uuid,smallint)", "EXECUTE ON FUNCTION dig_check.read_nothing_new(uuid[])", "EXECUTE ON FUNCTION dig_check.record_page_unchecked(uuid,uuid,text)"]
+  "grants": ["USAGE ON SCHEMA dig_check", "EXECUTE ON FUNCTION dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,boolean,bigint)", "EXECUTE ON FUNCTION dig_check.read_rounds(uuid)", "EXECUTE ON FUNCTION dig_check.take_round_turn(uuid,uuid,smallint,smallint)", "EXECUTE ON FUNCTION dig_check.read_nothing_new(uuid[])", "EXECUTE ON FUNCTION dig_check.record_page_unchecked(uuid,uuid,text)"]
 },
 {
   "roleName": "debateai_billing_runtime",

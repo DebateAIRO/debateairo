@@ -2207,7 +2207,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0206: why the owner's own contributions, and what they changed above themselves, and the owner's own reports were kept off a public page.
     "identity.read_own_dig_refusals(uuid,uuid)", "identity.read_own_public_report_refusals(uuid,uuid)",
     // 0249: the owner's own dig's rounds of the one check, their version for a re-check, and a version of theirs that waited for room;
-    // each asks identity.request_owner_matches first.
+    // each answers only inside the owner's own signed-in request (0130's context).
     "dig_check.read_own_rounds(uuid,uuid)", "dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)", "dig_check.open_own_waiting(uuid,uuid)",
     // 0204: what the person's own lists need for a page of their debates; it asks identity.request_owner_matches and 0131's rule of each run.
     "identity.read_own_run_totals(uuid,uuid[])",
