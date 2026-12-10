@@ -79,9 +79,11 @@ jobs:
   # The files run side by side here: each one has its own PostgreSQL on its own port, so they share nothing but the
   # machine. One at a time the 77 files took 17 to 42 minutes on a runner; the suites whose timing bounds need a quiet
   # machine are the registration ones, which keep their own workflow and still run one at a time.
+  # The time limit is far above a part's usual time on purpose: the same files of one part have taken from 27 to more
+  # than 45 minutes on these machines, and a part stopped by the limit shows red though none of its tests failed.
   auth-integration-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
     defaults: { run: { working-directory: dialectical-engine } }
     steps:
