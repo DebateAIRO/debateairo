@@ -11,10 +11,11 @@ import { webPageTextRef, type WebSealed } from "@debateai/db";
 import { PreviewGateUnavailable, ProviderContentUnacceptedError, readPromptFrame, type PromptPacket, type ProviderGateway } from "@debateai/providers";
 import { webReceipt, webReceiptAnySchema, webSitesOf, webSitesOfReceipt } from "@debateai/register";
 import {
-  WEB_PACK_EXTRACTS_MAX, WEB_READER_ONE_BACKUP_MODELS, WEB_TOP_READER_OUTPUT_ROOM, isWebReaderOneCallSiteKey, runWebStep, webMakerSlug, webReaderOneCallsReserved,
+  WEB_PACK_EXTRACTS_MAX, WEB_READER_ONE_BACKUP_MODELS, WEB_READER_ONE_MODEL, WEB_TOP_READER_OUTPUT_ROOM, isWebReaderOneCallSiteKey, runWebStep, webMakerSlug, webReaderOneCallsReserved,
   webReaderOneLadder,
   webStepRowId, webTopRecordedPacket
 } from "../../apps/runner/src/web-step.js";
+import { WEB_PLANNER_MODEL_ORDER } from "../../apps/runner/src/web-planner.js";
 import {
   CANARY, ORDERS, QUERIES, RUN_ID, digestOf, membersOf, memoryStore, noWeb, openedNonText, openedValue, pageText,
   perplexity, planReply, searchMoney, stepInput, team
@@ -75,7 +76,7 @@ describe("W3-1 the web step: when nothing is called", () => {
   });
 
   it("every planner fails: the debate goes on without the web, each path FAILED with the planner's code", async () => {
-    const ais = team({ haiku: { garbled: true }, qwen: { garbled: true } });
+    const ais = team({ haiku: { garbled: true }, glm: { garbled: true } });
     const search = perplexity();
     const store = memoryStore();
     const result = await runWebStep(stepInput({ members: membersOf(ais.all), search: search.port, prepare: store.prepare }));
@@ -238,7 +239,8 @@ describe("W3-1 the web step: when a search or a reader fails, the debate goes on
   });
 
   it("reader 1 and its backup both garbled: the pages stay unread, the path keeps its searches and pages, the debate goes on", async () => {
-    const ais = team({ haiku: { garbled: true }, glm: { garbled: true } });
+    // Both still plan (Haiku plans first): only their readings are garbled.
+    const ais = team({ haiku: { readsGarbled: true }, glm: { readsGarbled: true } });
     const store = memoryStore();
     const result = await runWebStep(stepInput({ members: membersOf(ais.all), search: perplexity().port, prepare: store.prepare }));
     expect(result.paths.map((path) => [path.status, path.code])).toEqual([
@@ -272,14 +274,19 @@ describe("W3-1 the web step: when a search or a reader fails, the debate goes on
     expect(store.packs.size).toBe(2);
   });
 
-  it("no reader 1 and no backup on the server: the pages are kept unread and the step says so in a line", async () => {
+  it("every AI that may plan can also read as reader 1 or its backup, so a step that planned always has a reader 1", async () => {
+    // Qwen, which planned without reading, can no longer be seated: no planner is left that cannot read.
+    for (const model of WEB_PLANNER_MODEL_ORDER) {
+      expect([WEB_READER_ONE_MODEL, ...WEB_READER_ONE_BACKUP_MODELS], model).toContain(model);
+    }
+    // A server with only an AI that may neither plan nor read searches nothing and stores nothing.
     const ais = team();
     const store = memoryStore();
-    const input = stepInput({ members: membersOf(ais.all.filter((entry) => entry.name === "qwen")),
-      search: perplexity().port, prepare: store.prepare });
+    const search = perplexity();
+    const input = stepInput({ members: membersOf(ais.all.filter((entry) => entry.name === "qwen")), search: search.port, prepare: store.prepare });
     const result = await runWebStep(input);
-    expect(result.paths.map((path) => path.code)).toEqual(["WEB_READER_ONE_NO_SEAT", "WEB_READER_ONE_NO_SEAT"]);
-    expect(input.logged).toContain("WEB_READER_ONE_NO_SEAT");
+    expect(result.plan).not.toBe("PLANNED");
+    expect(search.queries).toEqual([]);
     expect(store.packs.size).toBe(0);
   });
 
