@@ -451,6 +451,8 @@ export async function writePublicDigLevel(settings: TreeUpdateSettings, input: R
  * 102 + 3 x (r - 2) + t (round 2 is 102), so a later round or try always has a higher attempt; a round whose turn ended FAILED is tried
  * again under 0196's next attempt with a turn of its own.
  */
+/** 0196's attempts beyond a step's first: two, so a round has at most three tries. */
+const ROUND_TRIES_AFTER_THE_FIRST = DIG_STEP_ATTEMPTS.most - 1;
 const roundAttemptOf = (round: number, tryNo: number): number => 102 + 3 * (round - 2) + tryNo;
 export const roundUpdateIdOf = (digRunId: string, round: number, tryNo = 0): string => pathUpdateIdOf(digRunId, 0, roundAttemptOf(round, tryNo));
 
@@ -535,7 +537,7 @@ export async function writePublicDigRound(settings: TreeUpdateSettings, input: R
  */
 async function roundTurnOf(settings: TreeUpdateSettings, digRunId: string, parentRunId: string, round: number, retries: number):
   Promise<Readonly<{ updateId: string; tryNo: number }>> {
-  const tries = [0, 1, 2].filter((tryNo) => tryNo <= retries).map((tryNo) => Object.freeze({ tryNo, updateId: roundUpdateIdOf(digRunId, round, tryNo) }));
+  const tries = Array.from({ length: Math.min(retries, ROUND_TRIES_AFTER_THE_FIRST) + 1 }, (_, tryNo) => Object.freeze({ tryNo, updateId: roundUpdateIdOf(digRunId, round, tryNo) }));
   if (tries.length === 1) return tries[0]!;
   const mine = ((await settings.ports.tree.readLine(parentRunId)) ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.entry_id !== null
     && tries.some((one) => one.updateId === entry.entry_id!.toLowerCase()));
