@@ -1438,6 +1438,7 @@ packages/db/src/account-profile.ts
 packages/db/src/ai-cost.ts
 packages/db/src/ai-problems.ts
 packages/db/src/auth-risk.ts
+packages/db/src/authority-check-limit.ts
 packages/db/src/billing-entitlement.ts
 packages/db/src/billing-jobs.ts
 packages/db/src/billing.ts

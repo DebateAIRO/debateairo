@@ -8,6 +8,7 @@ import { b64, digest, fixture, key, origin, rpId } from '../support/staffWebAuth
 import { createSystemTwin } from '../support/rls-logins.js';
 import { startTestDatabase, type TestDatabase } from '../support/testDatabase.js';
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { withLiveAuthorityCheckLimit } from '../support/authority-check-limit.js';
 const access = await import('../../apps/api/src/staff/access.js');
 let database: TestDatabase, runtime: Pool, repo: PostgresStaffRepository, web: StaffWebAuthnService;
 /** 0171: the owned ceremony, the grant and the capability check are the cross-account marker's: the staff repository runs on the system login (X14). */
@@ -178,9 +179,12 @@ it('bounds a genuinely blocked current check locally without refreshing ordinary
     try {
         await first.query('BEGIN');
         await first.query('SELECT identity.lock_security_subjects($1::uuid[])', [[a.userId]]);
-        const started = Date.now();
-        await expect(repo.readCurrentContext({ context: e.context, ordinaryTokenHash: a.ordinaryTokenHash })).rejects.toThrow();
-        expect(Date.now() - started).toBeLessThan(1000);
+        // Under the live limit, so the refusal proves the site's figure and not the tests' longer one.
+        await withLiveAuthorityCheckLimit(async () => {
+            const started = Date.now();
+            await expect(repo.readCurrentContext({ context: e.context, ordinaryTokenHash: a.ordinaryTokenHash })).rejects.toThrow();
+            expect(Date.now() - started).toBeLessThan(1000);
+        });
         await first.query('ROLLBACK');
         expect(await repo.readCurrentContext({ context: e.context, ordinaryTokenHash: a.ordinaryTokenHash })).not.toBeNull();
     }

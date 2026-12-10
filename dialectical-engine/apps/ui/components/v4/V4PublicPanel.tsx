@@ -21,6 +21,7 @@ import { V4PublicFlag } from "./V4PublicFlag";
 import { howSureSentence } from "./V4TrustBar";
 import { V4CallsFold, V4PublicDigCalls } from "./V4Calls";
 import { V4DigGaveBack } from "./V4DigGaveBack";
+import { V4PanelHeading } from "./V4AnswerTeasers";
 import { resultWordKey } from "@/lib/v4/digResult";
 
 /*
@@ -508,9 +509,13 @@ export function V4PublicPanel(props: PublicPanelProps) {
           )}
           {resolved.kind === "root" ? null : <Crumbs parts={parts} onSelect={props.onSelect} catalog={catalog} />}
           <p className="sm mut m4Eyebrow">{kind}</p>
-          <h2 className="q m4PanelH2" ref={props.headingRef} tabIndex={-1} {...(heading.ai ? aiText(props.storyLocale) : { lang: props.storyLocale, dir: "auto" as const })}>
-            {heading.text}
-          </h2>
+          {/* V 2026-12-10: a heading that is a whole answer shows its first sentence; the rest follows as paragraph teasers. */}
+          <V4PanelHeading
+            text={heading.text}
+            cut={heading.ai && resolved.kind !== "root"}
+            headingRef={props.headingRef}
+            marks={heading.ai ? aiText(props.storyLocale) : { lang: props.storyLocale, dir: "auto" }}
+          />
         </div>
         {/* Each place has its own body: its dig box starts closed, asks for its brief only when pressed there, and nothing typed for one place
             is carried to another. A dig started elsewhere settles in the site's note of waiting digs. */}

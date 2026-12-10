@@ -27,7 +27,7 @@ import { PhoneField } from './PhoneField';
 import { InlineFieldMessage, useFormAnnouncer } from './InlineFieldMessage';
 import { ItalyApprovalBox, NO_SECTIONS } from './ItalyApprovalBox';
 import { AgeConfirmBox } from './AgeConfirmBox';
-import { RegionField, EMPTY_REGION_PICK, type RegionPick } from '../RegionField';
+import { RegionField, EMPTY_REGION_PICK, suggestedRegionPick, type RegionPick } from '../RegionField';
 import { AuthScreen, AuthAlert, Choice, Statement, withoutArrow } from './AuthParts';
 import { I } from '@/components/ui/kit';
 import authEnglish from '@/messages/en/auth.json';
@@ -39,7 +39,9 @@ import { useLegalDocumentSummary } from '../consent/useLegalDocument';
 import { useChromeI18n } from '@/lib/i18n/I18nProvider';
 import { catalogLocale } from '@/lib/i18n/locales';
 type SocialFlowKind = 'signup' | 'login' | 'stepup' | 'enroll';
-export function SocialCompleteFlow({ client = contractClient, catalog = authEnglish, turnstile, locale = 'en', uiLocale = 'en', onAuthenticated, onStepUp }: {
+export function SocialCompleteFlow({ client = contractClient, catalog = authEnglish, turnstile, locale = 'en', uiLocale = 'en', onAuthenticated, onStepUp, suggestedCountry = null }: {
+    /* The country the server read from the visitor's address: Country starts with it picked (as on /sign-up). */
+    suggestedCountry?: string | null;
     client?: ContractClient;
     catalog?: MessageCatalog;
     turnstile?: TurnstilePublicConfig;
@@ -70,7 +72,9 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
     const [email, setEmail] = useState('');
     const [name, setName] = useState<string | null>(null);
     const [phone, setPhone] = useState('');
-    const [region, setRegion] = useState<RegionPick>(EMPTY_REGION_PICK);
+    const [region, setRegion] = useState<RegionPick>(() => suggestedRegionPick(suggestedCountry));
+    // True while Country still holds the address's country, untouched: the picker says where it came from.
+    const [regionSuggested, setRegionSuggested] = useState(() => suggestedRegionPick(suggestedCountry).country !== null);
     const declaredRegion = declaredRegionFromPick(region.country, region.usState);
     // The required "I am 18 or over." box: it starts empty and only the person ticks it.
     const [ageConfirmed, setAgeConfirmed] = useState(false);
@@ -338,6 +342,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
             startup.current = null;
             setAgeConfirmed(false);
             setRegion(EMPTY_REGION_PICK);
+            setRegionSuggested(false);
             setPhone('');
             setPrivacyAccepted(false);
             setTermsAccepted(false);
@@ -505,13 +510,15 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
                 if ((canadaLegalLocale(next.country, canadaChoice) ?? catalogLocale(chrome.locale)) !== documentsLocale)
                     withdrawAcceptance();
                 setRegion(next);
+                if (next.country !== region.country || next.usState === region.usState)
+                    setRegionSuggested(false);
                 setRegionMissing(false);
                 // Leaving Italy before any refusal revealed the box unmounts it, and its tick goes with it.
                 if (next.country !== ITALY_COUNTRY && !italyRevealed) {
                     setItalyApproved(false);
                     setItalyError(null);
                 }
-            }} disabled={busy} errorId={regionMissing ? "social-region-error" : undefined}/><InlineFieldMessage id="social-region-error" message={regionMissing ? t(catalog, "auth.signUp.regionHint") : null}/></div>
+            }} disabled={busy} errorId={regionMissing ? "social-region-error" : undefined} hint={regionSuggested ? t(catalog, "auth.region.suggested") : undefined}/><InlineFieldMessage id="social-region-error" message={regionMissing ? t(catalog, "auth.signUp.regionHint") : null}/></div>
  </div>
  {/* The age box, then the two document boxes: each starts empty and one click ticks it; a document's name opens it
      for whoever wants to read it, and its "I have read it" ticks the box too. */}

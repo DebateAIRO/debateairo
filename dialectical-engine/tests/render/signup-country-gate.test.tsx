@@ -74,6 +74,67 @@ describe("sign-up says the country is not open, instead of the form (paid plans 
     expect(document.querySelector('form[data-form="signup"]')).not.toBeNull();
   });
 
+  // Owner's goal, 10 December 2026: the address's country fills Country, and the person changes it when it is wrong.
+  const HINT = "We picked this from your internet connection. Change it if you live in another country.";
+  const picked = () => document.querySelector("#signup-region-value")?.textContent;
+
+  it("starts Country with the address's country picked, says where it came from, and sends it", async () => {
+    mocks.availability.mockResolvedValue({ signup: true, pay: true, service: true, country: "RO" });
+    await mount(await SignUpPage());
+    expect(picked()).toBe("Romania");
+    expect(document.querySelector("#signup-region-hint")?.textContent).toBe(HINT);
+    expect(document.querySelector("#signup-region-trigger")!.getAttribute("aria-describedby")).toBe("signup-region-value signup-region-hint");
+    // Nothing else is filled in for the person: the boxes are still theirs to tick.
+    expect(document.querySelector<HTMLInputElement>('input[name="age-confirmed"]')!.checked).toBe(false);
+    expect(document.body.textContent).not.toContain("Choose your country above to continue.");
+  });
+
+  it("lets the person change a country that is not theirs, and then stops saying it came from the connection", async () => {
+    mocks.availability.mockResolvedValue({ signup: true, pay: true, service: true, country: "RO" });
+    await mount(await SignUpPage());
+    await pickRegion("DE");
+    expect(picked()).toBe("Germany");
+    expect(document.querySelector("#signup-region-hint")).toBeNull();
+  });
+
+  it("sends the filled-in country with the registration when the person leaves it as it is", async () => {
+    const register = vi.fn().mockResolvedValue({ retry_after_seconds: 60 });
+    await mount(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={{ register }} suggestedCountry="RO" />);
+    const field = (name: string) => document.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+    await act(async () => { field("age-confirmed").click(); });
+    field("email").value = "person@example.test";
+    field("password").value = "Correct horse 7!";
+    for (const box of ["privacy-accepted", "terms-accepted"]) field(box).checked = true;
+    await act(async () => {
+      document.querySelector<HTMLFormElement>('form[data-form="signup"]')!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await act(async () => { await Promise.resolve(); });
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(register.mock.calls[0]![0]).toMatchObject({ country: "RO" });
+  });
+
+  it("fills in the United States without guessing the state, and keeps the note while the state is chosen", async () => {
+    await mount(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={{ register: vi.fn() }} suggestedCountry="US" />);
+    const state = document.querySelector<HTMLSelectElement>("#signup-region-state")!;
+    expect(state.value).toBe("");
+    await act(async () => { state.value = "TX"; state.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(picked()).toBe("United States");
+    expect(document.querySelector("#signup-region-hint")?.textContent).toBe(HINT);
+  });
+
+  it("picks nothing when no country is named, or the named one is not in the list", async () => {
+    mocks.availability.mockResolvedValue({ signup: true, pay: false, service: true });
+    await mount(await SignUpPage());
+    expect(picked()).toBe("Select your country");
+    expect(document.querySelector("#signup-region-hint")).toBeNull();
+    await act(async () => root!.unmount());
+    // The picker lists only the countries we serve; one outside it is never shown as picked.
+    await mount(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={{ register: vi.fn() }} suggestedCountry="RU" />);
+    expect(picked()).toBe("Select your country");
+    expect(document.querySelector("#signup-region-hint")).toBeNull();
+  });
+
   it("asks with the visitor's address and user agent, and vouches for the address only behind server.mjs", async () => {
     // Hosted mode: without the address every visitor looks like the loopback SSR hop, which the
     // country gate reads as unknown (COUNTRY_UNKNOWN), so everyone would see G1 and no form.

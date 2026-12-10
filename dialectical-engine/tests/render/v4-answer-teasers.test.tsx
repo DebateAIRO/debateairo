@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AnswerMainAnswer } from "../../packages/contract/src/index.js";
 import { V4AnswerCard } from "../../apps/ui/components/v4/V4AnswerCard.js";
-import { V4AnswerTeasers } from "../../apps/ui/components/v4/V4AnswerTeasers.js";
+import { V4AnswerTeasers, V4PanelHeading } from "../../apps/ui/components/v4/V4AnswerTeasers.js";
 import type { TrustCounts, V4Map } from "../../apps/ui/lib/v4/types.js";
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 
@@ -237,5 +237,48 @@ describe("the teasers' rules in the map's stylesheet", () => {
   it("nothing moves under reduced motion, and paper gets every paragraph whole", () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\{[^@]*\.m4TzList :is\(\.m4Tz,\.m4Tz \*\)[^{]*\{transition:none!important\}/u);
     expect(css).toMatch(/@media print\{[^@]*\.m4TzList \.m4TzBody\{grid-template-rows:1fr\}/u);
+  });
+});
+
+/*
+ * V 2026-12-10: a panel's heading that is a whole answer is not set all in heading type. Its first sentence is the heading; the
+ * rest stands under it in paragraphs, the long ones as teasers, in the panel's own ink.
+ */
+describe("a panel's heading that is a whole answer", () => {
+  const FIRST = "There is no credible date at which a better future arrives, so do not lean on a calendar.";
+  const WHOLE = `${FIRST} ${LONG_A} ${LONG_B}`;
+  const draw = (text: string, cut: boolean): HTMLElement => {
+    const container = document.createElement("div");
+    container.innerHTML = renderToStaticMarkup(<V4PanelHeading text={text} cut={cut} marks={{ "data-ai-generated": "true", lang: "en" }} />);
+    return container;
+  };
+
+  it("its first sentence is the heading; the rest follows in paragraphs, the long ones teasers, with the AI mark on both", () => {
+    const page = draw(WHOLE, true);
+    const heading = page.querySelector("h2.q.m4PanelH2[tabindex='-1'][data-ai-generated='true'][lang='en']")!;
+    expect(heading.textContent).toBe(FIRST);
+    const rest = page.querySelector(".m4PanelTz[data-ai-generated='true'][lang='en']")!;
+    const items = [...rest.querySelectorAll("p.m4Tz.m4PanelText")];
+    expect(items.length).toBeGreaterThanOrEqual(2);
+    expect(items.every((item) => item.querySelector("button.m4TzHead[aria-expanded='false']") !== null)).toBe(true);
+    expect([heading.textContent, ...items.map((item) => item.textContent)].join(" ")).toBe(WHOLE);
+  });
+
+  it("a short heading is the heading, whole, with nothing under it", () => {
+    const page = draw("Mostly renewables, plus some nuclear", true);
+    expect(page.querySelector("h2.m4PanelH2")!.textContent).toBe("Mostly renewables, plus some nuclear");
+    expect(page.querySelector(".m4PanelTz")).toBeNull();
+  });
+
+  it("the person's own question is never cut", () => {
+    const page = draw(WHOLE, false);
+    expect(page.querySelector("h2.m4PanelH2")!.textContent).toBe(WHOLE);
+    expect(page.querySelector(".m4PanelTz")).toBeNull();
+  });
+
+  it("on a panel the teasers take the panel's ink, not the dark slab's, and the narrow layout at any width", () => {
+    const sheet = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+    expect(sheet).toMatch(/\.m4PanelTz\{--slab-ink:var\(--ink\);--slab-2:var\(--text-2\);--slab-3:var\(--muted\)/);
+    expect(sheet).toMatch(/\.m4PanelTz \.m4TzHead\{grid-template-columns:minmax\(0,1fr\) 32px/);
   });
 });

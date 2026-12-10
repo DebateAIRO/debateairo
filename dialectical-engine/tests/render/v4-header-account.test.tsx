@@ -236,9 +236,10 @@ describe("ask-d6 A: the round account button", () => {
     expect(document.activeElement).toBe(accountButton());
   });
 
-  it("Light or dark switches the site's mode at once (no reveal) and keeps the choice", async () => {
+  // Owner, 10 Dec 2026: the switch was too sudden for the eye, so the header's item eases the page across like every other switch.
+  it("Light or dark eases the site into the other mode and keeps the choice", async () => {
     await mount(<TopBar />);
-    const transition = vi.fn();
+    const transition = vi.fn((update: () => void) => { update(); return { finished: Promise.resolve() }; });
     (document as Document & { startViewTransition?: unknown }).startViewTransition = transition;
     try {
       await openMenu();
@@ -248,7 +249,7 @@ describe("ask-d6 A: the round account button", () => {
       await act(async () => items()[3]!.click());
       expect(document.documentElement.dataset.mode).toBe("chamber");
       expect(localStorage.getItem("debateai.mode")).toBe("chamber");
-      expect(transition).not.toHaveBeenCalled();
+      expect(transition).toHaveBeenCalledTimes(1);
       expect(menu()).toBeNull();
       await openMenu();
       expect(items()[3]!.getAttribute("aria-label")).toBe(CHROME["chrome.lightOrDarkToLight"]);

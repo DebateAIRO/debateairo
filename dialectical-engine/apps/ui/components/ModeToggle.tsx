@@ -18,9 +18,9 @@ export function currentMode(): Mode {
 }
 
 /**
- * Switches the site between light and dark and keeps the choice in the site's existing mode preference. The reveal starts
- * at `source`. V4 screen review (ask-d6 A, 3 Nov 2026): the V4 header's "Light or dark" passes `instant`, so the page
- * changes at once (V4 moves only its six approved moves).
+ * Switches the site between light and dark and keeps the choice in the site's existing mode preference. Owner, 10 Dec
+ * 2026: every switch brings the new theme in as a slow veil (components/modeTransition.ts), the app header's "Light or
+ * dark" too, which changed at once before (ask-d6 A, 3 Nov 2026); `instant` stays for a caller that needs it.
  */
 export function switchMode(source: Element, options: Readonly<{ instant?: boolean; onSwitched?: (next: Mode) => void }> = {}): void {
   const next: Mode = currentMode() === "chamber" ? "terracotta" : "chamber";

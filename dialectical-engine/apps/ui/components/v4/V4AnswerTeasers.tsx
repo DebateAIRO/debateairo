@@ -1,7 +1,7 @@
 "use client";
 
-import { useId, useState } from "react";
-import { followShift, teaserOf, type Edges } from "@/lib/v4/answerTeasers";
+import { useId, useState, type Ref } from "react";
+import { followShift, headingCutOf, teaserOf, type Edges } from "@/lib/v4/answerTeasers";
 import { I } from "@/components/ui/kit";
 
 /*
@@ -161,5 +161,31 @@ export function V4AnswerTeasers(props: Readonly<{ paragraphs: readonly string[];
         );
       })}
     </div>
+  );
+}
+
+/**
+ * V 2026-12-10: a panel's heading. A short one is the heading, whole. A heading that is a whole answer (a path's line with no
+ * short label of its own) is not set all in heading type: its first sentence is the heading, and the rest stands under it in
+ * paragraphs, the long ones as teasers (the same design as the answer's). `marks` are the AI and language marks of the words,
+ * put on both pieces. The look of the paragraphs on a panel (its own ink, not the slab's) is `.m4PanelTz` in 12-map.css.
+ */
+export function V4PanelHeading(props: Readonly<{
+  text: string;
+  /** False where the heading is never cut (the person's own question). */
+  cut: boolean;
+  headingRef?: Ref<HTMLHeadingElement> | undefined;
+  marks: Readonly<Record<string, string | undefined>>;
+}>) {
+  const cut = props.cut ? headingCutOf(props.text) : null;
+  return (
+    <>
+      <h2 className="q m4PanelH2" ref={props.headingRef} tabIndex={-1} {...props.marks}>{cut === null ? props.text : cut.first}</h2>
+      {cut === null ? null : (
+        <div className="m4PanelTz" {...props.marks}>
+          <V4AnswerTeasers paragraphs={cut.paragraphs} className={() => "m4PanelText"} />
+        </div>
+      )}
+    </>
   );
 }

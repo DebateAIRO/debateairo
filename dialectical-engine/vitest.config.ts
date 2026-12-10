@@ -62,6 +62,8 @@ export default defineConfig({
     fileParallelism: process.env.CI_TEST_FILES_SIDE_BY_SIDE === "1",
     hookTimeout: 120_000,
     testTimeout: 120_000,
+    // Authority checks get a longer limit in tests than the live 750 ms; the file says why and how a test asks for the live one.
+    setupFiles: ["tests/support/authority-check-limit.ts"],
     reporters: ["verbose"]
   }
 });
