@@ -4,7 +4,7 @@ import { z } from "zod";
 import {
   THINKING_LEVEL_DEFAULT_ONLY, TypedDomainError, isDebateRole, lengthCallStepOf, type DebateRole, type ProviderCallAdmission, type RefusalIssue
 } from "@debateai/kernel";
-import { assertFramedPrompt, buildFramedPatchPrompt, sharedFirstChatMessages } from "./prompt-frame.js";
+import { assertFramedPrompt, buildFramedPatchPrompt, buildFramedReAskWithOwnReply, fullReAskHandsBack, sharedFirstChatMessages } from "./prompt-frame.js";
 import { PATCH_KEY_NOT_REQUESTED, mergePatchReply, planPatchFollowUp, type PatchFollowUpPlan } from "./patch-follow-up.js";
 import { scanPromptTripwires } from "./prompt-tripwire.js";
 import {
@@ -29,7 +29,7 @@ import { ANTHROPIC_TOKEN_COUNT, type TokenCounter } from "./anthropic-token-coun
 import { contentRepairsOf, type ModelJsonRepair, type ModelReplyFacts } from "./model-json.js";
 import { replyWordCount } from "./reply-words.js";
 import { replyFailureClassOf, type ReplyFailureClass } from "./reply-fixer.js";
-import { contentFollowUpSentence } from "./content-follow-up.js";
+import { contentFollowUpReasonOf } from "./content-follow-up.js";
 import { refusalIssuesOfRefusal, refusalNamesOf } from "./refusal-record.js";
 import { withKeepUntakenMark } from "./kept-answer-mark.js";
 
@@ -2497,6 +2497,34 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
       return Buffer.byteLength(JSON.stringify(sent.messages), "utf8") + PATCH_PACKET_HEADROOM_BYTES <= packetCap
         && fitsContextWindow(sent, tokenCeiling) && await underSentLine(sent);
     };
+    /**
+     * The full re-ask with the AI's own refused reply as its own earlier turn, right before the step's rejection block
+     * (`buildFramedReAskWithOwnReply`), as the short follow-up shows it: the step's re-ask must be this call's first packet and
+     * one rejection block, the reply short enough for the re-ask's room (`fullReAskHandsBack`), and the packet so made able to go
+     * out (`sendable`). Otherwise the re-ask as the step built it, today's. A reply kept out of the call's records
+     * (`replyRecord`) is named by its reference there, as the short follow-up names it; the builder then sees only the
+     * reference, so the reply itself is checked here first, as the door checks an answer turn: some text besides blanks, and
+     * never the boundary marker.
+     */
+    const reAskShowingReply = async (reAsk: PromptPacket, reply: Readonly<{ text: string; artifact: string }> | null,
+      tokenCeiling: number): Promise<PromptPacket> => {
+      if (reply === null || reply.text.trim() === "" || !fullReAskHandsBack(reply.text, tokenCeiling)) return reAsk;
+      let shown: PromptPacket | null;
+      try {
+        if (reply.text.includes(assertFramedPrompt(request.packet).fence)) return reAsk;
+        shown = buildFramedReAskWithOwnReply(request.packet, reAsk, ownReplyTurn(reply.artifact, reply.text));
+        if (shown !== null && this.#anthropic) {
+          anthropicMessagesRequestBody({ model: this.#options.model, maxTokens: tokenCeiling, thinkingLevel: repairThinking.sent,
+            messages: shown.messages, cacheFirstUserTurn: markMaterial,
+            ...(request.sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount: request.sharedFirstFieldCount }),
+            ...(request.sharedFirstFieldName === undefined ? {} : { sharedFirstFieldName: request.sharedFirstFieldName }) });
+        }
+      } catch (error) {
+        if (error instanceof TypedDomainError) return reAsk;
+        throw error;
+      }
+      return shown !== null && await sendable(shown, tokenCeiling) ? shown : reAsk;
+    };
 
     /**
      * Patch follow-up: the plan while `attemptPacket` is the patch packet (its reply is merged into the first reply
@@ -3227,7 +3255,10 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
                 attemptTokenCeiling, repairThinking.sent, sendable, markMaterial);
               if (reAsk !== null) {
                 if (answeredOriginal) structureFirst = thisReply;
-                attemptPacket = reAsk;
+                // The re-ask shows the AI the reply its refusal describes (the first reply, after a patch that did not do).
+                attemptPacket = await reAskShowingReply(reAsk, answeredPatch && patchedRejection !== null && patchedRefusal !== null
+                  ? { text: patchedRejection.rawText, artifact: patchedRefusal.rawArtifactRef }
+                  : content === null ? null : { text: content, artifact: rawArtifactRef }, attemptTokenCeiling);
                 repairForm = "FULL";
                 repairAttempts += 1;
                 continue;
@@ -3255,7 +3286,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             // LG-A (L33): a routed call's short follow-up says in plain words what is missing.
             const plan = planned !== null && routed
               ? Object.freeze({ ...planned, locator: Object.freeze({ ...planned.locator,
-                  reason: contentFollowUpSentence(planned.locator.code, attemptFailureClass ?? undefined) }) })
+                  reason: contentFollowUpReasonOf(contentRejection.parseError, planned.locator.code, attemptFailureClass ?? undefined) }) })
               : planned;
             const patch = plan === null ? null : await this.#patchPacket(request.packet, ownReplyTurn(rawArtifactRef, content!), plan, attemptTokenCeiling, repairThinking.sent, sendable, markMaterial);
             if (plan !== null && patch !== null) {
@@ -3294,7 +3325,10 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
                 throw new ProviderStructureUnrepairedError(copyCandidate.rejected, attempt, copyCandidate.rawArtifactRef,
                   copyCandidate.ledgerEntryRef, copyCandidate.reply, repairAttempts);
               }
-              attemptPacket = repair;
+              // The re-ask shows the AI the reply its refusal describes (the first reply, after a patch that did not do).
+              attemptPacket = await reAskShowingReply(repair, answeredPatch && patchedRejection !== null && patchedRefusal !== null
+                ? { text: patchedRejection.rawText, artifact: patchedRefusal.rawArtifactRef }
+                : content === null ? null : { text: content, artifact: rawArtifactRef }, attemptTokenCeiling);
               repairForm = "FULL";
               repairAttempts += 1;
             }
@@ -3586,6 +3620,8 @@ export { CONTENT_RULE_ID, CONTENT_RULE_TEXT, CONTENT_RULE_HEADING, CONTENT_RULE_
 
 export {
   FRAMED_MATERIAL_FORMAT,
+  FULL_RE_ASK_OWN_REPLY_BYTES_PER_TOKEN,
+  PATCH_REPLY_FORM,
   PATCH_REPLY_FORM_SENTENCE,
   PER_CALL_MARKERS_HEADING,
   PROMPT_FRAME_VERSION,
@@ -3595,8 +3631,11 @@ export {
   assertFramedPrompt,
   buildFramedPatchPrompt,
   buildFramedPrompt,
+  buildFramedReAskWithOwnReply,
   buildFramedRepairPrompt,
   buildFramedRevisionPrompt,
+  fullReAskHandsBack,
+  fullReAskOwnReplyMaxBytes,
   // R1d final wave A3: the patch path rule, so the practice reads a stored patch only under the gateway's own rule.
   isPatchPath,
   promptContractFingerprintText,
@@ -3684,7 +3723,10 @@ export {
 // Length guidance L27: the words of a reply (information only).
 export { replyWordCount } from "./reply-words.js";
 // LG-A (spec 2026-10-15, L33): the plain-word follow-up sentences.
-export { CONTENT_FOLLOW_UP_SENTENCES, contentFollowUpSentence, isContentFollowUpSentence } from "./content-follow-up.js";
+export {
+  CONTENT_FOLLOW_UP_REASON_MAX_SENTENCES, CONTENT_FOLLOW_UP_SENTENCES, contentFollowUpReason, contentFollowUpReasonOf, contentFollowUpSentence,
+  contentFollowUpSentenceIsOwn, isContentFollowUpReason, isContentFollowUpSentence, refusalIssueCodes
+} from "./content-follow-up.js";
 // LG-A (spec 2026-10-15, L31-L34): the reply fixer and the failure classes.
 export {
   REPLY_FAILURE_CLASSES, admitsOnlyTheEmptyList, fixReplyStructure, replyFailureClassOf,

@@ -580,6 +580,8 @@ export async function startR22World(options: R22WorldOptions = {}) {
     startStepKey,
     /** Task 86: how long the doubles hold each request, in ms (a slow seat; 0 or null: answered at once). */
     setDelays: (ms: ((request: GateRequest) => number) | null) => { delays = ms; },
+    /** The preview gates' settings the API's admission check reads for the world's register version (its estimate's inputs). */
+    previewBudgetGate: async () => (await admissionCache.admissionSettingsFor(nextVersion)).previewBudgetGate,
     async stop(): Promise<void> {
       await api.close();
       await stubs.close();

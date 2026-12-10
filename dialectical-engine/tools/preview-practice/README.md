@@ -345,8 +345,8 @@ echo "exit: $?"
 
 The owner's thinking levels (the settings' `thinking_levels` table, deploy/preview-auth-dev/v1/README.md) apply to
 openings as to every other call: arm T's positions run at the `opening` step's level, and so do all the map's calls
-(angles, lists, merge, gap, choose), since the map builds the opening; a repair inside a call runs at `slip_fix` when
-the owner set it.
+(angles, lists, merge, gap, choose), since the map builds the opening; a follow-up inside a call runs at the call's own
+level, and `slip_fix` is the copy call's level only.
 
 Before the real run, run it dry. `--dry` answers from a script: no socket, no settings, no acknowledgement, no
 connection to a gate at all, and nothing is spent. It goes through every arm of all 12 questions in a few seconds,

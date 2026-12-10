@@ -173,8 +173,10 @@ describe("the patch packet: the first packet's bytes, the model's own answer as 
     ["an answer turn as the last turn", (patch: PromptPacket) => patch.messages.slice(0, 3)],
     ["an answer turn right after the system message", (patch: PromptPacket) => [patch.messages[0]!, patch.messages[2]!, patch.messages[3]!]],
     ["two answer turns", (patch: PromptPacket) => [patch.messages[0]!, patch.messages[1]!, patch.messages[2]!, patch.messages[2]!, patch.messages[3]!]],
-    ["an answer turn followed by an ordinary repair block", (patch: PromptPacket, prompt: ReturnType<typeof framed>) => [patch.messages[0]!,
-      patch.messages[1]!, patch.messages[2]!, buildFramedRepairPrompt(prompt, { code: "SCHEMA_FAILED", path: "value_laden" }).messages[2]!]],
+    // A full re-ask's own block after an answer turn is admitted (buildFramedReAskWithOwnReply); one with a field it never carries is not.
+    ["an answer turn followed by a repair block with a stray field", (patch: PromptPacket, prompt: ReturnType<typeof framed>) => [patch.messages[0]!,
+      patch.messages[1]!, patch.messages[2]!, { role: "user" as const, content: buildFramedRepairPrompt(prompt, { code: "SCHEMA_FAILED", path: "value_laden" })
+        .messages[2]!.content.replace('{"name":"machine_rejection_path"', '{"name":"note","content":"x"},{"name":"machine_rejection_path"') }]],
     ["a patch block that smuggles a fourth field", (patch: PromptPacket) => [patch.messages[0]!, patch.messages[1]!, patch.messages[2]!,
       { role: "user" as const, content: patch.messages[3]!.content.replace('{"name":"machine_reply_form"', '{"name":"note","content":"x"},{"name":"machine_reply_form"') }]],
     ["a patch block whose paths are prose", (patch: PromptPacket) => [patch.messages[0]!, patch.messages[1]!, patch.messages[2]!,

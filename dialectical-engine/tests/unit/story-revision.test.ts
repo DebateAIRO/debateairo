@@ -89,7 +89,7 @@ describe("story v4 round 2 — the revision request", () => {
     expect(readPromptFrame(repair).fence).toBe(revision.framed.fence);
     expect(readPromptFrame(repair).fields.slice(-4)).toEqual([
       { name: "revision_problems", content: PROBLEMS },
-      { name: "machine_rejection_code", content: "SCHEMA_FAILED" },
+      { name: "machine_rejection_code", content: "STORY_TEXT_SCORE_VALUE" },
       { name: "machine_rejection_path", content: "short.summary" },
       { name: "machine_reply_form", content: "REVISION" }
     ]);

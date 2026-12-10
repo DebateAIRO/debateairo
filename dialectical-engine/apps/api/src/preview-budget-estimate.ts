@@ -37,6 +37,7 @@ import { crossAccount } from "@debateai/db";
 import { exhaustive, TypedDomainError } from "@debateai/kernel";
 import {
   createPreviewRemainingRpcPort,
+  fullReAskOwnReplyMaxBytes,
   lengthRetryTokenCeiling,
   PREVIEW_CALL_TIER_LIMITS,
   PREVIEW_FINAL_WRITER_LIMITS,
@@ -196,7 +197,7 @@ export function previewFinalWriterPricingOf(basis: Readonly<Record<string, unkno
 /**
  * V4 start step, Task 40: the max_tokens a path's answer-so-far writer and checker send on the preview: the path
  * rewrite's bounds (PATH_REWRITE_POLICY, the runner's), raised to the generation floor as `previewCallBound` raises every
- * preview call, so 8,192 each.
+ * preview call, so 8,192 for the writer and 16,384 for the checker.
  */
 const PREVIEW_PATH_OUTCOME_OUTPUT_TOKENS = Object.freeze({
   writer: Math.max(PATH_REWRITE_POLICY.writerBound.tokenCeiling, PREVIEW_GLM_GENERATION_TOKEN_FLOOR),
@@ -226,7 +227,8 @@ export type PreviewStoryTier = "low" | "medium" | "high";
  * The largest story request of each story size, in bytes, measured on 2026-10-10 with the real prompt
  * frame, today's story pack (storyteller instruction 29,514 B, checker 8,193 B), material filled to the
  * size's budget (40,000 / 80,000 / 120,000 B) with dense quoting, and for the checker a 48 KB candidate
- * story; each rounded up to whole KiB. The storyteller's repair is priced like its first attempt.
+ * story; each rounded up to whole KiB. The storyteller's repair is priced like its first attempt, plus the refused reply a
+ * full re-ask hands back (`sentOutputPricer`'s `retryHandsBack`).
  */
 export const PREVIEW_STORY_REQUEST_BYTES: Readonly<Record<PreviewStoryTier, Readonly<{ storyteller: number; storyChecker: number }>>> = Object.freeze({
   low: Object.freeze({ storyteller: 96 * 1024, storyChecker: 119 * 1024 }),
@@ -307,8 +309,8 @@ export type PreviewCallOutputTokens = Readonly<{
   mapMerge?: number;
   mapChoose?: number;
   /**
-   * V4 start step, Task 40: a path debate's answer so far, its writer's and its checker's max_tokens (8,192 each on the
-   * preview, `previewOutputTokensForBasis`); absent on every other receipt (a debate call's then).
+   * A path debate's answer so far: its writer's and its checker's max_tokens (8,192 and 16,384 on the preview,
+   * `previewOutputTokensForBasis`); absent on every other receipt (a debate call's then).
    */
   pathOutcomeWriter?: number;
   pathOutcomeChecker?: number;
@@ -507,7 +509,7 @@ export function calibratedEstimatePricer(measured: PreviewMeasuredCallUsage): Pr
  * when the receipt sets none.
  */
 function sentOutputPricer(inputTokens: Readonly<Record<Exclude<PreviewBilledCallType, "PROBE">, bigint>>,
-  output: PreviewCallOutputTokens, finalWriters: PreviewFinalWriterPricing | null = null): PreviewCallPricer {
+  output: PreviewCallOutputTokens, finalWriters: PreviewFinalWriterPricing | null = null, retryHandsBack = false): PreviewCallPricer {
   const outputOf = (row: PreviewModelRow, type: Exclude<PreviewBilledCallType, "PROBE" | "STRUCTURE_REPAIR">): number => {
     switch (type) {
       case "DEBATE": return output.debate;
@@ -523,19 +525,32 @@ function sentOutputPricer(inputTokens: Readonly<Record<Exclude<PreviewBilledCall
       default: return exhaustive(type);
     }
   };
-  // V4 start step, Task 4: a v2 final writer at the rule's ask and tier; a register without a story still prices none.
+  /**
+   * A story retry that is a full re-ask hands the refused reply back as the AI's own turn (packages/providers
+   * `fullReAskOwnReplyMaxBytes`): up to that many bytes of the first attempt's output limit, on top of the first attempt's
+   * request. With `retryHandsBack` they are counted in the retry's input, at the estimate's bytes per token; a story not priced
+   * hands nothing back. The strict bound's input is already the largest body the cap lets through, so it adds none.
+   */
+  const handedBack = (row: PreviewModelRow, type: Exclude<PreviewBilledCallType, "PROBE" | "STRUCTURE_REPAIR">): bigint => {
+    const first = type === "STORYTELLER_RETRY" ? "STORYTELLER" : type === "STORY_CHECKER_RETRY" ? "STORY_CHECKER" : null;
+    if (!retryHandsBack || first === null || (first === "STORYTELLER" ? output.storyteller : output.storyChecker) === 0) return 0n;
+    const limit = finalWriters === null ? outputOf(row, first) : previewFinalWriterAsk(row, FINAL_WRITER_CALLS[first][0], 1, finalWriters.plan).maxTokens;
+    const perToken = BigInt(PREVIEW_ESTIMATE_BYTES_PER_TOKEN);
+    return (BigInt(fullReAskOwnReplyMaxBytes(limit)) + perToken - 1n) / perToken;
+  };
+  // A v2 final writer at the rule's ask and tier; a register without a story still prices none.
   const v2FinalWriter = (row: PreviewModelRow, type: PreviewFinalWriterCallType, terms: PreviewFinalWriterPricing): bigint => {
     const [role, attempt] = FINAL_WRITER_CALLS[type];
     const ask = previewFinalWriterAsk(row, role, attempt, terms.plan);
     const noStory = (role === "STORYTELLER" && output.storyteller === 0) || (role === "STORY_CHECKER" && output.storyChecker === 0);
-    return previewCallNanoUsd(row, inputTokens[type], noStory ? 0 : ask.maxTokens, ask.tier);
+    return previewCallNanoUsd(row, inputTokens[type] + handedBack(row, type), noStory ? 0 : ask.maxTokens, ask.tier);
   };
   return (row, type) => type === "PROBE"
     ? previewCallNanoUsd(row, PREVIEW_STRICT_PROBE_INPUT_TOKENS, PREVIEW_GLM_GENERATION_TOKEN_FLOOR)
     : type === "STRUCTURE_REPAIR" ? structureRepairNanoUsd(row, inputTokens.STRUCTURE_REPAIR)
     : finalWriters !== null && Object.hasOwn(FINAL_WRITER_CALLS, type)
       ? v2FinalWriter(row, type as PreviewFinalWriterCallType, finalWriters)
-      : previewCallNanoUsd(row, inputTokens[type], outputOf(row, type), previewCallTypeTier(type));
+      : previewCallNanoUsd(row, inputTokens[type] + handedBack(row, type), outputOf(row, type), previewCallTypeTier(type));
 }
 const everyCallAt = (tokens: bigint) => ({ DEBATE: tokens, ANSWER_WRITER: tokens, ANSWER_CHECKER: tokens, MAP_MERGE: tokens, MAP_CHOOSE: tokens,
   STORYTELLER: tokens, STORYTELLER_RETRY: tokens, STORY_CHECKER: tokens, STORY_CHECKER_RETRY: tokens, STRUCTURE_REPAIR: tokens,
@@ -561,6 +576,7 @@ export function strictUpperBoundPricer(output: PreviewCallOutputTokens, finalWri
  * generation floor, as in the strict bound. V4 start step, Task 4: a v2 run's final writers (`finalWriters` given) at
  * the end-of-debate line in (PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS) and the shared rule's ask out. Task 40: a path's
  * answer-so-far calls take their body at that line too (the runner holds them under it, as the final writers).
+ * A story retry (the storyteller's, the story checker's) adds to its input the refused reply its full re-ask may hand back.
  */
 export function realisticWorstCasePricer(output: PreviewCallOutputTokens, storyTier: PreviewStoryTier = PREVIEW_STORY_TIER_FALLBACK,
   finalWriters: PreviewFinalWriterPricing | null = null): PreviewCallPricer {
@@ -572,7 +588,7 @@ export function realisticWorstCasePricer(output: PreviewCallOutputTokens, storyT
     MAP_MERGE: PREVIEW_REALISTIC_INPUT_TOKENS_PER_CALL, MAP_CHOOSE: PREVIEW_REALISTIC_INPUT_TOKENS_PER_CALL,
     STORYTELLER: storyteller, STORYTELLER_RETRY: storyteller,
     STORY_CHECKER: storyChecker, STORY_CHECKER_RETRY: storyChecker, STRUCTURE_REPAIR: PREVIEW_REALISTIC_REPAIR_INPUT_TOKENS,
-    PATH_OUTCOME_WRITER: PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS, PATH_OUTCOME_CHECKER: PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS }, output, finalWriters);
+    PATH_OUTCOME_WRITER: PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS, PATH_OUTCOME_CHECKER: PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS }, output, finalWriters, true);
 }
 
 export type PreviewPricingMode = "REALISTIC_WORST_CASE" | "CALIBRATED_ESTIMATE" | "STRICT_BOUND";
@@ -847,6 +863,38 @@ function addAnswerBackups(input: Readonly<{
 }
 
 /**
+ * A PATH'S ANSWER SO FAR, ITS BACKUP WRITER (the runner's apps/runner/src/path-outcomes.ts and packages/story path-outcome.ts): when
+ * the writer's first write gives nothing usable after its own tries, or its model cannot be reached, one AI of neither the writer's
+ * company nor the checker's writes its own answer for that path in its place, and revises it in a later round. So each path may make
+ * one more writer call in all, and the gate that holds the backup makes every round's write of that path. Each gate whose panel
+ * holds such a company therefore carries the writer's rounds of every path (`outcomesPerSeat`), at its dearest eligible member, with
+ * their unbilled retries: the careful side when more than one gate could hold the backup. With both roles' makers known (the fixed
+ * seats held) the eligible companies are every other panel company; on a rotated path debate, whose writer and checker are two panel
+ * members the estimate does not know, the panel's companies but two. Two companies make no backup.
+ */
+function addPathOutcomeBackups(input: Readonly<{
+  outcomesPerSeat: bigint;
+  panelGates: ReadonlyMap<string, readonly string[]>;
+  /** The two roles' makers when known; null: two panel makers the estimate does not know (a rotated debate). */
+  roleMakers: ReadonlySet<string> | null;
+  perCall: bigint;
+  dearestOf: (models: readonly string[], role: PreviewRotatedRoleKind) => string;
+  addDebate: (model: string, numerator: bigint, type: PreviewCallType) => void;
+}>): void {
+  if (input.outcomesPerSeat === 0n) return;
+  const makerOf = (model: string): string => previewModelRow(model)?.maker ?? `model:${model}`;
+  const roleMakers = input.roleMakers;
+  const panelMakers = new Set([...input.panelGates.values()].flat().map(makerOf));
+  const others = roleMakers === null ? panelMakers.size - 2 : [...panelMakers].filter((maker) => !roleMakers.has(maker)).length;
+  if (others <= 0) return;
+  for (const models of input.panelGates.values()) {
+    const eligible = roleMakers === null ? models : models.filter((model) => !roleMakers.has(makerOf(model)));
+    if (eligible.length === 0) continue;
+    input.addDebate(input.dearestOf(eligible, "PATH_OUTCOME_WRITER"), input.outcomesPerSeat * input.perCall, "PATH_OUTCOME_WRITER");
+  }
+}
+
+/**
  * Pure: WHO MAKES WHICH CALL (per-gate shares). The debate's calls (previewExpectedCalls), each put on
  * the model that makes it, so each gate is charged only for its own models' calls:
  * - the panel's sites (positions, support and attack, cross-exchanges, judges, reviewers) shared
@@ -880,7 +928,8 @@ function addAnswerBackups(input: Readonly<{
  * hold both fixed seats (one sat out at Start) has all of those final calls made by the rotation's writer and checker
  * instead, as the runner seats them, so each is priced on every gate at its dearest member, never on the absent seat.
  * The answer's backups on every receipt (`addAnswerBackups`): per answer call site at most two AIs of neither the writer's nor the
- * checker's company, on every gate at its dearest eligible member for that call.
+ * checker's company, on every gate at its dearest eligible member for that call. A path debate's answers so far, their one backup
+ * writer each (`addPathOutcomeBackups`), likewise.
  * Fractions are kept exact: every numerator is over the one `denominator`.
  */
 export function previewCallShares(input: Readonly<{
@@ -1036,9 +1085,15 @@ export function previewCallShares(input: Readonly<{
       const seatsHeld = pathDebate !== null && finalSeatsHeld;
       const roleMakers = seatsHeld ? new Set([PREVIEW_V2_FINAL_SEATS.writer, PREVIEW_V2_FINAL_SEATS.checker].map(makerOf))
         : pathDebate === null && !rotated ? new Set([input.roleModels.answerWriter, input.roleModels.answerChecker].map(makerOf)) : null;
+      const dearestOf = input.dearestFor ?? ((models: readonly string[]) => dearestPanelMemberPerGate(models)[0]!.model);
       addAnswerBackups({ sites, panelGates, pathDebate: pathDebate !== null, roleMakers,
-        checkerSeat: seatsHeld ? PREVIEW_V2_FINAL_SEATS.checker : null, perCall: debate * members, addDebate,
-        dearestOf: input.dearestFor ?? ((models) => dearestPanelMemberPerGate(models)[0]!.model) });
+        checkerSeat: seatsHeld ? PREVIEW_V2_FINAL_SEATS.checker : null, perCall: debate * members, addDebate, dearestOf });
+      // A path's answer so far: its backup writer (see `addPathOutcomeBackups`), when the paths are answered by the fixed seats or by
+      // the rotation's pair; never of either one's company.
+      if (pathDebate !== null && (finalSeatsHeld || rotated)) {
+        addPathOutcomeBackups({ outcomesPerSeat: BigInt(sites.pathOutcomes / 2), panelGates, roleMakers: seatsHeld ? roleMakers : null,
+          perCall: debate * members, dearestOf, addDebate });
+      }
     }
     const pickups = BigInt(previewPickups(input.basis, input.maxCooldownHoldsPerRun)) * denominator;
     const modelOfRef = input.roleModelOfRef ?? ((ref: string) => previewModelRowForRef(ref)?.model ?? `unreviewed-ref:${ref}`);
@@ -1705,6 +1760,25 @@ export function previewLateGrantFits(lateHolds: number): boolean {
   return lateHolds + 1 < PREVIEW_LATE_TRIES_HELD_MAX;
 }
 
+/** A new debate as the admission check reads it: its receipt, its panel, its story size, and whether it has a rotation pick. */
+export type PreviewAskReceipt = Readonly<{ basis: Readonly<Record<string, unknown>>; panel: readonly PreviewPanelMember[]; storyTier?: PreviewStoryTier;
+  /** The debate has a rotation pick (its roles are panel members). */
+  rotated?: boolean }>;
+
+/**
+ * What the admission check compares with each gate's figures, priced as it prices them: what the new debate needs of each gate, and
+ * what every unfinished debate and late story's try holds there now. `assertPreviewBudgetAdmits` reads these; a test that must size a
+ * made-up gate to a number of debates reads the same.
+ */
+export async function previewAdmissionFigures(gate: PreviewBudgetGateSettings, input: PreviewAskReceipt):
+  Promise<Readonly<{ needs: readonly PreviewGateNeed[]; held: ReadonlyMap<PreviewGateKey, PreviewGateHeld> }>> {
+  const pricing = await previewPricingOf(gate);
+  const needs = estimatePreviewGateNeeds({ basis: input.basis, panel: input.panel, ...gate,
+    pricer: pricing.pricerFor(input.storyTier, input.basis, gate.callOutputTokens), debateCallCount: pricing.debateCallCount,
+    ...(input.rotated === true ? { rotated: true } : {}) });
+  return Object.freeze({ needs, held: (await previewHeldOf(gate, pricing)).held });
+}
+
 /**
  * Admission's check, ONLY on the preview. A money or call shortfall refuses with the existing daily
  * code and the gate's Bucharest-midnight reset; anything that makes the gate unusable right now
@@ -1715,9 +1789,7 @@ export function previewLateGrantFits(lateHolds: number): boolean {
  */
 export async function assertPreviewBudgetAdmits(
   gate: PreviewBudgetGateSettings | undefined,
-  input: Readonly<{ basis: Readonly<Record<string, unknown>>; panel: readonly PreviewPanelMember[]; storyTier?: PreviewStoryTier;
-    /** Spec 2026-10-11 Part 5: the debate has a rotation pick (its roles are panel members). */
-    rotated?: boolean }>,
+  input: PreviewAskReceipt,
   clock: () => Date = () => new Date(),
   lock?: PreviewAdmissionLock
 ): Promise<void> {
@@ -1736,13 +1808,9 @@ export async function assertPreviewBudgetAdmits(
     return unavailable("admission lock unavailable");
   }
   let needs: readonly PreviewGateNeed[];
-  let held: Map<PreviewGateKey, PreviewGateHeld>;
+  let held: ReadonlyMap<PreviewGateKey, PreviewGateHeld>;
   try {
-    const pricing = await previewPricingOf(gate!);
-    needs = estimatePreviewGateNeeds({ basis: input.basis, panel: input.panel, ...gate!,
-      pricer: pricing.pricerFor(input.storyTier, input.basis, gate!.callOutputTokens), debateCallCount: pricing.debateCallCount,
-      ...(input.rotated === true ? { rotated: true } : {}) });
-    held = (await previewHeldOf(gate!, pricing)).held;
+    ({ needs, held } = await previewAdmissionFigures(gate!, input));
   } catch (error) {
     return unavailable(error instanceof Error ? error.message : "estimate failed");
   }
@@ -2010,7 +2078,7 @@ const PREVIEW_ENGINE_DEBATE_STEPS = Object.freeze(["comparing_judge", "investiga
  * the runner sends them (the writer and checker need no raise: LG-B prices them at the row's own maximum), and on a
  * shaped run at least a map call's guided allowance (a map runs only with the shape). Today's receipt: `output` itself.
  * V4 start step, Task 40: a path debate (shape receipt v2) raises its writer and its merge from its own receipt (it has
- * no choose bound) and adds its answer-so-far writer and checker (PREVIEW_PATH_OUTCOME_OUTPUT_TOKENS: 8,192 each); its
+ * no choose bound) and adds its answer-so-far writer and checker (PREVIEW_PATH_OUTCOME_OUTPUT_TOKENS: 8,192 and 16,384); its
  * map (the gap rounds, a run's own lists) counts as a shaped run's.
  */
 export function previewOutputTokensForBasis(output: PreviewCallOutputTokens, basis: Readonly<Record<string, unknown>>): PreviewCallOutputTokens {

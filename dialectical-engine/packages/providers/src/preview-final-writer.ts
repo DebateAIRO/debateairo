@@ -19,11 +19,13 @@ export const PREVIEW_FINAL_WRITER_LIMITS = Object.freeze({ inputBodyMaxBytes: 19
 /**
  * The owner's F3 caps (30 Oct: 16K for the answer, 80K for the story), equal to the report policy's ceilings
  * (INVESTIGATION_REPORT_POLICY in @debateai/register, which this package does not import; a test pins the two together).
- * The checker's cap is NOT the report's check (32,768): it sizes the first debate's answer checker and story checker, which the
- * price shown before Start counts (apps/api preview-budget-estimate.ts), so it stays 8,192 and equals the policy's
- * `firstDebateCheckerBound`; raising it would raise that price.
+ * The checker's cap sizes the first debate's answer checker and story checker. A checker writes a short verdict, but its thinking
+ * counts inside the same limit, and at 8,192 a checker thinking hard filled the whole room and was cut off before its verdict. So it
+ * is 16,384, which equals the policy's `firstDebateCheckerBound`. Room a reply does not use is not billed; the price shown before
+ * Start counts each check at this cap (apps/api preview-budget-estimate.ts), so that price counts the larger room. It stays below
+ * the report's own checks (32,768).
  */
-export const PREVIEW_FINAL_WRITER_F3_CAPS = Object.freeze({ answer: 16_384, checker: 8_192, story: 81_920, freeStory: 16_384 } as const);
+export const PREVIEW_FINAL_WRITER_F3_CAPS = Object.freeze({ answer: 16_384, checker: 16_384, story: 81_920, freeStory: 16_384 } as const);
 
 /** The seats a v2 run's final writers sit in: Haiku writes, GLM checks. */
 export const PREVIEW_V2_FINAL_SEATS = Object.freeze({ writer: "claude-haiku-5-5", checker: "zai-org/GLM-5.3-Flash" } as const);

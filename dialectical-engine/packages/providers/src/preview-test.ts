@@ -24,7 +24,7 @@ import {
 import { PROMPT_CACHE_KEY_HEX_CHARS, promptCacheMembersRemoved } from "./prompt-cache.js";
 import { previewFinalWriterAsk, previewFinalWriterRoleOf, type PreviewFinalWriterPlan } from "./preview-final-writer.js";
 import {
-  parsePreviewThinkingLevels, previewSlipFixLevel, previewThinkingLevelBelow, previewThinkingLevelFor, previewThinkingLevelOnRequest,
+  parsePreviewThinkingLevels, previewThinkingLevelBelow, previewThinkingLevelFor, previewThinkingLevelOnRequest,
   previewThinkingStepOf, type PreviewThinkingLevels
 } from "./preview-thinking.js";
 import type { PreviewGateSettings } from "./preview-line-up.js";
@@ -778,11 +778,11 @@ export function previewLengthRetryOf(request: Readonly<{ callSiteKey: string; la
 }
 /**
  * The preview's per-call policy for ONE target. Spec 2026-10-12 §4.4: the owner's `thinking_levels` table
- * picks each call's level by its step (previewThinkingLevelFor), and a call's repair POSTs run at the AI's
- * `slip_fix` level when the owner set one (`repairThinkingLevel`). With no table every call is today's: an
- * effort row at its default ("high"), a row without a default level (MiMo, Qwen) sends none. The caller never
- * picks: a request asking for another level, or carrying its own repair level, is refused before anything
- * is sent (PROVIDER_THINKING_LEVEL_UNSUPPORTED).
+ * picks each call's level by its step (previewThinkingLevelFor), and every POST of the call, its follow-ups to the
+ * same AI included, runs at that level; the AI's `slip_fix` level is the copy call's only. With no table every call
+ * is today's: an effort row at its default ("high"), a row without a default level (MiMo, Qwen) sends none. The
+ * caller never picks: a request asking for another level, or carrying its own repair level, is refused before
+ * anything is sent (PROVIDER_THINKING_LEVEL_UNSUPPORTED).
  *
  * Preview retry fix, option B (spec 2026-10-11 §1.1, owner ruling R1): the request's lifetime bound
  * passes through (token floor and deadline applied, `maxAttempts` kept; the storyteller's token ceiling is
@@ -812,7 +812,7 @@ export function previewLengthRetryOf(request: Readonly<{ callSiteKey: string; la
  *
  * Addition D17 (owner 2026-10-22): `options.thinkingLevelsOf`, when given, is the table each call runs at, asked once per
  * call with the call's own `runId` (the run's stamped settings version's table; null = no debate): it replaces
- * `config.thinking_levels` for the step level and for `slip_fix`. A resolver that throws ends the call before anything is
+ * `config.thinking_levels` for the step level (and for the copy call's `slip_fix`). A resolver that throws ends the call before anything is
  * sent. Absent, the config's own table, as today. `config` needs only the gate part plus that optional table.
  */
 export function withPreviewProviderCallPolicy(
@@ -874,7 +874,7 @@ export function withPreviewProviderCallPolicy(
         ? "The private preview connection for this model has no thinking level"
         : "The private preview chooses this model's thinking level itself");
     }
-    // Spec 2026-10-12 §4.4: the repair level is the owner's slip_fix alone, never the caller's.
+    // A follow-up's level is the call's own, never one the caller names: such a request is refused.
     if (request.repairThinkingLevel !== undefined) {
       throw new TypedDomainError("PROVIDER_THINKING_LEVEL_UNSUPPORTED", "The private preview chooses this model's thinking level itself");
     }
@@ -948,8 +948,10 @@ export function withPreviewProviderCallPolicy(
     // Spec 2026-10-12 §4.4: one explicit level replaces whatever the request carried: the owner's table picks it per
     // step (absent = the row's default = today's request: "high" on an effort row, DEFAULT_ONLY on a row without one,
     // which the gateway treats exactly as "no level"). Decided once per call, so the unbilled resend below runs at it
-    // too. A call that may repair (the story's or the format repair) runs its repair POSTs at the AI's `slip_fix`
-    // level when the owner set one; absent, every POST runs at the call's level, as today.
+    // too. Every POST of the call runs at that one level, its follow-ups to the same AI (the short follow-up, the full
+    // re-ask) included: a follow-up at another level is another request, and Anthropic drops the cached start of a
+    // request whose effort changed, so the follow-up would pay for its whole prompt again. The AI's `slip_fix` level is
+    // the copy call's alone (a structure-repair call's own step, `previewThinkingStepOf`).
     // Run resilience (spec 2026-10-12, fix (b)): the step's allowance is this maker's own (`attemptScope`), so a
     // fallback that moves a call to another maker never finds the step spent by the makers it moved away from.
     // Addition D17: the run's own table when the runner resolves one per run (asked once, so every POST of the call and
@@ -958,8 +960,6 @@ export function withPreviewProviderCallPolicy(
     const effort = previewThinkingLevelFor(levels, reviewed, previewThinkingStepOf(request));
     const level = previewThinkingLevelOnRequest(effort);
     const lengthRetry = previewLengthRetryOf(request, reviewed, effort);
-    const slipFix = previewSlipFixLevel(levels, reviewed);
-    const repairLevel = slipFix === undefined || (!storyRepair && !formatRepair) ? undefined : previewThinkingLevelOnRequest(slipFix);
     /**
      * The wait before the one resend after an unbilled refusal, and the reporter of that resend's outcome (null: the vendor
      * answered). Null when there is no resend: a model or price the gate no longer serves (it is not busy and will not come
@@ -1003,7 +1003,6 @@ export function withPreviewProviderCallPolicy(
     const send = async () => {
       const tier = (await finalWriterCall()) ?? standard;
       return gateway.call({ ...request, thinkingLevel: level,
-        ...(repairLevel === undefined ? {} : { repairThinkingLevel: repairLevel }),
         ...(lengthRetry === undefined ? {} : { lengthRetry }),
         ...tier.caps,
         bound: tier.bound, maxAttemptsThisCall: storyRepair || formatRepair ? 2 : 1,

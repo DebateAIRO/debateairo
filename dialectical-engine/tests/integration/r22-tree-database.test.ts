@@ -108,7 +108,7 @@ async function settledDig(parent: string, position: string, level: number): Prom
 
 const contractOf = (packet: PromptPacket): string => readPromptFrame({ messages: packet.messages.slice(0, 2) }).contractId;
 /** The path writer, either version: a dig's own rewrite asks v4, a climb's rewrite of a path above v3. */
-const isRewriteWriter = (packet: PromptPacket): boolean => /^path-rewrite\.writer\.v[34]$/u.test(contractOf(packet));
+const isRewriteWriter = (packet: PromptPacket): boolean => /^path-rewrite\.(?:writer\.v[345]|climb-writer\.v1)$/u.test(contractOf(packet));
 /** The main answer's writer: the update's own (answer-update v1), or the report's. */
 const isAnswerWriter = (packet: PromptPacket): boolean => /^(?:report\.|answer-update\.)/u.test(contractOf(packet));
 let texts = 0;
@@ -657,7 +657,7 @@ describe("decision 5: the purpose lines reach every rewrite and answer update", 
         expect([fields.get("place"), fields.get("time"), fields.get("purpose")]).toEqual(["Harbour Town", "Before next spring", "A council vote"]);
       }
     }
-    expect(teams[1]!.sent.haiku.map(contractOf).filter((contract) => !contract.startsWith("web.suggest"))).toEqual(["path-rewrite.writer.v4", "path-rewrite.writer.v3", "answer-update.later.follow-ups.v1"]);
+    expect(teams[1]!.sent.haiku.map(contractOf).filter((contract) => !contract.startsWith("web.suggest"))).toEqual(["path-rewrite.writer.v5", "path-rewrite.climb-writer.v1", "answer-update.later.follow-ups.v1"]);
 
     const old = await firstDebate();
     const { teams: [oldTeam] } = await chain(old.root, old.position, 1);

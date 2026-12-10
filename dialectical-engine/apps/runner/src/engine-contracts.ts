@@ -8,7 +8,8 @@ import { MAP_ENGINE_CONTRACT_NAMES, PATH_GAP_SEALED_CONTRACTS, START_STEP_SEALED
 import { promptContractFingerprintText, type PromptContract } from "@debateai/providers";
 import { SYNTHESIZER_LENGTH_READER_SOURCES_PROMPT_CONTRACT, SYNTHESIZER_LENGTH_SOURCES_PROMPT_CONTRACT } from "@debateai/serve";
 import {
-  DIG_RESULT_REPORT_SEALED_CONTRACTS, INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS,
+  DIG_RESULT_REPORT_SEALED_CONTRACTS, INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS,
+  PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS,
   PATH_REWRITE_V3_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_PLAIN_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS,
   REPORT_OVERALL_SEALED_CONTRACTS
 } from "@debateai/story";
@@ -136,7 +137,12 @@ export function engineSealedContracts(): readonly PromptContract[] {
     ...DIG_RESULT_REPORT_SEALED_CONTRACTS,
     // The dig brief v2: version 1's words and one more line of its reply, the note for the debaters of a dig of one path for each candidate
     // (argue how likely their path's candidate is, and what would follow from it), written in the debate's language. Version 1 stays sealed, unused.
-    ...DIG_BRIEF_V2_SEALED_CONTRACTS
+    ...DIG_BRIEF_V2_SEALED_CONTRACTS,
+    // The writers whose form says the rules code holds their reply to (which refs stand where, no ref in a text a reader meets, a
+    // source in another language translated): a path's answer so far v2, a dig's own rewrite v5 and the climb's writer v1, each with
+    // the instruction of the version it replaces, word for word. Those versions stay sealed, unused.
+    ...PATH_OUTCOME_V2_SEALED_CONTRACTS,
+    ...PATH_REWRITE_V5_SEALED_CONTRACTS
   ]);
 }
 

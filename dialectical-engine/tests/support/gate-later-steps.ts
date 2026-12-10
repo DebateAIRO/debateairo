@@ -76,7 +76,10 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   // The dig brief: the small call before a dig starts (apps/api/src/dig-brief.ts reads its reply). Version 2's reply is version 1's with
   // one optional line more, so the same default answers it.
   "dig.brief.v1": "DIG_BRIEF",
-  "dig.brief.v2": "DIG_BRIEF"
+  "dig.brief.v2": "DIG_BRIEF",
+  // The writers whose form says the rules code holds their reply to: their replies have the forms of the versions they replace, so the
+  // same defaults answer them (a dig's own rewrite v5 has v4's form, the climb's writer v3's).
+  "path.outcome.v2": "PATH_OUTCOME_WRITER", "path-rewrite.writer.v5": "PATH_REWRITE_WRITER", "path-rewrite.climb-writer.v1": "PATH_REWRITE_WRITER"
 });
 
 const LATER_PROSE = Object.freeze({
@@ -169,7 +172,7 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
         what_changed: [{ text: prose.changed, rests_on: [refs[0] ?? "P1"] }], fate: "HELD_UP",
         view: personWords ? { outcome: "NOT_SETTLED", scope: "PATH", reason: prose.view } : null,
         dig_paths: digPaths.map((digPath) => ({ position_ref: digPath.ref, line: prose.line, fate: "HELD_UP" })),
-        ...(contractId === "path-rewrite.writer.v4" ? { settled: "", still_open: null } : {}) });
+        ...(contractId === "path-rewrite.writer.v4" || contractId === "path-rewrite.writer.v5" ? { settled: "", still_open: null } : {}) });
     }
     case "PATH_REWRITE_CHECKER": return JSON.stringify(satisfied);
     // A main-answer update's own writer (answer-update v1) also says what moved; nothing settled or left open.

@@ -815,8 +815,10 @@ export const REPORT_REPLY_ISSUES = Object.freeze({
   wouldChangeIsDug: "REPORT_STORY_WOULD_CHANGE_IS_A_DUG_CARD"
 } as const);
 
+/** Every content code a report's writer can be refused under, from code's checks (each with its own follow-up sentence). */
+export type ReportReplyCode = typeof REPORT_REPLY_ISSUES[keyof typeof REPORT_REPLY_ISSUES];
 type Issue = Readonly<{ code: "custom"; path: readonly (string | number)[]; message: string }>;
-const issueAt = (message: string, path: readonly (string | number)[]): Issue => Object.freeze({ code: "custom", path, message });
+const issueAt = (message: ReportReplyCode, path: readonly (string | number)[]): Issue => Object.freeze({ code: "custom", path, message });
 
 export const REPORT_ANSWER_PROSE = Object.freeze(["segments.*.text"] as const);
 export const REPORT_STORY_PROSE = Object.freeze(["short_answer", "what_would_change", "how_it_went.*.paragraph", "still_open.*"] as const);

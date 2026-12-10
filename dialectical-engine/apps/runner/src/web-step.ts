@@ -1082,6 +1082,9 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   return outcome(missing, keptTop, packId, labels);
 }
 
+/** The page choice's one content code: a reply that names no page id that was shown (it has its own follow-up sentence). */
+export const WEB_PREPICK_IDS_UNKNOWN = "WEB_PREPICK_IDS_UNKNOWN" as const;
+
 /**
  * Reader 1's choice of a Quick look dig path's pages to read whole, from each page's title, site and opening (one call), or null
  * when it cannot be had (no reader 1, the call failed): the caller then reads the best-ranked. An empty choice is a choice: no
@@ -1108,7 +1111,7 @@ async function prePickedPages<T extends Readonly<{ title: string | null; url: st
     const decoded = decodeModelJson(content, reply);
     if (!decoded.ok) return Object.freeze({ parseStatus: "PARSE_FAILED", parseError: "WEB_PREPICK_REPLY_NOT_JSON" });
     if (chosenOf(decoded.value) === null) {
-      return Object.freeze({ parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify([{ code: "custom", path: ["read"], message: "WEB_PREPICK_IDS_UNKNOWN" }]) });
+      return Object.freeze({ parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify([{ code: "custom", path: ["read"], message: WEB_PREPICK_IDS_UNKNOWN }]) });
     }
     return parsedWithRepairs(decodedRepairsOf(decoded));
   };

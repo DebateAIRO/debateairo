@@ -1,8 +1,8 @@
 import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
-import { TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE, TEXT_NOT_IN_QUESTION_LANGUAGE, TEXT_OPENS_WITH_THE_DIGNITY_FRAMING, TypedDomainError } from "@debateai/kernel";
+import { TypedDomainError } from "@debateai/kernel";
 import type { PromptPacket } from "./index.js";
 import { CONTENT_RULE_HEADING, CONTENT_RULE_TEXT, CONTENT_RULE_V1_HEADING } from "./content-rule.js";
-import { contentFollowUpSentence, isContentFollowUpSentence } from "./content-follow-up.js";
+import { contentFollowUpReasonOf, isContentFollowUpReason } from "./content-follow-up.js";
 import type { ReplyFailureClass } from "./reply-fixer.js";
 
 /**
@@ -40,8 +40,10 @@ import type { ReplyFailureClass } from "./reply-fixer.js";
  *     its own earlier answer back ONLY as its own assistant turn, right before
  *     a block of machine fields (`buildFramedPatchPrompt`); story v4's round 2
  *     (R1d) hands the storyteller its own draft the same way, right before one
- *     revision block (`buildFramedRevisionPrompt`). The door admits an
- *     assistant turn in those two places and nowhere else.
+ *     revision block (`buildFramedRevisionPrompt`), and the full re-ask hands a
+ *     model its own refused reply the same way, right before its rejection
+ *     block (`buildFramedReAskWithOwnReply`). The door admits an assistant turn
+ *     in those three places and nowhere else.
  *
  * Caching before the upload (owner, 2026-10-12): the per-call fence and canary
  * are the system message's LAST lines (`perCallMarkers`), so the instruction
@@ -119,7 +121,10 @@ export interface FramedRepairLocator {
   readonly path: string;
   /** The size limit the value at `path` broke, when the refusal was one (practice 2026-10-14). */
   readonly limit?: FramedSizeLimit;
-  /** LG-A (L33): one of CONTENT_FOLLOW_UP_SENTENCES, on a routed call's follow-up only; absent = today's block, byte for byte. */
+  /**
+   * One to eight of CONTENT_FOLLOW_UP_SENTENCES, one per line (`isContentFollowUpReason`), on a routed call's follow-up
+   * only; absent = the block without it, byte for byte.
+   */
   readonly reason?: string;
 }
 
@@ -588,7 +593,7 @@ export function appendFramedRejection(packet: PromptPacket, locator: FramedRepai
   // Practice 2026-10-14: a size limit may ride along, only the value's own (its path is the locator's).
   if (!REPAIR_CODE.test(locator.code) || !REPAIR_PATH.test(locator.path)
     || (locator.limit !== undefined && !(sizeLimitValid(locator.limit) && locator.limit.path === locator.path))
-    || (locator.reason !== undefined && !isContentFollowUpSentence(locator.reason))) {
+    || (locator.reason !== undefined && !isContentFollowUpReason(locator.reason))) {
     throw new TypedDomainError(
       "PROMPT_REPAIR_NOT_A_LOCATOR",
       `A repair packet carries a typed code and a machine path only (${locator.code.slice(0, 48)})`
@@ -609,6 +614,83 @@ export function appendFramedRejection(packet: PromptPacket, locator: FramedRepai
       })
     ])
   });
+}
+
+/** The fields of a full re-ask's block, exactly as `appendFramedRejection` writes them, read back; null for anything else. */
+function readRejectionBlock(fields: readonly FramedMaterialField[]): FramedRepairLocator | null {
+  if (fields.length < 2 || fields.length > 4) return null;
+  const [code, path, ...rest] = fields;
+  if (code!.name !== "machine_rejection_code" || path!.name !== "machine_rejection_path") return null;
+  let limit: FramedSizeLimit | undefined;
+  let reason: string | undefined;
+  for (const [index, field] of rest.entries()) {
+    if (index === 0 && field.name === "machine_rejection_limit") {
+      const read = readSizeLimit(field.content);
+      if (read === null) return null;
+      limit = read;
+    } else if (index === rest.length - 1 && field.name === "machine_rejection_reason") {
+      reason = field.content;
+    } else {
+      return null;
+    }
+  }
+  const locator: FramedRepairLocator = {
+    code: code!.content, path: path!.content, ...(limit === undefined ? {} : { limit }), ...(reason === undefined ? {} : { reason })
+  };
+  return revisionRejectionValid(locator) ? Object.freeze(locator) : null;
+}
+
+/**
+ * THE FULL RE-ASK SHOWS THE AI ITS OWN REPLY. Told what was wrong with an answer it cannot see, an AI has to guess which
+ * answer is meant; the short follow-up therefore hands it its own answer back as its own earlier turn (`buildFramedPatchPrompt`),
+ * and the full re-ask does the same: `packet` (the first call's, as sent), the AI's refused reply as its own assistant turn,
+ * verbatim, then the step's own rejection block, as the step built it (`appendFramedRejection`: the code, the path, and the limit
+ * and the reason when stated). The first request's messages stay the start of this one, byte for byte, so a vendor's prompt cache
+ * serves the re-ask. The reply never enters a user block or the instruction compartment: only its own turn.
+ *
+ * `reAsk` must be exactly `packet` followed by one such block (every step's own full re-ask is built so). Null for anything else,
+ * and for a packet that already carries an answer turn (a revision's), an empty reply or one containing the boundary marker: the
+ * re-ask is then sent as the step built it. It goes through the door before it is returned.
+ */
+export function buildFramedReAskWithOwnReply(packet: PromptPacket, reAsk: PromptPacket, ownReply: string): PromptPacket | null {
+  let frame: PromptFramePresence;
+  try {
+    frame = assertFramedPrompt(packet);
+  } catch {
+    return null;
+  }
+  const prefix = packet.messages;
+  const block = reAsk.messages.at(-1);
+  if (reAsk.messages.length !== prefix.length + 1 || block === undefined || block.role !== "user"
+    || prefix.some((message) => message.role === "assistant")
+    || reAsk.messages.slice(0, -1).some((message, index) => message.role !== prefix[index]!.role || message.content !== prefix[index]!.content)
+    || typeof ownReply !== "string" || ownReply.trim() === "" || ownReply.includes(frame.fence)) return null;
+  let fields: readonly FramedMaterialField[];
+  try {
+    fields = readMaterialBlock(block.content, frame.fence);
+  } catch {
+    return null;
+  }
+  if (readRejectionBlock(fields) === null) return null;
+  const withReply: PromptPacket = Object.freeze({
+    messages: Object.freeze([...prefix, Object.freeze({ role: "assistant" as const, content: ownReply }), block])
+  });
+  assertFramedPrompt(withReply);
+  return withReply;
+}
+
+/**
+ * How long a reply the full re-ask hands back, at most: 4 bytes per token of the call's output limit, counted as the reply's
+ * bytes in a request body (its JSON text). A longer reply (rare: a visible answer near its whole limit) is re-asked as the step
+ * built the re-ask, without it. The bound lets a call's room count the re-ask's largest request (root 0's, apps/runner map-stage.ts).
+ */
+export const FULL_RE_ASK_OWN_REPLY_BYTES_PER_TOKEN = 4 as const;
+export function fullReAskOwnReplyMaxBytes(tokenCeiling: number): number {
+  return Number.isSafeInteger(tokenCeiling) && tokenCeiling > 0 ? tokenCeiling * FULL_RE_ASK_OWN_REPLY_BYTES_PER_TOKEN : 0;
+}
+/** Whether `reply` is short enough to be handed back in a full re-ask sent with `tokenCeiling` (`fullReAskOwnReplyMaxBytes`). */
+export function fullReAskHandsBack(reply: string, tokenCeiling: number): boolean {
+  return Buffer.byteLength(JSON.stringify(reply), "utf8") <= fullReAskOwnReplyMaxBytes(tokenCeiling);
 }
 
 /**
@@ -635,10 +717,6 @@ function judgeIssueListPath(parseError: string): readonly string[] {
   return first[1]!.split(".");
 }
 
-/** Content codes a full re-ask names by themselves when every issue of a refused reply carries one of them. */
-const WHOLE_REPLY_CONTENT_CODES: ReadonlySet<string> = new Set([TEXT_NOT_IN_QUESTION_LANGUAGE, TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE,
-  "SHORT_ANSWER_REPEATS_THE_ANSWER", TEXT_OPENS_WITH_THE_DIGNITY_FRAMING]);
-
 export function schemaFailureLocator(rejected: {
   readonly parseStatus: string;
   readonly parseError: string;
@@ -653,12 +731,11 @@ export function schemaFailureLocator(rejected: {
     segments = Array.isArray(first?.path) ? first.path : [];
     // Practice 2026-10-14: the full re-ask states the first failure's size limit, as the short follow-up does.
     limit = issueSizeLimit(first);
-    // Reply language (2026-10-12): a reply refused only for its language is re-asked under that code, the engine's
-    // constant, so the full re-ask says what to fix as the short follow-up does (`planPatchFollowUp`).
-    // The writers' process-talk check and the report story's short answer check are re-asked under their own codes the same way.
-    const only = Array.isArray(issues) && issues.length > 0 ? issues[0]?.message : undefined;
-    if (rejected.parseStatus === "SCHEMA_FAILED" && typeof only === "string" && WHOLE_REPLY_CONTENT_CODES.has(only)
-      && issues.every((issue) => issue?.message === only)) code = only;
+    // The block names the first failure: its place (above) and the rule it broke, the step's own content code (the engine's
+    // constant, in the issue's `message`), so the code and the place describe the same failure. A schema issue's message is
+    // the schema library's prose, never a code: that refusal keeps its status (SCHEMA_FAILED).
+    const message = first?.message;
+    if (rejected.parseStatus === "SCHEMA_FAILED" && typeof message === "string" && REPAIR_CODE.test(message)) code = message;
   } catch {
     segments = judgeIssueListPath(rejected.parseError);
   }
@@ -669,8 +746,9 @@ export function schemaFailureLocator(rejected: {
     .join(".");
   // Only at the very path the block names: a path the whitelist above shortened is not the limit's value.
   const located = limit !== null && limit.path === path ? { code, path, limit } : { code, path };
-  // LG-A (L33): a routed call's rejection names its class, and its full re-ask says in plain words what is missing.
-  return Object.freeze(rejected.failureClass === undefined ? located : { ...located, reason: contentFollowUpSentence(code, rejected.failureClass) });
+  // A routed call's rejection names its class, and its full re-ask says in plain words every rule the reply broke.
+  return Object.freeze(rejected.failureClass === undefined ? located
+    : { ...located, reason: contentFollowUpReasonOf(rejected.parseError, code, rejected.failureClass) });
 }
 
 /**
@@ -708,7 +786,10 @@ export interface FramedPatchLocator {
   readonly paths: readonly string[];
   /** The size limits those values broke (practice 2026-10-14): absent when none did, else 1..8, each at a listed path or under one. */
   readonly limits?: readonly FramedSizeLimit[];
-  /** LG-A (L33): one of CONTENT_FOLLOW_UP_SENTENCES, on a routed call's follow-up only; absent = today's block, byte for byte. */
+  /**
+   * One to eight of CONTENT_FOLLOW_UP_SENTENCES, one per line (`isContentFollowUpReason`), on a routed call's follow-up
+   * only; absent = the block without it, byte for byte.
+   */
   readonly reason?: string;
 }
 
@@ -722,7 +803,7 @@ export function isPatchPathList(paths: readonly string[]): boolean {
 function patchLocatorValid(locator: FramedPatchLocator): boolean {
   return REPAIR_CODE.test(locator.code) && isPatchPathList(locator.paths)
     && (locator.limits === undefined || sizeLimitListValid(locator.limits, locator.paths))
-    && (locator.reason === undefined || isContentFollowUpSentence(locator.reason));
+    && (locator.reason === undefined || isContentFollowUpReason(locator.reason));
 }
 
 /** The limits a `machine_rejection_limits` field states, each read back to the letter, or null. */
@@ -734,7 +815,7 @@ function readSizeLimitField(field: FramedMaterialField): readonly FramedSizeLimi
 
 /**
  * The machine fields of a patch request, exactly, in this order: code, paths, the limits when stated, the reason when
- * stated (LG-A, one of CONTENT_FOLLOW_UP_SENTENCES), then the reply form. Anything else is false.
+ * stated (`isContentFollowUpReason`), then the reply form. Anything else is false.
  */
 function isPatchRequestBlock(fields: readonly FramedMaterialField[]): boolean {
   if (fields.length < 3 || fields.length > 5) return false;
@@ -748,7 +829,7 @@ function isPatchRequestBlock(fields: readonly FramedMaterialField[]): boolean {
       const read = readSizeLimitField(field);
       if (read === null) return false;
       limits = read;
-    } else if (index === middle.length - 1 && field.name === "machine_rejection_reason" && isContentFollowUpSentence(field.content)) {
+    } else if (index === middle.length - 1 && field.name === "machine_rejection_reason" && isContentFollowUpReason(field.content)) {
       reason = field.content;
     } else {
       return false;
@@ -825,7 +906,7 @@ export interface FramedRevisionLocator {
 function revisionRejectionValid(rejection: FramedRepairLocator): boolean {
   return REPAIR_CODE.test(rejection.code) && REPAIR_PATH.test(rejection.path)
     && (rejection.limit === undefined || (sizeLimitValid(rejection.limit) && rejection.limit.path === rejection.path))
-    && (rejection.reason === undefined || isContentFollowUpSentence(rejection.reason));
+    && (rejection.reason === undefined || isContentFollowUpReason(rejection.reason));
 }
 
 /** The fields of a revision request, exactly, in this order, read back; or null for anything the builder would not write. */
@@ -1086,17 +1167,18 @@ export function assertFramedPrompt(packet: PromptPacket): PromptFramePresence {
     throw new TypedDomainError("PROMPT_FRAME_ABSENT", "A framed packet carries at least one fenced material block");
   }
   /**
-   * Patch follow-up (owner design, 2026-10-12) and story v4's revision (R1d): ONE assistant turn is admitted, and only
-   * in those two shapes — the model's own earlier answer (or draft), after at least one material block and directly
-   * before a final block that carries a PATCH request's machine fields (`buildFramedPatchPrompt`) or a revision
-   * request's fields (`buildFramedRevisionPrompt`) and nothing else. The model's text therefore travels only as its own
-   * turn: never in the instruction compartment, never in a user block.
+   * The short follow-up, the story's revision and the full re-ask: ONE assistant turn is
+   * admitted, and only in those three shapes — the model's own earlier answer (or draft), after at least one material block
+   * and directly before a final block that carries a PATCH request's machine fields (`buildFramedPatchPrompt`), a revision
+   * request's fields (`buildFramedRevisionPrompt`) or a full re-ask's rejection fields (`buildFramedReAskWithOwnReply`) and
+   * nothing else. The model's text therefore travels only as its own turn: never in the instruction compartment, never in a
+   * user block.
    */
   const assistantAt = rest.findIndex((message) => message.role === "assistant");
   if (assistantAt >= 0 && (assistantAt === 0 || assistantAt !== rest.length - 2)) {
     throw new TypedDomainError(
       "PROMPT_FRAME_FOREIGN_TURN",
-      "A framed packet carries an answer turn only right before a patch block or a revision block"
+      "A framed packet carries an answer turn only right before a patch block, a revision block or a re-ask block"
     );
   }
   const fields: FramedMaterialField[] = [];
@@ -1117,10 +1199,11 @@ export function assertFramedPrompt(packet: PromptPacket): PromptFramePresence {
       );
     }
     const blockFields = readMaterialBlock(message.content, declared);
-    if (assistantAt >= 0 && index === rest.length - 1 && !isPatchRequestBlock(blockFields) && !isRevisionRequestBlock(blockFields)) {
+    if (assistantAt >= 0 && index === rest.length - 1 && !isPatchRequestBlock(blockFields) && !isRevisionRequestBlock(blockFields)
+      && readRejectionBlock(blockFields) === null) {
       throw new TypedDomainError(
         "PROMPT_FRAME_FOREIGN_TURN",
-        "An answer turn may only be followed by a block carrying a patch request's or a revision request's fields"
+        "An answer turn may only be followed by a block carrying a patch request's, a revision request's or a re-ask's fields"
       );
     }
     fields.push(...blockFields);
