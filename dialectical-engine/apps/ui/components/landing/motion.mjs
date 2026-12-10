@@ -224,21 +224,20 @@ export function startPlanSizes(root) {
  * further press is refused until the page has opened. Coming back to this page (the browser keeps pages) gives the button
  * back, and so does KEY_GIVE_BACK_MS, for a load the browser stopped. A press that opens a new tab leaves it as it is.
  */
-const KEY_MIN_DOWN = 110, KEY_GIVE_BACK_MS = 15000;
-const SP_KEY = spring(520, 17);   // the way back up: one small bounce, about 0.45s
-const SVG_NS = "http://www.w3.org/2000/svg";
-function keySpinner() {
-  const box = document.createElement("span"), svg = document.createElementNS(SVG_NS, "svg"), path = document.createElementNS(SVG_NS, "path");
-  box.className = "goSpin";
-  box.setAttribute("aria-hidden", "true");
-  for (const [name, value] of [["viewBox", "0 0 16 16"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"]]) svg.setAttribute(name, value);
-  path.setAttribute("d", "M8 1.75a6.25 6.25 0 1 0 6.25 6.25");
-  svg.append(path); box.append(svg);
-  return box;
-}
-const plainPress = (e) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
-
 export function startPlanButtons(root) {
+  const KEY_MIN_DOWN = 110, KEY_GIVE_BACK_MS = 15000;
+  const SP_KEY = spring(520, 17);   // the way back up: one small bounce, about 0.45s
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const keySpinner = () => {
+    const box = document.createElement("span"), svg = document.createElementNS(SVG_NS, "svg"), path = document.createElementNS(SVG_NS, "path");
+    box.className = "goSpin";
+    box.setAttribute("aria-hidden", "true");
+    for (const [name, value] of [["viewBox", "0 0 16 16"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"]]) svg.setAttribute(name, value);
+    path.setAttribute("d", "M8 1.75a6.25 6.25 0 1 0 6.25 6.25");
+    svg.append(path); box.append(svg);
+    return box;
+  };
+  const plainPress = (e) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
   const k = keeper();
   root.querySelectorAll(".pGo .go, .pFree .btn2").forEach((btn) => {
     const depth = btn.classList.contains("go") ? 4 : 3;
