@@ -39,7 +39,7 @@ export interface AccountErasureApplication {
     authenticated:AuthenticatedSession;
     grantToken:string;
     source:Readonly<{ ip:string;userAgent:string;requestId:string }>;
-  }>):Promise<"CLEANED"|"PENDING"|"PUBLISHED"|"LEGACY_RESIDUAL"|"DIG_NOT_DELETABLE"|"NOT_FOUND">;
+  }>):Promise<"CLEANED"|"PENDING"|"PUBLISHED"|"LEGACY_RESIDUAL"|"DIG_NOT_DELETABLE"|"DIG_RULE_UNREAD"|"NOT_FOUND">;
 }
 
 export class PostgresAccountErasureApplication implements AccountErasureApplication {
@@ -105,7 +105,7 @@ export class PostgresAccountErasureApplication implements AccountErasureApplicat
     authenticated:AuthenticatedSession;
     grantToken:string;
     source:Readonly<{ ip:string;userAgent:string;requestId:string }>;
-  }>):Promise<"CLEANED"|"PENDING"|"PUBLISHED"|"LEGACY_RESIDUAL"|"DIG_NOT_DELETABLE"|"NOT_FOUND"> {
+  }>):Promise<"CLEANED"|"PENDING"|"PUBLISHED"|"LEGACY_RESIDUAL"|"DIG_NOT_DELETABLE"|"DIG_RULE_UNREAD"|"NOT_FOUND"> {
     const outcome=await this.privateDebate.execute({
       runId:input.runId,
       userId:input.authenticated.userId,
@@ -122,6 +122,8 @@ export class PostgresAccountErasureApplication implements AccountErasureApplicat
     if (outcome==="LEGACY_PLAINTEXT_RETAINED") return "LEGACY_RESIDUAL";
     // 0248: a dig the person may not delete alone (or whose rule could not be read): nothing was deleted or spent.
     if (outcome==="DIG_NOT_DELETABLE") return "DIG_NOT_DELETABLE";
+    // 0248: the rule could not be read just now: nothing was deleted or spent, and the person may try again.
+    if (outcome==="DIG_RULE_UNREAD") return "DIG_RULE_UNREAD";
     // DIGS_UNRESOLVED (0247, logged by the coordinator) and INVALID_EVIDENCE end here: the page says it could not confirm.
     return "NOT_FOUND";
   }

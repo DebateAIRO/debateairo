@@ -24,15 +24,19 @@ import { publishFailureOf } from '@/lib/publication/publishDebate';
 function debateHref(action: StepUpAuthorizationRequest['action'], runId: string): string {
     return action === 'DELETE_PRIVATE_DEBATE' ? `/debates/${encodeURIComponent(runId)}` : `/debate/${runId}`;
 }
-/** The debate page's ending for a debate that cannot be deleted here: "… Nothing was deleted." */
+/**
+ * The debate page's endings: a debate that cannot be deleted here ("… Nothing was deleted."), and one that could not be checked just
+ * now. The resumed Delete cannot know whether the run is a dig, so it says "debate".
+ */
 export const DIG_REFUSED_KEY = 'v4.deletePrivate.notOffered';
+export const NOT_CHECKED_KEY = 'v4.deletePrivate.readFailed';
 export type SecurityResumeHandler = (authorization: StepUpAuthorizationRequest, initialProof: ConfirmedSecurityAction) => void | Promise<void>;
 /** Task12 consumes onResume for its profile/method/provider panels; proof remains one-use and exact. */
 export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, deleteCatalog, locale, client = contractClient, takeProof = takeSocialStepUp, onResume, onRemovedByCheck }: {
     catalog: MessageCatalog;
     settingsCatalog: MessageCatalog;
     publicCatalog: MessageCatalog;
-    /** The debate page's own Delete ending for a debate that cannot be deleted here (`v4.deletePrivate.notOffered`), in the reader's language. */
+    /** The debate page's own Delete endings (`v4.deletePrivate.notOffered`, `v4.deletePrivate.readFailed`), in the reader's language. */
     deleteCatalog?: MessageCatalog | undefined;
     locale: LocaleCode;
     client?: ContractClient;
@@ -202,6 +206,9 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
                 // ending the debate page says for it, not a sentence about credentials.
                 else if (action === 'DELETE_PRIVATE_DEBATE' && failure instanceof ContractHttpError && failure.serverCode === 'DIG_NOT_DELETABLE' && deleteCatalog?.[DIG_REFUSED_KEY] !== undefined)
                     setStatus(t(deleteCatalog, DIG_REFUSED_KEY));
+                // The same rule could not be checked just now: nothing was deleted, try again.
+                else if (action === 'DELETE_PRIVATE_DEBATE' && failure instanceof ContractHttpError && failure.serverCode === 'DELETE_NOT_CHECKED' && deleteCatalog?.[NOT_CHECKED_KEY] !== undefined)
+                    setStatus(t(deleteCatalog, NOT_CHECKED_KEY));
                 else if (action === 'DELETE_PRIVATE_DEBATE')
                     setStatus(t(publicCatalog, failure instanceof ContractHttpError && failure.serverCode === 'DEBATE_MUST_BE_PRIVATE' ? 'public.publication.mustBePrivate' : failure instanceof ContractHttpError && failure.serverCode === 'LEGACY_CONTENT_RETAINED' ? 'public.publication.legacyRetained' : 'public.publication.deletionUnauthorized'));
                 else if (action === 'DELETE_ACCOUNT')

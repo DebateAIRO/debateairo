@@ -119,7 +119,9 @@ const ERASURE_SENSITIVE_HELPER_SIGNATURES = Object.freeze([
   "core.private_run_erasure_audit_seed(uuid)",
   // 0247: the digs' two helpers, called only by 0247's definers as their owner; no login, the erasure login included, may run them.
   "erasure_digs.private_erasure_dig_runs(uuid[],uuid)",
-  "erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)"
+  "erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)",
+  // 0248: the rule for a dig deleted alone, called only by 0248's entry point as its owner; no login may run it.
+  "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)"
 ] as const);
 
 export type AccountErasureStatus =
@@ -198,8 +200,10 @@ export type PrivateRunErasureOutcome =
   | "COMMITTED" | "CLEANED" | "INVALID_EVIDENCE" | "LEGACY_PLAINTEXT_RETAINED"
   /** 0247: the debate's digs could not be marked for a reason other than contention; nothing was deleted or spent. */
   | "DIGS_UNRESOLVED"
-  /** 0248: the run is a dig the person may not delete alone, or the rule could not be read; nothing was deleted or spent. */
-  | "DIG_NOT_DELETABLE";
+  /** 0248: the run is a dig the person may not delete alone; nothing was deleted or spent. */
+  | "DIG_NOT_DELETABLE"
+  /** 0248: the rule for a dig could not be read just now; nothing was deleted or spent, and the person may try again. */
+  | "DIG_RULE_UNREAD";
 
 type PrivateRunErasureManifest = Readonly<{
   runId: string;
@@ -1101,7 +1105,8 @@ export class PostgresPrivateRunErasureRepository {
     // NV-30 (0178): the grant is checked before any lock, and the named run's content lease is tried, never waited for,
     // inside this one statement; contention answers CONTENDED to an authorized caller only and spends nothing. Since 0247 the
     // same statement also marks every dig made from the debate (unless the run named is itself a dig), all or nothing. Since 0248 it
-    // first refuses a dig the person may not delete alone (DIG_NOT_DELETABLE), under the same locks, before the grant is used.
+    // first refuses a dig the person may not delete alone (DIG_NOT_DELETABLE; DIG_RULE_UNREAD when the rule could not be read), before
+    // the grant is used.
     const result = await this.pool.query<{ outcome: PrivateRunErasureOutcome; erasure_id: string | null; failure_code: string | null }>(
       "SELECT * FROM erasure_dig_rule.prepare_private_run_erasure_checked($1,$2,$3,$4,$5)",
       [input.runId,input.userId,input.ownerRef,input.sessionId,input.grantTokenHash]
@@ -1230,9 +1235,7 @@ export class PrivateRunErasureCoordinator {
       // the grant was not spent, and the request ends as unconfirmed; the line says why, with a code and nothing else.
       if (prepared.outcome === "DIGS_UNRESOLVED") this.log(`[PRIVATE_ERASURE_DIGS_UNRESOLVED] ${codeOf(prepared.failureCode)}`);
       // 0248: a dig refused alone ends here with nothing deleted or spent; when a read of the rule failed, the line names it.
-      if (prepared.outcome === "DIG_NOT_DELETABLE" && prepared.failureCode !== undefined) {
-        this.log(`[PRIVATE_ERASURE_DIG_RULE_UNREAD] ${codeOf(prepared.failureCode)}`);
-      }
+      if (prepared.outcome === "DIG_RULE_UNREAD") this.log(`[PRIVATE_ERASURE_DIG_RULE_UNREAD] ${codeOf(prepared.failureCode)}`);
       if (prepared.outcome !== "PREPARED" || prepared.erasureId === null) return prepared.outcome;
       erasureId = prepared.erasureId;
     }

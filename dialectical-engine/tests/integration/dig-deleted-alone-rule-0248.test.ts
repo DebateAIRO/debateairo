@@ -11,7 +11,7 @@ import {
 } from "@debateai/crypto";
 import {
   PostgresAccountErasureRepository, PostgresPrivateRunErasureRepository, PrivateRunErasureCoordinator, RunRepository,
-  RunWaitRepository, configureContentEncryption, migrate, resolveRunRef, type StartRunInput
+  RunWaitRepository, configureContentEncryption, migrate, recordRunSupersession, resolveRunRef, type ReadmissionPrincipal, type StartRunInput
 } from "@debateai/db";
 import { PostgresAccountErasureApplication } from "../../apps/api/src/account-erasure.js";
 import { assertAccountErasureDatabaseRole } from "../../packages/db/src/account-erasure.js";
@@ -43,6 +43,8 @@ const RELEASE = ["r17", "0123456789ab"].join("-");
 const hasher = {} as AuditContextHasher;
 const SOURCE = { ip: "192.0.2.48", userAgent: "dig-deleted-alone-rule", requestId: "dig-deleted-alone-rule" };
 const REFUSED = { status: 409, body: JSON.stringify({ error: "DIG_NOT_DELETABLE" }) };
+const NOT_CHECKED = { status: 409, body: JSON.stringify({ error: "DELETE_NOT_CHECKED" }) };
+const PENDING = { status: 202, body: JSON.stringify({ status: "PENDING" }) };
 const CLEANED = { status: 200, body: JSON.stringify({ status: "CLEANED" }) };
 
 async function person(label: string, users: FileUserDekStore): Promise<Person> {
@@ -153,6 +155,36 @@ async function debate(questionLine: string, who: Person = owner, dig = false): P
   return runId;
 }
 const digOf = (questionLine: string): Promise<string> => debate(questionLine, owner, true);
+
+/** `old`'s re-admission as the waker writes it: a new run of the same person, then the edge (a dig's copy gets the mark, 0171). */
+async function readmit(old: string, questionLine: string): Promise<string> {
+  const principal: ReadmissionPrincipal = { kind: "readmitted-owner", ownerRef: owner.ownerRef };
+  const created = await new RunRepository(database.pool).startReadmittedRun({
+    ...runShape(questionLine), fromRunId: old, principal, registerVersion: 17, releaseKey: RELEASE
+  });
+  await inTransaction((client) => recordRunSupersession(client, { oldRunId: old, newRunId: created }));
+  return created;
+}
+
+/** 0247's own prepare on the erasure login, as the release before calls it: it marks a run (and its digs) under `grant`. */
+async function markedBefore0248(runId: string, grant: string): Promise<string> {
+  return (await erasurePool.query<{ outcome: string }>("SELECT outcome FROM erasure_digs.prepare_private_run_erasure_with_digs($1,$2,$3,$4,$5)",
+    [runId, owner.userId, owner.ownerRef, owner.sessionId, hashToken("step-up-grant", grant)])).rows[0]!.outcome;
+}
+
+/** Another connection holds `use`'s lock while `during` runs, then lets it go. */
+async function whileHeld(take: (client: PoolClient) => Promise<void>, release: (client: PoolClient) => Promise<void>, during: () => Promise<void>): Promise<void> {
+  const holder = await database.pool.connect();
+  let held = false;
+  try {
+    await take(holder);
+    held = true;
+    await during();
+  } finally {
+    if (held) await release(holder);
+    holder.release();
+  }
+}
 
 /** A record only the definers write, put in place by the harness's superuser with triggers and keys off for this one statement. */
 async function asSuperuser(sql: string, values: unknown[]): Promise<void> {
@@ -509,11 +541,12 @@ describe("0248: the person's Delete refuses a dig alone, but a refused one or a 
     expect(await deleteDebate(owner, dig, grant)).toEqual(CLEANED);
   });
 
-  it("a read of the rule that fails refuses, named by its code, with nothing deleted or spent", async () => {
+  it("a read of the rule that fails refuses with its own answer, named by its code, with nothing deleted or spent", async () => {
     const root = await debate("unread: a public debate");
     const dig = await digOf("unread: a refused dig");
     await contribute(dig, root, "REFUSED");
     // The mark's table is out of reach for a moment (renamed by the harness's superuser): a stand-in for any read that fails.
+    const plain = await debate("unread: a plain debate");
     const grant = await deletionGrant(owner, dig);
     const lines: string[] = [];
     await database.pool.query("ALTER TABLE identity.dig_run RENAME TO dig_run_out_of_reach");
@@ -521,8 +554,10 @@ describe("0248: the person's Delete refuses a dig alone, but a refused one or a 
       const outcome = await new PrivateRunErasureCoordinator(privateRepository(), keys, undefined, (line) => lines.push(line)).execute({
         runId: dig, userId: owner.userId, ownerRef: owner.ownerRef, sessionId: owner.sessionId,
         grantTokenHash: hashToken("step-up-grant", grant), source: SOURCE });
-      expect(outcome).toBe("DIG_NOT_DELETABLE");
-      expect(await deleteDebate(owner, dig, grant)).toEqual(REFUSED);
+      expect(outcome).toBe("DIG_RULE_UNREAD");
+      expect(await deleteDebate(owner, dig, grant)).toEqual(NOT_CHECKED);
+      // A plain debate's failed read is said the same way: the rule could not be checked, never "cannot be deleted here".
+      expect(await deleteWithFreshGrant(plain)).toEqual({ ...NOT_CHECKED, consumed: false });
     } finally {
       await database.pool.query("ALTER TABLE identity.dig_run_out_of_reach RENAME TO dig_run");
     }
@@ -532,6 +567,121 @@ describe("0248: the person's Delete refuses a dig alone, but a refused one or a 
     expect(await remains(dig)).toEqual(untouched("unread: a refused dig"));
     // Readable again, the same confirmation deletes it.
     expect(await deleteDebate(owner, dig, grant)).toEqual(CLEANED);
+  });
+
+  it("a deletion already started under another confirmation goes on as before; a chain with a run still unmarked is judged", async () => {
+    const root = await debate("started: a private debate");
+    const dig = await digOf("started: a dig of it");
+    await joinDig(root, dig);
+    // Marked under an earlier confirmation (0247's prepare, as the release before ran it), not finished yet.
+    expect(await markedBefore0248(dig, await deletionGrant(owner, dig))).toBe("PREPARED");
+    // A fresh confirmation answers as before this step: deleted (0123's prepare finds nothing left to mark and uses the confirmation).
+    expect(await deleteWithFreshGrant(dig)).toEqual({ ...CLEANED, consumed: true });
+    await coordinator().reconcile(SOURCE);
+    expect(await remains(dig)).toEqual(ERASED);
+    // Nobody can start one this way: a dig whose original is erased but whose copy is not marked is judged, and its copy stays.
+    const other = await digOf("started: another dig of it");
+    await joinDig(root, other);
+    const copy = await readmit(other, "started: another dig of it");
+    await asSuperuser("INSERT INTO serve.private_run_erasure_tombstone (run_id, completed_at, destroyed_key_count, already_absent_key_count) VALUES ($1, now(), 1, 0)",
+      [other]);
+    expect(await deleteWithFreshGrant(copy)).toEqual({ ...REFUSED, consumed: false });
+    expect(await remains(copy)).toMatchObject({ key: true, tombstone: false, intent: false, secret: true });
+    expect(await remains(root)).toEqual(untouched("started: a private debate"));
+  });
+
+  it("a dig that is not deletable is refused at once, even while the runner holds its content", async () => {
+    const root = await debate("held: a public debate");
+    const dig = await digOf("held: an allowed dig");
+    await contribute(dig, root, "ALLOWED");
+    const lease = `debateai:run-content-lease:v1:${dig}`;
+    await whileHeld((client) => client.query("SELECT pg_advisory_lock_shared(hashtextextended($1, 0))", [lease]).then(() => undefined),
+      (client) => client.query("SELECT pg_advisory_unlock_shared(hashtextextended($1, 0))", [lease]).then(() => undefined),
+      async () => { expect(await deleteWithFreshGrant(dig)).toEqual({ ...REFUSED, consumed: false }); });
+  });
+
+  it("each lock the rule reads under, held by other work, makes a deletable dig busy with nothing spent; once free it goes", async () => {
+    const cases: Array<[string, (dig: string) => readonly [(client: PoolClient) => Promise<void>, (client: PoolClient) => Promise<void>]]> = [
+      ["the person's security subject", () => {
+        const key = `identity:security-subject:${owner.userId}`;
+        return [async (client) => { await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [key]); },
+          async (client) => { await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [key]); }];
+      }],
+      ["the run's row", (dig) => [async (client) => { await client.query("BEGIN"); await client.query("SELECT 1 FROM core.run WHERE run_id = $1 FOR UPDATE", [dig]); },
+        async (client) => { await client.query("ROLLBACK"); }]],
+      ["a join writer's page-memory lock", (dig) => {
+        const key = `identity:page-memory:${dig}`;
+        return [async (client) => { await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [key]); },
+          async (client) => { await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [key]); }];
+      }],
+      ["a picks or rewrite writer's dig-model lock", (dig) => {
+        const key = `identity:dig-model:${dig}`;
+        return [async (client) => { await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [key]); },
+          async (client) => { await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [key]); }];
+      }]
+    ];
+    for (const [label, locks] of cases) {
+      const root = await debate(`busy ${label}: a public debate`);
+      const dig = await digOf(`busy ${label}: a refused dig`);
+      await contribute(dig, root, "REFUSED");
+      const grant = await deletionGrant(owner, dig);
+      const [take, release] = locks(dig);
+      await whileHeld(take, release, async () => {
+        expect(await deleteDebate(owner, dig, grant), label).toEqual(PENDING);
+        expect(await grantConsumed(grant), label).toBe(false);
+        expect((await remains(dig)).intent, label).toBe(false);
+      });
+      expect(await deleteDebate(owner, dig, grant), label).toEqual(CLEANED);
+    }
+  });
+
+  it("a carry-on dig whose debate's deletion has started but is not finished is refused: its debate is not gone yet", async () => {
+    const parent = await debate("parent being deleted: a private debate");
+    const dig = await digOf("parent being deleted: its carry-on dig");
+    await carryOn(parent, dig);
+    await asSuperuser(`INSERT INTO serve.private_run_key_cleanup_intent (request_ref, user_id, run_id, requested_at, cleanup_publication_refs)
+      VALUES ($1, $2, $3, now(), ARRAY[]::uuid[])`, [randomUUID(), owner.userId, parent]);
+    expect(await deleteWithFreshGrant(dig)).toEqual({ ...REFUSED, consumed: false });
+  });
+
+  it("the rule reads the whole re-admission chain: a copy named while the contribution sits on the original; a parent whose copy lives", async () => {
+    const root = await debate("chain: a public debate");
+    const refused = await digOf("chain: a refused dig");
+    await contribute(refused, root, "REFUSED");
+    const copy = await readmit(refused, "chain: a refused dig");
+    expect(await deleteWithFreshGrant(copy)).toEqual({ ...CLEANED, consumed: true });
+    expect(await remains(copy)).toEqual(ERASED);
+    expect(await remains(refused)).toEqual(ERASED);
+    expect(await contributionOf(refused)).toBeNull();
+    // A carry-on dig of a debate whose original is erased but whose re-admitted copy lives: its debate is not gone.
+    const parent = await debate("chain: a debate taken up again");
+    const dig = await digOf("chain: a carry-on dig of the original");
+    await carryOn(parent, dig);
+    await readmit(parent, "chain: a debate taken up again");
+    await asSuperuser("INSERT INTO serve.private_run_erasure_tombstone (run_id, completed_at, destroyed_key_count, already_absent_key_count) VALUES ($1, now(), 1, 0)",
+      [parent]);
+    expect(await deleteWithFreshGrant(dig)).toEqual({ ...REFUSED, consumed: false });
+  });
+
+  it("today: a plain debate the page linked under another as a 'child' is deleted without its digs, and those digs cannot then be deleted alone", async () => {
+    // Pinned as it is now (0247 asks identity.run_is_dig, which counts the page's link); a later step changes 0247's prepare.
+    const elsewhere = await debate("linked plain: another debate");
+    const plain = await debate("linked plain: a plain debate with digs");
+    await pageLink(elsewhere, plain);
+    const dig = await digOf("linked plain: its dig");
+    await joinDig(plain, dig);
+    expect(await deleteWithFreshGrant(plain)).toEqual({ ...CLEANED, consumed: true });
+    expect(await remains(plain)).toEqual(ERASED);
+    expect(await remains(dig)).toEqual(untouched("linked plain: its dig"));
+    expect(await deleteWithFreshGrant(dig)).toEqual({ ...REFUSED, consumed: false });
+    expect(await remains(elsewhere)).toEqual(untouched("linked plain: another debate"));
+    // Also pinned as it is now: a plain debate the page linked as a 'child' and that an upload then re-admits gets the server's mark on
+    // its copy (0171's patch of core.create_encrypted_run asks identity.run_is_dig of the old run), so the copy counts as a dig here.
+    const linked = await debate("linked plain: a plain debate taken up again");
+    await pageLink(elsewhere, linked);
+    const copy = await readmit(linked, "linked plain: a plain debate taken up again");
+    expect((await database.pool.query("SELECT 1 FROM identity.dig_run WHERE run_id = $1", [copy])).rowCount).toBe(1);
+    expect(await deleteWithFreshGrant(copy)).toEqual({ ...REFUSED, consumed: false });
   });
 
   it("another person's confirmation, or none that is live, answers 404 before the rule is read", async () => {
@@ -573,11 +723,13 @@ describe("0248: who may call it, and the release before", () => {
       await loginPool.end();
       await database.pool.query(`DROP ROLE ${runtime}; DROP ROLE ${erasure}`);
     }
-    const rights = (await database.pool.query<{ role: string }>(`SELECT role FROM unnest($1::text[]) AS role
-      WHERE has_function_privilege(role,'erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)','EXECUTE')`,
-    [["public", "debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime",
-      "debateai_publication_cleanup", "debateai_content_provision", "debateai_replay", "debateai_data_export_worker"]])).rows;
-    expect(rights).toEqual([{ role: "debateai_erasure_runtime" }]);
+    const everyone = ["public", "debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime",
+      "debateai_publication_cleanup", "debateai_content_provision", "debateai_replay", "debateai_data_export_worker"];
+    const rights = async (signature: string) => (await database.pool.query<{ role: string }>(`SELECT role FROM unnest($1::text[]) AS role
+      WHERE has_function_privilege(role,$2::regprocedure,'EXECUTE')`, [everyone, signature])).rows;
+    expect(await rights("erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)")).toEqual([{ role: "debateai_erasure_runtime" }]);
+    // The rule itself is no login's: only the entry point calls it, as its owner.
+    expect(await rights("erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)")).toEqual([]);
   });
 
   it("the release before counts nothing new: the erasure login's functions in the schemas it counts are what they were before the step", async () => {

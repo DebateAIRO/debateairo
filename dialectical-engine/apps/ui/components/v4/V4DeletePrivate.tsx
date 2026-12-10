@@ -92,6 +92,8 @@ function refusalOfSend(failure: unknown): Refusal {
   if (code === "LEGACY_CONTENT_RETAINED") return "LEGACY";
   // A dig is part of its debate: the server refuses deleting one alone but in the few cases it allows (migration 0248).
   if (code === "DIG_NOT_DELETABLE") return "NOT_OFFERED";
+  // The same rule could not be checked just now: nothing was deleted, try again.
+  if (code === "DELETE_NOT_CHECKED") return "READ_FAILED";
   if (code === "ACCOUNT_ERASURE_UNAVAILABLE") return "UNAVAILABLE";
   // A session or permission refusal is said by the route's policy before its handler runs: nothing was marked. A 404 may follow a marked
   // deletion that could not be verified, so it is not one (see the head of this file).
@@ -100,7 +102,7 @@ function refusalOfSend(failure: unknown): Refusal {
 }
 
 /** Refusals only prepare gives, which runs only when nothing is marked under the confirmation (resume runs first). */
-const NOTHING_MARKED: ReadonlySet<string> = new Set(["DEBATE_MUST_BE_PRIVATE", "DIG_NOT_DELETABLE"]);
+const NOTHING_MARKED: ReadonlySet<string> = new Set(["DEBATE_MUST_BE_PRIVATE", "DIG_NOT_DELETABLE", "DELETE_NOT_CHECKED"]);
 
 const REFUSAL_KEY: Readonly<Record<Exclude<Refusal, "MUST_BE_PRIVATE">, string>> = {
   LEGACY: "v4.deletePrivate.legacy",

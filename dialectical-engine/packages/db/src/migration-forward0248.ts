@@ -5,10 +5,10 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 
 /**
  * 0248, a dig is deleted alone only when the rule allows it (expand; migrations/lineage/README.md "A dig is deleted alone only when
- * the rule allows it (0248)"): one schema of its own, erasure_dig_rule (the release before does not count it), and one function in
- * it, the erasure login's entry point for the person's Delete: it refuses a dig unless the check refused its public contribution
- * or it is a certain orphan, and nothing was dug from it; then it hands over to 0247's prepare unchanged.
- * No CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
+ * the rule allows it (0248)"): one schema of its own, erasure_dig_rule (the release before does not count it), and two functions in
+ * it: the rule, which no login may call, and the erasure login's entry point for the person's Delete, which refuses a dig unless the
+ * check refused its public contribution or it is a certain orphan, and nothing was dug from it, then hands over to 0247's prepare
+ * unchanged. No CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
  * replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
 const NAME = "0248_dig_deleted_alone_rule.sql";
@@ -16,8 +16,9 @@ const VERSION = "dig-deleted-alone-rule-forward0248-v1";
 const MANIFEST_PATH = "lineage/dig-deleted-alone-rule-forward0248.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0247_delete_takes_the_digs.sql";
-/** The one function the step creates, digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The two functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
+  "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)",
   "erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)"
 ];
 const AMENDS: readonly never[] = [];

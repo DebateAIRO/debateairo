@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0248_dig_deleted_alone_rule.sql",
-    "sha256": "7c81de897347b241c1b1a0d708c9b3a21a55fa6ec02ff0592cba515eb519037b"
+    "sha256": "fa4c6fc3adccf4a891cd4b7fdecca867c6cdd376e86988f487bb705c62ae8224"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

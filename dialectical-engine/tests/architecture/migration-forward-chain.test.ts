@@ -3466,7 +3466,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0247: 0247, `delete-takes-the-digs-forward0247.json`, and", "0131 to 0247 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
-  it("chains a dig deleted alone only when the rule allows it 0248 after 0247 as an expand step that adds one erasure function in its own schema, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains a dig deleted alone only when the rule allows it 0248 after 0247 as an expand step that adds the rule and one erasure entry point in its own schema, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     const at = names.indexOf("0248_dig_deleted_alone_rule.sql");
@@ -3490,10 +3490,12 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
     expect(step.replayVerifierSql).toBeUndefined();
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // One new function in a new schema the release before does not count, the erasure login's; no table, nothing earlier replaced.
+    // Two new functions in a new schema the release before does not count: the rule (no login's) and the erasure login's entry point;
+    // no table, nothing earlier replaced.
     const SIGNATURE = "erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)";
+    const RULE = "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)";
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
-    expect(created).toEqual([SIGNATURE.slice(0, SIGNATURE.indexOf("("))]);
+    expect(created).toEqual([RULE, SIGNATURE].map((signature) => signature.slice(0, signature.indexOf("("))));
     expect(step.sql).not.toMatch(/\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY|VIEW)\b/u);
     expect([...step.sql.matchAll(/^CREATE SCHEMA [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual(["CREATE SCHEMA IF NOT EXISTS erasure_dig_rule;"]);
     expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
@@ -3503,20 +3505,22 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(statements).not.toMatch(/\bbilling\.|\bALTER\b|\bDROP\b/u);
     // 0247's prepare is called, never redefined; the link a page may write is no fact of the rule's "is it a dig".
     expect(statements).toContain("FROM erasure_digs.prepare_private_run_erasure_with_digs(p_run_id,p_user_id,p_owner_ref,p_session_id,p_grant_token_hash)");
-    const isDig = statements.slice(statements.indexOf("IF EXISTS (SELECT 1 FROM identity.dig_run"), statements.indexOf("v_parents := ARRAY("));
+    const isDig = statements.slice(statements.indexOf("IF NOT (EXISTS (SELECT 1 FROM identity.dig_run"), statements.indexOf("v_parents := ARRAY("));
+    expect(isDig).toContain("RETURN 'NOT_A_DIG';");
     expect(isDig).toContain("identity.dig_run");
     expect(isDig).not.toContain("dig_link");
     expect(isDig).not.toContain("run_is_dig");
     const loader = await readFile(new URL("migration-forward0248.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0247_delete_takes_the_digs.sql";');
-    expect(loader).toContain(`"${SIGNATURE}"`);
+    for (const signature of [RULE, SIGNATURE]) expect(loader, signature).toContain(`"${signature}"`);
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
     const section = readme.slice(readme.indexOf("## A dig is deleted alone only when the rule allows it (0248)"));
     expect(section.startsWith("## A dig is deleted alone only when the rule allows it (0248)")).toBe(true);
     for (const needle of ["0247", "0248_dig_deleted_alone_rule.sql", "dig-deleted-alone-rule-forward0248.json", "packages/db/src/migration-forward0248.ts",
       "MIGRATION_FORWARD0248_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
       "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_erasure_runtime", "DIG_NOT_DELETABLE",
-      "tests/integration/dig-deleted-alone-rule-0248.test.ts", "erasure_dig_rule.prepare_private_run_erasure_checked"
+      "tests/integration/dig-deleted-alone-rule-0248.test.ts", "erasure_dig_rule.prepare_private_run_erasure_checked",
+      "erasure_dig_rule.private_erasure_dig_verdict", "DIG_RULE_UNREAD", "identity:page-memory:", "identity:dig-model:"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toMatch(/and a dig is deleted alone only when the rule allows it \(0248, below\) the one hundred and thirty-sixth[.,]/u);

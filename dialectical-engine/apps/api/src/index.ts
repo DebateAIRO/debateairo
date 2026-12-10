@@ -4388,6 +4388,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (outcome==="DIG_NOT_DELETABLE") {
         return reply.status(409).send({ error:"DIG_NOT_DELETABLE" });
       }
+      // The same rule could not be read just now: nothing was deleted and the confirmation was not used, so the person may try again.
+      if (outcome==="DIG_RULE_UNREAD") {
+        return reply.status(409).send({ error:"DELETE_NOT_CHECKED" });
+      }
       return reply.status(outcome==="PENDING" ? 202 : 200).send(
         PrivateDebateErasureStatusSchema.parse({ status:outcome })
       );

@@ -3918,19 +3918,24 @@ describe("F2: no dig is published, by the owner's decision", () => {
     expect((await database.pool.query("SELECT 1 FROM pg_proc WHERE proname='record_dig_run'")).rowCount).toBe(0);
     // Five functions name it: the run's creation (writes it), the forget (deletes it), the question (reads it), since 0247 the
     // erasure's dig search, which only reads it (a run is taken with its debate only when it carries the mark) and no login may call,
-    // and since 0248 the person's Delete, which only reads it (a marked run is a dig, deleted alone only when the rule allows it).
+    // and since 0248 the rule for the person's Delete, which only reads it (a marked run is a dig, deleted alone only when the rule allows it).
     expect((await database.pool.query<{ fn: string }>(`SELECT p.oid::regprocedure::text AS fn FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid=p.pronamespace
       WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND p.prosrc ~ 'identity\\.dig_run\\M' ORDER BY 1`)).rows.map(({ fn }) => fn))
-      .toEqual(["core.create_encrypted_run(jsonb,uuid,uuid,jsonb)", "erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)",
+      .toEqual(["core.create_encrypted_run(jsonb,uuid,uuid,jsonb)", "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)",
         "erasure_digs.private_erasure_dig_runs(uuid[],uuid)", "identity.forget_erased_debate_page_memory(uuid)", "identity.run_is_dig(uuid)"]);
-    // The Delete's rule reads the mark and writes nothing itself (it hands over to 0247's prepare), and only the erasure login may run it.
-    const rule = (await database.pool.query<{ src: string }>(
-      "SELECT prosrc AS src FROM pg_proc WHERE oid='erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)'::regprocedure")).rows[0]!.src;
-    // (Its one "FOR UPDATE NOWAIT" locks the run's row; it writes no row.)
-    expect(rule).not.toMatch(/\b(?:INSERT\s+INTO|DELETE\s+FROM|UPDATE\s+[a-z_]+\.[a-z_]+\s+SET)\b/u);
-    expect((await database.pool.query<{ role: string }>(`SELECT role FROM unnest($1::text[]) AS role
-      WHERE has_function_privilege(role,'erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)','EXECUTE')`,
-      [[...roles, "public"]])).rows).toEqual([{ role: "debateai_erasure_runtime" }]);
+    // The Delete's rule reads the mark and writes nothing, and no login may run it; its entry point (the erasure login's) writes nothing
+    // itself either: it hands over to 0247's prepare.
+    for (const signature of ["erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)",
+      "erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)"]) {
+      const source = (await database.pool.query<{ src: string }>("SELECT prosrc AS src FROM pg_proc WHERE oid=$1::regprocedure", [signature])).rows[0]!.src;
+      // (The entry point's one "FOR UPDATE NOWAIT" locks the run's row; it writes no row.)
+      expect(source, signature).not.toMatch(/\b(?:INSERT\s+INTO|DELETE\s+FROM|UPDATE\s+[a-z_]+\.[a-z_]+\s+SET)\b/u);
+    }
+    for (const [signature, allowed] of [["erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)", []],
+      ["erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)", [{ role: "debateai_erasure_runtime" }]]] as const) {
+      expect((await database.pool.query<{ role: string }>(`SELECT role FROM unnest($1::text[]) AS role
+        WHERE has_function_privilege(role,$2::regprocedure,'EXECUTE')`, [[...roles, "public"], signature])).rows, signature).toEqual(allowed);
+    }
     // The dig search reads the mark and writes nothing, and no login may run it.
     const search = (await database.pool.query<{ src: string }>(
       "SELECT prosrc AS src FROM pg_proc WHERE oid='erasure_digs.private_erasure_dig_runs(uuid[],uuid)'::regprocedure")).rows[0]!.src;

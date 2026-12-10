@@ -3817,41 +3817,55 @@ debate deletes its digs (0247), and a person cannot delete one dig on its own. U
 run the person owned, a dig too: a dig whose text is on a public page could be deleted alone (its run went, its text stayed on the
 page without the person's name, 0137's `identity.forget_erased_debate_public`), and a dig of the person's own private debate as well.
 From this step the person's Delete goes through one new entry point that applies the rule inside the deletion's own transaction,
-under the run's lock, before the one-time confirmation is used.
+under the run's locks, before the one-time confirmation is used.
 
 - `0248_dig_deleted_alone_rule.sql`, `dig-deleted-alone-rule-forward0248.json`, `packages/db/src/migration-forward0248.ts`
-  (`loadForward0248`, appended last to `STEPS`, `MIGRATION_FORWARD0248_` refusals): one schema, `erasure_dig_rule`, and one function
+  (`loadForward0248`, appended last to `STEPS`, `MIGRATION_FORWARD0248_` refusals): one schema, `erasure_dig_rule`, and two functions
   in it, owned by the migration executor as 0247's `erasure_digs` is. The schema is new so that the release before can still start
   beside it: that release counts every function the erasure login may run in `identity`, `core`, `serve`, `erasure_reconcile` and
-  `erasure_digs`, and never looks in `erasure_dig_rule`; the release that calls it counts and pins it there by catalog OID.
+  `erasure_digs`, and never looks in `erasure_dig_rule`; the release that calls the entry point counts and pins it there by catalog
+  OID, and checks that no login may run the rule.
+  - `erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)`, no login's: for a run's re-admission chain and its owner,
+    `NOT_A_DIG`, `DELETABLE` or `NOT_DELETABLE`.
+    - Is it a dig: only from facts the server writes, on the run or any re-admitted copy of it: the mark (`identity.dig_run`), a public
+      contribution (`identity.public_contribution.dig_run_id`) or a carry-on binding
+      (`identity.run_execution_binding.carry_on_parent_run_id`). Never 0131's dig link, which a signed-in page may write between any two
+      of its own debates.
+    - A dig is deletable alone only (a) when every contribution of its chain is the person's and the check refused it (`REFUSED`), or
+      (b) when it is a certain orphan: no contribution row at all, at least one carry-on parent, and every run of every such parent's
+      chain gone (no run row, or the tombstone of a finished erasure; a deletion started but not finished is not gone). A dig known only
+      by its mark names no parent and stays. In both cases nothing may have been dug from it: no marked run that a link, a place in an
+      investigation, picks or a rewrite turn names as dug from its chain, no carry-on binding naming its chain whose run exists or is
+      still being made (its key provision waits), no public contribution naming its chain as parent; a child already erased does not
+      count.
   - `erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)`, on `debateai_erasure_runtime`: 0178's opaque
-    preauthorization (nothing locked before it answers), then the locks 0247 and 0123 take, in their order and none waited for (the
-    run's private-content lease, the person's security subject, the run's row; any of them busy answers `CONTENDED`), then the rule,
+    preauthorization (nothing locked before it answers); then the rule with no lock, which may only refuse, so a dig that is not
+    deletable is refused at once, even while the runner holds it; then the locks, none waited for (any busy answers `CONTENDED`):
+    the run's private-content lease, the person's security subject and the run's row (0247's and 0123's, in their order), and for
+    every run of the chain the page-memory lock (`identity:page-memory:<run>`, every join writer's: 0131's `record_dig_link`, 0133's
+    `join_investigation`, 0134's `join_investigation_nested`, 0137's `join_public_investigation`) and the dig-model lock
+    (`identity:dig-model:<run>`, the picks and rewrite-turn writers': 0135's `record_dig_picks`, 0137's `record_public_dig_picks`,
+    0134's `take_path_rewrite_turn`, 0197's `take_path_rewrite_turn_attempt`); then the rule again, the only read that may allow;
     then 0247's `erasure_digs.prepare_private_run_erasure_with_digs` unchanged in the same transaction.
-  - Is it a dig: only from facts the server writes, on the run or any re-admitted copy of it (0123's chain): the mark
-    (`identity.dig_run`), a public contribution (`identity.public_contribution.dig_run_id`) or a carry-on binding
-    (`identity.run_execution_binding.carry_on_parent_run_id`). Never 0131's dig link, which a signed-in page may write between any two
-    of its own debates. A run that is no dig goes on exactly as before (0247's prepare also takes its digs).
-  - A dig is deleted alone only (a) when every contribution of its chain is the person's and the check refused it (`REFUSED`), or
-    (b) when it is a certain orphan: no contribution row at all, at least one carry-on parent, and every run of every such parent's
-    chain gone (no run row, or the tombstone of a finished erasure). A dig known only by its mark names no parent and stays. In both
-    cases nothing may have been dug from it: no marked run that a link, a place in an investigation, picks or a rewrite turn names as
-    dug from its chain, no carry-on binding naming its chain whose run exists or is still being made (its key provision waits), no
-    public contribution naming its chain as parent; a child already erased does not count.
-  - Every other dig answers `DIG_NOT_DELETABLE`, and so does any read of the rule that fails (with a code: the raise's own name,
-    else its SQLSTATE): nothing is marked, nothing deleted, the confirmation is not used. The coordinator returns it, logging
-    `[PRIVATE_ERASURE_DIG_RULE_UNREAD] <code>` only for a failed read; the route answers 409 `DIG_NOT_DELETABLE`.
-  - The security subject is the lock a carry-on dig's key provision takes before writing its binding (0163), so no carry-on dig of the
-    run can begin while the rule reads, and one begun before is seen.
+  - A deletion already started is not judged: when every run of the chain already has a cleanup intent (which only a prepare
+    writes) or a tombstone, the call goes straight to 0247's prepare, which answers that it is erased, as before; it marks nothing
+    then (0123's prepare finds no run left to mark), so nobody can start a deletion this way.
+  - A dig not deletable answers `DIG_NOT_DELETABLE`; a read of the rule that fails answers `DIG_RULE_UNREAD` with a code (the
+    raise's own name, else its SQLSTATE). Either way nothing is marked, nothing deleted, the confirmation is not used. The coordinator
+    logs `[PRIVATE_ERASURE_DIG_RULE_UNREAD] <code>` for a failed read; the route answers 409 `DIG_NOT_DELETABLE` or 409
+    `DELETE_NOT_CHECKED`.
+  - What stays open: a dig whose run is made but not yet joined to this run is not seen, and its join may still be written after the
+    deletion commits. Closing it needs every join writer to refuse a parent whose deletion has started, a later step.
 - Not touched: 0247's resume and finalize, the end-of-debate check's deletion and account deletion. The API still calls resume before
   this prepare, so a deletion marked before the rule (or before the rule refuses its run now) finishes as before. Its behaviour on
-  real rows: `tests/integration/dig-deleted-alone-rule-0248.test.ts`.
+  real rows: `tests/integration/dig-deleted-alone-rule-0248.test.ts`, and a dig refused by the real check and then deleted in
+  `tests/integration/public-tree-flow.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new schema and one new function the release before never calls
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new schema and two new functions the release before never calls
 or counts; no earlier table, function, CHECK or grant changes, and 0247's prepare is called, not redefined. No billing relation or
 function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its
 own. No statement needs a `-- n1: reviewed <reason>` line: its one `DO` block reads the catalog and runs no SQL of its own. It amends
-no earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the function's owner, definer flag, settings,
+no earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the functions' owner, definer flag, settings,
 volatility, body and ACL, and the schema's owner and ACL), which every later `migrate()` compares.
 
 The database step goes first, together with the switch: the release that applies the rule calls a function only this step creates.

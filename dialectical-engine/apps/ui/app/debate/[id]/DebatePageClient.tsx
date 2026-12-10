@@ -94,7 +94,7 @@ import { fellPositionsOf } from "@/lib/v4/trust";
 import { PositionTitlesContext, type PositionTitles } from "@/components/PositionTitle";
 import { positionTitlesFrom } from "@/lib/v3/mapView";
 import {
-  PublicationControl,type PrivateDeletionStatus
+  PublicationControl,type DeleteEndings,type PrivateDeletionStatus
 } from "@/components/PublicationControl";
 import { CheckRemovalNotice, useCrisisCountryHint } from "@/components/CheckRemovalNotice";
 import { computeLean, renderStateOf } from "@/lib/debatePresentation";
@@ -580,7 +580,8 @@ export default function DebatePageClient({
   publicFloor = null,
   initialMapView = null,
   publicMapView = null,
-  freePublicNotice = null
+  freePublicNotice = null,
+  deleteEndings
 }: {
   id: string;
   /**
@@ -589,6 +590,8 @@ export default function DebatePageClient({
    * when the owner's plan read says Free (design 15-classic.js ClassicVisPublic); null shows nothing.
    */
   freePublicNotice?: string | null;
+  /** The Delete's plain endings for a refusal the server states before anything is deleted (migration 0248), in the reader's language. */
+  deleteEndings?: DeleteEndings | undefined;
   initialDebate: DebateDetail | null;
   /** UI-01: the raw V3 answer behind initialDebate — the honesty surfaces render from it. */
   initialAnswer?: Answer | null;
@@ -1890,6 +1893,7 @@ export default function DebatePageClient({
         }); }}
         catalog={publicCatalog}
         freePlanNotice={ownerOnFree ? freePublicNotice : null}
+        deleteEndings={deleteEndings}
       /> : null}
 
       {/* ---- what opens over the page ---- */}
