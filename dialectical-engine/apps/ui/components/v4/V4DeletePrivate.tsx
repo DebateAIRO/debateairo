@@ -29,7 +29,7 @@ import publicEnglish from "@/messages/en/public.json";
  * The server deletes every dig made from the debate in the same act (migration 0247), so when the page knows of digs of it the warning
  * says so; the page offers nothing else about them.
  *
- * A dig that keeps a page of its own (lib/v4/digApart.ts: a dig on a public debate that the check refused, or one whose own debate is gone)
+ * A dig that keeps a page of its own (lib/v4/digApart.ts: a dig on a public debate that the check refused, with no dig made from it)
  * is offered the same Delete with `dig`: the read must say it is a private dig (never published, no Make public waiting), and the page's
  * own `stillApart` must still say it may be deleted, both when the dialog opens and again just before the delete is sent. Its words say
  * "dig", not "debate". The server deletes the dig alone through the same route (it is a private run of the person's own).

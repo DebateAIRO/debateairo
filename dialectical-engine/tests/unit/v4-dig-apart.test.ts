@@ -1,14 +1,18 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { DELETABLE_STATES, contributionDeletable, debateGone, digApartOf, publicDigHref, readPublicDigPage, type GoneFacts }
+import { DELETABLE_STATES, contributionDeletable, debateGone, digApartOf, publicDigHref, readDigListFacts, readPublicDigPage, type GoneFacts }
   from "../../apps/ui/lib/v4/digApart.js";
 
 /*
  * lib/v4/digApart.ts: which dig keeps a page of its own, which of those offer Delete, and where a dig on a public page shows (the answer
- * list's own word for it, read page by page until the dig's row).
+ * list's own word for it, read page by page until the dig's row). A dig whose debate is gone is concluded only from every read agreeing,
+ * the whole list included, and is never offered Delete.
  */
 
 const REF = "f1000000-0000-4000-8000-000000000001";
 const DIG = "c1000000-0000-4000-8000-000000000009";
+const EN = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
 
 describe("Delete on a dig made on a public debate", () => {
   it("only once the check refused it: nothing of it is on a public page or can reach one", () => {
@@ -19,19 +23,23 @@ describe("Delete on a dig made on a public debate", () => {
     expect(contributionDeletable("KEPT_PRIVATE")).toBe(true);
   });
 
-  it("every such dig keeps its own page; a debate with no contribution and no gone facts does not", () => {
-    expect(digApartOf({ public_ref: REF, state: "CHECKING" }, null)).toEqual({ kind: "PUBLIC", contribution: { public_ref: REF, state: "CHECKING" }, deletable: false });
-    expect(digApartOf({ public_ref: REF, state: "KEPT_PRIVATE" }, null)).toMatchObject({ kind: "PUBLIC", deletable: true });
-    expect(digApartOf(undefined, null)).toEqual({ kind: "NONE" });
+  it("every such dig keeps its own page; a refused one is deletable only with no digs made from it and its records read", () => {
+    expect(digApartOf({ public_ref: REF, state: "CHECKING" }, 0, null))
+      .toEqual({ kind: "PUBLIC", contribution: { public_ref: REF, state: "CHECKING" }, deletable: false, hasDigs: false });
+    expect(digApartOf({ public_ref: REF, state: "KEPT_PRIVATE" }, 0, null)).toMatchObject({ kind: "PUBLIC", deletable: true, hasDigs: false });
+    expect(digApartOf({ public_ref: REF, state: "KEPT_PRIVATE" }, 2, null)).toMatchObject({ kind: "PUBLIC", deletable: false, hasDigs: true });
+    expect(digApartOf({ public_ref: REF, state: "KEPT_PRIVATE" }, null, null)).toMatchObject({ kind: "PUBLIC", deletable: false, hasDigs: false });
+    expect(digApartOf(undefined, 0, null)).toEqual({ kind: "NONE" });
   });
 });
 
 describe("a dig whose own debate is gone", () => {
-  const gone: GoneFacts = { visibilityDig: true, answerDig: false, records: { parent: null, children: [] }, foundByText: false };
-  it("only when the server says it is a dig and nothing names its debate", () => {
+  const list = { ended: true, parentFound: false, row: { dugOnPublic: false, dugFrom: undefined } };
+  const gone: GoneFacts = { visibilityDig: true, answerDig: false, records: { parent: null, children: [] }, list };
+  it("only when every read agrees, and never with Delete", () => {
     expect(debateGone(gone)).toBe(true);
-    expect(digApartOf(undefined, gone)).toEqual({ kind: "GONE", deletable: true });
-    expect(digApartOf(undefined, { ...gone, records: { parent: null, children: [{}] } })).toEqual({ kind: "GONE", deletable: false });
+    expect(digApartOf(undefined, 0, gone)).toEqual({ kind: "GONE", deletable: false, hasDigs: false });
+    expect(digApartOf(undefined, 1, gone)).toEqual({ kind: "GONE", deletable: false, hasDigs: true });
   });
   it.each([
     ["the server does not say it is a dig", { visibilityDig: false }],
@@ -39,11 +47,51 @@ describe("a dig whose own debate is gone", () => {
     ["its answer names its debate", { answerDig: true }],
     ["its records are not read", { records: null }],
     ["its records name its debate", { records: { parent: {}, children: [] } }],
-    ["its debate is found by its text", { foundByText: true }],
-    ["the list is not read yet", { foundByText: null }]
+    ["the list is not read, or could not be", { list: null }],
+    ["the list was cut short", { list: { ...list, ended: false } }],
+    ["its debate is found by its text", { list: { ...list, parentFound: true } }],
+    ["the list has no row for it", { list: { ...list, row: null } }],
+    ["its row says it was made on a public debate", { list: { ...list, row: { dugOnPublic: true, dugFrom: undefined } } }],
+    ["its row does not say whether it was made on a public debate", { list: { ...list, row: { dugOnPublic: undefined, dugFrom: undefined } } }],
+    ["its row names the run it was dug from", { list: { ...list, row: { dugOnPublic: false, dugFrom: DIG } } }],
+    ["its row says it is a first debate", { list: { ...list, row: { dugOnPublic: false, dugFrom: null } } }]
   ] as const)("not when %s", (_name, change) => {
     expect(debateGone({ ...gone, ...change } as GoneFacts)).toBe(false);
-    expect(digApartOf(undefined, { ...gone, ...change } as GoneFacts)).toEqual({ kind: "NONE" });
+    expect(digApartOf(undefined, 0, { ...gone, ...change } as GoneFacts)).toEqual({ kind: "NONE" });
+  });
+});
+
+describe("the whole list, read for a dig whose debate may be gone", () => {
+  const OWN = "Should my town close the centre to cars?";
+  const LINE = `Look deeper into this part of the answer: Shops lose trade.\n\nThis follows from an earlier question: “${OWN}”`;
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const row = (runRef: string, seq: number, line: string, extra: Record<string, unknown> = {}) =>
+    ({ run_ref: runRef, question_line: line, created_at_sequence: seq, ...extra });
+  const pages = (rows: readonly unknown[], total = rows.length) => vi.fn(async (limit: number, offset: number, _options?: { digLinks?: boolean }) =>
+    ({ items: rows.slice(offset, offset + limit), open_runs: [], limit, offset, total }));
+
+  it("to its end, with the dig links: the dig's row and no debate its text names", async () => {
+    const rows = [row(DIG, 900, LINE, { dug_on_public: false }), ...Array.from({ length: 300 }, (_, at) => row(id(at), 800 - at, `Question ${at}?`))];
+    const readAnswerIndex = pages(rows);
+    expect(await readDigListFacts(DIG, LINE, EN, { readAnswerIndex } as never))
+      .toEqual({ ended: true, parentFound: false, row: { dugOnPublic: false, dugFrom: undefined } });
+    expect(readAnswerIndex.mock.calls.map((call) => call[1])).toEqual([0, 128, 256]);
+    expect(readAnswerIndex.mock.calls.every((call) => call[2]?.digLinks === true)).toBe(true);
+  });
+
+  it("finds the debate past where the debate page's own list stops (more than 256 rows after the dig)", async () => {
+    const rows = [row(DIG, 900, LINE), ...Array.from({ length: 400 }, (_, at) => row(id(at), 800 - at, `Question ${at}?`)), row(id(999), 1, OWN)];
+    expect((await readDigListFacts(DIG, LINE, EN, { readAnswerIndex: pages(rows) } as never)).parentFound).toBe(true);
+  });
+
+  it("a list longer than it reads is not read to its end", async () => {
+    const readAnswerIndex = pages([row(DIG, 99_999, LINE), ...Array.from({ length: 40 * 128 }, (_, at) => row(id(at), 90_000 - at, `Question ${at}?`))]);
+    expect((await readDigListFacts(DIG, LINE, EN, { readAnswerIndex } as never)).ended).toBe(false);
+    expect(readAnswerIndex).toHaveBeenCalledTimes(40);
+  });
+
+  it("a page that cannot be read throws, so nothing is concluded", async () => {
+    await expect(readDigListFacts(DIG, LINE, EN, { readAnswerIndex: async () => { throw new Error("down"); } } as never)).rejects.toThrow("down");
   });
 });
 

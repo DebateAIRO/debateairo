@@ -96,7 +96,8 @@ import { ranOnFree, researchedWaiting } from "@/lib/v4/web";
 import { V4MakePublic, type MadePublicBecause } from "@/components/v4/V4MakePublic";
 import { V4DeletePrivate } from "@/components/v4/V4DeletePrivate";
 import { DELETED_NEWS_KEY, allMapsDeletedHref, type DeletedNews } from "@/lib/v4/allMaps";
-import { contributionDeletable, digApartOf, publicDigHref, readPublicDigPage, type DigApart } from "@/lib/v4/digApart";
+import { contributionDeletable, digApartOf, publicDigHref, readDigListFacts, readPublicDigPage, type DigApart, type DigListFacts }
+  from "@/lib/v4/digApart";
 import { V4DigApart } from "@/components/v4/V4DigApart";
 import { CheckRemovalNotice } from "@/components/CheckRemovalNotice";
 import { buildV4Map, buildV4PendingMap, buildV4RunMap, rewriteByDig, rewriteWaiting, uniqueOpenQuestions } from "@/lib/v4/mapModel";
@@ -722,8 +723,6 @@ function V4Debate({
   const [index, setIndex] = useState<readonly IndexEntry[]>([]);
   /** The first read of the list succeeded, or failed 3 times in a row: only then may "what changed" take its baseline. */
   const [indexSettled, setIndexSettled] = useState(false);
-  /** A read of the list succeeded (a settled list may also be one whose first reads all failed). */
-  const [indexRead, setIndexRead] = useState(false);
   const digsLiveRef = useRef(false);
   /** R2DIG-3: set when the first successful read lands after the baseline was taken; its digs are folded in, not news. */
   const foldArmed = useRef(false);
@@ -785,7 +784,6 @@ function V4Debate({
         }
         setIndex(known);
         setIndexSettled(true);
-        setIndexRead(true);
         // A run page reads once (for the back link) and waits until the answer is served.
         if (servedNowRef.current) arm(nextInterval());
       } catch {
@@ -1718,8 +1716,10 @@ function V4Debate({
 
   // ── A dig never stands alone (lib/v4/digApart.ts): what this dig's own address shows ─────────────────────────────────
   // A dig made on a public debate that is on that page when its address is opened: the page at its path, in place of this address. Only
-  // the first served read decides, so a dig whose check passes while the person watches is not taken away from under them.
+  // the first served read decides, so a dig whose check passes while the person watches is not taken away from under them. Until the
+  // list has answered, the page shows that it is loading, never the dig's own head.
   const [publicLookup, setPublicLookup] = useState<string | null>(null);
+  const [publicLookupDone, setPublicLookupDone] = useState<string | null>(null);
   const firstServedSeen = useRef(false);
   useEffect(() => {
     if (served === null || firstServedSeen.current) return;
@@ -1729,43 +1729,51 @@ function V4Debate({
   useEffect(() => {
     if (publicLookup === null) return;
     let active = true;
-    // Not found, or not readable: the dig's own short page stays, which links to the public debate.
-    void readPublicDigPage(publicLookup).then((found) => { if (active && found !== null) leavePage(publicDigHref(found)); }, () => undefined);
+    // Not found, or not readable: the dig's own page shows, which links to the public debate.
+    void readPublicDigPage(publicLookup).then((found) => {
+      if (!active) return;
+      if (found !== null) leavePage(publicDigHref(found));
+      else setPublicLookupDone(publicLookup);
+    }, () => { if (active) setPublicLookupDone(publicLookup); });
     return () => { active = false; };
   }, [publicLookup, leavePage]);
-  // A dig whose own debate is gone: the server says it is a dig (read only for a page whose text says it is one and that nothing else
-  // ties to a debate), yet neither its answer, its records nor the person's list name the debate it was made from.
+  const publicMovePending = publicLookup !== null && publicLookupDone !== publicLookup;
+  // A dig whose own debate is gone (lib/v4/digApart.ts debateGone): read only for a dig page whose text says it is a dig and that nothing
+  // else ties to a debate; then the visibility read and the whole list, once.
   const goneCandidate = served !== null && servedRunId !== null && served.answer.contribution === undefined && served.answer.dig === undefined
-    && isDigPage && digRecords !== null && digRecords.parent === null && indexRead && parent === null;
-  const [visibilityDig, setVisibilityDig] = useState<Readonly<{ runId: string; dig: boolean }> | null>(null);
+    && isDigPage && digRecords !== null && digRecords.parent === null;
+  const [goneReads, setGoneReads] = useState<Readonly<{ runId: string; visibilityDig: boolean | null; list: DigListFacts | null }> | null>(null);
   useEffect(() => {
-    if (!goneCandidate || servedRunId === null) return;
+    if (!goneCandidate || servedRunId === null || questionLine === null) return;
     let active = true;
-    void Promise.resolve().then(() => contractClient.readRunVisibility(servedRunId)).then((read) => {
-      if (active) setVisibilityDig({ runId: servedRunId, dig: read.state === "PRIVATE" && read.dig === true });
-    }, () => undefined);
+    const line = questionLine;
+    void Promise.all([
+      Promise.resolve().then(() => contractClient.readRunVisibility(servedRunId))
+        .then((read) => read.state === "PRIVATE" && read.dig === true, () => null),
+      Promise.resolve().then(() => readDigListFacts(servedRunId, line, catalog)).catch(() => null)
+    ]).then(([visibilityDig, list]) => {
+      if (active) setGoneReads({ runId: servedRunId, visibilityDig, list });
+    });
     return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per dig; the line and catalogue are this dig's.
   }, [goneCandidate, servedRunId]);
-  const apart: DigApart = served === null ? { kind: "NONE" } : digApartOf(served.answer.contribution, goneCandidate ? {
-    visibilityDig: visibilityDig !== null && visibilityDig.runId === servedRunId ? visibilityDig.dig : null,
-    answerDig: served.answer.dig !== undefined, records: digRecords, foundByText: parent !== null
-  } : null);
+  const goneNow = goneReads !== null && goneReads.runId === servedRunId ? goneReads : null;
+  const apart: DigApart = served === null ? { kind: "NONE" } : digApartOf(served.answer.contribution,
+    digRecords === null ? null : digRecords.children.length, goneCandidate ? {
+      visibilityDig: goneNow?.visibilityDig ?? null, answerDig: served.answer.dig !== undefined, records: digRecords, list: goneNow?.list ?? null
+    } : null);
   useEffect(() => {
     setDigGoneSeen(apart.kind === "GONE");
   }, [apart.kind]);
-  // Delete on such a page is sent only while the page, read again, still says it may be (V4DeletePrivate asks just before sending).
+  // Delete (only on a dig the check refused) is sent only while the page, read again, still says it may be: the answer still says the
+  // check refused it, and the records still name no dig made from it (V4DeletePrivate asks as the dialog opens and just before sending).
   const apartKind = apart.kind;
   const stillApart = useCallback(async (): Promise<boolean | null> => {
-    if (servedRunId === null) return null;
-    if (apartKind === "PUBLIC") {
-      const next = await loadAnswer(servedRunId);
-      return next === null ? null : next.contribution !== undefined && contributionDeletable(next.contribution.state);
-    }
-    if (apartKind === "GONE") {
-      const records = await Promise.resolve().then(() => readDigRecords(servedRunId)).catch(() => null);
-      return records === null ? null : records.parent === null && records.children.length === 0;
-    }
-    return false;
+    if (servedRunId === null || apartKind !== "PUBLIC") return false;
+    const [next, records] = await Promise.all([loadAnswer(servedRunId),
+      Promise.resolve().then(() => readDigRecords(servedRunId)).catch(() => null)]);
+    if (next === null || records === null) return null;
+    return next.contribution !== undefined && contributionDeletable(next.contribution.state) && records.children.length === 0;
   }, [servedRunId, apartKind]);
   // Task 76j (wiring item 12; the owner's third round, 5 Nov): a dig's own failed page says what the map it was dug from offers
   // for it (V4FailedScreen's digRetry), read once from that map; unknown or unreadable: nothing, the page as it was.
@@ -2407,6 +2415,8 @@ function V4Debate({
       onDeleted={(news) => setDeletedHere(news === "DONE" || news === "DIG_DONE" ? "DIG_DONE" : "DIG_PENDING")} />
   ) : null;
   const apartShown = apartHead !== null;
+  // A dig on a public page about to be moved there: the loading look, never the dig's own head first.
+  if (publicMovePending) return <V4LoadingPage catalog={catalog} />;
   if (removedByCheck !== null) {
     return (
       <div className="main wide" data-removed-by-check={removedByCheck}>

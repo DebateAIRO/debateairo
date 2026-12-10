@@ -1,5 +1,7 @@
 import type { AnswerContribution, ContractClient } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import type { MessageCatalog } from "../i18n/translate.js";
+import { digParentOf, type IndexEntry } from "./digIndex.js";
 
 /*
  * A dig is part of the debate it was made on and is never shown as a debate of its own. What its own address
@@ -12,9 +14,9 @@ import { contractClient } from "../contractClient.js";
  *  - any other dig made on a public debate (refused by the check, kept private by a review, still being checked, delayed, not
  *    finished, or taken off the page, or on a page that cannot be found now): it keeps a page of its own, which names the public debate,
  *    links to it and says what became of the dig. Delete is offered there only where deleting can never leave anything of it on a
- *    public page (DELETABLE_STATES);
- *  - a dig whose own debate is gone (deleted before deleting a debate also deleted its digs): a page of its own that says so, with
- *    Delete when the dig has no digs of its own (deleting a dig alone deletes that dig only);
+ *    public page (DELETABLE_STATES) and no dig was made from it (deleting a dig alone deletes that dig only);
+ *  - a dig whose own debate is gone (deleted before deleting a debate also deleted its digs), as far as every read the page makes can
+ *    tell (debateGone): a page of its own that says so, with no Delete (see GONE below);
  *  - a dig of the person's own debate that is still there: the page as before (its own map, which the debate's page opens for it
  *    and from which a deeper dig is made).
  */
@@ -77,36 +79,89 @@ export async function readPublicDigPage(runId: string, client: Pick<ContractClie
 export type DigApart =
   /** Not a dig that keeps a page of its own, or not known yet: the page as before. */
   | Readonly<{ kind: "NONE" }>
-  /** A dig made on a public debate: its own short page; `deletable` per DELETABLE_STATES. */
-  | Readonly<{ kind: "PUBLIC"; contribution: AnswerContribution; deletable: boolean }>
-  /** A dig whose own debate is gone; `deletable` when it has no digs of its own. */
-  | Readonly<{ kind: "GONE"; deletable: boolean }>;
+  /**
+   * A dig made on a public debate: its own page. `deletable` per DELETABLE_STATES and only with no digs made from it (deleting it alone
+   * would leave them with no debate); `hasDigs` when its records name such digs.
+   */
+  | Readonly<{ kind: "PUBLIC"; contribution: AnswerContribution; deletable: boolean; hasDigs: boolean }>
+  /**
+   * A dig whose own debate is gone: its own page, never Delete. No fact the server gives says for sure that such a dig was not made on a
+   * public debate (the answer leaves out a contribution it failed to read, and the list then says it is no public dig), so a Delete here
+   * could take the name off a dig whose text a public page keeps. `hasDigs` when its records name digs made from it.
+   */
+  | Readonly<{ kind: "GONE"; deletable: false; hasDigs: boolean }>;
+
+/** What the person's whole list says of a dig: whether it was read to its end, whether a debate the dig's text names is in it, the dig's row. */
+export type DigListFacts = Readonly<{
+  ended: boolean;
+  parentFound: boolean;
+  /** The dig's own row (null: not in the list): whether it says the dig was made on a public debate, and the run it was dug from. */
+  row: Readonly<{ dugOnPublic: boolean | undefined; dugFrom: string | null | undefined }> | null;
+}>;
 
 /**
  * The page's facts about a served dig whose debate is not known: whether the server's records say it is a dig at all (`visibilityDig`,
  * the owner-only visibility read's `dig`), whether its answer names its debate (`answerDig`), the account's dig records (null: not read),
- * and whether the debate it was dug from was found by its text in the person's list (`foundByText`; null: the list is not read yet).
+ * and what the whole list says (`list`; null: not read, or not readable).
  */
 export type GoneFacts = Readonly<{
   visibilityDig: boolean | null;
   answerDig: boolean;
   records: Readonly<{ parent: unknown; children: readonly unknown[] }> | null;
-  foundByText: boolean | null;
+  list: DigListFacts | null;
 }>;
 
 /**
- * Whether a served dig with no contribution is one whose own debate is gone: the server says it is a dig, yet neither its answer nor
- * its records name the debate it was made from, and the person's list has no debate its text names. Anything not read yet, or not
- * readable, says no: the page then shows the dig as before.
+ * Whether a served dig with no contribution is one whose own debate is gone. Every read must agree, and anything not read, not readable
+ * or cut short says no (the page then shows the dig as before): the server says it is a dig; neither its answer nor its records name its
+ * debate; the list was read to its end, has no debate the dig's text names, and its row for the dig names no run it was dug from and
+ * says, in so many words, that it is no dig made on a public debate.
  */
 export function debateGone(facts: GoneFacts): boolean {
+  const list = facts.list;
   return facts.visibilityDig === true && !facts.answerDig && facts.records !== null && facts.records.parent === null
-    && facts.foundByText === false;
+    && list !== null && list.ended && !list.parentFound && list.row !== null && list.row.dugOnPublic === false && list.row.dugFrom === undefined;
 }
 
-/** What a served debate's own address shows, from its contribution (a dig made on a public debate) or the facts above. */
-export function digApartOf(contribution: AnswerContribution | undefined, gone: GoneFacts | null): DigApart {
-  if (contribution !== undefined) return { kind: "PUBLIC", contribution, deletable: contributionDeletable(contribution.state) };
-  if (gone !== null && debateGone(gone)) return { kind: "GONE", deletable: gone.records!.children.length === 0 };
+/**
+ * What a served debate's own address shows, from its contribution (a dig made on a public debate) or the facts above. `children`: how
+ * many digs the account's records say were made from it (null: the records are not read, so nothing is deleted).
+ */
+export function digApartOf(contribution: AnswerContribution | undefined, children: number | null, gone: GoneFacts | null): DigApart {
+  const hasDigs = children !== null && children > 0;
+  if (contribution !== undefined) {
+    return { kind: "PUBLIC", contribution, deletable: contributionDeletable(contribution.state) && children === 0, hasDigs };
+  }
+  if (gone !== null && debateGone(gone)) return { kind: "GONE", deletable: false, hasDigs };
   return { kind: "NONE" };
+}
+
+/** How many pages of the list are read at most while looking at it whole; a longer list is not read to its end, so nothing is concluded. */
+const LIST_PAGES_MAX = 40;
+
+/**
+ * Reads the person's list to its end (at most LIST_PAGES_MAX pages, with the dig links): the dig's row, and whether a debate the dig's
+ * text names is there (lib/v4/digIndex.ts digParentOf, as the page finds a dig's debate by its text). Throws when a page cannot be read.
+ */
+export async function readDigListFacts(runId: string, questionLine: string, catalog: MessageCatalog,
+  client: Pick<ContractClient, "readAnswerIndex"> = contractClient): Promise<DigListFacts> {
+  const wanted = runId.toLowerCase();
+  const entries: IndexEntry[] = [];
+  let row: DigListFacts["row"] = null;
+  let ended = false;
+  for (let pageNo = 0; pageNo < LIST_PAGES_MAX && !ended; pageNo += 1) {
+    const page = await client.readAnswerIndex(PAGE_ROWS, pageNo * PAGE_ROWS, { digLinks: true });
+    for (const item of [...page.items, ...page.open_runs]) {
+      entries.push({ runId: item.run_ref, questionLine: item.question_line, createdAtSequence: item.created_at_sequence,
+        firstSequence: item.created_at_sequence });
+      if (item.run_ref.toLowerCase() !== wanted) continue;
+      const loose = item as unknown as Readonly<Record<string, unknown>>;
+      const dug = loose.dug_from;
+      row = { dugOnPublic: typeof loose.dug_on_public === "boolean" ? loose.dug_on_public : undefined,
+        dugFrom: dug === null ? null : typeof dug === "string" ? dug : undefined };
+    }
+    ended = page.items.length === 0 || (pageNo + 1) * PAGE_ROWS >= page.total;
+  }
+  const parent = digParentOf(runId, questionLine, entries, catalog);
+  return { ended, parentFound: parent !== null && parent.runId !== runId, row };
 }

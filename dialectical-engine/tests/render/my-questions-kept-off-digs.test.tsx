@@ -30,7 +30,9 @@ const path = { id: "n-free", line: "Free fares: did not hold. Buses fill with pe
 const pickOn = (text: string) => digQuestion({ kind: "picks", path, picks: [{ kind: "OWN_VIEW", key: "own:n-free:1", group: "n-free", text }] } as DigTarget,
   PUBLIC_QUESTION, EN, "en");
 
-const reads = vi.hoisted(() => ({ index: null as unknown, answers: {} as Record<string, unknown>, answerReads: [] as string[] }));
+const reads = vi.hoisted(() => ({ index: null as unknown, answers: {} as Record<string, unknown>, answerReads: [] as string[],
+  /** While set, each answer read waits for what it returns. */
+  gate: null as null | (() => Promise<void>) }));
 vi.mock("@/lib/api", () => ({
   COOKIE_SESSION_MARKER: "cookie-session",
   validateSession: async () => undefined,
@@ -40,6 +42,7 @@ vi.mock("@/lib/api", () => ({
     listSavedQuestions: async () => ({ questions: [] }),
     readRunAnswer: async (runId: string) => {
       reads.answerReads.push(runId);
+      if (reads.gate !== null) await reads.gate();
       const answer = reads.answers[runId];
       if (answer === undefined) throw new Error("not readable");
       return answer;
@@ -60,6 +63,7 @@ let root: Root | null = null;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   reads.answerReads = [];
+  reads.gate = null;
   reads.index = {
     items: [
       row(ON_PAGE, 50, "Cars pollute city air", { dig_public_ref: PAGE, dig_public_place: "n-free" }),
@@ -117,6 +121,32 @@ describe("'My questions' shows a dig kept off a public page apart", () => {
   it("asks only about finished public digs that are not on a public page, once each", async () => {
     await mount();
     expect([...reads.answerReads].sort()).toEqual([REFUSED, BY_REVIEW, CHECKING, UNREADABLE].sort());
+  });
+
+  it("reads at most three answers at once, each once, and draws the list only when they have answered, so no card moves", async () => {
+    const many = Array.from({ length: 8 }, (_, at) => id(100 + at));
+    reads.index = { items: many.map((runRef, at) => row(runRef, 100 - at, `Pick number ${at}`)), open_runs: [], limit: 32, offset: 0, total: many.length } as unknown as AnswerIndex;
+    reads.answers = Object.fromEntries(many.map((runRef, at) => [runRef, told(at % 2 === 0 ? "KEPT_PRIVATE" : "CHECKING")]));
+    let open = 0;
+    let most = 0;
+    const waiting: Array<() => void> = [];
+    reads.gate = () => new Promise<void>((resolve) => {
+      open += 1;
+      most = Math.max(most, open);
+      waiting.push(() => { open -= 1; resolve(); });
+    });
+    await mount();
+    // The first look waits: no list and no part apart yet.
+    expect(document.querySelector("[data-maps-list], [data-maps-kept-off]")).toBeNull();
+    while (waiting.length > 0) {
+      await act(async () => { waiting.shift()!(); for (let turn = 0; turn < 10; turn += 1) await Promise.resolve(); });
+    }
+    await act(async () => { for (let turn = 0; turn < 20; turn += 1) await Promise.resolve(); });
+    expect(most).toBe(3);
+    expect([...reads.answerReads].sort()).toEqual([...many].sort());
+    expect(titles(document.querySelector("[data-maps-list]")!)).toHaveLength(4);
+    expect(titles(document.querySelector("[data-maps-kept-off]")!)).toHaveLength(4);
+    reads.gate = null;
   });
 
   it("with no dig kept off, no heading", async () => {

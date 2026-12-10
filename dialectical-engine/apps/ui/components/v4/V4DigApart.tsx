@@ -19,14 +19,25 @@ import type { DigApart } from "@/lib/v4/digApart";
  * report, Make public and public buttons, and any dig from here.
  */
 
-/** What a person can do to have a dig deleted that has no Delete here, by what became of it (null: nothing to add). */
-function noDeleteLineKey(apart: Exclude<DigApart, { kind: "NONE" }>): string | null {
+/**
+ * What a person can do about a dig that has no Delete here, by what became of it, never promising more than would happen (null: nothing
+ * to add). "Deleted" only where nothing of the dig is on a public page or can reach one: a refused dig, one not finished, one whose debate
+ * is gone. A dig with digs made from it is deleted only with them, by the team. An allowed dig on a page is taken off that page only by the
+ * team, and its text stays without the person's name; for one held off or taken off the page, and one a review kept private (which may be
+ * an allowed one), the line only says whom to ask. A dig still being checked becomes deletable here if the check refuses it, so that line
+ * says "if".
+ */
+export function noDeleteLineKey(apart: Exclude<DigApart, { kind: "NONE" }>): string | null {
   if (apart.deletable) return null;
-  if (apart.kind === "GONE") return "v4.digApart.hasDigs";
-  // Still checked: a refusal makes it deletable here; an allowed dig never is, so the line says "if".
-  const state = apart.contribution.state;
-  if (state === "CHECKING" || state === "DELAYED") return "v4.digApart.deleteAfterCheck";
-  return "v4.digApart.deleteByRequest";
+  if (apart.kind === "GONE") return apart.hasDigs ? "v4.digApart.hasDigs" : "v4.digApart.deleteByRequest";
+  switch (apart.contribution.state) {
+    case "KEPT_PRIVATE": return apart.hasDigs ? "v4.digApart.hasDigs" : null;
+    case "NOT_FINISHED": return apart.hasDigs ? "v4.digApart.hasDigs" : "v4.digApart.deleteByRequest";
+    case "CHECKING":
+    case "DELAYED": return apart.hasDigs ? "v4.digApart.askAboutDelete" : "v4.digApart.deleteAfterCheck";
+    case "ON_THE_PAGE": return "v4.digApart.takeOffPage";
+    default: return "v4.digApart.askAboutDelete";
+  }
 }
 
 export function V4DigApart({ apart, runId, questionLine, catalog, publicCatalog, stillApart, onDeleted }: Readonly<{
