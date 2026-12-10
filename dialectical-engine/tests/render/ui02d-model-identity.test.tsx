@@ -1,10 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DebateMap } from "../../apps/ui/components/DebateMap.js";
-import { DebateOutline } from "../../apps/ui/components/DebateOutline.js";
 import { DebateSplit } from "../../apps/ui/components/DebateSplit.js";
 import { DebateThread } from "../../apps/ui/components/DebateThread.js";
-import { DebateTree } from "../../apps/ui/components/DebateTree.js";
 import { ModelBadge, ModelMetaLine } from "../../apps/ui/components/ModelPresentation.js";
 import { NodeDetailDrawer } from "../../apps/ui/components/NodeDetailDrawer.js";
 import type { DebateNode } from "../../apps/ui/lib/types.js";
@@ -52,12 +50,6 @@ function expectRecordedIdentity(html: string): void {
 }
 
 describe("UI-02d renders recorded house, family, and exact model id", () => {
-  it("pins the tree maker prop through the rendered card", () => {
-    expectRecordedIdentity(renderToStaticMarkup(
-      <DebateTree node={root} token={null} onError={noop} />
-    ));
-  });
-
   it("pins the thread maker prop through the rendered card", () => {
     expectRecordedIdentity(renderToStaticMarkup(
       <DebateThread
@@ -71,10 +63,6 @@ describe("UI-02d renders recorded house, family, and exact model id", () => {
         onToggleCollapse={noop}
       />
     ));
-  });
-
-  it("pins the outline maker prop through the rendered card", () => {
-    expectRecordedIdentity(renderToStaticMarkup(<DebateOutline root={root} />));
   });
 
   it("pins the split maker prop through the rendered focused card", () => {

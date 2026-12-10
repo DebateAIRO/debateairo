@@ -9,7 +9,6 @@ import {
   readDebateHeaderGeometry,
   shouldCollapseDebateHeaderActions
 } from "../../apps/ui/lib/debateHeaderOverflow.js";
-import { V3_MISSING_CAPABILITIES } from "../../apps/ui/lib/v3/missingCapabilities.js";
 
 /**
  * UI-01 page-wiring guards. The root suite has no DOM renderer, so these
@@ -336,7 +335,6 @@ describe("UI-01 DR-146 rework keeps newer V2 chrome and honest V3 gaps", () => {
   const globals = ["app/design/app.css", "app/design/base.css", "app/design/shell.css", "app/design/screens/15-classic.css"].map(source).join("\n");
   const drawer = source("components/NodeDetailDrawer.tsx");
   const thread = source("components/DebateThread.tsx");
-  const tree = source("components/DebateTree.tsx");
   const settings = source("components/SettingsPageClient.tsx");
 
   // THE REDESIGN (build/app/screens/15-classic.js `tree`): the Tree is a static tree of the shared point cards
@@ -536,51 +534,29 @@ describe("UI-01 DR-146 rework keeps newer V2 chrome and honest V3 gaps", () => {
     expect(removed).toEqual(["resize"]);
   });
 
-  it("kills MUT-B: re-enabling Regenerate while retaining its truthful tooltip", () => {
-    expect(english.debateViews["debateViews.regenerate"]).toBe("Regenerate");
-    expect(english.debateViews["debateViews.nodeRegenerationUnavailable"]).toBe(
-      "V3 exposes no node-regeneration resource."
-    );
-    // DR-146: the localized tooltip stays tied to the ONE capability vocabulary,
-    // so a change to the registry text cannot leave these surfaces drifting.
-    expect(english.debateViews["debateViews.nodeRegenerationUnavailable"]).toBe(
-      V3_MISSING_CAPABILITIES.nodeRegeneration
-    );
+  it("kills MUT-B: no page draws Regenerate, which never worked", () => {
     expect(english.debateDrawers["debateDrawers.node.regenerate"]).toBe("Regenerate");
     expect(english.debateDrawers["debateDrawers.node.regenerationUnavailable"]).toBe(
-      V3_MISSING_CAPABILITIES.nodeRegeneration
+      "V3 exposes no node-regeneration resource."
     );
     // ADDRESS CHANGE (the redesign, 15-classic): the classic page's Tree, Thread, Split and argument drawer no longer
-    // draw Regenerate at all (it never worked; see the drawer's own note). The old V2 tree card
-    // (components/DebateTree.tsx, which no page draws any more) still has one, and it must stay switched off.
+    // draw Regenerate at all (it never worked; see the drawer's own note).
     const split = source("components/DebateSplit.tsx");
     for (const [name, text] of [["canvas", canvas], ["thread", thread], ["split", split], ["point card", meta], ["drawer", drawer]] as const) {
       expect(text, `${name} draws no Regenerate`).not.toMatch(/debateViews\.regenerate"|debateDrawers\.node\.regenerate"/);
       expect(text, name).not.toContain("regenerateNode(");
     }
-    const buttons = buttonBlocksContaining(tree, 't(catalog, "debateViews.regenerate")');
-    expect(buttons.length, "tree regenerate button count").toBeGreaterThan(0);
-    for (const button of buttons) {
-      expect(button, "tree regenerate disabled").toMatch(/\bdisabled\b/);
-      expect(button, "tree regenerate aria-disabled").toContain('aria-disabled="true"');
-      expect(button, "tree regenerate capability").toContain('t(catalog, "debateViews.nodeRegenerationUnavailable")');
-      expect(button, "tree regenerate has no click path").not.toContain("onClick=");
-    }
-    expect(tree).not.toContain("await regenerateNode(");
   });
 
   it("makes no scoring-feedback or adaptive-depth approval call (the redesign removed their switched-off controls)", () => {
     // ADDRESS CHANGE (the redesign): DR-146 kept these two visible but switched off. The design removed both from the
     // drawer and the page (they never worked); what is left to guard is that neither refused resource is ever called,
-    // and that the capability copy stays tied to the one registry for any surface that names it again.
+    // and that the capability copy keeps its plain words for any surface that names it again.
     expect(english.debateDrawers["debateDrawers.node.scoringFeedbackUnavailable"]).toBe(
-      V3_MISSING_CAPABILITIES.scoringFeedback
+      "V3 exposes no scoring-feedback resource."
     );
     expect(english.debateChrome["debateChrome.adaptiveDepth.approvalUnavailable"]).toBe(
       "V3 exposes no adaptive-depth approval resource."
-    );
-    expect(english.debateChrome["debateChrome.adaptiveDepth.approvalUnavailable"]).toBe(
-      V3_MISSING_CAPABILITIES.adaptiveDepthApproval
     );
     expect(drawer).not.toContain("V3_MISSING_CAPABILITIES");
     expect(drawer).not.toContain('onClick={() => onSubmit("up")}');
@@ -595,9 +571,6 @@ describe("UI-01 DR-146 rework keeps newer V2 chrome and honest V3 gaps", () => {
     expect(english.settings["settings.operator.saveChanges"]).toBe("Save changes");
     expect(english.settings["settings.operator.writeUnavailable"]).toBe(
       "V3 exposes no settings-write resource; deployment configuration is register-governed."
-    );
-    expect(english.settings["settings.operator.writeUnavailable"]).toBe(
-      V3_MISSING_CAPABILITIES.settingsWrite
     );
     const saveButtons = buttonBlocksContaining(settings, 't(catalog, "settings.operator.saveChanges")');
     expect(saveButtons).toHaveLength(1);
@@ -655,10 +628,8 @@ describe("UI-02c B1 — both shared model renderers consume the tested house lab
 });
 
 describe("UI-02d — every non-canvas maker surface preserves its recorded maker prop", () => {
-  it("pins tree, thread, outline, split, map, and drawer at all eight call sites", () => {
-    const tree = source("components/DebateTree.tsx");
+  it("pins thread, split, map, and drawer at all six call sites", () => {
     const thread = source("components/DebateThread.tsx");
-    const outline = source("components/DebateOutline.tsx");
     const split = source("components/DebateSplit.tsx");
     const map = source("components/DebateMap.tsx");
     const drawer = source("components/NodeDetailDrawer.tsx");
@@ -668,9 +639,9 @@ describe("UI-02d — every non-canvas maker surface preserves its recorded maker
     // ADDRESS CHANGE, not a relaxation (coordinator's ruling, 2026-09-20).
     // 2b670d30 moved Thread's and Split's maker readout into the shared
     // ReferenceAuthorPill and gave the drawer's two a className. The recorded
-    // maker prop is still carried at all eight sites — that is what this row
+    // maker prop is still carried at all six sites — that is what this row
     // is named for and it is still what is checked. The shared component is
-    // pinned FIRST and on purpose: three of the eight sites now sit behind it,
+    // pinned FIRST and on purpose: three of the six sites now sit behind it,
     // so dropping `maker` there would strip all three at once, and without
     // this line re-pointing would have been a quiet weakening.
     expect(meta).toMatch(/export function ReferenceAuthorPill\([\s\S]*?<ModelMetaLine[\s\S]*?maker=\{node\.maker\}[\s\S]*?\/>/);
@@ -678,12 +649,10 @@ describe("UI-02d — every non-canvas maker surface preserves its recorded maker
     // site now also threads the locale's misc catalogue (a Hebrew page must not
     // fall back to English identity copy); the maker prop is pinned exactly as before.
     // Follow-up 2 adds the compose catalogue (model family name) at the same sites.
-    expect(tree).toContain('<ModelBadge modelId={generation?.model_id ?? null} maker={node.maker} catalog={miscCatalog} composeCatalog={composeCatalog} />');
     // ADDRESS CHANGE (the redesign): the Thread draws the shared PointCard, whose top row is the shared
-    // ReferenceAuthorPill (pinned above); components/DebateTree.tsx and DebateOutline.tsx are no longer drawn by a page.
+    // ReferenceAuthorPill (pinned above).
     expect(thread).toContain("<PointCard");
     expect(meta).toContain('<ReferenceAuthorPill node={node} className="sm mut" miscCatalog={miscCatalog} composeCatalog={composeCatalog} />');
-    expect(outline).toContain('<ModelMetaLine modelId={generation?.model_id ?? null} maker={node.maker} catalog={miscCatalog} composeCatalog={composeCatalog} />');
     expect(split.match(/<ReferenceAuthorPill node=\{(?:focus|node)\} miscCatalog=\{miscCatalog\} composeCatalog=\{composeCatalog\} \/>/g)).toHaveLength(2);
     expect(map).toMatch(/<ModelMetaLine\s+modelId=\{readoutNode\.active_generation\?\.model_id \?\? null\}\s+maker=\{readoutNode\.maker\}\s+catalog=\{miscCatalog\}\s+composeCatalog=\{composeCatalog\}\s+\/>/);
     // The drawer's two (its head and the version comparison) wear the design's small muted line.

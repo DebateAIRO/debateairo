@@ -635,7 +635,6 @@ apps/ui/components/AgeConfirmationFlow.tsx
 apps/ui/components/AiNotice.tsx
 apps/ui/components/AlsoRaisedList.tsx
 apps/ui/components/AnswerHonestyDrawer.tsx
-apps/ui/components/ArgumentFocusView.tsx
 apps/ui/components/AuthGate.tsx
 apps/ui/components/AuthCatalogProvider.tsx
 apps/ui/components/AuthShell.tsx
@@ -648,10 +647,8 @@ apps/ui/components/CrisisSupport.tsx
 apps/ui/components/DataExportCard.tsx
 apps/ui/components/DebateCanvas.tsx
 apps/ui/components/DebateMap.tsx
-apps/ui/components/DebateOutline.tsx
 apps/ui/components/DebateSplit.tsx
 apps/ui/components/DebateThread.tsx
-apps/ui/components/DebateTree.tsx
 apps/ui/components/DebateWorkspaceDrawer.tsx
 apps/ui/components/DebatesBuffer.tsx
 apps/ui/components/DocumentTitle.tsx
@@ -1180,7 +1177,6 @@ apps/ui/lib/v3/floorAnswer.ts
 apps/ui/lib/v3/labels.ts
 apps/ui/lib/v3/liveEvents.ts
 apps/ui/lib/v3/mapView.ts
-apps/ui/lib/v3/missingCapabilities.ts
 apps/ui/lib/v3/releaseWatch.ts
 apps/ui/lib/v3/requestFailure.ts
 apps/ui/lib/v3/runFailure.test.mjs
