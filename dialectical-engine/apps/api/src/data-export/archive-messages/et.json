@@ -30,5 +30,13 @@
   "archive.publicationReview": "Avaldamise läbivaatamine",
   "archive.reviewAsked": "Taotletud",
   "archive.reviewApproved": "Heaks kiidetud",
-  "archive.reviewRefused": "Keeldutud"
+  "archive.reviewRefused": "Keeldutud",
+  "archive.digsUnder": "Selle väitluse süvauuringud",
+  "archive.digsOnPublicHeading": "Teie süvauuringud teiste inimeste avalikes väitlustes",
+  "archive.digsOnPublicDebate": "Tehtud avalikus väitluses aadressil {address}",
+  "archive.digsGoneHeading": "Süvauuringud, mille väitlust enam ei ole",
+  "archive.contributionAllowed": "Lisatud avalikku väitlusse",
+  "archive.contributionKeptPrivate": "Jäi privaatseks: avalikku väitlusse ei lisatud",
+  "archive.contributionWaiting": "Veel kontrollimata, seega avalikku väitlusse lisamata",
+  "archive.digRecordsUnreadable": "Selle süvauuringu mõnda salvestatud üksikasja ei õnnestunud avada, seega on need loetletud ilma tekstita."
 }

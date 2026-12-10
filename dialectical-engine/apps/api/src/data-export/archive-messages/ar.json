@@ -30,5 +30,13 @@
   "archive.publicationReview": "مراجعة النشر",
   "archive.reviewAsked": "طُلب",
   "archive.reviewApproved": "اعتُمد",
-  "archive.reviewRefused": "رُفض"
+  "archive.reviewRefused": "رُفض",
+  "archive.digsUnder": "التعمّقات في هذه المناظرة",
+  "archive.digsOnPublicHeading": "تعمّقاتك في مناظرات عامة لأشخاص آخرين",
+  "archive.digsOnPublicDebate": "أُجري على المناظرة العامة في {address}",
+  "archive.digsGoneHeading": "تعمّقات لم تعد مناظرتها موجودة",
+  "archive.contributionAllowed": "أُضيف إلى المناظرة العامة",
+  "archive.contributionKeptPrivate": "بقي خاصًا: لم يُضَف إلى المناظرة العامة",
+  "archive.contributionWaiting": "لم يُفحص بعد، لذلك لم يُضَف إلى المناظرة العامة",
+  "archive.digRecordsUnreadable": "تعذّر فتح بعض التفاصيل المحفوظة لهذا التعمّق، لذلك تُدرج بلا نصها."
 }

@@ -3,6 +3,8 @@ import type { RecordAad } from "../../../../packages/crypto/src/records.js";
 import { TypedDomainError } from "@debateai/kernel";
 import { PUBLIC_REPORT_CARRIER_MARK } from "@debateai/db";
 import { SavedQuestionDocSchema, savedQuestionOwnWords } from "@debateai/contract";
+import { DataExportBuildError, project, row, rows, string, type RawRow } from "./raw-rows.js";
+import { arrangeDigs, DIG_KEEP_COLUMNS, DIG_RAW_SECTIONS, type DigExportCarrier } from "./digs.js";
 
 export type ExportClaim = Readonly<{
   exportId: string; userId: string; ownerRef: string; sessionId: string;
@@ -21,6 +23,10 @@ export const RAW_SECTIONS = [
   // The Perplexity plan's stores: each debate's web evidence (0132, identity.read_data_export_web_evidence) and the
   // investigations with the reserve events (0133, identity.read_data_export_investigations).
   "web_evidence", "investigations", "reserve_events",
+  // A dig's records, each reader's whole answer (./digs.ts): its level, path rewrites, pauses and web plans (0134), its picks and
+  // the material its rewrite was given (0135), its contribution to a public debate and the Free plan's own publications (0137),
+  // what a public dig handed the page (0147), and the path and main-answer updates digs caused (0138, 0150).
+  ...DIG_RAW_SECTIONS,
   // When step 2's small AI read the person's question (0144, identity.read_data_export_ask_clarify): the time only (README C5).
   "ask_clarify_calls",
   // When the small AIs before Start ran for the person (0158, identity.read_data_export_pre_start): the time and the kind only.
@@ -83,15 +89,15 @@ export type SupportKeyHandle = Readonly<{ kind: "session" | "case"; ref: string 
 export type SupportContentContext = Readonly<Record<string, unknown>>;
 /** 0132's carriers the archive opens. A page's text (identity.web_page_text) and a path's pack are never among them. */
 export type WebExportCarrier = "identity.web_search" | "identity.web_page" | "identity.web_reading" | "identity.web_extract" | "identity.web_shown_quote";
-export type RunContentItem = Readonly<{ carrier: WebExportCarrier; primaryKey: string; envelope: unknown }>;
+export type RunContentItem = Readonly<{ carrier: WebExportCarrier | DigExportCarrier; primaryKey: string; envelope: unknown }>;
 export interface ExportDecryptors {
   /** A report's own words, under its debate's publication key (0151). Throws when they cannot be opened: an export refuses rather than leave them out. */
   openPublicFlag(publicationRef: string, runId: string, envelope: unknown): Promise<unknown>;
   openUserField(userId: string, field: UserDekField, envelope: unknown): Promise<string>;
   openRecord(aad: RecordAad, ciphertext: Buffer): string;
   openSupport(keyRef: SupportKeyHandle, wrapped: Buffer, context: SupportContentContext, ciphertext: Buffer): Promise<string>;
-  /** One debate's sealed web values, opened under its run key in one content lease, in order; null when the debate's
-   * private content was erased meanwhile (./run-content.ts). */
+  /** One debate's sealed web values or dig records, opened under its run key in one content lease, in order; null when the
+   * debate's private content was erased meanwhile (./run-content.ts). */
   openRunContent(runId: string, items: readonly RunContentItem[]): Promise<readonly unknown[] | null>;
   /**
    * V4 start step, Task 39e: one part of a question not started yet, opened with the question's own key under the claim's account
@@ -101,12 +107,7 @@ export interface ExportDecryptors {
   openSavedQuestion?(userId: string, ownerRef: string, id: string, column: "title" | "content", envelope: unknown): Promise<string | null>;
 }
 
-export class DataExportBuildError extends Error {
-  constructor(readonly code: "DATA_EXPORT_DECRYPT_FAILED" | "DATA_EXPORT_SOURCE_FAILED", cause?: unknown) {
-    super(code, { cause });
-    this.name = "DataExportBuildError";
-  }
-}
+export { DataExportBuildError };
 
 // Each array is the finite set of raw columns that may reach an archive projection.
 // Ciphertext members are replaced with their plaintext names before serialization.
@@ -195,29 +196,10 @@ export const KEEP_COLUMNS = {
   // 0241's two readers: the "Help us improve" setting (one row), and per wait of a Publish.
   improve_setting: ["applies_to_a_debate_now", "state", "turned_off_at", "changed_at"],
   publish_waits: ["run_id", "asked_at", "state", "ended_at", "refusal"],
+  ...DIG_KEEP_COLUMNS,
 } as const;
 
-type RawRow = Record<string, unknown>;
 type BillingKey = keyof typeof KEEP_COLUMNS.billing;
-
-function row(value: unknown): RawRow {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new DataExportBuildError("DATA_EXPORT_SOURCE_FAILED");
-  return value as RawRow;
-}
-
-function rows(value: unknown): RawRow[] {
-  if (!Array.isArray(value)) throw new DataExportBuildError("DATA_EXPORT_SOURCE_FAILED");
-  return value.map(row);
-}
-
-function project(source: RawRow, columns: readonly string[]): Row {
-  const output: Record<string, unknown> = {};
-  for (const name of columns) {
-    if (!Object.hasOwn(source, name)) throw new DataExportBuildError("DATA_EXPORT_SOURCE_FAILED");
-    output[name] = source[name];
-  }
-  return output;
-}
 
 function plain(source: Row, cipher: string, outputName: string, value: string | null): Row {
   const { [cipher]: _discard, ...rest } = source;
@@ -227,11 +209,6 @@ function plain(source: Row, cipher: string, outputName: string, value: string | 
 function bytes(value: unknown): Buffer {
   if (typeof value !== "string") throw new DataExportBuildError("DATA_EXPORT_SOURCE_FAILED");
   return Buffer.from(value, "base64");
-}
-
-function string(value: unknown): string {
-  if (typeof value !== "string") throw new DataExportBuildError("DATA_EXPORT_SOURCE_FAILED");
-  return value;
 }
 
 function object(value: unknown): RawRow {
@@ -318,14 +295,18 @@ async function newestRunOf(ownerView: OwnerViewPort, runId: string): Promise<str
 
 const isReportRun = (depth: unknown): boolean => typeof depth === "object" && depth !== null && !Array.isArray(depth) && Object.hasOwn(depth, PUBLIC_REPORT_CARRIER_MARK);
 
-async function collectDebates(raw: RawExportRows, ownerView: OwnerViewPort, ownerRef: string): Promise<DebateEntry[]> {
+/** The debates in the account's order, and for each of its runs the run exported in its place (side-by-side C9). */
+async function collectDebates(raw: RawExportRows, ownerView: OwnerViewPort, ownerRef: string): Promise<{ entries: DebateEntry[]; newestOf: Map<string, string> }> {
   const tombstones = new Map(rows(raw.erasure_tombstones).map((item) => [string(item.run_id), string(item.completed_at)]));
   const visibility = rows(raw.visibility_events);
   const entries: DebateEntry[] = [];
+  const newestOf = new Map<string, string>();
   for (const run of rows(raw.runs)) {
     const reference = string(run.run_id);
     // Side-by-side C9: a run a re-admission superseded never ran; its newest run is exported in its place.
-    if (await newestRunOf(ownerView, reference) !== reference) continue;
+    const newest = await newestRunOf(ownerView, reference);
+    newestOf.set(reference, newest);
+    if (newest !== reference) continue;
     const history = visibility.filter((item) => item.run_id === reference).map((item) => ({ state: string(item.state), at: string(item.occurred_at) }));
     const deletedAt = tombstones.get(reference) ?? null;
     const base = {
@@ -377,7 +358,7 @@ async function collectDebates(raw: RawExportRows, ownerView: OwnerViewPort, owne
     entries.push({ ...base, content_status: "READABLE", state: view.state, question: view.question_line,
       run: runView, run_answer: runAnswer, answers });
   }
-  return entries;
+  return { entries, newestOf };
 }
 
 /**
@@ -632,7 +613,7 @@ export async function collectSnapshot(input: {
         quote: await opened(source.quote, "quote"), emailed_at: source.emailed_at ?? null });
     }
     const earlierNotices: Row[] = listOf(moderation.earlier_notices).map(({ kind, publication_ref, happened_at, emailed_at }) => ({ kind, debate_reference: string(publication_ref), happened_at, emailed_at: emailed_at ?? null }));
-    const simple = <K extends Exclude<RawSection, "billing" | "web_evidence" | "investigations" | "public_flags" | "moderation" | "saved_questions">>(section: K): Row[] => rows(raw[section]).map((source) => project(source, KEEP_COLUMNS[section]));
+    const simple = <K extends Exclude<RawSection, "billing" | "web_evidence" | "investigations" | "public_flags" | "moderation" | "saved_questions" | typeof DIG_RAW_SECTIONS[number]>>(section: K): Row[] => rows(raw[section]).map((source) => project(source, KEEP_COLUMNS[section]));
     return utcTimestampStrings({
       exportId: claim.exportId, userId: claim.userId, locale: claim.locale,
       requestedAt: claim.requestedAt, generatedAt: input.now(), recipient: email ?? "",
@@ -693,7 +674,8 @@ export async function collectSnapshot(input: {
         remembered_devices: simple("remembered_devices"),
       },
       consents: { legal_acceptances: legalAcceptances, sensitive_data_consents: simple("sensitive_data_consents") },
-      debates: { debates: await collectDebates(raw, input.ownerView, claim.ownerRef),
+      // Each dig under the debate it was dug from (./digs.ts), then the web sources as before.
+      debates: { ...await arrangeDigs({ raw, ...await collectDebates(raw, input.ownerView, claim.ownerRef), ownerView: input.ownerView, decrypt }),
         web_sources: await collectWebSources(raw, input.ownerView, decrypt) },
       billing: await collectBilling(raw.billing, decrypt),
       support: await collectSupport(raw, decrypt),

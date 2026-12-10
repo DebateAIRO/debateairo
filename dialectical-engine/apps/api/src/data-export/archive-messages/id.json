@@ -30,5 +30,13 @@
   "archive.publicationReview": "Tinjauan publikasi",
   "archive.reviewAsked": "Diminta",
   "archive.reviewApproved": "Disetujui",
-  "archive.reviewRefused": "Ditolak"
+  "archive.reviewRefused": "Ditolak",
+  "archive.digsUnder": "Penelusuran dalam debat ini",
+  "archive.digsOnPublicHeading": "Penelusuran Anda pada debat publik milik orang lain",
+  "archive.digsOnPublicDebate": "Dibuat pada debat publik di {address}",
+  "archive.digsGoneHeading": "Penelusuran yang debatnya sudah tidak ada",
+  "archive.contributionAllowed": "Ditambahkan ke debat publik",
+  "archive.contributionKeptPrivate": "Tetap pribadi: tidak ditambahkan ke debat publik",
+  "archive.contributionWaiting": "Belum diperiksa, jadi belum ditambahkan ke debat publik",
+  "archive.digRecordsUnreadable": "Beberapa detail tersimpan dari penelusuran ini tidak dapat dibuka, jadi dicantumkan tanpa teksnya."
 }

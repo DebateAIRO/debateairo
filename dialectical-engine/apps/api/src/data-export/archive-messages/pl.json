@@ -30,5 +30,13 @@
   "archive.publicationReview": "Przegląd przed publikacją",
   "archive.reviewAsked": "Poproszono",
   "archive.reviewApproved": "Zatwierdzono",
-  "archive.reviewRefused": "Odmówiono"
+  "archive.reviewRefused": "Odmówiono",
+  "archive.digsUnder": "Pogłębienia tej debaty",
+  "archive.digsOnPublicHeading": "Twoje pogłębienia w publicznych debatach innych osób",
+  "archive.digsOnPublicDebate": "Wykonane w publicznej debacie pod adresem {address}",
+  "archive.digsGoneHeading": "Pogłębienia, których debata już nie istnieje",
+  "archive.contributionAllowed": "Dodane do publicznej debaty",
+  "archive.contributionKeptPrivate": "Pozostało prywatne: nie dodano go do publicznej debaty",
+  "archive.contributionWaiting": "Jeszcze niesprawdzone, więc nie dodano go do publicznej debaty",
+  "archive.digRecordsUnreadable": "Części zapisanych szczegółów tego pogłębienia nie udało się otworzyć, więc są wymienione bez tekstu."
 }

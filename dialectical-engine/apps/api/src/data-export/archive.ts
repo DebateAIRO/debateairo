@@ -47,7 +47,7 @@ export function archiveFilename(requestedAt: Date): string {
   return `dialectical-engine-export-${requestedAt.toISOString().slice(0, 10)}.zip`;
 }
 
-export function buildArchive(snapshot: ExportSnapshot, catalog: ArchiveCatalog): { zip: Buffer; sha256: string; bytes: number; filename: string } {
+export function buildArchive(snapshot: ExportSnapshot, catalog: ArchiveCatalog, siteAddress = ""): { zip: Buffer; sha256: string; bytes: number; filename: string } {
   const generatedAt = snapshot.generatedAt.toISOString();
   const sectionByName = {
     "account.json": snapshot.account,
@@ -60,7 +60,7 @@ export function buildArchive(snapshot: ExportSnapshot, catalog: ArchiveCatalog):
   } as const;
   const payloads = new Map<string, Buffer>([
     ["README.txt", Buffer.from(renderReadme(), "utf8")],
-    ["your-data.html", Buffer.from(renderYourDataHtml(snapshot, catalog), "utf8")]
+    ["your-data.html", Buffer.from(renderYourDataHtml(snapshot, catalog, siteAddress), "utf8")]
   ]);
   for (const [name, section] of Object.entries(sectionByName)) {
     const scope = AI_SCOPE_BY_FILE[name];

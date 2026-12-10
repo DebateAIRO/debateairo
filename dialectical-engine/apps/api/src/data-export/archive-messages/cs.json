@@ -30,5 +30,13 @@
   "archive.publicationReview": "Posouzení zveřejnění",
   "archive.reviewAsked": "Požádáno",
   "archive.reviewApproved": "Schváleno",
-  "archive.reviewRefused": "Zamítnuto"
+  "archive.reviewRefused": "Zamítnuto",
+  "archive.digsUnder": "Hlubší zkoumání této debaty",
+  "archive.digsOnPublicHeading": "Vaše hlubší zkoumání veřejných debat jiných lidí",
+  "archive.digsOnPublicDebate": "Provedeno ve veřejné debatě na adrese {address}",
+  "archive.digsGoneHeading": "Hlubší zkoumání, jejichž debata už neexistuje",
+  "archive.contributionAllowed": "Přidáno do veřejné debaty",
+  "archive.contributionKeptPrivate": "Zůstalo soukromé: nebylo přidáno do veřejné debaty",
+  "archive.contributionWaiting": "Zatím nezkontrolováno, proto nebylo přidáno do veřejné debaty",
+  "archive.digRecordsUnreadable": "Některé uložené podrobnosti tohoto hlubšího zkoumání nešlo otevřít, proto jsou uvedeny bez textu."
 }

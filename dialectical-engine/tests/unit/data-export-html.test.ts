@@ -46,13 +46,48 @@ describe("data export readable page", () => {
     expect(page()).toContain("The content of this debate can no longer be read: its key was destroyed.");
   });
   it("H-6 explains an archive with no debates", () => {
-    expect(renderYourDataHtml({ ...snapshotA, debates: { debates: [], web_sources: [] } }, loadArchiveCatalog("en"))).toContain("You have no debates.");
+    expect(renderYourDataHtml({ ...snapshotA, debates: { ...snapshotA.debates, debates: [] } }, loadArchiveCatalog("en"))).toContain("You have no debates.");
   });
-  it("H-7 never renders a UUID", () => {
-    expect(page()).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  // The one reference the page may show is a public debate's address, so the person can find the debate their dig was made on.
+  it("H-7 never renders a UUID, except in a public debate's address", () => {
+    const withoutAddresses = page().replace(/\/public\/debate\/[0-9a-f-]{36}/g, "");
+    expect(withoutAddresses).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  });
+  it("H-13 shows each dig under its debate, a dig of a dig under its dig, never among the debates", () => {
+    const html = page();
+    expect(html).toContain("Your debates (3)");
+    const debate2 = html.indexOf("<h3>MARK-Q2</h3>"), debate1 = html.indexOf("<h3>MARK-Q1</h3>");
+    const dig4 = html.indexOf("<h3>MARK-DIG4</h3>"), dig5 = html.indexOf("<h3>MARK-DIG5</h3>");
+    expect(debate2).toBeGreaterThan(-1);
+    expect(dig4).toBeGreaterThan(debate2);
+    expect(dig4).toBeLessThan(debate1);
+    expect(dig5).toBeGreaterThan(dig4);
+    expect(dig5).toBeLessThan(debate1);
+    expect(html).toMatch(/<h3>MARK-Q2<\/h3>[\s\S]*?<div class="digs"><p class="label section-label">Digs into this debate<\/p><article>[\s\S]*?<h3>MARK-DIG4<\/h3>[\s\S]*?<div class="digs"><p class="label section-label">Digs into this debate<\/p><article>[\s\S]*?<h3>MARK-DIG5<\/h3>/);
+  });
+  it("H-14 lists the digs on someone else's public debate with its address and outcome, and the digs whose debate is gone", () => {
+    const html = renderYourDataHtml(snapshotA, loadArchiveCatalog("en"), "https://site.example.test/");
+    const publicAt = html.indexOf("Your digs on other people&#39;s public debates");
+    const goneAt = html.indexOf("Digs whose debate no longer exists");
+    expect(publicAt).toBeGreaterThan(html.indexOf("<h3>MARK-Q1</h3>"));
+    expect(html).toContain("Made on the public debate at https://site.example.test/public/debate/10000000-0000-4000-8000-000000000050");
+    expect(html).toMatch(/<h3>MARK-DIG6<\/h3>[\s\S]*?<p class="meta">Added to the public debate<\/p>/);
+    expect(html).toMatch(/<h3>MARK-DIG7<\/h3>[\s\S]*?<p class="meta">Kept private: not added to the public debate<\/p>/);
+    expect(goneAt).toBeGreaterThan(publicAt);
+    expect(html.indexOf("<h3>MARK-DIG8</h3>")).toBeGreaterThan(goneAt);
+    expect(html.slice(goneAt)).toContain("Some saved details of this dig could not be opened, so they are listed without their text.");
+    expect(html.slice(0, goneAt)).not.toContain("Some saved details of this dig could not be opened");
+    // Without the site's address, the public address starts at its path; never a link (the page loads nothing).
+    expect(page()).toContain("Made on the public debate at /public/debate/10000000-0000-4000-8000-000000000050");
+    expect(html).not.toMatch(/href=/);
+  });
+  it("H-15 draws no dig group when there is none", () => {
+    const html = renderYourDataHtml({ ...snapshotA, debates: { ...snapshotA.debates, digs_on_public_debates: [], digs_whose_debate_is_gone: [] } }, loadArchiveCatalog("en"));
+    expect(html).not.toContain("Your digs on other people");
+    expect(html).not.toContain("Digs whose debate no longer exists");
   });
   it("H-8 has one dark mode rule, escapes user text, and follows S5 structure", () => {
-    const altered = { ...snapshotA, debates: { debates: [{ ...snapshotA.debates.debates[0]!, question: `<b>&"'` }], web_sources: [] } };
+    const altered = { ...snapshotA, debates: { ...snapshotA.debates, debates: [{ ...snapshotA.debates.debates[0]!, question: `<b>&"'` }] } };
     const html = renderYourDataHtml(altered, loadArchiveCatalog("en"));
     expect(html.match(/@media \(prefers-color-scheme: dark\)/g)).toHaveLength(1);
     expect(html).toContain("&lt;b&gt;&amp;&quot;&#39;");

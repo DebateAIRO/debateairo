@@ -30,5 +30,13 @@
   "archive.publicationReview": "Розгляд перед оприлюдненням",
   "archive.reviewAsked": "Запитано",
   "archive.reviewApproved": "Схвалено",
-  "archive.reviewRefused": "Відмовлено"
+  "archive.reviewRefused": "Відмовлено",
+  "archive.digsUnder": "Поглиблення цих дебатів",
+  "archive.digsOnPublicHeading": "Ваші поглиблення в публічних дебатах інших людей",
+  "archive.digsOnPublicDebate": "Зроблено в публічних дебатах за адресою {address}",
+  "archive.digsGoneHeading": "Поглиблення, дебатів яких більше немає",
+  "archive.contributionAllowed": "Додано до публічних дебатів",
+  "archive.contributionKeptPrivate": "Залишилося приватним: не додано до публічних дебатів",
+  "archive.contributionWaiting": "Ще не перевірено, тому не додано до публічних дебатів",
+  "archive.digRecordsUnreadable": "Деякі збережені відомості про це поглиблення не вдалося відкрити, тому їх наведено без тексту."
 }

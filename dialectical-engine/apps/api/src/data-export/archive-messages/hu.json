@@ -30,5 +30,13 @@
   "archive.publicationReview": "Közzétételi felülvizsgálat",
   "archive.reviewAsked": "Kérve",
   "archive.reviewApproved": "Jóváhagyva",
-  "archive.reviewRefused": "Elutasítva"
+  "archive.reviewRefused": "Elutasítva",
+  "archive.digsUnder": "Ebben a vitában végzett vizsgálatok",
+  "archive.digsOnPublicHeading": "Az Ön vizsgálatai mások nyilvános vitáiban",
+  "archive.digsOnPublicDebate": "A(z) {address} címen elérhető nyilvános vitában készült",
+  "archive.digsGoneHeading": "Vizsgálatok, amelyek vitája már nem létezik",
+  "archive.contributionAllowed": "Hozzáadva a nyilvános vitához",
+  "archive.contributionKeptPrivate": "Privát maradt: nem került a nyilvános vitába",
+  "archive.contributionWaiting": "Még nincs ellenőrizve, ezért nem került a nyilvános vitába",
+  "archive.digRecordsUnreadable": "A vizsgálat néhány mentett adatát nem sikerült megnyitni, ezért szöveg nélkül szerepelnek."
 }

@@ -30,5 +30,13 @@
   "archive.publicationReview": "Julkaisun tarkastus",
   "archive.reviewAsked": "Pyydetty",
   "archive.reviewApproved": "Hyväksytty",
-  "archive.reviewRefused": "Hylätty"
+  "archive.reviewRefused": "Hylätty",
+  "archive.digsUnder": "Tämän väittelyn syväluotaukset",
+  "archive.digsOnPublicHeading": "Syväluotauksesi muiden julkisissa väittelyissä",
+  "archive.digsOnPublicDebate": "Tehty julkisessa väittelyssä osoitteessa {address}",
+  "archive.digsGoneHeading": "Syväluotaukset, joiden väittelyä ei enää ole",
+  "archive.contributionAllowed": "Lisätty julkiseen väittelyyn",
+  "archive.contributionKeptPrivate": "Jäi yksityiseksi: ei lisätty julkiseen väittelyyn",
+  "archive.contributionWaiting": "Ei vielä tarkistettu, joten ei lisätty julkiseen väittelyyn",
+  "archive.digRecordsUnreadable": "Joitakin tämän syväluotauksen tallennettuja tietoja ei voitu avata, joten ne näytetään ilman tekstiä."
 }

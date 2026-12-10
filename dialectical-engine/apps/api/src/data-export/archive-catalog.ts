@@ -8,7 +8,11 @@ export const ARCHIVE_KEYS = [
   "archive.contentCheck", "archive.verdict.flagged", "archive.verdict.clear", "archive.verdict.noSynthesis",
   "archive.verdict.unavailable", "archive.category.terrorism", "archive.category.hateSpeech",
   "archive.category.suicideOrHarm", "archive.category.weaponsOrDrugs",
-  "archive.publicationReview", "archive.reviewAsked", "archive.reviewApproved", "archive.reviewRefused"
+  "archive.publicationReview", "archive.reviewAsked", "archive.reviewApproved", "archive.reviewRefused",
+  // Digs: under their debate, the two groups of digs with no debate of the person's to sit under, a public dig's outcome, and
+  // a dig whose saved details did not open.
+  "archive.digsUnder", "archive.digsOnPublicHeading", "archive.digsOnPublicDebate", "archive.digsGoneHeading",
+  "archive.contributionAllowed", "archive.contributionKeptPrivate", "archive.contributionWaiting", "archive.digRecordsUnreadable"
 ] as const;
 
 export type ArchiveCatalog = Readonly<Record<string, string>>;

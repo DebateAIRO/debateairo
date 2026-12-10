@@ -30,5 +30,13 @@
   "archive.publicationReview": "Pregled za objavo",
   "archive.reviewAsked": "Zahtevano",
   "archive.reviewApproved": "Odobreno",
-  "archive.reviewRefused": "Zavrnjeno"
+  "archive.reviewRefused": "Zavrnjeno",
+  "archive.digsUnder": "Poglobitve te razprave",
+  "archive.digsOnPublicHeading": "Vaše poglobitve v javnih razpravah drugih ljudi",
+  "archive.digsOnPublicDebate": "Narejeno v javni razpravi na naslovu {address}",
+  "archive.digsGoneHeading": "Poglobitve, katerih razprava ne obstaja več",
+  "archive.contributionAllowed": "Dodano v javno razpravo",
+  "archive.contributionKeptPrivate": "Ostalo zasebno: ni dodano v javno razpravo",
+  "archive.contributionWaiting": "Še ni preverjeno, zato ni dodano v javno razpravo",
+  "archive.digRecordsUnreadable": "Nekaterih shranjenih podrobnosti te poglobitve ni bilo mogoče odpreti, zato so navedene brez besedila."
 }

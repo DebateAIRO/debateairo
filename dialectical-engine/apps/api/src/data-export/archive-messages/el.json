@@ -30,5 +30,13 @@
   "archive.publicationReview": "Εξέταση δημοσίευσης",
   "archive.reviewAsked": "Υποβλήθηκε αίτημα",
   "archive.reviewApproved": "Εγκρίθηκε",
-  "archive.reviewRefused": "Απορρίφθηκε"
+  "archive.reviewRefused": "Απορρίφθηκε",
+  "archive.digsUnder": "Εμβαθύνσεις σε αυτή την αντιπαράθεση",
+  "archive.digsOnPublicHeading": "Οι εμβαθύνσεις σας σε δημόσιες αντιπαραθέσεις άλλων",
+  "archive.digsOnPublicDebate": "Έγινε στη δημόσια αντιπαράθεση στη διεύθυνση {address}",
+  "archive.digsGoneHeading": "Εμβαθύνσεις των οποίων η αντιπαράθεση δεν υπάρχει πια",
+  "archive.contributionAllowed": "Προστέθηκε στη δημόσια αντιπαράθεση",
+  "archive.contributionKeptPrivate": "Έμεινε ιδιωτική: δεν προστέθηκε στη δημόσια αντιπαράθεση",
+  "archive.contributionWaiting": "Δεν έχει ελεγχθεί ακόμη, οπότε δεν προστέθηκε στη δημόσια αντιπαράθεση",
+  "archive.digRecordsUnreadable": "Ορισμένα αποθηκευμένα στοιχεία αυτής της εμβάθυνσης δεν άνοιξαν, γι’ αυτό εμφανίζονται χωρίς το κείμενό τους."
 }

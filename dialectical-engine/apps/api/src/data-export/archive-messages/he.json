@@ -30,5 +30,13 @@
   "archive.publicationReview": "בחינת פרסום",
   "archive.reviewAsked": "התבקשה",
   "archive.reviewApproved": "אושר",
-  "archive.reviewRefused": "סורב"
+  "archive.reviewRefused": "סורב",
+  "archive.digsUnder": "העמקות בדיון הזה",
+  "archive.digsOnPublicHeading": "ההעמקות שלכם בדיונים ציבוריים של אחרים",
+  "archive.digsOnPublicDebate": "נעשתה בדיון הציבורי בכתובת {address}",
+  "archive.digsGoneHeading": "העמקות שהדיון שלהן כבר לא קיים",
+  "archive.contributionAllowed": "נוספה לדיון הציבורי",
+  "archive.contributionKeptPrivate": "נשארה פרטית: לא נוספה לדיון הציבורי",
+  "archive.contributionWaiting": "עדיין לא נבדקה, ולכן לא נוספה לדיון הציבורי",
+  "archive.digRecordsUnreadable": "חלק מהפרטים השמורים של ההעמקה הזו לא נפתחו, ולכן הם מופיעים בלי הטקסט שלהם."
 }

@@ -30,5 +30,13 @@
   "archive.publicationReview": "Revisione per la pubblicazione",
   "archive.reviewAsked": "Richiesto",
   "archive.reviewApproved": "Approvato",
-  "archive.reviewRefused": "Rifiutato"
+  "archive.reviewRefused": "Rifiutato",
+  "archive.digsUnder": "Approfondimenti di questo dibattito",
+  "archive.digsOnPublicHeading": "I tuoi approfondimenti sui dibattiti pubblici di altre persone",
+  "archive.digsOnPublicDebate": "Fatto sul dibattito pubblico all’indirizzo {address}",
+  "archive.digsGoneHeading": "Approfondimenti il cui dibattito non esiste più",
+  "archive.contributionAllowed": "Aggiunto al dibattito pubblico",
+  "archive.contributionKeptPrivate": "Rimasto privato: non aggiunto al dibattito pubblico",
+  "archive.contributionWaiting": "Non ancora verificato, quindi non aggiunto al dibattito pubblico",
+  "archive.digRecordsUnreadable": "Alcuni dettagli salvati di questo approfondimento non si sono potuti aprire, quindi sono elencati senza il loro testo."
 }

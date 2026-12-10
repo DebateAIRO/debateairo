@@ -38,12 +38,29 @@ function storyTexts(value: unknown): string[] {
  */
 const AI = ' data-ai-generated="true"';
 
+/** A dig's own lines: how its contribution to a public debate ended, and whether some of its saved details could not be opened. */
+function digLines(entry: DebateEntry, catalog: ArchiveCatalog): string {
+  const contribution = entry.dig?.public_contribution ?? null;
+  const outcome = contribution === null ? undefined : contribution.outcome;
+  const outcomeKey = contribution === null ? undefined : outcome === "ALLOWED" ? "archive.contributionAllowed"
+    : outcome === "REFUSED" || outcome === "UNAVAILABLE" ? "archive.contributionKeptPrivate" : "archive.contributionWaiting";
+  const unreadable = entry.records_content_status !== undefined && entry.records_content_status !== "READABLE";
+  return `${outcomeKey ? `<p class="meta">${escapeHtml(catalog[outcomeKey])}</p>` : ""}${unreadable ? `<p class="unreadable">${escapeHtml(catalog["archive.digRecordsUnreadable"])}</p>` : ""}`;
+}
+
+/** The digs that sit under a debate (or under a dig), each drawn as a debate of its own inside it, newest first. */
+function renderDigs(digs: readonly DebateEntry[] | undefined, catalog: ArchiveCatalog, locale: string): string {
+  if (digs === undefined || digs.length === 0) return "";
+  const newestFirst = [...digs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  return `<div class="digs"><p class="label section-label">${escapeHtml(catalog["archive.digsUnder"])}</p>${newestFirst.map((dig) => renderDebate(dig, catalog, locale)).join("")}</div>`;
+}
+
 function renderDebate(entry: DebateEntry, catalog: ArchiveCatalog, locale: string): string {
   const date = dateText(entry.created_at, locale);
   const visibility = entry.visibility_history.at(-1)?.state;
   const visibilityLabel = visibility === "PUBLISHED" ? catalog["archive.visibilityPublic"] : catalog["archive.visibilityPrivate"];
   if (entry.content_status === "UNRECOVERABLE") {
-    return `<article><p class="meta">${escapeHtml(date)} · ${escapeHtml(visibilityLabel)}</p><p class="unreadable">${escapeHtml(catalog["archive.unreadable"])}</p></article>`;
+    return `<article><p class="meta">${escapeHtml(date)} · ${escapeHtml(visibilityLabel)}</p><p class="unreadable">${escapeHtml(catalog["archive.unreadable"])}</p>${digLines(entry, catalog)}${renderDigs(entry.digs, catalog, locale)}</article>`;
   }
   const verdict = words(object(entry.run_answer).verdict_state);
   // R2 (ruling E8, Q1): SPLIT, "no majority", says the locale's "Contested"; CONTESTED now says its "Close call".
@@ -85,10 +102,30 @@ function renderDebate(entry: DebateEntry, catalog: ArchiveCatalog, locale: strin
     ${claims.length ? `<p class="label section-label">${escapeHtml(catalog["archive.arguments"])}</p><ul${AI}>${claims.map((claim) => `<li>${escapeHtml(claim)}</li>`).join("")}</ul>` : ""}
     ${latestCheck && checkVerdictKey ? `<p class="label section-label">${escapeHtml(catalog["archive.contentCheck"])}</p><p class="check"><strong${latestCheck.verdict === "FLAGGED" ? ' class="flagged"' : ""}>${escapeHtml(catalog[checkVerdictKey])}</strong> · ${checkCategories ? `${escapeHtml(checkCategories)} · ` : ""}${escapeHtml(formatArchiveTime(new Date(latestCheck.checked_at), locale))}</p>` : ""}
     ${reviewRows ? `<p class="label section-label">${escapeHtml(catalog["archive.publicationReview"])}</p>${reviewRows}` : ""}
+    ${digLines(entry, catalog)}${renderDigs(entry.digs, catalog, locale)}
   </article>`;
 }
 
-export function renderYourDataHtml(snapshot: ExportSnapshot, catalog: ArchiveCatalog): string {
+/**
+ * The digs with no debate of the person's to sit under, in two named groups: those on someone else's public debate, each
+ * group with that debate's public address, and those whose debate no longer exists.
+ */
+function renderDigGroups(snapshot: ExportSnapshot, catalog: ArchiveCatalog, siteAddress: string): string {
+  const locale = snapshot.locale;
+  const onPublic = snapshot.debates.digs_on_public_debates ?? [];
+  const gone = snapshot.debates.digs_whose_debate_is_gone ?? [];
+  const digs = (list: readonly DebateEntry[]) => [...list].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .map((dig) => renderDebate(dig, catalog, locale)).join("\n");
+  const address = (reference: string) => `${siteAddress.replace(/\/+$/, "")}/public/debate/${encodeURIComponent(reference)}`;
+  const publicGroups = onPublic.map((group) => `<div class="dig-group"><p class="meta">${escapeHtml(catalog["archive.digsOnPublicDebate"]!
+    .replace("{address}", address(group.public_debate_reference)))}</p>\n${digs(group.digs)}</div>`).join("\n");
+  const goneGroups = gone.map((group) => `<div class="dig-group">${digs(group.digs)}</div>`).join("\n");
+  return (onPublic.length ? `<section class="debates-section"><h2>${escapeHtml(catalog["archive.digsOnPublicHeading"])}</h2>\n${publicGroups}</section>\n` : "")
+    + (gone.length ? `<section class="debates-section"><h2>${escapeHtml(catalog["archive.digsGoneHeading"])}</h2>\n${goneGroups}</section>\n` : "");
+}
+
+/** `siteAddress`: the site's own address, so a public debate's address reads in full; without it the address starts at its path. */
+export function renderYourDataHtml(snapshot: ExportSnapshot, catalog: ArchiveCatalog, siteAddress = ""): string {
   const locale = snapshot.locale;
   const account = object(snapshot.account.account);
   const pseudonym = words(account.pseudonym);
@@ -119,7 +156,9 @@ h3{margin:0;font-size:22px;font-weight:700;line-height:1.3}.meta{margin:8px 0 0;
 .answer{margin:10px 0 0;font-size:15px;line-height:1.6}.story-text{margin:0;font-size:15px;line-height:1.6}
 .check{margin:0;font-size:15px;line-height:1.6}.check strong{font-weight:700}.check strong.flagged{color:var(--dispute)}
 ul{margin:0;padding-inline-start:20px;font-size:15px;line-height:1.55}li{margin:0 0 6px}
-.unreadable{margin:8px 0 0;font-size:15px;font-style:italic;color:var(--text-2)}.empty{margin:0;font-size:15px;color:var(--text-2)}
+.unreadable{margin:8px 0 0;font-size:15px;font-style:italic;color:var(--text-2)}
+.digs{margin-top:18px}.digs article{padding:14px 18px;border-color:var(--line-strong)}.digs h3{font-size:18px}.digs article+article{margin-top:12px}
+.dig-group+.dig-group{margin-top:20px}.dig-group>.meta{margin:0 0 10px;word-break:break-all}.empty{margin:0;font-size:15px;color:var(--text-2)}
 footer{margin-top:32px;padding-top:16px;border-top:1px solid var(--line-strong);font-size:13px;color:var(--muted)}
 @media (prefers-color-scheme: dark){:root{color-scheme:dark;--bg:#0E131D;--surface:#171E2B;--text:#EEF2F8;--text-2:#A7B1C2;--muted:#8B95A8;--line:#263042;--line-strong:#34405A;--gold-text:#FFB374;--gold-border:#8C4510;--agree-text:#86B58D;--dispute:#FF8A7A;--dispute-border:#7A3A35}}
 </style></head><body><main>
@@ -129,6 +168,7 @@ footer{margin-top:32px;padding-top:16px;border-top:1px solid var(--line-strong);
 <dt>${escapeHtml(catalog["archive.memberSince"])}</dt><dd>${escapeHtml(dateText(account.created_at, locale))}</dd></dl></div></section>
 <section class="debates-section"><h2>${escapeHtml(heading)}</h2>
 ${debates.length ? debates.map((debate) => renderDebate(debate, catalog, locale)).join("\n") : `<p class="empty">${escapeHtml(catalog["archive.noDebates"])}</p>`}
-</section><footer>${escapeHtml(catalog["archive.filesNote"])}</footer>
+</section>
+${renderDigGroups(snapshot, catalog, siteAddress)}<footer>${escapeHtml(catalog["archive.filesNote"])}</footer>
 </main></body></html>`;
 }

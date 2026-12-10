@@ -30,5 +30,13 @@
   "archive.publicationReview": "Revisión para publicación",
   "archive.reviewAsked": "Solicitado",
   "archive.reviewApproved": "Aprobado",
-  "archive.reviewRefused": "Rechazado"
+  "archive.reviewRefused": "Rechazado",
+  "archive.digsUnder": "Indagaciones en este debate",
+  "archive.digsOnPublicHeading": "Sus indagaciones en debates públicos de otras personas",
+  "archive.digsOnPublicDebate": "Hecha en el debate público de {address}",
+  "archive.digsGoneHeading": "Indagaciones cuyo debate ya no existe",
+  "archive.contributionAllowed": "Añadida al debate público",
+  "archive.contributionKeptPrivate": "Se mantuvo privada: no se añadió al debate público",
+  "archive.contributionWaiting": "Aún sin revisar, por lo que no se ha añadido al debate público",
+  "archive.digRecordsUnreadable": "Algunos datos guardados de esta indagación no se pudieron abrir, por lo que aparecen sin su texto."
 }

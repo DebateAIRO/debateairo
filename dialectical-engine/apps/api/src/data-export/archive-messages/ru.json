@@ -30,5 +30,13 @@
   "archive.publicationReview": "Рассмотрение перед публикацией",
   "archive.reviewAsked": "Запрошено",
   "archive.reviewApproved": "Одобрено",
-  "archive.reviewRefused": "Отказано"
+  "archive.reviewRefused": "Отказано",
+  "archive.digsUnder": "Разборы этих дебатов",
+  "archive.digsOnPublicHeading": "Ваши разборы в публичных дебатах других людей",
+  "archive.digsOnPublicDebate": "Сделан в публичных дебатах по адресу {address}",
+  "archive.digsGoneHeading": "Разборы, дебатов которых больше нет",
+  "archive.contributionAllowed": "Добавлен в публичные дебаты",
+  "archive.contributionKeptPrivate": "Остался личным: не добавлен в публичные дебаты",
+  "archive.contributionWaiting": "Ещё не проверен, поэтому не добавлен в публичные дебаты",
+  "archive.digRecordsUnreadable": "Некоторые сохранённые сведения об этом разборе не удалось открыть, поэтому они приведены без текста."
 }

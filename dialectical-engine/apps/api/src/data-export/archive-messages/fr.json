@@ -30,5 +30,13 @@
   "archive.publicationReview": "Examen de publication",
   "archive.reviewAsked": "Demandé",
   "archive.reviewApproved": "Approuvé",
-  "archive.reviewRefused": "Refusé"
+  "archive.reviewRefused": "Refusé",
+  "archive.digsUnder": "Approfondissements de ce débat",
+  "archive.digsOnPublicHeading": "Vos approfondissements sur les débats publics d’autres personnes",
+  "archive.digsOnPublicDebate": "Fait sur le débat public à l’adresse {address}",
+  "archive.digsGoneHeading": "Approfondissements dont le débat n’existe plus",
+  "archive.contributionAllowed": "Ajouté au débat public",
+  "archive.contributionKeptPrivate": "Resté privé : non ajouté au débat public",
+  "archive.contributionWaiting": "Pas encore vérifié, donc non ajouté au débat public",
+  "archive.digRecordsUnreadable": "Certains détails enregistrés de cet approfondissement n’ont pas pu être ouverts : ils sont listés sans leur texte."
 }

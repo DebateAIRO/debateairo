@@ -30,5 +30,13 @@
   "archive.publicationReview": "प्रकाशन समीक्षा",
   "archive.reviewAsked": "अनुरोध किया गया",
   "archive.reviewApproved": "अनुमोदित",
-  "archive.reviewRefused": "इनकार किया गया"
+  "archive.reviewRefused": "इनकार किया गया",
+  "archive.digsUnder": "इस वाद-विवाद की गहरी खोजें",
+  "archive.digsOnPublicHeading": "दूसरे लोगों के सार्वजनिक वाद-विवादों पर आपकी गहरी खोजें",
+  "archive.digsOnPublicDebate": "{address} पर सार्वजनिक वाद-विवाद पर की गई",
+  "archive.digsGoneHeading": "गहरी खोजें जिनका वाद-विवाद अब मौजूद नहीं है",
+  "archive.contributionAllowed": "सार्वजनिक वाद-विवाद में जोड़ी गई",
+  "archive.contributionKeptPrivate": "निजी रखी गई: सार्वजनिक वाद-विवाद में नहीं जोड़ी गई",
+  "archive.contributionWaiting": "अभी जाँची नहीं गई, इसलिए सार्वजनिक वाद-विवाद में नहीं जोड़ी गई",
+  "archive.digRecordsUnreadable": "इस गहरी खोज के कुछ सहेजे गए विवरण खोले नहीं जा सके, इसलिए वे अपने पाठ के बिना सूचीबद्ध हैं।"
 }

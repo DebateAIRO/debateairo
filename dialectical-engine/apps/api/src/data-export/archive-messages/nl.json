@@ -30,5 +30,13 @@
   "archive.publicationReview": "Beoordeling voor publicatie",
   "archive.reviewAsked": "Aangevraagd",
   "archive.reviewApproved": "Goedgekeurd",
-  "archive.reviewRefused": "Geweigerd"
+  "archive.reviewRefused": "Geweigerd",
+  "archive.digsUnder": "Verdiepingen van dit debat",
+  "archive.digsOnPublicHeading": "Uw verdiepingen in openbare debatten van anderen",
+  "archive.digsOnPublicDebate": "Gemaakt in het openbare debat op {address}",
+  "archive.digsGoneHeading": "Verdiepingen waarvan het debat niet meer bestaat",
+  "archive.contributionAllowed": "Toegevoegd aan het openbare debat",
+  "archive.contributionKeptPrivate": "Privé gebleven: niet toegevoegd aan het openbare debat",
+  "archive.contributionWaiting": "Nog niet gecontroleerd, dus niet toegevoegd aan het openbare debat",
+  "archive.digRecordsUnreadable": "Sommige opgeslagen gegevens van deze verdieping konden niet worden geopend; ze staan zonder hun tekst vermeld."
 }

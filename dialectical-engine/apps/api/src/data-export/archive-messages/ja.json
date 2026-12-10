@@ -30,5 +30,13 @@
   "archive.publicationReview": "公開審査",
   "archive.reviewAsked": "申請",
   "archive.reviewApproved": "承認",
-  "archive.reviewRefused": "却下"
+  "archive.reviewRefused": "却下",
+  "archive.digsUnder": "このディベートの掘り下げ",
+  "archive.digsOnPublicHeading": "他の人の公開ディベートでのあなたの掘り下げ",
+  "archive.digsOnPublicDebate": "{address} の公開ディベートで行われました",
+  "archive.digsGoneHeading": "ディベートがもう存在しない掘り下げ",
+  "archive.contributionAllowed": "公開ディベートに追加されました",
+  "archive.contributionKeptPrivate": "非公開のまま：公開ディベートには追加されていません",
+  "archive.contributionWaiting": "まだ確認されていないため、公開ディベートには追加されていません",
+  "archive.digRecordsUnreadable": "この掘り下げの保存済みの詳細の一部を開けなかったため、本文なしで記載しています。"
 }

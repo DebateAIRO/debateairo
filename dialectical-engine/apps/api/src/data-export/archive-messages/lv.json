@@ -30,5 +30,13 @@
   "archive.publicationReview": "Publicēšanas pārskatīšana",
   "archive.reviewAsked": "Lūgts",
   "archive.reviewApproved": "Apstiprināts",
-  "archive.reviewRefused": "Atteikts"
+  "archive.reviewRefused": "Atteikts",
+  "archive.digsUnder": "Šo debašu iedziļināšanās",
+  "archive.digsOnPublicHeading": "Jūsu iedziļināšanās citu cilvēku publiskajās debatēs",
+  "archive.digsOnPublicDebate": "Veikta publiskajās debatēs adresē {address}",
+  "archive.digsGoneHeading": "Iedziļināšanās, kuru debates vairs nepastāv",
+  "archive.contributionAllowed": "Pievienota publiskajām debatēm",
+  "archive.contributionKeptPrivate": "Palika privāta: netika pievienota publiskajām debatēm",
+  "archive.contributionWaiting": "Vēl nav pārbaudīta, tāpēc nav pievienota publiskajām debatēm",
+  "archive.digRecordsUnreadable": "Dažas šīs iedziļināšanās saglabātās detaļas nevarēja atvērt, tāpēc tās ir uzskaitītas bez teksta."
 }

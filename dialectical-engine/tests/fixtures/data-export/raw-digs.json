@@ -1,0 +1,107 @@
+{
+  "runs": [
+    { "run_id": "run-root", "as_of": "2026-10-01T00:00:00.000Z", "composition_budget_tier": "STANDARD", "depth_params": {}, "plan_tier": "BASIC", "role_rotation": null },
+    { "run_id": "dig-1", "as_of": "2026-10-02T00:00:00.000Z", "composition_budget_tier": "STANDARD", "depth_params": {}, "plan_tier": "BASIC", "role_rotation": null },
+    { "run_id": "dig-2", "as_of": "2026-10-03T00:00:00.000Z", "composition_budget_tier": "STANDARD", "depth_params": {}, "plan_tier": "BASIC", "role_rotation": null },
+    { "run_id": "pub-own", "as_of": "2026-10-04T00:00:00.000Z", "composition_budget_tier": "STANDARD", "depth_params": {}, "plan_tier": "BASIC", "role_rotation": null },
+    { "run_id": "pub-allowed", "as_of": "2026-10-05T00:00:00.000Z", "composition_budget_tier": "STANDARD", "depth_params": {}, "plan_tier": "BASIC", "role_rotation": null },
+    { "run_id": "pub-refused", "as_of": "2026-10-06T00:00:00.000Z", "composition_budget_tier": "STANDARD", "depth_params": {}, "plan_tier": "BASIC", "role_rotation": null },
+    { "run_id": "deleted-root", "as_of": "2026-09-01T00:00:00.000Z", "composition_budget_tier": "STANDARD", "depth_params": {}, "plan_tier": "BASIC", "role_rotation": null },
+    { "run_id": "dig-orphan", "as_of": "2026-09-02T00:00:00.000Z", "composition_budget_tier": "STANDARD", "depth_params": {}, "plan_tier": "BASIC", "role_rotation": null },
+    { "run_id": "dig-lost", "as_of": "2026-09-03T00:00:00.000Z", "composition_budget_tier": "STANDARD", "depth_params": {}, "plan_tier": "BASIC", "role_rotation": null }
+  ],
+  "erasure_tombstones": [{ "run_id": "deleted-root", "completed_at": "2026-10-07T00:00:00.000Z" }],
+  "visibility_events": [
+    { "run_id": "run-root", "state": "PRIVATE", "occurred_at": "2026-10-01T00:00:00.000Z" },
+    { "run_id": "run-root", "state": "PUBLISHED", "occurred_at": "2026-10-03T12:00:00.000Z" }
+  ],
+  "dig_links": [
+    { "parent_run_id": "run-root", "child_run_id": "dig-1", "places": ["path:p1"], "mode": "QUICK", "created_at": "2026-10-02T00:00:00.000Z" },
+    { "parent_run_id": "dig-1", "child_run_id": "dig-2", "places": ["path:d1"], "mode": "THOROUGH", "created_at": "2026-10-03T00:00:00.000Z" }
+  ],
+  "investigations": [
+    { "investigation_id": "inv-1", "root_run_id": "run-root", "state": "OPEN", "opened_at": "2026-10-01T00:00:00.000Z",
+      "last_activity_at": "2026-10-04T00:00:00.000Z", "closed_at": null, "report_version": null, "closings": [],
+      "members": [
+        { "run_id": "run-root", "parent_run_id": null, "places": [], "mode": null, "joined_at": "2026-10-01T00:00:00.000Z" },
+        { "run_id": "dig-1", "parent_run_id": "run-root", "places": ["path:p1"], "mode": "QUICK", "joined_at": "2026-10-02T00:00:00.000Z" },
+        { "run_id": "dig-2", "parent_run_id": "dig-1", "places": ["path:d1"], "mode": "THOROUGH", "joined_at": "2026-10-03T00:00:00.000Z" }
+      ] }
+  ],
+  "dig_model": {
+    "dig_levels": [
+      { "run_id": "run-root", "investigation_id": "inv-1", "dig_level": 0 },
+      { "run_id": "dig-1", "investigation_id": "inv-1", "dig_level": 1 },
+      { "run_id": "dig-2", "investigation_id": "inv-1", "dig_level": 2 }
+    ],
+    "path_rewrites": [
+      { "run_id": "dig-1", "parent_run_id": "run-root", "position_ref": "path:p1", "path_seq": 1, "attempt": 1, "taken_at": "2026-10-02T01:00:00.000Z",
+        "state": "READY", "rewrite_id": "rw-1", "parent_answer_version": 1, "based_on_rewrite_id": null, "failure_code": null, "fate_before": "OPEN",
+        "fate_after": "SETTLED", "verdict_outcome": "CHANGED", "verdict_scope": "PATH", "writer_lineage": { "model": "MARK-LINEAGE-writer" },
+        "checker_lineage": { "model": "MARK-LINEAGE-checker" }, "rounds": 2, "artifact_refs": ["MARK-ARTIFACT"], "recorded_at": "2026-10-02T02:00:00.000Z",
+        "content": { "sealed": "rw-1" } },
+      { "run_id": "dig-2", "parent_run_id": "dig-1", "position_ref": "path:d1", "path_seq": 1, "attempt": 1, "taken_at": "2026-10-03T01:00:00.000Z",
+        "state": "READY", "rewrite_id": "rw-2", "parent_answer_version": null, "based_on_rewrite_id": null, "failure_code": null, "fate_before": "OPEN",
+        "fate_after": "OPEN", "verdict_outcome": "UNCHANGED", "verdict_scope": "PATH", "writer_lineage": null, "checker_lineage": null, "rounds": 1,
+        "artifact_refs": [], "recorded_at": "2026-10-03T02:00:00.000Z", "content": { "sealed": "rw-2" } }
+    ],
+    "run_pauses": [
+      { "run_id": "run-root", "event_no": 1, "kind": "PAUSED", "reason": "MONTH_LIMIT", "resumable_at": "2026-11-01T00:00:00.000Z", "planned_calls": 11,
+        "planned_searches": 0, "recorded_at": "2026-10-01T05:00:00.000Z" },
+      { "run_id": "run-unlisted", "event_no": 1, "kind": "PAUSED", "reason": "MONTH_LIMIT", "resumable_at": "2026-11-01T00:00:00.000Z", "planned_calls": 22,
+        "planned_searches": 0, "recorded_at": "2026-10-01T06:00:00.000Z" }
+    ],
+    "web_plans": [
+      { "run_id": "run-root", "path_ref": "path:p2", "status": "NO_SEARCH_PLANNED", "searches_to_send": 0, "decided_at": "2026-10-01T01:00:00.000Z",
+        "content": { "sealed": "plan" } }
+    ]
+  },
+  "dig_picks": {
+    "dig_picks": [
+      { "run_id": "dig-1", "parent_run_id": "run-root", "position_ref": "path:p1", "recorded_at": "2026-10-02T00:00:00.000Z",
+        "picks": [{ "pick_no": 1, "kind": "OWN", "suggestion_id": null, "place": "path:p1", "author": "PERSON", "content": { "sealed": "pick" } }] },
+      { "run_id": "dig-orphan", "parent_run_id": "deleted-root", "position_ref": "path:o1", "recorded_at": "2026-09-02T00:00:00.000Z",
+        "picks": [{ "pick_no": 1, "kind": "SUGGESTION", "suggestion_id": "s-1", "place": "path:o1", "author": "AI", "content": { "sealed": "pick" } }] },
+      { "run_id": "dig-lost", "parent_run_id": "run-gone", "position_ref": "path:l1", "recorded_at": "2026-09-03T00:00:00.000Z", "picks": [] }
+    ],
+    "rewrite_inputs": [
+      { "run_id": "dig-1", "work_item_id": "w-1", "recorded_at": "2026-10-02T00:30:00.000Z", "content": { "sealed": "input" } }
+    ]
+  },
+  "public_debates": {
+    "public_contributions": [
+      { "dig_run_id": "pub-own", "publication_ref": "pub-ref-own", "root_run_id": "run-root", "parent_run_id": "run-root", "position_ref": "path:p3",
+        "contributed_at": "2026-10-04T00:00:00.000Z", "outcome": "ALLOWED", "checked_at": "2026-10-04T00:05:00.000Z", "contributor": "MARK-PSEUDONYM" },
+      { "dig_run_id": "pub-allowed", "publication_ref": "pub-ref-1", "root_run_id": "other-root", "parent_run_id": "other-root", "position_ref": "path:x",
+        "contributed_at": "2026-10-05T00:00:00.000Z", "outcome": "ALLOWED", "checked_at": "2026-10-05T00:05:00.000Z", "contributor": "MARK-PSEUDONYM" },
+      { "dig_run_id": "pub-refused", "publication_ref": "pub-ref-1", "root_run_id": "other-root", "parent_run_id": "other-dig", "position_ref": "path:y",
+        "contributed_at": "2026-10-06T00:00:00.000Z", "outcome": "REFUSED", "checked_at": "2026-10-06T00:05:00.000Z", "contributor": "MARK-PSEUDONYM" }
+    ],
+    "free_public_asks": [
+      { "run_id": "run-root", "notice_at": "2026-10-03T00:00:00.000Z", "outcome": "PUBLISHED", "publication_ref": "pub-ref-own", "decided_at": "2026-10-03T12:00:00.000Z" }
+    ],
+    "public_reports": [{ "investigation_id": "inv-1", "report_version": 1, "requested_at": "2026-10-08T00:00:00.000Z" }]
+  },
+  "public_tree": {
+    "public_dig_inputs": [{ "run_id": "pub-allowed", "recorded_at": "2026-10-05T00:01:00.000Z", "content": { "sealed": "public-input" } }],
+    "public_answer_updates": [
+      { "update_id": "pa-1", "run_id": "pub-refused", "answer_seq": 1, "outcome": "FAILED", "recorded_at": "2026-10-06T00:02:00.000Z", "content": { "sealed": "public-answer" } }
+    ],
+    "public_reports_written": [{ "publication_ref": "pub-ref-1", "report_version": 2, "requested_at": "2026-10-09T00:00:00.000Z", "outcome": "WRITTEN" }]
+  },
+  "tree_updates": {
+    "path_updates": [
+      { "update_id": "pu-1", "run_id": "pub-allowed", "parent_run_id": "other-root", "position_ref": "path:x", "kind": "PUBLIC_DIG", "climb_step": 0,
+        "cause_kind": "DIG_SETTLED", "cause_id": null, "taken_at": "2026-10-05T00:06:00.000Z", "outcome": "READY", "failure_code": null, "changed": true,
+        "fate_before": "OPEN", "fate_after": "SETTLED", "recorded_at": "2026-10-05T00:07:00.000Z", "content": { "sealed": "public-path" } },
+      { "update_id": "pu-2", "run_id": "dig-1", "parent_run_id": "run-root", "position_ref": "path:root", "kind": "CLIMB", "climb_step": 1,
+        "cause_kind": "PATH_REWRITE", "cause_id": "rw-1", "taken_at": "2026-10-02T03:00:00.000Z", "outcome": "READY", "failure_code": null, "changed": true,
+        "fate_before": "OPEN", "fate_after": "OPEN", "recorded_at": "2026-10-02T04:00:00.000Z", "content": { "sealed": "climb" } }
+    ],
+    "main_answer_updates": [
+      { "update_id": "ma-1", "run_id": "run-root", "answer_seq": 1, "trigger_kind": "PATH_UPDATE", "trigger_id": "pu-2", "outcome": "READY",
+        "failure_code": null, "recorded_at": "2026-10-02T05:00:00.000Z", "content": { "sealed": "main-answer" } }
+    ],
+    "purpose_lines": [{ "run_id": "run-root", "recorded_at": "2026-10-01T00:00:01.000Z", "content": { "sealed": "purpose" } }]
+  }
+}
