@@ -1,5 +1,13 @@
 # Preview spending gate v2: install and daily use
 
+> **This guide is kept as the record of the older set. Do not install from it.** The current set's guide,
+> `deploy/preview-gate/v3/README.md`, is the one to install from. The three service files this guide
+> once installed (the gate, the address check and the halt watcher) are no longer in this folder: the
+> current set's files of the same names replaced them. Still in use from this folder: the two timers
+> (`systemd/debateai-preview-gate-addresses.timer`, `systemd/debateai-preview-gate-halt-watch.timer`),
+> the address list drop-in (`systemd/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf`)
+> and the two scripts (`deepinfra_addresses.py`, `gate_watch.py`).
+
 ## In plain words
 
 The spending gate is the only program on the preview server that holds the DeepInfra key. In the
@@ -28,11 +36,11 @@ This folder holds:
 
 | File | What it is |
 |---|---|
-| `systemd/debateai-preview-provider-budget.service` | The gate's service file. It replaces the old v1 file of the same name. |
+| (no longer here) `systemd/debateai-preview-provider-budget.service` | The gate's service file. The current set's file of the same name replaced it. |
 | `systemd/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf` | The list of DeepInfra internet addresses the gate may reach (measured 2026-10-09). |
 | `deepinfra_addresses.py` | Checks that list against DeepInfra's current addresses, and writes a fresh list. |
-| `systemd/debateai-preview-gate-addresses.{service,timer}` | Runs that check every hour; emails the owner once per change. |
-| `gate_watch.py`, `systemd/debateai-preview-gate-halt-watch.{service,timer}` | Every minute: if the gate halted, emails the owner once per halt. Also emails once a day if many calls were refused unbilled (see below). |
+| `systemd/debateai-preview-gate-addresses.timer` (its service file is now the current set's) | Runs that check every hour; emails the owner once per change. |
+| `gate_watch.py`, `systemd/debateai-preview-gate-halt-watch.timer` (its service file is now the current set's) | Every minute: if the gate halted, emails the owner once per halt. Also emails once a day if many calls were refused unbilled (see below). |
 
 Both emails go through the lifecycle alert (`deploy/preview-lifecycle/v1/alert.mjs --notice`,
 unit `debateai-preview-notice@.service`), the same owner-only mail path as the failure emails.
@@ -335,6 +343,11 @@ install -o root -g root -m 0644 /root/preview-archive/50-deepinfra-addresses.con
 
 **7. Replace the v1 unit file (same name).** Keep a copy of v1, then install v2 and check.
 
+> The v2 unit file is no longer in the repository. The line below now installs the current set's file
+> of the same name, which runs from the current set's folder on its own socket, so the steps around it
+> no longer match it: install the service files from the current set's guide
+> (`deploy/preview-gate/v3/README.md`) instead.
+
 ```sh
 ( set -eu; test -d "$R/deploy/preview-gate/v2"
 cp -p /etc/systemd/system/debateai-preview-provider-budget.service /root/preview-archive/debateai-preview-provider-budget.service.v1
@@ -348,7 +361,7 @@ systemctl show -p ExecStart,Restart,RestartMode,TimeoutStopUSec,IPAddressDeny,IP
 If the copy of v1 fails (for example the archive folder is missing), the block stops before it
 replaces anything.
 
-What to expect:
+What to expect (as the v2 file did; the current set's file names its own socket, see its guide):
 - `verify` prints nothing about this unit. A note that `debateai-preview-alert@` is missing only
   means the lifecycle alert is not installed yet.
 - `ExecStart` names `team-budget-v2.sock`.
