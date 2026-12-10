@@ -37,7 +37,8 @@
 --   dig_check.read_nothing_new / dig_check.record_page_unchecked
 --                               the API's sweep: which digs were allowed with nothing new, and the record of a text copied unchecked.
 -- What changes in earlier objects, each so that a re-opened dig is read as its newest round and every earlier round as history:
---   identity.path_update_turn            its attempt CHECK also takes 102 and on: round n's turn is attempt 100 + n (1 to 3 stay 0196's).
+--   identity.path_update_turn            its attempt CHECK also takes 102 and on: round r's try t is attempt 102 + 3 x (r - 2) + t (1 to 3
+--                                        stay 0196's).
 --   identity.guard_public_debate_record  a contribution settled REFUSED may go back to unsettled, only inside the transaction that
 --                                        opened its owner's submission (dig_check.submit or dig_check.open_waiting).
 --   identity.path_line_entries           a public dig's turn superseded by a later round's is hidden: an earlier round's text is never a
@@ -388,7 +389,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     AND core.run_is_published(core.run_of_publication(p_dig.publication_ref), p_dig.publication_ref)
 $$;
 
--- The id of round p_round's turn: the runner's own (apps/runner/src/path-climb.ts `roundUpdateIdOf`, attempt 100 + round), so the turn
+-- The id of round p_round's first turn: the runner's own (apps/runner/src/path-climb.ts `roundUpdateIdOf`, try 0), so the turn
 -- taken here when the round opens is the one the runner writes.
 CREATE OR REPLACE FUNCTION dig_check.round_turn_id(p_run_id uuid, p_round smallint) RETURNS uuid
 LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -396,7 +397,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS
     || pg_catalog.substr('89ab', (('x' || pg_catalog.substr(hex, 17, 1))::bit(4)::integer & 3) + 1, 1) || pg_catalog.substr(hex, 18, 3) || '-'
     || pg_catalog.substr(hex, 21, 12))::uuid
   FROM (SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to('debateai.path-update.v1:' || pg_catalog.lower(p_run_id::text)
-    || ':0:attempt-' || (100 + p_round)::text, 'UTF8')), 'hex') AS hex) AS seed
+    || ':0:attempt-' || (102 + 3 * (p_round - 2))::text, 'UTF8')), 'hex') AS hex) AS seed
 $$;
 
 -- A round opens: the contribution goes back to unsettled, and the dig takes its new turn at the end of its path's line in the same
@@ -452,10 +453,10 @@ BEGIN
   END IF;
   IF p_verdict = 'PROPOSAL_AS_IS' AND NOT EXISTS (SELECT 1 FROM dig_check.verdict AS refused
       JOIN dig_check.submission AS sent ON sent.dig_run_id = refused.dig_run_id AND sent.round = p_round
-      JOIN identity.path_update_turn AS turn ON turn.update_id = p_judged_update_id
+      JOIN identity.path_update AS judged ON judged.update_id = p_judged_update_id
       WHERE refused.dig_run_id = p_run_id AND refused.round = p_round - 1 AND refused.verdict = 'REFUSED' AND refused.proposal_ciphertext IS NOT NULL
         AND pg_catalog.cardinality(sent.edited_pointers) = 0 AND sent.opened_at IS NOT NULL
-        AND turn.base_kind IS NOT DISTINCT FROM refused.judged_base_kind AND turn.base_id IS NOT DISTINCT FROM refused.judged_base_id
+        AND judged.based_on_kind IS NOT DISTINCT FROM refused.judged_base_kind AND judged.based_on_id IS NOT DISTINCT FROM refused.judged_base_id
         AND p_base_kind IS NOT DISTINCT FROM refused.judged_base_kind AND p_base_id IS NOT DISTINCT FROM refused.judged_base_id) THEN
     RETURN 'NOT_AS_PROPOSED';
   END IF;
@@ -497,9 +498,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- A new turn for the round now open, at the end of its path's line (the line orders by the time a turn was taken): 0196's
--- identity.take_public_path_turn_attempt for a round. Try 0 is the round's own, attempt 100 + round, which the round's opening takes
+-- identity.take_public_path_turn_attempt for a round. Round r's try t takes attempt 102 + 3 x (r - 2) + t, so a later round or try always
+-- has a higher attempt (the line reads a dig's newest turn by its attempt). Try 0 is the round's own, which the round's opening takes
 -- (dig_check.open_round); the runner asks again and reads ALREADY. A round whose turn ended FAILED is tried again as a first round is
--- (0196): try p_try, attempt 100 + round + 10000 x try, only once that many attempts were opened on the dig since the round opened.
+-- (0196): try t, only once that many attempts were opened on the dig since the round opened.
 -- TAKEN, ALREADY, CONFLICT, NOT_LIVE, NOT_A_DIG, NO_ROUND.
 CREATE OR REPLACE FUNCTION dig_check.take_round_turn(p_update_id uuid, p_run_id uuid, p_round smallint, p_try smallint) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -512,7 +514,7 @@ BEGIN
   IF p_update_id IS NULL OR p_run_id IS NULL OR p_round IS NULL OR p_round NOT BETWEEN 2 AND 9999 OR p_try IS NULL OR p_try NOT BETWEEN 0 AND 2 THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='PATH_UPDATE_INVALID';
   END IF;
-  v_attempt := (100 + p_round + 10000 * p_try)::smallint;
+  v_attempt := (102 + 3 * (p_round - 2) + p_try)::smallint;
   SELECT * INTO v_dig FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id = p_run_id;
   IF NOT FOUND OR v_dig.position_ref IS NULL THEN RETURN 'NOT_A_DIG'; END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:dig-model:' || LEAST(p_run_id, v_dig.parent_run_id)::text, 0));
@@ -536,7 +538,7 @@ BEGIN
       WHERE opened.dig_run_id = p_run_id AND opened.step = 'CONTRIBUTION' AND opened.opened_at > sent.opened_at) < p_try
     OR NOT EXISTS (SELECT 1 FROM identity.path_update AS earlier WHERE earlier.run_id = p_run_id AND earlier.outcome = 'FAILED'
       AND earlier.update_id = (SELECT turn.update_id FROM identity.path_update_turn AS turn
-        WHERE turn.run_id = p_run_id AND turn.climb_step = 0 AND turn.attempt = (100 + p_round + 10000 * (p_try - 1))::smallint))) THEN
+        WHERE turn.run_id = p_run_id AND turn.climb_step = 0 AND turn.attempt = (102 + 3 * (p_round - 2) + p_try - 1)::smallint))) THEN
     RETURN 'NO_ROUND';
   END IF;
   INSERT INTO identity.path_update_turn (update_id, run_id, owner_ref, parent_run_id, position_ref, kind, climb_step, cause_kind, cause_id, attempt)

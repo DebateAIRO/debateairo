@@ -202,7 +202,7 @@ type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failChe
    * What the one check names and proposes when it refuses (0249); absent: it names the rewritten line and proposes a plain one in its
    * place (none when the reason is OFF_TOPIC).
    */
-  propose?: (packet: PromptPacket) => Readonly<{ problem: readonly string[]; texts: readonly Readonly<{ pointer: string; text: string }>[]; drop?: readonly string[] }>;
+  propose?: (packet: PromptPacket) => Readonly<{ problem: readonly string[]; texts: readonly Readonly<{ pointer: string; text: string }>[]; drop?: readonly string[]; remove?: readonly string[] }>;
   /** While it says so, the report's answer check names a problem every round, so the report is written with a reservation. */
   reportAnswerObjects?: () => boolean;
   /** What a dig's own rewrite (the v4 writer) says it settled and left open; absent: nothing settled, nothing left open. */
@@ -212,13 +212,23 @@ type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failChe
 const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
 /** The plain line the one check proposes by default in place of a refused dig's line: shorter, no number, nothing new. */
 const PROPOSED_LINE = "Partly: what the pier does for the town.";
-/** The one check's answer (0249), as the script asks for it. */
+/**
+ * The one check's answer (0249), as the script asks for it, for one call: it copies the call's one-time value, as an honest judge does,
+ * and names only the texts this call read (a call that read none of the named texts allows its own).
+ */
 function digCheckReply(packet: PromptPacket, script: Script): unknown {
-  if (script.refuseWhen?.(packet) !== true) return { verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null };
+  const call = /[0-9a-f]{32}/u.exec(readPromptFrame(packet).fence)?.[0] ?? "";
+  const allowed = { call, verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null, possibly_illegal: false };
+  if (script.refuseWhen?.(packet) !== true) return allowed;
   const reason = script.refuseReason ?? "CONTENT";
+  const read = JSON.parse(fieldsOf(packet).get("would_be_public") ?? "{}") as { texts?: Array<{ pointer: string }>; sources?: Array<{ pointer: string }> };
+  const here = new Set([...(read.texts ?? []), ...(read.sources ?? [])].map((one) => one.pointer));
   const named = script.propose?.(packet) ?? { problem: ["line"], texts: [{ pointer: "line", text: PROPOSED_LINE }] };
-  return { verdict: "NOT_ALLOWED", reason, problem_texts: [...named.problem],
-    proposal: reason === "OFF_TOPIC" ? null : { texts: [...named.texts], drop_sources: [...(named.drop ?? [])] } };
+  const problem = named.problem.filter((pointer) => here.has(pointer));
+  if (problem.length === 0) return allowed;
+  return { call, verdict: "NOT_ALLOWED", reason, problem_texts: problem, possibly_illegal: false,
+    proposal: reason === "OFF_TOPIC" ? null : { texts: named.texts.filter((entry) => here.has(entry.pointer)), remove_texts: [...(named.remove ?? [])].filter((pointer) => here.has(pointer)),
+      drop_sources: [...(named.drop ?? [])].filter((pointer) => here.has(pointer)) } };
 }
 
 const debugLog = (event: string, detail: Record<string, unknown>): void => { if (process.env.PUBLIC_TREE_DEBUG === "1") console.error(event, JSON.stringify(detail)); };
@@ -4815,41 +4825,53 @@ describe("the one check proposes a version, and its owner's version is checked a
     "SELECT count(*)::text AS total FROM ledger.model_spend WHERE run_id=$1 AND spend_source='CONTRIBUTION_CHECK'", [run])).rows[0]!.total);
   const sweep = (world: ReturnType<typeof vendors>) => sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
 
-  it("three rounds: refused with a proposal, the owner's edited version refused again with a new one, then allowed; each round judged fresh, charged to the digger, its reason kept; the page marks what was edited", async () => {
+  it("three rounds: refused with an offer, the owner's edited version refused again with a new one, then the offer as it was goes public with no check; each checked round judged fresh, charged to the digger, its reason kept; the page marks what was edited", async () => {
     const [ana, dan, eve] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
-    let checked = 0;
+    let round = 1;
     const SUMMARY = "The pier helps in the busy months.";
-    const world = vendors({ refuseWhen: () => ++checked <= 2, refuseReason: "PERSONAL",
-      propose: () => checked === 1 ? { problem: ["line"], texts: [{ pointer: "line", text: PROPOSED_LINE }] } : { problem: ["summary"], texts: [{ pointer: "summary", text: SUMMARY }] } });
+    const world = vendors({ refuseWhen: () => round <= 2, refuseReason: "PERSONAL",
+      propose: () => round === 1 ? { problem: ["line"], texts: [{ pointer: "line", text: PROPOSED_LINE }] } : { problem: ["summary"], texts: [{ pointer: "summary", text: SUMMARY }] } });
     const run = await dig(dan, debate, world);
+    const perRound = checksOf(world.sent).length;
+    expect(perRound).toBeGreaterThanOrEqual(2);
     expect(await contributionOf(run)).toMatchObject({ outcome: "REFUSED" });
     const mine = await digCheckOf(dan, run);
     const first = (await mine.read())!;
     expect(first).toMatchObject({ state: "KEPT_PRIVATE", round: 1, may_send: true, rounds: [{ round: 1, verdict: "REFUSED", reason: "PERSONAL" }] });
-    expect(first.proposal!.texts).toEqual([{ pointer: "line", before: expect.stringContaining("draft"), after: PROPOSED_LINE }]);
+    expect(first.proposal!.texts).toEqual([{ pointer: "line", before: expect.stringContaining("draft"), after: PROPOSED_LINE, remove_offered: false, removable: false, max_chars: 2000 }]);
+    expect(first.own_edits_left).toBe(3);
     // Nobody else reads it or sends a version for it.
     expect(await (await digCheckOf(eve, run)).read()).toBeNull();
     expect(await (await digCheckOf(eve, run)).send({ round: 2, texts: [] })).toMatchObject({ kind: "REFUSED", status: 404 });
     // A text the proposal did not rewrite cannot be sent.
     expect(await mine.send({ round: 2, texts: [{ pointer: "summary", text: "Something else." }] })).toEqual({ kind: "REFUSED", status: 400, error: "DIG_CHECK_VERSION_INVALID" });
     const EDITED = "Partly: the pier helps the town in summer.";
+    // The text the check refused, sent back as the person's own, is refused by code.
+    expect(await mine.send({ round: 2, texts: [{ pointer: "line", text: ` ${first.proposal!.texts[0]!.before.toUpperCase()} ` }] }))
+      .toEqual({ kind: "REFUSED", status: 400, error: "DIG_CHECK_VERSION_INVALID" });
     expect(await mine.send({ round: 2, texts: [{ pointer: "line", text: EDITED }] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 2 } });
     expect(await contributionOf(run)).toMatchObject({ outcome: null });
+    round = 2;
     await sweep(world);
     // Round 2, on the same text the path had: the owner's version as they sent it, no writer asked again, judged fresh.
     expect(writersOf(world.sent)).toHaveLength(1);
-    expect(publicTextsOf(checksOf(world.sent)[1]!)).toContainEqual({ pointer: "line", text: EDITED });
+    expect(publicTextsOf(checksOf(world.sent)[perRound]!)).toContainEqual({ pointer: "line", text: EDITED });
     const second = (await mine.read())!;
     expect(second).toMatchObject({ state: "KEPT_PRIVATE", round: 2, rounds: [{ round: 1, verdict: "REFUSED", reason: "PERSONAL" }, { round: 2, verdict: "REFUSED", reason: "PERSONAL" }] });
-    expect(second.proposal!.texts).toEqual([{ pointer: "summary", before: expect.any(String), after: SUMMARY }]);
+    expect(second.proposal!.texts).toEqual([{ pointer: "summary", before: expect.any(String), after: SUMMARY, remove_offered: false, removable: false, max_chars: 4000 }]);
+    expect(second.own_edits_left).toBe(2);
+    expect(second.recheck_rewrites).toBe(false);
     expect(await mine.send({ round: 3, texts: [] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 3 } });
+    round = 3;
     await sweep(world);
     expect(await contributionOf(run)).toMatchObject({ outcome: "ALLOWED" });
-    expect((await mine.read())!.rounds.map((round) => [round.round, round.verdict])).toEqual([[1, "REFUSED"], [2, "REFUSED"], [3, "ALLOWED"]]);
-    // Each round's check was a call of its own, charged to the digger on the check's own seam.
-    expect(checksOf(world.sent)).toHaveLength(3);
-    expect(await checkSpends(run)).toBe(3);
+    // The offer as it was, on the text it judged: public with no check, recorded as such, naming the round whose offer it was.
+    expect((await mine.read())!.rounds.map((one) => [one.round, one.verdict])).toEqual([[1, "REFUSED"], [2, "REFUSED"], [3, "PROPOSAL_AS_IS"]]);
+    expect((await database.pool.query("SELECT taken_from_round FROM dig_check.verdict WHERE dig_run_id=$1 AND round=3", [run])).rows).toEqual([{ taken_from_round: 2 }]);
+    // Each checked round's calls were its own, charged to the digger on the check's own seam; the third asked no AI.
+    expect(checksOf(world.sent)).toHaveLength(2 * perRound);
+    expect(await checkSpends(run)).toBe(2 * perRound);
     await settleAll(world);
     const shown = (await page(debate.ref)).contributions!.find((entry) => entry.own_rewrite === true)!;
     expect([shown.line, shown.summary]).toEqual([EDITED, SUMMARY]);
@@ -4868,6 +4890,8 @@ describe("the one check proposes a version, and its owner's version is checked a
     const danRun = await dig(dan, debate, world);
     await settleAll(world);
     const danLine = (await page(debate.ref)).contributions!.find((entry) => entry.own_rewrite === true)!.line;
+    // The path moved: the offer as it was is written again and checked, and the estimate says so.
+    expect((await (await digCheckOf(ana, anaRun)).read())!.recheck_rewrites).toBe(true);
     expect(await (await digCheckOf(ana, anaRun)).send({ round: 2, texts: [] })).toMatchObject({ kind: "ACCEPTED" });
     const before = world.sent.length;
     await sweep(world);
@@ -4892,16 +4916,18 @@ describe("the one check proposes a version, and its owner's version is checked a
     let checked = 0;
     const world = vendors({ refuseWhen: () => ++checked === 1 });
     const run = await dig(ana, debate, world);
+    const perRound = checksOf(world.sent).length;
     const mine = await digCheckOf(ana, run);
-    expect(await mine.send({ round: 2, texts: [] }, false)).toEqual({ kind: "ACCEPTED", body: { state: "WAITING_FOR_ROOM", round: 2 } });
+    expect(await mine.send({ round: 2, texts: [{ pointer: "line", text: "Partly: the pier helps in summer." }] }, false))
+      .toEqual({ kind: "ACCEPTED", body: { state: "WAITING_FOR_ROOM", round: 2 } });
     expect(await contributionOf(run)).toMatchObject({ outcome: "REFUSED" });
     await sweep(world);
-    expect(checksOf(world.sent)).toHaveLength(1);
+    expect(checksOf(world.sent)).toHaveLength(perRound);
     expect((await mine.read(false))!.state).toBe("WAITING_FOR_ROOM");
     // The month has room again: the person's next read opens it, and the runner judges it.
     expect((await mine.read(true))!.state).toBe("CHECKING");
     await sweep(world);
-    expect(checksOf(world.sent)).toHaveLength(2);
+    expect(checksOf(world.sent)).toHaveLength(2 * perRound);
     expect(await contributionOf(run)).toMatchObject({ outcome: "ALLOWED" });
   });
 
@@ -4922,7 +4948,7 @@ describe("the one check proposes a version, and its owner's version is checked a
     const world = vendors({ failCheck: true });
     const run = await dig(dan, debate, world);
     expect(await new PostgresDigCheckRunnerRepository(runner).recordVerdict({ runId: run, round: 1, verdict: "NOTHING_NEW", reason: null, checkRef: randomUUID(),
-      judgedUpdateId: pathUpdateIdOf(run, 0), base: null, problem: [], proposal: null, settingsVersion: PIECE_VERSION })).toBe("RECORDED");
+      judgedUpdateId: pathUpdateIdOf(run, 0), base: null, problem: [], proposal: null, possiblyIllegal: false, settingsVersion: PIECE_VERSION })).toBe("RECORDED");
     const asked: string[] = [];
     const watching: PublicationContentCheck = { check: async ({ runId }) => { asked.push(runId); return { outcome: "ALLOW" }; } };
     const digChecks = new PostgresDigCheckRunnerRepository(api);

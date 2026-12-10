@@ -304,7 +304,7 @@ describe("V-BLIND-CONTEXT — the judgement prompt surface withholds authorship"
 
   it("the one check on a dig of a public debate reads every text that would go public and what the person wrote, and names no one", () => {
     const { packet } = framedPublicDigCheck({ question: QUESTION_LINE, pathBefore: STATEMENT, personWrote: ["A view the person wrote."],
-      wouldBePublic: { texts: [{ pointer: "line", text: TARGET_STATEMENT }, { pointer: "summary", text: "A summary." }], sources: [] } });
+      call: { part: "REWRITTEN_PATH", texts: [{ pointer: "line", text: TARGET_STATEMENT }, { pointer: "summary", text: "A summary." }], sources: [] } });
     expect(readPromptFrame(packet).contractId).toBe("public.dig-check.v1");
     expect(packet.messages.filter((message) => message.role === "system")).toHaveLength(1);
     const contents = packet.messages.map((message) => message.content);

@@ -16,6 +16,7 @@ import {
 } from "../../packages/crypto/src/index.js";
 import {
   configureContentEncryption, contentCipherFor, createPool, migrate, outsideRequestScope, PostgresDigCheckRepository, PostgresDigCheckRunnerRepository, PostgresPublicDebateRepository,
+  PostgresPublicDebateRunnerRepository,
   PostgresPublicPageRepository, PostgresPublicTreeRepository, PostgresPublicTreeRunnerRepository, type Pool
 } from "@debateai/db";
 import { roundUpdateIdOf } from "../../apps/runner/src/path-climb.js";
@@ -122,23 +123,30 @@ const checks = () => new PostgresDigCheckRunnerRepository(runner);
 const own = (who: StoryEncryptedOwner) => new PostgresDigCheckRepository(request);
 const asOwner = <T>(who: StoryEncryptedOwner, use: () => Promise<T>) => inAccountRequest(tokens.get(who.ownerRef)!, use);
 /** The runner's verdict on round `round`, judging `row`, on the base the line gave it. */
-async function verdict(run: string, round: number, row: string, kind: "ALLOWED" | "REFUSED" | "NOTHING_NEW", reason: "PERSONAL" | "CONTENT" | "OFF_TOPIC" | null = null,
-  proposal = kind === "REFUSED" && reason !== "OFF_TOPIC") {
+async function verdict(run: string, round: number, row: string, kind: "ALLOWED" | "REFUSED" | "NOTHING_NEW" | "PROPOSAL_AS_IS",
+  reason: "PERSONAL" | "CONTENT" | "OFF_TOPIC" | null = null, proposal = kind === "REFUSED" && reason !== "OFF_TOPIC", possiblyIllegal = false) {
   const turn = await new PostgresPublicTreeRunnerRepository(runner).readTurn(row);
   return checks().recordVerdict({ runId: run, round, verdict: kind, reason, checkRef: randomUUID(), judgedUpdateId: row,
     base: turn?.base_kind === null || turn?.base_id === null || turn === null ? null : { kind: turn.base_kind, id: turn.base_id },
-    problem: kind === "REFUSED" ? ["dig_paths/0/points/1"] : [], proposal: proposal ? sealed : null, settingsVersion: 7 });
+    problem: kind === "REFUSED" ? ["dig_paths/0/points/1"] : [], proposal: proposal ? sealed : null, possiblyIllegal, settingsVersion: 7 });
+}
+/** The dig's picks as the join stores them: `authors`, one pick each (none: a set with no picks). */
+async function picked(digger: StoryEncryptedOwner, debate: Debate, run: string, authors: readonly ("AI_SUGGESTION" | "PERSON_EDITED")[]): Promise<void> {
+  await seeded([["INSERT INTO identity.dig_pick_set (run_id,owner_ref,parent_run_id,position_ref,pick_count) VALUES ($1,$2,$3,$4,$5)",
+    [run, digger.ownerRef, debate.root, PATH, authors.length]],
+  ...authors.map((author, at) => [`INSERT INTO identity.dig_pick (run_id,pick_no,owner_ref,kind,suggestion_id,place,author,content_ciphertext)
+    VALUES ($1,$2,$3,'CONTRADICTING','s${String(at)}','b1',$4,'{}'::jsonb)`, [run, at + 1, digger.ownerRef, author]] as const)]);
 }
 /** The owner's version for round `round`, inside their own request; opened at once unless `open` is false. */
-const send = (who: StoryEncryptedOwner, run: string, round: number, open = true) => asOwner(who, () => own(who).submit({ ownerRef: who.ownerRef, runId: run, round,
-  content: sealed, edited: ["dig_paths/0/points/1"], open }));
+const send = (who: StoryEncryptedOwner, run: string, round: number, open = true, edited: readonly string[] = ["dig_paths/0/points/1"]) =>
+  asOwner(who, () => own(who).submit({ ownerRef: who.ownerRef, runId: run, round, content: sealed, edited, open }));
 /**
  * Round `round`'s row on the base the line gives it. Its turn was taken when the round opened, under the runner's own id for it: the
  * runner's ask finds it there.
  */
-async function roundRow(digger: StoryEncryptedOwner, debate: Debate, run: string, round: number): Promise<string> {
-  const row = roundUpdateIdOf(run, round);
-  expect(await checks().takeRoundTurn(row, run, round)).toBe("ALREADY");
+async function roundRow(digger: StoryEncryptedOwner, debate: Debate, run: string, round: number, tryNo = 0): Promise<string> {
+  const row = roundUpdateIdOf(run, round, tryNo);
+  expect(await checks().takeRoundTurn(row, run, round, tryNo)).toBe(tryNo === 0 ? "ALREADY" : "TAKEN");
   await writtenRow(digger, debate, run, row);
   return row;
 }
@@ -234,13 +242,18 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     // The release sweep's attempt and the team's attempt (0196) open nothing on a refusal.
     expect((await runner.query("SELECT identity.open_dig_attempt($1,'CONTRIBUTION','SWEEP','r9-0123456789ab',NULL,NULL,NULL,NULL) AS opened", [run])).rows[0].opened)
       .toEqual({ outcome: "NOT_FAILED", attempt: null });
-    // The sweep has nothing waiting to open; a retry of the verdict changes nothing.
-    expect(await new PostgresDigCheckRunnerRepository(sweep).openWaiting(run, 2)).toBe("NOT_WAITING");
+    // No login opens a waiting version but the owner's own read; a retry of the verdict changes nothing.
+    for (const pool of [sweep, runner]) await expect(pool.query("SELECT dig_check.open_waiting($1,2::smallint)", [run])).rejects.toMatchObject({ code: "42501" });
     expect(await verdict(run, 1, first, "ALLOWED")).toBe("ALREADY");
     // Another account's version, in their own request: not theirs.
     expect(await asOwner(eve, () => own(eve).submit({ ownerRef: eve.ownerRef, runId: run, round: 2, content: sealed, edited: [], open: true }))).toBe("NOT_FOUND");
     // The owner's reference outside the owner's own request: refused as not theirs.
     expect(await asOwner(eve, () => own(eve).submit({ ownerRef: bo.ownerRef, runId: run, round: 2, content: sealed, edited: [], open: true }))).toBe("NOT_FOUND");
+    // The API's own logins outside any request, which hold the cross-account marker, send no version for anyone and read no rounds.
+    expect((await sweep.query("SELECT dig_check.submit($1,$2,2::smallint,$3::jsonb,$4,'{}'::text[],true) AS outcome",
+      [bo.ownerRef, run, JSON.stringify(ENVELOPE), sealed.attestation])).rows).toEqual([{ outcome: "NOT_FOUND" }]);
+    expect((await sweep.query("SELECT dig_check.read_own_rounds($1,$2) AS rounds", [bo.ownerRef, run])).rows).toEqual([{ rounds: null }]);
+    expect((await sweep.query("SELECT dig_check.open_own_waiting($1,$2) AS outcome", [bo.ownerRef, run])).rows).toEqual([{ outcome: "NOT_FOUND" }]);
     // A login that is not the request's cannot send a version at all, and nobody can write the outcome back by hand.
     await expect(runner.query("SELECT dig_check.submit($1,$2,2::smallint,'{}'::jsonb,'\\x00'::bytea,'{}'::text[],true)", [bo.ownerRef, run])).rejects.toMatchObject({ code: "42501" });
     await expect(database.pool.query("UPDATE identity.public_contribution SET outcome=NULL, check_ref=NULL, checked_at=NULL WHERE dig_run_id=$1", [run]))
@@ -290,9 +303,9 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     const other = await joinedDig(bo, debate);
     const otherRow = await firstRow(bo, debate, other);
     expect(await verdict(other, 1, otherRow, "REFUSED", "PERSONAL")).toBe("RECORDED");
-    const opening = await request.connect();
-    try {
-      await inAccountRequest(tokens.get(bo.ownerRef)!, async () => {
+    await inAccountRequest(tokens.get(bo.ownerRef)!, async () => {
+      const opening = await request.connect();
+      try {
         await opening.query("BEGIN");
         expect((await opening.query("SELECT dig_check.submit($1,$2,2::smallint,$3::jsonb,$4,'{}'::text[],true) AS outcome",
           [bo.ownerRef, other, JSON.stringify(ENVELOPE), sealed.attestation])).rows).toEqual([{ outcome: "OPENED" }]);
@@ -300,10 +313,10 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
         expect((await outsideRequestScope(() => database.pool.query("SELECT pg_try_advisory_xact_lock(hashtextextended('debateai:run-content-lease:v1:'||$1::text,0)) AS taken",
           [other]))).rows).toEqual([{ taken: false }]);
         await opening.query("COMMIT");
-      });
-    } finally {
-      opening.release();
-    }
+      } finally {
+        opening.release();
+      }
+    });
     expect(await outcomeOf(other)).toBeNull();
   }, 300_000);
 
@@ -315,7 +328,7 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     expect(await verdict(run, 1, first, "REFUSED", "PERSONAL")).toBe("RECORDED");
     expect(await send(bo, run, 2, false)).toBe("WAITING");
     expect(await outcomeOf(run)).toBe("REFUSED");
-    expect((await new PostgresDigCheckRunnerRepository(sweep).readWaiting(200)).filter((row) => row.dig_run_id === run).map((row) => row.round)).toEqual([2]);
+    expect((await database.pool.query("SELECT round FROM dig_check.submission WHERE dig_run_id=$1 AND opened_at IS NULL", [run])).rows).toEqual([{ round: 2 }]);
     // Nobody else opens it; its owner does, once there is room.
     const eve = await account();
     expect(await asOwner(eve, () => own(eve).openOwnWaiting(eve.ownerRef, run))).toBe("NOT_FOUND");
@@ -329,6 +342,7 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const quiet = await joinedDig(bo, debate);
+    await picked(bo, debate, quiet, ["AI_SUGGESTION"]);
     const row = await firstRow(bo, debate, quiet);
     expect(await verdict(quiet, 1, row, "NOTHING_NEW")).toBe("RECORDED");
     expect(await outcomeOf(quiet)).toBe("ALLOWED");
@@ -337,13 +351,35 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     expect(await verdict(checked, 1, checkedRow, "ALLOWED")).toBe("RECORDED");
     const store = new PostgresDigCheckRunnerRepository(sweep);
     expect([...await store.readNothingNew([quiet, checked])]).toEqual([quiet]);
+    // Only a text of the dig's own: a path its climb wrote (a step above its own).
+    expect(await store.recordPageUnchecked(randomUUID(), quiet, "PATH")).toBe("NOT_NOTHING_NEW");
+    expect(await store.recordPageUnchecked(row, quiet, "PATH")).toBe("NOT_NOTHING_NEW");
     const climb = randomUUID();
+    await seeded([[`INSERT INTO identity.path_update_turn (update_id,run_id,owner_ref,parent_run_id,position_ref,kind,climb_step,cause_kind,cause_id,taken_at)
+      VALUES ($1,$2,$3,$4,'a1','CLIMB',1,'PATH_UPDATE',$5,clock_timestamp())`, [climb, quiet, bo.ownerRef, debate.root, row]]]);
     expect(await store.recordPageUnchecked(climb, quiet, "PATH")).toBe("RECORDED");
     expect(await store.recordPageUnchecked(climb, quiet, "PATH")).toBe("ALREADY");
     expect(await store.recordPageUnchecked(randomUUID(), checked, "MAIN_ANSWER")).toBe("NOT_NOTHING_NEW");
     expect((await database.pool.query("SELECT kind, basis FROM dig_check.page_unchecked WHERE dig_run_id=$1", [quiet])).rows).toEqual([{ kind: "PATH", basis: "NOTHING_NEW" }]);
     // Only a first round may be "nothing new".
     await expect(verdict(checked, 2, checkedRow, "NOTHING_NEW")).rejects.toThrow("DIG_CHECK_INVALID");
+    // The database refuses "nothing new" when what it stored says otherwise: a pick the person wrote (a forged "AI suggestion" claim from
+    // the page is stored as the person's), no picks stored at all, or a web page the dig read.
+    const typed = await joinedDig(bo, debate);
+    await picked(bo, debate, typed, ["AI_SUGGESTION", "PERSON_EDITED"]);
+    const typedRow = await firstRow(bo, debate, typed);
+    expect(await verdict(typed, 1, typedRow, "NOTHING_NEW")).toBe("NOT_NOTHING_NEW");
+    expect(await verdict(typed, 1, typedRow, "ALLOWED")).toBe("RECORDED");
+    const unread = await joinedDig(bo, debate);
+    const unreadRow = await firstRow(bo, debate, unread);
+    expect(await verdict(unread, 1, unreadRow, "NOTHING_NEW")).toBe("NOT_NOTHING_NEW");
+    expect(await verdict(unread, 1, unreadRow, "ALLOWED")).toBe("RECORDED");
+    const browsed = await joinedDig(bo, debate);
+    await picked(bo, debate, browsed, []);
+    await seeded([[`INSERT INTO identity.web_search (search_id,run_id,owner_ref,path_ref,side,language_kind,language,look_back,outcome,charge_micros,result_count,content_ciphertext)
+      VALUES ($1,$2,$3,'b1','dig','english','en','none','EMPTY',0,0,'{}'::jsonb)`, [randomUUID(), browsed, bo.ownerRef]]]);
+    expect(await verdict(browsed, 1, await firstRow(bo, debate, browsed), "NOTHING_NEW")).toBe("NOT_NOTHING_NEW");
+    expect(await outcomeOf(browsed)).toBeNull();
   }, 300_000);
 
   it("the records never change and go only with their contribution; who may call what", async () => {
@@ -359,7 +395,8 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
       WHERE p.oid=$1::regprocedure AND a.grantee<>p.proowner ORDER BY 1`, [signature])).rows.map((row) => row.grantee);
     expect(await grantees("dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)")).toEqual(["debateai_billing_runtime"]);
     expect(await grantees("dig_check.read_own_rounds(uuid,uuid)")).toEqual(["debateai_billing_runtime"]);
-    expect(await grantees("dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,bigint)")).toEqual(["debateai_rls_all_accounts"]);
+    expect(await grantees("dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,boolean,bigint)")).toEqual(["debateai_rls_all_accounts"]);
+    expect(await grantees("dig_check.open_waiting(uuid,smallint)")).toEqual([]);
     expect(await grantees("dig_check.current_round(uuid)")).toEqual([]);
     for (const key of ["AUTHORIZATION_DATABASE_URL", "ERASURE_DATABASE_URL", "DATA_EXPORT_DATABASE_URL", "SUPPORT_DATABASE_URL"] as const) {
       const pool = createPool(logins!.url(key), { max: 1 });
@@ -372,6 +409,168 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     expect(await asOwner(eve, () => own(eve).readOwnRounds(bo.ownerRef, run))).toBeNull();
     // The contribution's reader is untouched: the digger still reads their refused contribution as before.
     expect(await asOwner(bo, () => new PostgresPublicDebateRepository(request).readOwn(bo.ownerRef, run))).toEqual([expect.objectContaining({ outcome: "REFUSED" })]);
+  }, 300_000);
+
+  it("a round whose check could not run is tried again as a first check is: the sweep's attempt and the team's re-open it, a failed turn gets the next try's, the same version is judged again", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await joinedDig(bo, debate);
+    expect(await verdict(run, 1, await firstRow(bo, debate, run), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, run, 2)).toBe("OPENED");
+    // Round 2's turn ends FAILED (its version could not be written), and the runner settles the round UNAVAILABLE.
+    const failed = roundUpdateIdOf(run, 2);
+    const turn = await new PostgresPublicTreeRunnerRepository(runner).readTurn(failed);
+    await seeded([[`INSERT INTO identity.path_update (update_id,run_id,owner_ref,parent_run_id,position_ref,based_on_kind,based_on_id,outcome,changed,fate_before,fate_after,
+        writer_lineage,checker_lineage,rounds,artifact_refs,content_ciphertext,failure_code)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,'FAILED',NULL,'SET_ASIDE',NULL,NULL,NULL,0,'[]'::jsonb,NULL,'DIG_ROUND_UNREAD')`,
+    [failed, run, bo.ownerRef, debate.root, PATH, turn!.base_kind, turn!.base_id]]]);
+    expect(await new PostgresPublicDebateRunnerRepository(runner).settleCheck(run, "UNAVAILABLE", null)).toBe("RECORDED");
+    // A try of its own is not taken before an attempt opens.
+    expect(await checks().takeRoundTurn(roundUpdateIdOf(run, 2, 1), run, 2, 1)).toBe("NO_ROUND");
+    // The release sweep's attempt opens it, as it opens a first check that could not run.
+    expect((await runner.query("SELECT identity.open_dig_attempt($1,'CONTRIBUTION','SWEEP','r9-0123456789ab',NULL,NULL,NULL,NULL) AS opened", [run])).rows[0].opened)
+      .toEqual({ outcome: "OPENED", attempt: 2 });
+    expect(await outcomeOf(run)).toBeNull();
+    // Still round 2: the same version, judged on a turn of the next try's.
+    expect((await asOwner(bo, () => own(bo).readOwnRounds(bo.ownerRef, run)))?.round).toBe(2);
+    const retried = await roundRow(bo, debate, run, 2, 1);
+    expect((await database.pool.query("SELECT attempt FROM identity.path_update_turn WHERE update_id=$1", [retried])).rows).toEqual([{ attempt: 103 }]);
+    expect(await verdict(run, 2, retried, "REFUSED", "CONTENT")).toBe("RECORDED");
+    // A round whose row was written and whose check could not run keeps its row: the team's attempt re-opens it on the same turn.
+    expect(await send(bo, run, 3, true, [])).toBe("OPENED");
+    const third = await roundRow(bo, debate, run, 3);
+    expect(await new PostgresPublicDebateRunnerRepository(runner).settleCheck(run, "UNAVAILABLE", null)).toBe("RECORDED");
+    expect((await database.pool.query("SELECT identity.open_dig_attempt($1,'CONTRIBUTION','STAFF',NULL,$2,$3,NULL,NULL) AS opened", [run, randomUUID(), randomUUID()])).rows[0].opened)
+      .toEqual({ outcome: "OPENED", attempt: 3 });
+    expect(await checks().takeRoundTurn(roundUpdateIdOf(run, 3, 1), run, 3, 1)).toBe("NO_ROUND");
+    expect(await verdict(run, 3, third, "ALLOWED")).toBe("RECORDED");
+    // Allowed after a version: its climb may be tried again too (0196's CLIMB attempt), once its attempts allow.
+    expect((await runner.query("SELECT identity.open_dig_attempt($1,'CLIMB','SWEEP','r9-0123456789ac',NULL,NULL,NULL,NULL) AS opened", [run])).rows[0].opened)
+      .toEqual({ outcome: "NO_ATTEMPT_LEFT", attempt: null });
+    const climbing = await joinedDig(bo, debate);
+    expect(await verdict(climbing, 1, await firstRow(bo, debate, climbing), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, climbing, 2, true, [])).toBe("OPENED");
+    expect(await verdict(climbing, 2, await roundRow(bo, debate, climbing, 2), "ALLOWED")).toBe("RECORDED");
+    expect((await runner.query("SELECT identity.open_dig_attempt($1,'CLIMB','SWEEP','r9-0123456789ad',NULL,NULL,NULL,NULL) AS opened", [climbing])).rows[0].opened)
+      .toEqual({ outcome: "OPENED", attempt: 2 });
+  }, 300_000);
+
+  it("three versions in the person's own words may be refused; then only the offer as it was, which never counts", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await joinedDig(bo, debate);
+    expect(await verdict(run, 1, await firstRow(bo, debate, run), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    for (const round of [2, 3, 4]) {
+      expect((await asOwner(bo, () => own(bo).readOwnRounds(bo.ownerRef, run)))?.own_edits_left).toBe(5 - round);
+      expect(await send(bo, run, round)).toBe("OPENED");
+      expect(await verdict(run, round, await roundRow(bo, debate, run, round), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    }
+    expect((await asOwner(bo, () => own(bo).readOwnRounds(bo.ownerRef, run)))?.own_edits_left).toBe(0);
+    expect(await send(bo, run, 5)).toBe("NO_OWN_EDITS_LEFT");
+    // The offer as it was: taken, and refused or not, it never counts.
+    expect(await send(bo, run, 5, true, [])).toBe("OPENED");
+    expect(await verdict(run, 5, await roundRow(bo, debate, run, 5), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect((await asOwner(bo, () => own(bo).readOwnRounds(bo.ownerRef, run)))?.own_edits_left).toBe(0);
+    expect(await send(bo, run, 6, true, [])).toBe("OPENED");
+  }, 300_000);
+
+  it("the offer as it was goes public with no check only when the round before refused with an offer, nothing is the person's own, and the path did not move", async () => {
+    const [ana, bo, dan] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    // Edited: no.
+    const edited = await joinedDig(bo, debate);
+    expect(await verdict(edited, 1, await firstRow(bo, debate, edited), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, edited, 2)).toBe("OPENED");
+    const editedRow = await roundRow(bo, debate, edited, 2);
+    expect(await verdict(edited, 2, editedRow, "PROPOSAL_AS_IS")).toBe("NOT_AS_PROPOSED");
+    expect(await verdict(edited, 2, editedRow, "ALLOWED")).toBe("RECORDED");
+    // As it was, the path unmoved: public, recorded as such with the round whose offer it was.
+    const asIs = await joinedDig(bo, debate);
+    expect(await verdict(asIs, 1, await firstRow(bo, debate, asIs), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect((await asOwner(bo, () => own(bo).readOwnRounds(bo.ownerRef, asIs)))?.path_moved).toBe(false);
+    expect(await send(bo, asIs, 2, true, [])).toBe("OPENED");
+    expect(await verdict(asIs, 2, await roundRow(bo, debate, asIs, 2), "PROPOSAL_AS_IS")).toBe("RECORDED");
+    expect(await outcomeOf(asIs)).toBe("ALLOWED");
+    expect((await database.pool.query("SELECT verdict, taken_from_round FROM dig_check.verdict WHERE dig_run_id=$1 AND round=2", [asIs])).rows)
+      .toEqual([{ verdict: "PROPOSAL_AS_IS", taken_from_round: 1 }]);
+    // As it was, but the path moved since (Dan landed): written again, so checked.
+    const moved = await joinedDig(dan, debate);
+    expect(await verdict(moved, 1, await firstRow(dan, debate, moved), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    const other = await joinedDig(ana, debate);
+    expect(await verdict(other, 1, await firstRow(ana, debate, other), "ALLOWED")).toBe("RECORDED");
+    expect((await asOwner(dan, () => own(dan).readOwnRounds(dan.ownerRef, moved)))?.path_moved).toBe(true);
+    expect(await send(dan, moved, 2, true, [])).toBe("OPENED");
+    const movedRow = await roundRow(dan, debate, moved, 2);
+    expect(await verdict(moved, 2, movedRow, "PROPOSAL_AS_IS")).toBe("NOT_AS_PROPOSED");
+    expect(await verdict(moved, 2, movedRow, "ALLOWED")).toBe("RECORDED");
+    // Never on a first round.
+    const first = await joinedDig(bo, debate);
+    await expect(verdict(first, 1, await firstRow(bo, debate, first), "PROPOSAL_AS_IS")).rejects.toThrow("DIG_CHECK_INVALID");
+  }, 300_000);
+
+  it("no version opens while the dig's debate is not public, or its deletion started; a waiting one then says so instead of waiting forever", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await joinedDig(bo, debate);
+    expect(await verdict(run, 1, await firstRow(bo, debate, run), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, run, 2, false)).toBe("WAITING");
+    await seeded([[`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
+      VALUES ($1,$2,$3,'PRIVATE',$4,2,'COPIES_MAY_PERSIST_V1',now(),ledger.allocate_sequence())`, [randomUUID(), debate.root, debate.ref, randomUUID()]]]);
+    const read = await asOwner(bo, () => own(bo).readOwnRounds(bo.ownerRef, run));
+    expect(read?.may_send).toBe(false);
+    expect(await asOwner(bo, () => own(bo).openOwnWaiting(bo.ownerRef, run))).toBe("NOT_OPEN");
+    expect(await outcomeOf(run)).toBe("REFUSED");
+  }, 300_000);
+
+  it("one re-check of a person's opens at a time: a second sent meanwhile waits, and opens once the first is judged", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const [one, two] = [await joinedDig(bo, debate), await joinedDig(bo, debate)];
+    expect(await verdict(one, 1, await firstRow(bo, debate, one), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await verdict(two, 1, await firstRow(bo, debate, two), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, one, 2)).toBe("OPENED");
+    expect(await send(bo, two, 2)).toBe("WAITING");
+    expect(await asOwner(bo, () => own(bo).openOwnWaiting(bo.ownerRef, two))).toBe("ANOTHER_OPEN");
+    expect(await verdict(one, 2, await roundRow(bo, debate, one, 2), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await asOwner(bo, () => own(bo).openOwnWaiting(bo.ownerRef, two))).toBe("OPENED");
+  }, 300_000);
+
+  it("the person is told the newest round's reason by every reader; every round's stays readable", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await joinedDig(bo, debate);
+    expect(await verdict(run, 1, await firstRow(bo, debate, run), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, run, 2)).toBe("OPENED");
+    expect(await verdict(run, 2, await roundRow(bo, debate, run, 2), "REFUSED", "CONTENT", true, true)).toBe("RECORDED");
+    const refusals = await asOwner(bo, () => new PostgresPublicDebateRepository(request).readOwnRefusals(bo.ownerRef, run));
+    expect(refusals.filter((row) => row.part === "CONTRIBUTION").map((row) => row.reason)).toEqual(["CONTENT"]);
+    expect((await asOwner(bo, () => own(bo).readOwnRounds(bo.ownerRef, run)))?.verdicts.map((row) => [row.reason, row.possibly_illegal]))
+      .toEqual([["PERSONAL", false], ["CONTENT", true]]);
+    // "Possibly illegal" only beside a refusal under the content rules.
+    const other = await joinedDig(bo, debate);
+    await expect(verdict(other, 1, await firstRow(bo, debate, other), "REFUSED", "PERSONAL", true, true)).rejects.toThrow("DIG_CHECK_INVALID");
+  }, 300_000);
+
+  it("when the contribution's name goes, the owner's reference goes from its versions; a contribution or an account deleted takes them", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await joinedDig(bo, debate);
+    expect(await verdict(run, 1, await firstRow(bo, debate, run), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, run, 2, true, [])).toBe("OPENED");
+    expect(await verdict(run, 2, await roundRow(bo, debate, run, 2), "ALLOWED")).toBe("RECORDED");
+    // A direct clearing of the reference, while the contribution keeps its name, is refused.
+    await expect(database.pool.query("UPDATE dig_check.submission SET owner_ref=NULL WHERE dig_run_id=$1", [run])).rejects.toThrow("DIG_CHECK_APPEND_ONLY");
+    await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,now(),1,0)", [run]]]);
+    await database.pool.query("SELECT identity.forget_erased_debate_public($1)", [run]);
+    expect((await database.pool.query("SELECT owner_ref FROM dig_check.submission WHERE dig_run_id=$1", [run])).rows).toEqual([{ owner_ref: null }]);
+    // A refused one goes with its contribution.
+    const refused = await joinedDig(bo, debate);
+    expect(await verdict(refused, 1, await firstRow(bo, debate, refused), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, refused, 2, false)).toBe("WAITING");
+    await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,now(),1,0)", [refused]]]);
+    await database.pool.query("SELECT identity.forget_erased_debate_public($1)", [refused]);
+    expect((await database.pool.query("SELECT count(*)::int AS left FROM dig_check.submission WHERE dig_run_id=$1", [refused])).rows).toEqual([{ left: 0 }]);
+    expect((await database.pool.query("SELECT count(*)::int AS left FROM dig_check.verdict WHERE dig_run_id=$1", [refused])).rows).toEqual([{ left: 0 }]);
   }, 300_000);
 
   it("the step applied again changes nothing", async () => {

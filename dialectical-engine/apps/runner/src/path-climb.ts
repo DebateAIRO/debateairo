@@ -447,12 +447,12 @@ export async function writePublicDigLevel(settings: TreeUpdateSettings, input: R
 }
 
 /**
- * 0249: the attempt number a re-opened dig's round takes its turn under (round 2 is 102), apart from 0196's attempts 1 to 3; a round whose
- * turn ended FAILED is tried again under 0196's next attempt with a turn of its own, 10000 further on for each try.
+ * 0249: the attempt number a re-opened dig's round takes its turn under, apart from 0196's attempts 1 to 3: round r's try t is
+ * 102 + 3 x (r - 2) + t (round 2 is 102), so a later round or try always has a higher attempt; a round whose turn ended FAILED is tried
+ * again under 0196's next attempt with a turn of its own.
  */
-const ROUND_ATTEMPT_BASE = 100;
-const ROUND_TRY_STEP = 10_000;
-export const roundUpdateIdOf = (digRunId: string, round: number, tryNo = 0): string => pathUpdateIdOf(digRunId, 0, ROUND_ATTEMPT_BASE + round + ROUND_TRY_STEP * tryNo);
+const roundAttemptOf = (round: number, tryNo: number): number => 102 + 3 * (round - 2) + tryNo;
+export const roundUpdateIdOf = (digRunId: string, round: number, tryNo = 0): string => pathUpdateIdOf(digRunId, 0, roundAttemptOf(round, tryNo));
 
 /** The row a re-opened dig's round answers: the row the check judged last, opened, with the path's text it was written on. */
 export type JudgedRow = Readonly<{
@@ -509,7 +509,7 @@ export async function writePublicDigRound(settings: TreeUpdateSettings, input: R
         writerLineage: judged!.writerLineage, checkerLineage: judged!.checkerLineage, rounds: judged!.rounds, artifactRefs: judged!.artifactRefs,
         content: await ports.sealUpdate(input.digRunId, updateId, version.applied) });
     } else {
-      record = await composeLevel(settings, level, updateId, base, log, () => undefined, FIRST_ATTEMPT, ROUND_ATTEMPT_BASE + input.round + ROUND_TRY_STEP * tryNo);
+      record = await composeLevel(settings, level, updateId, base, log, () => undefined, FIRST_ATTEMPT, roundAttemptOf(input.round, tryNo));
     }
     if ("delayed" in record) {
       const wait = settings.delays?.failed(input.digRunId, nowOf(settings)) ?? null;
