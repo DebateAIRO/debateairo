@@ -372,7 +372,8 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // Late, not lost (0242): GET /v1/admin/late-work, POST /v1/admin/late-work/{kind}/{item}/retry.
     // The key touch unlocks the team tools (0245): GET and POST /v1/admin/tools-unlock.
     // What the debates were expected to take (0243): GET /v1/admin/ai-cost/expected.
-    expect(contractInventory.routes).toHaveLength(259);
+    // The unused legacy claim removed: POST /v1/account/legacy-runs/claim (its database claim stays).
+    expect(contractInventory.routes).toHaveLength(258);
   });
 });
 

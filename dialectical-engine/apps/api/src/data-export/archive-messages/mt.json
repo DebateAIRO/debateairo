@@ -30,5 +30,14 @@
   "archive.publicationReview": "Rieżami tal-pubblikazzjoni",
   "archive.reviewAsked": "Mitlub",
   "archive.reviewApproved": "Approvat",
-  "archive.reviewRefused": "Rifjutat"
+  "archive.reviewRefused": "Rifjutat",
+  "archive.digsUnder": "Tħaffiriet f’dan id-dibattitu",
+  "archive.digsOnPublicHeading": "It-tħaffiriet tiegħek fuq dibattiti pubbliċi ta’ nies oħra",
+  "archive.digsOnPublicDebate": "Saret fuq id-dibattitu pubbliku f’{address}",
+  "archive.digsGoneHeading": "Tħaffiriet li d-dibattitu tagħhom ma għadux jeżisti",
+  "archive.contributionAllowed": "Għaddiet mill-verifika għad-dibattitu pubbliku",
+  "archive.contributionKeptPrivate": "Mhix fid-dibattitu pubbliku",
+  "archive.contributionWaiting": "M’hemmx riżultat tal-verifika, għalhekk mhix fid-dibattitu pubbliku",
+  "archive.digRecordsUnreadable": "Xi dettalji ssejvjati ma setgħux jinfetħu, għalhekk huma elenkati mingħajr it-test tagħhom.",
+  "archive.digsNotYoursHeading": "It-tħaffiriet tiegħek fuq dibattiti li mhumiex tiegħek"
 }

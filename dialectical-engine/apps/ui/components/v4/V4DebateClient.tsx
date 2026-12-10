@@ -94,6 +94,8 @@ import {
 } from "@/lib/v4/load";
 import { ranOnFree, researchedWaiting } from "@/lib/v4/web";
 import { V4MakePublic, type MadePublicBecause } from "@/components/v4/V4MakePublic";
+import { V4DeletePrivate } from "@/components/v4/V4DeletePrivate";
+import { allMapsDeletedHref, type DeletedNews } from "@/lib/v4/allMaps";
 import { CheckRemovalNotice } from "@/components/CheckRemovalNotice";
 import { buildV4Map, buildV4PendingMap, buildV4RunMap, rewriteByDig, rewriteWaiting, uniqueOpenQuestions } from "@/lib/v4/mapModel";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
@@ -278,7 +280,17 @@ export type V4DebateClientProps = Readonly<{
    * none, and the line shows once the page has read it, as before. Only for the debate `initialLoad` is of.
    */
   initialTotals?: RunTotals | null;
+  /**
+   * How the page leaves a debate the owner just deleted here: it replaces itself with the given address (the person's list), so the
+   * deleted debate is not one Back away. Absent: the browser's own replace (tests hand in their own).
+   */
+  leavePage?: (href: string) => void;
 }>;
+
+/** Replaces this page with another, leaving nothing of it in the tab's history. */
+function replacePage(href: string): void {
+  window.location.replace(href);
+}
 
 /**
  * V4 start step, Task 76i (the review session's note "the map header remounts while loading"): every screen of the page (the
@@ -434,7 +446,8 @@ function V4Debate({
   handOff,
   initialLoad = null,
   phoneFirst = false,
-  initialTotals = null
+  initialTotals = null,
+  leavePage = replacePage
 }: V4DebateClientProps & Readonly<{ handOff: StartHandOff | null }>) {
   const layout = useLayout(phoneFirst ? "phone" : "desktop");
   const [digMode, setDigMode] = useState<DigMode>("quick");
@@ -1240,6 +1253,12 @@ function V4Debate({
   // A debate the end-of-debate check removed while "Make public" was pressed: the page shows the removal notice (once, as the Terms
   // promise; NOTICE) or, when there is no notice to take, the plain line (PLAIN), and no longer the debate.
   const [removedByCheck, setRemovedByCheck] = useState<"NOTICE" | "PLAIN" | null>(null);
+  // A private debate the owner deleted here: none of it is drawn again, and the page replaces itself with the person's list, so neither
+  // memory nor Back brings the deleted debate back on screen.
+  const [deletedHere, setDeletedHere] = useState<DeletedNews | null>(null);
+  useEffect(() => {
+    if (deletedHere !== null) leavePage(allMapsDeletedHref(deletedHere));
+  }, [deletedHere, leavePage]);
   const stageRead = usePublicStage(stageRunId, `${String(answerVersion)}/${String(madePublic?.round ?? 0)}`);
   const publicStage = stageRead?.kind !== "PUBLIC" && madePublic !== null && madePublic.runId === stageRunId
     ? { kind: "PUBLIC" as const, publicRef: madePublic.publicRef }
@@ -2295,10 +2314,23 @@ function V4Debate({
   // A debate whose answer says it ran on Free is not even given the mark's room while that read is out (it is almost never offered).
   const canMakePublic = !runPhase && !stagePending && publicStage === null && !isDigMap && !isDigPage && recordParent === null
     && served !== null && served.answer.dig === undefined && served.answer.contribution === undefined;
-  // "Copy link" and "Report a problem" on a public debate, for everyone; their place is kept while the visibility read has not answered.
+  // "Delete this debate" under the mark: the owner's own finished debate that is private right now (a Free debate waiting for its check
+  // included) and is not a dig; whether it is offered is the visibility read's word (V4DeletePrivate), so anyone else's debate and a
+  // public one show none.
+  const canDeletePrivate = !runPhase && !stagePending && publicStage?.kind !== "PUBLIC" && !isDigMap
+    && !isDigPage && recordParent === null && served !== null && served.answer.dig === undefined && served.answer.contribution === undefined;
+  // A dig of this debate, or one below it, still at work: the Delete waits for it (it writes into this debate's map).
+  const digWorking = links.some((link) => !isFinal(statuses.get(link.childRunId))) || below.busy;  // "Copy link" and "Report a problem" on a public debate, for everyone; their place is kept while the visibility read has not answered.
   const acts = runPhase || isDigMap ? null
     : stagePending ? <V4PublicHeadActs publicRef={null} held catalog={catalog} />
       : publicRef === null ? null : <V4PublicHeadActs publicRef={publicRef} catalog={catalog} />;
+  if (deletedHere !== null) {
+    return (
+      <div className="main wide" data-deleted-here={deletedHere}>
+        <Note kind="tell" role="status">{t(catalog, deletedHere === "DONE" ? "v4.deletePrivate.deleted" : "v4.deletePrivate.pending")}</Note>
+      </div>
+    );
+  }
   if (removedByCheck !== null) {
     return (
       <div className="main wide" data-removed-by-check={removedByCheck}>
@@ -2363,6 +2395,11 @@ function V4Debate({
                       void Promise.resolve().then(() => contractClient.takeRemovalNotice()).then(
                         (taken) => setRemovedByCheck(taken.notice ? "NOTICE" : "PLAIN"), () => setRemovedByCheck("PLAIN"));
                     }} />
+                ) : null}
+                deletePrivate={canDeletePrivate && servedRunId !== null ? (
+                  <V4DeletePrivate runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} digWorking={digWorking}
+                    // Only the digs the server has a record of: a dig found by its text alone is one the delete cannot find.
+                    withDigs={(digRecords?.children.length ?? 0) > 0} onDeleted={setDeletedHere} />
                 ) : null} />}
               totals={runPhase ? null : <V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals"
                 first={startedServed !== null && servedRunId === startedServed.runId ? initialTotals : null} />}

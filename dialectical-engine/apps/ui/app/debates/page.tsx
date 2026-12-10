@@ -5,6 +5,7 @@ import { V4AllMaps } from "@/components/v4/V4AllMaps";
 import { readCrisisCountryHint } from "@/lib/crisisLines";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
+import { deletedNewsOf } from "@/lib/v4/allMaps";
 import { askAgainRunId } from "@/lib/v4/failedRun";
 import { pickUpIdOf } from "@/lib/v4/savedQuestion";
 import { parseReadingLevel } from "@/lib/v4/storage";
@@ -28,7 +29,7 @@ function firstParam(value: string | string[] | undefined): string | undefined {
 export default async function V4AskPage({
   searchParams = Promise.resolve({})
 }: {
-  searchParams?: Promise<{ topic?: string | string[]; level?: string | string[]; maps?: string | string[]; again?: string | string[]; pickup?: string | string[] }>;
+  searchParams?: Promise<{ topic?: string | string[]; level?: string | string[]; maps?: string | string[]; again?: string | string[]; pickup?: string | string[]; deleted?: string | string[] }>;
 }) {
   const requestedLocale = (await cookies()).get(LOCALE_COOKIE)?.value;
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";
@@ -41,8 +42,10 @@ export default async function V4AskPage({
   const query = await searchParams;
   // ask-d5 B: "All my maps" is a view of this page (`?maps=all`), signed-in only. It takes no level (the 5 Nov ruling): its
   // links carry none, and the map still uses the account's level until the run read names the debate's own.
+  // A private debate deleted from its page lands here with one sentence that it is gone (`&deleted=`), which names no debate.
   if (firstParam(query.maps) === "all") {
-    return <><V4AllMaps catalog={catalog} newDebateCatalog={newDebateCatalog} locale={locale} /><SupportWidget /></>;
+    return <><V4AllMaps catalog={catalog} newDebateCatalog={newDebateCatalog} locale={locale}
+      deleted={deletedNewsOf(firstParam(query.deleted))} /><SupportWidget /></>;
   }
   const topic = firstParam(query.topic);
   const initialQuestion = typeof topic === "string" ? topic.slice(0, TOPIC_MAX) : "";

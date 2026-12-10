@@ -132,14 +132,14 @@ describe("R22 decision 9: each chosen path has its own AI that decides whether a
     it(`${name} search${count === 1 ? "" : "es"} refused: none of them is sent, the follow-up is asked, then the backup of another company`, async () => {
       const words = ["one report", "two study", "three law", "four event", "five statistic"].slice(0, count);
       const odd = reply(words.map((query, at) => ({ query, side: at % 2 === 0 ? "for" as const : "against" as const, local: at > 1 })), "DE");
-      const ais = team({ haiku: { planner: odd }, qwen: { planner: reply(pair("Munich rent report")) } });
+      const ais = team({ haiku: { planner: odd }, glm: { planner: reply(pair("Munich rent report")) } });
       const search = perplexity();
       await runWebStep(stepInput({ members: membersOf(ais.all), search: search.port, prepare: memoryStore().prepare,
         questionLanguage: { code: "ro", name: "Romanian" } as never, dig: digOf({ picks: [PICKS[0]!] as never }) }));
       expect(search.asked.map((entry) => entry.query).sort()).toEqual(["Munich rent report", "Munich rent report doubts"]);
       // The smallest follow-up came first: the first planner was asked more than once before its backup.
       expect(ais.haiku.bodies.length).toBeGreaterThan(1);
-      expect(plannersOf(ais.qwen.bodies).length).toBeGreaterThan(0);
+      expect(plannersOf(ais.glm.bodies).length).toBeGreaterThan(0);
     });
   }
 

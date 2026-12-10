@@ -248,6 +248,12 @@ tests/integration/team-tools-unlock-0245.test.ts
 # The call records by debate (0246): the index is there, valid and on its table, and the runner's read of one debate's recent call
 # records is answered by a search of it.
 tests/integration/call-prompt-run-recorded-0246.test.ts
+# Deleting a debate takes its digs (0247): one Delete erases the debate, its copy and every dig at every level with their copies;
+# another debate's dig, another person's run and a public contribution stay; a crash after the prepare, after the debate and after a
+# dig's key, each resumed; a dig at work, a reader of the debate and a carry-on dig being made answer PENDING with nothing spent; a
+# dig deleted alone takes no other run; the check's deletion of a private debate takes its digs; who may call what; and the step
+# applied twice.
+tests/integration/delete-takes-the-digs-0247.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

@@ -41,5 +41,12 @@
   "lib/trustedClientIp.test.mjs",
   "lib/v3/runFailure.test.mjs",
   "scripts/next-config-csp.test.mjs",
-  "lib/previewPlanRoster.test.mjs"
+  "lib/previewPlanRoster.test.mjs",
+  "app/api/proxyHeaders.source-test.mjs",
+  "app/api/proxyRoute.test.mjs",
+  "lib/debateTreeUtils.test.mjs",
+  "lib/debatePresentation.test.mjs",
+  "lib/lensBranchRendering.test.mjs",
+  "lib/scoringFormat.test.mjs",
+  "lib/scoring/scoringResponseSpecification.test.mjs"
 ]

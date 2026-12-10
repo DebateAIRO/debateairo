@@ -85,8 +85,6 @@ import {
   EventTypeSchema,
   InvestigationAcceptedSchema,
   InvestigationRequestSchema,
-  LegacyRunClaimRequestSchema,
-  LegacyRunClaimResultSchema,
   MADE_BY_NEWER_RELEASE,
   MadeByNewerReleaseSchema,
   PrivateDebateErasureRequestSchema,
@@ -409,7 +407,7 @@ import type { SavedQuestionService } from "./saved-questions/service.js";
 import { digParentOfAsk, engineForAsk, webSitesForAsk } from "./engine-ask.js";
 import type { WebSites } from "@debateai/register";
 import { lengthAnswerWordsFor, lengthGuidanceForAsk } from "./length-guidance-ask.js";
-import type { MfaApplication, MfaVerificationLimiter } from "./mfa.js";
+import type { MfaApplication } from "./mfa.js";
 import type { AuthSourceContext } from "@debateai/db";
 import type { AuthenticatedSession, SessionApplication, LoginResult } from "./sessions.js";
 import type { StaffCapability } from "@debateai/kernel";
@@ -433,7 +431,6 @@ import {
   readOwnerRun, readOwnerRunAnswer, readOwnerAnswer, readOwnerInspection, unlessRemovedByCheck,
   readOwnerLedgerDigest, readOwnerStory, readOwnerDisclosure, readOwnerNode
 } from "./owner-read.js";
-import { LEGACY_RUN_CLAIM_ACCOUNT_POLICY, LEGACY_RUN_CLAIM_SOURCE_POLICY, type LegacyRunClaimApplication } from "./legacy-claim.js";
 import type { LegalAcceptanceApplication } from "./legal.js";
 import type { CountryGate } from "./country-gate.js";
 import type { GeoLookup } from "@debateai/geo";
@@ -1622,7 +1619,6 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "GET /v1/account/legal-status", auth: "user", resource: "identity", action: "read-legal-status" },
   { route: "GET /v1/account/moderation-statements", auth: "user", resource: "identity", action: "read-moderation-statements" },
   { route: "POST /v1/account/legal-accept", auth: "user", resource: "identity", action: "accept-legal" },
-  { route: "POST /v1/account/legacy-runs/claim", auth: "user", resource: "identity", action: "claim-legacy-runs" },
   // Turn 14 — change email. The owner routes ride the cookie session and CSRF;
   // the two link routes need only the first-party Origin and the mailed bearer.
   { route: "GET /v1/account/profile", auth: "user", resource: "identity", action: "profile-self" },
@@ -2253,12 +2249,6 @@ export interface ApiOptions {
   }>;
   readonly accountErasure?: AccountErasureApplication;
   readonly dataExport?: DataExportApplication;
-  readonly legacyRunClaim?: LegacyRunClaimApplication;
-  /**
-   * NV-01: the claim route's per-source ceiling (one IPv4 address or IPv6 /64, LEGACY_RUN_CLAIM_SOURCE_POLICY).
-   * Optional for test compositions (absent: no source charge, like `admission`), always supplied by main.
-   */
-  readonly legacyRunClaimSourceLimiter?: MfaVerificationLimiter;
   /** Paid plans L4: re-acceptance of the Terms and the Privacy Policy; the routes answer 503 without it. */
   readonly legal?: LegalAcceptanceApplication;
   /** Turn 14 — change email; the routes answer a closed 503 when it is absent. */
@@ -4172,61 +4162,6 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     },
     edgeCountry: (request) => edgeCountry(request.headers)
   });
-  api.post(
-    "/v1/account/legacy-runs/claim",
-    credentialRoutePolicy("POST /v1/account/legacy-runs/claim"),
-    async (request,reply)=>{
-      const authenticated=request.authenticatedSession;
-      if (authenticated===undefined) {
-        return reply.status(401).send({ error:"SESSION_REQUIRED" });
-      }
-      if (options.legacyRunClaim===undefined) {
-        return reply.status(503).send({ error:"LEGACY_RUN_CLAIM_UNAVAILABLE" });
-      }
-      const input=parseRequest(LegacyRunClaimRequestSchema,request.body);
-      const source=sourceFor(request);
-      // NV-01: the per-source ceiling first (in process), then the durable per-account budget the application charges
-      // before any hashing or SQL claim work; both answer the admitOrRefuse 429 and never let the token reach the claim.
-      if (options.legacyRunClaimSourceLimiter!==undefined) {
-        const decision=options.legacyRunClaimSourceLimiter.decideSource(source.ip,options.admissionClock?.() ?? new Date());
-        if (!decision.allowed) {
-          if (decision.auditRefusal) {
-            console.error(JSON.stringify(Object.freeze({
-              event:"api.admission.refused",route:"POST /v1/account/legacy-runs/claim",
-              reason:"LEGACY_CLAIM_SOURCE",windowMs:LEGACY_RUN_CLAIM_SOURCE_POLICY.windowMs
-            })));
-          }
-          // The shared constant's lock, so a part-spent lock is overstated (advisory; an early retry meets the same refusal).
-          return reply.status(429)
-            .header("retry-after",String(Math.ceil(LEGACY_RUN_CLAIM_SOURCE_POLICY.temporaryLockMs/1_000)))
-            .send({ error:"ADMISSION_RATE_LIMITED",message:"ADMISSION_RATE_LIMITED" });
-        }
-      }
-      const outcome=await options.legacyRunClaim.claim({
-        authenticated,legacyToken:input.legacy_token,source
-      });
-      if (outcome.status==="RATE_LIMITED") {
-        const now=(options.admissionClock?.() ?? new Date()).getTime();
-        const auditKey="POST /v1/account/legacy-runs/claim:LEGACY_CLAIM_ACCOUNT";
-        if ((admissionRefusalAuditedUntil.get(auditKey) ?? 0)<=now) {
-          admissionRefusalAuditedUntil.set(auditKey,now+LEGACY_RUN_CLAIM_ACCOUNT_POLICY.lockMs);
-          console.error(JSON.stringify(Object.freeze({
-            event:"api.admission.refused",route:"POST /v1/account/legacy-runs/claim",
-            reason:"LEGACY_CLAIM_ACCOUNT",windowMs:LEGACY_RUN_CLAIM_ACCOUNT_POLICY.windowMs
-          })));
-        }
-        return reply.status(429)
-          .header("retry-after",String(Math.max(1,Math.ceil(outcome.retryAfterMs/1_000))))
-          .send({ error:"ADMISSION_RATE_LIMITED",message:"ADMISSION_RATE_LIMITED" });
-      }
-      if (outcome.status==="SESSION_INVALID") {
-        return reply.status(401).send({ error:"SESSION_REQUIRED" });
-      }
-      return reply.send(LegacyRunClaimResultSchema.parse({
-        status:outcome.status,claimed_count:outcome.claimedCount
-      }));
-    }
-  );
   // Purpose-bound account phone profile and optional recovery email.
   const profileSession = (authenticated: AuthenticatedSession): ProfileSession => ({
     userId: authenticated.userId, sessionId: authenticated.session.session_id, tokenHash: authenticated.tokenHash

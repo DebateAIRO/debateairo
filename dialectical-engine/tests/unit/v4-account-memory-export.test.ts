@@ -26,6 +26,10 @@ function rawRows() {
   raw.debate_visits = [{ run_id: PARENT, seen_at: "2026-10-29T08:00:00+00:00", owner_ref: "secret-owner",
     items: [{ item: `dig:${CHILD}`, word: "DONE" }, { item: "point:n-1", word: "SURE" }] }];
   raw.dig_links = [{ parent_run_id: PARENT, child_run_id: CHILD, places: ["w"], mode: "thorough", created_at: "2026-10-29T08:30:00+00:00", owner_ref: "secret-owner" }];
+  // Both runs are the person's own (listed as deleted, so no owner read is needed): a dig link may name its parent only then.
+  const ownRun = (run_id: string) => ({ run_id, as_of: "2026-10-29T08:00:00+00:00", composition_budget_tier: "STANDARD", depth_params: {}, plan_tier: "BASIC", role_rotation: null });
+  raw.runs = [ownRun(PARENT), ownRun(CHILD)];
+  raw.erasure_tombstones = [{ run_id: PARENT, completed_at: "2026-10-30T00:00:00+00:00" }, { run_id: CHILD, completed_at: "2026-10-30T00:00:00+00:00" }];
   return raw;
 }
 
@@ -36,7 +40,7 @@ async function collect(raw: Record<string, unknown>, openPublicFlag: (publicatio
   return collectSnapshot({
     claim: { exportId: "export", userId: "user", ownerRef: "owner", sessionId: "session",
       locale: "en", requestedAt: new Date("2026-10-29T10:00:00.000Z"), attempt: 1 }, workerId: "worker",
-    source: { readRaw: async () => raw as never }, ownerView: {} as never,
+    source: { readRaw: async () => raw as never }, ownerView: { resolveRunRef: async (run: string) => run } as never,
     decrypt: { openPublicFlag, openUserField: async () => "ada@example.test", openRecord: () => "", openSupport: async () => "", openRunContent: async () => [] },
     now: () => new Date("2026-10-29T11:00:00.000Z")
   });
@@ -56,6 +60,22 @@ describe("V4 account memory in the data export", () => {
     const text = archive.find(entry => entry.name === "account.json")!.bytes.toString("utf8");
     expect(text).not.toContain("secret-owner");
     expect(text).not.toContain('"run_id"');
+  });
+
+  it("never names another person's run a dig was dug from: says so, with the public debate a contribution names", async () => {
+    const raw = rawRows();
+    const theirs = "99999999-9999-4999-8999-999999999999", publicRef = "88888888-8888-4888-8888-888888888888";
+    raw.dig_links = [{ parent_run_id: theirs, child_run_id: CHILD, places: ["p"], mode: "quick", created_at: "2026-10-29T09:00:00+00:00" }];
+    raw.public_debates = { public_contributions: [{ dig_run_id: CHILD, publication_ref: publicRef, root_run_id: theirs, parent_run_id: theirs,
+      position_ref: "p", contributed_at: "2026-10-29T09:00:00+00:00", outcome: "ALLOWED", checked_at: "2026-10-29T09:05:00+00:00" }],
+      free_public_asks: [], public_reports: [] };
+    const snapshot = await collect(raw);
+    expect(snapshot.account.dig_links).toEqual([{ debate_reference: CHILD, dug_from_reference: null, dug_from_a_debate_not_yours: true,
+      public_debate_reference: publicRef, places: ["p"], mode: "quick", created_at: "2026-10-29T09:00:00.000Z" }]);
+    expect(JSON.stringify(snapshot)).not.toContain(theirs);
+    // With no contribution naming a public debate, it says only that the debate is not theirs.
+    raw.public_debates = [];
+    expect((await collect(raw)).account.dig_links[0]).toMatchObject({ dug_from_reference: null, dug_from_a_debate_not_yours: true, public_debate_reference: null });
   });
 
   it("decision 31: when step 2's small AI read the question is there, the time only, never the cost or the person's key", async () => {

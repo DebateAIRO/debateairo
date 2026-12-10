@@ -53,7 +53,7 @@ function exportHarness() {
 
 function pageWithChecks(locale: "en" | "ro") {
   const [flagged, clear] = snapshotA.debates.debates;
-  return renderYourDataHtml({ ...snapshotA, locale, debates: { debates: [
+  return renderYourDataHtml({ ...snapshotA, locale, debates: { ...snapshotA.debates, debates: [
     { ...flagged!, answers: flagged!.answers!.map((answer) => ({ ...answer, synthesis_checks: [
       { ...checks[1], answer_version: 1, verdict: "UNAVAILABLE" as const },
       { ...checks[0], answer_version: 2 },

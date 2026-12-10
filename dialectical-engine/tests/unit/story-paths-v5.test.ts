@@ -1,7 +1,7 @@
 // tests/unit/story-paths-v5.test.ts
 // V4 start step, Task 51 (spec 2026-11-03 §4.3 and §6 item 8; plan Review Focus 5): STORY V5, ONE ENTRY PER PATH. On a path
-// run the story is told from the paths' answers so far and the main answer: two drafted contracts (they await the owners'
-// wording and are not sealed), one `short.paths` entry per path in the person's order, node refs from the points only, a
+// run the story is told from the paths' answers so far and the main answer: two contracts (asked and sealed as version 6, built
+// from version 5's words and forms), one `short.paths` entry per path in the person's order, node refs from the points only, a
 // material that keeps its shared fields first and fits the 100,000-token line by bytes and by the real count, and one fence
 // for every round of one story. Without paths the story is today's, byte for byte. All data is made up.
 import { readFileSync } from "node:fs";
@@ -21,8 +21,8 @@ import {
   engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, resolveLengthGuidance, type StoryPolicy
 } from "@debateai/register";
 import {
-  PATH_FINAL_DRAFT_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, STORYTELLER_V4_CONTRACT_ID, STORY_CHECKER_V4_CONTRACT_ID, STORY_PATHS_CHECK_CONTRACT_ID,
-  STORY_PATHS_CHECK_CRITERIA, STORY_PATHS_CHECK_V5_ANSWER_FORM, STORY_PATHS_CONTRACT_ID, STORY_PATHS_ISSUES, STORY_PATHS_LADDER,
+  PATH_FINAL_V6_SEALED_CONTRACTS, STORYTELLER_V4_CONTRACT_ID, STORY_CHECKER_V4_CONTRACT_ID,
+  STORY_PATHS_CHECK_CRITERIA, STORY_PATHS_CHECK_V5_ANSWER_FORM, STORY_PATHS_ISSUES, STORY_PATHS_LADDER,
   STORY_PATHS_INPUT_OVER_LIMIT, STORY_PATHS_LIMITS, STORY_PATHS_V5_ANSWER_FORM, StoryPathsCheckVerdictSchema, StoryWriter, loadStoryPack,
   resolveStoryPackDir, storyLengthField, storyPathsGuard, storyPathsIssues, storyPathsMaterial, storyPathsPointsOf, type StoryNodeEnrichment,
   type StoryPathsInput,
@@ -31,7 +31,7 @@ import {
 // Task 54c: the charts and tables, the backup storyteller and the web quotes on a path run, beside v4's own.
 import {
   STORYTELLER_V4_CONTRACT_ID as V4_TELLER, STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, STORY_CHARTS_CALL_SITE_KEY, STORY_CHARTS_CONTRACT_ID,
-  STORY_PATHS_PROMPT_CONTRACT, STORY_PATHS_V6_PROMPT_CONTRACT, STORY_PATHS_V6_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID, buildStoryChartsContract, buildStoryMaterial, storyContractForSources, storyContractHash, storyContractInArgumentLanguage,
+  STORY_PATHS_V6_PROMPT_CONTRACT, STORY_PATHS_V6_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID, buildStoryChartsContract, buildStoryMaterial, storyContractForSources, storyContractHash, storyContractInArgumentLanguage,
   storyFiguresField, storyV4ShapeId, type StoryBackupCandidate, type StoryRoleResolver
 } from "@debateai/story";
 import { toChartsPromptMaterial } from "../../packages/story/src/material.js";
@@ -225,22 +225,23 @@ const CJK_SEVEN: StoryPathsMaterialInput = {
 const bodyBytes = (packet: PromptPacket): number => Buffer.byteLength(JSON.stringify({ messages: packet.messages }), "utf8") + 1_024;
 const charactersOf = (packet: PromptPacket): number => packet.messages.reduce((sum, message) => sum + Array.from(message.content).length, 0);
 
-/* ----------------------------------------------------------------- the drafts */
+/* ----------------------------------------------------------------- the contracts */
 
-describe("the two drafted contracts", () => {
-  it("are story.paths.v5 and story.paths-check.v5, in seal order, and neither is sealed yet", () => {
-    expect(PATH_FINAL_DRAFT_CONTRACTS.map((contract) => contract.contractId)).toEqual([STORY_PATHS_CONTRACT_ID, STORY_PATHS_CHECK_CONTRACT_ID]);
-    expect([STORY_PATHS_CONTRACT_ID, STORY_PATHS_CHECK_CONTRACT_ID]).toEqual(["story.paths.v5", "story.paths-check.v5"]);
-    expect(Object.isFrozen(PATH_FINAL_DRAFT_CONTRACTS)).toBe(true);
+describe("the two contracts", () => {
+  it("are story.paths.v6 and story.paths-check.v6, in seal order, both sealed, with version 5's forms; version 5's own ids are gone", () => {
+    expect(PATH_FINAL_V6_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual([STORY_PATHS_V6_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID]);
+    expect([STORY_PATHS_V6_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID]).toEqual(["story.paths.v6", "story.paths-check.v6"]);
+    expect(Object.isFrozen(PATH_FINAL_V6_SEALED_CONTRACTS)).toBe(true);
     const sealed = engineSealedContracts().map((contract) => contract.contractId);
-    for (const contract of PATH_FINAL_DRAFT_CONTRACTS) expect(sealed, contract.contractId).not.toContain(contract.contractId);
-    expect(PATH_FINAL_DRAFT_CONTRACTS.map((contract) => contract.answerForm)).toEqual([STORY_PATHS_V5_ANSWER_FORM, STORY_PATHS_CHECK_V5_ANSWER_FORM]);
+    for (const contract of PATH_FINAL_V6_SEALED_CONTRACTS) expect(sealed, contract.contractId).toContain(contract.contractId);
+    for (const id of ["story.paths.v5", "story.paths-check.v5"]) expect(sealed, id).not.toContain(id);
+    expect(PATH_FINAL_V6_SEALED_CONTRACTS.map((contract) => contract.answerForm)).toEqual([STORY_PATHS_V5_ANSWER_FORM, STORY_PATHS_CHECK_V5_ANSWER_FORM]);
   });
 
-  it("await the owners' wording; no instruction names a field and no form shows an id a model could copy", () => {
+  it("hold the owners' wording; no instruction names a field and no form shows an id a model could copy", () => {
     expect(readFileSync(join(process.cwd(), "packages/story/src/path-final.ts"), "utf8").split("// OWNER WORDING — approved; sealed inside version 6").length - 1)
       .toBe(2);
-    for (const contract of PATH_FINAL_DRAFT_CONTRACTS) {
+    for (const contract of PATH_FINAL_V6_SEALED_CONTRACTS) {
       expect(contract.instruction, contract.contractId).not.toMatch(/[A-Za-z]+_[A-Za-z]+/u);
       for (const name of [...SHARED, "candidate_story", "reader", "question_language"].filter((entry) => entry.includes("_"))) {
         expect(contract.instruction, `${contract.contractId} ${name}`).not.toContain(name);
@@ -429,7 +430,7 @@ describe("fitStoryPathsToTokenLine", () => {
 /* ----------------------------------------------------------------- the writer */
 
 describe("the writer on a path run", () => {
-  it("asks story.paths.v5, then the check with the same first six fields in order, and stores one entry per path by its id", async () => {
+  it("asks story.paths.v6, then the check with the same first six fields in order, and stores one entry per path by its id", async () => {
     const { provider, calls } = scripted(answering([]));
     const { writer, inserted } = harness(provider, [nodeId(5)]);
     await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED) });

@@ -120,6 +120,7 @@ export class PostgresAccountErasureApplication implements AccountErasureApplicat
     }
     if (outcome==="PUBLISHED") return "PUBLISHED";
     if (outcome==="LEGACY_PLAINTEXT_RETAINED") return "LEGACY_RESIDUAL";
+    // DIGS_UNRESOLVED (0247, logged by the coordinator) and INVALID_EVIDENCE end here: the page says it could not confirm.
     return "NOT_FOUND";
   }
 }

@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { buildAlgorithmRegisterRows } from "@debateai/register";
 
 /**
  * REVIEW ITEM 6 — the owner's confirmation-run procedure names real commands.
@@ -58,15 +59,26 @@ describe("the prepared confirmation run names commands that exist", () => {
     expect(config).toContain('include: ["acceptance/**/*.test.ts"]');
   });
 
-  it("the algorithm mission's sealed tolerance is where the procedure cites it", () => {
-    // D77(c), the numbers the confirmation run is judged against. Cited by
-    // value so a moved record cannot silently take the criterion with it.
-    const decisions = readFileSync(
-      `${ROOT}.hermes/reports/2026-09-01-algorithm-live-loop/DECISIONS.md`,
-      "utf8"
-    );
-    expect(decisions).toContain("`globalStopDelta` 0.02 → **0.01**");
-    expect(decisions).toContain("`branchFreezeEpsilon` 0.01 → **0.005**");
-    expect(decisions).toContain("0.011339");
+  it("the decided stopping tolerances are the ones the code seals, and sit under the measured margin", () => {
+    // The numbers the confirmation run is judged against, kept by value in a fixture, so the decision cannot move
+    // without this test noticing, and the code's register rows must carry exactly those values.
+    const decided = JSON.parse(readFileSync(`${ROOT}tests/fixtures/adaptive-stopping-tolerances.json`, "utf8")) as {
+      globalStopDelta: { from: number; to: number };
+      branchFreezeEpsilon: { from: number; to: number };
+      winningMargin: number;
+    };
+    expect(decided.globalStopDelta).toEqual({ from: 0.02, to: 0.01 });
+    expect(decided.branchFreezeEpsilon).toEqual({ from: 0.01, to: 0.005 });
+    expect(decided.winningMargin).toBe(0.011339);
+    // The stop tolerance sits just under the margin that decided the winner, and keeps delta = 2 x epsilon.
+    expect(decided.globalStopDelta.to).toBeLessThan(decided.winningMargin);
+    expect(decided.globalStopDelta.to).toBe(2 * decided.branchFreezeEpsilon.to);
+    const rows = buildAlgorithmRegisterRows({
+      deploymentSourceRef: "fixture", synthesizerRoleRef: "provider:a", evaluatorRoleRef: "provider:b",
+      providerFamilies: [{ familyRef: "family:a", providerRefs: ["provider:a"] }, { familyRef: "family:b", providerRefs: ["provider:b"] }]
+    });
+    const valueOf = (rowKey: string) => rows.find((row) => row.rowKey === rowKey)?.value;
+    expect(valueOf("globalStopDelta")).toEqual({ kind: "GLOBAL_STOP_DELTA", delta: decided.globalStopDelta.to });
+    expect(valueOf("branchFreezeEpsilon")).toEqual({ kind: "BRANCH_FREEZE_EPSILON", epsilon: decided.branchFreezeEpsilon.to });
   });
 });

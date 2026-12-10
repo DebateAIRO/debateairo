@@ -18,16 +18,22 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 V2 = ROOT / 'deploy/preview-gate/v2'
-UNIT = V2 / 'systemd/debateai-preview-provider-budget.service'
+V3 = ROOT / 'deploy/preview-gate/v3'
+# The gate's unit and the two watcher units are v3's: their same-named files replaced v2's, which are gone.
+# The hardening checked here is theirs now; the v2 folder keeps the two timers, the drop-in and the scripts.
+UNIT = V3 / 'systemd/debateai-preview-provider-budget.service'
 DROPIN = V2 / 'systemd/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf'
-CHECK_UNIT = V2 / 'systemd/debateai-preview-gate-addresses.service'
+CHECK_UNIT = V3 / 'systemd/debateai-preview-gate-addresses.service'
 TIMER = V2 / 'systemd/debateai-preview-gate-addresses.timer'
-HALT_UNIT = V2 / 'systemd/debateai-preview-gate-halt-watch.service'
+HALT_UNIT = V3 / 'systemd/debateai-preview-gate-halt-watch.service'
 HALT_TIMER = V2 / 'systemd/debateai-preview-gate-halt-watch.timer'
 LIFECYCLE = ROOT / 'deploy/preview-lifecycle/v1/systemd'
 GATE = ROOT / 'packages/providers/ops/preview_budget_authority.py'
 INSTALLED_DROPIN = '/etc/systemd/system/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf'
 OPERATOR = '/opt/debateai-v3-preview/operator/team-budget-v2/'
+# Where the units above run the scripts from, and the gate's state folder they name.
+UNIT_OPERATOR = '/opt/debateai-v3-preview/operator/deepinfra-budget-v3/'
+UNIT_PRIVATE = '/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3'
 MEASURED = ['38.101.151.%d' % n for n in (13, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 29, 30)]
 
 
@@ -283,12 +289,12 @@ class HaltWatchTests(unittest.TestCase):
 
     def test_halt_watch_unit_is_root_without_network_and_never_sees_the_key(self):
         start = values(HALT_UNIT, 'ExecStart')[0].split()
-        self.assertEqual(start[:3], ['/usr/bin/python3', '-I', OPERATOR + 'gate_watch.py'])
+        self.assertEqual(start[:3], ['/usr/bin/python3', '-I', UNIT_OPERATOR + 'gate_watch.py'])
         options = dict(zip(start[3::2], start[4::2]))
-        self.assertEqual(options['--private'], self.PRIVATE)
+        self.assertEqual(options['--private'], UNIT_PRIVATE)
         self.assertTrue(options['--state'].startswith('/var/lib/debateai-preview-gate-watch/'))
         self.assertEqual(values(HALT_UNIT, 'StateDirectory'), ['debateai-preview-gate-watch'])
-        self.assertIn('-' + self.PRIVATE + '/api-key.txt', ' '.join(values(HALT_UNIT, 'InaccessiblePaths')).split())
+        self.assertIn('-' + UNIT_PRIVATE + '/api-key.txt', ' '.join(values(HALT_UNIT, 'InaccessiblePaths')).split())
         self.assertEqual((values(HALT_UNIT, 'RestrictAddressFamilies'), values(HALT_UNIT, 'IPAddressDeny'),
                           values(HALT_UNIT, 'IPAddressAllow')), (['AF_UNIX'], ['any'], []))
         self.assertEqual(values(HALT_UNIT, 'CapabilityBoundingSet'), [''])
@@ -867,26 +873,25 @@ class ReopenedAlertTests(unittest.TestCase):
 
 
 class UnitFileTests(unittest.TestCase):
-    def test_exec_lines_are_isolated_python_with_the_v2_command_line_and_fresh_socket(self):
+    def test_exec_lines_are_isolated_python_and_the_address_check_reads_the_drop_in(self):
+        # The gate's own command line (its v3 paths and socket) is pinned by preview_gate_v3_unit_test.py.
         gate = load(GATE, 'gate_for_unit_test')  # Import only: no helper runs, no phase starts.
+        # The v2 gate's socket name stays retired in the gate's code, so no unit can serve it again.
+        self.assertIn('team-budget-v2.sock', gate.RETIRED_SOCKET_NAMES)
         execs = values(UNIT, 'ExecStartPre') + values(UNIT, 'ExecStart')
         self.assertEqual(len(execs), 3)
         for line in execs:
             self.assertTrue(line.startswith('/usr/bin/python3 -I '), line)
         start = values(UNIT, 'ExecStart')[0].split()
-        self.assertEqual(start[2:4], [OPERATOR + 'preview_budget_authority.py', 'serve'])
+        self.assertEqual(start[2:4], [UNIT_OPERATOR + 'preview_budget_authority.py', 'serve'])
         self.assertNotIn('--helper', start)
         options = dict(zip(start[4::2], start[5::2]))
         self.assertEqual(set(options), {'--private', '--go', '--socket'})
-        # The v2 code on the server serves this name; the gate in this tree is v3, which retires it.
-        self.assertTrue(gate.SOCKET_PATTERN.fullmatch(options['--socket']))
-        self.assertIn(Path(options['--socket']).name, gate.RETIRED_SOCKET_NAMES)
-        self.assertEqual(options['--socket'], '/run/debateai-v3-preview/team-budget-v2.sock')
         self.assertEqual(values(UNIT, 'ReadWritePaths'), [options['--private'] + ' /run/debateai-v3-preview'])
         check = values(UNIT, 'ExecStartPre')[0].split()
-        self.assertEqual(check[2:], [OPERATOR + 'deepinfra_addresses.py', 'check', '--dropin', INSTALLED_DROPIN])
+        self.assertEqual(check[2:], [UNIT_OPERATOR + 'deepinfra_addresses.py', 'check', '--dropin', INSTALLED_DROPIN])
         watch = values(CHECK_UNIT, 'ExecStart')[0].split()
-        self.assertEqual(watch[2:], [OPERATOR + 'deepinfra_addresses.py', 'watch', '--dropin', INSTALLED_DROPIN,
+        self.assertEqual(watch[2:], [UNIT_OPERATOR + 'deepinfra_addresses.py', 'watch', '--dropin', INSTALLED_DROPIN,
                                      '--state', '/var/lib/debateai-preview-gate-addresses/announced'])
         self.assertEqual(values(CHECK_UNIT, 'StateDirectory'), ['debateai-preview-gate-addresses'])
         self.assertEqual(values(CHECK_UNIT, 'DynamicUser'), ['yes'])

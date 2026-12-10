@@ -30,5 +30,14 @@
   "archive.publicationReview": "Julkaisun tarkastus",
   "archive.reviewAsked": "Pyydetty",
   "archive.reviewApproved": "Hyväksytty",
-  "archive.reviewRefused": "Hylätty"
+  "archive.reviewRefused": "Hylätty",
+  "archive.digsUnder": "Tämän väittelyn syväluotaukset",
+  "archive.digsOnPublicHeading": "Syväluotauksesi muiden julkisissa väittelyissä",
+  "archive.digsOnPublicDebate": "Tehty julkisessa väittelyssä osoitteessa {address}",
+  "archive.digsGoneHeading": "Syväluotaukset, joiden väittelyä ei enää ole",
+  "archive.contributionAllowed": "Läpäisi julkisen väittelyn tarkistuksen",
+  "archive.contributionKeptPrivate": "Ei julkisessa väittelyssä",
+  "archive.contributionWaiting": "Ei tarkistuksen tulosta, joten se ei ole julkisessa väittelyssä",
+  "archive.digRecordsUnreadable": "Joitakin tallennettuja tietoja ei voitu avata, joten ne näytetään ilman tekstiä.",
+  "archive.digsNotYoursHeading": "Syväluotauksesi väittelyissä, jotka eivät ole sinun"
 }

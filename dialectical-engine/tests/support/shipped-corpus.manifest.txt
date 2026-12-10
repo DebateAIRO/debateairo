@@ -111,9 +111,11 @@ apps/api/src/country-gate.ts
 apps/api/src/data-export/ai-disclosure.ts
 apps/api/src/data-export/archive-catalog.ts
 apps/api/src/data-export/archive.ts
+apps/api/src/data-export/digs.ts
 apps/api/src/data-export/html-page.ts
 apps/api/src/data-export/mail.ts
 apps/api/src/data-export/owner-view-adapter.ts
+apps/api/src/data-export/raw-rows.ts
 apps/api/src/data-export/readme.ts
 apps/api/src/data-export/run-content.ts
 apps/api/src/data-export/service.ts
@@ -558,6 +560,8 @@ apps/ui/app/admin/team/page.tsx
 apps/ui/app/admin/workers/page.tsx
 apps/ui/app/ai-transparency/page.tsx
 apps/ui/app/api/[...path]/route.ts
+apps/ui/app/api/proxyHeaders.source-test.mjs
+apps/ui/app/api/proxyRoute.test.mjs
 apps/ui/app/cancel/page.tsx
 apps/ui/app/checkout/page.tsx
 apps/ui/app/checkout/return/page.tsx
@@ -851,6 +855,7 @@ apps/ui/components/v4/V4CitedText.tsx
 apps/ui/components/v4/V4ContributionNote.tsx
 apps/ui/components/v4/V4DebateClient.tsx
 apps/ui/components/v4/V4DebateHead.tsx
+apps/ui/components/v4/V4DeletePrivate.tsx
 apps/ui/components/v4/V4DigBrief.tsx
 apps/ui/components/v4/V4DigFailed.tsx
 apps/ui/components/v4/V4DigGaveBack.tsx
@@ -973,7 +978,9 @@ apps/ui/lib/crisisWarmUp.ts
 apps/ui/lib/dataExportPending.ts
 apps/ui/lib/debateHeaderOverflow.ts
 apps/ui/lib/debatePresentation.ts
+apps/ui/lib/debatePresentation.test.mjs
 apps/ui/lib/debateTreeUtils.ts
+apps/ui/lib/debateTreeUtils.test.mjs
 apps/ui/lib/edgeUpgrade.test.mjs
 apps/ui/lib/emailShape.ts
 apps/ui/lib/endSession.ts
@@ -1084,6 +1091,7 @@ apps/ui/lib/legal/zh/privacyPolicy.ts
 apps/ui/lib/legal/zh/termsOfService.ts
 apps/ui/lib/lateWorkApi.ts
 apps/ui/lib/legalDocument.ts
+apps/ui/lib/lensBranchRendering.test.mjs
 apps/ui/lib/lockoutRisk.ts
 apps/ui/lib/makerIdentity.ts
 apps/ui/lib/mfaEnrollment.ts
@@ -1140,7 +1148,9 @@ apps/ui/lib/report/reportRoute.ts
 apps/ui/lib/report/reportTables.ts
 apps/ui/lib/returnPath.ts
 apps/ui/lib/scoring/scoringResponseSpecification.ts
+apps/ui/lib/scoring/scoringResponseSpecification.test.mjs
 apps/ui/lib/scoringFormat.ts
+apps/ui/lib/scoringFormat.test.mjs
 apps/ui/lib/scoringResponse.test.mjs
 apps/ui/lib/scoringResponse.ts
 apps/ui/lib/scoringStatusCopy.ts
@@ -1579,6 +1589,7 @@ packages/db/src/migration-forward0242.ts
 packages/db/src/migration-forward0243.ts
 packages/db/src/migration-forward0245.ts
 packages/db/src/migration-forward0246.ts
+packages/db/src/migration-forward0247.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
@@ -1905,4 +1916,3 @@ packages/support-kb/src/templates.ts
 packages/support-kb/src/ui-labels.ts
 packages/tax-quaderno/src/index.ts
 packages/valuation/src/index.ts
-web/next.config.mjs

@@ -30,5 +30,14 @@
   "archive.publicationReview": "Pregled za objavu",
   "archive.reviewAsked": "Zatraženo",
   "archive.reviewApproved": "Odobreno",
-  "archive.reviewRefused": "Odbijeno"
+  "archive.reviewRefused": "Odbijeno",
+  "archive.digsUnder": "Produbljivanja ove rasprave",
+  "archive.digsOnPublicHeading": "Vaša produbljivanja u javnim raspravama drugih ljudi",
+  "archive.digsOnPublicDebate": "Napravljeno u javnoj raspravi na adresi {address}",
+  "archive.digsGoneHeading": "Produbljivanja čija rasprava više ne postoji",
+  "archive.contributionAllowed": "Prošlo je provjeru za javnu raspravu",
+  "archive.contributionKeptPrivate": "Nije u javnoj raspravi",
+  "archive.contributionWaiting": "Nema rezultata provjere, pa nije u javnoj raspravi",
+  "archive.digRecordsUnreadable": "Neki spremljeni podaci nisu se mogli otvoriti, pa su navedeni bez teksta.",
+  "archive.digsNotYoursHeading": "Vaša produbljivanja rasprava koje nisu vaše"
 }

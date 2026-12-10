@@ -1,3 +1,0 @@
-rc=0
-stderr-bytes=0
-lines=14 last=PES-S01-ACCEPT: PASS

@@ -30,5 +30,14 @@
   "archive.publicationReview": "게시 검토",
   "archive.reviewAsked": "요청됨",
   "archive.reviewApproved": "승인됨",
-  "archive.reviewRefused": "거부됨"
+  "archive.reviewRefused": "거부됨",
+  "archive.digsUnder": "이 토론의 파고들기",
+  "archive.digsOnPublicHeading": "다른 사람의 공개 토론에서 한 내 파고들기",
+  "archive.digsOnPublicDebate": "{address}의 공개 토론에서 진행됨",
+  "archive.digsGoneHeading": "토론이 더 이상 존재하지 않는 파고들기",
+  "archive.contributionAllowed": "공개 토론 확인을 통과함",
+  "archive.contributionKeptPrivate": "공개 토론에 없음",
+  "archive.contributionWaiting": "확인 결과가 없어 공개 토론에 없음",
+  "archive.digRecordsUnreadable": "저장된 세부 정보 일부를 열 수 없어 본문 없이 표시합니다.",
+  "archive.digsNotYoursHeading": "내 것이 아닌 토론에서 한 내 파고들기"
 }

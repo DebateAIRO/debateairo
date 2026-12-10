@@ -84,12 +84,23 @@ const ERASURE_FUNCTION_SIGNATURES = Object.freeze([
   // 0243: the expected figure it was asked with.
   FORGET_ERASED_DEBATE_EXPECTED_FIGURE
 ] as const);
-/** K02 (0178): erasure capabilities in the erasure_reconcile schema, which the N-1 release (counting identity, core, serve) does not attest. Resolved by OID, never by text, on the attested pool; each entry lands with its 0178 section. */
+/**
+ * K02 (0178): erasure capabilities in the erasure_reconcile schema, which the N-1 release of 0178 (counting identity, core, serve) did
+ * not attest, and (0247) in the erasure_digs schema, which the release before 0247 (counting those and erasure_reconcile) does not
+ * attest. Resolved by OID, never by text, on the attested pool; each entry lands with its step's section.
+ */
 const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
   "erasure_reconcile.fail_account_erasure_notification(uuid,uuid,text)",
   "erasure_reconcile.prepare_private_run_erasure(uuid,uuid,uuid,uuid,text)",
   "erasure_reconcile.account_erasure_preview(uuid)",
-  "erasure_reconcile.prepare_account_erasure(uuid,uuid[],uuid[],uuid[])"
+  "erasure_reconcile.prepare_account_erasure(uuid,uuid[],uuid[],uuid[])",
+  // 0247: deleting a private debate takes its digs: the person's prepare, resume and finalize, and the check's prepare. In their own
+  // schema, erasure_digs, which the release before (counting identity, core, serve and erasure_reconcile) does not attest; this
+  // release counts and pins them with 0178's. Written as the catalog spells each type (compared by text with oidvectortypes).
+  "erasure_digs.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
+  "erasure_digs.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
+  "erasure_digs.finalize_private_run_erasure_with_digs(uuid,timestamp with time zone,timestamp with time zone,integer,integer)",
+  "erasure_digs.prepare_synthesis_check_erasures_with_digs(integer)"
 ] as const);
 const ERASURE_ATTESTED_FUNCTION_SIGNATURES = Object.freeze([
   ...ERASURE_FUNCTION_SIGNATURES, ...ERASURE_RECONCILE_FUNCTION_SIGNATURES
@@ -102,7 +113,10 @@ const ERASURE_SENSITIVE_HELPER_SIGNATURES = Object.freeze([
   "identity.cancel_account_erasure(uuid,uuid)",
   "identity.account_erasure_audit_seed(uuid)",
   "core.private_run_erasure_for_run(uuid)",
-  "core.private_run_erasure_audit_seed(uuid)"
+  "core.private_run_erasure_audit_seed(uuid)",
+  // 0247: the digs' two helpers, called only by 0247's definers as their owner; no login, the erasure login included, may run them.
+  "erasure_digs.private_erasure_dig_runs(uuid[],uuid)",
+  "erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)"
 ] as const);
 
 export type AccountErasureStatus =
@@ -178,7 +192,9 @@ type ErasureRoleWitness = Readonly<{
 
 export type PrivateRunErasureOutcome =
   | "NOT_FOUND" | "CONTENDED" | "PUBLISHED" | "ERASED" | "PREPARED"
-  | "COMMITTED" | "CLEANED" | "INVALID_EVIDENCE" | "LEGACY_PLAINTEXT_RETAINED";
+  | "COMMITTED" | "CLEANED" | "INVALID_EVIDENCE" | "LEGACY_PLAINTEXT_RETAINED"
+  /** 0247: the debate's digs could not be marked for a reason other than contention; nothing was deleted or spent. */
+  | "DIGS_UNRESOLVED";
 
 type PrivateRunErasureManifest = Readonly<{
   runId: string;
@@ -306,7 +322,15 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         ||replace(pg_catalog.oidvectortypes(procedure.proargtypes),', ',',')||')' AS signature
       FROM pg_catalog.pg_proc AS procedure
       JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
-      WHERE namespace.nspname='erasure_reconcile'
+      WHERE namespace.nspname IN ('erasure_reconcile','erasure_digs')
+    ), helper AS (
+      -- The sensitive helpers, found through the catalog: a login without USAGE on a helper's schema (0247's erasure_digs) could
+      -- not resolve its signature as text. Each must be found, below, so a missing one is not read as no right.
+      SELECT procedure.oid
+      FROM pg_catalog.pg_proc AS procedure
+      JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
+      WHERE namespace.nspname||'.'||procedure.proname||'('
+        ||replace(pg_catalog.oidvectortypes(procedure.proargtypes),', ',',')||')'=ANY($4::text[])
     )
     SELECT session_user AS session_principal,current_user AS principal,
       role.rolsuper,role.rolcreaterole,role.rolcreatedb,role.rolreplication,
@@ -328,14 +352,14 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         OR EXISTS (SELECT 1 FROM pg_catalog.pg_namespace AS namespace
           WHERE namespace.nspname=ANY(ARRAY[
             'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-            'erasure_reconcile'
+            'erasure_reconcile','erasure_digs'
           ]) AND namespace.nspowner=role.oid)) AS owns_database_or_schema,
       EXISTS (
         SELECT 1 FROM pg_catalog.pg_class AS relation
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=relation.relnamespace
         WHERE namespace.nspname=ANY(ARRAY[
           'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-          'erasure_reconcile'
+          'erasure_reconcile','erasure_digs'
         ]) AND relation.relkind IN ('r','p')
           AND has_table_privilege(current_user,relation.oid,
             'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
@@ -345,13 +369,13 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=relation.relnamespace
         WHERE namespace.nspname=ANY(ARRAY[
           'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-          'erasure_reconcile'
+          'erasure_reconcile','erasure_digs'
         ]) AND relation.relkind='S'
           AND has_sequence_privilege(current_user,relation.oid,'USAGE,SELECT,UPDATE')
       ) AS any_sequence_privilege,
       (SELECT count(*)::text FROM pg_catalog.pg_proc AS procedure
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
-        WHERE namespace.nspname=ANY(ARRAY['identity','core','serve','erasure_reconcile'])
+        WHERE namespace.nspname=ANY(ARRAY['identity','core','serve','erasure_reconcile','erasure_digs'])
           AND has_function_privilege(current_user,procedure.oid,'EXECUTE'))
         AS exact_function_count,
       EXISTS (
@@ -368,9 +392,9 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         AND has_function_privilege(current_user,reconcile.oid,'EXECUTE')) AS reconcile_function_count,
       EXISTS (
         SELECT 1 FROM unnest($3::text[]) AS forbidden_role(role_name)
-        CROSS JOIN unnest($4::text[]) AS helper(signature)
-        WHERE has_function_privilege(forbidden_role.role_name,helper.signature,'EXECUTE')
-      ) AS sensitive_helper_privilege,
+        CROSS JOIN helper
+        WHERE has_function_privilege(forbidden_role.role_name,helper.oid,'EXECUTE')
+      ) OR (SELECT count(*) FROM helper)<>cardinality($4::text[]) AS sensitive_helper_privilege,
       capability.rolcanlogin AS capability_role_login,
       capability.rolinherit AS capability_role_inherit
     FROM pg_catalog.pg_roles AS role
@@ -418,10 +442,20 @@ export async function assertAccountErasureDatabaseRole(
         SELECT has_function_privilege(current_user,capability.signature,'EXECUTE')
         FROM unnest($1::text[]) AS capability(signature)
       ) AS capabilities,ARRAY(
-        SELECT has_function_privilege(current_user,helper.signature,'EXECUTE')
-        FROM unnest($2::text[]) AS helper(signature)
+        -- Found through the catalog, as the witness finds the erasure_reconcile functions: the runtime login has no USAGE on
+        -- erasure_digs (0247), so a signature given as text could not even be resolved there. A helper that is not there is no right.
+        SELECT COALESCE((
+          SELECT has_function_privilege(current_user,procedure.oid,'EXECUTE')
+          FROM pg_catalog.pg_proc AS procedure
+          JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
+          WHERE namespace.nspname||'.'||procedure.proname||'('
+            ||replace(pg_catalog.oidvectortypes(procedure.proargtypes),', ',',')||')'=helper.signature
+        ),false)
+        FROM unnest($2::text[]) WITH ORDINALITY AS helper(signature,position)
+        ORDER BY helper.position
       ) AS sensitive_helpers,
       COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_reconcile'),'USAGE'),false)
+        OR COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_digs'),'USAGE'),false)
         AS reconcile_schema_usage
     `,[ERASURE_FUNCTION_SIGNATURES,ERASURE_SENSITIVE_HELPER_SIGNATURES]),
     readErasureRoleWitness(erasurePool),
@@ -1057,15 +1091,17 @@ export class PostgresPrivateRunErasureRepository {
     ownerRef: string;
     sessionId: string;
     grantTokenHash: string;
-  }>): Promise<Readonly<{ outcome: PrivateRunErasureOutcome; erasureId: string | null }>> {
+  }>): Promise<Readonly<{ outcome: PrivateRunErasureOutcome; erasureId: string | null; failureCode?: string }>> {
     // NV-30 (0178): the grant is checked before any lock, and the named run's content lease is tried, never waited for,
-    // inside this one statement; contention answers CONTENDED to an authorized caller only and spends nothing.
-    const result = await this.pool.query<{ outcome: PrivateRunErasureOutcome; erasure_id: string | null }>(
-      "SELECT * FROM erasure_reconcile.prepare_private_run_erasure($1,$2,$3,$4,$5)",
+    // inside this one statement; contention answers CONTENDED to an authorized caller only and spends nothing. Since 0247 the
+    // same statement also marks every dig made from the debate (unless the run named is itself a dig), all or nothing.
+    const result = await this.pool.query<{ outcome: PrivateRunErasureOutcome; erasure_id: string | null; failure_code: string | null }>(
+      "SELECT * FROM erasure_digs.prepare_private_run_erasure_with_digs($1,$2,$3,$4,$5)",
       [input.runId,input.userId,input.ownerRef,input.sessionId,input.grantTokenHash]
     );
     const row = result.rows[0];
-    return Object.freeze({ outcome: row?.outcome ?? "NOT_FOUND", erasureId: row?.erasure_id ?? null });
+    return Object.freeze({ outcome: row?.outcome ?? "NOT_FOUND", erasureId: row?.erasure_id ?? null,
+      ...(row?.failure_code == null ? {} : { failureCode: row.failure_code }) });
   }
 
   async resume(input: Readonly<{
@@ -1081,7 +1117,7 @@ export class PostgresPrivateRunErasureRepository {
     const result = await this.pool.query<{
       outcome: "NOT_FOUND" | "CONTENDED" | "PREPARED";
       erasure_id: string | null;
-    }>("SELECT * FROM core.resume_private_run_erasure($1,$2,$3,$4,$5)", [
+    }>("SELECT * FROM erasure_digs.resume_private_run_erasure_with_digs($1,$2,$3,$4,$5)", [
       input.runId,input.userId,input.ownerRef,input.sessionId,input.grantTokenHash
     ]);
     const row = result.rows[0];
@@ -1136,9 +1172,10 @@ export class PostgresPrivateRunErasureRepository {
     // only pre-account-erasure forensic mapping.
     void input.source;
     void this.auditContext;
-    // R22 item 16: the run's page memory (0131) goes in this same transaction (erasure-page-memory.ts).
+    // R22 item 16: the run's page memory (0131) goes in this same transaction (erasure-page-memory.ts). 0247's finalize hands a run of
+    // the debate's own chain to 0123's finalize unchanged, and finishes a dig marked with the debate under the same grant.
     const outcome = await finalizeWithPageMemory<PrivateRunErasureOutcome>(this.pool, input.erasureId,
-      `SELECT core.finalize_private_run_erasure($1,$2,$3,$4,$5) AS outcome`,
+      `SELECT erasure_digs.finalize_private_run_erasure_with_digs($1,$2,$3,$4,$5) AS outcome`,
       [input.erasureId,input.keyCleanupCompletedAt,input.occurredAt,
         input.destroyedKeyCount,input.alreadyAbsentKeyCount]
     );
@@ -1146,11 +1183,15 @@ export class PostgresPrivateRunErasureRepository {
   }
 }
 
+/** A code or a SQLSTATE is capitals, digits and underscores; anything else is logged as unknown, so a log line never carries more. */
+const codeOf = (code: string | undefined): string => code !== undefined && /^[0-9A-Z_]{5,64}$/u.test(code) ? code : "UNKNOWN";
+
 export class PrivateRunErasureCoordinator {
   constructor(
     private readonly repository: PostgresPrivateRunErasureRepository,
     private readonly runs: RunContentKeyStore,
-    private readonly publications?: Pick<PublicationCipher,"destroy" | "exists">
+    private readonly publications?: Pick<PublicationCipher,"destroy" | "exists">,
+    private readonly log: (line: string) => void = (line) => console.error(line)
   ) {}
 
   async execute(input: Readonly<{
@@ -1178,22 +1219,38 @@ export class PrivateRunErasureCoordinator {
         prepared = Object.freeze({ outcome: "PREPARED", erasureId: resumed.erasureId });
       }
       if (prepared.outcome === "ERASED") return "CLEANED";
+      // 0247: the digs could not be marked (more than the limit, a dig without its secret, a broken chain): nothing was deleted,
+      // the grant was not spent, and the request ends as unconfirmed; the line says why, with a code and nothing else.
+      if (prepared.outcome === "DIGS_UNRESOLVED") this.log(`[PRIVATE_ERASURE_DIGS_UNRESOLVED] ${codeOf(prepared.failureCode)}`);
       if (prepared.outcome !== "PREPARED" || prepared.erasureId === null) return prepared.outcome;
       erasureId = prepared.erasureId;
     }
     // Side-by-side A-x3 (0123 §8): one request marks every run of the debate's re-admission chain, each with its own
-    // erasure; resume names the next one still pending under the same grant until none is left. An id named twice was
+    // erasure; resume names the next one still pending under the same grant until none is left. Since 0247 the same
+    // request also marks every dig made from the debate, and resume names those after the chain. An id named twice was
     // not finalized: the request stays pending rather than answering CLEANED while a run of the debate keeps its key.
     const completed = new Set<string>([erasureId!]);
     let outcome = await this.completePrepared(erasureId!, input.source);
+    let finished = 0;
     while (outcome === "CLEANED") {
-      const next = await this.repository.resume(input);
-      if (next.outcome === "CONTENDED") return "CONTENDED";
-      if (next.outcome !== "PREPARED" || next.erasureId === null) break;
-      if (completed.has(next.erasureId)) return "CONTENDED";
-      completed.add(next.erasureId);
-      outcome = await this.completePrepared(next.erasureId, input.source);
+      finished += 1;
+      try {
+        const next = await this.repository.resume(input);
+        if (next.outcome === "CONTENDED") return "CONTENDED";
+        if (next.outcome !== "PREPARED" || next.erasureId === null) break;
+        if (completed.has(next.erasureId)) return "CONTENDED";
+        completed.add(next.erasureId);
+        outcome = await this.completePrepared(next.erasureId, input.source);
+      } catch {
+        // Part of the deletion is finished and the rest stays marked: the background pass finishes it, so the answer is pending.
+        // The cause is discarded, as the reconciler's catches discard it; the line only says that this happened.
+        this.log("[PRIVATE_ERASURE_PART_PENDING]");
+        return "CONTENDED";
+      }
     }
+    // Once one run of the deletion is finished, the rest stay marked and the background pass finishes them: a later run that
+    // could not be finished now leaves the deletion pending, never "not found".
+    if (outcome !== "CLEANED" && finished > 0) return "CONTENDED";
     return outcome;
   }
 

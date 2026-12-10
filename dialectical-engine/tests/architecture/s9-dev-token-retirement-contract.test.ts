@@ -39,7 +39,9 @@ describe("S9 dev-token retirement architecture contract", () => {
     expect(api).toContain('const RETIRED_DEV_HEADER=["x","user","dev","token"].join("-")');
     expect(api).not.toMatch(/resolveLegacy|legacyDevSessionResolver/);
     expect(runtimeEnvironment).not.toMatch(/LEGACY_(USER|OPERATOR)_DEV_TOKEN/);
-    expect(client).toContain("claimLegacyRuns:(legacyToken:string)=>request(");
+    // The claim route and its client method are gone; the database claim behind them stays.
+    expect(client).not.toContain("claimLegacyRuns");
+    expect(api).not.toContain("/v1/account/legacy-runs/claim");
   });
 
   it("retires legacy sessions and inventories every old run as claimed or explicitly orphaned", async () => {

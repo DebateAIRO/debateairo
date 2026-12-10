@@ -1,7 +1,9 @@
 """The reviewed gate v3 systemd files and the enabled-model start check.
 
-Offline only: no DNS, no network, no systemd. A fake opener stands in for urllib. The v2 files
-(still what the server runs until the cutover) keep their own test, preview_gate_v2_unit_test.py.
+Offline only: no DNS, no network, no systemd. A fake opener stands in for urllib. The three v2 unit
+files these replaced are gone from the repository; the lines v3 kept from them are pinned below as
+they were reviewed. The v2 folder's timers, drop-in and scripts keep their own test,
+preview_gate_v2_unit_test.py.
 """
 import contextlib
 import importlib.util
@@ -22,9 +24,9 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 V2 = ROOT / 'deploy/preview-gate/v2'
 V3 = ROOT / 'deploy/preview-gate/v3'
-UNIT, V2_UNIT = V3 / 'systemd/debateai-preview-provider-budget.service', V2 / 'systemd/debateai-preview-provider-budget.service'
-HALT_UNIT, V2_HALT_UNIT = V3 / 'systemd/debateai-preview-gate-halt-watch.service', V2 / 'systemd/debateai-preview-gate-halt-watch.service'
-CHECK_UNIT, V2_CHECK_UNIT = V3 / 'systemd/debateai-preview-gate-addresses.service', V2 / 'systemd/debateai-preview-gate-addresses.service'
+UNIT = V3 / 'systemd/debateai-preview-provider-budget.service'
+HALT_UNIT = V3 / 'systemd/debateai-preview-gate-halt-watch.service'
+CHECK_UNIT = V3 / 'systemd/debateai-preview-gate-addresses.service'
 ALERT = ROOT / 'deploy/preview-lifecycle/v1/alert.mjs'
 GATE = ROOT / 'packages/providers/ops/preview_budget_authority.py'
 OPERATOR = '/opt/debateai-v3-preview/operator/deepinfra-budget-v3/'
@@ -35,6 +37,125 @@ V2_PRIVATE = '/var/lib/debateai-v3-preview/provider-team-authority-v2'
 DROPIN = '/etc/systemd/system/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf'
 GLM, DEEPSEEK, MIMO = 'zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'XiaomiMiMo/MiMo-V2.6-Pro'
 QWEN = 'Qwen/Qwen3.8-Flash'
+
+# The reviewed v2 units' lines, in order, as they were when v3 replaced them (the measured v1 hardening
+# included). v3 changes only the gate's paths, socket, start checks and the extra hidden paths; every
+# other line must stay exactly these.
+REVIEWED_V2_GATE_LINES = (
+    ('Wants', 'network-online.target'),
+    ('After', 'network-online.target nss-lookup.target'),
+    ('StartLimitIntervalSec', '900'),
+    ('StartLimitBurst', '4'),
+    ('OnFailure', 'debateai-preview-alert@%n.service'),
+    ('Type', 'simple'),
+    ('User', 'root'),
+    ('Group', 'root'),
+    ('Restart', 'on-failure'),
+    ('RestartMode', 'direct'),
+    ('RestartSec', '30'),
+    ('KillSignal', 'SIGTERM'),
+    ('TimeoutStopSec', '1300'),
+    ('UMask', '0077'),
+    ('NoNewPrivileges', 'yes'),
+    ('CapabilityBoundingSet', ''),
+    ('AmbientCapabilities', ''),
+    ('LimitCORE', '0'),
+    ('PrivateTmp', 'yes'),
+    ('PrivateDevices', 'yes'),
+    ('ProtectSystem', 'strict'),
+    ('ProtectHome', 'yes'),
+    ('ProtectKernelTunables', 'yes'),
+    ('ProtectKernelModules', 'yes'),
+    ('ProtectKernelLogs', 'yes'),
+    ('ProtectControlGroups', 'yes'),
+    ('ProtectClock', 'yes'),
+    ('ProtectProc', 'invisible'),
+    ('ProcSubset', 'pid'),
+    ('RestrictNamespaces', 'yes'),
+    ('RestrictRealtime', 'yes'),
+    ('RestrictSUIDSGID', 'yes'),
+    ('LockPersonality', 'yes'),
+    ('RemoveIPC', 'yes'),
+    ('RestrictAddressFamilies', 'AF_UNIX AF_INET AF_INET6'),
+    ('IPAddressDeny', 'any'),
+    ('IPAddressAllow', '127.0.0.53/32'),
+)
+REVIEWED_V2_GATE_HIDDEN = (
+    '-/etc/debateai-v3-preview/api',
+    '-/etc/debateai-v3-preview/runner',
+    '-/etc/debateai-v3-preview/api.env',
+    '-/root',
+    '-/var/lib/postgresql',
+    '-/etc/postfix',
+    '-/etc/debateai-v3-preview/auth-dev-v1',
+    '-/var/lib/debateai-v3-preview/provider-test-authority',
+    '-/var/lib/debateai-v3-preview/api',
+    '-/etc/debateai-v3-preview/lifecycle',
+)
+REVIEWED_V2_HALT_LINES = (
+    ('Description', 'DebateAI preview: email the owner once when the spending gate halts'),
+    ('OnFailure', 'debateai-preview-alert@%n.service'),
+    ('Type', 'oneshot'),
+    ('User', 'root'),
+    ('Group', 'root'),
+    ('StateDirectory', 'debateai-preview-gate-watch'),
+    ('StateDirectoryMode', '0700'),
+    ('TimeoutStartSec', '20'),
+    ('UMask', '0077'),
+    ('NoNewPrivileges', 'yes'),
+    ('CapabilityBoundingSet', ''),
+    ('AmbientCapabilities', ''),
+    ('LimitCORE', '0'),
+    ('PrivateTmp', 'yes'),
+    ('PrivateDevices', 'yes'),
+    ('ProtectSystem', 'strict'),
+    ('ProtectHome', 'yes'),
+    ('ProtectKernelTunables', 'yes'),
+    ('ProtectKernelModules', 'yes'),
+    ('ProtectKernelLogs', 'yes'),
+    ('ProtectControlGroups', 'yes'),
+    ('ProtectClock', 'yes'),
+    ('ProtectProc', 'invisible'),
+    ('ProcSubset', 'pid'),
+    ('RestrictNamespaces', 'yes'),
+    ('RestrictRealtime', 'yes'),
+    ('RestrictSUIDSGID', 'yes'),
+    ('LockPersonality', 'yes'),
+    ('RemoveIPC', 'yes'),
+    ('RestrictAddressFamilies', 'AF_UNIX'),
+    ('IPAddressDeny', 'any'),
+)
+REVIEWED_V2_CHECK_LINES = (
+    ('Description', "DebateAI preview: check the spending gate's DeepInfra allow-list against DNS"),
+    ('OnFailure', 'debateai-preview-notice@gate-addresses-mismatch.service'),
+    ('Type', 'oneshot'),
+    ('DynamicUser', 'yes'),
+    ('StateDirectory', 'debateai-preview-gate-addresses'),
+    ('StateDirectoryMode', '0700'),
+    ('TimeoutStartSec', '60'),
+    ('UMask', '0077'),
+    ('NoNewPrivileges', 'yes'),
+    ('CapabilityBoundingSet', ''),
+    ('AmbientCapabilities', ''),
+    ('PrivateTmp', 'yes'),
+    ('PrivateDevices', 'yes'),
+    ('ProtectSystem', 'strict'),
+    ('ProtectHome', 'yes'),
+    ('ProtectKernelTunables', 'yes'),
+    ('ProtectKernelModules', 'yes'),
+    ('ProtectKernelLogs', 'yes'),
+    ('ProtectControlGroups', 'yes'),
+    ('ProtectClock', 'yes'),
+    ('ProtectProc', 'invisible'),
+    ('ProcSubset', 'pid'),
+    ('RestrictNamespaces', 'yes'),
+    ('RestrictRealtime', 'yes'),
+    ('RestrictSUIDSGID', 'yes'),
+    ('LockPersonality', 'yes'),
+    ('RestrictAddressFamilies', 'AF_UNIX AF_INET AF_INET6'),
+    ('IPAddressDeny', 'any'),
+    ('IPAddressAllow', '127.0.0.53/32'),
+)
 
 
 def load(path, name):
@@ -192,9 +313,8 @@ class UnitFileTests(unittest.TestCase):
 
     def test_everything_else_is_the_reviewed_v2_unit(self):
         changed = {'Description', 'Documentation', 'ExecStartPre', 'ExecStart', 'ReadWritePaths', 'InaccessiblePaths'}
-        self.assertEqual([pair for pair in directives(UNIT) if pair[0] not in changed],
-                         [pair for pair in directives(V2_UNIT) if pair[0] not in changed])
-        hidden, v2_hidden = ' '.join(values(UNIT, 'InaccessiblePaths')).split(), ' '.join(values(V2_UNIT, 'InaccessiblePaths')).split()
+        self.assertEqual([pair for pair in directives(UNIT) if pair[0] not in changed], list(REVIEWED_V2_GATE_LINES))
+        hidden, v2_hidden = ' '.join(values(UNIT, 'InaccessiblePaths')).split(), list(REVIEWED_V2_GATE_HIDDEN)
         # v2's state, and (PR B) the other provider gates' state and GOs, Perplexity's since plan task W1-1 (2026-10-30).
         self.assertEqual(set(hidden) - set(v2_hidden), {'-' + V2_PRIVATE, '-/etc/debateai-v3-preview/provider-team-go-v2.json',
                                                         '-/var/lib/debateai-v3-preview/provider-anthropic-authority-v1',
@@ -236,10 +356,10 @@ class UnitFileTests(unittest.TestCase):
         self.assertIn('-' + PRIVATE + '/api-key.txt', hidden)
         self.assertIn('-' + V2_PRIVATE, hidden)
         self.assertEqual(values(CHECK_UNIT, 'ExecStart')[0].split()[2:4], [OPERATOR + 'deepinfra_addresses.py', 'watch'])
-        for v3, v2 in ((HALT_UNIT, V2_HALT_UNIT), (CHECK_UNIT, V2_CHECK_UNIT)):
+        for v3, v2 in ((HALT_UNIT, REVIEWED_V2_HALT_LINES), (CHECK_UNIT, REVIEWED_V2_CHECK_LINES)):
             with self.subTest(unit=v3.name):
                 same = {'ExecStart', 'InaccessiblePaths'}
-                self.assertEqual([p for p in directives(v3) if p[0] not in same], [p for p in directives(v2) if p[0] not in same])
+                self.assertEqual([p for p in directives(v3) if p[0] not in same], list(v2))
         # The two scripts the watchers run are v2's, unchanged; the operator copies them into the v3 folder.
         self.assertTrue((V2 / 'gate_watch.py').is_file() and (V2 / 'deepinfra_addresses.py').is_file())
         self.assertFalse((V3 / 'gate_watch.py').exists() or (V3 / 'deepinfra_addresses.py').exists())

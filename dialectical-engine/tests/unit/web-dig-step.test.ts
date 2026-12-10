@@ -144,11 +144,11 @@ describe("W4-2 a dig's web step: one search per pick, 5 results, the readers, on
   });
 
   it("a reply that breaks the planner's form is not used: the backup planner of another company is asked", async () => {
-    const ais = team({ haiku: { planner: JSON.stringify({ country: null, needs_search: false, reason: null, pace: null, searches: [] }) }, qwen: { planner: PLAN_TWO } });
+    const ais = team({ haiku: { planner: JSON.stringify({ country: null, needs_search: false, reason: null, pace: null, searches: [] }) }, glm: { planner: PLAN_TWO } });
     const search = digPerplexity();
     const result = await runWebStep(digInput({ members: membersOf(ais.all), search: search.port, prepare: memoryStore().prepare }));
     expect(result.plan).toBe("PLANNED");
-    expect(ais.qwen.bodies.length).toBeGreaterThan(0);
+    expect(ais.glm.bodies.length).toBeGreaterThan(0);
     expect([...search.queries].sort()).toEqual([Q1, against(Q1), Q2, against(Q2)].sort());
   });
 

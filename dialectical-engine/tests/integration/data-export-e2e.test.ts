@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { CONTENT_CIPHERTEXT_SENTINEL, configureContentEncryption, createPool, migrate, PostgresConsumerSecurityRepository, PostgresDataExportRepository, PostgresDataExportSource, PostgresInvestigationRepository, PostgresSessionRepository, PostgresSocialIdentityRepository, PostgresWebEvidenceRepository, PostgresWebResearchedRepository, RunRepository, runInRequestScope, ServeDisclosureRepository, type Pool, type WebSealed } from "@debateai/db";
+import { CONTENT_CIPHERTEXT_SENTINEL, configureContentEncryption, createPool, migrate, PostgresConsumerSecurityRepository, PostgresDataExportRepository, PostgresDataExportSource, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresSessionRepository, PostgresSocialIdentityRepository, PostgresWebEvidenceRepository, PostgresWebResearchedRepository, RunRepository, runInRequestScope, ServeDisclosureRepository, type Pool, type WebSealed } from "@debateai/db";
 import { StoryRepository } from "@debateai/story";
 import { WorkItemRepository } from "@debateai/battery";
 import { Argon2WorkerPool, ContentCipher, decrypt, encrypt, FileRunContentKeyStore, FileUserDekStore,
@@ -16,7 +16,7 @@ import { renderMail } from "@debateai/mail-templates";
 import { DataExportApplication } from "../../apps/api/src/data-export/service.js";
 import { FileDataExportStore } from "../../apps/api/src/data-export/store.js";
 import { collectSnapshot, type ExportDecryptors, type OwnerViewPort } from "../../apps/api/src/data-export/snapshot.js";
-import { runContentOpener } from "../../apps/api/src/data-export/run-content.js";
+import { runContentOpener, runRecordsOpener } from "../../apps/api/src/data-export/run-content.js";
 import { loadArchiveCatalog } from "../../apps/api/src/data-export/archive-catalog.js";
 import { TemplatedDataExportMail } from "../../apps/api/src/data-export/mail.js";
 import type { TemplatedMail } from "../../apps/api/src/mail-channel.js";
@@ -121,7 +121,8 @@ describe("data export over a real database and encrypted file store", () => {
 
   function application(directory: string, email: string, workerId = randomUUID(), recoveryEmail?: string, recordsKey?: Buffer,
     userKey?: Buffer, actualOwnerView?: OwnerViewPort,
-    runContent: ExportDecryptors["openRunContent"] = async () => { throw Error("RUN_CONTENT_NOT_EXPECTED"); }) {
+    runContent: ExportDecryptors["openRunContent"] = async () => { throw Error("RUN_CONTENT_NOT_EXPECTED"); },
+    runRecords?: ExportDecryptors["openRunRecords"]) {
     const repo = new PostgresDataExportRepository(runtime, workerRuntime, {
       hashSourceIp: async () => "a".repeat(64), hashUserAgent: async () => "b".repeat(64)
     } as never);
@@ -141,7 +142,8 @@ describe("data export over a real database and encrypted file store", () => {
           : decrypt(userKey, envelope as Parameters<typeof decrypt>[1],
             ["identity", field, userId, "run:none", userId, `user-dek:${userId}`, "1"]).toString("utf8"),
           openRecord: (aad, ciphertext) => recordsKey === undefined ? "{}" : openRecord(recordsKey, aad, ciphertext).toString("utf8"),
-          openSupport: async () => "fixture-support", openRunContent: runContent }, now: () => new Date() }); }
+          openSupport: async () => "fixture-support", openRunContent: runContent,
+          ...(runRecords === undefined ? {} : { openRunRecords: runRecords }) }, now: () => new Date() }); }
         catch (error) { if (actualOwnerView) { let current: unknown = error; for (let i = 0; i < 5 && current instanceof Error; i++) { lines.push(`E3:${current.stack ?? current}`); current = current.cause; } } throw error; }
       },
       archiveCatalog: loadArchiveCatalog, mail, publicAppUrl: "https://example.test", workerId,
@@ -1168,5 +1170,75 @@ describe("data export over a real database and encrypted file store", () => {
     const all = JSON.stringify(archive);
     for (const absent of [theirs, session, digest, opening, "e18-answer", "e18-other", other.ownerRef]) expect(all, absent).not.toContain(absent);
     for (const absent of ["session_id", "public_copy_digest", "next_try_at", "tries", "ended_seen_at", "ai_work_opening"]) expect(archive["account.json"], absent).not.toContain(absent);
+  });
+  it("E19 lists each dig under its debate (a dig of a dig under its dig) with its picks opened under the dig's key, and the digs on another person's public debate in their own group", async () => {
+    const a = await account("e19-digger@example.test"), other = await account("e19-author@example.test");
+    const secretDir = join(root, randomUUID()), contentPool = poolFacade(pools.runtime), seedPool = createPool(db.connectionString);
+    try {
+      const users = new FileUserDekStore(secretDir, loadKek(generateDek()));
+      await users.store(a.userId, generateDek());
+      await users.store(other.userId, generateDek());
+      const keys = new FileRunContentKeyStore(secretDir, users, async ownerRef => ownerRef === a.ownerRef ? a.userId : other.userId);
+      const cipher = new ContentCipher(keys);
+      configureContentEncryption(contentPool, cipher);
+      configureContentEncryption(seedPool, cipher);
+      const start = (who: typeof a, tag: string) => new RunRepository(seedPool).startRun({
+        questionLine: `e19-${tag}-question`, askContract: { audience: "data-export-test" },
+        principal: { kind: "server", userId: who.userId, ownerRef: who.ownerRef },
+        sessionId: who.sessionId, callerScope: "ASKER", asOf: new Date(),
+        askerRiskTier: "casual", effectiveRiskTier: "casual", tierSource: "ASKER",
+        tierProvenanceRef: "data-export-test", compositionBudgetTier: "low",
+        depthParams: { depth: 1 }, discoveredPanel: fixtureDiscoveredPanel(1),
+        strangerSampleRate: 1, envelopeBasis: { source: "data-export-test" },
+        registerVersion: 1, batteryVersion: "data-export-test", batteryRows: []
+      });
+      const rootRun = await start(a, "root"), dig = await start(a, "dig"), digOfDig = await start(a, "dig-of-dig");
+      const investigations = new PostgresInvestigationRepository(seedPool);
+      expect((await investigations.join({ ownerRef: a.ownerRef, parentRunId: rootRun, childRunId: dig, places: ["pos-1"], mode: "quick" })).outcome).toBe("JOINED");
+      expect((await investigations.join({ ownerRef: a.ownerRef, parentRunId: dig, childRunId: digOfDig, places: ["pos-2"], mode: "thorough" })).outcome).toBe("JOINED");
+      expect(await new PostgresDigPicksRepository(seedPool).record({ ownerRef: a.ownerRef, runId: dig, parentRunId: rootRun, positionRef: "pos-1",
+        picks: [{ kind: "OWN_VIEW", suggestionId: null, place: "pos-1", author: "PERSON_OWN_VIEW", text: "e19-pick-text" }] })).toBe("RECORDED");
+      // Another person's public debate, with an allowed and a refused contribution of the digger's (as E17 makes them).
+      const theirRun = await start(other, "their"), publicRef = randomUUID();
+      await db.pool.query(`INSERT INTO serve.publication_snapshot(publication_ref,run_id,format_version,content_ciphertext,created_at)
+        VALUES($1,$2,1,$3::jsonb,clock_timestamp())`, [publicRef, theirRun, JSON.stringify({ v: 1, keyId: `publication-snapshot:${publicRef}:v1`, nonce: "AA", ct: "AA", tag: "AA" })]);
+      const allowed = await start(a, "public-allowed"), refused = await start(a, "public-refused");
+      await db.pool.query(`INSERT INTO identity.public_contribution(dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,checked_at)
+        VALUES($1,$3,$4,$5,$5,'b1','ALLOWED',clock_timestamp()),($2,$3,$4,$5,$5,'b2','REFUSED',clock_timestamp())`, [allowed, refused, a.ownerRef, publicRef, theirRun]);
+      const ownerView: OwnerViewPort = {
+        runKeyPresent: runId => keys.exists(runId), runRemovedByCheck: async () => false, resolveRunRef: async runId => runId,
+        readRun: async () => ({ state: "SETTLED", question_line: "e19 question" }), readRunAnswer: async () => null,
+        readAnswer: async () => null, readInspection: async () => null, readLedgerDigest: async () => null, readStory: async () => null,
+        readDisclosure: async () => null, readNode: async () => null, readSynthesisChecks: async () => [], readPublicationReviews: async () => []
+      };
+      const fixture = application(join(root, randomUUID()), a.email, randomUUID(), undefined, undefined, undefined, ownerView, runContentOpener(contentPool),
+        runRecordsOpener(contentPool));
+      await accepted(a, fixture.app);
+      await fixture.app.runOnce();
+      const row = (await db.pool.query("SELECT * FROM identity.data_export WHERE user_id=$1 ORDER BY requested_at DESC LIMIT 1", [a.userId])).rows[0];
+      expect(row.status, lines.join("\n")).toBe("SENT");
+      const archive = entries(await fixture.store.read(row.export_id, a.userId));
+      const debates = JSON.parse(archive["debates.json"]!);
+      expect(debates.debates.map((entry: { reference: string }) => entry.reference)).toEqual([rootRun]);
+      const [digEntry] = debates.debates[0].digs;
+      expect(digEntry).toMatchObject({ reference: dig, content_status: "READABLE", question: "e19 question", records_content_status: "READABLE",
+        dig: { dug_from_reference: rootRun, public_debate_reference: null, level: 1, places: ["pos-1"], mode: "quick", picked_on_path: "pos-1",
+          picks: [{ pick_no: 1, kind: "OWN_VIEW", place: "pos-1", author: "PERSON_OWN_VIEW", content: { text: "e19-pick-text" } }] } });
+      expect(digEntry.digs).toMatchObject([{ reference: digOfDig, dig: { dug_from_reference: dig, level: 2, places: ["pos-2"], mode: "thorough" } }]);
+      expect(debates.digs_on_public_debates).toMatchObject([{ public_debate_reference: publicRef, digs: [
+        { reference: allowed, dig: { dug_from_reference: null, public_contribution: { public_debate_reference: publicRef, position_ref: "b1", outcome: "ALLOWED" } } },
+        { reference: refused, dig: { dug_from_reference: null, public_contribution: { public_debate_reference: publicRef, position_ref: "b2", outcome: "REFUSED" } } }] }]);
+      expect(debates.digs_whose_debate_is_gone).toEqual([]);
+      const all = JSON.stringify(archive);
+      for (const absent of [theirRun, other.ownerRef, "e19-their-question"]) expect(all, absent).not.toContain(absent);
+      expect(archive["your-data.html"]).toContain(`Made on the public debate at https://example.test/public/debate/${publicRef}`);
+      expect(archive["your-data.html"]).toContain("Passed the check for the public debate");
+      expect(archive["your-data.html"]).toContain("Not on the public debate");
+      // The records opener, under the real key: a record bound to the wrong key does not open, the run's other record still does.
+      const envelope = (await db.pool.query<{ content_ciphertext: unknown }>("SELECT content_ciphertext FROM identity.dig_pick WHERE run_id=$1 AND pick_no=1", [dig])).rows[0]!.content_ciphertext;
+      expect(await runRecordsOpener(contentPool)(dig, [
+        { carrier: "identity.dig_pick", primaryKey: "1", envelope },
+        { carrier: "identity.dig_pick", primaryKey: "2", envelope }])).toEqual([{ opened: true, value: { text: "e19-pick-text" } }, { opened: false }]);
+    } finally { await seedPool.end(); }
   });
 });

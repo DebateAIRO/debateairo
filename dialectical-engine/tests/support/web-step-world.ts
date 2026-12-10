@@ -49,7 +49,9 @@ export type Vendor = Readonly<{
   name: string; gateway: ProviderGateway; bodies: string[]; prompts: CallPromptRecordInput[]; ledger: ProviderLedgerInput[];
   artifacts: RawArtifactInput[]; requests: ProviderCallRequest[]; record: () => string;
 }>;
-export type Behaviour = Readonly<{ planner?: string | ((packet: PromptPacket) => string); garbled?: boolean; delayMs?: number; inFlight?: { now: number; most: number };
+export type Behaviour = Readonly<{ planner?: string | ((packet: PromptPacket) => string); garbled?: boolean;
+  /** Answers the planner as usual and garbles every other reply (a reader that fails while the plan stands). */
+  readsGarbled?: boolean; delayMs?: number; inFlight?: { now: number; most: number };
   /** Readers 2 and 3: the grade a page gets, by its text (default 3). */
   topGrade?: (pageText: string) => number;
   /** Reader 1's choice of pages to read whole: its reply, from the pages it was shown (default: the first top_count). */
@@ -71,6 +73,7 @@ export function vendor(name: string, model: string, maker: string, behaviour: Be
     if (behaviour.garbled === true) return "{{ not a reply at all";
     const contractId = readPromptFrame(packet).contractId;
     if (contractId.startsWith("web.plan")) return typeof behaviour.planner === "function" ? behaviour.planner(packet) : behaviour.planner ?? PLAN_BOTH;
+    if (behaviour.readsGarbled === true) return "{{ not a reply at all";
     const pages = JSON.parse(fieldOf(packet, "pages")) as Array<{ page_id: string; text?: string }>;
     if (contractId.startsWith("web.read-all")) {
       return JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: 2, adds: "It counts ferry riders.",

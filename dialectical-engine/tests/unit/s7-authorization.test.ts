@@ -113,7 +113,6 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "GET /v1/account/legal-status", auth: "user", resource: "identity", action: "read-legal-status" },
   { route: "GET /v1/account/moderation-statements", auth: "user", resource: "identity", action: "read-moderation-statements" },
   { route: "POST /v1/account/legal-accept", auth: "user", resource: "identity", action: "accept-legal" },
-  { route: "POST /v1/account/legacy-runs/claim", auth: "user", resource: "identity", action: "claim-legacy-runs" },
   { route: "GET /v1/account/profile", auth: "user", resource: "identity", action: "profile-self" },
   { route: "POST /v1/account/profile/reveal", auth: "user", resource: "identity", action: "profile-self" },
   { route: "POST /v1/account/profile", auth: "user", resource: "identity", action: "profile-self" },
@@ -485,7 +484,8 @@ describe("S7 deny-by-default authorization", () => {
     // Late, not lost (0242): the team's list (GET /v1/admin/late-work) and the Owner's "Try again" (POST …/{kind}/{item}/retry): 256.
     // The key touch unlocks the team tools (0245): the lock (GET /v1/admin/tools-unlock) and the hour asked for (POST): 258.
     // What the debates were expected to take beside what they took (0243, the Owner's GET /v1/admin/ai-cost/expected): 259.
-    expect(contractInventory.routes).toHaveLength(259);
+    // The unused legacy claim (POST /v1/account/legacy-runs/claim) removed; its database claim stays: 258.
+    expect(contractInventory.routes).toHaveLength(258);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

@@ -169,10 +169,11 @@ sums for this GO:
 
 ## Decisions you should know about
 
-- **A new folder, v2 kept.** `deploy/preview-gate/v3` holds the v3 unit files, the model check and
-  this README. `deploy/preview-gate/v2` stays as it is: it is what the server runs until the
-  switch-over, and v3 reuses two of its scripts unchanged (`deepinfra_addresses.py` and
-  `gate_watch.py`; step 1 copies them into the v3 folder on the server).
+- **A new folder, part of v2 kept.** `deploy/preview-gate/v3` holds the v3 unit files, the model check
+  and this README. `deploy/preview-gate/v2` keeps what is still in use: its two timers, the address
+  list drop-in, and two scripts v3 reuses unchanged (`deepinfra_addresses.py` and `gate_watch.py`;
+  step 1 copies them into the v3 folder on the server). Its three service files are gone: the v3
+  files of the same names replaced them.
 - **Same service name.** The v3 unit replaces the v2 file of the same name
   (`debateai-preview-provider-budget.service`), exactly as v2 replaced v1. The lifecycle target and
   the API drop-in only name the unit, so they need no change. The address list drop-in keeps its

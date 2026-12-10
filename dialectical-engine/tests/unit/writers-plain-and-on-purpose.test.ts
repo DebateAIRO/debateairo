@@ -20,7 +20,7 @@ import {
   contentFollowUpSentence, readPromptFrame, schemaFailureLocator, type ProviderCallRequest, type ProviderGateway
 } from "@debateai/providers";
 import {
-  ASK_CLARIFY_SEALED_CONTRACTS, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_ADDRESS_SENTENCE, ASK_CLARIFY_V4_PROMPT_CONTRACT, JUDGE_PATH_ROOT_DIRECTIVE,
+  ASK_CLARIFY_SEALED_CONTRACTS, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_ADDRESS_SENTENCE, ASK_CLARIFY_V4_PROMPT_CONTRACT,
   JUDGE_PATH_ROOT_V2_DIRECTIVE, Judge, framedAskClarify, PATH_ROOT_V2_SEALED_CONTRACTS, judgeLegFrameSpec
 } from "@debateai/judgement";
 import {
@@ -135,7 +135,6 @@ describe("A and B: the writers' new words", () => {
       expect(words).not.toContain("say plainly that it is an assumption");
     }
     expect(PATH_REWRITE_WRITER_V2_INSTRUCTION).toContain("weigh it");
-    expect(JUDGE_PATH_ROOT_DIRECTIVE).toContain("When the claim needs a fact the question does not give, say plainly that it is an assumption.");
     expect(JUDGE_PATH_ROOT_V2_DIRECTIVE).toContain("state it as an assumption about the world");
     expect(JUDGE_PATH_ROOT_V2_DIRECTIVE).toContain("never call them by a role such as voter or reader");
   });

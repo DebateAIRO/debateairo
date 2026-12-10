@@ -23,7 +23,8 @@ const sections: Record<string, string[]> = {
     "help_us_improve", "publish_waits"],
   "security.json": ["mfa_factors", "passkeys", "recovery_codes", "sessions", "social_identities", "email_changes", "recovery_email_changes", "recovery_requests", "email_codes", "sign_in_steps", "new_passkeys", "remembered_devices"],
   "consents.json": ["legal_acceptances", "sensitive_data_consents"],
-  "debates.json": ["debates", "web_sources"],
+  // Each dig under its debate; the digs with no debate of the person's to sit under in two named groups; and the public reports.
+  "debates.json": ["debates", "digs_on_public_debates", "digs_whose_debate_is_gone", "digs_on_debates_not_yours", "records_of_debates_not_listed", "public_report_requests", "public_reports_written", "web_sources"],
   "billing.json": ["customers", "customer_xmoney", "customer_profile_events", "quotes", "subscription_events", "entitlement_events", "run_charge_scopes", "charges", "internal_grants", "withdrawal_owner_settlements", "charge_events", "quote_uses", "invoice_intents", "invoices", "location_evidence"],
   "support.json": ["sessions", "cases"],
   "activity.json": ["events"]

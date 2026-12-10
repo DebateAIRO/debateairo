@@ -115,8 +115,6 @@ import {
   ExecutionLedgerDigestSchema,
   InspectionSchema,
   InvestigationAcceptedSchema,
-  LegacyRunClaimRequestSchema,
-  LegacyRunClaimResultSchema,
   NodeSchema,
   PrivateDebateErasureStatusSchema,
   PublicationTransitionSchema,
@@ -553,9 +551,6 @@ export interface ContractClient {
   cancelAccountErasure(cancellationRef:string):Promise<{ status:"CANCELLED" }>;
   deletePrivateDebate(runId:string,stepUpGrant:string):Promise<{
     status:"CLEANED"|"PENDING";
-  }>;
-  claimLegacyRuns(legacyToken:string):Promise<{
-    status:"CLAIMED"|"NO_MATCH";claimed_count:number;
   }>;
   /** Paid plans L4: the documents this person must accept again before the page shows. */
   getLegalStatus(locale: string): Promise<LegalStatusResponse>;
@@ -1078,12 +1073,6 @@ export function createContractClient(
     deletePrivateDebate:(runId:string,stepUpGrant:string)=>request(
       `/v1/debates/${encodeURIComponent(runId)}`,PrivateDebateErasureStatusSchema,
       { method:"DELETE",body:JSON.stringify({ step_up_grant:stepUpGrant }) }
-    ),
-    claimLegacyRuns:(legacyToken:string)=>request(
-      "/v1/account/legacy-runs/claim",LegacyRunClaimResultSchema,
-      { method:"POST",body:JSON.stringify(LegacyRunClaimRequestSchema.parse({
-          legacy_token:legacyToken
-        })) }
     ),
     getLegalStatus: (locale: string) => request(
       `/v1/account/legal-status?locale=${encodeURIComponent(locale)}`,

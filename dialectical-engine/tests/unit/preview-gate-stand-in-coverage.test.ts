@@ -239,10 +239,10 @@ const ROWS: readonly Row[] = [
   { kind: "PATH_OUTCOME_CHECKER", id: "path.outcome-check.v1", material: [],
     accept: (content, language) => issuesOf(classifyPathOutcomeCheckerContent(content, undefined,
       replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), PATH_OUTCOME_CHECKER_PROSE))) },
-  { kind: "STORY_PATHS", id: "story.paths.v5", material: builtFields(STORY_PATHS_BUILT.fields),
+  { kind: "STORY_PATHS", id: "story.paths.v6", material: builtFields(STORY_PATHS_BUILT.fields),
     accept: (content, language) => issuesOf(classifyStoryContent(content, STORY_PATHS_INDEX, undefined,
       replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), STORY_BODY_PROSE))) },
-  { kind: "STORY_PATHS_CHECK", id: "story.paths-check.v5", material: [],
+  { kind: "STORY_PATHS_CHECK", id: "story.paths-check.v6", material: [],
     accept: (content, language) => issuesOf(classifyStoryPathsCheckContent(content, undefined,
       replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), STORY_CHECKER_PROSE))) }
 ];

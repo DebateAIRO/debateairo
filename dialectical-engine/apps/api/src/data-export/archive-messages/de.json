@@ -30,5 +30,14 @@
   "archive.publicationReview": "Überprüfung der Veröffentlichung",
   "archive.reviewAsked": "Angefragt",
   "archive.reviewApproved": "Genehmigt",
-  "archive.reviewRefused": "Abgelehnt"
+  "archive.reviewRefused": "Abgelehnt",
+  "archive.digsUnder": "Vertiefungen dieser Debatte",
+  "archive.digsOnPublicHeading": "Ihre Vertiefungen in öffentlichen Debatten anderer",
+  "archive.digsOnPublicDebate": "Erstellt in der öffentlichen Debatte unter {address}",
+  "archive.digsGoneHeading": "Vertiefungen, deren Debatte nicht mehr existiert",
+  "archive.contributionAllowed": "Hat die Prüfung für die öffentliche Debatte bestanden",
+  "archive.contributionKeptPrivate": "Nicht in der öffentlichen Debatte",
+  "archive.contributionWaiting": "Kein Prüfergebnis, daher nicht in der öffentlichen Debatte",
+  "archive.digRecordsUnreadable": "Einige gespeicherte Angaben ließen sich nicht öffnen; sie sind ohne ihren Text aufgeführt.",
+  "archive.digsNotYoursHeading": "Ihre Vertiefungen in Debatten, die nicht Ihre sind"
 }
