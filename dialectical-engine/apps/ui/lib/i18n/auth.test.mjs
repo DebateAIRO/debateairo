@@ -143,7 +143,7 @@ test("auth server routes load the auth namespace and pass it to client flows", (
   // "Didn't get the verification email?" entry.
   assert.match(source("app/login/page.tsx"), /<LoginFlow catalog=\{catalog\} turnstile=\{turnstile\} \/>/);
   assert.match(source("app/sign-up/page.tsx"), /loadNamespace\(locale, "auth"\)/);
-  assert.match(source("app/sign-up/page.tsx"), /<SignUpFlow catalog=\{catalog\} turnstile=\{turnstile\} \/>/);
+  assert.match(source("app/sign-up/page.tsx"), /<SignUpFlow catalog=\{catalog\} turnstile=\{turnstile\} suggestedCountry=\{signup\.country\} \/>/);
   // Age gate: the home page stands in for itself with the one-time check while it is owed.
   assert.match(source("app/page.tsx"), /const authCatalog = await loadNamespace\(locale, "auth"\)/);
   assert.match(source("app/page.tsx"), /<AgeConfirmationFlow catalog=\{authCatalog\} \/>/);

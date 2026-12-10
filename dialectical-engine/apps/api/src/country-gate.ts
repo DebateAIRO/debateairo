@@ -102,8 +102,13 @@ export class CountryGate {
     return decision.code;
   }
 
-  /** Booleans only: the page never learns the country the server saw. */
-  availability(ip: string): Readonly<{ signup: boolean; pay: boolean; service: boolean }> {
+  /**
+   * The three switches, and (owner's goal of 10 December 2026) `country`: the address's own country,
+   * so the sign-up form starts with it picked and the person changes it when they live elsewhere.
+   * It is named only where sign-up is open; a closed country, a Tor exit and an unknown address
+   * answer the booleans alone, as before.
+   */
+  availability(ip: string): Readonly<{ signup: boolean; pay: boolean; service: boolean; country?: string }> {
     const evidence = this.options.lookup.lookup(ip);
     const facts = { ipCountry: evidence.country, tor: evidence.tor };
     const signup = decideSignup(this.options.policy, facts).kind === "ALLOW";
@@ -111,7 +116,8 @@ export class CountryGate {
       signup,
       // Sign-in and the support assistant follow sign-up's rule (`service` above).
       service: signup,
-      pay: decidePayment(this.options.policy, { ...facts, declaredCountry: evidence.country }).kind === "ALLOW"
+      pay: decidePayment(this.options.policy, { ...facts, declaredCountry: evidence.country }).kind === "ALLOW",
+      ...(signup && !evidence.tor && evidence.country !== UNKNOWN_COUNTRY ? { country: evidence.country } : {})
     });
   }
 

@@ -100,8 +100,8 @@ describe("the country gate in front of the support assistant", () => {
   it("answers `service` in availability with sign-up's value, and true with no gate composed", async () => {
     const gated = harness(countryGate().gate);
     for (const [remoteAddress, expected] of [
-      [OPEN_HERE, { signup: true, pay: true, service: true }],
-      ["89.28.1.1", { signup: true, pay: false, service: true }],
+      [OPEN_HERE, { signup: true, pay: true, service: true, country: "RO" }],
+      ["89.28.1.1", { signup: true, pay: false, service: true, country: "MD" }],
       ["51.140.1.1", { signup: false, pay: false, service: false }],
       ["185.220.101.7", { signup: false, pay: false, service: false }]
     ] as const) {
