@@ -3814,44 +3814,55 @@ another branch takes 0247 first, renumber this step as 0193's section says and s
 
 The one hundred and thirty-sixth chain step, after deleting a debate takes its digs (0247). A dig on a public debate was judged twice
 before it could change the page: the runner's contribution check, then the general publication check on the same texts. From this
-step one AI check (`public.dig-check.v1`) judges every text of the dig that would go public. When it does not allow them it names
-which texts are the problem and, unless the dig is off topic, proposes one version of exactly those texts. The refusal is recorded as
-it always was: the dig is private and the path is free at once. The person may send that version, as proposed or with their own
-words in the texts it rewrote; only that re-opens the refused dig. The re-opened dig takes a new turn at the end of its path's line,
-is written again onto the newest text if the path moved, and is judged again, fresh. A dig for which the person typed nothing and
-that read no web page goes public with no check, and so do the rewrites above it and the main answer it changes; each is recorded so.
+step one AI check (`public.dig-check.v1`) judges every text of the dig that would go public, one kind of text a call (the rewritten
+path, the dig's own paths and points, the web sources), each answer bound to its call's one-time value. When it does not allow them it
+names which texts are the problem and, unless the dig is off topic, offers one version of exactly those texts. The refusal is recorded
+as it always was: the dig is private and the path is free at once. The person may send a version: each named text as offered, in their
+own words, or taken out where the page can do without it; only that re-opens the refused dig. The re-opened dig takes a new turn at the
+end of its path's line, is written again onto the newest text if the path moved, and is judged again, fresh; the offer as it was, on a
+path that did not move, goes public with no check (PROPOSAL_AS_IS). Three versions in the person's own words may be refused; then only
+the offer as it was may be sent. A round whose check could not run is tried again as a first check is (0196's attempts). A dig for
+which the person typed nothing and that read no web page goes public with no check, and so do the rewrites above it and the main
+answer it changes; each is recorded so.
 
 - `0249_one_check_with_a_proposed_version.sql`, `one-check-with-a-proposed-version-forward0249.json`,
   `packages/db/src/migration-forward0249.ts` (`loadForward0249`, appended last to `STEPS`, `MIGRATION_FORWARD0249_` refusals):
-  - One schema, `dig_check`, the migration executor's, as 0247's `erasure_digs` is, and in it three append-only tables and fifteen
+  - One schema, `dig_check`, the migration executor's, as 0247's `erasure_digs` is, and in it three append-only tables and eighteen
     functions, owned by the owner of 0137's contributions, as 0206's refusal table and settle are (that owner may use the schema). The
     release before counts the functions some logins may run in `identity`, `core`, `serve`, `erasure_reconcile` and `erasure_digs`,
-    and never looks in `dig_check`; no request role, the erasure login, the replay login or the export worker may run any of these.
-    - `dig_check.verdict`: one row per round (ALLOWED, REFUSED or NOTHING_NEW), its reason, the row it judged, the path's text that
-      row was written on, the pointers of the texts it named, its proposal sealed under the dig's key (carrier `dig_check.verdict`) and
-      the settings version its call was charged under. `dig_check.submission`: each version the owner sent (carrier
-      `dig_check.submission`), the pointers they changed, and when it was opened. `dig_check.page_unchecked`: each text above a
-      NOTHING_NEW dig copied with no check. Each goes with its contribution (and a submission with its account).
+    and never looks in `dig_check`. Of these functions, the cross-account marker may run five and the API's billing role three; no
+    other login (the request roles, the erasure login, the replay login and the export worker included) may run any.
+    - `dig_check.verdict`: one row per round (ALLOWED, REFUSED, NOTHING_NEW, or PROPOSAL_AS_IS with the round whose offer it was), its
+      reason, whether the check found a refused text possibly illegal, the row it judged, the path's text that row was written on, the
+      pointers of the texts it named, its offer sealed under the dig's key (carrier `dig_check.verdict`) and the settings version its
+      calls were charged under. `dig_check.submission`: each version the owner sent (carrier `dig_check.submission`), the pointers in
+      their own words, and when it was opened (only by the transaction that opens it). `dig_check.page_unchecked`: each text above a
+      NOTHING_NEW dig copied with no check. Each goes with its contribution (and a submission with its account); when a contribution's
+      name goes (0137's forget), a trigger on 0137's contributions clears the owner's reference from its versions.
     - The runner's, on the cross-account marker: `record_verdict` (the verdict and the contribution's settle in one transaction; a
-      first refusal keeps 0206's reason row), `read_rounds`, `take_round_turn`. The API sweep's: `read_waiting`, `open_waiting`,
-      `read_nothing_new`, `record_page_unchecked`. The owner's, on the request login inside their own request: `read_own_rounds`,
-      `submit` and `open_own_waiting`. No login's: `current_round`, `may_take_version`, `round_turn_id` (the runner's own id of a
-      round's turn) and `open_round` (the contribution back to unsettled and the round's turn taken, together).
-  - The turn table's attempt CHECK also takes 102 and on (round n's turn is attempt 100 + n; 1 to 3 stay 0196's).
+      first refusal keeps 0206's reason row; NOTHING_NEW and PROPOSAL_AS_IS only when what the database stored agrees), `read_rounds`,
+      `take_round_turn`. The API sweep's: `read_nothing_new`, `record_page_unchecked` (only a text of the dig's own). The owner's, on
+      the request login, answering only inside the owner's own signed-in request: `read_own_rounds`, `submit` and `open_own_waiting`.
+      No login's: `current_round`, `may_take_version`, `round_turn_id`, `open_round`, `open_waiting`, `in_own_request`,
+      `own_edits_left`, `other_round_open` (one re-check of a person's open at a time) and the trigger's `forget_owner`.
+  - The turn table's attempt CHECK also takes 102 and on (round r's try t is attempt 102 + 3 x (r - 2) + t; 1 to 3 stay 0196's).
   - Restated in place: 0137's contribution guard as 0196 left it (REFUSED may go back to unsettled only in the transaction that
     opened its owner's submission), 0138's line rule as 0197 left it (a turn a later round of the same dig superseded is hidden), 0147's
-    page list as 0150 left it (a dig's own row goes on the page only from its newest round) and 0196's attempt opener (a dig with a
-    submission opens no attempt). Each keeps its signature, and its results for every dig with no submission.
+    page list as 0150 left it (a dig's own row goes on the page only from its newest round) and 0206's reader of a person's dig
+    refusals (the newest round's reason). Each keeps its signature, and its results for every dig with no submission.
 
-Its header declares `-- n1: drained` and `-- n1: keeps-verifier`: it swaps 0196's CHECK and restates four earlier functions, so it is
-uploaded the old way, with no debate waiting or running. The release before reads and writes the same through every restated function
-(it makes no submission), and the wider CHECK takes all it writes, so the site may go back to it with the step applied. A version and
-the dig's deletion never cross: `submit` and `open_waiting` take the dig's private-content lease in shared mode, which the deletion
-takes alone and without waiting (0123's prepare, 0247's for a dig), and a dig whose deletion has started (its key's cleanup intent)
-takes no version. No billing
-relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It amends 0137's, 0138's,
-0147's, 0196's and 0197's postconditions (`amendsPostconditionsOf`) and has no `replayVerifierSql`: its check is its postcondition
-digest, which every later `migrate()` compares. Its behaviour on real rows: `tests/integration/one-check-0249.test.ts`.
+Its header declares `-- n1: drained` and `-- n1: keeps-verifier`: it swaps 0196's CHECK, adds a trigger to 0137's contributions and
+restates four earlier functions, so it is uploaded the old way, with no debate waiting or running. The release before reads and writes
+the same through every restated function for a dig with no version sent. Going back to the release before with the step applied is
+safe only while no round is open: the old runner would judge an open round's dig by its first texts, not the version its owner sent.
+To tell, before going back: `SELECT count(*) FROM dig_check.submission AS sent JOIN identity.public_contribution AS contribution USING
+(dig_run_id) WHERE sent.opened_at IS NOT NULL AND contribution.outcome IS NULL` must be 0 (a waiting version, not opened, is safe: the
+old release never opens it). A version and the dig's deletion never cross: `submit` and `open_waiting` take the public page's lock first
+(0150's order), then the dig's private-content lease in shared mode, which the deletion takes alone and without waiting (0123's prepare,
+0247's for a dig), and a dig whose deletion has started (its key's cleanup intent) takes no version. No billing relation or function, so
+its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It amends
+0137's, 0138's, 0147's, 0196's, 0197's and 0206's postconditions (`amendsPostconditionsOf`) and has no `replayVerifierSql`: its check is
+its postcondition digest, which every later `migrate()` compares. Its behaviour on real rows: `tests/integration/one-check-0249.test.ts`.
 
 Its number is 0249 because 0248 is taken by another change (a checked deletion of a single dig) that reaches `origin/dev` first. Until
 that step is merged in, this branch's chain has no 0248, and this step's `previous` is 0247, so its `previous.manifestSha256` is the

@@ -554,7 +554,7 @@ describe("a stranger's dig on a public debate", () => {
     expect(own).toEqual([expect.objectContaining({ outcome: "ALLOWED" })]);
     expect(JSON.stringify(shown)).not.toContain(debate.root);
     expect(JSON.stringify(shown)).not.toContain(run);
-    // Task 57p (0169): the one check's verdict (0249), the dig's levels and the main-answer version each note the dig's settings version; the
+    // The one check's verdict (0249), the dig's levels and the main-answer version each note the dig's settings version (0169); the
     // page shows none. The one check passed it: no mark for the publication check after it is written any more.
     expect(await versionsOf("SELECT settings_version FROM dig_check.verdict WHERE dig_run_id=$1", [run])).toEqual([PIECE_VERSION]);
     expect(await versionsOf("SELECT settings_version FROM identity.public_contribution_check WHERE dig_run_id=$1", [run])).toEqual([]);
@@ -4931,6 +4931,38 @@ describe("the one check proposes a version, and its owner's version is checked a
     expect(await contributionOf(run)).toMatchObject({ outcome: "ALLOWED" });
   });
 
+  it("the offer with one character changed is the person's own: checked again; an offer code threw away cannot be taken as it was, only written", async () => {
+    const [author, ana, bo] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(author);
+    let refusing = true;
+    const world = vendors({ refuseWhen: () => refusing });
+    const run = await dig(ana, debate, world);
+    const perRound = checksOf(world.sent).length;
+    const mine = await digCheckOf(ana, run);
+    // The page claims the offer as it was, but one character differs: an edit, so a check runs.
+    expect(await mine.send({ round: 2, texts: [{ pointer: "line", text: `${PROPOSED_LINE.slice(0, -1)}!` }] })).toMatchObject({ kind: "ACCEPTED" });
+    refusing = false;
+    await sweep(world);
+    expect(checksOf(world.sent)).toHaveLength(2 * perRound);
+    expect((await mine.read())!.rounds.map((one) => one.verdict)).toEqual(["REFUSED", "ALLOWED"]);
+    // An offer that adds a link is thrown away by code: the person sees the named text with no offer, may not send nothing, and may write it.
+    refusing = true;
+    const bad = vendors({ refuseWhen: () => refusing, propose: () => ({ problem: ["line"], texts: [{ pointer: "line", text: "Partly: see www.piers.example." }] }) });
+    const other = await dig(bo, debate, bad);
+    const theirs = await digCheckOf(bo, other);
+    const read = (await theirs.read())!;
+    expect(read.proposal!.texts).toEqual([expect.objectContaining({ pointer: "line", after: null })]);
+    expect(await theirs.send({ round: 2, texts: [] })).toEqual({ kind: "REFUSED", status: 400, error: "DIG_CHECK_VERSION_INVALID" });
+    // Longer than the page takes for that text: refused by code before anything is sealed.
+    expect(await theirs.send({ round: 2, texts: [{ pointer: "line", text: "x".repeat(2001) }] })).toEqual({ kind: "REFUSED", status: 400, error: "DIG_CHECK_VERSION_INVALID" });
+    expect(await theirs.send({ round: 2, texts: [{ pointer: "line", text: "Partly: what the pier does in summer." }] })).toMatchObject({ kind: "ACCEPTED" });
+    const before = checksOf(bad.sent).length;
+    refusing = false;
+    await sweep(bad);
+    expect(checksOf(bad.sent).length).toBeGreaterThan(before);
+    expect(await contributionOf(other)).toMatchObject({ outcome: "ALLOWED" });
+  });
+
   it("an off-topic refusal offers no proposal and takes no version", async () => {
     const [author, ana] = [await account(), await account()];
     const debate = await publishedDebate(author);
@@ -4946,7 +4978,8 @@ describe("the one check proposes a version, and its owner's version is checked a
     const debate = await publishedDebate(author);
     // Its check never answers here; the runner's verdict that nothing new came in is recorded in its place, as the runner records it.
     const world = vendors({ failCheck: true });
-    const run = await dig(dan, debate, world);
+    // No pick of the person's, and no page read: the database takes "nothing new" only then.
+    const run = await dig(dan, debate, world, []);
     expect(await new PostgresDigCheckRunnerRepository(runner).recordVerdict({ runId: run, round: 1, verdict: "NOTHING_NEW", reason: null, checkRef: randomUUID(),
       judgedUpdateId: pathUpdateIdOf(run, 0), base: null, problem: [], proposal: null, possiblyIllegal: false, settingsVersion: PIECE_VERSION })).toBe("RECORDED");
     const asked: string[] = [];
