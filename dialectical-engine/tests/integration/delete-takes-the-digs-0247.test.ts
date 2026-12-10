@@ -368,6 +368,59 @@ describe("0247: deleting a private debate also deletes every dig made from it", 
     ]);
   });
 
+  it("a hand grant of one of the digs' helpers to the runtime login stops the API's erasure check, as for the other helpers", async () => {
+    const suffix = randomBytes(5).toString("hex");
+    const runtime = `delete_digs_rt_${suffix}`, erasure = `delete_digs_er_${suffix}`;
+    const password = "delete-digs-test-only";
+    await database.pool.query(`CREATE ROLE ${runtime} LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${password}';
+      CREATE ROLE ${erasure} LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${password}';
+      GRANT debateai_runtime TO ${runtime}; GRANT debateai_erasure_runtime TO ${erasure}`);
+    const urlFor = (user: string) => { const url = new URL(database.connectionString); url.username = user; url.password = password; return url.toString(); };
+    const runtimePool = new PgPool({ connectionString: urlFor(runtime), max: 1 });
+    const loginPool = new PgPool({ connectionString: urlFor(erasure), max: 1 });
+    try {
+      for (const helper of ["erasure_digs.private_erasure_dig_runs(uuid[],uuid)", "erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)"]) {
+        for (const grantee of ["debateai_runtime", "debateai_erasure_runtime"]) {
+          await database.pool.query(`GRANT USAGE ON SCHEMA erasure_digs TO ${grantee}; GRANT EXECUTE ON FUNCTION ${helper} TO ${grantee}`);
+          try {
+            await expect(assertAccountErasureDatabaseRole(runtimePool, loginPool), `${grantee}:${helper}`)
+              .rejects.toThrow("ERASURE_DATABASE_ROLE_MUST_BE_ISOLATED");
+          } finally {
+            await database.pool.query(`REVOKE EXECUTE ON FUNCTION ${helper} FROM ${grantee}`);
+            if (grantee === "debateai_runtime") await database.pool.query("REVOKE USAGE ON SCHEMA erasure_digs FROM debateai_runtime");
+          }
+        }
+      }
+      await expect(assertAccountErasureDatabaseRole(runtimePool, loginPool)).resolves.toBeUndefined();
+    } finally {
+      await runtimePool.end();
+      await loginPool.end();
+      await database.pool.query(`DROP ROLE ${runtime}; DROP ROLE ${erasure}`);
+    }
+  });
+
+  it("a deadlock or a serialization failure while the digs are marked ends as PENDING, with nothing spent, like a lock clash", async () => {
+    for (const condition of ["deadlock_detected", "serialization_failure"]) {
+      const f = await family(`clash-${condition}`);
+      // A stand-in for the clash: a trigger of the test database raises it when the dig's binding is written.
+      await database.pool.query(`CREATE OR REPLACE FUNCTION public.delete_digs_clash() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN IF NEW.run_id = '${f.digOfDig}'::uuid THEN RAISE EXCEPTION USING ERRCODE = '${condition}'; END IF; RETURN NEW; END $$`);
+      await database.pool.query(`CREATE TRIGGER delete_digs_clash BEFORE INSERT ON identity.private_erasure_audit_binding
+        FOR EACH ROW EXECUTE FUNCTION public.delete_digs_clash()`);
+      const grant = await deletionGrant(owner, f.newest);
+      try {
+        expect(await deleteDebate(owner, f.newest, grant), condition).toEqual({ status: 202, body: JSON.stringify({ status: "PENDING" }) });
+        expect(await grantConsumed(grant)).toBe(false);
+        for (const run of f.all) expect((await remains(run)).intent, `${condition}:${run}`).toBe(false);
+      } finally {
+        await database.pool.query("DROP TRIGGER delete_digs_clash ON identity.private_erasure_audit_binding");
+        await database.pool.query("DROP FUNCTION public.delete_digs_clash()");
+      }
+      expect(await deleteDebate(owner, f.newest, grant)).toEqual({ status: 200, body: JSON.stringify({ status: "CLEANED" }) });
+      for (const run of f.all) expect(await remains(run), run).toEqual(ERASED);
+    }
+  });
+
   it("the step applies a second time and changes nothing", async () => {
     const digestOf = async () => (await database.pool.query<{ digest: string }>(
       `SELECT string_agg(p.oid::regprocedure::text || ':' || pg_get_userbyid(p.proowner) || ':' || coalesce(p.proacl::text, '')
@@ -638,7 +691,7 @@ describe("0247: deleting a private debate also deletes every dig made from it", 
     for (const run of [f.oldest, f.newest]) expect(await remains(run), run).toEqual(untouched(f.question));
     for (const run of [f.second, f.carryOn, f.picked]) expect((await remains(run)).tombstone, run).toBe(false);
     // Later the debate itself is deleted. The dig erased before lost its mark and its links with its own erasure, so the deletion
-    // neither takes it again nor follows it: the dig dug from it stays, as that earlier delete left it (requirement 6).
+    // neither takes it again nor follows it: the dig dug from it stays, as that earlier delete left it.
     const grantDebate = await deletionGrant(owner, f.newest);
     expect(await deleteDebate(owner, f.newest, grantDebate)).toEqual({ status: 200, body: JSON.stringify({ status: "CLEANED" }) });
     for (const run of [f.oldest, f.newest, f.second, f.carryOn, f.picked]) expect(await remains(run), run).toEqual(ERASED);
@@ -754,6 +807,28 @@ describe("0247: the end-of-debate check's deletion of a private debate takes its
     expect(await remains(goodDig)).toEqual(ERASED);
     expect(await remains(bad)).toEqual(untouched("check-batch: a removed debate with a broken dig"));
     expect((await database.pool.query("SELECT 1 FROM serve.synthesis_check_removal_request WHERE run_id = $1", [bad])).rowCount).toBe(1);
+  });
+
+  it("a deadlock while a request's digs are marked keeps that request as contended for the next pass", async () => {
+    const root = await debate("check-clash: a removed debate");
+    const dig = await digOf("check-clash: its dig");
+    await joinDig(root, dig);
+    await checkRemoves(root, owner.ownerRef);
+    await database.pool.query(`CREATE OR REPLACE FUNCTION public.delete_digs_check_clash() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.run_id = '${dig}'::uuid THEN RAISE EXCEPTION USING ERRCODE = 'deadlock_detected'; END IF; RETURN NEW; END $$`);
+    await database.pool.query(`CREATE TRIGGER delete_digs_check_clash BEFORE INSERT ON identity.synthesis_check_erasure_binding
+      FOR EACH ROW EXECUTE FUNCTION public.delete_digs_check_clash()`);
+    try {
+      expect(await checkCoordinator().reconcile()).toContainEqual({ runId: root, outcome: "CONTENDED" });
+      expect(await remains(root)).toEqual(untouched("check-clash: a removed debate"));
+      expect((await database.pool.query("SELECT 1 FROM serve.synthesis_check_removal_request WHERE run_id = $1", [root])).rowCount).toBe(1);
+    } finally {
+      await database.pool.query("DROP TRIGGER delete_digs_check_clash ON identity.synthesis_check_erasure_binding");
+      await database.pool.query("DROP FUNCTION public.delete_digs_check_clash()");
+    }
+    await checkCoordinator().reconcile();
+    expect(await remains(root)).toEqual(ERASED);
+    expect(await remains(dig)).toEqual(ERASED);
   });
 
   it("a debate that was once public is erased as before, and its digs stay (that path is left as it was)", async () => {

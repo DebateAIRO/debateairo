@@ -14,10 +14,10 @@
 -- a run some record names as dug from a run already found, that carries a dig's own mark (0171's identity.dig_run, which the
 -- statement that creates a dig's run writes and no login can write), that is an encrypted run, whose first and latest ownership
 -- events both name the debate's owner, that was never published and that is no public contribution. A record alone proves nothing:
--- a signed-in page can link two of its own debates (0131's record_dig_link), and a debate so linked is not a dig and is never taken. Another account's run, anything ever
--- public and a public contribution are never marked, locked or read further: they are excluded, never a reason to refuse. A dig
--- deleted alone (the run named is a dig, or a re-admitted copy of one) takes no other run, as before. The check's deletion of a
--- debate that was ever public takes no dig either: that path is left as it was.
+-- a signed-in page can link two of its own debates (0131's record_dig_link), and a debate so linked is not a dig and is never
+-- taken. Another account's run, anything ever public and a public contribution are never marked, locked or read further: they are
+-- excluded, never a reason to refuse. A dig deleted alone (the run named is a dig, or a re-admitted copy of one) takes no other
+-- run, as before. The check's deletion of a debate that was ever public takes no dig either: that path is left as it was.
 --
 --   erasure_digs.private_erasure_dig_runs(uuid[],uuid)      the digs of a set of runs (no login's; ids only)
 --   erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)
@@ -55,9 +55,9 @@ GRANT USAGE ON SCHEMA erasure_digs TO debateai_erasure_runtime;
 -- it carries a dig's own mark (identity.dig_run), is the owner's encrypted run, never published and no public contribution; then
 -- each kept dig's own re-admitted copies (0123's chain), each under the same rule, its mark included. An excluded run is not followed
 -- further. A dig erased before (deleted alone, or by an earlier deletion) has lost its mark and its links with its own erasure: it is
--- neither taken again nor followed, so what was dug from it stays as that earlier deletion left it. At most 64 generations (ten dig levels, each with its
--- copies) and 1024 runs: past either the function refuses, so a deletion never goes ahead on a list it could not finish. STABLE: it
--- reads only. No login may call it; the definers below call it as its owner.
+-- neither taken again nor followed, so what was dug from it stays as that earlier deletion left it. At most 64 generations (ten
+-- dig levels, each with its copies) and 1024 runs: past either the function refuses, so a deletion never goes ahead on a list it
+-- could not finish. STABLE: it reads only. No login may call it; the definers below call it as its owner.
 CREATE OR REPLACE FUNCTION erasure_digs.private_erasure_dig_runs(p_runs uuid[], p_owner_ref uuid)
 RETURNS uuid[]
 LANGUAGE plpgsql
@@ -348,6 +348,9 @@ BEGIN
         END LOOP;
       EXCEPTION
         WHEN lock_not_available THEN RAISE;
+        -- A deadlock or a serialization failure is a clash with other work too: it ends as contended, as a lock clash does.
+        WHEN deadlock_detected OR serialization_failure THEN
+          RAISE EXCEPTION USING ERRCODE='lock_not_available', MESSAGE='PRIVATE_ERASURE_DIG_CLASH';
         WHEN OTHERS THEN
           v_failure := CASE WHEN SQLERRM ~ '^[A-Z][A-Z0-9_]{2,63}$' THEN SQLERRM ELSE SQLSTATE END;
       END;
@@ -897,6 +900,9 @@ BEGIN
         END LOOP;
       EXCEPTION
         WHEN lock_not_available THEN RAISE;
+        -- A deadlock or a serialization failure is a clash with other work too: it ends as contended, as a lock clash does.
+        WHEN deadlock_detected OR serialization_failure THEN
+          RAISE EXCEPTION USING ERRCODE='lock_not_available', MESSAGE='PRIVATE_ERASURE_DIG_CLASH';
         WHEN OTHERS THEN
           v_failure := CASE WHEN SQLERRM ~ '^[A-Z][A-Z0-9_]{2,63}$' THEN SQLERRM ELSE SQLSTATE END;
       END;

@@ -3427,7 +3427,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.replayVerifierSql).toBeUndefined();
     // No amendment: a release already out refuses an amendment made by a step it does not know.
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // Only new functions in erasure_reconcile: no table, no earlier function replaced, the four entry points the erasure login's.
+    // Only new functions in erasure_digs: no table, no earlier function replaced, the four entry points the erasure login's.
     const FUNCTIONS = ["erasure_digs.private_erasure_dig_runs(uuid[],uuid)", "erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)",
       "erasure_digs.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
       "erasure_digs.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",

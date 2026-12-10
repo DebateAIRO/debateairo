@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0247_delete_takes_the_digs.sql",
-    "sha256": "182fbe83500760dc282ccbe3e91a8b0d625e15731067a8481d2ba5fa31799e72"
+    "sha256": "e01efd1289428c3d0a278358273ea65362c9568ed49627f572df584df5caebe5"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

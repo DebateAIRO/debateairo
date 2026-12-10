@@ -84,7 +84,11 @@ const ERASURE_FUNCTION_SIGNATURES = Object.freeze([
   // 0243: the expected figure it was asked with.
   FORGET_ERASED_DEBATE_EXPECTED_FIGURE
 ] as const);
-/** K02 (0178): erasure capabilities in the erasure_reconcile schema, which the N-1 release (counting identity, core, serve) does not attest. Resolved by OID, never by text, on the attested pool; each entry lands with its 0178 section. */
+/**
+ * K02 (0178): erasure capabilities in the erasure_reconcile schema, which the N-1 release of 0178 (counting identity, core, serve) did
+ * not attest, and (0247) in the erasure_digs schema, which the release before 0247 (counting those and erasure_reconcile) does not
+ * attest. Resolved by OID, never by text, on the attested pool; each entry lands with its step's section.
+ */
 const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
   "erasure_reconcile.fail_account_erasure_notification(uuid,uuid,text)",
   "erasure_reconcile.prepare_private_run_erasure(uuid,uuid,uuid,uuid,text)",
@@ -109,7 +113,10 @@ const ERASURE_SENSITIVE_HELPER_SIGNATURES = Object.freeze([
   "identity.cancel_account_erasure(uuid,uuid)",
   "identity.account_erasure_audit_seed(uuid)",
   "core.private_run_erasure_for_run(uuid)",
-  "core.private_run_erasure_audit_seed(uuid)"
+  "core.private_run_erasure_audit_seed(uuid)",
+  // 0247: the digs' two helpers, called only by 0247's definers as their owner; no login, the erasure login included, may run them.
+  "erasure_digs.private_erasure_dig_runs(uuid[],uuid)",
+  "erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)"
 ] as const);
 
 export type AccountErasureStatus =
@@ -427,8 +434,17 @@ export async function assertAccountErasureDatabaseRole(
         SELECT has_function_privilege(current_user,capability.signature,'EXECUTE')
         FROM unnest($1::text[]) AS capability(signature)
       ) AS capabilities,ARRAY(
-        SELECT has_function_privilege(current_user,helper.signature,'EXECUTE')
-        FROM unnest($2::text[]) AS helper(signature)
+        -- Found through the catalog, as the witness finds the erasure_reconcile functions: the runtime login has no USAGE on
+        -- erasure_digs (0247), so a signature given as text could not even be resolved there. A helper that is not there is no right.
+        SELECT COALESCE((
+          SELECT has_function_privilege(current_user,procedure.oid,'EXECUTE')
+          FROM pg_catalog.pg_proc AS procedure
+          JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
+          WHERE namespace.nspname||'.'||procedure.proname||'('
+            ||replace(pg_catalog.oidvectortypes(procedure.proargtypes),', ',',')||')'=helper.signature
+        ),false)
+        FROM unnest($2::text[]) WITH ORDINALITY AS helper(signature,position)
+        ORDER BY helper.position
       ) AS sensitive_helpers,
       COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_reconcile'),'USAGE'),false)
         OR COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_digs'),'USAGE'),false)

@@ -293,7 +293,7 @@ export type ChainStep=ForwardStepPlan&Readonly<{n1:N1Declaration}>;
  * note that root's request service takes once to start the hour of unlocked team tools, at most ten a UTC day, and the note's audit
  * row and alert are written once that hour has started), then the call records by debate (0246, expand, outside transaction: one concurrent index on ledger.call_prompt by debate and time,
  * so a debate taken up after its runner died reads its own sends of the last 80 minutes that got no answer, and no other debate's),
- * then deleting a debate takes its digs (0247, expand: six functions in erasure_reconcile; the person's Delete and the check's deletion
+ * then deleting a debate takes its digs (0247, expand: a schema of its own, erasure_digs, and six functions in it; the person's Delete and the check's deletion
  * of a private debate mark every dig made from it in the same transaction as the debate, under the same confirmation, and finish each
  * as a run of the debate is finished).
  * A new step appends its loader here (README).
