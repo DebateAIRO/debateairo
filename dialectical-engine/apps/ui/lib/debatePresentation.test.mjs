@@ -1,9 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
-import test, { after } from "node:test";
+import test from "node:test";
 
 // P4.1: computeLean (web/lib/debatePresentation.ts) is now the CLIENT-SIDE
 // STRUCTURAL FALLBACK only -- the backend (coordinator/app/scoring/lean.py)
@@ -15,51 +11,9 @@ import test, { after } from "node:test";
 // compiled-helper style of debateTreeUtils.test.mjs / lensBranchRendering.
 // test.mjs.
 
-const outDir = join(process.cwd(), ".tmp-debate-presentation-test");
-
-function compileHelpers() {
-  rmSync(outDir, { recursive: true, force: true });
-  const tscCommand =
-    process.platform === "win32"
-      ? join(process.cwd(), "node_modules", ".bin", "tsc.cmd")
-      : join(process.cwd(), "node_modules", ".bin", "tsc");
-  const tscArgs = [
-    "lib/debatePresentation.ts",
-    "lib/debateTreeUtils.ts",
-    "--target",
-    "ES2022",
-    "--module",
-    "NodeNext",
-    "--moduleResolution",
-    "NodeNext",
-    "--rootDir",
-    ".",
-    "--outDir",
-    outDir,
-    "--skipLibCheck",
-    "--strict",
-  ];
-
-  if (process.platform === "win32") {
-    execFileSync("cmd.exe", ["/d", "/s", "/c", tscCommand, ...tscArgs], {
-      cwd: process.cwd(),
-      stdio: "pipe",
-    });
-    return;
-  }
-
-  execFileSync(tscCommand, tscArgs, { cwd: process.cwd(), stdio: "pipe" });
-}
-
-after(() => {
-  rmSync(outDir, { recursive: true, force: true });
-});
-
-async function loadHelpers() {
-  compileHelpers();
-  const moduleUrl = pathToFileURL(join(outDir, "lib", "debatePresentation.js")).href;
-  return import(`${moduleUrl}?cacheBust=${Date.now()}`);
-}
+// Loaded through tsx, as the other node tests of the site are (scripts/run-node-tests.mjs), not built with tsc first.
+const presentationUrl = new URL("./debatePresentation.ts", import.meta.url).href;
+const loadHelpers = () => import(`${presentationUrl}?cacheBust=${Date.now()}`);
 
 function node(id, node_type, status = "complete", children = []) {
   return {

@@ -1,9 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
-import test, { after } from "node:test";
+import test from "node:test";
 
 // Regression guard for the "de-quartzed" web rendering path: the UI must render
 // ANY number of lens/branch nodes with arbitrary backend node_type strings and
@@ -11,50 +7,10 @@ import test, { after } from "node:test";
 // SCIENTIFIC_POV/STATISTICAL_POV/ETHICAL_POV/PRACTICAL_POV. Mirrors the compiled
 // -helper style of debateTreeUtils.test.mjs.
 
-const outDir = join(process.cwd(), ".tmp-lens-branch-rendering-test");
-
-function compileHelpers() {
-  rmSync(outDir, { recursive: true, force: true });
-  const tscCommand =
-    process.platform === "win32"
-      ? join(process.cwd(), "node_modules", ".bin", "tsc.cmd")
-      : join(process.cwd(), "node_modules", ".bin", "tsc");
-  const tscArgs = [
-    "lib/debatePresentation.ts",
-    "lib/debateTreeUtils.ts",
-    "--target",
-    "ES2022",
-    "--module",
-    "NodeNext",
-    "--moduleResolution",
-    "NodeNext",
-    "--rootDir",
-    ".",
-    "--outDir",
-    outDir,
-    "--skipLibCheck",
-    "--strict",
-  ];
-
-  if (process.platform === "win32") {
-    execFileSync("cmd.exe", ["/d", "/s", "/c", tscCommand, ...tscArgs], {
-      cwd: process.cwd(),
-      stdio: "pipe",
-    });
-    return;
-  }
-
-  execFileSync(tscCommand, tscArgs, { cwd: process.cwd(), stdio: "pipe" });
-}
-
-after(() => {
-  rmSync(outDir, { recursive: true, force: true });
-});
-
+// Loaded through tsx, as the other node tests of the site are (scripts/run-node-tests.mjs), not built with tsc first.
+const presentationUrl = new URL("./debatePresentation.ts", import.meta.url).href;
+const treeUtilsUrl = new URL("./debateTreeUtils.ts", import.meta.url).href;
 async function loadHelpers() {
-  compileHelpers();
-  const presentationUrl = pathToFileURL(join(outDir, "lib", "debatePresentation.js")).href;
-  const treeUtilsUrl = pathToFileURL(join(outDir, "lib", "debateTreeUtils.js")).href;
   const presentation = await import(`${presentationUrl}?cacheBust=${Date.now()}`);
   const treeUtils = await import(`${treeUtilsUrl}?cacheBust=${Date.now()}`);
   return { ...presentation, ...treeUtils };

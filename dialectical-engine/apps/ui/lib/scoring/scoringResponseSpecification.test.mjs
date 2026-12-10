@@ -1,58 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
-import test, { after } from "node:test";
-import { pathToFileURL } from "node:url";
+import test from "node:test";
 
-const outDir = join(process.cwd(), ".tmp-scoring-response-spec-test");
-
-function compileHelper() {
-  rmSync(outDir, { recursive: true, force: true });
-  const tscCommand = process.platform === "win32"
-    ? join(process.cwd(), "node_modules", ".bin", "tsc.cmd")
-    : join(process.cwd(), "node_modules", ".bin", "tsc");
-  const tscArgs = [
-    "lib/scoring/scoringResponseSpecification.ts",
-    "lib/observability/suspiciousScoring.ts",
-    "--target",
-    "ES2022",
-    "--module",
-    "NodeNext",
-    "--moduleResolution",
-    "NodeNext",
-    "--rootDir",
-    ".",
-    "--outDir",
-    outDir,
-    "--skipLibCheck",
-    "--strict",
-  ];
-
-  if (process.platform === "win32") {
-    execFileSync("cmd.exe", ["/d", "/s", "/c", tscCommand, ...tscArgs], {
-      cwd: process.cwd(),
-      stdio: "pipe",
-    });
-    return;
-  }
-
-  execFileSync(tscCommand, tscArgs, { cwd: process.cwd(), stdio: "pipe" });
-}
-
-after(() => {
-  rmSync(outDir, { recursive: true, force: true });
-});
-
+// Loaded through tsx, as the other node tests of the site are (scripts/run-node-tests.mjs), not built with tsc first.
+const specificationUrl = new URL("./scoringResponseSpecification.ts", import.meta.url).href;
+const suspiciousUrl = new URL("../observability/suspiciousScoring.ts", import.meta.url).href;
 async function loadHelpers() {
-  compileHelper();
   const cacheBust = Date.now();
-  const specificationUrl = pathToFileURL(
-    join(outDir, "lib", "scoring", "scoringResponseSpecification.js")
-  ).href;
-  const suspiciousUrl = pathToFileURL(
-    join(outDir, "lib", "observability", "suspiciousScoring.js")
-  ).href;
   return {
     specification: await import(`${specificationUrl}?cacheBust=${cacheBust}`),
     suspicious: await import(`${suspiciousUrl}?cacheBust=${cacheBust}`),

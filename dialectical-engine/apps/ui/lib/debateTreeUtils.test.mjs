@@ -1,54 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
-import test, { after } from "node:test";
+import test from "node:test";
 
-const outDir = join(process.cwd(), ".tmp-debate-tree-utils-test");
-
-function compileHelper() {
-  rmSync(outDir, { recursive: true, force: true });
-  const tscCommand =
-    process.platform === "win32"
-      ? join(process.cwd(), "node_modules", ".bin", "tsc.cmd")
-      : join(process.cwd(), "node_modules", ".bin", "tsc");
-  const tscArgs = [
-    "lib/debateTreeUtils.ts",
-    "--target",
-    "ES2022",
-    "--module",
-    "NodeNext",
-    "--moduleResolution",
-    "NodeNext",
-    "--rootDir",
-    ".",
-    "--outDir",
-    outDir,
-    "--skipLibCheck",
-    "--strict",
-  ];
-
-  if (process.platform === "win32") {
-    execFileSync("cmd.exe", ["/d", "/s", "/c", tscCommand, ...tscArgs], {
-      cwd: process.cwd(),
-      stdio: "pipe",
-    });
-    return;
-  }
-
-  execFileSync(tscCommand, tscArgs, { cwd: process.cwd(), stdio: "pipe" });
-}
-
-after(() => {
-  rmSync(outDir, { recursive: true, force: true });
-});
-
-async function loadHelper() {
-  compileHelper();
-  const moduleUrl = pathToFileURL(join(outDir, "lib", "debateTreeUtils.js")).href;
-  return import(`${moduleUrl}?cacheBust=${Date.now()}`);
-}
+// Loaded through tsx, as the other node tests of the site are (scripts/run-node-tests.mjs), not built with tsc first.
+const treeUtilsUrl = new URL("./debateTreeUtils.ts", import.meta.url).href;
+const loadHelper = () => import(`${treeUtilsUrl}?cacheBust=${Date.now()}`);
 
 function node(id, node_type, children = []) {
   return {

@@ -558,6 +558,8 @@ apps/ui/app/admin/team/page.tsx
 apps/ui/app/admin/workers/page.tsx
 apps/ui/app/ai-transparency/page.tsx
 apps/ui/app/api/[...path]/route.ts
+apps/ui/app/api/proxyHeaders.source-test.mjs
+apps/ui/app/api/proxyRoute.test.mjs
 apps/ui/app/cancel/page.tsx
 apps/ui/app/checkout/page.tsx
 apps/ui/app/checkout/return/page.tsx
@@ -973,7 +975,9 @@ apps/ui/lib/crisisWarmUp.ts
 apps/ui/lib/dataExportPending.ts
 apps/ui/lib/debateHeaderOverflow.ts
 apps/ui/lib/debatePresentation.ts
+apps/ui/lib/debatePresentation.test.mjs
 apps/ui/lib/debateTreeUtils.ts
+apps/ui/lib/debateTreeUtils.test.mjs
 apps/ui/lib/edgeUpgrade.test.mjs
 apps/ui/lib/emailShape.ts
 apps/ui/lib/endSession.ts
@@ -1084,6 +1088,7 @@ apps/ui/lib/legal/zh/privacyPolicy.ts
 apps/ui/lib/legal/zh/termsOfService.ts
 apps/ui/lib/lateWorkApi.ts
 apps/ui/lib/legalDocument.ts
+apps/ui/lib/lensBranchRendering.test.mjs
 apps/ui/lib/lockoutRisk.ts
 apps/ui/lib/makerIdentity.ts
 apps/ui/lib/mfaEnrollment.ts
@@ -1140,7 +1145,9 @@ apps/ui/lib/report/reportRoute.ts
 apps/ui/lib/report/reportTables.ts
 apps/ui/lib/returnPath.ts
 apps/ui/lib/scoring/scoringResponseSpecification.ts
+apps/ui/lib/scoring/scoringResponseSpecification.test.mjs
 apps/ui/lib/scoringFormat.ts
+apps/ui/lib/scoringFormat.test.mjs
 apps/ui/lib/scoringResponse.test.mjs
 apps/ui/lib/scoringResponse.ts
 apps/ui/lib/scoringStatusCopy.ts

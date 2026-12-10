@@ -1,47 +1,15 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
 import test, { after, beforeEach } from "node:test";
-import { pathToFileURL } from "node:url";
 
+// The site's API proxy (app/api/[...path]/route.ts), run with a stand-in for the API. The test lives beside the
+// folder, not in it: node's test runner reads "[...path]" in a file name as a pattern, not a folder.
+const routeUrl = new URL("./[...path]/route.ts", import.meta.url).href;
+const loadRoute = () => import(`${routeUrl}?cacheBust=${Date.now()}`);
+
+/** The old developer sign-in header, retired: the proxy must not carry it any more. */
 const RETIRED_DEV_HEADER = ["x", "user", "dev", "token"].join("-");
 
-const outDir = join(process.cwd(), ".tmp-api-route-test");
-const routePath = join("app", "api", "[...path]", "route.ts");
-
-function compileRoute() {
-  rmSync(outDir, { recursive: true, force: true });
-  const tsc = process.platform === "win32"
-    ? join(process.cwd(), "node_modules", ".bin", "tsc.cmd")
-    : join(process.cwd(), "node_modules", ".bin", "tsc");
-  const args = [
-    routePath,
-    "--target", "ES2022",
-    "--module", "NodeNext",
-    "--moduleResolution", "NodeNext",
-    "--rootDir", ".",
-    "--outDir", outDir,
-    "--skipLibCheck",
-    "--types", "node",
-    "--typeRoots", join(process.cwd(), "node_modules", "@types"),
-    "--strict"
-  ];
-  if (process.platform === "win32") {
-    execFileSync("cmd.exe", ["/d", "/s", "/c", tsc, ...args], { cwd: process.cwd(), stdio: "pipe" });
-    return;
-  }
-  execFileSync(tsc, args, { cwd: process.cwd(), stdio: "pipe" });
-}
-
-async function loadRoute() {
-  compileRoute();
-  const moduleUrl = pathToFileURL(join(outDir, "app", "api", "[...path]", "route.js")).href;
-  return import(`${moduleUrl}?cacheBust=${Date.now()}`);
-}
-
 after(() => {
-  rmSync(outDir, { recursive: true, force: true });
   delete globalThis.fetch;
   delete process.env.DIALECTICAL_API_BASE;
 });
@@ -51,13 +19,13 @@ beforeEach(() => {
   delete globalThis.fetch;
 });
 
-test("forwards method, path, query, body, and the caller token without inventing headers", async () => {
+test("forwards method, path, query and body, and only the headers on its list", async () => {
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
     calls.push({ url: String(url), init });
     return new Response(JSON.stringify({ run_ref: "run:test", status: "QUEUED" }), {
       status: 202,
-      headers: { "content-type": "application/json", "x-upstream": "kept" }
+      headers: { "content-type": "application/json", "x-upstream": "dropped" }
     });
   };
   const { POST } = await loadRoute();
@@ -74,13 +42,16 @@ test("forwards method, path, query, body, and the caller token without inventing
   assert.equal(calls[0].url, "http://acceptance.local:8790/v1/asks?mode=live");
   assert.equal(calls[0].init.method, "POST");
   const forwardedHeaders = new Headers(calls[0].init.headers);
-  assert.equal(forwardedHeaders.get(RETIRED_DEV_HEADER), "token:test");
+  // The proxy builds the upstream headers from its own list: transport headers and anything unlisted stay behind.
+  assert.equal(forwardedHeaders.get(RETIRED_DEV_HEADER), null);
   assert.equal(forwardedHeaders.get("host"), null);
   assert.equal(forwardedHeaders.get("expect"), null);
-  assert.deepEqual([...forwardedHeaders.keys()].sort(), ["content-type", RETIRED_DEV_HEADER]);
+  assert.deepEqual([...forwardedHeaders.keys()].sort(), ["content-type"]);
   assert.equal(new TextDecoder().decode(calls[0].init.body), JSON.stringify({ question_line: "What follows?" }));
   assert.equal(response.status, 202);
-  assert.equal(response.headers.get("x-upstream"), "kept");
+  // The answer's headers pass through the proxy's list as well.
+  assert.equal(response.headers.get("content-type"), "application/json");
+  assert.equal(response.headers.get("x-upstream"), null);
   assert.deepEqual(await response.json(), { run_ref: "run:test", status: "QUEUED" });
 });
 
