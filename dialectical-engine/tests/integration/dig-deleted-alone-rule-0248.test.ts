@@ -590,6 +590,24 @@ describe("0248: the person's Delete refuses a dig alone, but a refused one or a 
     expect(await remains(root)).toEqual(untouched("started: a private debate"));
   });
 
+  it("a marked original does not make its unmarked copy 'started': Delete naming the original of an allowed dig is judged and refused", async () => {
+    const root = await debate("half started: a public debate");
+    const allowed = await digOf("half started: an allowed dig");
+    await contribute(allowed, root, "ALLOWED");
+    const copy = await readmit(allowed, "half started: an allowed dig");
+    // The original marked for deletion, as the end-of-debate check or an older Delete leaves it; its re-admitted copy unmarked.
+    await asSuperuser(`INSERT INTO serve.private_run_key_cleanup_intent (request_ref, user_id, run_id, requested_at, cleanup_publication_refs)
+      VALUES ($1, $2, $3, now(), ARRAY[]::uuid[])`, [randomUUID(), owner.userId, allowed]);
+    // The route resolves a run to its newest copy, so the entry point is also asked with the original itself named.
+    const grant = await deletionGrant(owner, allowed);
+    expect(await privateRepository().prepare({ runId: allowed, userId: owner.userId, ownerRef: owner.ownerRef, sessionId: owner.sessionId,
+      grantTokenHash: hashToken("step-up-grant", grant) })).toEqual({ outcome: "DIG_NOT_DELETABLE", erasureId: null });
+    expect(await grantConsumed(grant)).toBe(false);
+    expect(await deleteWithFreshGrant(allowed)).toEqual({ ...REFUSED, consumed: false });
+    expect(await remains(copy)).toMatchObject({ key: true, tombstone: false, intent: false, secret: true });
+    expect(await contributionOf(allowed)).toEqual({ owner_ref: owner.ownerRef, outcome: "ALLOWED" });
+  });
+
   it("a dig that is not deletable is refused at once, even while the runner holds its content", async () => {
     const root = await debate("held: a public debate");
     const dig = await digOf("held: an allowed dig");
