@@ -42,7 +42,10 @@ describe("reading the brief never blocks the dig", () => {
   it("the server's brief", async () => {
     // A reply without signed candidate paths (no signing key on the server): the brief is ready, and the wider dig is not offered.
     expect(await readDigBrief(REQUEST, new AbortController().signal, async () => ({ source: "AI", brief: BRIEF })))
-      .toEqual({ kind: "READY", brief: BRIEF, candidatePaths: null });
+      .toEqual({ kind: "READY", brief: BRIEF, candidatePaths: null, wordsRef: null });
+    // With the brief's lines signed, the reference is kept to go back with the dig.
+    expect(await readDigBrief(REQUEST, new AbortController().signal, async () => ({ source: "AI", brief: BRIEF, words_ref: "a.b" })))
+      .toEqual({ kind: "READY", brief: BRIEF, candidatePaths: null, wordsRef: "a.b" });
   });
   it("no brief, a refusal or a failure: NONE", async () => {
     const signal = new AbortController().signal;

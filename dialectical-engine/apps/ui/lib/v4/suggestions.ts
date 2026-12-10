@@ -364,6 +364,13 @@ function digPicksOf(target: DigTarget): readonly DigPick[] {
     : [];
 }
 
+/** The tray's key of each pick the ask sends (askParentOf's picks, in their order): where a note about the n-th pick belongs. */
+export function digPickKeysOf(target: DigTarget): readonly string[] {
+  return target.kind === "picks"
+    ? target.picks.filter((pick) => digPickOf(pick) !== null).map((pick) => pick.key).slice(0, WEB_CONTRACT_LIMITS.digPicksMax)
+    : [];
+}
+
 /**
  * The ask's `parent` for a dig of `target` from `parentRunId`: its places, its mode, and its picks (only the suggestions
  * and own views; absent when it has none, as the contract asks). Checked against AskParentSchema, so a page can never

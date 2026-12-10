@@ -63,6 +63,8 @@ export const harness = {
   ensureConsent: vi.fn<() => Promise<boolean>>(),
   /** Every `dig` the page handed useV4Ask (its room read), newest last. */
   digRooms: [] as unknown[],
+  /** What the page does with a refusal that names the typed texts details were found in (handed to useV4Ask). */
+  onTypedTexts: null as null | ((typedTexts: readonly Readonly<{ ref: string; rewrite?: string }>[]) => void),
   answer: null as Answer | null,
   story: null as AnswerStory | null,
   /** Set: the page reads a running (not yet served) debate. */
@@ -227,8 +229,9 @@ export const headerMock = {
 };
 export const roomNoticeMock = { RoomNotice: () => null };
 export const useV4AskMock = {
-  useV4Ask: (input: { dig?: unknown }) => {
+  useV4Ask: (input: { dig?: unknown; onTypedTexts?: typeof harness.onTypedTexts }) => {
     harness.digRooms.push(input.dig ?? null);
+    harness.onTypedTexts = input.onTypedTexts ?? null;
     return {
       planTier: harness.planTier,
       submit: (...args: Parameters<Submit>) => harness.submit(...args),

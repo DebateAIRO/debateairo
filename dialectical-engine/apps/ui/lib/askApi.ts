@@ -136,7 +136,7 @@ export async function createDebate(
    * each only when present (none: today's ask, byte for byte). Each is parsed by its contract schema first, so a lane that
    * does not parse is refused before anything is sent.
    */
-  startLane?: Readonly<{ startCheck?: StartCheck; startPaths?: StartPaths; carryOnToReport?: true; savedQuestionId?: string }>
+  startLane?: Readonly<{ startCheck?: StartCheck; startPaths?: StartPaths; carryOnToReport?: true; savedQuestionId?: string; digBriefRef?: string }>
 ): Promise<{ id: string; public_dig_not_joined?: boolean; quota_expected?: RunQuotaExpected }> {
   const riskTier = requiredString(config, "risk_tier");
   if (!RISK_TIERS.has(riskTier)) throw new Error("ASK_FIELD_REQUIRED: risk_tier must be casual, standard, or high-stakes.");
@@ -184,7 +184,9 @@ export async function createDebate(
     ...(startLane?.startPaths === undefined ? {} : { start_paths: StartPathsSchema.parse(startLane.startPaths) }),
     ...(startLane?.carryOnToReport === undefined ? {} : { carry_on_to_report: AskRequestSchema.shape.carry_on_to_report.parse(startLane.carryOnToReport) }),
     // V4 start step, Task 76f (saved-questions spec §3.7): the question not started yet this ask starts from, last (absent: today's bytes).
-    ...(startLane?.savedQuestionId === undefined ? {} : { saved_question_id: SavedQuestionIdSchema.parse(startLane.savedQuestionId) })
+    ...(startLane?.savedQuestionId === undefined ? {} : { saved_question_id: SavedQuestionIdSchema.parse(startLane.savedQuestionId) }),
+    // A dig started from its brief: the brief's lines as the server signed them, for the question check alone (absent: today's bytes).
+    ...(startLane?.digBriefRef === undefined ? {} : { dig_brief_ref: AskRequestSchema.shape.dig_brief_ref.parse(startLane.digBriefRef) })
   };
   requireToken(token);
   if (language === undefined) {                                   // today's call, unchanged

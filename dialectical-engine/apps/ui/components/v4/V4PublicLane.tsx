@@ -32,6 +32,7 @@ import { levelHref } from "@/lib/v4/storage";
 import { picksMax } from "@/lib/v4/suggestions";
 import type { DigBriefChoice, DigMode, ReadingLevel } from "@/lib/v4/types";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
+import { V4TypedTextNote, type TypedNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { V4PublicDigCalls } from "./V4Calls";
@@ -149,8 +150,7 @@ export type LaneActions = Readonly<{
   typedNotes?: TypedNotes | null;
 }>;
 
-/** One note under a box: the check's proposed rewrite of what the person typed there, when it gave one. */
-export type TypedNote = Readonly<{ rewrite: string | null }>;
+export type { TypedNote };
 export type TypedNotes = Readonly<{ place: string; serial: number; views: ReadonlyMap<number, TypedNote>; question: TypedNote | null }>;
 
 /** One dig box's place on the page: the dig it hangs under and the point it digs. */
@@ -254,31 +254,6 @@ function addressOpensDig(path: PublicPathView): boolean {
 }
 
 type ViewBox = Readonly<{ id: number; text: string }>;
-
-/**
- * The note under one thing the person typed for a dig, refused for details that could identify a person: why, in plain words; then the
- * check's proposed rewrite, marked as written by AI, with "Use this wording", or, with none, what to do. Nothing is sent.
- */
-function TypedTextNote({ of, note, found, catalog, onUse, disabled }: Readonly<{ of: "view" | "question"; note: TypedNote; found: string; catalog: MessageCatalog;
-  onUse: (text: string) => void; disabled: boolean }>) {
-  return (
-    <div className="stack g4" data-typed-text-note={of}>
-      <p className="sm err" data-typed-text-found=""><I.warn /><span>{found}</span></p>
-      {note.rewrite === null ? <p className="sm t2" data-typed-text-take-out="">{t(catalog, "v4.dig.personalDetails.boxTakeOut")}</p> : (
-        <>
-          <p className="sm t2">{t(catalog, "v4.dig.personalDetails.alternativeIntro")}</p>
-          <p className="sm" dir="auto" data-ai-generated="true" data-typed-text-rewrite="">{note.rewrite}</p>
-          <p className="sm t2">{t(catalog, "v4.ask.personalDetails.alternativeMark")}</p>
-          <p>
-            <button type="button" className="btn quiet sm" disabled={disabled} data-typed-text-use="" onClick={() => onUse(note.rewrite!)}>
-              {t(catalog, "v4.ask.personalDetails.useAlternative")}
-            </button>
-          </p>
-        </>
-      )}
-    </div>
-  );
-}
 
 /** Where focus goes once the box has drawn: a view's field, the open button, or the box's first control (back from sign-in). */
 type FocusTarget = Readonly<{ kind: "FIELD"; id: number }> | Readonly<{ kind: "OPEN_BUTTON" }> | Readonly<{ kind: "FIRST"; scroll: boolean }>;
@@ -494,7 +469,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
     <>
           {/* The dig's question (the brief's, as the person left it): its rewrite goes into the brief's question box. */}
           {questionNote === null ? null : (
-            <TypedTextNote of="question" note={questionNote} found={t(catalog, "v4.dig.personalDetails.questionFound")} catalog={catalog} disabled={locked}
+            <V4TypedTextNote of="question" note={questionNote} found={t(catalog, "v4.dig.personalDetails.questionFound")} catalog={catalog} disabled={locked}
               onUse={(text) => {
                 setQuestionOffer((last) => ({ text, serial: (last?.serial ?? 0) + 1 }));
                 setQuestionNote(null);
@@ -530,7 +505,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
                       onChange={(event) => setViews(views.map((other) => (other.id === view.id ? { ...other, text: event.target.value } : other)))}
                     />
                     {notes.has(view.id) ? (
-                      <TypedTextNote of="view" note={notes.get(view.id)!} found={t(catalog, "v4.dig.personalDetails.boxFound")} catalog={catalog}
+                      <V4TypedTextNote of="view" note={notes.get(view.id)!} found={t(catalog, "v4.dig.personalDetails.boxFound")} catalog={catalog}
                         onUse={(text) => applyRewrite(view.id, text)} disabled={locked} />
                     ) : null}
                   </div>

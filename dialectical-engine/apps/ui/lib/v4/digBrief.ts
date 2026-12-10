@@ -19,7 +19,8 @@ export { briefFallbackOf, briefPlaceOf } from "./digBriefPlace.js";
 export type DigBriefState =
   | Readonly<{ kind: "WAITING" }>
   /** `candidatePaths`: each candidate signed as a path of its own (How wide's second option); null where the server signs none. */
-  | Readonly<{ kind: "READY"; brief: DigBrief; candidatePaths: readonly DigBriefCandidatePath[] | null }>
+  /** `wordsRef`: the brief's own lines as the server signed them, sent back with the dig (`dig_brief_ref`); null where it signs none. */
+  | Readonly<{ kind: "READY"; brief: DigBrief; candidatePaths: readonly DigBriefCandidatePath[] | null; wordsRef: string | null }>
   /** No brief: the page offers the point's own words. */
   | Readonly<{ kind: "NONE" }>
   /** The dig's own admission refused it: a public card someone is digging, or one already dug. Said at once; there is nothing to start. */
@@ -42,7 +43,8 @@ export async function readDigBrief(request: DigBriefRequest, signal: AbortSignal
     const answer = await Promise.race([read(request, controller.signal), new Promise<null>((resolve) => {
       controller.signal.addEventListener("abort", () => resolve(null), { once: true });
     })]);
-    return answer?.source === "AI" ? Object.freeze({ kind: "READY", brief: answer.brief, candidatePaths: answer.candidate_paths ?? null }) : NONE;
+    return answer?.source === "AI" ? Object.freeze({ kind: "READY", brief: answer.brief, candidatePaths: answer.candidate_paths ?? null,
+      wordsRef: answer.words_ref ?? null }) : NONE;
   } catch (failure) {
     if (failure instanceof ContractHttpError && failure.status === 409
       && (failure.serverCode === "PUBLIC_DIG_CARD_DIGGING" || failure.serverCode === "PUBLIC_DIG_CARD_DUG")) {

@@ -17,6 +17,7 @@ import {
 import type { V4DigDraft, V4DigPick, V4OpenQuestion, V4Path } from "@/lib/v4/types";
 import type { TypedWords } from "@/lib/v4/useLeaveGuard";
 import { V4DigPaths, type V4DigPathsProps } from "./V4DigPaths";
+import { V4TypedTextNote, type TypedNote } from "./V4TypedTextNote";
 
 /*
  * Perplexity plan W3-4 and the dig model revision (2026-10-30/31): choosing what to dig on the map. A path's dig
@@ -88,6 +89,19 @@ export type V4DigChoice = Readonly<{
   pathsParent?: boolean;
   /** Task 79: the dig's path rows, drawn under the picks (two picks or more that make paths). Absent: no rows. */
   digPaths?: Omit<V4DigPathsProps, "catalog">;
+  /**
+   * A dig of this debate once it is public, refused for details that could identify a person, text by text: the note under each pick
+   * the person typed that they were found in (by the pick's key), as on a public page's dig box. Absent or empty: none.
+   */
+  typedNotes?: ReadonlyMap<string, TypedNote>;
+  /** "Use this wording" under such a pick: the rewrite takes that pick's words on the tray; nothing is sent. */
+  onUseRewrite?: (key: string, text: string) => void;
+  /** The same for the dig's question (the brief's, as the person left it): shown by the dig button. Absent or null: none. */
+  questionNote?: TypedNote | null;
+  /** "Use this wording" under the question's note: the rewrite waits for the brief, which opens on it at the next press. */
+  onUseQuestionRewrite?: (text: string) => void;
+  /** The question's rewrite the person chose to use, for the brief to open on (`serial` tells two apart). Absent: none. */
+  questionOffer?: Readonly<{ text: string; serial: number }>;
 }>;
 
 /** On the tree and the outline, at most this many suggestions per path; the panel lists them all. */
@@ -539,6 +553,7 @@ function PanelSuggestion(props: Readonly<{ path: V4Path; suggestion: DigSuggesti
           {editedText !== null ? <> <span className="tag m4SugTag">{t(catalog, "v4.suggest.edited")}</span></> : null}
         </p>
       </div>
+      {pick === undefined ? null : <TypedPickNote pickKey={key} choice={choice} catalog={catalog} />}
       {editing === null ? (
         refusal === null ? (
           <button ref={focus.opener} type="button" className="link sm mp-pLinkBtn mp-pUnder m4Link m4SugEdit" onClick={startEdit}>{t(catalog, "v4.suggest.edit")}</button>
@@ -564,6 +579,16 @@ function PanelSuggestion(props: Readonly<{ path: V4Path; suggestion: DigSuggesti
         </div>
       )}
     </li>
+  );
+}
+
+/** The check's note under a pick the person typed, when its dig was refused for details that could identify a person in it. */
+function TypedPickNote(props: Readonly<{ pickKey: string; choice: V4DigChoice; catalog: MessageCatalog }>) {
+  const note = props.choice.typedNotes?.get(props.pickKey);
+  if (note === undefined) return null;
+  return (
+    <V4TypedTextNote of="view" note={note} found={t(props.catalog, "v4.dig.personalDetails.boxFound")} catalog={props.catalog}
+      disabled={props.choice.onUseRewrite === undefined} onUse={(text) => props.choice.onUseRewrite?.(props.pickKey, text)} />
   );
 }
 
@@ -671,6 +696,7 @@ function OtherPicks(props: Readonly<{
             }}>
             {t(catalog, "v4.suggest.remove")}
           </button>
+          <TypedPickNote pickKey={pick.key} choice={props.choice} catalog={catalog} />
         </li>
       ))}
     </ul>

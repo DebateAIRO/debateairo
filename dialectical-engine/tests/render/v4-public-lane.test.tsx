@@ -656,6 +656,21 @@ describe("a card under the main question (what would change the answer, an objec
     expect(line).not.toContain("Would this change the answer?");
   });
 
+  it("the brief's lines as the server signed them go back with the dig, so the check can tell them from the person's words", async () => {
+    vi.useFakeTimers();
+    lane.digBrief = vi.fn(async () => ({ source: "AI", brief: { goal_question: "Which change to fares is realistic?", candidates: ["Fares fall", "Fares stay"],
+      done_when: "Each has a likelihood.", already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh both." },
+      words_ref: "c2lnbmVk.bGluZXM" }));
+    await mount(debate());
+    await open("w");
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    const box = cardOf("w").querySelector("[data-public-dig]")!;
+    await click(box.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await undoRunsOut();
+    const call = lane.submit.mock.calls[0]!;
+    expect(call[6]).toEqual({ questionLine: call[0], ownWords: [], digBriefRef: "c2lnbmVk.bGluZXM" });
+  });
+
   it("a card someone is digging: the brief's refusal is said at once, in the page's own sentence, and there is nothing to start", async () => {
     vi.useFakeTimers();
     lane.digBrief = vi.fn(async () => { throw new ContractHttpError("SERVER_FAILURE", 409, "PUBLIC_DIG_CARD_DIGGING", "PUBLIC_DIG_CARD_DIGGING"); });

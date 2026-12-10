@@ -6,7 +6,8 @@ export type QuestionCheckFoundText = Readonly<{ id: string; rewrite?: string }>;
 
 export type QuestionCheckAnswer =
   | { ok: true; subject: string; healthy: boolean; alternative?: string; found?: readonly QuestionCheckFoundText[] }
-  | { ok: false; code: "QUESTION_CHECK_ANSWER_NOT_JSON" | "QUESTION_CHECK_ANSWER_SCHEMA" };
+  /** `namesNothing`: a refusal for details only typed texts can hold, which names none of them (outside its form; see foundTexts). */
+  | { ok: false; code: "QUESTION_CHECK_ANSWER_NOT_JSON" | "QUESTION_CHECK_ANSWER_SCHEMA"; namesNothing?: true };
 
 /**
  * Where an answer may name the typed texts it found details in (a dig on a public debate, judged text by text): the subjects it may come
@@ -135,7 +136,13 @@ export function parseQuestionCheckAnswer(text: string, expectedCall: string, sub
     if (object.healthy || !typed.subjectIds.includes(object.subject)) return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA" };
     const found = foundTexts(object.found, object.rewrites, typed);
     if (found === null) return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA" };
-    return { ok: true, subject: object.subject, healthy: false, ...(found.length === 0 ? {} : { found }) };
+    if (found.length === 0) return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA", namesNothing: true };
+    return { ok: true, subject: object.subject, healthy: false, found };
+  }
+  // Judged text by text, details that could identify a person are judged in the typed texts only: a refusal for them that names no typed
+  // text contradicts its own form.
+  if (typed !== undefined && !object.healthy && typed.subjectIds.includes(object.subject)) {
+    return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA", namesNothing: true };
   }
   if (offered) {
     if (typeof object.alternative !== "string" || object.healthy || !alternative.subjectIds.includes(object.subject)) {

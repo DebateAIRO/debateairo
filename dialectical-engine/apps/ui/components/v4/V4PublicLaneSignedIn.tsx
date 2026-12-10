@@ -176,10 +176,13 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       try {
         // ASK-4: a dig carries AI-written text around the person's views; the hook reads the views for crisis words itself.
         // One path for each candidate: the brief's signed candidates go as the dig's paths, with the line they were pressed for.
-        outcome = await (sent.startPaths === undefined
+        // The brief's signed lines go with it, so the check can tell the ones the person kept from the ones they wrote.
+        const briefRef = press.brief?.wordsRef;
+        outcome = await (sent.startPaths === undefined && briefRef === undefined
           ? submitRef.current(sent.questionLine, dig.mode, "dig", sent.parent, undefined, about)
           : submitRef.current(sent.questionLine, dig.mode, "dig", sent.parent, undefined, about,
-            { questionLine: sent.questionLine, startPaths: sent.startPaths, ownWords: [] }));
+            { questionLine: sent.questionLine, ...(sent.startPaths === undefined ? {} : { startPaths: sent.startPaths }), ownWords: [],
+              ...(briefRef === undefined ? {} : { digBriefRef: briefRef }) }));
       } catch {
         return { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
       }

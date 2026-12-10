@@ -111,6 +111,9 @@ export function createQuestionCheck(deps: {
       // The first AI's last failure, once a backup is asked, and which backup (0 or 1) gave the readable answer.
       let backupsAfter: QuestionCheckFailureCode | null = null;
       let answeredByBackup: number | null = null;
+      // Sends that went out, and those whose answer refused for details that could identify a person while naming no typed text.
+      let sends = 0;
+      let namedNothing = 0;
       const deadline = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           abort.abort();
@@ -143,12 +146,14 @@ export function createQuestionCheck(deps: {
         let refused = false;
         let noBackup = false;
         let slotsFull = false;
+        sends += 1;
         try {
           completion = await to.port.complete({ packet, signal: abort.signal });
           if (abort.signal.aborted) throw new QuestionCheckFailure("QUESTION_CHECK_DEADLINE");
           const answer = parseQuestionCheckAnswer(completion.text, expectedCall, subjectIds, alternativeRule, typedRule);
           if (answer.ok) outcome = outcomeOf(answer.subject, answer.healthy, answer.alternative, answer.found);
           else {
+            if (answer.namesNothing === true) namedNothing += 1;
             failure = answer.code;
             outcome = deferredUnavailable(failure);
           }
@@ -202,7 +207,14 @@ export function createQuestionCheck(deps: {
         // when the spend record is not down and the day pot still has room. Otherwise the first send's end stands, as before.
         // A first send the gate refused because its slots stayed full for its whole slot wait goes to the first backup instead,
         // when there is one: sent to the same gate again it would most likely wait that long again, and leave the backup no time.
-        if (deps.secondSend === false || last.failure === null) return last.outcome;
+        // Every answer refused for details that could identify a person and named no typed text: there is nothing for the person to
+        // change, so the dig starts; the check after it runs decides what of it may go public. Any other end stands.
+        const finalOf = (outcome: QuestionCheckOutcome): QuestionCheckOutcome => {
+          if (outcome.outcome !== "UNAVAILABLE" || sends === 0 || namedNothing !== sends) return outcome;
+          deps.report({ event: "api.question_check.named_no_typed_text", code: outcome.code });
+          return { outcome: "PASS" };
+        };
+        if (deps.secondSend === false || last.failure === null) return finalOf(last.outcome);
         const backups = deps.backups ?? [];
         if (last.again && !(last.slotsFull && backups.length > 0) && await mayStillSend()) {
           sentAgainAfter = last.failure;
@@ -216,7 +228,7 @@ export function createQuestionCheck(deps: {
           last = await send(backup, packet, expectedCall);
           if (last.failure === null) answeredByBackup = position;
         }
-        return last.outcome;
+        return finalOf(last.outcome);
       };
       // Said with the answer the person gets, so a send the deadline cut short is told as failed, never later. The second try
       // answered when the first AI's second send gave the readable answer, not when a backup did.

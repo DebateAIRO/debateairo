@@ -163,7 +163,9 @@ export function V4DigBrief(props: Readonly<{
     props.onStart({ question: written.trim(), answers: given, ...(note === null ? {} : { note }),
       ownWords: [...(question !== null && written.trim() !== offered.trim() ? [written.trim()] : []), ...typed],
       // One path for each candidate: the candidates go as the server signed them, whatever the person made of the question.
-      ...(wide ? { paths: candidateStartPaths(candidatePaths!) } : {}) });
+      ...(wide ? { paths: candidateStartPaths(candidatePaths!) } : {}),
+      // The brief's lines as the server signed them: at Start it can tell the ones kept as they were from the person's own.
+      ...(state.kind === "READY" && state.wordsRef !== null ? { wordsRef: state.wordsRef } : {}) });
   };
   const editor = (
     <div className="field">

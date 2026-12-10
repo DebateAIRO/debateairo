@@ -926,6 +926,7 @@ apps/ui/components/v4/V4Steps.tsx
 apps/ui/components/v4/V4Totals.tsx
 apps/ui/components/v4/V4TourBar.tsx
 apps/ui/components/v4/V4TrustBar.tsx
+apps/ui/components/v4/V4TypedTextNote.tsx
 apps/ui/components/v4/V4UndoNote.tsx
 apps/ui/components/v4/V4WaitCard.tsx
 apps/ui/components/v4/digAbout.tsx

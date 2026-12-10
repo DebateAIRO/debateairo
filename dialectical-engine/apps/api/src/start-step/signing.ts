@@ -57,7 +57,9 @@ type BoundPayload = Readonly<{ v: 1; t: "CHECK" | "LIST" | "MENU"; o: string; q:
  */
 type CheckPayload = BoundPayload & Readonly<{ l: LockWithoutOriginal; r: string | null; y?: string; j?: "PUBLIC_TEXT" }>;
 type CombinePayload = Readonly<{ v: 1; t: "COMBINE"; o: string; c: string; m: string; h: string }>;
-type Payload = BoundPayload | CheckPayload | CombinePayload;
+/** A dig brief's own lines (`w`, one hash each), bound to the person and to the debate and point the brief was written for (`c`). */
+type BriefWordsPayload = Readonly<{ v: 1; t: "BRIEF_WORDS"; o: string; c: string; h: string; w: readonly string[] }>;
+type Payload = BoundPayload | CheckPayload | CombinePayload | BriefWordsPayload;
 
 type RefusalCode = typeof START_PATHS_INVALID | typeof START_PATHS_STALE;
 const refuse = (code: RefusalCode): never => {
@@ -153,6 +155,7 @@ function payloadOf(key: StartStepKey, ref: unknown): Payload | null {
   // Task 26b: no `e` is required; one a Task 26 reference carries is ignored.
   if (!isRecord(value) || value.v !== 1 || !isText(value.o) || !isText(value.h)) return null;
   if (value.t === "COMBINE") return isText(value.c) && isText(value.m) ? value as Payload : null;
+  if (value.t === "BRIEF_WORDS") return isText(value.c) && Array.isArray(value.w) && value.w.every(isText) ? value as Payload : null;
   if (value.t !== "CHECK" && value.t !== "LIST" && value.t !== "MENU") return null;
   if (!isText(value.q) || !isText(value.p) || !isWhole(value.s)) return null;
   if (value.t === "CHECK" && (!isRecord(value.l) || !(value.r === null || isText(value.r)) || !(value.y === undefined || isTry(value.y))
@@ -235,7 +238,7 @@ export function verifyStartMenu(key: StartStepKey, b: StartRefCheck & Readonly<{
  */
 export function startRefQuestionOf(key: StartStepKey, ref: string): string | null {
   const payload = payloadOf(key, ref);
-  return payload === null || payload.t === "COMBINE" ? null : payload.q;
+  return payload === null || payload.t === "COMBINE" || payload.t === "BRIEF_WORDS" ? null : payload.q;
 }
 
 /**
@@ -249,7 +252,7 @@ export function startQuestionHashOf(line: string): string {
 /** The settings version (`s`) such a reference was signed under; null for any other string, as startRefQuestionOf. */
 export function startRefVersionOf(key: StartStepKey, ref: string): number | null {
   const payload = payloadOf(key, ref);
-  return payload === null || payload.t === "COMBINE" ? null : payload.s;
+  return payload === null || payload.t === "COMBINE" || payload.t === "BRIEF_WORDS" ? null : payload.s;
 }
 
 /*
@@ -332,4 +335,33 @@ export function verifyStartMergeRequest(key: StartStepKey, input: Readonly<{
     if (numbers.some((no) => held.has(no))) refuse(START_PATHS_INVALID);
   }
   return Object.freeze({ lock, lists: Object.freeze(lists), prior, readingVersion });
+}
+
+/** The debate and point a dig brief was written for: what its own lines are signed with, beside the person. */
+export type BriefWordsBinding = Readonly<{ ownerScope: string; parentRunId: string; place: string }>;
+const briefWordsContext = (b: BriefWordsBinding): string => startCanonicalJson({ kind: "BRIEF_WORDS", parentRunId: b.parentRunId, place: b.place });
+/** One line's hash, as a brief's lines are signed and compared: its words exactly, nothing closed up. */
+export const briefLineHash = (line: string): string => sha(`brief-line:${line}`).slice(0, 32);
+
+/**
+ * A dig brief's own lines, as the page may write them into the dig's question (its goal question, its notes for the debaters, and each
+ * offered answer as the sentence the page writes it in), signed for this person, this debate and this point. Nothing is kept on the
+ * server and no word rides the reference, only a hash of each line: at Start the server can tell a line of the question that is the
+ * brief's word for word (an AI's, which the person left as it was) from one the person wrote.
+ */
+export function signDigBriefWords(key: StartStepKey, b: BriefWordsBinding, lines: readonly string[]): string {
+  const hashes = [...new Set(lines.map(briefLineHash))];
+  const payload: BriefWordsPayload = { v: 1, t: "BRIEF_WORDS", o: ownerOf(b.ownerScope), c: briefWordsContext(b), h: sha(hashes.join(",")), w: hashes };
+  return seal(key, payload);
+}
+
+/**
+ * The line hashes a brief's reference carries, when it is this key's, of this person, debate and point; null for anything else (a
+ * reference that does not verify is never a refusal: every line of the question then counts as the person's). Never throws.
+ */
+export function digBriefLineHashes(key: StartStepKey, b: BriefWordsBinding, ref: unknown): ReadonlySet<string> | null {
+  const payload = payloadOf(key, ref);
+  if (payload === null || payload.t !== "BRIEF_WORDS") return null;
+  const words = payload as BriefWordsPayload;
+  return words.o === ownerOf(b.ownerScope) && words.c === briefWordsContext(b) ? new Set(words.w) : null;
 }

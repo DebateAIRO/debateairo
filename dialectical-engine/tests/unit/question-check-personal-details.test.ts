@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import {
-  QUESTION_CHECK_ALTERNATIVE_MAX_CHARS, QuestionNotStartedSchema, StartMenuSchema, purposeAnswerSentence, type Answer, type AskRequest, type DigPick, type PathId, type PurposeAnswer,
+  QUESTION_CHECK_ALTERNATIVE_MAX_CHARS, QuestionNotStartedSchema, StartMenuSchema, purposeAnswerSentence, type Answer, type AskRequest, type DigBrief, type DigPick, type PathId, type PurposeAnswer,
   type StartMenu, type StartPathChoice, type StartPaths
 } from "@debateai/contract";
 import type { CarryOnDue, StoredAsk, StoredStartPathSet } from "@debateai/db";
@@ -26,8 +26,8 @@ import {
 import { askTextGoesPublic, type AskTextFacts } from "../../apps/api/src/question-check/public-text.js";
 import { readQuestionSubjects, subjectsForAsk } from "../../apps/api/src/question-check/subjects.js";
 import { buildQuestionCheckPacket, type QuestionCheckPort } from "../../apps/api/src/question-check/transport.js";
-import type { TypedTextsForCheck } from "../../apps/api/src/question-check/typed-texts.js";
-import { newStartStepKey, signStartCheck, signStartMenu } from "../../apps/api/src/start-step/signing.js";
+import { digBriefLinesOf, type TypedTextsForCheck } from "../../apps/api/src/question-check/typed-texts.js";
+import { newStartStepKey, signDigBriefWords, signStartCheck, signStartMenu } from "../../apps/api/src/start-step/signing.js";
 import { SUPPORT_RELAY_PROVIDER_REF } from "../../apps/api/src/support/model.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
@@ -451,11 +451,55 @@ describe("a dig on a public debate, on any plan (what it adds joins the page)", 
     await h.api.close();
   });
 
-  it("a dig with nothing typed but its question line: still one call, on that line (the server cannot tell an untouched line)", async () => {
+  it("a dig whose question line no brief the server signed accounts for: that line is the person's, one call", async () => {
     const h = apiOver({ plan: "PLUS" });
     await expectStarted(h, digOf("premium", { public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick" } }));
     expect(h.calls).toHaveLength(1);
     expect(typedOf(h)?.typed).toEqual([{ id: "question", text: LINE }]);
+    await h.api.close();
+  });
+});
+
+describe("a dig started from its brief: the brief's lines the server signed, kept as they were, are not the person's", () => {
+  const GOAL = "Would a second pier keep the winter crossings going?";
+  const BRIEF: DigBrief = { goal_question: GOAL, candidates: ["Yes", "No"], done_when: "When it is clear.", already_found: [], questions: [],
+    needs_facts: false, note_for_debaters: "Weigh both candidates." };
+  const ref = (key = KEY, place = "path:pos-a") =>
+    signDigBriefWords(key, { ownerScope: `owner:${OWNER}`, parentRunId: PUBLIC_ROOT, place }, digBriefLinesOf(BRIEF));
+  const briefDig = (line: string, picks: readonly DigPick[], digBriefRef: string): AskRequest => ({ ...digOf("premium", { question_line: line,
+    public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick", ...(picks.length === 0 ? {} : { picks: [...picks] }) } }),
+    dig_brief_ref: digBriefRef });
+
+  it("nothing typed at all (the brief's question as it was, no view): no call, and the dig starts", async () => {
+    const h = apiOver({ plan: "PLUS" });
+    await expectStarted(h, briefDig(GOAL, [], ref()));
+    expect(h.calls).toEqual([]);
+    // The reference is read by the check alone: the ask handed on carries none of it.
+    expect(JSON.stringify(h.submitted[0]![0])).not.toContain("dig_brief_ref");
+    await h.api.close();
+  });
+
+  it("the brief's question kept and one view typed: only the view is judged, the question goes as context", async () => {
+    const h = apiOver({ plan: "PLUS" });
+    await expectRefused(h, briefDig(GOAL, [view(`Ask ${FLAGGED}.`)], ref()), ["pick:0"]);
+    expect(typedOf(h)).toEqual({ typed: [{ id: "pick:0", text: `Ask ${FLAGGED}.` }], context: [GOAL] });
+    await h.api.close();
+  });
+
+  it("the brief's question edited: the person's, judged and named", async () => {
+    const h = apiOver({ plan: "PLUS" });
+    await expectRefused(h, briefDig(`${GOAL} Ask ${FLAGGED}.`, [], ref()), ["question"]);
+    await h.api.close();
+  });
+
+  it.each([
+    ["signed with another key", () => ref(newStartStepKey())],
+    ["signed for another point", () => ref(KEY, "path:b1")],
+    ["not a reference at all", () => "made.up"]
+  ])("a reference %s proves nothing: the line is the person's, judged", async (_name, forged) => {
+    const h = apiOver({ plan: "PLUS" });
+    await expectStarted(h, briefDig(GOAL, [], forged()));
+    expect(typedOf(h)?.typed).toEqual([{ id: "question", text: GOAL }]);
     await h.api.close();
   });
 });

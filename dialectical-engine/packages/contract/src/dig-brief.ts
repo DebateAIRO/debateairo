@@ -84,7 +84,10 @@ export type DigBriefCandidatePath = z.infer<typeof DigBriefCandidatePathSchema>;
  */
 export const DigBriefResponseSchema = z.discriminatedUnion("source", [
   z.object({ source: z.literal("AI"), brief: DigBriefSchema,
-    candidate_paths: z.array(DigBriefCandidatePathSchema).min(DIG_BRIEF_LIMITS.candidatesMin).max(DIG_BRIEF_LIMITS.candidatesMax).optional() })
+    candidate_paths: z.array(DigBriefCandidatePathSchema).min(DIG_BRIEF_LIMITS.candidatesMin).max(DIG_BRIEF_LIMITS.candidatesMax).optional(),
+    // The brief's own lines (its goal question, its notes, each offered answer as carried), signed for this person, debate and point; sent
+    // back as the ask's `dig_brief_ref`. No word rides it. Absent: the site signs none, and the dig's question counts as the person's.
+    words_ref: StartRefSchema.optional() })
     .strict().superRefine((answer, context) => {
       if (answer.candidate_paths !== undefined && (answer.candidate_paths.length !== answer.brief.candidates.length
         || answer.candidate_paths.some((path, at) => path.question !== answer.brief.candidates[at]))) {

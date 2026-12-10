@@ -22,6 +22,7 @@ import { RoomNotice } from "@/components/billing/RoomNotice";
 import { V4BottomStack, type V4BarJob } from "@/components/v4/V4BottomStack";
 import { V4ChangesBar } from "@/components/v4/V4ChangesBar";
 import { digShareLine as digButtonShareLine, type V4DigChoice } from "@/components/v4/V4DigSuggest";
+import type { TypedNote } from "@/components/v4/V4TypedTextNote";
 import { V4DigTray, V4PicksList } from "@/components/v4/V4DigTray";
 import { useDigPaths } from "@/components/v4/V4DigPaths";
 import { V4DigNotes, V4DigStartingLine } from "@/components/v4/V4DigUndo";
@@ -928,6 +929,12 @@ function V4Debate({
   const leaveGuard = useLeaveLinkGuard(
     () => typed.any() || draftRef.current.picks.some((pick) => pick.kind === "OWN_VIEW" || isEdited(pick))
   );
+  // The check's notes for a dig of this debate once public, refused text by text: under each tray pick (by key), and by the dig button for
+  // its question; the tray keys of the picks of the dig last sent; and the question's rewrite the person chose, for the next brief.
+  const [typedNotes, setTypedNotes] = useState<ReadonlyMap<string, TypedNote>>(new Map());
+  const [questionNote, setQuestionNote] = useState<TypedNote | null>(null);
+  const [questionOffer, setQuestionOffer] = useState<Readonly<{ text: string; serial: number }> | null>(null);
+  const sentPickKeys = useRef<readonly string[]>([]);
   // W3-4 (owner Q14): the room read is for the dig the page would send now, so it says the dig's share of today.
   const ask = useV4Ask({
     catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint, mode: digMode, readingLevel,
@@ -940,6 +947,21 @@ function V4Debate({
       const view = views.length === 1 ? views[0]! : null;
       if (view === null || view.kind !== "OWN_VIEW") return;
       commitDraft({ ...draftRef.current, picks: draftRef.current.picks.map((pick) => pick.key === view.key ? { ...view, text } : pick) });
+    },
+    // The same refusal, text by text: a note under each pick on the tray the details were found in, and one by the dig button for the
+    // dig's question, as on a public page's dig box; no screen on top.
+    onTypedTexts: (named) => {
+      const notes = new Map<string, TypedNote>();
+      let question: TypedNote | null = null;
+      for (const one of named) {
+        const note: TypedNote = { rewrite: one.rewrite ?? null };
+        if (one.ref === "question") question = note;
+        const pick = /^pick:(\d+)$/u.exec(one.ref);
+        const key = pick === null ? undefined : sentPickKeys.current[Number(pick[1])];
+        if (key !== undefined) notes.set(key, note);
+      }
+      setTypedNotes(notes);
+      setQuestionNote(question);
     }
   });
   const planTier = ask.planTier;
@@ -1457,10 +1479,22 @@ function V4Debate({
       ...(publicLine === null ? {} : { publicLine }),
       // Task 79 (dig-f35): a path debate's dig, and its path rows under the picks.
       pathsParent: digPathsParent,
-      ...(digPathPlan.rows === null ? {} : { digPaths: { ...digPathPlan.rows, locale } })
+      ...(digPathPlan.rows === null ? {} : { digPaths: { ...digPathPlan.rows, locale } }),
+      // A refused dig's notes under the picks the details were found in: "Use this wording" puts the rewrite in that pick, and its note goes.
+      typedNotes,
+      onUseRewrite: (key: string, text: string) => {
+        const refused = keep(editPick(draftRef.current, key, text, digPathsParent));
+        if (refused === null) setTypedNotes((before) => new Map([...before].filter(([one]) => one !== key)));
+      },
+      questionNote,
+      onUseQuestionRewrite: (text: string) => {
+        setQuestionOffer((last) => ({ text, serial: (last?.serial ?? 0) + 1 }));
+        setQuestionNote(null);
+      },
+      ...(questionOffer === null ? {} : { questionOffer })
     };
   }, [map, draft, planTier, canDig, isDigMap, digs, commitDraft, clearPicks, typed, catalog, select, publicLine, mainQuestionPicks, digPathsParent,
-    digPathPlan.newPickRefusal, digPathPlan.rows, locale]);
+    digPathPlan.newPickRefusal, digPathPlan.rows, locale, typedNotes, questionNote, questionOffer]);
   // ── The dig flow (dig-d3 B, owner pick 3 Nov): lib/v4/useDigQueue.tsx ──────────────────────────────────────────
   // A dig waiting out its Undo window belongs to the whole V4 site, not to this page (lib/v4/digUndo.ts, memory only): it
   // keeps its own Undo when the person digs again or opens another page, and the other dig buttons stay active. Its
@@ -1476,7 +1510,14 @@ function V4Debate({
     // A combined question written during the dig's Undo window goes with it.
     digsRest: report.digsRest, settlePaths: digPathPlan.settledPaths, catalog, locale,
     // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
-    debateLanguage: served?.language ?? served?.story?.language ?? null
+    debateLanguage: served?.language ?? served?.story?.language ?? null,
+    // A new send starts the check again: the notes of the last refusal go, and its picks are the ones a new note is about.
+    onSending: (keys) => {
+      sentPickKeys.current = keys;
+      setTypedNotes(new Map());
+      setQuestionNote(null);
+      setQuestionOffer(null);
+    }
   });
   const { waitingDigs, queueDig, undoDig } = digQueue;
   // V4 start step, Task 79 (dig-f35, r2-22): a dig of the draft's picks on a path debate goes with its path plan (DIG_PICKS) through

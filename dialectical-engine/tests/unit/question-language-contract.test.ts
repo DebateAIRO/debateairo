@@ -43,7 +43,9 @@ describe("the ask's question-language fields (question-language spec 2026-10-13)
       "start_paths",
       "carry_on_to_report",
       // V4 start step, Task 39c: the question not started yet this ask starts from, a later optional key (Task 57f removed 57e's again_of).
-      "saved_question_id"
+      "saved_question_id",
+      // A dig started from its brief: the brief's lines as the server signed them, read by the question check alone, the last optional key.
+      "dig_brief_ref"
     ]);
     expect(AskRequestSchema.shape.site_language.safeParse(undefined).success).toBe(true);
     expect(AskRequestSchema.shape.question_language_choice.safeParse(undefined).success).toBe(true);
