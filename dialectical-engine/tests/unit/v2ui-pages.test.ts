@@ -2,13 +2,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import {
-  debateHeaderElementIntrinsicWidth,
-  measureDebateHeaderCollapse,
-  observeDebateHeaderFit,
-  readDebateHeaderGeometry,
-  shouldCollapseDebateHeaderActions
-} from "../../apps/ui/lib/debateHeaderOverflow.js";
 
 /**
  * UI-01 page-wiring guards. The root suite has no DOM renderer, so these
@@ -355,165 +348,13 @@ describe("UI-01 DR-146 rework keeps newer V2 chrome and honest V3 gaps", () => {
 
   it("the head row lays its few tools beside the question and stacks them under it on a phone (DR-160's overflow menu went with the redesign)", () => {
     // ADDRESS CHANGE (the redesign, 15-classic `head`): the head row holds the question, its state, and a short row of
-    // tools (Workspace, Honesty, Export, How it works), with no overflow menu to measure; lib/debateHeaderOverflow.ts
-    // is no longer used by the page (its own arithmetic is still pinned in the rows below). On a narrow screen the
+    // tools (Workspace, Honesty, Export, How it works), with no overflow menu to measure. On a narrow screen the
     // tools drop under the question instead of overflowing.
     expect(client).toContain('<header className="cl-head" id="page-content" tabIndex={-1} data-debate-reference-chrome>');
     expect(client).toContain('<div className="cl-tools">');
     expect(client).not.toContain("measureDebateHeaderCollapse");
     expect(globals).toMatch(/\.cl-head\{display:grid;grid-template-columns:minmax\(0,1fr\) auto;/);
     expect(globals).toMatch(/@media[^{]*max-width[^{]*\{[^@]*?\.cl-head\{grid-template-columns:minmax\(0,1fr\)\}/);
-  });
-
-  it("keeps the ruled predicate boundary exact", () => {
-    expect(shouldCollapseDebateHeaderActions({ neededWidth: 526, availableWidth: 34 })).toBe(true);
-    expect(shouldCollapseDebateHeaderActions({ neededWidth: 526, availableWidth: 159 })).toBe(true);
-    expect(shouldCollapseDebateHeaderActions({ neededWidth: 526, availableWidth: 526 })).toBe(false);
-  });
-
-  it("kills B4 shrunk-rect regression and MUT-E through synthetic intrinsic action-row arithmetic", () => {
-    expect(
-      debateHeaderElementIntrinsicWidth({
-        scrollWidth: 252,
-        getBoundingClientRect: () => ({ width: 44 })
-      })
-    ).toBe(252);
-
-    const phone = measureDebateHeaderCollapse({
-      availableWidth: 420,
-      layout: "stacked",
-      headerPaddingInline: 16,
-      headerGap: 6,
-      identityGap: 8,
-      claimGap: 12,
-      titleIntrinsicWidth: 193,
-      claimFixedWidths: [60],
-      identityFixedWidths: [44],
-      controlGap: 8,
-      controlIntrinsicWidths: [300, 44, 252]
-    });
-
-    expect(phone).toEqual({ neededWidth: 628, availableWidth: 420, collapse: true });
-  });
-
-  it("reads live header geometry behaviorally before applying the collapse predicate", () => {
-    type StubElement = {
-      name: string;
-      clientWidth: number;
-      scrollWidth: number;
-      width: number;
-      children: StubElement[];
-      classes: string[];
-      getBoundingClientRect(): { width: number };
-      classList: { contains(name: string): boolean };
-    };
-    const element = (
-      name: string,
-      options: Partial<Pick<StubElement, "clientWidth" | "scrollWidth" | "width" | "children" | "classes">> = {}
-    ): StubElement => {
-      const stub: StubElement = {
-        name,
-        clientWidth: options.clientWidth ?? 0,
-        scrollWidth: options.scrollWidth ?? 0,
-        width: options.width ?? 0,
-        children: options.children ?? [],
-        classes: options.classes ?? [],
-        getBoundingClientRect: () => ({ width: stub.width }),
-        classList: { contains: (className) => stub.classes.includes(className) }
-      };
-      return stub;
-    };
-    const title = element("title", { scrollWidth: 193, width: 44, classes: ["debateTopTitleMeasure"] });
-    const hiddenClaimAction = element("hidden-claim", { scrollWidth: 999 });
-    const claim = element("claim", {
-      children: [title, element("visible-claim", { scrollWidth: 60 }), hiddenClaimAction]
-    });
-    const identity = element("identity", { children: [claim, element("identity-action", { width: 44 })] });
-    const overflow = element("overflow", { scrollWidth: 999, classes: ["debateOverflow"] });
-    const controls = element("controls", {
-      children: [element("control-a", { scrollWidth: 300 }), element("control-b", { width: 44 }), overflow]
-    });
-    const header = element("header", { clientWidth: 420 });
-    const styles: Record<string, { display: string; paddingInlineStart: string; paddingInlineEnd: string; columnGap: string }> = {
-      header: { display: "grid", paddingInlineStart: "8px", paddingInlineEnd: "8px", columnGap: "6px" },
-      identity: { display: "flex", paddingInlineStart: "0", paddingInlineEnd: "0", columnGap: "8px" },
-      claim: { display: "flex", paddingInlineStart: "0", paddingInlineEnd: "0", columnGap: "12px" },
-      controls: { display: "flex", paddingInlineStart: "0", paddingInlineEnd: "0", columnGap: "8px" },
-      "hidden-claim": { display: "none", paddingInlineStart: "0", paddingInlineEnd: "0", columnGap: "0" },
-      "visible-claim": { display: "block", paddingInlineStart: "0", paddingInlineEnd: "0", columnGap: "0" },
-      "identity-action": { display: "block", paddingInlineStart: "0", paddingInlineEnd: "0", columnGap: "0" },
-      "control-a": { display: "block", paddingInlineStart: "0", paddingInlineEnd: "0", columnGap: "0" },
-      "control-b": { display: "block", paddingInlineStart: "0", paddingInlineEnd: "0", columnGap: "0" },
-      overflow: { display: "block", paddingInlineStart: "0", paddingInlineEnd: "0", columnGap: "0" },
-      title: { display: "block", paddingInlineStart: "0", paddingInlineEnd: "0", columnGap: "0" }
-    };
-
-    expect(readDebateHeaderGeometry({ header, identity, claim, titleMeasure: title, controls }, (node) => styles[node.name]!)).toEqual({
-      availableWidth: 420,
-      layout: "stacked",
-      headerPaddingInline: 16,
-      headerGap: 6,
-      identityGap: 8,
-      claimGap: 12,
-      titleIntrinsicWidth: 193,
-      claimFixedWidths: [60],
-      identityFixedWidths: [44],
-      controlGap: 8,
-      controlIntrinsicWidths: [300, 44]
-    });
-  });
-
-  it("kills MUT-G title width x0 and MUT-F always-collapse through the measurement path", () => {
-    const common = {
-      availableWidth: 1280,
-      layout: "row" as const,
-      headerPaddingInline: 44,
-      headerGap: 18,
-      identityGap: 18,
-      claimGap: 12,
-      claimFixedWidths: [60],
-      identityFixedWidths: [100],
-      controlGap: 8,
-      controlIntrinsicWidths: [196, 98, 252]
-    };
-
-    expect(measureDebateHeaderCollapse({ ...common, titleIntrinsicWidth: 880 }).collapse).toBe(true);
-    expect(measureDebateHeaderCollapse({ ...common, titleIntrinsicWidth: 193 }).collapse).toBe(false);
-  });
-
-  it("kills MUT-H observer and resize-listener removal through the observation seam", () => {
-    const observed: string[] = [];
-    const removed: string[] = [];
-    let disconnected = false;
-    let resizeListener: (() => void) | null = null;
-    let measurements = 0;
-    const cleanup = observeDebateHeaderFit({
-      observer: {
-        observe: (target: string) => observed.push(target),
-        disconnect: () => {
-          disconnected = true;
-        }
-      },
-      targets: ["header", "title", "actions"],
-      resizeTarget: {
-        addEventListener: (type, listener) => {
-          expect(type).toBe("resize");
-          resizeListener = listener;
-        },
-        removeEventListener: (type) => removed.push(type)
-      },
-      measure: () => {
-        measurements += 1;
-      }
-    });
-
-    expect(observed).toEqual(["header", "title", "actions"]);
-    expect(resizeListener).not.toBeNull();
-    (resizeListener as unknown as () => void)();
-    expect(measurements).toBe(1);
-    cleanup();
-    expect(disconnected).toBe(true);
-    expect(removed).toEqual(["resize"]);
   });
 
   it("kills MUT-B: no page draws Regenerate, which never worked", () => {

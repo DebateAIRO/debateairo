@@ -970,7 +970,6 @@ apps/ui/lib/crisisCheck.ts
 apps/ui/lib/crisisCheckPart.ts
 apps/ui/lib/crisisWarmUp.ts
 apps/ui/lib/dataExportPending.ts
-apps/ui/lib/debateHeaderOverflow.ts
 apps/ui/lib/debatePresentation.ts
 apps/ui/lib/debatePresentation.test.mjs
 apps/ui/lib/debateTreeUtils.ts
