@@ -9,7 +9,7 @@
 // the reader sees a missing key.
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import type { R22World, R22WorldOptions } from "../support/r22-world.js";
+import type { R22Cluster, R22World, R22WorldOptions } from "../support/r22-world.js";
 import { group, objectAfter, withoutComments } from "../support/source-text.js";
 
 const read = (relative: string) => readFileSync(new URL(`../../${relative}`, import.meta.url), "utf8");
@@ -109,9 +109,10 @@ describe("r22-world composes the step before Start as apps/api/src/main.ts compo
 describe("the world's options (Task 86's interface)", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
 
-  it("takes the switch, the register, the falling pot, the concurrency refusal and a person's share, and gives the step's key and the gate delays", () => {
+  it("takes the switch, the register, the falling pot, the concurrency refusal, a person's share and a shared cluster, and gives the step's key and the gate delays", () => {
     expectTypeOf<R22WorldOptions>().toEqualTypeOf<Readonly<{ log?: (line: string) => void; startStep?: "ON" | "OFF";
-      register?: "MADE_UP" | "PRIVATE"; spendLowersRemaining?: boolean; refuseOverConcurrency?: boolean; ownerConcurrentDebates?: number }>>();
+      register?: "MADE_UP" | "PRIVATE"; spendLowersRemaining?: boolean; refuseOverConcurrency?: boolean; ownerConcurrentDebates?: number;
+      cluster?: R22Cluster }>>();
     expectTypeOf<R22World>().toHaveProperty("startStepKey");
     expectTypeOf<R22World>().toHaveProperty("setDelays");
   });

@@ -105,9 +105,9 @@ import { TEST_APP_ORIGIN, persistLiveSession, testHttpIdentity, testSessionAppli
 import { startPreviewGateStubs, type GateOverride, type GateProvider, type GateRequest, type StubRemainingFigures } from "./preview-gate-stubs.js";
 import { privateWorldGates, privateWorldHostedBilling, readPrivateGateFigures, readPrivateRegisterExport, type PrivateGateFigures } from "./private-figures.js";
 import { LEAN_FREE_MODEL_IDS, leanFreeShape } from "./start-step-cases.js";
-import { currentTestFile } from "./master-key-guard.js";
-import { apiTestPools, endProvisionedRlsLogins, runnerTestPool, type ApiTestPools } from "./rls-logins.js";
-import { startTestDatabase, type TestDatabase } from "./testDatabase.js";
+import { currentTestFile, loginModeOff } from "./master-key-guard.js";
+import { apiTestPools, endProvisionedRlsLogins, provisionRlsLogins, runnerTestPool, shareRlsLogins, type ApiTestPools } from "./rls-logins.js";
+import { copyTestDatabase, startTestDatabase, type TestDatabase } from "./testDatabase.js";
 
 const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
 const OBSERVATION = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
@@ -169,6 +169,8 @@ export type R22World = Awaited<ReturnType<typeof startR22World>>;
  *    refuses PRIVATE_FILES_ABSENT before anything starts. It never runs with the step "OFF".
  *  - `spendLowersRemaining`, `refuseOverConcurrency`: the gate doubles' (tests/support/preview-gate-stubs.ts, Task 85).
  *  - `ownerConcurrentDebates`: the debates one person may have live at once; absent: the site's own figure.
+ *  - `cluster`: a cluster of `startR22Cluster` with the same `startStep` and `register`: the world runs on a fresh copy of its
+ *    database instead of a cluster of its own; absent: a cluster of its own, as before.
  */
 export type R22WorldOptions = Readonly<{
   log?: (line: string) => void;
@@ -177,6 +179,7 @@ export type R22WorldOptions = Readonly<{
   spendLowersRemaining?: boolean;
   refuseOverConcurrency?: boolean;
   ownerConcurrentDebates?: number;
+  cluster?: R22Cluster;
 }>;
 
 /** The owner's two private files, both named, else PRIVATE_FILES_ABSENT (a file that is named but unreadable throws its own code). */
@@ -221,6 +224,126 @@ function releaseDebateShape(document: PracticeRegisterExport): DebateShapePolicy
   }
 }
 
+type PrivateWorldFiles = ReturnType<typeof privateWorldFiles>;
+
+/** The register export a world's register is built on: the practice's, made here, or the owner's own (PRIVATE). */
+async function worldRegisterExport(privateFiles: PrivateWorldFiles | null): Promise<PracticeRegisterExport> {
+  return parsePracticeRegisterExport(privateFiles === null ? await exportedRegister() : privateFiles.registerExport);
+}
+
+/**
+ * The world's register, imported into the database `pool` is on: its version number.
+ * The register: kit v3's next version on the export, hosted with billing on, with the engine, length and shape rows the code starts from.
+ * PRIVATE (Task 86): on the release's own export, its own shape row switched on and the owner's hosted billing; its length and
+ * engine rows are the release's own (the kit carries a row it is not given). Task 90c: the owner's plans with billing on
+ * (privateWorldHostedBilling), as the made-up world's: a file carrying the practice copy's billing off left the room without plans.
+ */
+async function importWorldRegister(pool: Pool, document: PracticeRegisterExport, startStepSwitch: "ON" | "OFF", privateFiles: PrivateWorldFiles | null): Promise<number> {
+  const inputs = await parsePracticeNextRegisterInputs((privateFiles === null
+    ? { hostedBilling: JSON.stringify(HOSTED_BILLING), debateShape: worldDebateShape(startStepSwitch, null), lengthGuidance: lengthGuidancePolicyStartValues(),
+      engineVersion: engineVersionPolicyStartValues() }
+    : { hostedBilling: JSON.stringify(privateWorldHostedBilling(privateFiles.figures)), debateShape: worldDebateShape(startStepSwitch, releaseDebateShape(document)) }) as never);
+  const next = await composePracticeHostedNextRegisterVersion(document, inputs.hostedBilling!, inputs.choices);
+  const receipt = await importPracticeRegister(pool, document, next);
+  return registerVersionToSafeLegacyNumber(parseRegisterVersionText(receipt.registerVersion));
+}
+
+/**
+ * Runs `first` and `second` side by side and returns both; when either fails, what the other built is given to `undo`
+ * (if it built anything) and the first failure is thrown.
+ */
+async function sideBySide<A, B>(first: Promise<A>, second: Promise<B>, undo: Readonly<{ first?: (value: A) => Promise<void>; second?: (value: B) => Promise<void> }>): Promise<[A, B]> {
+  const [a, b] = await Promise.allSettled([first, second]);
+  if (a.status === "fulfilled" && b.status === "fulfilled") return [a.value, b.value];
+  if (a.status === "fulfilled") await undo.first?.(a.value).catch(() => undefined);
+  if (b.status === "fulfilled") await undo.second?.(b.value).catch(() => undefined);
+  throw a.status === "rejected" ? a.reason : (b as PromiseRejectedResult).reason;
+}
+
+/** A fresh cluster, migrated, stopped again if the migration fails. */
+async function migratedTestDatabase(): Promise<TestDatabase> {
+  const database = await startTestDatabase();
+  try {
+    await migrate(database.pool);
+  } catch (error) {
+    await database.stop().catch(() => undefined);
+    throw error;
+  }
+  return database;
+}
+
+/**
+ * A world's own database: a fresh cluster, migrated, with the world's register. The export the register is built on is made on a
+ * scratch cluster of its own, so the two are built side by side.
+ */
+async function ownWorldDatabase(startStepSwitch: "ON" | "OFF", privateFiles: PrivateWorldFiles | null): Promise<Readonly<{ database: TestDatabase; nextVersion: number }>> {
+  const [document, database] = await sideBySide(worldRegisterExport(privateFiles), migratedTestDatabase(), { second: (built) => built.stop() });
+  try {
+    return { database, nextVersion: await importWorldRegister(database.pool, document, startStepSwitch, privateFiles) };
+  } catch (error) {
+    await database.stop().catch(() => undefined);
+    throw error;
+  }
+}
+
+/** The database every world of a cluster starts from a copy of; no session stays open on it. */
+const PRISTINE_DATABASE = "r22_pristine";
+
+export type R22Cluster = Awaited<ReturnType<typeof startR22Cluster>>;
+
+/**
+ * One cluster for the worlds of one test file that each want a world of their own. The expensive part of a world is built once:
+ * the cluster, a database migrated with the world's register, and the product's logins. Each world then starts on a fresh copy of
+ * that database (CREATE DATABASE … TEMPLATE), so no world sees another's rows, and builds everything else (the API, the runner,
+ * the gate doubles, the keys) anew, as a world of its own does. `startStep` and `register` are the cluster's: a world started on it
+ * must ask for the same. `stop()` after every world on it has stopped.
+ */
+export async function startR22Cluster(options: Readonly<{ startStep?: "ON" | "OFF"; register?: "MADE_UP" | "PRIVATE" }> = {}) {
+  if (options.register === "PRIVATE" && options.startStep === "OFF") throw new TypeError("R22_WORLD_PRIVATE_RUNS_THE_START_STEP");
+  const startStep = options.startStep ?? "OFF";
+  const register = options.register ?? "MADE_UP";
+  const privateFiles = register === "PRIVATE" ? privateWorldFiles() : null;
+  const base = await startTestDatabase();
+  try {
+    await base.pool.query(`CREATE DATABASE ${PRISTINE_DATABASE}`);
+    const url = new URL(base.connectionString);
+    url.pathname = `/${PRISTINE_DATABASE}`;
+    const pristine = Object.freeze({ pool: createPool(url.toString()), connectionString: url.toString() });
+    let nextVersion: number;
+    try {
+      const [document] = await sideBySide(worldRegisterExport(privateFiles), migrate(pristine.pool), {});
+      // The logins are the cluster's (roles live there), provisioned on the pristine database as a world provisions them on its own.
+      [nextVersion] = await sideBySide(importWorldRegister(pristine.pool, document, startStep, privateFiles),
+        loginModeOff() ? Promise.resolve(undefined) : provisionRlsLogins(pristine).then((logins) => logins.production()), {});
+    } finally {
+      await pristine.pool.end();
+    }
+    let copies = 0;
+    return Object.freeze({
+      startStep, register,
+      /** A fresh copy of the pristine database, with the cluster's logins pointed at it; the world's `stop()` drops it. */
+      async freshDatabase(): Promise<Readonly<{ database: TestDatabase; nextVersion: number }>> {
+        copies += 1;
+        const database = await copyTestDatabase(base, PRISTINE_DATABASE, `r22_world_${String(copies)}`);
+        try {
+          await shareRlsLogins(pristine, database);
+        } catch (error) {
+          await database.stop().catch(() => undefined);
+          throw error;
+        }
+        return { database, nextVersion };
+      },
+      async stop(): Promise<void> {
+        await endProvisionedRlsLogins(pristine);
+        await base.stop();
+      }
+    });
+  } catch (error) {
+    await base.stop().catch(() => undefined);
+    throw error;
+  }
+}
+
 export async function startR22World(options: R22WorldOptions = {}) {
   const log = options.log ?? (() => undefined);
   // The test file that builds this world (read before the first wait): apiTestPools keys the login mode on it.
@@ -229,23 +352,13 @@ export async function startR22World(options: R22WorldOptions = {}) {
   // V4 start step, Task 86: the switch and the register, settled before anything starts (the private files first: absent, nothing runs).
   if (options.register === "PRIVATE" && options.startStep === "OFF") throw new TypeError("R22_WORLD_PRIVATE_RUNS_THE_START_STEP");
   const startStepSwitch = options.startStep ?? "OFF";
-  const privateFiles = options.register === "PRIVATE" ? privateWorldFiles() : null;
-  const document = parsePracticeRegisterExport(privateFiles === null ? await exportedRegister() : privateFiles.registerExport);
-  const database: TestDatabase = await startTestDatabase();
-  await migrate(database.pool);
+  const register = options.register ?? "MADE_UP";
+  const cluster = options.cluster;
+  if (cluster !== undefined && (cluster.startStep !== startStepSwitch || cluster.register !== register)) throw new TypeError("R22_WORLD_CLUSTER_OPTIONS_DIFFER");
+  const privateFiles = register === "PRIVATE" ? privateWorldFiles() : null;
+  const { database, nextVersion } = cluster === undefined ? await ownWorldDatabase(startStepSwitch, privateFiles) : await cluster.freshDatabase();
   const pools: Pool[] = [];
   const open = (): Pool => { const pool = createPool(database.connectionString); pools.push(pool); return pool; };
-  // The register: kit v3's next version on the export, hosted with billing on, with the engine, length and shape rows the code starts from.
-  // PRIVATE (Task 86): on the release's own export, its own shape row switched on and the owner's hosted billing; its length and
-  // engine rows are the release's own (the kit carries a row it is not given). Task 90c: the owner's plans with billing on
-  // (privateWorldHostedBilling), as the made-up world's: a file carrying the practice copy's billing off left the room without plans.
-  const inputs = await parsePracticeNextRegisterInputs((privateFiles === null
-    ? { hostedBilling: JSON.stringify(HOSTED_BILLING), debateShape: worldDebateShape(startStepSwitch, null), lengthGuidance: lengthGuidancePolicyStartValues(),
-      engineVersion: engineVersionPolicyStartValues() }
-    : { hostedBilling: JSON.stringify(privateWorldHostedBilling(privateFiles.figures)), debateShape: worldDebateShape(startStepSwitch, releaseDebateShape(document)) }) as never);
-  const next = await composePracticeHostedNextRegisterVersion(document, inputs.hostedBilling!, inputs.choices);
-  const receipt = await importPracticeRegister(database.pool, document, next);
-  const nextVersion = registerVersionToSafeLegacyNumber(parseRegisterVersionText(receipt.registerVersion));
   // Task 90b (the sitting of 9 Nov): a version that carries the line-up (the release's switched-on one) takes the settings' gate
   // part alone, as the live boot requires (D15); the made-up exports carry none, so their text is today's, byte for byte.
   const lineUpRow = await readPreviewLineUpPolicy(database.pool, nextVersion);

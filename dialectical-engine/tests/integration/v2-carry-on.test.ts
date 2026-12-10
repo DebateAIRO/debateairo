@@ -6,9 +6,9 @@
 // No vendor is contacted (scripted gates, the search stand-in); every name, question and figure is made up. Integration suites are
 // skipped by the CI gate: run this file by hand, alone.
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { StartPathsSchema, type Answer, type PathId, type StartPaths } from "@debateai/contract";
-import { PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresPublicTreeRepository, RunRepository } from "@debateai/db";
+import { PostgresDigPicksRunnerRepository, PostgresInvestigationReportRepository, PostgresPublicDebateRunnerRepository, PostgresPublicTreeRepository, RunRepository } from "@debateai/db";
 import { previewNanoUsdText } from "@debateai/providers";
 import { topDigSuggestionOf } from "../../apps/api/src/carry-on.js";
 import { previewAdmissionFigures, previewGateEstimateNanoUsd, previewGateShortfall } from "../../apps/api/src/preview-budget-estimate.js";
@@ -16,7 +16,7 @@ import { COOKIE_SESSION_MARKER, createDebate } from "../../apps/ui/lib/api.js";
 import { TEST_OWNER_BILLING_PLANS } from "../support/hostedRegisterRows.js";
 import { FREE, PREMIUM, newDebateCatalog, panelAgrees, type V4AskSettings } from "../support/r22-pages.js";
 import { driveStartStep, topPathsChoice } from "../support/start-step-cases.js";
-import { startR22World, type R22Account, type R22World } from "../support/r22-world.js";
+import { startR22Cluster, startR22World, type R22Account, type R22Cluster, type R22World } from "../support/r22-world.js";
 
 // The page's ask settings (r22-pages.ts reads them the same way): the website's own "@/" module, loaded by name, typed here.
 const websiteModule = async <T>(path: string): Promise<T> => import(/* @vite-ignore */ new URL(path, import.meta.url).href) as Promise<T>;
@@ -24,10 +24,14 @@ const { v4AskConfig } = await websiteModule<{ v4AskConfig: (mode: "quick" | "tho
   catalog: Record<string, string>) => Record<string, unknown> }>("../../apps/ui/lib/v4/askConfig.ts");
 
 // A world of its own for each case: a fresh site day (the made-up day's ceiling carries one case's paid debates and digs, not every
-// case's), and no case's marks left for another case's tick.
+// case's), and no case's marks left for another case's tick. Each world starts on a fresh copy of one database the file builds
+// once (migrated, with the register and the logins): building all of that again for every case took most of the file's time.
+let cluster: R22Cluster;
 let world: R22World;
+beforeAll(async () => { cluster = await startR22Cluster({ startStep: "ON" }); }, 900_000);
+afterAll(async () => { await cluster?.stop(); });
 beforeEach(async () => {
-  world = await startR22World({ startStep: "ON" });
+  world = await startR22World({ startStep: "ON", cluster });
   world.setScript(panelAgrees);
 }, 900_000);
 afterEach(async () => { await world?.stop(); });
@@ -328,8 +332,31 @@ describe("Task 56 on the real API: the AIs carry on to the report", () => {
       if (label === "carry-two-a") {
         expect(await world.api.carryOnTick()).toEqual({ begun: 0, digs: 0, pressed: 1, waiting: 0 });
       } else {
-        // As two releases' ticks at a switch: both press, 0133's close numbers one version, and both read it as WRITING.
-        const ticks = await Promise.all([world.api.carryOnTick(), world.api.carryOnTick()]);
+        // As two releases' ticks at a switch: both press, 0133's close numbers one version, and both read it as WRITING. Both press
+        // only when each tick reads the debate's report before either closes it; left to the clock, the later tick can find the
+        // first one's closing (it then records DONE and presses nothing, rightly) or the run already DONE, and count no press. So
+        // each tick's first report read is held until both have made it; nothing else is changed. The hold gives up after 30 s,
+        // and then `reads` says only one tick read.
+        const read = PostgresInvestigationReportRepository.prototype.read;
+        let reads = 0;
+        let bothRead!: () => void;
+        const together = new Promise<void>((resolve) => { bothRead = resolve; setTimeout(resolve, 30_000).unref(); });
+        const hold = vi.spyOn(PostgresInvestigationReportRepository.prototype, "read").mockImplementation(
+          async function (this: PostgresInvestigationReportRepository, ownerRef: string, runId: string) {
+            if (runId.toLowerCase() === root.toLowerCase() && reads < 2) {
+              reads += 1;
+              if (reads === 2) bothRead();
+              await together;
+            }
+            return read.call(this, ownerRef, runId);
+          });
+        let ticks: unknown[];
+        try {
+          ticks = await Promise.all([world.api.carryOnTick(), world.api.carryOnTick()]);
+        } finally {
+          hold.mockRestore();
+        }
+        expect(reads).toBe(2);
         expect(ticks).toEqual([{ begun: 0, digs: 0, pressed: 1, waiting: 0 }, { begun: 0, digs: 0, pressed: 1, waiting: 0 }]);
       }
       expect(await closingsOf(root)).toBe(1);
@@ -342,7 +369,7 @@ describe("Task 56 on the real API: the AIs carry on to the report", () => {
   // person's live debates in the database.
   it("no free place for the third dig: two digs, nothing in line, the third once a place is free, then one report on all three", async () => {
     await world.stop();
-    world = await startR22World({ startStep: "ON", ownerConcurrentDebates: 2 });
+    world = await startR22World({ startStep: "ON", ownerConcurrentDebates: 2, cluster });
     world.setScript(panelAgrees);
     const ana = await world.account("carry-places", PAID);
     const { runId: root } = await startPathDebate(ana, "Should Harbour Town plant lime trees on the quay?", { settings: PREMIUM, width: 3, carryOn: true });

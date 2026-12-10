@@ -10,6 +10,7 @@ import { createPool, type Pool } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import { loadBootstrapRegister } from "@debateai/register";
 import { armSuperuserGuardForTestFile, currentTestFile } from "./master-key-guard.js";
+import { copyDatabase, dropDatabase } from "./saved-debate.js";
 
 export interface TestDatabase {
   readonly pool: Pool;
@@ -235,6 +236,38 @@ async function startWithEmbedded(postgresMajor: string): Promise<TestDatabase> {
     if (error instanceof TypedDomainError && error.code === "TEST_SCHEMA_FROM_INVALID") throw error;
     throw new Error("EMBEDDED_POSTGRES_PROVISIONING_FAILED", { cause: error });
   }
+}
+
+/**
+ * A new database `name` on `base`'s cluster, a copy of database `template` (CREATE DATABASE … TEMPLATE: the same rows),
+ * as a TestDatabase of its own: its own superuser pool, and `stop()` runs its hooks, ends that pool and drops the
+ * copy, leaving the cluster to `base`. `base.pool` is the connection the copy is made and dropped on; `template`
+ * must have no session open. Both names are plain lower-case identifiers.
+ */
+export async function copyTestDatabase(base: TestDatabase, template: string, name: string): Promise<TestDatabase> {
+  if (![template, name].every((each) => /^[a-z][a-z0-9_]{0,62}$/u.test(each))) throw new TypeError("TEST_DATABASE_COPY_NAME_INVALID");
+  await copyDatabase(base.pool, template, name);
+  const url = new URL(base.connectionString);
+  url.pathname = `/${name}`;
+  const connectionString = url.toString();
+  const pool = createPool(connectionString);
+  const database: TestDatabase = {
+    pool,
+    connectionString,
+    mechanism: base.mechanism,
+    testcontainersStatus: base.testcontainersStatus,
+    expectedPostgresMajor: base.expectedPostgresMajor,
+    async stop() {
+      const hookFailure = await runBeforeStopHooks(database);
+      try {
+        await pool.end();
+      } finally {
+        await dropDatabase(base.pool, name);
+      }
+      if (hookFailure !== undefined) throw hookFailure;
+    }
+  };
+  return database;
 }
 
 /**
