@@ -1,0 +1,68 @@
+{
+  "version": "one-check-with-a-proposed-version-forward0249-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0247_delete_takes_the_digs.sql",
+    "manifestSha256": "cb8e782ab144b5c8dfa4509c5cecd258a700d5a17cde2a9dd5d94bc127722489",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0249_one_check_with_a_proposed_version.sql",
+    "sha256": "fd97559264a4c55d564124436a0c204c4fcccac85fbf3df488169c8f38e53475"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": [
+    {
+      "step": "0137_public_debates.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.guard_public_debate_record()"
+      ]
+    },
+    {
+      "step": "0138_tree_updates.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.path_line_entries(uuid,text)"
+      ],
+      "relations": [
+        "identity.path_update_turn"
+      ],
+      "constraints": [
+        "path_update_turn_attempt_check"
+      ]
+    },
+    {
+      "step": "0147_public_tree.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.read_public_page_owed(integer)"
+      ]
+    },
+    {
+      "step": "0196_dig_step_attempts.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.guard_public_debate_record()",
+        "identity.path_line_entries(uuid,text)",
+        "identity.open_dig_attempt(uuid,text,text,text,uuid,uuid,text,text)"
+      ],
+      "relations": [
+        "identity.path_update_turn"
+      ],
+      "constraints": [
+        "path_update_turn_attempt_check"
+      ]
+    },
+    {
+      "step": "0197_private_dig_rewrite_attempts.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.path_line_entries(uuid,text)"
+      ]
+    }
+  ]
+}

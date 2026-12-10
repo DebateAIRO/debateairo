@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  PublicContributionCheckReplySchema, PublicReportCheckReplySchema, classifyStructuredArtifact, webDigPlannerV2ReplySchema, webDigPlannerV3ReplyIssues,
+  PublicContributionCheckReplySchema, PublicDigCheckReplySchema, PublicReportCheckReplySchema, classifyStructuredArtifact, webDigPlannerV2ReplySchema, webDigPlannerV3ReplyIssues,
   webPlannerV2ReplyIssues, webPlannerV2ReplySchema, webReadTopReplyIssues, webReadTopReplySchema, webSuggestDigReplySchema, webSuggestReplySchema,
   webPrePickReplySchema
 } from "@debateai/judgement";
@@ -187,6 +187,7 @@ const ROWS: readonly Row[] = [
   { kind: "REPORT_STORY", id: "report.story.v1", material: [], accept: (content) => issuesOf(classifyReportStoryContent(content, REPORT_INDEX)) },
   { kind: "REPORT_STORY_CHECK", id: "report.story-check.v1", material: [], accept: (content) => zodIssues(ReportStoryCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "CONTRIBUTION_CHECK", id: "public.contribution-check.v1", material: [], accept: (content) => zodIssues(PublicContributionCheckReplySchema.safeParse(JSON.parse(content))) },
+  { kind: "DIG_CHECK", id: "public.dig-check.v1", material: [], accept: (content) => zodIssues(PublicDigCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "PUBLIC_REPORT_CHECK", id: "public.report-check.v1", material: [], accept: (content) => zodIssues(PublicReportCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "ASK_CLARIFY", id: "ask.clarify.v1", material: [], accept: (content) => readAskClarifyReply(content)?.purpose === null ? ["NO_PURPOSE"] : [] },
   { kind: "DIG_BRIEF", id: "dig.brief.v1", material: [], accept: (content) => readDigBriefReply(content) === null ? ["UNREADABLE"] : [] },

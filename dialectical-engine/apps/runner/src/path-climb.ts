@@ -421,6 +421,19 @@ export async function climbFrom(settings: TreeUpdateSettings, start: ClimbStart,
 type Level = Readonly<{
   digRunId: string; dig: PathRewriteDig; step: number; below: string; parentRunId: string; positionRef: string;
   cause: ClimbStart["cause"] | null; lease: StepLease;
+  /** A re-opened dig's round (0249): written from the version its owner sent, not from the dig's own stored paths. */
+  round?: RoundOverride;
+}>;
+
+/**
+ * A round of a re-opened dig (0249), written again on the path's newest text: the dig's own paths as the version its owner sent says them
+ * (the writer works from these, the dig's arguments are not run again), the paths' points and sources as they go on the page, and the
+ * last touch on the row before it is sealed (the marks of what the person changed, kept only where the text is still theirs).
+ */
+export type RoundOverride = Readonly<{
+  digPaths: readonly PathRewriteDigPath[];
+  publicPoints: NonNullable<PathRewriteContent["public_points"]>;
+  finish: (content: PathRewriteContent) => PathRewriteContent;
 }>;
 
 /**
@@ -431,6 +444,83 @@ export async function writePublicDigLevel(settings: TreeUpdateSettings, input: R
   Promise<"CHANGED" | "STOPPED" | "LEFT"> {
   return writeLevel(settings, { digRunId: input.digRunId, dig: input.dig, step: 0, below: input.digRunId, parentRunId: input.dig.parentRunId,
     positionRef: input.dig.positionRef, cause: null, lease: input.lease ?? BARE_STEP }, safeLog(settings));
+}
+
+/** 0249: the attempt number a re-opened dig's round takes its turn under (round 2 is 102), apart from 0196's attempts 1 to 3. */
+const ROUND_ATTEMPT_BASE = 100;
+export const roundUpdateIdOf = (digRunId: string, round: number): string => pathUpdateIdOf(digRunId, 0, ROUND_ATTEMPT_BASE + round);
+
+/** The row a re-opened dig's round answers: the row the check judged last, opened, with the path's text it was written on. */
+export type JudgedRow = Readonly<{
+  content: PathRewriteContent; base: PathLineBase | null;
+  writerLineage: Readonly<Record<string, unknown>>; checkerLineage: Readonly<Record<string, unknown>>; rounds: number; artifactRefs: readonly string[];
+}>;
+
+/**
+ * 0249: A ROUND OF A RE-OPENED DIG, its new turn at the end of its path's line. When the path's newest text is still the one the judged row
+ * was written on, the row is the judged row with the owner's version in it, as they sent it, and no AI is asked. When the path moved
+ * meanwhile, the dig's change to it is written again on the newest text, as a late dig's is, from the version its owner sent (`round`):
+ * the writer and checker of the dig's own rewrite, on the dig's own seams. Either way the one check then judges the row as it stands.
+ * CHANGED or STOPPED: the row is there (what it came out as); LEFT: the sweep's.
+ */
+export async function writePublicDigRound(settings: TreeUpdateSettings, input: Readonly<{
+  digRunId: string; dig: PathRewriteDig; round: number;
+  /** The version the round is written from; null when it cannot be read: the round's turn then ends FAILED, and the line goes on. */
+  version: Readonly<{ judged: JudgedRow; applied: PathRewriteContent; override: RoundOverride }> | null;
+  takeTurn: (updateId: string) => Promise<string>; lease?: StepLease }>): Promise<"CHANGED" | "STOPPED" | "LEFT"> {
+  const log = safeLog(settings);
+  const ports = settings.ports;
+  const lease = input.lease ?? BARE_STEP;
+  const version = input.version;
+  const level: Level = Object.freeze({ digRunId: input.digRunId, dig: input.dig, step: 0, below: input.digRunId, parentRunId: input.dig.parentRunId,
+    positionRef: input.dig.positionRef, cause: null, lease, ...(version === null ? {} : { round: version.override }) });
+  const updateId = roundUpdateIdOf(input.digRunId, input.round);
+  const taken = await input.takeTurn(updateId);
+  if (taken !== "TAKEN" && taken !== "ALREADY") {
+    log("PATH_CLIMB_TURN_REFUSED", { runId: input.digRunId, step: 0, round: input.round, outcome: taken });
+    return "STOPPED";
+  }
+  for (let tries = 0; tries < 3; tries += 1) {
+    const turn = await frontOf(settings, updateId, input.digRunId, log);
+    if (turn === null) return "LEFT";
+    if (turn.state === "DONE") return levelOutcome(ports, level, updateId, log);
+    const base: PathLineBase | null = turn.base_kind === null || turn.base_id === null ? null : Object.freeze({ kind: turn.base_kind, id: turn.base_id });
+    const judged = version?.judged ?? null;
+    const sameBase = judged !== null && ((base === null && judged.base === null) || (base !== null && judged.base !== null
+      && base.kind === judged.base.kind && base.id.toLowerCase() === judged.base.id.toLowerCase()));
+    let record: PathUpdateRecord | Delayed;
+    if (version === null) {
+      // Nothing to write from: the turn ends FAILED, so it holds nothing, and the dig stays private.
+      const parent = await ports.parentPathOf({ parentRunId: level.parentRunId, positionRef: level.positionRef,
+        baseRewriteId: base?.kind === "PATH_REWRITE" ? base.id : null, baseUpdateId: base?.kind === "PATH_UPDATE" ? base.id : null }).catch(() => null);
+      record = failedLevel(updateId, base, parent?.fate ?? "SET_ASIDE", "DIG_ROUND_UNREAD", null);
+    } else if (sameBase) {
+      const parent = await ports.parentPathOf({ parentRunId: level.parentRunId, positionRef: level.positionRef,
+        baseRewriteId: base?.kind === "PATH_REWRITE" ? base.id : null, baseUpdateId: base?.kind === "PATH_UPDATE" ? base.id : null });
+      const text = version.applied.text;
+      record = Object.freeze({ updateId, basedOn: base, outcome: "READY" as const, failureCode: null,
+        changed: levelReallyChanged(parent, { line: text.line, summary: text.summary, fate: text.fate }), fateBefore: parent.fate, fateAfter: text.fate,
+        writerLineage: judged!.writerLineage, checkerLineage: judged!.checkerLineage, rounds: judged!.rounds, artifactRefs: judged!.artifactRefs,
+        content: await ports.sealUpdate(input.digRunId, updateId, version.applied) });
+    } else {
+      record = await composeLevel(settings, level, updateId, base, log, () => undefined, FIRST_ATTEMPT, ROUND_ATTEMPT_BASE + input.round);
+    }
+    if ("delayed" in record) {
+      const wait = settings.delays?.failed(input.digRunId, nowOf(settings)) ?? null;
+      log("PATH_CLIMB_DELAYED", { runId: input.digRunId, step: 0, round: input.round, failureCode: record.delayed, retryInMs: wait });
+      return "LEFT";
+    }
+    const stored = await ports.tree.record({ ...record, settingsVersion: settings.settingsVersionOf?.(input.digRunId) ?? null });
+    log("PATH_CLIMB_STORED", { runId: input.digRunId, step: 0, round: input.round, outcome: record.outcome, changed: record.changed, failureCode: record.failureCode, stored });
+    if (stored === "BASE_MOVED" || stored === "WAIT_TURN") continue;
+    if (stored === "RECORDED" || stored === "ALREADY") {
+      settings.delays?.cleared(input.digRunId);
+      return stored === "RECORDED" ? (record.changed === true ? "CHANGED" : "STOPPED") : levelOutcome(ports, level, updateId, log);
+    }
+    return "STOPPED";
+  }
+  log("PATH_CLIMB_BASE_KEPT_MOVING", { runId: input.digRunId, step: 0, round: input.round });
+  return "LEFT";
 }
 
 /**
@@ -603,7 +693,8 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     // A public dig's own rewrite (step 0, no cause) is the dig's: the v4 writer, told the dig's own question and the point it was started
     // from, says what it settled and left open. A climb's level above is no dig: v3, its material as before.
     const own = level.cause === null;
-    const built = await fitRewriteToTokenLine({ question: level.dig.question, parent, picks: child.picks, digPaths: child.digPaths,
+    const digPaths = level.round?.digPaths ?? child.digPaths;
+    const built = await fitRewriteToTokenLine({ question: level.dig.question, parent, picks: child.picks, digPaths,
       ...(own ? { version: "v4" as const, dug: dugPointOf({ positionRef: level.positionRef, parent, picks: child.picks }),
         ...(level.dig.digQuestion === undefined ? {} : { digQuestion: level.dig.digQuestion }) } : {}) }, settings.tokenCount, log);
     if (built.kind === "TOO_LARGE") {
@@ -614,7 +705,9 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     const writer = settings.roles.resolveProvider?.(roleRefs.writerRoleRef) ?? null;
     const checker = settings.roles.resolveProvider?.(roleRefs.checkerRoleRef) ?? null;
     if (writer === null || checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
-    const earlierAttempts = attemptNumbers(levelAttempt - 1).filter((other) => other < levelAttempt).map((other) => pathClimbSubjectOf(pathUpdateIdOf(runId, level.step, other)));
+    // A round of a re-opened dig (0249) is written from another version: no earlier attempt's calls are its own.
+    const earlierAttempts = level.round !== undefined ? [] : attemptNumbers(levelAttempt - 1).filter((other) => other < levelAttempt)
+      .map((other) => pathClimbSubjectOf(pathUpdateIdOf(runId, level.step, other)));
     const { subject, book } = await tryOf(ports, runId, pathClimbSubjectOf(updateId), level.lease, earlierAttempts);
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider);
@@ -641,12 +734,14 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     const body = own ? servedPathRewriteBody(outcome) : outcome.body;
     // Decision 13: a public dig's own rewrite also seals its paths' points: what goes on the page beside it, for a later dig to read; and beside
     // them the sources they cite, so each code in their words names a listed page.
-    const content: PathRewriteContent = level.cause !== null ? contentOf(body, built.pointIds, built.digPathRefs)
+    const drafted: PathRewriteContent = level.cause !== null ? contentOf(body, built.pointIds, built.digPathRefs)
       : Object.freeze({ ...contentOf(body, built.pointIds, built.digPathRefs, { result: resultOfRewrite(parent, body),
-        basis: basisOf(body, built.pointIds, sourcedPointIdsOf(parent, child.digPaths)) }),
-        public_points: publicPointsOf(child.digPaths, await publicSourcesOf(ports, level.lease, level.below, child.digPaths,
+        basis: basisOf(body, built.pointIds, sourcedPointIdsOf(parent, digPaths)) }),
+        // A round of a re-opened dig keeps the points and sources of the version its owner sent (0249).
+        public_points: level.round?.publicPoints ?? publicPointsOf(child.digPaths, await publicSourcesOf(ports, level.lease, level.below, child.digPaths,
           (event, detail) => log(event, { runId, step: level.step, ...detail })),
         await publicCheckedOf(ports, level.lease, level.below, level.dig.free, child.digPaths, (event, detail) => log(event, { runId, step: level.step, ...detail }))) });
+    const content = level.round?.finish(drafted) ?? drafted;
     const sealed = await ports.sealUpdate(runId, updateId, content);
     onWritten(Object.freeze({ step: level.step, workItemId: subject, free: level.dig.free, question, line: body.line, points: parent.points,
       whatChanged: content.what_changed, writer, send, log: (event: string, detail: Record<string, unknown>) => log(event, { runId, step: level.step, ...detail }) }));

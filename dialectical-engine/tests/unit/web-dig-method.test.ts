@@ -797,8 +797,9 @@ describe("the approved wording, word for word (OWNER WORDING: a change is a new 
     // 17 Nov: ask.clarify.v3 was sealed beside ask.clarify.v1 and the report's three goal versions after the v4 writers, all after
     // these three: they moved four places from the end. Then the planner v4 and reader 1 v3 (two more) and the fourteen sources
     // variants v2, and reader 1's choice of pages; then ask.clarify.v4 beside v3 and the twenty-three V4 path steps and plain writers; then the three grouped panel contracts; then the dig brief;
-    // then the nine of what a dig gives back; then the dig brief v2; then the three writers whose form says the code's rules.
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-80, -77)).toEqual(["web.plan-dig.v2", "web.suggest-dig.v1", "web.plan-dig.v3"]);
+    // then the nine of what a dig gives back; then the dig brief v2; then the three writers whose form says the code's rules; then the one
+    // check on a dig of a public debate.
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-81, -78)).toEqual(["web.plan-dig.v2", "web.suggest-dig.v1", "web.plan-dig.v3"]);
     expect(ENGINE_SEALED_CONTRACT_IDS).toContain("web.plan-dig.v1");
   });
   it("the suggestions", () => {

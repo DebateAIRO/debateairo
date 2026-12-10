@@ -168,6 +168,8 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "GET /v1/runs/{id}/answer", auth: "user", resource: "run-owner", action: "read-run-answer" },
   { route: "POST /v1/runs/{id}/publish", auth: "user", resource: "run-owner", action: "publish" },
   { route: "POST /v1/runs/{id}/publish-wait/cancel", auth: "user", resource: "run-owner", action: "cancel-publish-wait" },
+  { route: "GET /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "read-dig-check" },
+  { route: "POST /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "send-dig-version" },
   { route: "POST /v1/runs/{id}/publication-review", auth: "user", resource: "run-owner", action: "request-review" },
   { route: "GET /v1/runs/{id}/publication-review", auth: "user", resource: "run-owner", action: "read-review" },
   { route: "GET /v1/runs/{id}/last-visit", auth: "user", resource: "run-owner", action: "read-last-visit" },
@@ -485,7 +487,8 @@ describe("S7 deny-by-default authorization", () => {
     // The key touch unlocks the team tools (0245): the lock (GET /v1/admin/tools-unlock) and the hour asked for (POST): 258.
     // What the debates were expected to take beside what they took (0243, the Owner's GET /v1/admin/ai-cost/expected): 259.
     // The unused legacy claim (POST /v1/account/legacy-runs/claim) removed; its database claim stays: 258.
-    expect(contractInventory.routes).toHaveLength(258);
+    // The one check on a dig of a public debate (0249): its read and the person's version (GET and POST /v1/runs/{id}/dig-check): 260.
+    expect(contractInventory.routes).toHaveLength(260);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

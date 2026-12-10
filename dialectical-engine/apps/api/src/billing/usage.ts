@@ -108,3 +108,20 @@ export class PersonUsageReader implements BillingUsageReader {
       ...(borrowed.length === 0 ? {} : { borrowed: Object.freeze(borrowed) }) });
   }
 }
+
+/**
+ * 0249: what one more check of a dig's public texts is expected to take of its owner's month: what that dig's checks took so far, over
+ * the rounds they judged, as a share of the monthly quota of the plan it ran on, in basis points. Null as `runQuotaShareOf` reads it.
+ */
+export function digRecheckShareOf(
+  store: Readonly<{ readOwnerRunCheckCharge(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number }> | null> }>,
+  plans: BillingPlans
+): (ownerRef: string, runId: string, checkedRounds: number) => Promise<number | null> {
+  return async (ownerRef, runId, checkedRounds) => {
+    const charge = await store.readOwnerRunCheckCharge(ownerRef, runId);
+    if (charge === null || !Number.isSafeInteger(checkedRounds) || checkedRounds < 1) return null;
+    const plan = plans.plans.find((candidate) => candidate.planId === charge.planId);
+    return plan === undefined || plan.monthlyCreditMicros < 1 ? null
+      : runQuotaShareBasisPoints(Math.round(charge.chargeMicros / checkedRounds), plan.monthlyCreditMicros);
+  };
+}

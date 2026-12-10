@@ -133,6 +133,7 @@ export * from "./panel-path-prompts.js";
 export * from "./ask-clarify-prompt.js";
 export * from "./dig-brief-prompt.js";
 export * from "./public-contribution-prompt.js";
+export * from "./public-dig-check-prompt.js";
 export * from "./public-report-check-prompt.js";
 export * from "./investigation.js";
 export * from "./comparing-judges.js";

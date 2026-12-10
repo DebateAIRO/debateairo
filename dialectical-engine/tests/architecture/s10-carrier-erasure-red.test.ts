@@ -193,6 +193,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // The data export (0132): one debate's web values are opened under its key inside one content lease
       // (prepareLeasedContentEncryptionForRun), and a debate erased meanwhile is exported UNRECOVERABLE.
       "apps/api/src/data-export/run-content.ts",
+      // 0249: a dig's own refused text, its proposal and the owner's version, each opened or sealed under the dig's key inside its
+      // content lease (withRunContentLease), on the person's own request.
+      "apps/api/src/dig-check.ts",
       // V-6 (0069): the live event stream decrypts an encrypted run's
       // investigation-gap rows, and the value overlay seals the weight owner.
       // Both prepare the run's cipher through prepareLeasedContentEncryptionForRun,

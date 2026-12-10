@@ -2585,6 +2585,9 @@ export const contractInventory = Object.freeze({
     "POST /v1/runs/{id}/publish",
     // Migration 0237: the person stops a Publish that waits for its checks.
     "POST /v1/runs/{id}/publish-wait/cancel",
+    // Migration 0249: the one check on the person's own dig of a public debate, its rounds and its proposal, and their version for a re-check.
+    "GET /v1/runs/{id}/dig-check",
+    "POST /v1/runs/{id}/dig-check",
     "POST /v1/runs/{id}/publication-review",
     "GET /v1/runs/{id}/publication-review",
     // V4 account memory (N7, N11): the last visit of a debate and the dig links around it.

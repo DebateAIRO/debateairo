@@ -254,6 +254,11 @@ tests/integration/call-prompt-run-recorded-0246.test.ts
 # dig deleted alone takes no other run; the check's deletion of a private debate takes its digs; who may call what; and the step
 # applied twice.
 tests/integration/delete-takes-the-digs-0247.test.ts
+# One check for a dig, with a proposed version (0249): a refusal frees the path and keeps its reason; only the owner's version re-opens
+# a refused dig (not the sweep, a retry, the team's attempt or another account), on a new turn at the end of the line; three rounds, each
+# refusal readable; a dig landed meanwhile is the next round's base; only the newest round's row is owed to the page; a version waits for
+# room; nothing new goes public unchecked and is recorded so; who may call what; the step applied twice.
+tests/integration/one-check-0249.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

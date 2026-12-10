@@ -34,9 +34,9 @@ describe("the three drafted contracts", () => {
     expect(Object.values(PANEL_PATH_CONTRACT_IDS)).toEqual(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId));
     const sealed = engineSealedContracts().map((contract) => contract.contractId);
     // After them: the dig brief, then what a dig gives back (the dig's own rewrite v4, the update's writers and check, the story v3), then
-    // the dig brief v2, then the writers whose form says the rules code holds their reply to.
+    // the dig brief v2, then the writers whose form says the rules code holds their reply to, then the one check on a dig of a public debate.
     const after = ["dig.brief.v1", ...[...PATH_REWRITE_V4_SEALED_CONTRACTS, ...DIG_RESULT_REPORT_SEALED_CONTRACTS].map((contract) => contract.contractId),
-      "dig.brief.v2", "path.outcome.v2", "path-rewrite.writer.v5", "path-rewrite.climb-writer.v1"];
+      "dig.brief.v2", "path.outcome.v2", "path-rewrite.writer.v5", "path-rewrite.climb-writer.v1", "public.dig-check.v1"];
     expect(sealed.slice(-after.length - 3, -after.length)).toEqual(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId));
     expect(sealed.slice(-after.length)).toEqual(after);
     for (const contract of PANEL_PATH_SEALED_CONTRACTS) {

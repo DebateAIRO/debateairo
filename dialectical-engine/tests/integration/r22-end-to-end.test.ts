@@ -442,7 +442,7 @@ describe("R22 on the real API", () => {
     expect(await spendOf(allowed.id)).toBeGreaterThan(0);
     const contributions = shown.contributions!.length;
     // A check that refuses: the dig stays the digger's own, the page does not move.
-    world.setScript(both((contract) => contract === "public.contribution-check.v1" ? { content: JSON.stringify({ verdict: "REFUSE", reason: "CONTENT" }) } : null, changes, panelAgrees));
+    world.setScript(both((contract) => contract === "public.dig-check.v1" ? { content: JSON.stringify({ verdict: "NOT_ALLOWED", reason: "CONTENT", problem_texts: ["line"], proposal: null }) } : null, changes, panelAgrees));
     const refused = await send("A refused contribution with REFUSED-WORDS.");
     await world.settle();
     const unchanged = await world.stranger.readPublicDebate(publicRef);

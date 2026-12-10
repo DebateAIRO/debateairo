@@ -3466,6 +3466,67 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0247: 0247, `delete-takes-the-digs-forward0247.json`, and", "0131 to 0247 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
+  it("chains one check for a dig with a proposed version 0249 after 0247 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
+    // step-before pointer, below.
+    const at = names.indexOf("0249_one_check_with_a_proposed_version.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0247_delete_takes_the_digs.sql", "0249_one_check_with_a_proposed_version.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const turn = "identity.path_update_turn";
+    const amendments = [
+      { step: "0137_public_debates.sql", field: "function_definition", functions: ["identity.guard_public_debate_record()"] },
+      { step: "0138_tree_updates.sql", field: "function_definition", functions: ["identity.path_line_entries(uuid,text)"], relations: [turn],
+        constraints: ["path_update_turn_attempt_check"] },
+      { step: "0147_public_tree.sql", field: "function_definition", functions: ["identity.read_public_page_owed(integer)"] },
+      { step: "0196_dig_step_attempts.sql", field: "function_definition",
+        functions: ["identity.guard_public_debate_record()", "identity.path_line_entries(uuid,text)", "identity.open_dig_attempt(uuid,text,text,text,uuid,uuid,text,text)"],
+        relations: [turn], constraints: ["path_update_turn_attempt_check"] },
+      { step: "0197_private_dig_rewrite_attempts.sql", field: "function_definition", functions: ["identity.path_line_entries(uuid,text)"] }
+    ];
+    expect(JSON.parse((await bytesOf("lineage/one-check-with-a-proposed-version-forward0249.json")).toString("utf8"))).toEqual({
+      version: "one-check-with-a-proposed-version-forward0249-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0247_delete_takes_the_digs.sql", manifestSha256: sha256(await bytesOf("lineage/delete-takes-the-digs-forward0247.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0249_one_check_with_a_proposed_version.sql", sha256: sha256(await bytesOf("0249_one_check_with_a_proposed_version.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: amendments
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/one-check-with-a-proposed-version-forward0249.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: false, drained: true, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf).toEqual(amendments);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\./u);
+    expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
+    // Its own schema, which the release before does not count when it starts; the four earlier functions it restates, by name.
+    expect([...step.sql.matchAll(/^CREATE SCHEMA [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual(["CREATE SCHEMA IF NOT EXISTS dig_check;"]);
+    const restated = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION (identity\.[a-z_0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(restated).toEqual(["identity.guard_public_debate_record", "identity.path_line_entries", "identity.read_public_page_owed", "identity.open_dig_attempt"]);
+    expect(step.sql).not.toContain("current_setting");
+    const loader = await readFile(new URL("migration-forward0249.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0247_delete_takes_the_digs.sql";');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## One check for a dig, with a proposed version (0249)"));
+    expect(section.startsWith("## One check for a dig, with a proposed version (0249)")).toBe(true);
+    for (const needle of ["0247", "0249_one_check_with_a_proposed_version.sql", "one-check-with-a-proposed-version-forward0249.json",
+      "packages/db/src/migration-forward0249.ts", "MIGRATION_FORWARD0249_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "dig_check.verdict",
+      "dig_check.submission", "dig_check.page_unchecked", "amendsPostconditionsOf", "tests/integration/one-check-0249.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and one check for a dig, with a proposed version \(0249, below\) the one hundred and thirty-sixth[.,]/u);
+    if (names.at(-1) === "0249_one_check_with_a_proposed_version.sql") {
+      expect(flat).toContain("(0249, below) the one hundred and thirty-sixth. A step is added");
+      for (const needle of ["(after 0249: 0249, `one-check-with-a-proposed-version-forward0249.json`, and", "0131 to 0249 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
