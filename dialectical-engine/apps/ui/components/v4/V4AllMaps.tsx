@@ -108,9 +108,8 @@ function keptOffLine(kept: KeptOff, catalog: MessageCatalog): string {
     : t(catalog, "v4.public.digCard.keptPrivateWhy", { why: t(catalog, refusalWhyKey(kept.refusal)) });
 }
 
-/** How many answers "My questions" reads at once to find the digs kept off a public page, and how long its first look waits for them. */
+/** How many answers "My questions" reads at once to find the digs kept off a public page. */
 const KEPT_OFF_AT_ONCE = 3;
-const KEPT_OFF_FIRST_WAIT_MS = 3_000;
 
 /** A card whose dig may have been kept off its public page: a finished dig on someone else's public debate that is not on a page. */
 function mayBeKeptOff(map: ShelfMap): boolean {
@@ -120,39 +119,24 @@ function mayBeKeptOff(map: ShelfMap): boolean {
 /**
  * The digs made on someone else's public debate that their check (or a review) kept private, so they are shown apart, each with why. Only
  * the cards shown are asked about, and only those that may be such a dig (mayBeKeptOff): each one's own answer is read once per visit, as
- * its page reads it, KEPT_OFF_AT_ONCE at a time; a read that fails leaves the card where it was. `ready`: the list's first look may be
- * drawn, so no card moves after it: every such card of the first cards read has answered, or KEPT_OFF_FIRST_WAIT_MS went by (a card
- * answering later, or one that came with "Show more", moves to the part after the list when its answer comes).
+ * its page reads it, KEPT_OFF_AT_ONCE at a time. The list is drawn at once and never waits for them: a card stays where it is until its
+ * answer says it was kept off its page, then moves to the part after the list (so no card above it moves); a read that fails leaves it.
  * A later server change could spare these reads: the answer list's row already reads each such dig's contribution and could say its state.
  */
-function useKeptOff(maps: readonly ShelfMap[], read: boolean): Readonly<{ kept: ReadonlyMap<string, KeptOff>; ready: boolean }> {
+function useKeptOff(maps: readonly ShelfMap[]): ReadonlyMap<string, KeptOff> {
   const [kept, setKept] = useState<ReadonlyMap<string, KeptOff>>(new Map());
-  const [ready, setReady] = useState(false);
   const asked = useRef<Set<string>>(new Set());
   const queue = useRef<string[]>([]);
   const running = useRef(0);
-  /** The first cards' runs still to answer (null: the first cards are not known yet). */
-  const firstWaiting = useRef<Set<string> | null>(null);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
     return () => { live.current = false; };
   }, []);
   useEffect(() => {
-    if (!read) return;
     const fresh = maps.filter((map) => mayBeKeptOff(map) && !asked.current.has(map.runId)).map((map) => map.runId);
     for (const runId of fresh) asked.current.add(runId);
-    if (firstWaiting.current === null) {
-      firstWaiting.current = new Set(fresh);
-      if (fresh.length === 0) setReady(true);
-      else window.setTimeout(() => { if (live.current) setReady(true); }, KEPT_OFF_FIRST_WAIT_MS);
-    }
     queue.current.push(...fresh);
-    const answered = (runId: string): void => {
-      const waiting = firstWaiting.current;
-      if (waiting === null || !waiting.delete(runId) || waiting.size > 0 || !live.current) return;
-      setReady(true);
-    };
     const pump = (): void => {
       while (running.current < KEPT_OFF_AT_ONCE && queue.current.length > 0) {
         const runId = queue.current.shift()!;
@@ -162,14 +146,13 @@ function useKeptOff(maps: readonly ShelfMap[], read: boolean): Readonly<{ kept: 
           if (live.current && isKeptOff(contribution)) setKept((now) => new Map([...now, [runId, contribution]]));
         }, () => undefined).finally(() => {
           running.current -= 1;
-          answered(runId);
           pump();
         });
       }
     };
     pump();
-  }, [maps, read]);
-  return { kept, ready };
+  }, [maps]);
+  return kept;
 }
 
 function QuestionCard({ map, lead, catalog, locale, kept = null }: Readonly<{
@@ -309,7 +292,7 @@ function AllMapsView({ catalog, locale, deleted }: Readonly<{ catalog: MessageCa
   const cardLinks = (): HTMLElement[] => [...(main.current?.querySelectorAll<HTMLElement>("[data-maps-list] .mq-card .cardLink") ?? [])];
   const maps = load.status === "READ" ? load.read.maps : [];
   // A dig on a public debate that was kept private is shown apart, after the list, with why.
-  const { kept, ready: keptReady } = useKeptOff(maps, load.status === "READ");
+  const kept = useKeptOff(maps);
   const listed = useMemo(() => maps.filter((map) => !kept.has(map.runId)), [maps, kept]);
   const keptOff = useMemo(() => maps.filter((map) => kept.has(map.runId)), [maps, kept]);
   // Keyboard audit 2026-11-12 (V4A-12): "Show more" is off while it reads (and goes when nothing more is left); once the
@@ -352,11 +335,9 @@ function AllMapsView({ catalog, locale, deleted }: Readonly<{ catalog: MessageCa
       go.push(pickUpHref(id));
     }} pickingUp={go.pending ? picked : null} onDelete={deleteSaved} />
   );
-  // The first look waits (a few seconds at most) for the digs that may have been kept off a public page, so no card moves once drawn.
-  const holding = load.status === "READ" && !keptReady;
   const list = (
     <div className="stack g24">
-      {load.status === "LOADING" || holding ? <p className="t2" role="status">{t(catalog, "v4.common.loading")}</p> : null}
+      {load.status === "LOADING" ? <p className="t2" role="status">{t(catalog, "v4.common.loading")}</p> : null}
       {load.status === "FAILED" ? (
         <p className="t2" role="status">
           {t(catalog, "v4.maps.failed")}{" "}
@@ -369,12 +350,12 @@ function AllMapsView({ catalog, locale, deleted }: Readonly<{ catalog: MessageCa
             acts={<Link className="btn cta" href="/debates">{t(catalog, "v4.maps.ask")}<PendingMark /></Link>} />
         </div>
       ) : null}
-      {listed.length > 0 && !holding ? (
+      {listed.length > 0 ? (
         <ul className="cards rise" data-maps-list="">
           {listed.map((map, at) => <QuestionCard key={map.runId} map={map} lead={at === 0} catalog={catalog} locale={locale} />)}
         </ul>
       ) : null}
-      {keptOff.length > 0 && !holding ? (
+      {keptOff.length > 0 ? (
         <section className="stack g12" aria-labelledby={keptOffId} data-maps-kept-off="">
           <h2 className="h-sec" id={keptOffId}>{t(catalog, "v4.maps.keptOff")}</h2>
           <ul className="cards">
@@ -382,7 +363,7 @@ function AllMapsView({ catalog, locale, deleted }: Readonly<{ catalog: MessageCa
           </ul>
         </section>
       ) : null}
-      {load.status === "READ" && load.read.more && !holding ? (
+      {load.status === "READ" && load.read.more ? (
         <button type="button" className="btn out" data-maps-more="" disabled={busy} aria-busy={busy} onClick={() => {
           moreFrom.current = shownCount;
           setWant((value) => value + ALL_MAPS_STEP);

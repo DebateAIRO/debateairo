@@ -1747,13 +1747,14 @@ function V4Debate({
     if (!goneCandidate || servedRunId === null || questionLine === null) return;
     let active = true;
     const line = questionLine;
-    void Promise.all([
-      Promise.resolve().then(() => contractClient.readRunVisibility(servedRunId))
-        .then((read) => read.state === "PRIVATE" && read.dig === true, () => null),
-      Promise.resolve().then(() => readDigListFacts(servedRunId, line, catalog)).catch(() => null)
-    ]).then(([visibilityDig, list]) => {
+    // The cheap read first; the whole list only for a run the server says is a private dig. Both after the page is drawn, which they never hold.
+    void (async () => {
+      const visibilityDig = await Promise.resolve().then(() => contractClient.readRunVisibility(servedRunId))
+        .then((read) => read.state === "PRIVATE" && read.dig === true, () => null);
+      const list = visibilityDig !== true || !active ? null
+        : await Promise.resolve().then(() => readDigListFacts(servedRunId, line, catalog)).catch(() => null);
       if (active) setGoneReads({ runId: servedRunId, visibilityDig, list });
-    });
+    })();
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per dig; the line and catalogue are this dig's.
   }, [goneCandidate, servedRunId]);

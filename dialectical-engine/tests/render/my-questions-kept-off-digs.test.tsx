@@ -123,7 +123,7 @@ describe("'My questions' shows a dig kept off a public page apart", () => {
     expect([...reads.answerReads].sort()).toEqual([REFUSED, BY_REVIEW, CHECKING, UNREADABLE].sort());
   });
 
-  it("reads at most three answers at once, each once, and draws the list only when they have answered, so no card moves", async () => {
+  it("draws the list at once, reads at most three answers at once, each once, and moves a card apart when its answer says so", async () => {
     const many = Array.from({ length: 8 }, (_, at) => id(100 + at));
     reads.index = { items: many.map((runRef, at) => row(runRef, 100 - at, `Pick number ${at}`)), open_runs: [], limit: 32, offset: 0, total: many.length } as unknown as AnswerIndex;
     reads.answers = Object.fromEntries(many.map((runRef, at) => [runRef, told(at % 2 === 0 ? "KEPT_PRIVATE" : "CHECKING")]));
@@ -136,8 +136,14 @@ describe("'My questions' shows a dig kept off a public page apart", () => {
       waiting.push(() => { open -= 1; resolve(); });
     });
     await mount();
-    // The first look waits: no list and no part apart yet.
-    expect(document.querySelector("[data-maps-list], [data-maps-kept-off]")).toBeNull();
+    // No answer read has come back, and the whole list is there already, in its order; nothing apart yet.
+    expect(waiting).toHaveLength(3);
+    expect(titles(document.querySelector("[data-maps-list]")!)).toEqual(many.map((_, at) => `Dig: Pick number ${at}`));
+    expect(document.querySelector("[data-maps-kept-off]")).toBeNull();
+    // The first answer (a refused dig) comes: that card moves apart; the others stay where they were.
+    await act(async () => { waiting.shift()!(); for (let turn = 0; turn < 10; turn += 1) await Promise.resolve(); });
+    expect(titles(document.querySelector("[data-maps-kept-off]")!)).toEqual(["Dig: Pick number 0"]);
+    expect(titles(document.querySelector("[data-maps-list]")!)).toEqual(many.slice(1).map((_, at) => `Dig: Pick number ${at + 1}`));
     while (waiting.length > 0) {
       await act(async () => { waiting.shift()!(); for (let turn = 0; turn < 10; turn += 1) await Promise.resolve(); });
     }

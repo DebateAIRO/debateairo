@@ -371,6 +371,24 @@ describe("a dig whose own debate is gone", () => {
     await digContentShown();
   });
 
+  it("the whole list is read after the page is drawn, and only once the server says it is a dig", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = goneDig(runId);
+    scene.row = goneRow(runId);
+    let answerList: () => void = () => undefined;
+    scene.indexGate = new Promise((resolve) => { answerList = resolve; });
+    await mountMap(1600, runId);
+    await settle();
+    // The dig is drawn while the list is read; the visibility read came first.
+    expect(scene.visibilityReads).toBe(1);
+    expect(scene.indexReads).toBe(1);
+    expect(page().querySelector(".mp-map")).not.toBeNull();
+    expect(apartPage()).toBeNull();
+    await act(async () => { answerList(); });
+    await settle();
+    expect(apartPage()?.dataset.digApart).toBe("GONE");
+  });
+
   it("a dig with digs of its own: no Delete, and the line with the same address", async () => {
     const runId = crypto.randomUUID();
     harness.answer = goneDig(runId);
@@ -410,6 +428,9 @@ describe("a dig whose own debate is gone", () => {
       expect(page().querySelector("[data-debate-head]")).not.toBeNull();
       expect(page().textContent).not.toContain(CATALOG["v4.digApart.gone"]);
       expect(deleteLine()).toBeNull();
+      // The whole list is read only for a dig every cheaper sign calls a candidate: never with records, never for a run that is no dig.
+      if (name === "its records name its debate") expect(scene.visibilityReads + scene.indexReads).toBe(0);
+      if (name === "the server does not say it is a dig") expect(scene.indexReads).toBe(0);
     });
   }
 
@@ -455,6 +476,7 @@ describe("a dig of the person's own debate", () => {
     for (const part of ["[data-debate-head]", ".m4DebGrid", ".mp-map", "[data-debate-title]"]) expect(page().querySelector(part), part).not.toBeNull();
     expect(leavePage).not.toHaveBeenCalled();
     expect(scene.visibilityReads).toBe(0);
+    expect(scene.indexReads).toBe(0);
     // Its paths still offer a dig, so their absence on a page of its own means something.
     await openPath(PATHS.renew);
     expect(buttonsNamed(CATALOG["v4.panel.dig"]!, panel()).length + buttonsNamed(CATALOG["v4.suggest.ownView"]!, panel()).length).toBeGreaterThan(0);
