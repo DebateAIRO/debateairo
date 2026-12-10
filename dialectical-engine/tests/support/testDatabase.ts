@@ -10,7 +10,6 @@ import { createPool, type Pool } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import { loadBootstrapRegister } from "@debateai/register";
 import { armSuperuserGuardForTestFile, currentTestFile } from "./master-key-guard.js";
-import { copyDatabase, dropDatabase } from "./saved-debate.js";
 
 export interface TestDatabase {
   readonly pool: Pool;
@@ -236,6 +235,30 @@ async function startWithEmbedded(postgresMajor: string): Promise<TestDatabase> {
     if (error instanceof TypedDomainError && error.code === "TEST_SCHEMA_FROM_INVALID") throw error;
     throw new Error("EMBEDDED_POSTGRES_PROVISIONING_FAILED", { cause: error });
   }
+}
+
+/** Waits until no session is connected to `name` (a template must have none), within a deadline. */
+export async function untilUnused(admin: Pool, name: string, deadlineMs: number): Promise<void> {
+  const deadline = Date.now() + deadlineMs;
+  for (;;) {
+    const { rows } = await admin.query<{ sessions: string }>(
+      `SELECT count(*)::text AS sessions FROM pg_stat_activity WHERE datname=$1`, [name]);
+    if (rows[0]?.sessions === "0") return;
+    if (Date.now() > deadline) throw new Error(`test: database ${name} still has ${rows[0]?.sessions ?? "?"} sessions`);
+    await new Promise((resolve) => { setTimeout(resolve, 250); });
+  }
+}
+
+/** A copy of database `from` (PostgreSQL's CREATE DATABASE … TEMPLATE: the same rows, ids included). */
+export async function copyDatabase(admin: Pool, from: string, to: string): Promise<void> {
+  await untilUnused(admin, from, 60_000);
+  await admin.query(`CREATE DATABASE "${to}" TEMPLATE "${from}"`);
+}
+
+/** Drops a per-run copy once nothing is connected to it. */
+export async function dropDatabase(admin: Pool, name: string): Promise<void> {
+  await untilUnused(admin, name, 60_000);
+  await admin.query(`DROP DATABASE "${name}"`);
 }
 
 /**
