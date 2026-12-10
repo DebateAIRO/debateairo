@@ -19,7 +19,6 @@ const mocks = vi.hoisted(() => ({
     readDataExportStatus: vi.fn(),
     scheduleAccountErasure: vi.fn(),
     cancelAccountErasure: vi.fn(),
-    claimLegacyRuns: vi.fn(),
     // The settings page's email card (dev's change-email turn) reads the account's address on mount.
     readAccountEmail: vi.fn(),
     requestEmailChange: vi.fn(),

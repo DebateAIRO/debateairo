@@ -102,7 +102,7 @@ import {
 import type { PreparedPublicationCipher } from "@debateai/crypto";
 import type { CryptoEnvelope } from "@debateai/crypto";
 import { decryptContentForRun, PostgresAiWorkReadRepository, PostgresImproveSettingRepository, withRunContentLease } from "@debateai/db";
-import { PostgresAiCostRepository, PostgresAiProblemsRepository, PostgresGateReopenRepository, PostgresToolsUnlockRepository, PostgresFailedDigStepsRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresLegacyRunClaimRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
+import { PostgresAiCostRepository, PostgresAiProblemsRepository, PostgresGateReopenRepository, PostgresToolsUnlockRepository, PostgresFailedDigStepsRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
 import { recordSpendWaiver } from "@debateai/db";
 import { crossAccount, crossAccountPool, outsideRequestScope, setCrossAccountTarget } from "@debateai/db";
 import { PostgresRegistrationCountryReader } from "@debateai/db";
@@ -251,7 +251,6 @@ import { accountMemoryStoreFrom } from "./account-memory.js";
 import { savedQuestionStoreFrom } from "./saved-questions/store.js";
 import { createSavedQuestionService, savedQuestionOpener } from "./saved-questions/service.js";
 import { StoryRepository } from "@debateai/story";
-import { LEGACY_RUN_CLAIM_ACCOUNT_POLICY, LEGACY_RUN_CLAIM_SOURCE_POLICY, PostgresLegacyRunClaimApplication } from "./legacy-claim.js";
 import { SendmailRecoveryEmailMailSender, SendmailEmailChangeMailSender, SendmailMailSender, SendmailSecurityNotificationSender, TemplatedMailSender } from "./mail-channel.js";
 import { systemMailDomainCheck } from "./mail-domain-check.js";
 import { OutboundMailGate, outboundMailReport } from "./outbound-mail-gate.js";
@@ -1424,12 +1423,6 @@ const emailChange = new EmailChangeService({
   },
   mailDomainCheck
 });
-const legacyRunClaim=new PostgresLegacyRunClaimApplication(
-  new PostgresLegacyRunClaimRepository(pool,auditContextHasher),
-  LEGACY_RUN_CLAIM_ACCOUNT_POLICY
-);
-// NV-01: the claim route's own per-source ceiling (not the MFA limiter, whose source table would mix both routes).
-const legacyRunClaimSourceLimiter=new MfaVerificationLimiter(LEGACY_RUN_CLAIM_SOURCE_POLICY);
 /**
  * V4 start step, Task 36: THE ONE chosen paths store, on the runtime pool (its login holds debateai_runtime, the only role granted
  * core.record_start_paths and core.read_start_paths, 0159): the AskApplication seals a run's chosen paths through it (the START_PATHS
@@ -2494,8 +2487,6 @@ const api = buildApi({
   ...(staffAccess === undefined ? {} : { staffAccess }),
   staffPolicyVersion: environment.STAFF_ACCESS.policyVersion,
   ...(staffHttp === undefined ? {} : { staff: { ...staffHttp, publicationReviews: publicationReviewStaff } }),
-  legacyRunClaim,
-  legacyRunClaimSourceLimiter,
   legal,
   emailChange,
   accountProfile,

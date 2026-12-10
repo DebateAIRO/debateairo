@@ -51,7 +51,6 @@ const CREDENTIAL_ROUTES = Object.freeze([
   ["POST", "/v1/auth/step-up"],
   ["DELETE", "/v1/account"],
   ["POST", "/v1/account/erasure/cancel"],
-  ["POST", "/v1/account/legacy-runs/claim"],
   ["DELETE", `/v1/debates/${RUN_ID}`],
   ["POST", `/v1/runs/${RUN_ID}/publish`]
 ] as const);
