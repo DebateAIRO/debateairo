@@ -2398,7 +2398,8 @@ function V4Debate({
                 ) : null}
                 deletePrivate={canDeletePrivate && servedRunId !== null ? (
                   <V4DeletePrivate runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} digWorking={digWorking}
-                    withDigs={links.length > 0} onDeleted={setDeletedHere} />
+                    // Only the digs the server has a record of: a dig found by its text alone is one the delete cannot find.
+                    withDigs={(digRecords?.children.length ?? 0) > 0} onDeleted={setDeletedHere} />
                 ) : null} />}
               totals={runPhase ? null : <V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals"
                 first={startedServed !== null && servedRunId === startedServed.runId ? initialTotals : null} />}
