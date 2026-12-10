@@ -338,7 +338,8 @@ install -o root -g root -m 0644 /root/preview-archive/50-deepinfra-addresses.con
 ```sh
 ( set -eu; test -d "$R/deploy/preview-gate/v2"
 cp -p /etc/systemd/system/debateai-preview-provider-budget.service /root/preview-archive/debateai-preview-provider-budget.service.v1
-install -o root -g root -m 0644 $R/deploy/preview-gate/v2/systemd/debateai-preview-provider-budget.service /etc/systemd/system/debateai-preview-provider-budget.service
+# v2's own unit file is no longer in the repository: the current set's file of the same name replaces it (deploy/preview-gate/v3/README.md).
+install -o root -g root -m 0644 $R/deploy/preview-gate/v3/systemd/debateai-preview-provider-budget.service /etc/systemd/system/debateai-preview-provider-budget.service
 systemctl daemon-reload )
 systemd-analyze verify /etc/systemd/system/debateai-preview-provider-budget.service
 systemctl show -p ExecStart,Restart,RestartMode,TimeoutStopUSec,IPAddressDeny,IPAddressAllow debateai-preview-provider-budget
@@ -401,7 +402,8 @@ L=/opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/previ
 install -o root -g root -m 0644 $R/deploy/preview-lifecycle/v1/alert.mjs $L/alert.mjs
 grep -q -- "'--notice'" $L/alert.mjs
 install -o root -g root -m 0644 $R/deploy/preview-lifecycle/v1/systemd/debateai-preview-notice@.service /etc/systemd/system/
-install -o root -g root -m 0644 $R/deploy/preview-gate/v2/systemd/debateai-preview-gate-halt-watch.service $R/deploy/preview-gate/v2/systemd/debateai-preview-gate-halt-watch.timer $R/deploy/preview-gate/v2/systemd/debateai-preview-gate-addresses.service $R/deploy/preview-gate/v2/systemd/debateai-preview-gate-addresses.timer /etc/systemd/system/
+# The two timers are this folder's; the two service files are the current set's same-named files, which replace v2's.
+install -o root -g root -m 0644 $R/deploy/preview-gate/v3/systemd/debateai-preview-gate-halt-watch.service $R/deploy/preview-gate/v2/systemd/debateai-preview-gate-halt-watch.timer $R/deploy/preview-gate/v3/systemd/debateai-preview-gate-addresses.service $R/deploy/preview-gate/v2/systemd/debateai-preview-gate-addresses.timer /etc/systemd/system/
 systemctl daemon-reload )
 systemctl start debateai-preview-gate-halt-watch.service; journalctl -u debateai-preview-gate-halt-watch -n 2 -o cat
 systemctl start debateai-preview-gate-addresses.service; journalctl -u debateai-preview-gate-addresses -n 2 -o cat
