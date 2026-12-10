@@ -1048,6 +1048,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Tähän väittelyyn ei voi lisätä syväluotausta juuri nyt, joten sitä ei aloitettu. Kiintiöstäsi ei käytetty mitään.",
   "v4.public.refusal.needsAPath": "Syväluotaus tarvitsee yhden polun, joka näkyy tällä sivulla, joten sitä ei aloitettu. Kiintiöstäsi ei käytetty mitään.",
   "v4.public.refusal.cardDigging": "Joku syventää jo tätä korttia, joten tätä syväluotausta ei aloitettu. Kun se syväluotaus on tällä sivulla, voit syventää polkua, jonka se lisää. Kiintiöstäsi ei käytetty mitään.",

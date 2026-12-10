@@ -1072,6 +1072,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Ці дебати зараз не можуть прийняти поглиблення, тож його не запущено. З вашої квоти нічого не використано.",
   "v4.public.refusal.needsAPath": "Поглиблення потребує одного шляху, показаного на цій сторінці, тож його не запущено. З вашої квоти нічого не використано.",
   "v4.public.refusal.cardDigging": "Хтось уже поглиблює цю картку, тож це поглиблення не запущено. Коли те поглиблення з’явиться на цій сторінці, ви зможете поглибити шлях, який воно додасть. З вашої квоти нічого не використано.",

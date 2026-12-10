@@ -1048,6 +1048,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Bu tartışma şu anda derinlemesine incelemeyi kabul edemiyor, bu yüzden başlatılmadı. Kotanızdan bir şey kullanılmadı.",
   "v4.public.refusal.needsAPath": "Bir derinlemesine inceleme, bu sayfada gösterilen bir yol gerektirir; bu yüzden başlatılmadı. Kotanızdan bir şey kullanılmadı.",
   "v4.public.refusal.cardDigging": "Biri bu kartı zaten derinlemesine inceliyor, bu yüzden bu derinlemesine inceleme başlatılmadı. O inceleme bu sayfada yer aldığında, eklediği yolu derinlemesine inceleyebilirsiniz. Kotanızdan bir şey kullanılmadı.",

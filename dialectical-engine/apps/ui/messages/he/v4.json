@@ -1065,6 +1065,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "הדיון הזה לא יכול לקבל העמקה כרגע, ולכן היא לא התחילה. שום דבר לא נוצל מהמכסה שלכם.",
   "v4.public.refusal.needsAPath": "העמקה צריכה מסלול אחד שמוצג בדף הזה, ולכן היא לא התחילה. שום דבר לא נוצל מהמכסה שלכם.",
   "v4.public.refusal.cardDigging": "מישהו כבר מעמיק בכרטיס הזה, ולכן ההעמקה הזו לא התחילה. כשההעמקה ההיא תופיע בדף הזה, תוכלו להעמיק במסלול שהיא מוסיפה. שום דבר לא נוצל מהמכסה שלכם.",

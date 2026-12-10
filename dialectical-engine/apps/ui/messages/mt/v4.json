@@ -1084,6 +1084,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Dan id-dibattitu ma jistax jilqa’ tħaffira bħalissa, għalhekk ma bdietx. Ma ntuża xejn mill-kwota tiegħek.",
   "v4.public.refusal.needsAPath": "Tħaffira għandha bżonn triq waħda murija fuq din il-paġna, għalhekk ma bdietx. Ma ntuża xejn mill-kwota tiegħek.",
   "v4.public.refusal.cardDigging": "Xi ħadd diġà qed iħaffer f’din il-karta, għalhekk din it-tħaffira ma bdietx. Ladarba dik it-tħaffira tkun fuq din il-paġna, tista’ tħaffer fit-triq li żżid. Ma ntuża xejn mill-kwota tiegħek.",

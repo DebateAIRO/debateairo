@@ -1036,6 +1036,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Cuộc tranh luận này hiện không thể nhận lần đào sâu, nên nó chưa được bắt đầu. Hạn mức của bạn không bị trừ gì.",
   "v4.public.refusal.needsAPath": "Một lần đào sâu cần một nhánh hiển thị trên trang này, nên nó chưa được bắt đầu. Hạn mức của bạn không bị trừ gì.",
   "v4.public.refusal.cardDigging": "Đã có người đang đào sâu thẻ này, nên lần đào sâu này chưa được bắt đầu. Khi lần đào sâu đó có trên trang này, bạn có thể đào sâu nhánh mà nó thêm vào. Hạn mức của bạn không bị trừ gì.",

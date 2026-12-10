@@ -1116,6 +1116,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "لا يمكن لهذه المناظرة أن تستقبل تعمّقًا الآن، لذلك لم يبدأ. لم يُستخدم شيء من حصتك.",
   "v4.public.refusal.needsAPath": "يحتاج التعمّق إلى مسار واحد معروض على هذه الصفحة، لذلك لم يبدأ. لم يُستخدم شيء من حصتك.",
   "v4.public.refusal.cardDigging": "هناك من يتعمّق بالفعل في هذه البطاقة، لذلك لم يبدأ هذا التعمّق. بمجرد ظهور ذلك التعمّق على هذه الصفحة، يمكنك التعمّق في المسار الذي يضيفه. لم يُستخدم شيء من حصتك.",

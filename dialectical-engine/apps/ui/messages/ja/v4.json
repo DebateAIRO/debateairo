@@ -1036,6 +1036,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "このディベートは現在掘り下げを受け付けられないため、開始しませんでした。利用枠は使われていません。",
   "v4.public.refusal.needsAPath": "掘り下げには、このページに表示されている道筋が1つ必要なため、開始しませんでした。利用枠は使われていません。",
   "v4.public.refusal.cardDigging": "このカードはすでにほかの人が掘り下げています。そのため、この掘り下げは開始しませんでした。その掘り下げがこのページに載ったら、それによって加わる道筋を掘り下げられます。利用枠は使われていません。",

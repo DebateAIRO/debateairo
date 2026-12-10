@@ -1048,6 +1048,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Den här debatten kan inte ta emot en fördjupning just nu, så fördjupningen startades inte. Ingenting togs från din kvot.",
   "v4.public.refusal.needsAPath": "En fördjupning behöver ett spår som visas på den här sidan, så fördjupningen startades inte. Ingenting togs från din kvot.",
   "v4.public.refusal.cardDigging": "Någon fördjupar sig redan i det här kortet, så den här fördjupningen startades inte. När den fördjupningen finns på den här sidan kan du fördjupa dig i spåret den lägger till. Ingenting togs från din kvot.",

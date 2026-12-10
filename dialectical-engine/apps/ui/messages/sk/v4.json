@@ -1072,6 +1072,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Táto debata teraz nemôže prijať prehĺbenie, preto sa prehĺbenie nespustilo. Z vašej kvóty sa nič nespotrebovalo.",
   "v4.public.refusal.needsAPath": "Prehĺbenie potrebuje jednu cestu zobrazenú na tejto stránke, preto sa nespustilo. Z vašej kvóty sa nič nespotrebovalo.",
   "v4.public.refusal.cardDigging": "Túto kartu už niekto prehlbuje, preto sa toto prehĺbenie nespustilo. Keď bude to druhé prehĺbenie na tejto stránke, môžete prehĺbiť cestu, ktorú pridá. Z vašej kvóty sa nič nespotrebovalo.",

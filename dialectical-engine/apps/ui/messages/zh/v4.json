@@ -1036,6 +1036,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "这场辩论目前无法接受深挖，因此没有开始。没有消耗您的额度。",
   "v4.public.refusal.needsAPath": "一次深挖需要针对此页面上显示的一条路径，因此没有开始。没有消耗您的额度。",
   "v4.public.refusal.cardDigging": "已有人在深挖这张卡片，因此这次深挖没有开始。等那次深挖出现在此页面上后，您可以深挖它添加的路径。没有消耗您的额度。",

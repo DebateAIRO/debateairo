@@ -1036,6 +1036,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "이 토론은 지금 파고들기를 받을 수 없어 시작하지 않았습니다. 할당량은 사용되지 않았습니다.",
   "v4.public.refusal.needsAPath": "파고들기에는 이 페이지에 표시된 경로 하나가 필요해 시작하지 않았습니다. 할당량은 사용되지 않았습니다.",
   "v4.public.refusal.cardDigging": "이미 다른 사람이 이 카드를 파고들고 있어 이 파고들기를 시작하지 않았습니다. 그 파고들기가 이 페이지에 올라오면, 그로써 추가되는 경로를 파고들 수 있습니다. 할당량은 사용되지 않았습니다.",

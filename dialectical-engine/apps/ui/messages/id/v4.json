@@ -1036,6 +1036,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Debat ini tidak dapat menerima penelusuran sekarang, jadi tidak dimulai. Tidak ada kuota Anda yang dipakai.",
   "v4.public.refusal.needsAPath": "Penelusuran memerlukan satu jalur yang ditampilkan di halaman ini, jadi tidak dimulai. Tidak ada kuota Anda yang dipakai.",
   "v4.public.refusal.cardDigging": "Seseorang sudah menelusuri kartu ini, jadi penelusuran ini tidak dimulai. Setelah penelusuran itu ada di halaman ini, Anda dapat menelusuri jalur yang ditambahkannya. Tidak ada kuota Anda yang dipakai.",

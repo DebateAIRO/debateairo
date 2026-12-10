@@ -1099,6 +1099,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Ní féidir tochailt a dhéanamh ar an díospóireacht seo faoi láthair, mar sin níor tosaíodh í. Níor úsáideadh aon chuid de do chuóta.",
   "v4.public.refusal.needsAPath": "Teastaíonn cosán amháin atá ar an leathanach seo ó thochailt, mar sin níor tosaíodh í. Níor úsáideadh aon chuid de do chuóta.",
   "v4.public.refusal.cardDigging": "Tá duine éigin ag tochailt sa chárta seo cheana, mar sin níor tosaíodh an tochailt seo. Nuair a bheidh an tochailt sin ar an leathanach seo, beidh tú in ann tochailt isteach sa chosán a chuireann sí leis. Níor úsáideadh aon chuid de do chuóta.",

@@ -1065,6 +1065,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Această dezbatere nu poate primi acum o aprofundare, așa că aprofundarea nu a pornit. Nu s-a consumat nimic din cota dumneavoastră.",
   "v4.public.refusal.needsAPath": "O aprofundare are nevoie de o cale afișată pe această pagină, așa că nu a pornit. Nu s-a consumat nimic din cota dumneavoastră.",
   "v4.public.refusal.cardDigging": "Cineva aprofundează deja acest card, așa că această aprofundare nu a pornit. După ce aprofundarea respectivă apare pe această pagină, puteți aprofunda calea pe care o adaugă. Nu s-a consumat nimic din cota dumneavoastră.",

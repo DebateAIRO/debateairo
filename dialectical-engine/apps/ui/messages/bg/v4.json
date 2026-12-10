@@ -1048,6 +1048,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Този дебат не може да приеме задълбочаване в момента, затова задълбочаването не е започнало. От квотата не е взето нищо.",
   "v4.public.refusal.needsAPath": "Задълбочаването изисква един път, показан на тази страница, затова то не е започнало. От квотата не е взето нищо.",
   "v4.public.refusal.cardDigging": "Някой вече се задълбочава в тази карта, затова това задълбочаване не е започнало. Щом другото задълбочаване се появи на тази страница, ще можете да се задълбочите в пътя, който то добавя. От квотата не е взето нищо.",

@@ -106,10 +106,25 @@ const rowFor = (runId: string, extra: Record<string, unknown>) => ({
 /** Nothing on the page offers what a debate of its own has: its head, answer block, report, Make public, public buttons, digging. */
 function noDebateParts(): void {
   for (const part of ["[data-debate-head]", "[data-make-public]", "[data-debate-report]", "[data-public-acts]", "[data-public-acts-held]",
-    ".m4AnswerHeadline", "[data-debate-title]", ".m4DebDeepest", "a[href$='/report']"]) {
+    "[data-debate-title]", ".m4DebDeepest", "a[href$='/report']"]) {
     expect(page().querySelector(part), part).toBeNull();
   }
   expect(page().textContent).not.toContain(CATALOG["v4.nest.deepest"]);
+  digAnswerShown();
+}
+
+/** The dig's own short answer is there, named as what the dig found, never as a debate's answer; the paths come after it. */
+function digAnswerShown(): void {
+  const card = page().querySelector<HTMLElement>(".m4AnswerCard")!;
+  expect(card).not.toBeNull();
+  expect(card.getAttribute("aria-label")).toBe("What this dig found");
+  expect(card.querySelector(".m4Eyebrow")!.textContent).toBe("AIWhat this dig found");
+  expect(card.querySelector(".m4AnswerFoldLabel")!.textContent).toBe("What this dig found");
+  expect(card.querySelector(".m4AnswerHeadline, .m4AnswerText")).not.toBeNull();
+  expect(page().textContent).not.toContain(CATALOG["v4.panel.answerRoot"]);
+  // Under the dig's head, and before its paths.
+  expect(page().querySelector("[data-dig-apart]")!.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(card.compareDocumentPosition(page().querySelector(".mp-map")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 }
 
 /** What the dig found is on the page as before (its map and the panel of its paths, with their points), and no dig is offered from it. */
@@ -310,6 +325,7 @@ describe("a dig whose own debate is gone", () => {
     expect(apartPage()?.dataset.digApart).toBe("GONE");
     expect(deleteLine()).toBeNull();
     expect(page().querySelector("[data-dig-apart-no-delete]")!.textContent).toBe(CATALOG["v4.digApart.hasDigs"]);
+    digAnswerShown();
   });
 
   const asBefore: [string, () => void][] = [
@@ -354,5 +370,12 @@ describe("a dig of the person's own debate", () => {
     await act(async () => { await settle(); });
     expect(apartPage()).toBeNull();
     expect(scene.indexReads).toBe(0);
+    // Its answer block is the debate's, as before.
+    const card = page().querySelector<HTMLElement>(".m4AnswerCard")!;
+    expect(card.getAttribute("aria-label")).toBe(CATALOG["v4.answerCard.region"]);
+    expect(card.hasAttribute("data-answer-label")).toBe(false);
+    expect(card.querySelector(".m4Eyebrow")!.textContent).toBe(`AI${CATALOG["v4.panel.answerRoot"]!}`);
+    expect(card.querySelector(".m4AnswerFoldLabel")!.textContent).toBe(CATALOG["v4.answerCard.folded"]);
+    expect(page().textContent).not.toContain("What this dig found");
   });
 });

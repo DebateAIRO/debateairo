@@ -1082,6 +1082,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Tato debata teď nemůže přijmout hlubší zkoumání, proto se nespustilo. Z vaší kvóty se nic nevyčerpalo.",
   "v4.public.refusal.needsAPath": "Hlubší zkoumání potřebuje jednu cestu zobrazenou na této stránce, proto se nespustilo. Z vaší kvóty se nic nevyčerpalo.",
   "v4.public.refusal.cardDigging": "Tuto kartu už někdo hlouběji zkoumá, proto se toto hlubší zkoumání nespustilo. Až bude to druhé hlubší zkoumání na této stránce, můžete hlouběji zkoumat cestu, kterou přidá. Z vaší kvóty se nic nevyčerpalo.",

@@ -1048,6 +1048,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "See väitlus ei saa praegu süvauuringut vastu võtta, seega seda ei alustatud. Teie kvoodist ei kulunud midagi.",
   "v4.public.refusal.needsAPath": "Süvauuring vajab üht sellel lehel näidatud suunda, seega seda ei alustatud. Teie kvoodist ei kulunud midagi.",
   "v4.public.refusal.cardDigging": "Keegi juba süveneb sellesse kasti, seega seda süvauuringut ei alustatud. Kui see teine süvauuring on sellel lehel, saate süveneda suunda, mille see lisab. Teie kvoodist ei kulunud midagi.",

@@ -1048,6 +1048,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "यह वाद-विवाद अभी गहरी खोज नहीं ले सकता, इसलिए इसे शुरू नहीं किया गया। आपके कोटे में से कुछ भी इस्तेमाल नहीं हुआ।",
   "v4.public.refusal.needsAPath": "एक गहरी खोज के लिए इस पेज पर दिखाई गई एक राह चाहिए, इसलिए इसे शुरू नहीं किया गया। आपके कोटे में से कुछ भी इस्तेमाल नहीं हुआ।",
   "v4.public.refusal.cardDigging": "कोई पहले से इस कार्ड की गहरी खोज कर रहा है, इसलिए यह गहरी खोज शुरू नहीं की गई। जब वह गहरी खोज इस पेज पर आ जाए, तब आप उससे जुड़ने वाली राह की गहरी खोज कर सकते हैं। आपके कोटे में से कुछ भी इस्तेमाल नहीं हुआ।",

@@ -1048,6 +1048,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Ez a vita most nem fogadhat vizsgálatot, ezért nem indult el. Az Ön keretéből nem használt fel semmit.",
   "v4.public.refusal.needsAPath": "Egy vizsgálathoz egy útvonalnak kell látszania ezen az oldalon, ezért nem indult el. Az Ön keretéből nem használt fel semmit.",
   "v4.public.refusal.cardDigging": "Valaki már vizsgálja ezt a kártyát, ezért ez a vizsgálat nem indult el. Amint az a vizsgálat megjelenik ezen az oldalon, megvizsgálhatja az általa hozzáadott útvonalat. Az Ön keretéből nem használt fel semmit.",

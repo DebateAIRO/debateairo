@@ -1072,6 +1072,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Эти дебаты сейчас не могут принять разбор, поэтому он не запущен. Квота не расходовалась.",
   "v4.public.refusal.needsAPath": "Для разбора нужен один путь, показанный на этой странице, поэтому он не запущен. Квота не расходовалась.",
   "v4.public.refusal.cardDigging": "Эту карточку уже разбирает кто-то другой, поэтому этот разбор не запущен. Когда тот разбор появится на этой странице, вы сможете разобрать путь, который он добавит. Квота не расходовалась.",

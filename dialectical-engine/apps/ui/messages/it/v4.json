@@ -1065,6 +1065,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Questo dibattito non può accogliere un approfondimento in questo momento, quindi non è partito. Non è stata usata la tua quota.",
   "v4.public.refusal.needsAPath": "Un approfondimento richiede un percorso mostrato in questa pagina, quindi non è partito. Non è stata usata la tua quota.",
   "v4.public.refusal.cardDigging": "Qualcuno sta già approfondendo questa scheda, quindi questo approfondimento non è partito. Quando quell’approfondimento sarà in questa pagina, potrai approfondire il percorso che aggiunge. Non è stata usata la tua quota.",

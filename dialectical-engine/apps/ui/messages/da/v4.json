@@ -1048,6 +1048,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Denne debat kan ikke modtage en fordybelse lige nu, så den blev ikke startet. Der blev ikke brugt noget af din kvote.",
   "v4.public.refusal.needsAPath": "En fordybelse kræver én argumentsti vist på denne side, så den blev ikke startet. Der blev ikke brugt noget af din kvote.",
   "v4.public.refusal.cardDigging": "Nogen er allerede i gang med at fordybe sig i dette kort, så denne fordybelse blev ikke startet. Når den fordybelse er på denne side, kan du fordybe dig i den argumentsti, den tilføjer. Der blev ikke brugt noget af din kvote.",

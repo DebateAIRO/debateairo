@@ -1060,6 +1060,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Šajās debatēs pašlaik nevar iedziļināties, tāpēc iedziļināšanās netika sākta. No jūsu kvotas nekas netika izmantots.",
   "v4.public.refusal.needsAPath": "Lai iedziļinātos, vajadzīgs viens šajā lapā parādīts ceļš, tāpēc iedziļināšanās netika sākta. No jūsu kvotas nekas netika izmantots.",
   "v4.public.refusal.cardDigging": "Kāds jau iedziļinās šajā kartītē, tāpēc šī iedziļināšanās netika sākta. Kad tā otra iedziļināšanās būs šajā lapā, varēsiet iedziļināties ceļā, ko tā pievieno. No jūsu kvotas nekas netika izmantots.",

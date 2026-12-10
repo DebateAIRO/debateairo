@@ -14,9 +14,9 @@ import type { DigApart } from "@/lib/v4/digApart";
  * it is a dig, with the words it was asked with; then, for a dig made on a public debate, which debate (a link to its public page) and what
  * became of the dig (V4ContributionNote: its state, the check's reason, and its rewrite of the path when there is one); for a dig whose own
  * debate is gone, that it is gone. Then Delete where lib/v4/digApart.ts offers it (the debate page's own V4DeletePrivate in its dig
- * words), else one line that says what the person can do. What the dig found (its paths, their points and sources) stays on the page
- * under this head; the page leaves out what only a debate of its own has: its answer block, report, Make public and public buttons, and
- * any dig from here.
+ * words), else one line that says what the person can do. What the dig found stays on the page under this head: its short answer, under
+ * "What this dig found", then its paths with their points and sources; the page leaves out what only a debate of its own has: its
+ * report, Make public and public buttons, and any dig from here.
  */
 
 /** What a person can do to have a dig deleted that has no Delete here, by what became of it (null: nothing to add). */

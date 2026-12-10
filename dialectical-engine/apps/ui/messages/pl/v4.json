@@ -1072,6 +1072,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Ta debata nie może teraz przyjąć pogłębienia, więc nie zostało ono rozpoczęte. Nic nie pobrano z Twojej puli.",
   "v4.public.refusal.needsAPath": "Pogłębienie wymaga jednej ścieżki pokazanej na tej stronie, więc nie zostało rozpoczęte. Nic nie pobrano z Twojej puli.",
   "v4.public.refusal.cardDigging": "Ktoś już pogłębia tę kartę, więc to pogłębienie nie zostało rozpoczęte. Gdy tamto pogłębienie pojawi się na tej stronie, możesz pogłębić ścieżkę, którą doda. Nic nie pobrano z Twojej puli.",

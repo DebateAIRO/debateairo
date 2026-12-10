@@ -1065,6 +1065,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Ova rasprava trenutačno ne može primiti produbljivanje, pa ono nije pokrenuto. Ništa nije iskorišteno iz vaše kvote.",
   "v4.public.refusal.needsAPath": "Produbljivanju treba jedan pravac prikazan na ovoj stranici, pa nije pokrenuto. Ništa nije iskorišteno iz vaše kvote.",
   "v4.public.refusal.cardDigging": "Netko već produbljuje ovu karticu, pa ovo produbljivanje nije pokrenuto. Kada se to drugo produbljivanje pojavi na ovoj stranici, moći ćete produbiti pravac koji ono dodaje. Ništa nije iskorišteno iz vaše kvote.",

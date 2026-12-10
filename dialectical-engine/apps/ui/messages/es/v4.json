@@ -1065,6 +1065,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Este debate no puede recibir una indagación ahora, así que no se inició. No se usó nada de su cuota.",
   "v4.public.refusal.needsAPath": "Una indagación necesita un camino mostrado en esta página, así que no se inició. No se usó nada de su cuota.",
   "v4.public.refusal.cardDigging": "Alguien ya está indagando en esta tarjeta, así que esta indagación no se inició. Cuando esa indagación esté en esta página, podrá indagar en el camino que añada. No se usó nada de su cuota.",

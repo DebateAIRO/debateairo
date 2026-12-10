@@ -2243,6 +2243,8 @@ function V4Debate({
   const answerCard = (
     <V4AnswerCard
       map={view}
+      // A dig that keeps a page of its own names its short answer as what it found, never as a debate's answer.
+      {...(apart.kind === "NONE" ? {} : { label: t(catalog, "v4.digApart.found") })}
       mainAnswer={served?.answer.main_answer}
       answeredAt={served?.answer.as_of ?? null}
       // What would change the answer now, when the debate's read says it (its open_now); else the first answer's own line. Each item opens
@@ -2397,8 +2399,8 @@ function V4Debate({
     );
   }
   // A dig that keeps a page of its own (lib/v4/digApart.ts) has its own head in place of a debate's: what it was made on, what became of
-  // it, and Delete where it is offered. What it found (its map, its paths' points and sources) stays below; what only a debate of its own
-  // has (its answer block, report, Make public, public buttons, digging from it) is left out.
+  // it, and Delete where it is offered. What it found stays below (its short answer, named "What this dig found", then its map with its
+  // paths' points and sources); what only a debate of its own has (its report, Make public, public buttons, digging from it) is left out.
   const apartHead = apart.kind !== "NONE" && served !== null && servedRunId !== null ? (
     <V4DigApart apart={apart} runId={servedRunId} questionLine={served.answer.question_line} catalog={catalog}
       publicCatalog={publicCatalog} stillApart={stillApart}
@@ -2528,7 +2530,7 @@ function V4Debate({
             </section>
           ) : null}
           {/* Task 62: the answer card waits for the answer (during the run the map's first card is the question). */}
-          {runPhase || apartShown ? null : answerCard}
+          {runPhase ? null : answerCard}
           {/* report-d2: the report waiting for digs, being written or not written, in the shared waiting card. */}
           {runPhase || storyWait || apartShown ? null : report.waitCard}
           {/* dig-f19 / map-f17: once a report exists and the map moved on, the paths it does not have yet, named (that the report is

@@ -1048,6 +1048,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Zu dieser Debatte kann im Moment keine Vertiefung gestartet werden, daher wurde nichts gestartet. Es wurde nichts von Ihrem Kontingent verbraucht.",
   "v4.public.refusal.needsAPath": "Eine Vertiefung braucht einen Pfad, der auf dieser Seite gezeigt wird, daher wurde sie nicht gestartet. Es wurde nichts von Ihrem Kontingent verbraucht.",
   "v4.public.refusal.cardDigging": "Jemand vertieft diese Kachel bereits, daher wurde diese Vertiefung nicht gestartet. Sobald diese andere Vertiefung auf dieser Seite steht, können Sie den Pfad vertiefen, den sie hinzufügt. Es wurde nichts von Ihrem Kontingent verbraucht.",

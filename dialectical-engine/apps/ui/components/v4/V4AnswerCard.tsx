@@ -352,6 +352,11 @@ export function V4AnswerCard(props: Readonly<{
   openNowPlace?: (item: OpenNowItem) => OpenNowPlace;
   /** "and N more": opens the map; absent: plain words. */
   onOpenMap?: () => void;
+  /**
+   * What the card is called, where it is not a debate's answer: a dig that keeps a page of its own (lib/v4/digApart.ts) names it "What
+   * this dig found", in its eyebrow, its region and its folded line. Absent: the answer's own words, as before.
+   */
+  label?: string;
 }>) {
   const { map, catalog, locale } = props;
   const canDigNow = props.canDigNow !== false;
@@ -380,7 +385,7 @@ export function V4AnswerCard(props: Readonly<{
   const current = versions[0]!;
   const earlier = versions.slice(1);
   const pathName = (positionRef: string): string | null => answerPathName(map, positionRef);
-  const label = t(catalog, "v4.panel.answerRoot");
+  const label = props.label ?? t(catalog, "v4.panel.answerRoot");
   const lineWords = shortText(foldedWords(current, map), 90);
   const showWhole = current.kind === "FIRST" && map.sections.length > 0;
   // The redesign (12-map.js answer): the answer first, on the dark slab in a tray. On the left what is said (the label, the
@@ -394,7 +399,8 @@ export function V4AnswerCard(props: Readonly<{
   return (
     <section
       className={`tray mp-answer m4AnswerCard${props.folded ? " mp-folded m4AnswerCardFolded" : ""}`}
-      aria-label={t(catalog, "v4.answerCard.region")}
+      aria-label={props.label ?? t(catalog, "v4.answerCard.region")}
+      {...(props.label === undefined ? {} : { "data-answer-label": "" })}
     >
       <button
         ref={lineRef}
@@ -408,7 +414,7 @@ export function V4AnswerCard(props: Readonly<{
           props.onUnfold();
         }}
       >
-        <span className="sm mut m4AnswerFoldLabel">{t(catalog, "v4.answerCard.folded")}</span>{" "}
+        <span className="sm mut m4AnswerFoldLabel">{props.label ?? t(catalog, "v4.answerCard.folded")}</span>{" "}
         <span className="mp-ansLineWords m4AnswerFoldWords" data-ai-generated={lineWords.length > 0 ? "true" : undefined}>{lineWords}</span>
         <I.chev />
       </button>

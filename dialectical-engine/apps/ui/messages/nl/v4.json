@@ -1048,6 +1048,7 @@
   "v4.digApart.deleteAfterCheck": "If the check keeps this dig private, you can delete it here once the check has answered.",
   "v4.digApart.deleteByRequest": "To have this dig deleted, write to support@dezbatere.ro.",
   "v4.digApart.toList": "Back to My questions",
+  "v4.digApart.found": "What this dig found",
   "v4.public.refusal.notFound": "Aan dit debat kan nu geen verdieping worden toegevoegd, dus ze is niet gestart. Er is niets van uw quotum gebruikt.",
   "v4.public.refusal.needsAPath": "Een verdieping heeft één pad nodig dat op deze pagina staat, dus ze is niet gestart. Er is niets van uw quotum gebruikt.",
   "v4.public.refusal.cardDigging": "Iemand verdiept deze kaart al, dus deze verdieping is niet gestart. Zodra die verdieping op deze pagina staat, kunt u het pad verdiepen dat ze toevoegt. Er is niets van uw quotum gebruikt.",
