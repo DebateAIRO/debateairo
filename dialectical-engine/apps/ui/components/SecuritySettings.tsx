@@ -472,5 +472,5 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteCa
 }
 
 export function SecuritySettingsPageClient(props: {catalog: MessageCatalog; authCatalog: MessageCatalog; publicCatalog: MessageCatalog; deleteCatalog?: MessageCatalog | undefined; newDebateCatalog: MessageCatalog; locale: LocaleCode; nav?: SecurityNav}) {
-    return <AuthGate catalog={props.newDebateCatalog} legalGate={false}>{() => <SecuritySettings {...props}/>}</AuthGate>;
+    return <AuthGate catalog={props.newDebateCatalog} legalGate={false}>{() => <SecuritySettings {...props} deleteCatalog={props.deleteCatalog}/>}</AuthGate>;
 }
