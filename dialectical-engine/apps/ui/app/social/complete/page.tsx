@@ -4,6 +4,17 @@ import { SocialCompleteFlow } from '@/components/auth/SocialCompleteFlow';
 import { publicTurnstileConfig } from '@/lib/turnstile';
 import { isLocale, catalogLocale, LOCALE_COOKIE } from '@/lib/i18n/locales';
 import { NONCE_REQUEST_HEADER } from '../../../content-security-policy.mjs';
+import { createServerContractClient, readTrustedClientIp } from '@/lib/serverApi';
+/* The country of the visitor's address, where sign-up is open there: the new-account form's Country starts with it
+   picked (as on /sign-up). A failed check names none. */
+async function addressCountry(h: Headers): Promise<string | null> {
+    try {
+        return (await createServerContractClient(fetch, undefined, h.get('user-agent') ?? undefined, readTrustedClientIp(h)).getGeoAvailability()).country ?? null;
+    }
+    catch {
+        return null;
+    }
+}
 export default async function SocialCompletePage() {
     const h = await headers();
     const requested = (await cookies()).get(LOCALE_COOKIE)?.value;
@@ -11,5 +22,5 @@ export default async function SocialCompletePage() {
     const locale = catalogLocale(uiLocale);
     const turnstile = publicTurnstileConfig(process.env.TURNSTILE_SITE_KEY, h.get(NONCE_REQUEST_HEADER) ?? undefined, process.env.NODE_ENV === 'production');
     const catalog = await loadNamespace(uiLocale, 'auth');
-    return <SocialCompleteFlow catalog={catalog} turnstile={turnstile} uiLocale={uiLocale} locale={locale}/>;
+    return <SocialCompleteFlow catalog={catalog} turnstile={turnstile} uiLocale={uiLocale} locale={locale} suggestedCountry={await addressCountry(h)}/>;
 }

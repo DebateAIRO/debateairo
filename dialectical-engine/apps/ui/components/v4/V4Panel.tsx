@@ -74,6 +74,7 @@ import { V4PointAngles } from "./V4PointAngles";
 import { V4ShareChange } from "./V4ShareChange";
 import { digResultOf, pathRewriteState, V4DigPageIntro, V4DigResult, V4PathRewrite, V4PointOfView, V4WhatChanged } from "./V4PathRewrite";
 import { V4DigGaveBack } from "./V4DigGaveBack";
+import { V4PanelHeading } from "./V4AnswerTeasers";
 import { cardResultOfDig, digViewResult } from "@/lib/v4/digResult";
 import { V4DigRunning } from "./V4DigRunning";
 import { dotParts, PanelFold, V4OtherPages, V4SearchNote, V4SourcesFold, V4WebNoteLine, type V4ResearchedPress } from "./V4Sources";
@@ -1617,9 +1618,13 @@ export function V4Panel(props: PanelProps) {
           {props.underCrumbs ?? null}
           {/* Task 61: "More to explore" is its own heading, with no kind word over it. */}
           {resolved.kind === "more" ? null : <p className="sm mut m4Eyebrow">{t(catalog, `v4.panel.kind.${resolved.kind}`)}</p>}
-          <h2 className="q m4PanelH2" ref={props.headingRef} tabIndex={-1} data-ai-generated={heading.ai ? "true" : undefined}>
-            {heading.text}
-          </h2>
+          {/* V 2026-12-10: a heading that is a whole answer shows its first sentence; the rest follows as paragraph teasers. */}
+          <V4PanelHeading
+            text={heading.text}
+            cut={heading.ai && resolved.kind !== "root" && resolved.kind !== "more"}
+            headingRef={props.headingRef}
+            marks={{ "data-ai-generated": heading.ai ? "true" : undefined }}
+          />
         </div>
         {resolved.kind === "root" ? <RootBody panel={props} /> : null}
         {resolved.kind === "path" ? <PathBody panel={props} resolved={resolved} /> : null}

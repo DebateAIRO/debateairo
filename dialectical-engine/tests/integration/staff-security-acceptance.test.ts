@@ -6,6 +6,7 @@ import { SplitLifecycleProjection } from '@debateai/battery';
 import { ownerCandidate } from '../support/ownerRecoveryFixtures.js';
 import { digest } from '../support/staffWebAuthnFixtures.js';
 import { startTestDatabase, type TestDatabase } from '../support/testDatabase.js';
+import { withLiveAuthorityCheckLimit } from '../support/authority-check-limit.js';
 let database: TestDatabase, runtime: Pool;
 const audit = {hashSourceIp: async () => '1'.repeat(64), hashUserAgent: async () => '2'.repeat(64)};
 const pause = (ms:number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -43,9 +44,12 @@ describe('actual private PostgreSQL activation and cancellation acceptance',()=>
   let pending:Promise<string>|undefined;
   try {
    await barrier.query('BEGIN');await barrier.query('SELECT identity.lock_security_subjects($1::uuid[])',[[a.userId]]);
-   pending=new PostgresStaffPrerequisiteProducer(runtime,audit as never).complete(input,controller.signal).then(()=> 'completed',()=> 'cancelled');
-   await blocked('%staff.step_up_prerequisite%');if(reason==='disconnect')controller.abort();
-   expect(await Promise.race([pending,pause(reason==='deadline'?1000:200).then(()=> 'pending')])).toBe('cancelled');
+   // Under the live limit, so the deadline case proves the site's figure and not the tests' longer one.
+   await withLiveAuthorityCheckLimit(async()=>{
+    pending=new PostgresStaffPrerequisiteProducer(runtime,audit as never).complete(input,controller.signal).then(()=> 'completed',()=> 'cancelled');
+    await blocked('%staff.step_up_prerequisite%');if(reason==='disconnect')controller.abort();
+    expect(await Promise.race([pending,pause(reason==='deadline'?1000:200).then(()=> 'pending')])).toBe('cancelled');
+   });
    await noRetainedQuery('%staff.step_up_prerequisite%');
    expect((await database.pool.query('SELECT token_hash FROM identity.session WHERE session_id=$1',[a.ordinarySessionId])).rows[0].token_hash).toBe(digest(a.ordinarySessionId));
    expect((await database.pool.query('SELECT count(*)::int AS n FROM staff.prerequisite_receipt WHERE user_id=$1',[a.userId])).rows[0].n).toBe(0);
@@ -118,7 +122,11 @@ it('bounds a held prerequisite advisory wait when cancellation transport fails a
  const transport=vi.spyOn(pg,'Client').mockImplementation(UnavailableCancellation as never);
  try{
   await barrier.query('BEGIN');await barrier.query('SELECT identity.lock_security_subjects($1::uuid[])',[[a.userId]]);
-  pending=new PostgresStaffPrerequisiteProducer(runtime,audit as never).complete(input,controller.signal).then(()=> 'completed',()=> 'cancelled');await blocked('%staff.step_up_prerequisite%');controller.abort();expect(await pending).toBe('cancelled');await noRetainedQuery('%staff.step_up_prerequisite%');
+  // With no cancellation transport the held statement ends at the check's statement limit; under the live limit
+  // that is the site's 700 ms, which the wait below allows for.
+  await withLiveAuthorityCheckLimit(async()=>{
+   pending=new PostgresStaffPrerequisiteProducer(runtime,audit as never).complete(input,controller.signal).then(()=> 'completed',()=> 'cancelled');await blocked('%staff.step_up_prerequisite%');controller.abort();expect(await pending).toBe('cancelled');await noRetainedQuery('%staff.step_up_prerequisite%');
+  });
   expect((await database.pool.query('SELECT token_hash FROM identity.session WHERE session_id=$1',[a.ordinarySessionId])).rows[0].token_hash).toBe(digest(a.ordinarySessionId));
  }finally{controller.abort();await barrier.query('ROLLBACK');barrier.release();await pending;transport.mockRestore();}
 });

@@ -1,13 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { SERVED_US_STATES, regionContinentOf, regionCountryName, regionFlag, type RegionContinent } from "@debateai/kernel";
+import { SERVED_REGION_COUNTRY_CODES, SERVED_US_STATES, regionContinentOf, regionCountryName, regionFlag, type RegionContinent } from "@debateai/kernel";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { regionSearchEntries, searchRegionCountries } from "@/lib/regionSearch";
 import { I } from "@/components/ui/kit";
 
 export type RegionPick = Readonly<{ country: string | null; usState: string }>;
 export const EMPTY_REGION_PICK: RegionPick = { country: null, usState: "" };
+
+/**
+ * The pick a sign-up form starts with (owner's goal, 10 December 2026): the country the server read from the visitor's
+ * address, when it is one the picker offers; otherwise nothing is picked. A US state is never guessed.
+ */
+export function suggestedRegionPick(country: string | null | undefined): RegionPick {
+  return typeof country === "string" && SERVED_REGION_COUNTRY_CODES.includes(country) ? { country, usState: "" } : EMPTY_REGION_PICK;
+}
 
 function continentName(catalog: MessageCatalog, continent: RegionContinent): string {
   switch (continent) {
@@ -22,7 +30,7 @@ function continentName(catalog: MessageCatalog, continent: RegionContinent): str
 }
 
 export function RegionField({
-  catalog, locale, value, onChange, disabled, errorId, idPrefix = "signup-region", label, placeholder, askUsState = true
+  catalog, locale, value, onChange, disabled, errorId, idPrefix = "signup-region", label, placeholder, askUsState = true, hint
 }: Readonly<{
   catalog: MessageCatalog;
   locale: string;
@@ -38,6 +46,8 @@ export function RegionField({
   placeholder?: string;
   /** Sign-up asks a US resident's state; the pricing page asks the postal code instead, as the checkout does. */
   askUsState?: boolean;
+  /** A sentence under the picker: sign-up says the country came from the connection, while that is still so. */
+  hint?: string;
 }>): JSX.Element {
   const triggerId = `${idPrefix}-trigger`;
   const popoverId = `${idPrefix}-popover`;
@@ -45,6 +55,7 @@ export function RegionField({
   const listId = `${idPrefix}-list`;
   const valueId = `${idPrefix}-value`;
   const stateId = `${idPrefix}-state`;
+  const hintId = `${idPrefix}-hint`;
   const optionId = (code: string) => `${idPrefix}-option-${code}`;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -174,7 +185,7 @@ export function RegionField({
         aria-controls={open ? popoverId : undefined}
         // The label names the button "Country"; the chosen country (or the placeholder) and any error
         // are its description, so a screen reader says what is picked.
-        aria-describedby={errorId ? `${valueId} ${errorId}` : valueId}
+        aria-describedby={[valueId, ...(hint ? [hintId] : []), ...(errorId ? [errorId] : [])].join(" ")}
         disabled={disabled}
         onClick={toggle}
         onKeyDown={onTriggerKeyDown}
@@ -230,6 +241,7 @@ export function RegionField({
         </div>
       ) : null}
       </span>
+      {hint ? <p className="help regionHint" id={hintId}>{hint}</p> : null}
       {askUsState && value.country === "US" ? (
         <div className={value.usState === "" ? "field bad au-state regionState" : "field au-state regionState"}>
           <label className="label" htmlFor={stateId}>{t(catalog, "auth.region.stateLabel")}</label>

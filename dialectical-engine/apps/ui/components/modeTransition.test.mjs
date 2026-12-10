@@ -14,7 +14,7 @@ function createDocument({ reducedMotion = false } = {}) {
   return dom;
 }
 
-test("theme transition reveals the new mode outward from the pressed toggle", async () => {
+test("theme transition marks the page while the veil runs, and unmarks it after", async () => {
   const dom = createDocument();
   const { document } = dom.window;
   const button = document.querySelector("button");
@@ -44,9 +44,6 @@ test("theme transition reveals the new mode outward from the pressed toggle", as
 
   assert.equal(document.documentElement.dataset.mode, "chamber");
   assert.equal(document.documentElement.dataset.themeTransition, "active");
-  assert.equal(document.documentElement.style.getPropertyValue("--theme-origin-x"), "900px");
-  assert.equal(document.documentElement.style.getPropertyValue("--theme-origin-y"), "40px");
-  assert.equal(document.documentElement.style.getPropertyValue("--theme-reveal-radius"), "1177.96px");
 
   finishTransition();
   await Promise.resolve();
@@ -135,5 +132,16 @@ test("browsers without view transitions receive and then clear the eased color f
 
   await new Promise((resolve) => setTimeout(resolve, 600));
   assert.equal(document.documentElement.classList.contains("theme-transition-fallback"), false);
+  dom.window.close();
+});
+
+test("someone who asked for less motion gets no move", () => {
+  const dom = createDocument({ reducedMotion: true });
+  const { document } = dom.window;
+  document.startViewTransition = () => { throw new Error("no page pictures for less motion"); };
+
+  transitionDocumentMode(document, document.querySelector("button"), "chamber");
+  assert.equal(document.documentElement.dataset.mode, "chamber");
+  assert.equal(document.documentElement.dataset.themeTransition, undefined);
   dom.window.close();
 });

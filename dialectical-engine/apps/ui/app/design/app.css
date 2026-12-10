@@ -624,3 +624,17 @@ button.cardLink{display:block;width:100%;padding:0;border:0;background:none;font
   :is(.card,.rowLink,.fact.live):is(:hover,:focus-visible,:focus-within) .tile{transform:none}
   .spin,.state.run i{animation:none}
 }
+
+/* ---------- the theme switch (owner, 10 Dec 2026: light to dark was too sudden for the eye; of the moves tried, the
+   owner picked the veil) ----------
+   components/modeTransition.ts takes a picture of the old page and of the new one. The old one stays still and the new
+   one comes in over it as a slow, even veil: no double light in the middle (unlike the browser's own cross-fade), and a
+   slow start and end. People who asked for less motion get no move (the script changes the theme at once for them). */
+html[data-theme-transition]::view-transition-group(root){animation-duration:1.2s}
+html[data-theme-transition]::view-transition-image-pair(root){isolation:auto}
+html[data-theme-transition]::view-transition-old(root){animation:none;mix-blend-mode:normal;opacity:1}
+html[data-theme-transition]::view-transition-new(root){mix-blend-mode:normal;animation:themeVeil 1.2s cubic-bezier(.4,0,.2,1) both}
+@keyframes themeVeil{from{opacity:0}}
+/* a browser with no page pictures (no View Transitions): the colours themselves glide for half a second */
+html.theme-transition-fallback,html.theme-transition-fallback *,html.theme-transition-fallback *::before,html.theme-transition-fallback *::after{
+  transition:background-color .45s ease,color .45s ease,border-color .45s ease,fill .45s ease,stroke .45s ease,box-shadow .45s ease !important}

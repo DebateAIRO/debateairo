@@ -7,7 +7,7 @@ import { I } from "@/components/ui/kit";
 /*
  * The landing's theme switch (build/landing/page.js, Kokonut Switch): a small outlined button that shows the theme it
  * switches to as its mark, the moon while the page is light and the sun while it is dark (owner, 9 Dec 2026: marks, never
- * the words "Dark" and "Light"); the new theme grows as a circle from the button (the app's own switch, switchMode).
+ * the words "Dark" and "Light"); the new theme comes in as a slow veil (the app's own switch, switchMode).
  * It follows the theme wherever it changes (the footer's switch, the system), and the two marks cross-fade.
  */
 const EASE = "cubic-bezier(.23,1,.32,1)";

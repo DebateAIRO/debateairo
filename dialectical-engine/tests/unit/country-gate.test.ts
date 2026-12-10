@@ -82,16 +82,16 @@ describe("the country gate (paid plans G3a, spec §2.3.3)", () => {
     }
   });
 
-  it("answers availability as booleans and nothing else", () => {
+  it("answers availability as booleans, and names the country only where sign-up is open", () => {
     const { gate: countryGate } = gate();
-    expect(countryGate.availability("81.196.20.30")).toEqual({ signup: true, pay: true, service: true });
+    expect(countryGate.availability("81.196.20.30")).toEqual({ signup: true, pay: true, service: true, country: "RO" });
     // The UK (owner's amendment of 2 October 2026): closed for now, same as Ukraine.
     expect(countryGate.availability("51.140.1.1")).toEqual({ signup: false, pay: false, service: false });
     expect(countryGate.availability("46.211.1.1")).toEqual({ signup: false, pay: false, service: false });
     // Israel (owner's amendment of 9 October 2026): kept out by the Terms.
     expect(countryGate.availability("84.94.1.1")).toEqual({ signup: false, pay: false, service: false });
     // Moldova (owner's amendment of 1 October 2026): sign-up, no payment yet.
-    expect(countryGate.availability("89.28.1.1")).toEqual({ signup: true, pay: false, service: true });
+    expect(countryGate.availability("89.28.1.1")).toEqual({ signup: true, pay: false, service: true, country: "MD" });
     // Taiwan (owner's decision of 12 November 2026): kept out by the Terms.
     expect(countryGate.availability("1.160.1.1")).toEqual({ signup: false, pay: false, service: false });
     // Switzerland (owner's decision of 14 November 2026): not offered for now.
@@ -272,7 +272,7 @@ describe("the gate on the routes", () => {
     const second = await instance.inject({ method: "GET", url: "/v1/geo/availability", remoteAddress: "51.140.1.1" });
     expect(second.statusCode).toBe(429);
     const other = await instance.inject({ method: "GET", url: "/v1/geo/availability", remoteAddress: "81.196.20.30" });
-    expect(other.json()).toEqual({ signup: true, pay: true, service: true });
+    expect(other.json()).toEqual({ signup: true, pay: true, service: true, country: "RO" });
     await instance.close();
   });
 

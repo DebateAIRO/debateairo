@@ -1270,8 +1270,13 @@ export const LegalAcceptRequestSchema = z.object({
   locale: z.string().regex(/^[a-z]{2}$/u)
 }).strict();
 export type LegalAcceptRequest = z.infer<typeof LegalAcceptRequestSchema>;
-/** Paid plans G3a: booleans only — never the country the server saw. `service`: sign-in and the support assistant are open here. */
-export const GeoAvailabilityResponseSchema = z.object({ signup: z.boolean(), pay: z.boolean(), service: z.boolean() }).strict();
+/**
+ * Paid plans G3a: `service`: sign-in and the support assistant are open here. `country` (10 December 2026) is the
+ * address's own country, present only where sign-up is open: the sign-up form starts with it picked.
+ */
+export const GeoAvailabilityResponseSchema = z.object({
+  signup: z.boolean(), pay: z.boolean(), service: z.boolean(), country: z.string().regex(/^[A-Z]{2}$/u).optional()
+}).strict();
 export type GeoAvailabilityResponse = z.infer<typeof GeoAvailabilityResponseSchema>;
 /**
  * Side-by-side spec §13, addition D24 (owner's answer to Q-L6, 2026-10-22: providers only, not the models, listed

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import { ContractHttpError, type ContractClient } from '@debateai/contract';
 import { declaredRegionFromPick, ITALY_APPROVAL_REQUIRED, ITALY_COUNTRY } from '@debateai/kernel';
-import { RegionField, EMPTY_REGION_PICK, type RegionPick } from '@/components/RegionField';
+import { RegionField, EMPTY_REGION_PICK, suggestedRegionPick, type RegionPick } from '@/components/RegionField';
 import { AuthShell } from '@/components/AuthShell';
 import { AgeConfirmBox } from '@/components/auth/AgeConfirmBox';
 import { useContinueFeedback } from '@/components/auth/continueFeedback';
@@ -50,7 +50,10 @@ function documentButtonClick(inputRef: RefObject<HTMLInputElement | null>, open:
         open();
     };
 }
-export function SignUpFlow({ turnstile, catalog = authEnglish, client = contractClient, reloadPage = () => window.location.reload() }: {
+export function SignUpFlow({ turnstile, catalog = authEnglish, client = contractClient, reloadPage = () => window.location.reload(), suggestedCountry = null }: {
+    /* The country the server read from the visitor's address (GET /v1/geo/availability): Country starts with it
+       picked, and the person changes it when they live elsewhere. */
+    suggestedCountry?: string | null;
     turnstile?: TurnstilePublicConfig;
     catalog?: MessageCatalog;
     client?: RegistrationClient;
@@ -58,7 +61,9 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
 }) {
     const [email, setEmail] = useState('');
     const [phone, setPhone] = useState('');
-    const [region, setRegion] = useState<RegionPick>(EMPTY_REGION_PICK);
+    const [region, setRegion] = useState<RegionPick>(() => suggestedRegionPick(suggestedCountry));
+    // True while Country still holds the address's country, untouched: the picker says where it came from.
+    const [regionSuggested, setRegionSuggested] = useState(() => suggestedRegionPick(suggestedCountry).country !== null);
     const declaredRegion = declaredRegionFromPick(region.country, region.usState);
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
@@ -238,6 +243,7 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
             setEmail('');
             setPhone('');
             setRegion(EMPTY_REGION_PICK);
+            setRegionSuggested(false);
             setPassword('');
             setAgeConfirmed(false);
             setPrivacyAccepted(false);
@@ -346,12 +352,15 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
             if ((canadaLegalLocale(next.country, canadaChoice) ?? catalogLocale(locale)) !== documentsLocale)
                 withdrawAcceptance();
             setRegion(next);
+            // Choosing a country (the same one too) makes it the person's own; a US state leaves the country as it came.
+            if (next.country !== region.country || next.usState === region.usState)
+                setRegionSuggested(false);
             // Leaving Italy before any refusal revealed the box unmounts it, and its tick goes with it.
             if (next.country !== ITALY_COUNTRY && !italyRevealed) {
                 setItalyApproved(false);
                 setItalyError(null);
             }
-        }} disabled={busy}/>
+        }} disabled={busy} hint={regionSuggested ? t(catalog, "auth.region.suggested") : undefined}/>
  </div>
  {/* What a person is asked to confirm and agree to sits on the orange tint (30-auth.js consents): the age box, then the
      two document boxes. Each starts empty and one click ticks it; a document's name opens it for whoever wants to read it. */}

@@ -337,6 +337,19 @@ button.m4TzHead:focus-visible{outline:0}
   .m4TzFirst,.m4TzPlain .m4TzFirst{grid-column:1 / -1;grid-row:2;padding-top:0}
   .m4TzRest{padding-inline:14px}
 }
+/* V 2026-12-10 (V4PanelHeading): the same teasers under a panel's heading, when the heading is a whole answer. A panel is not the
+   dark slab: the teasers take the panel's own ink in either look of the site. A panel is a narrow column at any width, so they
+   always have the phone's layout (the number, its knots and the ring in one row, the words full width under it). */
+.m4PanelTz{--slab-ink:var(--ink);--slab-2:var(--text-2);--slab-3:var(--muted);--slab-tile:color-mix(in srgb,var(--ink) 5%,transparent);--slab-line:var(--line-strong);min-width:0;margin-top:4px}
+.m4PanelTz .m4Tz{margin:0}
+.m4PanelTz .m4TzOpen{border-color:var(--line-strong);background-color:color-mix(in srgb,var(--ink) 4%,transparent);box-shadow:var(--depth)}
+.m4PanelTz .m4TzHead{grid-template-columns:minmax(0,1fr) 32px;gap:8px 12px;align-items:center;padding:12px 14px 2px}
+.m4PanelTz .m4TzNum{display:flex;align-items:center;gap:10px}
+.m4PanelTz .m4TzNum::before{font-size:1.75rem;line-height:1}
+.m4PanelTz .m4TzKnots{position:static;gap:5px}
+.m4PanelTz .m4TzKnots > i{width:7px;height:7px}
+.m4PanelTz :is(.m4TzFirst,.m4TzPlain .m4TzFirst){grid-column:1 / -1;grid-row:2;padding-top:0}
+.m4PanelTz .m4TzRest{padding-inline:14px}
 @media (prefers-reduced-motion: reduce){.m4TzList :is(.m4Tz,.m4Tz *),.m4TzList :is(.m4Tz,.m4Tz *)::before,.m4TzList :is(.m4Tz,.m4Tz *)::after{transition:none!important}}
 /* on paper every paragraph is whole */
 @media print{.m4TzList .m4TzBody{grid-template-rows:1fr}.m4TzList .m4TzRest{-webkit-mask-image:none;mask-image:none}.m4TzList .m4TzS{opacity:1;filter:none}.m4TzList.m4TzHasOpen > .m4Tz:not(.m4TzOpen){opacity:1}}
