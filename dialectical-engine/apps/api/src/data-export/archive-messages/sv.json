@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "Gjord i den offentliga debatten på {address}",
   "archive.digsGoneHeading": "Fördjupningar vars debatt inte längre finns",
   "archive.contributionAllowed": "Klarade granskningen för den offentliga debatten",
-  "archive.contributionKeptPrivate": "Inte i den offentliga debatten: den förblev privat",
+  "archive.contributionKeptPrivate": "Inte i den offentliga debatten",
   "archive.contributionWaiting": "Inget granskningsresultat, så den finns inte i den offentliga debatten",
   "archive.digRecordsUnreadable": "Vissa sparade uppgifter kunde inte öppnas, så de visas utan sin text.",
   "archive.digsNotYoursHeading": "Dina fördjupningar i debatter som inte är dina"

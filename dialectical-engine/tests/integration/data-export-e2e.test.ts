@@ -1233,7 +1233,7 @@ describe("data export over a real database and encrypted file store", () => {
       for (const absent of [theirRun, other.ownerRef, "e19-their-question"]) expect(all, absent).not.toContain(absent);
       expect(archive["your-data.html"]).toContain(`Made on the public debate at https://example.test/public/debate/${publicRef}`);
       expect(archive["your-data.html"]).toContain("Passed the check for the public debate");
-      expect(archive["your-data.html"]).toContain("Not on the public debate: it stayed private");
+      expect(archive["your-data.html"]).toContain("Not on the public debate");
       // The records opener, under the real key: a record bound to the wrong key does not open, the run's other record still does.
       const envelope = (await db.pool.query<{ content_ciphertext: unknown }>("SELECT content_ciphertext FROM identity.dig_pick WHERE run_id=$1 AND pick_no=1", [dig])).rows[0]!.content_ciphertext;
       expect(await runRecordsOpener(contentPool)(dig, [

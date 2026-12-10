@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "Veikta publiskajās debatēs adresē {address}",
   "archive.digsGoneHeading": "Iedziļināšanās, kuru debates vairs nepastāv",
   "archive.contributionAllowed": "Izturēja publisko debašu pārbaudi",
-  "archive.contributionKeptPrivate": "Nav publiskajās debatēs: palika privāta",
+  "archive.contributionKeptPrivate": "Nav publiskajās debatēs",
   "archive.contributionWaiting": "Nav pārbaudes rezultāta, tāpēc nav publiskajās debatēs",
   "archive.digRecordsUnreadable": "Dažas saglabātās detaļas nevarēja atvērt, tāpēc tās ir uzskaitītas bez teksta.",
   "archive.digsNotYoursHeading": "Jūsu iedziļināšanās debatēs, kas nav jūsu"

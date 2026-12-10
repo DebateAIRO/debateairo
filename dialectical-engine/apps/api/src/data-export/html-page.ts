@@ -41,8 +41,9 @@ const AI = ' data-ai-generated="true"';
 /**
  * A debate's or dig's own lines: what the stored outcome of a contribution to a public debate says, and whether some of its
  * saved details could not be opened. Each outcome line says only what the stored outcome proves: ALLOWED means it passed the
- * check (the team may have taken it off the page since, which this record does not say); REFUSED or UNAVAILABLE means it never
- * went on the page; no outcome means no check result was recorded, whether one is still coming or never will.
+ * check (the team may have taken it off the page since, which this record does not say); REFUSED or UNAVAILABLE means it is not
+ * on the page (an UNAVAILABLE one may still be checked again later); no outcome means no check result was recorded, whether one
+ * is still coming or never will.
  */
 function digLines(entry: DebateEntry, catalog: ArchiveCatalog): string {
   const contribution = entry.dig?.public_contribution ?? null;

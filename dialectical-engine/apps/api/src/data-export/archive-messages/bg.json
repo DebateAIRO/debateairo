@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "Направено в публичния дебат на {address}",
   "archive.digsGoneHeading": "Задълбочавания, чийто дебат вече не съществува",
   "archive.contributionAllowed": "Премина проверката за публичния дебат",
-  "archive.contributionKeptPrivate": "Не е в публичния дебат: остана лично",
+  "archive.contributionKeptPrivate": "Не е в публичния дебат",
   "archive.contributionWaiting": "Няма резултат от проверка, затова не е в публичния дебат",
   "archive.digRecordsUnreadable": "Някои запазени подробности не можаха да бъдат отворени, затова са изброени без текста си.",
   "archive.digsNotYoursHeading": "Вашите задълбочавания в дебати, които не са Ваши"

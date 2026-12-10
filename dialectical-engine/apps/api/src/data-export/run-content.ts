@@ -9,7 +9,8 @@ const erased = (error: unknown): boolean => error instanceof TypedDomainError &&
  * The export's opener of one debate's dig records: as runContentOpener, in one lease, but record by record. A record whose
  * envelope does not authenticate under its run's key (a damaged or wrongly bound value) answers `{ opened: false }`, and the
  * others of the run still open. A run whose private content is erased answers null. Any other failure, a database or key-store
- * fault among them, fails the export, so the worker tries it again.
+ * fault among them, fails the export: it is marked FAILED, and the person can ask for a new one (a failed export does not count
+ * against the daily limit).
  */
 export function runRecordsOpener(pool: Pool): NonNullable<ExportDecryptors["openRunRecords"]> {
   return async (runId, items) => {

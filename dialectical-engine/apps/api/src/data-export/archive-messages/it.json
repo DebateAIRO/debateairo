@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "Fatto sul dibattito pubblico all’indirizzo {address}",
   "archive.digsGoneHeading": "Approfondimenti il cui dibattito non esiste più",
   "archive.contributionAllowed": "Ha superato la verifica per il dibattito pubblico",
-  "archive.contributionKeptPrivate": "Non è nel dibattito pubblico: è rimasto privato",
+  "archive.contributionKeptPrivate": "Non è nel dibattito pubblico",
   "archive.contributionWaiting": "Nessun esito della verifica, quindi non è nel dibattito pubblico",
   "archive.digRecordsUnreadable": "Alcuni dettagli salvati non si sono potuti aprire, quindi sono elencati senza il loro testo.",
   "archive.digsNotYoursHeading": "I tuoi approfondimenti su dibattiti che non sono tuoi"

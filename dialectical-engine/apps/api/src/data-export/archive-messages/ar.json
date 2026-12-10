@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "أُجري على المناظرة العامة في {address}",
   "archive.digsGoneHeading": "تعمّقات لم تعد مناظرتها موجودة",
   "archive.contributionAllowed": "اجتاز الفحص للمناظرة العامة",
-  "archive.contributionKeptPrivate": "ليس في المناظرة العامة: بقي خاصًا",
+  "archive.contributionKeptPrivate": "ليس في المناظرة العامة",
   "archive.contributionWaiting": "لا توجد نتيجة فحص، لذلك ليس في المناظرة العامة",
   "archive.digRecordsUnreadable": "تعذّر فتح بعض التفاصيل المحفوظة، لذلك تُدرج بلا نصها.",
   "archive.digsNotYoursHeading": "تعمّقاتك في مناظرات ليست لك"

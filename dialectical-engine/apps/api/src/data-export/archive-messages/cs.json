@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "Provedeno ve veřejné debatě na adrese {address}",
   "archive.digsGoneHeading": "Hlubší zkoumání, jejichž debata už neexistuje",
   "archive.contributionAllowed": "Prošlo kontrolou pro veřejnou debatu",
-  "archive.contributionKeptPrivate": "Není ve veřejné debatě: zůstalo soukromé",
+  "archive.contributionKeptPrivate": "Není ve veřejné debatě",
   "archive.contributionWaiting": "Bez výsledku kontroly, proto není ve veřejné debatě",
   "archive.digRecordsUnreadable": "Některé uložené podrobnosti nešlo otevřít, proto jsou uvedeny bez textu.",
   "archive.digsNotYoursHeading": "Vaše hlubší zkoumání debat, které nejsou vaše"

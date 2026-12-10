@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "Fait sur le débat public à l’adresse {address}",
   "archive.digsGoneHeading": "Approfondissements dont le débat n’existe plus",
   "archive.contributionAllowed": "A passé la vérification pour le débat public",
-  "archive.contributionKeptPrivate": "Absent du débat public : resté privé",
+  "archive.contributionKeptPrivate": "Absent du débat public",
   "archive.contributionWaiting": "Aucun résultat de vérification, donc absent du débat public",
   "archive.digRecordsUnreadable": "Certains détails enregistrés n’ont pas pu être ouverts : ils sont listés sans leur texte.",
   "archive.digsNotYoursHeading": "Vos approfondissements sur des débats qui ne sont pas les vôtres"

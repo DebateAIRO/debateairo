@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "A(z) {address} címen elérhető nyilvános vitában készült",
   "archive.digsGoneHeading": "Vizsgálatok, amelyek vitája már nem létezik",
   "archive.contributionAllowed": "Átment a nyilvános vita ellenőrzésén",
-  "archive.contributionKeptPrivate": "Nincs a nyilvános vitában: privát maradt",
+  "archive.contributionKeptPrivate": "Nincs a nyilvános vitában",
   "archive.contributionWaiting": "Nincs ellenőrzési eredmény, ezért nincs a nyilvános vitában",
   "archive.digRecordsUnreadable": "Néhány mentett adatot nem sikerült megnyitni, ezért szöveg nélkül szerepelnek.",
   "archive.digsNotYoursHeading": "Az Ön vizsgálatai olyan vitákban, amelyek nem az Önéi"

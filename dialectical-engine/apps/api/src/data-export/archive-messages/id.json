@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "Dibuat pada debat publik di {address}",
   "archive.digsGoneHeading": "Penelusuran yang debatnya sudah tidak ada",
   "archive.contributionAllowed": "Lolos pemeriksaan untuk debat publik",
-  "archive.contributionKeptPrivate": "Tidak ada di debat publik: tetap pribadi",
+  "archive.contributionKeptPrivate": "Tidak ada di debat publik",
   "archive.contributionWaiting": "Tidak ada hasil pemeriksaan, jadi tidak ada di debat publik",
   "archive.digRecordsUnreadable": "Beberapa detail tersimpan tidak dapat dibuka, jadi dicantumkan tanpa teksnya.",
   "archive.digsNotYoursHeading": "Penelusuran Anda pada debat yang bukan milik Anda"

@@ -35,7 +35,7 @@ export const DIG_KEEP_COLUMNS = {
     rewrite_inputs: ["run_id", "work_item_id", "recorded_at", "content"],
   },
   public_debates: {
-    public_contributions: ["dig_run_id", "publication_ref", "parent_run_id", "position_ref", "contributed_at", "outcome", "checked_at"],
+    public_contributions: ["dig_run_id", "publication_ref", "root_run_id", "parent_run_id", "position_ref", "contributed_at", "outcome", "checked_at"],
     free_public_asks: ["run_id", "notice_at", "outcome", "publication_ref", "decided_at"],
     public_reports: ["investigation_id", "report_version", "requested_at"],
   },
@@ -76,7 +76,8 @@ const WORST: readonly Status[] = ["READABLE", "UNRECOVERABLE", "UNREADABLE"];
  * The sealed records of every run, opened per run in one content lease, record by record. A run deleted, removed by a check or
  * without its key: its records are UNRECOVERABLE. A record that does not authenticate under its run's key: UNREADABLE, with one
  * content-free log line, while the run's other records still open. Either way the record stays listed with a null `content`.
- * Any other fault (the database, the key store) fails the export, as the web sources' opener does, so the worker tries again.
+ * Any other fault (the database, the key store) fails the export, as the web sources' opener does: it is marked FAILED, and the
+ * person can ask for a new one (a failed export does not count against the daily limit).
  */
 class Seals {
   private readonly items = new Map<string, { carrier: DigExportCarrier; primaryKey: string; envelope: unknown }[]>();
@@ -295,10 +296,11 @@ export async function arrangeDigs(input: {
     return listed;
   }
 
-  // Where each dig goes: under its own debate when that is listed and not deleted (a loop in the records leaves it at the top);
-  // else, when a contribution names the public debate it was made on, under that public debate; else, when its own debate is
-  // listed as deleted, among the digs whose debate is gone; else, when the records only name a debate that is not the person's,
-  // among the digs on a debate that is not theirs, with no reference. A debate no record calls a dig stays at the top.
+  // Where each dig goes: under its own debate (the person's run it was dug from, or the person's public debate its contribution
+  // is on) when that is listed and not deleted; among the digs whose debate is gone when that debate is listed as deleted; else,
+  // when a contribution names the public debate it was made on, under that public debate; else, when the records only name a
+  // debate that is not the person's, among the digs on a debate that is not theirs, with no reference. A loop in the records,
+  // or a debate no record calls a dig, stays at the top.
   const byReference = new Map(entries.map((entry) => [entry.reference, entry]));
   const alive = (reference: string): boolean => byReference.get(reference)?.deleted_at === null;
   const children = new Map<string, string[]>();
@@ -318,16 +320,19 @@ export async function arrangeDigs(input: {
   for (const entry of entries) {
     const found = buckets.get(entry.reference);
     if (found === undefined || !isDig(found)) { top.push(entry.reference); continue; }
-    const parent = parentOf(entry.reference, found);
     const contribution = found.contributions[0];
+    // A dig on the person's own public debate is theirs too: when no record names its parent, the debate its contribution is on.
+    const root = contribution === undefined ? null : ref(contribution.root_run_id);
+    const parent = parentOf(entry.reference, found) ?? (root !== null && root !== entry.reference && own(root) ? root : null);
     if (parent !== null && alive(parent) && !leadsBackTo(parent, entry.reference)) {
       placedUnder.set(entry.reference, parent);
       children.set(parent, [...children.get(parent) ?? [], entry.reference]);
-    } else if (contribution !== undefined) {
-      const publicReference = string(contribution.publication_ref);
-      onPublic.set(publicReference, [...onPublic.get(publicReference) ?? [], entry.reference]);
     } else if (parent !== null && byReference.get(parent)?.deleted_at != null) {
       gone.set(parent, [...gone.get(parent) ?? [], entry.reference]);
+    } else if (contribution !== undefined && parent === null) {
+      // Only a dig with no debate of the person's behind it goes under someone else's public debate.
+      const publicReference = string(contribution.publication_ref);
+      onPublic.set(publicReference, [...onPublic.get(publicReference) ?? [], entry.reference]);
     } else if (parent === null && found.foreignParent) {
       notYours.push(entry.reference);
     } else {

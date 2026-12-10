@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "Gemaakt in het openbare debat op {address}",
   "archive.digsGoneHeading": "Verdiepingen waarvan het debat niet meer bestaat",
   "archive.contributionAllowed": "Doorstond de controle voor het openbare debat",
-  "archive.contributionKeptPrivate": "Niet in het openbare debat: privé gebleven",
+  "archive.contributionKeptPrivate": "Niet in het openbare debat",
   "archive.contributionWaiting": "Geen controleresultaat, dus niet in het openbare debat",
   "archive.digRecordsUnreadable": "Sommige opgeslagen gegevens konden niet worden geopend; ze staan zonder hun tekst vermeld.",
   "archive.digsNotYoursHeading": "Uw verdiepingen in debatten die niet van u zijn"

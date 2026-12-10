@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "Feito no debate público em {address}",
   "archive.digsGoneHeading": "Aprofundamentos cujo debate já não existe",
   "archive.contributionAllowed": "Passou a verificação para o debate público",
-  "archive.contributionKeptPrivate": "Não está no debate público: ficou privado",
+  "archive.contributionKeptPrivate": "Não está no debate público",
   "archive.contributionWaiting": "Sem resultado da verificação, por isso não está no debate público",
   "archive.digRecordsUnreadable": "Alguns dados guardados não puderam ser abertos, por isso são listados sem o respetivo texto.",
   "archive.digsNotYoursHeading": "Os seus aprofundamentos em debates que não são seus"

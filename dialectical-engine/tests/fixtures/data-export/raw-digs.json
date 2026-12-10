@@ -79,6 +79,14 @@
       "depth_params": {},
       "plan_tier": "BASIC",
       "role_rotation": null
+    },
+    {
+      "run_id": "pub-own-via-other",
+      "as_of": "2026-10-04T06:00:00.000Z",
+      "composition_budget_tier": "STANDARD",
+      "depth_params": {},
+      "plan_tier": "BASIC",
+      "role_rotation": null
     }
   ],
   "erasure_tombstones": [
@@ -386,6 +394,17 @@
         "contributed_at": "2026-09-04T00:00:00.000Z",
         "outcome": null,
         "checked_at": null,
+        "contributor": "MARK-PSEUDONYM"
+      },
+      {
+        "dig_run_id": "pub-own-via-other",
+        "publication_ref": "pub-ref-own",
+        "root_run_id": "run-root",
+        "parent_run_id": "other-dig-on-root",
+        "position_ref": "path:q",
+        "contributed_at": "2026-10-04T06:00:00.000Z",
+        "outcome": "UNAVAILABLE",
+        "checked_at": "2026-10-04T06:05:00.000Z",
         "contributor": "MARK-PSEUDONYM"
       }
     ],

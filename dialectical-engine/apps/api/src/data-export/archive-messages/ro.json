@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "Făcută în dezbaterea publică de la {address}",
   "archive.digsGoneHeading": "Aprofundări a căror dezbatere nu mai există",
   "archive.contributionAllowed": "A trecut verificarea pentru dezbaterea publică",
-  "archive.contributionKeptPrivate": "Nu este în dezbaterea publică: a rămas privată",
+  "archive.contributionKeptPrivate": "Nu este în dezbaterea publică",
   "archive.contributionWaiting": "Fără rezultat al verificării, deci nu este în dezbaterea publică",
   "archive.digRecordsUnreadable": "Unele detalii salvate nu au putut fi deschise, așa că sunt listate fără textul lor.",
   "archive.digsNotYoursHeading": "Aprofundările dvs. în dezbateri care nu sunt ale dvs."

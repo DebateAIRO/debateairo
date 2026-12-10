@@ -6,8 +6,9 @@
  *                 own dig on their own public debate.
  *   pub-allowed   a dig on someone else's public debate, allowed; pub-refused, one the check refused (one of its records does
  *                 not open, the other does).
- *   deleted-root  a deleted debate; dig-orphan was dug from it (only its picks still say so); pub-after-deleted, a public dig
- *                 whose recorded parent is deleted-root, with a contribution naming pub-ref-2 that has no check result.
+ *   deleted-root  a deleted debate; dig-orphan was dug from it (only its picks still say so); pub-after-deleted, the person's
+ *                 own public dig on deleted-root (its contribution names pub-ref-2 and has no check result).
+ *   pub-own-via-other  the person's own public dig on their public debate run-root, dug from another person's dig there.
  *   dig-lost      dug from run-gone, which is not the person's run, and no contribution names a public debate.
  *   stranger-dig  another person's run, a member of the person's investigation.
  *   run-unlisted  records of a run that is not among the listed debates.
@@ -62,7 +63,7 @@ describe("data export: digs under their debate", () => {
     const { debates } = await harness().collect();
     expect(refs(debates.debates)).toEqual(["run-root", "deleted-root"]);
     const root = debates.debates[0]!;
-    expect(refs(root.digs)).toEqual(["dig-1", "pub-own"]);
+    expect(refs(root.digs)).toEqual(["dig-1", "pub-own", "pub-own-via-other"]);
     expect(refs(root.digs![0]!.digs)).toEqual(["dig-2"]);
     expect(root.digs![0]!.digs![0]!.digs).toBeUndefined();
     // The dig's own content moves, it is not lost: the same question and run as a debate's.
@@ -116,7 +117,7 @@ describe("data export: digs under their debate", () => {
 
   it("groups the digs on someone else's public debate by its public reference, allowed and refused, never naming that person's debate", async () => {
     const { debates } = await harness().collect();
-    expect(debates.digs_on_public_debates.map((group) => [group.public_debate_reference, refs(group.digs)])).toEqual([["pub-ref-1", ["pub-allowed", "pub-refused"]], ["pub-ref-2", ["pub-after-deleted"]]]);
+    expect(debates.digs_on_public_debates.map((group) => [group.public_debate_reference, refs(group.digs)])).toEqual([["pub-ref-1", ["pub-allowed", "pub-refused"]]]);
     const [allowed, refused] = debates.digs_on_public_debates[0]!.digs;
     expect(allowed!.dig).toMatchObject({ dug_from_reference: null, public_debate_reference: "pub-ref-1",
       public_contribution: { public_debate_reference: "pub-ref-1", position_ref: "path:x", outcome: "ALLOWED" },
@@ -169,7 +170,7 @@ describe("data export: digs under their debate", () => {
   it("groups the digs whose own debate was deleted, that debate still listed without content", async () => {
     const { debates } = await harness().collect();
     expect(debates.digs_whose_debate_is_gone.map(({ digs, ...group }) => ({ ...group, digs: refs(digs) }))).toEqual([
-      { debate_reference: "deleted-root", deleted_at: "2026-10-07T00:00:00.000Z", digs: ["dig-orphan"] },
+      { debate_reference: "deleted-root", deleted_at: "2026-10-07T00:00:00.000Z", digs: ["dig-orphan", "pub-after-deleted"] },
     ]);
     // The dig itself is readable and keeps its own content; only its debate is gone.
     expect(debates.digs_whose_debate_is_gone[0]!.digs[0]).toMatchObject({ content_status: "READABLE", question: "Q:dig-orphan",
@@ -190,15 +191,21 @@ describe("data export: digs under their debate", () => {
     const { debates } = await harness().collect();
     expect(JSON.stringify(debates)).not.toContain("stranger-dig");
     expect(debates.records_of_debates_not_listed.map((listed) => listed.debate_reference)).toEqual(["run-unlisted"]);
-    expect(refs(debates.debates[0]!.digs)).toEqual(["dig-1", "pub-own"]);
+    expect(refs(debates.debates[0]!.digs)).toEqual(["dig-1", "pub-own", "pub-own-via-other"]);
   });
 
-  it("puts a public dig whose own parent was deleted under the public debate its contribution names, with no check result", async () => {
+  it("never lists the person's own public dig among other people's public debates: its deleted debate's group, or its own debate", async () => {
     const { debates } = await harness().collect();
-    const group = debates.digs_on_public_debates.find((candidate) => candidate.public_debate_reference === "pub-ref-2");
-    expect(refs(group?.digs)).toEqual(["pub-after-deleted"]);
-    expect(group!.digs[0]!.dig).toMatchObject({ dug_from_reference: "deleted-root", public_contribution: { outcome: null, checked_at: null } });
-    expect(debates.digs_whose_debate_is_gone.flatMap((gone) => refs(gone.digs))).not.toContain("pub-after-deleted");
+    // Dug from the person's own debate, since deleted: among the digs whose debate is gone, with its contribution kept.
+    const afterDeleted = debates.digs_whose_debate_is_gone[0]!.digs.find((dig) => dig.reference === "pub-after-deleted");
+    expect(afterDeleted?.dig).toMatchObject({ dug_from_reference: "deleted-root", public_debate_reference: "pub-ref-2",
+      public_contribution: { outcome: null, checked_at: null } });
+    // Dug from another person's dig on the person's own public debate: under that debate, by the contribution's root.
+    const viaOther = debates.debates[0]!.digs!.find((dig) => dig.reference === "pub-own-via-other");
+    expect(viaOther?.dig).toMatchObject({ dug_from_reference: null, public_debate_reference: "pub-ref-own", public_contribution: { outcome: "UNAVAILABLE" } });
+    const listedAsOthers = debates.digs_on_public_debates.flatMap((group) => refs(group.digs));
+    expect(listedAsOthers).toEqual(["pub-allowed", "pub-refused"]);
+    expect(JSON.stringify(debates)).not.toContain("other-dig-on-root");
   });
 
   it("keeps the records of a debate that is not listed, and the public reports asked for and written", async () => {

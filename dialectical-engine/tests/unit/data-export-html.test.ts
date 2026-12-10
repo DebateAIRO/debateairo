@@ -72,7 +72,7 @@ describe("data export readable page", () => {
     expect(publicAt).toBeGreaterThan(html.indexOf("<h3>MARK-Q1</h3>"));
     expect(html).toContain("Made on the public debate at https://site.example.test/public/debate/10000000-0000-4000-8000-000000000050");
     expect(html).toMatch(/<h3>MARK-DIG6<\/h3>[\s\S]*?<p class="meta">Passed the check for the public debate<\/p>/);
-    expect(html).toMatch(/<h3>MARK-DIG7<\/h3>[\s\S]*?<p class="meta">Not on the public debate: it stayed private<\/p>/);
+    expect(html).toMatch(/<h3>MARK-DIG7<\/h3>[\s\S]*?<p class="meta">Not on the public debate<\/p>/);
     expect(goneAt).toBeGreaterThan(publicAt);
     expect(html.indexOf("<h3>MARK-DIG8</h3>")).toBeGreaterThan(goneAt);
     expect(html.slice(goneAt)).toContain("Some saved details could not be opened, so they are listed without their text.");

@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "Сделан в публичных дебатах по адресу {address}",
   "archive.digsGoneHeading": "Разборы, дебатов которых больше нет",
   "archive.contributionAllowed": "Прошёл проверку для публичных дебатов",
-  "archive.contributionKeptPrivate": "Нет в публичных дебатах: остался личным",
+  "archive.contributionKeptPrivate": "Нет в публичных дебатах",
   "archive.contributionWaiting": "Нет результата проверки, поэтому его нет в публичных дебатах",
   "archive.digRecordsUnreadable": "Некоторые сохранённые сведения не удалось открыть, поэтому они приведены без текста.",
   "archive.digsNotYoursHeading": "Ваши разборы в дебатах, которые не ваши"

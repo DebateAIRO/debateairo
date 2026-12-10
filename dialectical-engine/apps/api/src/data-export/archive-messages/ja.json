@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "{address} の公開ディベートで行われました",
   "archive.digsGoneHeading": "ディベートがもう存在しない掘り下げ",
   "archive.contributionAllowed": "公開ディベートの確認を通過しました",
-  "archive.contributionKeptPrivate": "公開ディベートにはありません：非公開のままです",
+  "archive.contributionKeptPrivate": "公開ディベートにはありません",
   "archive.contributionWaiting": "確認の結果がないため、公開ディベートにはありません",
   "archive.digRecordsUnreadable": "保存済みの詳細の一部を開けなかったため、本文なしで記載しています。",
   "archive.digsNotYoursHeading": "あなたのものではないディベートでのあなたの掘り下げ"

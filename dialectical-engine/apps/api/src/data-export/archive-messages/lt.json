@@ -36,7 +36,7 @@
   "archive.digsOnPublicDebate": "Atlikta viešuose debatuose adresu {address}",
   "archive.digsGoneHeading": "Gilinimaisi, kurių debatų nebėra",
   "archive.contributionAllowed": "Praėjo viešų debatų patikrą",
-  "archive.contributionKeptPrivate": "Nėra viešuose debatuose: liko privatu",
+  "archive.contributionKeptPrivate": "Nėra viešuose debatuose",
   "archive.contributionWaiting": "Patikros rezultato nėra, todėl nėra viešuose debatuose",
   "archive.digRecordsUnreadable": "Kai kurių išsaugotų duomenų nepavyko atidaryti, todėl jie pateikiami be teksto.",
   "archive.digsNotYoursHeading": "Jūsų gilinimaisi į ne jūsų debatus"
