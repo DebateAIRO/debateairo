@@ -287,4 +287,18 @@ describe("S10 erasure HTTP boundary",()=>{
     }));
     await api.close();
   });
+
+  it("answers a dig the person may not delete alone with its own 409, which names nothing else (migration 0248)",async ()=>{
+    const api=buildApi({
+      application:application(),sessions:sessions(),
+      accountErasure:erasure({ deletePrivateDebate:async ()=>"DIG_NOT_DELETABLE" }),allowedOrigin:ORIGIN
+    });
+    const refused=await api.inject({
+      method:"DELETE",url:`/v1/debates/${RUN_ID}`,headers,
+      payload:{ step_up_grant:GRANT_TOKEN }
+    });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toEqual({ error:"DIG_NOT_DELETABLE" });
+    await api.close();
+  });
 });

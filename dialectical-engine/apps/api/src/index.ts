@@ -4383,6 +4383,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (outcome==="LEGACY_RESIDUAL") {
         return reply.status(409).send({ error:"LEGACY_CONTENT_RETAINED" });
       }
+      // A dig is part of its debate: deleted alone only when the check kept it private or its debate is certainly gone, and nothing
+      // was dug from it (migration 0248). Nothing was deleted and the confirmation was not used.
+      if (outcome==="DIG_NOT_DELETABLE") {
+        return reply.status(409).send({ error:"DIG_NOT_DELETABLE" });
+      }
       return reply.status(outcome==="PENDING" ? 202 : 200).send(
         PrivateDebateErasureStatusSchema.parse({ status:outcome })
       );

@@ -24,12 +24,16 @@ import { publishFailureOf } from '@/lib/publication/publishDebate';
 function debateHref(action: StepUpAuthorizationRequest['action'], runId: string): string {
     return action === 'DELETE_PRIVATE_DEBATE' ? `/debates/${encodeURIComponent(runId)}` : `/debate/${runId}`;
 }
+/** The debate page's ending for a debate that cannot be deleted here: "… Nothing was deleted." */
+export const DIG_REFUSED_KEY = 'v4.deletePrivate.notOffered';
 export type SecurityResumeHandler = (authorization: StepUpAuthorizationRequest, initialProof: ConfirmedSecurityAction) => void | Promise<void>;
 /** Task12 consumes onResume for its profile/method/provider panels; proof remains one-use and exact. */
-export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, locale, client = contractClient, takeProof = takeSocialStepUp, onResume, onRemovedByCheck }: {
+export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, deleteCatalog, locale, client = contractClient, takeProof = takeSocialStepUp, onResume, onRemovedByCheck }: {
     catalog: MessageCatalog;
     settingsCatalog: MessageCatalog;
     publicCatalog: MessageCatalog;
+    /** The debate page's own Delete ending for a debate that cannot be deleted here (`v4.deletePrivate.notOffered`), in the reader's language. */
+    deleteCatalog?: MessageCatalog | undefined;
     locale: LocaleCode;
     client?: ContractClient;
     takeProof?: () => StepUpResponse | null;
@@ -194,6 +198,10 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
                 else if (published !== null)
                     setStatus(t(publicCatalog, published.kind === 'CHECK_UNAVAILABLE' ? 'public.publication.contentCheck.unavailable'
                         : published.kind === 'UNKNOWN' || published.kind === 'PUBLISHING_UNAVAILABLE' ? 'public.publication.statusUnavailable' : 'public.publication.changeUnauthorized'));
+                // A dig is part of its debate: the server refuses deleting one alone, with nothing deleted (migration 0248). The plain
+                // ending the debate page says for it, not a sentence about credentials.
+                else if (action === 'DELETE_PRIVATE_DEBATE' && failure instanceof ContractHttpError && failure.serverCode === 'DIG_NOT_DELETABLE' && deleteCatalog?.[DIG_REFUSED_KEY] !== undefined)
+                    setStatus(t(deleteCatalog, DIG_REFUSED_KEY));
                 else if (action === 'DELETE_PRIVATE_DEBATE')
                     setStatus(t(publicCatalog, failure instanceof ContractHttpError && failure.serverCode === 'DEBATE_MUST_BE_PRIVATE' ? 'public.publication.mustBePrivate' : failure instanceof ContractHttpError && failure.serverCode === 'LEGACY_CONTENT_RETAINED' ? 'public.publication.legacyRetained' : 'public.publication.deletionUnauthorized'));
                 else if (action === 'DELETE_ACCOUNT')

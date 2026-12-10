@@ -243,7 +243,8 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
   }
   const pendingReview = review?.flagged === true && review.state !== "APPROVED" ? review : null;
   // Security review F2: a dig is never published, so it is offered neither Publish… nor the review a flagged debate asks for before it; the
-  // server refuses one anyway (409 DIG_NOT_PUBLISHABLE). Deleting it stays.
+  // server refuses one anyway (409 DIG_NOT_PUBLISHABLE). A dig is part of its debate, so this page offers no Delete for it either: it goes
+  // with its debate, and the server refuses deleting one alone but in the few cases the debate's current page offers (409 DIG_NOT_DELETABLE).
   const publishable = visibility !== null && visibility.dig !== true;
   // A publishing matter is open: the card is what the screen is about, so it takes the crest and the two lights.
   const live = publishable && visibility.state === "PRIVATE" && (action !== null || statement !== null || pendingReview !== null);
@@ -387,7 +388,7 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
     </DeleteDialog>
   ) : null;
 
-  const aside = visibility?.state === "PRIVATE" ? (
+  const aside = visibility?.state === "PRIVATE" && visibility.dig !== true ? (
     <div className="cl-del stack g12">
       <div className="row g12 nowrap"><Tile icon="trash" kind="bad" size="sm" /><h3 className="b">{t(catalog, "public.publication.deleteHeading")}</h3></div>
       <p className="sm t2">{t(catalog, "public.publication.deleteExplanation")}</p>
