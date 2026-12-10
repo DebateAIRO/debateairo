@@ -851,6 +851,7 @@ apps/ui/components/v4/V4CitedText.tsx
 apps/ui/components/v4/V4ContributionNote.tsx
 apps/ui/components/v4/V4DebateClient.tsx
 apps/ui/components/v4/V4DebateHead.tsx
+apps/ui/components/v4/V4DeletePrivate.tsx
 apps/ui/components/v4/V4DigBrief.tsx
 apps/ui/components/v4/V4DigFailed.tsx
 apps/ui/components/v4/V4DigGaveBack.tsx

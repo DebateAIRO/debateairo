@@ -369,3 +369,24 @@ describe("a Delete's note that ends its window with the keyboard on it hands foc
     expect(document.activeElement).toBe(elsewhere);
   });
 });
+
+describe("My questions after a private debate was deleted from its page", () => {
+  it.each([["DONE", "/debates?maps=all&deleted=1", "v4.deletePrivate.deleted"], ["PENDING", "/debates?maps=all&deleted=pending", "v4.deletePrivate.pending"]] as const)(
+    "%s: one plain sentence under the heading; the address is left as it is", async (news, address, sentence) => {
+      window.history.replaceState(null, "", address);
+      host = document.createElement("div");
+      document.body.append(host);
+      root = createRoot(host);
+      await act(async () => root!.render(<V4AllMaps catalog={CATALOG} newDebateCatalog={{}} locale="en" deleted={news} />));
+      await settle();
+      const line = host.querySelector(`[data-maps-deleted="${news}"]`);
+      expect(line?.textContent).toBe(CATALOG[sentence]);
+      expect(line?.querySelector("[role=status]")).not.toBeNull();
+      expect(`${window.location.pathname}${window.location.search}`).toBe(address);
+    });
+
+  it("without news, no sentence", async () => {
+    await mount();
+    expect(host!.querySelector("[data-maps-deleted]")).toBeNull();
+  });
+});

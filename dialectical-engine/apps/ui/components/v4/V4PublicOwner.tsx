@@ -22,22 +22,25 @@ import { V4DigProgress } from "./V4Rail";
  * they are the site's one note (V4DigUndoHost), which lists the digs pressed in this browser tab, on any page, whoever's page it is.
  */
 
-/** The owner's lines under the byline: the public mark (or "Make public"); nothing when there is neither. */
-export function V4OwnerHeadLines({ stage, onPublicPage = false, makePublic = null, placeRef, catalog }: Readonly<{
+/** The owner's lines under the byline: the public mark (or "Make public"), then "Delete this debate"; nothing when there is none. */
+export function V4OwnerHeadLines({ stage, onPublicPage = false, makePublic = null, deletePrivate = null, placeRef, catalog }: Readonly<{
   stage: PublicStage | null; onPublicPage?: boolean;
   /** On the owner's own private debate: the "Private" mark with "Make public" (V4MakePublic), which draws the mark's place itself. */
   makePublic?: ReactNode;
+  /** On the owner's own private debate: the quiet "Delete this debate" line (V4DeletePrivate), which draws nothing where it is not offered. */
+  deletePrivate?: ReactNode;
   /** The mark's place, which keeps focus when the mark changes (a debate just made public). */
   placeRef?: RefObject<HTMLDivElement | null>;
   catalog: MessageCatalog;
 }>) {
-  if (stage === null && makePublic === null) return null;
+  if (stage === null && makePublic === null && deletePrivate === null) return null;
   return (
     <>
       {/* The head has the one "Copy link", at its end side; the mark says the state and leads to the public page. "Make public" draws
           its own place (V4MakePublic): it holds the mark's room while its read is out, and draws nothing where it is not offered. */}
       {stage === null ? makePublic
         : <div ref={placeRef} tabIndex={-1} className="v4MarkPlace" data-mark-place=""><V4PublicMark stage={stage} catalog={catalog} onPublicPage={onPublicPage} copyLink={false} /></div>}
+      {deletePrivate}
     </>
   );
 }

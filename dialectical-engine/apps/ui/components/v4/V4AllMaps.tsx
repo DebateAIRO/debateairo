@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { SAVED_QUESTION_LIMITS, type SavedQuestionSummary } from "@debateai/contract";
 import { AuthGate } from "@/components/AuthGate";
-import { Beam, CardGo, Mix, Says, State, Tile, cx } from "@/components/ui/kit";
+import { Beam, CardGo, Mix, Note, Says, State, Tile, cx } from "@/components/ui/kit";
 import { BusyMark, PendingMark } from "@/components/ui/PendingMark";
 import { shelfStateText, useMapShelf } from "@/components/v4/V4MapShelf";
 import { V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
@@ -14,6 +14,7 @@ import { contractClient } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import { useGo } from "@/lib/navigationPending";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import type { DeletedNews } from "@/lib/v4/allMaps";
 import { shelfCardHref, shelfDigHref, type ShelfDig, type ShelfMap, type ShelfPause, type ShelfState } from "@/lib/v4/mapShelf";
 import { pickUpHref } from "@/lib/v4/savedQuestion";
 import { whenText } from "@/lib/v4/stateWords";
@@ -197,7 +198,19 @@ function NotStarted({ items, locale, catalog, onPickUp, pickingUp, onDelete }: R
   );
 }
 
-function AllMapsView({ catalog, locale }: Readonly<{ catalog: MessageCatalog; locale: string }>) {
+/**
+ * The one sentence after a private debate was deleted from its page, from the address's `deleted` part (lib/v4/allMaps.ts). The page
+ * leaves the address as it is (it writes nothing to the browser), so a reload says it again, which stays true.
+ */
+function DeletedLine({ news, catalog }: Readonly<{ news: DeletedNews; catalog: MessageCatalog }>) {
+  return (
+    <div data-maps-deleted={news}>
+      <Note kind="tell" role="status">{t(catalog, news === "DONE" ? "v4.deletePrivate.deleted" : "v4.deletePrivate.pending")}</Note>
+    </div>
+  );
+}
+
+function AllMapsView({ catalog, locale, deleted }: Readonly<{ catalog: MessageCatalog; locale: string; deleted: DeletedNews | null }>) {
   const [want, setWant] = useState(ALL_MAPS_STEP);
   const { load, busy, retry } = useMapShelf({ enabled: true, want, catalog });
   const go = useGo();
@@ -279,6 +292,7 @@ function AllMapsView({ catalog, locale }: Readonly<{ catalog: MessageCatalog; lo
     // UI-4: the site layout already holds the page's one <main>. Keyboard audit 2026-11-12 (CHR1-4): the skip link comes here.
     <div ref={main} className="main mq-page" id="page-content" tabIndex={-1} data-rl-page="">
       <div className="pageHead"><h1 className="h-page">{t(catalog, "v4.maps.title")}</h1></div>
+      {deleted === null ? null : <DeletedLine news={deleted} catalog={catalog} />}
       {/* 20-lists-report.js MyQuestions: the list keeps its column beside the tray's, also with no question waiting there; only
           a page with nothing at all (MyQuestionsEmpty) is one column. */}
       {notStarted.length > 0 || maps.length > 0 ? <div className="split mq-split">{list}{tray}</div> : list}
@@ -288,12 +302,14 @@ function AllMapsView({ catalog, locale }: Readonly<{ catalog: MessageCatalog; lo
   );
 }
 
-export function V4AllMaps({ catalog, newDebateCatalog, locale }: Readonly<{
+export function V4AllMaps({ catalog, newDebateCatalog, locale, deleted = null }: Readonly<{
   catalog: MessageCatalog; newDebateCatalog: MessageCatalog; locale: string;
+  /** A private debate the person just deleted from its page: the sentence that it is gone (or still being deleted). */
+  deleted?: DeletedNews | null;
   /** Accepted and unused (the 5 Nov reading-level ruling). */
   initialLevel?: ReadingLevel | null;
 }>) {
   return (
-    <AuthGate catalog={newDebateCatalog}>{() => <AllMapsView catalog={catalog} locale={locale} />}</AuthGate>
+    <AuthGate catalog={newDebateCatalog}>{() => <AllMapsView catalog={catalog} locale={locale} deleted={deleted} />}</AuthGate>
   );
 }
