@@ -1,0 +1,318 @@
+// @vitest-environment jsdom
+
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Answer } from "../../packages/contract/src/index.js";
+import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
+import type { DigTarget, V4Path } from "../../apps/ui/lib/v4/types.js";
+import { CATALOG, advance, digPart, harness, mountMap, page, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
+
+vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
+vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
+vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
+vi.mock("@/lib/v4/load", async (original) => (await import("./v4-debate-harness.js")).loadMock(await original()));
+vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
+vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
+vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
+
+/*
+ * A dig never stands alone: what a dig's own address (`/debates/<dig>`) shows, decided from what the page already reads.
+ *   - a dig made on a public debate that is on that page when the address is opened: the public page at its path, replacing the address;
+ *   - any other dig made on a public debate: its own short page, which names the public debate and links to it, says what became of the
+ *     dig, and has no map, answer block, report, Make public or public buttons; Delete only where the check refused it;
+ *   - a dig whose own debate is gone: its own short page that says so, with Delete when it has no digs of its own;
+ *   - a dig of the person's own debate that is still there: the page as before.
+ * The answer list and the visibility read are stood in with the server's shapes (made-up ids and texts).
+ */
+
+const REF = "f1000000-0000-4000-8000-000000000001";
+const PUBLIC_QUESTION = "Should cities make public transport free?";
+const path = { id: "n-free", line: "Free fares: did not hold. Buses fill with people who used to walk." } as unknown as V4Path;
+const PUBLIC_DIG_LINE = digQuestion({ kind: "picks", path, picks: [{ kind: "OWN_VIEW", key: "own:n-free:1", group: "n-free", text: "Cars pollute city air" }] } as DigTarget,
+  PUBLIC_QUESTION, CATALOG, "en");
+const OWN_QUESTION = "Should my town close the centre to cars?";
+const OWN_DIG_LINE = `Look deeper into this part of the answer: Shops lose trade.\n\nThis follows from an earlier question: “${OWN_QUESTION}”`;
+const PERSONAL = { certainty: "REFUSED", grounds: ["PERSONAL_DATA"] };
+
+const scene = vi.hoisted(() => ({
+  visibility: {} as Record<string, unknown>,
+  visibilityReads: 0,
+  /** The answer list's row for the dig (null: the list does not have it). */
+  row: null as Record<string, unknown> | null,
+  indexReads: 0,
+  deletes: [] as [string, string][],
+  deleteStatus: "CLEANED" as "CLEANED" | "PENDING"
+}));
+
+vi.mock("@/lib/api", async (original) => {
+  const real = await original<typeof import("../../apps/ui/lib/api.js")>();
+  return {
+    ...real,
+    validateSession: async () => undefined,
+    contractClient: {
+      ...real.contractClient,
+      readOwnPublicDebate: async () => ({ run_id: null }),
+      readPublicDebate: async () => { throw new Error("no public copy in this test"); },
+      readRunVisibility: async () => { scene.visibilityReads += 1; return scene.visibility; },
+      readAccountEmail: () => Promise.reject(new Error("no account read")),
+      readAnswerIndex: async () => {
+        scene.indexReads += 1;
+        return { items: scene.row === null ? [] : [scene.row], open_runs: [], limit: 128, offset: 0, total: scene.row === null ? 0 : 1 };
+      },
+      deletePrivateDebate: async (runId: string, grant: string) => {
+        scene.deletes.push([runId, grant]);
+        return { status: scene.deleteStatus };
+      }
+    }
+  };
+});
+// The security check stands in as one press that confirms with a grant for exactly what it was asked (its own tests run the real one).
+vi.mock("@/components/auth/SecurityConfirmation", () => ({
+  SecurityConfirmation: (props: { authorization: { action: string; target_run_id: string }; onConfirmed: (result: unknown) => void }) => (
+    <div data-stand-in-security="" data-action={props.authorization.action}>
+      <button type="button" onClick={() => props.onConfirmed({ status: "step_up_complete", csrf_token: "c".repeat(43),
+        step_up_grant: { ...props.authorization, token: "g".repeat(43), expires_at: new Date(Date.now() + 300_000).toISOString() } })}>Confirm it is you</button>
+    </div>
+  )
+}));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  resetHarness();
+  scene.visibility = { state: "PRIVATE", public_ref: null, dig: true };
+  scene.visibilityReads = 0;
+  scene.row = null;
+  scene.indexReads = 0;
+  scene.deletes = [];
+  scene.deleteStatus = "CLEANED";
+});
+afterEach(async () => {
+  await unmountMap();
+  vi.useRealTimers();
+});
+
+type State = NonNullable<Answer["contribution"]>["state"];
+const publicDig = (runId: string, state: State, extra: Record<string, unknown> = {}): Answer =>
+  seededAnswer(runId, { question_line: PUBLIC_DIG_LINE, contribution: { public_ref: REF, state, rewrite: null, ...extra } } as never);
+const apartPage = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-dig-apart]");
+const deleteLine = (): Element | null => page().querySelector("[data-delete-private], [data-delete-private-hold]");
+const rowFor = (runId: string, extra: Record<string, unknown>) => ({
+  answer_id: `a-${runId}`, run_ref: runId, answer_version: 1, question_line: PUBLIC_DIG_LINE, verdict_state: null, abstention: null,
+  serve_state: "COMPOSED", staleness_state: "FRESH", builds_on_previous: false, created_at_sequence: 7, dug_on_public: true, ...extra
+});
+
+/** Nothing on the page offers what a debate of its own has. */
+function noDebateParts(): void {
+  for (const part of ["[data-debate-head]", ".m4DebGrid", "[data-make-public]", "[data-debate-report]", "[data-public-acts]", "[data-public-acts-held]",
+    ".m4AnswerHeadline", ".mp-map", "[data-debate-title]"]) {
+    expect(page().querySelector(part), part).toBeNull();
+  }
+}
+
+describe("a dig the check refused: its own short page", () => {
+  it("names the public debate and links to it, says why it stayed private, and offers Delete in a dig's words", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = publicDig(runId, "KEPT_PRIVATE", { refusal: PERSONAL });
+    await mountMap(1600, runId);
+    await settle();
+    expect(apartPage()?.dataset.digApart).toBe("PUBLIC");
+    expect(page().querySelector("h1")!.textContent).toBe("Your dig");
+    const madeOn = page().querySelector("[data-dig-apart-made-on]")!;
+    expect(madeOn.textContent).toBe(`You made this dig on the public debate: ${PUBLIC_QUESTION}`);
+    expect(madeOn.querySelector("a")!.getAttribute("href")).toBe(`/public/debate/${REF}`);
+    expect(page().querySelector(".m4ContributionNote")!.textContent)
+      .toBe(CATALOG["v4.contribution.KEPT_PRIVATE_WHY"]!.replace("{why}", CATALOG["v4.refusal.why.PERSONAL_DATA"]!));
+    noDebateParts();
+    const opener = page().querySelector<HTMLButtonElement>("[data-delete-dig] [data-delete-private-open]");
+    expect(opener?.textContent).toBe("Delete this dig");
+    expect(page().querySelector("a[href='/debates?maps=all']")!.textContent).toBe("Back to My questions");
+  });
+
+  it("no Delete when the read says it is no dig, or when the answer read again no longer says the check refused it", async () => {
+    const first = crypto.randomUUID();
+    harness.answer = publicDig(first, "KEPT_PRIVATE");
+    scene.visibility = { state: "PRIVATE", public_ref: null };
+    await mountMap(1600, first);
+    await settle();
+    expect(apartPage()).not.toBeNull();
+    expect(page().querySelector("[data-delete-private]")).toBeNull();
+    await unmountMap();
+
+    const second = crypto.randomUUID();
+    harness.answer = publicDig(second, "KEPT_PRIVATE");
+    scene.visibility = { state: "PRIVATE", public_ref: null, dig: true };
+    harness.fresh = publicDig(second, "NOT_FINISHED");
+    await mountMap(1600, second);
+    await settle();
+    expect(apartPage()).not.toBeNull();
+    expect(page().querySelector("[data-delete-private]")).toBeNull();
+  });
+});
+
+describe("after Delete on a dig's short page", () => {
+  const named = (name: string): HTMLButtonElement =>
+    [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => (button.textContent ?? "").trim() === name)!;
+  async function press(element: HTMLElement): Promise<void> {
+    await act(async () => element.click());
+    await settle();
+  }
+  it.each([["CLEANED", "DIG_DONE", "/debates?maps=all&deleted=dig", "Your dig was deleted."],
+    ["PENDING", "DIG_PENDING", "/debates?maps=all&deleted=dig-pending", "Your dig is being deleted. If you can still open it in a few minutes, delete it again."]] as const)(
+    "%s: the dig is deleted through the debate's route, and the page replaces itself with the list, which says the dig went", async (status, news, href, sentence) => {
+      scene.deleteStatus = status;
+      const runId = crypto.randomUUID();
+      harness.answer = publicDig(runId, "KEPT_PRIVATE");
+      const leavePage = vi.fn();
+      await mountMap(1600, runId, null, "background", null, leavePage);
+      await settle();
+      await press(page().querySelector<HTMLButtonElement>("[data-delete-dig] [data-delete-private-open]")!);
+      await act(async () => document.querySelector<HTMLInputElement>("[data-delete-private-ack]")!.click());
+      await press(named("Delete dig"));
+      expect(document.querySelector("[data-stand-in-security]")?.getAttribute("data-action")).toBe("DELETE_PRIVATE_DEBATE");
+      await press(named("Confirm it is you"));
+      await settle(5000);
+      expect(scene.deletes).toEqual(Array.from({ length: status === "PENDING" ? 3 : 1 }, () => [runId, "g".repeat(43)]));
+      expect(page().querySelector(`[data-deleted-here="${news}"]`)?.textContent).toBe(sentence);
+      expect(apartPage()).toBeNull();
+      expect(leavePage).toHaveBeenCalledWith(href);
+    });
+});
+
+describe("any other dig made on a public debate and not on its page: its own short page, never Delete", () => {
+  for (const state of ["CHECKING", "DELAYED", "NOT_FINISHED", "KEPT_PRIVATE_BY_REVIEW", "OFF_THE_PAGE_FOR_REVIEW", "REMOVED_AFTER_REVIEW"] as const) {
+    it(state, async () => {
+      const runId = crypto.randomUUID();
+      harness.answer = publicDig(runId, state);
+      await mountMap(1600, runId);
+      await settle();
+      expect(apartPage()?.dataset.digApart).toBe("PUBLIC");
+      expect(page().querySelector(".m4ContributionNote")!.getAttribute("data-state")).toBe(state);
+      expect(page().querySelector("[data-dig-apart-made-on] a")!.getAttribute("href")).toBe(`/public/debate/${REF}`);
+      noDebateParts();
+      expect(deleteLine()).toBeNull();
+      expect(scene.visibilityReads).toBe(0);
+    });
+  }
+
+  it("a dig still being checked is read again on its short page, and once the check refused it, Delete is offered", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = publicDig(runId, "CHECKING");
+    await mountMap(1600, runId);
+    expect(deleteLine()).toBeNull();
+    harness.fresh = publicDig(runId, "KEPT_PRIVATE");
+    await advance(15_000);
+    await settle();
+    expect(page().querySelector(".m4ContributionNote")!.getAttribute("data-state")).toBe("KEPT_PRIVATE");
+    expect(page().querySelector("[data-delete-dig] [data-delete-private-open]")).not.toBeNull();
+  });
+});
+
+describe("a dig on a public page", () => {
+  it("opened at its address: the public page at its path, in place of this address", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = publicDig(runId, "ON_THE_PAGE");
+    scene.row = rowFor(runId, { dig_pick: "Cars pollute city air", dig_public_ref: REF, dig_public_place: "n-free" });
+    const leavePage = vi.fn();
+    await mountMap(1600, runId, null, "background", null, leavePage);
+    await settle();
+    expect(leavePage).toHaveBeenCalledWith(`/public/debate/${REF}?at=path%3An-free`);
+    expect(leavePage).toHaveBeenCalledTimes(1);
+  });
+
+  it("a page the list does not name (gone, or not this dig's now): no move, its own short page links to the public debate", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = publicDig(runId, "ON_THE_PAGE");
+    scene.row = rowFor(runId, { dig_pick: "Cars pollute city air" });
+    const leavePage = vi.fn();
+    await mountMap(1600, runId, null, "background", null, leavePage);
+    await settle();
+    expect(scene.indexReads).toBe(1);
+    expect(leavePage).not.toHaveBeenCalled();
+    expect(apartPage()?.dataset.digApart).toBe("PUBLIC");
+    expect(page().querySelector(".m4ContributionNote a")!.getAttribute("href")).toBe(`/public/debate/${REF}`);
+    noDebateParts();
+    expect(deleteLine()).toBeNull();
+  });
+
+  it("a dig whose check passes while the person is on its page is not taken away from them", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = publicDig(runId, "CHECKING");
+    scene.row = rowFor(runId, { dig_public_ref: REF, dig_public_place: "n-free" });
+    const leavePage = vi.fn();
+    await mountMap(1600, runId, null, "background", null, leavePage);
+    harness.fresh = publicDig(runId, "ON_THE_PAGE");
+    await advance(15_000);
+    await settle();
+    expect(page().querySelector(".m4ContributionNote")!.getAttribute("data-state")).toBe("ON_THE_PAGE");
+    expect(leavePage).not.toHaveBeenCalled();
+    expect(scene.indexReads).toBe(0);
+  });
+});
+
+describe("a dig whose own debate is gone", () => {
+  const goneDig = (runId: string): Answer => seededAnswer(runId, { question_line: OWN_DIG_LINE });
+
+  it("its own short page says so, with Delete when it has no digs of its own", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = goneDig(runId);
+    await mountMap(1600, runId);
+    await settle();
+    expect(apartPage()?.dataset.digApart).toBe("GONE");
+    expect(page().querySelector("[data-dig-apart-gone]")!.textContent).toBe("We can't find the debate this dig was made from. It was most likely deleted.");
+    expect(page().querySelector("[data-dig-apart-words]")!.textContent).toBe("Look deeper into this part of the answer: Shops lose trade.");
+    noDebateParts();
+    expect(page().querySelector("[data-delete-dig] [data-delete-private-open]")?.textContent).toBe("Delete this dig");
+  });
+
+  it("a dig with digs of its own: no Delete, and a line that says why", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = goneDig(runId);
+    harness.records = { parent: null, children: [{ parent_run_id: runId, child_run_id: crypto.randomUUID(), places: [], mode: "quick", created_at: "2026-12-01T10:00:00.000Z" }] };
+    await mountMap(1600, runId);
+    await settle();
+    expect(apartPage()?.dataset.digApart).toBe("GONE");
+    expect(deleteLine()).toBeNull();
+    expect(page().querySelector("[data-dig-apart-has-digs]")!.textContent).toBe(CATALOG["v4.digApart.hasDigs"]);
+  });
+
+  const asBefore: [string, () => void][] = [
+    ["the server does not say it is a dig", () => { scene.visibility = { state: "PRIVATE", public_ref: null }; }],
+    ["its records name its debate", () => {
+      harness.records = { parent: { parent_run_id: crypto.randomUUID(), child_run_id: "x", places: [], mode: "quick", created_at: "2026-12-01T10:00:00.000Z" }, children: [] };
+    }]
+  ];
+  for (const [name, set] of asBefore) {
+    it(`the page as before when ${name}`, async () => {
+      const runId = crypto.randomUUID();
+      harness.answer = goneDig(runId);
+      set();
+      await mountMap(1600, runId);
+      await settle();
+      expect(apartPage()).toBeNull();
+      expect(page().querySelector("[data-debate-head]")).not.toBeNull();
+    });
+  }
+});
+
+describe("a dig of the person's own debate", () => {
+  it("keeps its map, from which a deeper dig is made: no short page, no visibility read for it, no move", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = seededAnswer(runId, { question_line: OWN_DIG_LINE, dig: digPart(crypto.randomUUID(), 1) });
+    const leavePage = vi.fn();
+    await mountMap(1600, runId, null, "background", null, leavePage);
+    await settle();
+    expect(apartPage()).toBeNull();
+    // The parts the short page leaves out are there on a debate's page, so their absence above means something.
+    for (const part of ["[data-debate-head]", ".m4DebGrid", ".mp-map", "[data-debate-title]"]) expect(page().querySelector(part), part).not.toBeNull();
+    expect(leavePage).not.toHaveBeenCalled();
+    expect(scene.visibilityReads).toBe(0);
+  });
+
+  it("a debate that is no dig reads nothing more and is drawn as before", async () => {
+    const runId = crypto.randomUUID();
+    await mountMap(1600, runId);
+    await act(async () => { await settle(); });
+    expect(apartPage()).toBeNull();
+    expect(scene.indexReads).toBe(0);
+  });
+});

@@ -268,7 +268,8 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
       {/* The review of 9 Nov: the outcome's status line stays in place from the start, empty while the dig runs, so the outcome is
           read out when it comes (a status line that appears already filled is often not). */}
       <div role="status" data-public-dig-outcome="">{outcome}</div>
-      <p className="sm" data-public-dig-open-it="">{openIt}</p>
+      {/* A dig on this page is shown here, where it is: its own address would only bring the person back (lib/v4/digApart.ts). */}
+      {progress?.kind === "ON_THE_PAGE" || progress?.kind === "CONFIRMED" ? null : <p className="sm" data-public-dig-open-it="">{openIt}</p>}
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { SAVED_QUESTION_LIMITS, type SavedQuestionSummary } from "@debateai/contract";
+import { SAVED_QUESTION_LIMITS, type AnswerContribution, type SavedQuestionSummary } from "@debateai/contract";
 import { AuthGate } from "@/components/AuthGate";
 import { Beam, CardGo, Mix, Note, Says, State, Tile, cx } from "@/components/ui/kit";
 import { BusyMark, PendingMark } from "@/components/ui/PendingMark";
@@ -14,9 +14,10 @@ import { contractClient } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import { useGo } from "@/lib/navigationPending";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
-import type { DeletedNews } from "@/lib/v4/allMaps";
+import { DELETED_NEWS_KEY, type DeletedNews } from "@/lib/v4/allMaps";
 import { shelfCardHref, shelfDigHref, type ShelfDig, type ShelfMap, type ShelfPause, type ShelfState } from "@/lib/v4/mapShelf";
 import { pickUpHref } from "@/lib/v4/savedQuestion";
+import { refusalWhyKey } from "@/lib/v4/refusalWords";
 import { whenText } from "@/lib/v4/stateWords";
 import type { ReadingLevel, TrustCounts } from "@/lib/v4/types";
 import { useSavedDeletes } from "@/lib/v4/useSavedQuestion";
@@ -42,7 +43,8 @@ import { useSavedDeletes } from "@/lib/v4/useSavedQuestion";
  * design has no "New" beside the title).
  * Every dig opens where it belongs (lib/v4/mapShelf.ts): a dig hanging from a question opens that question's map with the dig
  * open; a dig made on someone else's public page is a card of its own, marked with that page's question, and opens that page at
- * the dig.
+ * the dig. Such a dig that its check or a review kept private is shown apart, after the list, with why; it opens its own short page
+ * (V4DigApart).
  */
 
 /** This many more maps per "Show more". */
@@ -92,7 +94,51 @@ function barWords(bar: TrustCounts, catalog: MessageCatalog): string {
   return t(catalog, "v4.bar.label", { counts: howSureSentence(bar, catalog) });
 }
 
-function QuestionCard({ map, lead, catalog, locale }: Readonly<{ map: ShelfMap; lead: boolean; catalog: MessageCatalog; locale: string }>) {
+/** A dig on a public debate that its check or a review kept private: its contribution, as its own page reads it. */
+type KeptOff = AnswerContribution & Readonly<{ state: "KEPT_PRIVATE" | "KEPT_PRIVATE_BY_REVIEW" }>;
+
+function isKeptOff(contribution: AnswerContribution | undefined): contribution is KeptOff {
+  return contribution?.state === "KEPT_PRIVATE" || contribution?.state === "KEPT_PRIVATE_BY_REVIEW";
+}
+
+/** Why a kept-off dig stayed private, in the words its card on the public page uses. */
+function keptOffLine(kept: KeptOff, catalog: MessageCatalog): string {
+  if (kept.state === "KEPT_PRIVATE_BY_REVIEW") return t(catalog, "v4.public.digCard.keptByReview");
+  return kept.refusal === undefined ? t(catalog, "v4.public.digCard.keptPrivate")
+    : t(catalog, "v4.public.digCard.keptPrivateWhy", { why: t(catalog, refusalWhyKey(kept.refusal)) });
+}
+
+/**
+ * The digs made on someone else's public debate that their check (or a review) kept private, so they are shown apart, each with why. Only a
+ * finished public dig's card that is not on a public page is asked about (its own answer read once, as its page reads it; a few at most);
+ * a read that fails leaves the card where it was.
+ */
+function useKeptOff(maps: readonly ShelfMap[]): ReadonlyMap<string, KeptOff> {
+  const [kept, setKept] = useState<ReadonlyMap<string, KeptOff>>(new Map());
+  const asked = useRef<Set<string>>(new Set());
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  useEffect(() => {
+    const fresh = maps.filter((map) => map.kind === "PUBLIC_DIG" && map.publicPage === null && map.state === "READY" && !asked.current.has(map.runId));
+    for (const map of fresh) asked.current.add(map.runId);
+    for (const map of fresh) {
+      void Promise.resolve().then(() => contractClient.readRunAnswer(map.runId)).then((answer) => {
+        const contribution = answer.contribution;
+        if (live.current && isKeptOff(contribution)) setKept((now) => new Map([...now, [map.runId, contribution]]));
+      }, () => undefined);
+    }
+  }, [maps]);
+  return kept;
+}
+
+function QuestionCard({ map, lead, catalog, locale, kept = null }: Readonly<{
+  map: ShelfMap; lead: boolean; catalog: MessageCatalog; locale: string;
+  /** A public dig its check or a review kept private: said under the debate it was made on. */
+  kept?: KeptOff | null;
+}>) {
   const working = map.state === "WORKING";
   const questionId = useId();
   return (
@@ -110,6 +156,11 @@ function QuestionCard({ map, lead, catalog, locale }: Readonly<{ map: ShelfMap; 
       {/* A public dig's card is marked with the question of the public debate it was made on (that page's author's own words). */}
       {map.kind !== "PUBLIC_DIG" || map.mainQuestion === null ? null : (
         <p className="sm t2 mq-on" dir="auto" data-shelf-dig-on="">{t(catalog, "v4.maps.digOn", { question: map.mainQuestion })}</p>
+      )}
+      {kept === null ? null : (
+        <p className="sm t2" data-shelf-kept-off={kept.state} data-refusal-why={kept.state === "KEPT_PRIVATE" ? refusalWhyKey(kept.refusal) : undefined}>
+          {keptOffLine(kept, catalog)}
+        </p>
       )}
       {/* A question's totals line, its digs counted in, as its page says it (a public dig's card has none). */}
       {map.kind === "QUESTION" ? <V4Totals totals={map.totals} catalog={catalog} locale={locale} className="mq-totals" /> : null}
@@ -205,7 +256,7 @@ function NotStarted({ items, locale, catalog, onPickUp, pickingUp, onDelete }: R
 function DeletedLine({ news, catalog }: Readonly<{ news: DeletedNews; catalog: MessageCatalog }>) {
   return (
     <div data-maps-deleted={news}>
-      <Note kind="tell" role="status">{t(catalog, news === "DONE" ? "v4.deletePrivate.deleted" : "v4.deletePrivate.pending")}</Note>
+      <Note kind="tell" role="status">{t(catalog, DELETED_NEWS_KEY[news])}</Note>
     </div>
   );
 }
@@ -214,13 +265,19 @@ function AllMapsView({ catalog, locale, deleted }: Readonly<{ catalog: MessageCa
   const [want, setWant] = useState(ALL_MAPS_STEP);
   const { load, busy, retry } = useMapShelf({ enabled: true, want, catalog });
   const go = useGo();
+  const keptOffId = useId();
   const [picked, setPicked] = useState<string | null>(null);
   const main = useRef<HTMLDivElement>(null);
-  const cardLinks = (): HTMLElement[] => [...(main.current?.querySelectorAll<HTMLElement>(".mq-card .cardLink") ?? [])];
+  const cardLinks = (): HTMLElement[] => [...(main.current?.querySelectorAll<HTMLElement>("[data-maps-list] .mq-card .cardLink") ?? [])];
+  const maps = load.status === "READ" ? load.read.maps : [];
+  // A dig on a public debate that was kept private is shown apart, after the list, with why.
+  const kept = useKeptOff(maps);
+  const listed = useMemo(() => maps.filter((map) => !kept.has(map.runId)), [maps, kept]);
+  const keptOff = useMemo(() => maps.filter((map) => kept.has(map.runId)), [maps, kept]);
   // Keyboard audit 2026-11-12 (V4A-12): "Show more" is off while it reads (and goes when nothing more is left); once the
   // cards come, focus goes to the first new one, the thing asked for, unless the person has moved on meanwhile.
   const moreFrom = useRef<number | null>(null);
-  const shownCount = load.status === "READ" ? load.read.maps.length : 0;
+  const shownCount = listed.length;
   useEffect(() => {
     const from = moreFrom.current;
     if (from === null || shownCount <= from) return;
@@ -250,7 +307,6 @@ function AllMapsView({ catalog, locale, deleted }: Readonly<{ catalog: MessageCa
   });
   // A question waiting out its Delete is not listed (Undo brings it back).
   const notStarted = useMemo(() => saved.filter((one) => !waiting.some((held) => held.item.id === one.id)), [saved, waiting]);
-  const maps = load.status === "READ" ? load.read.maps : [];
   const tray = (
     <NotStarted items={notStarted} locale={locale} catalog={catalog} onPickUp={(id) => {
       if (go.pending) return;
@@ -273,10 +329,18 @@ function AllMapsView({ catalog, locale, deleted }: Readonly<{ catalog: MessageCa
             acts={<Link className="btn cta" href="/debates">{t(catalog, "v4.maps.ask")}<PendingMark /></Link>} />
         </div>
       ) : null}
-      {maps.length > 0 ? (
-        <ul className="cards rise">
-          {maps.map((map, at) => <QuestionCard key={map.runId} map={map} lead={at === 0} catalog={catalog} locale={locale} />)}
+      {listed.length > 0 ? (
+        <ul className="cards rise" data-maps-list="">
+          {listed.map((map, at) => <QuestionCard key={map.runId} map={map} lead={at === 0} catalog={catalog} locale={locale} />)}
         </ul>
+      ) : null}
+      {keptOff.length > 0 ? (
+        <section className="stack g12" aria-labelledby={keptOffId} data-maps-kept-off="">
+          <h2 className="h-sec" id={keptOffId}>{t(catalog, "v4.maps.keptOff")}</h2>
+          <ul className="cards">
+            {keptOff.map((map) => <QuestionCard key={map.runId} map={map} lead={false} catalog={catalog} locale={locale} kept={kept.get(map.runId) ?? null} />)}
+          </ul>
+        </section>
       ) : null}
       {load.status === "READ" && load.read.more ? (
         <button type="button" className="btn out" data-maps-more="" disabled={busy} aria-busy={busy} onClick={() => {
