@@ -32,6 +32,7 @@ import { levelHref } from "@/lib/v4/storage";
 import { picksMax } from "@/lib/v4/suggestions";
 import type { DigBriefChoice, DigMode, ReadingLevel } from "@/lib/v4/types";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
+import { V4TypedTextNote, type TypedNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { V4PublicDigCalls } from "./V4Calls";
@@ -140,7 +141,17 @@ export type LaneActions = Readonly<{
    * Absent or null: none.
    */
   alternative?: Readonly<{ place: string; text: string; serial: number }> | null;
+  /**
+   * The check's notes for a dig sent from a box on this page and refused for details that could identify a person, text by text: the box
+   * it came from (`place`), each own view's field they were found in (by its place in the views the box sent, `views`), and the dig's
+   * question when they were found there, each with its proposed rewrite when one came. `serial` tells two refusals apart. Absent or
+   * null: none.
+   */
+  typedNotes?: TypedNotes | null;
 }>;
+
+export type { TypedNote };
+export type TypedNotes = Readonly<{ place: string; serial: number; views: ReadonlyMap<number, TypedNote>; question: TypedNote | null }>;
 
 /** One dig box's place on the page: the dig it hangs under and the point it digs. */
 export function placeKeyOf(path: PublicPathView): string {
@@ -326,6 +337,38 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
     setOpen(true);
     focusNext.current = { kind: "FIELD", id: target.id };
   }, [alternative, path, views]);
+  // The check's notes for a dig this box sent, found text by text: a note under each view field the details were found in, and one
+  // above Start for the dig's question. The box opens on them, the cursor in the first field with a note. Nothing is sent.
+  const typedNotes = actions?.typedNotes ?? null;
+  const appliedNotes = useRef(0);
+  const [notes, setNotes] = useState<ReadonlyMap<number, TypedNote>>(new Map());
+  const [questionNote, setQuestionNote] = useState<TypedNote | null>(null);
+  const [questionOffer, setQuestionOffer] = useState<Readonly<{ text: string; serial: number }> | null>(null);
+  useEffect(() => {
+    if (typedNotes === null || typedNotes.serial === appliedNotes.current || typedNotes.place !== placeKeyOf(path)) return;
+    appliedNotes.current = typedNotes.serial;
+    const byField = new Map<number, TypedNote>();
+    for (const [at, note] of typedNotes.views) {
+      const view = views[at];
+      if (view !== undefined) byField.set(view.id, note);
+    }
+    setNotes(byField);
+    setQuestionNote(typedNotes.question);
+    if (byField.size > 0) setWriting(true);
+    setOpen(true);
+    const first = views.find((view) => byField.has(view.id));
+    if (first !== undefined) focusNext.current = { kind: "FIELD", id: first.id };
+  }, [typedNotes, path, views]);
+  // "Use this wording" under a field: the rewrite takes the field's place, its note goes, and the cursor goes there. Nothing is sent.
+  const applyRewrite = (id: number, text: string): void => {
+    setViews((before) => before.map((view) => (view.id === id ? { ...view, text } : view)));
+    setNotes((before) => {
+      const next = new Map(before);
+      next.delete(id);
+      return next;
+    });
+    focusNext.current = { kind: "FIELD", id };
+  };
   // What became of the dig this box sent: started (the box closes; the card under the path takes over), refused (the box
   // stays with the person's words and says why here, so the site's note steps back), or undone (the box is as it was).
   const pending = pendingId === null ? null : entries.find((entry) => entry.id === pendingId) ?? null;
@@ -382,10 +425,14 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   // debate's own, or a dig's). The box shows its brief, as the owner's map does, and the dig starts from the brief's Start; the person's own
   // views (and a path's suggestions) are welcome, never required.
   const place = path.card?.place ?? path.point?.place ?? `path:${path.ref}`;
-  const briefRequest = { public_ref: publicRef, ...(path.digRef === null ? {} : { dig_ref: path.digRef }), place };
+  // The brief of a dig on this public page: its signed lines are asked for, so the check can tell the ones the person kept.
+  const briefRequest = { public_ref: publicRef, ...(path.digRef === null ? {} : { dig_ref: path.digRef }), place, reads_words_ref: true as const };
   const start = (brief?: DigBriefChoice): void => {
     if (locked || checking) return;
     setRefusal(null);
+    // Start runs the check again on what the boxes now say: the notes of the last refusal go.
+    setNotes(new Map());
+    setQuestionNote(null);
     setChecking(true);
     void actions.startDig(path, { chips: chosen, views: showViews ? views.map((view) => view.text) : [], mode, ...(brief === undefined ? {} : { brief }),
       whole: path.card === undefined && path.point === undefined })
@@ -421,6 +468,14 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   // The person's own views (and, on a paid plan, Quick look or Thorough): under the brief of a card, else above the box's own Start.
   const extras = (
     <>
+          {/* The dig's question (the brief's, as the person left it): its rewrite goes into the brief's question box. */}
+          {questionNote === null ? null : (
+            <V4TypedTextNote of="question" note={questionNote} found={t(catalog, "v4.dig.personalDetails.questionFound")} catalog={catalog} disabled={locked}
+              onUse={(text) => {
+                setQuestionOffer((last) => ({ text, serial: (last?.serial ?? 0) + 1 }));
+                setQuestionNote(null);
+              }} />
+          )}
           {showViews ? (
             <div className="stack g8">
               {chips.length > 0 ? <p className="sm b">{t(catalog, "v4.public.dig.writeOwn")}</p> : null}
@@ -450,6 +505,10 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
                       maxLength={WEB_CONTRACT_LIMITS.pickTextMaxChars}
                       onChange={(event) => setViews(views.map((other) => (other.id === view.id ? { ...other, text: event.target.value } : other)))}
                     />
+                    {notes.has(view.id) ? (
+                      <V4TypedTextNote of="view" note={notes.get(view.id)!} found={t(catalog, "v4.dig.personalDetails.boxFound")} catalog={catalog}
+                        onUse={(text) => applyRewrite(view.id, text)} disabled={locked} />
+                    ) : null}
                   </div>
                 );
               })}
@@ -497,6 +556,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
         <V4DigBrief request={briefRequest} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
           {...(actions.digBriefWide === undefined ? {} : { wide: actions.digBriefWide(picked, mode) })}
           blocked={locked || checking} disabled={actions.busy && !locked} refusalWords="PUBLIC"
+          {...(questionOffer === null ? {} : { questionOffer })}
           shareLine={actions.shareFor?.(mode)?.line ?? (actions.share === null ? null
             : actions.typicalLine ?? `${t(catalog, "v4.undo.barShare", { percent: actions.share })}${actions.periodLine === null ? "" : ` ${actions.periodLine}`}`)}
           onStart={(choice) => start(choice)} onCancel={close} />

@@ -43,7 +43,9 @@ const lane = vi.hoisted(() => ({
   // The reading level the page hands the one ask hook: the level a dig is asked and priced at.
   askLevels: [] as string[],
   // The visitor's own account level (which a public page must not use).
-  accountLevel: "plain"
+  accountLevel: "plain",
+  // What the page does with a refusal that names the typed texts details were found in (handed to the one ask hook).
+  onTypedTexts: null as null | ((typedTexts: readonly Readonly<{ ref: string; rewrite?: string }>[]) => void)
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: lane.push, refresh: lane.refresh }) }));
 vi.mock("@/lib/api", async (original) => ({
@@ -64,7 +66,8 @@ vi.mock("@/lib/api", async (original) => ({
   }
 }));
 vi.mock("@/lib/v4/useV4Ask", () => ({
-  useV4Ask: (input: { readingLevel: string }) => (lane.askLevels.push(input.readingLevel), { planTier: lane.planTier, room: lane.room, submit: (...args: unknown[]) => lane.submit(...args), submitting: false, dialogs: null, flagsCrisis: () => false,
+  useV4Ask: (input: { readingLevel: string; onTypedTexts?: typeof lane.onTypedTexts }) => (lane.askLevels.push(input.readingLevel),
+    lane.onTypedTexts = input.onTypedTexts ?? null, { planTier: lane.planTier, room: lane.room, submit: (...args: unknown[]) => lane.submit(...args), submitting: false, dialogs: null, flagsCrisis: () => false,
     ensureConsent: () => lane.ensureConsent(), offerCrisisHelp: (words: readonly string[]) => lane.crisis(words) })
 }));
 
@@ -635,8 +638,8 @@ describe("a card under the main question (what would change the answer, an objec
     await mount(debate());
     await open("w");
     await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
-    // The page names the card only.
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ public_ref: PUBLIC_REF, place: "w" });
+    // The page names the card only, and that it reads the brief's signed lines.
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, place: "w" });
     const box = cardOf("w").querySelector("[data-public-dig]")!;
     expect(box.querySelector("[data-dig-brief-goal]")!.textContent).toBe(goal);
     expect(box.querySelector("[data-dig-brief-found]")!.textContent).toContain("Buses fill up at rush hour.");
@@ -651,6 +654,21 @@ describe("a card under the main question (what would change the answer, an objec
     expect(parent).toEqual({ public_ref: PUBLIC_REF, places: ["w"], mode: "quick" });
     expect(String(line).split("\n\n")[0]).toBe(goal);
     expect(line).not.toContain("Would this change the answer?");
+  });
+
+  it("the brief's lines as the server signed them go back with the dig, so the check can tell them from the person's words", async () => {
+    vi.useFakeTimers();
+    lane.digBrief = vi.fn(async () => ({ source: "AI", brief: { goal_question: "Which change to fares is realistic?", candidates: ["Fares fall", "Fares stay"],
+      done_when: "Each has a likelihood.", already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh both." },
+      words_ref: "c2lnbmVk.bGluZXM" }));
+    await mount(debate());
+    await open("w");
+    await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    const box = cardOf("w").querySelector("[data-public-dig]")!;
+    await click(box.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await undoRunsOut();
+    const call = lane.submit.mock.calls[0]!;
+    expect(call[6]).toEqual({ questionLine: call[0], ownWords: [], digBriefRef: "c2lnbmVk.bGluZXM" });
   });
 
   it("a card someone is digging: the brief's refusal is said at once, in the page's own sentence, and there is nothing to start", async () => {
@@ -763,7 +781,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     expect(how.querySelector(".foldH")!.textContent).toBe("How this works");
     expect(how.textContent).toContain("it stays private to you and the page is unchanged. If a later part of the update doesn't pass, the page keeps its older text and that part still counts in your quota.");
     // The brief of the whole path, as the owner's map asks it: the page names the path only.
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ public_ref: PUBLIC_REF, place: "path:p-fares" });
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, place: "path:p-fares" });
     // Opening the box puts focus on the brief's first line; Cancel gives it back to "Dig here".
     expect(document.activeElement).toBe(box.querySelector(".m4DigBriefStatus"));
     await click(box.querySelector<HTMLButtonElement>("[data-dig-brief-cancel]")!);
@@ -968,7 +986,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     const under = await openPlace(firstSub());
     await click(under.querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
     // The brief of the dig's own path names the dig it hangs under.
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ public_ref: PUBLIC_REF, dig_ref: PUBLIC_UPDATE_REF, place: "path:p-towns" });
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, dig_ref: PUBLIC_UPDATE_REF, place: "path:p-towns" });
     await write(under.querySelector<HTMLTextAreaElement>(VIEW)!, "Mine.");
     await click(under.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await undoRunsOut();
@@ -1010,6 +1028,51 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     expect(lane.push).not.toHaveBeenCalled();
     // Said once, in the box: the site's note steps back.
     expect(notes()).toBeNull();
+  });
+
+  it("details found text by text: a note under each view they were in, with its own rewrite; none under the others; the question's above Start", async () => {
+    vi.useFakeTimers();
+    lane.planTier = "premium";
+    lane.submit = vi.fn(async () => {
+      // The server named the first and third views (picks 0 and 2: the written views, in order) and the dig's question.
+      lane.onTypedTexts!([{ ref: "pick:0", rewrite: "Ask my neighbour." }, { ref: "pick:2" }, { ref: "question", rewrite: "What would the town gain?" }]);
+      return { kind: "REFUSED", message: "Plain words." };
+    });
+    await mount(debate());
+    await openRows();
+    await click(firstOpen());
+    const addView = async () => click([...host!.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.dig.addView"])!);
+    await write(host!.querySelectorAll<HTMLTextAreaElement>(VIEW)[0]!, "Ask Ion Exemplu of Strada Inventată 4.");
+    await addView();
+    await write(host!.querySelectorAll<HTMLTextAreaElement>(VIEW)[1]!, "A plain view.");
+    await addView();
+    await write(host!.querySelectorAll<HTMLTextAreaElement>(VIEW)[2]!, "Write to Ion Exemplu.");
+    await click(startButtons()[0]!);
+    await undoRunsOut();
+    expect(host!.querySelector("[data-public-dig] [role=alert]")!.textContent).toBe("Plain words.");
+    const fields = [...host!.querySelectorAll<HTMLTextAreaElement>(VIEW)];
+    const noteOf = (field: HTMLTextAreaElement) => field.closest(".field")!.querySelector("[data-typed-text-note]");
+    expect(fields.map((field) => noteOf(field) !== null)).toEqual([true, false, true]);
+    const first = noteOf(fields[0]!)!;
+    expect(first.querySelector("[data-typed-text-found]")!.textContent).toBe(V4["v4.dig.personalDetails.boxFound"]);
+    expect(first.querySelector("[data-typed-text-rewrite]")!.textContent).toBe("Ask my neighbour.");
+    expect(first.querySelector("[data-typed-text-rewrite]")!.getAttribute("data-ai-generated")).toBe("true");
+    expect(first.textContent).toContain(V4["v4.ask.personalDetails.alternativeMark"]);
+    expect(noteOf(fields[2]!)!.querySelector("[data-typed-text-take-out]")!.textContent).toBe(V4["v4.dig.personalDetails.boxTakeOut"]);
+    expect(noteOf(fields[2]!)!.querySelector("[data-typed-text-use]")).toBeNull();
+    // "Use this wording" puts the rewrite in that field alone; the note goes, nothing is sent.
+    await click(first.querySelector<HTMLButtonElement>("[data-typed-text-use]")!);
+    expect(fields.map((field) => field.value)).toEqual(["Ask my neighbour.", "A plain view.", "Write to Ion Exemplu."]);
+    expect(noteOf(fields[0]!)).toBeNull();
+    // The question's note: its rewrite goes into the brief's question box.
+    const question = host!.querySelector("[data-public-dig] [data-typed-text-note='question']")!;
+    expect(question.querySelector("[data-typed-text-found]")!.textContent).toBe(V4["v4.dig.personalDetails.questionFound"]);
+    await click(question.querySelector<HTMLButtonElement>("[data-typed-text-use]")!);
+    expect(host!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!.value).toBe("What would the town gain?");
+    expect(lane.submit).toHaveBeenCalledTimes(1);
+    // Start again sends the new words, and the notes of the last refusal go.
+    await click(startButtons()[0]!);
+    expect(host!.querySelectorAll("[data-typed-text-note]")).toHaveLength(0);
   });
 
   it("a dig that could not join is a calm note, not a refusal: it runs as the person's own private debate, with \"Open it\"", async () => {

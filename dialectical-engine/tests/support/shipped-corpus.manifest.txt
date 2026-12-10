@@ -191,10 +191,12 @@ apps/api/src/question-check/ask-gate.ts
 apps/api/src/question-check/check.ts
 apps/api/src/question-check/compose.ts
 apps/api/src/question-check/contract.ts
+apps/api/src/question-check/dig-framing.ts
 apps/api/src/question-check/instruction.ts
 apps/api/src/question-check/public-text.ts
 apps/api/src/question-check/subjects.ts
 apps/api/src/question-check/transport.ts
+apps/api/src/question-check/typed-texts.ts
 apps/api/src/question-check/verdict.ts
 apps/api/src/question-language/boot.ts
 apps/api/src/question-language/decide.ts
@@ -920,6 +922,7 @@ apps/ui/components/v4/V4Steps.tsx
 apps/ui/components/v4/V4Totals.tsx
 apps/ui/components/v4/V4TourBar.tsx
 apps/ui/components/v4/V4TrustBar.tsx
+apps/ui/components/v4/V4TypedTextNote.tsx
 apps/ui/components/v4/V4UndoNote.tsx
 apps/ui/components/v4/V4WaitCard.tsx
 apps/ui/components/v4/digAbout.tsx

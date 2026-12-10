@@ -229,6 +229,42 @@ describe("Undo sends nothing", () => {
   });
 });
 
+describe("the owner's own map of a debate now public: a dig refused for personal details, text by text", () => {
+  it("shows the note under the own view it was found in, as a public page does, with no screen; \"Use this wording\" puts the rewrite in that view", async () => {
+    harness.submit = vi.fn(async (...args: unknown[]) => {
+      // The server names the person's own view among the picks sent (by its place in them) and the dig's question.
+      const picks = (args[3] as { picks?: readonly { kind: string }[] } | null)?.picks ?? [];
+      const at = picks.findIndex((pick) => pick.kind === "OWN_VIEW");
+      harness.onTypedTexts!([{ ref: `pick:${String(at)}`, rewrite: "Ask my neighbour about the storage." }, { ref: "question" }]);
+      return { kind: "REFUSED" as const, message: "Plain words." };
+    });
+    await mountMap();
+    await openPath(PATHS.renew);
+    await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "Ask Ion Exemplu of Strada Inventată 4 about storage.");
+    await click(buttonNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel()));
+    await click(panelBoxes()[0]!);
+    await click(buttonNamed(CATALOG["v4.dig.yourPicks.other"]!, panel()));
+    // The dig's brief, where this site asks for one, starts it.
+    const briefStart = panel().querySelector<HTMLButtonElement>("[data-dig-brief-start]");
+    if (briefStart !== null) await click(briefStart);
+    await advance(DIG_UNDO_MS + 1_000);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    const note = panel().querySelector("[data-typed-text-note='view']")!;
+    expect(note).not.toBeNull();
+    expect(note.closest("li")!.textContent).toContain("Ask Ion Exemplu of Strada Inventată 4 about storage.");
+    expect(note.querySelector("[data-typed-text-rewrite]")!.textContent).toBe("Ask my neighbour about the storage.");
+    expect(panel().querySelectorAll("[data-typed-text-note='view']")).toHaveLength(1);
+    // The question's note sits by the dig button, with what to do (no rewrite came for it).
+    expect(page().querySelector("[data-typed-text-note='question'] [data-typed-text-take-out]")).not.toBeNull();
+    await click(note.querySelector<HTMLButtonElement>("[data-typed-text-use]")!);
+    expect(panel().textContent).toContain("Ask my neighbour about the storage.");
+    expect(panel().textContent).not.toContain("Ask Ion Exemplu of Strada Inventată 4 about storage.");
+    expect(panel().querySelector("[data-typed-text-note='view']")).toBeNull();
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Free combines at most 3 picks (owner Q19)", () => {
   it("says the cap, and closes every other box once three are picked", async () => {
     harness.planTier = "free";

@@ -15,7 +15,7 @@ import { firstByOf, questionsByOf } from "./mapLooks.js";
 import { useDigClickCheck } from "./useDigClickCheck.js";
 import { sharePeriodOf } from "./money.js";
 import { digPathsPercentOf } from "./digBriefWide.js";
-import { askParentOf, placesOf, removePick } from "./suggestions.js";
+import { askParentOf, digPickKeysOf, placesOf, removePick } from "./suggestions.js";
 import type { DigBriefChoice, DigLink, DigMode, DigTarget, PendingDig, V4DigDraft, V4Map } from "./types.js";
 import { rememberSentDig } from "./useSentDigs.js";
 import type { useV4Ask, V4AskOutcome } from "./useV4Ask.js";
@@ -98,10 +98,14 @@ export function useDigQueue(input: Readonly<{
    * stands in for it.
    */
   debateLanguage?: string | null;
+  /** At each send: the tray's key of each pick it sends, in order (a refusal that names the n-th pick is about that key). */
+  onSending?: (pickKeys: readonly string[]) => void;
+  /** The debate is public, so its digs go public too (they read a refusal named text by text). Absent or false: a private debate. */
+  digsGoPublic?: boolean;
 }>): DigQueue {
   const {
     map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, sentDigMode, draftRef, commitDraft,
-    setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage
+    setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage, onSending, digsGoPublic
   } = input;
   const restRef = useRef(digsRest);
   useEffect(() => {
@@ -131,9 +135,16 @@ export function useDigQueue(input: Readonly<{
       // A failed dig asked again word for word goes with its own question line.
       const question = dig.questionLine ?? digQuestion(dig.target, parentQuestionLine, catalog, digLanguageOf(debateLanguage, locale), dig.brief);
       const parent = askParentOf(parentRunId, dig.target, dig.mode);
-      outcome = await (paths === undefined
+      // Where each pick sent sits on the tray, so a note about the n-th one goes under it.
+      onSending?.(digPickKeysOf(dig.target));
+      // The brief's signed lines go with it, so the check can tell the ones the person kept from the ones they wrote.
+      const briefRef = dig.brief?.wordsRef;
+      // A dig of a public debate says the page reads a refusal named text by text; a private debate's dig goes as before.
+      outcome = await (paths === undefined && briefRef === undefined && digsGoPublic !== true
         ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target))
-        : ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), { questionLine: question, startPaths: paths, ownWords: [] }));
+        : ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), { questionLine: question,
+          ...(paths === undefined ? {} : { startPaths: paths }), ownWords: [], ...(briefRef === undefined ? {} : { digBriefRef: briefRef }),
+          ...(digsGoPublic === true ? { digOnPublic: true as const } : {}) }));
     } catch {
       outcome = { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
     }

@@ -133,6 +133,8 @@ type Over = Readonly<{ view?: AdmissionView | null; outcome?: QuestionCheckOutco
   suggestions?: Readonly<Record<string, string>>; linkFails?: boolean }>;
 function apiOver(over: Over = {}) {
   const checked: string[] = [];
+  // What each check was given beside its text: for a dig on a public debate, its typed texts and context.
+  const typed: unknown[] = [];
   const submitted: unknown[][] = [];
   const suggestionReads: string[] = [];
   const linked: unknown[][] = [];
@@ -151,7 +153,7 @@ function apiOver(over: Over = {}) {
     readSensitiveDataConsent: async () => { consentReads += 1; return "given" as const; } };
   const api = buildApi({
     application, sessions, allowedOrigin: TEST_APP_ORIGIN,
-    questionCheck: { check: async (text: string) => { checked.push(text); return over.outcome ?? { outcome: "PASS" as const }; } },
+    questionCheck: { check: async (text: string, ask?: Readonly<{ typed?: unknown }>) => { checked.push(text); typed.push(ask?.typed); return over.outcome ?? { outcome: "PASS" as const }; } },
     ...(over.key === "NONE" ? {} : { startStepKey: KEY }),
     ...(over.view === null ? {} : { admissionView: async () => over.view ?? viewOf(POLICY_ON) }),
     ...(over.dig === true ? {
@@ -166,7 +168,7 @@ function apiOver(over: Over = {}) {
   } as never);
   const post = (payload: AskRequest | string) => api.inject({ method: "POST", url: "/v1/asks", payload,
     headers: typeof payload === "string" ? { ...HEADERS, "content-type": "application/json" } : HEADERS });
-  return { api, post, checked, submitted, suggestionReads, linked, consentReads: () => consentReads };
+  return { api, post, checked, typed, submitted, suggestionReads, linked, consentReads: () => consentReads };
 }
 type Harness = ReturnType<typeof apiOver>;
 const handOverOf = (harness: Harness): AskStartHandOver => harness.submitted[0]![3] as AskStartHandOver;
@@ -508,9 +510,10 @@ describe("Task 36b: a public dig's picks become its paths where the step runs, a
       ["b1", digPickAuthorOf(PICKS[0]!, null), PICKS[0]!.text], ["b2", digPickAuthorOf(PICKS[1]!, null), PICKS[1]!.text]]);
     expect(handOver.verified!.paths.map((path) => path.author)).toEqual(["PERSON_OWN_VIEW", "PERSON_EDITED"]);
     expect(h.suggestionReads).toEqual([]);
-    // The picks are the person's words, as on an own dig: checked with the line, once. Their own view comes first (the text's first
-    // part, which a wording offered instead is for), then their other words, then the line.
-    expect(h.checked).toEqual([`${PICKS[0]!.text}\n\n${PICKS[1]!.text}\n\n${LINE}`]);
+    // The picks are the person's words, as on an own dig: checked once, each a typed text of its own beside the line.
+    expect(h.checked).toEqual([LINE]);
+    expect(h.typed).toEqual([expect.objectContaining({ typed: [{ id: "pick:0", text: PICKS[0]!.text }, { id: "pick:1", text: PICKS[1]!.text },
+      { id: "question", text: LINE }] })]);
     await h.api.close();
   });
 
@@ -519,8 +522,10 @@ describe("Task 36b: a public dig's picks become its paths where the step runs, a
     expect((await h.post(publicAsk(PICKS))).statusCode).toBe(202);
     expect(h.submitted[0]![3]).toBeUndefined();
     expect(h.submitted[0]![4]).toEqual({ digLevel: 0 });
-    // Its words join a public page, so its picks are read with its line here too, as where the step runs.
-    expect(h.checked).toEqual([`${PICKS[0]!.text}\n\n${PICKS[1]!.text}\n\n${LINE}`]);
+    // Its words join a public page, so its picks are judged text by text here too, as where the step runs.
+    expect(h.checked).toEqual([LINE]);
+    expect(h.typed).toEqual([expect.objectContaining({ typed: [{ id: "pick:0", text: PICKS[0]!.text }, { id: "pick:1", text: PICKS[1]!.text },
+      { id: "question", text: LINE }] })]);
     await h.api.close();
   });
 

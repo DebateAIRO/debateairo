@@ -213,7 +213,7 @@ describe("a public page", () => {
   it("one path for each candidate: the ask goes with the signed candidates as its paths, at the narrower point's own place", async () => {
     await mountPage();
     await openStillOpenBox();
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ public_ref: PUBLIC_REF_FOUR_DAY, place: "open:b1" });
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF_FOUR_DAY, place: "open:b1" });
     expect(q("[data-dig-brief-wide]")!.textContent).toContain("up to 10%");
     await click(q("[data-dig-brief-wide-each]"));
     await click(q("[data-dig-brief-start]"));

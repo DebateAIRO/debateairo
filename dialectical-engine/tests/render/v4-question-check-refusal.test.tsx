@@ -380,6 +380,27 @@ describe("a dig the question check refuses gets a plain sentence, no pop-up, unl
     expect(host!.querySelector('[data-dialog="question-refusal"]')).toBeNull();
   });
 
+  it.each([[true, "v4.dig.personalDetails.marked"], [false, "v4.dig.personalDetails.takeOut"]] as const)("a public dig refused text by text, on a page that shows notes under its boxes (it marked some: %s): no screen, the places go to the page, the plain lines come back, then where to look", async (marked, last) => {
+    const typedTexts = [{ ref: "pick:0", rewrite: "My landlord kept my deposit." }, { ref: "question" }];
+    server.createDebate.mockRejectedValue(notStarted({ kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false, typedTexts }));
+    const handed: unknown[] = [];
+    let submit: ReturnType<typeof useV4Ask>["submit"] | null = null;
+    function PublicPage(): ReactNode {
+      const ask = useV4Ask({ catalog: CATALOG, homeCatalog: HOME, newDebateCatalog: NEW_DEBATE, locale: "en", crisisCountryHint: null,
+        mode: "quick", readingLevel: "plain", onTypedTexts: (named) => { handed.push(named); return marked; } });
+      submit = ask.submit;
+      return <>{ask.dialogs}</>;
+    }
+    await render(<PublicPage />);
+    const own: AskParent = { ...PARENT, picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: "made-up-place", text: "My landlord Ion Exemplu kept my deposit." }] };
+    let outcome: V4AskOutcome | null = null;
+    await act(async () => { outcome = await submit!("What would the tram line cost each year to run?", "quick", "dig", own); });
+    expect(handed).toEqual([typedTexts]);
+    expect(outcome).toEqual({ kind: "REFUSED", message: [CATALOG["v4.dig.personalDetails.found"], CATALOG["v4.dig.personalDetails.public"],
+      CATALOG["v4.ask.personalDetails.nothingUsed"], CATALOG[last]].join(" ") });
+    expect(host!.querySelector('[data-dialog="question-refusal"]')).toBeNull();
+  });
+
   it("a page that cannot put an offered wording back shows none", async () => {
     server.createDebate.mockRejectedValue(notStarted({ kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false, alternative: "A wording." }));
     let submit: ReturnType<typeof useV4Ask>["submit"] | null = null;

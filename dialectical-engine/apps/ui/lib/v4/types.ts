@@ -385,6 +385,10 @@ export type V4StartHandOver = Readonly<{
    * removes once it accepts the debate. Absent: none kept.
    */
   savedQuestionId?: string;
+  /** A dig started from its brief: the brief's own lines as the server signed them (the ask's `dig_brief_ref`). Absent: none. */
+  digBriefRef?: string;
+  /** A dig of the person's own debate once it is public: it reads a refusal named text by text, as a public page's dig does. */
+  digOnPublic?: true;
 }>;
 
 /**
@@ -502,7 +506,9 @@ export type DigBriefChoice = Readonly<{ question: string; answers: readonly Purp
    * How wide, one path for each candidate: the brief's candidates as the server signed them, sent as the dig's paths (DIG_PICKS, each
    * the AI's suggestion). Absent: one path, the candidates argued against each other (the brief's note names them).
    */
-  paths?: StartPaths }>;
+  paths?: StartPaths;
+  /** The brief's own lines as the server signed them (sent as the ask's `dig_brief_ref`); absent where it signed none. */
+  wordsRef?: string }>;
 
 /**
  * A dig waiting out its Undo window. Nothing is sent before `sendsAt`. V4 start step, Task 79 (dig-f35):

@@ -8,6 +8,7 @@
 import {
   AskParentSchema,
   AskRequestSchema,
+  ContractHttpError,
   PublicDigParentSchema,
   SavedQuestionIdSchema,
   StartCheckSchema,
@@ -110,6 +111,11 @@ export { isQuestionLanguageCheckStale, QuestionLanguageChoiceNeededError } from 
 /** Side-by-side spec §13 (Task S12): the ask's 409 "the settings changed under the page" (`./v3/requestFailure.ts`). */
 export { isAskSettingsChanged } from "./v3/requestFailure.js";
 
+/** The API's 400 for a request whose shape it does not know (a server of the release before, which reads asks strictly). */
+export function isMalformedRequest(failure: unknown): boolean {
+  return failure instanceof ContractHttpError && failure.status === 400 && failure.serverCode === "MALFORMED_REQUEST";
+}
+
 /**
  * Builds the V3 ask strictly from user-supplied fields (S14 precedent: every
  * contract value is explicit input — no hidden defaults, no invented
@@ -136,7 +142,8 @@ export async function createDebate(
    * each only when present (none: today's ask, byte for byte). Each is parsed by its contract schema first, so a lane that
    * does not parse is refused before anything is sent.
    */
-  startLane?: Readonly<{ startCheck?: StartCheck; startPaths?: StartPaths; carryOnToReport?: true; savedQuestionId?: string }>
+  startLane?: Readonly<{ startCheck?: StartCheck; startPaths?: StartPaths; carryOnToReport?: true; savedQuestionId?: string; digBriefRef?: string;
+    digOnPublic?: true }>
 ): Promise<{ id: string; public_dig_not_joined?: boolean; quota_expected?: RunQuotaExpected }> {
   const riskTier = requiredString(config, "risk_tier");
   if (!RISK_TIERS.has(riskTier)) throw new Error("ASK_FIELD_REQUIRED: risk_tier must be casual, standard, or high-stakes.");
@@ -184,15 +191,33 @@ export async function createDebate(
     ...(startLane?.startPaths === undefined ? {} : { start_paths: StartPathsSchema.parse(startLane.startPaths) }),
     ...(startLane?.carryOnToReport === undefined ? {} : { carry_on_to_report: AskRequestSchema.shape.carry_on_to_report.parse(startLane.carryOnToReport) }),
     // V4 start step, Task 76f (saved-questions spec §3.7): the question not started yet this ask starts from, last (absent: today's bytes).
-    ...(startLane?.savedQuestionId === undefined ? {} : { saved_question_id: SavedQuestionIdSchema.parse(startLane.savedQuestionId) })
+    ...(startLane?.savedQuestionId === undefined ? {} : { saved_question_id: SavedQuestionIdSchema.parse(startLane.savedQuestionId) }),
+    // A dig started from its brief: the brief's lines as the server signed them, for the question check alone (absent: today's bytes).
+    ...(startLane?.digBriefRef === undefined ? {} : { dig_brief_ref: AskRequestSchema.shape.dig_brief_ref.parse(startLane.digBriefRef) }),
+    // A dig on a public debate: this page reads a refusal named text by text, so it says so (a page built before gets the refusal's older
+    // shape). A private debate's dig sends nothing new.
+    ...(publicLane?.publicParent === undefined && startLane?.digOnPublic !== true ? {} : { reads_typed_texts: true as const })
   };
   requireToken(token);
+  // A server of the release before reads every ask against its own strict shape and refuses these members as malformed: once, the same ask
+  // goes again without them (the older shape is the safe one, and the server judges the dig as it always did).
+  const send = async <T>(call: (sent: AskRequest) => Promise<T>): Promise<T> => {
+    try {
+      return await call(ask);
+    } catch (failure) {
+      const { dig_brief_ref: _ref, reads_typed_texts: _reads, ...older } = ask;
+      void _ref;
+      void _reads;
+      if (!isMalformedRequest(failure) || Object.keys(older).length === Object.keys(ask).length) throw failure;
+      return await call(older);
+    }
+  };
   if (language === undefined) {                                   // today's call, unchanged
-    const accepted = await client.submitAsk(ask);
+    const accepted = await send((sent) => client.submitAsk(sent));
     return { id: accepted.run_ref, ...(accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}),
       ...(accepted.quota_expected === undefined ? {} : { quota_expected: accepted.quota_expected }) };
   }
-  const outcome = await client.submitAskOrLanguageChoice(ask);
+  const outcome = await send((sent) => client.submitAskOrLanguageChoice(sent));
   if (outcome.kind === "LANGUAGE_CHOICE_NEEDED") throw new QuestionLanguageChoiceNeededError(outcome.offer);
   // The figure stored with the debate at Start (`quota_expected`): from now on the page shows it, never a fresh room read.
   return { id: outcome.accepted.run_ref, ...(outcome.accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}),

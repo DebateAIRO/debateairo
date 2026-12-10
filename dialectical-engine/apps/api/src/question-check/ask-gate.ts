@@ -1,9 +1,14 @@
 import type { QuestionCheckOutcome } from "./contract.js";
-import { CRISIS_SUPPORT_OFFERED } from "@debateai/contract";
+import { CRISIS_SUPPORT_OFFERED, type QuestionCheckTypedText } from "@debateai/contract";
 import { exhaustive } from "@debateai/kernel";
+import type { TypedTextsForCheck } from "./typed-texts.js";
 
-/** How one ask is judged: whether its typed text will be public (the subjects judged only then are given to the judge too). */
-export type QuestionCheckAsk = Readonly<{ textGoesPublic?: boolean }>;
+/**
+ * How one ask is judged: whether its typed text will be public (the subjects judged only then are given to the judge too), and, for a
+ * dig on a public debate, its typed texts apart from the texts the person did not write (./typed-texts.ts): the judge is then given
+ * those instead of the question line, and names the typed texts it finds details in.
+ */
+export type QuestionCheckAsk = Readonly<{ textGoesPublic?: boolean; typed?: TypedTextsForCheck }>;
 
 /** V, 2026-10-28: the check answers and keeps nothing; there is no keep step. */
 export interface AskQuestionCheck {
@@ -18,8 +23,12 @@ export function withoutAlternative(outcome: QuestionCheckOutcome): QuestionCheck
   return rest;
 }
 
-export function answerForOutcome(outcome: QuestionCheckOutcome, country: string | null):
-  Readonly<{ status: 422 | 503; body: Readonly<Record<string, string | boolean | null>> }> | null {
+/**
+ * The route's answer for an outcome. `typedTexts`: for a dig on a public debate refused text by text, each place the details were found
+ * in, as the page names its boxes, with its rewrite; it rides the refusal only when there is at least one.
+ */
+export function answerForOutcome(outcome: QuestionCheckOutcome, country: string | null, typedTexts: readonly QuestionCheckTypedText[] = []):
+  Readonly<{ status: 422 | 503; body: Readonly<Record<string, string | boolean | null | readonly QuestionCheckTypedText[]>> }> | null {
   switch (outcome.outcome) {
     case "PASS": return null;
     case "CRISIS": return {
@@ -29,7 +38,8 @@ export function answerForOutcome(outcome: QuestionCheckOutcome, country: string 
     case "REFUSE": return {
       status: 422,
       body: { error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED", kind: outcome.kind, screen: outcome.screen,
-        emergency_number: outcome.emergencyNumber, ...(outcome.alternative === undefined ? {} : { alternative: outcome.alternative }) }
+        emergency_number: outcome.emergencyNumber, ...(outcome.alternative === undefined ? {} : { alternative: outcome.alternative }),
+        ...(typedTexts.length === 0 ? {} : { typed_texts: typedTexts }) }
     };
     case "UNAVAILABLE": return {
       status: 503,

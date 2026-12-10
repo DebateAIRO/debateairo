@@ -31,9 +31,11 @@ export const DIG_BRIEF_LIMITS = Object.freeze({
  * hand the AI words of its own. `place` is the map's own name for the point: "w" (what would change the answer), "o:<n>" (an objection),
  * "more-<id>" (a path left out before Start), "p:<node>" (a still-argued point under a path), or "path:<id>" (a whole path).
  */
+/** The page reads the brief's signed lines (`words_ref`): a page that does not say so gets the brief's older shape, without them. */
+const ReadsWordsRef = z.literal(true).optional();
 export const DigBriefRequestSchema = z.union([
-  z.object({ parent_run_id: z.uuid(), place: DigLinkPlaceSchema }).strict(),
-  z.object({ public_ref: z.uuid(), dig_ref: z.uuid().optional(), place: DigLinkPlaceSchema }).strict()
+  z.object({ parent_run_id: z.uuid(), place: DigLinkPlaceSchema, reads_words_ref: ReadsWordsRef }).strict(),
+  z.object({ public_ref: z.uuid(), dig_ref: z.uuid().optional(), place: DigLinkPlaceSchema, reads_words_ref: ReadsWordsRef }).strict()
 ]);
 export type DigBriefRequest = z.infer<typeof DigBriefRequestSchema>;
 
@@ -84,7 +86,10 @@ export type DigBriefCandidatePath = z.infer<typeof DigBriefCandidatePathSchema>;
  */
 export const DigBriefResponseSchema = z.discriminatedUnion("source", [
   z.object({ source: z.literal("AI"), brief: DigBriefSchema,
-    candidate_paths: z.array(DigBriefCandidatePathSchema).min(DIG_BRIEF_LIMITS.candidatesMin).max(DIG_BRIEF_LIMITS.candidatesMax).optional() })
+    candidate_paths: z.array(DigBriefCandidatePathSchema).min(DIG_BRIEF_LIMITS.candidatesMin).max(DIG_BRIEF_LIMITS.candidatesMax).optional(),
+    // The brief's own lines (its goal question, its notes, each offered answer as carried), signed for this person, debate and point; sent
+    // back as the ask's `dig_brief_ref`. No word rides it. Absent: the site signs none, and the dig's question counts as the person's.
+    words_ref: StartRefSchema.optional() })
     .strict().superRefine((answer, context) => {
       if (answer.candidate_paths !== undefined && (answer.candidate_paths.length !== answer.brief.candidates.length
         || answer.candidate_paths.some((path, at) => path.question !== answer.brief.candidates[at]))) {

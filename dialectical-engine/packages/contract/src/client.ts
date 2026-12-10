@@ -256,7 +256,9 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
       if (questionRefusal?.success === true) {
         questionNotStarted = Object.freeze({ kind: questionRefusal.data.kind, screen: questionRefusal.data.screen,
           emergencyNumber: questionRefusal.data.emergency_number,
-          ...(questionRefusal.data.alternative === undefined ? {} : { alternative: questionRefusal.data.alternative }) });
+          ...(questionRefusal.data.alternative === undefined ? {} : { alternative: questionRefusal.data.alternative }),
+          ...(questionRefusal.data.typed_texts === undefined ? {} : { typedTexts: Object.freeze(questionRefusal.data.typed_texts.map((typed) =>
+            Object.freeze({ ref: typed.ref, ...(typed.rewrite === undefined ? {} : { rewrite: typed.rewrite }) }))) }) });
       }
     }
   } catch {
