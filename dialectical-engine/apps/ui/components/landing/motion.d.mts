@@ -3,6 +3,7 @@ export function setSprings(root: HTMLElement): () => void;
 export function startNav(root: HTMLElement): () => void;
 export function startReveals(root: HTMLElement): () => void;
 export function startPlanSizes(root: HTMLElement): () => void;
+export function startPlanButtons(root: HTMLElement): () => void;
 export function startCtas(root: HTMLElement): () => void;
 export function startClosing(root: HTMLElement): () => void;
 export function startHero(root: HTMLElement): () => void;
