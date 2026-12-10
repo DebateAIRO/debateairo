@@ -17,27 +17,33 @@ import publicEnglish from "@/messages/en/public.json";
 
 /*
  * "Delete this debate" on the owner's own private debate page, a quiet line under the Private mark. It is offered only when the
- * visibility read (an owner-only read) says the debate is private and not on its way to public: a public debate, one that will be public
- * when it finishes, one being checked or waiting for its checks, and anyone else's debate show nothing.
+ * visibility read (an owner-only read) says the debate is plainly private: private, not a dig, with no Make public waiting for its checks,
+ * and not on its way to public. The server names no stage before a Free debate's end check (it sends KEPT_PRIVATE alone, after it), so
+ * "not on its way to public" is said by what is certain: the read offers Make public (`may_publish`: the owner's finished debate that did
+ * not run on Free), the check kept it private (KEPT_PRIVATE), or the page knows from the answer that it did not run on Free (`paidRun`).
+ * A public debate, a Free debate before its check, a dig and anyone else's debate (the read answers 404) show nothing.
  *
  * Everything happens in one dialog over the page: the older page's warning and its acknowledgement, then the security check for
- * DELETE_PRIVATE_DEBATE, then the delete itself (DELETE /v1/debates/{id}, the route the older page uses), then either the page hands
- * the person to their list or the dialog says, in a plain sentence, why nothing was deleted.
+ * DELETE_PRIVATE_DEBATE, then the delete itself (DELETE /v1/debates/{id}, the route the older page uses); then the page hands the person
+ * to their list, or the dialog says in a plain sentence what happened. The visibility is read again when the dialog opens and again
+ * just before the delete is sent, and a debate no longer plainly private, or a dig that started meanwhile, stops it before anything is sent.
  *
- * The route answers 202 PENDING both when the deletion was started and is being finished in the background, and when it could not start
- * just then (something else held the debate); the same confirmation may be sent again in both cases, so the page asks again a few times.
- * After every answer that is not a deletion, the visibility is read again before anything is said: a debate that can no longer be read
- * is gone (deleted in another tab, or finished in the background), a debate that is public now cannot be deleted, and "nothing was
- * deleted" is said only when the read says the debate is still private.
+ * What the route's answers mean (core.prepare_private_run_erasure, migration 0123): 200 CLEANED is deleted, also for a debate deleted
+ * already (another tab). 202 PENDING is a deletion that was marked and is being finished in the background, or one that could not start
+ * just then; the same confirmation may be sent again, so the page asks again a few times, and once any send said PENDING every later
+ * failure ends as "being deleted", never as "nothing was deleted". "Nothing was deleted" is said only for a refusal the server states
+ * itself (must be private, saved the older way, deleting switched off, the confirmation not accepted); an answer that is lost, or a
+ * failure with no refusal of the server's (no connection, a 5xx, a proxy error), says only that the delete could not be confirmed.
  */
 
 type Client = Pick<ContractClient, "readRunVisibility" | "deletePrivateDebate"> & SecurityConfirmationClient;
 
-/** Why nothing was deleted, as the dialog says it. */
-type Refusal = "MUST_BE_PRIVATE" | "LEGACY" | "NOT_ACCEPTED" | "UNAVAILABLE" | "UNKNOWN";
+/** What the dialog says when the page is not handed on: the server's own refusals, a stop before sending, or an unconfirmed send. */
+type Refusal = "MUST_BE_PRIVATE" | "LEGACY" | "NOT_ACCEPTED" | "UNAVAILABLE" | "NOT_PRIVATE_NOW" | "DIG_STARTED" | "READ_FAILED" | "UNCONFIRMED";
 
 type Phase =
   | Readonly<{ kind: "IDLE" }>
+  | Readonly<{ kind: "OPENING" }>
   | Readonly<{ kind: "WARN" }>
   | Readonly<{ kind: "CONFIRM" }>
   | Readonly<{ kind: "WORKING" }>
@@ -47,20 +53,37 @@ type Phase =
 const ATTEMPTS = 3;
 const RETRY_MS = 1500;
 
-/** What the visibility read says now: private, public, gone (it can no longer be read), or not known. */
-type Standing = "PRIVATE" | "PUBLISHED" | "GONE" | "UNKNOWN";
+/** Whether the read offers Delete: a plainly private debate that is not on its way to public (see the head of this file). */
+export function offeredBy(read: RunVisibility, paidRun: boolean): boolean {
+  if (read.state !== "PRIVATE" || read.dig === true || read.publish_wait?.state === "WAITING") return false;
+  return read.may_publish === true || read.public_stage === "KEPT_PRIVATE" || paidRun;
+}
 
-/** Whether the read offers Delete: a private debate that is not on its way to public. */
-function offeredBy(read: RunVisibility): boolean {
-  return read.state === "PRIVATE" && read.public_stage !== "WILL_BE_PUBLIC" && read.public_stage !== "BEING_CHECKED"
-    && read.publish_wait?.state !== "WAITING";
+/** Why a debate the read no longer offers cannot be deleted. */
+function notOfferedRefusal(read: RunVisibility): Refusal {
+  return read.state === "PUBLISHED" ? "MUST_BE_PRIVATE" : "NOT_PRIVATE_NOW";
+}
+
+/** A send that did not delete: a refusal the server states itself, or a send whose outcome is not known. */
+function refusalOfSend(failure: unknown): Refusal {
+  if (!(failure instanceof ContractHttpError)) return "UNCONFIRMED";
+  const code = failure.serverCode;
+  if (code === "DEBATE_MUST_BE_PRIVATE") return "MUST_BE_PRIVATE";
+  if (code === "LEGACY_CONTENT_RETAINED") return "LEGACY";
+  if (code === "ACCOUNT_ERASURE_UNAVAILABLE") return "UNAVAILABLE";
+  // The route's 404 NOT_FOUND (and a session or permission refusal) is said before anything is marked: the confirmation was not taken.
+  if ((failure.status === 401 || failure.status === 403 || failure.status === 404) && typeof code === "string" && code !== "") return "NOT_ACCEPTED";
+  return "UNCONFIRMED";
 }
 
 const REFUSAL_KEY: Readonly<Record<Exclude<Refusal, "MUST_BE_PRIVATE">, string>> = {
   LEGACY: "v4.deletePrivate.legacy",
   NOT_ACCEPTED: "v4.deletePrivate.notAccepted",
   UNAVAILABLE: "v4.deletePrivate.unavailable",
-  UNKNOWN: "v4.deletePrivate.unknown"
+  NOT_PRIVATE_NOW: "v4.deletePrivate.notPrivateNow",
+  DIG_STARTED: "v4.deletePrivate.digStarted",
+  READ_FAILED: "v4.deletePrivate.readFailed",
+  UNCONFIRMED: "v4.deletePrivate.unconfirmed"
 };
 
 function refusalLine(refusal: Refusal, catalog: MessageCatalog, publicCatalog: MessageCatalog): string {
@@ -69,16 +92,18 @@ function refusalLine(refusal: Refusal, catalog: MessageCatalog, publicCatalog: M
 
 /**
  * The quiet "Delete this debate" line and its dialog. `onDeleted` hands the page what to tell the person on their list (deleted, or
- * still being deleted); the page then leaves the debate. `digWorking`: a dig of this debate is still at work, so the dialog says to
- * wait for it and offers no Delete. Until the visibility read answers, the line's room is held; where it is not offered, nothing is drawn.
+ * still being deleted); the page then leaves the debate. `digWorking`: a dig of this debate is at work, so the dialog says to wait for it
+ * and offers no Delete, in every step. `paidRun`: the page knows from the answer that the debate did not run on Free. Until the
+ * visibility read answers, the line's room is held; where it is not offered, nothing is drawn.
  */
-export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish, client = contractClient, digWorking = false, onDeleted,
-  retryMs = RETRY_MS }: Readonly<{
+export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish, client = contractClient, digWorking = false, paidRun = false,
+  onDeleted, retryMs = RETRY_MS }: Readonly<{
   runId: string; catalog: MessageCatalog;
   /** The `public` catalogue: the older page's warning and acknowledgement, which this page reuses word for word. */
   publicCatalog?: MessageCatalog;
   client?: Client;
   digWorking?: boolean;
+  paidRun?: boolean;
   onDeleted: (news: DeletedNews) => void;
   /** The wait between two sends of one confirmation (tests make it short). */
   retryMs?: number;
@@ -98,41 +123,61 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
     live.current = true;
     return () => { live.current = false; };
   }, []);
+  // What the page says now about a dig at work, read at the moment of sending.
+  const digNow = useRef(digWorking);
+  digNow.current = digWorking;
 
-  const readNow = async (): Promise<Standing> => {
-    try {
-      const read = await Promise.resolve().then(() => client.readRunVisibility(runId));
-      return read.state === "PUBLISHED" ? "PUBLISHED" : "PRIVATE";
-    } catch (failure) {
-      return failure instanceof ContractHttpError && failure.status === 404 ? "GONE" : "UNKNOWN";
-    }
-  };
+  /** The visibility as the server says it now; null when it cannot be read. */
+  const readNow = (): Promise<RunVisibility | null> => Promise.resolve().then(() => client.readRunVisibility(runId)).catch(() => null);
 
   useEffect(() => {
     let active = true;
     setOffered(null);
-    void Promise.resolve().then(() => client.readRunVisibility(runId)).then(
-      (read) => { if (active) setOffered(offeredBy(read)); },
-      () => { if (active) setOffered(false); });
+    void readNow().then((read) => { if (active) setOffered(read !== null && offeredBy(read, paidRun)); });
     return () => { active = false; };
-  }, [client, runId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per debate and per what the page knows of its plan.
+  }, [client, runId, paidRun]);
 
-  /** Why a send that was not a deletion deleted nothing, once the read says where the debate stands; null: it is gone after all. */
-  const refusalOf = async (failure: unknown): Promise<Refusal | null> => {
-    const code = failure instanceof ContractHttpError ? failure.serverCode : undefined;
-    if (code === "DEBATE_MUST_BE_PRIVATE") return "MUST_BE_PRIVATE";
-    if (code === "LEGACY_CONTENT_RETAINED") return "LEGACY";
-    const standing = await readNow();
-    if (standing === "GONE") return null;
-    if (standing === "PUBLISHED") return "MUST_BE_PRIVATE";
-    if (standing === "UNKNOWN") return "UNKNOWN";
-    if (failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500) return "NOT_ACCEPTED";
-    return "UNAVAILABLE";
+  const refuse = (refusal: Refusal): void => {
+    if (refusal === "MUST_BE_PRIVATE" || refusal === "NOT_PRIVATE_NOW") setOffered(false);
+    setSaid("");
+    setPhase({ kind: "REFUSED", refusal });
+  };
+
+  /** The warning opens on a fresh read: a debate no longer plainly private is said so instead. */
+  const open = async (): Promise<void> => {
+    setAcknowledged(false);
+    setSaid("");
+    setPhase({ kind: "OPENING" });
+    const read = await readNow();
+    if (!live.current) return;
+    if (read === null) refuse("READ_FAILED");
+    else if (!offeredBy(read, paidRun)) refuse(notOfferedRefusal(read));
+    else setPhase({ kind: "WARN" });
   };
 
   const confirmed = async (result: ConfirmedSecurityAction): Promise<void> => {
     setPhase({ kind: "WORKING" });
     setSaid(t(catalog, "v4.deletePrivate.deleting"));
+    // Nothing is sent while a dig works, or once the debate is no longer plainly private: the confirmation stays unused.
+    if (digNow.current) {
+      refuse("DIG_STARTED");
+      return;
+    }
+    const read = await readNow();
+    if (!live.current) return;
+    if (read === null) {
+      refuse("READ_FAILED");
+      return;
+    }
+    if (!offeredBy(read, paidRun)) {
+      refuse(notOfferedRefusal(read));
+      return;
+    }
+    if (digNow.current) {
+      refuse("DIG_STARTED");
+      return;
+    }
     const token = result.step_up_grant.token;
     let pendingSeen = false;
     for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
@@ -147,28 +192,17 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
         pendingSeen = true;
       } catch (failure) {
         if (!live.current) return;
-        // After a PENDING, a refused resend usually means the background finished it and spent the confirmation: the read decides.
-        if (pendingSeen && failure instanceof ContractHttpError && failure.status === 404) break;
-        const refusal = await refusalOf(failure);
-        if (!live.current) return;
-        if (refusal === null) {
-          onDeleted("DONE");
-          return;
-        }
-        if (refusal === "MUST_BE_PRIVATE") setOffered(false);
-        setSaid("");
-        setPhase({ kind: "REFUSED", refusal });
+        // Once a send said PENDING the deletion may be marked already, and the background finishes it: never "nothing was deleted".
+        if (pendingSeen) break;
+        refuse(refusalOfSend(failure));
         return;
       }
     }
-    // Still being deleted: gone by now is deleted; otherwise the list says it is being deleted and what to do if it stays.
-    const standing = await readNow();
-    if (!live.current) return;
-    onDeleted(standing === "GONE" ? "DONE" : "PENDING");
+    onDeleted("PENDING");
   };
 
   const close = (): void => {
-    if (phase.kind === "WORKING") return;
+    if (phase.kind === "WORKING" || phase.kind === "OPENING") return;
     if (phase.kind === "CONFIRM") setSaid(t(catalog, "v4.deletePrivate.cancelled"));
     setAcknowledged(false);
     setPhase({ kind: "IDLE" });
@@ -187,12 +221,12 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
     <div ref={place} tabIndex={-1} data-delete-private="">
       {offered ? (
         <p className="sm t2">
-          <button ref={opener} type="button" className="link mp-sLinkBtn" data-delete-private-open=""
-            onClick={() => { setAcknowledged(false); setSaid(""); setPhase({ kind: "WARN" }); }}>{t(catalog, "v4.deletePrivate.open")}</button>
+          <button ref={opener} type="button" className="link mp-sLinkBtn" data-delete-private-open="" aria-busy={phase.kind === "OPENING" || undefined}
+            onClick={() => { if (phase.kind === "IDLE") void open(); }}>{t(catalog, "v4.deletePrivate.open")}</button>
         </p>
       ) : null}
       <span className="sr" role="status" data-delete-private-said="">{said}</span>
-      {phase.kind === "IDLE" ? null : (
+      {phase.kind === "IDLE" || phase.kind === "OPENING" ? null : (
         <DeleteDialog runId={runId} phase={phase} acknowledged={acknowledged} onAcknowledge={setAcknowledged} digWorking={digWorking}
           client={client} catalog={catalog} publicCatalog={publicCatalog} returnFocusRef={returnTo} onClose={close}
           onPress={() => setPhase({ kind: "CONFIRM" })} onConfirmed={(result) => void confirmed(result)} />
@@ -204,7 +238,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
 /** The one dialog of the Delete: the warning with its acknowledgement, the security check, the wait, and a refusal with Close. */
 function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, digWorking, client, catalog, publicCatalog, returnFocusRef, onClose,
   onPress, onConfirmed }: Readonly<{
-  runId: string; phase: Exclude<Phase, { kind: "IDLE" }>; acknowledged: boolean; onAcknowledge: (value: boolean) => void;
+  runId: string; phase: Exclude<Phase, { kind: "IDLE" | "OPENING" }>; acknowledged: boolean; onAcknowledge: (value: boolean) => void;
   digWorking: boolean; client: Client; catalog: MessageCatalog; publicCatalog: MessageCatalog;
   returnFocusRef: RefObject<HTMLElement | null>;
   onClose: () => void; onPress: () => void; onConfirmed: (result: ConfirmedSecurityAction) => void;
@@ -226,7 +260,8 @@ function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, digWorking, c
     if (phase.kind === "CONFIRM") dialog.current?.querySelector<HTMLElement>("[data-delete-private-confirm]")?.focus();
     else if (phase.kind !== "WARN") title.current?.focus();
   }, [phase.kind]);
-  const heading = phase.kind === "REFUSED" ? t(catalog, "v4.deletePrivate.notDeletedTitle") : t(publicCatalog, "public.publication.deleteHeading");
+  const heading = phase.kind !== "REFUSED" ? t(publicCatalog, "public.publication.deleteHeading")
+    : t(catalog, phase.refusal === "UNCONFIRMED" ? "v4.deletePrivate.unconfirmedTitle" : "v4.deletePrivate.notDeletedTitle");
   return (
     <div className="scrim pd-scrim" data-delete-private-scrim="">
       <div ref={dialog} tabIndex={-1} className="dlg stack g16" role="dialog" aria-modal="true" aria-labelledby={titleId}
@@ -253,7 +288,13 @@ function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, digWorking, c
             )}
           </div>
         ) : null}
-        {phase.kind === "CONFIRM" ? (
+        {phase.kind === "CONFIRM" && digWorking ? (
+          <div className="row end g8">
+            <button type="button" className="btn out" onClick={onClose} data-delete-private-cancel="">
+              {t(publicCatalog, "public.publication.cancel")}</button>
+          </div>
+        ) : null}
+        {phase.kind === "CONFIRM" && !digWorking ? (
           <div className="stack g12" tabIndex={-1} data-delete-private-confirm="" aria-label={t(authCatalog, "auth.security.title")}>
             <p className="b">{t(authCatalog, "auth.security.title")}</p>
             {/* No onError: the security check says its own errors (a wrong code, too many tries, a session that ended) and is tried

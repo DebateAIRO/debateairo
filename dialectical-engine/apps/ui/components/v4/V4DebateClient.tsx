@@ -2320,6 +2320,10 @@ function V4Debate({
     && !isDigPage && recordParent === null && served !== null && served.answer.dig === undefined && served.answer.contribution === undefined;
   // A dig of this debate, or one below it, still at work: the Delete waits for it (it writes into this debate's map).
   const digWorking = links.some((link) => !isFinal(statuses.get(link.childRunId))) || below.busy;
+  // The answer shows the debate did not run on Free: its web part names its paths and none says the plan had no search. A Free debate
+  // goes public by itself after its check, and the visibility read says nothing of that before the check, so only this, Make public
+  // being offered, or the check's KEPT_PRIVATE lets Delete be offered (V4DeletePrivate).
+  const paidRun = served !== null && (served.answer.web?.paths.length ?? 0) > 0 && !ranOnFree(served.answer);
   // "Copy link" and "Report a problem" on a public debate, for everyone; their place is kept while the visibility read has not answered.
   const acts = runPhase || isDigMap ? null
     : stagePending ? <V4PublicHeadActs publicRef={null} held catalog={catalog} />
@@ -2398,7 +2402,7 @@ function V4Debate({
                 ) : null}
                 deletePrivate={canDeletePrivate && servedRunId !== null ? (
                   <V4DeletePrivate runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} digWorking={digWorking}
-                    onDeleted={setDeletedHere} />
+                    paidRun={paidRun} onDeleted={setDeletedHere} />
                 ) : null} />}
               totals={runPhase ? null : <V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals"
                 first={startedServed !== null && servedRunId === startedServed.runId ? initialTotals : null} />}

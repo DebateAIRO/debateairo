@@ -106,7 +106,18 @@ describe("where the page draws Delete", () => {
     expect(opener()).not.toBeNull();
   });
 
+  it("on a paid debate the read does not offer Make public on (the page knows from its answer it did not run on Free)", async () => {
+    scene.visibility = { state: "PRIVATE", public_ref: null };
+    await mountMap(1600);
+    expect(opener()).not.toBeNull();
+  });
+
   const nots: [string, () => void][] = [
+    ["a Free debate whose end check has not answered (the read says only private)", () => {
+      scene.visibility = { state: "PRIVATE", public_ref: null };
+      harness.answer = seededAnswer(crypto.randomUUID(), {}, "FREE");
+    }],
+    ["a debate whose Make public waits for its checks", () => { scene.visibility = { state: "PRIVATE", public_ref: null, publish_wait: { state: "WAITING" } }; }],
     ["a public debate", () => { scene.stage = "PUBLIC"; scene.visibility = { state: "PUBLISHED", public_ref: REF }; }],
     ["someone else's debate (the owner-only read refuses)", () => { scene.visibility = new ContractHttpError("NOT_FOUND", 404, "x", "NOT_FOUND"); }],
     ["a dig", () => { harness.answer = seededAnswer(crypto.randomUUID(), { dig: digPart(crypto.randomUUID(), 1) }); }],
