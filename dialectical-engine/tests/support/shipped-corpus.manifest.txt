@@ -1147,7 +1147,6 @@ apps/ui/lib/scoringFormat.ts
 apps/ui/lib/scoringFormat.test.mjs
 apps/ui/lib/scoringResponse.test.mjs
 apps/ui/lib/scoringResponse.ts
-apps/ui/lib/scoringStatusCopy.ts
 apps/ui/lib/scrutiny.ts
 apps/ui/lib/securityConfirmation.ts
 apps/ui/lib/serverApi.test.mjs

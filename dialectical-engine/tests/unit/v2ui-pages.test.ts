@@ -169,24 +169,6 @@ describe("ordinary debate UI does not probe operator deployment state", () => {
 });
 
 describe("v2-ui scoring copy consults the V3 absence rule before crying failure", () => {
-  const copy = source("lib/scoringStatusCopy.ts");
-
-  it("asks the V3 layer for a label before falling through to V2's failure copy", () => {
-    const unavailableBranch = copy.slice(
-      copy.indexOf('if (input.scoringStatus === "unavailable")'),
-      copy.indexOf('if (isStaleInputHashMismatch(input))')
-    );
-    // ADDRESS CHANGE, not a relaxation (FIX-DEBATE-CATALOGS follow-up 2, 2026-09-26): the
-    // absence reason is recognised in the reader's compose catalogue.
-    expect(unavailableBranch).toContain("v3ScoringStatusLabel(input.reason, input.composeCatalog ?? composeEnglish)");
-    const failureCopy = 't(catalog, "debateChrome.scoring.checkFailed")';
-    expect(english.debateChrome["debateChrome.scoring.checkFailed"]).toBe("Scoring check failed");
-    // The V3 branch must come BEFORE the failure branch, or the label never wins.
-    expect(unavailableBranch.indexOf("v3ScoringStatusLabel")).toBeLessThan(
-      unavailableBranch.indexOf(failureCopy)
-    );
-  });
-
   // lib/scoringResponse.ts is V2-legacy and does not compile under the ROOT
   // program's stricter options, so the root suite cannot import it to exercise
   // formatScoringVisibilityState directly. The DECISION it makes is testable
