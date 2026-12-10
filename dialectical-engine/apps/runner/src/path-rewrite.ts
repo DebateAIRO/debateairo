@@ -82,6 +82,8 @@ export type PathRewriteDig = Readonly<{
   picks: readonly PathRewritePick[];
   /** The dig's own question line as asked (path-rewrite-material.ts `digQuestion`); absent: not read. */
   digQuestion?: string;
+  /** False when its stored picks could not be read (then `picks` is empty, and nothing may take that for "nothing typed"); absent: read. */
+  picksRead?: boolean;
 }>;
 
 /** What the rewrite reads besides the settled run's own snapshot. */

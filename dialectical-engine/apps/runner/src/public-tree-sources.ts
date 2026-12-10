@@ -307,7 +307,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
       if (ask === null) return unread("ask");
       return Object.freeze({ parentRunId: contribution.parent_run_id, positionRef: contribution.position_ref, level: await levelOf(publicTree, runId), free: ask.planTier === "free",
         question: Object.freeze({ line: page.question, place: null, time: null, purpose: null, readingLevel: readingLevelOf(ask.depthParams), language: publicLanguageOf(page) }),
-        picks: Object.freeze((kept?.picks ?? []).map((pick) => Object.freeze({ text: pick.text, by: pick.author }))),
+        picks: Object.freeze((kept?.picks ?? []).map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), picksRead: kept !== null,
         // What the dig itself asked, with the lines it carried (a dig from its brief: the person's answers and the note for the debaters).
         digQuestion: ask.questionLine });
     },

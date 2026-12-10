@@ -446,9 +446,13 @@ export async function writePublicDigLevel(settings: TreeUpdateSettings, input: R
     positionRef: input.dig.positionRef, cause: null, lease: input.lease ?? BARE_STEP }, safeLog(settings));
 }
 
-/** 0249: the attempt number a re-opened dig's round takes its turn under (round 2 is 102), apart from 0196's attempts 1 to 3. */
+/**
+ * 0249: the attempt number a re-opened dig's round takes its turn under (round 2 is 102), apart from 0196's attempts 1 to 3; a round whose
+ * turn ended FAILED is tried again under 0196's next attempt with a turn of its own, 10000 further on for each try.
+ */
 const ROUND_ATTEMPT_BASE = 100;
-export const roundUpdateIdOf = (digRunId: string, round: number): string => pathUpdateIdOf(digRunId, 0, ROUND_ATTEMPT_BASE + round);
+const ROUND_TRY_STEP = 10_000;
+export const roundUpdateIdOf = (digRunId: string, round: number, tryNo = 0): string => pathUpdateIdOf(digRunId, 0, ROUND_ATTEMPT_BASE + round + ROUND_TRY_STEP * tryNo);
 
 /** The row a re-opened dig's round answers: the row the check judged last, opened, with the path's text it was written on. */
 export type JudgedRow = Readonly<{
@@ -467,15 +471,17 @@ export async function writePublicDigRound(settings: TreeUpdateSettings, input: R
   digRunId: string; dig: PathRewriteDig; round: number;
   /** The version the round is written from; null when it cannot be read: the round's turn then ends FAILED, and the line goes on. */
   version: Readonly<{ judged: JudgedRow; applied: PathRewriteContent; override: RoundOverride }> | null;
-  takeTurn: (updateId: string) => Promise<string>; lease?: StepLease }>): Promise<"CHANGED" | "STOPPED" | "LEFT"> {
+  /** How many of 0196's attempts were opened on the dig since this round opened (each a try of the round, by the sweep or the team). */
+  retries?: number;
+  takeTurn: (updateId: string, tryNo: number) => Promise<string>; lease?: StepLease }>): Promise<"CHANGED" | "STOPPED" | "LEFT"> {
   const log = safeLog(settings);
   const ports = settings.ports;
   const lease = input.lease ?? BARE_STEP;
   const version = input.version;
   const level: Level = Object.freeze({ digRunId: input.digRunId, dig: input.dig, step: 0, below: input.digRunId, parentRunId: input.dig.parentRunId,
     positionRef: input.dig.positionRef, cause: null, lease, ...(version === null ? {} : { round: version.override }) });
-  const updateId = roundUpdateIdOf(input.digRunId, input.round);
-  const taken = await input.takeTurn(updateId);
+  const { updateId, tryNo } = await roundTurnOf(settings, input.digRunId, input.dig.parentRunId, input.round, input.retries ?? 0);
+  const taken = await input.takeTurn(updateId, tryNo);
   if (taken !== "TAKEN" && taken !== "ALREADY") {
     log("PATH_CLIMB_TURN_REFUSED", { runId: input.digRunId, step: 0, round: input.round, outcome: taken });
     return "STOPPED";
@@ -503,7 +509,7 @@ export async function writePublicDigRound(settings: TreeUpdateSettings, input: R
         writerLineage: judged!.writerLineage, checkerLineage: judged!.checkerLineage, rounds: judged!.rounds, artifactRefs: judged!.artifactRefs,
         content: await ports.sealUpdate(input.digRunId, updateId, version.applied) });
     } else {
-      record = await composeLevel(settings, level, updateId, base, log, () => undefined, FIRST_ATTEMPT, ROUND_ATTEMPT_BASE + input.round);
+      record = await composeLevel(settings, level, updateId, base, log, () => undefined, FIRST_ATTEMPT, ROUND_ATTEMPT_BASE + input.round + ROUND_TRY_STEP * tryNo);
     }
     if ("delayed" in record) {
       const wait = settings.delays?.failed(input.digRunId, nowOf(settings)) ?? null;
@@ -521,6 +527,22 @@ export async function writePublicDigRound(settings: TreeUpdateSettings, input: R
   }
   log("PATH_CLIMB_BASE_KEPT_MOVING", { runId: input.digRunId, step: 0, round: input.round });
   return "LEFT";
+}
+
+/**
+ * 0249: which turn a round is, as `levelTurnOf` for a first round: the round's newest turn, unless it ended FAILED under an earlier try than
+ * the attempts opened since allow, when the round takes the next try's turn (at the end of the line).
+ */
+async function roundTurnOf(settings: TreeUpdateSettings, digRunId: string, parentRunId: string, round: number, retries: number):
+  Promise<Readonly<{ updateId: string; tryNo: number }>> {
+  const tries = [0, 1, 2].filter((tryNo) => tryNo <= retries).map((tryNo) => Object.freeze({ tryNo, updateId: roundUpdateIdOf(digRunId, round, tryNo) }));
+  if (tries.length === 1) return tries[0]!;
+  const mine = ((await settings.ports.tree.readLine(parentRunId)) ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.entry_id !== null
+    && tries.some((one) => one.updateId === entry.entry_id!.toLowerCase()));
+  const newest = mine.at(-1);
+  const newestTry = newest === undefined ? undefined : tries.find((one) => one.updateId === newest.entry_id!.toLowerCase());
+  if (newest === undefined || newestTry === undefined) return tries[0]!;
+  return newest.state === "FAILED" && newestTry.tryNo < retries ? tries[newestTry.tryNo + 1]! : newestTry;
 }
 
 /**

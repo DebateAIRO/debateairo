@@ -114,14 +114,19 @@ export class PersonUsageReader implements BillingUsageReader {
  * the rounds they judged, as a share of the monthly quota of the plan it ran on, in basis points. Null as `runQuotaShareOf` reads it.
  */
 export function digRecheckShareOf(
-  store: Readonly<{ readOwnerRunCheckCharge(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number }> | null> }>,
+  store: Readonly<{ readOwnerRunCheckCharge(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number; rewriteMicros: number }> | null> }>,
   plans: BillingPlans
-): (ownerRef: string, runId: string, checkedRounds: number) => Promise<number | null> {
+): (ownerRef: string, runId: string, checkedRounds: number) => Promise<Readonly<{ check: number; withRewrite: number }> | null> {
   return async (ownerRef, runId, checkedRounds) => {
     const charge = await store.readOwnerRunCheckCharge(ownerRef, runId);
     if (charge === null || !Number.isSafeInteger(checkedRounds) || checkedRounds < 1) return null;
     const plan = plans.plans.find((candidate) => candidate.planId === charge.planId);
-    return plan === undefined || plan.monthlyCreditMicros < 1 ? null
-      : runQuotaShareBasisPoints(Math.round(charge.chargeMicros / checkedRounds), plan.monthlyCreditMicros);
+    if (plan === undefined || plan.monthlyCreditMicros < 1) return null;
+    const check = Math.round(charge.chargeMicros / checkedRounds);
+    // A path that moved is written again before its check: at most what every rewrite of this dig took so far, which a single rewrite
+    // never passes.
+    const share = runQuotaShareBasisPoints(check, plan.monthlyCreditMicros);
+    const withRewrite = runQuotaShareBasisPoints(check + charge.rewriteMicros, plan.monthlyCreditMicros);
+    return share === null || withRewrite === null ? null : Object.freeze({ check: share, withRewrite });
   };
 }

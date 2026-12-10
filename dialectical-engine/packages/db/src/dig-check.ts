@@ -5,7 +5,7 @@ import type { CryptoEnvelope } from "@debateai/crypto";
  * The one check on a dig of a public debate, and its rounds (migration 0249), through 0249's definers only. A round is one judgement of
  * the dig's texts: round 1 is the check after the dig ran; each later round judges a version its owner sent after a refusal.
  * `PostgresDigCheckRunnerRepository` runs on a login that holds the cross-account marker (the runner's, and the API's system pool
- * outside a request); `PostgresDigCheckRepository` on the API's request login, inside the person's own request.
+ * outside a request); `PostgresDigCheckRepository` on the API's request login, and answers only inside the person's own signed-in request.
  */
 type Executor = Pick<Pool, "query"> | PoolClient;
 
@@ -15,13 +15,15 @@ export const DIG_CHECK_VERDICT_CARRIER = "dig_check.verdict" as const;
 export const DIG_CHECK_SUBMISSION_CARRIER = "dig_check.submission" as const;
 export const digCheckSealIdOf = (digRunId: string, round: number): string => `${digRunId.toLowerCase()}:${String(round)}`;
 
-export type DigCheckVerdictKind = "ALLOWED" | "REFUSED" | "NOTHING_NEW";
+export type DigCheckVerdictKind = "ALLOWED" | "REFUSED" | "NOTHING_NEW" | "PROPOSAL_AS_IS";
 export type DigCheckReason = "CONTENT" | "PERSONAL" | "OFF_TOPIC" | "UNSURE";
 export type DigCheckVerdictRead = Readonly<{
   round: number; verdict: DigCheckVerdictKind; reason: DigCheckReason | null; check_ref: string; judged_update_id: string | null;
   judged_base_kind: "PATH_REWRITE" | "PATH_UPDATE" | null; judged_base_id: string | null; problem_pointers: readonly string[];
   /** The proposal, under the dig's key; null when none (allowed, off topic, or one code did not keep). */
-  proposal: CryptoEnvelope | null; recorded_at: string;
+  proposal: CryptoEnvelope | null; possibly_illegal: boolean;
+  /** PROPOSAL_AS_IS: the round whose offer was sent as it was. */
+  taken_from_round: number | null; recorded_at: string;
 }>;
 export type DigCheckSubmissionRead = Readonly<{
   round: number; content: CryptoEnvelope; edited_pointers: readonly string[]; submitted_at: string; opened_at: string | null;
@@ -32,46 +34,42 @@ export type DigCheckRounds = Readonly<{
   old_check_passed: boolean;
 }>;
 /** The owner's own read: their rounds, the contribution's outcome now, the round open and whether a version may be sent now. */
-export type OwnDigCheckRounds = DigCheckRounds & Readonly<{ outcome: "ALLOWED" | "REFUSED" | "UNAVAILABLE" | null; parent_run_id: string; round: number; may_send: boolean }>;
+export type OwnDigCheckRounds = DigCheckRounds & Readonly<{ outcome: "ALLOWED" | "REFUSED" | "UNAVAILABLE" | null; parent_run_id: string; round: number; may_send: boolean;
+  /** How many more versions in their own words may be sent (three of theirs may be refused; then only the check's offer as it was). */
+  own_edits_left: number;
+  /** The path moved since the newest refusal: a version is written again on its newest text, and checked. */
+  path_moved: boolean }>;
 export type DigCheckVerdictRecord = Readonly<{
   runId: string; round: number; verdict: DigCheckVerdictKind; reason: DigCheckReason | null; checkRef: string; judgedUpdateId: string | null;
   base: Readonly<{ kind: "PATH_REWRITE" | "PATH_UPDATE"; id: string }> | null; problem: readonly string[];
   proposal: Readonly<{ envelope: CryptoEnvelope; attestation: Buffer }> | null;
+  /** Beside a refusal under the content rules only: the check found the text may be illegal, as the publication check records it. */
+  possiblyIllegal: boolean;
   /** 0169's rule: the settings version the round's call was charged under (the dig's); null when none is held. */
   settingsVersion: number | null;
 }>;
-export type DigCheckWaiting = Readonly<{ dig_run_id: string; round: number; owner_ref: string; submitted_at: string }>;
 
 /** The runner's and the API sweep's: on the cross-account marker. */
 export class PostgresDigCheckRunnerRepository {
   constructor(private readonly pool: Executor) {}
 
   /** The verdict on the round open now, and the contribution settled with it (one transaction, in the database). */
-  async recordVerdict(record: DigCheckVerdictRecord): Promise<"RECORDED" | "ALREADY" | "NOT_CURRENT" | "NOT_FOUND"> {
-    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_CURRENT" | "NOT_FOUND" }>(
-      "SELECT dig_check.record_verdict($1,$2,$3,$4,$5,$6,$7,$8,$9::text[],$10::jsonb,$11,$12) AS outcome",
+  async recordVerdict(record: DigCheckVerdictRecord): Promise<"RECORDED" | "ALREADY" | "NOT_CURRENT" | "NOT_NOTHING_NEW" | "NOT_AS_PROPOSED" | "NOT_FOUND"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_CURRENT" | "NOT_NOTHING_NEW" | "NOT_AS_PROPOSED" | "NOT_FOUND" }>(
+      "SELECT dig_check.record_verdict($1,$2,$3,$4,$5,$6,$7,$8,$9::text[],$10::jsonb,$11,$12,$13) AS outcome",
       [record.runId, record.round, record.verdict, record.reason, record.checkRef, record.judgedUpdateId, record.base?.kind ?? null, record.base?.id ?? null,
         [...record.problem], record.proposal === null ? null : JSON.stringify(record.proposal.envelope), record.proposal?.attestation ?? null,
-        record.settingsVersion])).rows[0]!.outcome;
+        record.possiblyIllegal, record.settingsVersion])).rows[0]!.outcome;
   }
 
   async readRounds(runId: string): Promise<DigCheckRounds> {
     return (await this.pool.query<{ rounds: DigCheckRounds }>("SELECT dig_check.read_rounds($1) AS rounds", [runId])).rows[0]!.rounds;
   }
 
-  /** The opened round's new turn, at the end of its path's line. */
-  async takeRoundTurn(updateId: string, runId: string, round: number): Promise<"TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_ROUND"> {
+  /** The opened round's turn, at the end of its path's line: try 0 the round's own, a later try after the one before ended FAILED. */
+  async takeRoundTurn(updateId: string, runId: string, round: number, tryNo = 0): Promise<"TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_ROUND"> {
     return (await this.pool.query<{ outcome: "TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_ROUND" }>(
-      "SELECT dig_check.take_round_turn($1,$2,$3) AS outcome", [updateId, runId, round])).rows[0]!.outcome;
-  }
-
-  async readWaiting(limit = 50): Promise<readonly DigCheckWaiting[]> {
-    return (await this.pool.query<{ waiting: DigCheckWaiting[] }>("SELECT dig_check.read_waiting($1) AS waiting", [limit])).rows[0]!.waiting;
-  }
-
-  /** A waiting version opened once its owner has room. */
-  async openWaiting(runId: string, round: number): Promise<"OPENED" | "NOT_WAITING" | "NOT_OPEN"> {
-    return (await this.pool.query<{ outcome: "OPENED" | "NOT_WAITING" | "NOT_OPEN" }>("SELECT dig_check.open_waiting($1,$2) AS outcome", [runId, round])).rows[0]!.outcome;
+      "SELECT dig_check.take_round_turn($1,$2,$3,$4) AS outcome", [updateId, runId, round, tryNo])).rows[0]!.outcome;
   }
 
   /** Which of these digs went public with nothing new to check (their first verdict NOTHING_NEW). */
@@ -97,15 +95,15 @@ export class PostgresDigCheckRepository {
   }
 
   /** The owner's own waiting version opened, once room was found in their month for its re-check. */
-  async openOwnWaiting(ownerRef: string, runId: string): Promise<"OPENED" | "NOT_WAITING" | "NOT_FOUND" | "NOT_OPEN"> {
-    return (await this.pool.query<{ outcome: "OPENED" | "NOT_WAITING" | "NOT_FOUND" | "NOT_OPEN" }>("SELECT dig_check.open_own_waiting($1,$2) AS outcome",
+  async openOwnWaiting(ownerRef: string, runId: string): Promise<"OPENED" | "NOT_WAITING" | "ANOTHER_OPEN" | "NOT_FOUND" | "NOT_OPEN"> {
+    return (await this.pool.query<{ outcome: "OPENED" | "NOT_WAITING" | "ANOTHER_OPEN" | "NOT_FOUND" | "NOT_OPEN" }>("SELECT dig_check.open_own_waiting($1,$2) AS outcome",
       [ownerRef, runId])).rows[0]!.outcome;
   }
 
   /** The owner's version for `round`, sealed; opened at once when `open` (room was found for its re-check), else waiting. */
   async submit(input: Readonly<{ ownerRef: string; runId: string; round: number; content: Readonly<{ envelope: CryptoEnvelope; attestation: Buffer }>;
-    edited: readonly string[]; open: boolean }>): Promise<"OPENED" | "WAITING" | "ALREADY" | "NOT_FOUND" | "NOT_OPEN"> {
-    return (await this.pool.query<{ outcome: "OPENED" | "WAITING" | "ALREADY" | "NOT_FOUND" | "NOT_OPEN" }>(
+    edited: readonly string[]; open: boolean }>): Promise<"OPENED" | "WAITING" | "ALREADY" | "NOT_FOUND" | "NOT_OPEN" | "NO_OWN_EDITS_LEFT"> {
+    return (await this.pool.query<{ outcome: "OPENED" | "WAITING" | "ALREADY" | "NOT_FOUND" | "NOT_OPEN" | "NO_OWN_EDITS_LEFT" }>(
       "SELECT dig_check.submit($1,$2,$3,$4::jsonb,$5,$6::text[],$7) AS outcome",
       [input.ownerRef, input.runId, input.round, JSON.stringify(input.content.envelope), input.content.attestation, [...input.edited], input.open])).rows[0]!.outcome;
   }

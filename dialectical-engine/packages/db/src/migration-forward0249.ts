@@ -6,9 +6,10 @@ import type { ForwardStepAnchor, ForwardStepPlan, PostconditionAmendment } from 
 /**
  * 0249, one check for a dig on a public debate, with a proposed version (drained; migrations/lineage/README.md "One check for a dig,
  * with a proposed version (0249)"): one schema of its own, dig_check, with three append-only tables (each round's verdict, the versions
- * the owner sent, the texts copied with no check) and fifteen functions; the wider attempt CHECK on 0138's identity.path_update_turn; and
- * four earlier functions restated in place (0137's contribution guard, 0138's line rule, 0147's page list, 0196's attempt opener). Its
- * own postcondition pins the schema, the three tables, the turn table's attempt CHECK and every function it creates or restates (owner,
+ * the owner sent, the texts copied with no check) and eighteen functions; the wider attempt CHECK on 0138's identity.path_update_turn; a
+ * trigger on 0137's contributions; and four earlier functions restated in place (0137's contribution guard, 0138's line rule, 0147's page
+ * list, 0206's reader of a person's dig refusals). Its own postcondition pins the schema, the three tables, the turn table's attempt CHECK,
+ * the contributions' trigger and every function it creates or restates (owner,
  * definer, settings, volatility, body and ACL); the earlier steps whose digests change are declared as amendments. It keeps 0130's
  * verifier and carries no verifier of its own.
  */
@@ -20,40 +21,47 @@ const PREVIOUS = "0247_delete_takes_the_digs.sql";
 /** The functions it creates and the four it restates, each digested whole. */
 const FUNCTIONS: readonly string[] = [
   "dig_check.guard_record()",
+  "dig_check.forget_owner()",
   "dig_check.current_round(uuid)",
   "dig_check.may_take_version(identity.public_contribution,smallint)",
-  "dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,bigint)",
+  "dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,boolean,bigint)",
   "dig_check.read_rounds(uuid)",
-  "dig_check.take_round_turn(uuid,uuid,smallint)",
+  "dig_check.take_round_turn(uuid,uuid,smallint,smallint)",
+  "dig_check.in_own_request(uuid)",
+  "dig_check.own_edits_left(uuid)",
+  "dig_check.other_round_open(uuid,uuid)",
   "dig_check.read_own_rounds(uuid,uuid)",
   "dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)",
   "dig_check.open_own_waiting(uuid,uuid)",
   "dig_check.round_turn_id(uuid,smallint)",
   "dig_check.open_round(uuid,smallint)",
-  "dig_check.read_waiting(integer)",
   "dig_check.open_waiting(uuid,smallint)",
   "dig_check.read_nothing_new(uuid[])",
   "dig_check.record_page_unchecked(uuid,uuid,text)",
   "identity.guard_public_debate_record()",
   "identity.path_line_entries(uuid,text)",
   "identity.read_public_page_owed(integer)",
-  "identity.open_dig_attempt(uuid,text,text,text,uuid,uuid,text,text)"
+  "identity.read_own_dig_refusals(uuid,uuid)"
 ];
 /** The three tables it creates, digested whole. */
 const TABLES: readonly string[] = ["dig_check.verdict", "dig_check.submission", "dig_check.page_unchecked"];
 /** The turn table's CHECK it swaps. */
 const TURN = "identity.path_update_turn";
+/** The contributions table, which takes the trigger that clears the owner's reference from their versions. */
+const CONTRIBUTION = "identity.public_contribution";
 const TURN_CONSTRAINTS: readonly string[] = ["path_update_turn_attempt_check"];
 /** The earlier steps whose digests this step changes. The manifest carries the same list. */
 const AMENDS: readonly PostconditionAmendment[] = Object.freeze([
-  Object.freeze({ step: "0137_public_debates.sql", field: "function_definition" as const, functions: Object.freeze(["identity.guard_public_debate_record()"]) }),
+  Object.freeze({ step: "0137_public_debates.sql", field: "function_definition" as const, functions: Object.freeze(["identity.guard_public_debate_record()"]),
+    relations: Object.freeze([CONTRIBUTION]) }),
   Object.freeze({ step: "0138_tree_updates.sql", field: "function_definition" as const, functions: Object.freeze(["identity.path_line_entries(uuid,text)"]),
     relations: Object.freeze([TURN]), constraints: Object.freeze([...TURN_CONSTRAINTS]) }),
   Object.freeze({ step: "0147_public_tree.sql", field: "function_definition" as const, functions: Object.freeze(["identity.read_public_page_owed(integer)"]) }),
   Object.freeze({ step: "0196_dig_step_attempts.sql", field: "function_definition" as const,
-    functions: Object.freeze(["identity.guard_public_debate_record()", "identity.path_line_entries(uuid,text)", "identity.open_dig_attempt(uuid,text,text,text,uuid,uuid,text,text)"]),
+    functions: Object.freeze(["identity.guard_public_debate_record()", "identity.path_line_entries(uuid,text)"]),
     relations: Object.freeze([TURN]), constraints: Object.freeze([...TURN_CONSTRAINTS]) }),
-  Object.freeze({ step: "0197_private_dig_rewrite_attempts.sql", field: "function_definition" as const, functions: Object.freeze(["identity.path_line_entries(uuid,text)"]) })
+  Object.freeze({ step: "0197_private_dig_rewrite_attempts.sql", field: "function_definition" as const, functions: Object.freeze(["identity.path_line_entries(uuid,text)"]) }),
+  Object.freeze({ step: "0206_refusal_reasons_and_report_reservation.sql", field: "function_definition" as const, functions: Object.freeze(["identity.read_own_dig_refusals(uuid,uuid)"]) })
 ]);
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0249_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
@@ -87,7 +95,11 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
     SELECT k.conname,pg_get_constraintdef(k.oid) definition,k.convalidated validated FROM pg_constraint k
     WHERE k.conrelid=to_regclass($1) AND k.conname=ANY($2::text[]) ORDER BY k.conname`, [TURN, TURN_CONSTRAINTS])).rows;
   if (constraints.length !== TURN_CONSTRAINTS.length) return fail("POSTCONDITION_OBJECTS");
-  return sha(JSON.stringify({ schema, functions, tables, constraints }));
+  const triggers = (await client.query(`
+    SELECT t.tgname,t.tgenabled::text enabled,pg_get_triggerdef(t.oid) definition FROM pg_trigger t
+    WHERE t.tgrelid=to_regclass($1) AND t.tgname='dig_check_forget_owner' AND NOT t.tgisinternal`, [CONTRIBUTION])).rows;
+  if (triggers.length !== 1) return fail("POSTCONDITION_OBJECTS");
+  return sha(JSON.stringify({ schema, functions, tables, constraints, triggers }));
 }
 
 export async function loadForward0249(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {

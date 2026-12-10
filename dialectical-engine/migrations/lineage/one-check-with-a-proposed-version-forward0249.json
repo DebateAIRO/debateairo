@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0249_one_check_with_a_proposed_version.sql",
-    "sha256": "fd97559264a4c55d564124436a0c204c4fcccac85fbf3df488169c8f38e53475"
+    "sha256": "054da25320e2fabeec843c661775eac1d505d6d41d520adee8775f5b04551bc9"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",
@@ -20,6 +20,9 @@
       "field": "function_definition",
       "functions": [
         "identity.guard_public_debate_record()"
+      ],
+      "relations": [
+        "identity.public_contribution"
       ]
     },
     {
@@ -47,8 +50,7 @@
       "field": "function_definition",
       "functions": [
         "identity.guard_public_debate_record()",
-        "identity.path_line_entries(uuid,text)",
-        "identity.open_dig_attempt(uuid,text,text,text,uuid,uuid,text,text)"
+        "identity.path_line_entries(uuid,text)"
       ],
       "relations": [
         "identity.path_update_turn"
@@ -62,6 +64,13 @@
       "field": "function_definition",
       "functions": [
         "identity.path_line_entries(uuid,text)"
+      ]
+    },
+    {
+      "step": "0206_refusal_reasons_and_report_reservation.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.read_own_dig_refusals(uuid,uuid)"
       ]
     }
   ]

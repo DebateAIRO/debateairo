@@ -37,9 +37,10 @@ import { moderationStatementsOf, type ModerationStatementPorts } from "./moderat
 import { pressPublicFlag, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
 import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
-import { reasonOfRecord, withNewestRoundReason, withRefusals } from "./refusal-reasons.js";
+import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { readOwnDigCheck, sendDigVersion, type DigCheckRoutePorts } from "./dig-check.js";
-import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError, PostgresDigCheckRepository } from "@debateai/db";
+import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
+import { DIG_CHECK_LIMITS } from "@debateai/contract";
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
 import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./question-check/ask-gate.js";
@@ -2164,7 +2165,7 @@ export interface ApiOptions {
    * `pool`: the request pool (the person's own request reaches only their own dig). `recheckShare`: what one re-check is expected to take
    * of the person's month, from what that dig's checks took. Absent: GET and POST /v1/runs/{id}/dig-check answer 404.
    */
-  readonly digCheck?: Readonly<{ pool: Pool; recheckShare?: (ownerRef: string, runId: string, checkedRounds: number) => Promise<number | null> }>;
+  readonly digCheck?: Readonly<{ pool: Pool; recheckShare?: (ownerRef: string, runId: string, checkedRounds: number) => Promise<Readonly<{ check: number; withRewrite: number }> | null> }>;
   readonly synthesisAnswerAccess?: SynthesisAnswerAccess;
   /**
    * Verdict story (spec 2026-09-26 §10). Optional like `publications`: the
@@ -6188,10 +6189,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // on the request login). A read that fails says the state without a reason, as before.
     const refusals = contribution.outcome === null || ownerRef === undefined ? []
       : await Promise.resolve().then(() => options.publicTree!.contributions.readOwnRefusals(ownerRef, runId)).catch((): readonly OwnDigRefusal[] => []);
-    // Migration 0249: a dig refused again after its owner's version is told the reason of its newest round (0206's row keeps the first).
-    const rounds = contribution.outcome !== "REFUSED" || ownerRef === undefined || options.digCheck === undefined ? null
-      : await new PostgresDigCheckRepository(options.digCheck.pool).readOwnRounds(ownerRef, runId).catch(() => null);
-    return reply.send({ ...answer, contribution: withRefusals(told, contribution.dig_run_id, withNewestRoundReason(refusals, contribution.dig_run_id, rounds)) });
+    return reply.send({ ...answer, contribution: withRefusals(told, contribution.dig_run_id, refusals) });
   });
   api.post<{ Params: { id: string } }>(
     "/v1/runs/:id/publish",
@@ -6352,7 +6350,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (read === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
     return reply.header("Cache-Control", "no-store").send(read);
   });
-  api.post<{ Params: { id: string } }>("/v1/runs/:id/dig-check", credentialRoutePolicy("POST /v1/runs/{id}/dig-check"), async (request, reply) => {
+  // A version's body may carry up to DIG_CHECK_LIMITS.requestTextChars of the person's own words: the contract and this limit agree.
+  api.post<{ Params: { id: string } }>("/v1/runs/:id/dig-check", { ...credentialRoutePolicy("POST /v1/runs/{id}/dig-check"), bodyLimit: DIG_CHECK_LIMITS.requestMaxBytes }, async (request, reply) => {
     const parsedRunId = ResourceIdSchema.safeParse(request.params.id);
     const ports = parsedRunId.success ? digCheckPorts(request, parsedRunId.data) : null;
     if (ports === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });

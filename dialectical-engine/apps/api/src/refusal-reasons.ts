@@ -71,14 +71,3 @@ export function withRefusals(contribution: AnswerContribution, digRunId: string,
   const above = contribution.state === "ON_THE_PAGE" || contribution.state === "OFF_THE_PAGE_FOR_REVIEW" ? keptOff : [];
   return { ...contribution, ...(why === undefined ? {} : { refusal: why }), ...(above.length === 0 ? {} : { kept_off: above }) };
 }
-
-/**
- * Migration 0249: a dig refused again after its owner sent a version keeps 0206's row of its first refusal; the reason the person is told
- * is its newest round's. Each round's verdict and reason stay in the dig's rounds as the record of the version it judged.
- */
-export function withNewestRoundReason(rows: readonly OwnDigRefusal[], digRunId: string, rounds: OwnDigCheckRounds | null): readonly OwnDigRefusal[] {
-  const newest = rounds?.verdicts.at(-1);
-  if (newest === undefined || newest.round < 2 || newest.verdict !== "REFUSED" || newest.reason === null) return rows;
-  const reason = newest.reason;
-  return rows.map((row) => row.dig_run_id.toLowerCase() === digRunId.toLowerCase() && row.part === "CONTRIBUTION" ? { ...row, reason } : row);
-}
