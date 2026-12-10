@@ -4,10 +4,8 @@ import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PublicDebateSchema } from "@debateai/contract";
-import { PublicHonestyDrawer } from "../../apps/ui/components/PublicHonestyDrawer.js";
 import { PublicAnswerDisclosure } from "../../apps/ui/components/PublicAnswerDisclosure.js";
 import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
-import { buildPublicAnswerExport } from "../../apps/ui/lib/v3/publicAnswerExport.js";
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import timeEnglish from "../../apps/ui/messages/en/time.json" with { type: "json" };
 import debateChromeEnglish from "../../apps/ui/messages/en/debateChrome.json" with { type: "json" };
@@ -57,33 +55,10 @@ afterEach(async () => {
 });
 
 describe("S02 public honesty and export", () => {
-  it("renders public fields and explicit typed absence without implying owner artifacts exist", async () => {
-    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    const container = await mount(
-      <PublicHonestyDrawer
-        answer={publicDebate.answer}
-        catalog={publicEnglish}
-        locale="en"
-        onClose={() => undefined}
-      />
-    );
-    const text = container.textContent ?? "";
-    expect(text.match(new RegExp(publicEnglish["public.honesty.riskTierUnavailable"], "g"))?.length ?? 0).toBe(1);
-    expect(text).toContain(publicEnglish["public.honesty.costEnvelopeUnavailable"]);
-    expect(text).toContain(publicDebate.answer.reversal_point);
-    expect(text).toContain(publicEnglish["public.honesty.inspectionUnavailable"]);
-    // Dev's English pin, kept next to the key-based reads.
-    expect(text.match(/not included in this public snapshot/gi)?.length ?? 0).toBeGreaterThanOrEqual(2);
-    expect(text).toContain("owner-only");
-    const verdict = container.querySelector('section[aria-label="Verdict"]')!;
-    expect(verdict.querySelector("p")?.closest('[data-ai-generated="true"]')).not.toBeNull();
-    expect(container.querySelector('section[aria-label="Answer state"]')?.closest('[data-ai-generated="true"]')).toBeNull();
-  });
-
   /*
    * Owner's screen review, 3 Nov 2026 (public-f1): the public page keeps the site's AI notice with its AI transparency link (published debates are
    * labelled for readers), in the wording that names no scores and no verdict (the old one did), and offers a stranger neither the honesty drawer with
-   * its measures nor the snapshot download whose file carried the scores. The drawer and the export below stay as they are, for the pages that use them.
+   * its measures nor the snapshot download whose file carried the scores.
    */
   it("labels the public page as AI-generated without naming scores or a verdict, and opens no honesty drawer or snapshot export", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -100,26 +75,6 @@ describe("S02 public honesty and export", () => {
     expect(container.querySelector('[role="dialog"][aria-label="Public answer honesty"]')).toBeNull();
     expect(container.textContent).not.toContain("Export the published snapshot");
     expect(publicEnglish).not.toHaveProperty(["public.export.publishedSnapshotLabel"]);
-  });
-
-  it("exports only the projected public envelope and no owner-only key", () => {
-    const exported = buildPublicAnswerExport(publicDebate);
-    const encoded = exported.href.slice(exported.href.indexOf(",") + 1);
-    const decoded = decodeURIComponent(encoded);
-    const parsed = JSON.parse(decoded);
-    expect(parsed.answer.reversal_point).toBe(publicDebate.answer.reversal_point);
-    expect(parsed.ai_disclosure).toMatchObject({ content_origin: "ai", human_editorial_review: false });
-    expect(parsed.question).toBe(publicDebate.question);
-    for (const forbidden of [
-      "execution_ledger_digest",
-      "memory_disclosure",
-      "cost_envelope",
-      "tier_provenance_ref",
-      "ledger_digest_handle",
-      "inspection_handle"
-    ]) {
-      expect(decoded).not.toContain(forbidden);
-    }
   });
 
   it("discloses legacy answer-only publications and omits that notice for tree snapshots", async () => {

@@ -6,29 +6,8 @@ import type { Pool } from "@debateai/db";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu;
 
-/** Waits until no session is connected to `name` (a template must have none), within a deadline. */
-export async function untilUnused(admin: Pool, name: string, deadlineMs: number): Promise<void> {
-  const deadline = Date.now() + deadlineMs;
-  for (;;) {
-    const { rows } = await admin.query<{ sessions: string }>(
-      `SELECT count(*)::text AS sessions FROM pg_stat_activity WHERE datname=$1`, [name]);
-    if (rows[0]?.sessions === "0") return;
-    if (Date.now() > deadline) throw new Error(`test: database ${name} still has ${rows[0]?.sessions ?? "?"} sessions`);
-    await new Promise((resolve) => { setTimeout(resolve, 250); });
-  }
-}
-
-/** A copy of database `from` (PostgreSQL's CREATE DATABASE … TEMPLATE: the same rows, ids included). */
-export async function copyDatabase(admin: Pool, from: string, to: string): Promise<void> {
-  await untilUnused(admin, from, 60_000);
-  await admin.query(`CREATE DATABASE "${to}" TEMPLATE "${from}"`);
-}
-
-/** Drops a per-run copy once nothing is connected to it. */
-export async function dropDatabase(admin: Pool, name: string): Promise<void> {
-  await untilUnused(admin, name, 60_000);
-  await admin.query(`DROP DATABASE "${name}"`);
-}
+// The copies are made and dropped by tests/support/testDatabase.ts, which a world on a shared cluster uses too.
+export { copyDatabase, dropDatabase, untilUnused } from "./testDatabase.js";
 
 export type SavedDebate = Readonly<{
   nodes: readonly unknown[]; edges: readonly unknown[]; reduced: readonly unknown[]; reviews: readonly unknown[];

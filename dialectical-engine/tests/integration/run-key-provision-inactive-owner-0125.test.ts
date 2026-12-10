@@ -229,8 +229,9 @@ describe("NV-08 · run-key provision cleanup skips owners the intent trigger ref
     // The V4 line's steps added ten forget functions of an erased debate to the erasure list (38) and the carry-on dig's
     // key provision to the provision list (8); the run-3 functions stay in erasure_reconcile, outside both counts. Publishing
     // waits (0237) added the forget function of an erased debate's wait (39). Late, not lost (0242) added the forget function of
-    // an erased debate's late story or report (40).
-    expect(counts).toEqual({ erasure: 40, provision: 8 });
+    // an erased debate's late story or report (40). The run's expected figure (0243) added
+    // identity.forget_erased_debate_expected_figure, which forgets an erased debate's expected-figure row (41).
+    expect(counts).toEqual({ erasure: 41, provision: 8 });
 
     await withLogins(async ({ runtimePool, erasurePool, contentPool, runtimeLogin }) => {
       await expect(assertAccountErasureDatabaseRole(runtimePool, erasurePool)).resolves.toBeUndefined();

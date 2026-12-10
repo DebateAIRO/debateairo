@@ -20,14 +20,13 @@ import supportEnglish from "../../apps/ui/messages/en/support.json" with { type:
 import { resetSupportOfferedForTests, SUPPORT_OFFERED_STORAGE_KEY } from "../../apps/ui/components/support/availability.js";
 import type { ReactElement } from "react";
 import { DebateMap } from "../../apps/ui/components/DebateMap.js";
-import { RecommendedInvestigations } from "../../apps/ui/components/RecommendedInvestigations.js";
 import { DebateWorkspaceDrawer } from "../../apps/ui/components/DebateWorkspaceDrawer.js";
 import { InvestigationDrawer } from "../../apps/ui/components/InvestigationDrawer.js";
 import { I18nProvider } from "../../apps/ui/lib/i18n/I18nProvider.js";
 import { V4ContributionNote } from "../../apps/ui/components/v4/V4ContributionNote.js";
 import { V4SignInAgain } from "../../apps/ui/components/v4/V4LoadingOutline.js";
 import { V4WaitCard } from "../../apps/ui/components/v4/V4WaitCard.js";
-import type { DebateDetail, RecommendedInvestigation } from "../../apps/ui/lib/types.js";
+import type { DebateDetail } from "../../apps/ui/lib/types.js";
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 
 describe("AI disclosure at the point of use", () => {
@@ -194,16 +193,6 @@ describe("machine-readable marks: AI text marked, the person's question never", 
       expect(marked(box.querySelector(".cl-clamp"))).toBe(true);
     }
     expect(marked(root.querySelector("button.cl-cell.root"))).toBe(false);
-  });
-
-  it("marks a recommended investigation's reason, not the site's own words around it", () => {
-    const recommendations = [{ action: "find_evidence", reason: "A generated reason.", priority: 1, target_node_id: "node:1" }] as unknown as RecommendedInvestigation[];
-    const root = html(<RecommendedInvestigations recommendations={recommendations} />);
-    expect(root.querySelector("[data-rec-reason]")?.getAttribute("data-ai-generated")).toBe("true");
-    expect(root.querySelector("[data-rec-meta]")).not.toBeNull();
-    expect(marked(root.querySelector("[data-rec-meta]"))).toBe(false);
-    expect(root.querySelector("[data-rec-actions]")).not.toBeNull();
-    expect(marked(root.querySelector("[data-rec-actions]"))).toBe(false);
   });
 
   it("the workspace drawer marks what the analyzers and agents wrote, not their fallbacks", () => {

@@ -24,8 +24,7 @@ const mocks = vi.hoisted(() => ({
   readLedgerDigest: vi.fn(),
   readPublicationReview: vi.fn(),
   readRunVisibility: vi.fn(),
-  takeRemovalNotice: vi.fn(),
-  collapse: false
+  takeRemovalNotice: vi.fn()
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -51,12 +50,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
     getDebateBundle: (id: string, token: string, _client?: unknown, options?: unknown) =>
       actual.getDebateBundle(id, token, readClient as never, options as never)
   };
-});
-
-// The header's fit is measured from layout jsdom does not do; the test decides it.
-vi.mock("@/lib/debateHeaderOverflow", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/ui/lib/debateHeaderOverflow.js")>();
-  return { ...actual, measureDebateHeaderCollapse: () => ({ collapse: mocks.collapse }) };
 });
 
 // The publication card's own flows are kbd-publication-control's; here it only reports a finished
@@ -134,13 +127,6 @@ async function click(element: Element): Promise<void> {
   await settle();
 }
 
-async function resize(collapse: boolean): Promise<void> {
-  mocks.collapse = collapse;
-  await act(async () => {
-    window.dispatchEvent(new Event("resize"));
-  });
-}
-
 function key(target: Element, init: KeyboardEventInit): void {
   act(() => {
     target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
@@ -155,7 +141,6 @@ const action = (scope: HTMLElement, label: string) => scope.querySelector<HTMLEl
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", ResizeObserverStub);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  mocks.collapse = false;
   mocks.readRun.mockReset().mockResolvedValue(run);
   mocks.readRunAnswer.mockReset();
   mocks.readAnswer.mockReset();

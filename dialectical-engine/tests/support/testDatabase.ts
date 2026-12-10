@@ -237,6 +237,62 @@ async function startWithEmbedded(postgresMajor: string): Promise<TestDatabase> {
   }
 }
 
+/** Waits until no session is connected to `name` (a template must have none), within a deadline. */
+export async function untilUnused(admin: Pool, name: string, deadlineMs: number): Promise<void> {
+  const deadline = Date.now() + deadlineMs;
+  for (;;) {
+    const { rows } = await admin.query<{ sessions: string }>(
+      `SELECT count(*)::text AS sessions FROM pg_stat_activity WHERE datname=$1`, [name]);
+    if (rows[0]?.sessions === "0") return;
+    if (Date.now() > deadline) throw new Error(`test: database ${name} still has ${rows[0]?.sessions ?? "?"} sessions`);
+    await new Promise((resolve) => { setTimeout(resolve, 250); });
+  }
+}
+
+/** A copy of database `from` (PostgreSQL's CREATE DATABASE … TEMPLATE: the same rows, ids included). */
+export async function copyDatabase(admin: Pool, from: string, to: string): Promise<void> {
+  await untilUnused(admin, from, 60_000);
+  await admin.query(`CREATE DATABASE "${to}" TEMPLATE "${from}"`);
+}
+
+/** Drops a per-run copy once nothing is connected to it. */
+export async function dropDatabase(admin: Pool, name: string): Promise<void> {
+  await untilUnused(admin, name, 60_000);
+  await admin.query(`DROP DATABASE "${name}"`);
+}
+
+/**
+ * A new database `name` on `base`'s cluster, a copy of database `template` (CREATE DATABASE … TEMPLATE: the same rows),
+ * as a TestDatabase of its own: its own superuser pool, and `stop()` runs its hooks, ends that pool and drops the
+ * copy, leaving the cluster to `base`. `base.pool` is the connection the copy is made and dropped on; `template`
+ * must have no session open. Both names are plain lower-case identifiers.
+ */
+export async function copyTestDatabase(base: TestDatabase, template: string, name: string): Promise<TestDatabase> {
+  if (![template, name].every((each) => /^[a-z][a-z0-9_]{0,62}$/u.test(each))) throw new TypeError("TEST_DATABASE_COPY_NAME_INVALID");
+  await copyDatabase(base.pool, template, name);
+  const url = new URL(base.connectionString);
+  url.pathname = `/${name}`;
+  const connectionString = url.toString();
+  const pool = createPool(connectionString);
+  const database: TestDatabase = {
+    pool,
+    connectionString,
+    mechanism: base.mechanism,
+    testcontainersStatus: base.testcontainersStatus,
+    expectedPostgresMajor: base.expectedPostgresMajor,
+    async stop() {
+      const hookFailure = await runBeforeStopHooks(database);
+      try {
+        await pool.end();
+      } finally {
+        await dropDatabase(base.pool, name);
+      }
+      if (hookFailure !== undefined) throw hookFailure;
+    }
+  };
+  return database;
+}
+
 /**
  * Starts a fresh embedded PostgreSQL cluster for one test file. Upload check Task 8: it also arms the R21 master-key
  * guard (tests/support/master-key-guard.ts) for the test file that started it, so in login mode (the default) a query
