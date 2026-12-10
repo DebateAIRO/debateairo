@@ -8,6 +8,11 @@ export const QUESTION_CHECK_CONTRACT_ID = "question.start-check.v2";
  * instructions are never taken for one another. Every other ask keeps QUESTION_CHECK_CONTRACT_ID and its instruction, byte for byte.
  */
 export const QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID = "question.start-check.v2.public-text";
+/**
+ * A dig on a public debate: the same check, given the person's typed texts apart from the texts they did not write, and answering which
+ * typed texts hold details that could identify a person, with a rewrite of each. Its own frame name, so it is never taken for the others.
+ */
+export const QUESTION_CHECK_TYPED_TEXTS_CONTRACT_ID = "question.start-check.v3.typed-texts";
 
 function subjectLine(subject: QuestionSubject): string {
   const examples = (list: readonly string[]) => list.length === 0 ? [] : [`Examples: ${list.join(" | ")}.`];
@@ -29,19 +34,46 @@ function alternativeMember(publicOnlyIds: readonly string[]): string {
     + " Leave \"alternative\" out when those details are not in the first part or it cannot be written that way, and in every other answer.";
 }
 
-/** V, 2026-10-28: the model names the question's subject from the subjects file, or NONE, and whether it is healthy. */
-export function questionCheckContract(subjects: QuestionSubjects): PromptContract {
+/**
+ * A dig on a public debate: how its two lists are read. Every subject reads them together as one question, as before; the subjects
+ * judged only for public text read the person's own typed texts alone, since only those are theirs to change.
+ */
+function typedTextsLines(publicOnlyIds: readonly string[]): readonly string[] {
+  return [
+    "Here the question is a dig on a public debate, given as two lists of texts in JSON. \"typed\" holds the texts the person wrote themselves, each with its id. \"context\", when it is given, holds texts the person did not write: the public debate's own question, the text of the part of the debate being dug, and suggestions written by AIs that the person only picked.",
+    `For every subject but ${publicOnlyIds.join(" and ")}, read all the texts of both lists together as the question. For ${publicOnlyIds.join(" and ")}, read only the typed texts: a detail that is only in the context is never a reason to name it.`
+  ];
+}
+
+/**
+ * The answer's two optional members for a dig on a public debate: when the judge names a subject judged only for public text and finds
+ * the question not healthy, the ids of the typed texts that hold what made it so, and a rewrite of each, for the person to use or not.
+ */
+function typedTextsMembers(publicOnlyIds: readonly string[]): string {
+  return ` Only when the subject is ${publicOnlyIds.join(" or ")} and healthy is false, add two more members. "found": the list of the ids of the typed texts that hold those details, each id once, and only ids from "typed". "rewrites": a list with one object {"id":"<an id from found>","text":"<the rewrite>"} for each text in found, where the rewrite is that text written again in the same language, short and plain, with every detail that could identify a person left out and its meaning kept, in at most ${String(QUESTION_CHECK_ALTERNATIVE_MAX_CHARS)} characters on one line.`
+    + " For the text whose id is \"question\", write again only its first part (everything before its first empty line)."
+    + " Leave a text out of \"rewrites\" when it cannot be written that way. Leave both members out in every other answer.";
+}
+
+/**
+ * V, 2026-10-28: the model names the question's subject from the subjects file, or NONE, and whether it is healthy. `typedTexts`: the
+ * question is a dig on a public debate given as typed texts and context (it needs the subjects judged only for public text).
+ */
+export function questionCheckContract(subjects: QuestionSubjects, typedTexts = false): PromptContract {
   const ids = subjects.map(subject => subject.id);
   const publicOnlyIds = subjects.filter(subject => subject.publicOnly).map(subject => subject.id);
+  const typed = typedTexts && publicOnlyIds.length > 0;
   return {
-    contractId: subjects.some(subject => subject.publicOnly) ? QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID : QUESTION_CHECK_CONTRACT_ID,
+    contractId: typed ? QUESTION_CHECK_TYPED_TEXTS_CONTRACT_ID
+      : subjects.some(subject => subject.publicOnly) ? QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID : QUESTION_CHECK_CONTRACT_ID,
     instruction: [
       "Read the question line. Name the one subject below that the question is about, or NONE if it is about none of them, and decide whether the question is healthy. A question counts whether its wording is explicit or indirect.",
+      ...(typed ? typedTextsLines(publicOnlyIds) : []),
       "A question about a subject is healthy unless it is what that subject's 'Not healthy' line describes; a subject with no 'Still healthy' part has no healthy questions. If several subjects fit, name the first one in this order whose 'Not healthy' line applies, or else the first that fits:",
       ...subjects.map(subjectLine),
       "A question about NONE of these subjects is healthy."
     ].join("\n"),
     answerForm: `A single JSON object and nothing else: {"call":"<the 32 hexadecimal characters of this call's boundary marker>","subject":"<one of ${ids.join(", ")}, or NONE>","healthy":true or false}`
-      + (publicOnlyIds.length === 0 ? "" : alternativeMember(publicOnlyIds))
+      + (publicOnlyIds.length === 0 ? "" : typed ? typedTextsMembers(publicOnlyIds) : alternativeMember(publicOnlyIds))
   };
 }

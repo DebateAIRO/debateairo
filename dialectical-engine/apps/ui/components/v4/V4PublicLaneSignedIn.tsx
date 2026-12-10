@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { publicAddedPathRefOf, type PublicDebate } from "@debateai/contract";
-import { placeKeyOf, type DigPress, type DigRefused, type LaneActions, type V4PublicLaneConfig } from "@/components/v4/V4PublicLane";
+import {
+  placeKeyOf, type DigPress, type DigRefused, type LaneActions, type TypedNote, type TypedNotes, type V4PublicLaneConfig
+} from "@/components/v4/V4PublicLane";
 import { placeAboutLine } from "@/components/v4/digAbout";
 import { t } from "@/lib/i18n/translate";
 import { crisisWordsOf, digTargetQuestions } from "@/lib/v4/askText";
@@ -61,10 +63,29 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       const place = sentFrom.current;
       if (!dig || place === null) return;
       setAlternative((last) => ({ place, text, serial: (last?.serial ?? 0) + 1 }));
+    },
+    // The typed texts the check found details in go back to the box that sent the dig: each pick the person typed to the view field it
+    // came from, the dig's question to the brief. A pick the person only chose (a suggestion as written) has no field, and no note.
+    onTypedTexts: (typedTexts) => {
+      const place = sentFrom.current;
+      if (place === null) return;
+      const views = new Map<number, TypedNote>();
+      let question: TypedNote | null = null;
+      for (const typed of typedTexts) {
+        const note: TypedNote = { rewrite: typed.rewrite ?? null };
+        if (typed.ref === "question") question = note;
+        const pick = /^pick:(\d+)$/u.exec(typed.ref);
+        const field = pick === null ? null : sentViews.current[Number(pick[1])] ?? null;
+        if (field !== null) views.set(field, note);
+      }
+      setTypedNotes((last) => ({ place, serial: (last?.serial ?? 0) + 1, views, question }));
     }
   });
   const sentFrom = useRef<string | null>(null);
+  // For each pick of the dig last sent, the place of the view field it came from among the box's views (null: a chosen suggestion).
+  const sentViews = useRef<readonly (number | null)[]>([]);
   const [alternative, setAlternative] = useState<Readonly<{ place: string; text: string; serial: number }> | null>(null);
+  const [typedNotes, setTypedNotes] = useState<TypedNotes | null>(null);
   const { submit, room, planTier, submitting, dialogs } = ask;
   // The send runs after the Undo window, perhaps once the person has left this page: it uses the hook's last submit, which
   // reads everything through refs (as the map's digs do).
@@ -144,9 +165,14 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     // The question check's screen can only come with the server's answer, after the Undo window, so it names
     // the path the dig is about ("About your dig on “…”:"; the path's words are AI text).
     const about = placeAboutLine({ text: cardLabel(path.line), ai: true }, catalog);
+    // The page sends the written views as own-view picks, in the order of their fields, empty fields left out (lib/v4/publicPage.ts).
+    const written = press.views.flatMap((view, at) => (view.trim().length > 0 ? [at] : []));
+    let ownView = 0;
+    const pickFields = (sent.parent.picks ?? []).map((pick) => (pick.kind === "OWN_VIEW" ? written[ownView++] ?? null : null));
     const send = async (dig: PendingDig): Promise<DigUndoResult> => {
       let outcome: V4AskOutcome;
       sentFrom.current = placeKeyOf(path);
+      sentViews.current = pickFields;
       try {
         // ASK-4: a dig carries AI-written text around the person's views; the hook reads the views for crisis words itself.
         // One path for each candidate: the brief's signed candidates go as the dig's paths, with the line they were pressed for.
@@ -201,9 +227,9 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
   }, [room, debate, locale, catalog]);
   const actions = useMemo<LaneActions>(() => ({
     signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide,
-    shareFor, startDig, writeReport, reportWait, alternative
+    shareFor, startDig, writeReport, reportWait, alternative, typedNotes
   }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide, shareFor, startDig,
-    writeReport, reportWait, alternative]);
+    writeReport, reportWait, alternative, typedNotes]);
   useEffect(() => {
     onActions(actions);
   }, [actions, onActions]);

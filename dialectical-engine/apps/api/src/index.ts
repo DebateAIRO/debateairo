@@ -44,6 +44,7 @@ import { normalizeManualPhone } from "./phone-profile.js";
 import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./question-check/ask-gate.js";
 import { askTextGoesPublic } from "./question-check/public-text.js";
 import { questionCheckFirstPart } from "./question-check/verdict.js";
+import { typedTextsOfPublicDig } from "./question-check/typed-texts.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
@@ -237,7 +238,7 @@ import {
 import type { OwnClosingsStore } from "@debateai/db";
 // V4 start step, Task 79c: a dig's first pick (0135), for its card on "Your maps" when it was made on someone else's public page.
 import { PostgresDigPicksRunnerRepository } from "@debateai/db";
-import { WEB_CONTRACT_LIMITS } from "@debateai/contract";
+import { WEB_CONTRACT_LIMITS, type QuestionCheckTypedText } from "@debateai/contract";
 import type { CarryOnPart } from "@debateai/contract";
 import type { RunQuotaExpected } from "@debateai/contract";
 import { carryOnPartOf, carryOnReportOfInvestigation, carryOnReportOfPublic, type CarryOnReportState } from "./carry-on-part.js";
@@ -4881,9 +4882,16 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // shared with the carry-on); the route sends what it answers.
     const answered = await askAsOwner(asker, ask, savedQuestionId === undefined ? {} : { savedQuestionId });
     // EU AI Act Art. 50(2): a refusal that offers the AI judge's wording instead of the person's text carries AI-written words: marked.
-    if (answered.kind === "REFUSED" && typeof answered.body.alternative === "string") markAiGenerated(reply);
+    if (answered.kind === "REFUSED" && (typeof answered.body.alternative === "string" || (Array.isArray(answered.body.typed_texts)
+      && (answered.body.typed_texts as readonly QuestionCheckTypedText[]).some((typed) => typed.rewrite !== undefined)))) markAiGenerated(reply);
     return reply.status(answered.status).send(answered.body);
   });
+  /** A public debate's own question, as its page shows it (none when the page cannot be read): context for a dig's typed texts. */
+  const publicDebateQuestionOf = async (publicationRef: string): Promise<readonly string[]> => {
+    const debate = await options.publicTree?.readPublicDebate(publicationRef).catch(() => null);
+    const question: unknown = debate?.question;
+    return typeof question === "string" && question.trim().length > 0 ? [question] : [];
+  };
   /**
    * V4 start step, Task 56: POST /v1/asks after the body's checks, as one step the route and the carry-on share: the Free notice
    * lock, Decision 13's public branch, the dig's admission, Task 36's hand-over, the question check, `submit`, the dig's join and
@@ -5009,26 +5017,41 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // ask is a new question.
     const nextJudgedEnough = start !== null && start.lock !== null && (!textGoesPublic || (newQuestion && start.checkJudgedAsPublicText));
     const wholeLine = questionWithPurposeLines(ask.question_line, ask.purpose_lines);
-    // A dig on a public debate is always judged whole: what the person wrote for it first (their own views, one per line, as the text's
-    // first part; then their other words and the picks its line does not already say), then its line.
-    const publicDig = textGoesPublic && !newQuestion;
-    const picks = publicAdmission?.picks ?? [];
-    const ownViews = !publicDig ? [] : [...new Set(picks.filter((pick) => pick.kind === "OWN_VIEW").map((pick) => pick.text.trim()))]
-      .filter((text) => text !== "");
-    const otherWords = !publicDig ? [] : [...new Set([...(start?.verified?.ownWords ?? []), ...(start === null ? picks.map((pick) => pick.text) : [])]
-      .map((text) => text.trim()))].filter((text) => text !== "" && !ownViews.includes(text) && !ask.question_line.includes(text));
-    const checkedText = publicDig ? [ownViews.join("\n"), otherWords.join("\n"), wholeLine].filter((part) => part !== "").join("\n\n")
+    // A dig on a public debate is judged text by text: what the person typed (each own view, each pick that is not a stored suggestion
+    // word for word, each chosen path's words they wrote, and the dig's question line), apart from what they did not write (a suggestion
+    // picked as it was, the debate's own question, the dug card's text), which the judge reads as context only (typedTextsOfPublicDig).
+    // The judge names the typed texts it finds details in that could identify a person, and proposes a rewrite of each.
+    const publicDig = textGoesPublic && !newQuestion && publicAdmission !== null;
+    const typed = !publicDig || publicAdmission === null || owner === null ? null : typedTextsOfPublicDig({
+      picks: publicAdmission.picks,
+      // A suggestion is compared with the one the server stored only on the person's own map, whose answer they may read; a stranger's
+      // page is read for nothing, so each pick there that names a suggestion counts as typed.
+      storedSuggestions: await Promise.all(publicAdmission.picks.map(async (pick) => pick.suggestion_id === null || ask.parent === undefined ? null
+        : await digSuggestionText(owner.ownerRef, ask.parent.parent_run_id, pick.suggestion_id).catch(() => null))),
+      paths: ask.start_paths === undefined ? null : start?.verified?.paths ?? null,
+      questionLine: wholeLine,
+      context: [...(publicAdmission.card === undefined ? [] : [publicAdmission.card.text]),
+        ...await publicDebateQuestionOf(publicAdmission.publicationRef)]
+    });
+    const checkedText = typed !== null ? wholeLine
       : start === null ? wholeLine
       : startQuestionCheckText({ questionLine: ask.question_line, purposeLines: ask.purpose_lines, ownWords: start.verified?.ownWords ?? [],
         startCheckVerified: nextJudgedEnough, questionEdited: start.questionEdited });
     const outcome = checkedText === null ? null
+      : typed !== null ? await options.questionCheck.check(checkedText, { textGoesPublic: true, typed: typed.forJudge })
       : textGoesPublic ? await options.questionCheck.check(checkedText, { textGoesPublic: true }) : await options.questionCheck.check(checkedText);
-    // The wording the judge may offer is for the text's first part, so it is passed on only where the page can put it back: the question
-    // box, for a new question judged from its first words, and a public dig's one own view. Anywhere else the refusal goes without it.
-    const alternativeFits = checkedText !== null && (newQuestion
-      ? questionCheckFirstPart(checkedText) === questionCheckFirstPart(ask.question_line)
-      : ownViews.length === 1 && questionCheckFirstPart(checkedText) === ownViews[0]);
-    const answer = outcome === null ? null : answerForOutcome(alternativeFits ? outcome : withoutAlternative(outcome), asker.edgeCountry);
+    // Each typed text the details were found in, by every place the person typed it, with its rewrite.
+    const typedTexts: QuestionCheckTypedText[] = outcome?.outcome !== "REFUSE" || typed === null ? []
+      : (outcome.found ?? []).flatMap((found) => typed.refsOf(found.id).map((ref) => ({ ref, ...(found.rewrite === undefined ? {} : { rewrite: found.rewrite }) })));
+    // The one wording a refusal may carry for a page that reads no typed texts: a new question's, of its question box when it was judged
+    // from its first words; and on a public dig, the rewrite of its one own view, where the person wrote exactly one.
+    const ownViewRefs = publicAdmission?.picks.flatMap((pick, at) => (pick.kind === "OWN_VIEW" ? [`pick:${String(at)}`] : [])) ?? [];
+    const oneViewRewrite = typed === null || new Set(publicAdmission?.picks.filter((pick) => pick.kind === "OWN_VIEW").map((pick) => pick.text.trim())).size !== 1
+      ? undefined : typedTexts.find((one) => ownViewRefs.includes(one.ref))?.rewrite;
+    const fitted = outcome === null || outcome.outcome !== "REFUSE" ? outcome
+      : newQuestion && checkedText !== null && questionCheckFirstPart(checkedText) === questionCheckFirstPart(ask.question_line) ? outcome
+      : oneViewRewrite !== undefined ? { ...withoutAlternative(outcome), alternative: oneViewRewrite } : withoutAlternative(outcome);
+    const answer = fitted === null ? null : answerForOutcome(fitted, asker.edgeCountry, typedTexts);
     if (answer !== null) return refusedWith(answer);
     // V4 start step, Task 36: `submit` gets the hand-over as its fourth argument, and three arguments without one; the ask keeps its
     // whole `question_line`, as the person sent it. Task 56: the carry-on's dig adds its `carryOn` to the server principal.

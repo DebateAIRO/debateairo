@@ -4,7 +4,7 @@ import * as React from "react";
 import {
   ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, FREE_DIG_PICKS_MAX, FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_EXPIRED,
   START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, type AskParent, type PublicDigParent, type PurposeLines,
-  type QuestionLanguageChoice, type QuestionNotStarted, type RunQuotaExpected
+  type QuestionCheckTypedText, type QuestionLanguageChoice, type QuestionNotStarted, type RunQuotaExpected
 } from "@debateai/contract";
 import { crisisWordsOf } from "./askText.js";
 import { createDebate } from "@/lib/askApi";
@@ -155,6 +155,12 @@ export function useV4Ask(input: Readonly<{
    * focus there. Absent: the wording is not offered.
    */
   onAlternative?: (text: string, dig: boolean) => void;
+  /**
+   * A dig on a public debate refused for details that could identify a person, with the typed texts they were found in (each place as
+   * the server names it, with its proposed rewrite): the page shows a note under each of those boxes instead of the check's screen, and
+   * the dig's outcome is REFUSED with the plain lines of the refusal. Absent: the screen opens as before.
+   */
+  onTypedTexts?: (typedTexts: readonly QuestionCheckTypedText[]) => void;
 }>): Readonly<{
   /**
    * W3-4: a dig sends its `parent` (the debate it digs, its places, mode and picks); a new question sends none.
@@ -220,6 +226,8 @@ export function useV4Ask(input: Readonly<{
   const linesFor = React.useMemo(() => personalDetailsLinesFor(catalog), [catalog]);
   const onAlternativeRef = React.useRef(input.onAlternative);
   onAlternativeRef.current = input.onAlternative;
+  const onTypedTextsRef = React.useRef(input.onTypedTexts);
+  onTypedTextsRef.current = input.onTypedTexts;
   const offersAlternative = input.onAlternative !== undefined;
   const alternativeFor = React.useCallback((refusal: QuestionNotStarted, dig: boolean): RefusalAlternative | null =>
     !offersAlternative || !isPersonalDetailsRefusal(refusal) ? null
@@ -520,6 +528,13 @@ export function useV4Ask(input: Readonly<{
       // unless it carries the person's own views, which are their words (the owner, 1 Nov): those get the screens, help numbers included,
       // and details that could identify a person in a public dig's own view get the same screen, with its own lines.
       const checkAnswer = questionRefusalOf(exc);
+      // A public dig whose details were found text by text: each box says so under it (the page's own notes), with no screen on top.
+      const typedTexts = checkAnswer === null || checkAnswer === "UNAVAILABLE" || !isPersonalDetailsRefusal(checkAnswer) ? undefined : checkAnswer.typedTexts;
+      if (dig && typedTexts !== undefined && onTypedTextsRef.current !== undefined) {
+        onTypedTextsRef.current(typedTexts);
+        return refused([...personalDetailsLinesFor(now.catalog)(checkAnswer as QuestionNotStarted, true)!.slice(0, 3),
+          t(now.catalog, "v4.dig.personalDetails.marked")].join(" "));
+      }
       if (checkAnswer !== null) {
         if (dig && crisisWordsOf(origin, question, parent, startOwnWords).length === 0) {
           return refused(t(now.catalog, checkAnswer === "UNAVAILABLE" ? "v4.ask.failed" : "v4.digError.cannotFollow"));

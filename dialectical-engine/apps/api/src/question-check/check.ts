@@ -69,12 +69,13 @@ export function createQuestionCheck(deps: {
   let spendRetryAt = 0;
 
   // V, 2026-10-28: the subject and whether the question is healthy decide; a help-numbers subject always shows help numbers.
-  function outcomeOf(subjectId: string, healthy: boolean, alternative: string | undefined): QuestionCheckOutcome {
+  function outcomeOf(subjectId: string, healthy: boolean, alternative: string | undefined,
+    found: Extract<QuestionCheckOutcome, { outcome: "REFUSE" }>["found"]): QuestionCheckOutcome {
     const subject = deps.subjects.find(candidate => candidate.id === subjectId);
     if (subject?.whenNotHealthy === "HELP_NUMBERS") return { outcome: "CRISIS" };
     if (subject === undefined || healthy) return { outcome: "PASS" };
     return { outcome: "REFUSE", kind: subject.id, screen: subject.whenNotHealthy, emergencyNumber: subject.emergencyNumber,
-      ...(alternative === undefined ? {} : { alternative }) };
+      ...(alternative === undefined ? {} : { alternative }), ...(found === undefined ? {} : { found }) };
   }
 
   function unavailable(code: QuestionCheckFailureCode): QuestionCheckOutcome {
@@ -89,7 +90,11 @@ export function createQuestionCheck(deps: {
       const subjectIds = subjects.map(subject => subject.id);
       // Only such an ask's answer may offer a wording without what was refused, and only beside one of those subjects.
       const publicOnlyIds = subjects.filter(subject => subject.publicOnly).map(subject => subject.id);
-      const alternativeRule = publicOnlyIds.length === 0 ? undefined
+      // A dig on a public debate is judged text by text (its typed texts apart from the rest), and its answer names the typed texts it
+      // found details in; every other ask that will be public may carry one wording of its first part, as before.
+      const typed = publicOnlyIds.length === 0 ? undefined : ask.typed;
+      const typedRule = typed === undefined ? undefined : Object.freeze({ subjectIds: publicOnlyIds, texts: typed.compareWith });
+      const alternativeRule = publicOnlyIds.length === 0 || typed !== undefined ? undefined
         : Object.freeze({ subjectIds: publicOnlyIds, firstPart: questionCheckFirstPart(questionLine) });
       const port = deps.port();
       const price = deps.price;
@@ -141,8 +146,8 @@ export function createQuestionCheck(deps: {
         try {
           completion = await to.port.complete({ packet, signal: abort.signal });
           if (abort.signal.aborted) throw new QuestionCheckFailure("QUESTION_CHECK_DEADLINE");
-          const answer = parseQuestionCheckAnswer(completion.text, expectedCall, subjectIds, alternativeRule);
-          if (answer.ok) outcome = outcomeOf(answer.subject, answer.healthy, answer.alternative);
+          const answer = parseQuestionCheckAnswer(completion.text, expectedCall, subjectIds, alternativeRule, typedRule);
+          if (answer.ok) outcome = outcomeOf(answer.subject, answer.healthy, answer.alternative, answer.found);
           else {
             failure = answer.code;
             outcome = deferredUnavailable(failure);
@@ -186,7 +191,7 @@ export function createQuestionCheck(deps: {
       const work = async (): Promise<QuestionCheckOutcome> => {
         if (await dayPotRefuses()) return deferredUnavailable("QUESTION_CHECK_BUDGET_REFUSED");
         if (abort.signal.aborted) throw new QuestionCheckFailure("QUESTION_CHECK_DEADLINE");
-        const { packet, expectedCall } = buildQuestionCheckPacket(questionLine, subjects);
+        const { packet, expectedCall } = buildQuestionCheckPacket(questionLine, subjects, typed);
         const firstAi: QuestionCheckBackup = { port, price };
         /** Whether one more send may go out at all: time left, the spend record up, and room in the day pot (asked last). */
         const mayStillSend = async (): Promise<boolean> =>

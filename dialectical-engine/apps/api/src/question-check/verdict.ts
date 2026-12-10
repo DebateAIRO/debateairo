@@ -1,9 +1,19 @@
 import { QUESTION_CHECK_ALTERNATIVE_MAX_CHARS } from "@debateai/contract";
 import { judgeCallValue } from "../publication-check/verdict.js";
 
+/** A typed text the judge found details in (by the id the server gave it), with its rewrite when a usable one came with it. */
+export type QuestionCheckFoundText = Readonly<{ id: string; rewrite?: string }>;
+
 export type QuestionCheckAnswer =
-  | { ok: true; subject: string; healthy: boolean; alternative?: string }
+  | { ok: true; subject: string; healthy: boolean; alternative?: string; found?: readonly QuestionCheckFoundText[] }
   | { ok: false; code: "QUESTION_CHECK_ANSWER_NOT_JSON" | "QUESTION_CHECK_ANSWER_SCHEMA" };
+
+/**
+ * Where an answer may name the typed texts it found details in (a dig on a public debate, judged text by text): the subjects it may come
+ * with, and each typed text the server gave the judge, by its id, with the words a rewrite of it is compared with (the whole text, or the
+ * question's first part).
+ */
+export type QuestionCheckTypedRule = Readonly<{ subjectIds: readonly string[]; texts: ReadonlyMap<string, string> }>;
 
 /**
  * Where an answer may carry "alternative" (an ask whose text will be public): the subjects it may come with, and the judged text's
@@ -56,13 +66,40 @@ function repeatsAKey(json: string): boolean {
   return false;
 }
 
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * "found" and "rewrites" read against the typed texts the server gave: null when either is not of its form (the answer is then outside
+ * the form, and is sent again). Within the form, code keeps only what it can stand behind: an id the server did not give, or one named
+ * twice, is dropped; a rewrite of a text not in "found", a second rewrite of one text, and a rewrite the page could not use
+ * (usableAlternative, against that text) are dropped, never the finding they belong to.
+ */
+function foundTexts(found: unknown, rewrites: unknown, rule: QuestionCheckTypedRule): readonly QuestionCheckFoundText[] | null {
+  if (found !== undefined && (!Array.isArray(found) || !found.every((id) => typeof id === "string"))) return null;
+  if (rewrites !== undefined && (!Array.isArray(rewrites) || !rewrites.every((one) => isPlainObject(one) && Object.keys(one).length === 2
+    && typeof one.id === "string" && typeof one.text === "string"))) return null;
+  const ids = [...new Set((found ?? []) as string[])].filter((id) => rule.texts.has(id));
+  const offered = new Map<string, string>();
+  for (const one of (rewrites ?? []) as Array<{ id: string; text: string }>) {
+    if (!ids.includes(one.id) || offered.has(one.id)) continue;
+    offered.set(one.id, one.text);
+  }
+  return Object.freeze(ids.map((id) => {
+    const rewrite = offered.get(id);
+    const usable = rewrite === undefined ? null : usableAlternative(rewrite, rule.texts.get(id)!);
+    return Object.freeze({ id, ...(usable === null ? {} : { rewrite: usable }) });
+  }));
+}
+
 /**
  * `subject` is one of `subjectIds` or "NONE"; NONE is always healthy (V, 2026-10-28). With `alternative` (an ask whose text will be
  * public) a fourth member "alternative" is allowed, and only beside one of its subjects found not healthy: anywhere else, or not a
- * string, the answer is outside the form. A string that cannot be used (usableAlternative) is dropped, never the refusal.
+ * string, the answer is outside the form. A string that cannot be used (usableAlternative) is dropped, never the refusal. With `typed`
+ * (a dig on a public debate, judged text by text) the members "found" and "rewrites" take its place, on the same terms (foundTexts).
  */
 export function parseQuestionCheckAnswer(text: string, expectedCall: string, subjectIds: readonly string[],
-  alternative?: QuestionCheckAlternativeRule): QuestionCheckAnswer {
+  alternative?: QuestionCheckAlternativeRule, typed?: QuestionCheckTypedRule): QuestionCheckAnswer {
   let source = text.trim();
   if (source.startsWith("```")) {
     const match = /^```(?:json)?\r?\n([^]*?)\r?\n```$/u.exec(source);
@@ -76,8 +113,9 @@ export function parseQuestionCheckAnswer(text: string, expectedCall: string, sub
     return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA" };
   }
   const object = value as Record<string, unknown>;
-  const offered = alternative !== undefined && Object.hasOwn(object, "alternative");
-  if (Object.keys(object).length !== (offered ? 4 : 3) || !Object.hasOwn(object, "call") || !Object.hasOwn(object, "subject")
+  const offered = typed === undefined && alternative !== undefined && Object.hasOwn(object, "alternative");
+  const named = typed === undefined ? 0 : ["found", "rewrites"].filter((key) => Object.hasOwn(object, key)).length;
+  if (Object.keys(object).length !== (offered ? 4 : 3) + named || !Object.hasOwn(object, "call") || !Object.hasOwn(object, "subject")
     || !Object.hasOwn(object, "healthy")) {
     return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA" };
   }
@@ -92,6 +130,12 @@ export function parseQuestionCheckAnswer(text: string, expectedCall: string, sub
   if (typeof object.healthy !== "boolean" || typeof object.subject !== "string"
     || !(object.subject === "NONE" ? object.healthy : subjectIds.includes(object.subject))) {
     return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA" };
+  }
+  if (typed !== undefined && named > 0) {
+    if (object.healthy || !typed.subjectIds.includes(object.subject)) return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA" };
+    const found = foundTexts(object.found, object.rewrites, typed);
+    if (found === null) return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA" };
+    return { ok: true, subject: object.subject, healthy: false, ...(found.length === 0 ? {} : { found }) };
   }
   if (offered) {
     if (typeof object.alternative !== "string" || object.healthy || !alternative.subjectIds.includes(object.subject)) {

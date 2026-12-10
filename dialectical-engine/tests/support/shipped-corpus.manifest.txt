@@ -195,6 +195,7 @@ apps/api/src/question-check/instruction.ts
 apps/api/src/question-check/public-text.ts
 apps/api/src/question-check/subjects.ts
 apps/api/src/question-check/transport.ts
+apps/api/src/question-check/typed-texts.ts
 apps/api/src/question-check/verdict.ts
 apps/api/src/question-language/boot.ts
 apps/api/src/question-language/decide.ts

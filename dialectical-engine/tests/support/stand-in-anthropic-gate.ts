@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { QUESTION_CHECK_CONTRACT_ID, QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID } from "../../apps/api/src/question-check/instruction.js";
+import { QUESTION_CHECK_CONTRACT_ID, QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID, QUESTION_CHECK_TYPED_TEXTS_CONTRACT_ID } from "../../apps/api/src/question-check/instruction.js";
 import { PUBLICATION_CHECK_CONTRACT_ID } from "../../apps/api/src/publication-check/policy.js";
 
 export type GateCheck = "publication" | "question-public" | "question-private";
@@ -86,7 +86,7 @@ export async function startStandInGate(options: Readonly<{
       const body = JSON.parse(requestBody) as { system?: unknown; messages: readonly { content: unknown }[] };
       const system = textOf(body.system);
       const check: GateCheck = system.includes(PUBLICATION_CHECK_CONTRACT_ID) ? "publication"
-        : system.includes(QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID) ? "question-public"
+        : system.includes(QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID) || system.includes(QUESTION_CHECK_TYPED_TEXTS_CONTRACT_ID) ? "question-public"
         : system.includes(QUESTION_CHECK_CONTRACT_ID) ? "question-private" : (() => { throw new Error("stand-in gate: no known contract"); })();
       const call = /[0-9a-f]{32}/u.exec(/Boundary marker: (\S+)/u.exec(system)?.[1] ?? "")?.[0] ?? "";
       const material = body.messages.map(message => textOf(message.content)).join("\n");

@@ -85,6 +85,11 @@ export function V4DigBrief(props: Readonly<{
   refusalWords?: "MAP" | "PUBLIC";
   /** What the host adds before Start (a public card's box: the person's own views and the Quick look / Thorough choice). */
   between?: ReactNode;
+  /**
+   * A wording for the dig's question the person chose to use (the check's proposed rewrite of it): it takes the question's place and the
+   * question opens for editing. `serial` tells two offers apart. Nothing is sent.
+   */
+  questionOffer?: Readonly<{ text: string; serial: number }>;
   catalog: MessageCatalog;
   /** A test's stand-in for the server read. */
   read?: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse>;
@@ -122,6 +127,15 @@ export function V4DigBrief(props: Readonly<{
   useEffect(() => {
     if (editing) box.current?.focus();
   }, [editing]);
+  const offer = props.questionOffer;
+  const appliedOffer = useRef(0);
+  useEffect(() => {
+    if (offer === undefined || offer.serial === appliedOffer.current) return;
+    appliedOffer.current = offer.serial;
+    setQuestion(offer.text);
+    setEditing(true);
+    box.current?.focus();
+  }, [offer]);
   // The brief takes the dig button's place: focus moves to its first line, so a keyboard or screen reader follows it.
   useEffect(() => {
     status.current?.focus({ preventScroll: true });

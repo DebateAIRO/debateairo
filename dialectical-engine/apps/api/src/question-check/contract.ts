@@ -17,6 +17,9 @@ export type QuestionCheckOutcome =
   /**
    * `kind` is the subject id from the subjects file (V, 2026-10-28); nothing of the question is kept. `alternative`: for a text that
    * will be public, the judge's wording of the text's first part without what was refused, when it gave a usable one; never kept.
+   * `found`: for a dig on a public debate judged text by text, the typed texts (by the ids the server gave the judge) the details
+   * were found in, each with its rewrite when a usable one came; never kept.
    */
-  | { outcome: "REFUSE"; kind: string; screen: "REFUSE" | "SENSITIVE"; emergencyNumber: boolean; alternative?: string }
+  | { outcome: "REFUSE"; kind: string; screen: "REFUSE" | "SENSITIVE"; emergencyNumber: boolean; alternative?: string;
+    found?: readonly Readonly<{ id: string; rewrite?: string }>[] }
   | { outcome: "UNAVAILABLE"; code: QuestionCheckFailureCode };

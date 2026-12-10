@@ -70,7 +70,9 @@ export async function composeQuestionCheck(input: Readonly<{
   if (!writerPresent) input.report({ event: "api.question_check.no_spend_writer", code: "QUESTION_CHECK_NOT_CONFIGURED" });
 
   // Bytes are an upper bound on charged input tokens. Include the instruction built from the subjects file as well.
-  const projectedInput = askQuestionMaxBytes() + Buffer.byteLength(questionCheckContract(input.subjects).instruction, "utf8");
+  // The longest instruction is a public dig's, judged text by text.
+  const projectedInput = askQuestionMaxBytes() + Math.max(Buffer.byteLength(questionCheckContract(input.subjects).instruction, "utf8"),
+    Buffer.byteLength(questionCheckContract(input.subjects, true).instruction, "utf8"));
   let price: Readonly<{ input: number; output: number }> | null = null;
   if (port !== null) {
     try {

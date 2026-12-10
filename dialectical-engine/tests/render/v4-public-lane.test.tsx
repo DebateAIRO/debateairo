@@ -43,7 +43,9 @@ const lane = vi.hoisted(() => ({
   // The reading level the page hands the one ask hook: the level a dig is asked and priced at.
   askLevels: [] as string[],
   // The visitor's own account level (which a public page must not use).
-  accountLevel: "plain"
+  accountLevel: "plain",
+  // What the page does with a refusal that names the typed texts details were found in (handed to the one ask hook).
+  onTypedTexts: null as null | ((typedTexts: readonly Readonly<{ ref: string; rewrite?: string }>[]) => void)
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: lane.push, refresh: lane.refresh }) }));
 vi.mock("@/lib/api", async (original) => ({
@@ -64,7 +66,8 @@ vi.mock("@/lib/api", async (original) => ({
   }
 }));
 vi.mock("@/lib/v4/useV4Ask", () => ({
-  useV4Ask: (input: { readingLevel: string }) => (lane.askLevels.push(input.readingLevel), { planTier: lane.planTier, room: lane.room, submit: (...args: unknown[]) => lane.submit(...args), submitting: false, dialogs: null, flagsCrisis: () => false,
+  useV4Ask: (input: { readingLevel: string; onTypedTexts?: typeof lane.onTypedTexts }) => (lane.askLevels.push(input.readingLevel),
+    lane.onTypedTexts = input.onTypedTexts ?? null, { planTier: lane.planTier, room: lane.room, submit: (...args: unknown[]) => lane.submit(...args), submitting: false, dialogs: null, flagsCrisis: () => false,
     ensureConsent: () => lane.ensureConsent(), offerCrisisHelp: (words: readonly string[]) => lane.crisis(words) })
 }));
 
@@ -1010,6 +1013,51 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     expect(lane.push).not.toHaveBeenCalled();
     // Said once, in the box: the site's note steps back.
     expect(notes()).toBeNull();
+  });
+
+  it("details found text by text: a note under each view they were in, with its own rewrite; none under the others; the question's above Start", async () => {
+    vi.useFakeTimers();
+    lane.planTier = "premium";
+    lane.submit = vi.fn(async () => {
+      // The server named the first and third views (picks 0 and 2: the written views, in order) and the dig's question.
+      lane.onTypedTexts!([{ ref: "pick:0", rewrite: "Ask my neighbour." }, { ref: "pick:2" }, { ref: "question", rewrite: "What would the town gain?" }]);
+      return { kind: "REFUSED", message: "Plain words." };
+    });
+    await mount(debate());
+    await openRows();
+    await click(firstOpen());
+    const addView = async () => click([...host!.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.dig.addView"])!);
+    await write(host!.querySelectorAll<HTMLTextAreaElement>(VIEW)[0]!, "Ask Ion Exemplu of Strada Inventată 4.");
+    await addView();
+    await write(host!.querySelectorAll<HTMLTextAreaElement>(VIEW)[1]!, "A plain view.");
+    await addView();
+    await write(host!.querySelectorAll<HTMLTextAreaElement>(VIEW)[2]!, "Write to Ion Exemplu.");
+    await click(startButtons()[0]!);
+    await undoRunsOut();
+    expect(host!.querySelector("[data-public-dig] [role=alert]")!.textContent).toBe("Plain words.");
+    const fields = [...host!.querySelectorAll<HTMLTextAreaElement>(VIEW)];
+    const noteOf = (field: HTMLTextAreaElement) => field.closest(".field")!.querySelector("[data-typed-text-note]");
+    expect(fields.map((field) => noteOf(field) !== null)).toEqual([true, false, true]);
+    const first = noteOf(fields[0]!)!;
+    expect(first.querySelector("[data-typed-text-found]")!.textContent).toBe(V4["v4.dig.personalDetails.boxFound"]);
+    expect(first.querySelector("[data-typed-text-rewrite]")!.textContent).toBe("Ask my neighbour.");
+    expect(first.querySelector("[data-typed-text-rewrite]")!.getAttribute("data-ai-generated")).toBe("true");
+    expect(first.textContent).toContain(V4["v4.ask.personalDetails.alternativeMark"]);
+    expect(noteOf(fields[2]!)!.querySelector("[data-typed-text-take-out]")!.textContent).toBe(V4["v4.dig.personalDetails.boxTakeOut"]);
+    expect(noteOf(fields[2]!)!.querySelector("[data-typed-text-use]")).toBeNull();
+    // "Use this wording" puts the rewrite in that field alone; the note goes, nothing is sent.
+    await click(first.querySelector<HTMLButtonElement>("[data-typed-text-use]")!);
+    expect(fields.map((field) => field.value)).toEqual(["Ask my neighbour.", "A plain view.", "Write to Ion Exemplu."]);
+    expect(noteOf(fields[0]!)).toBeNull();
+    // The question's note: its rewrite goes into the brief's question box.
+    const question = host!.querySelector("[data-public-dig] [data-typed-text-note='question']")!;
+    expect(question.querySelector("[data-typed-text-found]")!.textContent).toBe(V4["v4.dig.personalDetails.questionFound"]);
+    await click(question.querySelector<HTMLButtonElement>("[data-typed-text-use]")!);
+    expect(host!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!.value).toBe("What would the town gain?");
+    expect(lane.submit).toHaveBeenCalledTimes(1);
+    // Start again sends the new words, and the notes of the last refusal go.
+    await click(startButtons()[0]!);
+    expect(host!.querySelectorAll("[data-typed-text-note]")).toHaveLength(0);
   });
 
   it("a dig that could not join is a calm note, not a refusal: it runs as the person's own private debate, with \"Open it\"", async () => {

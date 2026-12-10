@@ -11,6 +11,7 @@ import { anthropicFastCheckTransport } from "../question-language/transport.js";
 import { type QuestionCheckFailureCode } from "./contract.js";
 import { questionCheckContract } from "./instruction.js";
 import type { QuestionSubjects } from "./subjects.js";
+import type { TypedTextsForCheck } from "./typed-texts.js";
 
 export const QUESTION_CHECK_MODEL = "claude-haiku-5-5";
 
@@ -54,10 +55,16 @@ export class QuestionCheckFailure extends Error {
   }
 }
 
-export function buildQuestionCheckPacket(questionLine: string, subjects: QuestionSubjects): { packet: PromptPacket; expectedCall: string } {
+/**
+ * The packet for one ask. With `typed` (a dig on a public debate) the judge reads the typed texts, each with its id, and the context
+ * apart, both as JSON, under the typed-texts frame name; without it, the question line, as always.
+ */
+export function buildQuestionCheckPacket(questionLine: string, subjects: QuestionSubjects, typed?: TypedTextsForCheck): { packet: PromptPacket; expectedCall: string } {
   const framed = buildFramedPrompt({
-    contract: questionCheckContract(subjects),
-    material: [{ name: "question", content: questionLine }]
+    contract: questionCheckContract(subjects, typed !== undefined),
+    material: typed === undefined ? [{ name: "question", content: questionLine }]
+      : [{ name: "typed", content: JSON.stringify(typed.typed.map((one) => ({ id: one.id, text: one.text }))) },
+        ...(typed.context.length === 0 ? [] : [{ name: "context", content: JSON.stringify(typed.context) }])]
   });
   return { packet: framed.packet, expectedCall: judgeCallValue(framed.fence) };
 }

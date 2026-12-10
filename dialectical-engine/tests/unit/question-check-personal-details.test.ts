@@ -26,6 +26,7 @@ import {
 import { askTextGoesPublic, type AskTextFacts } from "../../apps/api/src/question-check/public-text.js";
 import { readQuestionSubjects, subjectsForAsk } from "../../apps/api/src/question-check/subjects.js";
 import { buildQuestionCheckPacket, type QuestionCheckPort } from "../../apps/api/src/question-check/transport.js";
+import type { TypedTextsForCheck } from "../../apps/api/src/question-check/typed-texts.js";
 import { newStartStepKey, signStartCheck, signStartMenu } from "../../apps/api/src/start-step/signing.js";
 import { SUPPORT_RELAY_PROVIDER_REF } from "../../apps/api/src/support/model.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -255,7 +256,12 @@ const carryOnMarks = (carryOn: Readonly<{ rootRunId: string }>) => {
 type Plan = PlanId | "INTERNAL";
 /** A carry-on to the report the tick runs: the debate it digs, the suggestion it digs into, and the debate's stored ask. */
 type CarryOn = Readonly<{ rootRunId: string; suggestion: string }>;
-function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: false; carryOn?: CarryOn; offers?: string }>) {
+/**
+ * `debateQuestion`: the public debate's own question, as its page shows it. `ownSuggestion`: the suggestion the person's own public
+ * debate (OWN_PUBLIC_RUN) offers under "undoc-1", as the server stored it.
+ */
+function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: false; carryOn?: CarryOn; offers?: string; debateQuestion?: string;
+  ownSuggestion?: string }>) {
   const calls: unknown[][] = [];
   const submitted: unknown[][] = [];
   const stored: string[] = [];
@@ -265,6 +271,13 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
   const questionCheck: AskQuestionCheck = {
     async check(...args: Parameters<AskQuestionCheck["check"]>): Promise<QuestionCheckOutcome> {
       calls.push(args);
+      // A dig on a public debate is judged text by text: the stand-in names each typed text that holds FLAGGED, never the context.
+      const typed = args[1]?.typed;
+      if (typed !== undefined) {
+        const found = typed.typed.filter((one) => one.text.includes(FLAGGED))
+          .map((one) => ({ id: one.id, ...(input.offers === undefined ? {} : { rewrite: input.offers }) }));
+        return found.length === 0 ? { outcome: "PASS" } : { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false, found };
+      }
       return args[1]?.textGoesPublic === true && args[0].includes(FLAGGED)
         ? { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false,
           ...(input.offers === undefined ? {} : { alternative: input.offers }) } : { outcome: "PASS" };
@@ -273,7 +286,9 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
   const carryOn = input.carryOn;
   const application = {
     submit: async (...args: unknown[]) => { submitted.push(args); return { run_ref: RUN_ID, status: "QUEUED" as const }; },
-    readRunAnswer: async (runId: string) => carryOn === undefined || runId !== carryOn.rootRunId ? null : carryOnAnswer(carryOn),
+    readRunAnswer: async (runId: string) => runId === OWN_PUBLIC_RUN && input.ownSuggestion !== undefined
+      ? carryOnAnswer({ rootRunId: OWN_PUBLIC_RUN, suggestion: input.ownSuggestion })
+      : carryOn === undefined || runId !== carryOn.rootRunId ? null : carryOnAnswer(carryOn),
     ...(carryOn === undefined ? {} : { readStoredAsk: async (runId: string) => runId === carryOn.rootRunId ? carryOnStored(carryOn) : null })
   } as unknown as AskApplication;
   const billing: AskBilling = Object.freeze({
@@ -298,7 +313,8 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
       } as never,
       contributions: { recordFreeNotice, recordPicks: async () => { stored.push("recordPicks"); return "RECORDED"; } } as never,
       readPublicDebate: async (ref: string) => ref === PUBLIC_REF
-        ? { story_short: { paths: [{ position_ref: "pos-a", node_refs: [] }, { position_ref: "b1", node_refs: [] }] } } as never : null
+        ? { ...(input.debateQuestion === undefined ? {} : { question: input.debateQuestion }),
+          story_short: { paths: [{ position_ref: "pos-a", node_refs: [] }, { position_ref: "b1", node_refs: [] }] } } as never : null
     }
   } as never);
   const post = (payload: AskRequest) => api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload });
@@ -307,10 +323,11 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-async function expectRefused(h: ReturnType<typeof apiOver>, payload: AskRequest): Promise<void> {
+/** Refused with the subject's own answer; a dig on a public debate also names where each typed text with the details was (`refs`). */
+async function expectRefused(h: ReturnType<typeof apiOver>, payload: AskRequest, refs?: readonly string[]): Promise<void> {
   const response = await h.post(payload);
   expect(response.statusCode).toBe(422);
-  expect(response.json()).toEqual(PERSONAL);
+  expect(response.json()).toEqual(refs === undefined ? PERSONAL : { ...PERSONAL, typed_texts: refs.map((ref) => ({ ref })) });
   expect(QuestionNotStartedSchema.safeParse(response.json()).success).toBe(true);
   expect([h.submitted, h.stored]).toEqual([[], []]);
   expect(h.recordFreeNotice).not.toHaveBeenCalled();
@@ -390,33 +407,113 @@ describe("at Start: refused where the text will be public, judged as before ever
   });
 });
 
+/** What the judge was given for a dig on a public debate: its typed texts (id and words) and its context. */
+const typedOf = (h: ReturnType<typeof apiOver>, call = 0) => {
+  const typed = (h.calls[call]![1] as Readonly<{ typed?: TypedTextsForCheck }> | undefined)?.typed;
+  return typed === undefined ? null : { typed: typed.typed.map((one) => ({ ...one })), context: [...typed.context] };
+};
+const LINE = `${Q} Dig: the winters.`;
+
 describe("a dig on a public debate, on any plan (what it adds joins the page)", () => {
-  it.each(["FREE", "PLUS"] as const)("%s, a public page's dig with an own view: given the subject with the view, refused", async (plan) => {
+  it.each(["FREE", "PLUS"] as const)("%s, a public page's dig with an own view: the view is a typed text, named in the refusal", async (plan) => {
     const h = apiOver({ plan });
-    await expectRefused(h, digOf(plan === "FREE" ? "free" : "premium", { public_parent: publicParent([view(`Ask ${FLAGGED}.`)]) }));
-    expect(h.calls[0]![1]).toEqual({ textGoesPublic: true });
-    expect(String(h.calls[0]![0])).toContain(`Ask ${FLAGGED}.`);
+    await expectRefused(h, digOf(plan === "FREE" ? "free" : "premium", { public_parent: publicParent([view(`Ask ${FLAGGED}.`)]) }), ["pick:0"]);
+    expect(h.calls[0]![1]).toMatchObject({ textGoesPublic: true });
+    expect(typedOf(h)?.typed).toEqual([{ id: "pick:0", text: `Ask ${FLAGGED}.` }, { id: "question", text: LINE }]);
     await h.api.close();
   });
 
-  it("the dig's own question line (a brief's goal question the person reworded) is read too", async () => {
+  it("the dig's own question line (a brief's goal question the person reworded) is a typed text too", async () => {
     const h = apiOver({ plan: "PLUS" });
     await expectRefused(h, digOf("premium", { question_line: `${Q} Is ${FLAGGED} right?`,
-      public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick" } }));
+      public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick" } }), ["question"]);
     await h.api.close();
   });
 
-  it("with the start step off, the picks are read with the line all the same", async () => {
+  it("with the start step off, the picks are judged text by text all the same", async () => {
     const h = apiOver({ plan: "PLUS", view: "OFF" });
-    await expectRefused(h, digOf("premium", { public_parent: publicParent([view(`Ask ${FLAGGED}.`)]) }));
-    // The person's own view first (the text's first part), then the dig's line.
-    expect(h.calls[0]![0]).toBe(`Ask ${FLAGGED}.\n\n${Q} Dig: the winters.`);
+    await expectRefused(h, digOf("premium", { public_parent: publicParent([view(`Ask ${FLAGGED}.`)]) }), ["pick:0"]);
+    expect(typedOf(h)?.typed).toEqual([{ id: "pick:0", text: `Ask ${FLAGGED}.` }, { id: "question", text: LINE }]);
     await h.api.close();
   });
 
   it.each(["FREE", "PLUS"] as const)("%s, from the person's own map once their debate is public: refused", async (plan) => {
     const h = apiOver({ plan });
-    await expectRefused(h, digOf(plan === "FREE" ? "free" : "premium", { parent: ownParent(OWN_PUBLIC_RUN, [view(`Ask ${FLAGGED}.`)]) }));
+    await expectRefused(h, digOf(plan === "FREE" ? "free" : "premium", { parent: ownParent(OWN_PUBLIC_RUN, [view(`Ask ${FLAGGED}.`)]) }), ["pick:0"]);
+    await h.api.close();
+  });
+
+  it("the public debate's own question goes as context, never as a typed text", async () => {
+    const h = apiOver({ plan: "PLUS", debateQuestion: `Should ${FLAGGED} sell the ferry?` });
+    await expectStarted(h, digOf("premium", { public_parent: publicParent([view("Ask the harbour master.")]) }));
+    expect(typedOf(h)).toEqual({ typed: [{ id: "pick:0", text: "Ask the harbour master." }, { id: "question", text: LINE }],
+      context: [`Should ${FLAGGED} sell the ferry?`] });
+    await h.api.close();
+  });
+
+  it("a dig with nothing typed but its question line: still one call, on that line (the server cannot tell an untouched line)", async () => {
+    const h = apiOver({ plan: "PLUS" });
+    await expectStarted(h, digOf("premium", { public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick" } }));
+    expect(h.calls).toHaveLength(1);
+    expect(typedOf(h)?.typed).toEqual([{ id: "question", text: LINE }]);
+    await h.api.close();
+  });
+});
+
+describe("which picks the person typed: decided on the server, from the suggestions it stored", () => {
+  const STORED = "Would a second pier keep the winter crossings going?";
+  const suggestion = (text: string, id = "undoc-1"): DigPick => ({ kind: "UNDOCUMENTED", suggestion_id: id, place: "path:pos-a", text });
+
+  it("on the person's own map, a suggestion picked word for word is context: not judged as theirs, never named", async () => {
+    const h = apiOver({ plan: "PLUS", ownSuggestion: STORED });
+    await expectStarted(h, digOf("premium", { parent: ownParent(OWN_PUBLIC_RUN, [suggestion(STORED)]) }));
+    expect(typedOf(h)).toEqual({ typed: [{ id: "question", text: LINE }], context: [STORED] });
+    await h.api.close();
+  });
+
+  it("a suggestion the person changed by one character is typed", async () => {
+    const h = apiOver({ plan: "PLUS", ownSuggestion: STORED });
+    await expectStarted(h, digOf("premium", { parent: ownParent(OWN_PUBLIC_RUN, [suggestion(`${STORED.slice(0, -1)}!`)]) }));
+    expect(typedOf(h)?.typed).toEqual([{ id: "pick:0", text: `${STORED.slice(0, -1)}!` }, { id: "question", text: LINE }]);
+    await h.api.close();
+  });
+
+  it("a page that says a text is a suggestion the server did not store under that id: typed", async () => {
+    const h = apiOver({ plan: "PLUS", ownSuggestion: STORED });
+    await expectRefused(h, digOf("premium", { parent: ownParent(OWN_PUBLIC_RUN, [suggestion(`Ask ${FLAGGED}.`, "undoc-9")]) }), ["pick:0"]);
+    await h.api.close();
+  });
+
+  it("a page that says a text is a suggestion with the id of a stored one, but other words: typed", async () => {
+    const h = apiOver({ plan: "PLUS", ownSuggestion: STORED });
+    await expectRefused(h, digOf("premium", { parent: ownParent(OWN_PUBLIC_RUN, [suggestion(`Ask ${FLAGGED}.`)]) }), ["pick:0"]);
+    await h.api.close();
+  });
+
+  it("on a stranger's public page nothing of their debate is read: a pick naming a suggestion counts as typed", async () => {
+    const h = apiOver({ plan: "PLUS", ownSuggestion: STORED });
+    await expectStarted(h, digOf("premium", { public_parent: publicParent([suggestion(STORED)]) }));
+    expect(typedOf(h)?.typed).toEqual([{ id: "pick:0", text: STORED }, { id: "question", text: LINE }]);
+    await h.api.close();
+  });
+
+  it("two own views and a reworded pick, each with details: three places named, each with its own rewrite", async () => {
+    const OFFERED = "Ask the neighbour about it.";
+    const h = apiOver({ plan: "PLUS", ownSuggestion: STORED, offers: OFFERED });
+    const response = await h.post(digOf("premium", { parent: ownParent(OWN_PUBLIC_RUN,
+      [suggestion(`${STORED} Ask ${FLAGGED}.`), view(`Talk to ${FLAGGED}.`), view(`Write to ${FLAGGED}.`)]) }));
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toEqual({ ...PERSONAL, typed_texts: ["pick:0", "pick:1", "pick:2"].map((ref) => ({ ref, rewrite: OFFERED })) });
+    expect(QuestionNotStartedSchema.safeParse(response.json()).success).toBe(true);
+    expect(response.headers["x-ai-generated"]).toBe("true");
+    expect(h.calls).toHaveLength(1);
+    await h.api.close();
+  });
+
+  it("the same view typed in two boxes is given to the judge once, and named in both places", async () => {
+    const h = apiOver({ plan: "PLUS" });
+    await expectRefused(h, digOf("premium", { public_parent: publicParent([view(`Ask ${FLAGGED}.`), view(`Ask ${FLAGGED}.`)]) }), ["pick:0", "pick:1"]);
+    expect(typedOf(h)?.typed.map((one) => one.id)).toEqual(["pick:0", "question"]);
     await h.api.close();
   });
 
@@ -455,12 +552,13 @@ describe("a check signed at Next spares Start's check of public text only when N
     await h.api.close();
   });
 
-  it.each([false, true])("a public dig carrying a check signed at Next (judged as public text: %s): always judged whole, refused", async (judged) => {
+  it.each([false, true])("a public dig carrying a check signed at Next (judged as public text: %s): its line always judged, refused", async (judged) => {
     const h = apiOver({ plan: "PLUS" });
     const line = `${Q} Dig: is ${FLAGGED} right?`;
     await expectRefused(h, digOf("premium", { question_line: line, start_check: signedCheck(line, "plus", judged),
-      public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick" } }));
-    expect(h.calls).toEqual([[line, { textGoesPublic: true }]]);
+      public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick" } }), ["question"]);
+    expect(h.calls).toHaveLength(1);
+    expect(typedOf(h)?.typed).toEqual([{ id: "question", text: line }]);
     await h.api.close();
   });
 
@@ -521,26 +619,25 @@ describe("the wording the judge offered goes to the page only where the page can
     await h.api.close();
   });
 
-  it("a public dig with one own view: that view is the text's first part, and the wording rides the refusal", async () => {
+  it("a public dig with one own view: its rewrite under its place, and as the one wording a page that reads no places can use", async () => {
     const h = apiOver({ plan: "PLUS", offers: OFFERED });
     const response = await post(h, digOf("premium", { public_parent: publicParent([view(`Ask ${FLAGGED}.`)]) }));
-    expect(response.json()).toEqual({ ...PERSONAL, alternative: OFFERED });
-    expect(String(h.calls[0]![0]).startsWith(`Ask ${FLAGGED}.\n\n`)).toBe(true);
+    expect(response.json()).toEqual({ ...PERSONAL, alternative: OFFERED, typed_texts: [{ ref: "pick:0", rewrite: OFFERED }] });
     await h.api.close();
   });
 
-  it("a public dig with two own views: none (the page could not tell which view it is for)", async () => {
+  it("a public dig with two own views: each view's own rewrite under its place, and no one wording (it could not say which view)", async () => {
     const h = apiOver({ plan: "PLUS", offers: OFFERED });
     const response = await post(h, digOf("premium", { public_parent: publicParent([view(`Ask ${FLAGGED}.`), view("A second view.")]) }));
-    expect(response.json()).toEqual(PERSONAL);
+    expect(response.json()).toEqual({ ...PERSONAL, typed_texts: [{ ref: "pick:0", rewrite: OFFERED }] });
     await h.api.close();
   });
 
-  it("a public dig whose details are in its line, with no own view: none", async () => {
+  it("a public dig whose details are in its line, with no own view: the question's rewrite, under the question", async () => {
     const h = apiOver({ plan: "PLUS", offers: OFFERED });
     const response = await post(h, digOf("premium", { question_line: `${Q} Is ${FLAGGED} right?`,
       public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick" } }));
-    expect(response.json()).toEqual(PERSONAL);
+    expect(response.json()).toEqual({ ...PERSONAL, typed_texts: [{ ref: "question", rewrite: OFFERED }] });
     await h.api.close();
   });
 });
