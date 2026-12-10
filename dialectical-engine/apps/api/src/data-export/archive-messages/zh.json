@@ -35,9 +35,9 @@
   "archive.digsOnPublicHeading": "您在他人公开辩论上的深挖",
   "archive.digsOnPublicDebate": "在 {address} 的公开辩论上进行",
   "archive.digsGoneHeading": "所属辩论已不存在的深挖",
-  "archive.contributionAllowed": "已通过公开辩论的检查",
+  "archive.contributionAllowed": "已通过公开辩论的核查",
   "archive.contributionKeptPrivate": "不在公开辩论中",
-  "archive.contributionWaiting": "没有检查结果，因此不在公开辩论中",
+  "archive.contributionWaiting": "没有核查结果，因此不在公开辩论中",
   "archive.digRecordsUnreadable": "部分已保存信息无法打开，因此仅列出而不含其文本。",
   "archive.digsNotYoursHeading": "您在不属于您的辩论上的深挖"
 }

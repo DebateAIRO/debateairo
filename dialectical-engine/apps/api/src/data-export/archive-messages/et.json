@@ -38,6 +38,6 @@
   "archive.contributionAllowed": "Läbis avaliku väitluse kontrolli",
   "archive.contributionKeptPrivate": "Pole avalikus väitluses",
   "archive.contributionWaiting": "Kontrolli tulemust pole, seega pole see avalikus väitluses",
-  "archive.digRecordsUnreadable": "Mõnda salvestatud üksikasja ei õnnestunud avada, seega on need loetletud ilma tekstita.",
+  "archive.digRecordsUnreadable": "Mõningaid salvestatud üksikasju ei õnnestunud avada, seega on need loetletud ilma tekstita.",
   "archive.digsNotYoursHeading": "Teie süvauuringud väitlustes, mis pole teie omad"
 }

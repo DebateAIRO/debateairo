@@ -35,9 +35,9 @@
   "archive.digsOnPublicHeading": "Do thochailtí ar dhíospóireachtaí poiblí daoine eile",
   "archive.digsOnPublicDebate": "Déanta ar an díospóireacht phoiblí ag {address}",
   "archive.digsGoneHeading": "Tochailtí nach ann dá ndíospóireacht a thuilleadh",
-  "archive.contributionAllowed": "Chuaigh sé tríd an seiceáil don díospóireacht phoiblí",
-  "archive.contributionKeptPrivate": "Níl sé sa díospóireacht phoiblí",
-  "archive.contributionWaiting": "Gan toradh seiceála, mar sin níl sé sa díospóireacht phoiblí",
+  "archive.contributionAllowed": "D’éirigh léi sa tseiceáil don díospóireacht phoiblí",
+  "archive.contributionKeptPrivate": "Níl sí sa díospóireacht phoiblí",
+  "archive.contributionWaiting": "Gan toradh seiceála, mar sin níl sí sa díospóireacht phoiblí",
   "archive.digRecordsUnreadable": "Níorbh fhéidir roinnt sonraí sábháilte a oscailt, mar sin liostaítear iad gan a dtéacs.",
   "archive.digsNotYoursHeading": "Do thochailtí ar dhíospóireachtaí nach leatsa"
 }

@@ -33,7 +33,7 @@
   "archive.reviewRefused": "Rifjutat",
   "archive.digsUnder": "Tħaffiriet f’dan id-dibattitu",
   "archive.digsOnPublicHeading": "It-tħaffiriet tiegħek fuq dibattiti pubbliċi ta’ nies oħra",
-  "archive.digsOnPublicDebate": "Saret fuq id-dibattitu pubbliku f’{address}",
+  "archive.digsOnPublicDebate": "Saru fuq id-dibattitu pubbliku f’{address}",
   "archive.digsGoneHeading": "Tħaffiriet li d-dibattitu tagħhom ma għadux jeżisti",
   "archive.contributionAllowed": "Għaddiet mill-verifika għad-dibattitu pubbliku",
   "archive.contributionKeptPrivate": "Mhix fid-dibattitu pubbliku",

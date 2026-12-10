@@ -33,7 +33,7 @@
   "archive.reviewRefused": "Απορρίφθηκε",
   "archive.digsUnder": "Εμβαθύνσεις σε αυτή την αντιπαράθεση",
   "archive.digsOnPublicHeading": "Οι εμβαθύνσεις σας σε δημόσιες αντιπαραθέσεις άλλων",
-  "archive.digsOnPublicDebate": "Έγινε στη δημόσια αντιπαράθεση στη διεύθυνση {address}",
+  "archive.digsOnPublicDebate": "Έγιναν στη δημόσια αντιπαράθεση στη διεύθυνση {address}",
   "archive.digsGoneHeading": "Εμβαθύνσεις των οποίων η αντιπαράθεση δεν υπάρχει πια",
   "archive.contributionAllowed": "Πέρασε τον έλεγχο για τη δημόσια αντιπαράθεση",
   "archive.contributionKeptPrivate": "Δεν βρίσκεται στη δημόσια αντιπαράθεση",
