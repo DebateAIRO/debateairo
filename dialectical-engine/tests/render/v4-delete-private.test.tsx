@@ -24,7 +24,8 @@ vi.mock("@/lib/consumerWebAuthn", () => ({ createConsumerWebAuthnBrowser: () => 
  *     does not read the erasure: a deleted debate still reads PRIVATE.
  *   - DELETE /v1/debates/{id} answers 200 CLEANED (also for a debate already deleted, under a fresh confirmation), 202 PENDING, 409
  *     DEBATE_MUST_BE_PRIVATE or LEGACY_CONTENT_RETAINED, 404 NOT_FOUND, 503 ACCOUNT_ERASURE_UNAVAILABLE.
- * Offered only where the read says plainly private and not on its way to public; read again when the dialog opens and before sending;
+ * Offered on every debate the read says is private right now (a Free debate waiting for its check included), but a dig or one whose Make
+ * public waits for its checks; read again when the dialog opens and before sending;
  * "nothing was deleted" only for a refusal the server states, "being deleted" once any send said PENDING, and "could not confirm" for an
  * answer that is lost or a failure with no refusal of the server's.
  */
@@ -39,8 +40,8 @@ afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
 
 /** The owner's finished private debate that did not run on Free, as the server reads it. */
 const PAID_PRIVATE = Object.freeze({ state: "PRIVATE", public_ref: null, may_publish: true });
-/** A Free debate before its end check: the server says no more than private. */
-const FREE_BEFORE_CHECK = Object.freeze({ state: "PRIVATE", public_ref: null });
+/** Private and no more: a Free debate waiting for its end check, or any debate with failed or queued work. */
+const PLAIN_PRIVATE = Object.freeze({ state: "PRIVATE", public_ref: null });
 const WAITING = Object.freeze({ state: "PRIVATE", public_ref: null, publish_wait: { state: "WAITING" } });
 
 const http = (status: number, serverCode: string | null) => new ContractHttpError("HTTP_ERROR" as never, status, "x", serverCode);
@@ -59,10 +60,10 @@ function clientWith(over: Record<string, unknown> = {}) {
   };
 }
 
-async function shown(client: ReturnType<typeof clientWith>, { digWorking = false, paidRun = false } = {}) {
+async function shown(client: ReturnType<typeof clientWith>, { digWorking = false } = {}) {
   const onDeleted = vi.fn();
   const view = (dig: boolean) => <StrictMode><V4DeletePrivate runId={RUN} catalog={C} publicCatalog={P} client={client as never}
-    digWorking={dig} paidRun={paidRun} onDeleted={onDeleted} retryMs={0} /></StrictMode>;
+    digWorking={dig} onDeleted={onDeleted} retryMs={0} /></StrictMode>;
   const { host, root } = await mount(view(digWorking));
   const unfix = installFocusFixup();
   cleanups.push(async () => { unfix(); await unmount(root, host); });
@@ -100,11 +101,12 @@ async function deleteIt(host: HTMLElement): Promise<void> {
 
 describe("where Delete is offered (the visibility read as the server sends it)", () => {
   it.each([
-    ["the owner's finished private debate the read offers Make public on", PAID_PRIVATE, false],
-    ["a Free debate the check kept private", { state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE" }, false],
-    ["a private debate the page knows did not run on Free", FREE_BEFORE_CHECK, true]
-  ])("on %s: one quiet line", async (_name, read, paidRun) => {
-    const { host } = await shown(clientWith({ readRunVisibility: vi.fn().mockResolvedValue(read) }), { paidRun });
+    ["the owner's finished private debate the read offers Make public on", PAID_PRIVATE],
+    ["a private debate the read says nothing more of (a Free debate waiting for its check, or failed or queued work)", PLAIN_PRIVATE],
+    ["a Free debate the check kept private", { state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE" }],
+    ["a debate whose last Make public ended without publishing", { state: "PRIVATE", public_ref: null, publish_wait: { state: "NOT_CHECKED" } }]
+  ])("on %s: one quiet line", async (_name, read) => {
+    const { host } = await shown(clientWith({ readRunVisibility: vi.fn().mockResolvedValue(read) }));
     const open = host.querySelector<HTMLButtonElement>("[data-delete-private-open]");
     expect(open?.textContent).toBe(C["v4.deletePrivate.open"]);
     expect(open?.className).toContain("link");
@@ -112,18 +114,13 @@ describe("where Delete is offered (the visibility read as the server sends it)",
 
   it.each([
     ["a public debate", { state: "PUBLISHED", public_ref: "22222222-2222-4222-8222-222222222222" }],
-    ["a Free debate whose end check has not answered (it goes public by itself)", FREE_BEFORE_CHECK],
     ["a debate whose Make public waits for its checks", WAITING],
-    ["a dig, by the read's own word", { state: "PRIVATE", public_ref: null, dig: true }]
+    ["a dig, by the read's own word", { state: "PRIVATE", public_ref: null, dig: true }],
+    ["a dig the read would offer Make public on", { state: "PRIVATE", public_ref: null, dig: true, may_publish: true }]
   ])("not on %s", async (_name, read) => {
     const { host } = await shown(clientWith({ readRunVisibility: vi.fn().mockResolvedValue(read) }));
     expect(host.querySelector("[data-delete-private]")).toBeNull();
     expect(host.textContent).toBe("");
-  });
-
-  it("not on a waiting or dig read even when the page thinks the debate is paid", async () => {
-    const { host } = await shown(clientWith({ readRunVisibility: vi.fn().mockResolvedValue({ ...WAITING, may_publish: true }) }), { paidRun: true });
-    expect(host.querySelector("[data-delete-private]")).toBeNull();
   });
 
   it("not on someone else's debate (the owner-only read answers 404)", async () => {
@@ -176,8 +173,8 @@ describe("the dialog", () => {
     const { host } = await shown(client);
     client.readRunVisibility.mockResolvedValue(WAITING);
     await openIt(host);
-    expect(refused()?.getAttribute("data-delete-private-refused")).toBe("NOT_PRIVATE_NOW");
-    expect(refused()?.textContent).toBe(C["v4.deletePrivate.notPrivateNow"]);
+    expect(refused()?.getAttribute("data-delete-private-refused")).toBe("PUBLISH_WAITING");
+    expect(refused()?.textContent).toBe(C["v4.deletePrivate.publishWaiting"]);
     expect(dialog()!.querySelector("[data-delete-private-confirm]")).toBeNull();
     await click(document.body, C["v4.deletePrivate.close"]!);
     expect(host.querySelector("[data-delete-private-open]")).toBeNull();

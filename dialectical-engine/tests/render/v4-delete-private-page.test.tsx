@@ -106,17 +106,24 @@ describe("where the page draws Delete", () => {
     expect(opener()).not.toBeNull();
   });
 
-  it("on a paid debate the read does not offer Make public on (the page knows from its answer it did not run on Free)", async () => {
-    scene.visibility = { state: "PRIVATE", public_ref: null };
-    await mountMap(1600);
-    expect(opener()).not.toBeNull();
-  });
+  // What the server reads for these: private and no more (no `may_publish`, no stage), the shapes the old offer rule turned away.
+  const privateNow: [string, () => void][] = [
+    ["a Free debate finished and waiting for its end check", () => { harness.answer = seededAnswer(crypto.randomUUID(), {}, "FREE"); }],
+    ["a Free debate with failed work", () => { harness.answer = seededAnswer(crypto.randomUUID(), {}, "FREE"); }],
+    ["a paid debate with failed or queued work and no web part in its answer", () => {
+      harness.answer = { ...seededAnswer(crypto.randomUUID()), web: undefined } as never;
+    }]
+  ];
+  for (const [name, set] of privateNow) {
+    it(`on ${name}: shown`, async () => {
+      scene.visibility = { state: "PRIVATE", public_ref: null };
+      set();
+      await mountMap(1600);
+      expect(opener()).not.toBeNull();
+    });
+  }
 
   const nots: [string, () => void][] = [
-    ["a Free debate whose end check has not answered (the read says only private)", () => {
-      scene.visibility = { state: "PRIVATE", public_ref: null };
-      harness.answer = seededAnswer(crypto.randomUUID(), {}, "FREE");
-    }],
     ["a debate whose Make public waits for its checks", () => { scene.visibility = { state: "PRIVATE", public_ref: null, publish_wait: { state: "WAITING" } }; }],
     ["a public debate", () => { scene.stage = "PUBLIC"; scene.visibility = { state: "PUBLISHED", public_ref: REF }; }],
     ["someone else's debate (the owner-only read refuses)", () => { scene.visibility = new ContractHttpError("NOT_FOUND", 404, "x", "NOT_FOUND"); }],

@@ -16,17 +16,15 @@ import { Note, State, Tile } from "@/components/ui/kit";
 import publicEnglish from "@/messages/en/public.json";
 
 /*
- * "Delete this debate" on the owner's own private debate page, a quiet line under the Private mark. It is offered only when the
- * visibility read (an owner-only read) says the debate is plainly private: private, not a dig, with no Make public waiting for its checks,
- * and not on its way to public. The server names no stage before a Free debate's end check (it sends KEPT_PRIVATE alone, after it), so
- * "not on its way to public" is said by what is certain: the read offers Make public (`may_publish`: the owner's finished debate that did
- * not run on Free), the check kept it private (KEPT_PRIVATE), or the page knows from the answer that it did not run on Free (`paidRun`).
- * A public debate, a Free debate before its check, a dig and anyone else's debate (the read answers 404) show nothing.
+ * "Delete this debate" on the owner's own private debate page, a quiet line under the Private mark. It is offered on every debate the
+ * visibility read (an owner-only read: anyone else's debate answers 404) says is private right now, a Free debate still waiting for its
+ * end check included, unless the read says it is a dig or a Make public the owner pressed is waiting for its checks (the owner can stop
+ * that wait first, and the dialog says so). The page itself offers it only on a finished debate with no dig of it at work.
  *
  * Everything happens in one dialog over the page: the older page's warning and its acknowledgement, then the security check for
  * DELETE_PRIVATE_DEBATE, then the delete itself (DELETE /v1/debates/{id}, the route the older page uses); then the page hands the person
  * to their list, or the dialog says in a plain sentence what happened. The visibility is read again when the dialog opens and again
- * just before the delete is sent, and a debate no longer plainly private, or a dig that started meanwhile, stops it before anything is sent.
+ * just before the delete is sent, and a debate that is public now or whose Make public waits, or a dig that started meanwhile, stops it before anything is sent.
  *
  * What the route's answers mean (core.prepare_private_run_erasure, migration 0123): 200 CLEANED is deleted, also for a debate deleted
  * already (another tab). 202 PENDING is a deletion that was marked and is being finished in the background, or one that could not start
@@ -43,7 +41,8 @@ import publicEnglish from "@/messages/en/public.json";
 type Client = Pick<ContractClient, "readRunVisibility" | "deletePrivateDebate"> & SecurityConfirmationClient;
 
 /** What the dialog says when the page is not handed on: the server's own refusals, a stop before sending, or an unconfirmed send. */
-type Refusal = "MUST_BE_PRIVATE" | "LEGACY" | "NOT_ACCEPTED" | "UNAVAILABLE" | "NOT_PRIVATE_NOW" | "DIG_STARTED" | "READ_FAILED" | "UNCONFIRMED";
+type Refusal = "MUST_BE_PRIVATE" | "LEGACY" | "NOT_ACCEPTED" | "UNAVAILABLE" | "PUBLISH_WAITING" | "NOT_OFFERED" | "DIG_STARTED" | "READ_FAILED"
+  | "UNCONFIRMED";
 
 type Phase =
   | Readonly<{ kind: "IDLE" }>
@@ -57,15 +56,15 @@ type Phase =
 const ATTEMPTS = 3;
 const RETRY_MS = 1500;
 
-/** Whether the read offers Delete: a plainly private debate that is not on its way to public (see the head of this file). */
-export function offeredBy(read: RunVisibility, paidRun: boolean): boolean {
-  if (read.state !== "PRIVATE" || read.dig === true || read.publish_wait?.state === "WAITING") return false;
-  return read.may_publish === true || read.public_stage === "KEPT_PRIVATE" || paidRun;
+/** Whether the read offers Delete: private now, not a dig, and no Make public waiting for its checks. */
+export function offeredBy(read: RunVisibility): boolean {
+  return read.state === "PRIVATE" && read.dig !== true && read.publish_wait?.state !== "WAITING";
 }
 
-/** Why a debate the read no longer offers cannot be deleted. */
+/** Why a debate the read no longer offers cannot be deleted: it is public, its Make public waits for its checks, or (a dig) neither. */
 function notOfferedRefusal(read: RunVisibility): Refusal {
-  return read.state === "PUBLISHED" ? "MUST_BE_PRIVATE" : "NOT_PRIVATE_NOW";
+  if (read.state === "PUBLISHED") return "MUST_BE_PRIVATE";
+  return read.publish_wait?.state === "WAITING" ? "PUBLISH_WAITING" : "NOT_OFFERED";
 }
 
 /** A send that did not delete: a refusal the server states itself, or a send whose outcome is not known. */
@@ -85,7 +84,8 @@ const REFUSAL_KEY: Readonly<Record<Exclude<Refusal, "MUST_BE_PRIVATE">, string>>
   LEGACY: "v4.deletePrivate.legacy",
   NOT_ACCEPTED: "v4.deletePrivate.notAccepted",
   UNAVAILABLE: "v4.deletePrivate.unavailable",
-  NOT_PRIVATE_NOW: "v4.deletePrivate.notPrivateNow",
+  PUBLISH_WAITING: "v4.deletePrivate.publishWaiting",
+  NOT_OFFERED: "v4.deletePrivate.notOffered",
   DIG_STARTED: "v4.deletePrivate.digStarted",
   READ_FAILED: "v4.deletePrivate.readFailed",
   UNCONFIRMED: "v4.deletePrivate.unconfirmed"
@@ -98,17 +98,15 @@ function refusalLine(refusal: Refusal, catalog: MessageCatalog, publicCatalog: M
 /**
  * The quiet "Delete this debate" line and its dialog. `onDeleted` hands the page what to tell the person on their list (deleted, or
  * still being deleted); the page then leaves the debate. `digWorking`: a dig of this debate is at work, so the dialog says to wait for it
- * and offers no Delete, in every step. `paidRun`: the page knows from the answer that the debate did not run on Free. Until the
- * visibility read answers, the line's room is held; where it is not offered, nothing is drawn.
+ * and offers no Delete, in every step. Until the visibility read answers, the line's room is held; where it is not offered, nothing is drawn.
  */
-export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish, client = contractClient, digWorking = false, paidRun = false,
+export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish, client = contractClient, digWorking = false,
   onDeleted, retryMs = RETRY_MS }: Readonly<{
   runId: string; catalog: MessageCatalog;
   /** The `public` catalogue: the older page's warning and acknowledgement, which this page reuses word for word. */
   publicCatalog?: MessageCatalog;
   client?: Client;
   digWorking?: boolean;
-  paidRun?: boolean;
   onDeleted: (news: DeletedNews) => void;
   /** The wait between two sends of one confirmation (tests make it short). */
   retryMs?: number;
@@ -138,18 +136,18 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
   useEffect(() => {
     let active = true;
     setOffered(null);
-    void readNow().then((read) => { if (active) setOffered(read !== null && offeredBy(read, paidRun)); });
+    void readNow().then((read) => { if (active) setOffered(read !== null && offeredBy(read)); });
     return () => { active = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per debate and per what the page knows of its plan.
-  }, [client, runId, paidRun]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per debate.
+  }, [client, runId]);
 
   const refuse = (refusal: Refusal): void => {
-    if (refusal === "MUST_BE_PRIVATE" || refusal === "NOT_PRIVATE_NOW") setOffered(false);
+    if (refusal === "MUST_BE_PRIVATE" || refusal === "PUBLISH_WAITING" || refusal === "NOT_OFFERED") setOffered(false);
     setSaid("");
     setPhase({ kind: "REFUSED", refusal });
   };
 
-  /** The warning opens on a fresh read: a debate no longer plainly private is said so instead. */
+  /** The warning opens on a fresh read: a debate no longer offered (public now, or its Make public waiting) is said so instead. */
   const open = async (): Promise<void> => {
     setAcknowledged(false);
     setSaid("");
@@ -157,14 +155,14 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
     const read = await readNow();
     if (!live.current) return;
     if (read === null) refuse("READ_FAILED");
-    else if (!offeredBy(read, paidRun)) refuse(notOfferedRefusal(read));
+    else if (!offeredBy(read)) refuse(notOfferedRefusal(read));
     else setPhase({ kind: "WARN" });
   };
 
   const confirmed = async (result: ConfirmedSecurityAction): Promise<void> => {
     setPhase({ kind: "WORKING" });
     setSaid(t(catalog, "v4.deletePrivate.deleting"));
-    // Nothing is sent while a dig works, or once the debate is no longer plainly private: the confirmation stays unused.
+    // Nothing is sent while a dig works, or once the debate is no longer offered: the confirmation stays unused.
     if (digNow.current) {
       refuse("DIG_STARTED");
       return;
@@ -175,7 +173,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
       refuse("READ_FAILED");
       return;
     }
-    if (!offeredBy(read, paidRun)) {
+    if (!offeredBy(read)) {
       refuse(notOfferedRefusal(read));
       return;
     }
