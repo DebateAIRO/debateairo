@@ -218,6 +218,83 @@ export function startPlanSizes(root) {
 }
 
 /**
+ * The plans' two buttons (owner, 10 Dec 2026, draft C "Key"; landing.css draws them). A press pushes the button down onto
+ * its edge, held at least KEY_MIN_DOWN so a quick tap still shows it, and it springs back up when let go. One press at
+ * a time (owner): a press that opens the button's page in this tab keeps it down, faded, with a spinner, and every
+ * further press is refused until the page has opened. Coming back to this page (the browser keeps pages) gives the button
+ * back, and so does KEY_GIVE_BACK_MS, for a load the browser stopped. A press that opens a new tab leaves it as it is.
+ */
+const KEY_MIN_DOWN = 110, KEY_GIVE_BACK_MS = 15000;
+const SP_KEY = spring(520, 17);   // the way back up: one small bounce, about 0.45s
+const SVG_NS = "http://www.w3.org/2000/svg";
+function keySpinner() {
+  const box = document.createElement("span"), svg = document.createElementNS(SVG_NS, "svg"), path = document.createElementNS(SVG_NS, "path");
+  box.className = "goSpin";
+  box.setAttribute("aria-hidden", "true");
+  for (const [name, value] of [["viewBox", "0 0 16 16"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"]]) svg.setAttribute(name, value);
+  path.setAttribute("d", "M8 1.75a6.25 6.25 0 1 0 6.25 6.25");
+  svg.append(path); box.append(svg);
+  return box;
+}
+const plainPress = (e) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+
+export function startPlanButtons(root) {
+  const k = keeper();
+  root.querySelectorAll(".pGo .go, .pFree .btn2").forEach((btn) => {
+    const depth = btn.classList.contains("go") ? 4 : 3;
+    let downAt = 0, timer = 0, giveBack = 0, spin = null, back = null;
+    const busy = () => btn.hasAttribute("aria-busy");
+    const springUp = () => {
+      if (!reduced()) back = btn.animate([{ translate: `0 ${depth}px` }, {}], { duration: SP_KEY.duration, easing: SP_KEY.easing });
+    };
+    const down = () => {
+      if (busy()) return;
+      clearTimeout(timer); back?.cancel(); downAt = performance.now();
+      btn.classList.add("is-down");
+    };
+    const up = () => {
+      if (!btn.classList.contains("is-down")) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        btn.classList.remove("is-down");
+        if (!busy()) springUp();
+      }, Math.max(0, KEY_MIN_DOWN - (performance.now() - downAt)));
+    };
+    const unlock = () => {
+      if (!busy()) return;
+      clearTimeout(giveBack);
+      btn.removeAttribute("aria-busy"); btn.removeAttribute("aria-disabled");
+      spin?.remove(); spin = null;
+      springUp();
+    };
+    const lock = () => {
+      btn.setAttribute("aria-busy", "true"); btn.setAttribute("aria-disabled", "true");
+      spin = keySpinner();
+      btn.prepend(spin);
+      spin.animate([{ width: "0px", marginInlineEnd: "0px", opacity: 0 }, { width: "16px", marginInlineEnd: "8px", opacity: 1 }],
+        { duration: reduced() ? 0 : SP_WIDTH.duration, easing: SP_WIDTH.easing, fill: "forwards" });
+      giveBack = setTimeout(unlock, KEY_GIVE_BACK_MS);
+    };
+    k.on(btn, "pointerdown", (e) => { if (plainPress(e)) down(); });
+    k.on(btn, "pointerup", up);
+    k.on(btn, "pointerleave", up);
+    k.on(btn, "pointercancel", up);
+    // a link opens on Enter: down on the key, back up when it is let go
+    k.on(btn, "keydown", (e) => { if (e.key === "Enter" && !e.repeat) down(); });
+    k.on(btn, "keyup", (e) => { if (e.key === "Enter") up(); });
+    k.on(btn, "blur", up);
+    k.on(btn, "click", (e) => {
+      if (busy()) { e.preventDefault(); return; }
+      if (e.defaultPrevented || !plainPress(e)) return;
+      lock();
+    });
+    k.on(window, "pageshow", (e) => { if (e.persisted) unlock(); });
+    k.add(() => { clearTimeout(timer); clearTimeout(giveBack); });
+  });
+  return k.stop;
+}
+
+/**
  * Kokonut Particle button: the three labels (idle, opening, ready) are in the markup and the button's width springs to
  * the one showing. The button is a real link to sign-in: a press (one that stays in this tab) shows "Opening sign-in"
  * while the browser opens it; coming back to this page (the browser's back button keeps pages) shows the button again.

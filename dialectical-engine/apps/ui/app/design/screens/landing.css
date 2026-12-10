@@ -485,6 +485,39 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .go:focus-visible{outline:2px solid var(--slab-ink);outline-offset:3px;border-radius:999px}
 
 .de .pFree{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr) auto;gap:16px 40px;align-items:center;margin-top:8px;padding:24px 28px;border:1px solid var(--line);border-radius:var(--in,20px);background:var(--surface)}
+/* The plans' two buttons (owner, 10 Dec 2026, draft C "Key"): not pills, 18px corners on the 52px Choose button and
+   15px on the 44px Start free. Each stands on a darker edge, like a key. Pointed at, it lifts 2px with a glow under it
+   while the glint crosses it. Pressed, it travels down onto its edge. One press at a time (owner): once it opens its
+   page it stays down, faded, with a spinner, and takes no second press until that page has opened (motion.mjs
+   startPlanButtons plays the press and the lock). Moved by `translate`, so the size pick's own `transform` roll (.pv)
+   is left as it is. */
+.de .pGo .go,.de .pFree .btn2{--key-y:0px;translate:0 var(--key-y);-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.de .pGo .go{--edge:color-mix(in srgb,var(--cta) 62%,#000);border-radius:18px;box-shadow:0 5px 0 var(--edge);transition:opacity .2s var(--ease),filter .2s var(--ease),transform var(--roll-d,.4s) var(--roll,var(--ease)),visibility 0s .2s,translate .25s var(--ease),box-shadow .25s var(--ease)}
+.de .plans[data-plan="plus"] .pGo .pv-plus,.de .plans[data-plan="pro"] .pGo .pv-pro,.de .plans[data-plan="max"] .pGo .pv-max{transition-delay:.05s,.05s,.05s,0s,0s,0s}
+.de .pFree .btn2{--edge:var(--line-strong);position:relative;overflow:hidden;isolation:isolate;border-radius:15px;background:var(--surface);box-shadow:0 4px 0 var(--edge);transition:translate .25s var(--ease),box-shadow .25s var(--ease),border-color .2s var(--ease),opacity .2s var(--ease)}
+.de .pFree .btn2::after{content:"";position:absolute;top:0;bottom:0;left:0;width:60%;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--ink) 16%,transparent),transparent);transform:translateX(-130%) skewX(-20deg);pointer-events:none}
+.de .pFree .btn2:active{transform:none}
+.de .pGo .go:focus-visible{border-radius:18px}
+.de .pFree .btn2:focus-visible{border-radius:15px}
+@media (hover:hover){
+  .de .pGo .go:hover:not(.is-down,[aria-busy]),.de .pFree .btn2:hover:not(.is-down,[aria-busy]){--key-y:-2px}
+  .de .pGo .go:hover:not(.is-down,[aria-busy]){box-shadow:0 7px 0 var(--edge),0 18px 22px -10px color-mix(in srgb,var(--cta) 70%,transparent)}
+  .de .pFree .btn2:hover:not(.is-down,[aria-busy]){box-shadow:0 6px 0 var(--edge),0 16px 22px -12px color-mix(in srgb,var(--ink) 40%,transparent)}
+  .de .pFree .btn2:hover::after{animation:sheen .7s linear}
+}
+.de .pGo .go:is(.is-down,[aria-busy]){--key-y:4px;box-shadow:0 1px 0 var(--edge)}
+.de .pFree .btn2:is(.is-down,[aria-busy]){--key-y:3px;box-shadow:0 1px 0 var(--edge)}
+.de .pGo .go.is-down{transition-duration:.2s,.2s,var(--roll-d,.4s),0s,.07s,.07s}
+.de .pFree .btn2.is-down{transition-duration:.07s,.07s,.2s,.2s}
+/* working: faded so it reads as not pressable, and no glint */
+.de .pGo .go.pv[aria-busy],.de .pFree .btn2[aria-busy]{opacity:.55;cursor:progress}
+.de .pGo .go[aria-busy]::after,.de .pFree .btn2[aria-busy]::after{animation:none}
+.de .goSpin{display:inline-grid;place-items:center;width:0;overflow:hidden;opacity:0}
+.de .goSpin svg{width:16px;height:16px;flex:none;animation:spin .7s linear infinite}
+@media (prefers-reduced-motion: reduce){
+  .de .pGo .go,.de .pFree .btn2{--key-y:0px!important;transition:none}
+  .de .pFree .btn2:hover::after{animation:none}
+}
 .de .pName{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.1;letter-spacing:-.01em;color:var(--ink)}
 .de .frAmt{margin:6px 0 0;font-size:1.125rem;font-weight:700;line-height:1.5;font-variant-numeric:tabular-nums;color:var(--ink)}
 .de .frBody p{margin:0}
