@@ -1003,6 +1003,7 @@
   "v4.deletePrivate.close": "Close",
   "v4.deletePrivate.notDeletedTitle": "This debate was not deleted",
   "v4.deletePrivate.digWorking": "A dig of this debate is still working. You can delete the debate once it has finished.",
+  "v4.deletePrivate.digsToo": "The digs made from this debate are deleted with it, and so are the digs made from them.",
   "v4.deletePrivate.legacy": "This debate was saved in an older way, so it cannot be deleted here. Nothing was deleted. Write to us and we will help.",
   "v4.deletePrivate.notAccepted": "The request to delete was not accepted, so nothing was deleted. Try again; if it happens again, reload the page.",
   "v4.deletePrivate.unavailable": "Deleting is not available right now, so nothing was deleted. Try again later.",

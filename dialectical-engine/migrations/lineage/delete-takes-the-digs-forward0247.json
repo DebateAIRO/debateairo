@@ -1,0 +1,18 @@
+{
+  "version": "delete-takes-the-digs-forward0247-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0246_call_prompt_run_recorded.sql",
+    "manifestSha256": "0c7df7d43d4e07a4d41188d23c0622eb2855aeb9ea18d1ffd224243e8f606262",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0247_delete_takes_the_digs.sql",
+    "sha256": "c5580272aef238a24902ed848143547e50dee1f0fdbff78c2226bc40b41544cc"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

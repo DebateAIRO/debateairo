@@ -26,6 +26,9 @@ import publicEnglish from "@/messages/en/public.json";
  * to their list, or the dialog says in a plain sentence what happened. The visibility is read again when the dialog opens and again
  * just before the delete is sent, and a debate that is public now or whose Make public waits, or a dig that started meanwhile, stops it before anything is sent.
  *
+ * The server deletes every dig made from the debate in the same act (migration 0247), so when the page knows of digs of it the warning
+ * says so; the page offers nothing else about them.
+ *
  * What the route's answers mean (core.prepare_private_run_erasure, migration 0123): 200 CLEANED is deleted, also for a debate deleted
  * already (another tab). 202 PENDING is a deletion that was marked and is being finished in the background, or one that could not start
  * just then; the same confirmation may be sent again, so the page asks again a few times. Once any send said PENDING, every later
@@ -101,12 +104,14 @@ function refusalLine(refusal: Refusal, catalog: MessageCatalog, publicCatalog: M
  * and offers no Delete, in every step. Until the visibility read answers, the line's room is held; where it is not offered, nothing is drawn.
  */
 export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish, client = contractClient, digWorking = false,
-  onDeleted, retryMs = RETRY_MS }: Readonly<{
+  withDigs = false, onDeleted, retryMs = RETRY_MS }: Readonly<{
   runId: string; catalog: MessageCatalog;
   /** The `public` catalogue: the older page's warning and acknowledgement, which this page reuses word for word. */
   publicCatalog?: MessageCatalog;
   client?: Client;
   digWorking?: boolean;
+  /** The page knows digs made from this debate: the warning then says they are deleted with it (the server deletes them in the same act). */
+  withDigs?: boolean;
   onDeleted: (news: DeletedNews) => void;
   /** The wait between two sends of one confirmation (tests make it short). */
   retryMs?: number;
@@ -232,7 +237,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
       <span className="sr" role="status" data-delete-private-said="">{said}</span>
       {phase.kind === "IDLE" || phase.kind === "OPENING" ? null : (
         <DeleteDialog runId={runId} phase={phase} acknowledged={acknowledged} onAcknowledge={setAcknowledged} digWorking={digWorking}
-          client={client} catalog={catalog} publicCatalog={publicCatalog} returnFocusRef={returnTo} onClose={close}
+          withDigs={withDigs} client={client} catalog={catalog} publicCatalog={publicCatalog} returnFocusRef={returnTo} onClose={close}
           onPress={() => setPhase({ kind: "CONFIRM" })} onConfirmed={(result) => void confirmed(result)} />
       )}
     </div>
@@ -240,10 +245,10 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
 }
 
 /** The one dialog of the Delete: the warning with its acknowledgement, the security check, the wait, and a refusal with Close. */
-function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, digWorking, client, catalog, publicCatalog, returnFocusRef, onClose,
-  onPress, onConfirmed }: Readonly<{
+function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, digWorking, withDigs, client, catalog, publicCatalog, returnFocusRef,
+  onClose, onPress, onConfirmed }: Readonly<{
   runId: string; phase: Exclude<Phase, { kind: "IDLE" | "OPENING" }>; acknowledged: boolean; onAcknowledge: (value: boolean) => void;
-  digWorking: boolean; client: Client; catalog: MessageCatalog; publicCatalog: MessageCatalog;
+  digWorking: boolean; withDigs: boolean; client: Client; catalog: MessageCatalog; publicCatalog: MessageCatalog;
   returnFocusRef: RefObject<HTMLElement | null>;
   onClose: () => void; onPress: () => void; onConfirmed: (result: ConfirmedSecurityAction) => void;
 }>) {
@@ -275,6 +280,7 @@ function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, digWorking, c
           <h2 ref={title} tabIndex={-1} className="h-sec grow v4MakePublicTitle" id={titleId}>{heading}</h2>
         </div>
         {warning ? <p className="sm t2" data-delete-private-warning="">{t(publicCatalog, "public.publication.deleteExplanation")}</p> : null}
+        {warning && withDigs ? <p className="sm t2" data-delete-private-digs="">{t(catalog, "v4.deletePrivate.digsToo")}</p> : null}
         {warning && digWorking ? <div data-delete-private-dig-working=""><Note kind="ask">{t(catalog, "v4.deletePrivate.digWorking")}</Note></div> : null}
         {warning && !digWorking ? (
           <AgreeBox checked={acknowledged} input={

@@ -89,7 +89,13 @@ const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
   "erasure_reconcile.fail_account_erasure_notification(uuid,uuid,text)",
   "erasure_reconcile.prepare_private_run_erasure(uuid,uuid,uuid,uuid,text)",
   "erasure_reconcile.account_erasure_preview(uuid)",
-  "erasure_reconcile.prepare_account_erasure(uuid,uuid[],uuid[],uuid[])"
+  "erasure_reconcile.prepare_account_erasure(uuid,uuid[],uuid[],uuid[])",
+  // 0247: deleting a private debate takes its digs: the person's prepare, resume and finalize, and the check's prepare. Written as
+  // the catalog spells each type (the witness compares these by text with pg_catalog.oidvectortypes).
+  "erasure_reconcile.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
+  "erasure_reconcile.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
+  "erasure_reconcile.finalize_private_run_erasure_with_digs(uuid,timestamp with time zone,timestamp with time zone,integer,integer)",
+  "erasure_reconcile.prepare_synthesis_check_erasures_with_digs(integer)"
 ] as const);
 const ERASURE_ATTESTED_FUNCTION_SIGNATURES = Object.freeze([
   ...ERASURE_FUNCTION_SIGNATURES, ...ERASURE_RECONCILE_FUNCTION_SIGNATURES
@@ -1059,9 +1065,10 @@ export class PostgresPrivateRunErasureRepository {
     grantTokenHash: string;
   }>): Promise<Readonly<{ outcome: PrivateRunErasureOutcome; erasureId: string | null }>> {
     // NV-30 (0178): the grant is checked before any lock, and the named run's content lease is tried, never waited for,
-    // inside this one statement; contention answers CONTENDED to an authorized caller only and spends nothing.
+    // inside this one statement; contention answers CONTENDED to an authorized caller only and spends nothing. Since 0247 the
+    // same statement also marks every dig made from the debate (unless the run named is itself a dig), all or nothing.
     const result = await this.pool.query<{ outcome: PrivateRunErasureOutcome; erasure_id: string | null }>(
-      "SELECT * FROM erasure_reconcile.prepare_private_run_erasure($1,$2,$3,$4,$5)",
+      "SELECT * FROM erasure_reconcile.prepare_private_run_erasure_with_digs($1,$2,$3,$4,$5)",
       [input.runId,input.userId,input.ownerRef,input.sessionId,input.grantTokenHash]
     );
     const row = result.rows[0];
@@ -1081,7 +1088,7 @@ export class PostgresPrivateRunErasureRepository {
     const result = await this.pool.query<{
       outcome: "NOT_FOUND" | "CONTENDED" | "PREPARED";
       erasure_id: string | null;
-    }>("SELECT * FROM core.resume_private_run_erasure($1,$2,$3,$4,$5)", [
+    }>("SELECT * FROM erasure_reconcile.resume_private_run_erasure_with_digs($1,$2,$3,$4,$5)", [
       input.runId,input.userId,input.ownerRef,input.sessionId,input.grantTokenHash
     ]);
     const row = result.rows[0];
@@ -1136,9 +1143,10 @@ export class PostgresPrivateRunErasureRepository {
     // only pre-account-erasure forensic mapping.
     void input.source;
     void this.auditContext;
-    // R22 item 16: the run's page memory (0131) goes in this same transaction (erasure-page-memory.ts).
+    // R22 item 16: the run's page memory (0131) goes in this same transaction (erasure-page-memory.ts). 0247's finalize hands a run of
+    // the debate's own chain to 0123's finalize unchanged, and finishes a dig marked with the debate under the same grant.
     const outcome = await finalizeWithPageMemory<PrivateRunErasureOutcome>(this.pool, input.erasureId,
-      `SELECT core.finalize_private_run_erasure($1,$2,$3,$4,$5) AS outcome`,
+      `SELECT erasure_reconcile.finalize_private_run_erasure_with_digs($1,$2,$3,$4,$5) AS outcome`,
       [input.erasureId,input.keyCleanupCompletedAt,input.occurredAt,
         input.destroyedKeyCount,input.alreadyAbsentKeyCount]
     );
@@ -1182,11 +1190,14 @@ export class PrivateRunErasureCoordinator {
       erasureId = prepared.erasureId;
     }
     // Side-by-side A-x3 (0123 §8): one request marks every run of the debate's re-admission chain, each with its own
-    // erasure; resume names the next one still pending under the same grant until none is left. An id named twice was
+    // erasure; resume names the next one still pending under the same grant until none is left. Since 0247 the same
+    // request also marks every dig made from the debate, and resume names those after the chain. An id named twice was
     // not finalized: the request stays pending rather than answering CLEANED while a run of the debate keeps its key.
     const completed = new Set<string>([erasureId!]);
     let outcome = await this.completePrepared(erasureId!, input.source);
+    let finished = 0;
     while (outcome === "CLEANED") {
+      finished += 1;
       const next = await this.repository.resume(input);
       if (next.outcome === "CONTENDED") return "CONTENDED";
       if (next.outcome !== "PREPARED" || next.erasureId === null) break;
@@ -1194,6 +1205,9 @@ export class PrivateRunErasureCoordinator {
       completed.add(next.erasureId);
       outcome = await this.completePrepared(next.erasureId, input.source);
     }
+    // Once one run of the deletion is finished, the rest stay marked and the background pass finishes them: a later run that
+    // could not be finished now leaves the deletion pending, never "not found".
+    if (outcome !== "CLEANED" && finished > 0) return "CONTENDED";
     return outcome;
   }
 

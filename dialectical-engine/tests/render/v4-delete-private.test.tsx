@@ -60,10 +60,10 @@ function clientWith(over: Record<string, unknown> = {}) {
   };
 }
 
-async function shown(client: ReturnType<typeof clientWith>, { digWorking = false } = {}) {
+async function shown(client: ReturnType<typeof clientWith>, { digWorking = false, withDigs = false } = {}) {
   const onDeleted = vi.fn();
   const view = (dig: boolean) => <StrictMode><V4DeletePrivate runId={RUN} catalog={C} publicCatalog={P} client={client as never}
-    digWorking={dig} onDeleted={onDeleted} retryMs={0} /></StrictMode>;
+    digWorking={dig} withDigs={withDigs} onDeleted={onDeleted} retryMs={0} /></StrictMode>;
   const { host, root } = await mount(view(digWorking));
   const unfix = installFocusFixup();
   cleanups.push(async () => { unfix(); await unmount(root, host); });
@@ -148,8 +148,24 @@ describe("the dialog", () => {
     expect(open.textContent).toContain(P["public.publication.deleteExplanation"]);
     expect(open.textContent).toContain(P["public.publication.deleteAcknowledgement"]);
     expect(open.querySelector<HTMLButtonElement>("[data-delete-private-press]")!.disabled).toBe(true);
+    // A debate the page knows no dig of says nothing about digs.
+    expect(open.querySelector("[data-delete-private-digs]")).toBeNull();
+    expect(open.textContent).not.toContain(C["v4.deletePrivate.digsToo"]);
     await click(document.body, P["public.publication.cancel"]!);
     expect(dialog()).toBeNull();
+    expect(client.deletePrivateDebate).not.toHaveBeenCalled();
+  });
+
+  it("a debate with digs: the warning says, in a plain sentence, that its digs are deleted with it; the rest is unchanged", async () => {
+    const client = clientWith();
+    const { host } = await shown(client, { withDigs: true });
+    await openIt(host);
+    const open = dialog()!;
+    expect(open.getAttribute("data-delete-private-step")).toBe("WARN");
+    expect(open.querySelector("[data-delete-private-digs]")?.textContent).toBe(C["v4.deletePrivate.digsToo"]);
+    expect(open.textContent).toContain(P["public.publication.deleteExplanation"]);
+    expect(open.querySelector<HTMLButtonElement>("[data-delete-private-press]")!.disabled).toBe(true);
+    await click(document.body, P["public.publication.cancel"]!);
     expect(client.deletePrivateDebate).not.toHaveBeenCalled();
   });
 

@@ -58,8 +58,10 @@ export class PostgresSynthesisCheckErasureRepository {
   constructor(private readonly pool: Pool) {}
 
   async prepareRequested(limit = 100): Promise<readonly PrepareOutcome[]> {
+    // 0247: 0126's prepare, and a private debate's digs marked with it in the same request's transaction (each then finished by
+    // 0126's finalize through pendingCleanup); a debate that was ever public takes no dig.
     const result = await this.pool.query<{ outcome: SynthesisCheckErasureOutcome; erasure_id: string | null; run_id: string }>(
-      "SELECT * FROM core.prepare_synthesis_check_erasures($1)", [limit]);
+      "SELECT * FROM erasure_reconcile.prepare_synthesis_check_erasures_with_digs($1)", [limit]);
     return Object.freeze(result.rows.map((row) => Object.freeze({
       outcome: row.outcome, erasureId: row.erasure_id, runId: row.run_id
     })));
