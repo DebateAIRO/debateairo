@@ -685,7 +685,6 @@ apps/ui/components/PositionTitle.tsx
 apps/ui/components/PreviewBuyersPanel.tsx
 apps/ui/components/PublicAnswerDisclosure.tsx
 apps/ui/components/PublicDebateOverview.tsx
-apps/ui/components/PublicHonestyDrawer.tsx
 apps/ui/components/PublicReviewPanel.tsx
 apps/ui/components/PublicationControl.tsx
 apps/ui/components/PublicationReviewPanel.tsx
@@ -708,7 +707,6 @@ apps/ui/components/SkipLink.tsx
 apps/ui/components/StaffAccessPanel.tsx
 apps/ui/components/StaffInvitationPanel.tsx
 apps/ui/components/StoryPanel.tsx
-apps/ui/components/StoryShortBlocks.tsx
 apps/ui/components/SynthesisHoldRefresher.tsx
 apps/ui/components/SynthesisPanel.tsx
 apps/ui/components/TeamAllowancePanel.tsx
@@ -1183,7 +1181,6 @@ apps/ui/lib/v3/labels.ts
 apps/ui/lib/v3/liveEvents.ts
 apps/ui/lib/v3/mapView.ts
 apps/ui/lib/v3/missingCapabilities.ts
-apps/ui/lib/v3/publicAnswerExport.ts
 apps/ui/lib/v3/releaseWatch.ts
 apps/ui/lib/v3/requestFailure.ts
 apps/ui/lib/v3/runFailure.test.mjs
