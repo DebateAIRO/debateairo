@@ -44,7 +44,9 @@ import { normalizeManualPhone } from "./phone-profile.js";
 import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./question-check/ask-gate.js";
 import { askTextGoesPublic } from "./question-check/public-text.js";
 import { questionCheckFirstPart } from "./question-check/verdict.js";
-import { digBriefLinesOf, provenTextsOf, questionLineTypedPart, stringsOf, typedTextsOfPublicDig } from "./question-check/typed-texts.js";
+import {
+  digBriefLinesOf, eitherProven, provenTextsOf, questionLineTypedPart, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
+} from "./question-check/typed-texts.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
@@ -4898,10 +4900,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * A public debate as its page shows it, for a dig's typed texts: its own question (context for the judge), and every string it holds,
    * which a dig's question and picks may carry from it and which no person typed for the dig. A page that cannot be read gives none.
    */
-  const publicDebateTextsOf = async (publicationRef: string): Promise<Readonly<{ question: readonly string[]; texts: readonly string[] }>> => {
+  const publicDebateTextsOf = async (publicationRef: string): Promise<Readonly<{ question: readonly string[]; texts: readonly string[];
+    suggestions: ReadonlySet<string> }>> => {
     const debate = await options.publicTree?.readPublicDebate(publicationRef).catch(() => null);
     const question: unknown = debate?.question;
-    return { question: typeof question === "string" && question.trim().length > 0 ? [question] : [], texts: debate === null || debate === undefined ? [] : stringsOf(debate) };
+    return { question: typeof question === "string" && question.trim().length > 0 ? [question] : [], texts: debate === null || debate === undefined ? [] : stringsOf(debate),
+      suggestions: debate === null || debate === undefined ? new Set<string>() : suggestionTextsOf(debate) };
   };
   /**
    * V4 start step, Task 56: POST /v1/asks after the body's checks, as one step the route and the carry-on share: the Free notice
@@ -5036,13 +5040,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     let questionRewritable = false;
     const typed = !publicDig || publicAdmission === null || owner === null ? null : await (async () => {
       const debate = await publicDebateTextsOf(publicAdmission.publicationRef);
-      // Only the texts a person reads on the page prove anything: never its ids, dates, numbers or links.
-      const publicTexts = provenTextsOf(debate.texts, true);
       // A suggestion is compared with the one the server stored: on the person's own map, their debate's answer (which they may read); on
-      // someone else's page, what that public page holds. A suggestion the server holds nowhere counts as typed.
+      // someone else's page, the suggestions that public page offers, word for word. A suggestion the server holds nowhere counts as typed.
       const storedSuggestions = await Promise.all(publicAdmission.picks.map(async (pick) => {
         if (pick.suggestion_id === null) return null;
-        if (ask.parent === undefined) return publicTexts.has(pick.text) ? pick.text : null;
+        if (ask.parent === undefined) return debate.suggestions.has(pick.text.replace(/\s+/gu, " ").trim()) ? pick.text : null;
         return await digSuggestionText(owner.ownerRef, ask.parent.parent_run_id, pick.suggestion_id).catch(() => null);
       }));
       const asStored = (pick: DigPick, at: number): boolean => pick.kind !== "OWN_VIEW" && storedSuggestions[at] !== null
@@ -5058,8 +5060,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const briefLines = options.startStepKey === undefined || extras.digBriefRef === undefined ? null
         : places.map((place) => digBriefLineHashes(options.startStepKey!, { ownerScope, parentRunId: publicAdmission.parentRunId, place,
           publicationRef: publicAdmission.publicationRef }, extras.digBriefRef, now)).find((lines) => lines !== null) ?? null;
-      const proven = provenTextsOf([...debate.texts, ...(publicAdmission.card === undefined ? [] : [publicAdmission.card.text]),
-        ...publicAdmission.picks.filter(asStored).map((pick) => pick.text)], true);
+      // Only the texts a person reads on the page prove anything: never its ids, dates, numbers or links. The dug card and the picks taken as
+      // stored are the page's own words whatever their shape (a one-word suggestion is still one).
+      const proven = eitherProven(provenTextsOf(debate.texts, true),
+        provenTextsOf([...(publicAdmission.card === undefined ? [] : [publicAdmission.card.text]), ...publicAdmission.picks.filter(asStored).map((pick) => pick.text)]));
       const typedWords = provenTextsOf([...publicAdmission.picks.filter((pick, at) => !asStored(pick, at)).map((pick) => pick.text),
         ...(paths ?? []).flatMap((path) => path.ownWords)]);
       const question = questionLineTypedPart({ questionLine: wholeLine, briefLines, proven, typedWords, framing: digFraming ?? shippedDigFraming(), hashOf: briefLineHash });

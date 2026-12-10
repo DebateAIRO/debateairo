@@ -10,7 +10,7 @@ import {
   BRIEF_WORDS_LIFETIME_MS, briefLineHash, digBriefLineHashes, newStartStepKey, signDigBriefWords, type BriefWordsBinding
 } from "../../apps/api/src/start-step/signing.js";
 import { createQuestionCheck } from "../../apps/api/src/question-check/check.js";
-import { digFramingOf, loadShippedDigFraming, shippedDigFraming } from "../../apps/api/src/question-check/dig-framing.js";
+import { DIG_FRAMING_KEYS, digFramingOf, loadShippedDigFraming, shippedDigFraming } from "../../apps/api/src/question-check/dig-framing.js";
 import {
   QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID, QUESTION_CHECK_TYPED_TEXTS_CONTRACT_ID, questionCheckContract
 } from "../../apps/api/src/question-check/instruction.js";
@@ -121,14 +121,21 @@ describe("a line of the dig's question, against what the page holds", () => {
     expect(part.known).toEqual(["Please look into these questions together:", `1. Look into this: ${CHIP}`]);
   });
 
-  it("a page with very many texts and a line of very many cuts: each line costs a few comparisons", () => {
-    const many = provenTextsOf(Array.from({ length: 20_000 }, (_one, at) => `zz ${String(at)} some public line number ${String(at)} with words`), true);
-    const lines = Array.from({ length: 1_600 }, (_one, at) => `${String(at % 9 + 1)}. q${String(at)} zz some public line number with words and more…`).join("\n");
-    const started = performance.now();
-    questionLineTypedPart({ questionLine: lines, briefLines: null, proven: many, typedWords: NONE, framing: shippedDigFraming(), hashOf: briefLineHash });
-    questionLineTypedPart({ questionLine: Array.from({ length: 700 }, () => `Look into this: ${"q ".repeat(50)}…`).join("\n"), briefLines: null,
-      proven: many, typedWords: NONE, framing: shippedDigFraming(), hashOf: briefLineHash });
-    expect(performance.now() - started).toBeLessThan(400);
+  it("a page with very many texts and a line of very many cuts: each lookup of a cut costs a few comparisons, never one per page text", () => {
+    // The work is counted, not timed (a busy machine slows a clock, not a count): a search by halves of the 20,000 texts takes at most
+    // ceil(log2(20,000)) + 1 = 16 comparisons per lookup, and a line is looked up a few times (alone, in quote marks, in each framing).
+    const size = 20_000;
+    const probe = { comparisons: 0 };
+    const many = provenTextsOf(Array.from({ length: size }, (_one, at) => `zz ${String(at)} some public line number ${String(at)} with words`), true, probe);
+    const tail = " zz some public line number with many more words to pass the shortest cut the page makes…";
+    const lines = [...Array.from({ length: 1_600 }, (_one, at) => `${String(at % 9 + 1)}. q${String(at)}${tail}`),
+      ...Array.from({ length: 700 }, () => `Look into this: q${tail}`)];
+    questionLineTypedPart({ questionLine: lines.join("\n"), briefLines: null, proven: many, typedWords: NONE, framing: shippedDigFraming(), hashOf: briefLineHash });
+    expect(probe.comparisons).toBeGreaterThan(0);
+    const lookupsPerLine = 2 * (2 + DIG_FRAMING_KEYS.length);
+    expect(probe.comparisons).toBeLessThanOrEqual(lines.length * lookupsPerLine * (Math.ceil(Math.log2(size)) + 1));
+    // One comparison per page text and line would be tens of millions.
+    expect(probe.comparisons).toBeLessThan(lines.length * size / 10);
   });
 
   it("framing of a language the site does not ship is the person's (the page's word on its language is never taken)", () => {
@@ -289,6 +296,15 @@ describe("the one call for a public dig", () => {
       expect(await check.check(LINE, typedAsk)).toEqual({ ...REFUSED, found: [{ id: "pick:0" }, { id: "pick:1" }, { id: "pick:2" }, { id: "question" }] });
       expect(packets).toHaveLength(4);
       expect(events).toContain("api.question_check.named_no_text:QUESTION_CHECK_ANSWER_SCHEMA");
+    });
+
+    it("a short view (\"the town\") is not tied to the public question that holds it; a whole one is; one equal to a context text is no context at all", () => {
+      const tie = (view: string, context: string) => typedTextsOfPublicDig({ picks: [{ ...suggestion(view), kind: "OWN_VIEW", suggestion_id: null }],
+        storedSuggestions: [null], paths: null, question: null, context: [context] }).forJudge.contextHolds;
+      expect(tie("the town", "Should the town build a second ferry pier?")).toEqual(new Map());
+      expect(tie("the town pier", "Should the town pier be rebuilt soon?")).toEqual(new Map());
+      expect(tie("Ask Ion Exemplu of Strada 4.", "2. My own view: Ask Ion Exemplu of Strada 4.")).toEqual(new Map([["context:0", ["pick:0"]]]));
+      expect(tie("Ion", "Ion")).toEqual(new Map());
     });
 
     it("a context text that holds a typed text's words (it never should): naming it names that typed text, so the dig is refused there", async () => {

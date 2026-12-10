@@ -639,6 +639,14 @@ describe("at the route, with the page's own line: a dig made only of what the pa
     await h.api.close();
   });
 
+  it("a one-word chip of someone else's page (\"Corruption?\"), picked as it was: still the page's suggestion, no call", async () => {
+    const word = chip("Corruption?");
+    const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: { ...PAGE, dig_suggestions: [{ position_ref: "pos-a", suggestions: [word] }] } });
+    await expectStarted(h, pageDig([word]));
+    expect(h.calls).toEqual([]);
+    await h.api.close();
+  });
+
   it("a chip the page does not hold (a page that only claims it): typed", async () => {
     const h = apiOver({ plan: "PLUS", debateQuestion: Q, page: PAGE });
     await expectRefused(h, pageDig([chip(`Is ${FLAGGED} the captain?`)]), ["pick:0"]);

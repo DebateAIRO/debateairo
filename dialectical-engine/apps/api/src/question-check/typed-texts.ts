@@ -59,7 +59,9 @@ export type ProvenTexts = Readonly<{ has: (text: string) => boolean }>;
  * cut below DIG_ITEM_FLOOR (80 characters) and the earlier question never below ROOT_QUESTION_KEEP (160). A cut shorter than this is no cut
  * the page makes, and 80 characters cannot be a short code (a phone number, an identity number, a date) passing as a text's beginning.
  */
-export const TYPED_TEXT_LIMITS = Object.freeze({ pageCutMinChars: 80 });
+export const TYPED_TEXT_LIMITS = Object.freeze({ pageCutMinChars: 80,
+  /** A typed text this long ties to a context text that holds it (see contextHolds): long enough that it is not a common phrase. */
+  holdsMinChars: 20 });
 
 /**
  * A text a person reads on the page: it has letters and spaces between words, and is not a link. Ids, dates, numbers and links the page
@@ -73,7 +75,9 @@ export function isReadableText(text: string): boolean {
  * The texts given, each also as its first part and line by line. `readableOnly`: only texts a person reads (isReadableText): for the strings
  * of a public page, which also holds ids, dates and links.
  */
-export function provenTextsOf(texts: readonly string[], readableOnly = false): ProvenTexts {
+export function provenTextsOf(texts: readonly string[], readableOnly = false,
+  /** A test's count of the work: one per text compared while searching for a cut. */
+  probe?: { comparisons: number }): ProvenTexts {
   const all = new Set<string>();
   for (const text of texts) {
     const at = text.search(BLANK_LINE);
@@ -87,6 +91,7 @@ export function provenTextsOf(texts: readonly string[], readableOnly = false): P
     let low = 0;
     let high = sorted.length;
     while (low < high) {
+      if (probe !== undefined) probe.comparisons += 1;
       const middle = (low + high) >> 1;
       if (sorted[middle]! < kept) low = middle + 1;
       else high = middle;
@@ -103,6 +108,31 @@ export function provenTextsOf(texts: readonly string[], readableOnly = false): P
       return Array.from(kept).length >= TYPED_TEXT_LIMITS.pageCutMinChars && startsOne(kept);
     }
   });
+}
+
+/** Texts proven by either set. */
+export function eitherProven(one: ProvenTexts, other: ProvenTexts): ProvenTexts {
+  return Object.freeze({ has: (text: string): boolean => one.has(text) || other.has(text) });
+}
+
+/**
+ * The suggestions a public page offers to dig, word for word: the `text` of every item of a `suggestions` list at any depth. Suggestions are
+ * sentences by what they are, so even one with no space ("Corruption?") is one; nothing else of the page counts.
+ */
+export function suggestionTextsOf(value: unknown, into: Set<string> = new Set()): ReadonlySet<string> {
+  if (Array.isArray(value)) for (const item of value) suggestionTextsOf(item, into);
+  else if (value !== null && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      if (key === "suggestions" && Array.isArray(item)) {
+        for (const one of item) {
+          const text: unknown = one !== null && typeof one === "object" ? (one as Readonly<Record<string, unknown>>).text : undefined;
+          if (typeof text === "string" && oneLine(text).length > 0) into.add(oneLine(text));
+        }
+      }
+      suggestionTextsOf(item, into);
+    }
+  }
+  return into;
 }
 
 /** Every string a public page holds, at any depth: the texts a dig's question may carry from it. */
@@ -222,8 +252,16 @@ export function typedTextsOfPublicDig(input: Readonly<{
     one.id === "question" && input.question?.rewritable === true ? questionCheckFirstPart(one.text) : one.text] as const));
   const contextTexts = contextOnce.map((text, at) => Object.freeze({ id: `context:${String(at)}`, text }));
   // A second guard: a context text that holds a typed text's words, spaces closed up, stands for that typed text when a judge names it.
+  // A short typed text ("the town") turns up inside many texts nobody typed, so it ties to a context text only when it is the whole of it, or
+  // long enough to be a real match: three words or more and TYPED_TEXT_LIMITS.holdsMinChars characters (a short phrase such as "the town pier"
+  // turns up in a public question without being the person's; the guard is for a whole view carried in a page line).
+  const holds = (context: string, mine: string): boolean => {
+    const words = oneLine(mine);
+    return oneLine(context) === words || ((words.split(" ").length >= 3 && words.length >= TYPED_TEXT_LIMITS.holdsMinChars)
+      && oneLine(context).includes(words));
+  };
   const contextHolds = new Map(contextTexts.map((one) => [one.id,
-    Object.freeze(typed.filter((mine) => oneLine(one.text).includes(oneLine(mine.text))).map((mine) => mine.id))] as const)
+    Object.freeze(typed.filter((mine) => holds(one.text, mine.text)).map((mine) => mine.id))] as const)
     .filter(([, held]) => held.length > 0));
   return Object.freeze({
     forJudge: Object.freeze({ typed: Object.freeze(typed.map((one) => Object.freeze({ ...one }))),
