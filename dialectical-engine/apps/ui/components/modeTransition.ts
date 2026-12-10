@@ -8,6 +8,12 @@ type ViewTransitionDocument = Document & {
   startViewTransition?: (update: () => void) => ViewTransitionLike;
 };
 
+/*
+ * How the page moves from one theme to the other (owner, 10 Dec 2026: the switch was too sudden for the eye; of the
+ * moves tried, the owner picked the veil). The browser takes a picture of the old page and of the new one, and the new
+ * one comes in over the old as a slow, even veil; the rules are in app/design/app.css (html[data-theme-transition]).
+ */
+
 const fallbackTimers = new WeakMap<HTMLElement, number>();
 const activeTransitions = new WeakSet<Document>();
 
@@ -46,7 +52,7 @@ function runFallback(
 
 export function transitionDocumentMode(
   document: Document,
-  source: Element,
+  _source: Element,
   nextMode: Mode,
   onCommit?: () => void
 ): void {
@@ -67,16 +73,6 @@ export function transitionDocumentMode(
     return;
   }
 
-  const bounds = source.getBoundingClientRect();
-  const originX = bounds.left + bounds.width / 2;
-  const originY = bounds.top + bounds.height / 2;
-  const farthestX = Math.max(originX, view.innerWidth - originX);
-  const farthestY = Math.max(originY, view.innerHeight - originY);
-  const revealRadius = Math.hypot(farthestX, farthestY);
-
-  root.style.setProperty("--theme-origin-x", `${originX}px`);
-  root.style.setProperty("--theme-origin-y", `${originY}px`);
-  root.style.setProperty("--theme-reveal-radius", `${revealRadius.toFixed(2)}px`);
   root.dataset.themeTransition = "active";
   activeTransitions.add(document);
 

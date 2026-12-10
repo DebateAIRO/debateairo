@@ -228,7 +228,7 @@ function AccountButton({ catalog, initial, name }: { catalog: MessageCatalog; in
               {/* Its name says what a press does, after the words it shows (WCAG 2.5.3: "Light or dark: switch to dark"). */}
               <button role="menuitem" type="button" data-menu="mode"
                 aria-label={t(catalog, currentMode() === "chamber" ? "chrome.lightOrDarkToLight" : "chrome.lightOrDarkToDark")}
-                onClick={(event) => { const source = event.currentTarget; close(); switchMode(source, { instant: true }); }}>
+                onClick={(event) => { const source = event.currentTarget; close(); switchMode(source); }}>
                 {currentMode() === "chamber" ? <I.sun /> : <I.moon />}{t(catalog, "chrome.lightOrDark")}
               </button>
               <a role="menuitem" href="/settings" onClick={() => close(false)}><I.gear />{t(catalog, "chrome.settings")}</a>
