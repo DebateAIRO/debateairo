@@ -183,7 +183,9 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
     case "REPORT_STORY": return JSON.stringify({ short_answer: prose.answer, what_would_change: prose.change, how_it_went: [], still_open: [] });
     case "REPORT_STORY_CHECK": return JSON.stringify({ ...satisfied, misleading: false });
     case "CONTRIBUTION_CHECK": return JSON.stringify({ verdict: "ALLOW", reason: null });
-    case "DIG_CHECK": return JSON.stringify({ verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null });
+    // The one check's answer form: the call's own marker back, as the runner takes only an answer bound to its call.
+    case "DIG_CHECK": return JSON.stringify({ call: /[0-9a-f]{32}/u.exec(readPromptFrame(wirePacket(chat) as unknown as PromptPacket).fence)?.[0] ?? "",
+      verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null, possibly_illegal: false });
     case "PUBLIC_REPORT_CHECK": return JSON.stringify({ verdict: "NOT_FOUND", reason: null, quote: null });
     case "ASK_CLARIFY": return JSON.stringify({ questions: [], purpose: { text: prose.clarifyPurpose, answers: prose.clarifyAnswers } });
     case "DIG_BRIEF": return JSON.stringify({ goal_question: prose.question, candidates: [prose.line, prose.summary], done_when: prose.why,

@@ -117,8 +117,8 @@ describe("Task 57p: the runner hands every lane the one run → version map, and
     const climb = read("apps/runner/src/path-climb.ts");
     expect(climb).toContain("await ports.tree.record({ ...record, settingsVersion: settings.settingsVersionOf?.(level.digRunId) ?? null });");
     expect(climb).toContain("await ports.tree.recordMainAnswer({ ...record, settingsVersion: settings.settingsVersionOf?.(update.digRunId) ?? null });");
-    // 0249: the one check's verdict notes the dig's version, whatever it says (nothing new, allowed, refused).
-    expect(read("apps/runner/src/public-contribution.ts").match(/settingsVersion: settings\.settingsVersionOf\?\.\(digRunId\) \?\? null/gu)).toHaveLength(3);
+    // 0249: the one check's verdict notes the dig's version, whatever it says (nothing new, the offer as it was, allowed, refused).
+    expect(read("apps/runner/src/public-contribution.ts").match(/settingsVersion: settings\.settingsVersionOf\?\.\(digRunId\) \?\? null/gu)).toHaveLength(4);
     const researched = read("apps/runner/src/web-researched.ts");
     expect(researched.match(/settingsVersion: settings\.settingsVersionOf\?\.\(runId\) \?\? null/gu)).toHaveLength(2);
     expect(read("apps/runner/src/web-step.ts").match(/settingsVersion: input\.settingsVersion \?\? null/gu)).toHaveLength(2);
