@@ -548,6 +548,7 @@ END;
 $$;
 
 -- 9. The owner's, on the request login inside their own signed-in request --------------------------------------------------------
+-- Each answers only inside p_owner_ref's own signed-in request (0130's context, never true outside a request, for any login).
 -- Whether another of the owner's re-checks is open now (opened, its round not judged yet). One opens at a time: the API reads the room in
 -- the month before each opens, and a re-check's calls are charged only as they run, so several opened at once could all pass that read.
 CREATE OR REPLACE FUNCTION dig_check.other_round_open(p_owner_ref uuid, p_run_id uuid) RETURNS boolean
@@ -555,12 +556,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT 1 FROM dig_check.submission AS sent JOIN identity.public_contribution AS contribution ON contribution.dig_run_id = sent.dig_run_id
     WHERE sent.owner_ref = p_owner_ref AND sent.dig_run_id <> p_run_id AND sent.opened_at IS NOT NULL AND contribution.outcome IS NULL
       AND sent.round = dig_check.current_round(sent.dig_run_id))
-$$;
-
--- Whether this call runs inside p_owner_ref's own signed-in request (0130's context): never true outside a request, for any login.
-CREATE OR REPLACE FUNCTION dig_check.in_own_request(p_owner_ref uuid) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT p_owner_ref IS NOT NULL AND COALESCE(rls.context_owner_ref() = p_owner_ref, false)
 $$;
 
 -- How many more versions with their own words the owner may send: three of theirs may be refused; after that a version must be the
@@ -579,7 +574,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp A
 DECLARE
   v_dig identity.public_contribution%ROWTYPE;
 BEGIN
-  IF p_owner_ref IS NULL OR p_run_id IS NULL OR NOT dig_check.in_own_request(p_owner_ref) THEN RETURN NULL; END IF;
+  IF p_owner_ref IS NULL OR p_run_id IS NULL OR NOT COALESCE(rls.context_owner_ref() = p_owner_ref, false) THEN RETURN NULL; END IF;
   SELECT * INTO v_dig FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id = p_run_id AND contribution.owner_ref = p_owner_ref;
   IF NOT FOUND THEN RETURN NULL; END IF;
   RETURN dig_check.read_rounds(p_run_id) || pg_catalog.jsonb_build_object('outcome', v_dig.outcome, 'parent_run_id', v_dig.parent_run_id,
@@ -609,7 +604,7 @@ BEGIN
     OR p_open IS NULL THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='DIG_CHECK_INVALID';
   END IF;
-  IF NOT dig_check.in_own_request(p_owner_ref) THEN RETURN 'NOT_FOUND'; END IF;
+  IF NOT COALESCE(rls.context_owner_ref() = p_owner_ref, false) THEN RETURN 'NOT_FOUND'; END IF;
   SELECT * INTO v_dig FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id = p_run_id;
   IF NOT FOUND OR v_dig.owner_ref IS DISTINCT FROM p_owner_ref THEN RETURN 'NOT_FOUND'; END IF;
   -- The locks in the order the page's own writers and the dig's deletion take them: the public page's (0150's review and copy), then the
@@ -641,7 +636,7 @@ DECLARE
   v_round smallint;
 BEGIN
   IF p_owner_ref IS NULL OR p_run_id IS NULL THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='DIG_CHECK_INVALID'; END IF;
-  IF NOT dig_check.in_own_request(p_owner_ref) OR NOT EXISTS (SELECT 1 FROM identity.public_contribution AS contribution
+  IF NOT COALESCE(rls.context_owner_ref() = p_owner_ref, false) OR NOT EXISTS (SELECT 1 FROM identity.public_contribution AS contribution
       WHERE contribution.dig_run_id = p_run_id AND contribution.owner_ref = p_owner_ref) THEN
     RETURN 'NOT_FOUND';
   END IF;
@@ -730,7 +725,7 @@ BEGIN
     'dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,boolean,bigint)', 'dig_check.read_rounds(uuid)',
     'dig_check.take_round_turn(uuid,uuid,smallint,smallint)', 'dig_check.read_own_rounds(uuid,uuid)', 'dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)',
     'dig_check.open_own_waiting(uuid,uuid)', 'dig_check.open_waiting(uuid,smallint)', 'dig_check.read_nothing_new(uuid[])',
-    'dig_check.record_page_unchecked(uuid,uuid,text)', 'dig_check.in_own_request(uuid)', 'dig_check.own_edits_left(uuid)', 'dig_check.forget_owner()', 'dig_check.other_round_open(uuid,uuid)'] LOOP
+    'dig_check.record_page_unchecked(uuid,uuid,text)', 'dig_check.own_edits_left(uuid)', 'dig_check.forget_owner()', 'dig_check.other_round_open(uuid,uuid)'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
 END
@@ -747,7 +742,7 @@ REVOKE ALL ON FUNCTION dig_check.guard_record(), dig_check.current_round(uuid), 
   dig_check.take_round_turn(uuid,uuid,smallint,smallint), dig_check.read_own_rounds(uuid,uuid), dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean),
   dig_check.open_waiting(uuid,smallint), dig_check.read_nothing_new(uuid[]),
   dig_check.record_page_unchecked(uuid,uuid,text), dig_check.open_own_waiting(uuid,uuid), dig_check.round_turn_id(uuid,smallint),
-  dig_check.open_round(uuid,smallint), dig_check.in_own_request(uuid), dig_check.own_edits_left(uuid), dig_check.forget_owner(),
+  dig_check.open_round(uuid,smallint), dig_check.own_edits_left(uuid), dig_check.forget_owner(),
   dig_check.other_round_open(uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,boolean,bigint) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION dig_check.read_rounds(uuid) TO debateai_rls_all_accounts;
@@ -773,7 +768,7 @@ DECLARE
     'dig_check.open_own_waiting(uuid,uuid)'];
   v_helpers text[] := ARRAY['dig_check.current_round(uuid)', 'dig_check.may_take_version(identity.public_contribution,smallint)',
     'dig_check.round_turn_id(uuid,smallint)', 'dig_check.open_round(uuid,smallint)', 'dig_check.open_waiting(uuid,smallint)',
-    'dig_check.in_own_request(uuid)', 'dig_check.own_edits_left(uuid)', 'dig_check.forget_owner()', 'dig_check.other_round_open(uuid,uuid)'];
+    'dig_check.own_edits_left(uuid)', 'dig_check.forget_owner()', 'dig_check.other_round_open(uuid,uuid)'];
   v_signature text;
   v_role text;
 BEGIN

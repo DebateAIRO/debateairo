@@ -3714,7 +3714,7 @@ it("discloses exactly 0249's grants: its schema and the runner's and sweep's fun
   expect(actual).toEqual(declared);
   // The schema's USAGE twice and eight functions, no table; no erasure, replay or export login; the helpers are nobody's.
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(10);
-  expect(sql).not.toMatch(/GRANT[^;]*(?:current_round|may_take_version|round_turn_id|open_round|open_waiting|in_own_request|own_edits_left|other_round_open|forget_owner)[^;]*TO debateai_/u);
+  expect(sql).not.toMatch(/GRANT[^;]*(?:current_round|may_take_version|round_turn_id|open_round|open_waiting|own_edits_left|other_round_open|forget_owner)[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
   expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_data_export_worker|debateai_runtime);$/mu);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);

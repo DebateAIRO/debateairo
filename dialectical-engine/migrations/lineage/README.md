@@ -3894,7 +3894,7 @@ answer it changes; each is recorded so.
 
 - `0249_one_check_with_a_proposed_version.sql`, `one-check-with-a-proposed-version-forward0249.json`,
   `packages/db/src/migration-forward0249.ts` (`loadForward0249`, appended last to `STEPS`, `MIGRATION_FORWARD0249_` refusals):
-  - One schema, `dig_check`, the migration executor's, as 0247's `erasure_digs` is, and in it three append-only tables and eighteen
+  - One schema, `dig_check`, the migration executor's, as 0247's `erasure_digs` is, and in it three append-only tables and seventeen
     functions, owned by the owner of 0137's contributions, as 0206's refusal table and settle are (that owner may use the schema). The
     release before counts the functions some logins may run in `identity`, `core`, `serve`, `erasure_reconcile` and `erasure_digs`,
     and never looks in `dig_check`. Of these functions, the cross-account marker may run five and the API's billing role three; no
@@ -3910,7 +3910,7 @@ answer it changes; each is recorded so.
       first refusal keeps 0206's reason row; NOTHING_NEW and PROPOSAL_AS_IS only when what the database stored agrees), `read_rounds`,
       `take_round_turn`. The API sweep's: `read_nothing_new`, `record_page_unchecked` (only a text of the dig's own). The owner's, on
       the request login, answering only inside the owner's own signed-in request: `read_own_rounds`, `submit` and `open_own_waiting`.
-      No login's: `current_round`, `may_take_version`, `round_turn_id`, `open_round`, `open_waiting`, `in_own_request`,
+      No login's: `current_round`, `may_take_version`, `round_turn_id`, `open_round`, `open_waiting`,
       `own_edits_left`, `other_round_open` (one re-check of a person's open at a time) and the trigger's `forget_owner`.
   - The turn table's attempt CHECK also takes 102 and on (round r's try t is attempt 102 + 3 x (r - 2) + t; 1 to 3 stay 0196's).
   - Restated in place: 0137's contribution guard as 0196 left it (REFUSED may go back to unsettled only in the transaction that

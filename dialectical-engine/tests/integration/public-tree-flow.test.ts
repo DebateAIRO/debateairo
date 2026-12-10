@@ -662,8 +662,8 @@ describe("a stranger's dig on a public debate", () => {
     await settleAll(refusing, watching);
     expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "REFUSED" });
     expect((await page(debate.ref)).contributions).toBeUndefined();
-    // The line, the summary, what changed, and the dig's own paths and points: all judged by the one check, and by no second one.
-    const read = JSON.stringify(JSON.parse(fieldsOf(refusing.sent.find((packet) => contractOf(packet) === "public.dig-check.v1")!).get("would_be_public")!));
+    // The line, the summary, what changed, and the dig's own paths and points: all judged by the one check (one kind a call), and by no second one.
+    const read = JSON.stringify(refusing.sent.filter((packet) => contractOf(packet) === "public.dig-check.v1").map((packet) => JSON.parse(fieldsOf(packet).get("would_be_public")!)));
     expect(read).toContain("draft");
     for (const text of ["The dig weakened the year-round case: winter ridership falls.", "Winter ridership falls."]) expect(read).toContain(text);
     expect(seen).toEqual([]);
@@ -1066,9 +1066,9 @@ describe("a dig on a card under the main question adds one path to the public de
     const world = vendors({ digResult: { settled: "Winter crossings fall by half.", still_open: { text: BAD, would_settle: "Ask him." } },
       refuseWhen: (packet) => JSON.stringify(packet.messages).includes("12 Quay Street") });
     const run = await cardDig(dan, debate, "w", world);
-    const check = world.sent.find((packet) => contractOf(packet) === "public.dig-check.v1")!;
-    expect(JSON.parse(fieldsOf(check).get("would_be_public")!).texts).toEqual(expect.arrayContaining([{ pointer: "settled", text: "Winter crossings fall by half." },
-      { pointer: "still_open/text", text: BAD }]));
+    const check = world.sent.find((packet) => contractOf(packet) === "public.dig-check.v1" && fieldsOf(packet).get("part") === "REWRITTEN_PATH")!;
+    expect(JSON.parse(fieldsOf(check).get("would_be_public")!).texts).toEqual(expect.arrayContaining([{ pointer: "settled", text: "Winter crossings fall by half.", removable: true },
+      { pointer: "still_open/text", text: BAD, removable: true }]));
     await settleAll(world);
     expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "REFUSED" });
     const shown = await page(debate.ref);

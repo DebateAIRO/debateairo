@@ -6,7 +6,7 @@ import type { ForwardStepAnchor, ForwardStepPlan, PostconditionAmendment } from 
 /**
  * 0249, one check for a dig on a public debate, with a proposed version (drained; migrations/lineage/README.md "One check for a dig,
  * with a proposed version (0249)"): one schema of its own, dig_check, with three append-only tables (each round's verdict, the versions
- * the owner sent, the texts copied with no check) and eighteen functions; the wider attempt CHECK on 0138's identity.path_update_turn; a
+ * the owner sent, the texts copied with no check) and seventeen functions; the wider attempt CHECK on 0138's identity.path_update_turn; a
  * trigger on 0137's contributions; and four earlier functions restated in place (0137's contribution guard, 0138's line rule, 0147's page
  * list, 0206's reader of a person's dig refusals). Its own postcondition pins the schema, the three tables, the turn table's attempt CHECK,
  * the contributions' trigger and every function it creates or restates (owner,
@@ -27,7 +27,6 @@ const FUNCTIONS: readonly string[] = [
   "dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,boolean,bigint)",
   "dig_check.read_rounds(uuid)",
   "dig_check.take_round_turn(uuid,uuid,smallint,smallint)",
-  "dig_check.in_own_request(uuid)",
   "dig_check.own_edits_left(uuid)",
   "dig_check.other_round_open(uuid,uuid)",
   "dig_check.read_own_rounds(uuid,uuid)",
