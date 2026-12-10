@@ -313,8 +313,53 @@ function provisionedState(database: RlsDatabase): Promise<RlsLoginsState> {
   return state;
 }
 
+/**
+ * Gives `to`, a copy of `from`'s database on the same cluster, the logins already provisioned for `from`: the same
+ * roles and passwords (roles are cluster-wide), each URL pointed at `to`'s database, and pools of its own that
+ * `endProvisionedRlsLogins(to)` ends. Provisioning again would fail on the production logins, which already exist.
+ * `from`'s dev and production logins are provisioned first if they are not yet. With login mode off it does nothing.
+ */
+export async function shareRlsLogins(from: RlsDatabase, to: RlsDatabase): Promise<void> {
+  if (loginModeOff()) return;
+  if (provisioned.has(to)) throw new TypeError("RLS_LOGINS_ALREADY_PROVISIONED");
+  const source = (await provisionedState(from)).logins;
+  const sourceProduction = await source.production();
+  const databasePath = new URL(to.connectionString).pathname;
+  const pointed = (url: string): string => { const each = new URL(url); each.pathname = databasePath; return each.toString(); };
+  const pools: Pool[] = [];
+  const track = (pool: Pool): Pool => { pools.push(pool); return pool; };
+  const credentials: ReadonlyMap<DevPrincipalKey, string> = new Map([...source.credentials()].map(([key, url]) => [key, pointed(url)] as const));
+  const url = (key: DevPrincipalKey): string => credentials.get(key)!;
+  const production: RlsProductionLogins = Object.freeze({
+    url: (id: RlsProductionPrincipalId) => pointed(sourceProduction.url(id)),
+    loginPool: (id: RlsProductionPrincipalId, max = 4) => track(createPool(pointed(sourceProduction.url(id)), { max }))
+  });
+  let apiPools: ApiTestPools | undefined;
+  const logins: RlsLogins = Object.freeze({
+    url,
+    credentials: () => credentials,
+    loginPool: (key: DevPrincipalKey, max = 4) => track(createPool(url(key), { max })),
+    apiPools: () => {
+      if (apiPools === undefined) {
+        const built: Partial<Record<ApiPoolField, Pool>> = {};
+        for (const { field, key, target } of API_POOL_WIRING) {
+          built[field] = track(createPool(url(key), poolOptions(field, target === undefined ? undefined : built[target])));
+        }
+        apiPools = Object.freeze(built as ApiTestPools);
+      }
+      return apiPools;
+    },
+    production: async () => production,
+    end: async () => {
+      for (const pool of pools.splice(0)) await pool.end().catch(() => undefined);
+    }
+  });
+  provisioned.set(to, Promise.resolve({ logins, track }));
+  beforeTestDatabaseStops(to, () => endProvisionedRlsLogins(to));
+}
+
 /** The dev logins of `database`, provisioned once per TestDatabase: the second call returns the first call's object. */
-export async function provisionRlsLogins(database: TestDatabase): Promise<RlsLogins> {
+export async function provisionRlsLogins(database: RlsDatabase): Promise<RlsLogins> {
   return (await provisionedState(database)).logins;
 }
 
