@@ -4,8 +4,8 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0247, deleting a debate takes its digs (expand; migrations/lineage/README.md "Deleting a debate takes its digs (0247)"): six
- * functions in 0178's schema erasure_reconcile. Two helpers no login may call (the digs of a set of runs; locking them without
+ * 0247, deleting a debate takes its digs (expand; migrations/lineage/README.md "Deleting a debate takes its digs (0247)"): one
+ * schema of its own, erasure_digs (the release before does not count it), and six functions in it. Two helpers no login may call (the digs of a set of runs; locking them without
  * waiting) and four entry points for the erasure login: the person's prepare, resume and finalize, each delegating to 0123's
  * unchanged function for the debate's own runs, and the end-of-debate check's prepare, 0126's with a private debate's digs.
  * No CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
@@ -18,12 +18,12 @@ const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0246_call_prompt_run_recorded.sql";
 /** The six functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
-  "erasure_reconcile.private_erasure_dig_runs(uuid[],uuid)",
-  "erasure_reconcile.private_erasure_lock_digs(uuid[],uuid[],uuid)",
-  "erasure_reconcile.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
-  "erasure_reconcile.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
-  "erasure_reconcile.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer)",
-  "erasure_reconcile.prepare_synthesis_check_erasures_with_digs(integer)"
+  "erasure_digs.private_erasure_dig_runs(uuid[],uuid)",
+  "erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)",
+  "erasure_digs.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
+  "erasure_digs.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
+  "erasure_digs.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer)",
+  "erasure_digs.prepare_synthesis_check_erasures_with_digs(integer)"
 ];
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0247_${detail}`); };
@@ -33,15 +33,18 @@ const exactKeys = (value: unknown, keys: readonly string[]): value is Record<str
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The functions, each whole: a changed body, owner, setting or grant moves the digest. */
+/** The schema and the functions, each whole: a changed body, owner, setting or grant moves the digest. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
+  const schema = (await client.query(`
+    SELECT n.nspname,pg_get_userbyid(n.nspowner) owner,n.nspacl::text acl FROM pg_namespace n WHERE n.nspname='erasure_digs'`)).rows;
+  if (schema.length !== 1) return fail("POSTCONDITION_OBJECTS");
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,
       encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') definition,
       (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT coalesce(pg_get_userbyid(nullif(a.grantee,0)),'PUBLIC')||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a) g) acl
     FROM unnest($1::text[]) signature JOIN pg_proc p ON p.oid=to_regprocedure(signature) ORDER BY signature`, [FUNCTIONS])).rows;
   if (functions.length !== FUNCTIONS.length) return fail("POSTCONDITION_OBJECTS");
-  return sha(JSON.stringify({ functions }));
+  return sha(JSON.stringify({ schema, functions }));
 }
 
 export async function loadForward0247(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {

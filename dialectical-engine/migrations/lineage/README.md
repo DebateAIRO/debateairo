@@ -3752,45 +3752,58 @@ Delete, under the same one-time confirmation, also erases every dig made from th
 re-admitted copies; and the end-of-debate check's deletion of a private debate does the same.
 
 - `0247_delete_takes_the_digs.sql`, `delete-takes-the-digs-forward0247.json`, `packages/db/src/migration-forward0247.ts`
-  (`loadForward0247`, appended last to `STEPS`, `MIGRATION_FORWARD0247_` refusals): six functions in 0178's schema
-  `erasure_reconcile`, owned by the migration executor as 0178's are.
-  - `erasure_reconcile.private_erasure_dig_runs(uuid[],uuid)`, no login's: the digs of a set of runs, generation by generation
-    through the five records, each kept only when it is an encrypted run whose first and latest ownership events name the owner,
-    that was never published, has no publication copy and is no public contribution (`identity.public_contribution`); a kept dig's
-    re-admitted copies follow it under the same rule. Another account's run, anything ever public and a public contribution are
-    excluded and not followed, never a reason to refuse. At most 64 generations and 1024 runs, else `PRIVATE_ERASURE_DIGS_UNBOUNDED`.
-  - `erasure_reconcile.private_erasure_lock_digs(uuid[],uuid[],uuid)`, no login's: inside a prepare, never waiting (any lock it
+  (`loadForward0247`, appended last to `STEPS`, `MIGRATION_FORWARD0247_` refusals): one schema, `erasure_digs`, and six functions
+  in it, owned by the migration executor as 0178's `erasure_reconcile` is. The schema is new so that the release before can still
+  start beside it: that release counts every function the erasure login may run in `identity`, `core`, `serve` and
+  `erasure_reconcile`, and never looks in `erasure_digs`; the release that calls these counts and pins them there by catalog OID.
+  - `erasure_digs.private_erasure_dig_runs(uuid[],uuid)`, no login's: the digs of a set of runs, generation by generation
+    through the five records, each kept only when it carries a dig's own mark (0171's `identity.dig_run`, written by the statement
+    that creates a dig's run, carry-on digs and re-admitted copies of a dig included, and by no login), is not erased, is an
+    encrypted run whose first and latest ownership events name the owner, was never published, has no publication copy and is no
+    public contribution (`identity.public_contribution`); a kept dig's re-admitted copies follow it under the same rule. A record
+    alone proves nothing: a signed-in page can link two of its own debates (0131's `identity.record_dig_link`), and a debate so
+    linked is never taken. Another account's run, anything ever public, a public contribution and a dig erased before (it lost its
+    mark and links with its own erasure) are excluded and not followed, never a reason to refuse. At most 64 generations and 1024
+    runs, else `PRIVATE_ERASURE_DIGS_UNBOUNDED`.
+  - `erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)`, no login's: inside a prepare, never waiting (any lock it
     cannot take at once is `lock_not_available`): a carry-on dig still being made (its key provision waits, its run does not exist
     yet), the digs' run rows, their owners read again under the lock, their private-content leases, a publication key being made
     for one, a publication copy not destroyed yet; it answers the digs neither erased nor marked already.
-  - The person's Delete, on `debateai_erasure_runtime`: `erasure_reconcile.prepare_private_run_erasure_with_digs` (0178's entry
+  - The person's Delete, on `debateai_erasure_runtime`: `erasure_digs.prepare_private_run_erasure_with_digs` (0178's entry
     point, then 0123's `core.prepare_private_run_erasure` unchanged, then the digs, unless a run of the debate is itself a dig
     (`identity.run_is_dig`): a dig deleted alone takes no other run, as before), all in one subtransaction, so a dig in use rolls
-    back the debate's marks and the grant's consumption and answers `CONTENDED`; each dig's audit binding carries the grant and the
-    instant 0123's prepare marked the debate's own runs. `erasure_reconcile.resume_private_run_erasure_with_digs`: 0123's resume
+    back the debate's marks and the grant's consumption and answers `CONTENDED`; any other failure of the digs' part (the limit, a
+    dig without its attestation secret, a broken chain) rolls back the same way and answers `DIGS_UNRESOLVED` with a code (the
+    coordinator logs `[PRIVATE_ERASURE_DIGS_UNRESOLVED] <code>`; the route answers 404, which the page says it could not confirm);
+    each dig's audit binding carries the grant and the
+    instant 0123's prepare marked the debate's own runs. `erasure_digs.resume_private_run_erasure_with_digs`: 0123's resume
     first, then the oldest pending dig of the same grant marked at that same instant as a run of the debate, with every check of
-    0123's resume in its order. `erasure_reconcile.finalize_private_run_erasure_with_digs`: a run of the debate's own chain goes to
+    0123's resume in its order. `erasure_digs.finalize_private_run_erasure_with_digs`: a run of the debate's own chain goes to
     0123's `core.finalize_private_run_erasure` unchanged; a dig takes 0123's finalize body with every check and write, its one grant
     check being that a run of the grant's debate was marked under this grant at the same instant; the audit row is the same
     `debate.private.erased`.
-  - The end-of-debate check, on `debateai_erasure_runtime`: `erasure_reconcile.prepare_synthesis_check_erasures_with_digs(integer)`,
+  - The end-of-debate check, on `debateai_erasure_runtime`: `erasure_digs.prepare_synthesis_check_erasures_with_digs(integer)`,
     0126's `core.prepare_synthesis_check_erasures` request by request with every check and write in its order, and, for a debate
     that was never public (no `PUBLISHED` visibility event, no publication copy) and is no dig, its digs marked in the same request's
-    subtransaction, each with its own 0126 binding. 0126's `core.finalize_synthesis_check_erasure` finishes each one unchanged
+    subtransaction, each with its own 0126 binding; a request whose digs' part fails for a reason other than contention is undone,
+    kept for the next pass and answered `DIGS_UNRESOLVED` (logged `[SYNTHESIS_CHECK_ERASURE_DIGS_UNRESOLVED] <code>`), and the
+    batch goes on. 0126's `core.finalize_synthesis_check_erasure` finishes each one unchanged
     (`debate.system.erased`). A debate that was public is taken down first (0190) and erased as before, its digs left as they are.
 - The API calls the four entry points (`packages/db/src/account-erasure.ts`, `packages/db/src/synthesis-check-erasure.ts`) and
   attests them by catalog OID with 0178's. Its behaviour on real rows: `tests/integration/delete-takes-the-digs-0247.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: six new functions the release before never calls; no earlier table,
-function, CHECK or grant changes, and 0123's and 0126's functions are called, not redefined. No billing relation or function, so its
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new schema and six new functions the release before never
+calls or counts; no earlier table, function, CHECK or grant changes, and 0123's and 0126's functions are called, not redefined. No billing relation or function, so its
 manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. No statement
-needs a `-- n1: reviewed <reason>` line: its one `DO` block reads the catalog and runs no SQL of its own. The erasure login gains
-four functions; the release before counts that login's functions when it starts, as it did after 0242's and 0243's forgets. It
-amends no earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the functions' owner, definer flag,
+needs a `-- n1: reviewed <reason>` line: its one `DO` block reads the catalog and runs no SQL of its own. It amends no earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the functions' owner, definer flag,
 settings, volatility, body and ACL), which every later `migrate()` compares.
 
-The database step goes first: the release that deletes the digs calls functions only this step creates. The release before never
-calls them, so the step can stay applied if the site goes back; a deletion made by the release before takes no dig, as before.
+The database step goes first, together with the switch: the release that deletes the digs calls functions only this step creates.
+The release before never calls or counts them, so it keeps starting beside the step and the step can stay applied if the site goes
+back. A deletion the release before serves takes no dig, as before. A dig the new release marked but did not finish is left to the
+release before's background pass, which destroys its key and then cannot finish it (0123's finalize does not know a dig's grant):
+the dig is unreadable, without its tombstone, until the new release finishes it; a dig the check marked is finished by 0126's
+finalize, which both releases share.
 
 Its `previous` is 0246, so its `previous.manifestSha256` is the SHA-256 of `call-prompt-run-recorded-forward0246.json`. Until the step
 is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the one-liner of 0184's

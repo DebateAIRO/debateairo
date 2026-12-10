@@ -10,7 +10,9 @@ const SYNTHESIS_CHECK_ERASURE_WAITING_OUTCOMES = Object.freeze([
 export type SynthesisCheckErasureOutcome =
   | "ACCOUNT_CLOSED" | "ERASED" | "OWNERSHIP_MOVED" | "LEGACY_PLAINTEXT_RETAINED"
   | "PUBLISHED" | "CONTENDED" | "PREPARED" | "COMMITTED" | "CLEANED"
-  | "NOT_FOUND" | "INVALID_EVIDENCE" | CheckDeletedPublicDebateOutcome;
+  | "NOT_FOUND" | "INVALID_EVIDENCE" | CheckDeletedPublicDebateOutcome
+  /** 0247: a private debate's digs could not be marked (not contention): the request is undone and kept for the next pass. */
+  | "DIGS_UNRESOLVED";
 
 /**
  * 0190's takedown of a public debate the end-of-debate check deletes, on the requests it can act on now. TAKEN_DOWN: its page
@@ -26,7 +28,7 @@ export type CheckDeletedPublicPages = Readonly<{
 /** A SQLSTATE is five digits or capitals; anything else is logged as unknown, so a log line never carries more. */
 const sqlStateOf = (code: string | null): string => code !== null && /^[0-9A-Z]{5}$/u.test(code) ? code : "UNKNOWN";
 
-type PrepareOutcome = Readonly<{ outcome: SynthesisCheckErasureOutcome; erasureId: string | null; runId: string }>;
+type PrepareOutcome = Readonly<{ outcome: SynthesisCheckErasureOutcome; erasureId: string | null; runId: string; failureCode?: string }>;
 type CleanupManifest = Readonly<{
   runId: string;
   ownerRef: string;
@@ -60,10 +62,11 @@ export class PostgresSynthesisCheckErasureRepository {
   async prepareRequested(limit = 100): Promise<readonly PrepareOutcome[]> {
     // 0247: 0126's prepare, and a private debate's digs marked with it in the same request's transaction (each then finished by
     // 0126's finalize through pendingCleanup); a debate that was ever public takes no dig.
-    const result = await this.pool.query<{ outcome: SynthesisCheckErasureOutcome; erasure_id: string | null; run_id: string }>(
-      "SELECT * FROM erasure_reconcile.prepare_synthesis_check_erasures_with_digs($1)", [limit]);
+    const result = await this.pool.query<{ outcome: SynthesisCheckErasureOutcome; erasure_id: string | null; run_id: string; failure_code: string | null }>(
+      "SELECT * FROM erasure_digs.prepare_synthesis_check_erasures_with_digs($1)", [limit]);
     return Object.freeze(result.rows.map((row) => Object.freeze({
-      outcome: row.outcome, erasureId: row.erasure_id, runId: row.run_id
+      outcome: row.outcome, erasureId: row.erasure_id, runId: row.run_id,
+      ...(row.failure_code === null ? {} : { failureCode: row.failure_code })
     })));
   }
 
@@ -176,6 +179,11 @@ export class SynthesisCheckErasureCoordinator {
     for (const prepared of await this.repository.prepareRequested(limit)) {
       if (takenDown.has(prepared.runId) && (prepared.outcome === "PUBLISHED" || prepared.outcome === "CONTENDED")) continue;
       waiting(prepared.outcome);
+      // 0247: one request whose digs could not be marked is kept for the next pass and named; the others of the batch went on.
+      if (prepared.outcome === "DIGS_UNRESOLVED") {
+        this.log("[SYNTHESIS_CHECK_ERASURE_DIGS_UNRESOLVED] " + (prepared.failureCode !== undefined && /^[0-9A-Z_]{5,64}$/u.test(prepared.failureCode)
+          ? prepared.failureCode : "UNKNOWN"));
+      }
       if (prepared.outcome !== "PREPARED") outcomes.push({ runId: prepared.runId, outcome: prepared.outcome });
     }
     for (const erasureId of await this.repository.pendingCleanup(limit)) {

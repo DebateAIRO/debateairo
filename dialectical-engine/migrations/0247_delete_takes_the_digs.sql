@@ -10,44 +10,55 @@
 -- a run of the debate is: its key destroyed, its tombstone and audit row written, its own records forgotten, by the request or by
 -- the background pass. The end-of-debate check's deletion of a private debate does the same with its own bindings.
 --
--- What counts as a dig of the debate, and what is left alone, is decided in one place (erasure_reconcile.private_erasure_dig_runs):
--- a run some record names as dug from a run already found, that is an encrypted run, whose first and latest ownership events both
--- name the debate's owner, that was never published and that is no public contribution. Another account's run, anything ever
+-- What counts as a dig of the debate, and what is left alone, is decided in one place (erasure_digs.private_erasure_dig_runs):
+-- a run some record names as dug from a run already found, that carries a dig's own mark (0171's identity.dig_run, which the
+-- statement that creates a dig's run writes and no login can write), that is an encrypted run, whose first and latest ownership
+-- events both name the debate's owner, that was never published and that is no public contribution. A record alone proves nothing:
+-- a signed-in page can link two of its own debates (0131's record_dig_link), and a debate so linked is not a dig and is never taken. Another account's run, anything ever
 -- public and a public contribution are never marked, locked or read further: they are excluded, never a reason to refuse. A dig
 -- deleted alone (the run named is a dig, or a re-admitted copy of one) takes no other run, as before. The check's deletion of a
 -- debate that was ever public takes no dig either: that path is left as it was.
 --
---   erasure_reconcile.private_erasure_dig_runs(uuid[],uuid)      the digs of a set of runs (no login's; ids only)
---   erasure_reconcile.private_erasure_lock_digs(uuid[],uuid[],uuid)
+--   erasure_digs.private_erasure_dig_runs(uuid[],uuid)      the digs of a set of runs (no login's; ids only)
+--   erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)
 --                                                                 locks the digs found, never waiting, and answers the ones still to
 --                                                                 mark (no login's)
---   erasure_reconcile.prepare_private_run_erasure_with_digs(...)  the person's Delete: 0178's entry point, then 0123's prepare, then
+--   erasure_digs.prepare_private_run_erasure_with_digs(...)  the person's Delete: 0178's entry point, then 0123's prepare, then
 --                                                                 the digs, all or nothing
---   erasure_reconcile.resume_private_run_erasure_with_digs(...)   0123's resume, then the digs still pending under the same grant
---   erasure_reconcile.finalize_private_run_erasure_with_digs(...) 0123's finalize for a run of the debate; for a dig, the same body
+--   erasure_digs.resume_private_run_erasure_with_digs(...)   0123's resume, then the digs still pending under the same grant
+--   erasure_digs.finalize_private_run_erasure_with_digs(...) 0123's finalize for a run of the debate; for a dig, the same body
 --                                                                 with one grant check of its own
---   erasure_reconcile.prepare_synthesis_check_erasures_with_digs(integer)
+--   erasure_digs.prepare_synthesis_check_erasures_with_digs(integer)
 --                                                                 0126's prepare, and a private debate's digs with it
 -- No question, answer or report text is read or written here: ids, owners, states and times.
 --
+-- They live in a schema of their own, erasure_digs, owned by the migration executor as 0178's erasure_reconcile is: the release
+-- before counts every function the erasure login may run in identity, core, serve and erasure_reconcile when it starts, and would
+-- refuse to start with four more there. It never looks in erasure_digs; the release that calls these counts and pins them there.
+--
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: six new functions in 0178's schema erasure_reconcile, which the release before never calls. No
+--   expand          additive only: one new schema and six new functions in it, which the release before never calls or counts. No
 --                   earlier table, function, trigger, CHECK or grant changes: 0123's prepare, resume and finalize and 0126's
---                   prepare and finalize are called unchanged by the new ones. The erasure login gains four functions; the release
---                   before counts that login's functions when it starts, as it did for 0242's and 0243's forgets.
+--                   prepare and finalize are called unchanged by the new ones.
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
 --
--- Replay-safe in the repository's form: CREATE OR REPLACE FUNCTION of names no earlier migration defines; the schema exists (0178).
+-- Replay-safe in the repository's form: the schema made only when missing, CREATE OR REPLACE FUNCTION of names no earlier migration
+-- defines.
+
+CREATE SCHEMA IF NOT EXISTS erasure_digs;
+GRANT USAGE ON SCHEMA erasure_digs TO debateai_erasure_runtime;
 
 -- 1. The digs of a set of runs ---------------------------------------------------------------------------------------------------
 -- Generation by generation from p_runs: every run that one of the five records names as dug from a run already found, kept only when
--- it is the owner's encrypted run, never published and no public contribution; then each kept dig's own re-admitted copies (0123's
--- chain), under the same rule. An excluded run is not followed further. At most 64 generations (ten dig levels, each with its
+-- it carries a dig's own mark (identity.dig_run), is the owner's encrypted run, never published and no public contribution; then
+-- each kept dig's own re-admitted copies (0123's chain), each under the same rule, its mark included. An excluded run is not followed
+-- further. A dig erased before (deleted alone, or by an earlier deletion) has lost its mark and its links with its own erasure: it is
+-- neither taken again nor followed, so what was dug from it stays as that earlier deletion left it. At most 64 generations (ten dig levels, each with its
 -- copies) and 1024 runs: past either the function refuses, so a deletion never goes ahead on a list it could not finish. STABLE: it
 -- reads only. No login may call it; the definers below call it as its owner.
-CREATE OR REPLACE FUNCTION erasure_reconcile.private_erasure_dig_runs(p_runs uuid[], p_owner_ref uuid)
+CREATE OR REPLACE FUNCTION erasure_digs.private_erasure_dig_runs(p_runs uuid[], p_owner_ref uuid)
 RETURNS uuid[]
 LANGUAGE plpgsql
 STABLE
@@ -86,6 +97,8 @@ BEGIN
       v_copies := ARRAY(
         SELECT copy.run_id FROM unnest(ARRAY[v_child] || core.private_erasure_run_chain(v_child)) AS copy(run_id)
         WHERE copy.run_id <> ALL(v_seen) AND copy.run_id <> ALL(v_generation)
+          AND EXISTS (SELECT 1 FROM identity.dig_run AS mark WHERE mark.run_id = copy.run_id)
+          AND NOT EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS erased WHERE erased.run_id = copy.run_id)
           AND EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id = copy.run_id AND run.content_encryption_version = 1)
           AND p_owner_ref = (SELECT event.owner_ref FROM core.run_ownership_event AS event
             WHERE event.run_id = copy.run_id ORDER BY event.at_seq ASC LIMIT 1)
@@ -123,7 +136,7 @@ $$;
 -- that changed hands meanwhile is dropped, never touched); each dig's private-content lease (0040's namespace, as 0123 tries the
 -- chain's); a publication key being provisioned for one; a publication copy whose key is not destroyed yet. Answers the digs still
 -- to mark: neither erased nor marked already.
-CREATE OR REPLACE FUNCTION erasure_reconcile.private_erasure_lock_digs(p_parents uuid[], p_digs uuid[], p_owner_ref uuid)
+CREATE OR REPLACE FUNCTION erasure_digs.private_erasure_lock_digs(p_parents uuid[], p_digs uuid[], p_owner_ref uuid)
 RETURNS uuid[]
 LANGUAGE plpgsql
 VOLATILE
@@ -192,15 +205,17 @@ $$;
 -- created_at of the debate's own bindings (the instant 0123's prepare marked them): that is how resume and finalize know a dig was
 -- marked by the very prepare that consumed this grant for this debate. All of it is one subtransaction: a dig that cannot be locked
 -- at once rolls back the debate's marks and the grant's consumption too, and the answer is CONTENDED with nothing spent, as 0123's
--- own contention answers.
-CREATE OR REPLACE FUNCTION erasure_reconcile.prepare_private_run_erasure_with_digs(
+-- own contention answers. Any other failure of the digs' part (more digs than the limit, a dig without its attestation secret, a
+-- broken chain) rolls back the same way and answers DIGS_UNRESOLVED with a code naming it (the raise's own name, else its SQLSTATE,
+-- never a message with data in it): nothing is deleted, and the API logs it.
+CREATE OR REPLACE FUNCTION erasure_digs.prepare_private_run_erasure_with_digs(
   p_run_id uuid,
   p_user_id uuid,
   p_owner_ref uuid,
   p_session_id uuid,
   p_grant_token_hash text
 )
-RETURNS TABLE(outcome text, erasure_id uuid)
+RETURNS TABLE(outcome text, erasure_id uuid, failure_code text)
 LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
@@ -209,6 +224,7 @@ AS $$
 DECLARE
   v_now timestamptz := clock_timestamp();
   v_chain uuid[];
+  v_failure text;
   v_outcome text;
   v_erasure_id uuid;
   v_grant_id uuid;
@@ -256,10 +272,10 @@ BEGIN
         WHERE ownership.run_id=p_run_id ORDER BY ownership.at_seq DESC LIMIT 1
       )
   ) THEN
-    RETURN QUERY SELECT 'NOT_FOUND'::text,NULL::uuid; RETURN;
+    RETURN QUERY SELECT 'NOT_FOUND'::text,NULL::uuid,NULL::text; RETURN;
   END IF;
   IF NOT pg_try_advisory_xact_lock(hashtextextended('debateai:run-content-lease:v1:'||p_run_id::text,0)) THEN
-    RETURN QUERY SELECT 'CONTENDED'::text,NULL::uuid; RETURN;
+    RETURN QUERY SELECT 'CONTENDED'::text,NULL::uuid,NULL::text; RETURN;
   END IF;
   BEGIN
     SELECT delegated.outcome,delegated.erasure_id INTO v_outcome,v_erasure_id
@@ -268,6 +284,9 @@ BEGIN
       -- Read again under 0123's locks (the account's and the supersession guard's), as 0123 itself reads it.
       v_chain := core.private_erasure_run_chain(p_run_id);
       IF NOT EXISTS (SELECT 1 FROM unnest(v_chain) AS chain(run_id) WHERE identity.run_is_dig(chain.run_id)) THEN
+      -- The digs' own part: contention goes on to CONTENDED below; anything else (too many digs, a dig without its attestation secret,
+      -- a broken re-admission chain) is named, and the whole prepare is undone below as DIGS_UNRESOLVED.
+      BEGIN
         -- The grant that prepare consumed and the instant it marked the debate's runs, read from the binding it just wrote.
         SELECT binding.grant_id,binding.created_at INTO v_grant_id,v_marked_at
         FROM identity.private_erasure_audit_binding AS binding
@@ -278,8 +297,8 @@ BEGIN
           RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_ERASURE_DIGS_BINDING_UNRESOLVED';
         END IF;
         SELECT account.audit_token INTO v_audit_token FROM identity."user" AS account WHERE account.user_id=p_user_id;
-        v_digs := erasure_reconcile.private_erasure_dig_runs(v_chain,p_owner_ref);
-        v_digs := erasure_reconcile.private_erasure_lock_digs(v_chain,v_digs,p_owner_ref);
+        v_digs := erasure_digs.private_erasure_dig_runs(v_chain,p_owner_ref);
+        v_digs := erasure_digs.private_erasure_lock_digs(v_chain,v_digs,p_owner_ref);
         FOREACH v_dig IN ARRAY v_digs LOOP
           SELECT COALESCE(array_agg(snapshot.publication_ref ORDER BY snapshot.publication_ref),ARRAY[]::uuid[])
           INTO v_cleanup_publication_refs
@@ -327,12 +346,23 @@ BEGIN
             END;
           END LOOP;
         END LOOP;
+      EXCEPTION
+        WHEN lock_not_available THEN RAISE;
+        WHEN OTHERS THEN
+          v_failure := CASE WHEN SQLERRM ~ '^[A-Z][A-Z0-9_]{2,63}$' THEN SQLERRM ELSE SQLSTATE END;
+      END;
+      IF v_failure IS NOT NULL THEN
+        RAISE EXCEPTION USING ERRCODE='DG247', MESSAGE=v_failure;
+      END IF;
       END IF;
     END IF;
-  EXCEPTION WHEN lock_not_available THEN
-    RETURN QUERY SELECT 'CONTENDED'::text,NULL::uuid; RETURN;
+  EXCEPTION
+    WHEN lock_not_available THEN
+      RETURN QUERY SELECT 'CONTENDED'::text,NULL::uuid,NULL::text; RETURN;
+    WHEN SQLSTATE 'DG247' THEN
+      RETURN QUERY SELECT 'DIGS_UNRESOLVED'::text,NULL::uuid,SQLERRM; RETURN;
   END;
-  RETURN QUERY SELECT v_outcome,v_erasure_id;
+  RETURN QUERY SELECT v_outcome,v_erasure_id,NULL::text;
 END;
 $$;
 
@@ -343,7 +373,7 @@ $$;
 -- makes is made again, in its order, the opaque preauthorization first (nothing locked before it answers), then the security subject,
 -- the dig's run row (NOWAIT), the account, the session, the consumed grant bound to a run of the debate, the owner of the run named
 -- and of the dig, the binding and the intent.
-CREATE OR REPLACE FUNCTION erasure_reconcile.resume_private_run_erasure_with_digs(
+CREATE OR REPLACE FUNCTION erasure_digs.resume_private_run_erasure_with_digs(
   p_run_id uuid,
   p_user_id uuid,
   p_owner_ref uuid,
@@ -508,7 +538,7 @@ $$;
 -- consumed, bound to a run of a debate whose own run was marked under it at the very instant this dig was (a sibling binding with
 -- the same created_at whose run is in the grant's run's chain). The audit row is 0123's, `debate.private.erased`, so the person's
 -- deletion of a dig and of the debate read alike in the audit trail.
-CREATE OR REPLACE FUNCTION erasure_reconcile.finalize_private_run_erasure_with_digs(
+CREATE OR REPLACE FUNCTION erasure_digs.finalize_private_run_erasure_with_digs(
   p_erasure_id uuid,
   p_key_cleanup_completed_at timestamptz,
   p_occurred_at timestamptz,
@@ -658,10 +688,11 @@ $$;
 -- found, locked and marked in the same request's subtransaction, each with its own 0126 binding (the run's first owner, as the
 -- debate's), its own four refs and its own cleanup intent, its attestation secret deleted. 0126's finalize then finishes each one
 -- unchanged (`debate.system.erased`). A dig that cannot be locked at once rolls the whole request back: it answers CONTENDED and
--- keeps its request for the next pass, as 0126's own contention does. A debate that was public is taken down first (0190) and then
+-- keeps its request for the next pass, as 0126's own contention does. Any other failure of the digs' part rolls that request back
+-- too and answers DIGS_UNRESOLVED with a code naming it; the other requests of the batch go on. A debate that was public is taken down first (0190) and then
 -- erased here as 0126 always did, its digs left as they are: that is a separate decision.
-CREATE OR REPLACE FUNCTION erasure_reconcile.prepare_synthesis_check_erasures_with_digs(p_limit integer)
-RETURNS TABLE(outcome text, erasure_id uuid, run_id uuid)
+CREATE OR REPLACE FUNCTION erasure_digs.prepare_synthesis_check_erasures_with_digs(p_limit integer)
+RETURNS TABLE(outcome text, erasure_id uuid, run_id uuid, failure_code text)
 LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
@@ -685,6 +716,7 @@ DECLARE
   v_root_ref uuid;
   v_digs uuid[];
   v_dig uuid;
+  v_failure text;
 BEGIN
   FOR v_request IN
     SELECT removal.request_id,removal.run_id
@@ -702,7 +734,7 @@ BEGIN
       FROM core.run AS run WHERE run.run_id=v_request.run_id FOR UPDATE NOWAIT;
       IF NOT FOUND THEN
         DELETE FROM serve.synthesis_check_removal_request AS removal WHERE removal.request_id=v_request.request_id;
-        RETURN QUERY SELECT 'ACCOUNT_CLOSED'::text,NULL::uuid,v_request.run_id;
+        RETURN QUERY SELECT 'ACCOUNT_CLOSED'::text,NULL::uuid,v_request.run_id,NULL::text;
         CONTINUE;
       END IF;
       SELECT event.owner_ref INTO v_first_owner FROM core.run_ownership_event AS event
@@ -710,34 +742,34 @@ BEGIN
       SELECT event.owner_ref INTO v_latest_owner FROM core.run_ownership_event AS event
       WHERE event.run_id=v_request.run_id ORDER BY event.at_seq DESC LIMIT 1;
       IF v_first_owner IS DISTINCT FROM v_latest_owner THEN
-        RETURN QUERY SELECT 'OWNERSHIP_MOVED'::text,NULL::uuid,v_request.run_id;
+        RETURN QUERY SELECT 'OWNERSHIP_MOVED'::text,NULL::uuid,v_request.run_id,NULL::text;
         CONTINUE;
       END IF;
       SELECT account.user_id,account.audit_token INTO v_user_id,v_audit_token FROM identity."user" AS account
       WHERE account.owner_ref=v_first_owner AND account.state='active' FOR KEY SHARE NOWAIT;
       IF NOT FOUND THEN
         DELETE FROM serve.synthesis_check_removal_request AS removal WHERE removal.request_id=v_request.request_id;
-        RETURN QUERY SELECT 'ACCOUNT_CLOSED'::text,NULL::uuid,v_request.run_id;
+        RETURN QUERY SELECT 'ACCOUNT_CLOSED'::text,NULL::uuid,v_request.run_id,NULL::text;
         CONTINUE;
       END IF;
       IF EXISTS (SELECT 1 FROM serve.private_run_key_cleanup_intent AS intent WHERE intent.run_id=v_request.run_id)
         OR EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS tombstone WHERE tombstone.run_id=v_request.run_id) THEN
         DELETE FROM serve.synthesis_check_removal_request AS removal WHERE removal.request_id=v_request.request_id;
-        RETURN QUERY SELECT 'ERASED'::text,NULL::uuid,v_request.run_id;
+        RETURN QUERY SELECT 'ERASED'::text,NULL::uuid,v_request.run_id,NULL::text;
         CONTINUE;
       END IF;
       IF v_content_encryption_version IS DISTINCT FROM 1 THEN
-        RETURN QUERY SELECT 'LEGACY_PLAINTEXT_RETAINED'::text,NULL::uuid,v_request.run_id;
+        RETURN QUERY SELECT 'LEGACY_PLAINTEXT_RETAINED'::text,NULL::uuid,v_request.run_id,NULL::text;
         CONTINUE;
       END IF;
       SELECT event.state INTO v_latest_visibility FROM core.run_visibility_event AS event
       WHERE event.run_id=v_request.run_id ORDER BY event.at_seq DESC LIMIT 1;
       IF v_latest_visibility='PUBLISHED' THEN
-        RETURN QUERY SELECT 'PUBLISHED'::text,NULL::uuid,v_request.run_id;
+        RETURN QUERY SELECT 'PUBLISHED'::text,NULL::uuid,v_request.run_id,NULL::text;
         CONTINUE;
       END IF;
       IF EXISTS (SELECT 1 FROM serve.publication_key_provision_intent AS provision WHERE provision.run_id=v_request.run_id) THEN
-        RETURN QUERY SELECT 'CONTENDED'::text,NULL::uuid,v_request.run_id;
+        RETURN QUERY SELECT 'CONTENDED'::text,NULL::uuid,v_request.run_id,NULL::text;
         CONTINUE;
       END IF;
       SELECT COALESCE(array_agg(snapshot.publication_ref ORDER BY snapshot.publication_ref),ARRAY[]::uuid[])
@@ -749,7 +781,7 @@ BEGIN
           ON cleanup.publication_ref=candidate.publication_ref AND cleanup.completed_at IS NOT NULL
         WHERE cleanup.publication_ref IS NULL
       ) THEN
-        RETURN QUERY SELECT 'CONTENDED'::text,NULL::uuid,v_request.run_id;
+        RETURN QUERY SELECT 'CONTENDED'::text,NULL::uuid,v_request.run_id,NULL::text;
         CONTINUE;
       END IF;
 
@@ -803,7 +835,7 @@ BEGIN
         END;
       END LOOP;
       IF v_root_ref IS NULL THEN
-        RETURN QUERY SELECT 'INVALID_EVIDENCE'::text,NULL::uuid,v_request.run_id;
+        RETURN QUERY SELECT 'INVALID_EVIDENCE'::text,NULL::uuid,v_request.run_id,NULL::text;
         CONTINUE;
       END IF;
 
@@ -812,8 +844,10 @@ BEGIN
           WHERE event.run_id=v_request.run_id AND event.state='PUBLISHED')
         AND cardinality(v_cleanup_publication_refs)=0
         AND NOT identity.run_is_dig(v_request.run_id) THEN
-        v_digs := erasure_reconcile.private_erasure_dig_runs(ARRAY[v_request.run_id],v_first_owner);
-        v_digs := erasure_reconcile.private_erasure_lock_digs(ARRAY[v_request.run_id],v_digs,v_first_owner);
+      v_failure := NULL;
+      BEGIN
+        v_digs := erasure_digs.private_erasure_dig_runs(ARRAY[v_request.run_id],v_first_owner);
+        v_digs := erasure_digs.private_erasure_lock_digs(ARRAY[v_request.run_id],v_digs,v_first_owner);
         FOREACH v_dig IN ARRAY v_digs LOOP
           SELECT COALESCE(array_agg(snapshot.publication_ref ORDER BY snapshot.publication_ref),ARRAY[]::uuid[])
           INTO v_cleanup_publication_refs FROM serve.publication_snapshot AS snapshot WHERE snapshot.run_id=v_dig;
@@ -861,10 +895,23 @@ BEGIN
             END;
           END LOOP;
         END LOOP;
+      EXCEPTION
+        WHEN lock_not_available THEN RAISE;
+        WHEN OTHERS THEN
+          v_failure := CASE WHEN SQLERRM ~ '^[A-Z][A-Z0-9_]{2,63}$' THEN SQLERRM ELSE SQLSTATE END;
+      END;
+      IF v_failure IS NOT NULL THEN
+        RAISE EXCEPTION USING ERRCODE='DG247', MESSAGE=v_failure;
       END IF;
-      RETURN QUERY SELECT 'PREPARED'::text,v_root_ref,v_request.run_id;
-    EXCEPTION WHEN lock_not_available THEN
-      RETURN QUERY SELECT 'CONTENDED'::text,NULL::uuid,v_request.run_id;
+      END IF;
+      RETURN QUERY SELECT 'PREPARED'::text,v_root_ref,v_request.run_id,NULL::text;
+    EXCEPTION
+      WHEN lock_not_available THEN
+        RETURN QUERY SELECT 'CONTENDED'::text,NULL::uuid,v_request.run_id,NULL::text;
+      -- The digs' part failed for another reason: this request is undone and kept for the next pass, named so a person reading the
+      -- log can act, and the batch goes on with the other requests.
+      WHEN SQLSTATE 'DG247' THEN
+        RETURN QUERY SELECT 'DIGS_UNRESOLVED'::text,NULL::uuid,v_request.run_id,SQLERRM;
     END;
   END LOOP;
 END;
@@ -872,20 +919,21 @@ $$;
 
 -- 7. Grants ----------------------------------------------------------------------------------------------------------------------
 -- The two helpers are no login's: only the four definers call them, as their owner. The four entry points are the erasure login's,
--- as 0178's entry point is.
-REVOKE ALL ON FUNCTION erasure_reconcile.private_erasure_dig_runs(uuid[],uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION erasure_reconcile.private_erasure_lock_digs(uuid[],uuid[],uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION erasure_reconcile.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION erasure_reconcile.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION erasure_reconcile.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer) FROM PUBLIC;
-REVOKE ALL ON FUNCTION erasure_reconcile.prepare_synthesis_check_erasures_with_digs(integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION erasure_reconcile.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text) TO debateai_erasure_runtime;
-GRANT EXECUTE ON FUNCTION erasure_reconcile.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text) TO debateai_erasure_runtime;
-GRANT EXECUTE ON FUNCTION erasure_reconcile.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer) TO debateai_erasure_runtime;
-GRANT EXECUTE ON FUNCTION erasure_reconcile.prepare_synthesis_check_erasures_with_digs(integer) TO debateai_erasure_runtime;
+-- as 0178's entry point is; the schema's USAGE is granted above.
+REVOKE ALL ON FUNCTION erasure_digs.private_erasure_dig_runs(uuid[],uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION erasure_digs.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION erasure_digs.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION erasure_digs.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION erasure_digs.prepare_synthesis_check_erasures_with_digs(integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION erasure_digs.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text) TO debateai_erasure_runtime;
+GRANT EXECUTE ON FUNCTION erasure_digs.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text) TO debateai_erasure_runtime;
+GRANT EXECUTE ON FUNCTION erasure_digs.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer) TO debateai_erasure_runtime;
+GRANT EXECUTE ON FUNCTION erasure_digs.prepare_synthesis_check_erasures_with_digs(integer) TO debateai_erasure_runtime;
 
 -- 8. What this step promises, checked when it applies -------------------------------------------------------------------------------
--- The six functions and the schema share one owner, the migration executor, which also owns what they delegate to and the helpers
+-- The six functions and their schema share one owner, the migration executor (0178's erasure_reconcile's owner), which also owns what
+-- they delegate to and the helpers
 -- they ask (0123's prepare, resume, finalize and chain reader, 0126's prepare, 0171's run_is_dig), so the definers may call them; each
 -- is a definer with the pinned path; the helpers are no role's; the four entry points are the erasure login's and no other role's of
 -- the erasure witness's forbidden list.
@@ -893,13 +941,13 @@ DO $delete_takes_the_digs$
 DECLARE
   v_owner oid := (SELECT role.oid FROM pg_catalog.pg_roles AS role WHERE role.rolname=current_user);
   v_entries text[] := ARRAY[
-    'erasure_reconcile.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)',
-    'erasure_reconcile.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)',
-    'erasure_reconcile.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer)',
-    'erasure_reconcile.prepare_synthesis_check_erasures_with_digs(integer)'];
+    'erasure_digs.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)',
+    'erasure_digs.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)',
+    'erasure_digs.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer)',
+    'erasure_digs.prepare_synthesis_check_erasures_with_digs(integer)'];
   v_helpers text[] := ARRAY[
-    'erasure_reconcile.private_erasure_dig_runs(uuid[],uuid)',
-    'erasure_reconcile.private_erasure_lock_digs(uuid[],uuid[],uuid)'];
+    'erasure_digs.private_erasure_dig_runs(uuid[],uuid)',
+    'erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)'];
   v_called text[] := ARRAY[
     'core.prepare_private_run_erasure(uuid,uuid,uuid,uuid,text)',
     'core.resume_private_run_erasure(uuid,uuid,uuid,uuid,text)',
@@ -911,8 +959,11 @@ DECLARE
   v_signature text;
   v_role text;
 BEGIN
-  IF to_regnamespace('erasure_reconcile') IS NULL
-    OR (SELECT namespace.nspowner FROM pg_catalog.pg_namespace AS namespace WHERE namespace.oid=to_regnamespace('erasure_reconcile'))<>v_owner
+  IF to_regnamespace('erasure_digs') IS NULL
+    OR (SELECT namespace.nspowner FROM pg_catalog.pg_namespace AS namespace WHERE namespace.oid=to_regnamespace('erasure_digs'))<>v_owner
+    OR NOT has_schema_privilege('debateai_erasure_runtime',to_regnamespace('erasure_digs'),'USAGE')
+    OR has_schema_privilege('debateai_runtime',to_regnamespace('erasure_digs'),'USAGE')
+    OR EXISTS (SELECT 1 FROM pg_catalog.pg_class AS relation WHERE relation.relnamespace=to_regnamespace('erasure_digs'))
   THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DELETE_TAKES_THE_DIGS_0247_DRIFT';
   END IF;

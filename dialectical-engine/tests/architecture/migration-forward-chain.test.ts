@@ -3428,16 +3428,19 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     // No amendment: a release already out refuses an amendment made by a step it does not know.
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
     // Only new functions in erasure_reconcile: no table, no earlier function replaced, the four entry points the erasure login's.
-    const FUNCTIONS = ["erasure_reconcile.private_erasure_dig_runs(uuid[],uuid)", "erasure_reconcile.private_erasure_lock_digs(uuid[],uuid[],uuid)",
-      "erasure_reconcile.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
-      "erasure_reconcile.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
-      "erasure_reconcile.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer)",
-      "erasure_reconcile.prepare_synthesis_check_erasures_with_digs(integer)"];
+    const FUNCTIONS = ["erasure_digs.private_erasure_dig_runs(uuid[],uuid)", "erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)",
+      "erasure_digs.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
+      "erasure_digs.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
+      "erasure_digs.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer)",
+      "erasure_digs.prepare_synthesis_check_erasures_with_digs(integer)"];
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
     expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
     expect(step.sql).not.toMatch(/\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY|VIEW)\b/u);
-    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual(FUNCTIONS.slice(2)
-      .map((signature) => `GRANT EXECUTE ON FUNCTION ${signature} TO debateai_erasure_runtime;`));
+    // Its own schema, which the release before does not count when it starts (it counts identity, core, serve, erasure_reconcile).
+    expect([...step.sql.matchAll(/^CREATE SCHEMA [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual(["CREATE SCHEMA IF NOT EXISTS erasure_digs;"]);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT USAGE ON SCHEMA erasure_digs TO debateai_erasure_runtime;",
+      ...FUNCTIONS.slice(2).map((signature) => `GRANT EXECUTE ON FUNCTION ${signature} TO debateai_erasure_runtime;`)]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect(statements).not.toMatch(/\bbilling\.|\bALTER\b|\bDROP\b/u);
     // 0123's three and 0126's prepare are called, never redefined.

@@ -141,11 +141,15 @@ const runShape = (questionLine: string) => ({
   batteryRows: []
 });
 
-/** An encrypted run of `who`, placed in line as a waiting debate (so an upload can re-admit it). */
-async function debate(questionLine: string, who: Person = owner): Promise<string> {
+/**
+ * An encrypted run of `who`, placed in line as a waiting debate (so an upload can re-admit it). A dig is started the way the site
+ * starts one (`digRun`): the statement that creates its run writes its own mark, identity.dig_run (0171).
+ */
+async function debate(questionLine: string, who: Person = owner, dig = false): Promise<string> {
   const principal: StartRunInput["principal"] = { kind: "server", userId: who.userId, ownerRef: who.ownerRef };
   const runId = await new RunRepository(database.pool).startRun({
-    ...runShape(questionLine), principal, sessionId: who.sessionId, callerScope: "ASKER", registerVersion: 16, releaseKey: OLD_RELEASE
+    ...runShape(questionLine), principal, sessionId: who.sessionId, callerScope: "ASKER", registerVersion: 16, releaseKey: OLD_RELEASE,
+    ...(dig ? { digRun: true as const } : {})
   });
   const line = new RunWaitRepository(database.pool);
   await inTransaction(async (client) => {
@@ -163,6 +167,13 @@ async function readmit(old: string, questionLine: string): Promise<string> {
   });
   await inTransaction((client) => recordRunSupersession(client, { oldRunId: old, newRunId: created }));
   return created;
+}
+
+/** A dig run of the owner, marked as the site marks one. */
+const digOf = (questionLine: string): Promise<string> => debate(questionLine, owner, true);
+/** Whether the run carries a dig's own mark. */
+async function marked(runId: string): Promise<boolean> {
+  return (await database.pool.query("SELECT 1 FROM identity.dig_run WHERE run_id = $1", [runId])).rowCount === 1;
 }
 
 /** A dig of `parent` joined the way the API joins one at start (0134: the investigation, its level and 0131's link). */
@@ -305,20 +316,21 @@ async function family(label: string) {
   const question = `${label}: should deleting the debate take every dig made from it?`;
   const oldest = await debate(question);
   const newest = await readmit(oldest, question);
-  const dig = await debate(`${label}: dig of the first run`);
+  const dig = await digOf(`${label}: dig of the first run`);
   await joinDig(oldest, dig);
   const digCopy = await readmit(dig, `${label}: dig of the first run`);
-  const digOfDig = await debate(`${label}: dig of the dig`);
+  const digOfDig = await digOf(`${label}: dig of the dig`);
   await joinDig(dig, digOfDig);
-  const second = await debate(`${label}: dig of the newest run`);
+  const second = await digOf(`${label}: dig of the newest run`);
   expect((await database.pool.query<{ outcome: string }>(
     "SELECT identity.record_dig_link($1,$2,$3,'{}'::text[],'thorough') AS outcome", [owner.ownerRef, newest, second])).rows[0]!.outcome).toBe("RECORDED");
-  const carryOn = await debate(`${label}: carry-on dig`);
+  const carryOn = await digOf(`${label}: carry-on dig`);
   await asSuperuser("UPDATE identity.run_execution_binding SET carry_on_parent_run_id = $1, carry_on_path_id = 'b1' WHERE run_id = $2",
     [newest, carryOn]);
-  const picked = await debate(`${label}: dig known by its picks`);
+  const picked = await digOf(`${label}: dig known by its picks`);
   await asSuperuser(`INSERT INTO identity.dig_pick_set (run_id, owner_ref, parent_run_id, position_ref, pick_count) VALUES ($1, $2, $3, NULL, 0)`,
     [picked, owner.ownerRef, oldest]);
+  for (const run of [dig, digCopy, digOfDig, second, carryOn, picked]) expect(await marked(run), run).toBe(true);
   return { question, oldest, newest, dig, digCopy, digOfDig, second, carryOn, picked,
     digs: [dig, digCopy, digOfDig, second, carryOn, picked], all: [oldest, newest, dig, digCopy, digOfDig, second, carryOn, picked] };
 }
@@ -345,14 +357,14 @@ describe("0247: deleting a private debate also deletes every dig made from it", 
       `SELECT p.oid::regprocedure::text AS signature, has_function_privilege('debateai_erasure_runtime', p.oid, 'EXECUTE') AS erasure,
               has_function_privilege('debateai_runtime', p.oid, 'EXECUTE') AS runtime, has_function_privilege('public', p.oid, 'EXECUTE') AS anyone
        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-       WHERE n.nspname = 'erasure_reconcile' AND (p.proname LIKE '%with_digs' OR p.proname LIKE 'private_erasure_%') ORDER BY 1`)).rows;
+       WHERE n.nspname = 'erasure_digs' AND (p.proname LIKE '%with_digs' OR p.proname LIKE 'private_erasure_%') ORDER BY 1`)).rows;
     expect(rights).toEqual([
-      { signature: "erasure_reconcile.finalize_private_run_erasure_with_digs(uuid,timestamp with time zone,timestamp with time zone,integer,integer)", erasure: true, runtime: false, anyone: false },
-      { signature: "erasure_reconcile.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)", erasure: true, runtime: false, anyone: false },
-      { signature: "erasure_reconcile.prepare_synthesis_check_erasures_with_digs(integer)", erasure: true, runtime: false, anyone: false },
-      { signature: "erasure_reconcile.private_erasure_dig_runs(uuid[],uuid)", erasure: false, runtime: false, anyone: false },
-      { signature: "erasure_reconcile.private_erasure_lock_digs(uuid[],uuid[],uuid)", erasure: false, runtime: false, anyone: false },
-      { signature: "erasure_reconcile.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)", erasure: true, runtime: false, anyone: false }
+      { signature: "erasure_digs.finalize_private_run_erasure_with_digs(uuid,timestamp with time zone,timestamp with time zone,integer,integer)", erasure: true, runtime: false, anyone: false },
+      { signature: "erasure_digs.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)", erasure: true, runtime: false, anyone: false },
+      { signature: "erasure_digs.prepare_synthesis_check_erasures_with_digs(integer)", erasure: true, runtime: false, anyone: false },
+      { signature: "erasure_digs.private_erasure_dig_runs(uuid[],uuid)", erasure: false, runtime: false, anyone: false },
+      { signature: "erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)", erasure: false, runtime: false, anyone: false },
+      { signature: "erasure_digs.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)", erasure: true, runtime: false, anyone: false }
     ]);
   });
 
@@ -360,9 +372,10 @@ describe("0247: deleting a private debate also deletes every dig made from it", 
     const digestOf = async () => (await database.pool.query<{ digest: string }>(
       `SELECT string_agg(p.oid::regprocedure::text || ':' || pg_get_userbyid(p.proowner) || ':' || coalesce(p.proacl::text, '')
          || ':' || md5(pg_get_functiondef(p.oid)), ',' ORDER BY p.oid::regprocedure::text) AS digest
-       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'erasure_reconcile'`)).rows[0]!.digest;
+       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'erasure_digs'`)).rows[0]!.digest;
     const before = await digestOf();
     const sql = await readFile(new URL("../../migrations/0247_delete_takes_the_digs.sql", import.meta.url), "utf8");
+    expect(before).toContain("erasure_digs.prepare_private_run_erasure_with_digs");
     await inTransaction((client) => client.query(sql));
     expect(await digestOf()).toBe(before);
   });
@@ -370,12 +383,12 @@ describe("0247: deleting a private debate also deletes every dig made from it", 
   it("one Delete erases the debate, its copy and every dig at every level with their copies; another debate's dig and another person's run stay", async () => {
     const f = await family("whole");
     const elsewhere = await debate("The person's other debate");
-    const elsewhereDig = await debate("A dig of the other debate");
+    const elsewhereDig = await digOf("A dig of the other debate");
     await joinDig(elsewhere, elsewhereDig);
-    const foreign = await debate("Another person's debate a forged link names as a dig", other);
+    const foreign = await debate("Another person's debate a forged link names as a dig", other, true);
     await asSuperuser("INSERT INTO identity.dig_link (child_run_id, owner_ref, parent_run_id, places, mode) VALUES ($1, $2, $3, '{}', 'quick')",
       [foreign, other.ownerRef, f.oldest]);
-    const contribution = await debate("The person's own dig that is a public contribution");
+    const contribution = await digOf("The person's own dig that is a public contribution");
     await asSuperuser(`INSERT INTO identity.dig_link (child_run_id, owner_ref, parent_run_id, places, mode) VALUES ($1, $2, $3, '{}', 'quick')`,
       [contribution, owner.ownerRef, f.oldest]);
     await asSuperuser(`INSERT INTO identity.public_contribution (dig_run_id, owner_ref, publication_ref, root_run_id, parent_run_id)
@@ -418,7 +431,8 @@ describe("0247: deleting a private debate also deletes every dig made from it", 
     const f = await family("after-debate");
     const grant = await deletionGrant(owner, f.newest);
     failDestroyOnce = f.digOfDig;
-    expect((await deleteDebate(owner, f.newest, grant)).status).toBe(500);
+    // The debate is already finished when the dig's key store fails: the answer is pending, never a bare failure.
+    expect(await deleteDebate(owner, f.newest, grant)).toEqual({ status: 202, body: JSON.stringify({ status: "PENDING" }) });
     expect(failDestroyOnce).toBeNull();
     // The debate's own runs went first (0123's resume names them before any dig): erased, their links forgotten.
     for (const run of [f.oldest, f.newest]) expect(await remains(run), run).toEqual(ERASED);
@@ -486,6 +500,115 @@ describe("0247: deleting a private debate also deletes every dig made from it", 
     for (const run of f.all) expect(await remains(run), run).toEqual(ERASED);
   });
 
+  it("a plain debate linked under the debate by the page's own link call is no dig: neither it nor its digs are taken", async () => {
+    const f = await family("plain-link");
+    // POST /v1/runs/{id}/dig-links writes 0131's link for any two of the person's own live debates; it writes no dig mark.
+    const plain = await debate("plain-link: another debate of the person");
+    expect((await database.pool.query<{ outcome: string }>(
+      "SELECT identity.record_dig_link($1,$2,$3,'{}'::text[],'quick') AS outcome", [owner.ownerRef, f.newest, plain])).rows[0]!.outcome).toBe("RECORDED");
+    const plainDig = await digOf("plain-link: a dig of the other debate");
+    await joinDig(plain, plainDig);
+    expect(await marked(plain)).toBe(false);
+    const grant = await deletionGrant(owner, f.newest);
+    expect(await deleteDebate(owner, f.newest, grant)).toEqual({ status: 200, body: JSON.stringify({ status: "CLEANED" }) });
+    for (const run of f.all) expect(await remains(run), run).toEqual(ERASED);
+    expect(await remains(plain)).toEqual(untouched("plain-link: another debate of the person"));
+    expect(await remains(plainDig)).toEqual(untouched("plain-link: a dig of the other debate"));
+  });
+
+  it("another account's marked run tied by each of the five records, and a dig that changed hands, are not taken", async () => {
+    const f = await family("five-records");
+    const theirs = async (label: string) => debate(`five-records: another person's ${label}`, other, true);
+    const byLink = await theirs("run by link");
+    await asSuperuser("INSERT INTO identity.dig_link (child_run_id, owner_ref, parent_run_id, places, mode) VALUES ($1, $2, $3, '{}', 'quick')",
+      [byLink, other.ownerRef, f.oldest]);
+    const byMember = await theirs("run by investigation place");
+    await asSuperuser(`INSERT INTO identity.investigation_member (run_id, investigation_id, owner_ref, parent_run_id, places, mode)
+      VALUES ($1, $2, $3, $4, '{}', 'quick')`, [byMember, randomUUID(), other.ownerRef, f.oldest]);
+    const byPicks = await theirs("run by picks");
+    await asSuperuser("INSERT INTO identity.dig_pick_set (run_id, owner_ref, parent_run_id, position_ref, pick_count) VALUES ($1, $2, $3, NULL, 0)",
+      [byPicks, other.ownerRef, f.oldest]);
+    const byTurn = await theirs("run by rewrite turn");
+    await asSuperuser(`INSERT INTO identity.path_rewrite_turn (run_id, owner_ref, parent_run_id, position_ref, path_seq)
+      VALUES ($1, $2, $3, 'b1', 1)`, [byTurn, other.ownerRef, f.oldest]);
+    const byCarryOn = await theirs("run by carry-on binding");
+    await asSuperuser("UPDATE identity.run_execution_binding SET carry_on_parent_run_id = $1, carry_on_path_id = 'b3' WHERE run_id = $2",
+      [f.newest, byCarryOn]);
+    // The person's own dig of the debate, handed to another account afterwards (its latest ownership event names them).
+    const handed = await digOf("five-records: a dig that changed hands");
+    await joinDig(f.oldest, handed);
+    // Only a superuser can write it: an encrypted run's hand-over needs its key re-wrapped, which this test does not do.
+    await asSuperuser("INSERT INTO core.run_ownership_event (run_id, owner_ref, at_seq) VALUES ($1, $2, ledger.allocate_sequence())",
+      [handed, other.ownerRef]);
+    const grant = await deletionGrant(owner, f.newest);
+    expect(await deleteDebate(owner, f.newest, grant)).toEqual({ status: 200, body: JSON.stringify({ status: "CLEANED" }) });
+    for (const run of f.all) expect(await remains(run), run).toEqual(ERASED);
+    for (const run of [byLink, byMember, byPicks, byTurn, byCarryOn, handed]) {
+      expect(await remains(run), run).toMatchObject({ key: true, tombstone: false, intent: false, secret: true });
+    }
+  });
+
+  it("a dig whose part cannot be marked (no attestation secret) refuses the whole delete, named, with nothing deleted or spent", async () => {
+    const f = await family("unresolved");
+    await asSuperuser("DELETE FROM core.run_content_attestation_secret WHERE run_id = $1", [f.digOfDig]);
+    const lines: string[] = [];
+    const repository = privateRepository();
+    const prepared = await repository.prepare({ runId: f.newest, userId: owner.userId, ownerRef: owner.ownerRef, sessionId: owner.sessionId,
+      grantTokenHash: hashToken("step-up-grant", await deletionGrant(owner, f.newest)) });
+    expect(prepared).toEqual({ outcome: "DIGS_UNRESOLVED", erasureId: null, failureCode: "CONTENT_ATTESTATION_SECRET_UNRESOLVED" });
+    const grant = await deletionGrant(owner, f.newest);
+    const quiet = new PrivateRunErasureCoordinator(repository, flakyKeys(), undefined, (line) => lines.push(line));
+    expect(await quiet.execute({ runId: f.newest, userId: owner.userId, ownerRef: owner.ownerRef, sessionId: owner.sessionId,
+      grantTokenHash: hashToken("step-up-grant", grant), source: SOURCE })).toBe("DIGS_UNRESOLVED");
+    expect(lines).toEqual(["[PRIVATE_ERASURE_DIGS_UNRESOLVED] CONTENT_ATTESTATION_SECRET_UNRESOLVED"]);
+    // Through the route it ends as a 404, which the page says it could not confirm.
+    expect((await deleteDebate(owner, f.newest, grant)).status).toBe(404);
+    expect(await grantConsumed(grant)).toBe(false);
+    for (const run of [f.oldest, f.newest]) expect(await remains(run), run).toEqual(untouched(f.question));
+    for (const run of f.digs) expect((await remains(run)).intent, run).toBe(false);
+  });
+
+  it("the sibling check: a dig binding moved to another instant, or to another deletion's grant, is never finished or resumed", async () => {
+    const a = await family("sibling-a");
+    const b = await family("sibling-b");
+    const grantA = await deletionGrant(owner, a.newest);
+    const grantB = await deletionGrant(owner, b.newest);
+    const prepare = (runId: string, grant: string) => privateRepository().prepare({ runId, userId: owner.userId, ownerRef: owner.ownerRef,
+      sessionId: owner.sessionId, grantTokenHash: hashToken("step-up-grant", grant) });
+    expect((await prepare(a.newest, grantA)).outcome).toBe("PREPARED");
+    expect((await prepare(b.newest, grantB)).outcome).toBe("PREPARED");
+    const bindingOf = async (runId: string) => (await database.pool.query<{ request_ref: string; grant_id: string }>(
+      "SELECT request_ref, grant_id FROM identity.private_erasure_audit_binding WHERE run_id = $1 AND consumed_at IS NULL", [runId])).rows[0]!;
+    // Moved by a superuser: one dig of A to a later instant, another dig of A to B's grant (keeping A's instant).
+    const moved = await bindingOf(a.digOfDig);
+    await asSuperuser("UPDATE identity.private_erasure_audit_binding SET created_at = created_at + interval '1 second' WHERE request_ref = $1",
+      [moved.request_ref]);
+    const crossed = await bindingOf(a.picked);
+    await asSuperuser("UPDATE identity.private_erasure_audit_binding SET grant_id = $1 WHERE request_ref = $2",
+      [(await bindingOf(b.newest)).grant_id, crossed.request_ref]);
+    const finalize = async (erasureId: string) => (await erasurePool.query<{ outcome: string }>(
+      "SELECT erasure_digs.finalize_private_run_erasure_with_digs($1,clock_timestamp(),clock_timestamp(),0,1) AS outcome", [erasureId])).rows[0]!.outcome;
+    expect(await finalize(moved.request_ref)).toBe("NOT_FOUND");
+    expect(await finalize(crossed.request_ref)).toBe("NOT_FOUND");
+    // Each deletion finishes all of its own runs and digs and names neither moved binding.
+    expect(await deleteDebate(owner, a.newest, grantA)).toEqual({ status: 200, body: JSON.stringify({ status: "CLEANED" }) });
+    expect(await deleteDebate(owner, b.newest, grantB)).toEqual({ status: 200, body: JSON.stringify({ status: "CLEANED" }) });
+    for (const run of [...a.all.filter((run) => run !== a.digOfDig && run !== a.picked), ...b.all]) expect(await remains(run), run).toEqual(ERASED);
+    for (const run of [a.digOfDig, a.picked]) expect(await remains(run), run).toMatchObject({ ...MARKED, tombstone: false, intent: true });
+  });
+
+  it("two deletes of the same debate at once: every run and dig is erased once, with one audit row each", async () => {
+    const f = await family("twice");
+    const grant = await deletionGrant(owner, f.newest);
+    const before = await audits("debate.private.erased");
+    const answers = await Promise.all([deleteDebate(owner, f.newest, grant), deleteDebate(owner, f.oldest, grant)]);
+    for (const answer of answers) expect([200, 202, 404]).toContain(answer.status);
+    expect(answers.some((answer) => answer.status === 200 || answer.status === 202)).toBe(true);
+    await coordinator().reconcile(SOURCE);
+    for (const run of f.all) expect(await remains(run), run).toEqual(ERASED);
+    expect(await audits("debate.private.erased")).toBe(before + f.all.length);
+  });
+
   it("a carry-on dig still being made (its key provision waits, its run not there yet) answers PENDING with nothing spent", async () => {
     const question = "Should a carry-on dig being made hold the deletion back?";
     const root = await debate(question);
@@ -514,6 +637,12 @@ describe("0247: deleting a private debate also deletes every dig made from it", 
     expect(await remains(f.digOfDig)).toEqual(untouched("dig-alone: dig of the dig"));
     for (const run of [f.oldest, f.newest]) expect(await remains(run), run).toEqual(untouched(f.question));
     for (const run of [f.second, f.carryOn, f.picked]) expect((await remains(run)).tombstone, run).toBe(false);
+    // Later the debate itself is deleted. The dig erased before lost its mark and its links with its own erasure, so the deletion
+    // neither takes it again nor follows it: the dig dug from it stays, as that earlier delete left it (requirement 6).
+    const grantDebate = await deletionGrant(owner, f.newest);
+    expect(await deleteDebate(owner, f.newest, grantDebate)).toEqual({ status: 200, body: JSON.stringify({ status: "CLEANED" }) });
+    for (const run of [f.oldest, f.newest, f.second, f.carryOn, f.picked]) expect(await remains(run), run).toEqual(ERASED);
+    expect(await remains(f.digOfDig)).toEqual(untouched("dig-alone: dig of the dig"));
   });
 
   it("a dig erased before keeps its tombstone and is not marked again; the rest of the debate goes", async () => {
@@ -581,16 +710,16 @@ describe("0247: the end-of-debate check's deletion of a private debate takes its
 
   it("erases the debate and every dig with the system's own audit; another person's run and another debate's dig stay", async () => {
     const root = await debate("A debate the end-of-debate check removes");
-    const dig = await debate("check: dig of the removed debate");
+    const dig = await digOf("check: dig of the removed debate");
     await joinDig(root, dig);
-    const digOfDig = await debate("check: dig of the dig");
+    const digOfDig = await digOf("check: dig of the dig");
     await joinDig(dig, digOfDig);
     const digCopy = await readmit(dig, "check: dig of the removed debate");
-    const foreign = await debate("check: another person's run a forged link names", other);
+    const foreign = await debate("check: another person's run a forged link names", other, true);
     await asSuperuser("INSERT INTO identity.dig_link (child_run_id, owner_ref, parent_run_id, places, mode) VALUES ($1, $2, $3, '{}', 'quick')",
       [foreign, other.ownerRef, root]);
     const elsewhere = await debate("check: the person's other debate");
-    const elsewhereDig = await debate("check: a dig of the other debate");
+    const elsewhereDig = await digOf("check: a dig of the other debate");
     await joinDig(elsewhere, elsewhereDig);
     await checkRemoves(root, owner.ownerRef);
     const before = await audits("debate.system.erased");
@@ -606,9 +735,45 @@ describe("0247: the end-of-debate check's deletion of a private debate takes its
     expect(await remains(elsewhereDig)).toEqual(untouched("check: a dig of the other debate"));
   });
 
+  it("one request whose digs cannot be marked is kept and named; the other request of the batch goes on", async () => {
+    const bad = await debate("check-batch: a removed debate with a broken dig");
+    const broken = await digOf("check-batch: the broken dig");
+    await joinDig(bad, broken);
+    await asSuperuser("DELETE FROM core.run_content_attestation_secret WHERE run_id = $1", [broken]);
+    await checkRemoves(bad, owner.ownerRef);
+    const good = await debate("check-batch: a removed debate");
+    const goodDig = await digOf("check-batch: its dig");
+    await joinDig(good, goodDig);
+    await checkRemoves(good, owner.ownerRef);
+    const lines: string[] = [];
+    const outcomes = await new SynthesisCheckErasureCoordinator(new PostgresSynthesisCheckErasureRepository(erasurePool), keys,
+      undefined, (line) => lines.push(line)).reconcile();
+    expect(outcomes).toContainEqual({ runId: bad, outcome: "DIGS_UNRESOLVED" });
+    expect(lines).toContain("[SYNTHESIS_CHECK_ERASURE_DIGS_UNRESOLVED] CONTENT_ATTESTATION_SECRET_UNRESOLVED");
+    expect(await remains(good)).toEqual(ERASED);
+    expect(await remains(goodDig)).toEqual(ERASED);
+    expect(await remains(bad)).toEqual(untouched("check-batch: a removed debate with a broken dig"));
+    expect((await database.pool.query("SELECT 1 FROM serve.synthesis_check_removal_request WHERE run_id = $1", [bad])).rowCount).toBe(1);
+  });
+
+  it("a debate that was once public is erased as before, and its digs stay (that path is left as it was)", async () => {
+    const root = await debate("A once-public debate the check removes");
+    const dig = await digOf("once-public: its dig");
+    await joinDig(root, dig);
+    // Its page went public, then was taken down (0190 writes PRIVATE): written by the superuser with triggers and keys off.
+    for (const [state, warning] of [["PUBLISHED", "PUBLIC_INDEXED_V1"], ["PRIVATE", "COPIES_MAY_PERSIST_V1"]] as const) {
+      await asSuperuser(`INSERT INTO core.run_visibility_event (run_id, publication_ref, state, actor_audit_token, warning_version, occurred_at, at_seq)
+        VALUES ($1, $2, $3, $4, $5, now(), ledger.allocate_sequence())`, [root, randomUUID(), state, randomUUID(), warning]);
+    }
+    await checkRemoves(root, owner.ownerRef);
+    expect(await checkCoordinator().reconcile()).toContainEqual({ runId: root, outcome: "CLEANED" });
+    expect(await remains(root)).toEqual(ERASED);
+    expect(await remains(dig)).toEqual(untouched("once-public: its dig"));
+  });
+
   it("a dig at work holds the whole request back (CONTENDED, the request kept); the next pass takes all of it", async () => {
     const root = await debate("A removed debate whose dig is still at work");
-    const dig = await debate("check-working: dig");
+    const dig = await digOf("check-working: dig");
     await joinDig(root, dig);
     await checkRemoves(root, owner.ownerRef);
     const lease = `debateai:run-content-lease:v1:${dig}`;

@@ -526,6 +526,7 @@
         "audit_crypto_internal",
         "billing",
         "core",
+        "erasure_digs",
         "erasure_reconcile",
         "evidence",
         "identity",
@@ -4195,10 +4196,11 @@
       "roleName": "debateai_erasure_runtime",
       "source": "migrations/0247_delete_takes_the_digs.sql",
       "grants": [
-        "EXECUTE ON FUNCTION erasure_reconcile.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
-        "EXECUTE ON FUNCTION erasure_reconcile.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
-        "EXECUTE ON FUNCTION erasure_reconcile.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer)",
-        "EXECUTE ON FUNCTION erasure_reconcile.prepare_synthesis_check_erasures_with_digs(integer)"
+        "USAGE ON SCHEMA erasure_digs",
+        "EXECUTE ON FUNCTION erasure_digs.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
+        "EXECUTE ON FUNCTION erasure_digs.resume_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)",
+        "EXECUTE ON FUNCTION erasure_digs.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer)",
+        "EXECUTE ON FUNCTION erasure_digs.prepare_synthesis_check_erasures_with_digs(integer)"
       ]
     }
   ],
