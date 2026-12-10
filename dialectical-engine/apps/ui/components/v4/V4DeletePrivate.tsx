@@ -29,13 +29,19 @@ import publicEnglish from "@/messages/en/public.json";
  * The server deletes every dig made from the debate in the same act (migration 0247), so when the page knows of digs of it the warning
  * says so; the page offers nothing else about them.
  *
+ * A dig that keeps a page of its own (lib/v4/digApart.ts: a dig on a public debate that the check refused, with no dig made from it)
+ * is offered the same Delete with `dig`: the read must say it is a private dig (never published, no Make public waiting), and the page's
+ * own `stillApart` must still say it may be deleted, both when the dialog opens and again just before the delete is sent. Its words say
+ * "dig", not "debate". The server deletes the dig alone through the same route (it is a private run of the person's own).
+ *
  * What the route's answers mean (core.prepare_private_run_erasure, migration 0123): 200 CLEANED is deleted, also for a debate deleted
  * already (another tab). 202 PENDING is a deletion that was marked and is being finished in the background, or one that could not start
  * just then; the same confirmation may be sent again, so the page asks again a few times. Once any send said PENDING, every later
- * failure ends as "being deleted", never as "nothing was deleted", but for DEBATE_MUST_BE_PRIVATE: that refusal comes only from prepare,
- * which runs only when no deletion is marked under the confirmation (resume runs first and finishes a marked one), so the debate is
- * public and stays. "Nothing was deleted" is said only for a refusal the server states before anything is marked: must be private, saved
- * the older way, deleting switched off, or a session or permission refusal (401/403, said by the route's policy before its handler runs).
+ * failure ends as "being deleted", never as "nothing was deleted", but for DEBATE_MUST_BE_PRIVATE and DIG_NOT_DELETABLE: those refusals
+ * come only from prepare, which runs only when no deletion is marked under the confirmation (resume runs first and finishes a marked one),
+ * so the debate stays. "Nothing was deleted" is said only for a refusal the server states before anything is marked: must be private, a
+ * dig that cannot be deleted alone (migration 0248, said as "cannot be deleted here"), saved the older way, deleting switched off, or a
+ * session or permission refusal (401/403, said by the route's policy before its handler runs).
  * A 404 is not one of them: the API answers 404 NOT_FOUND also for a deletion that was marked but could not be verified
  * (INVALID_EVIDENCE, apps/api/src/account-erasure.ts), so it says, like an answer that is lost or a failure with no refusal of the
  * server's (no connection, a 5xx, a proxy error), only that the delete could not be confirmed.
@@ -64,6 +70,14 @@ export function offeredBy(read: RunVisibility): boolean {
   return read.state === "PRIVATE" && read.dig !== true && read.publish_wait?.state !== "WAITING";
 }
 
+/** Whether the read allows Delete on a dig that keeps a page of its own: private now, a dig, and no Make public waiting. */
+export function digOfferedBy(read: RunVisibility): boolean {
+  return read.state === "PRIVATE" && read.dig === true && read.publish_wait?.state !== "WAITING";
+}
+
+/** A dig that keeps a page of its own: whether the page still says it may be deleted (null: that could not be read just now). */
+export type DigDelete = Readonly<{ stillApart: () => Promise<boolean | null> }>;
+
 /** Why a debate the read no longer offers cannot be deleted: it is public, its Make public waits for its checks, or (a dig) neither. */
 function notOfferedRefusal(read: RunVisibility): Refusal {
   if (read.state === "PUBLISHED") return "MUST_BE_PRIVATE";
@@ -76,12 +90,19 @@ function refusalOfSend(failure: unknown): Refusal {
   const code = failure.serverCode;
   if (code === "DEBATE_MUST_BE_PRIVATE") return "MUST_BE_PRIVATE";
   if (code === "LEGACY_CONTENT_RETAINED") return "LEGACY";
+  // A dig is part of its debate: the server refuses deleting one alone but in the few cases it allows (migration 0248).
+  if (code === "DIG_NOT_DELETABLE") return "NOT_OFFERED";
+  // The same rule could not be checked just now: nothing was deleted, try again.
+  if (code === "DELETE_NOT_CHECKED") return "READ_FAILED";
   if (code === "ACCOUNT_ERASURE_UNAVAILABLE") return "UNAVAILABLE";
   // A session or permission refusal is said by the route's policy before its handler runs: nothing was marked. A 404 may follow a marked
   // deletion that could not be verified, so it is not one (see the head of this file).
   if ((failure.status === 401 || failure.status === 403) && typeof code === "string" && code !== "") return "NOT_ACCEPTED";
   return "UNCONFIRMED";
 }
+
+/** Refusals only prepare gives, which runs only when nothing is marked under the confirmation (resume runs first). */
+const NOTHING_MARKED: ReadonlySet<string> = new Set(["DEBATE_MUST_BE_PRIVATE", "DIG_NOT_DELETABLE", "DELETE_NOT_CHECKED"]);
 
 const REFUSAL_KEY: Readonly<Record<Exclude<Refusal, "MUST_BE_PRIVATE">, string>> = {
   LEGACY: "v4.deletePrivate.legacy",
@@ -94,7 +115,19 @@ const REFUSAL_KEY: Readonly<Record<Exclude<Refusal, "MUST_BE_PRIVATE">, string>>
   UNCONFIRMED: "v4.deletePrivate.unconfirmed"
 };
 
-function refusalLine(refusal: Refusal, catalog: MessageCatalog, publicCatalog: MessageCatalog): string {
+/** A dig's own words, where the debate's name the debate. A dig is never published, so a refusal about publishing is "cannot be deleted here". */
+const DIG_REFUSAL_KEY: Readonly<Partial<Record<Refusal, string>>> = {
+  MUST_BE_PRIVATE: "v4.deleteDig.notOffered",
+  PUBLISH_WAITING: "v4.deleteDig.notOffered",
+  NOT_OFFERED: "v4.deleteDig.notOffered",
+  LEGACY: "v4.deleteDig.legacy",
+  READ_FAILED: "v4.deleteDig.readFailed",
+  UNCONFIRMED: "v4.deleteDig.unconfirmed"
+};
+
+function refusalLine(refusal: Refusal, catalog: MessageCatalog, publicCatalog: MessageCatalog, dig: boolean): string {
+  const digKey = dig ? DIG_REFUSAL_KEY[refusal] : undefined;
+  if (digKey !== undefined) return t(catalog, digKey);
   return refusal === "MUST_BE_PRIVATE" ? t(publicCatalog, "public.publication.mustBePrivate") : t(catalog, REFUSAL_KEY[refusal]);
 }
 
@@ -104,7 +137,7 @@ function refusalLine(refusal: Refusal, catalog: MessageCatalog, publicCatalog: M
  * and offers no Delete, in every step. Until the visibility read answers, the line's room is held; where it is not offered, nothing is drawn.
  */
 export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish, client = contractClient, digWorking = false,
-  withDigs = false, onDeleted, retryMs = RETRY_MS }: Readonly<{
+  withDigs = false, dig, onDeleted, retryMs = RETRY_MS }: Readonly<{
   runId: string; catalog: MessageCatalog;
   /** The `public` catalogue: the older page's warning and acknowledgement, which this page reuses word for word. */
   publicCatalog?: MessageCatalog;
@@ -112,6 +145,8 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
   digWorking?: boolean;
   /** The page knows digs made from this debate: the warning then says they are deleted with it (the server deletes them in the same act). */
   withDigs?: boolean;
+  /** A dig that keeps a page of its own (see the head of this file): its rule and its words. Absent: a debate, as before. */
+  dig?: DigDelete;
   onDeleted: (news: DeletedNews) => void;
   /** The wait between two sends of one confirmation (tests make it short). */
   retryMs?: number;
@@ -137,14 +172,30 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
 
   /** The visibility as the server says it now; null when it cannot be read. */
   const readNow = (): Promise<RunVisibility | null> => Promise.resolve().then(() => client.readRunVisibility(runId)).catch(() => null);
+  const isDig = dig !== undefined;
+  const digRule = useRef(dig);
+  digRule.current = dig;
+  /**
+   * Whether Delete is offered now, by the read's word and, for a dig, by the page's own as well: null when it is, else why not
+   * (READ_FAILED when either could not be read).
+   */
+  const offerNow = async (): Promise<Refusal | null> => {
+    const read = await readNow();
+    if (read === null) return "READ_FAILED";
+    const rule = digRule.current;
+    if (rule === undefined) return offeredBy(read) ? null : notOfferedRefusal(read);
+    if (!digOfferedBy(read)) return "NOT_OFFERED";
+    const apart = await Promise.resolve().then(() => rule.stillApart()).catch(() => null);
+    return apart === null ? "READ_FAILED" : apart ? null : "NOT_OFFERED";
+  };
 
   useEffect(() => {
     let active = true;
     setOffered(null);
-    void readNow().then((read) => { if (active) setOffered(read !== null && offeredBy(read)); });
+    void offerNow().then((refusal) => { if (active) setOffered(refusal === null); });
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per debate.
-  }, [client, runId]);
+  }, [client, runId, isDig]);
 
   const refuse = (refusal: Refusal): void => {
     if (refusal === "MUST_BE_PRIVATE" || refusal === "PUBLISH_WAITING" || refusal === "NOT_OFFERED") setOffered(false);
@@ -157,10 +208,9 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
     setAcknowledged(false);
     setSaid("");
     setPhase({ kind: "OPENING" });
-    const read = await readNow();
+    const refusal = await offerNow();
     if (!live.current) return;
-    if (read === null) refuse("READ_FAILED");
-    else if (!offeredBy(read)) refuse(notOfferedRefusal(read));
+    if (refusal !== null) refuse(refusal);
     else setPhase({ kind: "WARN" });
   };
 
@@ -172,14 +222,10 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
       refuse("DIG_STARTED");
       return;
     }
-    const read = await readNow();
+    const refusal = await offerNow();
     if (!live.current) return;
-    if (read === null) {
-      refuse("READ_FAILED");
-      return;
-    }
-    if (!offeredBy(read)) {
-      refuse(notOfferedRefusal(read));
+    if (refusal !== null) {
+      refuse(refusal);
       return;
     }
     if (digNow.current) {
@@ -201,8 +247,8 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
       } catch (failure) {
         if (!live.current) return;
         // Once a send said PENDING the deletion may be marked already, and the background finishes it: never "nothing was deleted",
-        // but for the must-be-private refusal, which the server gives only when nothing is marked (the head of this file).
-        if (pendingSeen && !(failure instanceof ContractHttpError && failure.serverCode === "DEBATE_MUST_BE_PRIVATE")) break;
+        // but for the must-be-private and dig refusals, which the server gives only when nothing is marked (the head of this file).
+        if (pendingSeen && !(failure instanceof ContractHttpError && NOTHING_MARKED.has(failure.serverCode ?? ""))) break;
         refuse(refusalOfSend(failure));
         return;
       }
@@ -218,26 +264,27 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
   };
 
   if (offered === false && phase.kind === "IDLE") return null;
+  const openWords = t(catalog, isDig ? "v4.deleteDig.open" : "v4.deletePrivate.open");
   if (offered === null) {
     // The line's room, held (hidden, and out of the accessibility tree) until the read answers.
     return (
       <div ref={place} className="v4HeadHeld" aria-hidden="true" data-delete-private-hold="">
-        <p className="sm t2"><span className="link">{t(catalog, "v4.deletePrivate.open")}</span></p>
+        <p className="sm t2"><span className="link">{openWords}</span></p>
       </div>
     );
   }
   return (
-    <div ref={place} tabIndex={-1} data-delete-private="">
+    <div ref={place} tabIndex={-1} data-delete-private="" {...(isDig ? { "data-delete-dig": "" } : {})}>
       {offered ? (
         <p className="sm t2">
           <button ref={opener} type="button" className="link mp-sLinkBtn" data-delete-private-open="" aria-busy={phase.kind === "OPENING" || undefined}
-            onClick={() => { if (phase.kind === "IDLE") void open(); }}>{t(catalog, "v4.deletePrivate.open")}</button>
+            onClick={() => { if (phase.kind === "IDLE") void open(); }}>{openWords}</button>
         </p>
       ) : null}
       <span className="sr" role="status" data-delete-private-said="">{said}</span>
       {phase.kind === "IDLE" || phase.kind === "OPENING" ? null : (
-        <DeleteDialog runId={runId} phase={phase} acknowledged={acknowledged} onAcknowledge={setAcknowledged} digWorking={digWorking}
-          withDigs={withDigs} client={client} catalog={catalog} publicCatalog={publicCatalog} returnFocusRef={returnTo} onClose={close}
+        <DeleteDialog runId={runId} phase={phase} acknowledged={acknowledged} onAcknowledge={setAcknowledged}
+          digWorking={isDig ? false : digWorking} withDigs={isDig ? false : withDigs} isDig={isDig} client={client} catalog={catalog} publicCatalog={publicCatalog} returnFocusRef={returnTo} onClose={close}
           onPress={() => setPhase({ kind: "CONFIRM" })} onConfirmed={(result) => void confirmed(result)} />
       )}
     </div>
@@ -245,10 +292,10 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
 }
 
 /** The one dialog of the Delete: the warning with its acknowledgement, the security check, the wait, and a refusal with Close. */
-function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, digWorking, withDigs, client, catalog, publicCatalog, returnFocusRef,
-  onClose, onPress, onConfirmed }: Readonly<{
+function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, digWorking, withDigs, isDig, client, catalog, publicCatalog,
+  returnFocusRef, onClose, onPress, onConfirmed }: Readonly<{
   runId: string; phase: Exclude<Phase, { kind: "IDLE" | "OPENING" }>; acknowledged: boolean; onAcknowledge: (value: boolean) => void;
-  digWorking: boolean; withDigs: boolean; client: Client; catalog: MessageCatalog; publicCatalog: MessageCatalog;
+  digWorking: boolean; withDigs: boolean; isDig: boolean; client: Client; catalog: MessageCatalog; publicCatalog: MessageCatalog;
   returnFocusRef: RefObject<HTMLElement | null>;
   onClose: () => void; onPress: () => void; onConfirmed: (result: ConfirmedSecurityAction) => void;
 }>) {
@@ -269,8 +316,16 @@ function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, digWorking, w
     if (phase.kind === "CONFIRM") dialog.current?.querySelector<HTMLElement>("[data-delete-private-confirm]")?.focus();
     else if (phase.kind !== "WARN") title.current?.focus();
   }, [phase.kind]);
-  const heading = phase.kind !== "REFUSED" ? t(publicCatalog, "public.publication.deleteHeading")
-    : t(catalog, phase.refusal === "UNCONFIRMED" ? "v4.deletePrivate.unconfirmedTitle" : "v4.deletePrivate.notDeletedTitle");
+  // A dig's dialog says "dig" in its own words; a debate's keeps the older page's words, word for word.
+  const words = isDig
+    ? { heading: t(catalog, "v4.deleteDig.heading"), explanation: t(catalog, "v4.deleteDig.explanation"),
+      acknowledgement: t(catalog, "v4.deleteDig.acknowledgement"), press: t(catalog, "v4.deleteDig.press"),
+      notDeleted: t(catalog, "v4.deleteDig.notDeletedTitle") }
+    : { heading: t(publicCatalog, "public.publication.deleteHeading"), explanation: t(publicCatalog, "public.publication.deleteExplanation"),
+      acknowledgement: t(publicCatalog, "public.publication.deleteAcknowledgement"), press: t(publicCatalog, "public.publication.permanentlyDelete"),
+      notDeleted: t(catalog, "v4.deletePrivate.notDeletedTitle") };
+  const heading = phase.kind !== "REFUSED" ? words.heading
+    : phase.refusal === "UNCONFIRMED" ? t(catalog, "v4.deletePrivate.unconfirmedTitle") : words.notDeleted;
   return (
     <div className="scrim pd-scrim" data-delete-private-scrim="">
       <div ref={dialog} tabIndex={-1} className="dlg stack g16" role="dialog" aria-modal="true" aria-labelledby={titleId}
@@ -279,14 +334,14 @@ function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, digWorking, w
           <Tile icon="trash" kind="bad" />
           <h2 ref={title} tabIndex={-1} className="h-sec grow v4MakePublicTitle" id={titleId}>{heading}</h2>
         </div>
-        {warning ? <p className="sm t2" data-delete-private-warning="">{t(publicCatalog, "public.publication.deleteExplanation")}</p> : null}
+        {warning ? <p className="sm t2" data-delete-private-warning="">{words.explanation}</p> : null}
         {warning && withDigs ? <p className="sm t2" data-delete-private-digs="">{t(catalog, "v4.deletePrivate.digsToo")}</p> : null}
         {warning && digWorking ? <div data-delete-private-dig-working=""><Note kind="ask">{t(catalog, "v4.deletePrivate.digWorking")}</Note></div> : null}
         {warning && !digWorking ? (
           <AgreeBox checked={acknowledged} input={
             <input className="sr" type="checkbox" checked={acknowledged} disabled={phase.kind === "CONFIRM"}
               onChange={(event) => onAcknowledge(event.target.checked)} data-delete-private-ack="" />
-          }>{t(publicCatalog, "public.publication.deleteAcknowledgement")}</AgreeBox>
+          }>{words.acknowledgement}</AgreeBox>
         ) : null}
         {phase.kind === "WARN" ? (
           <div className="row end g8">
@@ -294,7 +349,7 @@ function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, digWorking, w
               {t(publicCatalog, "public.publication.cancel")}</button>
             {digWorking ? null : (
               <button type="button" className="btn danger" disabled={!acknowledged} onClick={onPress} data-delete-private-press="">
-                {t(publicCatalog, "public.publication.permanentlyDelete")}</button>
+                {words.press}</button>
             )}
           </div>
         ) : null}
@@ -319,7 +374,7 @@ function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, digWorking, w
         ) : null}
         {phase.kind === "REFUSED" ? (
           <>
-            <div data-delete-private-refused={phase.refusal}><Note kind="bad">{refusalLine(phase.refusal, catalog, publicCatalog)}</Note></div>
+            <div data-delete-private-refused={phase.refusal}><Note kind="bad">{refusalLine(phase.refusal, catalog, publicCatalog, isDig)}</Note></div>
             <div className="row end g8">
               <button type="button" className="btn out" onClick={onClose} data-delete-private-close="">{t(catalog, "v4.deletePrivate.close")}</button>
             </div>

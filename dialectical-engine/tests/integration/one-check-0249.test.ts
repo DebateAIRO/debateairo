@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PublicDebateSchema } from "@debateai/contract";
 import {
-  ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek
+  ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, hashToken, loadKek
 } from "../../packages/crypto/src/index.js";
 import {
   configureContentEncryption, contentCipherFor, createPool, migrate, outsideRequestScope, PostgresDigCheckRepository, PostgresDigCheckRunnerRepository, PostgresPublicDebateRepository,
@@ -37,6 +37,7 @@ let logins: RlsLogins | undefined;
 let request: Pool;
 let runner: Pool;
 let sweep: Pool;
+let erasure: Pool;
 let secretRoot: string;
 let runKeys: FileRunContentKeyStore;
 let userDeks: FileUserDekStore;
@@ -168,7 +169,8 @@ beforeAll(async () => {
   if (contentCipherFor(request) === undefined) configureContentEncryption(request, contentCipherFor(database.pool)!);
   runner = createPool(logins.url("RUNNER_DATABASE_URL"));
   sweep = createPool(logins.url("API_SYSTEM_DATABASE_URL"));
-  opened.push(runner, sweep);
+  erasure = createPool(logins.url("ERASURE_DATABASE_URL"));
+  opened.push(runner, sweep, erasure);
 }, 300_000);
 
 afterAll(async () => {
@@ -273,51 +275,60 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     expect(await send(bo, offTopic, 2)).toBe("NOT_OPEN");
   }, 300_000);
 
-  it("a version and the dig's deletion never cross: a deletion under way holds the version until it is marked, and then the dig takes none; a deletion after it finds the dig no longer refused", async () => {
+  it("a version and the person's checked Delete of the dig (0248) never cross; a waiting dig may be deleted, an open round or a round its check could not finish may not", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
+    /** The person's Delete of one dig, as DELETE /v1/debates/{id} asks it, on the erasure login, inside `client`'s transaction when given. */
+    const remove = async (run: string, client: Pick<Pool, "query"> = erasure) => {
+      const raw = randomBytes(32).toString("base64url");
+      await database.pool.query(`INSERT INTO identity.step_up_grant(step_up_grant_id,token_hash,session_id,user_id,action,target_run_id,target_account_id,issued_at,expires_at,consumed_at)
+        VALUES ($1,$2,$3,$4,'DELETE_PRIVATE_DEBATE',$5,NULL,now(),now()+interval '10 minutes',NULL)`, [randomUUID(), hashToken("step-up-grant", raw), bo.sessionId, bo.userId, run]);
+      return (await client.query<{ outcome: string }>("SELECT outcome FROM erasure_dig_rule.prepare_private_run_erasure_checked($1,$2,$3,$4,$5)",
+        [run, bo.userId, bo.ownerRef, bo.sessionId, hashToken("step-up-grant", raw)])).rows[0]!.outcome;
+    };
+    // The Delete first: it holds the dig's private-content lease until its transaction ends; the version sent meanwhile waits, then finds
+    // the dig marked for deletion and takes nothing.
     const run = await joinedDig(bo, debate);
-    const first = await firstRow(bo, debate, run);
-    expect(await verdict(run, 1, first, "REFUSED", "PERSONAL")).toBe("RECORDED");
-    // The deletion's prepare (0123's, 0247's for a dig): the dig's private-content lease, alone and without waiting, then its mark.
-    const deletion = await database.pool.connect();
+    expect(await verdict(run, 1, await firstRow(bo, debate, run), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    const deletion = await erasure.connect();
     try {
       await deletion.query("BEGIN");
-      expect((await deletion.query("SELECT pg_try_advisory_xact_lock(hashtextextended('debateai:run-content-lease:v1:'||$1::text,0)) AS taken", [run])).rows)
-        .toEqual([{ taken: true }]);
-      // The version is sent meanwhile: it waits for the lease.
+      expect(await remove(run, deletion)).toBe("PREPARED");
       const sent = send(bo, run, 2);
-      const settled = await Promise.race([sent.then(() => "SETTLED"), new Promise((resolve) => setTimeout(() => resolve("WAITING"), 500))]);
-      expect(settled).toBe("WAITING");
-      await deletion.query("SET LOCAL session_replication_role = 'replica'");
-      await deletion.query("INSERT INTO serve.private_run_key_cleanup_intent (request_ref,user_id,run_id,requested_at,cleanup_publication_refs) VALUES ($1,$2,$3,now(),'{}')",
-        [randomUUID(), bo.userId, run]);
+      expect(await Promise.race([sent.then(() => "SETTLED"), new Promise((resolve) => setTimeout(() => resolve("WAITING"), 500))])).toBe("WAITING");
       await deletion.query("COMMIT");
-      // Marked for deletion by the time the version goes on: it is refused, and the dig stays refused, private, for the deletion to finish.
       expect(await sent).toBe("NOT_OPEN");
       expect(await outcomeOf(run)).toBe("REFUSED");
     } finally {
       deletion.release();
     }
-    // The other order: a version opened first holds the lease until its transaction ends; a deletion then finds the dig no longer refused.
+    // The version first: while its transaction holds the lease the Delete is CONTENDED; once it is open, the round is being judged and
+    // the dig is not deleted alone.
     const other = await joinedDig(bo, debate);
-    const otherRow = await firstRow(bo, debate, other);
-    expect(await verdict(other, 1, otherRow, "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await verdict(other, 1, await firstRow(bo, debate, other), "REFUSED", "PERSONAL")).toBe("RECORDED");
     await inAccountRequest(tokens.get(bo.ownerRef)!, async () => {
       const opening = await request.connect();
       try {
         await opening.query("BEGIN");
         expect((await opening.query("SELECT dig_check.submit($1,$2,2::smallint,$3::jsonb,$4,'{}'::text[],true) AS outcome",
           [bo.ownerRef, other, JSON.stringify(ENVELOPE), sealed.attestation])).rows).toEqual([{ outcome: "OPENED" }]);
-        // The deletion's try for the lease, from outside the person's request, fails while the version's transaction holds it.
-        expect((await outsideRequestScope(() => database.pool.query("SELECT pg_try_advisory_xact_lock(hashtextextended('debateai:run-content-lease:v1:'||$1::text,0)) AS taken",
-          [other]))).rows).toEqual([{ taken: false }]);
+        expect(await outsideRequestScope(() => remove(other))).toBe("CONTENDED");
         await opening.query("COMMIT");
       } finally {
         opening.release();
       }
     });
     expect(await outcomeOf(other)).toBeNull();
+    expect(await remove(other)).toBe("DIG_NOT_DELETABLE");
+    // A round whose check could not finish (settled UNAVAILABLE, waiting for its retry) is not deleted alone either.
+    expect(await new PostgresPublicDebateRunnerRepository(runner).settleCheck(other, "UNAVAILABLE", null)).toBe("RECORDED");
+    expect(await remove(other)).toBe("DIG_NOT_DELETABLE");
+    // A refused dig whose version waits for room is still a refused dig: it may be deleted, and its version goes with it.
+    const waiting = await joinedDig(bo, debate);
+    expect(await verdict(waiting, 1, await firstRow(bo, debate, waiting), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, waiting, 2, false)).toBe("WAITING");
+    expect(await remove(waiting)).toBe("PREPARED");
+    expect(await asOwner(bo, () => own(bo).openOwnWaiting(bo.ownerRef, waiting))).toBe("NOT_OPEN");
   }, 300_000);
 
   it("a version sent while the owner's month has no room waits, the dig private, and is opened once there is room", async () => {

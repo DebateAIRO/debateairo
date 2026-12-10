@@ -13,6 +13,7 @@ import { debateDetailFromRunProjection } from "@/lib/v3/adapter";
 import { isLocale, LOCALE_COOKIE, type LocaleCode } from "@/lib/i18n/locales";
 import { questionLocale } from "@/lib/i18n/questionLocale";
 import { loadNamespace } from "@/lib/i18n/server";
+import { t } from "@/lib/i18n/translate";
 import { runFailureMessage } from "@/lib/v3/runFailure";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +44,8 @@ export default async function DebatePage({
     publicCatalog,
     composeCatalog,
     homeCatalog,
-    newDebateCatalog
+    newDebateCatalog,
+    v4Catalog
   ] = await Promise.all([
     loadNamespace(locale, "time"),
     loadNamespace(locale, "debateChrome"),
@@ -52,8 +54,15 @@ export default async function DebatePage({
     loadNamespace(locale, "public"),
     loadNamespace(locale, "compose"),
     loadNamespace(locale, "home"),
-    loadNamespace(locale, "newDebate")
+    loadNamespace(locale, "newDebate"),
+    loadNamespace(locale, "v4")
   ]);
+  // The Delete's two plain endings for a refusal the server states before anything is deleted (migration 0248): only these two
+  // sentences of the debate page's catalogue go to the browser.
+  const deleteEndings = {
+    notDeletable: t(v4Catalog, "v4.deletePrivate.notOffered"),
+    notChecked: t(v4Catalog, "v4.deletePrivate.readFailed")
+  };
   const countryHint = readCrisisCountryHint(await headers());
 
   // The accepted ask already owns a durable run id. Do not make the client
@@ -78,6 +87,7 @@ export default async function DebatePage({
         composeCatalog={composeCatalog}
         homeCatalog={homeCatalog}
         newDebateCatalog={newDebateCatalog}
+        deleteEndings={deleteEndings}
         storyLocale={locale}
         storyCatalog={publicCatalog}
         initialFloor={null}
@@ -156,6 +166,7 @@ export default async function DebatePage({
       composeCatalog={composeCatalog}
       homeCatalog={homeCatalog}
       newDebateCatalog={newDebateCatalog}
+      deleteEndings={deleteEndings}
       questionLocale={questionLanguage}
       storyLocale={storyLocale}
       storyCatalog={storyCatalog}

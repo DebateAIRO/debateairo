@@ -3466,13 +3466,77 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0247: 0247, `delete-takes-the-digs-forward0247.json`, and", "0131 to 0247 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
-  it("chains one check for a dig with a proposed version 0249 after 0247 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
+  it("chains a dig deleted alone only when the rule allows it 0248 after 0247 as an expand step that adds the rule and one erasure entry point in its own schema, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0248_dig_deleted_alone_rule.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0247_delete_takes_the_digs.sql", "0248_dig_deleted_alone_rule.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/dig-deleted-alone-rule-forward0248.json")).toString("utf8"))).toEqual({
+      version: "dig-deleted-alone-rule-forward0248-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0247_delete_takes_the_digs.sql", manifestSha256: sha256(await bytesOf("lineage/delete-takes-the-digs-forward0247.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0248_dig_deleted_alone_rule.sql", sha256: sha256(await bytesOf("0248_dig_deleted_alone_rule.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/dig-deleted-alone-rule-forward0248.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Two new functions in a new schema the release before does not count: the rule (no login's) and the erasure login's entry point;
+    // no table, nothing earlier replaced.
+    const SIGNATURE = "erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)";
+    const RULE = "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)";
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual([RULE, SIGNATURE].map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect(step.sql).not.toMatch(/\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY|VIEW)\b/u);
+    expect([...step.sql.matchAll(/^CREATE SCHEMA [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual(["CREATE SCHEMA IF NOT EXISTS erasure_dig_rule;"]);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT USAGE ON SCHEMA erasure_dig_rule TO debateai_erasure_runtime;",
+      `GRANT EXECUTE ON FUNCTION ${SIGNATURE} TO debateai_erasure_runtime;`]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bALTER\b|\bDROP\b/u);
+    // 0247's prepare is called, never redefined; the link a page may write is no fact of the rule's "is it a dig".
+    expect(statements).toContain("FROM erasure_digs.prepare_private_run_erasure_with_digs(p_run_id,p_user_id,p_owner_ref,p_session_id,p_grant_token_hash)");
+    const isDig = statements.slice(statements.indexOf("IF NOT (EXISTS (SELECT 1 FROM identity.dig_run"), statements.indexOf("v_parents := ARRAY("));
+    expect(isDig).toContain("RETURN 'NOT_A_DIG';");
+    expect(isDig).toContain("identity.dig_run");
+    expect(isDig).not.toContain("dig_link");
+    expect(isDig).not.toContain("run_is_dig");
+    const loader = await readFile(new URL("migration-forward0248.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0247_delete_takes_the_digs.sql";');
+    for (const signature of [RULE, SIGNATURE]) expect(loader, signature).toContain(`"${signature}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A dig is deleted alone only when the rule allows it (0248)"));
+    expect(section.startsWith("## A dig is deleted alone only when the rule allows it (0248)")).toBe(true);
+    for (const needle of ["0247", "0248_dig_deleted_alone_rule.sql", "dig-deleted-alone-rule-forward0248.json", "packages/db/src/migration-forward0248.ts",
+      "MIGRATION_FORWARD0248_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_erasure_runtime", "DIG_NOT_DELETABLE",
+      "tests/integration/dig-deleted-alone-rule-0248.test.ts", "erasure_dig_rule.prepare_private_run_erasure_checked",
+      "erasure_dig_rule.private_erasure_dig_verdict", "DIG_RULE_UNREAD", "identity:page-memory:", "identity:dig-model:"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a dig is deleted alone only when the rule allows it \(0248, below\) the one hundred and thirty-sixth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0248_dig_deleted_alone_rule.sql") {
+      expect(flat).toContain("(0248, below) the one hundred and thirty-sixth. A step is added");
+      for (const needle of ["(after 0248: 0248, `dig-deleted-alone-rule-forward0248.json`, and", "0131 to 0248 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+  it("chains one check for a dig with a proposed version 0249 after 0248 as a drained step that keeps 0130's verifier, declares its six amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
     // step-before pointer, below.
     const at = names.indexOf("0249_one_check_with_a_proposed_version.sql");
-    expect(names.slice(at - 1, at + 1)).toEqual(["0247_delete_takes_the_digs.sql", "0249_one_check_with_a_proposed_version.sql"]);
+    expect(names.slice(at - 1, at + 1)).toEqual(["0248_dig_deleted_alone_rule.sql", "0249_one_check_with_a_proposed_version.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     const turn = "identity.path_update_turn";
     const amendments = [
@@ -3489,7 +3553,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(JSON.parse((await bytesOf("lineage/one-check-with-a-proposed-version-forward0249.json")).toString("utf8"))).toEqual({
       version: "one-check-with-a-proposed-version-forward0249-v1",
       baseRecipeSha256: plan.recipeSha256,
-      previous: { name: "0247_delete_takes_the_digs.sql", manifestSha256: sha256(await bytesOf("lineage/delete-takes-the-digs-forward0247.json")),
+      previous: { name: "0248_dig_deleted_alone_rule.sql", manifestSha256: sha256(await bytesOf("lineage/dig-deleted-alone-rule-forward0248.json")),
         verifierSha256: previous.verifierSha256 },
       migration: { name: "0249_one_check_with_a_proposed_version.sql", sha256: sha256(await bytesOf("0249_one_check_with_a_proposed_version.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
@@ -3511,19 +3575,19 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(restated).toEqual(["identity.guard_public_debate_record", "identity.path_line_entries", "identity.read_public_page_owed", "identity.read_own_dig_refusals"]);
     expect(step.sql).not.toContain("current_setting");
     const loader = await readFile(new URL("migration-forward0249.ts", DB_SOURCE), "utf8");
-    expect(loader).toContain('const PREVIOUS = "0247_delete_takes_the_digs.sql";');
+    expect(loader).toContain('const PREVIOUS = "0248_dig_deleted_alone_rule.sql";');
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
     const section = readme.slice(readme.indexOf("## One check for a dig, with a proposed version (0249)"));
     expect(section.startsWith("## One check for a dig, with a proposed version (0249)")).toBe(true);
-    for (const needle of ["0247", "0249_one_check_with_a_proposed_version.sql", "one-check-with-a-proposed-version-forward0249.json",
+    for (const needle of ["0248", "0249_one_check_with_a_proposed_version.sql", "one-check-with-a-proposed-version-forward0249.json",
       "packages/db/src/migration-forward0249.ts", "MIGRATION_FORWARD0249_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier",
       "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "dig_check.verdict",
       "dig_check.submission", "dig_check.page_unchecked", "amendsPostconditionsOf", "tests/integration/one-check-0249.test.ts"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and one check for a dig, with a proposed version \(0249, below\) the one hundred and thirty-sixth[.,]/u);
+    expect(flat).toMatch(/and one check for a dig, with a proposed version \(0249, below\) the one hundred and thirty-seventh[.,]/u);
     if (names.at(-1) === "0249_one_check_with_a_proposed_version.sql") {
-      expect(flat).toContain("(0249, below) the one hundred and thirty-sixth. A step is added");
+      expect(flat).toContain("(0249, below) the one hundred and thirty-seventh. A step is added");
       for (const needle of ["(after 0249: 0249, `one-check-with-a-proposed-version-forward0249.json`, and", "0131 to 0249 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });

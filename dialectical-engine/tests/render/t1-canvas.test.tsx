@@ -524,7 +524,7 @@ describe("set-aside and synthesis", () => {
 
     expect(actions?.textContent).toContain(debateViewsEnglish["debateViews.details"]);
     expect(actions?.textContent).not.toContain(debateViewsEnglish["debateViews.challenge"]);
-    expect(container.textContent).not.toContain(debateViewsEnglish["debateViews.regenerate"]);
+    expect(container.textContent).not.toContain("Regenerate");
     expect(container.textContent).not.toContain("🔒");
   });
 });

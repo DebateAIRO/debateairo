@@ -241,7 +241,6 @@ test("the guard sees the English-defaulted components the debate page renders", 
   for (const name of [
     "SynthesisPanel",
     "VerdictBanner",
-    "RecommendedInvestigations",
     "NodeDetailDrawer",
     "ChallengePopover",
     "InvestigationDrawer",
@@ -256,7 +255,8 @@ test("the guard sees the English-defaulted components the debate page renders", 
     assert.ok(names.has(name), `${name} should be recognised as an English-defaulted component`);
   }
   const tags = new Set(found.map((usage) => usage.tag));
-  for (const name of ["SynthesisPanel", "ModelMetaLine", "ModelBadge"]) {
+  // ModelBadge is still recognised above, but no page draws it any more: its one caller was the old argument tree.
+  for (const name of ["SynthesisPanel", "ModelMetaLine"]) {
     assert.ok(tags.has(name), `the guard should find at least one production usage of <${name}>`);
   }
 });

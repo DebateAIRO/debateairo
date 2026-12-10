@@ -1,0 +1,18 @@
+{
+  "version": "dig-deleted-alone-rule-forward0248-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0247_delete_takes_the_digs.sql",
+    "manifestSha256": "cb8e782ab144b5c8dfa4509c5cecd258a700d5a17cde2a9dd5d94bc127722489",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0248_dig_deleted_alone_rule.sql",
+    "sha256": "fa4c6fc3adccf4a891cd4b7fdecca867c6cdd376e86988f487bb705c62ae8224"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

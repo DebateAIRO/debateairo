@@ -2278,6 +2278,43 @@ describe("0206: each refusal says why to its own person, and nobody else learns 
     expect((await database.pool.query("SELECT 1 FROM identity.public_contribution_refusal WHERE dig_run_id=$1", [run])).rows).toEqual([]);
   });
 
+  it("a dig the real check refused, with its reason and its attempt, is deleted alone by its digger's Delete (0248), and everything of it goes", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    // First the check cannot run (kept for a later try, then settled UNAVAILABLE past its give-up), then a later attempt is opened
+    // and the check, run again, refuses it for personal details: a refusal with its reason and a second attempt, as on the live site.
+    const failing = vendors({ failCheck: true });
+    const run = await dig(dan, debate, failing);
+    await sweepPublicTree({ ...failing.composed.publicTree, staleMs: 0, now: () => new Date(Date.now() + 25 * 60 * 60_000) });
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "UNAVAILABLE" });
+    const { PostgresDigAttemptRunnerRepository, PostgresPrivateRunErasureRepository, PrivateRunErasureCoordinator } = await import("@debateai/db");
+    const attempts = new PostgresDigAttemptRunnerRepository(runner);
+    expect(await attempts.open({ runId: run, step: "CONTRIBUTION", releaseKey: "r2-refuse-0248" })).toEqual({ outcome: "OPENED", attempt: 2 });
+    const refusing = vendors({ refuseWhen: () => true, refuseReason: "PERSONAL", writeWith: REFUSED_MARK });
+    await settleAll(refusing);
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "REFUSED" });
+    expect((await database.pool.query("SELECT reason FROM identity.public_contribution_refusal WHERE dig_run_id=$1", [run])).rows).toEqual([{ reason: "PERSONAL" }]);
+    const attemptsBefore = (await attempts.read(run)).length;
+    // The digger's Delete, with a one-time confirmation of theirs, on the erasure login (as DELETE /v1/debates/{id} runs it).
+    const raw = randomBytes(32).toString("base64url");
+    await database.pool.query(`INSERT INTO identity.step_up_grant(step_up_grant_id,token_hash,session_id,user_id,action,target_run_id,
+        target_account_id,issued_at,expires_at,consumed_at) VALUES ($1,$2,$3,$4,'DELETE_PRIVATE_DEBATE',$5,NULL,now(),now()+interval '10 minutes',NULL)`,
+    [randomUUID(), hashToken("step-up-grant", raw), dan.sessionId, dan.userId, run]);
+    const coordinator = new PrivateRunErasureCoordinator(new PostgresPrivateRunErasureRepository(erasure, {} as never), runKeys);
+    expect(await coordinator.execute({ runId: run, userId: dan.userId, ownerRef: dan.ownerRef, sessionId: dan.sessionId,
+      grantTokenHash: hashToken("step-up-grant", raw), source: { ip: "192.0.2.49", userAgent: "public-tree-flow", requestId: "refused-dig-delete" } })).toBe("CLEANED");
+    expect((await database.pool.query("SELECT 1 FROM serve.private_run_erasure_tombstone WHERE run_id=$1", [run])).rowCount).toBe(1);
+    expect(await runKeys.exists(run)).toBe(false);
+    expect((await database.pool.query("SELECT 1 FROM identity.public_contribution WHERE dig_run_id=$1", [run])).rows).toEqual([]);
+    expect((await database.pool.query("SELECT 1 FROM identity.public_contribution_refusal WHERE dig_run_id=$1", [run])).rows).toEqual([]);
+    // Its attempt went with its contribution (0196's key on the contribution).
+    expect(attemptsBefore).toBe(1);
+    expect((await database.pool.query("SELECT 1 FROM identity.dig_attempt WHERE dig_run_id=$1", [run])).rows).toEqual([]);
+    // The public debate it was dug on stays as it was.
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(debate.root)).toBeNull();
+    expect((await database.pool.query("SELECT 1 FROM serve.private_run_erasure_tombstone WHERE run_id=$1", [debate.root])).rowCount).toBe(0);
+  });
+
   it("a dig the check before 0249 passed is finished the old way: the publication check after it refuses for personal details and the content rules, and the digger reads its record's codes, a mix", async () => {
     const [ana, dan] = [await account(), await account()];
     const debate = await publishedDebate(ana);

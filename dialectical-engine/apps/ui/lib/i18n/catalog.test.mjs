@@ -89,8 +89,6 @@ const SAME_AS_ENGLISH = {
   "home.pro": ["cs", "de", "hu", "id", "ro"],
   // The redesign's landing (28 Nov 2026): "debates" is the Latvian and Portuguese plural too.
   "home.landing.topTitle": ["lv", "pt"],
-  "public.badges.heading": ["fr"],
-  "public.export.filename": ["ar", "bg", "cs", "da", "el", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "mt", "nl", "pl", "pt", "sk", "sl", "sv", "tr", "vi", "zh"],
   "public.honesty.verdict": ["fr", "ro"],
   "public.overview.details": ["de", "nl"],
   "public.report.point.position": ["da", "de", "fr"]

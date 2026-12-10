@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PublicDebateSchema, type Answer } from "@debateai/contract";
 import { AnswerHonestyDrawer } from "../../apps/ui/components/AnswerHonestyDrawer.js";
-import { PublicHonestyDrawer } from "../../apps/ui/components/PublicHonestyDrawer.js";
 import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
 import { conditionRecordReasonLines } from "../../apps/ui/lib/v3/labels.js";
 import { createLiveRunState } from "../../apps/ui/lib/v3/liveEvents.js";
@@ -204,17 +203,14 @@ describe("the public page has no place for a run's reasons", () => {
     expect(PublicDebateSchema.safeParse(snapshot).success).toBe(true);
   });
 
-  it("draws the published debate and its honesty drawer with no model, maker, provider or reason code", () => {
+  it("draws the published debate with no model, maker, provider or reason code", () => {
     const debate = PublicDebateSchema.parse(snapshot);
     const page = renderToStaticMarkup(
       <PublicDebatePageClient debate={debate} locale="en" storyLocale="en" storyCatalog={publicEn} publicCatalog={publicEn}
         homeCatalog={homeEn} v4Catalog={v4En} />
     );
-    const drawer = renderToStaticMarkup(<PublicHonestyDrawer answer={debate.answer} catalog={publicEn} locale="en" onClose={noop} />);
-    for (const html of [page, drawer]) {
-      expect(namesFound(html)).toEqual([]);
-      for (const code of RAW_CODES) expect(visible(html), code).not.toContain(code);
-    }
+    expect(namesFound(page)).toEqual([]);
+    for (const code of RAW_CODES) expect(visible(page), code).not.toContain(code);
     expect(visible(page)).toContain("A made-up public question?");
   });
 });

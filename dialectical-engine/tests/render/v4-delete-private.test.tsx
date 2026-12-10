@@ -335,6 +335,10 @@ describe("what the delete answers", () => {
   it.each([
     ["the must-be-private refusal", http(409, "DEBATE_MUST_BE_PRIVATE"), "MUST_BE_PRIVATE", P["public.publication.mustBePrivate"]],
     ["a debate saved the older way", http(409, "LEGACY_CONTENT_RETAINED"), "LEGACY", C["v4.deletePrivate.legacy"]],
+    // A dig the server refuses to delete alone (migration 0248): the plain "cannot be deleted here. Nothing was deleted." ending.
+    ["a dig the server refuses to delete alone", http(409, "DIG_NOT_DELETABLE"), "NOT_OFFERED", C["v4.deletePrivate.notOffered"]],
+    // The same rule could not be checked just now: the plain "could not check, nothing was deleted, try again" ending.
+    ["the server could not check its rule just now", http(409, "DELETE_NOT_CHECKED"), "READ_FAILED", C["v4.deletePrivate.readFailed"]],
     ["a session refusal (401 with the server's code)", http(401, "SESSION_REQUIRED"), "NOT_ACCEPTED", C["v4.deletePrivate.notAccepted"]],
     ["a permission refusal (403 with the server's code)", http(403, "CSRF_REJECTED"), "NOT_ACCEPTED", C["v4.deletePrivate.notAccepted"]],
     ["deleting switched off", http(503, "ACCOUNT_ERASURE_UNAVAILABLE"), "UNAVAILABLE", C["v4.deletePrivate.unavailable"]]
@@ -347,7 +351,7 @@ describe("what the delete answers", () => {
     expect(refused()?.getAttribute("data-delete-private-refused")).toBe(refusal);
     expect(refused()?.textContent).toBe(sentence);
     expect(dialog()!.textContent).toContain(C["v4.deletePrivate.notDeletedTitle"]);
-    expect(dialog()!.textContent).not.toMatch(/DEBATE_MUST_BE_PRIVATE|LEGACY_CONTENT_RETAINED|NOT_FOUND|ACCOUNT_ERASURE_UNAVAILABLE|409|404|503/u);
+    expect(dialog()!.textContent).not.toMatch(/DEBATE_MUST_BE_PRIVATE|LEGACY_CONTENT_RETAINED|DIG_NOT_DELETABLE|DELETE_NOT_CHECKED|NOT_FOUND|ACCOUNT_ERASURE_UNAVAILABLE|409|404|503/u);
   });
 
   it("PENDING, then the must-be-private refusal (given only when nothing is marked): the debate is public and stays, said so", async () => {
@@ -358,6 +362,17 @@ describe("what the delete answers", () => {
     expect(onDeleted).not.toHaveBeenCalled();
     expect(refused()?.getAttribute("data-delete-private-refused")).toBe("MUST_BE_PRIVATE");
     expect(refused()?.textContent).toBe(P["public.publication.mustBePrivate"]);
+  });
+
+  it("PENDING, then the dig refusal (given only when nothing is marked): nothing was deleted, said so", async () => {
+    const client = clientWith({ deletePrivateDebate: vi.fn().mockResolvedValueOnce({ status: "PENDING" })
+      .mockRejectedValueOnce(http(409, "DIG_NOT_DELETABLE")) });
+    const { host, onDeleted } = await shown(client);
+    await deleteIt(host);
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(refused()?.getAttribute("data-delete-private-refused")).toBe("NOT_OFFERED");
+    expect(refused()?.textContent).toBe(C["v4.deletePrivate.notOffered"]);
+    expect(dialog()!.textContent).not.toContain("DIG_NOT_DELETABLE");
   });
 
   it("the must-be-private refusal takes the line away once the dialog closes", async () => {
@@ -402,6 +417,29 @@ describe("coming back from a sign-in provider", () => {
     if (confirm !== undefined) await act(async () => confirm.click());
     await settle();
     expect(deletePrivateDebate).toHaveBeenCalledWith(RUN, TOKEN);
+  });
+
+  it.each([
+    ["refuses for a dig", "DIG_NOT_DELETABLE", "v4.deletePrivate.notOffered"],
+    ["could not check its rule just now", "DELETE_NOT_CHECKED", "v4.deletePrivate.readFailed"]
+  ])("a resumed Delete the server %s ends with the debate page's plain sentence: nothing was deleted", async (_name, code, key) => {
+    const deletePrivateDebate = vi.fn().mockRejectedValue(http(409, code));
+    const client = { authMethods: vi.fn().mockResolvedValue({ methods: [], recovery_codes_remaining: 10, available_step_up_methods: ["passkey"], step_up_providers: [] }),
+      deletePrivateDebate } as never;
+    const { host, root } = await mount(<SecurityActionResume catalog={auth} settingsCatalog={settings} publicCatalog={publicCatalog}
+      deleteCatalog={{ "v4.deletePrivate.notOffered": C["v4.deletePrivate.notOffered"]!, "v4.deletePrivate.readFailed": C["v4.deletePrivate.readFailed"]! }}
+      locale="en" client={client} takeProof={() => grant() as never} />);
+    cleanups.push(() => unmount(root, host));
+    await settle();
+    await act(async () => host.querySelector<HTMLInputElement>("input[type=checkbox]")!.click());
+    const confirm = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === auth["auth.security.confirm"]);
+    if (confirm !== undefined) await act(async () => confirm.click());
+    await settle();
+    expect(deletePrivateDebate).toHaveBeenCalledWith(RUN, TOKEN);
+    // It cannot know whether the run is a dig, so it says "debate".
+    expect(host.querySelector("[role=status]")?.textContent).toBe(C[key]);
+    expect(host.textContent).not.toContain(P["public.publication.deletionUnauthorized"]);
+    expect(host.textContent).not.toContain(code);
   });
 });
 

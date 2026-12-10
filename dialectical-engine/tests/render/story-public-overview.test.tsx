@@ -5,7 +5,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PublicDebateSchema, type PublicStoryShort } from "@debateai/contract";
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
-import { StoryShortBlocks, type StoryShortContent } from "../../apps/ui/components/StoryShortBlocks.js";
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import publicRomanian from "../../apps/ui/messages/ro/public.json" with { type: "json" };
 
@@ -217,65 +216,5 @@ describe("public page short story (spec §10, R2 §14.2-§14.3; public-d1 A)", (
     const container = await render({ ...STORY, headline: "<script>alert(\"story\")</script>" });
     expect(container.querySelector("[data-public-story] .mp-ansH")?.textContent).toBe("<script>alert(\"story\")</script>");
     expect(container.querySelector("script")).toBeNull();
-  });
-});
-
-describe("shared short-story blocks (StoryShortBlocks)", () => {
-  const CONTENT: StoryShortContent = {
-    headline: "Keep the plan, but check the rent first.",
-    confidence: "Fairly sure, as long as the rent holds.",
-    summary: "The plan held up.",
-    paths: [{ fate: "SET_ASIDE", line: "Wait a year: set aside.", positionRef: "node:wait" }],
-    morePaths: 2,
-    change: "A cheaper flat would change it.",
-    reviewerNote: null
-  };
-
-  it("counts the positions the short version left out, in the catalogue's plural", async () => {
-    const container = await mount(<StoryShortBlocks story={CONTENT} catalog={publicEnglish} locale="en" className="ownerStory" />);
-    expect(container.querySelector(".storyPathMore")?.textContent).toBe("and 2 more");
-    expect(container.querySelector('.storyFate[data-fate="SET_ASIDE"]')?.textContent).toBe("Set aside");
-  });
-
-  it("shows the gentle reservation line only when the surface asks for it (the owner's panel)", async () => {
-    const container = await mount(
-      <StoryShortBlocks story={{ ...CONTENT, reservation: true }} catalog={publicEnglish} locale="en" className="ownerStory" />
-    );
-    expect(container.querySelector('.storyBox[data-box="reservation"]')?.textContent)
-      .toBe("Parts of this summary could not be fully double-checked.");
-  });
-
-  it("shows no reservation box when it is absent or false", async () => {
-    const container = await mount(
-      <>
-        <StoryShortBlocks story={CONTENT} catalog={publicEnglish} locale="en" className="absentReservation" />
-        <StoryShortBlocks story={{ ...CONTENT, reservation: false }} catalog={publicEnglish} locale="en" className="falseReservation" />
-      </>
-    );
-    expect(container.querySelectorAll(".storyBox")).toHaveLength(0);
-  });
-
-  it("makes the headline a heading when the surface asks for one, and omits the blocks it lacks", async () => {
-    const container = await mount(
-      <StoryShortBlocks
-        story={{ ...CONTENT, confidence: null, summary: null, change: null, morePaths: 0 }}
-        catalog={publicEnglish}
-        locale="en"
-        className="ownerStory"
-        headlineAs="h2"
-      />
-    );
-    const root = container.querySelector('.ownerStory[data-ai-generated="true"]')!;
-    expect(root.querySelector("h2.storyHeadline")?.textContent).toBe(CONTENT.headline);
-    expect(root.querySelector(".storyConfidence")).toBeNull();
-    expect(root.querySelector(".storySummary")).toBeNull();
-    expect(root.querySelector(".storyChange")).toBeNull();
-    expect(root.querySelector(".storyPathMore")).toBeNull();
-  });
-
-  it("puts the confidence sentence right under the headline", async () => {
-    const container = await mount(<StoryShortBlocks story={CONTENT} catalog={publicEnglish} locale="en" className="ownerStory" />);
-    const children = [...container.querySelector(".ownerStory")!.children].map((child) => child.className);
-    expect(children.slice(0, 3)).toEqual(["storyHeadline", "storyConfidence", "storySummary"]);
   });
 });

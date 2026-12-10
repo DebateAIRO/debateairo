@@ -17,7 +17,7 @@ const NAME = "0249_one_check_with_a_proposed_version.sql";
 const VERSION = "one-check-with-a-proposed-version-forward0249-v1";
 const MANIFEST_PATH = "lineage/one-check-with-a-proposed-version-forward0249.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0247_delete_takes_the_digs.sql";
+const PREVIOUS = "0248_dig_deleted_alone_rule.sql";
 /** The functions it creates and the four it restates, each digested whole. */
 const FUNCTIONS: readonly string[] = [
   "dig_check.guard_record()",

@@ -318,8 +318,8 @@ const SHIPPED_EXTENSIONS = [".ts", ".tsx", ".mts", ".mjs"];
  * is a visible diff to this list.
  *
  * `6` counts only next to a comparison/`lt`/`gte` (an exclusive ceiling), never
- * as a bare value — otherwise the observability logger's unrelated
- * `maxDepth: 6` (apps/ui/lib/observability/logger.ts:77) is swept in. A
+ * as a bare value — otherwise an unrelated setting such as a logger's
+ * `maxDepth: 6` is swept in. A
  * floor-only guard carrying no ceiling literal (`depth < 1`, as at
  * web/app/new/NewQuestionForm.tsx:18) still does not match: it is not a second
  * definition of the 1–5 bound and holds no second literal 5. That remains

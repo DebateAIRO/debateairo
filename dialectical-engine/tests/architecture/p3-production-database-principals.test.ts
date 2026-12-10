@@ -379,8 +379,8 @@ describe("P3-01 production database-principal manifest", () => {
           effectiveMemberships: [],
           ownsDatabases: ["debateai"],
           ownsSchemas: [
-            "audit_crypto_internal", "billing", "core", "dig_check", "erasure_digs", "erasure_reconcile", "evidence", "identity", "ledger", "legal",
-            "memory", "obs", "observation", "register", "rls", "scorecard", "serve", "support"
+            "audit_crypto_internal", "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_reconcile", "evidence", "identity",
+            "ledger", "legal", "memory", "obs", "observation", "register", "rls", "scorecard", "serve", "support"
           ]
         });
         expect(principal.connectionPurposes).toEqual([
@@ -2214,6 +2214,13 @@ describe("P3-01 production database-principal manifest", () => {
     "EXECUTE ON FUNCTION erasure_digs.finalize_private_run_erasure_with_digs(uuid,timestamptz,timestamptz,integer,integer)",
     "EXECUTE ON FUNCTION erasure_digs.prepare_synthesis_check_erasures_with_digs(integer)"]
 },
+// 0248: a dig is deleted alone only when the rule allows it. Its own schema, which the release before does not count, and in it the
+// person's Delete with the rule, on the erasure login, as 0247's prepare.
+{
+  "roleName": "debateai_erasure_runtime",
+  "source": "migrations/0248_dig_deleted_alone_rule.sql",
+  "grants": ["USAGE ON SCHEMA erasure_dig_rule", "EXECUTE ON FUNCTION erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)"]
+},
 // 0249: the one check on a dig of a public debate. Its own schema, which the release before does not count, and in it the runner's and
 // the API sweep's functions on the cross-account marker and the owner's three on the API's billing role; the helpers are no login's.
 {
@@ -3673,6 +3680,25 @@ it("discloses exactly 0247's grants: its schema and the four entry points to the
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
+it("discloses exactly 0248's grants: its schema and the one entry point to the erasure login", async () => {
+  const SOURCE = "migrations/0248_dig_deleted_alone_rule.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // The schema's USAGE and the one function, no table.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
+  expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
 it("discloses exactly 0249's grants: its schema and the runner's and sweep's functions to the cross-account marker, the owner's three to the billing role, the helpers to no login", async () => {
   const SOURCE = "migrations/0249_one_check_with_a_proposed_version.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
@@ -3686,9 +3712,9 @@ it("discloses exactly 0249's grants: its schema and the runner's and sweep's fun
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  // The schema's USAGE twice and ten functions, no table; no erasure, replay or export login; the helpers are nobody's.
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(12);
-  expect(sql).not.toMatch(/GRANT[^;]*(?:current_round|may_take_version|round_turn_id|open_round)[^;]*TO debateai_/u);
+  // The schema's USAGE twice and eight functions, no table; no erasure, replay or export login; the helpers are nobody's.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(10);
+  expect(sql).not.toMatch(/GRANT[^;]*(?:current_round|may_take_version|round_turn_id|open_round|open_waiting|in_own_request|own_edits_left|other_round_open|forget_owner)[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
   expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_data_export_worker|debateai_runtime);$/mu);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);

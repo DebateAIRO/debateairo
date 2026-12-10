@@ -6,7 +6,6 @@ import type { Answer } from "@debateai/contract";
 import { RUN_LEVEL_SPEND_STOP_CODES } from "@debateai/kernel";
 import { AnswerHonestyDrawer } from "../../apps/ui/components/AnswerHonestyDrawer.js";
 import { NodeDetailDrawer } from "../../apps/ui/components/NodeDetailDrawer.js";
-import { PublicHonestyDrawer } from "../../apps/ui/components/PublicHonestyDrawer.js";
 import { debateDetailFromAnswer } from "../../apps/ui/lib/v3/adapter.js";
 import { conditionRecordLabel, markLabelFromRecords, panelSpendStopKind } from "../../apps/ui/lib/v3/labels.js";
 import { createLiveRunState } from "../../apps/ui/lib/v3/liveEvents.js";
@@ -33,7 +32,6 @@ const miscEn = catalog("en", "misc");
 const miscRo = catalog("ro", "misc");
 const chromeEn = catalog("en", "debateChrome");
 const chromeRo = catalog("ro", "debateChrome");
-const publicEn = catalog("en", "public");
 
 const noop = () => {};
 
@@ -162,48 +160,6 @@ describe("a drawer beside a floor answer says what the page shows (fix round 1)"
     expect(text).toContain(words(miscEn, "misc.answerHonesty.componentsOnlyNotice"));
     expect(visible(drawer(FLOOR_ANSWER))).not.toContain(SHOWN);
     expect(visible(drawer(FLOOR_ANSWER, "ro", true))).toContain(words(miscRo, "misc.answerHonesty.floorShown"));
-  });
-
-  it("adds the same line to the public drawer, whose limits line uses the new name", () => {
-    const answer = {
-      terminal: "COMPONENTS_ONLY" as const,
-      verdict: null,
-      verdict_available: false,
-      confidence_band: null,
-      summary_segments: [],
-      badges: [],
-      residual_objections: [],
-      reversal_point: "A cheaper flat in Cluj.",
-      as_of: "2026-09-26T09:00:00.000Z"
-    };
-    const publicDrawer = (floorShown: boolean) => visible(renderToStaticMarkup(
-      <PublicHonestyDrawer answer={answer} catalog={publicEn} locale="en" onClose={noop} floorShown={floorShown} />
-    ));
-    expect(publicDrawer(true)).toContain(words(publicEn, "public.honesty.verdictUnavailable"));
-    expect(publicDrawer(true)).toContain(SHOWN);
-    expect(publicDrawer(false)).not.toContain(SHOWN);
-    expect(publicDrawer(false)).toContain("Spending and attempt limits: not included in this public snapshot.");
-    expect(publicDrawer(false)).not.toContain("Cost envelope");
-  });
-
-  // R2 B8 fix 1: the public drawer words the verdict as the story pill does; no reader sees the state's code.
-  it("words the public drawer's verdict, never its code (SPLIT and CONTESTED)", () => {
-    for (const [state, key] of [["SPLIT", "public.story.label.split"], ["CONTESTED", "public.story.label.contested"]] as const) {
-      const answer = {
-        terminal: "SERVED" as const,
-        verdict: state,
-        verdict_available: true,
-        confidence_band: null,
-        summary_segments: [],
-        badges: [],
-        residual_objections: [],
-        reversal_point: "A cheaper flat in Cluj.",
-        as_of: "2026-09-26T09:00:00.000Z"
-      };
-      const html = renderToStaticMarkup(<PublicHonestyDrawer answer={answer} catalog={publicEn} locale="en" onClose={noop} />);
-      expect(visible(html)).toContain(words(publicEn, key));
-      expect(visible(html)).not.toContain(state);
-    }
   });
 });
 
