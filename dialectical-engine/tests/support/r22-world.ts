@@ -107,7 +107,7 @@ import { privateWorldGates, privateWorldHostedBilling, readPrivateGateFigures, r
 import { LEAN_FREE_MODEL_IDS, leanFreeShape } from "./start-step-cases.js";
 import { currentTestFile, loginModeOff } from "./master-key-guard.js";
 import { apiTestPools, endProvisionedRlsLogins, provisionRlsLogins, runnerTestPool, shareRlsLogins, type ApiTestPools } from "./rls-logins.js";
-import { copyTestDatabase, startTestDatabase, type TestDatabase } from "./testDatabase.js";
+import { applyTestSchemaFrom, copyTestDatabase, startTestDatabase, type TestDatabase } from "./testDatabase.js";
 
 const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
 const OBSERVATION = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
@@ -232,11 +232,12 @@ async function worldRegisterExport(privateFiles: PrivateWorldFiles | null): Prom
 }
 
 /**
- * The world's register, imported into the database `pool` is on: its version number.
- * The register: kit v3's next version on the export, hosted with billing on, with the engine, length and shape rows the code starts from.
- * PRIVATE (Task 86): on the release's own export, its own shape row switched on and the owner's hosted billing; its length and
- * engine rows are the release's own (the kit carries a row it is not given). Task 90c: the owner's plans with billing on
- * (privateWorldHostedBilling), as the made-up world's: a file carrying the practice copy's billing off left the room without plans.
+ * The world's register, imported into the database `pool` is on; returns its version number. It is the publish kit's next version
+ * on top of the export, hosted, with billing on.
+ *  - Made-up (no private files): the made-up hosted billing, and the shape, length and engine rows the code starts from.
+ *  - PRIVATE: the release's own export with its own shape row switched on, and the owner's plans with billing on. Its length and
+ *    engine rows stay the release's own, since the kit keeps a row it is not given. Billing is set on here because the owner's
+ *    practice copy may carry it off, and a register without plans leaves the room unable to read any plan.
  */
 async function importWorldRegister(pool: Pool, document: PracticeRegisterExport, startStepSwitch: "ON" | "OFF", privateFiles: PrivateWorldFiles | null): Promise<number> {
   const inputs = await parsePracticeNextRegisterInputs((privateFiles === null
@@ -304,11 +305,15 @@ export async function startR22Cluster(options: Readonly<{ startStep?: "ON" | "OF
   const register = options.register ?? "MADE_UP";
   const privateFiles = register === "PRIVATE" ? privateWorldFiles() : null;
   const base = await startTestDatabase();
+  let pristine: Readonly<{ pool: Pool; connectionString: string }> | undefined;
   try {
     await base.pool.query(`CREATE DATABASE ${PRISTINE_DATABASE}`);
     const url = new URL(base.connectionString);
     url.pathname = `/${PRISTINE_DATABASE}`;
-    const pristine = Object.freeze({ pool: createPool(url.toString()), connectionString: url.toString() });
+    // The N-1 job's "database ahead" step, as startTestDatabase runs it on its own database: with DEBATEAI_TEST_SCHEMA_FROM set,
+    // the newer release's migrations run first, and the suite's own migrate below then meets a database migrated ahead.
+    await applyTestSchemaFrom(url.toString());
+    pristine = Object.freeze({ pool: createPool(url.toString()), connectionString: url.toString() });
     let nextVersion: number;
     try {
       const [document] = await sideBySide(worldRegisterExport(privateFiles), migrate(pristine.pool), {});
@@ -319,6 +324,7 @@ export async function startR22Cluster(options: Readonly<{ startStep?: "ON" | "OF
       await pristine.pool.end();
     }
     let copies = 0;
+    const template = pristine;
     return Object.freeze({
       startStep, register,
       /** A fresh copy of the pristine database, with the cluster's logins pointed at it; the world's `stop()` drops it. */
@@ -326,7 +332,7 @@ export async function startR22Cluster(options: Readonly<{ startStep?: "ON" | "OF
         copies += 1;
         const database = await copyTestDatabase(base, PRISTINE_DATABASE, `r22_world_${String(copies)}`);
         try {
-          await shareRlsLogins(pristine, database);
+          await shareRlsLogins(template, database);
         } catch (error) {
           await database.stop().catch(() => undefined);
           throw error;
@@ -334,11 +340,13 @@ export async function startR22Cluster(options: Readonly<{ startStep?: "ON" | "OF
         return { database, nextVersion };
       },
       async stop(): Promise<void> {
-        await endProvisionedRlsLogins(pristine);
+        await endProvisionedRlsLogins(template);
         await base.stop();
       }
     });
   } catch (error) {
+    // The logins' folders are kept under the pristine database's object: removed here too when the set-up fails after provisioning.
+    if (pristine !== undefined) await endProvisionedRlsLogins(pristine).catch(() => undefined);
     await base.stop().catch(() => undefined);
     throw error;
   }
