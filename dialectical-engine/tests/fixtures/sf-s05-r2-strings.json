@@ -243,11 +243,11 @@
       "TOO_LONG": "Your message is too long for the chat. Shorten it and send it again."
     },
     "support": {
-      "support.notice": "Your messages go to Anthropic's Claude so it can answer. We keep nothing you write here.",
+      "support.notice": "We save this conversation so our team can read it if you need help.",
       "support.humanAddress": "To reach a person, write to {address}. This chat cannot pass your message on.",
       "support.tooLong": "Your message is too long for the chat. Shorten it and send it again.",
       "support.helpUnavailable": "Help could not be loaded. Reload the page to try again.",
-      "support.escalateBody": "This chat keeps nothing and cannot pass your message on. Write to us and a person reads it.",
+      "support.escalateBody": "This chat cannot pass your message on. Write to us and a person reads it.",
       "support.agentLead": "It answers from public product guidance, cites its source, and shows our support address when it cannot help.",
       "support.aiBanner": "Replies are AI-generated, machine-readably marked, and can be wrong."
     },

@@ -1,0 +1,161 @@
+// @vitest-environment jsdom
+
+import { act,createContext,createElement,useContext,type ReactNode } from "react";
+import { createRoot,type Root } from "react-dom/client";
+import { afterEach,beforeEach,describe,expect,it,vi } from "vitest";
+import type { LocaleCode } from "../../apps/ui/lib/i18n/locales.js";
+import type { MessageCatalog } from "../../apps/ui/lib/i18n/translate.js";
+import chromeEn from "../../apps/ui/messages/en/chrome.json" with { type: "json" };
+import supportEn from "../../apps/ui/messages/en/support.json" with { type: "json" };
+import homeEn from "../../apps/ui/messages/en/home.json" with { type: "json" };
+
+const Context = createContext<Readonly<{ locale: LocaleCode;catalog: MessageCatalog }> | null>(null);
+vi.mock("@/lib/i18n/I18nProvider",() => ({
+  I18nProvider({ locale,catalog,children }: Readonly<{ locale: LocaleCode;catalog: MessageCatalog;children: ReactNode }>) {
+    return createElement(Context.Provider,{ value: { locale,catalog } },children);
+  },
+  useChromeI18n() {
+    return useContext(Context) ?? { locale: "en",catalog: { ...chromeEn,...supportEn,...homeEn } };
+  }
+}));
+
+import { Assistant,supportAssistantClient,type SupportAssistantClient } from "../../apps/ui/components/support/Assistant.js";
+import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
+
+/**
+ * The help chat saves its conversations on the server. The server names a saved conversation with a token the browser
+ * sends back with the next message, and a short reference the full help page shows. The panel holds both in memory
+ * only, keeps them when a reply carries none, and drops them whenever the conversation is cleared.
+ */
+type Reply = Awaited<ReturnType<SupportAssistantClient["sendMessage"]>>;
+const TOKEN_1 = "a".repeat(43);
+const TOKEN_2 = "B".repeat(42) + "-";
+const saved = (token: string,reference: string): Reply => ({ outcome: "NO_SOURCE",text: "An answer",saved: { token,reference } });
+const unsaved: Reply = { outcome: "NO_SOURCE",text: "An answer" };
+let root: Root | null = null;
+
+function transport(...replies: Reply[]) {
+  const queue = [...replies];
+  return {
+    sendMessage: vi.fn(async (_text: string,_language: string,_conversation?: string) => queue.shift() ?? unsaved),
+    isSignedIn: vi.fn(async () => false)
+  };
+}
+async function render(client: SupportAssistantClient,fullPage = true) {
+  await act(async () => root!.render(<Assistant client={client} signedIn={false} fullPage={fullPage} />));
+}
+async function send(text = "Help me") {
+  const form = document.querySelector<HTMLFormElement>("form[data-support-composer]")!;
+  const input = form.querySelector<HTMLInputElement>('input[name="support-message"]')!;
+  await act(async () => {
+    input.value = text;
+    form.dispatchEvent(new Event("submit",{ bubbles: true,cancelable: true }));
+    await Promise.resolve();
+  });
+}
+const reference = () => document.querySelector("[data-support-reference]");
+
+describe("the help chat's saved conversation",() => {
+  beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+    sessionStorage.clear();
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+  afterEach(async () => {
+    if (root !== null) await act(async () => root!.unmount());
+    root = null;
+    document.body.replaceChildren();
+    sessionStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("sends no token first, then the token the server gave, and shows its reference under This conversation",async () => {
+    const client = transport(saved(TOKEN_1,"0A1B2C3D"),saved(TOKEN_1,"0A1B2C3D"));
+    await render(client);
+    expect(reference()).toBeNull();
+    await send("First");
+    expect(client.sendMessage.mock.calls[0]).toEqual(["First","en"]);
+    expect(reference()?.textContent).toBe(`${supportEn["support.conversationReference"]}0A1B2C3D`);
+    expect(reference()?.closest("section")?.querySelector("h2")?.textContent).toBe(supportEn["support.thisConversation"]);
+    await send("Second");
+    expect(client.sendMessage.mock.calls[1]).toEqual(["Second","en",TOKEN_1]);
+  });
+
+  it("keeps the conversation it holds when a reply carries none, and takes a new one when the server starts one",async () => {
+    const client = transport(saved(TOKEN_1,"0A1B2C3D"),unsaved,saved(TOKEN_2,"FFEE0011"),unsaved);
+    await render(client);
+    await send("One");
+    await send("Two");
+    expect(client.sendMessage.mock.calls[1]![2]).toBe(TOKEN_1);
+    expect(reference()?.textContent).toContain("0A1B2C3D");
+    await send("Three");
+    expect(client.sendMessage.mock.calls[2]![2]).toBe(TOKEN_1);
+    expect(reference()?.textContent).toContain("FFEE0011");
+    await send("Four");
+    expect(client.sendMessage.mock.calls[3]![2]).toBe(TOKEN_2);
+  });
+
+  it("forgets the conversation on New conversation: no reference, and the next message carries no token",async () => {
+    const client = transport(saved(TOKEN_1,"0A1B2C3D"));
+    await render(client);
+    await send("One");
+    expect(reference()).not.toBeNull();
+    await act(async () => document.querySelector<HTMLButtonElement>("[data-support-new]")!.click());
+    expect(reference()).toBeNull();
+    await send("Two");
+    expect(client.sendMessage.mock.calls[1]).toEqual(["Two","en"]);
+  });
+
+  it("forgets the conversation when the signed-in person changes",async () => {
+    const client = transport(saved(TOKEN_1,"0A1B2C3D"));
+    await render(client,false);
+    await send("One");
+    await act(async () => { announceSessionChange(); await Promise.resolve(); });
+    await send("Two");
+    expect(client.sendMessage.mock.calls[1]).toEqual(["Two","en"]);
+  });
+
+  it("never writes the token or the reference to the browser's storage",async () => {
+    const client = transport(saved(TOKEN_1,"0A1B2C3D"));
+    await render(client);
+    await send("One");
+    for (const store of [sessionStorage,localStorage]) {
+      for (let index = 0; index < store.length; index += 1) {
+        const value = store.getItem(store.key(index)!) ?? "";
+        expect(value).not.toContain(TOKEN_1);
+        expect(value).not.toContain("0A1B2C3D");
+      }
+    }
+  });
+
+  it("reads the pair from the response and sends the token in the body only",async () => {
+    const bodies: unknown[] = [];
+    const fetch = vi.fn(async (url: string,init?: RequestInit) => {
+      if (url === "/api/v1/support/messages") {
+        bodies.push(JSON.parse(String(init?.body)));
+        expect(JSON.stringify(init?.headers ?? {})).not.toContain(TOKEN_1);
+        return new Response(JSON.stringify({ outcome: "NO_SOURCE",text: "Answer",conversation: TOKEN_1,reference: "0A1B2C3D" }),
+          { status: 200,headers: { "content-type": "application/json" } });
+      }
+      throw new Error(`UNEXPECTED_FETCH:${url}`);
+    });
+    vi.stubGlobal("fetch",fetch);
+    const first = await supportAssistantClient.sendMessage("Question","en");
+    expect(first.saved).toEqual({ token: TOKEN_1,reference: "0A1B2C3D" });
+    await supportAssistantClient.sendMessage("Again","en",TOKEN_1);
+    expect(bodies).toEqual([{ text: "Question",language: "en" },{ text: "Again",language: "en",conversation: TOKEN_1 }]);
+    expect(fetch.mock.calls.every(([url]) => !String(url).includes(TOKEN_1))).toBe(true);
+  });
+
+  it("says the conversation is saved, with a link to the Privacy Policy, beside the AI lines",async () => {
+    await render(transport());
+    const notice = document.querySelector("[data-support-notice]")!;
+    expect(notice.textContent).toContain(supportEn["support.aiLead"]);
+    expect(notice.textContent).toContain(supportEn["support.notice"]);
+    const link = notice.querySelector<HTMLAnchorElement>("a[data-support-privacy-link]")!;
+    expect(link.getAttribute("href")).toBe("/privacy");
+    expect(link.textContent).toBe(supportEn["support.noticePrivacyLink"]);
+  });
+});

@@ -119,7 +119,9 @@ describe("Support knowledge context", () => {
     // chat texts and SOL records (the owner has not read them) moved the version again.
     // 2026-12-11 (debate-languages): the owner signed the privacy-consent pair at 14 cookies (the cookie that keeps the
     // languages a reader added to the public debates); its bytes, recovery rows and OWNER records moved the version.
-    expect(corpus.kbVersion).toBe("34e38451c03a616ec97640753e1ec19ce0c208da8bf41b6b295332b96853fff3");
+    // The English support-cases and settings-help-menus articles say the help chat saves each conversation for 12
+    // months: their bytes, chat texts and SOL records (the owner has not read them) moved the version again.
+    expect(corpus.kbVersion).toBe("ac3107075e67b873524f362f92d563bcd1c40c671ed4b1094399a756fb1bc887");
     expect(Object.isFrozen(corpus)).toBe(true);
     expect(Object.isFrozen(corpus.entries)).toBe(true);
 
@@ -580,7 +582,8 @@ describe("Support knowledge context", () => {
     ["en","support.topic.scores.prompt",["ai-transparency"],[],[]],
     ["en","support.topic.publishing.prompt",["unpublish-a-debate","delete-a-private-debate","public-answer-disclosure"],[],[]],
     ["en","support.topic.account.prompt",["settings-help-menus","account-settings","privacy-consent"],["settings-help-menus"],["active-sessions"]],
-    ["en","support.topic.privacy.prompt",["app-navigation","settings-help-menus","support-cases"],[],[]],
+    // support-cases now says the chat saves each conversation, so it ranks above settings-help-menus for this prompt.
+    ["en","support.topic.privacy.prompt",["app-navigation","support-cases","settings-help-menus"],[],[]],
     ["ro","support.topic.gettingStarted.prompt",["getting-started-debate"],[],[]],
     ["ro","support.topic.reading.prompt",[],[],[]],
     ["ro","support.topic.scores.prompt",[],[],[]],

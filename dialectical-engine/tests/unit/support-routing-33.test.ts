@@ -36,6 +36,10 @@ const COMPANY_DETAILS = resolve(process.cwd(), "tests/support/fixtures/support-r
 // Privacy Policy changed words in some of them (queries 7 and 10, each language's own label). 23 rows moved: the articles
 // found for those two labels, and on one Danish row the action offered. Recovery sources and source policy are unchanged.
 const TRANSLATIONS = resolve(process.cwd(), "tests/support/fixtures/support-routing-translations-2026-11-24-overlay.json");
+// The English support-cases article says the help chat saves each conversation, so for the privacy topic prompt (query 5:
+// in English on every language's rows, and in Portuguese) it now ranks above settings-help-menus. 68 rows: the same three
+// articles answer, only their order moved; actions, recovery sources and source policy are unchanged.
+const HELP_CHAT_SAVES = resolve(process.cwd(), "tests/support/fixtures/support-routing-help-chat-saves-overlay.json");
 const QUERY_KEYS = [
   "chrome:chrome.aiTransparency", "chrome:chrome.legal.notice", "chrome:chrome.legal.terms", "chrome:chrome.legal.versions",
   "chrome:chrome.legal.privacy", "chrome:chrome.legal.health", "chrome:chrome.legal.cookies", "chrome:chrome.legal.providers",
@@ -142,6 +146,16 @@ describe("S05 33-locale routing pin (SPEC-v5 R10, R13)", () => {
       expect(["7", "10"], key).toContain(key.split("|")[2]);
       expect(value.split("|").slice(2), key).toEqual(beforeTranslations[key]!.split("|").slice(2));
     }
-    expect(now).toEqual({...beforeTranslations,...translations});
+    const helpChatSaves = JSON.parse(readFileSync(HELP_CHAT_SAVES, "utf8")) as Record<string,string>;
+    const beforeHelpChatSaves = {...beforeTranslations,...translations};
+    expect(Object.keys(helpChatSaves)).toHaveLength(68);
+    for (const [key,value] of Object.entries(helpChatSaves)) {
+      expect(["5", "en5"], key).toContain(key.split("|")[2]);
+      const prior = beforeHelpChatSaves[key]!.split("|");
+      const current = value.split("|");
+      expect(current.slice(1), key).toEqual(prior.slice(1));
+      expect(current[0]!.split(",").sort(), key).toEqual(prior[0]!.split(",").sort());
+    }
+    expect(now).toEqual({...beforeHelpChatSaves,...helpChatSaves});
   });
 });
