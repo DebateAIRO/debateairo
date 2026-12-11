@@ -256,7 +256,44 @@ BEGIN
 END
 $$;
 
--- 6. Grants --------------------------------------------------------------------------------------------------------------------
+-- 6. One owner, and what it must be able to do ----------------------------------------------------------------------------------
+-- The owner of 0139's deletion (0115's export owner), which owns 0139's rule and its readers and 0251's, takes the two tables and every
+-- function here, so each definer runs as the role that may read the rows it reads. The step refuses to apply where that owner could not
+-- read the work items, the attestation secrets and the accounts, or run 0139's rule and 0132's owner read, and where the runner's role
+-- (debateai_runtime, beside the cross-account marker that may run the writers, checked below) could not reach the two schemas: a server
+-- with separate roles fails here, not at the first failure.
+-- n1: reviewed gives only the two new tables and seven new functions the owner of 0139's deletion and checks what that owner and the runner's role may use; touches no earlier object
+DO $failure_says_what_and_where_owner$
+DECLARE
+  v_owner name;
+  v_name text;
+BEGIN
+  SELECT pg_catalog.pg_get_userbyid(p.proowner) INTO STRICT v_owner FROM pg_catalog.pg_proc AS p
+    WHERE p.oid = 'identity.wipe_debate_passages(uuid,text)'::regprocedure;
+  FOREACH v_name IN ARRAY ARRAY['core.run_failure', 'identity.refused_prompt'] LOOP
+    EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);
+  END LOOP;
+  FOREACH v_name IN ARRAY ARRAY['core.reject_run_failure_change()', 'identity.guard_refused_prompt()',
+    'core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)', 'identity.read_refused_prompt_room(uuid)',
+    'identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)', 'identity.wipe_refused_prompts(integer)', 'core.read_run_failures(integer,integer)'] LOOP
+    EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
+  END LOOP;
+  IF NOT pg_catalog.has_schema_privilege(v_owner, 'core', 'USAGE')
+    OR NOT pg_catalog.has_schema_privilege(v_owner, 'identity', 'USAGE')
+    OR NOT pg_catalog.has_column_privilege(v_owner, 'core.work_item', 'run_id', 'SELECT')
+    OR NOT pg_catalog.has_column_privilege(v_owner, 'core.work_item', 'work_item_id', 'SELECT')
+    OR NOT pg_catalog.has_column_privilege(v_owner, 'core.run_content_attestation_secret', 'run_id', 'SELECT')
+    OR NOT pg_catalog.has_column_privilege(v_owner, 'identity."user"', 'owner_ref', 'SELECT')
+    OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.debate_nothing_runs(uuid)', 'EXECUTE')
+    OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.web_evidence_run_owner(uuid)', 'EXECUTE')
+    OR NOT pg_catalog.has_schema_privilege('debateai_runtime', 'core', 'USAGE')
+    OR NOT pg_catalog.has_schema_privilege('debateai_runtime', 'identity', 'USAGE') THEN
+    RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='FAILURE_SAYS_WHAT_AND_WHERE_OWNER_UNABLE';
+  END IF;
+END
+$failure_says_what_and_where_owner$;
+
+-- 7. Grants --------------------------------------------------------------------------------------------------------------------
 -- Only the new objects. The two writers, the room's question and the sweep's wipe to the cross-account marker (the runner's login, as 0171 moved 0139's
 -- writers); the list to no login (a later door calls it as its owner); the guards to nobody.
 REVOKE ALL ON core.run_failure, identity.refused_prompt
@@ -271,7 +308,7 @@ GRANT EXECUTE ON FUNCTION identity.read_refused_prompt_room(uuid) TO debateai_rl
 GRANT EXECUTE ON FUNCTION identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.wipe_refused_prompts(integer) TO debateai_rls_all_accounts;
 
--- 7. THE CONTRACT THIS FILE CLAIMS, checked rather than assumed -----------------------------------------------------------------
+-- 8. THE CONTRACT THIS FILE CLAIMS, checked rather than assumed -----------------------------------------------------------------
 DO $failure_says_what_and_where_contract$
 DECLARE
   v_name text;

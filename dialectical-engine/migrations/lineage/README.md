@@ -4051,8 +4051,12 @@ Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: two new tables 
 writes or calls; no earlier table, function, CHECK or grant changes (0132's content check, 0132's `identity.web_evidence_run_owner` and
 0139's `identity.debate_nothing_runs` are called, not changed; the two foreign keys add only the database's internal triggers); no
 billing relation or function is added, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
-`previous.verifierSha256` and its own. No statement needs a `-- n1: reviewed <reason>` line: its triggers are on its own new tables. It
-amends no earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the functions' owner, definer flag,
+`previous.verifierSha256` and its own. Its one `-- n1: reviewed <reason>` line stands before the block that gives its two tables and seven
+functions the owner of 0139's deletion (0115's export owner, as 0251 does for its functions) and refuses to apply
+(`FAILURE_SAYS_WHAT_AND_WHERE_OWNER_UNABLE`) where that owner could not read the work items, the attestation secrets and the accounts, or
+run 0139's rule and 0132's owner read, or where the runner's role (`debateai_runtime`) could not reach the two schemas; the contract
+block after it checks that the cross-account marker, and no other login, may run each writer; its triggers are on its own new
+tables. It amends no earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the functions' owner, definer flag,
 settings, volatility, body and ACL; the tables' owner, ACL, columns, constraints, indexes and triggers), which every later `migrate()`
 compares. It is replay-safe in the repository's form, and its integration test applies it a second time.
 

@@ -3693,7 +3693,12 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "GRANT EXECUTE ON FUNCTION identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.wipe_refused_prompts(integer) TO debateai_rls_all_accounts;"]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
-    expect(statements).not.toMatch(/\bbilling\.|\bALTER\b|\bDROP (?!TRIGGER IF EXISTS (?:reject_change|aaa_enforce_web_evidence_content|guard_refused_prompt) ON (?:core\.run_failure|identity\.refused_prompt);)/u);
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP (?!TRIGGER IF EXISTS (?:reject_change|aaa_enforce_web_evidence_content|guard_refused_prompt) ON (?:core\.run_failure|identity\.refused_prompt);)/u);
+    // Its only ALTERs give its own two tables and seven functions one owner, the owner of 0139's deletion, under a reviewed line, and the
+    // same block refuses to apply where that owner or the runner's login could not do their work.
+    expect([...statements.matchAll(/\bALTER (\w+)/gu)].map((match) => match[1])).toEqual(["TABLE", "FUNCTION"]);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    expect(statements).toContain("FAILURE_SAYS_WHAT_AND_WHERE_OWNER_UNABLE");
     expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
     // The guard reads no setting (0171's F4a), and the deletion's cascade comes from the run's attestation secret.
     expect(step.sql).not.toContain("current_setting");
