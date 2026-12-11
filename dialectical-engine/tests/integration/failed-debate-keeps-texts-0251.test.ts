@@ -5,7 +5,7 @@ import { WorkItemRepository } from "@debateai/battery";
 import { BudgetRepository, PostgresModelSpendStore } from "@debateai/budget";
 import { createPool, migrate, PostgresPassageRetentionRepository, type Pool, type WebSealed } from "@debateai/db";
 import { LEGACY_RELEASE_KEY } from "@debateai/kernel";
-import type { ProviderCallRequest, ProviderCallResult, ProviderGateway } from "@debateai/providers";
+import { buildFramedPrompt, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
 import { postgresRunnerPreviewTeamGateStore } from "../../apps/runner/src/runner-preview-team-gate.js";
 import { callCreditsOf, createReplayBook, recordedCalls, replayingGateway, waiveCallsMadeAgain, waiveRedoneCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -429,7 +429,8 @@ describe("0251's Continue through the runner's replay gateway: real waiver rows,
     };
     const request = { runId, subjectItemId: "work-1", callSiteKey: SITE, role: "JUDGE", lane: "served", contractHash: "contract",
       providerRef: "provider:a", bound: { maxAttempts: 3, deadlineMs: 1000, tokenCeiling: 100 },
-      packet: { messages: [{ role: "user", content: "pages" }] } } as unknown as ProviderCallRequest;
+      packet: buildFramedPrompt({ contract: { contractId: "test.read-again.v1", instruction: "Read the pages.", answerForm: "Return only one JSON object." },
+        material: [{ name: "question_line", content: "pages" }] }).packet } as unknown as ProviderCallRequest;
     expect(await person()).toBe(7);
     // Continue 1: the repeat fails twice (each try billed 3): both are the site's, the person still pays the first answer only.
     await expect(copyOf([wiped(first)], [first], ["FAILED", "FAILED"]).call(request)).rejects.toMatchObject({ code: "PROVIDER_CALL_FAILED" });

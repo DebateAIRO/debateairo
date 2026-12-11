@@ -1395,7 +1395,7 @@ async function fetchKeptTextsAgain(context: GroupContext, gone: readonly KeptPag
         try {
           await input.waiveSiteSearches([attemptId]);
         } catch (error) {
-          callWaiverAlarm("SEARCH_WAIVER_NOT_WRITTEN", { runId, subjectItemId: input.subjectItemId, callSiteKey: `WEB:search:${searchId}` }, error, 1);
+          callWaiverAlarm("SEARCH_WAIVER_NOT_WRITTEN", { runId, subjectItemId: input.subjectItemId, searchId }, error, 1);
         }
       }
       return { outcome };

@@ -774,11 +774,12 @@ export function replayingGateway(
  * site and how many attempts. Ids and codes only.
  */
 export function callWaiverAlarm(code: "CALL_WAIVER_NOT_WRITTEN" | "MADE_AGAIN_WAIVER_NOT_WRITTEN" | "SEARCH_WAIVER_NOT_WRITTEN",
-  call: Readonly<{ runId: string | null; subjectItemId: string; callSiteKey: string }>, error: unknown, attempts?: number): void {
+  call: Readonly<{ runId: string | null; subjectItemId: string; callSiteKey?: string; searchId?: string }>, error: unknown, attempts?: number): void {
   const reason = typeof error === "object" && error !== null && typeof (error as { code?: unknown }).code === "string"
     && /^[0-9A-Z_]{1,64}$/u.test((error as { code: string }).code) ? (error as { code: string }).code : "UNTYPED";
   console.warn(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", code, reason, runId: call.runId, subjectItemId: call.subjectItemId,
-    callSiteKey: call.callSiteKey, ...(attempts === undefined ? {} : { attempts }) }));
+    ...(call.callSiteKey === undefined ? {} : { callSiteKey: call.callSiteKey }), ...(call.searchId === undefined ? {} : { searchId: call.searchId }),
+    ...(attempts === undefined ? {} : { attempts }) }));
 }
 
 /**
