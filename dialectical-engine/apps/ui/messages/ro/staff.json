@@ -963,6 +963,7 @@
   "staff.helpChats.failed": "Conversațiile din chatul de ajutor nu au putut fi citite. Ce vezi mai jos este răspunsul de dinainte. Încearcă din nou.",
   "staff.helpChats.empty": "Nu este salvată nicio conversație din chatul de ajutor.",
   "staff.helpChats.emptyReference": "Nicio conversație salvată din chatul de ajutor nu are o referință care începe cu {reference}.",
+  "staff.helpChats.sharedReference": "Mai multe conversații au această referință. Verifică data și limba înainte să deschizi una.",
   "staff.helpChats.col.started": "Începută (UTC)",
   "staff.helpChats.col.last": "Ultimul mesaj (UTC)",
   "staff.helpChats.col.language": "Limba",

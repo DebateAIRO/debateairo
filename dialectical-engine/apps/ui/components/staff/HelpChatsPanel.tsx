@@ -177,6 +177,9 @@ export function HelpChatsPanel({ client, catalog = staffEnglish, locale = "en" }
       <div role="status" data-help-chats-said>
         {badReference ? <Failed>{t(catalog, `${K}.badReference`)}</Failed> : failed ? <Failed>{t(catalog, `${K}.failed`)}</Failed> : null}
       </div>
+      {/* A reference is the id's first eight characters, so two conversations can share one: say so before either is opened. */}
+      {reference !== null && reference.length === 8 && page.conversations.filter((row) => row.reference === reference).length > 1
+        ? <p className="b sm" data-help-chats-shared>{t(catalog, `${K}.sharedReference`)}</p> : null}
       {page.conversations.length === 0
         ? <None data-help-chats-empty="">{reference === null ? t(catalog, `${K}.empty`) : t(catalog, `${K}.emptyReference`, { reference })}</None>
         : <div className="tblWrap sf-audit"><table className="tbl" data-help-chats-rows>

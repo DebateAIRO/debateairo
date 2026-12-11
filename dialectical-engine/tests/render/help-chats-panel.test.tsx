@@ -110,6 +110,31 @@ describe("Help chats: the list", () => {
     expect(host.querySelector("[data-help-chats-all]")).toBeNull();
   });
 
+  it("warns when a full reference finds more than one conversation; not for one, and not for a shorter search", async () => {
+    // Two conversations whose ids start with the same eight characters, as can happen once there are very many.
+    const twin = "a1000000-1111-4000-8000-000000000009";
+    let answer = [listed(FIRST), listed(twin, { language: "de" })];
+    await mount(server({ list: () => Response.json({ conversations: answer, next_before: null }) }));
+    const shared = () => host.querySelector("[data-help-chats-shared]")?.textContent ?? null;
+    // The whole list holds both, but nothing was looked for: no line.
+    expect(shared()).toBeNull();
+    await type("a1000000");
+    await submit();
+    expect(rows()).toEqual([FIRST, twin]);
+    expect(shared()).toBe(S["staff.helpChats.sharedReference"]);
+    // A shorter search that finds both: no line.
+    await type("a1");
+    await submit();
+    expect(rows()).toEqual([FIRST, twin]);
+    expect(shared()).toBeNull();
+    // A full reference that finds one: no line.
+    answer = [listed(FIRST)];
+    await type("A1000000");
+    await submit();
+    expect(rows()).toEqual([FIRST]);
+    expect(shared()).toBeNull();
+  });
+
   it("says when no saved help chat has the reference", async () => {
     await mount(server({ list: () => Response.json({ conversations: [], next_before: null }) }));
     expect(text("[data-help-chats-empty]")).toBe(S["staff.helpChats.empty"]);
@@ -219,7 +244,7 @@ describe("Help chats: the words", () => {
   it("the Romanian catalogue holds every new key in Romanian, with the same placeholders", () => {
     const ro = romanian as Readonly<Record<string, string>>;
     const keys = Object.keys(S).filter((key) => key.startsWith("staff.helpChats.") || key.startsWith("staff.helpChatReaders."));
-    expect(keys.length).toBe(70);
+    expect(keys.length).toBe(71);
     const placeholders = (text: string) => (text.match(/\{[a-zA-Z]+\}/gu) ?? []).sort().join(",");
     // A time with its zone reads the same in both languages; every other text differs from the English one.
     const sameInBoth = new Set(["staff.helpChats.read.at"]);

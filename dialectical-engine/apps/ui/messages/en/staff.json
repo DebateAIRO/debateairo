@@ -963,6 +963,7 @@
   "staff.helpChats.failed": "The help chats could not be read. What you see below is the earlier answer. Try again.",
   "staff.helpChats.empty": "No help chats are saved.",
   "staff.helpChats.emptyReference": "No saved help chat has a reference starting with {reference}.",
+  "staff.helpChats.sharedReference": "More than one conversation has this reference. Check the date and language before you open one.",
   "staff.helpChats.col.started": "Started (UTC)",
   "staff.helpChats.col.last": "Last message (UTC)",
   "staff.helpChats.col.language": "Language",

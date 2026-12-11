@@ -37,10 +37,13 @@ const aiWorkReaders = () => [...aiWorkReaderSince].map(([staffId, since]) => ({ 
 /** Who may read help chats (0252), for the mock's life: nobody but the Owner at first. */
 const helpChatReaderSince = new Map<string, string | null>([[MEMBER, null], [HOLDER, null]]);
 const helpChatReaders = () => [...helpChatReaderSince].map(([staffId, since]) => ({ staff_id: staffId, pseudonym: `staff-${staffId.replaceAll("-", "")}`, since }));
-/** Sixty made-up saved help chats, one an hour back from now, so the list has a second page. */
+/**
+ * Sixty made-up saved help chats, one an hour back from now, so the list has a second page. The second shares the first one's
+ * reference (A0000000), so a search for it shows the line that more than one conversation has this reference.
+ */
 const HELP_CHAT_LANGUAGES = ["en", "ro", "de", "ar"] as const;
 const helpChats = Array.from({ length: 60 }, (_, index) => {
-  const id = `${(0xa0000000 + index * 0x10001).toString(16)}-0000-4000-8000-${String(index).padStart(12, "0")}`;
+  const id = `${(0xa0000000 + (index === 1 ? 0 : index) * 0x10001).toString(16)}-${index === 1 ? "1111" : "0000"}-4000-8000-${String(index).padStart(12, "0")}`;
   return { id, reference: id.slice(0, 8).toUpperCase(), started_at: at(-(index + 1) * HOUR - 300_000), last_message_at: at(-(index + 1) * HOUR),
     language: HELP_CHAT_LANGUAGES[index % HELP_CHAT_LANGUAGES.length]!, signed_in: index % 3 === 0, turns: 2 + 2 * (index % 4) };
 });
