@@ -1367,7 +1367,7 @@ async function carriedReading(context: GroupContext, keptPages: readonly KeptPag
   }));
   const keptTop = (picks.length > 0 ? picks : [...new Set(labelled.map((quote) => quote.pageId))]).filter((pageId) => pageOf.has(pageId));
   const quotes = labelled.filter((quote) => keptTop.includes(quote.pageId));
-  const readingsOf = (reader: number) => evidence.readings.filter((reading) => reading.reader === reader && reading.outcome === "READ"
+  const readingsOf = (readBy: (reader: number) => boolean) => evidence.readings.filter((reading) => readBy(reading.reader) && reading.outcome === "READ"
     && reading.content !== null && keptTop.includes(reading.page_id));
   const lineOf = (reading: (typeof evidence.readings)[number]): Readonly<Record<string, unknown>> | null => {
     const opened = cipher.open(WEB_EVIDENCE_CARRIERS.reading, reading.reading_id, reading.content!);
@@ -1375,18 +1375,17 @@ async function carriedReading(context: GroupContext, keptPages: readonly KeptPag
   };
   const notes = new Map<string, string>();
   const grades = new Map<string, 0 | 1 | 2 | 3>();
-  for (const reading of readingsOf(1)) {
+  for (const reading of readingsOf((reader) => reader === 1)) {
     const line = lineOf(reading);
     if (typeof line?.note === "string") notes.set(reading.page_id, line.note);
     grades.set(reading.page_id, asGrade(reading.grade));
   }
+  // Readers 2 and 3's leads, each once: reader 2's first, then reader 3's, each in the order its readings are stored.
   const leads: string[] = [];
-  for (const reader of [2, 3]) {
-    for (const reading of readingsOf(reader)) {
-      const found = lineOf(reading)?.leads;
-      if (!Array.isArray(found)) continue;
-      for (const lead of found) if (typeof lead === "string" && !leads.includes(lead)) leads.push(lead);
-    }
+  for (const reading of readingsOf((reader) => reader === 2 || reader === 3).sort((a, b) => a.reader - b.reader)) {
+    const found = lineOf(reading)?.leads;
+    if (!Array.isArray(found)) continue;
+    for (const lead of found) if (typeof lead === "string" && !leads.includes(lead)) leads.push(lead);
   }
   const pageIds = keptPageIdsInReadingOrder(keptPages, orderOf);
   if (quotes.length < labelled.length) log("WEB_RESUME_QUOTES_OFF_TOP", { runId, path: group.index, left: labelled.length - quotes.length });
