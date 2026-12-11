@@ -146,7 +146,7 @@ function arrange(input: Readonly<{ policy: boolean; length?: boolean; billing?: 
   vi.spyOn(ServeRepository.prototype, "recordMemoryQuestion").mockResolvedValue(undefined);
   vi.spyOn(WorkItemRepository.prototype, "enqueue").mockResolvedValue(WORK_ITEM_ID);
   vi.spyOn(WorkItemRepository.prototype, "enqueueOn").mockResolvedValue(WORK_ITEM_ID);
-  vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockResolvedValue(true);
+  vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockResolvedValue("closed-setup-job");
   vi.spyOn(RunCostSubstitutionRepository.prototype, "record").mockResolvedValue("substitution:shape");
   const application = new PostgresAskApplication(
     stubPool(), { dispatch: vi.fn(async () => undefined) }, settingsWith({ ...input, shapes }),

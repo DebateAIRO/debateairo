@@ -197,7 +197,7 @@ function arrange(input: Arrange = {}) {
   vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockImplementation(async (record) => {
     order.push("recordSetupFailure");
     failures.push((record as { reason: string }).reason);
-    return true;
+    return "closed-setup-job";
   });
   const lines = input.lines === undefined ? "RECORDED" : input.lines;
   const purposeLines: PurposeLinesPort | null = lines === null ? null : {

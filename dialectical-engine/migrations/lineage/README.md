@@ -4023,8 +4023,9 @@ and the refused prompt is kept with the debate.
     records it FAILED (packages/battery `WorkItemRepository.parkForRetry` and `recordTerminalFailure`, inside a savepoint, so a row the
     database refuses never stops them), or on its own when neither took (`recordUnsettledFailure`, outcome `NOT_RECORDED`). Every other
     writer of FAILED writes one too, with the reason written as its code and no step, call or place: a set-aside and the backstop
-    (`RUN_SET_ASIDE:…`), a step's tries used up (`CALL_BUDGET_EXHAUSTED`), a setup that did not finish (`RUN_SETUP_FAILED:…`, written
-    only where the caller's login may run the writer) and the runner's team gate (on its own statement right after). Its running
+    (`RUN_SET_ASIDE:…`), a step's tries used up (`CALL_BUDGET_EXHAUSTED`), a setup that did not finish (`RUN_SETUP_FAILED:…`: the API
+    writes its FAILED on its request login, which may not run the writer, so it writes the row once that has committed, on its system
+    login, cross-account site X42) and the runner's team gate (on its own statement right after). Its running
     number per run, when, the outcome, the code (a typed error's own code when it is well formed, else the runner's bounded
     diagnostic), the step and the path (a path debate's or a dig's FINDING_SOURCES, ARGUING or CHECKING), the call-site key, the place
     (at most eight `file:line function` frames of our own code, 2 KiB, never the error's message) and the id of the refused prompt
@@ -4040,7 +4041,8 @@ and the refused prompt is kept with the debate.
     secret ON DELETE CASCADE: every deletion of a debate removes that secret when it marks the run (0040, 0110, 0123, 0126, 0178, 0247's
     digs, and 0248 through 0247), so no new erasure function is needed and the erasure login's attested list is unchanged. It is not in
     the person's data export, as no prompt is. No login has any right on it.
-  - The runner's writers, on `debateai_rls_all_accounts`: `identity.read_refused_prompt_room(uuid)`, asked first (PROMPT, COUNT,
+  - The runner's writers, on `debateai_rls_all_accounts` (the API's system login runs `core.record_run_failure` too, for a setup
+    failure): `identity.read_refused_prompt_room(uuid)`, asked first (PROMPT, COUNT,
     FULL, NOT_LIVE), so a prompt is sealed and sent only when it would be kept; `core.record_run_failure` (`RUN_FAILURE_INPUT_INVALID` for a work item of
     another run) and `identity.record_refused_prompt` (STORED, COUNTED, FULL, NOT_LIVE; `REFUSED_PROMPT_INVALID`), the latter under the
     run's web-evidence lock as 0132's writers. The passage sweep's, on the same login: `identity.read_debates_holding_refused_prompts(integer)`, the

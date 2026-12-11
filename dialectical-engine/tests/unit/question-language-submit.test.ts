@@ -146,7 +146,7 @@ function arrangeWith(input: Readonly<{ policy: boolean; port?: QuestionLanguageP
   vi.spyOn(ServeRepository.prototype, "recordMemoryQuestion").mockResolvedValue(undefined);
   vi.spyOn(WorkItemRepository.prototype, "enqueue").mockResolvedValue("22222222-2222-4222-8222-222222222222");
   vi.spyOn(WorkItemRepository.prototype, "enqueueOn").mockResolvedValue("22222222-2222-4222-8222-222222222222");
-  vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockResolvedValue(true);
+  vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockResolvedValue("closed-setup-job");
   vi.spyOn(RunCostSubstitutionRepository.prototype, "record").mockResolvedValue("substitution:language");
   const settings: RunCreationSettings = {
     strangerSampleRate: 0, releaseKey: TEST_RELEASE_KEY, registerVersion: 1, batteryVersion: "language-submit", settlementWatchHandle: "language-submit",

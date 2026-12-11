@@ -83,7 +83,7 @@ function arrange(input: Readonly<{
   });
   vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockImplementation(async (record) => {
     recorded.push(record);
-    return true;
+    return "closed-setup-job";
   });
   const waitingLine: AskWaitingLinePort = {
     wakeCandidates: async ({ after }) => (after === null ? input.line : []),

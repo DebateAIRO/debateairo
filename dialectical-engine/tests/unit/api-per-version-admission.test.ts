@@ -232,7 +232,7 @@ function arrange(input: Readonly<{
   });
   vi.spyOn(WorkItemRepository.prototype, "enqueue").mockResolvedValue(WORK_ITEM_ID);
   vi.spyOn(WorkItemRepository.prototype, "enqueueOn").mockResolvedValue(WORK_ITEM_ID);
-  vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockResolvedValue(true);
+  vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockResolvedValue("closed-setup-job");
   vi.spyOn(RunCostSubstitutionRepository.prototype, "record").mockResolvedValue("substitution:s10");
   const answers = [...(input.active ?? [ACTIVE])];
   const pointer = vi.fn(async () => {

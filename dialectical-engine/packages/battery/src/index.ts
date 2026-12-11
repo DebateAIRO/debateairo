@@ -337,8 +337,8 @@ export const RUN_PATH_SET_REFUSALS: ReadonlySet<string> = new Set([
 export type RunFailureRow = RunFailureFacts & Readonly<{ notWritten?: (state: string) => void }>;
 
 /**
- * A FAILED written with no error object (a set-aside, a step's tries used up, a setup that did not finish, the team gate): its row
- * carries the reason written as its code, and no step, call or place. On the caller's transaction, in a savepoint as any row.
+ * A FAILED written with no error object (a set-aside, a step's tries used up, the backstop): its row carries the reason written as its
+ * code, and no step, call or place. On the caller's transaction, in a savepoint as any row.
  */
 async function recordReasonFailureOn(client: PoolClient, workItemId: string, reason: string, runId?: string): Promise<void> {
   const run = runId ?? (await client.query<{ run_id: string | null }>("SELECT run_id FROM core.work_item WHERE work_item_id = $1", [workItemId]))
@@ -351,14 +351,22 @@ const reasonFailure = (reason: string): RunFailureRow =>
   Object.freeze({ code: reason, step: null, pathRef: null, callSiteKey: null, place: Object.freeze([]), refusedPromptId: null });
 
 /**
- * The same row for a FAILED written outside this repository's transactions (the runner's team gate), on its own statement after the
- * write. Never rejects: a row that cannot be written leaves the FAILED as it is.
+ * The same row for a FAILED written on its own transaction first (the runner's team gate; a setup that did not finish, which the API
+ * writes on its request login and whose row it writes on its system login), on its own statement after the write. Never rejects: a
+ * row that cannot be written leaves the FAILED as it is, and `notWritten` hears the database's code (a state, never text).
  */
-export async function recordReasonFailure(pool: Pool, runId: string, workItemId: string, reason: string): Promise<void> {
+export async function recordReasonFailure(pool: Pool, runId: string, workItemId: string, reason: string,
+  notWritten?: (state: string) => void): Promise<void> {
   try {
     await pool.query(RUN_FAILURE_INSERT, runFailureValues(runId, workItemId, "FAILED", reasonFailure(reason)));
-  } catch {
+  } catch (error) {
     // The row never changes the FAILED it records.
+    const code = typeof error === "object" && error !== null ? (error as { readonly code?: unknown }).code : undefined;
+    try {
+      notWritten?.(typeof code === "string" && /^[0-9A-Z]{5}$/u.test(code) ? code : "UNKNOWN");
+    } catch {
+      // The listener never changes the FAILED either.
+    }
   }
 }
 
@@ -892,36 +900,34 @@ export class WorkItemRepository {
    * The asker's submit threw after the run row was written, so no runner will
    * ever claim the run: its first job is recorded FAILED with `reason`, created
    * FAILED when the failure came before it was queued. A job a runner already
-   * claimed or settled is left alone — that debate is under way. True when the
-   * run now reads FAILED because of this call.
+   * claimed or settled is left alone — that debate is under way. The closed
+   * job's id when the run now reads FAILED because of this call, else null.
+   * 0252: its failure row is the caller's to write once this has committed
+   * (`recordReasonFailure`), on a login that may run core.record_run_failure:
+   * the API writes this on its request login inside a request, which may not.
    */
   async recordSetupFailure(input: {
     readonly runId: string;
     readonly batteryRowId: BatteryRowId;
     readonly commandKey: string;
     readonly reason: string;
-  }): Promise<boolean> {
+  }): Promise<string | null> {
     if (input.reason.trim().length === 0) {
       throw new TypeError("Setup failure reason must be a typed non-empty value");
     }
     return withWriteTransaction(this.pool, async (client) => {
       const sequence = await allocateSequence(client);
-      const result = await client.query(
+      const result = await client.query<{ work_item_id: string }>(
         `INSERT INTO core.work_item (
           run_id, battery_row_id, node_set, command_key, state, terminal_reason, created_at_seq
         ) VALUES ($1,$2,'[]'::jsonb,$3,'FAILED',$4,$5)
         ON CONFLICT (command_key) DO UPDATE
           SET state = 'FAILED', terminal_reason = EXCLUDED.terminal_reason
-          WHERE core.work_item.run_id = EXCLUDED.run_id AND core.work_item.state = 'READY'`,
+          WHERE core.work_item.run_id = EXCLUDED.run_id AND core.work_item.state = 'READY'
+        RETURNING work_item_id::text`,
         [input.runId, input.batteryRowId, input.commandKey, input.reason, sequence]
       );
-      // 0252: the failure's row, on the same transaction, for the job the setup closed.
-      if (result.rowCount === 1) {
-        const closed = (await client.query<{ work_item_id: string }>("SELECT work_item_id FROM core.work_item WHERE command_key = $1",
-          [input.commandKey])).rows[0]?.work_item_id;
-        if (closed !== undefined) await recordReasonFailureOn(client, closed, input.reason, input.runId);
-      }
-      return result.rowCount === 1;
+      return result.rowCount === 1 ? result.rows[0]?.work_item_id ?? null : null;
     });
   }
 

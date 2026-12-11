@@ -1,7 +1,8 @@
 // tests/integration/failure-says-what-and-where-0252.test.ts
 // Migration 0252 on real PostgreSQL: each failure of a run's work says what and where, and a prompt our own check refused is kept
 // sealed with the debate. Rows are written by the code that writes them in the product: a failure's row by packages/battery's park
-// and FAILED write on the runner's login, a refused prompt by the runner's own keeper (sealed under the debate's key), the sweep's
+// and FAILED write on the runner's login, a setup failure's by the API on its production logins (the FAILED on the request login,
+// its row on the system login), a refused prompt by the runner's own keeper (sealed under the debate's key), the sweep's
 // wipe on the same login, and the deletion by the person's Delete (0248's entry point, then 0247's and 0123's prepare). The last part
 // replays the failure that started this: a path debate whose first arguing call's passage record is forced to refuse (the real bug is
 // fixed, so the check is stubbed to throw from the real sent form), run through the Hatchet task's own catch twice. Data is made up.
@@ -9,10 +10,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { hashToken } from "@debateai/crypto";
 import {
-  REFUSED_PROMPT_CARRIER, configureContentEncryption, contentCipherFor, createPool, decryptLeasedContentForRun, migrate,
-  prepareLeasedContentEncryptionForRun, type Pool
+  REFUSED_PROMPT_CARRIER, RUN_FAILURE_INSERT, configureContentEncryption, contentCipherFor, createPool, decryptLeasedContentForRun, migrate,
+  prepareLeasedContentEncryptionForRun, runFailureValues, type Pool
 } from "@debateai/db";
 import { WorkItemRepository } from "@debateai/battery";
+import { ReleaseNotServedError, ReleaseRoutedDispatcher, createReleaseNotServedAlert, recordSetupFailureRow } from "@debateai/api";
 import { withMailLocale } from "../../packages/db/src/mail-locale.js";
 import { packetWithPageTexts, type PromptPacket } from "@debateai/providers";
 import { seatBaseCallSiteKey } from "@debateai/serve";
@@ -20,7 +22,7 @@ import { declareHatchetWalkingSkeletonTask } from "@debateai/runner";
 import { keepRefusedPrompt } from "../../apps/runner/src/refused-prompt.js";
 import { sweepPassages } from "../../apps/runner/src/passage-sweep.js";
 import { postgresRunnerPreviewTeamGateStore } from "../../apps/runner/src/runner-preview-team-gate.js";
-import { provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
+import { inAccountRequest, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { previewDebateHarness } from "../support/preview-debate-harness.js";
@@ -324,9 +326,14 @@ describe("0252: every writer of FAILED writes the failure's row", () => {
       .toBe(true);
     expect(await onlyRow(exhausted)).toEqual(reason("CALL_BUDGET_EXHAUSTED"));
 
+    // A setup failure: the FAILED write answers the job it closed and leaves the row to its caller, after it commits (the API's,
+    // on its system login: the next describe runs it on the production logins).
     const setup = await run();
-    expect(await work.recordSetupFailure({ runId: setup, batteryRowId: "Q1", commandKey: `failure-rows-setup:${randomUUID()}`,
-      reason: "RUN_SETUP_FAILED:WORK_QUEUE" })).toBe(true);
+    const closed = await work.recordSetupFailure({ runId: setup, batteryRowId: "Q1", commandKey: `failure-rows-setup:${randomUUID()}`,
+      reason: "RUN_SETUP_FAILED:WORK_QUEUE" });
+    expect(closed).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(await onlyRow(setup)).toEqual([]);
+    await recordSetupFailureRow(runner, { runId: setup, workItemId: closed!, reason: "RUN_SETUP_FAILED:WORK_QUEUE" });
     expect(await onlyRow(setup)).toEqual(reason("RUN_SETUP_FAILED:WORK_QUEUE"));
 
     const gated = await run();
@@ -334,6 +341,71 @@ describe("0252: every writer of FAILED writes the failure's row", () => {
       reason: "RUN_SETUP_FAILED:PREVIEW_TEAM_ONLY" })).toBe(true);
     expect(await onlyRow(gated)).toEqual(reason("RUN_SETUP_FAILED:PREVIEW_TEAM_ONLY"));
   }, 120_000);
+});
+
+describe("0252: a setup failure the API records inside a request gets its row on the API's system login", () => {
+  const WRITER = "core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)";
+  const REASON = "RUN_SETUP_FAILED:RELEASE_NOT_SERVED";
+
+  it("on the production logins: FAILED and its row; the request login may not write a row; without the writer's grant FAILED still commits and one line says why", async () => {
+    // The API's pools as main.ts builds them: the request login (api-runtime, no cross-account marker) with its system twin as target.
+    const production = await logins.production();
+    const system = createPool(production.url("api-system"), { max: 2 });
+    const request = createPool(production.url("api-runtime"), { max: 2, crossAccount: system });
+    const token = await seedLiveSession(database.pool, owner.userId);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // The real dispatcher, wired as main.ts wires it; only the job system and the release read are stand-ins (a retired release).
+    const dispatcher = new ReleaseRoutedDispatcher({
+      client: { runNoWait: async () => { throw new Error("test: a release that no longer serves the run is never sent to"); } },
+      workflowName: "dialectical-run", hosted: true,
+      lookup: { lookup: async () => ({ releaseKey: "legacy", anyCurrent: true,
+        state: { state: "RETIRED", frontPairStopped: false, retireRequested: false, stillDraining: false } }) },
+      work: new WorkItemRepository(request),
+      failureRow: (failure) => recordSetupFailureRow(request, failure),
+      waive: async () => undefined,
+      alert: createReleaseNotServedAlert({ write: () => undefined })
+    });
+    // Inside the asker's own request, as a submit sends its run.
+    const send = (runId: string) => inAccountRequest(token, () => dispatcher.dispatch({ runId, workItemId: randomUUID() }))
+      .then(() => null, (error: unknown) => error);
+    const job = async (runId: string) => (await database.pool.query<{ work_item_id: string; state: string; terminal_reason: string }>(
+      "SELECT work_item_id::text, state, terminal_reason FROM core.work_item WHERE command_key=$1", [`S00:${runId}:Q1`])).rows;
+    const lines = () => logged.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
+    try {
+      const served = await createEncryptedStoryRun(database.pool, owner, `setup failure row ${randomUUID()}`);
+      expect(await send(served)).toBeInstanceOf(ReleaseNotServedError);
+      const [closed] = await job(served);
+      expect(closed).toMatchObject({ state: "FAILED", terminal_reason: REASON });
+      expect((await failures(served)).map((row) => [row.work_item_id, row.outcome, row.code, row.step, row.place]))
+        .toEqual([[closed!.work_item_id, "FAILED", REASON, null, ""]]);
+      expect(lines().map((line) => line["event"])).toEqual(["api.dispatch.release_not_served"]);
+      // Why the system login: the request login, inside the same request, may not run the writer.
+      await expect(inAccountRequest(token, () => request.query(RUN_FAILURE_INSERT,
+        runFailureValues(served, closed!.work_item_id, "FAILED", facts(REASON))))).rejects.toMatchObject({ code: "42501" });
+      expect(await failures(served)).toHaveLength(1);
+
+      // The writer's grant taken away: the FAILED commits all the same, no row, and one line names the refusal by code and ids.
+      logged.mockClear();
+      await database.pool.query(`REVOKE EXECUTE ON FUNCTION ${WRITER} FROM debateai_rls_all_accounts`);
+      const refused = await createEncryptedStoryRun(database.pool, owner, `setup failure row refused ${randomUUID()}`);
+      try {
+        expect(await send(refused)).toMatchObject({ code: "RELEASE_NOT_SERVED", closed: true });
+      } finally {
+        await database.pool.query(`GRANT EXECUTE ON FUNCTION ${WRITER} TO debateai_rls_all_accounts`);
+      }
+      const [failed] = await job(refused);
+      expect(failed).toMatchObject({ state: "FAILED", terminal_reason: REASON });
+      expect(await failures(refused)).toEqual([]);
+      expect(lines()).toEqual([
+        { event: "api.run.setup_failure_row_unwritten", runId: refused, workItemId: failed!.work_item_id, reason: REASON, sqlstate: "42501" },
+        { event: "api.dispatch.release_not_served", runId: refused, releaseKey: "legacy", state: "RETIRED", closed: true }
+      ]);
+    } finally {
+      logged.mockRestore();
+      await request.end();
+      await system.end();
+    }
+  }, 600_000);
 });
 
 describe("0252: a dig's deletion and the account's closure take refused prompts", () => {

@@ -21,7 +21,10 @@ import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
  * runs), yet the owner's list showed the run as generating, forever.
  *
  * Each step is broken here by the real database or a dispatcher that throws, and
- * every assertion reads the rows the owner's pages read.
+ * every assertion reads the rows the owner's pages read. 0252: the closed job's
+ * failure row says the same reason (written after the FAILED write, on the
+ * application's pool; tests/integration/failure-says-what-and-where-0252.test.ts
+ * runs it on the API's production logins).
  */
 
 let database: TestDatabase;
@@ -107,6 +110,13 @@ async function jobsOf(runId: string): Promise<readonly { state: string; terminal
     "SELECT state, terminal_reason FROM core.work_item WHERE run_id=$1 ORDER BY created_at_seq", [runId]
   );
   return jobs.rows;
+}
+
+/** The codes of the run's failure rows (0252), oldest first. */
+async function failureCodesOf(runId: string): Promise<readonly string[]> {
+  return (await database.pool.query<{ code: string }>(
+    "SELECT code FROM core.run_failure WHERE run_id=$1 ORDER BY failure_no", [runId]
+  )).rows.map((row) => row.code);
 }
 
 /** The row the owner's list shows for a run that has no answer yet. */
@@ -223,6 +233,7 @@ describe("a run whose setup fails after it was created", () => {
     expect(await jobsOf(runId)).toEqual([
       { state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:MEMORY_QUESTION" }
     ]);
+    expect(await failureCodesOf(runId)).toEqual(["RUN_SETUP_FAILED:MEMORY_QUESTION"]);
     expect(await openRunRow(askerId, runId)).toMatchObject({
       state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:MEMORY_QUESTION"
     });
@@ -247,6 +258,7 @@ describe("a run whose setup fails after it was created", () => {
     expect(await jobsOf(runId)).toEqual([
       { state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:WORK_QUEUE" }
     ]);
+    expect(await failureCodesOf(runId)).toEqual(["RUN_SETUP_FAILED:WORK_QUEUE"]);
     expect(await openRunRow(askerId, runId)).toMatchObject({
       state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:WORK_QUEUE"
     });
@@ -262,6 +274,7 @@ describe("a run whose setup fails after it was created", () => {
     expect(await jobsOf(runId)).toEqual([
       { state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:DISPATCH" }
     ]);
+    expect(await failureCodesOf(runId)).toEqual(["RUN_SETUP_FAILED:DISPATCH"]);
     expect(await openRunRow(askerId, runId)).toMatchObject({
       state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:DISPATCH"
     });
@@ -293,8 +306,9 @@ describe("a run whose setup fails after it was created", () => {
     const runId = await onlyRunOf(askerId);
     expect(await jobsOf(runId)).toEqual([{ state: "CLAIMED", terminal_reason: null }]);
     // Left alone on purpose, not refused by the table's claim rule: no false
-    // "could not record" alarm reaches the operator.
+    // "could not record" alarm reaches the operator, and no failure row.
     expect(calls).toEqual([]);
+    expect(await failureCodesOf(runId)).toEqual([]);
   });
 
   it("still answers with the original error, and names the run in the log, when the failure cannot be recorded either", async () => {

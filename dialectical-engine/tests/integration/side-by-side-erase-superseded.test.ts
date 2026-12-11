@@ -514,7 +514,7 @@ describe("side-by-side A-x3: deleting a re-admitted debate erases every run of i
     const failed = await readmittedRow(oldest, readmittedOwner(), question);
     expect(await new WorkItemRepository(database.pool).recordSetupFailure({
       runId: failed, batteryRowId: "Q1", commandKey: `S00:${failed}:Q1`, reason: "RUN_SETUP_FAILED:READMISSION"
-    })).toBe(true);
+    })).toMatch(/^[0-9a-f-]{36}$/u);
     const newest = await readmit(oldest, readmittedOwner(), question, true);
     // The newest run's own re-admission, cut short before its START (a crash, or a deletion landing in between): a row,
     // no edge, no job.

@@ -172,7 +172,7 @@ function arrange(input: Readonly<{
   vi.spyOn(ServeRepository.prototype, "recordMemoryQuestion").mockImplementation(async () => { order.push("recordMemoryQuestion"); });
   vi.spyOn(WorkItemRepository.prototype, "enqueue").mockImplementation(async () => { order.push("enqueue"); return WORK_ITEM_ID; });
   vi.spyOn(WorkItemRepository.prototype, "enqueueOn").mockImplementation(async () => { order.push("enqueue"); return WORK_ITEM_ID; });
-  vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockResolvedValue(true);
+  vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockResolvedValue("closed-setup-job");
   const room: AskRoomPort = {
     precheck: async () => { order.push("precheck"); return input.preview; },
     decide: async (_question, apply) => {
