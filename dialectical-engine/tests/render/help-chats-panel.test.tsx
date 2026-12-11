@@ -216,11 +216,18 @@ describe("Help chats: the words", () => {
     expect(words).not.toMatch(/support assistant|support chat|helper/iu);
   });
 
-  it("the Romanian catalogue holds every new key with the English words until it is translated", () => {
+  it("the Romanian catalogue holds every new key in Romanian, with the same placeholders", () => {
     const ro = romanian as Readonly<Record<string, string>>;
     const keys = Object.keys(S).filter((key) => key.startsWith("staff.helpChats.") || key.startsWith("staff.helpChatReaders."));
     expect(keys.length).toBe(70);
-    for (const key of keys) expect(ro[key], key).toBe(S[key]);
+    const placeholders = (text: string) => (text.match(/\{[a-zA-Z]+\}/gu) ?? []).sort().join(",");
+    // A time with its zone reads the same in both languages; every other text differs from the English one.
+    const sameInBoth = new Set(["staff.helpChats.read.at"]);
+    for (const key of keys) {
+      expect(typeof ro[key], key).toBe("string");
+      expect(placeholders(ro[key]!), key).toBe(placeholders(S[key]!));
+      if (!sameInBoth.has(key)) expect(ro[key], key).not.toBe(S[key]);
+    }
   });
 });
 
