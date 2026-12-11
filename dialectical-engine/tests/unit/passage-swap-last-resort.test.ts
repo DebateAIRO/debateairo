@@ -1,15 +1,16 @@
-// The passage swap's last resort: when one quote's swap for its reference cannot be made exact (what is left of that: a quote
-// holding another quote's reference name), the call still goes out. It is recorded with the swaps that are exact and that one
-// quote's text left in, the sent form still gives back the packet byte for byte, the team is alarmed with codes and counts only,
-// and a second build of the same packet gives the same recorded form. Everything is made up; the vendor is scripted.
+// The passage swap and its sent form. Every held quote whose reference stands whole in a packet is filled back for the vendor, in one
+// pass, so a quote holding another quote's reference name goes on record by its name too, and a packet that already holds references
+// (a resent lost send, a recorded packet with a quote left in) reaches the vendor with every quote. When a swap still cannot be made
+// exact, the call goes out with that quote left in its record and the team is alarmed, with codes and counts only. Everything is made
+// up; the vendor is scripted.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { webExtractTextRef } from "@debateai/db";
 import { classifyStructuredArtifact } from "@debateai/judgement";
 import { TEAM_ALARM_KIND } from "@debateai/kernel";
 import {
-  OpenAICompatibleProviderGateway, PROVIDER_PAGE_TEXT_UNPLACED, assertFramedPrompt, assertSentForm, buildFramedPrompt, buildFramedRepairPrompt,
-  packetWithExactPassageRefs, packetWithPageTexts, packetWithPassageRefs, schemaFailureLocator,
+  OpenAICompatibleProviderGateway, PROVIDER_SENT_FORM_INVALID, assertFramedPrompt, assertSentForm, buildFramedPrompt, buildFramedRepairPrompt,
+  packetWithExactPassageRefs, packetWithPassageRefs, packetWithPassageTexts, readPromptFrame, schemaFailureLocator,
   type CallPromptRecordInput, type PromptPacket, type ProviderCallRequest
 } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
@@ -18,12 +19,11 @@ import {
 } from "../../apps/runner/src/passage-record.js";
 
 const refOf = (n: number): string => webExtractTextRef(`11111111-1111-4111-8111-${String(n).padStart(12, "0")}`);
-const [R1, R2] = [refOf(1), refOf(2)] as const;
+const [R1, R2, R3] = [refOf(1), refOf(2), refOf(3)] as const;
 /** Quote 1: a plain quote. */
 const PIER = "The pier opened in May, and the heron counted forty-one stones.";
-/** Quote 2 holds quote 1's reference name: filled back first, it leaves that name standing where it cannot be read back. */
+/** Quote 2 holds quote 1's reference name: filled back one at a time, in the wrong order, that name could be read again. */
 const NOTE = `The council's note cites ${R1} for the date.`;
-/** Held in this order, the swap of both at once cannot fill back exactly. */
 const HELD: ReadonlyMap<string, string> = new Map([[R2, NOTE], [R1, PIER]]);
 const RUN_ID = "44444444-4444-4444-8444-444444444444";
 
@@ -33,6 +33,16 @@ const build = (randomBytes?: (size: number) => Buffer) => buildFramedPrompt({ co
   { name: "pier", content: PIER },
   { name: "sources", content: JSON.stringify([{ id: "S1-1", quote: NOTE }]) }
 ] });
+const contents = (packet: PromptPacket): string[] => packet.messages.map((message) => message.content);
+
+/**
+ * A turn the frame would refuse, but the swap still reads (free prose keeps the backslash rule alone): two quotes that share one
+ * quotation mark, the second of them a quote whose words are quote 1's reference name. The longer place is taken, the shorter stays,
+ * and its name would then be read as a reference: the one way left to need the last resort.
+ */
+const SHARED = "a".repeat(80);
+const sharedTurn = (): PromptPacket => ({ messages: [{ role: "user", content: `"${SHARED}"${R1}"` }] });
+const SHARED_HELD: ReadonlyMap<string, string> = new Map([[R1, PIER], [R2, SHARED], [R3, R1]]);
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -40,53 +50,47 @@ afterEach(() => {
 });
 
 describe("packetWithExactPassageRefs", () => {
-  it("is today's recorded form, filled back with every text, when every swap is exact", () => {
+  it("is packetWithPassageRefs's recorded form when every swap is exact, in either order the quotes are held", () => {
     const packet = build().packet;
-    const inOrder = new Map([[R1, PIER], [R2, NOTE]]);
-    const form = packetWithExactPassageRefs(packet, inOrder);
-    expect(form).toMatchObject({ leftIn: 0, refused: null });
-    expect(form.named).toBe(inOrder);
-    expect(form.packet).toEqual(packetWithPassageRefs(packet, inOrder));
+    for (const held of [new Map([[R1, PIER], [R2, NOTE]]), HELD]) {
+      const form = packetWithExactPassageRefs(packet, held);
+      expect(form).toMatchObject({ leftIn: 0, refused: null });
+      expect(form.packet).toEqual(packetWithPassageRefs(packet, new Map([[R1, PIER], [R2, NOTE]])));
+      // A quote holding another quote's name goes on record by its own name, and the sent form gives the packet back.
+      expect(JSON.stringify(form.packet)).not.toContain("council's note");
+      expect(JSON.stringify(form.packet)).not.toContain("heron");
+      assertFramedPrompt(form.packet);
+      const sent = packetWithPassageTexts(form.packet, held);
+      expect(contents(sent)).toEqual(contents(packet));
+      assertSentForm(form.packet, sent);
+    }
   });
 
-  it("leaves the one text in whose swap cannot be made exact, swaps the rest, and the sent form gives back the packet", () => {
-    const packet = build().packet;
-    expect(() => packetWithPassageRefs(packet, HELD)).toThrow(expect.objectContaining({ code: PROVIDER_PAGE_TEXT_UNPLACED }));
-    const form = packetWithExactPassageRefs(packet, HELD);
-    expect(form).toMatchObject({ leftIn: 1, refused: PROVIDER_PAGE_TEXT_UNPLACED });
-    expect([...form.named.keys()]).toEqual([R2]);
-    const recorded = JSON.stringify(form.packet);
-    expect(recorded).not.toContain("council's note");
-    expect(recorded).toContain(R2);
-    expect(recorded).toContain("heron");
-    assertFramedPrompt(form.packet);
-    const sent = packetWithPageTexts(form.packet, form.named);
-    expect(sent.messages.map((message) => message.content)).toEqual(packet.messages.map((message) => message.content));
-    assertSentForm(form.packet, sent);
+  it("leaves in the one quote whose swap cannot be made exact, swaps the rest, and the sent form gives back the packet", () => {
+    const packet = sharedTurn();
+    const form = packetWithExactPassageRefs(packet, SHARED_HELD);
+    expect(form).toMatchObject({ leftIn: 1, refused: PROVIDER_SENT_FORM_INVALID });
+    // The quote of R1's name went on record by its own name; the longer quote stays.
+    expect(form.packet.messages[0]!.content).toBe(`"${SHARED}"${R3}"`);
+    expect(contents(packetWithPassageTexts(form.packet, SHARED_HELD))).toEqual(contents(packet));
+    // The same packet, held in another order, gives the same form.
+    expect(packetWithExactPassageRefs(packet, new Map([...SHARED_HELD].reverse())).packet).toEqual(form.packet);
   });
 
-  it("gives the same recorded form for a second build of the same packet, and a held quote the packet lacks changes nothing", () => {
-    const same = (size: number) => Buffer.alloc(size, 9);
-    const one = packetWithExactPassageRefs(build(same).packet, HELD);
-    const two = packetWithExactPassageRefs(build(same).packet, HELD);
-    expect(two.packet).toEqual(one.packet);
-    // Taken one at a time, the texts go by reference name: one more held quote, not in this packet, changes nothing.
-    const third = packetWithExactPassageRefs(build(same).packet, new Map([...HELD, [refOf(3), "A quote this packet does not hold."]]));
-    expect(third.packet).toEqual(one.packet);
-    // Two builds under two fences: the same recorded form, as the replay book's fingerprint reads it.
+  it("gives the same recorded form for a second build of the same packet (a retry, a continued copy under a new fence)", () => {
     const [fresh, other] = [build().packet, build().packet];
     expect(fresh.messages[1]!.content).not.toBe(other.messages[1]!.content);
     expect(canonicalPromptFingerprint(packetWithExactPassageRefs(fresh, HELD).packet.messages))
       .toBe(canonicalPromptFingerprint(packetWithExactPassageRefs(other, HELD).packet.messages));
   });
 
-  it("leaves both in when two quotes hold each other's names, and the packet goes on record as it was built", () => {
-    const crossed = new Map([[R1, `See ${R2} first.`], [R2, `See ${R1} first.`]]);
-    const packet = buildFramedPrompt({ contract, material: [{ name: "a", content: crossed.get(R1)! }, { name: "b", content: crossed.get(R2)! }] }).packet;
-    const form = packetWithExactPassageRefs(packet, crossed);
-    expect(form).toMatchObject({ leftIn: 2, refused: PROVIDER_PAGE_TEXT_UNPLACED });
-    expect(form.packet).toBe(packet);
-    expect(packetWithPageTexts(form.packet, form.named)).toBe(packet);
+  it("leaves a quote's own words alone: a reference name quoted inside a quote is never filled", () => {
+    const quoting = `The archive lists "${R1}" as its source.`;
+    const held = new Map([[R1, PIER], [R2, quoting]]);
+    const packet = buildFramedPrompt({ contract, material: [{ name: "sources", content: JSON.stringify([{ id: "S1-1", quote: quoting }]) }] }).packet;
+    const form = packetWithExactPassageRefs(packet, held);
+    expect(form).toMatchObject({ leftIn: 0, refused: null });
+    expect(contents(packetWithPassageTexts(form.packet, held))).toEqual(contents(packet));
   });
 });
 
@@ -112,79 +116,96 @@ function harness(replies: string[]) {
   return { gateway: passageRecordingGateway(inner), bodies, prompts };
 }
 
-function requestOf(framed: ReturnType<typeof build>): ProviderCallRequest {
+function requestOf(packet: PromptPacket, repairOf?: ReturnType<typeof build>): ProviderCallRequest {
   return { runId: RUN_ID, subjectItemId: "node:last-resort", callSiteKey: "JUDGE:last-resort", role: "JUDGE", lane: "served",
     bound: { maxAttempts: 3, tokenCeiling: 512, deadlineMs: 5_000 }, contractHash: "contract:last-resort", providerRef: "provider:last-resort",
-    packet: framed.packet,
-    classifyContent: (content, reply) => classifyStructuredArtifact(content, SCHEMA, reply, { fixer: {} }),
-    buildRepairPacket: (rejected) => buildFramedRepairPrompt(framed, schemaFailureLocator(rejected)) };
+    packet, classifyContent: (content, reply) => classifyStructuredArtifact(content, SCHEMA, reply, { fixer: {} }),
+    ...(repairOf === undefined ? {} : { buildRepairPacket: (rejected) => buildFramedRepairPrompt(repairOf, schemaFailureLocator(rejected)) }) };
 }
 
 /** The team alarm lines written while `run` ran. */
-async function alarmsOf(run: () => Promise<unknown>): Promise<Record<string, unknown>[]> {
+async function alarmsOf(run: () => Promise<unknown> | unknown): Promise<Record<string, unknown>[]> {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   await run();
-  return warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes(TEAM_ALARM_KIND))
+  const lines = warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes(TEAM_ALARM_KIND))
     .map((line) => JSON.parse(line) as Record<string, unknown>);
+  warn.mockRestore();
+  return lines;
 }
 
-describe("passageRecordedRequest: the call goes out", () => {
-  it("on the first packet and on a repair packet: recorded with the one text left in, sent whole, the team alarmed", async () => {
+describe("passageRecordedRequest: the call goes out with every quote, and the record keeps their names", () => {
+  it("first packet and repair packet: recorded by name, sent whole, no alarm", async () => {
     holdRunPassages(RUN_ID, HELD);
     const framed = build();
     const run = harness(["{\"answer\": \"In May\" \"date\": 5}", "{\"answer\": \"In May\"}"]);
     let answer: Awaited<ReturnType<typeof run.gateway.call>> | undefined;
-    const alarms = await alarmsOf(async () => { answer = await run.gateway.call(requestOf(framed)); });
+    const alarms = await alarmsOf(async () => { answer = await run.gateway.call(requestOf(framed.packet, framed)); });
     expect(JSON.parse(answer!.content)).toEqual({ answer: "In May" });
-    // Two sends: the first packet and the repair packet. The vendor got both quotes; the record has quote 2 by its name only.
     expect(run.bodies).toHaveLength(2);
     for (const body of run.bodies) {
       expect(body).toContain("council's note");
       expect(body).toContain("heron");
       expect(body).not.toContain(R2);
     }
-    expect(run.prompts).toHaveLength(2);
     for (const prompt of run.prompts) {
       expect(prompt.promptText).not.toContain("council's note");
+      expect(prompt.promptText).not.toContain("heron");
       expect(prompt.promptText).toContain(R2);
-      expect(prompt.promptText).toContain("heron");
     }
-    expect(alarms).toEqual([
-      { kind: TEAM_ALARM_KIND, alarm: PASSAGE_TEXT_KEPT_ON_RECORD, code: PROVIDER_PAGE_TEXT_UNPLACED, runId: RUN_ID,
-        callSiteKey: "JUDGE:last-resort", textsLeftIn: 1, repairPacket: false },
-      { kind: TEAM_ALARM_KIND, alarm: PASSAGE_TEXT_KEPT_ON_RECORD, code: PROVIDER_PAGE_TEXT_UNPLACED, runId: RUN_ID,
-        callSiteKey: "JUDGE:last-resort", textsLeftIn: 1, repairPacket: true }
-    ]);
-    expect(JSON.stringify(alarms)).not.toContain("heron");
+    expect(alarms).toEqual([]);
   });
 
-  it("each recorded packet is filled back with the texts its own record names, and agrees with its sent form", async () => {
+  it("a resent lost send (its recorded messages, holding references) reaches the vendor with every quote, with or without a repair builder", async () => {
     holdRunPassages(RUN_ID, HELD);
     const framed = build();
-    const seen = await (async () => {
-      let made: ProviderCallRequest | undefined;
-      await alarmsOf(async () => { made = passageRecordedRequest(requestOf(framed)); });
-      return made!;
-    })();
-    const sent = await seen.vendorPacketOf!(seen.packet);
-    expect(sent.messages.map((message) => message.content)).toEqual(framed.packet.messages.map((message) => message.content));
-    assertSentForm(seen.packet, sent);
-    let repair: PromptPacket | undefined;
-    await alarmsOf(async () => { repair = seen.buildRepairPacket!({ rawText: "{}", parseStatus: "SCHEMA_FAILED", parseError: "E" }); });
-    const repairBuilt = buildFramedRepairPrompt(framed, schemaFailureLocator({ parseStatus: "SCHEMA_FAILED", parseError: "E" }));
-    expect(JSON.stringify(repair)).not.toContain("council's note");
-    const repairSent = await seen.vendorPacketOf!(repair!);
-    expect(repairSent.messages.map((message) => message.content)).toEqual(repairBuilt.messages.map((message) => message.content));
-    assertSentForm(repair!, repairSent);
+    const recorded = passageRecordedPacket(RUN_ID, framed.packet);
+    for (const request of [requestOf(recorded, framed), requestOf(recorded)]) {
+      const seen = passageRecordedRequest(request);
+      expect(seen.vendorPacketOf).toBeDefined();
+      const sent = await seen.vendorPacketOf!(seen.packet);
+      expect(contents(sent)).toEqual(contents(framed.packet));
+      assertSentForm(seen.packet, sent);
+    }
+    // Through the real gateway, with no repair builder: the body holds the quotes, never a reference name.
+    const run = harness(["{\"answer\": \"In May\"}"]);
+    await run.gateway.call(requestOf(recorded));
+    expect(run.bodies[0]).toContain("council's note");
+    expect(run.bodies[0]).toContain("heron");
+    // Quote 2's own words name quote 1's reference; no reference stands in place of a quote.
+    expect(run.bodies[0]).not.toContain(R2);
   });
 
-  it("the replay book's fingerprint reads the same form: a retry and a continued copy (a new fence) match the record", async () => {
+  it("a packet that already holds one reference and one quote left in gets both quotes back", async () => {
+    holdRunPassages(RUN_ID, HELD);
+    const packet = buildFramedPrompt({ contract, material: [
+      { name: "pier", content: PIER }, { name: "sources", content: JSON.stringify([{ id: "S1-1", quote: R2 }]) }
+    ] }).packet;
+    const seen = passageRecordedRequest(requestOf(packet));
+    const sent = await seen.vendorPacketOf!(seen.packet);
+    const sources = JSON.parse(readPromptFrame(sent).fields[1]!.content) as { quote: string }[];
+    expect(sources[0]!.quote).toBe(NOTE);
+    expect(JSON.stringify(sent)).toContain("heron");
+    expect(JSON.stringify(seen.packet)).not.toContain("heron");
+  });
+
+  it("the last resort: a quote whose swap cannot be made exact stays in the record, the rest go by name, and the team is alarmed", async () => {
+    holdRunPassages(RUN_ID, SHARED_HELD);
+    const packet = sharedTurn();
+    let seen: ProviderCallRequest | undefined;
+    const alarms = await alarmsOf(() => { seen = passageRecordedRequest(requestOf(packet)); });
+    expect(seen!.packet.messages[0]!.content).toBe(`"${SHARED}"${R3}"`);
+    expect(contents(await seen!.vendorPacketOf!(seen!.packet))).toEqual(contents(packet));
+    expect(alarms).toEqual([{ kind: TEAM_ALARM_KIND, alarm: PASSAGE_TEXT_KEPT_ON_RECORD, code: PROVIDER_SENT_FORM_INVALID, runId: RUN_ID,
+      callSiteKey: "JUDGE:last-resort", textsLeftIn: 1, repairPacket: false }]);
+    expect(JSON.stringify(alarms)).not.toContain(SHARED);
+  });
+
+  it("the replay book's fingerprint reads the same form: a retry and a continued copy (a new fence) match the record", () => {
     holdRunPassages(RUN_ID, HELD);
     const first = build();
-    let recorded: ProviderCallRequest | undefined;
-    await alarmsOf(async () => { recorded = passageRecordedRequest(requestOf(first)); });
+    const recorded = passageRecordedRequest(requestOf(first.packet, first));
     const fingerprint = (packet: PromptPacket) => canonicalPromptFingerprint(passageRecordedPacket(RUN_ID, packet).messages);
-    expect(fingerprint(first.packet)).toBe(canonicalPromptFingerprint(recorded!.packet.messages));
+    expect(fingerprint(first.packet)).toBe(canonicalPromptFingerprint(recorded.packet.messages));
     const again = build();
     expect(again.packet.messages[1]!.content).not.toBe(first.packet.messages[1]!.content);
     expect(fingerprint(again.packet)).toBe(fingerprint(first.packet));
