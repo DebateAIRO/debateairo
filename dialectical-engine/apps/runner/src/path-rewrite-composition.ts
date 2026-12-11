@@ -87,6 +87,10 @@ export function composePathRewrite(input: Readonly<{
   // The one check's first AIs, wherever this runner has an address for them, whatever a dig's line-up seats (as the web step's readers).
   const checkSeats = Object.freeze({ checker: input.targets.find((target) => target.model === DIG_CHECK_MODEL)?.providerRef ?? null,
     offerReader: input.targets.find((target) => target.model === DIG_CHECK_OFFER_READER_MODEL)?.providerRef ?? null });
+  // Without one of the two, the other reads what it wrote itself: said once, when the runner starts.
+  if (checkSeats.checker === null || checkSeats.offerReader === null) {
+    input.log("DIG_CHECK_SEAT_WITHOUT_ADDRESS", { checker: checkSeats.checker !== null, offerReader: checkSeats.offerReader !== null });
+  }
   const publicTree: PublicTreeRunnerSettings = Object.freeze({ pool, roles, writerRoleRef, checkerRoleRef, checkSeats, inFlight, delays, log: input.log, ...tokenCount, ...versionOf,
     ...(input.releaseKey === undefined ? {} : { releaseKey: input.releaseKey }) });
   const settings: PathRewriteRunnerSettings = Object.freeze({

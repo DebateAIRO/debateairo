@@ -51,7 +51,7 @@ import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewri
 import { pathUpdateIdOf, roundUpdateIdOf } from "../../apps/runner/src/path-climb.js";
 import { runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
 import { postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
-import { composePublicReport, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
+import { DIG_CHECK_OFFER_READER_MODEL, composePublicReport, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
 import { DIG_NODES, SATISFIED, digSnapshot, fieldsOf, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { inAccountRequest, provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
@@ -216,7 +216,11 @@ type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failChe
   /** What a dig's own rewrite (the v4 writer) says it settled and left open; absent: nothing settled, nothing left open. */
   digResult?: Readonly<{ settled?: string; still_open?: Readonly<{ text: string; would_settle: string }> | null; line?: string; summary?: string; fate?: string }>;
   /** While it says so, every reply to the main answer's checker is unusable. */
-  answerCheckUnusable?: () => boolean }>;
+  answerCheckUnusable?: () => boolean;
+  /** The world also has an address for the AI that reads an offer taken as it was (a third member, of another company). */
+  offerReader?: boolean;
+  /** While it says so for a member (by its name here: haiku, luna, glm), that member's reply to a dig check call has no form. */
+  failCheckBy?: (name: string) => boolean }>;
 const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
 /** The plain line the one check proposes by default in place of a refused dig's line: shorter, no number, nothing new. */
 const PROPOSED_LINE = "Partly: what the pier does for the town.";
@@ -242,6 +246,8 @@ function digCheckReply(packet: PromptPacket, script: Script): unknown {
 const debugLog = (event: string, detail: Record<string, unknown>): void => { if (process.env.PUBLIC_TREE_DEBUG === "1") console.error(event, JSON.stringify(detail)); };
 function vendors(script: Script = {}) {
   const sent: PromptPacket[] = [];
+  /** Each dig check call in the order sent: the member asked (by its name here) and the kind of text the call read. */
+  const checkedBy: Array<Readonly<{ by: string; part: string }>> = [];
   /** What a dig's own rewrite (the v4 writer) writes beside the default; a test may change it before its dig. */
   const digResult: { -readonly [K in keyof NonNullable<Script["digResult"]>]: NonNullable<Script["digResult"]>[K] } = { ...(script.digResult ?? {}) };
   const guard = () => new CostEnvelopeGuard({ store: new PostgresModelSpendStore(runner), policy: { perRunCeilingMicros: 250_000, closingCeilingMicros: 440_000, dailyCeilingMicros: 2_000_000, perStoryCeilingMicros: 100_000 } });
@@ -256,7 +262,9 @@ function vendors(script: Script = {}) {
       const packet = { messages: (JSON.parse(String(init?.body)) as { messages: PromptPacket["messages"] }).messages };
       sent.push(packet);
       const contract = contractOf(packet);
-      const content = contract === "public.dig-check.v1" ? (script.failCheck === true || script.failPart?.(fieldsOf(packet).get("part") ?? "") === true ? "not json"
+      if (contract === "public.dig-check.v1") checkedBy.push({ by: name, part: fieldsOf(packet).get("part") ?? "" });
+      const content = contract === "public.dig-check.v1" ? (script.failCheck === true || script.failPart?.(fieldsOf(packet).get("part") ?? "") === true
+        || script.failCheckBy?.(name) === true ? "not json"
         : JSON.stringify(digCheckReply(packet, script)))
         : contract.startsWith("report.answer-check") && script.reportAnswerObjects?.() === true
           ? JSON.stringify({ satisfied: false, problem: "It calls the winter fall settled, but the dig left it disputed.", part: "segments" })
@@ -273,15 +281,18 @@ function vendors(script: Script = {}) {
     }
   });
   const members = [{ provider: gateway("haiku", PATH_REWRITE_WRITER_MODEL, "Anthropic"), providerRef: "ref-haiku", maker: "Anthropic" },
-    { provider: gateway("glm", PATH_REWRITE_CHECKER_MODEL, "Z.AI"), providerRef: "ref-glm", maker: "Z.AI" }];
+    { provider: gateway("glm", PATH_REWRITE_CHECKER_MODEL, "Z.AI"), providerRef: "ref-glm", maker: "Z.AI" },
+    ...(script.offerReader === true ? [{ provider: gateway("luna", DIG_CHECK_OFFER_READER_MODEL, "OpenAI"), providerRef: "ref-luna", maker: "OpenAI" }] : [])];
+  const targets = [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL },
+    ...(script.offerReader === true ? [{ providerRef: "ref-luna", model: DIG_CHECK_OFFER_READER_MODEL }] : [])];
   // Task 57p (0169): every piece notes the settings version of the run its calls were charged to; here one made-up version for every run.
-  const composed = composePathRewrite({ pool: runner, members, log: debugLog, targets: [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }],
+  const composed = composePathRewrite({ pool: runner, members, log: debugLog, targets,
     settingsVersionOf: () => PIECE_VERSION })!;
   // Task 56h: each report's carrier is handed to the runner's version map before its calls (main.ts: the run's own stamped version).
   const mapped: string[] = [];
-  const reports = composePublicReport({ pool: runner, members, reserveMicros: { paid: 440_000, free: 88_000 }, log: debugLog, priceOf: () => null, targets: [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }],
+  const reports = composePublicReport({ pool: runner, members, reserveMicros: { paid: 440_000, free: 88_000 }, log: debugLog, priceOf: () => null, targets,
     mapCarrier: async (runId: string) => { mapped.push(runId.toLowerCase()); }, settingsVersionOf: () => PIECE_VERSION });
-  return { sent, members, composed, reports, mapped, digResult };
+  return { sent, checkedBy, members, composed, reports, mapped, digResult };
 }
 
 const allowEverything: PublicationContentCheck = { check: async () => ({ outcome: "ALLOW" }) };
@@ -5103,6 +5114,57 @@ describe("the one check proposes a version, and its owner's version is checked a
     expect(read.proposal!.texts).toEqual([expect.objectContaining({ pointer: "line", after: PROPOSED_LINE })]);
     // The offer rewrites one text of the rewritten path: one small call, one call's share; a full re-check is the check's share.
     expect(read).toMatchObject({ offer_check_month_basis_points: 10, recheck_month_basis_points: 30, recheck_rewrites: false });
+  });
+
+  it("who is asked: a full call asks the check's own AI first, the small check of an offer taken as it was asks the other company's first; each backs the other", async () => {
+    const [author, ana, dan, eve] = [await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(author);
+    // The members asked for one kind of call, in order, a member asked again (a repair) named once.
+    const orderOf = (asked: readonly Readonly<{ by: string; part: string }>[], part: string) => asked.filter((one) => one.part === part)
+      .map((one) => one.by).filter((by, at, all) => by !== all[at - 1]);
+    let round = 1;
+    const down = new Set<string>();
+    const world = vendors({ offerReader: true, refuseWhen: () => round === 1, refuseReason: "PERSONAL", failCheckBy: (name) => down.has(name) });
+    const run = await dig(ana, debate, world);
+    expect(await contributionOf(run)).toMatchObject({ outcome: "REFUSED" });
+    // Round 1: every full call was answered by the check's own AI, the one the rewrite's writer is; nobody else was asked.
+    expect(world.checkedBy.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(world.checkedBy.map((one) => one.by))).toEqual(new Set(["haiku"]));
+    const mine = await digCheckOf(ana, run);
+    expect(await mine.send({ round: 2, texts: [] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 2 } });
+    round = 2;
+    const before = world.checkedBy.length;
+    await sweep(world);
+    expect(await contributionOf(run)).toMatchObject({ outcome: "ALLOWED" });
+    // The offer the check's own AI wrote, taken as it was, was read by the other company's AI alone.
+    expect(world.checkedBy.slice(before)).toEqual([{ by: "luna", part: "OFFER" }]);
+    // The check's own AI cannot answer: the other company's is asked next, before the rewrite's checker.
+    down.add("haiku");
+    round = 1;
+    const second = vendors({ offerReader: true, refuseWhen: () => round === 1, refuseReason: "PERSONAL", failCheckBy: (name) => down.has(name) });
+    const backed = await dig(dan, debate, second);
+    expect(await contributionOf(backed)).toMatchObject({ outcome: "REFUSED" });
+    expect(orderOf(second.checkedBy, "REWRITTEN_PATH")).toEqual(["haiku", "luna"]);
+    // Its offer taken as it was, with the other company's AI unable to answer: the check's own is asked next.
+    down.clear();
+    down.add("luna");
+    expect(await (await digCheckOf(dan, backed)).send({ round: 2, texts: [] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 2 } });
+    round = 2;
+    const mark = second.checkedBy.length;
+    await sweep(second);
+    expect(await contributionOf(backed)).toMatchObject({ outcome: "ALLOWED" });
+    expect(orderOf(second.checkedBy.slice(mark), "OFFER")).toEqual(["luna", "haiku"]);
+    // A world with no address for the offer reader: the check's own AI reads its own offer, and a check is still made.
+    round = 1;
+    down.clear();
+    const alone = vendors({ refuseWhen: () => round === 1, refuseReason: "PERSONAL" });
+    const lone = await dig(eve, debate, alone);
+    expect(await (await digCheckOf(eve, lone)).send({ round: 2, texts: [] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 2 } });
+    round = 2;
+    const from = alone.checkedBy.length;
+    await sweep(alone);
+    expect(await contributionOf(lone)).toMatchObject({ outcome: "ALLOWED" });
+    expect(alone.checkedBy.slice(from)).toEqual([{ by: "haiku", part: "OFFER" }]);
   });
 
   it("the offer's estimate when the small check is more than one call: a text taken out makes the rewritten path a full call, a rewritten point another", async () => {

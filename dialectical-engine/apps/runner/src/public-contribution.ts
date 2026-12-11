@@ -219,8 +219,9 @@ async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
         settings.log("PUBLIC_CONTRIBUTION_CHECK_NAMED_NOTHING", { runId: digRunId, round, part, maker: at + 1 });
         continue;
       }
+      // `maker` is the place in the order of the AI that answered: 1 is the call's first AI, a higher number a backup.
       settings.log("PUBLIC_CONTRIBUTION_CHECKED", { runId: digRunId, verdict: reply.verdict, reason: reply.reason, level: dig.level, round, part,
-        named: reply.problem_texts.length });
+        named: reply.problem_texts.length, kind: input.call.part, maker: at + 1 });
       return Object.freeze({ kind: "ANSWERED" as const, call: input.call, reply });
     } catch (error) {
       settings.log("PUBLIC_CONTRIBUTION_CHECK_CALL_FAILED", { runId: digRunId, round: at + 1, part, code: codeOf(error) });

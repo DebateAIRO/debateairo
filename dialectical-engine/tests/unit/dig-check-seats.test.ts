@@ -6,7 +6,7 @@ import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, digCheckMakerOrder } fro
 import { PATH_REWRITE_CHECKER_MODEL } from "../../apps/runner/src/path-rewrite-composition.js";
 
 /**
- * Who the one check on a dig asks, and at what level (the owner's choice of 11 December after a trial): the general public check's first
+ * Who the one check on a dig asks, and at what level (the owner's choice after a trial): the general public check's first
  * AI for the full calls, an AI of another company for the small check of an offer taken as it was, each the other's backup, then the
  * rewrite's checker and its backups; both at "high". Refs are made up.
  */
