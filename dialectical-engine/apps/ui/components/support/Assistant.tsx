@@ -633,6 +633,10 @@ export function Assistant({
 
   function beginNewConversation(): void {
     if (concealedRef.current) return;
+    // A reply still on its way belongs to the old conversation: moving the generation drops it whole (its text, its
+    // saved conversation), and the panel is no longer busy waiting for it.
+    generationRef.current += 1;
+    setBusy(false);
     clearConversationState();
     if (persistent) clearStoredSupportConversation(browserSupportConversationStorage());
   }

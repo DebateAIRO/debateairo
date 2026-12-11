@@ -120,8 +120,9 @@ describe("Support knowledge context", () => {
     // 2026-12-11 (debate-languages): the owner signed the privacy-consent pair at 14 cookies (the cookie that keeps the
     // languages a reader added to the public debates); its bytes, recovery rows and OWNER records moved the version.
     // The support-cases and settings-help-menus articles, English and Romanian, say the help chat saves each conversation
-    // for 12 months: their bytes, chat texts and SOL records (the owner has not read them) moved the version again.
-    expect(corpus.kbVersion).toBe("302c69043c5a1f83d2e343b43f61d77aa990f64628dce3afd145702eda6e6ea5");
+    // for 12 months after its last message: their bytes, chat texts and SOL records (the owner has not read them) moved
+    // the version again.
+    expect(corpus.kbVersion).toBe("99c290b8b000f313147a2883e22d9cefef95355bc5cec9760ff9b0729b53a2e8");
     expect(Object.isFrozen(corpus)).toBe(true);
     expect(Object.isFrozen(corpus.entries)).toBe(true);
 

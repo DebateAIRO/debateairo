@@ -108,6 +108,25 @@ describe("the help chat's saved conversation",() => {
     expect(client.sendMessage.mock.calls[1]).toEqual(["Two","en"]);
   });
 
+  it("drops a reply that arrives after New conversation: no message, no token, no reference, not busy",async () => {
+    let resolveFirst: (reply: Reply) => void = () => undefined;
+    const client = {
+      sendMessage: vi.fn((_text: string,_language: string,_conversation?: string): Promise<Reply> => client.sendMessage.mock.calls.length === 1
+        ? new Promise<Reply>((resolve) => { resolveFirst = resolve; })
+        : Promise.resolve(unsaved)),
+      isSignedIn: vi.fn(async () => false)
+    };
+    await render(client);
+    await send("One");
+    await act(async () => document.querySelector<HTMLButtonElement>("[data-support-new]")!.click());
+    await act(async () => { resolveFirst(saved(TOKEN_1,"0A1B2C3D")); await Promise.resolve(); });
+    expect(document.querySelectorAll("[data-support-conversation] > li")).toHaveLength(0);
+    expect(reference()).toBeNull();
+    expect(document.querySelector<HTMLButtonElement>("[data-support-send]")!.disabled).toBe(false);
+    await send("Two");
+    expect(client.sendMessage.mock.calls[1]).toEqual(["Two","en"]);
+  });
+
   it("forgets the conversation when the signed-in person changes",async () => {
     const client = transport(saved(TOKEN_1,"0A1B2C3D"));
     await render(client,false);

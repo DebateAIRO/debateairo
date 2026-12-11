@@ -253,7 +253,16 @@ describe("legal documents — generated data", () => {
       expect(health).toContain("then shows help numbers instead of an answer; we save nothing of that message or of the reply, not even that it happened, and the chat opens no case.");
       expect(health.endsWith("Every other message to the support chat is saved with its conversation for 12 months (section 7), with any details about your health you chose to write in it.")).toBe(true);
       const b2 = allTexts(PRIVACY_POLICY).find((text) => text.startsWith("Notice at collection.")) ?? "";
-      expect(b2).toContain("and to save the conversation for 12 months so our team can read it if you need help (section 7). We never save a message that reads like the words of a person in crisis, and no case is opened.");
+      expect(b2).toContain("and to save the conversation for 12 months so our team can read it if you need help (section 7). We save nothing of a message the chat answered with help numbers, and no case is opened.");
+      // The filter masks what it recognises, and the texts never promise more than that.
+      const support = allTexts(PRIVACY_POLICY).find((text) => text.startsWith("Support — What you write to the support assistant")) ?? "";
+      expect(support).toContain("after a filter masks the passwords, codes and keys it recognises. The filter does not catch every one, so do not write them in the chat.");
+      expect(support).toContain("When the chat recognises a message as reading like the words of a person in crisis and shows help numbers (section 3), we save nothing of it");
+      const sends = texts(section(TERMS_OF_SERVICE, "08")).find((text) => text.startsWith("What the support chat sends.")) ?? "";
+      expect(sends).toContain("Before sending and before saving, a filter masks the passwords, one-time codes and keys it recognises; it does not catch every one.");
+      for (const text of [...allTexts(PRIVACY_POLICY), ...allTexts(TERMS_OF_SERVICE)]) {
+        expect(text, text.slice(0, 60)).not.toMatch(/anything that looks like a password|never save a message that reads like/u);
+      }
       const keepsNothing = all.filter((sentence) => /support (?:chat|assistant)|help chat/i.test(sentence)
         && /keeps? nothing|keep none|do not retain|store nothing|not kept by us/i.test(sentence));
       expect(keepsNothing).toEqual([]);

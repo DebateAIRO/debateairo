@@ -333,7 +333,7 @@
     {
       "id": "settings-help-menus",
       "lang": "en",
-      "sha256": "6a5dc76ef8ec25c74dee33386f10c0c93d628f0a7ce09d0894f2a0d7e1322198",
+      "sha256": "cd0617f306e5f245fe245dee53ca2a582f486b93d2fcda57b70c136b22b7d11d",
       "reviewedBy": "SOL",
       "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; the owner has not read this text)",
       "reviewedOn": "2026-12-11",
@@ -342,7 +342,7 @@
     {
       "id": "settings-help-menus",
       "lang": "ro",
-      "sha256": "8ad95ab6447c1ac25f1ab3e0872778e1e0221edeff10606686d203c57b66773a",
+      "sha256": "7088f050584604c629210e1f82a5c6ec0f4c50e8897d01e0ecd70a12ebdb3a41",
       "reviewedBy": "SOL",
       "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; the owner has not read this text)",
       "reviewedOn": "2026-12-11",
@@ -351,7 +351,7 @@
     {
       "id": "support-cases",
       "lang": "en",
-      "sha256": "a2222371c03b35fd19a96db81e25a5fb5b3079fa89cb27f26ca2affbe941eddd",
+      "sha256": "1173d1ef4fd1892f548f90a8f923e9d8eddf22e798ed2424f9e0fb2230b0480d",
       "reviewedBy": "SOL",
       "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; the owner has not read this text)",
       "reviewedOn": "2026-12-11",
@@ -360,7 +360,7 @@
     {
       "id": "support-cases",
       "lang": "ro",
-      "sha256": "421dc1a0e2d923eaaa0d3aa3e1c88f390c569519a09c96dca00f35a4443bb54d",
+      "sha256": "9debda584b199463252dc00f44cbfeddb5e64000a49c2218bd655fc5912bced6",
       "reviewedBy": "SOL",
       "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; the owner has not read this text)",
       "reviewedOn": "2026-12-11",
@@ -426,7 +426,7 @@
     }
   ],
   "recovery": {
-    "componentFileSha256": "36cbbaaa30480bf0d7eb6e3220587ffcc86c03494b0f52a09d93e934d812f5ea",
+    "componentFileSha256": "2644f02042c1ffa24959b6ea4f4fe0aaafbaa4937cb35643da26a4299256f387",
     "components": [
       {
         "id": "account-access",
@@ -873,7 +873,7 @@
       {
         "id": "settings-help-menus",
         "lang": "en",
-        "articleSha256": "6a5dc76ef8ec25c74dee33386f10c0c93d628f0a7ce09d0894f2a0d7e1322198",
+        "articleSha256": "cd0617f306e5f245fe245dee53ca2a582f486b93d2fcda57b70c136b22b7d11d",
         "modelProjectionSha256": "022b625b96e3ee87a83fbfe30a374f6dee48eebed9cad33087640af70d4c6396",
         "fallbackSha256": "022b625b96e3ee87a83fbfe30a374f6dee48eebed9cad33087640af70d4c6396",
         "reviewedBy": "SOL",
@@ -886,7 +886,7 @@
       {
         "id": "settings-help-menus",
         "lang": "ro",
-        "articleSha256": "8ad95ab6447c1ac25f1ab3e0872778e1e0221edeff10606686d203c57b66773a",
+        "articleSha256": "7088f050584604c629210e1f82a5c6ec0f4c50e8897d01e0ecd70a12ebdb3a41",
         "modelProjectionSha256": "a61978797da260bc155d808bd01b15f1cfbf239319332527286fcb03ce062b46",
         "fallbackSha256": "a61978797da260bc155d808bd01b15f1cfbf239319332527286fcb03ce062b46",
         "reviewedBy": "SOL",
@@ -899,9 +899,9 @@
       {
         "id": "support-cases",
         "lang": "en",
-        "articleSha256": "a2222371c03b35fd19a96db81e25a5fb5b3079fa89cb27f26ca2affbe941eddd",
-        "modelProjectionSha256": "da4522056383277996854d2793ea9cff520a67324a14a7b732d1d6648ba35aa7",
-        "fallbackSha256": "2404e553ed586249b1e5857d3450446adce23188093a0a5bec7fcfd4bbca5153",
+        "articleSha256": "1173d1ef4fd1892f548f90a8f923e9d8eddf22e798ed2424f9e0fb2230b0480d",
+        "modelProjectionSha256": "133ade4c5d3f92e75dbb1cf715007378e07b4f196ac9de82a95db8c13d8fada4",
+        "fallbackSha256": "bdf8886d520d0cda4866eb8beca0733c34903556a9f5a93fa8ab660564afddf7",
         "reviewedBy": "SOL",
         "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; no separate editor read it and the owner has not read this chat text)",
         "reviewedOn": "2026-12-11",
@@ -912,9 +912,9 @@
       {
         "id": "support-cases",
         "lang": "ro",
-        "articleSha256": "421dc1a0e2d923eaaa0d3aa3e1c88f390c569519a09c96dca00f35a4443bb54d",
-        "modelProjectionSha256": "acd3806f720dcb3225deb8fb00911cd8f66a8065bd634dc030de8aa149765d93",
-        "fallbackSha256": "5e4e272d7c5008911e602c70f35ab9419f197ea83b8a9c24fe9341945c4e7f47",
+        "articleSha256": "9debda584b199463252dc00f44cbfeddb5e64000a49c2218bd655fc5912bced6",
+        "modelProjectionSha256": "100f5c760f8f94d7aaee1a0b37042b4d85b42db69771e9ab911dfb8588eb4e37",
+        "fallbackSha256": "dd8cd00a0ad5ce0fef5351c6fdc300aaaec5d511e61ea0eafe91715f311e2c6d",
         "reviewedBy": "SOL",
         "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; no separate editor read it and the owner has not read this chat text)",
         "reviewedOn": "2026-12-11",

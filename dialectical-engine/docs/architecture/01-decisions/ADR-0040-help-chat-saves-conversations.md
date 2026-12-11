@@ -21,12 +21,17 @@ built now, but the storage must make it possible later.
 
 ## Decision
 
-1. **A conversation is saved as turns.** Each answered exchange is two turns: what the person wrote, after the same
-   masking of passwords, codes and keys the browser applies, and what the Helper showed (its text, the ids of its
-   sources and actions, its link). Each turn is sealed under the conversation's own data key; the key is stored
-   wrapped by the support master key, so key rotation and the coverage check include it.
-2. **A crisis message leaves nothing.** A message the crisis recognisers catch, or that the model marks as a crisis,
-   is not saved, nor its reply, nor that it happened. A message refused before the chat's limiter admits it (country,
+1. **A conversation is saved as turns.** Each answered exchange is two turns: what the person wrote, after the
+   masking filter the browser also applies (`redactSupportText`), and what the Helper showed (its text, the ids of
+   its sources and actions, its link). The filter masks what it recognises: a value written after an English or
+   Romanian label for a password, code or key, six-digit codes, and long key-like runs (prefixed keys, three-part
+   tokens, 32 or more letters and digits in a row). It does not catch every password, and the texts say so. Each turn
+   is sealed under the conversation's own data key; the key is stored wrapped by the support master key, so key
+   rotation and the coverage check include it. Beside each turn's time, its reply kind (the outcome, for example
+   `ANSWER_GROUNDED` or `REFUSE_ZONE`) is stored unencrypted.
+2. **A message answered with help numbers leaves nothing.** A message recognised as a crisis, by the fixed phrase
+   list or, when the model is asked, by its crisis mark, is not saved, nor its reply, nor that it happened. Nothing
+   more is promised: a message that neither recognises is saved like any other. A message refused before the chat's limiter admits it (country,
    malformed, too long, switched off, rate limit) is not saved either, so a flood cannot write rows without limit.
 3. **A new schema, `support_chat`, reached only through SECURITY DEFINER functions.** Nothing is added to schema
    `support`: its old tables stay empty with INSERT revoked, and its privilege counts stay as the previous release
