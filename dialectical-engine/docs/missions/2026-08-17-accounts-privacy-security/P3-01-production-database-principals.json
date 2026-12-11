@@ -4254,6 +4254,8 @@
         "EXECUTE ON FUNCTION support_chat.resolve(text,uuid)",
         "EXECUTE ON FUNCTION support_chat.append(uuid,text,uuid,text,bytea,text,uuid,bytea,uuid,bytea)",
         "EXECUTE ON FUNCTION support_chat.expire_due(integer)",
+        "EXECUTE ON FUNCTION support_chat.erase_orphans(integer)",
+        "EXECUTE ON FUNCTION support_chat.erase_by_operator(text,text,text)",
         "EXECUTE ON FUNCTION support_chat.erase_owner(uuid)",
         "EXECUTE ON FUNCTION support_chat.live_owner_count(uuid)",
         "EXECUTE ON FUNCTION support_chat.list_wrapped_keys()",

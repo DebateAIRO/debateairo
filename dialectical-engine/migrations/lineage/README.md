@@ -4053,21 +4053,27 @@ before it.
 ## The help chat's saved conversations (0252)
 
 The one hundred and fortieth chain step, after the help chat's settings read by their own rows (0251). Since 0129 the help chat kept
-nothing; from this step it saves each conversation, encrypted: what the person wrote, with anything that looks like a password, a
-code or a key masked, and what the chat showed back. Each turn is sealed by the API under the conversation's own data key, and that
-key is stored only wrapped under the support master key. Nothing of a message that reads like a person in crisis is saved, and
-nothing is saved for a message refused before the chat admits it.
+nothing; from this step it saves each conversation, encrypted: what the person wrote, with the passwords, codes and keys the API's
+filter recognises masked, and what the chat showed back. Each turn is sealed by the API under the conversation's own data key, and
+that key is stored only wrapped under the support master key. Nothing of a message the chat answered with help numbers is saved,
+and nothing is saved for a message refused before the chat admits it.
 
 - `0252_help_chat_conversations.sql`, `help-chat-conversations-forward0252.json`, `packages/db/src/migration-forward0252.ts`
   (`loadForward0252`, appended last to `STEPS`, `MIGRATION_FORWARD0252_` refusals).
 - A new schema, `support_chat`, owned by the owner of `support.session`, with `support_chat.conversation` (the digest of the token
   the browser holds, the account's `owner_ref` or none, the language, when it started, its last message and its turn count, at
   most 400), `support_chat.conversation_key` (61 bytes, version 1) and `support_chat.turn` (who, how the message was answered,
-  when, the sealed text; a turn is never changed). No login holds a privilege on any of them; each has the TRUNCATE guard.
+  when, the sealed text; a turn is never changed), and `support_chat.erasure_audit` (each deletion an operator ran on request: when,
+  the operating-system user, the account's owner reference or the conversation's id, how many; never changed). No login holds a
+  privilege on any of them; each has the TRUNCATE guard.
 - `staff.help_chat_reader`: the members the Owner gave "may read help chats", a permission of its own, kept as 0235's
   `staff.ai_work_reader` is.
-- The API's support login (`debateai_support`) calls `resolve`, `append`, `expire_due`, `erase_owner`, `live_owner_count`,
-  `list_wrapped_keys`, `replace_wrapped_key` and `assert_key_coverage`. The 12 months are `expire_due`'s own, not a setting's.
+- The API's support login (`debateai_support`) calls `resolve`, `append`, `expire_due`, `erase_orphans`, `erase_by_operator`,
+  `erase_owner`, `live_owner_count`, `list_wrapped_keys`, `replace_wrapped_key` and `assert_key_coverage`. The 12 months are
+  `expire_due`'s own, not a setting's. `append` saves for an account only while it is active, holding the account's row shared
+  until it commits; an account's closing marks it suspended first (0178's prepare), so a save and a closing never cross.
+  `erase_orphans`, on the same daily pass, deletes conversations whose account's row is gone. `erase_by_operator` is
+  `pnpm support:shred --help-chats-owner <owner_ref> --yes` and `--help-chat <id or reference> --yes`.
 - The staff owner's doors call `list_internal`, `hold_internal` and `sealed_internal`; the team's doors on the API's billing role
   are `staff.read_help_chats`, `staff.open_help_chat` (the audit row, reason SECURITY_RESPONSE and reference
   `help-chat-read:<id>`, before the sealed turns), `staff.confirm_help_chat`, `staff.read_help_chat_readers` and
@@ -4082,11 +4088,16 @@ Nothing in the schema `support` changes: no grant, table or function there. The 
 privileges in that schema exactly at boot (`assertSupportPrincipalRole`), and they are the same, so it still starts on a database
 that has this step; it never calls the new functions.
 
+Going back to a release without this step leaves the tables in place and the release before neither saves nor reads them. It also
+closes accounts without deleting their saved conversations, and it does not run the daily deletion; the first pass of a release
+with this step that becomes current again (the pass runs each time a release becomes current, then daily) deletes the
+conversations past their 12 months and those whose account was closed meanwhile (`erase_orphans`).
+
 Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: a new schema, tables and functions, grants only on new objects,
 no earlier CHECK widened (the audit rows use 0085's event GRANT with the reasons SECURITY_RESPONSE and GRANT_CHANGE), and no billing
 relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
 `previous.verifierSha256` and its own. It amends nothing and has no `replayVerifierSql`: its check is its postcondition digest (the
-schema's owner and ACL, the twenty functions and the four tables whole), which every later `migrate()` compares.
+schema's owner and ACL, the twenty-two functions and the five tables whole), which every later `migrate()` compares.
 
 Its `previous` is 0251, so its `previous.manifestSha256` is the SHA-256 of `support-status-read-forward0251.json`. Until the step
 is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the one-liner of

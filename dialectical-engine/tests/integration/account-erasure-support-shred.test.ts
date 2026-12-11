@@ -377,7 +377,8 @@ describe("C-1 · account erasure shreds the owner's support keys", () => {
 
   it("erasure deletes the owner's saved help chat conversations (0252) before FINALIZE, and leaves another owner's and a signed-out one", async () => {
     const identity = await createIdentity("help-chats");
-    const other = randomUUID();
+    // 0252's save writes only for an active account: the other owner is a real one too.
+    const other = (await createIdentity("help-chats-other")).ownerRef;
     const saved = async (ownerRef: string | null): Promise<string> => {
       const conversationId = randomUUID();
       // As the API's save writes one (sealed bytes made up), on the embedded superuser as the other seeds are.

@@ -3,7 +3,9 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   createPool,
+  PostgresHelpChatRepository,
   PostgresSupportShredRepository,
+  type HelpChatOperatorErasure,
   type Pool,
   type SupportShredResult
 } from "@debateai/db";
@@ -16,6 +18,8 @@ import {
 } from "./support-status-cli-credentials.js";
 
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+/** A saved help chat conversation's reference, as the person sees it (0252): the first eight characters of its id, upper case. */
+const HELP_CHAT_REFERENCE = /^[0-9A-F]{8}$/u;
 const PUBLIC_CODES = new Set([
   "SUPPORT_SHRED_TARGET_NOT_FOUND",
   "SUPPORT_SHRED_SESSION_BOUND",
@@ -24,6 +28,7 @@ const PUBLIC_CODES = new Set([
   "SUPPORT_SHRED_AUDIT_INVALID",
   "SUPPORT_SHRED_INPUT_INVALID",
   "SUPPORT_SHRED_USAGE",
+  "SUPPORT_SHRED_REFERENCE_AMBIGUOUS",
   "SUPPORT_SHRED_POOL_CLOSE_FAILED"
 ]);
 
@@ -34,8 +39,14 @@ export class SupportShredCliError extends TypedDomainError {
   }
 }
 
+/**
+ * `owner` and `session`: the old support store's shred (SUP-07). `help-chats-owner`: every saved help chat conversation of one
+ * account (0252), by its owner reference or by the reference of one of its signed-in conversations, which the person quotes.
+ * `help-chat`: one saved conversation, by its id or its reference, for a person who was signed out and quotes it. The two help chat targets delete the conversations with their keys and turns; the database writes who
+ * ran it, when and how many in support_chat.erasure_audit.
+ */
 export type SupportShredCliTarget = Readonly<{
-  kind: "owner" | "session";
+  kind: "owner" | "session" | "help-chats-owner" | "help-chat";
   targetRef: string;
 }>;
 
@@ -44,10 +55,15 @@ type SupportShredRepositoryPort = Readonly<{
   shredSession(sessionId: string, osUser: string, at: Date): Promise<SupportShredResult>;
 }>;
 
+type HelpChatEraserPort = Readonly<{
+  eraseByOperator(kind: "owner" | "conversation", target: string, osUser: string): Promise<HelpChatOperatorErasure>;
+}>;
+
 export type SupportShredCliDependencies = Readonly<{
   loadCredentials(): Promise<Readonly<{ supportDatabaseUrl: string }>>;
   openPool(databaseUrl: string): Pick<Pool, "end">;
   createRepository(pool: Pick<Pool, "end">): SupportShredRepositoryPort;
+  createHelpChatEraser(pool: Pick<Pool, "end">): HelpChatEraserPort;
   osUsername(): string;
   clock(): Date;
 }>;
@@ -59,20 +75,28 @@ export type SupportShredCliDependencies = Readonly<{
  * malformed command, so an operator sees WHICH mistake they made.
  */
 export function parseSupportShredArguments(arguments_: readonly string[]): SupportShredCliTarget {
+  const flag = arguments_[0];
+  const target = arguments_[1];
+  const kind = flag === "--owner" ? "owner" : flag === "--session" ? "session"
+    : flag === "--help-chats-owner" ? "help-chats-owner" : flag === "--help-chat" ? "help-chat" : null;
   if ((arguments_.length !== 2 && arguments_.length !== 3)
-    || (arguments_[0] !== "--owner" && arguments_[0] !== "--session")
-    || typeof arguments_[1] !== "string"
-    || !CANONICAL_UUID.test(arguments_[1])
+    || kind === null
+    || typeof target !== "string"
+    || !(CANONICAL_UUID.test(target)
+      || ((kind === "help-chat" || kind === "help-chats-owner") && HELP_CHAT_REFERENCE.test(target)))
     || (arguments_.length === 3 && arguments_[2] !== "--yes")) {
     throw new SupportShredCliError("SUPPORT_SHRED_USAGE");
   }
   if (arguments_.length !== 3) {
     throw new SupportShredCliError("SUPPORT_SHRED_UNCONFIRMED");
   }
-  return Object.freeze({
-    kind: arguments_[0] === "--owner" ? "owner" : "session",
-    targetRef: arguments_[1]
-  });
+  return Object.freeze({ kind, targetRef: target });
+}
+
+function renderHelpChats(result: HelpChatOperatorErasure): string {
+  if (result.outcome === "NOT_FOUND") throw new SupportShredCliError("SUPPORT_SHRED_TARGET_NOT_FOUND");
+  if (result.outcome === "AMBIGUOUS") throw new SupportShredCliError("SUPPORT_SHRED_REFERENCE_AMBIGUOUS");
+  return `help chat conversations deleted: ${result.conversations}\n`;
 }
 
 function render(result: SupportShredResult): string {
@@ -88,15 +112,20 @@ export async function runSupportShredCli(
   const target = parseSupportShredArguments(arguments_);
   const credentials = await dependencies.loadCredentials();
   const pool = dependencies.openPool(credentials.supportDatabaseUrl);
-  let result: SupportShredResult | undefined;
+  let output: string | undefined;
   let primaryFailure: unknown;
   try {
-    const repository = dependencies.createRepository(pool);
     const osUser = dependencies.osUsername();
-    const at = dependencies.clock();
-    result = target.kind === "owner"
-      ? await repository.shredOwner(target.targetRef, osUser, at)
-      : await repository.shredSession(target.targetRef, osUser, at);
+    if (target.kind === "help-chats-owner" || target.kind === "help-chat") {
+      output = renderHelpChats(await dependencies.createHelpChatEraser(pool).eraseByOperator(
+        target.kind === "help-chats-owner" ? "owner" : "conversation", target.targetRef, osUser));
+    } else {
+      const repository = dependencies.createRepository(pool);
+      const at = dependencies.clock();
+      output = render(target.kind === "owner"
+        ? await repository.shredOwner(target.targetRef, osUser, at)
+        : await repository.shredSession(target.targetRef, osUser, at));
+    }
   } catch (error) {
     primaryFailure = error;
   }
@@ -108,8 +137,8 @@ export async function runSupportShredCli(
   }
   if (primaryFailure !== undefined) throw primaryFailure;
   if (closeFailed) throw new SupportShredCliError("SUPPORT_SHRED_POOL_CLOSE_FAILED");
-  if (result === undefined) throw new SupportShredCliError("SUPPORT_SHRED_FAILED");
-  return render(result);
+  if (output === undefined) throw new SupportShredCliError("SUPPORT_SHRED_FAILED");
+  return output;
 }
 
 export function publicSupportShredErrorCode(error: unknown): string {
@@ -139,6 +168,7 @@ async function main(): Promise<void> {
     loadCredentials: loadDefaultCredentials,
     openPool: createPool,
     createRepository: (pool) => new PostgresSupportShredRepository(pool as Pool),
+    createHelpChatEraser: (pool) => new PostgresHelpChatRepository(pool as Pool),
     osUsername: () => userInfo().username,
     clock: () => new Date()
   });

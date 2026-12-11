@@ -62,8 +62,11 @@ export class PostgresHelpChatRepository {
       : Object.freeze({ conversationId: row.conversation_id, wrappedKey: Buffer.from(row.wrapped_key), turnCount: row.turn_count });
   }
 
-  /** Saves one exchange. START_NEW: the conversation can take no more (gone, another account's, past its 12 months, or full). */
-  async append(exchange: HelpChatExchange): Promise<"STORED" | "START_NEW"> {
+  /**
+   * Saves one exchange. START_NEW: the conversation can take no more (gone, another account's, past its 12 months, or full).
+   * OWNER_GONE: the account it would belong to is not active (being closed, or gone); nothing is written.
+   */
+  async append(exchange: HelpChatExchange): Promise<"STORED" | "START_NEW" | "OWNER_GONE"> {
     const person = Buffer.from(exchange.personContent);
     const helper = Buffer.from(exchange.helperContent);
     const wrapped = exchange.wrappedKey === undefined ? null : Buffer.from(exchange.wrappedKey);
@@ -72,7 +75,7 @@ export class PostgresHelpChatRepository {
         "SELECT support_chat.append($1::uuid,$2,$3::uuid,$4,$5,$6,$7::uuid,$8,$9::uuid,$10) AS outcome",
         [exchange.conversationId, exchange.tokenSha256, exchange.ownerRef, exchange.language, wrapped, exchange.outcome,
           exchange.personTurnId, person, exchange.helperTurnId, helper])).rows[0]?.outcome);
-      if (outcome !== "STORED" && outcome !== "START_NEW") throw new TypeError("HELP_CHAT_APPEND_ANSWER_INVALID");
+      if (outcome !== "STORED" && outcome !== "START_NEW" && outcome !== "OWNER_GONE") throw new TypeError("HELP_CHAT_APPEND_ANSWER_INVALID");
       return outcome;
     } finally {
       person.fill(0);
@@ -88,22 +91,62 @@ export class PostgresHelpChatRepository {
     if (typeof deleted !== "number" || !Number.isSafeInteger(deleted) || deleted < 0) throw new TypeError("HELP_CHAT_EXPIRY_ANSWER_INVALID");
     return deleted;
   }
+
+  /** One call of the daily deletion's second part: the count of conversations whose account is gone, at most `limit`. */
+  async eraseOrphans(limit: number = HELP_CHAT_EXPIRY_BATCH): Promise<number> {
+    const row = (await this.pool.query<{ deleted: number }>("SELECT support_chat.erase_orphans($1) AS deleted", [limit])).rows[0];
+    const deleted = row?.deleted;
+    if (typeof deleted !== "number" || !Number.isSafeInteger(deleted) || deleted < 0) throw new TypeError("HELP_CHAT_EXPIRY_ANSWER_INVALID");
+    return deleted;
+  }
+
+  /**
+   * An operator's deletion on request (support:shred): every conversation of one account (`owner`, its owner reference), or one
+   * conversation by its id or its eight-character reference (`conversation`). The database writes who ran it, when and how many
+   * in support_chat.erasure_audit; a reference that several conversations share deletes nothing.
+   */
+  async eraseByOperator(kind: "owner" | "conversation", target: string, osUser: string): Promise<HelpChatOperatorErasure> {
+    const value = (await this.pool.query<{ value: { outcome?: unknown; conversations?: unknown; matches?: unknown } | null }>(
+      "SELECT support_chat.erase_by_operator($1,$2,$3) AS value", [kind, target, osUser])).rows[0]?.value;
+    const count = (item: unknown): number => {
+      if (typeof item !== "number" || !Number.isSafeInteger(item) || item < 1) throw new TypeError("HELP_CHAT_ERASURE_ANSWER_INVALID");
+      return item;
+    };
+    if (value?.outcome === "NOT_FOUND") return Object.freeze({ outcome: "NOT_FOUND" });
+    if (value?.outcome === "AMBIGUOUS") return Object.freeze({ outcome: "AMBIGUOUS", matches: count(value.matches) });
+    if (value?.outcome === "DELETED") return Object.freeze({ outcome: "DELETED", conversations: count(value.conversations) });
+    throw new TypeError("HELP_CHAT_ERASURE_ANSWER_INVALID");
+  }
 }
 
-/**
- * The daily deletion of conversations past their 12 months: batches until one deletes fewer than a whole batch, or the pass's own
- * bound. One line with the count, never a word of a conversation.
- */
-export async function expireHelpChats(
-  repository: Pick<PostgresHelpChatRepository, "expireDue">,
-  log: (line: string) => void
-): Promise<number> {
+/** What an operator's deletion did. */
+export type HelpChatOperatorErasure =
+  | Readonly<{ outcome: "DELETED"; conversations: number }>
+  | Readonly<{ outcome: "NOT_FOUND" }>
+  | Readonly<{ outcome: "AMBIGUOUS"; matches: number }>;
+
+/** Calls one deletion in batches until one deletes fewer than a whole batch, or the pass's own bound. */
+async function inBatches(deleteBatch: (limit: number) => Promise<number>): Promise<number> {
   let total = 0;
   for (let batch = 0; batch < HELP_CHAT_EXPIRY_MAX_BATCHES; batch += 1) {
-    const deleted = await repository.expireDue(HELP_CHAT_EXPIRY_BATCH);
+    const deleted = await deleteBatch(HELP_CHAT_EXPIRY_BATCH);
     total += deleted;
     if (deleted < HELP_CHAT_EXPIRY_BATCH) break;
   }
-  log(`[HELP_CHAT_EXPIRY] deleted=${total}`);
   return total;
+}
+
+/**
+ * The daily deletion: the conversations past their 12 months, then those whose account is gone (an account closed by a release
+ * that does not know the saved conversations leaves them behind until this runs). One line with the two counts, never a word of a
+ * conversation.
+ */
+export async function expireHelpChats(
+  repository: Pick<PostgresHelpChatRepository, "expireDue" | "eraseOrphans">,
+  log: (line: string) => void
+): Promise<Readonly<{ expired: number; orphaned: number }>> {
+  const expired = await inBatches((limit) => repository.expireDue(limit));
+  const orphaned = await inBatches((limit) => repository.eraseOrphans(limit));
+  log(`[HELP_CHAT_EXPIRY] expired=${expired} orphaned=${orphaned}`);
+  return Object.freeze({ expired, orphaned });
 }

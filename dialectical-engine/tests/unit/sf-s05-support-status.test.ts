@@ -5,7 +5,7 @@ import {
   type SupportStatusRepositoryPort
 } from "../../apps/runner/src/support-status-cli.js";
 
-const KEPT = "support conversations: saved encrypted, each deleted 12 months after its last message; never a crisis message";
+const KEPT = "support conversations: saved encrypted, each deleted 12 months after its last message; never a message the chat answered with help numbers";
 const status: NonNullable<SupportConfigurationStatus> = {
   supportRegisterVersion: parseRegisterVersionText("8"),
   schemaVersion: 1,

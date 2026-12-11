@@ -40,7 +40,7 @@ type ConfigurationEnvelope = Readonly<{
 }>;
 
 export const SUPPORT_CONVERSATIONS_LINE =
-  "support conversations: saved encrypted, each deleted 12 months after its last message; never a crisis message";
+  "support conversations: saved encrypted, each deleted 12 months after its last message; never a message the chat answered with help numbers";
 
 function configurationRows(status: NonNullable<SupportConfigurationStatus>): readonly ConfigurationEnvelope[] {
   const parsed = JSON.parse(status.configurationText) as unknown;

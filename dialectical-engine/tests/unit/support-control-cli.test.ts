@@ -106,7 +106,7 @@ describe("SUP-01 support control CLIs", () => {
     expect(output).toContain("support_enabled: true (deployment:test)");
     expect(output).toContain(`kb_version: ${"a".repeat(64)}`);
     expect(output).toContain("kb loaded: 12 shipped, 1 ignored");
-    expect(output).toContain("support conversations: saved encrypted, each deleted 12 months after its last message; never a crisis message");
+    expect(output).toContain("support conversations: saved encrypted, each deleted 12 months after its last message; never a message the chat answered with help numbers");
     expect(output).not.toMatch(/(?:databaseUrl|password|token|identity|transcript)/iu);
   });
 });

@@ -2245,7 +2245,7 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_support",
   "source": "migrations/0252_help_chat_conversations.sql",
-  "grants": ["USAGE ON SCHEMA support_chat", "EXECUTE ON FUNCTION support_chat.resolve(text,uuid)", "EXECUTE ON FUNCTION support_chat.append(uuid,text,uuid,text,bytea,text,uuid,bytea,uuid,bytea)", "EXECUTE ON FUNCTION support_chat.expire_due(integer)", "EXECUTE ON FUNCTION support_chat.erase_owner(uuid)", "EXECUTE ON FUNCTION support_chat.live_owner_count(uuid)", "EXECUTE ON FUNCTION support_chat.list_wrapped_keys()", "EXECUTE ON FUNCTION support_chat.replace_wrapped_key(uuid,bytea,bytea)", "EXECUTE ON FUNCTION support_chat.assert_key_coverage()"]
+  "grants": ["USAGE ON SCHEMA support_chat", "EXECUTE ON FUNCTION support_chat.resolve(text,uuid)", "EXECUTE ON FUNCTION support_chat.append(uuid,text,uuid,text,bytea,text,uuid,bytea,uuid,bytea)", "EXECUTE ON FUNCTION support_chat.expire_due(integer)", "EXECUTE ON FUNCTION support_chat.erase_orphans(integer)", "EXECUTE ON FUNCTION support_chat.erase_by_operator(text,text,text)", "EXECUTE ON FUNCTION support_chat.erase_owner(uuid)", "EXECUTE ON FUNCTION support_chat.live_owner_count(uuid)", "EXECUTE ON FUNCTION support_chat.list_wrapped_keys()", "EXECUTE ON FUNCTION support_chat.replace_wrapped_key(uuid,bytea,bytea)", "EXECUTE ON FUNCTION support_chat.assert_key_coverage()"]
 },
 {
   "roleName": "debateai_staff_security_owner",
@@ -3785,9 +3785,9 @@ it("discloses exactly 0252's grants: its schema to the support login and the sta
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  // The schema's USAGE twice and seventeen functions, no table; the export owner's USAGE and its one function are given by role name
+  // The schema's USAGE twice and nineteen functions, no table; the export owner's USAGE and its one function are given by role name
   // inside a DO block, so the step works whatever that owner is called.
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(19);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(21);
   expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
   expect(sql).not.toMatch(/^GRANT [^;]* ON (?:support_chat|staff)\.[a-z_]+ TO /mu);
   expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_runtime|debateai_authorization_runtime|debateai_rls_all_accounts);$/mu);

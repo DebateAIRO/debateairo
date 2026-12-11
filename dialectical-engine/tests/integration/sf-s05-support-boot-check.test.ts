@@ -44,9 +44,9 @@ describe("S05 support principal at migration 0129", () => {
     await expect(assertSupportPrincipalRole(supportPool)).resolves.toBeUndefined();
   });
 
-  it("lets the support login call 0252's eight help chat functions and nothing else there, with no privilege on its tables", async () => {
+  it("lets the support login call 0252's ten help chat functions and nothing else there, with no privilege on its tables", async () => {
     const writers = ["support_chat.resolve(text,uuid)", "support_chat.append(uuid,text,uuid,text,bytea,text,uuid,bytea,uuid,bytea)",
-      "support_chat.expire_due(integer)", "support_chat.erase_owner(uuid)", "support_chat.live_owner_count(uuid)",
+      "support_chat.expire_due(integer)", "support_chat.erase_orphans(integer)", "support_chat.erase_by_operator(text,text,text)", "support_chat.erase_owner(uuid)", "support_chat.live_owner_count(uuid)",
       "support_chat.list_wrapped_keys()", "support_chat.replace_wrapped_key(uuid,bytea,bytea)", "support_chat.assert_key_coverage()"];
     const callable = (await supportPool.query<{ signature: string }>(`
       SELECT p.oid::regprocedure::text AS signature FROM pg_catalog.pg_proc AS p

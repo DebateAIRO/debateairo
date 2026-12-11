@@ -37,8 +37,8 @@ export function renderReadme(): string {
       + "A saved detail that can no longer be opened is listed with its content empty, and records_content_status says why.",
     "billing.json — billing profile and transactions.",
     "support.json — support sessions, cases and messages, and the help chat conversations you had while signed in that we "
-      + "still keep (each is deleted 12 months after its last message): what you wrote, with anything that looked like a "
-      + "password, a code or a key masked, and what the help chat showed you. Conversations you had while signed out are "
+      + "still keep (each is deleted 12 months after its last message): what you wrote, with the passwords, codes and keys "
+      + "our filter recognises masked, and what the help chat showed you. Conversations you had while signed out are "
       + "tied to no account, so they cannot be found for an export.",
     "activity.json — account activity event types and times.",
     "",

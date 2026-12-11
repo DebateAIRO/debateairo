@@ -1,14 +1,19 @@
 -- 0252 · The help chat saves its conversations, encrypted (migrations/lineage/README.md "The help chat's saved conversations (0252)").
 --
 -- Plain words. The help chat answers one message at a time and, since 0129, kept nothing. From this step it saves each
--- conversation: what the person wrote (with anything that looks like a password, a code or a key masked) and what the chat
+-- conversation: what the person wrote (with the passwords, codes and keys the API's filter recognises masked) and what the chat
 -- showed back. Both are sealed by the API under a key of the conversation's own, and that key is kept only wrapped under the
--- support master key, so the database never holds a readable word or a usable key. Nothing about a message that reads like a
--- person in crisis is saved, not even that it happened, and nothing is saved for a message refused before the chat admits it.
+-- support master key, so the database never holds a readable word or a usable key. Nothing about a message the chat answered
+-- with help numbers is saved, not even that it happened, and nothing is saved for a message refused before the chat admits it.
 --
 -- A conversation is kept 12 months from its last message; then it goes, with its key and its turns. The period is fixed in
 -- support_chat.expire_due below, not read from a setting, so it cannot be set to "keep". A signed-in conversation belongs to the
--- account (owner_ref) and goes when the account is closed; a signed-out one belongs to no account and is never joined to one.
+-- account (owner_ref) and goes when the account is closed; a signed-out one belongs to no account and is never joined to one. A
+-- conversation is saved only while its account is active, and its account's row is held while it is saved, so an account's
+-- closing (which first marks it suspended) cannot cross a save; the daily pass also deletes any conversation whose account is
+-- gone (support_chat.erase_orphans), for one left by a release that does not know this schema. An operator deletes one account's
+-- conversations, or one conversation by its id or reference, on request (support_chat.erase_by_operator), and each such deletion
+-- is written in support_chat.erasure_audit: who ran it, when, which account or conversation, and how many; never a word.
 --
 -- Who may read one: the Owner, and each team member the Owner gave "may read help chats" on the Team page during the Owner's
 -- current designation (staff.help_chat_reader; it lapses when the member is disabled and whenever the designation changes), the
@@ -22,13 +27,16 @@
 --   support_chat.conversation_key    the conversation's data key, wrapped under the support master key (61 bytes, version 1).
 --   support_chat.turn                one row per turn: who (the person or the helper), how the message was answered, when, and
 --                                    the sealed text. A turn is never changed.
+--   support_chat.erasure_audit       one row per operator deletion: when, the operating-system user who ran it, the account's
+--                                    owner reference or the conversation's id, and how many conversations went. Never changed.
 --   staff.help_chat_reader           the team members the Owner gave "may read help chats", and when it was taken back.
 --
 -- The schema support_chat is new and reached only through its functions: no login holds a privilege on any of its tables. The
 -- schema `support` and its grants do not change, so the release before still passes its own check of the support login.
---   support_chat.resolve / append / expire_due / erase_owner / live_owner_count / list_wrapped_keys / replace_wrapped_key /
---   assert_key_coverage         on the API's support login (debateai_support): saving, the daily deletion, account closing,
---                                the master key's rotation and the boot check.
+--   support_chat.resolve / append / expire_due / erase_orphans / erase_owner / live_owner_count / erase_by_operator /
+--   list_wrapped_keys / replace_wrapped_key / assert_key_coverage
+--                                on the API's support login (debateai_support): saving, the daily deletion, account closing,
+--                                the operator's deletion on request (support:shred), the master key's rotation and the boot check.
 --   support_chat.list_internal / hold_internal / sealed_internal    for the staff owner's doors below.
 --   support_chat.export_internal                                     for the person's data export below.
 --   staff.read_help_chats, open_help_chat, confirm_help_chat, read_help_chat_readers, change_help_chat_reader
@@ -37,7 +45,7 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          a new schema, four new tables and twenty new functions; nothing older is altered, dropped, renamed,
+--   expand          a new schema, five new tables and twenty-two new functions; nothing older is altered, dropped, renamed,
 --                   revoked or replaced, grants are given only on the new objects, and no CHECK of an earlier table is widened:
 --                   the audit rows use 0085's existing event GRANT with the reasons SECURITY_RESPONSE and GRANT_CHANGE, as
 --                   0235's do.
@@ -79,8 +87,8 @@ CREATE TABLE IF NOT EXISTS support_chat.turn (
  conversation_id uuid NOT NULL REFERENCES support_chat.conversation ON DELETE CASCADE,
  seq integer NOT NULL CHECK(seq BETWEEN 1 AND 400),
  role text NOT NULL CHECK(role IN('person','helper')),
- -- How the person's message was answered; both turns of one exchange carry it. CRISIS is not among them: a crisis message is
- -- never saved.
+ -- How the person's message was answered; both turns of one exchange carry it. CRISIS is not among them: a message the chat
+ -- answered with help numbers is never saved.
  outcome text NOT NULL CHECK(outcome IN('ANSWER_GROUNDED','NO_SOURCE','OFF_TOPIC','THREAT','REFUSE_SAFETY','REFUSE_ZONE',
   'REFUSE_INJECTION','ANSWER_INCIDENT','NO_INCIDENT','DEGRADED','DISABLED','RATE_LIMITED')),
  at timestamptz NOT NULL,
@@ -91,6 +99,21 @@ CREATE TABLE IF NOT EXISTS support_chat.turn (
 -- A turn says what was written and shown; nothing changes it afterwards. It goes with its conversation.
 DROP TRIGGER IF EXISTS help_chat_turn_immutable ON support_chat.turn;
 CREATE TRIGGER help_chat_turn_immutable BEFORE UPDATE ON support_chat.turn
+ FOR EACH STATEMENT EXECUTE FUNCTION core.reject_mutation();
+
+-- Each deletion an operator ran on request (support:shred): when, who (the operating-system user, as the old store's shred audit
+-- records it), whose conversations or which one, and how many. Never a word of a conversation; never changed or deleted.
+CREATE TABLE IF NOT EXISTS support_chat.erasure_audit (
+ audit_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ os_user text NOT NULL CHECK(char_length(os_user) BETWEEN 1 AND 128 AND os_user !~ '[[:cntrl:]]'),
+ target_kind text NOT NULL CHECK(target_kind IN('owner','conversation')),
+ -- The account's owner reference, or the conversation's id.
+ target_ref uuid NOT NULL,
+ conversations_deleted integer NOT NULL CHECK(conversations_deleted>=1)
+);
+DROP TRIGGER IF EXISTS help_chat_erasure_audit_kept ON support_chat.erasure_audit;
+CREATE TRIGGER help_chat_erasure_audit_kept BEFORE UPDATE OR DELETE ON support_chat.erasure_audit
  FOR EACH STATEMENT EXECUTE FUNCTION core.reject_mutation();
 
 CREATE TABLE IF NOT EXISTS staff.help_chat_reader (
@@ -117,6 +140,7 @@ CREATE TRIGGER help_chat_reader_kept BEFORE DELETE OR TRUNCATE ON staff.help_cha
 SELECT core.install_truncate_guard('support_chat.conversation');
 SELECT core.install_truncate_guard('support_chat.conversation_key');
 SELECT core.install_truncate_guard('support_chat.turn');
+SELECT core.install_truncate_guard('support_chat.erasure_audit');
 
 -- 1. Saving, on the API's support login ----------------------------------------------------------------------------------------
 -- The conversation a token names, for the account that presents it: its id, its wrapped key and how many turns it has. Nothing
@@ -132,11 +156,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   AND chat.last_message_at>=clock_timestamp()-interval '12 months'
 $$;
 
--- One exchange: the person's turn and the helper's, sealed by the API. With p_wrapped_key the conversation is new: it is written
--- with its key, its token's digest, its account (or none) and its language. Without it the conversation must exist under that
--- token, belong to the same account (or to none), be within its 12 months and have room for two more turns; otherwise nothing is
--- written and the answer is START_NEW, and the API starts a new conversation. 'STORED' once both turns are written and the
--- conversation's last message is now.
+-- One exchange: the person's turn and the helper's, sealed by the API. For an account (p_owner), its row is held first, shared,
+-- until the save commits, and it must be active: else nothing is written and the answer is OWNER_GONE. An account's closing marks
+-- it suspended in the transaction that prepares it, which waits for a save holding the row; so a save either commits before the
+-- closing prepares (and the closing's support step deletes it) or sees the account suspended. With p_wrapped_key the conversation
+-- is new: it is written with its key, its token's digest, its account (or none) and its language. Without it the conversation must
+-- exist under that token, belong to the same account (or to none), be within its 12 months and have room for two more turns;
+-- otherwise nothing is written and the answer is START_NEW, and the API starts a new conversation. 'STORED' once both turns are
+-- written and the conversation's last message is now.
 CREATE OR REPLACE FUNCTION support_chat.append(p_conversation uuid,p_token_sha256 text,p_owner uuid,p_language text,p_wrapped_key bytea,
  p_outcome text,p_person_turn uuid,p_person_content bytea,p_helper_turn uuid,p_helper_content bytea) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -145,6 +172,10 @@ BEGIN
  IF p_conversation IS NULL OR p_token_sha256 IS NULL OR p_person_turn IS NULL OR p_helper_turn IS NULL OR p_person_turn=p_helper_turn
   OR p_outcome IS NULL OR p_person_content IS NULL OR p_helper_content IS NULL THEN
   RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='HELP_CHAT_INPUT_INVALID';
+ END IF;
+ IF p_owner IS NOT NULL THEN
+  PERFORM 1 FROM identity."user" AS account WHERE account.owner_ref=p_owner AND account.state='active' FOR SHARE OF account;
+  IF NOT FOUND THEN RETURN 'OWNER_GONE';END IF;
  END IF;
  IF p_wrapped_key IS NOT NULL THEN
   INSERT INTO support_chat.conversation(conversation_id,token_sha256,owner_ref,language,started_at,last_message_at,turn_count)
@@ -179,6 +210,66 @@ BEGIN
   ORDER BY due.last_message_at,due.conversation_id LIMIT p_limit FOR UPDATE SKIP LOCKED);
  GET DIAGNOSTICS n=ROW_COUNT;
  RETURN n;
+END $$;
+
+-- The daily pass's second part: at most p_limit conversations whose account no longer exists (closed by a release that does not
+-- know this schema, or by anything else that deleted the account's row), each with its key and its turns. The count deleted.
+CREATE OR REPLACE FUNCTION support_chat.erase_orphans(p_limit integer) RETURNS integer
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE n integer;
+BEGIN
+ IF p_limit IS NULL OR p_limit<1 OR p_limit>1000 THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='HELP_CHAT_INPUT_INVALID';END IF;
+ DELETE FROM support_chat.conversation AS chat WHERE chat.conversation_id IN(
+  SELECT orphan.conversation_id FROM support_chat.conversation AS orphan
+  WHERE orphan.owner_ref IS NOT NULL
+   AND NOT EXISTS(SELECT 1 FROM identity."user" AS account WHERE account.owner_ref=orphan.owner_ref)
+  ORDER BY orphan.conversation_id LIMIT p_limit FOR UPDATE SKIP LOCKED);
+ GET DIAGNOSTICS n=ROW_COUNT;
+ RETURN n;
+END $$;
+
+-- An operator's deletion on request, written in support_chat.erasure_audit with the operating-system user that ran it.
+-- p_kind 'owner': every conversation of one account, named by its owner reference, or by the reference of one of its signed-in
+-- conversations (the first eight characters of the conversation's id, upper case, which the person was shown and quotes).
+-- p_kind 'conversation': the one conversation whose id or reference p_target is. A reference that more than one conversation
+-- shares deletes nothing and answers AMBIGUOUS with how many share it; the reference of a signed-out conversation names no account
+-- and answers NOT_FOUND for 'owner'. The conversations are locked before they are counted, so the count written is what went.
+-- {outcome: DELETED, conversations} or {outcome: NOT_FOUND} (nothing written) or {outcome: AMBIGUOUS, matches}.
+CREATE OR REPLACE FUNCTION support_chat.erase_by_operator(p_kind text,p_target text,p_os_user text) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_ids uuid[];n integer;v_target uuid;v_reference boolean;
+BEGIN
+ IF p_os_user IS NULL OR char_length(p_os_user) NOT BETWEEN 1 AND 128 OR p_os_user ~ '[[:cntrl:]]' OR p_target IS NULL
+  OR (p_target !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AND p_target !~ '^[0-9A-F]{8}$')
+  OR p_kind IS NULL OR p_kind NOT IN('owner','conversation') THEN
+  RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='HELP_CHAT_INPUT_INVALID';
+ END IF;
+ v_reference:=p_target ~ '^[0-9A-F]{8}$';
+ -- The conversations the target names: by id, or by reference.
+ v_ids:=ARRAY(SELECT chat.conversation_id FROM support_chat.conversation AS chat
+  WHERE CASE WHEN v_reference THEN upper(left(chat.conversation_id::text,8))=p_target ELSE chat.conversation_id=p_target::uuid END
+  ORDER BY chat.conversation_id FOR UPDATE);
+ IF p_kind='owner' AND NOT v_reference THEN
+  v_target:=p_target::uuid;
+ ELSE
+  IF cardinality(v_ids)>1 THEN RETURN jsonb_build_object('outcome','AMBIGUOUS','matches',cardinality(v_ids));END IF;
+  IF cardinality(v_ids)=0 THEN RETURN jsonb_build_object('outcome','NOT_FOUND');END IF;
+  IF p_kind='owner' THEN
+   v_target:=(SELECT chat.owner_ref FROM support_chat.conversation AS chat WHERE chat.conversation_id=v_ids[1]);
+   IF v_target IS NULL THEN RETURN jsonb_build_object('outcome','NOT_FOUND');END IF;
+  ELSE
+   v_target:=v_ids[1];
+  END IF;
+ END IF;
+ IF p_kind='owner' THEN
+  v_ids:=ARRAY(SELECT chat.conversation_id FROM support_chat.conversation AS chat WHERE chat.owner_ref=v_target
+   ORDER BY chat.conversation_id FOR UPDATE);
+  IF cardinality(v_ids)=0 THEN RETURN jsonb_build_object('outcome','NOT_FOUND');END IF;
+ END IF;
+ DELETE FROM support_chat.conversation AS chat WHERE chat.conversation_id=ANY(v_ids);
+ GET DIAGNOSTICS n=ROW_COUNT;
+ INSERT INTO support_chat.erasure_audit(os_user,target_kind,target_ref,conversations_deleted) VALUES(p_os_user,p_kind,v_target,n);
+ RETURN jsonb_build_object('outcome','DELETED','conversations',n);
 END $$;
 
 -- Closing an account: every conversation of that account goes, with its keys and turns. The count deleted.
@@ -463,17 +554,23 @@ BEGIN
   SELECT pg_catalog.pg_get_userbyid(c.relowner) INTO STRICT v_owner FROM pg_catalog.pg_class AS c WHERE c.oid='support.session'::regclass;
   SELECT pg_catalog.pg_get_userbyid(c.relowner) INTO STRICT v_export_owner FROM pg_catalog.pg_class AS c WHERE c.oid='identity.data_export'::regclass;
   EXECUTE pg_catalog.format('ALTER SCHEMA support_chat OWNER TO %I',v_owner);
-  FOREACH v_name IN ARRAY ARRAY['support_chat.conversation','support_chat.conversation_key','support_chat.turn'] LOOP
+  FOREACH v_name IN ARRAY ARRAY['support_chat.conversation','support_chat.conversation_key','support_chat.turn','support_chat.erasure_audit'] LOOP
     EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I',v_name,v_owner);
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['support_chat.resolve(text,uuid)',
     'support_chat.append(uuid,text,uuid,text,bytea,text,uuid,bytea,uuid,bytea)','support_chat.expire_due(integer)',
+    'support_chat.erase_orphans(integer)','support_chat.erase_by_operator(text,text,text)',
     'support_chat.erase_owner(uuid)','support_chat.live_owner_count(uuid)','support_chat.list_wrapped_keys()',
     'support_chat.replace_wrapped_key(uuid,bytea,bytea)','support_chat.assert_key_coverage()',
     'support_chat.list_internal(timestamp with time zone,integer,text)','support_chat.hold_internal(uuid)',
     'support_chat.sealed_internal(uuid)','support_chat.export_internal(uuid)'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I',v_name,v_owner);
   END LOOP;
+  -- The save holds the account's row (shared) and the daily pass reads whether the account still exists, both as this owner.
+  IF NOT pg_catalog.has_table_privilege(v_owner,'identity."user"','SELECT')
+    OR NOT pg_catalog.has_table_privilege(v_owner,'identity."user"','UPDATE') THEN
+    RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='HELP_CHAT_OWNER_UNABLE identity."user"';
+  END IF;
   EXECUTE pg_catalog.format('ALTER FUNCTION identity.read_data_export_help_chats(uuid,uuid) OWNER TO %I',v_export_owner);
   IF NOT pg_catalog.has_function_privilege(v_export_owner,'identity.data_export_lease_user(uuid,uuid)','EXECUTE')
     OR NOT pg_catalog.has_table_privilege(v_export_owner,'identity."user"','SELECT') THEN
@@ -494,11 +591,12 @@ ALTER FUNCTION staff.read_help_chat_readers(jsonb,text) OWNER TO debateai_staff_
 ALTER FUNCTION staff.help_chat_reader_body(jsonb) OWNER TO debateai_staff_security_owner;
 ALTER FUNCTION staff.change_help_chat_reader(jsonb,uuid,jsonb,jsonb,jsonb) OWNER TO debateai_staff_security_owner;
 REVOKE ALL ON SCHEMA support_chat FROM PUBLIC;
-REVOKE ALL ON support_chat.conversation,support_chat.conversation_key,support_chat.turn,staff.help_chat_reader
+REVOKE ALL ON support_chat.conversation,support_chat.conversation_key,support_chat.turn,support_chat.erasure_audit,staff.help_chat_reader
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_support;
-REVOKE ALL ON support_chat.conversation,support_chat.conversation_key,support_chat.turn FROM debateai_staff_security_owner;
+REVOKE ALL ON support_chat.conversation,support_chat.conversation_key,support_chat.turn,support_chat.erasure_audit FROM debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION support_chat.resolve(text,uuid),support_chat.append(uuid,text,uuid,text,bytea,text,uuid,bytea,uuid,bytea),
-  support_chat.expire_due(integer),support_chat.erase_owner(uuid),support_chat.live_owner_count(uuid),support_chat.list_wrapped_keys(),
+  support_chat.expire_due(integer),support_chat.erase_orphans(integer),support_chat.erase_by_operator(text,text,text),
+  support_chat.erase_owner(uuid),support_chat.live_owner_count(uuid),support_chat.list_wrapped_keys(),
   support_chat.replace_wrapped_key(uuid,bytea,bytea),support_chat.assert_key_coverage(),
   support_chat.list_internal(timestamp with time zone,integer,text),support_chat.hold_internal(uuid),support_chat.sealed_internal(uuid),
   support_chat.export_internal(uuid),
@@ -507,15 +605,19 @@ REVOKE ALL ON FUNCTION support_chat.resolve(text,uuid),support_chat.append(uuid,
   staff.help_chat_reader_body(jsonb),staff.change_help_chat_reader(jsonb,uuid,jsonb,jsonb,jsonb),identity.read_data_export_help_chats(uuid,uuid)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_support;
 REVOKE ALL ON FUNCTION support_chat.resolve(text,uuid),support_chat.append(uuid,text,uuid,text,bytea,text,uuid,bytea,uuid,bytea),
-  support_chat.expire_due(integer),support_chat.erase_owner(uuid),support_chat.live_owner_count(uuid),support_chat.list_wrapped_keys(),
+  support_chat.expire_due(integer),support_chat.erase_orphans(integer),support_chat.erase_by_operator(text,text,text),
+  support_chat.erase_owner(uuid),support_chat.live_owner_count(uuid),support_chat.list_wrapped_keys(),
   support_chat.replace_wrapped_key(uuid,bytea,bytea),support_chat.assert_key_coverage(),support_chat.export_internal(uuid),
   identity.read_data_export_help_chats(uuid,uuid)
   FROM debateai_staff_security_owner;
--- Saving, the daily deletion, the closing of an account, the master key's rotation and the boot check: the API's support login.
+-- Saving, the daily deletion, the closing of an account, the operator's deletion on request (support:shred, on the same
+-- credential), the master key's rotation and the boot check: the API's support login.
 GRANT USAGE ON SCHEMA support_chat TO debateai_support;
 GRANT EXECUTE ON FUNCTION support_chat.resolve(text,uuid) TO debateai_support;
 GRANT EXECUTE ON FUNCTION support_chat.append(uuid,text,uuid,text,bytea,text,uuid,bytea,uuid,bytea) TO debateai_support;
 GRANT EXECUTE ON FUNCTION support_chat.expire_due(integer) TO debateai_support;
+GRANT EXECUTE ON FUNCTION support_chat.erase_orphans(integer) TO debateai_support;
+GRANT EXECUTE ON FUNCTION support_chat.erase_by_operator(text,text,text) TO debateai_support;
 GRANT EXECUTE ON FUNCTION support_chat.erase_owner(uuid) TO debateai_support;
 GRANT EXECUTE ON FUNCTION support_chat.live_owner_count(uuid) TO debateai_support;
 GRANT EXECUTE ON FUNCTION support_chat.list_wrapped_keys() TO debateai_support;
@@ -551,7 +653,8 @@ DECLARE
   v_role text;
   v_owner name;
   v_writers text[]:=ARRAY['support_chat.resolve(text,uuid)','support_chat.append(uuid,text,uuid,text,bytea,text,uuid,bytea,uuid,bytea)',
-    'support_chat.expire_due(integer)','support_chat.erase_owner(uuid)','support_chat.live_owner_count(uuid)',
+    'support_chat.expire_due(integer)','support_chat.erase_orphans(integer)','support_chat.erase_by_operator(text,text,text)',
+    'support_chat.erase_owner(uuid)','support_chat.live_owner_count(uuid)',
     'support_chat.list_wrapped_keys()','support_chat.replace_wrapped_key(uuid,bytea,bytea)','support_chat.assert_key_coverage()'];
   v_internals text[]:=ARRAY['support_chat.list_internal(timestamp with time zone,integer,text)','support_chat.hold_internal(uuid)',
     'support_chat.sealed_internal(uuid)'];
@@ -585,21 +688,23 @@ BEGIN
       END IF;
     END LOOP;
   END LOOP;
-  FOREACH v_name IN ARRAY ARRAY['support_chat.conversation','support_chat.conversation_key','support_chat.turn','staff.help_chat_reader'] LOOP
+  FOREACH v_name IN ARRAY ARRAY['support_chat.conversation','support_chat.conversation_key','support_chat.turn','support_chat.erasure_audit',
+    'staff.help_chat_reader'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid=pg_catalog.to_regclass(v_name)
         AND t.tgname=CASE WHEN v_name='staff.help_chat_reader' THEN 'help_chat_reader_kept' ELSE 'reject_truncate' END AND NOT t.tgisinternal) THEN
       RAISE EXCEPTION 'HELP_CHAT_0252_CONTRACT truncate %', v_name;
     END IF;
   END LOOP;
-  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid='support_chat.turn'::regclass AND t.tgname='help_chat_turn_immutable' AND NOT t.tgisinternal) THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid='support_chat.turn'::regclass AND t.tgname='help_chat_turn_immutable' AND NOT t.tgisinternal)
+    OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid='support_chat.erasure_audit'::regclass AND t.tgname='help_chat_erasure_audit_kept' AND NOT t.tgisinternal) THEN
     RAISE EXCEPTION 'HELP_CHAT_0252_CONTRACT immutable';
   END IF;
   IF pg_catalog.pg_get_userbyid((SELECT c.relowner FROM pg_catalog.pg_class AS c WHERE c.oid='staff.help_chat_reader'::regclass))<>'debateai_staff_security_owner' THEN
     RAISE EXCEPTION 'HELP_CHAT_0252_CONTRACT reader table';
   END IF;
-  -- Every function of the schema is one of the twelve above, a definer on the schema owner with search_path pg_catalog; so are the
+  -- Every function of the schema is one of the fourteen above, a definer on the schema owner with search_path pg_catalog; so are the
   -- doors and the export reader on their owners.
-  IF (SELECT count(*) FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid=p.pronamespace WHERE n.nspname='support_chat')<>12 THEN
+  IF (SELECT count(*) FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid=p.pronamespace WHERE n.nspname='support_chat')<>14 THEN
     RAISE EXCEPTION 'HELP_CHAT_0252_CONTRACT function count';
   END IF;
   FOREACH v_name IN ARRAY v_definers LOOP

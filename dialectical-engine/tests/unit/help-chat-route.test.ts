@@ -201,18 +201,30 @@ describe("0252: a failed or slow save never fails the answer", () => {
     expect(h.report.mock.calls).toEqual([["support.conversation.write_failed"]]);
   });
 
-  it("a save slower than two seconds: the person is answered after two seconds without a token, and the late failure is swallowed", async () => {
-    let fail: (error: Error) => void = () => undefined;
-    const h = harness({ record: () => new Promise((_resolve, reject) => { fail = reject; }) });
-    const started = Date.now();
-    const response = await h.ask("How do I publish my debate?");
-    const waited = Date.now() - started;
-    expect(waited).toBeGreaterThanOrEqual(1_900);
-    expect(waited).toBeLessThan(4_000);
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).not.toHaveProperty("conversation");
-    expect(h.report.mock.calls).toEqual([["support.conversation.write_failed"]]);
-    fail(new Error("late"));
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }, 10_000);
+  it("a save slower than two seconds: the person is answered when the two seconds pass, without a token, and the late failure is swallowed", async () => {
+    // Only the route's own timer is faked: the request itself runs on the real event loop, and no real time passes.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let fail: (error: Error) => void = () => undefined;
+      let reached: () => void = () => undefined;
+      const saving = new Promise<void>((resolve) => { reached = resolve; });
+      const h = harness({ record: () => { reached(); return new Promise((_resolve, reject) => { fail = reject; }); } });
+      let answered = false;
+      const pending = h.ask("How do I publish my debate?").then((response) => { answered = true; return response; });
+      await saving;
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(answered).toBe(false);
+      expect(h.report).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      const response = await pending;
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).not.toHaveProperty("conversation");
+      expect(h.report.mock.calls).toEqual([["support.conversation.write_failed"]]);
+      fail(new Error("late"));
+      await Promise.resolve();
+      expect(h.report.mock.calls).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

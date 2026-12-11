@@ -6,13 +6,14 @@ import { createSupportConversationCapability, hashSupportCapability } from "./se
 
 /**
  * The help chat's saved conversations (migration 0252). Each exchange the chat admitted is saved as two turns: what the person
- * wrote, with anything that looks like a password, a code or a key masked, and what the helper showed. Both are sealed under the
- * conversation's own data key, which is stored only wrapped under the support master key. The plaintext, the data key and the
- * sealed copies are zero-filled once used. The route decides which replies are saved (never a crisis reply, nothing before the
- * limiter admits the message); this module only saves what it is handed.
+ * wrote, with the passwords, codes and keys redactSupportText recognises masked, and what the helper showed. Both are sealed under
+ * the conversation's own data key, which is stored only wrapped under the support master key. The plaintext, the data key and the
+ * sealed copies are zero-filled once used. The route decides which replies are saved (never a reply with help numbers for a
+ * message read as a crisis, nothing before the limiter admits the message); this module only saves what it is handed. A save for
+ * an account that is not active (being closed, or gone) writes nothing and throws.
  */
 
-/** How a saved exchange was answered: the outcomes 0252's turn table accepts. A crisis reply is never among them. */
+/** How a saved exchange was answered: the outcomes 0252's turn table accepts. CRISIS (the help-numbers reply) is never among them. */
 export const HELP_CHAT_SAVED_OUTCOMES = Object.freeze([
   "ANSWER_GROUNDED", "NO_SOURCE", "OFF_TOPIC", "THREAT", "REFUSE_SAFETY", "REFUSE_ZONE", "REFUSE_INJECTION",
   "ANSWER_INCIDENT", "NO_INCIDENT", "DEGRADED", "DISABLED", "RATE_LIMITED"
@@ -41,7 +42,7 @@ export interface HelpChatRepositoryPort {
   append(exchange: Readonly<{
     conversationId: string; tokenSha256: string; ownerRef: string | null; language: string; wrappedKey?: Uint8Array;
     outcome: string; personTurnId: string; personContent: Uint8Array; helperTurnId: string; helperContent: Uint8Array;
-  }>): Promise<"STORED" | "START_NEW">;
+  }>): Promise<"STORED" | "START_NEW" | "OWNER_GONE">;
 }
 
 export interface HelpChatConversationPort {
@@ -101,7 +102,7 @@ export function createHelpChatConversations(input: Readonly<{
     exchange: Readonly<{ conversationId: string; tokenSha256: string; ownerRef: string | null; language: string; wrappedKey?: Uint8Array }>,
     personText: string,
     shown: HelpChatShown
-  ): Promise<"STORED" | "START_NEW"> {
+  ): Promise<"STORED" | "START_NEW" | "OWNER_GONE"> {
     const personTurnId = randomUUID();
     const helperTurnId = randomUUID();
     const person = Buffer.from(redactSupportText(personText).text, "utf8");
@@ -138,6 +139,7 @@ export function createHelpChatConversations(input: Readonly<{
           if (outcome === "STORED") {
             return Object.freeze({ conversation: request.token, reference: helpChatReference(found.conversationId) });
           }
+          if (outcome === "OWNER_GONE") throw new HelpChatConversationError("HELP_CHAT_ACCOUNT_NOT_ACTIVE");
         } finally {
           wrapped.fill(0);
           dataKey?.fill(0);
@@ -153,6 +155,7 @@ export function createHelpChatConversations(input: Readonly<{
           conversationId: capability.conversationId, tokenSha256: capability.tokenSha256, ownerRef: request.ownerRef,
           language: request.language, wrappedKey: wrapped
         }, request.personText, request.shown);
+        if (outcome === "OWNER_GONE") throw new HelpChatConversationError("HELP_CHAT_ACCOUNT_NOT_ACTIVE");
         if (outcome !== "STORED") throw new HelpChatConversationError("HELP_CHAT_NEW_CONVERSATION_REFUSED");
         return Object.freeze({ conversation: capability.token, reference: helpChatReference(capability.conversationId) });
       } finally {

@@ -155,7 +155,10 @@ export function installSupportRoutes(
   const modelShare = (sourceKey: string): boolean =>
     admit.charge("supportModelCalls", POST_MESSAGE, sourceKey);
   let statusCache: Readonly<{ at: number; body: Readonly<Record<string, unknown>> }> | null = null;
-  /** Every reply after the limiter admitted the message, but a crisis reply, goes through here: saved, then sent. */
+  /**
+   * Every reply after the limiter admitted the message goes through here: saved, then sent. The one exception is the help-numbers
+   * reply to a message read as a crisis (CRISIS), from the recogniser or the answer service, which is sent and never saved.
+   */
   const answered = async (
     request: FastifyRequest, reply: FastifyReply, exchange: SupportExchange, body: SupportReplyBody, status = 200
   ) => {
@@ -209,7 +212,7 @@ export function installSupportRoutes(
       limits: supportMessageLimitsFrom(state.snapshot.values)
     });
     if (admitted === "RATE_LIMITED") return rateLimited(reply, language);
-    // From here every reply is saved with the person's message, but a crisis reply (below), which leaves no trace.
+    // From here every reply is saved with the person's message, but a CRISIS reply (below), which leaves no trace.
     const exchange: SupportExchange = Object.freeze({ text: body.text, language,
       token: typeof body.conversation === "string" ? body.conversation : null });
 
@@ -269,7 +272,7 @@ export function installSupportRoutes(
       });
       const shown = { text: result.text, can_escalate: result.canEscalate,
         sources: result.sources ?? [], actions: result.actions ?? [] };
-      // A crisis reply from the answer service leaves no trace either: neither text nor that it happened.
+      // A CRISIS reply from the answer service (help numbers) leaves no trace either: neither text nor that it happened.
       if (result.outcome === "CRISIS") return reply.send({ outcome: result.outcome, ...shown });
       return answered(request, reply, exchange, { outcome: result.outcome, ...shown });
     }

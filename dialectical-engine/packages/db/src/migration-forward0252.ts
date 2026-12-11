@@ -5,9 +5,10 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 
 /**
  * 0252, the help chat's saved conversations (expand; migrations/lineage/README.md "The help chat's saved conversations (0252)"):
- * a new schema, support_chat, with three tables (each conversation, its wrapped key and its sealed turns), the team's list of members
- * the Owner gave "may read help chats" (staff.help_chat_reader), and twenty functions: the API support login's saving, daily
- * deletion, account closing, key rotation and boot check; the three readers the staff owner's doors call and the one the export
+ * a new schema, support_chat, with four tables (each conversation, its wrapped key, its sealed turns, and the record of each
+ * operator deletion), the team's list of members the Owner gave "may read help chats" (staff.help_chat_reader), and twenty-two
+ * functions: the API support login's saving, daily deletion (past 12 months, or of an account that is gone), account closing, the
+ * operator's deletion on request, key rotation and boot check; the three readers the staff owner's doors call and the one the export
  * calls; the team's doors on the API's billing role (the list, an opening written down before the sealed turns are handed out, its
  * confirmation, the Owner's list of readers and the Owner's change of it under a key proof); and the export's reader. No CHECK,
  * function, table or grant of an earlier step changes, and nothing in the schema support, so it amends none. It keeps 0130's
@@ -18,11 +19,13 @@ const VERSION = "help-chat-conversations-forward0252-v1";
 const MANIFEST_PATH = "lineage/help-chat-conversations-forward0252.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0251_support_status_read.sql";
-/** The twenty functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The twenty-two functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "support_chat.resolve(text,uuid)",
   "support_chat.append(uuid,text,uuid,text,bytea,text,uuid,bytea,uuid,bytea)",
   "support_chat.expire_due(integer)",
+  "support_chat.erase_orphans(integer)",
+  "support_chat.erase_by_operator(text,text,text)",
   "support_chat.erase_owner(uuid)",
   "support_chat.live_owner_count(uuid)",
   "support_chat.list_wrapped_keys()",
@@ -41,8 +44,9 @@ const FUNCTIONS: readonly string[] = [
   "staff.change_help_chat_reader(jsonb,uuid,jsonb,jsonb,jsonb)",
   "identity.read_data_export_help_chats(uuid,uuid)"
 ];
-/** The four tables the step creates, each digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
-const TABLES: readonly string[] = ["support_chat.conversation", "support_chat.conversation_key", "support_chat.turn", "staff.help_chat_reader"];
+/** The five tables the step creates, each digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
+const TABLES: readonly string[] = ["support_chat.conversation", "support_chat.conversation_key", "support_chat.turn", "support_chat.erasure_audit",
+  "staff.help_chat_reader"];
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0252_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");

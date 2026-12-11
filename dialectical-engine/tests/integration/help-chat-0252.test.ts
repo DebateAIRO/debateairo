@@ -26,6 +26,7 @@ import {
 } from "../../apps/api/src/support/conversations.js";
 import { hashSupportCapability } from "../../apps/api/src/support/session.js";
 import { rotateSupportKeys, rotationFailed } from "../../apps/runner/src/rotate-kek.js";
+import { runSupportShredCli, type SupportShredCliDependencies } from "../../apps/runner/src/support-shred-cli.js";
 import { authorizeStaffAlertFixture } from "../support/staffAlertReadiness.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -42,13 +43,13 @@ const envelope = () => ({ v: 1, keyId: "fixture-key", nonce: "AAAAAAAAAAAAAAAA",
 const ROLES = ["debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay",
   "debateai_data_export_worker", "debateai_rls_all_accounts", "debateai_support", "debateai_staff_security_owner"];
 const WRITERS = ["support_chat.resolve(text,uuid)", "support_chat.append(uuid,text,uuid,text,bytea,text,uuid,bytea,uuid,bytea)",
-  "support_chat.expire_due(integer)", "support_chat.erase_owner(uuid)", "support_chat.live_owner_count(uuid)", "support_chat.list_wrapped_keys()",
+  "support_chat.expire_due(integer)", "support_chat.erase_orphans(integer)", "support_chat.erase_by_operator(text,text,text)", "support_chat.erase_owner(uuid)", "support_chat.live_owner_count(uuid)", "support_chat.list_wrapped_keys()",
   "support_chat.replace_wrapped_key(uuid,bytea,bytea)", "support_chat.assert_key_coverage()"];
 const INTERNALS = ["support_chat.list_internal(timestamp with time zone,integer,text)", "support_chat.hold_internal(uuid)", "support_chat.sealed_internal(uuid)"];
 const DOORS = ["staff.read_help_chats(jsonb,text,timestamp with time zone,integer,text)", "staff.open_help_chat(jsonb,text,uuid,uuid,jsonb)",
   "staff.confirm_help_chat(jsonb,text,uuid,uuid)", "staff.read_help_chat_readers(jsonb,text)", "staff.change_help_chat_reader(jsonb,uuid,jsonb,jsonb,jsonb)"];
 const EXPORT = "identity.read_data_export_help_chats(uuid,uuid)";
-const TABLES = ["support_chat.conversation", "support_chat.conversation_key", "support_chat.turn", "staff.help_chat_reader"];
+const TABLES = ["support_chat.conversation", "support_chat.conversation_key", "support_chat.turn", "support_chat.erasure_audit", "staff.help_chat_reader"];
 
 async function kek(name: string): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "help-chat-0252-"));
@@ -62,9 +63,11 @@ async function kek(name: string): Promise<string> {
   return path;
 }
 
+const urls = new Map<string, string>();
 async function login(name: string, roles: string): Promise<Pool> {
   await db().query(`CREATE ROLE ${name} LOGIN PASSWORD '${name}-fixture-only' IN ROLE ${roles}`);
   const url = new URL(database.connectionString); url.username = name; url.password = `${name}-fixture-only`;
+  urls.set(name, url.toString());
   return createPool(url.toString());
 }
 
@@ -170,6 +173,8 @@ describe("0252: who may reach the tables and the functions", () => {
   it("guards the tables: no TRUNCATE, a turn is never changed, a gift is never deleted, a crisis outcome cannot be stored", async () => {
     for (const table of TABLES) await expect(db().query(`TRUNCATE ${table}`)).rejects.toThrow();
     await expect(db().query("UPDATE support_chat.turn SET outcome='NO_SOURCE'")).rejects.toThrow();
+    await expect(db().query("UPDATE support_chat.erasure_audit SET conversations_deleted=1")).rejects.toThrow();
+    await expect(db().query("DELETE FROM support_chat.erasure_audit")).rejects.toThrow();
     await expect(db().query("DELETE FROM staff.help_chat_reader")).rejects.toThrow();
     await expect(support.query(`SELECT support_chat.append($1,$2,NULL,'en',$3,'CRISIS',$4,$5,$6,$5)`,
       [randomUUID(), "a".repeat(64), Buffer.concat([Buffer.from([1]), Buffer.alloc(60, 7)]), randomUUID(), Buffer.concat([Buffer.from([2]), Buffer.alloc(40, 1)]), randomUUID()]))
@@ -280,8 +285,8 @@ describe("0252: twelve months, account closing, export and the master key", () =
     expect((await sealed(oldId))).toBeNull();
     const lines: string[] = [];
     const deleted = await expireHelpChats(new PostgresHelpChatRepository(support), (line) => lines.push(line));
-    expect(deleted).toBeGreaterThanOrEqual(1);
-    expect(lines).toEqual([`[HELP_CHAT_EXPIRY] deleted=${deleted}`]);
+    expect(deleted.expired).toBeGreaterThanOrEqual(1);
+    expect(lines).toEqual([`[HELP_CHAT_EXPIRY] expired=${deleted.expired} orphaned=${deleted.orphaned}`]);
     expect(await conversation(oldId)).toBeNull();
     for (const table of ["support_chat.conversation_key", "support_chat.turn"]) {
       expect((await db().query(`SELECT count(*)::int AS n FROM ${table} WHERE conversation_id=$1`, [oldId])).rows[0].n).toBe(0);
@@ -289,6 +294,54 @@ describe("0252: twelve months, account closing, export and the master key", () =
     expect(await conversation(youngId)).toMatchObject({ turn_count: 2 });
     expect(await new PostgresHelpChatRepository(support).expireDue()).toBe(0);
     await expect(support.query("SELECT support_chat.expire_due(0)")).rejects.toMatchObject({ code: "22023" });
+  });
+
+  it("the daily pass also deletes the conversations of an account that is gone, and only those", async () => {
+    const gone = await account(), staying = await account();
+    const orphan = await say(null, gone.ownerRef, "Left behind by a closing that did not know the saved chats");
+    const kept = await say(null, staying.ownerRef, "Still an account's");
+    const anonymous = await say(null, null, "Nobody's");
+    // As a release without this step closes an account: the account's row goes, the conversation stays.
+    await db().query('DELETE FROM identity."user" WHERE user_id=$1', [gone.userId]);
+    const lines: string[] = [];
+    const result = await expireHelpChats(new PostgresHelpChatRepository(support), (line) => lines.push(line));
+    expect(result.orphaned).toBe(1);
+    expect(lines).toEqual([`[HELP_CHAT_EXPIRY] expired=${result.expired} orphaned=1`]);
+    expect(lines.join("")).not.toMatch(/Left behind|Nobody/u);
+    expect((await db().query("SELECT count(*)::int AS n FROM support_chat.conversation WHERE owner_ref=$1", [gone.ownerRef])).rows[0].n).toBe(0);
+    expect(await conversation(await idOf(kept.conversation))).toMatchObject({ turn_count: 2 });
+    expect(await conversation(await idOf(anonymous.conversation))).toMatchObject({ owner_ref: null });
+    expect(orphan.reference).toMatch(/^[0-9A-F]{8}$/u);
+    expect(await new PostgresHelpChatRepository(support).eraseOrphans()).toBe(0);
+  });
+
+  it("saves for an account only while it is active: a closing account (suspended) or a gone one gets nothing written, and a save waits for a closing that holds the account", async () => {
+    const closing = await account();
+    const before = await say(null, closing.ownerRef, "While active");
+    const id = await idOf(before.conversation);
+    const count = async () => (await db().query("SELECT count(*)::int AS n FROM support_chat.turn WHERE conversation_id IN (SELECT conversation_id FROM support_chat.conversation WHERE owner_ref=$1)", [closing.ownerRef])).rows[0].n as number;
+    // A closing's prepare marks the account suspended while it holds the row: a save that comes meanwhile waits, then writes nothing.
+    const prepare = await db().connect();
+    try {
+      await prepare.query("BEGIN");
+      await prepare.query(`UPDATE identity."user" SET state='suspended' WHERE user_id=$1`, [closing.userId]);
+      let settled = false;
+      const waiting = say(before.conversation, closing.ownerRef, "During the closing").finally(() => { settled = true; });
+      waiting.catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(settled).toBe(false);
+      await prepare.query("COMMIT");
+      await expect(waiting).rejects.toThrow("HELP_CHAT_ACCOUNT_NOT_ACTIVE");
+    } finally {
+      prepare.release();
+    }
+    await expect(say(null, closing.ownerRef, "A new one, while closing")).rejects.toThrow("HELP_CHAT_ACCOUNT_NOT_ACTIVE");
+    expect(await count()).toBe(2);
+    expect((await conversation(id))!.turn_count).toBe(2);
+    await expect(say(null, randomUUID(), "An account that never was")).rejects.toThrow("HELP_CHAT_ACCOUNT_NOT_ACTIVE");
+    // The closing's support step then deletes the one saved while it was active.
+    await new PostgresSupportShredRepository(support).shredOwnerForErasure(closing.ownerRef, "account-erasure", new Date());
+    expect(await count()).toBe(0);
   });
 
   it("closing an account deletes its conversations in the erasure's support step, and the readback counts what is left", async () => {
@@ -499,5 +552,63 @@ describe("0252: the step itself", () => {
     expect(sql).toMatch(/^-- n1: expand$/mu);
     expect(sql).toMatch(/^-- n1: keeps-verifier$/mu);
     expect(sql).not.toMatch(/\bsupport\.(?!session'::regclass|session\b)/u);
+  });
+});
+
+describe("0252: an operator deletes a person's saved conversations on request", () => {
+  const cli = (arguments_: readonly string[]) => runSupportShredCli(arguments_, {
+    loadCredentials: async () => ({ supportDatabaseUrl: urls.get("help_chat_support")! }),
+    openPool: (url) => createPool(url),
+    createRepository: () => { throw new Error("the old store is not asked"); },
+    createHelpChatEraser: (pool) => new PostgresHelpChatRepository(pool as Pool),
+    osUsername: () => "fixture-operator",
+    clock: () => new Date()
+  } as SupportShredCliDependencies);
+  const audits = async (target: string) => (await db().query(
+    "SELECT os_user, target_kind, target_ref::text, conversations_deleted FROM support_chat.erasure_audit WHERE target_ref=$1 ORDER BY at", [target])).rows;
+
+  it("deletes every conversation of one account, named by a reference it quotes or by its owner reference, and writes who, when and how many", async () => {
+    const person = await account(), other = await account();
+    const first = await say(null, person.ownerRef, "First, to be deleted");
+    await say(null, person.ownerRef, "Second, to be deleted");
+    const kept = await say(null, other.ownerRef, "Not theirs");
+    await expect(cli(["--help-chats-owner", first.reference, "--yes"])).resolves.toBe("help chat conversations deleted: 2\n");
+    expect((await db().query("SELECT count(*)::int AS n FROM support_chat.conversation WHERE owner_ref=$1", [person.ownerRef])).rows[0].n).toBe(0);
+    expect(await conversation(await idOf(kept.conversation))).toMatchObject({ turn_count: 2 });
+    const [record] = await audits(person.ownerRef);
+    expect(record).toEqual({ os_user: "fixture-operator", target_kind: "owner", target_ref: person.ownerRef, conversations_deleted: 2 });
+    expect(Object.keys((await db().query("SELECT * FROM support_chat.erasure_audit LIMIT 1")).rows[0]).sort())
+      .toEqual(["at", "audit_id", "conversations_deleted", "os_user", "target_kind", "target_ref"]);
+    // Nothing left: a second run finds nothing and writes nothing more.
+    await expect(cli(["--help-chats-owner", person.ownerRef, "--yes"])).rejects.toThrow("SUPPORT_SHRED_TARGET_NOT_FOUND");
+    expect(await audits(person.ownerRef)).toHaveLength(1);
+    // By owner reference, as the account's other route.
+    await expect(cli(["--help-chats-owner", other.ownerRef, "--yes"])).resolves.toBe("help chat conversations deleted: 1\n");
+  });
+
+  it("deletes one conversation by its reference (a signed-out person's) or its id; a reference two share deletes nothing", async () => {
+    const signedOut = await say(null, null, "Signed out, delete me");
+    const id = await idOf(signedOut.conversation);
+    // A signed-out conversation names no account.
+    await expect(cli(["--help-chats-owner", signedOut.reference, "--yes"])).rejects.toThrow("SUPPORT_SHRED_TARGET_NOT_FOUND");
+    await expect(cli(["--help-chat", signedOut.reference, "--yes"])).resolves.toBe("help chat conversations deleted: 1\n");
+    expect(await conversation(id)).toBeNull();
+    expect(await audits(id)).toEqual([{ os_user: "fixture-operator", target_kind: "conversation", target_ref: id, conversations_deleted: 1 }]);
+    const byId = await say(null, null, "By id");
+    await expect(cli(["--help-chat", await idOf(byId.conversation), "--yes"])).resolves.toBe("help chat conversations deleted: 1\n");
+    // Two conversations whose ids share their first eight characters (written as the table's owner).
+    const twins = ["abcd1234-0000-4000-8000-000000000001", "abcd1234-0000-4000-8000-000000000002"];
+    for (const twin of twins) {
+      await db().query("INSERT INTO support_chat.conversation(conversation_id,token_sha256,owner_ref,language,started_at,last_message_at,turn_count) VALUES($1,$2,NULL,'en',now(),now(),0)",
+        [twin, createHash("sha256").update(twin).digest("hex")]);
+      await db().query("INSERT INTO support_chat.conversation_key(conversation_id,wrapped_key) VALUES($1,$2)", [twin, Buffer.concat([Buffer.from([1]), Buffer.alloc(60, 9)])]);
+    }
+    await expect(cli(["--help-chat", "ABCD1234", "--yes"])).rejects.toThrow("SUPPORT_SHRED_REFERENCE_AMBIGUOUS");
+    expect((await db().query("SELECT count(*)::int AS n FROM support_chat.conversation WHERE conversation_id=ANY($1::uuid[])", [twins])).rows[0].n).toBe(2);
+    await expect(cli(["--help-chat", twins[0]!, "--yes"])).resolves.toBe("help chat conversations deleted: 1\n");
+    await expect(cli(["--help-chat", "ABCD1234", "--yes"])).resolves.toBe("help chat conversations deleted: 1\n");
+    await expect(support.query("SELECT support_chat.erase_by_operator('conversation','abcd1234',$1)", ["x"])).rejects.toMatchObject({ code: "22023" });
+    await expect(support.query("SELECT support_chat.erase_by_operator('conversation','ABCD1234',$1)", ["bad\nuser"])).rejects.toMatchObject({ code: "22023" });
+    await expect(assertSupportKeyCoverage(support)).resolves.toBeUndefined();
   });
 });

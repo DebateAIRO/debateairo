@@ -258,7 +258,7 @@ describe("DEV-03 isolated development database LOGIN principals", () => {
             FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid=c.relnamespace WHERE n.nspname='support_chat'),false) AS table_privilege,
           (SELECT count(*)::int FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid=p.pronamespace
             WHERE n.nspname='support_chat' AND has_function_privilege(current_user,p.oid,'EXECUTE')) AS functions`);
-      expect(chat.rows[0]).toEqual({ usage: true, table_privilege: false, functions: 8 });
+      expect(chat.rows[0]).toEqual({ usage: true, table_privilege: false, functions: 10 });
       const runtimeChat = await runtimePool.query<{ usage: boolean; functions: number }>(`
         SELECT has_schema_privilege(current_user,'support_chat','USAGE') AS usage,
           (SELECT count(*)::int FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid=p.pronamespace

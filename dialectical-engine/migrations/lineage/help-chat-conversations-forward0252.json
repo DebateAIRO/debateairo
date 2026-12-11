@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0252_help_chat_conversations.sql",
-    "sha256": "282fff47632248faea5c4571a701b292a212a18b58b4aa39e1f62d5d584381ac"
+    "sha256": "b499de3cf39507cd2a1e41c6637087ac3de590e8b5ade4b40f4e08b62df70586"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

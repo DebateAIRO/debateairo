@@ -3728,10 +3728,10 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
     // Its own schema and tables, and functions no earlier step defines; nothing in the schema support, nothing billing, nothing dropped.
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
-    expect(created).toHaveLength(20);
+    expect(created).toHaveLength(22);
     expect(created.every((name) => /^(?:support_chat\.|staff\.(?:help_chat_|read_help_chat|open_help_chat|confirm_help_chat|change_help_chat)|identity\.read_data_export_help_chats$)/u.test(name!))).toBe(true);
     const tables = [...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1]);
-    expect(tables).toEqual(["support_chat.conversation", "support_chat.conversation_key", "support_chat.turn", "staff.help_chat_reader"]);
+    expect(tables).toEqual(["support_chat.conversation", "support_chat.conversation_key", "support_chat.turn", "support_chat.erasure_audit", "staff.help_chat_reader"]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect(statements).not.toMatch(/\bDROP (?:TABLE|FUNCTION|SCHEMA|INDEX|COLUMN)\b|\bbilling\.|ON (?:TABLE )?support\.|FUNCTION support\./u);
     expect(statements).toContain("HELP_CHAT_0252_CONTRACT");
