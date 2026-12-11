@@ -500,7 +500,12 @@ describe("each send is paid and admitted", () => {
     const roomy = glmHarness([{ content: VERDICT_REFUSED }, { content: "{\"satisfied\": true}" }, { content: SATISFIED_STORY }]);
     const roomyClosing = closingWith(roomy, { reserve: writer + firstSend + Math.floor(secondSend / 2) });
     await closeInvestigation(roomyClosing.settings, closingOf());
-    expect(roomy.bodies().length).toBeGreaterThanOrEqual(2);
+    // Exactly the check's two sends; the answer is served; the story's writer comes next, once the reserve is really spent.
+    expect(roomy.bodies()).toHaveLength(2);
+    expect(roomyClosing.store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "FAILED" });
+    expect(roomyClosing.logged.filter((entry) => entry.event === "INVESTIGATION_REPORT_CEILING").map((entry) => entry.detail))
+      .toEqual([expect.objectContaining({ callSiteKey: "INVESTIGATION_REPORT:STORY:1", spentMicros: writer + firstSend + secondSend,
+        reason: "REAL_SPEND_REACHED" })]);
     // The writer's answer and the check's first send spend the whole reserve: the second send is refused.
     const reserve = writer + firstSend;
     const tight = glmHarness([{ content: VERDICT_REFUSED }, { content: "{\"satisfied\": true}" }]);

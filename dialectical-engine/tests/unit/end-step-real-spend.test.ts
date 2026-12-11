@@ -220,6 +220,23 @@ describe("the story-lane calls in flight", () => {
     releaseRewrite();
     expect(story.projectedMicrosAll()).toBe(0n);
   });
+
+  it("two envelopes on one run at once stay apart: the rewrite's call is not counted in the story's guard, nor the story's in the rewrite's", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const paidWriter = { requestBytes: LINE_BYTES, completionTokenCeiling: 81_920 };
+    const guard = guardOver(memoryStore().store);
+    const rewriteOf = () => guard.pathRewriteSeam({ runId: "run-1", price: HAIKU, requireReportedUsage: true });
+    // Two story writers in flight (101,512) and two rewrite writers in flight (101,512) on the same run, all admitted.
+    await expect(seamOf(guard, HAIKU).assertCallAllowed(paidWriter)).resolves.toBeUndefined();
+    await expect(seamOf(guard, HAIKU).assertCallAllowed(paidWriter)).resolves.toBeUndefined();
+    await expect(rewriteOf().assertCallAllowed(paidWriter)).resolves.toBeUndefined();
+    await expect(rewriteOf().assertCallAllowed(paidWriter)).resolves.toBeUndefined();
+    // A third of either is refused by its own envelope's guard, which counts only its own two.
+    await expect(seamOf(guard, HAIKU).assertCallAllowed(paidWriter)).rejects.toMatchObject({ code: "STORY_COST_ENVELOPE_REACHED" });
+    await expect(rewriteOf().assertCallAllowed(paidWriter)).rejects.toMatchObject({ code: "STORY_COST_ENVELOPE_REACHED" });
+    expect(alarmsIn(warn).map((alarm) => [alarm.ceiling, alarm.reason, alarm.inFlightMicros])).toEqual([
+      ["STORY", "RUNAWAY_GUARD", 101_512], ["PATH_REWRITE", "RUNAWAY_GUARD", 101_512]]);
+  });
 });
 
 describe("an attempt that was sent and never answered", () => {
@@ -336,5 +353,57 @@ describe("Free's report reserve under the live 50,000", () => {
       .toMatchObject({ callSiteKey: "INVESTIGATION_REPORT:ANSWER_CHECK:1", spentMicros: 50_000, reserve: 50_000, reason: "REAL_SPEND_REACHED" });
     expect(alarmsIn(warn)).toEqual([expect.objectContaining({ alarm: END_STEP_CEILING_REFUSED, code: "STORY_COST_ENVELOPE_REACHED",
       reason: "REAL_SPEND_REACHED", ceiling: "FREE_RESERVE", spentMicros: 50_000, ceilingMicros: 50_000 })]);
+  });
+});
+
+describe("the paid plans' report reserve of 200,000", () => {
+  const PAID_RESERVES = Object.freeze({ paid: 200_000, free: 50_000 });
+
+  it("admits every report call while the closing's real spend is below 200,000", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const store = memoryReports();
+    const vendors = team();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const base = settingsOver({ store, vendors, logged, reserveMicros: PAID_RESERVES });
+    const settings = { ...base, admission: { ...base.admission, spentMicros: async () => 199_999 } };
+    expect(await closeInvestigation(settings, closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "READY" });
+    expect(vendors.haiku.requests.length).toBeGreaterThan(0);
+    expect(logged.filter((entry) => entry.event === "INVESTIGATION_REPORT_CEILING")).toEqual([]);
+    expect(alarmsIn(warn)).toEqual([]);
+  });
+
+  it("refuses the first report call once the closing's real spend has reached 200,000, with the paid reserve's alarm", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const store = memoryReports();
+    const vendors = team();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const base = settingsOver({ store, vendors, logged, reserveMicros: PAID_RESERVES });
+    const settings = { ...base, admission: { ...base.admission, spentMicros: async () => 200_000 } };
+    await closeInvestigation(settings, closingOf());
+    expect(vendors.haiku.requests).toEqual([]);
+    expect(vendors.glm.requests).toEqual([]);
+    expect(store.records[0]).toMatchObject({ outcome: "FAILED", failureCode: "INVESTIGATION_REPORT_ENVELOPE_EXHAUSTED" });
+    expect(logged.filter((entry) => entry.event === "INVESTIGATION_REPORT_CEILING").map((entry) => entry.detail))
+      .toEqual([expect.objectContaining({ spentMicros: 200_000, reserve: 200_000, reason: "REAL_SPEND_REACHED" })]);
+    expect(alarmsIn(warn)).toEqual([expect.objectContaining({ alarm: END_STEP_CEILING_REFUSED, code: "STORY_COST_ENVELOPE_REACHED",
+      reason: "REAL_SPEND_REACHED", ceiling: "PAID_RESERVE", spentMicros: 200_000, ceilingMicros: 200_000 })]);
+  });
+});
+
+describe("a plans row with no report reserve", () => {
+  it("refuses every report call with reason NO_RESERVE and its alarm line; nothing is sent and the report is stored FAILED", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const store = memoryReports();
+    const vendors = team();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    await closeInvestigation(settingsOver({ store, vendors, logged, reserveMicros: { paid: 0, free: 0 } }), closingOf());
+    expect(vendors.haiku.requests).toEqual([]);
+    expect(vendors.glm.requests).toEqual([]);
+    expect(store.records[0]).toMatchObject({ outcome: "FAILED", failureCode: "INVESTIGATION_REPORT_ENVELOPE_EXHAUSTED" });
+    expect(logged.filter((entry) => entry.event === "INVESTIGATION_REPORT_CEILING").map((entry) => entry.detail))
+      .toEqual([expect.objectContaining({ spentMicros: 0, reserve: 0, reason: "NO_RESERVE" })]);
+    expect(alarmsIn(warn)).toEqual([expect.objectContaining({ alarm: END_STEP_CEILING_REFUSED, code: "STORY_COST_ENVELOPE_REACHED",
+      reason: "NO_RESERVE", ceiling: "PAID_RESERVE", spentMicros: 0, ceilingMicros: 0 })]);
   });
 });
