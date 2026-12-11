@@ -86,6 +86,49 @@ describe("sameModelAsPinned: one rule for the same model under another name", ()
   ])("%j is never the pinned %j (%s)", (vendor, pinned) => {
     expect(sameModelAsPinned(vendor, pinned)).toBe(false);
   });
+
+  // The configured models are looked for at every step of the reading, not only in the name as given: a host's segment put before
+  // DeepSeek's "-1017" build does not make it the older row's model.
+  it.each([
+    ["deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1017", "deepseek-ai/DeepSeek-V4.1-Flash", false],
+    ["anyhost/deepseek-ai/DeepSeek-V4.1-Flash-1017", "deepseek-ai/DeepSeek-V4.1-Flash", false],
+    ["deepseek-ai/DeepSeek-V4.1-Flash-1017", "deepseek-ai/DeepSeek-V4.1-Flash", false],
+    ["bedrock/us.openai.gpt-6-luna", "openai/gpt-6-luna", false],
+    ["deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1017", "deepseek-ai/DeepSeek-V4.1-Flash-1017", true],
+    ["deepinfra/zai-org/GLM-5.3-Flash", "zai-org/GLM-5.3-Flash", true]
+  ] as const)("the configured list at each step: %j for the pinned %j is %j", (vendor, pinned, same) => {
+    expect(sameModelAsPinned(vendor, pinned)).toBe(same);
+  });
+
+  // The re-review's names, each with what the rule says of it now. A date cannot be told from a new build (`-1201` for the older
+  // DeepSeek row, an older Haiku snapshot), and any host's segment is taken off: the owner has these as a note.
+  it.each([
+    ["deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1017", "deepseek-ai/DeepSeek-V4.1-Flash", false],
+    ["deepseek-ai/DeepSeek-V4.1-Flash-1017", "deepseek-ai/DeepSeek-V4.1-Flash", false],
+    ["deepseek-ai/DeepSeek-V4.1-Flash-1201", "deepseek-ai/DeepSeek-V4.1-Flash", true],
+    ["deepseek-ai/DeepSeek-V4.1-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", false],
+    ["deepseek-ai/DeepSeek-V4.1-Flash-1017-1201", "deepseek-ai/DeepSeek-V4.1-Flash-1017", false],
+    ["Qwen/Qwen3.8-Flash-2507", "Qwen/Qwen3.8-Flash", true],
+    ["zai-org/GLM-5.3-Flash-0414", "zai-org/GLM-5.3-Flash", true],
+    ["zai-org/GLM-5.3-Flash-v2", "zai-org/GLM-5.3-Flash", true],
+    ["deepinfra/zai-org/GLM-5.3-Flash", "zai-org/GLM-5.3-Flash", true],
+    ["XiaomiMiMo/MiMo-V2.6-Pro-0001", "XiaomiMiMo/MiMo-V2.6-Pro", true],
+    ["claude-haiku-5-5-20240101", "claude-haiku-5-5", true],
+    ["anyhost/claude-haiku-5-5", "claude-haiku-5-5", true],
+    ["openrouter/openai/gpt-6-luna", "openai/gpt-6-luna", true],
+    ["openai/gpt-6-luna-v2", "openai/gpt-6-luna", true],
+    ["openai/gpt-6-luna:20261201", "openai/gpt-6-luna", true],
+    ["openai/gpt-6-luna-12345678", "openai/gpt-6-luna", true],
+    ["us.openai.gpt-6-luna-v1:0", "us.openai.gpt-6-luna", false],
+    ["openai.gpt-6-luna-v1:0", "us.openai.gpt-6-luna", false],
+    ["openai.gpt-6-luna", "us.openai.gpt-6-luna", false],
+    ["us.openai.gpt-6-luna-2026-12-01", "us.openai.gpt-6-luna", true],
+    ["openai/gpt-6-luna", "us.openai.gpt-6-luna", false],
+    ["us.openai.gpt-6-luna", "openai/gpt-6-luna", false],
+    ["bedrock/us.openai.gpt-6-luna", "openai/gpt-6-luna", false]
+  ] as const)("the re-review's names: %j for the pinned %j is %j", (vendor, pinned, same) => {
+    expect(sameModelAsPinned(vendor, pinned)).toBe(same);
+  });
 });
 
 afterEach(() => {

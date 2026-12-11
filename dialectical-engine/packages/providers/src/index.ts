@@ -1959,17 +1959,24 @@ const BUILD_STAMP = /(?:[-@:]\d{4}-?\d{2}-?\d{2}|-v\d{1,3}|-\d{4,8})$/u;
  * THE ONE RULE FOR "THE SAME MODEL" (the owner's choice: a vendor that answers under a slightly different name for the same model).
  * The reply's name is the pinned model when it equals it, or when, after taking off one leading `<provider>/` segment that the pinned
  * name does not start with and then one trailing build stamp (`BUILD_STAMP`), it equals the pinned name exactly, case and all. Never
- * the same model: a name that is not a plain model name, a name that equals another configured model (`PREVIEW_MODEL_ROWS`: DeepSeek's
- * "-1017" build is a row of its own, so it never answers for the older row), or one that keeps any other suffix.
+ * the same model: a name that is not a plain model name; a name that is another configured model (`PREVIEW_MODEL_ROWS`) at any step of
+ * that reading, as given, with the segment taken off or with the stamp taken off (DeepSeek's "-1017" build is a row of its own, so it
+ * never answers for the older row, with a host's segment before it or not); or one that keeps any other suffix.
  */
 export function sameModelAsPinned(vendor: unknown, pinned: string): boolean {
   if (vendor === pinned) return true;
-  if (!isPlainModelName(vendor) || PREVIEW_MODEL_ROWS.some((row) => row.model === vendor)) return false;
+  if (!isPlainModelName(vendor)) return false;
+  /** Another model we have configured, under exactly this name (the pinned model is not another one). */
+  const otherConfigured = (name: string): boolean => name !== pinned && PREVIEW_MODEL_ROWS.some((row) => row.model === name);
+  if (otherConfigured(vendor)) return false;
   const segment = PROVIDER_SEGMENT.exec(vendor)?.[0];
   const name = segment !== undefined && !pinned.startsWith(segment) ? vendor.slice(segment.length) : vendor;
+  if (otherConfigured(name)) return false;
   if (name === pinned) return true;
   const stamp = BUILD_STAMP.exec(name);
-  return stamp !== null && name.slice(0, stamp.index) === pinned;
+  if (stamp === null) return false;
+  const unstamped = name.slice(0, stamp.index);
+  return !otherConfigured(unstamped) && unstamped === pinned;
 }
 
 /**
