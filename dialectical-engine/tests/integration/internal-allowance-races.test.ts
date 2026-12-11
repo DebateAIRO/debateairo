@@ -154,7 +154,7 @@ describe("finite grants serialize fake provider admissions and settle admitted c
   const seam=seamOf(true),admission=await seam.assertCallAllowed(projection);expect(admission).toMatchObject({kind:"ORDINARY"});
   const callAttempt=randomUUID();await seam.recordCall({admission:admission as never,providerRef:"fake-provider",usage:{prompt_tokens:1,completion_tokens:1,total_tokens:2},projection,attemptId:callAttempt});
   const search=guard.searchSeam({runId:p.runId,requestMicros:6}),searchAdmission=await search.assertSearchAllowed({sitePaid:true});expect(searchAdmission).toMatchObject({kind:"ORDINARY"});
-  const searchAttempt=randomUUID();await search.recordSearch({outcome:"SUCCEEDED",admission:searchAdmission,attemptId:searchAttempt});
+  const searchAttempt=randomUUID();await search.recordSearch({outcome:"SUCCEEDED",admission:searchAdmission!,attemptId:searchAttempt});
   expect((await database.pool.query("SELECT count(*)::int AS n FROM billing.internal_provider_admission WHERE run_id=$1",[p.runId])).rows[0].n).toBe(1);
   expect((await database.pool.query("SELECT attempt_id::text AS attempt,charge_micros::int AS charge FROM ledger.model_spend WHERE run_id=$1 AND attempt_id=ANY($2::uuid[]) ORDER BY charge",[p.runId,[callAttempt,searchAttempt]])).rows)
    .toEqual([{attempt:callAttempt,charge:2},{attempt:searchAttempt,charge:6}]);
