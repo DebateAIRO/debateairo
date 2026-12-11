@@ -3,6 +3,7 @@ import {
   type PublicRefusalReason
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import { DIG_SEND_GIVE_UP_MS } from "./digUndo.js";
 import { refusalWhyKey, type RefusalWhyKey } from "./refusalWords.js";
 
 /*
@@ -44,6 +45,16 @@ export function choicesFor(text: DigCheckNamedText, ownEditsLeft: number): reado
 export function firstDrafts(proposal: DigCheckProposal): DigCheckDrafts {
   return Object.freeze(Object.fromEntries(proposal.texts.map((text) => [text.pointer,
     Object.freeze({ choice: hasOffer(text) ? "OFFER" as const : "OWN" as const, own: text.after ?? text.before })])));
+}
+
+/**
+ * The drafts as the page uses them for this read: with no tries of the person's own left (on any read, also one after a refusal that
+ * said so), every text is the check's version, whatever was chosen before; what they typed is neither shown nor sent.
+ */
+export function draftsForRead(read: OwnDigCheck, drafts: DigCheckDrafts): DigCheckDrafts {
+  if (read.own_edits_left > 0 || read.proposal === null) return drafts;
+  return Object.freeze(Object.fromEntries(read.proposal.texts.map((text) => [text.pointer,
+    Object.freeze({ choice: "OFFER" as const, own: drafts[text.pointer]?.own ?? text.after ?? text.before })])));
 }
 
 /** The draft of a text, or the check's version when the page has none for it. */
@@ -91,10 +102,11 @@ export function nextRound(read: OwnDigCheck): number {
 export function versionRequestOf(read: OwnDigCheck, drafts: DigCheckDrafts): DigCheckVersionRequest | null {
   const proposal = read.proposal;
   if (proposal === null) return null;
+  const used = draftsForRead(read, drafts);
   const texts: Array<{ pointer: string; text: string }> = [];
   const remove: string[] = [];
   for (const text of proposal.texts) {
-    const draft = draftOf(drafts, text);
+    const draft = draftOf(used, text);
     if (draft.choice === "OWN") texts.push({ pointer: text.pointer, text: draft.own.trim() });
     else if (draft.choice === "REMOVE") remove.push(text.pointer);
   }
@@ -140,8 +152,13 @@ export async function readDigCheck(runId: string, client: Pick<ContractClient, "
   }
 }
 
-/** Why the server did not take a version, as the page says it (each has its own sentence). */
-export type DigCheckRefusal = "INVALID" | "NO_OWN_EDITS_LEFT" | "NO_PROPOSAL" | "ALREADY_SENT" | "NOT_SAVED" | "NOT_FOUND" | "TOO_MANY" | "NOT_CONFIRMED";
+/**
+ * Why the server did not take a version, as the page says it (each has its own sentence). SIGNED_OUT and NOT_ACCEPTED are the route's
+ * policy refusing before its handler runs (no session; a security check such as the request's CSRF pair): nothing was taken. TOO_MUCH: the
+ * body passed what the route reads.
+ */
+export type DigCheckRefusal = "INVALID" | "NO_OWN_EDITS_LEFT" | "NO_PROPOSAL" | "ALREADY_SENT" | "NOT_SAVED" | "NOT_FOUND" | "TOO_MANY" | "SIGNED_OUT"
+  | "NOT_ACCEPTED" | "TOO_MUCH" | "NOT_CONFIRMED";
 
 export type DigCheckSent =
   /** Taken: its check starts now (CHECKING) or waits for room in the person's month (WAITING_FOR_ROOM). */
@@ -162,23 +179,39 @@ const REFUSAL_OF_CODE: Readonly<Record<string, DigCheckRefusal>> = Object.freeze
   ADMISSION_RATE_LIMITED: "TOO_MANY"
 });
 
+/** How long a send may go unanswered before the page stops waiting for it: the dig send's own limit (lib/v4/digUndo.ts). */
+export const DIG_CHECK_SEND_GIVE_UP_MS = DIG_SEND_GIVE_UP_MS;
+
 /**
- * POST /v1/runs/{id}/dig-check once, through the typed client; every answer named. A lost answer, a server failure or any other refusal is
- * NOT_CONFIRMED: the page cannot tell whether the version was taken, so it reads the check again. Never throws.
+ * POST /v1/runs/{id}/dig-check once, through the typed client; every answer named. A lost answer, a server failure, any other refusal, and
+ * no answer within `giveUpMs` are NOT_CONFIRMED: the page cannot tell whether the version was taken, so it reads the check again (an answer
+ * that comes later is not waited for; the read shows whether it was taken). Never throws.
  */
 export async function sendDigCheckVersion(runId: string, version: DigCheckVersionRequest,
-  client: Pick<ContractClient, "sendDigCheckVersion"> = contractClient): Promise<DigCheckSent> {
+  client: Pick<ContractClient, "sendDigCheckVersion"> = contractClient, giveUpMs: number = DIG_CHECK_SEND_GIVE_UP_MS): Promise<DigCheckSent> {
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
+  const slow = new Promise<"SLOW">((resolve) => { watchdog = setTimeout(() => resolve("SLOW"), giveUpMs); });
+  const sent = Promise.resolve().then(() => client.sendDigCheckVersion(runId, version));
+  // A late answer, once the page stopped waiting, is dropped here (never an unhandled refusal).
+  sent.catch(() => undefined);
   try {
-    const answer = await Promise.resolve().then(() => client.sendDigCheckVersion(runId, version));
+    const answer = await Promise.race([sent, slow]);
+    if (answer === "SLOW") return { kind: "REFUSED", why: "NOT_CONFIRMED" };
     if ("state" in answer) return { kind: "ACCEPTED", state: answer.state };
     if (answer.pointer !== undefined && answer.guard !== undefined) return { kind: "TEXT_REFUSED", pointer: answer.pointer, guard: answer.guard };
     return { kind: "REFUSED", why: "INVALID" };
   } catch (failure) {
     if (!(failure instanceof ContractHttpError)) return { kind: "REFUSED", why: "NOT_CONFIRMED" };
+    // The route's policy answers these before its handler runs, so nothing was taken whatever the code says.
+    if (failure.status === 401) return { kind: "REFUSED", why: "SIGNED_OUT" };
+    if (failure.status === 403) return { kind: "REFUSED", why: "NOT_ACCEPTED" };
+    if (failure.status === 413) return { kind: "REFUSED", why: "TOO_MUCH" };
     const known = failure.serverCode === null ? undefined : REFUSAL_OF_CODE[failure.serverCode];
     if (known !== undefined) return { kind: "REFUSED", why: known };
     if (failure.status === 404) return { kind: "REFUSED", why: "NOT_FOUND" };
     if (failure.status === 429) return { kind: "REFUSED", why: "TOO_MANY" };
     return { kind: "REFUSED", why: "NOT_CONFIRMED" };
+  } finally {
+    clearTimeout(watchdog);
   }
 }

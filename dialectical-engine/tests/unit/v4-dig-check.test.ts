@@ -3,10 +3,11 @@ import { ContractHttpError } from "@debateai/contract";
 import { DigCheckVersionRequestSchema, OwnDigCheckSchema, PublicDebateSchema, type OwnDigCheck } from "../../packages/contract/src/index.js";
 import { createContractClient } from "../../packages/contract/src/client.js";
 import {
-  choicesFor, digCheckWhyKey, draftProblems, firstDrafts, holdsOwnWords, nextRound, pressBasisPoints, readDigCheck, sendDigCheckVersion,
-  versionRequestOf, versionWasSent, type DigCheckDrafts
+  choicesFor, digCheckWhyKey, draftProblems, draftsForRead, firstDrafts, holdsOwnWords, nextRound, pressBasisPoints, readDigCheck, sendDigCheckVersion,
+  versionRequestOf, versionWasSent, DIG_CHECK_SEND_GIVE_UP_MS, type DigCheckDrafts
 } from "../../apps/ui/lib/v4/digCheck.js";
 import { digCheckShareLine } from "../../apps/ui/lib/v4/money.js";
+import { DIG_SEND_GIVE_UP_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import { authorEdits, publicPathViews } from "../../apps/ui/lib/v4/publicPage.js";
 import { digCheckReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -73,6 +74,14 @@ describe("what the page sends", () => {
     expect(draftProblems(proposal, firstDrafts(proposal)).size).toBe(0);
   });
 
+  it("with no tries of the person's own left, sends the proposed version whatever was chosen before, and shows no own words", () => {
+    const chosen = drafts({ summary: { choice: "OWN", own: "A driver says the bus runs emptier." } });
+    const none = { ...REFUSED, own_edits_left: 0 };
+    expect(versionRequestOf(none, chosen)).toEqual({ round: 2, texts: [] });
+    expect(Object.values(draftsForRead(none, chosen)).map((draft) => draft.choice)).toEqual(["OFFER", "OFFER"]);
+    expect(draftsForRead(REFUSED, chosen)).toBe(chosen);
+  });
+
   it("gives no version when the words together pass what one version may carry", () => {
     const long = { ...proposal, texts: [1, 2, 3, 4].map((n) => ({ ...summary, pointer: `dig_paths/${String(n)}/points/0` })) };
     const read = { ...REFUSED, proposal: long };
@@ -121,12 +130,29 @@ describe("reading and sending", () => {
     const cases: ReadonlyArray<readonly [number, string | null, string]> = [
       [400, "MALFORMED_REQUEST", "INVALID"], [409, "DIG_CHECK_NO_OWN_EDITS_LEFT", "NO_OWN_EDITS_LEFT"], [409, "DIG_CHECK_NO_PROPOSAL", "NO_PROPOSAL"],
       [409, "DIG_CHECK_VERSION_SENT", "ALREADY_SENT"], [409, "DIG_CHECK_NOT_SEALED", "NOT_SAVED"], [404, "RUN_NOT_FOUND", "NOT_FOUND"],
-      [429, "ADMISSION_RATE_LIMITED", "TOO_MANY"], [503, null, "NOT_CONFIRMED"], [403, "CSRF_INVALID", "NOT_CONFIRMED"]
+      [429, "ADMISSION_RATE_LIMITED", "TOO_MANY"], [503, null, "NOT_CONFIRMED"]
     ];
     for (const [status, code, why] of cases) {
       await expect(sent(async () => { throw http(status, code); })).resolves.toEqual({ kind: "REFUSED", why });
     }
     await expect(sent(async () => { throw new TypeError("lost"); })).resolves.toEqual({ kind: "REFUSED", why: "NOT_CONFIRMED" });
+    // The route's policy refuses these before its handler runs: nothing was taken, whatever the code.
+    for (const [status, code, why] of [[401, "SESSION_REQUIRED", "SIGNED_OUT"], [401, null, "SIGNED_OUT"], [403, "CSRF_INVALID", "NOT_ACCEPTED"],
+      [403, "FORBIDDEN", "NOT_ACCEPTED"], [413, "FST_ERR_CTP_BODY_TOO_LARGE", "TOO_MUCH"]] as const) {
+      await expect(sent(async () => { throw http(status, code); })).resolves.toEqual({ kind: "REFUSED", why });
+    }
+  });
+
+  it("stops waiting for a send after its limit, the dig send's own", async () => {
+    vi.useFakeTimers();
+    try {
+      const waiting = sendDigCheckVersion("r", { round: 2, texts: [] }, { sendDigCheckVersion: () => new Promise<never>(() => undefined) }, 1_000);
+      await vi.advanceTimersByTimeAsync(1_001);
+      await expect(waiting).resolves.toEqual({ kind: "REFUSED", why: "NOT_CONFIRMED" });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(DIG_CHECK_SEND_GIVE_UP_MS).toBe(DIG_SEND_GIVE_UP_MS);
   });
 
   it("goes through the typed client: the CSRF header on the POST, a refused text as data, every other refusal thrown with its code", async () => {

@@ -50,7 +50,9 @@ async function shown(client: ReturnType<typeof clientWith>, noteState: "KEPT_PRI
 
 const textOf = (host: HTMLElement, pointer: string) => host.querySelector<HTMLElement>(`[data-dig-check-text='${pointer}']`)!;
 const choose = async (host: HTMLElement, pointer: string, choice: string) => {
-  await act(async () => { textOf(host, pointer).querySelector<HTMLInputElement>(`[data-dig-check-choice='${choice}']`)!.click(); });
+  // As a keyboard or a pointer picks it: the choice has focus, then it is picked.
+  const radio = textOf(host, pointer).querySelector<HTMLInputElement>(`[data-dig-check-choice='${choice}']`)!;
+  await act(async () => { radio.focus(); radio.click(); });
   await settle();
 };
 const type = async (host: HTMLElement, pointer: string, value: string) => {
@@ -83,7 +85,7 @@ describe("the check's proposed version, to take, change and send", () => {
     expect(changed.querySelector("[data-dig-check-choice='OFFER']")!.parentElement!.textContent).toBe("Take it out, as proposed");
     expect(host.querySelector("[data-dig-check-sources] li")!.textContent).toBe("Valea Mare bus timetable and driver rota (valea-mare.example)");
     expect(host.querySelector("[data-dig-check-tries]")!.textContent).toBe("Tries left with your own words: 3 of 3. Sending the proposed version as it is does not use a try.");
-    expect(host.querySelector("[data-dig-check-kind]")!.textContent).toBe("The proposed version as it is gets a short check of what it changes.");
+    expect(host.querySelector("[data-dig-check-kind]")!.textContent).toBe("If you send the proposed version unchanged, only the changed parts are checked.");
     expect(host.querySelector("[data-dig-check-share]")!.textContent).toBe("Sending this uses about 0.1% of your month's quota.");
     expect(host.querySelector("[data-dig-check-send]")!.textContent).toBe("Send the proposed version");
     // The AIs' texts keep their mark; nothing on the page names a model, a code word or an amount of money.
@@ -96,7 +98,10 @@ describe("the check's proposed version, to take, change and send", () => {
     const host = await shown(client);
     await choose(host, "summary", "OWN");
     const field = textOf(host, "summary").querySelector<HTMLTextAreaElement>("[data-dig-check-own]")!;
-    expect(document.activeElement).toBe(field);
+    // Changed on purpose: picking a choice no longer moves focus into the box, so arrow keys go on through the choices; the box
+    // follows the group, where Tab reaches it.
+    expect(document.activeElement).toBe(textOf(host, "summary").querySelector("[data-dig-check-choice='OWN']"));
+    expect(field.compareDocumentPosition(textOf(host, "summary").querySelector("[data-dig-check-choice='OWN']")!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     expect(field.value).toBe("The dig looked at small towns. A local bus driver says the bus runs emptier since fares went.");
     expect(field.maxLength).toBe(4000);
     expect(textOf(host, "summary").querySelector("label.label")!.textContent).toBe("Your words for this part");
@@ -147,7 +152,7 @@ describe("the check's proposed version, to take, change and send", () => {
       [http(409, "DIG_CHECK_NO_OWN_EDITS_LEFT"), "You have no tries with your own words left. You can still send the proposed version as it is."],
       [http(409, "DIG_CHECK_VERSION_SENT"), "A version was already sent for this. The page now shows where it is."],
       [http(409, "DIG_CHECK_NOT_SEALED"), "Your version could not be saved, so nothing was sent. Please try again in a moment."],
-      [http(429, "ADMISSION_RATE_LIMITED"), "Too many tries in a short time. Wait a minute, then send again."],
+      [http(429, "ADMISSION_RATE_LIMITED"), "Too many sends in a short time. Wait a minute, then send again."],
       [new ContractHttpError("NETWORK_FAILURE", 0, "lost"), "We could not confirm that your version was sent. Your words are kept here. Send again; if it was already sent, the page will say so."]
     ];
     for (const [failure, line] of lines) {
@@ -169,13 +174,15 @@ describe("the check's proposed version, to take, change and send", () => {
     expect(host.querySelector("[data-dig-check-tries]")!.textContent).toBe("You have used your 3 tries with your own words. You can still send the proposed version as it is.");
     expect(host.querySelector("[data-dig-check-send]")!.textContent).toBe("Send the proposed version");
     const ask = host.querySelector("[data-dig-check-ask-team]")!;
-    expect(ask.textContent).toBe("To ask a person on our team to look at this dig, write to support@dezbatere.ro.");
-    expect(ask.querySelector("a")!.getAttribute("href")).toBe("mailto:support@dezbatere.ro");
+    // The same address the refusal's note above names for asking a person to review it.
+    expect(ask.textContent).toBe("To ask a person on our team to look at this dig, write to office@dezbatere.ro.");
+    expect(ask.querySelector("a")!.getAttribute("href")).toBe("mailto:office@dezbatere.ro");
+    expect(C["v4.makePublic.refused.appeal"]).toContain("office@dezbatere.ro");
   });
 
   it("says when the path is written again first, at the larger figure for both presses", async () => {
     const host = await shown(clientWith([digCheckReadOf("REWRITES")]));
-    expect(host.querySelector("[data-dig-check-kind]")!.textContent).toBe("The path changed on the public page since this dig, so it is written again first and then checked in full.");
+    expect(host.querySelector("[data-dig-check-kind]")!.textContent).toBe("The public page changed after your dig, so your dig is first rewritten to fit it, then checked in full.");
     expect(host.querySelector("[data-dig-check-share]")!.textContent).toBe("Sending this uses about 2.6% of your month's quota.");
   });
 
@@ -189,7 +196,7 @@ describe("the check's proposed version, to take, change and send", () => {
 describe("every other state, in one calm sentence", () => {
   const cases: ReadonlyArray<readonly [Parameters<typeof digCheckReadOf>[0], string]> = [
     ["WAITING", "Your version is kept. Its check waits until your month's quota has room and no other check of yours is running. It starts when you open this page after that, or by itself while this page stays open."],
-    ["UNAVAILABLE", "The check could not run for this dig, so it stays private. Only you can see it.To ask a person on our team to look at this dig, write to support@dezbatere.ro."],
+    ["UNAVAILABLE", "The check could not run for this dig, so it stays private. Only you can see it.To ask a person on our team to look at this dig, write to office@dezbatere.ro."],
     ["CHECKING", "The check is reading your version now. This page shows its answer when it is ready."],
     ["ON_THE_PAGE", "Your version passed the check and is on the public page.See the public page"],
     ["CANNOT_SEND", "Your version is kept, but it can no longer go on the public page: the debate is no longer public, or this dig was taken off it."],
@@ -234,5 +241,164 @@ describe("every other state, in one calm sentence", () => {
     await act(async () => { host.querySelector<HTMLButtonElement>("[data-dig-check='FAILED'] button")!.click(); });
     await settle();
     expect(host.querySelector("[data-dig-check='FORM']")).not.toBeNull();
+  });
+});
+
+describe("the gaps found in review", () => {
+  const deferred = <T,>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => { resolve = done; });
+    return { promise, resolve };
+  };
+
+  it("with no tries left after a refusal that said so, every text is the proposed version again: no box, and the proposed version is sent", async () => {
+    const oneLeft = { ...digCheckReadOf("REFUSED"), own_edits_left: 1 };
+    const noneLeft = { ...digCheckReadOf("REFUSED"), own_edits_left: 0 };
+    const client = clientWith([oneLeft, noneLeft], [http(409, "DIG_CHECK_NO_OWN_EDITS_LEFT"), { state: "CHECKING", round: 2 }]);
+    const host = await shown(client);
+    await choose(host, "summary", "OWN");
+    await type(host, "summary", "A driver says the bus runs emptier.");
+    await send(host);
+    expect(host.querySelector("[data-dig-check-form-error]")!.textContent).toBe("You have no tries with your own words left. You can still send the proposed version as it is.");
+    expect(host.querySelector("[data-dig-check-own]")).toBeNull();
+    expect(host.querySelector("[data-dig-check-choice]")).toBeNull();
+    expect(host.querySelector("[data-dig-check-send]")!.textContent).toBe("Send the proposed version");
+    await send(host);
+    expect(client.sendDigCheckVersion).toHaveBeenLastCalledWith(RUN, { round: 2, texts: [] });
+  });
+
+  it("also when the read after that refusal cannot be had: the server's word is enough", async () => {
+    const client = clientWith([{ ...digCheckReadOf("REFUSED"), own_edits_left: 1 }, new Error("down")], [http(409, "DIG_CHECK_NO_OWN_EDITS_LEFT")]);
+    const host = await shown(client);
+    await choose(host, "summary", "OWN");
+    await type(host, "summary", "A driver says the bus runs emptier.");
+    await send(host);
+    expect(host.querySelector("[data-dig-check-own]")).toBeNull();
+    expect(host.querySelector("[data-dig-check-send]")!.textContent).toBe("Send the proposed version");
+  });
+
+  it("puts focus on the state line when the send and the read after it answer late", async () => {
+    const sendGate = deferred<unknown>();
+    const readGate = deferred<ReturnType<typeof digCheckReadOf>>();
+    let reads = 0;
+    const client = {
+      readOwnDigCheck: vi.fn(async () => (reads++ === 0 ? digCheckReadOf("REFUSED") : readGate.promise)),
+      sendDigCheckVersion: vi.fn(async () => sendGate.promise as never)
+    };
+    const host = await shown(client);
+    await send(host);
+    expect(host.querySelector("[data-dig-check-send]")!.textContent).toBe("Sending…");
+    await act(async () => { sendGate.resolve({ state: "CHECKING", round: 2 }); });
+    await settle();
+    const state = host.querySelector<HTMLElement>("[data-dig-check='CHECKING']")!;
+    expect(state.textContent).toBe("Your version was sent.The check is reading your version now. This page shows its answer when it is ready.");
+    expect(document.activeElement).toBe(state);
+    await act(async () => { readGate.resolve(digCheckReadOf("CHECKING")); });
+    await settle();
+    expect(document.activeElement).toBe(host.querySelector("[data-dig-check='CHECKING']"));
+  });
+
+  it("says a signed-out send honestly, keeps the words, offers sign-in in a new tab, and does not read again", async () => {
+    const client = clientWith([digCheckReadOf("REFUSED")], [http(401, "SESSION_REQUIRED")]);
+    const host = await shown(client);
+    await choose(host, "summary", "OWN");
+    await type(host, "summary", "A driver says the bus runs emptier.");
+    await send(host);
+    const error = host.querySelector<HTMLElement>("[data-dig-check-form-error='SIGNED_OUT']")!;
+    expect(error.textContent).toBe("Your sign-in has ended, so nothing was sent. Your words are kept here. Sign in again in a new tab, then send again."
+      + "Sign in again, in a new tab");
+    const link = error.querySelector<HTMLAnchorElement>("[data-dig-check-sign-in]")!;
+    expect([link.getAttribute("target"), link.getAttribute("rel"), link.getAttribute("href")!.startsWith("/login")]).toEqual(["_blank", "noopener", true]);
+    expect(textOf(host, "summary").querySelector<HTMLTextAreaElement>("[data-dig-check-own]")!.value).toBe("A driver says the bus runs emptier.");
+    expect(client.readOwnDigCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a send the security check refused, and one too large, in their own words", async () => {
+    for (const [failure, line] of [
+      [http(403, "CSRF_INVALID"), "This send was not accepted, so nothing was sent. Your words are kept here. Send again; if it happens again, copy your words, then reload the page."],
+      [http(413, null), "Your own words are too long to send together. Shorten some of them."]
+    ] as const) {
+      const host = await shown(clientWith([digCheckReadOf("REFUSED")], [failure]));
+      await send(host);
+      expect(host.querySelector("[data-dig-check-form-error]")!.textContent).toBe(line);
+      await cleanups.pop()!();
+    }
+  });
+
+  it("keeps the form and the typed words when the read after a send fails, and says the read failed beside them", async () => {
+    const client = clientWith([digCheckReadOf("REFUSED"), http(401, "SESSION_REQUIRED")], [new ContractHttpError("NETWORK_FAILURE", 0, "lost")]);
+    const host = await shown(client);
+    await choose(host, "summary", "OWN");
+    await type(host, "summary", "A driver says the bus runs emptier.");
+    await send(host);
+    expect(client.readOwnDigCheck).toHaveBeenCalledTimes(2);
+    expect(host.querySelector("[data-dig-check='FORM']")).not.toBeNull();
+    expect(textOf(host, "summary").querySelector<HTMLTextAreaElement>("[data-dig-check-own]")!.value).toBe("A driver says the bus runs emptier.");
+    expect(host.querySelector("[data-dig-check-read-failed]")!.textContent).toBe("The check's answer for this dig can't be shown right now.");
+  });
+
+  it("on a version the server could not take as it is, reads again by itself and keeps the words", async () => {
+    const client = clientWith([digCheckReadOf("REFUSED")], [{ error: "DIG_CHECK_VERSION_INVALID", message: "DIG_CHECK_VERSION_INVALID" }]);
+    const host = await shown(client);
+    await choose(host, "summary", "OWN");
+    await type(host, "summary", "A driver says the bus runs emptier.");
+    await send(host);
+    expect(host.querySelector("[data-dig-check-form-error]")!.textContent)
+      .toBe("This version could not be sent as it is. The page now shows the latest. Check your words, then send again.");
+    expect(client.readOwnDigCheck).toHaveBeenCalledTimes(2);
+    expect(textOf(host, "summary").querySelector<HTMLTextAreaElement>("[data-dig-check-own]")!.value).toBe("A driver says the bus runs emptier.");
+  });
+
+  it("does not read again while the tab is hidden, and reads at once when it is shown again", async () => {
+    vi.useFakeTimers();
+    let hidden = false;
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => (hidden ? "hidden" : "visible"));
+    try {
+      const client = clientWith([digCheckReadOf("CHECKING"), digCheckReadOf("ON_THE_PAGE")]);
+      const { host, root } = await mount(<V4DigCheck runId={RUN} publicRef={PUBLIC_REF} noteState="KEPT_PRIVATE" catalog={C} locale="en" client={client} recheckMs={1_000} />);
+      cleanups.push(() => unmount(root, host));
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      hidden = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+      expect(client.readOwnDigCheck).toHaveBeenCalledTimes(1);
+      hidden = false;
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); await vi.advanceTimersByTimeAsync(10); });
+      expect(client.readOwnDigCheck).toHaveBeenCalledTimes(2);
+      expect(host.querySelector("[data-dig-check]")!.getAttribute("data-dig-check")).toBe("ON_THE_PAGE");
+    } finally {
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops waiting for a send that never answers: says it could not confirm it, reads again, and the form stays", async () => {
+    vi.useFakeTimers();
+    try {
+      const client = { readOwnDigCheck: vi.fn(async () => digCheckReadOf("REFUSED")), sendDigCheckVersion: vi.fn(() => new Promise<never>(() => undefined)) };
+      const { host, root } = await mount(<V4DigCheck runId={RUN} publicRef={PUBLIC_REF} noteState="KEPT_PRIVATE" catalog={C} locale="en" client={client}
+        sendGiveUpMs={2_000} />);
+      cleanups.push(() => unmount(root, host));
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      await act(async () => { host.querySelector<HTMLButtonElement>("[data-dig-check-send]")!.click(); await vi.advanceTimersByTimeAsync(10); });
+      expect(host.querySelector("[data-dig-check-send]")!.textContent).toBe("Sending…");
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
+      expect(host.querySelector("[data-dig-check-form-error]")!.textContent)
+        .toBe("We could not confirm that your version was sent. Your words are kept here. Send again; if it was already sent, the page will say so.");
+      expect(host.querySelector("[data-dig-check-send]")!.textContent).not.toBe("Sending…");
+      expect(client.readOwnDigCheck).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tells the page when the check moved on, so the dig's note above is read again", async () => {
+    const onMoved = vi.fn();
+    const client = clientWith([digCheckReadOf("REFUSED"), digCheckReadOf("CHECKING")], [{ state: "CHECKING", round: 2 }]);
+    const { host, root } = await mount(<V4DigCheck runId={RUN} publicRef={PUBLIC_REF} noteState="KEPT_PRIVATE" catalog={C} locale="en" client={client} onMoved={onMoved} />);
+    cleanups.push(() => unmount(root, host));
+    await settle();
+    expect(onMoved).not.toHaveBeenCalled();
+    await send(host);
+    expect(onMoved).toHaveBeenCalled();
   });
 });

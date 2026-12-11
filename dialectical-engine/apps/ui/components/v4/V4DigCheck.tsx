@@ -4,10 +4,11 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DIG_CHECK_LIMITS, type AnswerContribution, type ContractClient } from "@debateai/contract";
 import { I } from "@/components/ui/kit";
-import { contractClient } from "@/lib/contractClient";
+import { contractClient, holdsNoSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
 import {
-  choicesFor, digCheckWhyKey, draftProblems, firstDrafts, holdsOwnWords, nextRound, pressBasisPoints, readDigCheck, sendDigCheckVersion,
+  choicesFor, digCheckWhyKey, draftProblems, draftsForRead, firstDrafts, holdsOwnWords, nextRound, pressBasisPoints, readDigCheck, sendDigCheckVersion,
   versionRequestOf, versionWasSent, type DigCheckChoice, type DigCheckDrafts, type DigCheckGuard, type DigCheckNamedText, type DigCheckRead,
   type DigCheckRefusal
 } from "@/lib/v4/digCheck";
@@ -19,9 +20,10 @@ import { digCheckShareLine } from "@/lib/v4/money";
  * is and as proposed, with the reason and the web pages the proposed version leaves out; for each text they take the proposed version,
  * write their own words (within that text's limit), or take it out where that is allowed; before the press the page says what it is
  * expected to take of their month; then they send it. Tries of their own are counted; at none left only the proposed version can be sent,
- * or they write to the team. While a check runs or a version waits for room, the page reads the check again on its own, so a waiting
- * version starts once the month has room while the page is open (the server opens it on the person's read). Every other state has one
- * calm sentence; a state the dig's note above already says is not said twice.
+ * or they write to the team. While a check runs or a version waits for room, the page reads the check again on its own (paused while the
+ * tab is hidden, read at once when it is shown again), so a waiting version starts once the month has room while the page is open (the
+ * server opens it on the person's read). Every other state has one calm sentence; a state the dig's note above already says is not said
+ * twice. A read that fails once something is shown never replaces it: the typed words stay, and the failure is said beside them.
  */
 
 /** How often the page reads the check again while a check runs or a version waits. */
@@ -71,12 +73,14 @@ const REFUSAL_KEY: Readonly<Record<DigCheckRefusal | "TOO_MUCH", string>> = Obje
   NOT_SAVED: "v4.digCheck.error.NOT_SAVED",
   NOT_FOUND: "v4.digCheck.error.NOT_FOUND",
   TOO_MANY: "v4.digCheck.error.TOO_MANY",
+  SIGNED_OUT: "v4.digCheck.error.SIGNED_OUT",
+  NOT_ACCEPTED: "v4.digCheck.error.NOT_ACCEPTED",
   NOT_CONFIRMED: "v4.digCheck.error.NOT_CONFIRMED",
   TOO_MUCH: "v4.digCheck.error.TOO_MUCH"
 });
 
 /** The refusals after which the page reads the check again, because what it shows is no longer where the dig stands. */
-const READ_AGAIN: ReadonlySet<DigCheckRefusal> = new Set(["NO_OWN_EDITS_LEFT", "NO_PROPOSAL", "ALREADY_SENT", "NOT_FOUND", "NOT_CONFIRMED"]);
+const READ_AGAIN: ReadonlySet<DigCheckRefusal> = new Set(["INVALID", "NO_OWN_EDITS_LEFT", "NO_PROPOSAL", "ALREADY_SENT", "NOT_FOUND", "NOT_CONFIRMED"]);
 
 const CHOICE_KEY: Readonly<Record<DigCheckChoice, string>> = Object.freeze({
   OFFER: "v4.digCheck.choice.OFFER",
@@ -86,7 +90,7 @@ const CHOICE_KEY: Readonly<Record<DigCheckChoice, string>> = Object.freeze({
 
 type TextError = Readonly<{ key: string; max: number }>;
 
-export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, client = contractClient, recheckMs = RECHECK_MS }: Readonly<{
+export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, client = contractClient, recheckMs = RECHECK_MS, sendGiveUpMs, onMoved }: Readonly<{
   runId: string;
   /** The public debate the dig was made on (its page, for "See the public page"). */
   publicRef: string;
@@ -96,9 +100,27 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
   locale: string;
   client?: Pick<ContractClient, "readOwnDigCheck" | "sendDigCheckVersion">;
   recheckMs?: number;
+  /** How long a send may go unanswered (lib/v4/digCheck.ts DIG_CHECK_SEND_GIVE_UP_MS); tests give a shorter one. */
+  sendGiveUpMs?: number;
+  /** Told when the check moved on (a version taken, or a read in a new state), so the page can read the dig's note again. */
+  onMoved?: () => void;
 }>) {
   const ids = useId();
   const [read, setRead] = useState<DigCheckRead | null>(null);
+  /** The read shown now, for `load` to compare with (a failed read never replaces it). */
+  const shown = useRef<DigCheckRead | null>(null);
+  /** A read after the first one failed: said beside what is shown, which stays. */
+  const [readFailedAgain, setReadFailedAgain] = useState(false);
+  /** Counts every read that answered or failed, so the page's next read is planned after each. */
+  const [reads, setReads] = useState(0);
+  /** The server said no tries of the person's own are left: only the check's version, whatever the read before said. */
+  const [noOwnLeft, setNoOwnLeft] = useState(false);
+  /** A version the server took, for the round it answered, said at once while the read that follows is on its way. */
+  const [accepted, setAccepted] = useState<Readonly<{ state: "CHECKING" | "WAITING_FOR_ROOM"; round: number }> | null>(null);
+  const movedRef = useRef(onMoved);
+  useEffect(() => {
+    movedRef.current = onMoved;
+  });
   const [drafts, setDrafts] = useState<DigCheckDrafts>({});
   /** The round the drafts were made for: a newer refusal gives fresh drafts, the same one keeps what was typed. */
   const draftsRound = useRef<number | null>(null);
@@ -117,12 +139,22 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
   const load = useCallback(async () => {
     const answer = await readDigCheck(runId, client);
     if (!live.current) return;
+    setReads((count) => count + 1);
+    const before = shown.current;
+    if (answer.kind !== "READ" && before?.kind === "READ") {
+      setReadFailedAgain(true);
+      return;
+    }
+    setReadFailedAgain(false);
+    shown.current = answer;
     setRead(answer);
+    if (answer.kind === "READ" && before?.kind === "READ" && before.read.state !== answer.read.state) movedRef.current?.();
     const proposal = answer.kind === "READ" ? answer.read.proposal : null;
     if (answer.kind === "READ" && proposal !== null && draftsRound.current !== nextRound(answer.read)) {
       draftsRound.current = nextRound(answer.read);
       setDrafts(firstDrafts(proposal));
       setTextErrors(new Map());
+      setNoOwnLeft(false);
     }
   }, [runId, client]);
 
@@ -133,20 +165,43 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
   }, [load]);
 
   // While a check runs or a version waits for room, read again now and then: the page then shows the answer, and a waiting version starts.
-  const state = read?.kind === "READ" ? read.read.state : null;
+  // Not while the tab is hidden: a read that falls due then waits until the tab is shown again, and is made at once. After a failed read,
+  // once the browser holds no session, none: each would only be refused again (lib/v4/useWaitPolling.ts `needsSession`).
+  const readNow = read?.kind === "READ" ? read.read : null;
+  const state = readNow?.state ?? null;
+  // A version just taken while the read still shows the refusal it answered (the read that follows failed or has not come yet).
+  const awaitingRead = accepted !== null && readNow !== null && readNow.state === "KEPT_PRIVATE" && readNow.proposal !== null
+    && nextRound(readNow) === accepted.round;
+  const polling = state === "CHECKING" || state === "WAITING_FOR_ROOM" || awaitingRead;
   useEffect(() => {
-    if (state !== "CHECKING" && state !== "WAITING_FOR_ROOM") return;
-    const timer = setTimeout(() => { void load(); }, recheckMs);
-    return () => clearTimeout(timer);
-  }, [state, read, load, recheckMs]);
+    if (!polling || (readFailedAgain && holdsNoSession())) return;
+    let dueWhileHidden = false;
+    const due = (): void => {
+      if (document.visibilityState === "hidden") dueWhileHidden = true;
+      else void load();
+    };
+    const onVisibility = (): void => {
+      if (!dueWhileHidden || document.visibilityState === "hidden") return;
+      dueWhileHidden = false;
+      void load();
+    };
+    const timer = setTimeout(due, recheckMs);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [polling, reads, readFailedAgain, load, recheckMs]);
 
+  // Focus goes where it was asked once that place is drawn: a send's answer may come before the read that shows its state, so the target
+  // waits for it rather than being dropped.
   useEffect(() => {
     const next = focusNext.current;
     if (next === null) return;
+    const target = next === "ERROR" ? errorBox.current : next === "STATE" ? stateBox.current : fields.current.get(next) ?? null;
+    if (target === null) return;
     focusNext.current = null;
-    if (next === "ERROR") errorBox.current?.focus();
-    else if (next === "STATE") stateBox.current?.focus();
-    else fields.current.get(next)?.focus();
+    target.focus();
   });
 
   if (read === null || read.kind === "NONE") return null;
@@ -158,17 +213,23 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
       </div>
     );
   }
-  const check = read.read;
+  const check = noOwnLeft ? { ...read.read, own_edits_left: 0 } : read.read;
+  const readAgainLine = readFailedAgain ? <p className="sm t2" role="status" data-dig-check-read-failed="">{t(catalog, "v4.digCheck.readFailed")}</p> : null;
   const sentLine = justSent ? <p className="b">{t(catalog, "v4.digCheck.sent")}</p> : null;
   const askTeam = <p className="sm t2" data-dig-check-ask-team="">{withMailLink(t(catalog, "v4.digCheck.askTeam"))}</p>;
-  const stateLine = (key: string, extra: ReactNode = null) => (
-    <div ref={stateBox} className="stack g8" role="status" tabIndex={-1} data-dig-check={check.state}>
+  const stateLine = (key: string, extra: ReactNode = null, mark: string = check.state) => (
+    <div ref={stateBox} className="stack g8" role="status" tabIndex={-1} data-dig-check={mark}>
       {sentLine}
       <p className="t2">{t(catalog, key)}</p>
       {extra}
+      {readAgainLine}
     </div>
   );
   const sent = versionWasSent(check) || justSent;
+  // A version just taken, while the read still shows the refusal it answered: its state at once, as the server said it.
+  if (awaitingRead) {
+    return stateLine(accepted.state === "CHECKING" ? "v4.digCheck.state.CHECKING_VERSION" : "v4.digCheck.state.WAITING_FOR_ROOM", null, accepted.state);
+  }
   switch (check.state) {
     case "CHECKING":
       if (!sent && noteState === "CHECKING") return null;
@@ -192,14 +253,16 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
   }
 
   const ownLeft = check.own_edits_left;
-  const ownWords = holdsOwnWords(proposal, drafts);
+  // With no tries of their own left, every text is the check's version: what was typed is neither shown nor sent.
+  const used = draftsForRead(check, drafts);
+  const ownWords = holdsOwnWords(proposal, used);
   const share = digCheckShareLine(pressBasisPoints(check, ownWords), locale);
   const why = digCheckWhyKey(check);
-  const draftFor = (text: DigCheckNamedText) => drafts[text.pointer] ?? { choice: "OFFER" as const, own: text.after ?? text.before };
+  const draftFor = (text: DigCheckNamedText) => used[text.pointer] ?? { choice: "OFFER" as const, own: text.after ?? text.before };
+  // Picking a choice never moves focus: arrow keys go on through the choices, and the own-words box follows the group (Tab reaches it).
   const choose = (pointer: string, choice: DigCheckChoice): void => {
     setDrafts((now) => ({ ...now, [pointer]: { choice, own: now[pointer]?.own ?? "" } }));
     setTextErrors((now) => { const next = new Map(now); next.delete(pointer); return next; });
-    if (choice === "OWN") focusNext.current = pointer;
   };
   const write = (pointer: string, own: string): void => {
     setDrafts((now) => ({ ...now, [pointer]: { choice: "OWN", own } }));
@@ -210,7 +273,7 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
     event.preventDefault();
     if (sending || proposal === null) return;
     setFormError(null);
-    const problems = draftProblems(proposal, drafts);
+    const problems = draftProblems(proposal, used);
     if (problems.size > 0) {
       const errors = new Map<string, TextError>();
       for (const text of proposal.texts) {
@@ -221,20 +284,22 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
       focusNext.current = proposal.texts.find((text) => problems.has(text.pointer))!.pointer;
       return;
     }
-    const version = versionRequestOf(check, drafts);
+    const version = versionRequestOf(check, used);
     if (version === null) {
       setFormError("TOO_MUCH");
       focusNext.current = "ERROR";
       return;
     }
     setSending(true);
-    const answer = await sendDigCheckVersion(runId, version, client);
+    const answer = await sendDigCheckVersion(runId, version, client, sendGiveUpMs);
     if (!live.current) return;
     setSending(false);
     if (answer.kind === "ACCEPTED") {
       setJustSent(true);
+      setAccepted({ state: answer.state, round: version.round });
       setTextErrors(new Map());
       focusNext.current = "STATE";
+      movedRef.current?.();
       await load();
       return;
     }
@@ -246,6 +311,7 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
       return;
     }
     const refusal = answer.kind === "REFUSED" ? answer.why : "INVALID";
+    if (refusal === "NO_OWN_EDITS_LEFT") setNoOwnLeft(true);
     setFormError(refusal);
     focusNext.current = "ERROR";
     if (READ_AGAIN.has(refusal)) await load();
@@ -336,9 +402,16 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
         </div>
         {formError === null ? null : (
           <div ref={errorBox} className="note bad" role="alert" tabIndex={-1} data-dig-check-form-error={formError}>
-            <I.warn /><div><p className="t2">{t(catalog, REFUSAL_KEY[formError])}</p></div>
+            <I.warn /><div className="stack g4"><p className="t2">{t(catalog, REFUSAL_KEY[formError])}</p>
+              {formError === "SIGNED_OUT" ? (
+                <p><a className="link" href={signInHrefFor(currentReturnPath())} target="_blank" rel="noopener" data-dig-check-sign-in="">
+                  {t(catalog, "v4.digCheck.signIn")}
+                </a></p>
+              ) : null}
+            </div>
           </div>
         )}
+        {readAgainLine}
         <div className="row g8">
           <button className="btn" type="submit" disabled={sending} data-dig-check-send={ownWords ? "OWN" : "OFFER"}>
             {t(catalog, sending ? "v4.digCheck.sending" : ownWords ? "v4.digCheck.sendOwn" : "v4.digCheck.sendOffer")}
