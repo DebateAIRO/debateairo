@@ -574,6 +574,18 @@ export function buildFramedPrompt(input: {
 }
 
 /**
+ * The fields the program writes for itself: a refusal's code, path or paths, size limit or limits and reason, and the
+ * reply form, as `appendFramedRejection`, `buildFramedPatchPrompt` and `buildFramedRevisionPrompt` write them (and the
+ * structure repair, packages/providers/src/structure-repair.ts, its code and path). The door reads a follow-up block back
+ * by exactly these names, and their contents are never a page's or a person's words. `revision_problems` is not among
+ * them: it is the checker's text, evidence like any other material field.
+ */
+export const MACHINE_FIELD_NAMES: readonly string[] = Object.freeze([
+  "machine_rejection_code", "machine_rejection_path", "machine_rejection_paths", "machine_rejection_limit",
+  "machine_rejection_limits", "machine_rejection_reason", "machine_reply_form"
+]);
+
+/**
  * L4-F11 / DL4-F4: the repair packet used to append
  * `Machine parse error: ${parseError}` — zod's message, which quotes the
  * model's own output back at it inside the instruction compartment. This one
