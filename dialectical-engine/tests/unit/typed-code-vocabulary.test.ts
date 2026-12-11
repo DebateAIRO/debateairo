@@ -1,7 +1,7 @@
 // tests/unit/typed-code-vocabulary.test.ts
 // A failure says what and where (0252): the runner stores a typed error's code (core.work_item.terminal_reason, core.run_failure, the
 // failure's journal line) only when it is on its runtime list (apps/runner/src/recorded-codes.ts); any other code is stored as
-// UNRECOGNIZED_DOMAIN_ERROR, with a loud line naming the code's length and a short hash, never the code. So a code built from data
+// UNRECOGNIZED_DOMAIN_ERROR, with a loud line naming the code's length and where it was thrown, never the code. So a code built from data
 // (a token, an SQL fragment, a digest) is never stored, and this sweep keeps the list whole: every code the tree can throw under
 // apps/runner/src, apps/api/src and packages/ must be on it. A site whose code the sweep cannot read is declared below with its codes,
 // or with the constant sets of its own file it draws them from; a site neither read nor declared fails the test, never skipped.
@@ -11,7 +11,8 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";
 import { RECORDED_CODES } from "../../apps/runner/src/recorded-codes.js";
-import { runnerFailureCodeOf, runnerTerminalFailureReason, unlistedCodeOf } from "../../apps/runner/src/index.js";
+import { runFailureFactsOf, runnerFailureCodeOf, runnerTerminalFailureReason, unlistedCodeLineOf } from "../../apps/runner/src/index.js";
+import { markFailureCall, markFailureStep } from "../../apps/runner/src/failure-site.js";
 import { sweepTypedCodes, type DeclaredSite } from "../support/typed-code-sweep.js";
 import { DECLARED_CODE_SITES as DECLARED } from "../support/typed-code-sites.js";
 
@@ -50,17 +51,31 @@ describe("every typed code the tree can throw is on the runner's runtime list (0
     expect(unthrown).toEqual([]);
   }, 120_000);
 
-  it("a listed code is stored as it is; an unlisted one, however code-shaped, is the catch-all, named only by its length and a hash", () => {
+  it("a listed code is stored as it is; an unlisted one, however code-shaped, is the catch-all, its line naming only its length and its throw", () => {
     expect(runnerTerminalFailureReason(new TypedDomainError("PROVIDER_PAGE_TEXT_UNPLACED", "x"))).toBe("RUNNER_EXECUTION_FAILED:PROVIDER_PAGE_TEXT_UNPLACED");
-    for (const code of ["AKIAIOSFODNN7EXAMPLE", "SELECT_PASSWORD_HASH_FROM_IDENTITY_USER", "DEADBEEFCAFEBABE0123456789ABCDEF", "DIAG_REVIEW_SENTINEL"]) {
-      expect(runnerFailureCodeOf(new TypedDomainError(code, "x")), code).toBe("UNRECOGNIZED_DOMAIN_ERROR");
-      const unlisted = unlistedCodeOf(new TypedDomainError(code, "x"));
-      expect(unlisted?.length).toBe(code.length);
-      expect(unlisted?.hash).toMatch(/^[0-9a-f]{12}$/u);
-      expect(JSON.stringify(unlisted)).not.toContain(code);
+    const dispatch = { runId: "11111111-1111-4111-8111-111111111111", workItemId: "22222222-2222-4222-8222-222222222222" } as const;
+    for (const code of ["AKIAIOSFODNN7EXAMPLE", "SELECT_PASSWORD_HASH_FROM_IDENTITY_USER", "DEADBEEFCAFEBABE0123456789ABCDEF", "DIAG_REVIEW_SENTINEL", "A1"]) {
+      // Thrown in our program on a known call, in a known step: the line names those, as the failure's DEBATEAI_RUN_FAILURE line does.
+      const error = new TypedDomainError(code, "x");
+      error.stack = `TypedDomainError: x\n    at unplaced (/srv/app/packages/providers/src/sent-form.ts:54:11)\n`
+        + "    at Object.call (/srv/app/apps/runner/src/index.ts:15775:9)\n    at run (/srv/app/node_modules/vitest/dist/index.js:1:1)";
+      markFailureCall(error, "JUDGE");
+      markFailureStep(error, { step: "ARGUING", pathRef: "b1" });
+      expect(runnerFailureCodeOf(error), code).toBe("UNRECOGNIZED_DOMAIN_ERROR");
+      const facts = runFailureFactsOf(error);
+      const line = unlistedCodeLineOf(error, dispatch, facts);
+      expect(line, code).toEqual({ kind: "DEBATEAI_UNLISTED_CODE", runId: dispatch.runId, workItemId: dispatch.workItemId, length: code.length,
+        step: "ARGUING", pathRef: "b1", callSiteKey: "JUDGE",
+        place: ["packages/providers/src/sent-form.ts:54 unplaced", "apps/runner/src/index.ts:15775 Object.call"] });
+      expect([line?.["step"], line?.["pathRef"], line?.["callSiteKey"], line?.["place"]]).toEqual([facts.step, facts.pathRef, facts.callSiteKey, facts.place]);
+      // Nothing of the code but its length: not the code, not a digest of it.
+      expect(JSON.stringify(line)).not.toContain(code);
+      expect(Object.keys(line ?? {}).sort()).toEqual(["callSiteKey", "kind", "length", "pathRef", "place", "runId", "step", "workItemId"]);
     }
-    expect(unlistedCodeOf(new TypedDomainError("PROVIDER_PAGE_TEXT_UNPLACED", "x"))).toBeNull();
-    expect(unlistedCodeOf(new Error("not typed"))).toBeNull();
+    const listed = new TypedDomainError("PROVIDER_PAGE_TEXT_UNPLACED", "x");
+    expect(unlistedCodeLineOf(listed, dispatch, runFailureFactsOf(listed))).toBeNull();
+    const untyped = new Error("not typed");
+    expect(unlistedCodeLineOf(untyped, dispatch, runFailureFactsOf(untyped))).toBeNull();
   });
 });
 

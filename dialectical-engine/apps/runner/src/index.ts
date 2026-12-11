@@ -14945,13 +14945,18 @@ export function runnerFailureCodeOf(error: unknown): string {
 }
 
 /**
- * A typed error whose code is not on the runtime list: the code's length and the first 12 hex characters of its SHA-256, never the
- * code itself, for one loud line (DEBATEAI_UNLISTED_CODE) that says a code is missing from the list; null for any other failure.
+ * A typed error whose code is not on the runtime list: one loud line (DEBATEAI_UNLISTED_CODE) that says a code is missing from the
+ * list, with the code's length and where it was thrown (the step, the path, the call and the place, as the failure's
+ * DEBATEAI_RUN_FAILURE line gives them), enough to find the throw in the source. Never the code, nor anything computed from it: a
+ * code off the list may be built from data, and a short one could be found back from a digest by trying. Null for any other failure.
  */
-export function unlistedCodeOf(error: unknown): Readonly<{ length: number; hash: string }> | null {
+export function unlistedCodeLineOf(error: unknown, dispatch: Readonly<{ runId: string; workItemId: string }>,
+  facts: RunFailureFacts): Readonly<Record<string, unknown>> | null {
   if (!(error instanceof TypedDomainError) || typedFailureCodeOf(error) !== null) return null;
-  const code = String(error.code);
-  return Object.freeze({ length: code.length, hash: createHash("sha256").update(code, "utf8").digest("hex").slice(0, 12) });
+  return Object.freeze({
+    kind: "DEBATEAI_UNLISTED_CODE", runId: dispatch.runId, workItemId: dispatch.workItemId, length: String(error.code).length,
+    step: facts.step, pathRef: facts.pathRef, callSiteKey: facts.callSiteKey, place: facts.place
+  });
 }
 
 /** The `reason` recorded by recordTerminalFailure, and persisted with the run. */
@@ -15261,11 +15266,9 @@ export function declareHatchetWalkingSkeletonTask(input: {
             // failure included. The error's own place stays here: the error that leaves the task is scrubbed below as before.
             const facts = runFailureFactsOf(error);
             const failure = runFailureRowOf(dispatch, facts);
-            // A typed code off the runtime list is recorded as the catch-all: this line says one is missing, by its length and a hash.
-            const unlisted = unlistedCodeOf(error);
-            if (unlisted !== null) {
-              console.error(JSON.stringify({ kind: "DEBATEAI_UNLISTED_CODE", runId: dispatch.runId, workItemId: dispatch.workItemId, ...unlisted }));
-            }
+            // A typed code off the runtime list is recorded as the catch-all: this line says one is missing, by its length and its throw.
+            const unlisted = unlistedCodeLineOf(error, dispatch, facts);
+            if (unlisted !== null) console.error(JSON.stringify(unlisted));
             // V4 start step, Task 57e: a stop on our side is not FAILED the first time. The copy keeps its claim a few minutes and the
             // retry is recorded; the lapsed re-send then hands the debate to a runner again, which resumes it from what it saved. The task
             // ends without a failure (no Hatchet retry: an early one would find the claim still held). A second stop is FAILED as today.
