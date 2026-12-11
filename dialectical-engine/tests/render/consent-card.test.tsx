@@ -29,7 +29,7 @@ const consentCss = (): string =>
 // PLAN §3 copy drafts, adopted by DONE.md as the copy of record (artboard S01-04).
 const TITLE = "Cookies and browser storage";
 const LEDE =
-  "21 items, each needed for the service to work. Nothing here is optional, and nothing is shared with anyone else.";
+  "22 items, each needed for the service to work. Nothing here is optional, and nothing is shared with anyone else.";
 const FOOTER = ["Privacy notice", "Cookie policy", "Close"];
 
 /** PLAN §2 Key map, en, EXACT (SPEC-v2 R09): kind and lifetime per INV item, in INV order. */
@@ -47,6 +47,7 @@ const EN_KIND = [
   "Cookie (HttpOnly)",
   "Cookie (HttpOnly)",
   "Cookie (HttpOnly)",
+  "Cookie", // debateai.debateLanguages (the Debates library's languages, 11 Dec 2026)
   "Local storage",
   "Local storage",
   "Session storage",
@@ -70,6 +71,7 @@ const EN_LIFE = [
   "Up to 5 minutes",
   "Up to 5 minutes",
   "30 days",
+  "1 year", // debateai.debateLanguages
   "Until you clear it",
   "Until you clear it",
   "Until you close the tab",
@@ -182,7 +184,7 @@ const footerControls = (): HTMLElement[] => [
   ...document.querySelectorAll<HTMLElement>(".cc-foot button, .cc-foot a[href]")
 ];
 
-describe("S01 the cookie card (10b): a read-only list of the twenty-one items", () => {
+describe("S01 the cookie card (10b): a read-only list of the twenty-two items", () => {
   it("renders one row per LEGAL_INVENTORY item, in order: the name, and kind and lifetime equal to the English /cookies strings, and a purpose", () => {
     // PROPERTY (R02, R18 card side): one row per LISTED item in INV order; the row's name is the
     // INV name, its kind and lifetime are the English /cookies strings of that item (R09, EXACT),
@@ -190,7 +192,7 @@ describe("S01 the cookie card (10b): a read-only list of the twenty-one items", 
     mountCard();
     const rows = [...document.querySelectorAll<HTMLElement>(".cc-item")];
     expect(rows.length, "one row per LEGAL_INVENTORY item").toBe(LEGAL_INVENTORY.length);
-    expect(LEGAL_INVENTORY.length, "twenty-one items").toBe(21);
+    expect(LEGAL_INVENTORY.length, "twenty-two items").toBe(22);
     rows.forEach((row, index) => {
       const item = LEGAL_INVENTORY[index]!;
       const legal = legalEnglish as MessageCatalog;
@@ -305,7 +307,7 @@ describe("S01 the cookie card (10b): a read-only list of the twenty-one items", 
     expect(consentSource().includes(".focus("), "CookieConsent.tsx moves focus itself").toBe(false);
   });
 
-  it("shows every item's name once and no duration outside the twenty-one lifetimes", () => {
+  it("shows every item's name once and no duration outside the twenty-two lifetimes", () => {
     // PROPERTY (R11, card side): the card's code texts are exactly the twenty INV names, each
     // once, and every duration string it renders is an INV lifetime that carries a number.
     const card = mountCard();

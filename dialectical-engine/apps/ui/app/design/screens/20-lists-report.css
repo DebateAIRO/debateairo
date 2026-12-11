@@ -142,3 +142,49 @@
 /* the line a press on the upvote box leaves when the reader is not signed in: not an error, a way on */
 .lb-voteSign{display:flex;gap:8px;font-size:.875rem;font-weight:500;line-height:1.45;color:var(--text-2)}
 .lb-voteSign > svg{width:16px;height:16px;margin-top:2px}
+/* ---- the public debates' languages (V's design of 11 Dec 2026, draft B, the chip rail): pill chips in ink for the languages on,
+   outlined for a language one press adds, "More languages" for the rest, and the line that each language has its own debates ---- */
+.lfWrap{display:flex;flex-direction:column;gap:10px;margin:-4px 0 20px}
+.lfRail{display:flex;align-items:center;gap:12px;min-width:0}
+.lfRailLead{flex:none;display:inline-flex;align-items:center;gap:8px;font-size:.875rem;color:var(--muted)}
+.lfRailLead svg{width:16px;height:16px}
+.lfChips{display:flex;align-items:center;gap:6px;min-width:0;margin:0;padding:2px;list-style:none;overflow-x:auto;scrollbar-width:none}
+.lfChips::-webkit-scrollbar{display:none}
+.lfChips > li{flex:none;display:flex}
+.lfChip{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border:1px solid var(--line-strong);border-radius:999px;background:transparent;font:inherit;font-weight:500;color:var(--text-2);white-space:nowrap;cursor:pointer;transition:background-color .25s var(--ease),color .25s var(--ease),border-color .2s var(--ease),transform .3s var(--ease)}
+.lfChip:hover{color:var(--ink);border-color:var(--ink)}
+.lfChip:active{transform:scale(.96)}
+.lfChip[data-on]{border-color:var(--ink);background:var(--ink);font-weight:600;color:var(--surface)}
+.lfChip[data-own]{cursor:default}
+.lfChip[data-own]:active{transform:none}
+.lfChip .lfN{font-size:.875rem;font-weight:500;font-variant-numeric:tabular-nums;color:var(--muted)}
+.lfChip[data-on] .lfN{color:var(--surface);opacity:.72}
+.lfChip .lfX{width:12px;height:12px;margin-inline-end:-4px;opacity:.72}
+.lfChip:focus-visible,.lfMore:focus-visible,.lfRow:focus-visible{outline:2px solid var(--pro);outline-offset:2px}
+.lfIn{animation:lfChipIn .3s var(--ease) backwards}
+@keyframes lfChipIn{from{opacity:0;transform:scale(.85)}}
+.lfAnchor{position:relative;flex:none;display:inline-flex}
+.lfMore{gap:6px;white-space:nowrap}
+.lfMore svg{width:14px;height:14px}
+.lfPanel{top:calc(100% + 8px);inset-inline-start:0;width:min(360px,calc(100vw - 24px));padding:12px;display:flex;flex-direction:column;gap:8px;transform-origin:top left;animation:lfPop .18s var(--ease)}
+@keyframes lfPop{from{opacity:0;transform:translateY(-4px) scale(.97)}}
+.lfList{display:flex;flex-direction:column;gap:2px;max-height:min(392px,60dvh);overflow-y:auto;overscroll-behavior:contain}
+.lfSec{margin:0;padding:10px 12px 4px;font-size:.875rem;font-weight:600;color:var(--muted)}
+.pop .lfRow{display:grid;grid-template-columns:minmax(0,1fr) auto 14px;gap:10px;align-items:center;text-align:start}
+.lfName{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lfRow .lfN{font-size:.875rem;font-variant-numeric:tabular-nums;color:var(--muted)}
+.lfRow .lfPlus{grid-column:3;width:14px;height:14px;color:var(--muted)}
+.lfNoMatch{margin:0;padding:10px 12px 6px}
+.lfNote{display:flex;align-items:flex-start;gap:8px;max-width:72ch;margin:0;line-height:1.45;text-wrap:pretty}
+.lfNote svg{flex:none;width:16px;height:16px;margin-top:2px}
+@media (max-width:759px){
+  .lfRailLead > span{display:none}
+  /* on a phone "More languages" is its plus alone, so the chips keep the row; its name stays for a screen reader */
+  .lfMore{width:36px;height:36px;min-height:36px;padding:0;justify-content:center;border-radius:999px}
+  .lfMoreWords{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .lfChips{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+  .lfChips:dir(rtl){-webkit-mask-image:linear-gradient(270deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(270deg,#000 calc(100% - 28px),transparent)}
+  .lfPanel{position:fixed;inset:auto 0 0 0;width:auto;max-height:80dvh;border-radius:20px 20px 0 0;animation-name:lfSheet}
+  @keyframes lfSheet{from{opacity:0;transform:translateY(24px)}}
+}
+@media (prefers-reduced-motion:reduce){.lfIn,.lfPanel{animation:none}.lfChip{transition:none}}

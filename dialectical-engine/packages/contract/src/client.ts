@@ -528,7 +528,8 @@ export interface ContractClient {
   requestDataExport(stepUpGrant: string, locale: string): Promise<DataExportStatus>;
   readDataExportStatus(): Promise<DataExportStatus>;
   downloadDataExport(token: string): Promise<{ bytes: ArrayBuffer; filename: string }>;
-  readPublicDebates(limit: number, offset: number): Promise<PublicDebateList>;
+  /** One page of the public list; with `languages` (each a language's first subtag, or `und`), only the debates in them. */
+  readPublicDebates(limit: number, offset: number, languages?: readonly string[]): Promise<PublicDebateList>;
   readPublicDebate(publicationRef: string): Promise<PublicDebate>;
   /** Security review F2: `dig` is true for a dig, which is never published (absent from an API before 0171). */
   readRunVisibility(runId: string): Promise<RunVisibility>;
@@ -987,8 +988,9 @@ export function createContractClient(
         throw new ContractHttpError("INVALID_RESPONSE", response.status, error instanceof Error ? error.message : "Invalid export body");
       }
     },
-    readPublicDebates: (limit: number, offset: number) => request(
-      `/v1/public/debates?limit=${encodeURIComponent(String(limit))}&offset=${encodeURIComponent(String(offset))}`,
+    readPublicDebates: (limit: number, offset: number, languages?: readonly string[]) => request(
+      `/v1/public/debates?limit=${encodeURIComponent(String(limit))}&offset=${encodeURIComponent(String(offset))}`
+        + (languages === undefined ? "" : `&languages=${encodeURIComponent(languages.join(","))}`),
       PublicDebateListSchema
     ),
     readPublicDebate: (publicationRef: string) => request(

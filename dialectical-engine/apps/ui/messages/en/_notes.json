@@ -101,5 +101,18 @@
   "staff.gates.halt.other.why": "{reason} is the gate's own code for a stop this page has no sentence for (for example some_new_reason): never translate or change it.",
   "staff.gates.refusal.REOPEN_DAY_LIMIT_REACHED": "{limit} is how many times a day this page may re-open one gate (three today).",
   "staff.gates.pastHalt": "One line of a gate's earlier stops: {date} is a date and time already written in the reader's language, {why} is one of the staff.gates.halt.*.why sentences.",
-  "staff.gates.rootOnly": "'Root' is the server's administrator account; a command in a box follows this line and is never translated."
+  "staff.gates.rootOnly": "'Root' is the server's administrator account; a command in a box follows this line and is never translated.",
+  "home.languages.label": "The name of the row of language chips over the public debates. One word.",
+  "home.languages.yours": "{language} is the name of the reader's site language written in that language itself (Deutsch, Română, 日本語): never decline or inflect it; if the grammar needs a case, use a construction that keeps the name as it is (a colon, or 'the language X'). 'The language menu' is the header's Change language menu.",
+  "home.languages.debates.one": "How many public debates a language has, said by a screen reader after the language's name. Give every plural form the language uses.",
+  "home.languages.add": "A chip's spoken label for a language not shown yet. {language} is that language's own name, never inflected (see home.languages.yours).",
+  "home.languages.remove": "A chip's spoken label for a language the reader added. {language} is that language's own name, never inflected (see home.languages.yours).",
+  "home.languages.withDebates": "A heading in the More languages list, over the languages that have public debates.",
+  "home.languages.withoutDebates": "A heading in the More languages list, over the languages that have none yet.",
+  "home.languages.noMatch": "{query} is what the reader typed in the search box. Use the language's own quotation marks.",
+  "home.languages.unknown": "The name shown for debates whose language could not be told. Short.",
+  "home.languages.separate": "The owner's point: debates in different languages are different debates, asked by different people, never translations of each other. Say exactly that, plainly.",
+  "home.languages.askedIn": "On each public debate's card: the language its question was asked in. {language} is that language's own name, never inflected (see home.languages.yours); a label form ('Language: Română') is fine where 'asked in' would need a case ending.",
+  "home.languages.empty": "{languages} is one or more language names in their own languages, joined by the reader's 'or' (\"Magyar or English\"), never inflected. Keep the point that each language has its own debates.",
+  "legal.cookies.debateLanguages.purpose": "A row of the cookie list (/cookies, the What we store card and Privacy Policy §13): what the cookie does. It is written only after the person adds a language to the public debates list."
 }

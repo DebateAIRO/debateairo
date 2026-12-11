@@ -241,7 +241,7 @@ Dialectical Engine je určená dospelým. Pri registrácii potvrdzujete, že má
 ## 13. Súbory cookie
 
 
-Dialectical Engine používa 21 položiek, pričom všetky sú nevyhnutne potrebné pre službu, o ktorú ste požiadali, a všetky nastavuje výlučne Dialectical Engine: 13 súborov cookie a 8 záznamov v úložisku vášho prehliadača. Nenastavujeme analytické, reklamné ani sledovacie súbory cookie. **Zásady používania súborov cookie** na dezbatere.ro/cookies ich uvádzajú spolu s tým, na čo každá položka slúži a kto ju dostáva, a zmenia sa skôr, než sa pridá čokoľvek ďalšie.
+Dialectical Engine používa 22 položky, pričom všetky sú nevyhnutne potrebné pre službu, o ktorú ste požiadali, a všetky nastavuje výlučne Dialectical Engine: 14 súborov cookie a 8 záznamov v úložisku vášho prehliadača. Nenastavujeme analytické, reklamné ani sledovacie súbory cookie. **Zásady používania súborov cookie** na dezbatere.ro/cookies ich uvádzajú spolu s tým, na čo každá položka slúži a kto ju dostáva, a zmenia sa skôr, než sa pridá čokoľvek ďalšie.
 
 | Názov | Typ | Účel | Platnosť |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine používa 21 položiek, pričom všetky sú nevyhnutne potreb
 | `__Host-debateai-social-apple` | Súbor cookie (HttpOnly) | Krátke prihlásenie cez poskytovateľa alebo prepojenie účtu | Najviac 5 minút |
 | `__Host-debateai-social-browser` | Súbor cookie (HttpOnly) | Krátke prihlásenie cez poskytovateľa alebo prepojenie účtu | Najviac 5 minút |
 | `__Host-debateai-device` | Súbor cookie (HttpOnly) | Po tom, čo si zvolíte zapamätať tento prehliadač, vám umožní prihlásiť sa tu len heslom | 30 dní |
+| `debateai.debateLanguages` | Súbor cookie | Pamätá si ďalšie jazyky, ktoré ste pridali do zoznamu verejných debát, aby naďalej zobrazovala debaty položené v nich. | 1 rok |
 | `debateai.consent` | Lokálne úložisko | Pamätá si, že ste oznámenie o súboroch cookie už videli, takže sa zobrazí iba raz. | Do vymazania |
 | `debateai.mode` | Lokálne úložisko | Či používate svetlý, alebo tmavý režim zobrazenia. | Do vymazania |
 | `debateai.languageOffer.dismissed` | Úložisko relácie | Pamätá si pre túto kartu, že ste odmietli ponuku zobraziť debatu v inom jazyku. | Do zatvorenia karty |

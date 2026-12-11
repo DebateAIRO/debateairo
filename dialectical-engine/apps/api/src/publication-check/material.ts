@@ -53,7 +53,7 @@ export function isExcludedTextPath(path: string, schemaType: string): boolean {
     "answer.nodes[].sources[].published_on", "contributions[].dig_paths[].sources[].published_on", "contributions[].contributor", "contributions[].contributed_on", "reports[].writer",
     // The page's own places and references for what a dig gave back: no text a person reads.
     "open_now[].under", "open_now[].place", "dug_cards[].place",
-    // Which of a dig's texts its owner's version changed (0249): a pointer to a text that is itself checked, no text of its own.
+    // Which of a dig's texts its owner's version changed (0250): a pointer to a text that is itself checked, no text of its own.
     "contributions[].edited[].pointer"].includes(path)) return true;
   if (path === "floor" || path.startsWith("floor.") || path === "answer.edges" || path.startsWith("answer.edges[]")) return true;
   const segments = path.split(".").map(segment => segment.replace(/\[\]$/, ""));

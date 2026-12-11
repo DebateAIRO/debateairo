@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookie",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine sử dụng 21 mục, tất cả đều thực sự cần thiết cho dịch vụ bạn đã yêu cầu và tất cả chỉ do Dialectical Engine đặt: 13 cookie và 8 mục nhập trong bộ nhớ trình duyệt của bạn. Chúng tôi không đặt cookie phân tích, quảng cáo hoặc theo dõi. Chính sách cookie tại dezbatere.ro/cookies liệt kê chúng cùng với chức năng của từng mục và bên nhận mục đó, và sẽ được thay đổi trước khi bất kỳ thứ gì khác được thêm vào." },
+      { kind: "p", text: "Dialectical Engine sử dụng 22 mục, tất cả đều thực sự cần thiết cho dịch vụ bạn đã yêu cầu và tất cả chỉ do Dialectical Engine đặt: 14 cookie và 8 mục nhập trong bộ nhớ trình duyệt của bạn. Chúng tôi không đặt cookie phân tích, quảng cáo hoặc theo dõi. Chính sách cookie tại dezbatere.ro/cookies liệt kê chúng cùng với chức năng của từng mục và bên nhận mục đó, và sẽ được thay đổi trước khi bất kỳ thứ gì khác được thêm vào." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Tệp cookie (HttpOnly) — Quy trình ngắn đăng nhập qua nhà cung cấp hoặc liên kết tài khoản — Tối đa 5 phút",
         "__Host-debateai-social-browser — Tệp cookie (HttpOnly) — Quy trình ngắn đăng nhập qua nhà cung cấp hoặc liên kết tài khoản — Tối đa 5 phút",
         "__Host-debateai-device — Tệp cookie (HttpOnly) — Sau khi bạn chọn ghi nhớ trình duyệt này, cho phép bạn đăng nhập tại đây chỉ bằng mật khẩu — 30 ngày",
+        "debateai.debateLanguages — Tệp cookie — Ghi nhớ các ngôn ngữ khác bạn đã thêm vào danh sách tranh luận công khai, để tiếp tục hiển thị các cuộc tranh luận được đặt bằng những ngôn ngữ đó. — 1 năm",
         "debateai.consent — Bộ nhớ cục bộ — Ghi nhớ rằng bạn đã xem thông báo về cookie, để thông báo chỉ hiện một lần. — Cho đến khi bạn xóa",
         "debateai.mode — Bộ nhớ cục bộ — Ghi nhớ bạn dùng chế độ hiển thị sáng hay tối. — Cho đến khi bạn xóa",
         "debateai.languageOffer.dismissed — Bộ nhớ phiên — Ghi nhớ, cho thẻ này, rằng bạn đã từ chối đề nghị hiển thị một cuộc tranh luận bằng ngôn ngữ khác. — Cho đến khi bạn đóng thẻ",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Tệp cookie (HttpOnly)","Quy trình ngắn đăng nhập qua nhà cung cấp hoặc liên kết tài khoản","Tối đa 5 phút"],
             ["__Host-debateai-social-browser","Tệp cookie (HttpOnly)","Quy trình ngắn đăng nhập qua nhà cung cấp hoặc liên kết tài khoản","Tối đa 5 phút"],
             ["__Host-debateai-device","Tệp cookie (HttpOnly)","Sau khi bạn chọn ghi nhớ trình duyệt này, cho phép bạn đăng nhập tại đây chỉ bằng mật khẩu","30 ngày"],
+            ["debateai.debateLanguages","Tệp cookie","Ghi nhớ các ngôn ngữ khác bạn đã thêm vào danh sách tranh luận công khai, để tiếp tục hiển thị các cuộc tranh luận được đặt bằng những ngôn ngữ đó.","1 năm"],
             ["debateai.consent","Bộ nhớ cục bộ","Ghi nhớ rằng bạn đã xem thông báo về cookie, để thông báo chỉ hiện một lần.","Cho đến khi bạn xóa"],
             ["debateai.mode","Bộ nhớ cục bộ","Ghi nhớ bạn dùng chế độ hiển thị sáng hay tối.","Cho đến khi bạn xóa"],
             ["debateai.languageOffer.dismissed","Bộ nhớ phiên","Ghi nhớ, cho thẻ này, rằng bạn đã từ chối đề nghị hiển thị một cuộc tranh luận bằng ngôn ngữ khác.","Cho đến khi bạn đóng thẻ"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "a550f620c56d29680ec3437032b95438a7c75610e291bf7195bacb8334a2dc19",
+  sha256: "60d95948ed0df51171b2a9b4717e3b8e46057b58bf209efd7a5bc2dcaafd7c15",
   eyebrow: "CHÍNH SÁCH QUYỀN RIÊNG TƯ · v1.0 · CÓ HIỆU LỰC 7 THÁNG 12 NĂM 2026",
   title: "Dữ liệu chúng tôi lưu trữ và lý do",
   lede: "Các quyền của bạn và nghĩa vụ của chúng tôi theo GDPR (EU) 2016/679, được trình bày bằng ngôn ngữ dễ hiểu. Mười bốn mục và Phụ lục B — cuộn đến cuối.",

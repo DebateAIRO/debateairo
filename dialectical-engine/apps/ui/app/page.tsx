@@ -8,6 +8,7 @@ import { readCrisisCountryHint } from "@/lib/crisisLines";
 import { LegalAcceptGate } from "@/components/billing/LegalAcceptGate";
 import { DebatesBuffer, PublicDebatesBuffer } from "@/components/DebatesBuffer";
 import { LibraryLists } from "@/components/LibraryLists";
+import { DebateLanguages } from "@/components/DebateLanguages";
 import { RemovalNoticeTake } from "@/components/CheckRemovalNotice";
 import { SynthesisHoldRefresher } from "@/components/SynthesisHoldRefresher";
 import { LandingPage } from "@/components/landing/LandingPage";
@@ -18,7 +19,8 @@ import { SupportWidget } from "@/components/support/SupportWidget";
 import { ContractHttpError } from "@debateai/contract";
 import type { BillingPlansPlace, ContractClient } from "@debateai/contract";
 import type { DebateSummary } from "@/lib/types";
-import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
+import { catalogLocale, isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
+import { DEBATE_LANGUAGES_COOKIE, debateLanguageName, parseDebateLanguages, readerDebateLanguages } from "@/lib/i18n/debateLanguages";
 import { loadNamespace } from "@/lib/i18n/server";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { isBillingPlanId } from "@/lib/billing/plans";
@@ -185,6 +187,10 @@ export default async function HomePage({
   // The page's first reads go side by side, none waiting for another: the tab's list, the session's own list (which also
   // confirms the session) and the age check. Each tab reads its own list only. On the public tab the person's list is
   // asked for one row, since there it only confirms the session.
+  // The Debates library's languages (V's design of 11 Dec 2026): the public tab lists the debates in the reader's site language and
+  // in the languages they added (their own cookie), by the language saved with each debate. Each language has its own debates.
+  const ownLanguage = catalogLocale(locale);
+  const languages = readerDebateLanguages(ownLanguage, parseDebateLanguages(cookieStore.get(DEBATE_LANGUAGES_COOKIE)?.value));
   const settled = async <T,>(read: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> => {
     try {
       return { ok: true, value: await read() };
@@ -194,7 +200,7 @@ export default async function HomePage({
   };
   const [publishedRead, ownRead, ageRead] = await Promise.all([
     tab === "public"
-      ? settled(() => createServerContractClient(fetch, undefined, userAgent, clientIp).readPublicDebates(50, 0)) : null,
+      ? settled(() => createServerContractClient(fetch, undefined, userAgent, clientIp).readPublicDebates(50, 0, languages)) : null,
     settled(() => tab === "yours"
       ? listDebatesPageServer(token, undefined, userAgent, clientIp)
       : listDebatesPageServer(token, undefined, userAgent, clientIp, 1)),
@@ -247,6 +253,14 @@ export default async function HomePage({
   // The public rows' "How sure" sentence is the page's own: its label and the v4.sure.* sentences. So is a row's totals line: the
   // v4.totals.* words the debate page says it in. A dig under a card says its pick and state as "My questions" does (v4.maps.dig*,
   // v4.state.*).
+  // The languages' words, the names of the languages on the page's rows, and what an empty list says (the languages it looked in).
+  const languageWords = pickMessages(catalog, (key) => key.startsWith("home.languages."));
+  const unknownLanguage = t(catalog, "home.languages.unknown");
+  const languageNames: Readonly<Record<string, string>> = Object.fromEntries([...new Set(published.items.flatMap((debate) =>
+    debate.language === undefined ? [] : [debate.language]))].map((code) => [code, debateLanguageName(code, unknownLanguage)]));
+  const languagesEmpty = t(catalog, "home.languages.empty", {
+    languages: new Intl.ListFormat(locale, { type: "disjunction" }).format(languages.map((code) => debateLanguageName(code, unknownLanguage)))
+  });
   const v4Catalog = await loadNamespace(locale, "v4");
   const cardWords = pickMessages(v4Catalog, (key) => LIST_CARD_KEYS.has(key) || key.startsWith("v4.sure.")
     || key.startsWith("v4.totals.") || key.startsWith("v4.maps.dig") || key.startsWith("v4.state.") || key.startsWith("v4.listPublish."));
@@ -285,7 +299,10 @@ export default async function HomePage({
       {/* The tabs, the count and the list: a press on a tab answers at once, with the cards' outline until the list is there. */}
       <LibraryLists tab={tab} label={t(catalog, "chrome.debateLibrary")} yoursLabel={t(catalog, "home.yourDebates")}
         publicLabel={t(catalog, "home.publicDebates")} count={t(catalog, "home.totalCount", { count })}
-        loadingLabel={t(v4Catalog, "v4.common.loading")}>
+        loadingLabel={t(v4Catalog, "v4.common.loading")}
+        tools={tab === "public" && sessionConfirmed
+          ? <DebateLanguages own={ownLanguage} added={languages.slice(1)} counts={published.languages ?? []} catalog={languageWords} locale={locale} />
+          : null}>
         {tab === "yours" ? (
           sessionConfirmed ? (
             <>
@@ -300,7 +317,8 @@ export default async function HomePage({
           <>
             {publishedError ? <div className="note bad lb-err"><WarnIcon /><div><p className="t2">{publishedError}</p></div></div> : null}
             <PublicDebatesBuffer debates={published.items} catalog={catalog} timeCatalog={timeCatalog} locale={locale}
-              cardWords={cardWords} votes={{ signedIn: sessionConfirmed, voted, signInHref: signInHref("/?tab=public") }} />
+              cardWords={cardWords} votes={{ signedIn: sessionConfirmed, voted, signInHref: signInHref("/?tab=public") }}
+              languageNames={languageNames} emptyText={publishedError === null ? languagesEmpty : undefined} />
             <div className="note tell lb-under">
               <GlobeIcon />
               <div><p className="t2">{t(catalog, "home.publicIndexingNotice")}</p></div>

@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Slapukai",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine naudoja 21 elementus – visi jie yra griežtai būtini jūsų užsakytai paslaugai ir visus juos nustato tik Dialectical Engine: 13 slapukų ir 8 įrašus jūsų naršyklės saugykloje. Nenustatome analitikos, reklamos ar sekimo slapukų. Slapukų politikoje adresu dezbatere.ro/cookies jie išvardyti nurodant, ką kiekvienas iš jų daro ir kas jį gauna, ir ši politika bus pakeista prieš pridedant ką nors kita." },
+      { kind: "p", text: "Dialectical Engine naudoja 22 elementus – visi jie yra griežtai būtini jūsų užsakytai paslaugai ir visus juos nustato tik Dialectical Engine: 14 slapukų ir 8 įrašus jūsų naršyklės saugykloje. Nenustatome analitikos, reklamos ar sekimo slapukų. Slapukų politikoje adresu dezbatere.ro/cookies jie išvardyti nurodant, ką kiekvienas iš jų daro ir kas jį gauna, ir ši politika bus pakeista prieš pridedant ką nors kita." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Slapukas (HttpOnly) — Trumpas prisijungimas per teikėją arba paskyros susiejimas — Iki 5 minučių",
         "__Host-debateai-social-browser — Slapukas (HttpOnly) — Trumpas prisijungimas per teikėją arba paskyros susiejimas — Iki 5 minučių",
         "__Host-debateai-device — Slapukas (HttpOnly) — Pasirinkus įsiminti šią naršyklę, čia leidžia prisijungti vien slaptažodžiu — 30 dienų",
+        "debateai.debateLanguages — Slapukas — Įsimena kitas kalbas, kurias pridėjote prie viešų debatų sąrašo, kad toliau rodytų jomis užduotus debatus. — 1 metai",
         "debateai.consent — Vietinė saugykla — Įsimena, kad jau matėte pranešimą apie slapukus, todėl jis rodomas tik kartą. — Kol jo neišvalysite",
         "debateai.mode — Vietinė saugykla — Ar naudojate šviesųjį, ar tamsųjį režimą. — Kol jo neišvalysite",
         "debateai.languageOffer.dismissed — Seanso saugykla — Įsimena šiam skirtukui, kad atsisakėte pasiūlymo parodyti debatus kita kalba. — Kol uždarysite skirtuką",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Slapukas (HttpOnly)","Trumpas prisijungimas per teikėją arba paskyros susiejimas","Iki 5 minučių"],
             ["__Host-debateai-social-browser","Slapukas (HttpOnly)","Trumpas prisijungimas per teikėją arba paskyros susiejimas","Iki 5 minučių"],
             ["__Host-debateai-device","Slapukas (HttpOnly)","Pasirinkus įsiminti šią naršyklę, čia leidžia prisijungti vien slaptažodžiu","30 dienų"],
+            ["debateai.debateLanguages","Slapukas","Įsimena kitas kalbas, kurias pridėjote prie viešų debatų sąrašo, kad toliau rodytų jomis užduotus debatus.","1 metai"],
             ["debateai.consent","Vietinė saugykla","Įsimena, kad jau matėte pranešimą apie slapukus, todėl jis rodomas tik kartą.","Kol jo neišvalysite"],
             ["debateai.mode","Vietinė saugykla","Ar naudojate šviesųjį, ar tamsųjį režimą.","Kol jo neišvalysite"],
             ["debateai.languageOffer.dismissed","Seanso saugykla","Įsimena šiam skirtukui, kad atsisakėte pasiūlymo parodyti debatus kita kalba.","Kol uždarysite skirtuką"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "df29926649515b1b37f347776d868f71ee69072f3e3c425cdc3045d1b679e7cd",
+  sha256: "f4b632feab9d9deb872a87102decbd16b5e48e6ba98876076e78127fd4dc7084",
   eyebrow: "PRIVATUMO POLITIKA · v1.0 · ĮSIGALIOJA 2026 M. GRUODŽIO 7 D.",
   title: "Ką saugome ir kodėl",
   lede: "Jūsų teisės ir mūsų pareigos pagal GDPR (EU) 2016/679, paaiškintos paprastai. Keturiolika skyrių ir B priedas — slinkite iki pabaigos.",

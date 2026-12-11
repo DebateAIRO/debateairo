@@ -41,7 +41,8 @@ test("a public row's vote box wraps the unchanged row and is never drawn in this
   assert.match(library, /<LibraryVote\b[\s\S]*?>\s*\{words\}\s*<\/LibraryVote>/);
   // The row's question carries the id the box points at; it is set only for a row inside a box.
   assert.match(library, /const claimId = boxed \? `lib-claim-\$\{debate\.public_ref\}` : undefined;/);
-  assert.match(library, /<h2 className="q" dir="auto" id=\{claimId\}>/);
+  // The question is marked with the language it was asked in (the Debates library's languages, 11 Dec 2026).
+  assert.match(library, /<h2 className="q" dir="auto" id=\{claimId\} lang=\{spoken\}>/);
   assert.match(library, /describedBy=\{claimId\}/);
   // The box is the card's first part, beside the words, never inside the question's link.
   assert.match(vote, /<article className="card side lb-pub" data-library-row="">\s*<button type="button" className="vote"[\s\S]*?<\/button>\s*\{children\}\s*<\/article>/);

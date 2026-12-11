@@ -39,8 +39,8 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
 
 describe("upvotes on public debates: the contract", () => {
   it("the list's row carries an optional count: a whole number from zero, last, and still nothing about a person", () => {
-    // The row's "how sure" mix and its totals line come after it: the count is the last but two members.
-    expect(Object.keys(PublicDebateSummarySchema.shape).slice(-3)).toEqual(["vote_count", "trust_counts", "totals"]);
+    // The row's "how sure" mix, its totals line and its language (11 Dec 2026) come after it: the count is the last but three members.
+    expect(Object.keys(PublicDebateSummarySchema.shape).slice(-4)).toEqual(["vote_count", "trust_counts", "totals", "language"]);
     expect("vote_count" in PublicDebateSummarySchema.parse(ROW)).toBe(false);
     expect(PublicDebateSummarySchema.parse({ ...ROW, vote_count: 0 }).vote_count).toBe(0);
     expect(PublicDebateSummarySchema.parse({ ...ROW, vote_count: 1200 }).vote_count).toBe(1200);

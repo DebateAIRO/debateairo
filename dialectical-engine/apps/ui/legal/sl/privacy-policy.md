@@ -241,7 +241,7 @@ Dialectical Engine je namenjen odraslim. Ob registraciji potrdite, da ste stari 
 ## 13. Piškotki
 
 
-Dialectical Engine uporablja 21 elementov, ki so vsi nujno potrebni za storitev, ki ste jo zahtevali, in jih vse nastavlja izključno Dialectical Engine: 13 piškotkov in 8 vnosov v shrambi vašega brskalnika. Ne nastavljamo analitičnih, oglaševalskih ali sledilnih piškotkov. **Pravilnik o piškotkih** na dezbatere.ro/cookies jih navaja skupaj s tem, kaj vsak od njih počne in kdo ga prejme, in bo spremenjen, preden bo dodano karkoli drugega.
+Dialectical Engine uporablja 22 elementov, ki so vsi nujno potrebni za storitev, ki ste jo zahtevali, in jih vse nastavlja izključno Dialectical Engine: 14 piškotkov in 8 vnosov v shrambi vašega brskalnika. Ne nastavljamo analitičnih, oglaševalskih ali sledilnih piškotkov. **Pravilnik o piškotkih** na dezbatere.ro/cookies jih navaja skupaj s tem, kaj vsak od njih počne in kdo ga prejme, in bo spremenjen, preden bo dodano karkoli drugega.
 
 | Ime | Vrsta | Namen | Trajanje |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine uporablja 21 elementov, ki so vsi nujno potrebni za storitev,
 | `__Host-debateai-social-apple` | Piškotek (HttpOnly) | Kratka prijava prek ponudnika ali povezava računa | Do 5 minut |
 | `__Host-debateai-social-browser` | Piškotek (HttpOnly) | Kratka prijava prek ponudnika ali povezava računa | Do 5 minut |
 | `__Host-debateai-device` | Piškotek (HttpOnly) | Ko izberete, da si zapomnimo ta brskalnik, se tukaj prijavite samo z geslom | 30 dni |
+| `debateai.debateLanguages` | Piškotek | Zapomni si druge jezike, ki ste jih dodali na seznam javnih razprav, da še naprej prikazuje razprave, zastavljene v njih. | 1 leto |
 | `debateai.consent` | Lokalna shramba | Zapomni si, da ste obvestilo o piškotkih že videli, zato se prikaže le enkrat. | Dokler ga ne izbrišete |
 | `debateai.mode` | Lokalna shramba | Ali uporabljate svetli ali temni način prikaza. | Dokler ga ne izbrišete |
 | `debateai.languageOffer.dismissed` | Shramba seje | Za ta zavihek si zapomni, da ste zavrnili ponudbo, da se razprava prikaže v drugem jeziku. | Dokler ne zaprete zavihka |

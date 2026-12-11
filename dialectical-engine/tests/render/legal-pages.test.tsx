@@ -443,13 +443,13 @@ describe("the cookie policy describes the cookies the product really sets", () =
   const INV_COOKIES = ["__Host-debateai-session", "__Host-debateai-csrf", "debateai.locale",
     "__Host-debateai-staff", "__Host-debateai-staff-csrf", "__Host-debateai-password-reset", "__Host-debateai-password-reset-csrf",
     "__Host-debateai-mfa-recovery", "__Host-debateai-mfa-recovery-csrf", "__Host-debateai-social-flow", "__Host-debateai-social-apple", "__Host-debateai-social-browser",
-    "__Host-debateai-device"];
+    "__Host-debateai-device", "debateai.debateLanguages"];
   const INV_STORAGE = ["debateai.consent", "debateai.mode", "debateai.languageOffer.dismissed", "debateai.support.conversation.v2", "debateai.support.offered.v1", "debateai.phone-completion-draft.v1", "debateai.exportPending", "debateai.exportLinkOutcome"];
-  const EN_KIND = ["Cookie (HttpOnly)", "Cookie", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie (HttpOnly)", "Cookie (HttpOnly)", "Cookie (HttpOnly)", "Local storage", "Local storage", "Session storage", "Session storage", "Session storage", "Session storage", "Session storage", "Session storage"];
-  const EN_LIFE = ["14 days", "14 days", "1 year", "Up to 8 hours; 15-minute idle expiry", "Up to 8 hours; 15-minute idle expiry", "Up to 30 minutes", "Up to 30 minutes", "Up to 299 seconds", "Up to 299 seconds", "Up to 5 minutes", "Up to 5 minutes", "Up to 5 minutes", "30 days", "Until you clear it", "Until you clear it", "Until you close the tab", "Until you close the tab", "Until you close the tab", "15 minutes or until earlier clearing", "Until tab close, sign-out, a new link, the first successful download, or an invalid or wrong-account result", "Until tab close, sign-out, or a new link"];
-  const EN_RECIPIENT = [...Array(13).fill("Dialectical Engine's server only"), ...Array(6).fill("stays in your browser"), "Dialectical Engine's server only", "stays in your browser"];
+  const EN_KIND = ["Cookie (HttpOnly)", "Cookie", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie (HttpOnly)", "Cookie (HttpOnly)", "Cookie (HttpOnly)", "Cookie", "Local storage", "Local storage", "Session storage", "Session storage", "Session storage", "Session storage", "Session storage", "Session storage"];
+  const EN_LIFE = ["14 days", "14 days", "1 year", "Up to 8 hours; 15-minute idle expiry", "Up to 8 hours; 15-minute idle expiry", "Up to 30 minutes", "Up to 30 minutes", "Up to 299 seconds", "Up to 299 seconds", "Up to 5 minutes", "Up to 5 minutes", "Up to 5 minutes", "30 days", "1 year", "Until you clear it", "Until you clear it", "Until you close the tab", "Until you close the tab", "Until you close the tab", "15 minutes or until earlier clearing", "Until tab close, sign-out, a new link, the first successful download, or an invalid or wrong-account result", "Until tab close, sign-out, or a new link"];
+  const EN_RECIPIENT = [...Array(14).fill("Dialectical Engine's server only"), ...Array(6).fill("stays in your browser"), "Dialectical Engine's server only", "stays in your browser"];
   const english = legalEnglish as Record<string, string>;
-  const INV_IDS = ["session", "csrf", "locale", "staff", "staff", "passwordReset", "passwordReset", "mfaRecovery", "mfaRecovery", "social", "social", "social", "rememberedDevice", "consent", "mode", "languageOffer", "supportConversation", "supportConversation", "phoneDraft", "exportPending", "exportLinkOutcome"];
+  const INV_IDS = ["session", "csrf", "locale", "staff", "staff", "passwordReset", "passwordReset", "mfaRecovery", "mfaRecovery", "social", "social", "social", "rememberedDevice", "locale", "consent", "mode", "languageOffer", "supportConversation", "supportConversation", "phoneDraft", "exportPending", "exportLinkOutcome"];
 
   it("lists the current cookies and browser storage in inventory order", () => {
     expect(LEGAL_COOKIES.map(({ name }) => name)).toEqual(INV_COOKIES);
@@ -462,6 +462,8 @@ describe("the cookie policy describes the cookies the product really sets", () =
   it("states lifetimes that match the Max-Age the code sets", () => {
     expect(source("apps/api/src/index.ts")).toMatch(/const SESSION_IDLE_MAX_AGE_SECONDS = 14 \* 24 \* 60 \* 60;/);
     expect(source("apps/ui/lib/i18n/localeChoice.ts")).toMatch(/Max-Age=31536000/);
+    // The Debates library's languages (11 Dec 2026): a year, as the locale cookie.
+    expect(source("apps/ui/lib/i18n/debateLanguages.ts")).toMatch(/Max-Age=31536000/);
     // 0208: the remembered browser lasts 30 days, the same 30 days the database caps it at.
     expect(source("apps/api/src/index.ts")).toMatch(/DEVICE_COOKIE_MAX_AGE_SECONDS = 2_592_000 as const;/);
     expect(30 * 24 * 60 * 60).toBe(2_592_000);
@@ -494,7 +496,7 @@ describe("the cookie policy describes the cookies the product really sets", () =
       );
     }
     const rows = tables.flatMap((table) => [...table.querySelectorAll("tbody tr")]);
-    expect(rows.map((row) => tables.indexOf(row.closest("table") as Element))).toEqual([...Array(13).fill(0), ...Array(8).fill(1)]);
+    expect(rows.map((row) => tables.indexOf(row.closest("table") as Element))).toEqual([...Array(14).fill(0), ...Array(8).fill(1)]);
     // What each cell says, without the small column label the design draws beside "Sent to" and "Lasts" (aria-hidden:
     // a screen reader hears the column header instead).
     const cells = rows.map((row) => [...row.querySelectorAll("th, td")].map((cell) => {
@@ -520,7 +522,7 @@ describe("the cookie policy describes the cookies the product really sets", () =
     expect(css).toMatch(/\.lg-inv thead\{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect\(0 0 0 0\)\}/);
     expect(css).toMatch(/\.lg-inv tbody th,\.lg-inv td\{display:block;/);
     expect(css).not.toMatch(/\.lg-inv thead\{[^}]*display:\s*none/);
-    expect(cells.map((row) => row.length)).toEqual(Array(21).fill(5));
+    expect(cells.map((row) => row.length)).toEqual(Array(22).fill(5));
     expect(cells.map((row) => row[1])).toEqual(EN_KIND);
     expect(cells.map((row) => row[3])).toEqual(EN_RECIPIENT);
     expect(cells.map((row) => row[4])).toEqual(EN_LIFE);

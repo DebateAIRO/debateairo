@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookies",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine juża 21 element, ilkoll strettament meħtieġa għas-servizz li tlabt u ilkoll issettjati biss minn Dialectical Engine: 13-il cookie u 8 entrati fil-ħażna tal-browser tiegħek. Ma nużaw ebda cookies tal-analitika, tar-reklamar jew tat-traċċar. Il-Politika dwar il-Cookies fuq dezbatere.ro/cookies telenkahom flimkien ma’ x’jagħmel kull wieħed u min jirċevih, u tinbidel qabel ma tiżdied kwalunkwe ħaġa oħra." },
+      { kind: "p", text: "Dialectical Engine juża 22 element, ilkoll strettament meħtieġa għas-servizz li tlabt u ilkoll issettjati biss minn Dialectical Engine: 14-il cookie u 8 entrati fil-ħażna tal-browser tiegħek. Ma nużaw ebda cookies tal-analitika, tar-reklamar jew tat-traċċar. Il-Politika dwar il-Cookies fuq dezbatere.ro/cookies telenkahom flimkien ma’ x’jagħmel kull wieħed u min jirċevih, u tinbidel qabel ma tiżdied kwalunkwe ħaġa oħra." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Fajl cookie (HttpOnly) — Dħul qasir permezz ta’ fornitur jew rabta tal-kont — Sa 5 minuti",
         "__Host-debateai-social-browser — Fajl cookie (HttpOnly) — Dħul qasir permezz ta’ fornitur jew rabta tal-kont — Sa 5 minuti",
         "__Host-debateai-device — Fajl cookie (HttpOnly) — Wara li tagħżel li niftakru dan il-browser, iħallik tidħol hawn bil-password biss — 30 jum",
+        "debateai.debateLanguages — Fajl cookie — Tiftakar il-lingwi l-oħra li żidt mal-lista tad-dibattiti pubbliċi, biex tibqa’ turi d-dibattiti mistoqsija bihom. — 1 sena",
         "debateai.consent — Ħażna lokali — Jiftakar li rajt l-avviż dwar il-cookies, biex jintwera darba biss. — Sakemm tħassarha",
         "debateai.mode — Ħażna lokali — Jekk tużax il-modalità ċara jew dik skura. — Sakemm tħassarha",
         "debateai.languageOffer.dismissed — Ħażna tas-sessjoni — Jiftakar, għal din it-tab, li rrifjutajt l-offerta li jintwera dibattitu b’lingwa oħra. — Sakemm tagħlaq it-tab",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Fajl cookie (HttpOnly)","Dħul qasir permezz ta’ fornitur jew rabta tal-kont","Sa 5 minuti"],
             ["__Host-debateai-social-browser","Fajl cookie (HttpOnly)","Dħul qasir permezz ta’ fornitur jew rabta tal-kont","Sa 5 minuti"],
             ["__Host-debateai-device","Fajl cookie (HttpOnly)","Wara li tagħżel li niftakru dan il-browser, iħallik tidħol hawn bil-password biss","30 jum"],
+            ["debateai.debateLanguages","Fajl cookie","Tiftakar il-lingwi l-oħra li żidt mal-lista tad-dibattiti pubbliċi, biex tibqa’ turi d-dibattiti mistoqsija bihom.","1 sena"],
             ["debateai.consent","Ħażna lokali","Jiftakar li rajt l-avviż dwar il-cookies, biex jintwera darba biss.","Sakemm tħassarha"],
             ["debateai.mode","Ħażna lokali","Jekk tużax il-modalità ċara jew dik skura.","Sakemm tħassarha"],
             ["debateai.languageOffer.dismissed","Ħażna tas-sessjoni","Jiftakar, għal din it-tab, li rrifjutajt l-offerta li jintwera dibattitu b’lingwa oħra.","Sakemm tagħlaq it-tab"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "1be56c29ea92ec2c31eca5752fe1a06142b8bb6e28a317a4c60a315561c60885",
+  sha256: "233ff8d934a1dbd6778a8453afbc4d7a016a3ad234dd1114eded1b7227e76ebe",
   eyebrow: "POLITIKA DWAR IL-PRIVATEZZA · v1.0 · EFFETTIVA 7 TA’ DIĊEMBRU 2026",
   title: "X’naħżnu, u għaliex",
   lede: "Id-drittijiet tiegħek u l-obbligi tagħna skont il-GDPR (EU) 2016/679, b’lingwaġġ ċar. Erbatax-il taqsima u l-Anness B — niżżel sal-aħħar.",

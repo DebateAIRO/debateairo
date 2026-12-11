@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "クッキー",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engineは21個の項目を使用します。いずれもお客様が求めたサービスに厳密に必要なもので、すべてDialectical Engineのみが設定します。内訳は、13個のクッキーと、お客様のブラウザーのストレージ内の8個のエントリです。分析、広告または追跡用のクッキーは設定しません。dezbatere.ro/cookies のクッキーポリシーには、それぞれの働きと受け取る者とともにこれらの項目が記載されており、他のものを追加する前に変更されます。" },
+      { kind: "p", text: "Dialectical Engineは22個の項目を使用します。いずれもお客様が求めたサービスに厳密に必要なもので、すべてDialectical Engineのみが設定します。内訳は、14個のクッキーと、お客様のブラウザーのストレージ内の8個のエントリです。分析、広告または追跡用のクッキーは設定しません。dezbatere.ro/cookies のクッキーポリシーには、それぞれの働きと受け取る者とともにこれらの項目が記載されており、他のものを追加する前に変更されます。" },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — クッキー (HttpOnly) — 短いプロバイダーサインインまたはアカウント連携 — 最大5分",
         "__Host-debateai-social-browser — クッキー (HttpOnly) — 短いプロバイダーサインインまたはアカウント連携 — 最大5分",
         "__Host-debateai-device — クッキー (HttpOnly) — このブラウザーを記憶するよう選んだ後は、ここではパスワードだけでログインできるようにします — 30 日",
+        "debateai.debateLanguages — クッキー — 公開ディベートの一覧にお客様が追加した他の言語を記憶し、それらの言語で投稿されたディベートを引き続き表示します。 — 1年間",
         "debateai.consent — ローカルストレージ — クッキーに関するお知らせをすでにご覧になったことを記憶し、表示を1回だけにします。 — お客様が消去するまで",
         "debateai.mode — ローカルストレージ — ライトモードとダークモードのどちらを使用しているかを記憶します。 — お客様が消去するまで",
         "debateai.languageOffer.dismissed — セッションストレージ — このタブでは、議論を別の言語で表示するという提案をお断りになったことを記憶します。 — タブを閉じるまで",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","クッキー (HttpOnly)","短いプロバイダーサインインまたはアカウント連携","最大5分"],
             ["__Host-debateai-social-browser","クッキー (HttpOnly)","短いプロバイダーサインインまたはアカウント連携","最大5分"],
             ["__Host-debateai-device","クッキー (HttpOnly)","このブラウザーを記憶するよう選んだ後は、ここではパスワードだけでログインできるようにします","30 日"],
+            ["debateai.debateLanguages","クッキー","公開ディベートの一覧にお客様が追加した他の言語を記憶し、それらの言語で投稿されたディベートを引き続き表示します。","1年間"],
             ["debateai.consent","ローカルストレージ","クッキーに関するお知らせをすでにご覧になったことを記憶し、表示を1回だけにします。","お客様が消去するまで"],
             ["debateai.mode","ローカルストレージ","ライトモードとダークモードのどちらを使用しているかを記憶します。","お客様が消去するまで"],
             ["debateai.languageOffer.dismissed","セッションストレージ","このタブでは、議論を別の言語で表示するという提案をお断りになったことを記憶します。","タブを閉じるまで"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "9fc27d94557f2950219d9678c4965375da49ea2c8b20f9efcbea122f5d94a0d9",
+  sha256: "a7a20aec36816e4a289ccdb84c625a0a0e3b4c362afee8ee411d6843d5614e49",
   eyebrow: "プライバシーポリシー · v1.0 · 発効日 2026年12月7日",
   title: "当社が保存する情報とその理由",
   lede: "GDPR (EU) 2016/679に基づくお客様の権利と当社の義務を、わかりやすく説明します。全14節および附属書Bです。末尾までスクロールしてください。",

@@ -109,6 +109,60 @@ const REPORT = {
   shortened: false
 };
 
+/**
+ * The Debates library's languages (design of 11 Dec 2026): public debates asked in other languages than English, each its own debate
+ * written in its own language, not a copy of an English one. The list serves them only to a reader who asks by language (server.ts),
+ * so every list read without languages stays the English seed above.
+ */
+export const PUBLIC_REF_RO_TRAMS = "f4200000-0000-4000-8000-000000000001";
+export const PUBLIC_REF_RO_VILLAGES = "f4200000-0000-4000-8000-000000000002";
+export const PUBLIC_REF_DE_SUNDAY = "f4200000-0000-4000-8000-000000000003";
+export const PUBLIC_REF_FR_CANTEENS = "f4200000-0000-4000-8000-000000000004";
+
+function languagePage(publicRef: string, language: string, pseudonym: string, question: string, publishedAt: string,
+  story: Readonly<{ headline: string; summary: string; line: string; change: string; sure: string }>): Record<string, unknown> {
+  return {
+    public_ref: publicRef, author_pseudonym: pseudonym, question, published_at: publishedAt, language,
+    answer: { ...answer, as_of: publishedAt, summary_segments: [{ text: story.summary }], residual_objections: [], reversal_point: story.change },
+    story_short: { ...storyShort, headline: story.headline, summary: story.summary, confidence: story.sure,
+      paths: [{ position_ref: "p-main", fate: "PARTLY_HELD", line: story.line, node_refs: ["p-main"] }],
+      change: { text: story.change, node_refs: ["p-main"] } }
+  };
+}
+
+export function seedLanguagePages(): readonly Record<string, unknown>[] {
+  return [
+    languagePage(PUBLIC_REF_RO_TRAMS, "ro", "Vulpea Blândă", "Ar trebui Bucureștiul să aibă mai multe linii de tramvai?", "2026-11-02T08:00:00.000Z", {
+      headline: "Răspunsul nostru: liniile noi ajută acolo unde tramvaiul are cale proprie.",
+      summary: "Ai întrebat dacă Bucureștiul ar trebui să aibă mai multe linii de tramvai. Unde tramvaiul nu stă în trafic, călătorii vin; altfel, câștigul e mic.",
+      line: "Mai multe linii aduc mai mulți călători: a rezistat în parte.",
+      change: "Orașe care au construit linii cu cale proprie și nu au câștigat călători.",
+      sure: "Cât de siguri suntem: destul de siguri pentru orașele mari."
+    }),
+    languagePage(PUBLIC_REF_RO_VILLAGES, "ro-RO", "Bufnița Atentă", "Ar trebui satele mici să aibă școală proprie?", "2026-11-04T08:00:00.000Z", {
+      headline: "Răspunsul nostru: o școală aproape ajută copiii mici, dacă are profesori stabili.",
+      summary: "Ai întrebat dacă satele mici ar trebui să aibă școală proprie. Pentru copiii mici, drumul scurt contează; fără profesori care rămân, școala mică pierde.",
+      line: "O școală în fiecare sat: a rezistat în parte.",
+      change: "Studii care arată că navetiștii mici învață la fel de bine.",
+      sure: "Cât de siguri suntem: mai puțin siguri, studiile sunt puține."
+    }),
+    languagePage(PUBLIC_REF_DE_SUNDAY, "de", "Ruhiger Dachs", "Sollten Geschäfte auch sonntags öffnen dürfen?", "2026-11-06T08:00:00.000Z", {
+      headline: "Unsere Antwort: wenige Sonntage helfen dem Handel, viele belasten die Beschäftigten.",
+      summary: "Du hast gefragt, ob Geschäfte sonntags öffnen dürfen sollten. Einzelne offene Sonntage bringen Umsatz; dauernde Öffnung verschiebt ihn nur und kostet freie Zeit.",
+      line: "Sonntagsöffnung bringt mehr Umsatz: teilweise gehalten.",
+      change: "Städte, in denen der Umsatz mit jeder Sonntagsöffnung dauerhaft stieg.",
+      sure: "Wie sicher wir sind: ziemlich sicher für größere Städte."
+    }),
+    languagePage(PUBLIC_REF_FR_CANTEENS, "fr", "Hérisson Calme", "Les cantines scolaires devraient-elles servir un repas végétarien par jour ?", "2026-11-08T08:00:00.000Z", {
+      headline: "Notre réponse : un choix végétarien chaque jour aide, s'il reste un choix.",
+      summary: "Tu as demandé si les cantines devraient servir un repas végétarien par jour. Proposé comme choix, il est bien accepté ; imposé, il finit souvent à la poubelle.",
+      line: "Un repas végétarien quotidien : a tenu en partie.",
+      change: "Des écoles où le repas imposé a été mangé autant que les autres.",
+      sure: "À quel point nous sommes sûrs : assez sûrs pour les écoles primaires."
+    })
+  ];
+}
+
 export function seedPublicDebates(): readonly Record<string, unknown>[] {
   return [
     {

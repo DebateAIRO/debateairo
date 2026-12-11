@@ -624,7 +624,8 @@ export interface PublicationApplication {
   readVoteCount?(publicationRef: string): Promise<number | null>;
   /** Decision 33: is this a public debate hidden under review? Only the plain line follows. */
   isUnderReview?(publicationRef: string): Promise<boolean>;
-  list(limit: number, offset: number): Promise<Readonly<{
+  /** One page of the public list; with `languages`, only the debates in them, each with its language, and every language's count. */
+  list(limit: number, offset: number, languages?: readonly string[]): Promise<Readonly<{
     items: readonly Readonly<{
       public_ref: string;
       author_pseudonym: string;
@@ -636,8 +637,10 @@ export interface PublicationApplication {
       vote_count?: number;
       trust_counts?: PublicTrustCounts;
       totals?: RunTotals;
+      language?: string;
     }>[];
     total: number;
+    languages?: readonly Readonly<{ code: string; total: number }>[];
   }>>;
 }
 
@@ -1328,7 +1331,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
     return Promise.resolve().then(() => crossAccount("X10", () => releases.readRunReleaseKey(runId))).catch(() => null);
   }
 
-  async list(limit: number, offset: number): Promise<Readonly<{
+  async list(limit: number, offset: number, languages?: readonly string[]): Promise<Readonly<{
     items: readonly Readonly<{
       public_ref: string;
       author_pseudonym: string;
@@ -1341,11 +1344,19 @@ export class PostgresPublicationApplication implements PublicationApplication {
       vote_count?: number;
       trust_counts?: PublicTrustCounts;
       totals?: RunTotals;
+      language?: string;
     }>[];
     total: number;
+    languages?: readonly Readonly<{ code: string; total: number }>[];
   }>> {
-    if (this.publicReadsHeld()) return Object.freeze({ items: Object.freeze([]), total: 0 });
-    const page = await this.repository.listPublicRefs(limit, offset);
+    if (this.publicReadsHeld()) {
+      return Object.freeze({ items: Object.freeze([]), total: 0, ...(languages === undefined ? {} : { languages: Object.freeze([]) }) });
+    }
+    // The Debates library's languages (design of 11 Dec 2026): asked by language, the database lists only the debates in them, by
+    // the language saved with each debate, and counts every language; the row then says its language.
+    const page = languages === undefined
+      ? await this.repository.listPublicRefs(limit, offset)
+      : await this.repository.listPublicRefs(limit, offset, languages);
     // The page's debates are read side by side, at most LIST_READS_AT_ONCE at a time, and kept in the page's order. Each read
     // takes its own shared lease and so its own connection of the API's system pool (8 connections, shared with the
     // background loops and other requests' cross-account reads): 4 at a time leaves that pool half free.
@@ -1389,9 +1400,13 @@ export class PostgresPublicationApplication implements PublicationApplication {
         ...(debate.floor === undefined ? {} : { floor_verdict: debate.floor.verdict_state }),
         ...(trust === null ? {} : { trust_counts: Object.freeze(trust) }),
         // The page's own totals line, from the page just read (its digs counted in as their copies counted them): nothing more is read.
-        ...(debate.calls?.totals === undefined ? {} : { totals: debate.calls.totals })
+        ...(debate.calls?.totals === undefined ? {} : { totals: debate.calls.totals }),
+        ...(page.languageOf?.[publicationRef] === undefined ? {} : { language: page.languageOf[publicationRef] })
       }));
     }
-    return Object.freeze({ items: Object.freeze(items), total: page.total });
+    return Object.freeze({
+      items: Object.freeze(items), total: page.total,
+      ...(languages === undefined ? {} : { languages: page.languages ?? Object.freeze([]) })
+    });
   }
 }

@@ -1,0 +1,18 @@
+{
+  "version": "public-listing-languages-forward0249-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0248_dig_deleted_alone_rule.sql",
+    "manifestSha256": "80470a7a2609816eebab860112c9185403eee7ef79165d957c48c2f5df54a566",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0249_public_listing_languages.sql",
+    "sha256": "68ff52deb86d39a04867cd66e031218c5febc4d8c60c73171fb7153217d27958"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

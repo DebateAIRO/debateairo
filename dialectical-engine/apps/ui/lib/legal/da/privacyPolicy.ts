@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookies",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine bruger 21 elementer, som alle er strengt nødvendige for den tjeneste, du har bedt om, og som alle kun sættes af Dialectical Engine: 13 cookies og 8 poster i din browsers lager. Vi sætter ingen cookies til analyse, reklame eller sporing. Cookiepolitikken på dezbatere.ro/cookies angiver dem med, hvad hver af dem gør, og hvem der modtager den, og ændres, før noget andet tilføjes." },
+      { kind: "p", text: "Dialectical Engine bruger 22 elementer, som alle er strengt nødvendige for den tjeneste, du har bedt om, og som alle kun sættes af Dialectical Engine: 14 cookies og 8 poster i din browsers lager. Vi sætter ingen cookies til analyse, reklame eller sporing. Cookiepolitikken på dezbatere.ro/cookies angiver dem med, hvad hver af dem gør, og hvem der modtager den, og ændres, før noget andet tilføjes." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Cookiefil (HttpOnly) — Kort udbyderlogin eller kontotilknytning — Op til 5 minutter",
         "__Host-debateai-social-browser — Cookiefil (HttpOnly) — Kort udbyderlogin eller kontotilknytning — Op til 5 minutter",
         "__Host-debateai-device — Cookiefil (HttpOnly) — Når du har valgt at huske denne browser, kan du logge ind her med din adgangskode alene — 30 dage",
+        "debateai.debateLanguages — Cookiefil — Husker de andre sprog, du har føjet til listen over offentlige debatter, så den bliver ved med at vise de debatter, der er stillet på dem. — 1 år",
         "debateai.consent — Lokal lagring — Husker, at du har set cookiemeddelelsen, så den kun vises én gang. — Indtil du sletter det",
         "debateai.mode — Lokal lagring — Om du bruger lys eller mørk tilstand. — Indtil du sletter det",
         "debateai.languageOffer.dismissed — Sessionslagring — Husker for denne fane, at du har takket nej til at se en debat på et andet sprog. — Indtil du lukker fanen",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Cookiefil (HttpOnly)","Kort udbyderlogin eller kontotilknytning","Op til 5 minutter"],
             ["__Host-debateai-social-browser","Cookiefil (HttpOnly)","Kort udbyderlogin eller kontotilknytning","Op til 5 minutter"],
             ["__Host-debateai-device","Cookiefil (HttpOnly)","Når du har valgt at huske denne browser, kan du logge ind her med din adgangskode alene","30 dage"],
+            ["debateai.debateLanguages","Cookiefil","Husker de andre sprog, du har føjet til listen over offentlige debatter, så den bliver ved med at vise de debatter, der er stillet på dem.","1 år"],
             ["debateai.consent","Lokal lagring","Husker, at du har set cookiemeddelelsen, så den kun vises én gang.","Indtil du sletter det"],
             ["debateai.mode","Lokal lagring","Om du bruger lys eller mørk tilstand.","Indtil du sletter det"],
             ["debateai.languageOffer.dismissed","Sessionslagring","Husker for denne fane, at du har takket nej til at se en debat på et andet sprog.","Indtil du lukker fanen"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "9579f06d41648e141ec7b4cdd2d6e1cb015409df1b2b076fd03d727f8db36005",
+  sha256: "414e623e3996fbe1a2c51f118d02293be45799f5da4cf4fbea19d2e15cccd8d7",
   eyebrow: "PRIVATLIVSPOLITIK · v1.0 · GÆLDENDE FRA 7. DECEMBER 2026",
   title: "Hvad vi opbevarer, og hvorfor",
   lede: "Dine rettigheder og vores forpligtelser i henhold til GDPR (EU) 2016/679 forklaret i et klart sprog. Fjorten afsnit og bilag B — rul helt ned.",

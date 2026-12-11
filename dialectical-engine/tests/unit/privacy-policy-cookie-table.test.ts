@@ -22,9 +22,10 @@ const LOCALES = readdirSync(LEGAL_DIR, { withFileTypes: true })
 
 /** The ASCII digit runs each lifetime cell carries, in LISTED order (SPEC-v2 R12 iv). */
 // Index 12 is 0208's remembered-device cookie, `__Host-debateai-device` (30 days), right after the social cookies.
-// TEXT-SF-S03-p4 (D-S05-67, S05-L8): index 17 is the tab-kept country answer, `debateai.support.offered.v1`, whose
+// Index 13 is the Debates library's languages, `debateai.debateLanguages` (1 year, 11 Dec 2026), the last cookie.
+// TEXT-SF-S03-p4 (D-S05-67, S05-L8): index 18 is the tab-kept country answer, `debateai.support.offered.v1`, whose
 // storage key S05's code adds to LEGAL_BROWSER_STORAGE right after debateai.support.conversation.v2.
-const DIGIT_RUNS: readonly (readonly string[])[] = [["14"], ["14"], ["1"], ["8", "15"], ["8", "15"], ["30"], ["30"], ["299"], ["299"], ["5"], ["5"], ["5"], ["30"], [], [], [], [], [], ["15"], [], []];
+const DIGIT_RUNS: readonly (readonly string[])[] = [["14"], ["14"], ["1"], ["8", "15"], ["8", "15"], ["30"], ["30"], ["299"], ["299"], ["5"], ["5"], ["5"], ["30"], ["1"], [], [], [], [], [], ["15"], [], []];
 
 type Block = { kind: "p" | "table"; text: string };
 
@@ -142,7 +143,7 @@ describe("Privacy Policy §13 — the twenty-one actual stored items in every lo
     const found = blocks(section);
     expect(found.map(({ kind }) => kind)).toEqual(["p", "table", "p", "p", "p", "p"]);
     const phrases: Record<number, readonly string[]> = {
-      0: ["21 items", "13 cookies", "8 entries", "strictly necessary", "only by Dialectical Engine", "Cookie Policy", "dezbatere.ro/cookies"],
+      0: ["22 items", "14 cookies", "8 entries", "strictly necessary", "only by Dialectical Engine", "Cookie Policy", "dezbatere.ro/cookies"],
       2: ["keeps the language you had selected until we send it"],
       3: ["no other party", "across websites"],
       4: ["Do Not Track", "with or without"],

@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Sīkdatnes",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine izmanto 21 elementus, kas visi ir absolūti nepieciešami jūsu pieprasītajam pakalpojumam un kurus visus iestata tikai Dialectical Engine: 13 sīkdatnes un 8 ierakstus jūsu pārlūkprogrammas krātuvē. Mēs neiestatām analītikas, reklāmas vai izsekošanas sīkdatnes. Sīkdatņu politikā vietnē dezbatere.ro/cookies tie ir uzskaitīti kopā ar to, ko katrs dara un kas to saņem, un Sīkdatņu politika tiks mainīta, pirms tiek pievienots jebkas cits." },
+      { kind: "p", text: "Dialectical Engine izmanto 22 elementus, kas visi ir absolūti nepieciešami jūsu pieprasītajam pakalpojumam un kurus visus iestata tikai Dialectical Engine: 14 sīkdatnes un 8 ierakstus jūsu pārlūkprogrammas krātuvē. Mēs neiestatām analītikas, reklāmas vai izsekošanas sīkdatnes. Sīkdatņu politikā vietnē dezbatere.ro/cookies tie ir uzskaitīti kopā ar to, ko katrs dara un kas to saņem, un Sīkdatņu politika tiks mainīta, pirms tiek pievienots jebkas cits." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Sīkdatne (HttpOnly) — Īsa pakalpojuma sniedzēja pierakstīšanās vai konta sasaiste — Līdz 5 minūtēm",
         "__Host-debateai-social-browser — Sīkdatne (HttpOnly) — Īsa pakalpojuma sniedzēja pierakstīšanās vai konta sasaiste — Līdz 5 minūtēm",
         "__Host-debateai-device — Sīkdatne (HttpOnly) — Pēc tam, kad esat izvēlējies atcerēties šo pārlūku, ļauj šeit pieteikties tikai ar paroli — 30 dienas",
+        "debateai.debateLanguages — Sīkdatne — Atceras citas valodas, ko pievienojāt publisko debašu sarakstam, lai turpinātu rādīt tajās uzdotās debates. — 1 gads",
         "debateai.consent — Lokālā krātuve — Atceras, ka esat redzējis paziņojumu par sīkdatnēm, tāpēc tas tiek parādīts tikai vienreiz. — Līdz jūs to notīrāt",
         "debateai.mode — Lokālā krātuve — Vai izmantojat gaišo vai tumšo režīmu. — Līdz jūs to notīrāt",
         "debateai.languageOffer.dismissed — Sesijas krātuve — Atceras šai cilnei, ka atteicāties no piedāvājuma rādīt debates citā valodā. — Līdz jūs aizverat cilni",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Sīkdatne (HttpOnly)","Īsa pakalpojuma sniedzēja pierakstīšanās vai konta sasaiste","Līdz 5 minūtēm"],
             ["__Host-debateai-social-browser","Sīkdatne (HttpOnly)","Īsa pakalpojuma sniedzēja pierakstīšanās vai konta sasaiste","Līdz 5 minūtēm"],
             ["__Host-debateai-device","Sīkdatne (HttpOnly)","Pēc tam, kad esat izvēlējies atcerēties šo pārlūku, ļauj šeit pieteikties tikai ar paroli","30 dienas"],
+            ["debateai.debateLanguages","Sīkdatne","Atceras citas valodas, ko pievienojāt publisko debašu sarakstam, lai turpinātu rādīt tajās uzdotās debates.","1 gads"],
             ["debateai.consent","Lokālā krātuve","Atceras, ka esat redzējis paziņojumu par sīkdatnēm, tāpēc tas tiek parādīts tikai vienreiz.","Līdz jūs to notīrāt"],
             ["debateai.mode","Lokālā krātuve","Vai izmantojat gaišo vai tumšo režīmu.","Līdz jūs to notīrāt"],
             ["debateai.languageOffer.dismissed","Sesijas krātuve","Atceras šai cilnei, ka atteicāties no piedāvājuma rādīt debates citā valodā.","Līdz jūs aizverat cilni"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "297e6e227ec7eff63fcfc31002c40e5abc6f46019957784cbfb019b0328397fd",
+  sha256: "6c36fc01028b41182dc63684189ad65482bf37f50b956020a8521d7ecc20b61d",
   eyebrow: "PRIVĀTUMA POLITIKA · v1.0 · SPĒKĀ NO 2026. GADA 7. DECEMBRA",
   title: "Ko mēs glabājam un kāpēc",
   lede: "Jūsu tiesības un mūsu pienākumi saskaņā ar GDPR (EU) 2016/679, izklāstīti vienkāršā valodā. Četrpadsmit sadaļas un B pielikums — ritiniet līdz beigām.",

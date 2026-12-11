@@ -241,7 +241,7 @@ Is do dhaoine fásta é Dialectical Engine. Deimhníonn tú go bhfuil tú 18 mbl
 ## 13. Fianáin
 
 
-Úsáideann Dialectical Engine 21 mhír, agus tá géarghá le gach ceann acu don tseirbhís a d'iarr tú agus ní shocraíonn ach Dialectical Engine iad: 13 fhianán agus 8 n-iontráil i stóras do bhrabhsálaí. Ní shocraímid aon fhianán anailísíochta, fógraíochta ná rianaithe. Liostaítear iad sa **Bheartas Fianán** ag dezbatere.ro/cookies, mar aon leis an méid a dhéanann gach ceann acu agus cé a fhaigheann é, agus athrófar é sula gcuirfear aon rud eile leis.
+Úsáideann Dialectical Engine 22 mír, agus tá géarghá le gach ceann acu don tseirbhís a d'iarr tú agus ní shocraíonn ach Dialectical Engine iad: 14 fhianán agus 8 n-iontráil i stóras do bhrabhsálaí. Ní shocraímid aon fhianán anailísíochta, fógraíochta ná rianaithe. Liostaítear iad sa **Bheartas Fianán** ag dezbatere.ro/cookies, mar aon leis an méid a dhéanann gach ceann acu agus cé a fhaigheann é, agus athrófar é sula gcuirfear aon rud eile leis.
 
 | Ainm | Cineál | Cuspóir | Tréimhse |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Is do dhaoine fásta é Dialectical Engine. Deimhníonn tú go bhfuil tú 18 mbl
 | `__Host-debateai-social-apple` | Fianán (HttpOnly) | Sreabhadh gearr sínithe isteach trí sholáthraí nó nascadh cuntais | Suas le 5 nóiméad |
 | `__Host-debateai-social-browser` | Fianán (HttpOnly) | Sreabhadh gearr sínithe isteach trí sholáthraí nó nascadh cuntais | Suas le 5 nóiméad |
 | `__Host-debateai-device` | Fianán (HttpOnly) | Tar éis duit a roghnú cuimhneamh ar an mbrabhsálaí seo, ligeann sé duit logáil isteach anseo le do phasfhocal amháin | 30 lá |
+| `debateai.debateLanguages` | Fianán | Meabhraíonn sé na teangacha eile a chuir tú le liosta na ndíospóireachtaí poiblí, ionas go leanfaidh sé de na díospóireachtaí a cuireadh iontu a thaispeáint. | 1 bhliain |
 | `debateai.consent` | Stóras áitiúil | Cuimhníonn sé go bhfaca tú an fógra fianán, ionas nach dtaispeántar é ach uair amháin. | Go dtí go nglanann tú é |
 | `debateai.mode` | Stóras áitiúil | Cé acu an mód geal nó an mód dorcha a úsáideann tú. | Go dtí go nglanann tú é |
 | `debateai.languageOffer.dismissed` | Stóras seisiúin | Cuimhníonn sé, don chluaisín seo, gur dhiúltaigh tú don tairiscint díospóireacht a thaispeáint i dteanga eile. | Go dtí go ndúnann tú an cluaisín |

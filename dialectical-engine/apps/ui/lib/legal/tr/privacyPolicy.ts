@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Çerezler",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine, tamamı talep ettiğiniz hizmet için kesinlikle gerekli olan ve tamamı yalnızca Dialectical Engine tarafından yerleştirilen 21 öğe kullanır: 13 çerez ve tarayıcınızın depolama alanında 8 kayıt. Analitik, reklam veya izleme çerezi yerleştirmeyiz. dezbatere.ro/cookies adresindeki Çerez Politikası bunları, her birinin ne yaptığı ve kimin aldığıyla birlikte listeler ve başka herhangi bir şey eklenmeden önce değiştirilecektir." },
+      { kind: "p", text: "Dialectical Engine, tamamı talep ettiğiniz hizmet için kesinlikle gerekli olan ve tamamı yalnızca Dialectical Engine tarafından yerleştirilen 22 öğe kullanır: 14 çerez ve tarayıcınızın depolama alanında 8 kayıt. Analitik, reklam veya izleme çerezi yerleştirmeyiz. dezbatere.ro/cookies adresindeki Çerez Politikası bunları, her birinin ne yaptığı ve kimin aldığıyla birlikte listeler ve başka herhangi bir şey eklenmeden önce değiştirilecektir." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Çerez (HttpOnly) — Kısa sağlayıcı oturumu veya hesap bağlama akışı — En fazla 5 dakika",
         "__Host-debateai-social-browser — Çerez (HttpOnly) — Kısa sağlayıcı oturumu veya hesap bağlama akışı — En fazla 5 dakika",
         "__Host-debateai-device — Çerez (HttpOnly) — Bu tarayıcının hatırlanmasını seçtikten sonra burada yalnızca şifrenizle giriş yapmanızı sağlar — 30 gün",
+        "debateai.debateLanguages — Çerez — Herkese açık tartışmalar listesine eklediğiniz diğer dilleri hatırlar; böylece bu dillerde sorulan tartışmalar gösterilmeye devam eder. — 1 yıl",
         "debateai.consent — Yerel depolama — Çerez bildirimini gördüğünüzü hatırlar, böylece bildirim yalnızca bir kez gösterilir. — Siz temizleyene kadar",
         "debateai.mode — Yerel depolama — Açık ve koyu görünümden hangisini kullandığınız. — Siz temizleyene kadar",
         "debateai.languageOffer.dismissed — Oturum depolaması — Bu sekme için bir tartışmayı başka bir dilde gösterme önerisini reddettiğinizi hatırlar. — Sekmeyi kapatana kadar",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Çerez (HttpOnly)","Kısa sağlayıcı oturumu veya hesap bağlama akışı","En fazla 5 dakika"],
             ["__Host-debateai-social-browser","Çerez (HttpOnly)","Kısa sağlayıcı oturumu veya hesap bağlama akışı","En fazla 5 dakika"],
             ["__Host-debateai-device","Çerez (HttpOnly)","Bu tarayıcının hatırlanmasını seçtikten sonra burada yalnızca şifrenizle giriş yapmanızı sağlar","30 gün"],
+            ["debateai.debateLanguages","Çerez","Herkese açık tartışmalar listesine eklediğiniz diğer dilleri hatırlar; böylece bu dillerde sorulan tartışmalar gösterilmeye devam eder.","1 yıl"],
             ["debateai.consent","Yerel depolama","Çerez bildirimini gördüğünüzü hatırlar, böylece bildirim yalnızca bir kez gösterilir.","Siz temizleyene kadar"],
             ["debateai.mode","Yerel depolama","Açık ve koyu görünümden hangisini kullandığınız.","Siz temizleyene kadar"],
             ["debateai.languageOffer.dismissed","Oturum depolaması","Bu sekme için bir tartışmayı başka bir dilde gösterme önerisini reddettiğinizi hatırlar.","Sekmeyi kapatana kadar"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "6d03562402641aa5825b3bf9aa168a6d6d16cc9b0a2b38c971bfb97b60aad928",
+  sha256: "b6ef78988c8a8a304d4fc58cd180eb20e40b0200cc5c882d4d8e94033404b721",
   eyebrow: "GİZLİLİK POLİTİKASI · v1.0 · YÜRÜRLÜK TARİHİ 7 ARALIK 2026",
   title: "Neleri neden saklıyoruz?",
   lede: "GDPR (EU) 2016/679 kapsamındaki haklarınız ve yükümlülüklerimiz sade bir dille açıklanmıştır. On dört bölüm ve Ek B — sonuna kadar kaydırın.",

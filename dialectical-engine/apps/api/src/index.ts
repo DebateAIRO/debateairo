@@ -105,6 +105,7 @@ import {
   DIG_NOT_PUBLISHABLE,
   DigNotPublishableSchema,
   PublicDebateListSchema,
+  PublicDebateLanguagesSchema,
   PublicDebateSchema,
   PublicDebateRefusedSchema,
   PublicReportAcceptedSchema,
@@ -1694,7 +1695,7 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/runs/{id}/publish", auth: "user", resource: "run-owner", action: "publish" },
   // Migration 0237: the person stops a Publish that waits for its checks, owner-scoped in the database.
   { route: "POST /v1/runs/{id}/publish-wait/cancel", auth: "user", resource: "run-owner", action: "cancel-publish-wait" },
-  // Migration 0249: the one check on the person's own dig of a public debate, owner-scoped in the database.
+  // Migration 0250: the one check on the person's own dig of a public debate, owner-scoped in the database.
   { route: "GET /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "read-dig-check" },
   { route: "POST /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "send-dig-version" },
   { route: "POST /v1/runs/{id}/publication-review", auth: "user", resource: "run-owner", action: "request-review" },
@@ -2165,7 +2166,7 @@ export interface ApiOptions {
    */
   readonly publishWaits?: PublishWaits;
   /**
-   * Migration 0249: the one check on a person's own dig of a public debate: its rounds, its proposal and the person's version for a re-check.
+   * Migration 0250: the one check on a person's own dig of a public debate: its rounds, its proposal and the person's version for a re-check.
    * `pool`: the request pool (the person's own request reaches only their own dig). `recheckShare`: what one re-check is expected to take
    * of the person's month, from what that dig's checks took. Absent: GET and POST /v1/runs/{id}/dig-check answer 404.
    */
@@ -2694,6 +2695,18 @@ function parseRequest<T>(schema: { parse(value: unknown): T }, value: unknown): 
 function markAskRefusal(error: unknown): never {
   if (error instanceof TypedDomainError) throw new AskRefusal(error);
   throw error;
+}
+
+/**
+ * The public list's `languages` (design of 11 Dec 2026): absent, the list as before (undefined); otherwise the codes
+ * PublicDebateLanguagesSchema admits, comma-separated, each a language's first subtag or `und`, kept once each in their order.
+ * Anything else (an empty value, a repeated parameter, a bad code, too many) is null, a malformed request.
+ */
+function publicListLanguages(raw: unknown): readonly string[] | undefined | null {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > 64) return null;
+  const codes = PublicDebateLanguagesSchema.safeParse([...new Set(raw.split(","))]);
+  return codes.success ? Object.freeze(codes.data) : null;
 }
 
 function exactCookie(raw: unknown, name: string): string | null {
@@ -4417,7 +4430,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
   );
 
-  api.get<{ Querystring: { limit?: string; offset?: string } }>(
+  api.get<{ Querystring: { limit?: string; offset?: string; languages?: string } }>(
     "/v1/public/debates",
     routePolicy("GET /v1/public/debates"),
     async (request, reply) => {
@@ -4425,15 +4438,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (!admitOrRefuse(reply, "publicReads", "GET /v1/public/debates", clientIpNetworkScope(sourceFor(request).ip))) return reply;
       const limit = Number(request.query.limit);
       const offset = Number(request.query.offset);
+      // The Debates library's languages (design of 11 Dec 2026): `languages=ro,de` lists only the debates in those languages, by
+      // the language saved with each debate. Absent, the list is every language's, as before.
+      const languages = publicListLanguages(request.query.languages);
       if (!Number.isInteger(limit) || limit < 1 || limit > 100
-        || !Number.isInteger(offset) || offset < 0) {
+        || !Number.isInteger(offset) || offset < 0 || languages === null) {
         return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
       }
       if (options.publications === undefined) {
-        return reply.send(PublicDebateListSchema.parse({ items: [], total: 0 }));
+        return reply.send(PublicDebateListSchema.parse(languages === undefined ? { items: [], total: 0 } : { items: [], total: 0, languages: [] }));
       }
       return reply.send(PublicDebateListSchema.parse(
-        await options.publications.list(limit, offset)
+        await options.publications.list(limit, offset, languages)
       ));
     }
   );
@@ -6420,7 +6436,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       return reply.header("Cache-Control", "no-store").send(PublishWaitCancelledSchema.parse({ state: cancelled }));
     }
   );
-  // Migration 0249: the one check on the person's own dig of a public debate. Its read, with the newest refusal's proposal while a version
+  // Migration 0250: the one check on the person's own dig of a public debate. Its read, with the newest refusal's proposal while a version
   // may be sent, and the person's version for a re-check, which starts when their month has room, as a new dig does, and waits otherwise.
   const digCheckPorts = (request: AskerOfRequest & Readonly<{ authenticatedSession?: { ownerRef: string } }>, runId: string): DigCheckRoutePorts | null => {
     const ownerRef = request.authenticatedSession?.ownerRef;

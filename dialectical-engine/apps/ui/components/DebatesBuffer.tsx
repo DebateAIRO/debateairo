@@ -67,6 +67,12 @@ function Meta({ parts }: { parts: readonly (Readonly<{ text: ReactNode; ai?: boo
   );
 }
 
+/** "Asked in Română": the reader's words around the language's own name, which is marked with its language. */
+function askedIn(catalog: MessageCatalog, name: string, language: string | undefined): ReactNode {
+  const [before = "", after = ""] = t(catalog, "home.languages.askedIn", { language: "\u0000" }).split("\u0000");
+  return <span data-library-language="">{before}<bdi lang={language}>{name}</bdi>{after}</span>;
+}
+
 /** An empty list: the statement stands where the cards will be, with the round mark (the design's library, empty). */
 function EmptyList({ text }: { text: string }) {
   return (
@@ -209,7 +215,9 @@ export function PublicDebatesBuffer({
   timeCatalog,
   locale,
   cardWords = {},
-  votes
+  votes,
+  languageNames,
+  emptyText
 }: {
   readonly debates: readonly PublicDebateSummary[];
   catalog: MessageCatalog;
@@ -219,9 +227,16 @@ export function PublicDebatesBuffer({
   cardWords?: MessageCatalog;
   /** The home page's reader, for the vote boxes; absent everywhere else, and then no row has a box. */
   votes?: Readonly<{ signedIn: boolean; voted: ReadonlySet<string>; signInHref: string }>;
+  /**
+   * The Debates library's languages (design of 11 Dec 2026): each language's name, so a row that carries its language says it was
+   * asked in it ("Asked in Română"), and its question is marked with it. Absent: no row names a language.
+   */
+  languageNames?: Readonly<Record<string, string>>;
+  /** What an empty list says instead of "No debates have been published yet." (the languages it looked in). */
+  emptyText?: string;
 }) {
   if (debates.length === 0) {
-    return <EmptyList text={t(catalog, "home.noPublishedDebates")} />;
+    return <EmptyList text={emptyText ?? t(catalog, "home.noPublishedDebates")} />;
   }
   // Picked once, and only for the home page: other callers mount the list with no catalogue at all.
   const upvoteWords = votes === undefined ? null : upvoteMessageCatalog(catalog);
@@ -241,15 +256,20 @@ export function PublicDebatesBuffer({
         // when a second AI checked at least one point, as the page draws its bar; said in the page's own words for a screen reader.
         const mix = debate.trust_counts === undefined ? null : publicCountsOf(debate.trust_counts);
         const drawn = mix !== null && TRUST_WORDS.some((word) => mix.counts[word] > 0) ? mix : null;
+        // The row's language: the one the debate was asked in, each language's debates its own (never a translation).
+        const language = debate.language;
+        const languageName = language === undefined ? undefined : languageNames?.[language];
+        const spoken = language !== undefined && language !== "und" ? language : undefined;
         const words = (
           <div className="grow">
             <div className="lb-title">
-              <h2 className="q" dir="auto" id={claimId}>
+              <h2 className="q" dir="auto" id={claimId} lang={spoken}>
                 <Link className="cardLink" href={`/public/debate/${encodeURIComponent(debate.public_ref)}`}>{debate.question}<PendingMark /></Link>
               </h2>
               <Meta parts={[
                 { key: "by", text: t(catalog, "home.by", { name: debate.author_pseudonym }) },
                 { key: "when", text: relativeTime(debate.published_at, timeCatalog, locale) },
+                languageName === undefined ? null : { key: "language", text: askedIn(catalog, languageName, spoken) },
                 debate.confidence_band ? { key: "sure", text: debate.confidence_band.toLowerCase(), ai: true } : null
               ]} />
               <V4Totals totals={debate.totals} catalog={cardWords} locale={locale} className="lb-totals" />

@@ -241,7 +241,7 @@ Dialectical Engine er for voksne. Du bekræfter ved registreringen, at du er fyl
 ## 13. Cookies
 
 
-Dialectical Engine bruger 21 elementer, som alle er strengt nødvendige for den tjeneste, du har bedt om, og som alle kun sættes af Dialectical Engine: 13 cookies og 8 poster i din browsers lager. Vi sætter ingen cookies til analyse, reklame eller sporing. **Cookiepolitikken** på dezbatere.ro/cookies angiver dem med, hvad hver af dem gør, og hvem der modtager den, og ændres, før noget andet tilføjes.
+Dialectical Engine bruger 22 elementer, som alle er strengt nødvendige for den tjeneste, du har bedt om, og som alle kun sættes af Dialectical Engine: 14 cookies og 8 poster i din browsers lager. Vi sætter ingen cookies til analyse, reklame eller sporing. **Cookiepolitikken** på dezbatere.ro/cookies angiver dem med, hvad hver af dem gør, og hvem der modtager den, og ændres, før noget andet tilføjes.
 
 | Navn | Type | Formål | Varighed |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine bruger 21 elementer, som alle er strengt nødvendige for den 
 | `__Host-debateai-social-apple` | Cookiefil (HttpOnly) | Kort udbyderlogin eller kontotilknytning | Op til 5 minutter |
 | `__Host-debateai-social-browser` | Cookiefil (HttpOnly) | Kort udbyderlogin eller kontotilknytning | Op til 5 minutter |
 | `__Host-debateai-device` | Cookiefil (HttpOnly) | Når du har valgt at huske denne browser, kan du logge ind her med din adgangskode alene | 30 dage |
+| `debateai.debateLanguages` | Cookiefil | Husker de andre sprog, du har føjet til listen over offentlige debatter, så den bliver ved med at vise de debatter, der er stillet på dem. | 1 år |
 | `debateai.consent` | Lokal lagring | Husker, at du har set cookiemeddelelsen, så den kun vises én gang. | Indtil du sletter det |
 | `debateai.mode` | Lokal lagring | Om du bruger lys eller mørk tilstand. | Indtil du sletter det |
 | `debateai.languageOffer.dismissed` | Sessionslagring | Husker for denne fane, at du har takket nej til at se en debat på et andet sprog. | Indtil du lukker fanen |

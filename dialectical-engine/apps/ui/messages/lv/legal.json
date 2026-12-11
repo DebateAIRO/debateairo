@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Sīkdatne",
   "legal.cookies.locale.purpose": "Atceras jūsu izvēlēto saskarnes valodu un nosaka arī valodu, kādā mēs jums sūtām e-pasta ziņojumus.",
   "legal.cookies.locale.life": "1 gads",
+  "legal.cookies.debateLanguages.purpose": "Atceras citas valodas, ko pievienojāt publisko debašu sarakstam, lai turpinātu rādīt tajās uzdotās debates.",
   "legal.cookies.storageTitle": "Glabājas jūsu pārlūkprogrammā, nevis sīkdatnēs",
   "legal.cookies.storageIntro": "Jūsu pārlūkprogrammas krātuvē tiek glabāti 8 vienumi: 2 lokālajā krātuvē, līdz jūs tos notīrāt, un 6 sesijas krātuvē, ilgākais līdz jūs aizverat cilni. Atšķirībā no sīkdatnēm tie netiek pievienoti jūsu pieprasījumiem automātiski: eksporta saites vienums tiek nosūtīts Dialectical Engine tikai tad, kad šī cilne lejupielādē jūsu datu eksportu; palīdzības tērzēšanas vienums glabā kopiju sarunai, ko jūs veicāt ar Dialectical Engine palīdzības dienestu, un tās ziņojumi nonāca pie Dialectical Engine, kad jūs tos nosūtījāt.",
   "legal.cookies.consent.kind": "Lokālā krātuve",

@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookie",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine 使用21个项目，全部为您所请求的服务严格必要，且全部仅由 Dialectical Engine 设置：13个 cookie 和您浏览器存储中的8个条目。我们不设置分析、广告或跟踪 cookie。dezbatere.ro/cookies 的 Cookie 政策会列出这些项目，并说明每一项的作用及其接收方，且会在添加任何其他内容之前作出修改。" },
+      { kind: "p", text: "Dialectical Engine 使用22个项目，全部为您所请求的服务严格必要，且全部仅由 Dialectical Engine 设置：14个 cookie 和您浏览器存储中的8个条目。我们不设置分析、广告或跟踪 cookie。dezbatere.ro/cookies 的 Cookie 政策会列出这些项目，并说明每一项的作用及其接收方，且会在添加任何其他内容之前作出修改。" },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Cookie 文件 (HttpOnly) — 短期服务商登录或账户关联流程 — 最多5分钟",
         "__Host-debateai-social-browser — Cookie 文件 (HttpOnly) — 短期服务商登录或账户关联流程 — 最多5分钟",
         "__Host-debateai-device — Cookie 文件 (HttpOnly) — 在您选择记住此浏览器后，您在此处只需输入密码即可登录 — 30 天",
+        "debateai.debateLanguages — Cookie 文件 — 记住您添加到公开辩论列表中的其他语言，以便持续显示以这些语言提出的辩论。 — 1 年",
         "debateai.consent — 本地存储 — 记录您已看过 Cookie 通知，因此该通知只显示一次。 — 直至您将其清除",
         "debateai.mode — 本地存储 — 记录您使用浅色模式还是深色模式。 — 直至您将其清除",
         "debateai.languageOffer.dismissed — 会话存储 — 在此标签页中记录您已拒绝以其他语言显示辩论的提议。 — 直至您关闭标签页",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Cookie 文件 (HttpOnly)","短期服务商登录或账户关联流程","最多5分钟"],
             ["__Host-debateai-social-browser","Cookie 文件 (HttpOnly)","短期服务商登录或账户关联流程","最多5分钟"],
             ["__Host-debateai-device","Cookie 文件 (HttpOnly)","在您选择记住此浏览器后，您在此处只需输入密码即可登录","30 天"],
+            ["debateai.debateLanguages","Cookie 文件","记住您添加到公开辩论列表中的其他语言，以便持续显示以这些语言提出的辩论。","1 年"],
             ["debateai.consent","本地存储","记录您已看过 Cookie 通知，因此该通知只显示一次。","直至您将其清除"],
             ["debateai.mode","本地存储","记录您使用浅色模式还是深色模式。","直至您将其清除"],
             ["debateai.languageOffer.dismissed","会话存储","在此标签页中记录您已拒绝以其他语言显示辩论的提议。","直至您关闭标签页"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "e2d80d943fd0cf0bf49950dc54843112e251f388f8f7f4e58fa4f5e55ee723bc",
+  sha256: "615202ce04b5dd306ba63b75038336026979d98eb5643d965c3674f889c32fc1",
   eyebrow: "隐私政策 · v1.0 · 生效日期 2026 年 12 月 7 日",
   title: "我们存储哪些内容及其原因",
   lede: "以通俗语言说明您依据 GDPR (EU) 2016/679 享有的权利及我们承担的义务。共十四节及附件 B — 请滚动至末尾。",

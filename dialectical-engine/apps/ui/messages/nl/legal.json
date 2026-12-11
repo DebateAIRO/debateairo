@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Cookiebestand",
   "legal.cookies.locale.purpose": "Onthoudt de interfacetaal die u hebt gekozen, en bepaalt de taal van de e-mails die wij u sturen.",
   "legal.cookies.locale.life": "1 jaar",
+  "legal.cookies.debateLanguages.purpose": "Onthoudt de andere talen die u aan de lijst met openbare debatten hebt toegevoegd, zodat de debatten die erin zijn gesteld blijven worden getoond.",
   "legal.cookies.storageTitle": "Opgeslagen in uw browser, niet in een cookie",
   "legal.cookies.storageIntro": "8 items worden in de opslag van uw browser bewaard: 2 in de lokale opslag, totdat u ze wist, en 6 in de sessieopslag, hooguit totdat u het tabblad sluit. Anders dan cookies worden ze niet automatisch aan uw verzoeken meegegeven: het item van de exportlink wordt alleen naar Dialectical Engine verstuurd wanneer dit tabblad uw gegevensexport downloadt, en het item van de hulpchat bewaart een kopie van een gesprek dat u met de hulp van Dialectical Engine hebt gevoerd, en de berichten daarvan kwamen bij Dialectical Engine aan toen u ze verstuurde.",
   "legal.cookies.consent.kind": "Lokale opslag",

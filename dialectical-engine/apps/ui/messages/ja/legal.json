@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "クッキー",
   "legal.cookies.locale.purpose": "お客様が選択したインターフェース言語を記憶し、当社がお送りするメールの言語も設定します。",
   "legal.cookies.locale.life": "1年間",
+  "legal.cookies.debateLanguages.purpose": "公開ディベートの一覧にお客様が追加した他の言語を記憶し、それらの言語で投稿されたディベートを引き続き表示します。",
   "legal.cookies.storageTitle": "クッキーではなくブラウザー内に保存される情報",
   "legal.cookies.storageIntro": "ブラウザーのストレージには8つの項目が保存されます。2つはローカルストレージに、お客様が消去するまで保存され、6つはセッションストレージに、遅くともタブを閉じるまで保存されます。クッキーとは異なり、これらはリクエストに自動的には添付されません。エクスポートリンクの項目は、このタブがデータエクスポートをダウンロードするときにのみDialectical Engineに送信されます。ヘルプチャットの項目は、Dialectical Engineのヘルプとの会話のコピーを保持するもので、そのメッセージは送信した時点でDialectical Engineに届いています。",
   "legal.cookies.consent.kind": "ローカルストレージ",

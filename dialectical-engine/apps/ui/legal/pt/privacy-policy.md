@@ -241,7 +241,7 @@ A Dialectical Engine destina-se a adultos. Confirma que tem pelo menos 18 anos a
 ## 13. Cookies
 
 
-A Dialectical Engine utiliza 21 elementos, todos estritamente necessários para o serviço que pediu e todos definidos apenas pela Dialectical Engine: 13 cookies e 8 entradas no armazenamento do seu navegador. Não instalamos cookies de análise, publicidade ou rastreio. A **Política de Cookies** em dezbatere.ro/cookies enumera-os, indicando o que cada um faz e quem o recebe, e será alterada antes de ser adicionada qualquer outra coisa.
+A Dialectical Engine utiliza 22 elementos, todos estritamente necessários para o serviço que pediu e todos definidos apenas pela Dialectical Engine: 14 cookies e 8 entradas no armazenamento do seu navegador. Não instalamos cookies de análise, publicidade ou rastreio. A **Política de Cookies** em dezbatere.ro/cookies enumera-os, indicando o que cada um faz e quem o recebe, e será alterada antes de ser adicionada qualquer outra coisa.
 
 | Nome | Tipo | Finalidade | Duração |
 |---|---|---|---|
@@ -258,6 +258,7 @@ A Dialectical Engine utiliza 21 elementos, todos estritamente necessários para 
 | `__Host-debateai-social-apple` | Ficheiro cookie (HttpOnly) | Processo breve de início de sessão através de fornecedor ou de associação de conta | Até 5 minutos |
 | `__Host-debateai-social-browser` | Ficheiro cookie (HttpOnly) | Processo breve de início de sessão através de fornecedor ou de associação de conta | Até 5 minutos |
 | `__Host-debateai-device` | Ficheiro cookie (HttpOnly) | Depois de escolher memorizar este navegador, permite iniciar sessão aqui apenas com a sua palavra-passe | 30 dias |
+| `debateai.debateLanguages` | Ficheiro cookie | Memoriza os outros idiomas que adicionou à lista de debates públicos, para continuar a mostrar os debates colocados neles. | 1 ano |
 | `debateai.consent` | Armazenamento local | Lembra-se de que já viu o aviso de cookies, para que seja mostrado apenas uma vez. | Até o apagar |
 | `debateai.mode` | Armazenamento local | Se utiliza o modo de apresentação claro ou escuro. | Até o apagar |
 | `debateai.languageOffer.dismissed` | Armazenamento de sessão | Lembra-se, para este separador, de que recusou a proposta de mostrar um debate noutra língua. | Até fechar o separador |

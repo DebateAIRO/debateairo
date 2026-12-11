@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookies",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine gebruikt 21 items, die alle strikt noodzakelijk zijn voor de dienst waarom u hebt gevraagd en die alle uitsluitend door Dialectical Engine worden geplaatst: 13 cookies en 8 vermeldingen in de opslag van uw browser. Wij plaatsen geen analyse-, reclame- of trackingcookies. Het Cookiebeleid op dezbatere.ro/cookies vermeldt ze, met wat elk item doet en wie het ontvangt, en wordt gewijzigd voordat er iets anders wordt toegevoegd." },
+      { kind: "p", text: "Dialectical Engine gebruikt 22 items, die alle strikt noodzakelijk zijn voor de dienst waarom u hebt gevraagd en die alle uitsluitend door Dialectical Engine worden geplaatst: 14 cookies en 8 vermeldingen in de opslag van uw browser. Wij plaatsen geen analyse-, reclame- of trackingcookies. Het Cookiebeleid op dezbatere.ro/cookies vermeldt ze, met wat elk item doet en wie het ontvangt, en wordt gewijzigd voordat er iets anders wordt toegevoegd." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Cookiebestand (HttpOnly) — Korte aanmelding via aanbieder of accountkoppeling — Tot 5 minuten",
         "__Host-debateai-social-browser — Cookiebestand (HttpOnly) — Korte aanmelding via aanbieder of accountkoppeling — Tot 5 minuten",
         "__Host-debateai-device — Cookiebestand (HttpOnly) — Nadat u hebt gekozen deze browser te onthouden, kunt u hier inloggen met alleen uw wachtwoord — 30 dagen",
+        "debateai.debateLanguages — Cookiebestand — Onthoudt de andere talen die u aan de lijst met openbare debatten hebt toegevoegd, zodat de debatten die erin zijn gesteld blijven worden getoond. — 1 jaar",
         "debateai.consent — Lokale opslag — Onthoudt dat u de cookiemelding hebt gezien, zodat die maar één keer wordt getoond. — Totdat u dit wist",
         "debateai.mode — Lokale opslag — Of u de lichte of de donkere weergave gebruikt. — Totdat u dit wist",
         "debateai.languageOffer.dismissed — Sessieopslag — Onthoudt voor dit tabblad dat u het aanbod hebt afgeslagen om een debat in een andere taal te tonen. — Totdat u het tabblad sluit",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Cookiebestand (HttpOnly)","Korte aanmelding via aanbieder of accountkoppeling","Tot 5 minuten"],
             ["__Host-debateai-social-browser","Cookiebestand (HttpOnly)","Korte aanmelding via aanbieder of accountkoppeling","Tot 5 minuten"],
             ["__Host-debateai-device","Cookiebestand (HttpOnly)","Nadat u hebt gekozen deze browser te onthouden, kunt u hier inloggen met alleen uw wachtwoord","30 dagen"],
+            ["debateai.debateLanguages","Cookiebestand","Onthoudt de andere talen die u aan de lijst met openbare debatten hebt toegevoegd, zodat de debatten die erin zijn gesteld blijven worden getoond.","1 jaar"],
             ["debateai.consent","Lokale opslag","Onthoudt dat u de cookiemelding hebt gezien, zodat die maar één keer wordt getoond.","Totdat u dit wist"],
             ["debateai.mode","Lokale opslag","Of u de lichte of de donkere weergave gebruikt.","Totdat u dit wist"],
             ["debateai.languageOffer.dismissed","Sessieopslag","Onthoudt voor dit tabblad dat u het aanbod hebt afgeslagen om een debat in een andere taal te tonen.","Totdat u het tabblad sluit"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "c811e8a66cd2297c767ce9c0aeff5c2cb9d837ed0d6dc1b1aa7c9db59f9b03a7",
+  sha256: "c6685b47e8dc2beb00c6446c07cf456b791c46251d1f0e3e0f567d5c5f8b4d7b",
   eyebrow: "PRIVACYBELEID · v1.0 · VAN KRACHT OP 7 DECEMBER 2026",
   title: "Wat wij opslaan en waarom",
   lede: "Uw rechten en onze verplichtingen krachtens de GDPR (EU) 2016/679, in begrijpelijke taal. Veertien hoofdstukken en Bijlage B — scrol tot het einde.",

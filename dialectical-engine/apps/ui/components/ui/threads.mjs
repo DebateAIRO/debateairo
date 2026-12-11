@@ -150,16 +150,62 @@ export function startThreads(cfg) {
       if (cvs.width !== cw || cvs.height !== ch) { cvs.width = cw; cvs.height = ch; }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
+    // The page around the threads changes size whenever a part of it loads in, a note opens or a map arrives. A canvas
+    // given a new size is blank, so the picture is kept aside and drawn back: the threads' tails stay on the screen. (A
+    // canvas the browser handed back blank has nothing to keep.)
+    function refit(dprWas, cwWas, chWas) {
+      if (cvs.width === cw && cvs.height === ch) { fit(); return; }
+      let kept = null;
+      if (cwWas > 0 && chWas > 0 && cvs.width === cwWas && cvs.height === chWas) {
+        try {
+          const aside = document.createElement("canvas");
+          aside.width = cwWas; aside.height = chWas;
+          const actx = aside.getContext("2d");
+          if (actx) { actx.drawImage(cvs, 0, 0); kept = aside; }
+        } catch { kept = null; }
+      }
+      fit();
+      if (kept === null) return;
+      const k = dpr / dprWas;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = "source-over";
+      try { ctx.drawImage(kept, 0, 0, cwWas * k, chWas * k); } catch { /* the threads draw their tails again */ }
+      kept.width = kept.height = 0; // its memory goes back at once
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    // A new size asks for more threads or fewer. The ones that are there stay where they are; the ones added come in
+    // from the edges as any thread does, and the surplus leaves. Each thread then heads for the middle as it is now,
+    // as far along its way as it was (so none brightens, dims or ends because the middle moved).
+    function recount(m, c) {
+      if (m !== nMain || c !== nCorner) {
+        const mains = parts.slice(0, nMain), corners = parts.slice(nMain);
+        const late = p => { p.wait = Math.random() * 24; return p; };
+        while (mains.length < m) mains.push(late(spawn({ kind: 0, side: Math.random() < .55 ? 0 : 1 }, false)));
+        while (corners.length < c) { const k = CORNERS[corners.length % CORNERS.length]; corners.push(late(spawn({ kind: 1, corner: k, side: k >> 1 }, false))); }
+        mains.length = m; corners.length = c;
+        parts = mains.concat(corners); nMain = m; nCorner = c;
+      }
+      for (const p of parts) {
+        const f = p.kind && p.corner % 2 ? F2 : F, was = p.f;
+        if (was !== f && !p.out) {
+          const far = Math.hypot(was.x - p.x, was.y - p.y), far2 = Math.hypot(f.x - p.x, f.y - p.y);
+          if (far > 1) p.d0 = Math.max(1, p.d0 * far2 / far);
+        }
+        p.f = f;
+      }
+    }
     function size(first) {
       readColors(); measure();
+      const dprWas = dpr, cwWas = cw, chWas = ch;
       // twice the page's pixels at most, and never more than MAX_PIXELS in all (a very large screen gets a softer canvas)
       dpr = Math.max(.75, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(MAX_PIXELS / Math.max(1, W * H))));
       cw = Math.round(W * dpr); ch = Math.round(H * dpr);
-      fit();
+      if (first || reduce) fit(); else refit(dprWas, cwWas, chWas);
       const a = W * H, m = Math.round(Math.min(1700, Math.max(520, a / 640)) * dens * share), c = Math.round(Math.min(640, Math.max(200, a / 1750)) * dens * share);
-      const changed = m !== nMain || c !== nCorner; nMain = m; nCorner = c;
-      if (first && !reduce) { seed(false); intro = 1; }
-      else if (changed || reduce) seed(true);
+      // Where threads do not move (reduced motion) the still picture is drawn again for the new size. Where they do,
+      // only the first start seeds them: after that a change of size keeps every thread (the animation never starts over).
+      if (first || reduce) { nMain = m; nCorner = c; if (reduce) seed(true); else { seed(false); intro = 1; } }
+      else recount(m, c);
     }
     const noise = (x, y, t) => Math.sin(x * .0042 + t * .00035) * Math.cos(y * .0051 - t * .00028) + .5 * Math.sin((x + y) * .0093 + t * .0006);
 

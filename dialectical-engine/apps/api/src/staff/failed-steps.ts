@@ -42,7 +42,7 @@ export function retryStepOf(step: contract.FailedDigStep): "CONTRIBUTION" | "CLI
 }
 
 /**
- * 0249: a turn of a version a dig's owner sent after a refusal is attempt 102 + 3 x (round - 2) + try (migration 0249): the page shows it as
+ * 0250: a turn of a version a dig's owner sent after a refusal is attempt 102 + 3 x (round - 2) + try (migration 0250): the page shows it as
  * its round and its try in that round (1 to 3). Every other turn is as 0196 numbers it.
  */
 export function withRoundTurns<T extends Readonly<{ levels: readonly Readonly<{ attempt: number }>[] }>>(step: T): T {
