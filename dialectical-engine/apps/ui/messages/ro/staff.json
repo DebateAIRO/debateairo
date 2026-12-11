@@ -497,6 +497,7 @@
   "staff.failedSteps.level": "{step}, încercarea {attempt}: {outcome}, cod {code}. Scriitor {writer}, verificator {checker}.",
   "staff.failedSteps.levelNoCode": "{step}, încercarea {attempt}: {outcome}. Scriitor {writer}, verificator {checker}.",
   "staff.failedSteps.step.own": "Scrierea pe pagină a aprofundării",
+  "staff.failedSteps.step.round": "Scrierea pe pagină a aprofundării, versiunea {round} trimisă de autorul ei",
   "staff.failedSteps.step.rewrite": "Rescrierea proprie a aprofundării",
   "staff.failedSteps.step.above": "Nivelul de deasupra",
   "staff.failedSteps.step.higher": "Cu {level} niveluri mai sus",

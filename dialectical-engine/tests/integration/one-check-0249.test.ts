@@ -406,7 +406,7 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
       WHERE p.oid=$1::regprocedure AND a.grantee<>p.proowner ORDER BY 1`, [signature])).rows.map((row) => row.grantee);
     expect(await grantees("dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)")).toEqual(["debateai_billing_runtime"]);
     expect(await grantees("dig_check.read_own_rounds(uuid,uuid)")).toEqual(["debateai_billing_runtime"]);
-    expect(await grantees("dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,boolean,bigint)")).toEqual(["debateai_rls_all_accounts"]);
+    expect(await grantees("dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)")).toEqual(["debateai_rls_all_accounts"]);
     expect(await grantees("dig_check.open_waiting(uuid,smallint)")).toEqual([]);
     expect(await grantees("dig_check.current_round(uuid)")).toEqual([]);
     for (const key of ["AUTHORIZATION_DATABASE_URL", "ERASURE_DATABASE_URL", "DATA_EXPORT_DATABASE_URL", "SUPPORT_DATABASE_URL"] as const) {

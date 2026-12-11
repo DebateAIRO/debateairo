@@ -33,7 +33,7 @@ export type DigCheckRoutePorts = Readonly<{
    * What one re-check is expected to take of the person's month, in basis points, from what this dig's checks took (`check`), and with the
    * path written again first (`withRewrite`, at most what every rewrite of the dig took); null: unknown.
    */
-  recheckShare?: (checkedRounds: number) => Promise<Readonly<{ check: number; withRewrite: number }> | null>;
+  recheckShare?: (checkedRounds: number) => Promise<Readonly<{ check: number; withRewrite: number; oneCall: number }> | null>;
 }>;
 
 type Opened = Readonly<{ round: number; offer: DigVersion; judged: DigPublicTexts; problem: readonly string[]; refused: ReadonlyMap<string, ReadonlySet<string>> }>;
@@ -99,17 +99,23 @@ export async function readOwnDigCheck(ports: DigCheckRoutePorts): Promise<OwnDig
       })
     };
   })();
-  const checked = rounds.verdicts.filter((verdict) => verdict.verdict === "ALLOWED" || verdict.verdict === "REFUSED").length;
+  const checked = rounds.verdicts.filter((verdict) => verdict.verdict === "ALLOWED" || verdict.verdict === "REFUSED" || verdict.verdict === "OFFER_CHECKED").length;
   const share = proposal === null || ports.recheckShare === undefined ? null : await ports.recheckShare(Math.max(1, checked)).catch(() => null);
-  return OwnDigCheckSchema.parse({
+  const read = {
     state: stateOf(rounds), round: rounds.round,
     rounds: rounds.verdicts.map((verdict) => ({ round: verdict.round, verdict: verdict.verdict, reason: verdict.reason, recorded_at: new Date(verdict.recorded_at).toISOString() })),
     proposal, may_send: proposal !== null, own_edits_left: Math.max(0, Math.min(3, rounds.own_edits_left)),
-    // The offer as it was, on a path that did not move, takes nothing: it is not checked again. Anything else is a check, and a path
-    // that moved is written again first.
-    ...(share === null ? {} : { recheck_month_basis_points: rounds.path_moved ? share.withRewrite : share.check }),
+    // A version with the person's own words is a full check, and a path that moved is written again first. The offer as it was, on a path
+    // that did not move, is read by the small check alone: one call, what one call of this dig's checks took on average.
+    ...(share === null ? {} : { recheck_month_basis_points: rounds.path_moved ? share.withRewrite : share.check,
+      offer_check_month_basis_points: rounds.path_moved ? share.withRewrite : share.oneCall }),
     ...(proposal === null ? {} : { recheck_rewrites: rounds.path_moved })
-  });
+  };
+  // What was stored never makes the read fail: a refusal whose offer the page cannot show is told without it, and no version is offered.
+  const parsed = OwnDigCheckSchema.safeParse(read);
+  if (parsed.success) return parsed.data;
+  console.error(JSON.stringify({ event: "api.dig_check.read_unshowable", issues: parsed.error.issues.length }));
+  return OwnDigCheckSchema.parse({ ...read, proposal: null, may_send: false });
 }
 
 export type DigVersionSent =

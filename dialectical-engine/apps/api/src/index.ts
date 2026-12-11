@@ -2169,7 +2169,7 @@ export interface ApiOptions {
    * `pool`: the request pool (the person's own request reaches only their own dig). `recheckShare`: what one re-check is expected to take
    * of the person's month, from what that dig's checks took. Absent: GET and POST /v1/runs/{id}/dig-check answer 404.
    */
-  readonly digCheck?: Readonly<{ pool: Pool; recheckShare?: (ownerRef: string, runId: string, checkedRounds: number) => Promise<Readonly<{ check: number; withRewrite: number }> | null> }>;
+  readonly digCheck?: Readonly<{ pool: Pool; recheckShare?: (ownerRef: string, runId: string, checkedRounds: number) => Promise<Readonly<{ check: number; withRewrite: number; oneCall: number }> | null> }>;
   readonly synthesisAnswerAccess?: SynthesisAnswerAccess;
   /**
    * Verdict story (spec 2026-09-26 §10). Optional like `publications`: the

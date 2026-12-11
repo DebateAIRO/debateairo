@@ -4218,7 +4218,7 @@
       "source": "migrations/0249_one_check_with_a_proposed_version.sql",
       "grants": [
         "USAGE ON SCHEMA dig_check",
-        "EXECUTE ON FUNCTION dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,boolean,bigint)",
+        "EXECUTE ON FUNCTION dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)",
         "EXECUTE ON FUNCTION dig_check.read_rounds(uuid)",
         "EXECUTE ON FUNCTION dig_check.take_round_turn(uuid,uuid,smallint,smallint)",
         "EXECUTE ON FUNCTION dig_check.read_nothing_new(uuid[])",

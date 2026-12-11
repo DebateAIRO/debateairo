@@ -2108,20 +2108,22 @@ export class PostgresModelSpendStore implements ModelSpendStore {
    * 0249: what ONE dig's checks of its public texts took from its owner's quota (spend source CONTRIBUTION_CHECK only), by the rules of
    * `readOwnerRunCharge`; null when the run is not the owner's on a subscription.
    */
-  async readOwnerRunCheckCharge(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number; rewriteMicros: number }> | null> {
-    const result = await this.pool.query<{ plan_id: string | null; total: string; rewrites: string }>(
+  async readOwnerRunCheckCharge(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number; rewriteMicros: number; checkCalls: number }> | null> {
+    const result = await this.pool.query<{ plan_id: string | null; total: string; rewrites: string; calls: string }>(
       `SELECT pinned.plan_id,
          (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerSpendFrom} AND spend.run_id = $4::uuid
            AND spend.spend_source = 'CONTRIBUTION_CHECK')::text AS total,
          (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerSpendFrom} AND spend.run_id = $4::uuid
-           AND spend.spend_source = 'PATH_CLIMB')::text AS rewrites
+           AND spend.spend_source = 'PATH_CLIMB')::text AS rewrites,
+         (SELECT count(*) ${PostgresModelSpendStore.#ownerSpendFrom} AND spend.run_id = $4::uuid
+           AND spend.spend_source = 'CONTRIBUTION_CHECK')::text AS calls
        FROM billing.run_charge_scope AS pinned
        WHERE pinned.run_id = $4::uuid AND pinned.owner_ref = $1::uuid AND pinned.funding_kind = 'SUBSCRIPTION'`,
       [ownerRef, "-infinity", "infinity", runId]
     );
     const row = result.rows[0];
     if (row === undefined || typeof row.plan_id !== "string") return null;
-    return Object.freeze({ planId: row.plan_id, chargeMicros: this.#total(row.total), rewriteMicros: this.#total(row.rewrites) });
+    return Object.freeze({ planId: row.plan_id, chargeMicros: this.#total(row.total), rewriteMicros: this.#total(row.rewrites), checkCalls: this.#total(row.calls) });
   }
 
   /**

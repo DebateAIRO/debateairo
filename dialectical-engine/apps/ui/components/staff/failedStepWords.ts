@@ -21,7 +21,9 @@ export function stepName(step: number, catalog: MessageCatalog, privateDig = fal
 
 /** One level row: its step named, the attempt, how it ended, its code only when there is one, and who wrote and checked. */
 export function levelLine(level: FailedDigStep["levels"][number], catalog: MessageCatalog, model: (ref: string | null) => string, privateDig = false): string {
-  const values = { step: stepName(level.step, catalog, privateDig), attempt: String(level.attempt), outcome: level.outcome, writer: model(level.writer), checker: model(level.checker) };
+  // A turn of a version the dig's owner sent after a refusal (0249) names its round.
+  const step = level.round === undefined ? stepName(level.step, catalog, privateDig) : t(catalog, `${K}.step.round`, { round: String(level.round) });
+  const values = { step, attempt: String(level.attempt), outcome: level.outcome, writer: model(level.writer), checker: model(level.checker) };
   return level.failure_code === null ? t(catalog, `${K}.levelNoCode`, values) : t(catalog, `${K}.level`, { ...values, code: level.failure_code });
 }
 

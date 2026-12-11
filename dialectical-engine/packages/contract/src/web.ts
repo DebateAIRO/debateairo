@@ -1279,11 +1279,12 @@ const DigCheckPointerSchema = z.string().regex(DIG_CHECK_POINTER);
 export const DigCheckReasonSchema = z.enum(["CONTENT", "PERSONAL", "OFF_TOPIC", "UNSURE"]);
 /**
  * One round: the version it judged was ALLOWED, REFUSED (with its reason), went public with NOTHING_NEW to check, or was the check's own
- * offer of the round before sent as it was on a path that had not moved, public with no check (PROPOSAL_AS_IS).
+ * offer of the round before sent as it was on a path that had not moved, allowed by the small check that reads only what it changed
+ * (OFFER_CHECKED).
  */
 export const DigCheckRoundSchema = z.object({
   round: z.number().int().min(1).max(DIG_CHECK_LIMITS.roundMax),
-  verdict: z.enum(["ALLOWED", "REFUSED", "NOTHING_NEW", "PROPOSAL_AS_IS"]),
+  verdict: z.enum(["ALLOWED", "REFUSED", "NOTHING_NEW", "OFFER_CHECKED"]),
   reason: DigCheckReasonSchema.nullable(),
   recorded_at: z.iso.datetime()
 }).strict().refine((round) => (round.verdict === "REFUSED") === (round.reason !== null), { message: "a refusal, and only one, has a reason" });
@@ -1314,9 +1315,10 @@ export const DigCheckProposalSchema = z.object({
  * (a version was sent and waits for room in the person's month before its re-check), or CANNOT_SEND (a version was sent and waits, but
  * the dig can no longer take it: the debate is no longer public, or the dig was taken out). `proposal`: the newest refusal's offer, only
  * while a version may be sent for it (`may_send`); null for an off-topic refusal. `own_edits_left`: how many more versions with the person's
- * own words may be sent (0: only the offer as it was). `recheck_month_basis_points`: what one re-check is expected to take of the month of
- * the account it is charged to (320 is 3.2%), from what this dig's own checks took, and more when the path moved (`recheck_rewrites`);
- * absent when the server cannot say. Never an amount of money.
+ * own words may be sent (0: only the offer as it was). `recheck_month_basis_points`: what one re-check of a version with the person's own
+ * words is expected to take of the person's month (320 is 3.2%), from what this dig's own checks took, and more when the path moved
+ * (`recheck_rewrites`); `offer_check_month_basis_points`: at most what the offer as it was takes, read by the small check alone while the
+ * path has not moved (with the path moved it is a re-check like any other); absent when the server cannot say. Never an amount of money.
  */
 export const OwnDigCheckSchema = z.object({
   state: z.enum(["CHECKING", "ON_THE_PAGE", "KEPT_PRIVATE", "UNAVAILABLE", "WAITING_FOR_ROOM", "CANNOT_SEND"]),
@@ -1326,7 +1328,8 @@ export const OwnDigCheckSchema = z.object({
   may_send: z.boolean(),
   own_edits_left: z.number().int().min(0).max(DIG_CHECK_LIMITS.ownEditsMax),
   recheck_month_basis_points: z.number().int().min(0).max(100_000_000).optional(),
-  recheck_rewrites: z.boolean().optional()
+  recheck_rewrites: z.boolean().optional(),
+  offer_check_month_basis_points: z.number().int().min(0).max(100_000_000).optional()
 }).strict().refine((read) => read.proposal === null || read.may_send, { message: "a proposal is offered only while a version may be sent" });
 export type OwnDigCheck = z.infer<typeof OwnDigCheckSchema>;
 /**

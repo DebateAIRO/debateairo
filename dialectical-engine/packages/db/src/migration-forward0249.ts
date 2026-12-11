@@ -6,7 +6,7 @@ import type { ForwardStepAnchor, ForwardStepPlan, PostconditionAmendment } from 
 /**
  * 0249, one check for a dig on a public debate, with a proposed version (drained; migrations/lineage/README.md "One check for a dig,
  * with a proposed version (0249)"): one schema of its own, dig_check, with three append-only tables (each round's verdict, the versions
- * the owner sent, the texts copied with no check) and seventeen functions; the wider attempt CHECK on 0138's identity.path_update_turn; a
+ * the owner sent, the texts copied with no check) and eighteen functions; the wider attempt CHECK on 0138's identity.path_update_turn; a
  * trigger on 0137's contributions; and four earlier functions restated in place (0137's contribution guard, 0138's line rule, 0147's page
  * list, 0206's reader of a person's dig refusals). Its own postcondition pins the schema, the three tables, the turn table's attempt CHECK,
  * the contributions' trigger and every function it creates or restates (owner,
@@ -22,9 +22,10 @@ const PREVIOUS = "0248_dig_deleted_alone_rule.sql";
 const FUNCTIONS: readonly string[] = [
   "dig_check.guard_record()",
   "dig_check.forget_owner()",
+  "dig_check.close_unwritten_round()",
   "dig_check.current_round(uuid)",
   "dig_check.may_take_version(identity.public_contribution,smallint)",
-  "dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,boolean,bigint)",
+  "dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)",
   "dig_check.read_rounds(uuid)",
   "dig_check.take_round_turn(uuid,uuid,smallint,smallint)",
   "dig_check.own_edits_left(uuid)",
@@ -96,8 +97,8 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
   if (constraints.length !== TURN_CONSTRAINTS.length) return fail("POSTCONDITION_OBJECTS");
   const triggers = (await client.query(`
     SELECT t.tgname,t.tgenabled::text enabled,pg_get_triggerdef(t.oid) definition FROM pg_trigger t
-    WHERE t.tgrelid=to_regclass($1) AND t.tgname='dig_check_forget_owner' AND NOT t.tgisinternal`, [CONTRIBUTION])).rows;
-  if (triggers.length !== 1) return fail("POSTCONDITION_OBJECTS");
+    WHERE t.tgrelid=to_regclass($1) AND t.tgname IN ('dig_check_close_unwritten_round','dig_check_forget_owner') AND NOT t.tgisinternal ORDER BY t.tgname`, [CONTRIBUTION])).rows;
+  if (triggers.length !== 2) return fail("POSTCONDITION_OBJECTS");
   return sha(JSON.stringify({ schema, functions, tables, constraints, triggers }));
 }
 

@@ -8,14 +8,14 @@
 -- person may then send a version: each named text as offered, in their own words, or taken out where the page can do without it. Only
 -- that, the owner's own submission, re-opens the refused dig: it takes a new turn at the end of its path's line, is written again onto
 -- the path's newest text if the path moved meanwhile, and is judged again, fresh, by the same check. A version that is the check's own
--- offer as it was, on a path that did not move, is not judged again: it goes public at once, recorded as such (PROPOSAL_AS_IS), and
--- no AI is asked. Three versions in the person's own words may be refused; after that only the offer as it was may be sent. Allowed,
--- a dig goes on the page as any allowed dig does; refused, a new offer, and the path is free again. A round whose check could not run
+-- offer as it was, on a path that did not move, is read by one small call that reads only the texts the offer changed and never what
+-- the person wrote; allowed, it goes public recorded as such (OFFER_CHECKED); refused, a new offer. Three versions in the person's
+-- own words may be refused; after that only the offer as it was may be sent. Allowed, a dig goes on the page as any allowed dig does; refused, a new offer, and the path is free again. A round whose check could not run
 -- is tried again as a first check is (0196's attempts), from the same version. Each round's verdict and reason stay as the record of
 -- the version it judged. A dig for which the person typed nothing and that read no web page is allowed with no check at all ("nothing
 -- new came in"), and so are the rewrites above it and the main answer it updates; each is recorded as such.
 --
---   dig_check.verdict           one row per round of a dig's check: ALLOWED, REFUSED, NOTHING_NEW or PROPOSAL_AS_IS (with the round
+--   dig_check.verdict           one row per round of a dig's check: ALLOWED, REFUSED, NOTHING_NEW or OFFER_CHECKED (with the round
 --                               whose offer it was), the reason (a code), whether the check found a refused text possibly illegal,
 --                               the row it judged and the path's text that row was written on, the pointers of the texts it named
 --                               (codes, never text), its offer, sealed under the DIG's run key, and the settings version its calls were
@@ -42,7 +42,8 @@
 --   identity.guard_public_debate_record  a contribution settled REFUSED may go back to unsettled, only inside the transaction that
 --                                        opened its owner's submission (dig_check.submit or dig_check.open_waiting).
 --   identity.path_line_entries           a public dig's turn superseded by a later round's is hidden: an earlier round's text is never a
---                                        base, never read by a later prompt and never on the page.
+--                                        base, never read by a later prompt and never on the page; and a public dig's turn with no row
+--                                        whose contribution is settled reads FAILED, so it never makes a later turn wait.
 --   identity.read_public_page_owed       a dig's own row goes on the page only from its newest round.
 --   identity.read_own_dig_refusals       a dig refused again after its owner's version is told the reason of its newest round (0206's
 --                                        row keeps the first); the reasons of every round are in dig_check.read_own_rounds.
@@ -77,7 +78,7 @@ ALTER TABLE identity.path_update_turn ADD CONSTRAINT path_update_turn_attempt_ch
 CREATE TABLE IF NOT EXISTS dig_check.verdict (
   dig_run_id uuid NOT NULL REFERENCES identity.public_contribution(dig_run_id) ON DELETE CASCADE,
   round smallint NOT NULL CONSTRAINT verdict_round_check CHECK (round BETWEEN 1 AND 9999),
-  verdict text NOT NULL CONSTRAINT verdict_verdict_check CHECK (verdict IN ('ALLOWED','REFUSED','NOTHING_NEW','PROPOSAL_AS_IS')),
+  verdict text NOT NULL CONSTRAINT verdict_verdict_check CHECK (verdict IN ('ALLOWED','REFUSED','NOTHING_NEW','OFFER_CHECKED')),
   reason text CONSTRAINT verdict_reason_check CHECK (reason IS NULL OR reason IN ('CONTENT','PERSONAL','OFF_TOPIC','UNSURE')),
   check_ref uuid NOT NULL,
   judged_update_id uuid,
@@ -102,7 +103,7 @@ CREATE TABLE IF NOT EXISTS dig_check.verdict (
     AND (verdict <> 'NOTHING_NEW' OR round = 1)
     AND (judged_base_kind IS NULL) = (judged_base_id IS NULL)
     AND (NOT possibly_illegal OR reason = 'CONTENT')
-    AND (verdict = 'PROPOSAL_AS_IS') = (taken_from_round IS NOT NULL)
+    AND (verdict = 'OFFER_CHECKED') = (taken_from_round IS NOT NULL)
     AND (taken_from_round IS NULL OR taken_from_round = round - 1))
 );
 SELECT core.install_truncate_guard('dig_check.verdict');
@@ -189,6 +190,27 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+-- When a contribution is settled with a round's turn still unwritten (its public material gone, a review hiding it, the stale sweep),
+-- that turn ends FAILED in the same step, while the dig's private content is still there to write it under: the line keeps a record
+-- of every turn, and a FAILED turn is retried as a first check's is (0196).
+CREATE OR REPLACE FUNCTION dig_check.close_unwritten_round() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF NOT COALESCE(core.run_private_content_is_live(NEW.dig_run_id), false) THEN RETURN NEW; END IF;
+  INSERT INTO identity.path_update (update_id, run_id, owner_ref, parent_run_id, position_ref, based_on_kind, based_on_id, outcome, failure_code,
+    changed, fate_before, fate_after, writer_lineage, checker_lineage, rounds, artifact_refs, content_ciphertext)
+  SELECT turn.update_id, turn.run_id, turn.owner_ref, turn.parent_run_id, turn.position_ref, NULL, NULL, 'FAILED', 'DIG_ROUND_UNWRITTEN',
+    NULL, 'SET_ASIDE', NULL, NULL, NULL, 0, '[]'::jsonb, NULL
+  FROM identity.path_update_turn AS turn
+  WHERE turn.run_id = NEW.dig_run_id AND turn.kind = 'PUBLIC_DIG' AND turn.climb_step = 0 AND turn.attempt > 100
+    AND NOT EXISTS (SELECT 1 FROM identity.path_update AS written WHERE written.update_id = turn.update_id);
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS dig_check_close_unwritten_round ON identity.public_contribution;
+CREATE TRIGGER dig_check_close_unwritten_round AFTER UPDATE OF outcome ON identity.public_contribution
+FOR EACH ROW WHEN (OLD.outcome IS NULL AND NEW.outcome IS NOT NULL) EXECUTE FUNCTION dig_check.close_unwritten_round();
+
 DROP TRIGGER IF EXISTS dig_check_forget_owner ON identity.public_contribution;
 CREATE TRIGGER dig_check_forget_owner AFTER UPDATE OF owner_ref ON identity.public_contribution
 FOR EACH ROW WHEN (OLD.owner_ref IS NOT NULL AND NEW.owner_ref IS NULL) EXECUTE FUNCTION dig_check.forget_owner();
@@ -269,7 +291,10 @@ AS $$
   FROM identity.path_rewrite_turn AS turn LEFT JOIN identity.path_rewrite AS rewrite ON rewrite.run_id = turn.run_id AND rewrite.attempt = turn.attempt
   WHERE turn.parent_run_id = p_parent_run_id AND (p_position_ref IS NULL OR turn.position_ref = p_position_ref)
   UNION ALL
-  SELECT 'PATH_UPDATE'::text, turn.update_id, turn.run_id, turn.position_ref, turn.taken_at, COALESCE(path_update.outcome, 'WRITING'),
+  SELECT 'PATH_UPDATE'::text, turn.update_id, turn.run_id, turn.position_ref, turn.taken_at,
+    -- A public dig's turn with no row whose contribution is settled will never be written by that turn: it holds nobody.
+    COALESCE(path_update.outcome, CASE WHEN turn.kind = 'PUBLIC_DIG' AND EXISTS (SELECT 1 FROM identity.public_contribution AS settled
+      WHERE settled.dig_run_id = turn.run_id AND settled.outcome IS NOT NULL) THEN 'FAILED' ELSE 'WRITING' END),
     path_update.changed,
     turn.kind = 'PUBLIC_DIG' AND EXISTS (SELECT 1 FROM identity.public_contribution AS contribution
       WHERE contribution.dig_run_id = turn.run_id AND contribution.outcome IS NULL)
@@ -411,28 +436,28 @@ END;
 $$;
 
 -- 8. The runner's ---------------------------------------------------------------------------------------------------------------
--- The verdict on the round now open, and the contribution settled with it, in one transaction: ALLOWED and NOTHING_NEW settle it
--- ALLOWED, REFUSED settles it REFUSED, each under p_check_ref (0137's settle). A first refusal keeps 0206's reason row as 0206's own
--- settle does; a later round's reason is this table's. The row judged must be the dig's own newest step-0 row. PROPOSAL_AS_IS (allowed
--- with no check: its owner sent the check's own offer of the round before as it was, and the path had not moved, so the row is that
--- offer on the text the refusal judged) is taken only when the round before refused with an offer, the version names no text in the
--- owner's own words, and the row was written on the same text of the path as the row that refusal judged. NOTHING_NEW is taken only
--- when what the server stored agrees: every pick of the dig is a suggestion as the AI made it, and the dig kept no web search, page or
--- extract. "Possibly illegal" only beside a refusal under the content rules, as the publication check records it. RECORDED, ALREADY (a
--- verdict on this round, or the contribution settled already), NOT_CURRENT (another round is open), NOT_NOTHING_NEW, NOT_AS_PROPOSED,
--- NOT_FOUND. 22023
--- DIG_CHECK_INVALID.
+-- The verdict on the round now open, and the contribution settled with it, in one transaction: ALLOWED, OFFER_CHECKED and NOTHING_NEW
+-- settle it ALLOWED, REFUSED settles it REFUSED, each under p_check_ref (0137's settle). A first refusal keeps 0206's reason row as 0206's
+-- own settle does; a later round's reason is this table's.
+-- What is the database's own fact here, and what the runner's. The database's: the row judged is the dig's own newest step-0 row, written
+-- and not FAILED; the path's text that row was written on (stored from the row itself, never from the caller); the round is the one open;
+-- OFFER_CHECKED only when the round before refused with an offer, the version sent names no text in its owner's own words, and the row was
+-- written on the same text of the path as the row that refusal judged; NOTHING_NEW only in round 1 and only when every pick of the dig is a
+-- suggestion as the AI made it and the dig kept no web search, page or extract. The runner's: that an AI read the row and what it
+-- answered (ALLOWED, OFFER_CHECKED after the small check's call, REFUSED with its reason, named texts and offer), and the settings version
+-- its calls were charged under. RECORDED, ALREADY (a verdict on this round, or the contribution settled already), NOT_CURRENT (another
+-- round is open), NOT_NOTHING_NEW, NOT_AS_OFFERED, NOT_FOUND. 22023 DIG_CHECK_INVALID.
 CREATE OR REPLACE FUNCTION dig_check.record_verdict(p_run_id uuid, p_round smallint, p_verdict text, p_reason text, p_check_ref uuid,
-  p_judged_update_id uuid, p_base_kind text, p_base_id uuid, p_problem text[], p_proposal jsonb, p_attestation bytea, p_possibly_illegal boolean,
-  p_settings_version bigint) RETURNS text
+  p_judged_update_id uuid, p_problem text[], p_proposal jsonb, p_attestation bytea, p_possibly_illegal boolean, p_settings_version bigint) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   v_dig identity.public_contribution%ROWTYPE;
+  v_row identity.path_update%ROWTYPE;
   v_settled text;
 BEGIN
-  IF p_run_id IS NULL OR p_round IS NULL OR p_verdict IS NULL OR p_verdict NOT IN ('ALLOWED','REFUSED','NOTHING_NEW','PROPOSAL_AS_IS') OR p_check_ref IS NULL
+  IF p_run_id IS NULL OR p_round IS NULL OR p_verdict IS NULL OR p_verdict NOT IN ('ALLOWED','REFUSED','NOTHING_NEW','OFFER_CHECKED') OR p_check_ref IS NULL
     OR (p_verdict = 'REFUSED') <> (p_reason IS NOT NULL) OR (p_verdict = 'NOTHING_NEW' AND p_round <> 1)
-    OR (p_verdict = 'PROPOSAL_AS_IS' AND p_round < 2)
+    OR (p_verdict = 'OFFER_CHECKED' AND p_round < 2)
     OR (p_verdict <> 'NOTHING_NEW' AND p_judged_update_id IS NULL) OR (p_proposal IS NULL) <> (p_attestation IS NULL)
     OR (p_verdict <> 'REFUSED' AND (p_proposal IS NOT NULL OR pg_catalog.cardinality(COALESCE(p_problem, '{}'::text[])) > 0))
     OR (p_reason = 'OFF_TOPIC' AND p_proposal IS NOT NULL) OR p_possibly_illegal IS NULL OR (p_possibly_illegal AND p_reason IS DISTINCT FROM 'CONTENT') THEN
@@ -451,26 +476,24 @@ BEGIN
       OR EXISTS (SELECT 1 FROM identity.web_extract AS extract WHERE extract.run_id = p_run_id)) THEN
     RETURN 'NOT_NOTHING_NEW';
   END IF;
-  IF p_verdict = 'PROPOSAL_AS_IS' AND NOT EXISTS (SELECT 1 FROM dig_check.verdict AS refused
+  IF p_judged_update_id IS NOT NULL THEN
+    SELECT judged.* INTO v_row FROM identity.path_update AS judged JOIN identity.path_update_turn AS turn ON turn.update_id = judged.update_id
+    WHERE judged.update_id = p_judged_update_id AND judged.run_id = p_run_id AND turn.kind = 'PUBLIC_DIG' AND judged.outcome <> 'FAILED'
+      AND NOT EXISTS (SELECT 1 FROM identity.path_update_turn AS later WHERE later.run_id = turn.run_id AND later.climb_step = 0
+        AND later.attempt > turn.attempt);
+    IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='DIG_CHECK_INVALID'; END IF;
+  END IF;
+  IF p_verdict = 'OFFER_CHECKED' AND NOT EXISTS (SELECT 1 FROM dig_check.verdict AS refused
       JOIN dig_check.submission AS sent ON sent.dig_run_id = refused.dig_run_id AND sent.round = p_round
-      JOIN identity.path_update AS judged ON judged.update_id = p_judged_update_id
       WHERE refused.dig_run_id = p_run_id AND refused.round = p_round - 1 AND refused.verdict = 'REFUSED' AND refused.proposal_ciphertext IS NOT NULL
         AND pg_catalog.cardinality(sent.edited_pointers) = 0 AND sent.opened_at IS NOT NULL
-        AND judged.based_on_kind IS NOT DISTINCT FROM refused.judged_base_kind AND judged.based_on_id IS NOT DISTINCT FROM refused.judged_base_id
-        AND p_base_kind IS NOT DISTINCT FROM refused.judged_base_kind AND p_base_id IS NOT DISTINCT FROM refused.judged_base_id) THEN
-    RETURN 'NOT_AS_PROPOSED';
-  END IF;
-  IF p_judged_update_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM identity.path_update AS judged
-      JOIN identity.path_update_turn AS turn ON turn.update_id = judged.update_id
-      WHERE judged.update_id = p_judged_update_id AND judged.run_id = p_run_id AND turn.kind = 'PUBLIC_DIG' AND judged.outcome <> 'FAILED'
-        AND NOT EXISTS (SELECT 1 FROM identity.path_update_turn AS later WHERE later.run_id = turn.run_id AND later.climb_step = 0
-          AND later.attempt > turn.attempt)) THEN
-    RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='DIG_CHECK_INVALID';
+        AND v_row.based_on_kind IS NOT DISTINCT FROM refused.judged_base_kind AND v_row.based_on_id IS NOT DISTINCT FROM refused.judged_base_id) THEN
+    RETURN 'NOT_AS_OFFERED';
   END IF;
   INSERT INTO dig_check.verdict (dig_run_id, round, verdict, reason, check_ref, judged_update_id, judged_base_kind, judged_base_id,
     problem_pointers, proposal_ciphertext, proposal_attestation, possibly_illegal, taken_from_round, settings_version)
-  VALUES (p_run_id, p_round, p_verdict, p_reason, p_check_ref, p_judged_update_id, p_base_kind, p_base_id, COALESCE(p_problem, '{}'::text[]),
-    p_proposal, p_attestation, p_possibly_illegal, CASE WHEN p_verdict = 'PROPOSAL_AS_IS' THEN p_round - 1 END, p_settings_version);
+  VALUES (p_run_id, p_round, p_verdict, p_reason, p_check_ref, p_judged_update_id, v_row.based_on_kind, v_row.based_on_id, COALESCE(p_problem, '{}'::text[]),
+    p_proposal, p_attestation, p_possibly_illegal, CASE WHEN p_verdict = 'OFFER_CHECKED' THEN p_round - 1 END, p_settings_version);
   v_settled := identity.settle_public_contribution(p_run_id, CASE WHEN p_verdict = 'REFUSED' THEN 'REFUSED' ELSE 'ALLOWED' END, p_check_ref);
   IF v_settled <> 'RECORDED' THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DIG_CHECK_NOT_SETTLED'; END IF;
   IF p_verdict = 'REFUSED' AND NOT EXISTS (SELECT 1 FROM identity.public_contribution_refusal AS refusal WHERE refusal.dig_run_id = p_run_id) THEN
@@ -607,6 +630,8 @@ BEGIN
   IF NOT COALESCE(rls.context_owner_ref() = p_owner_ref, false) THEN RETURN 'NOT_FOUND'; END IF;
   SELECT * INTO v_dig FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id = p_run_id;
   IF NOT FOUND OR v_dig.owner_ref IS DISTINCT FROM p_owner_ref THEN RETURN 'NOT_FOUND'; END IF;
+  -- One re-check of an owner's opens at a time, under the owner's own lock, taken before any other.
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('dig_check:owner:' || p_owner_ref::text, 0));
   -- The locks in the order the page's own writers and the dig's deletion take them: the public page's (0150's review and copy), then the
   -- dig's private-content lease, which the deletion takes alone and without waiting (0123's prepare, and 0248's for a dig), this in shared
   -- mode and waiting. A deletion that started first has marked the dig by the time this goes on, and the dig takes no version; one that
@@ -659,7 +684,10 @@ BEGIN
   IF p_run_id IS NULL OR p_round IS NULL THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='DIG_CHECK_INVALID'; END IF;
   SELECT * INTO v_dig FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id = p_run_id;
   IF NOT FOUND THEN RETURN 'NOT_WAITING'; END IF;
-  -- The same order with the page's writers and the dig's deletion as dig_check.submit.
+  -- The same order as dig_check.submit: the owner's lock, the page's, then the dig's content lease.
+  IF v_dig.owner_ref IS NOT NULL THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('dig_check:owner:' || v_dig.owner_ref::text, 0));
+  END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:public-tree:' || v_dig.publication_ref::text, 0));
   PERFORM pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('debateai:run-content-lease:v1:' || p_run_id::text, 0));
   SELECT * INTO v_dig FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id = p_run_id FOR UPDATE;
@@ -722,10 +750,10 @@ BEGIN
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['dig_check.guard_record()', 'dig_check.current_round(uuid)', 'dig_check.may_take_version(identity.public_contribution,smallint)',
     'dig_check.round_turn_id(uuid,smallint)', 'dig_check.open_round(uuid,smallint)',
-    'dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,boolean,bigint)', 'dig_check.read_rounds(uuid)',
+    'dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)', 'dig_check.read_rounds(uuid)',
     'dig_check.take_round_turn(uuid,uuid,smallint,smallint)', 'dig_check.read_own_rounds(uuid,uuid)', 'dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)',
     'dig_check.open_own_waiting(uuid,uuid)', 'dig_check.open_waiting(uuid,smallint)', 'dig_check.read_nothing_new(uuid[])',
-    'dig_check.record_page_unchecked(uuid,uuid,text)', 'dig_check.own_edits_left(uuid)', 'dig_check.forget_owner()', 'dig_check.other_round_open(uuid,uuid)'] LOOP
+    'dig_check.record_page_unchecked(uuid,uuid,text)', 'dig_check.own_edits_left(uuid)', 'dig_check.forget_owner()', 'dig_check.other_round_open(uuid,uuid)', 'dig_check.close_unwritten_round()'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
 END
@@ -738,13 +766,13 @@ $one_check_owner$;
 REVOKE ALL ON dig_check.verdict, dig_check.submission, dig_check.page_unchecked
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts;
 REVOKE ALL ON FUNCTION dig_check.guard_record(), dig_check.current_round(uuid), dig_check.may_take_version(identity.public_contribution,smallint),
-  dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,boolean,bigint), dig_check.read_rounds(uuid),
+  dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint), dig_check.read_rounds(uuid),
   dig_check.take_round_turn(uuid,uuid,smallint,smallint), dig_check.read_own_rounds(uuid,uuid), dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean),
   dig_check.open_waiting(uuid,smallint), dig_check.read_nothing_new(uuid[]),
   dig_check.record_page_unchecked(uuid,uuid,text), dig_check.open_own_waiting(uuid,uuid), dig_check.round_turn_id(uuid,smallint),
   dig_check.open_round(uuid,smallint), dig_check.own_edits_left(uuid), dig_check.forget_owner(),
-  dig_check.other_round_open(uuid,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,boolean,bigint) TO debateai_rls_all_accounts;
+  dig_check.other_round_open(uuid,uuid), dig_check.close_unwritten_round() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION dig_check.read_rounds(uuid) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION dig_check.take_round_turn(uuid,uuid,smallint,smallint) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION dig_check.read_nothing_new(uuid[]) TO debateai_rls_all_accounts;
@@ -762,13 +790,13 @@ DO $one_check_with_a_proposed_version$
 DECLARE
   v_owner oid := (SELECT c.relowner FROM pg_catalog.pg_class AS c WHERE c.oid = 'identity.public_contribution'::regclass);
   v_executor oid := (SELECT role.oid FROM pg_catalog.pg_roles AS role WHERE role.rolname = current_user);
-  v_runner text[] := ARRAY['dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text,uuid,text[],jsonb,bytea,boolean,bigint)', 'dig_check.read_rounds(uuid)',
+  v_runner text[] := ARRAY['dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)', 'dig_check.read_rounds(uuid)',
     'dig_check.take_round_turn(uuid,uuid,smallint,smallint)', 'dig_check.read_nothing_new(uuid[])', 'dig_check.record_page_unchecked(uuid,uuid,text)'];
   v_owners text[] := ARRAY['dig_check.read_own_rounds(uuid,uuid)', 'dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)',
     'dig_check.open_own_waiting(uuid,uuid)'];
   v_helpers text[] := ARRAY['dig_check.current_round(uuid)', 'dig_check.may_take_version(identity.public_contribution,smallint)',
     'dig_check.round_turn_id(uuid,smallint)', 'dig_check.open_round(uuid,smallint)', 'dig_check.open_waiting(uuid,smallint)',
-    'dig_check.own_edits_left(uuid)', 'dig_check.forget_owner()', 'dig_check.other_round_open(uuid,uuid)'];
+    'dig_check.own_edits_left(uuid)', 'dig_check.forget_owner()', 'dig_check.other_round_open(uuid,uuid)', 'dig_check.close_unwritten_round()'];
   v_signature text;
   v_role text;
 BEGIN
@@ -786,6 +814,15 @@ BEGIN
     OR NOT has_function_privilege(v_owner, 'identity.path_line_front(uuid,text,timestamptz)', 'EXECUTE')
     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS fired WHERE fired.tgrelid = 'identity.public_contribution'::regclass
       AND fired.tgname = 'dig_check_forget_owner' AND fired.tgfoid = 'dig_check.forget_owner()'::regprocedure)
+    OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS fired WHERE fired.tgrelid = 'identity.public_contribution'::regclass
+      AND fired.tgname = 'dig_check_close_unwritten_round' AND fired.tgfoid = 'dig_check.close_unwritten_round()'::regprocedure)
+    OR NOT has_table_privilege(v_owner, 'identity.path_update', 'INSERT')
+    OR NOT has_function_privilege(v_owner, 'core.run_private_content_is_live(uuid)', 'EXECUTE')
+    -- 0206's reader, restated here, keeps 0206's owner (the owner of 0206's page readers), which may read the verdicts it now reads.
+    OR (SELECT procedure.proowner FROM pg_catalog.pg_proc AS procedure WHERE procedure.oid = 'identity.read_own_dig_refusals(uuid,uuid)'::regprocedure)
+      IS DISTINCT FROM (SELECT procedure.proowner FROM pg_catalog.pg_proc AS procedure WHERE procedure.oid = 'identity.read_public_debate_reports(uuid)'::regprocedure)
+    OR NOT has_table_privilege((SELECT procedure.proowner FROM pg_catalog.pg_proc AS procedure
+      WHERE procedure.oid = 'identity.read_own_dig_refusals(uuid,uuid)'::regprocedure), 'dig_check.verdict', 'SELECT')
     OR NOT has_table_privilege(v_owner, 'serve.private_run_key_cleanup_intent', 'SELECT')
     OR NOT has_table_privilege(v_executor, 'dig_check.submission', 'SELECT')
     OR NOT has_function_privilege(v_owner, 'core.run_is_published(uuid,uuid)', 'EXECUTE')

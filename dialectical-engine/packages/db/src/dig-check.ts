@@ -15,14 +15,14 @@ export const DIG_CHECK_VERDICT_CARRIER = "dig_check.verdict" as const;
 export const DIG_CHECK_SUBMISSION_CARRIER = "dig_check.submission" as const;
 export const digCheckSealIdOf = (digRunId: string, round: number): string => `${digRunId.toLowerCase()}:${String(round)}`;
 
-export type DigCheckVerdictKind = "ALLOWED" | "REFUSED" | "NOTHING_NEW" | "PROPOSAL_AS_IS";
+export type DigCheckVerdictKind = "ALLOWED" | "REFUSED" | "NOTHING_NEW" | "OFFER_CHECKED";
 export type DigCheckReason = "CONTENT" | "PERSONAL" | "OFF_TOPIC" | "UNSURE";
 export type DigCheckVerdictRead = Readonly<{
   round: number; verdict: DigCheckVerdictKind; reason: DigCheckReason | null; check_ref: string; judged_update_id: string | null;
   judged_base_kind: "PATH_REWRITE" | "PATH_UPDATE" | null; judged_base_id: string | null; problem_pointers: readonly string[];
   /** The proposal, under the dig's key; null when none (allowed, off topic, or one code did not keep). */
   proposal: CryptoEnvelope | null; possibly_illegal: boolean;
-  /** PROPOSAL_AS_IS: the round whose offer was sent as it was. */
+  /** OFFER_CHECKED: the round whose offer was sent as it was (and read by the small check). */
   taken_from_round: number | null; recorded_at: string;
 }>;
 export type DigCheckSubmissionRead = Readonly<{
@@ -41,7 +41,7 @@ export type OwnDigCheckRounds = DigCheckRounds & Readonly<{ outcome: "ALLOWED" |
   path_moved: boolean }>;
 export type DigCheckVerdictRecord = Readonly<{
   runId: string; round: number; verdict: DigCheckVerdictKind; reason: DigCheckReason | null; checkRef: string; judgedUpdateId: string | null;
-  base: Readonly<{ kind: "PATH_REWRITE" | "PATH_UPDATE"; id: string }> | null; problem: readonly string[];
+  problem: readonly string[];
   proposal: Readonly<{ envelope: CryptoEnvelope; attestation: Buffer }> | null;
   /** Beside a refusal under the content rules only: the check found the text may be illegal, as the publication check records it. */
   possiblyIllegal: boolean;
@@ -53,12 +53,14 @@ export type DigCheckVerdictRecord = Readonly<{
 export class PostgresDigCheckRunnerRepository {
   constructor(private readonly pool: Executor) {}
 
-  /** The verdict on the round open now, and the contribution settled with it (one transaction, in the database). */
-  async recordVerdict(record: DigCheckVerdictRecord): Promise<"RECORDED" | "ALREADY" | "NOT_CURRENT" | "NOT_NOTHING_NEW" | "NOT_AS_PROPOSED" | "NOT_FOUND"> {
-    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_CURRENT" | "NOT_NOTHING_NEW" | "NOT_AS_PROPOSED" | "NOT_FOUND" }>(
-      "SELECT dig_check.record_verdict($1,$2,$3,$4,$5,$6,$7,$8,$9::text[],$10::jsonb,$11,$12,$13) AS outcome",
-      [record.runId, record.round, record.verdict, record.reason, record.checkRef, record.judgedUpdateId, record.base?.kind ?? null, record.base?.id ?? null,
-        [...record.problem], record.proposal === null ? null : JSON.stringify(record.proposal.envelope), record.proposal?.attestation ?? null,
+  /**
+   * The verdict on the round open now, and the contribution settled with it (one transaction, in the database). The path's text the row was
+   * written on is the database's own fact, read from the row.
+   */
+  async recordVerdict(record: DigCheckVerdictRecord): Promise<"RECORDED" | "ALREADY" | "NOT_CURRENT" | "NOT_NOTHING_NEW" | "NOT_AS_OFFERED" | "NOT_FOUND"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_CURRENT" | "NOT_NOTHING_NEW" | "NOT_AS_OFFERED" | "NOT_FOUND" }>(
+      "SELECT dig_check.record_verdict($1,$2,$3,$4,$5,$6,$7::text[],$8::jsonb,$9,$10,$11) AS outcome",
+      [record.runId, record.round, record.verdict, record.reason, record.checkRef, record.judgedUpdateId, [...record.problem], record.proposal === null ? null : JSON.stringify(record.proposal.envelope), record.proposal?.attestation ?? null,
         record.possiblyIllegal, record.settingsVersion])).rows[0]!.outcome;
   }
 

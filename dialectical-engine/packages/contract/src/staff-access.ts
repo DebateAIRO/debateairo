@@ -402,7 +402,9 @@ export const FailedDigStepSchema = z.object({
     private: z.literal(true).optional(),
     dig_run_id: z.uuid(), debate_run_id: z.uuid(), publication_ref: z.uuid().nullable(), position_ref: z.string().max(150).nullable(), pseudonym: z.string().max(200).nullable(),
     contributed_at: FailedStepInstantSchema, outcome: z.enum(["ALLOWED", "REFUSED", "UNAVAILABLE"]).nullable(), checked_at: FailedStepInstantSchema.nullable(),
-    levels: z.array(z.object({ update_id: z.uuid(), step: z.number().int().min(0).max(10), attempt: z.number().int().min(1).max(3), taken_at: FailedStepInstantSchema,
+    // 0249: a turn of a version its owner sent after a refusal names its round (2 on) and its try in that round (1 to 3) as `attempt`.
+    levels: z.array(z.object({ update_id: z.uuid(), step: z.number().int().min(0).max(10), attempt: z.number().int().min(1).max(3),
+        round: z.number().int().min(2).max(9999).optional(), taken_at: FailedStepInstantSchema,
         outcome: z.string().max(40), failure_code: FailedStepCodeSchema, recorded_at: FailedStepInstantSchema.nullable(), rounds: z.number().int().min(0).max(32).nullable(),
         writer: FailedStepCodeSchema, checker: FailedStepCodeSchema })).max(64),
     answers: z.array(z.object({ update_id: z.uuid(), outcome: z.string().max(40), failure_code: FailedStepCodeSchema, recorded_at: FailedStepInstantSchema })).max(64),

@@ -497,6 +497,7 @@
   "staff.failedSteps.level": "{step}, attempt {attempt}: {outcome}, code {code}. Writer {writer}, checker {checker}.",
   "staff.failedSteps.levelNoCode": "{step}, attempt {attempt}: {outcome}. Writer {writer}, checker {checker}.",
   "staff.failedSteps.step.own": "The dig's own write-back",
+  "staff.failedSteps.step.round": "The dig's own write-back, version {round} its owner sent",
   "staff.failedSteps.step.rewrite": "The dig's own rewrite",
   "staff.failedSteps.step.above": "The level above",
   "staff.failedSteps.step.higher": "{level} levels above",

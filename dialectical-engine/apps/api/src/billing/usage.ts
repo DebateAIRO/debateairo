@@ -114,9 +114,9 @@ export class PersonUsageReader implements BillingUsageReader {
  * the rounds they judged, as a share of the monthly quota of the plan it ran on, in basis points. Null as `runQuotaShareOf` reads it.
  */
 export function digRecheckShareOf(
-  store: Readonly<{ readOwnerRunCheckCharge(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number; rewriteMicros: number }> | null> }>,
+  store: Readonly<{ readOwnerRunCheckCharge(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number; rewriteMicros: number; checkCalls?: number }> | null> }>,
   plans: BillingPlans
-): (ownerRef: string, runId: string, checkedRounds: number) => Promise<Readonly<{ check: number; withRewrite: number }> | null> {
+): (ownerRef: string, runId: string, checkedRounds: number) => Promise<Readonly<{ check: number; withRewrite: number; oneCall: number }> | null> {
   return async (ownerRef, runId, checkedRounds) => {
     const charge = await store.readOwnerRunCheckCharge(ownerRef, runId);
     if (charge === null || !Number.isSafeInteger(checkedRounds) || checkedRounds < 1) return null;
@@ -127,6 +127,9 @@ export function digRecheckShareOf(
     // never passes.
     const share = runQuotaShareBasisPoints(check, plan.monthlyCreditMicros);
     const withRewrite = runQuotaShareBasisPoints(check + charge.rewriteMicros, plan.monthlyCreditMicros);
-    return share === null || withRewrite === null ? null : Object.freeze({ check: share, withRewrite });
+    // The small check of the offer as it was is one call: what one call of this dig's checks took on average.
+    const oneCall = runQuotaShareBasisPoints(charge.checkCalls === undefined || charge.checkCalls < 1 ? check : Math.round(charge.chargeMicros / charge.checkCalls),
+      plan.monthlyCreditMicros);
+    return share === null || withRewrite === null || oneCall === null ? null : Object.freeze({ check: share, withRewrite, oneCall });
   };
 }

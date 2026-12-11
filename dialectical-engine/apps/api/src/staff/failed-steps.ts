@@ -41,6 +41,15 @@ export function retryStepOf(step: contract.FailedDigStep): "CONTRIBUTION" | "CLI
   return null;
 }
 
+/**
+ * 0249: a turn of a version a dig's owner sent after a refusal is attempt 102 + 3 x (round - 2) + try (migration 0249): the page shows it as
+ * its round and its try in that round (1 to 3). Every other turn is as 0196 numbers it.
+ */
+export function withRoundTurns<T extends Readonly<{ levels: readonly Readonly<{ attempt: number }>[] }>>(step: T): T {
+  return { ...step, levels: step.levels.map((level) => level.attempt < 102 ? level
+    : { ...level, round: 2 + Math.floor((level.attempt - 102) / 3), attempt: 1 + ((level.attempt - 102) % 3) }) };
+}
+
 export function registerFailedStepRoutes(route: Route, service: () => FailedStepsStaffService | undefined, access: () => StaffAccessApplication,
   intents: () => Pick<StaffAlertIntentProducer, "mutation">, auth: (request: FastifyRequest) => StaffAuthentication, unlocked: () => Promise<boolean>): void {
   /** The Owner and nobody else, before anything is read. */
@@ -60,7 +69,13 @@ export function registerFailedStepRoutes(route: Route, service: () => FailedStep
     const authentication = await owner(request);
     // 0197: the public and the private lists come side by side; one list, newest first.
     const at = (step: Readonly<{ contributed_at: string; checked_at: string | null }>) => Math.max(Date.parse(step.contributed_at), Date.parse(step.checked_at ?? step.contributed_at));
-    const steps = [...await present().repository.readList(authentication.context, authentication.baseSession.tokenHash)].sort((one, other) => at(other) - at(one));
+    const read = [...await present().repository.readList(authentication.context, authentication.baseSession.tokenHash)].sort((one, other) => at(other) - at(one));
+    // Each step is shown on its own: one the page cannot read is left out (and counted in the log), never the whole list.
+    const steps = read.map(withRoundTurns).flatMap((step) => {
+      const parsedStep = contract.FailedDigStepSchema.safeParse(step);
+      if (!parsedStep.success) console.error(JSON.stringify({ event: "api.staff.failed_step_unreadable", issues: parsedStep.error.issues.length }));
+      return parsedStep.success ? [parsedStep.data] : [];
+    });
     const page = contract.FailedDigStepsPageSchema.safeParse({ steps });
     if (!page.success) throw new FailedStepsHttpError(503, "STAFF_UNAVAILABLE");
     return page.data;
