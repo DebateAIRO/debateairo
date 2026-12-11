@@ -2475,7 +2475,7 @@ function V4Debate({
   // it, and Delete where it is offered. What it found stays below (its short answer, named "What this dig found", then its map with its
   // paths' points and sources); what only a debate of its own has (its report, Make public, public buttons, digging from it) is left out.
   const apartHead = apart.kind !== "NONE" && served !== null && servedRunId !== null ? (
-    <V4DigApart apart={apart} runId={servedRunId} questionLine={served.answer.question_line} catalog={catalog}
+    <V4DigApart apart={apart} runId={servedRunId} questionLine={served.answer.question_line} catalog={catalog} locale={locale}
       publicCatalog={publicCatalog} stillApart={stillApart}
       onDeleted={(news) => setDeletedHere(news === "DONE" || news === "DIG_DONE" ? "DIG_DONE" : "DIG_PENDING")} />
   ) : null;

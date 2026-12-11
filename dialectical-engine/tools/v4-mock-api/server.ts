@@ -44,6 +44,7 @@ import {
   publicDigRowPart, type PublicMode, type PublicState
 } from "./public-seed.js";
 import { KEPT_OFF_MODES, ON_OFF, REFUSAL_MODES, reasonOfMode, withMockRefusals, type KeptOffMode, type OnOff, type RefusalMode } from "./refusal-reasons.js";
+import { createDigCheckMock, DIG_CHECK_SCENES, DIG_CHECK_SENDS, digCheckSamples } from "./dig-check-seed.js";
 import { digProgressAt, DraftDigProgressSchema, LIVE_MODES, type LiveMode } from "./live-seed.js";
 import { climbAt, CLIMB_MODES, CLIMB_STEP_MS, type ClimbParts } from "./climb-seed.js";
 import { FAILED_DIGS, FAILED_DIGS_PARENT, mockContinueStep, RUN_FAILED_KEEPS_FAILING, RUN_FAILED_SET_ASIDE, RUN_FAILED_SOME } from "./failed-seed.js";
@@ -240,6 +241,24 @@ let refusalMode: RefusalMode = "PERSONAL_DATA";
 let keptOffMode: KeptOffMode = "NONE";
 let reservationMode: OnOff = "OFF";
 let keptOffReportMode: OnOff = "OFF";
+/**
+ * Migration 0250 (dig-check-seed.ts): the one check on the seeded dig the check kept private, what its read says (`digcheck=`) and what a
+ * version sent gets (`digchecksend=`); a version taken is checked for MOCK_DIG_CHECK_SECONDS. `edited=ON` marks texts of the first public
+ * page's dig as its author's edits, so the page's "Edited by its author" can be seen.
+ */
+const digCheckMock = createDigCheckMock(seconds("MOCK_DIG_CHECK_SECONDS", 10));
+let editedMode: OnOff = "OFF";
+/** The marks `edited=ON` adds to the first public page's dig: three texts its author edited, one the check's proposed version gave. */
+const MOCK_EDITED_MARKS = Object.freeze([
+  { pointer: "summary", by: "AUTHOR" }, { pointer: "what_changed/0", by: "AUTHOR" }, { pointer: "dig_paths/0/points/0", by: "AUTHOR" },
+  { pointer: "line", by: "CHECK" }
+]);
+/** With `edited=ON`, the first public page's contributions with its dig's marks (a new list: the seeded page itself never changes); else nothing. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mockEditedPart(debate: any): Readonly<{ contributions?: unknown[] }> {
+  if (editedMode !== "ON" || debate.public_ref !== PUBLIC_REF || !Array.isArray(debate.contributions) || debate.contributions.length === 0) return {};
+  return { contributions: [{ ...debate.contributions[0], edited: MOCK_EDITED_MARKS }, ...debate.contributions.slice(1)] };
+}
 /**
  * The wave-2 checks (W2L-9, public-d3 A / public-f11): `ON` makes a room read that names no dig parent carry a dig's share
  * (`dig_share_percent`, the quick dig's) instead of a new question's, so a public page's dig box shows its share and its
@@ -1389,6 +1408,7 @@ function startupCheck(): number {
     count += 1;
   };
   check("GET /v1/session", C.SessionSchema, SESSION);
+  for (const sample of digCheckSamples()) check(sample.label, sample.schema, sample.body);
   check("GET /v1/account/email", C.AccountEmailSchema, ACCOUNT_EMAIL);
   check("GET /v1/auth/age-confirmation", C.AgeConfirmationStatusSchema, { status: "confirmed" });
   const passkeyAfterSignIn = passkeyAfterSignInSamples();
@@ -2037,6 +2057,8 @@ function mockState() {
     savedQuestions: { ...savedQuestionCounters(), kept: savedQuestionsKept(), scene: savedQuestionsScene() },
     // Upvotes (public-votes.ts): the casts, withdrawals and own-vote reads so far, and how many pages the mock's person upvotes now.
     public_votes: publicVoteCounters(),
+    dig_check: digCheckMock.state(),
+    edited: editedMode,
     ask_effective: effectiveAskMode(),
     now: iso(now),
     reading_level: readingLevel,
@@ -2165,6 +2187,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (reservationSetting !== null) reservationMode = choice("reservation", reservationSetting, ON_OFF, reservationMode);
         const keptOffReportSetting = url.searchParams.get("keptoffreport");
         if (keptOffReportSetting !== null) keptOffReportMode = choice("keptoffreport", keptOffReportSetting, ON_OFF, keptOffReportMode);
+        // Migration 0250: the dig check's scene (set again, it starts afresh), the answer a version sent gets, and the edited marks.
+        const digCheckSetting = url.searchParams.get("digcheck");
+        if (digCheckSetting !== null) digCheckMock.setScene(choice("digcheck", digCheckSetting, DIG_CHECK_SCENES, "REFUSED"));
+        const digCheckSendSetting = url.searchParams.get("digchecksend");
+        if (digCheckSendSetting !== null) digCheckMock.setSend(choice("digchecksend", digCheckSendSetting, DIG_CHECK_SENDS, "ACCEPT"));
+        const editedSetting = url.searchParams.get("edited");
+        if (editedSetting !== null) editedMode = choice("edited", editedSetting, ON_OFF, editedMode);
         if (publishSetting === "RESET") {
           publishedRuns.clear();
           reviewAsked.clear();
@@ -2198,7 +2227,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2209,7 +2238,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2382,7 +2411,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const reviewed = mockReviewed(debate);
     // Migration 0206: with `reservation=ON` every report the page shows says its last check left a reservation, as the API reads it from the report's row.
     const page = { ...reviewed, vote_count: voteCountOf(parts[3]!),
-      ...(reservationMode === "ON" && Array.isArray(reviewed.reports) ? { reports: reviewed.reports.map((report: object) => ({ ...report, state: "READY_WITH_RESERVATION" })) } : {}) };
+      ...(reservationMode === "ON" && Array.isArray(reviewed.reports) ? { reports: reviewed.reports.map((report: object) => ({ ...report, state: "READY_WITH_RESERVATION" })) } : {}),
+      ...mockEditedPart(reviewed) };
     // Owner screen review (public-d2 A): the draft view adds each path's own suggestions (DRAFT field `dig_suggestions`, not in the contract yet).
     if (draftView && debate.public_ref === PUBLIC_REF) return sendJson(req, res, 200, { ...page, dig_suggestions: PUBLIC_DIG_SUGGESTIONS });
     return sendJson(req, res, 200, page, C.PublicDebateSchema);
@@ -2514,6 +2544,19 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const nodeDraft = (body: any) => issuesOf(DraftNodeWebSchema)({ sources: body.sources, looked_up_checked: body.looked_up_checked });
       return node === undefined ? notFound(req, res, "NODE_NOT_FOUND", "No such point.") : sendDraftable(node, C.NodeSchema, stripNode, nodeDraft);
     }
+  }
+
+  // ---- runs: the one check on the person's own dig of a public debate (migration 0250, dig-check-seed.ts); a stranger has none (401) ----
+  if (parts[1] === "runs" && parts.length === 4 && parts[3] === "dig-check" && (isGet || method === "POST")) {
+    if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
+    if (isGet) {
+      const read = digCheckMock.read(parts[2]!);
+      return sendJson(req, res, read.status, read.body, read.status === 200 ? C.OwnDigCheckSchema : undefined);
+    }
+    const body = await readJsonBody(req).catch(() => undefined);
+    const sent = digCheckMock.post(parts[2]!, body);
+    const schema = sent.status === 202 ? C.DigCheckVersionAcceptedSchema : sent.body.error === "DIG_CHECK_VERSION_INVALID" ? C.DigCheckVersionRefusedSchema : undefined;
+    return sendJson(req, res, sent.status, sent.body, schema);
   }
 
   // ---- runs: account memory (0131) and investigations (draft), which also take a POST ----

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Note } from "@/components/ui/kit";
 import { V4ContributionNote } from "@/components/v4/V4ContributionNote";
+import { V4DigCheck } from "@/components/v4/V4DigCheck";
 import { V4DeletePrivate } from "@/components/v4/V4DeletePrivate";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { allMapsHref, type DeletedNews } from "@/lib/v4/allMaps";
@@ -13,8 +14,9 @@ import type { DigApart } from "@/lib/v4/digApart";
  * The head of a dig that keeps an address of its own (lib/v4/digApart.ts), drawn by the debate page in place of a debate's head. It says
  * it is a dig, with the words it was asked with; then, for a dig made on a public debate, which debate (a link to its public page) and what
  * became of the dig (V4ContributionNote: its state, the check's reason, and its rewrite of the path when there is one); for a dig whose own
- * debate is gone, that it is gone. Then Delete where lib/v4/digApart.ts offers it (the debate page's own V4DeletePrivate in its dig
- * words), else one line that says what the person can do. What the dig found stays on the page under this head: its short answer, under
+ * debate is gone, that it is gone. Under the note, for a dig made on a public debate, the one check on it (V4DigCheck): its proposed
+ * version when the check refused the dig, to take, change and send, and where a version sent stands. Then Delete where lib/v4/digApart.ts
+ * offers it (the debate page's own V4DeletePrivate in its dig words), else one line that says what the person can do. What the dig found stays on the page under this head: its short answer, under
  * "What this dig found", then its paths with their points and sources; the page leaves out what only a debate of its own has: its
  * report, Make public and public buttons, and any dig from here.
  */
@@ -40,12 +42,14 @@ export function noDeleteLineKey(apart: Exclude<DigApart, { kind: "NONE" }>): str
   }
 }
 
-export function V4DigApart({ apart, runId, questionLine, catalog, publicCatalog, stillApart, onDeleted }: Readonly<{
+export function V4DigApart({ apart, runId, questionLine, catalog, locale, publicCatalog, stillApart, onDeleted }: Readonly<{
   apart: Exclude<DigApart, { kind: "NONE" }>;
   runId: string;
   /** The dig's whole question line: its own words, and (on a public debate) the debate's question in its first added line. */
   questionLine: string;
   catalog: MessageCatalog;
+  /** The page's language (the check's share of the month is written in its number form). */
+  locale: string;
   /** The `public` catalogue in the page's language (the Delete dialog's Cancel). */
   publicCatalog: MessageCatalog;
   /** The page's own word, read again, that the dig may still be deleted (V4DeletePrivate's `dig`). */
@@ -73,6 +77,9 @@ export function V4DigApart({ apart, runId, questionLine, catalog, publicCatalog,
         <div data-dig-apart-gone=""><Note kind="tell">{t(catalog, "v4.digApart.gone")}</Note></div>
       )}
       {apart.kind === "PUBLIC" ? <V4ContributionNote contribution={apart.contribution} catalog={catalog} /> : null}
+      {apart.kind === "PUBLIC" ? (
+        <V4DigCheck runId={runId} publicRef={apart.contribution.public_ref} noteState={apart.contribution.state} catalog={catalog} locale={locale} />
+      ) : null}
       {noDelete === null ? null : <p className="sm t2" data-dig-apart-no-delete={noDelete}>{t(catalog, noDelete)}</p>}
       {apart.deletable ? (
         <V4DeletePrivate runId={runId} catalog={catalog} publicCatalog={publicCatalog} dig={{ stillApart }} onDeleted={onDeleted} />
