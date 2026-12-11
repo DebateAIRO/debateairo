@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Kuki",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine menggunakan 21 item, semuanya mutlak diperlukan untuk layanan yang Anda minta dan semuanya hanya dipasang oleh Dialectical Engine: 13 kuki dan 8 entri di penyimpanan peramban Anda. Kami tidak memasang kuki analitik, iklan, atau pelacakan. Kebijakan Kuki di dezbatere.ro/cookies mencantumkannya beserta fungsi masing-masing dan pihak yang menerimanya, dan akan berubah sebelum apa pun ditambahkan." },
+      { kind: "p", text: "Dialectical Engine menggunakan 22 item, semuanya mutlak diperlukan untuk layanan yang Anda minta dan semuanya hanya dipasang oleh Dialectical Engine: 14 kuki dan 8 entri di penyimpanan peramban Anda. Kami tidak memasang kuki analitik, iklan, atau pelacakan. Kebijakan Kuki di dezbatere.ro/cookies mencantumkannya beserta fungsi masing-masing dan pihak yang menerimanya, dan akan berubah sebelum apa pun ditambahkan." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Kuki (HttpOnly) — Alur singkat masuk melalui penyedia atau penautan akun — Hingga 5 menit",
         "__Host-debateai-social-browser — Kuki (HttpOnly) — Alur singkat masuk melalui penyedia atau penautan akun — Hingga 5 menit",
         "__Host-debateai-device — Kuki (HttpOnly) — Setelah Anda memilih untuk mengingat browser ini, kata sandi saja sudah cukup untuk masuk di sini — 30 hari",
+        "debateai.debateLanguages — Kuki — Mengingat bahasa lain yang Anda tambahkan ke daftar debat publik, agar debat yang diajukan dalam bahasa-bahasa itu tetap ditampilkan. — 1 tahun",
         "debateai.consent — Penyimpanan lokal — Mengingat bahwa Anda sudah melihat pemberitahuan kuki, sehingga pemberitahuan itu hanya muncul sekali. — Sampai Anda menghapusnya",
         "debateai.mode — Penyimpanan lokal — Apakah Anda menggunakan mode terang atau mode gelap. — Sampai Anda menghapusnya",
         "debateai.languageOffer.dismissed — Penyimpanan sesi — Mengingat, untuk tab ini, bahwa Anda menolak tawaran untuk menampilkan debat dalam bahasa lain. — Sampai Anda menutup tab",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Kuki (HttpOnly)","Alur singkat masuk melalui penyedia atau penautan akun","Hingga 5 menit"],
             ["__Host-debateai-social-browser","Kuki (HttpOnly)","Alur singkat masuk melalui penyedia atau penautan akun","Hingga 5 menit"],
             ["__Host-debateai-device","Kuki (HttpOnly)","Setelah Anda memilih untuk mengingat browser ini, kata sandi saja sudah cukup untuk masuk di sini","30 hari"],
+            ["debateai.debateLanguages","Kuki","Mengingat bahasa lain yang Anda tambahkan ke daftar debat publik, agar debat yang diajukan dalam bahasa-bahasa itu tetap ditampilkan.","1 tahun"],
             ["debateai.consent","Penyimpanan lokal","Mengingat bahwa Anda sudah melihat pemberitahuan kuki, sehingga pemberitahuan itu hanya muncul sekali.","Sampai Anda menghapusnya"],
             ["debateai.mode","Penyimpanan lokal","Apakah Anda menggunakan mode terang atau mode gelap.","Sampai Anda menghapusnya"],
             ["debateai.languageOffer.dismissed","Penyimpanan sesi","Mengingat, untuk tab ini, bahwa Anda menolak tawaran untuk menampilkan debat dalam bahasa lain.","Sampai Anda menutup tab"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "bc3350e9c2e7193b7644c5d0fbff31eea4ab8a9055358bd42962ea8367d94e10",
+  sha256: "4336b3845c6d0925c92015b8bf6285d9dcacc61a15f11cdf118c049c30eace59",
   eyebrow: "KEBIJAKAN PRIVASI · v1.0 · BERLAKU 7 DESEMBER 2026",
   title: "Apa yang kami simpan, dan alasannya",
   lede: "Hak Anda dan kewajiban kami berdasarkan GDPR (EU) 2016/679, dalam bahasa yang mudah dipahami. Empat belas bagian dan Lampiran B — gulir hingga akhir.",

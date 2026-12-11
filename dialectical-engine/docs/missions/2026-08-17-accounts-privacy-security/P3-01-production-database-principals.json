@@ -4211,6 +4211,14 @@
         "USAGE ON SCHEMA erasure_dig_rule",
         "EXECUTE ON FUNCTION erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0249_public_listing_languages.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION serve.read_public_listing_languages()",
+        "EXECUTE ON FUNCTION serve.read_public_listing_in(text[],integer,integer)"
+      ]
     }
   ],
   "privilegeRevocations": [

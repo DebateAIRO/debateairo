@@ -214,7 +214,8 @@ describe("privacy policy modal — rendered", () => {
     // Privacy 1.6: section 4 gains a row on emailing the report, section 7 two on the emailed codes and a session's steps.
     // Privacy 1.8: section 7 gains a row on remembered browsers, and section 13 the cookie that remembers one.
     // 104 since section 13's table lost the row of the under-age refusal cookie, which is no longer set.
-    expect(expectedBullets).toBe(104);
+    // 105 since section 13 gained the cookie that keeps the languages a reader added to the public debates (11 Dec 2026).
+    expect(expectedBullets).toBe(105);
     expect(dialog.querySelectorAll(".lm-body .sec > div > p").length).toBe(expectedParagraphs);
     expect(dialog.querySelectorAll(".lm-body ul.list > li").length + dialog.querySelectorAll(".lm-body tbody tr").length).toBe(expectedBullets);
   });

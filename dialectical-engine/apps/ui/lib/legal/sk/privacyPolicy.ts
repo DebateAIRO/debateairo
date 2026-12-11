@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Súbory cookie",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine používa 21 položiek, pričom všetky sú nevyhnutne potrebné pre službu, o ktorú ste požiadali, a všetky nastavuje výlučne Dialectical Engine: 13 súborov cookie a 8 záznamov v úložisku vášho prehliadača. Nenastavujeme analytické, reklamné ani sledovacie súbory cookie. Zásady používania súborov cookie na dezbatere.ro/cookies ich uvádzajú spolu s tým, na čo každá položka slúži a kto ju dostáva, a zmenia sa skôr, než sa pridá čokoľvek ďalšie." },
+      { kind: "p", text: "Dialectical Engine používa 22 položky, pričom všetky sú nevyhnutne potrebné pre službu, o ktorú ste požiadali, a všetky nastavuje výlučne Dialectical Engine: 14 súborov cookie a 8 záznamov v úložisku vášho prehliadača. Nenastavujeme analytické, reklamné ani sledovacie súbory cookie. Zásady používania súborov cookie na dezbatere.ro/cookies ich uvádzajú spolu s tým, na čo každá položka slúži a kto ju dostáva, a zmenia sa skôr, než sa pridá čokoľvek ďalšie." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Súbor cookie (HttpOnly) — Krátke prihlásenie cez poskytovateľa alebo prepojenie účtu — Najviac 5 minút",
         "__Host-debateai-social-browser — Súbor cookie (HttpOnly) — Krátke prihlásenie cez poskytovateľa alebo prepojenie účtu — Najviac 5 minút",
         "__Host-debateai-device — Súbor cookie (HttpOnly) — Po tom, čo si zvolíte zapamätať tento prehliadač, vám umožní prihlásiť sa tu len heslom — 30 dní",
+        "debateai.debateLanguages — Súbor cookie — Pamätá si ďalšie jazyky, ktoré ste pridali do zoznamu verejných debát, aby naďalej zobrazovala debaty položené v nich. — 1 rok",
         "debateai.consent — Lokálne úložisko — Pamätá si, že ste oznámenie o súboroch cookie už videli, takže sa zobrazí iba raz. — Do vymazania",
         "debateai.mode — Lokálne úložisko — Či používate svetlý, alebo tmavý režim zobrazenia. — Do vymazania",
         "debateai.languageOffer.dismissed — Úložisko relácie — Pamätá si pre túto kartu, že ste odmietli ponuku zobraziť debatu v inom jazyku. — Do zatvorenia karty",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Súbor cookie (HttpOnly)","Krátke prihlásenie cez poskytovateľa alebo prepojenie účtu","Najviac 5 minút"],
             ["__Host-debateai-social-browser","Súbor cookie (HttpOnly)","Krátke prihlásenie cez poskytovateľa alebo prepojenie účtu","Najviac 5 minút"],
             ["__Host-debateai-device","Súbor cookie (HttpOnly)","Po tom, čo si zvolíte zapamätať tento prehliadač, vám umožní prihlásiť sa tu len heslom","30 dní"],
+            ["debateai.debateLanguages","Súbor cookie","Pamätá si ďalšie jazyky, ktoré ste pridali do zoznamu verejných debát, aby naďalej zobrazovala debaty položené v nich.","1 rok"],
             ["debateai.consent","Lokálne úložisko","Pamätá si, že ste oznámenie o súboroch cookie už videli, takže sa zobrazí iba raz.","Do vymazania"],
             ["debateai.mode","Lokálne úložisko","Či používate svetlý, alebo tmavý režim zobrazenia.","Do vymazania"],
             ["debateai.languageOffer.dismissed","Úložisko relácie","Pamätá si pre túto kartu, že ste odmietli ponuku zobraziť debatu v inom jazyku.","Do zatvorenia karty"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "a3f41e5cc2439f5933f1abff2171519802ce3e2f8c57203c2afdffc197da08d4",
+  sha256: "bd5c6df87eb7621e8f685cc57516645976f85cd257e6ee60abba3f18d49bbd89",
   eyebrow: "ZÁSADY OCHRANY OSOBNÝCH ÚDAJOV · v1.0 · ÚČINNÉ OD 7. DECEMBRA 2026",
   title: "Čo uchovávame a prečo",
   lede: "Vaše práva a naše povinnosti podľa GDPR (EU) 2016/679 zrozumiteľne. Štrnásť častí a príloha B — prejdite až na koniec.",

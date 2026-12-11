@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Slapukas",
   "legal.cookies.locale.purpose": "Įsimena jūsų pasirinktą sąsajos kalbą ir nustato kalbą, kuria rašome jums siunčiamus el. laiškus.",
   "legal.cookies.locale.life": "1 metai",
+  "legal.cookies.debateLanguages.purpose": "Įsimena kitas kalbas, kurias pridėjote prie viešų debatų sąrašo, kad toliau rodytų jomis užduotus debatus.",
   "legal.cookies.storageTitle": "Saugoma jūsų naršyklėje, o ne slapuke",
   "legal.cookies.storageIntro": "Jūsų naršyklės saugykloje laikomi 8 elementai: 2 vietinėje saugykloje, kol jų neišvalysite, ir 6 seanso saugykloje, ne ilgiau nei iki tol, kol uždarysite skirtuką. Kitaip nei slapukai, jie automatiškai nepridedami prie jūsų užklausų: eksporto nuorodos elementas siunčiamas Dialectical Engine tik tada, kai šis skirtukas atsisiunčia jūsų duomenų eksportą; pagalbos pokalbio elementas saugo pokalbio su Dialectical Engine pagalbos tarnyba kopiją, o jo žinutės pasiekė Dialectical Engine, kai jas išsiuntėte.",
   "legal.cookies.consent.kind": "Vietinė saugykla",

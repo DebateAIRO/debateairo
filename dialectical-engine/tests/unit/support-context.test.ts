@@ -117,7 +117,9 @@ describe("Support knowledge context", () => {
     // Dialectical Engine, the notice showing again); its bytes, recovery rows and OWNER records moved the version.
     // The landing lost its Transcripts link and its button became Ask a question: the app-navigation pair's bytes,
     // chat texts and SOL records (the owner has not read them) moved the version again.
-    expect(corpus.kbVersion).toBe("b26e93161e1e095cd0b1d318bdc73c52c1175224b73ae607cd01a55954d7d4e1");
+    // 2026-12-11 (debate-languages): the owner signed the privacy-consent pair at 14 cookies (the cookie that keeps the
+    // languages a reader added to the public debates); its bytes, recovery rows and OWNER records moved the version.
+    expect(corpus.kbVersion).toBe("34e38451c03a616ec97640753e1ec19ce0c208da8bf41b6b295332b96853fff3");
     expect(Object.isFrozen(corpus)).toBe(true);
     expect(Object.isFrozen(corpus.entries)).toBe(true);
 

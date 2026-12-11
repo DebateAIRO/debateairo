@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Kolačić",
   "legal.cookies.locale.purpose": "Pamti jezik sučelja koji ste odabrali i određuje jezik e-poruka koje vam šaljemo.",
   "legal.cookies.locale.life": "1 godina",
+  "legal.cookies.debateLanguages.purpose": "Pamti druge jezike koje ste dodali na popis javnih rasprava kako bi i dalje prikazivao rasprave postavljene na njima.",
   "legal.cookies.storageTitle": "Pohranjeno u vašem pregledniku, a ne u kolačiću",
   "legal.cookies.storageIntro": "U pohrani vašeg preglednika čuva se 8 stavki: 2 u lokalnoj pohrani, dok ih ne izbrišete, i 6 u pohrani sesije, najduže dok ne zatvorite karticu. Za razliku od kolačića, ne prilažu se automatski vašim zahtjevima; stavka poveznice za izvoz šalje se Dialectical Engine-u samo kada ova kartica preuzima izvoz vaših podataka, a stavka chata za pomoć čuva kopiju razgovora koji ste vodili u chatu za pomoć Dialectical Engine-a; njegove su poruke stigle do Dialectical Engine-a kada ste ih poslali.",
   "legal.cookies.consent.kind": "Lokalna pohrana",

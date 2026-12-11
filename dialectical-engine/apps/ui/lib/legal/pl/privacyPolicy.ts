@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Pliki cookie",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine używa 21 elementów, z których wszystkie są bezwzględnie konieczne do świadczenia usługi, o którą prosisz, i wszystkie są ustawiane wyłącznie przez Dialectical Engine: 13 plików cookie i 8 wpisów w pamięci Twojej przeglądarki. Nie ustawiamy plików cookie do celów analitycznych, reklamowych ani śledzenia. Polityka plików cookie pod adresem dezbatere.ro/cookies wymienia je wraz z opisem tego, do czego służy każdy z nich i kto go otrzymuje, i zostanie zmieniona, zanim zostanie dodane cokolwiek innego." },
+      { kind: "p", text: "Dialectical Engine używa 22 elementów, z których wszystkie są bezwzględnie konieczne do świadczenia usługi, o którą prosisz, i wszystkie są ustawiane wyłącznie przez Dialectical Engine: 14 plików cookie i 8 wpisów w pamięci Twojej przeglądarki. Nie ustawiamy plików cookie do celów analitycznych, reklamowych ani śledzenia. Polityka plików cookie pod adresem dezbatere.ro/cookies wymienia je wraz z opisem tego, do czego służy każdy z nich i kto go otrzymuje, i zostanie zmieniona, zanim zostanie dodane cokolwiek innego." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Plik cookie (HttpOnly) — Krótkie logowanie przez dostawcę lub łączenie konta — Do 5 minut",
         "__Host-debateai-social-browser — Plik cookie (HttpOnly) — Krótkie logowanie przez dostawcę lub łączenie konta — Do 5 minut",
         "__Host-debateai-device — Plik cookie (HttpOnly) — Po wybraniu zapamiętania tej przeglądarki pozwala logować się tutaj samym hasłem — 30 dni",
+        "debateai.debateLanguages — Plik cookie — Zapamiętuje inne języki dodane przez Ciebie do listy debat publicznych, aby nadal pokazywać debaty zadane w tych językach. — 1 rok",
         "debateai.consent — Pamięć lokalna — Zapamiętuje, że komunikat o plikach cookie był już wyświetlony, więc pokazuje się tylko raz. — Do wyczyszczenia",
         "debateai.mode — Pamięć lokalna — Czy korzystasz z trybu jasnego, czy ciemnego. — Do wyczyszczenia",
         "debateai.languageOffer.dismissed — Pamięć sesji — Zapamiętuje dla tej karty, że odrzucono propozycję pokazania debaty w innym języku. — Do zamknięcia karty",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Plik cookie (HttpOnly)","Krótkie logowanie przez dostawcę lub łączenie konta","Do 5 minut"],
             ["__Host-debateai-social-browser","Plik cookie (HttpOnly)","Krótkie logowanie przez dostawcę lub łączenie konta","Do 5 minut"],
             ["__Host-debateai-device","Plik cookie (HttpOnly)","Po wybraniu zapamiętania tej przeglądarki pozwala logować się tutaj samym hasłem","30 dni"],
+            ["debateai.debateLanguages","Plik cookie","Zapamiętuje inne języki dodane przez Ciebie do listy debat publicznych, aby nadal pokazywać debaty zadane w tych językach.","1 rok"],
             ["debateai.consent","Pamięć lokalna","Zapamiętuje, że komunikat o plikach cookie był już wyświetlony, więc pokazuje się tylko raz.","Do wyczyszczenia"],
             ["debateai.mode","Pamięć lokalna","Czy korzystasz z trybu jasnego, czy ciemnego.","Do wyczyszczenia"],
             ["debateai.languageOffer.dismissed","Pamięć sesji","Zapamiętuje dla tej karty, że odrzucono propozycję pokazania debaty w innym języku.","Do zamknięcia karty"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "45d1a520617730745adc1e7995cfacf720eb4eb36afac37167650e2454eaf927",
+  sha256: "8158bfeee08732fe929d21fddc882640dc243313accea10eac1e8e8694e562d3",
   eyebrow: "POLITYKA PRYWATNOŚCI · v1.0 · OBOWIĄZUJE OD 7 GRUDNIA 2026",
   title: "Co przechowujemy i dlaczego",
   lede: "Twoje prawa i nasze obowiązki wynikające z RODO (UE) 2016/679 (ang. GDPR (EU) 2016/679), wyjaśnione prostym językiem. Czternaście sekcji i załącznik B — przewiń do końca.",

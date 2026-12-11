@@ -241,7 +241,7 @@ Dialectical Engine hija għall-adulti. Tikkonferma li għandek 18-il sena jew ak
 ## 13. Cookies
 
 
-Dialectical Engine juża 21 element, ilkoll strettament meħtieġa għas-servizz li tlabt u ilkoll issettjati biss minn Dialectical Engine: 13-il cookie u 8 entrati fil-ħażna tal-browser tiegħek. Ma nużaw ebda cookies tal-analitika, tar-reklamar jew tat-traċċar. Il-**Politika dwar il-Cookies** fuq dezbatere.ro/cookies telenkahom flimkien ma’ x’jagħmel kull wieħed u min jirċevih, u tinbidel qabel ma tiżdied kwalunkwe ħaġa oħra.
+Dialectical Engine juża 22 element, ilkoll strettament meħtieġa għas-servizz li tlabt u ilkoll issettjati biss minn Dialectical Engine: 14-il cookie u 8 entrati fil-ħażna tal-browser tiegħek. Ma nużaw ebda cookies tal-analitika, tar-reklamar jew tat-traċċar. Il-**Politika dwar il-Cookies** fuq dezbatere.ro/cookies telenkahom flimkien ma’ x’jagħmel kull wieħed u min jirċevih, u tinbidel qabel ma tiżdied kwalunkwe ħaġa oħra.
 
 | Isem | Tip | Skop | Durata |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine juża 21 element, ilkoll strettament meħtieġa għas-servizz
 | `__Host-debateai-social-apple` | Fajl cookie (HttpOnly) | Dħul qasir permezz ta’ fornitur jew rabta tal-kont | Sa 5 minuti |
 | `__Host-debateai-social-browser` | Fajl cookie (HttpOnly) | Dħul qasir permezz ta’ fornitur jew rabta tal-kont | Sa 5 minuti |
 | `__Host-debateai-device` | Fajl cookie (HttpOnly) | Wara li tagħżel li niftakru dan il-browser, iħallik tidħol hawn bil-password biss | 30 jum |
+| `debateai.debateLanguages` | Fajl cookie | Tiftakar il-lingwi l-oħra li żidt mal-lista tad-dibattiti pubbliċi, biex tibqa’ turi d-dibattiti mistoqsija bihom. | 1 sena |
 | `debateai.consent` | Ħażna lokali | Jiftakar li rajt l-avviż dwar il-cookies, biex jintwera darba biss. | Sakemm tħassarha |
 | `debateai.mode` | Ħażna lokali | Jekk tużax il-modalità ċara jew dik skura. | Sakemm tħassarha |
 | `debateai.languageOffer.dismissed` | Ħażna tas-sessjoni | Jiftakar, għal din it-tab, li rrifjutajt l-offerta li jintwera dibattitu b’lingwa oħra. | Sakemm tagħlaq it-tab |

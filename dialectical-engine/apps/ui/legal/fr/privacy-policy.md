@@ -241,7 +241,7 @@ Dialectical Engine est réservé aux adultes. Vous confirmez avoir 18 ans ou plu
 ## 13. Cookies
 
 
-Dialectical Engine utilise 21 éléments, tous strictement nécessaires au service que vous avez demandé et tous déposés uniquement par Dialectical Engine : 13 cookies et 8 entrées dans le stockage de votre navigateur. Nous ne déposons aucun cookie d'analyse, de publicité ou de suivi. La **Politique relative aux cookies** disponible à l'adresse dezbatere.ro/cookies les énumère en indiquant le rôle de chacun et qui le reçoit, et sera modifiée avant tout autre ajout.
+Dialectical Engine utilise 22 éléments, tous strictement nécessaires au service que vous avez demandé et tous déposés uniquement par Dialectical Engine : 14 cookies et 8 entrées dans le stockage de votre navigateur. Nous ne déposons aucun cookie d'analyse, de publicité ou de suivi. La **Politique relative aux cookies** disponible à l'adresse dezbatere.ro/cookies les énumère en indiquant le rôle de chacun et qui le reçoit, et sera modifiée avant tout autre ajout.
 
 | Nom | Type | Finalité | Durée |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine utilise 21 éléments, tous strictement nécessaires au servi
 | `__Host-debateai-social-apple` | Fichier cookie (HttpOnly) | Courte connexion par fournisseur ou association de compte | Jusqu’à 5 minutes |
 | `__Host-debateai-social-browser` | Fichier cookie (HttpOnly) | Courte connexion par fournisseur ou association de compte | Jusqu’à 5 minutes |
 | `__Host-debateai-device` | Fichier cookie (HttpOnly) | Après que vous avez choisi de mémoriser ce navigateur, votre mot de passe seul vous connecte ici | 30 jours |
+| `debateai.debateLanguages` | Fichier cookie | Mémorise les autres langues que vous avez ajoutées à la liste des débats publics, afin de continuer à afficher les débats posés dans ces langues. | 1 an |
 | `debateai.consent` | Stockage local | Retient que vous avez vu l’avis sur les cookies, afin qu’il ne s’affiche qu’une fois. | Jusqu’à ce que vous l’effaciez |
 | `debateai.mode` | Stockage local | Votre choix entre le mode clair et le mode sombre. | Jusqu’à ce que vous l’effaciez |
 | `debateai.languageOffer.dismissed` | Stockage de session | Retient, pour cet onglet, que vous avez décliné la proposition d’afficher un débat dans une autre langue. | Jusqu’à la fermeture de l’onglet |

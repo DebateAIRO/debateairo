@@ -722,21 +722,57 @@ export class PostgresPublicationRepository {
     });
   }
 
-  async listPublicRefs(limit: number, offset: number): Promise<Readonly<{
+  /**
+   * One page of the public list. With `languages` (design of 11 Dec 2026, the Debates library's languages), 0249's reads instead:
+   * the page in those languages only, each debate's language (the one saved with it, its first part), the total in those
+   * languages, and every language that has public debates with how many. Without, 0232's read alone, as before.
+   */
+  async listPublicRefs(limit: number, offset: number, languages?: readonly string[]): Promise<Readonly<{
     refs: readonly string[];
     total: number;
     upvotes: Readonly<Record<string, number>>;
+    languageOf?: Readonly<Record<string, string>>;
+    languages?: readonly Readonly<{ code: string; total: number }>[];
   }>> {
     return crossAccount("X10", async () => {
-      // 0232's list, kept current by the database: one page of the debates public now and not held, newest first, and the
-      // stored total, whatever the number of debates on the site. One row with no id when the page is empty.
-      const result = await this.pool.query<{ publication_ref: string | null; total: string }>(
-        `SELECT listing.publication_ref,listing.total::text AS total
-         FROM serve.read_public_listing($1,$2) WITH ORDINALITY AS listing(publication_ref,total,place)
-         ORDER BY listing.place`,
-        [limit, offset]);
-      const refs = Object.freeze(result.rows.flatMap((row) => row.publication_ref === null
-        ? [] : [row.publication_ref]));
+      let refs: readonly string[];
+      let total: number;
+      let byLanguage: Readonly<{ languageOf: Readonly<Record<string, string>>; languages: readonly Readonly<{ code: string; total: number }>[] }> | null = null;
+      if (languages === undefined) {
+        // 0232's list, kept current by the database: one page of the debates public now and not held, newest first, and the
+        // stored total, whatever the number of debates on the site. One row with no id when the page is empty.
+        const result = await this.pool.query<{ publication_ref: string | null; total: string }>(
+          `SELECT listing.publication_ref,listing.total::text AS total
+           FROM serve.read_public_listing($1,$2) WITH ORDINALITY AS listing(publication_ref,total,place)
+           ORDER BY listing.place`,
+          [limit, offset]);
+        refs = Object.freeze(result.rows.flatMap((row) => row.publication_ref === null
+          ? [] : [row.publication_ref]));
+        total = Number(result.rows[0]?.total ?? 0);
+      } else {
+        // 0249's page: the same list, only the debates in those languages, each with its language. One row with no id when empty.
+        const result = await this.pool.query<{ publication_ref: string | null; language: string | null; total: string }>(
+          `SELECT listing.publication_ref,listing.language,listing.total::text AS total
+           FROM serve.read_public_listing_in($1::text[],$2,$3) WITH ORDINALITY AS listing(publication_ref,language,total,place)
+           ORDER BY listing.place`,
+          [[...languages], limit, offset]);
+        const languageOf: Record<string, string> = {};
+        refs = Object.freeze(result.rows.flatMap((row) => {
+          if (row.publication_ref === null || row.language === null) return [];
+          languageOf[row.publication_ref] = row.language;
+          return [row.publication_ref];
+        }));
+        total = Number(result.rows[0]?.total ?? 0);
+        // Every language with public debates now, and how many: the chips' counts and the languages a reader may add.
+        const counted = await this.pool.query<{ language: string; total: string }>(
+          `SELECT counted.language,counted.total::text AS total
+           FROM serve.read_public_listing_languages() WITH ORDINALITY AS counted(language,total,place)
+           ORDER BY counted.place`);
+        byLanguage = Object.freeze({
+          languageOf: Object.freeze(languageOf),
+          languages: Object.freeze(counted.rows.map((row) => Object.freeze({ code: row.language, total: Number(row.total) })))
+        });
+      }
       const upvotes: Record<string, number> = {};
       if (refs.length > 0) {
         // The count is 0194's and the cross-account marker's alone, so it is read here on the system login and not by the request login.
@@ -744,7 +780,7 @@ export class PostgresPublicationRepository {
           "SELECT identity.read_public_debate_upvote_counts($1::uuid[]) AS value", [[...refs]]);
         for (const entry of counted.rows[0]?.value ?? []) upvotes[entry.publication_ref] = entry.upvotes;
       }
-      return Object.freeze({ refs, total: Number(result.rows[0]?.total ?? 0), upvotes: Object.freeze(upvotes) });
+      return Object.freeze({ refs, total, upvotes: Object.freeze(upvotes), ...(byLanguage ?? {}) });
     });
   }
 

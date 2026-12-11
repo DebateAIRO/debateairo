@@ -241,7 +241,7 @@ Dialectical Engine ir paredzēts pieaugušajiem. Reģistrējoties jūs apstiprin
 ## 13. Sīkdatnes
 
 
-Dialectical Engine izmanto 21 elementus, kas visi ir absolūti nepieciešami jūsu pieprasītajam pakalpojumam un kurus visus iestata tikai Dialectical Engine: 13 sīkdatnes un 8 ierakstus jūsu pārlūkprogrammas krātuvē. Mēs neiestatām analītikas, reklāmas vai izsekošanas sīkdatnes. **Sīkdatņu politikā** vietnē dezbatere.ro/cookies tie ir uzskaitīti kopā ar to, ko katrs dara un kas to saņem, un Sīkdatņu politika tiks mainīta, pirms tiek pievienots jebkas cits.
+Dialectical Engine izmanto 22 elementus, kas visi ir absolūti nepieciešami jūsu pieprasītajam pakalpojumam un kurus visus iestata tikai Dialectical Engine: 14 sīkdatnes un 8 ierakstus jūsu pārlūkprogrammas krātuvē. Mēs neiestatām analītikas, reklāmas vai izsekošanas sīkdatnes. **Sīkdatņu politikā** vietnē dezbatere.ro/cookies tie ir uzskaitīti kopā ar to, ko katrs dara un kas to saņem, un Sīkdatņu politika tiks mainīta, pirms tiek pievienots jebkas cits.
 
 | Nosaukums | Veids | Nolūks | Ilgums |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine izmanto 21 elementus, kas visi ir absolūti nepieciešami jū
 | `__Host-debateai-social-apple` | Sīkdatne (HttpOnly) | Īsa pakalpojuma sniedzēja pierakstīšanās vai konta sasaiste | Līdz 5 minūtēm |
 | `__Host-debateai-social-browser` | Sīkdatne (HttpOnly) | Īsa pakalpojuma sniedzēja pierakstīšanās vai konta sasaiste | Līdz 5 minūtēm |
 | `__Host-debateai-device` | Sīkdatne (HttpOnly) | Pēc tam, kad esat izvēlējies atcerēties šo pārlūku, ļauj šeit pieteikties tikai ar paroli | 30 dienas |
+| `debateai.debateLanguages` | Sīkdatne | Atceras citas valodas, ko pievienojāt publisko debašu sarakstam, lai turpinātu rādīt tajās uzdotās debates. | 1 gads |
 | `debateai.consent` | Lokālā krātuve | Atceras, ka esat redzējis paziņojumu par sīkdatnēm, tāpēc tas tiek parādīts tikai vienreiz. | Līdz jūs to notīrāt |
 | `debateai.mode` | Lokālā krātuve | Vai izmantojat gaišo vai tumšo režīmu. | Līdz jūs to notīrāt |
 | `debateai.languageOffer.dismissed` | Sesijas krātuve | Atceras šai cilnei, ka atteicāties no piedāvājuma rādīt debates citā valodā. | Līdz jūs aizverat cilni |

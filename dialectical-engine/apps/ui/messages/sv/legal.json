@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Kaka",
   "legal.cookies.locale.purpose": "Kommer ihåg vilket gränssnittsspråk du har valt och anger språket för de e-postmeddelanden vi skickar dig.",
   "legal.cookies.locale.life": "1 år",
+  "legal.cookies.debateLanguages.purpose": "Kommer ihåg vilka andra språk du har lagt till i listan över offentliga debatter, så att debatterna som ställts på dem fortsätter att visas.",
   "legal.cookies.storageTitle": "Lagras i din webbläsare, inte i en cookie",
   "legal.cookies.storageIntro": "8 poster sparas i webbläsarens lagring: 2 i lokal lagring, tills du rensar dem, och 6 i sessionslagring, som längst tills du stänger fliken. Till skillnad från cookies skickas de inte automatiskt med dina förfrågningar: exportlänkens post skickas till Dialectical Engine först när den här fliken laddar ner din dataexport, och hjälpchattens post innehåller en kopia av ett samtal du har haft med Dialectical Engine:s hjälp, och dess meddelanden nådde Dialectical Engine när du skickade dem.",
   "legal.cookies.consent.kind": "Lokal lagring",

@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Küpsised",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine kasutab 21 üksust, mis kõik on teie tellitud teenuse jaoks rangelt vajalikud ja mida kõiki paigaldab ainult Dialectical Engine: 13 küpsist ja 8 kirjet teie brauseri salvestusruumis. Me ei paigalda analüüsi-, reklaami- ega jälgimisküpsiseid. Küpsisepoliitikas aadressil dezbatere.ro/cookies on need loetletud koos sellega, mida igaüks teeb ja kes selle saab, ning seda muudetakse enne, kui midagi muud lisatakse." },
+      { kind: "p", text: "Dialectical Engine kasutab 22 üksust, mis kõik on teie tellitud teenuse jaoks rangelt vajalikud ja mida kõiki paigaldab ainult Dialectical Engine: 14 küpsist ja 8 kirjet teie brauseri salvestusruumis. Me ei paigalda analüüsi-, reklaami- ega jälgimisküpsiseid. Küpsisepoliitikas aadressil dezbatere.ro/cookies on need loetletud koos sellega, mida igaüks teeb ja kes selle saab, ning seda muudetakse enne, kui midagi muud lisatakse." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Küpsis (HttpOnly) — Lühike teenusepakkuja sisselogimine või konto sidumine — Kuni 5 minutit",
         "__Host-debateai-social-browser — Küpsis (HttpOnly) — Lühike teenusepakkuja sisselogimine või konto sidumine — Kuni 5 minutit",
         "__Host-debateai-device — Küpsis (HttpOnly) — Kui olete valinud selle brauseri meeldejätmise, saate siin sisse logida ainult parooliga — 30 päeva",
+        "debateai.debateLanguages — Küpsis — Jätab meelde teised keeled, mille olete avalike väitluste loendisse lisanud, et selles loendis oleksid jätkuvalt näha nendes keeltes esitatud väitlused. — 1 aasta",
         "debateai.consent — Kohalik salvestusruum — Jätab meelde, et olete küpsiseteate näinud, nii et seda näidatakse vaid korra. — Kuni te selle kustutate",
         "debateai.mode — Kohalik salvestusruum — Kas kasutate heledat või tumedat kuvarežiimi. — Kuni te selle kustutate",
         "debateai.languageOffer.dismissed — Seansi salvestusruum — Jätab selle vahekaardi jaoks meelde, et loobusite pakkumisest näidata väitlust teises keeles. — Kuni te vahekaardi sulgete",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Küpsis (HttpOnly)","Lühike teenusepakkuja sisselogimine või konto sidumine","Kuni 5 minutit"],
             ["__Host-debateai-social-browser","Küpsis (HttpOnly)","Lühike teenusepakkuja sisselogimine või konto sidumine","Kuni 5 minutit"],
             ["__Host-debateai-device","Küpsis (HttpOnly)","Kui olete valinud selle brauseri meeldejätmise, saate siin sisse logida ainult parooliga","30 päeva"],
+            ["debateai.debateLanguages","Küpsis","Jätab meelde teised keeled, mille olete avalike väitluste loendisse lisanud, et selles loendis oleksid jätkuvalt näha nendes keeltes esitatud väitlused.","1 aasta"],
             ["debateai.consent","Kohalik salvestusruum","Jätab meelde, et olete küpsiseteate näinud, nii et seda näidatakse vaid korra.","Kuni te selle kustutate"],
             ["debateai.mode","Kohalik salvestusruum","Kas kasutate heledat või tumedat kuvarežiimi.","Kuni te selle kustutate"],
             ["debateai.languageOffer.dismissed","Seansi salvestusruum","Jätab selle vahekaardi jaoks meelde, et loobusite pakkumisest näidata väitlust teises keeles.","Kuni te vahekaardi sulgete"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "29ba87d19efb8003d3bb89653f86c94d81e58a6f93cb65157aeaaaf31c825138",
+  sha256: "0f6ba4cb7dc5af57dea43b90fca4a56c9437cc4de2115cfa0da97952f84ae23d",
   eyebrow: "PRIVAATSUSPOLIITIKA · v1.0 · KEHTIB ALATES 7. DETSEMBRIST 2026",
   title: "Mida ja miks me talletame",
   lede: "Teie õigused ja meie kohustused GDPR (EU) 2016/679 alusel lihtsas keeles. Neliteist jaotist ja lisa B — kerige lõpuni.",

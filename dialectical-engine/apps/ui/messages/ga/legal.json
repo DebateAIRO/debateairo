@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Fianán",
   "legal.cookies.locale.purpose": "Meabhraíonn sé teanga an chomhéadain a roghnaigh tú, agus socraíonn sé teanga na ríomhphost a sheolaimid chugat.",
   "legal.cookies.locale.life": "1 bhliain",
+  "legal.cookies.debateLanguages.purpose": "Meabhraíonn sé na teangacha eile a chuir tú le liosta na ndíospóireachtaí poiblí, ionas go leanfaidh sé de na díospóireachtaí a cuireadh iontu a thaispeáint.",
   "legal.cookies.storageTitle": "Stóráilte i do bhrabhsálaí, ní i bhfianán",
   "legal.cookies.storageIntro": "Coinnítear 8 mír i stóras do bhrabhsálaí: 2 cheann sa stóras áitiúil, go dtí go nglanann tú iad, agus 6 cinn sa stóras seisiúin, ar a mhéad go dtí go ndúnann tú an cluaisín. Murab ionann agus fianáin, ní cheanglaítear iad le d'iarratais go huathoibríoch; ní sheoltar mír an naisc easpórtála chuig Dialectical Engine ach nuair a íoslódálann an cluaisín seo d'easpórtáil sonraí, agus coinníonn mír an chomhrá cabhrach cóip de chomhrá a bhí agat le cabhair Dialectical Engine, agus shroich a teachtaireachtaí Dialectical Engine nuair a sheol tú iad.",
   "legal.cookies.consent.kind": "Stóras áitiúil",

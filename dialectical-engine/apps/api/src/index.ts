@@ -103,6 +103,7 @@ import {
   DIG_NOT_PUBLISHABLE,
   DigNotPublishableSchema,
   PublicDebateListSchema,
+  PublicDebateLanguagesSchema,
   PublicDebateSchema,
   PublicDebateRefusedSchema,
   PublicReportAcceptedSchema,
@@ -2685,6 +2686,18 @@ function markAskRefusal(error: unknown): never {
   throw error;
 }
 
+/**
+ * The public list's `languages` (design of 11 Dec 2026): absent, the list as before (undefined); otherwise the codes
+ * PublicDebateLanguagesSchema admits, comma-separated, each a language's first subtag or `und`, kept once each in their order.
+ * Anything else (an empty value, a repeated parameter, a bad code, too many) is null, a malformed request.
+ */
+function publicListLanguages(raw: unknown): readonly string[] | undefined | null {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > 64) return null;
+  const codes = PublicDebateLanguagesSchema.safeParse([...new Set(raw.split(","))]);
+  return codes.success ? Object.freeze(codes.data) : null;
+}
+
 function exactCookie(raw: unknown, name: string): string | null {
   if (typeof raw !== "string" || raw.length === 0 || /[\r\n\0]/.test(raw)) return null;
   const matches: string[] = [];
@@ -4406,7 +4419,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
   );
 
-  api.get<{ Querystring: { limit?: string; offset?: string } }>(
+  api.get<{ Querystring: { limit?: string; offset?: string; languages?: string } }>(
     "/v1/public/debates",
     routePolicy("GET /v1/public/debates"),
     async (request, reply) => {
@@ -4414,15 +4427,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (!admitOrRefuse(reply, "publicReads", "GET /v1/public/debates", clientIpNetworkScope(sourceFor(request).ip))) return reply;
       const limit = Number(request.query.limit);
       const offset = Number(request.query.offset);
+      // The Debates library's languages (design of 11 Dec 2026): `languages=ro,de` lists only the debates in those languages, by
+      // the language saved with each debate. Absent, the list is every language's, as before.
+      const languages = publicListLanguages(request.query.languages);
       if (!Number.isInteger(limit) || limit < 1 || limit > 100
-        || !Number.isInteger(offset) || offset < 0) {
+        || !Number.isInteger(offset) || offset < 0 || languages === null) {
         return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
       }
       if (options.publications === undefined) {
-        return reply.send(PublicDebateListSchema.parse({ items: [], total: 0 }));
+        return reply.send(PublicDebateListSchema.parse(languages === undefined ? { items: [], total: 0 } : { items: [], total: 0, languages: [] }));
       }
       return reply.send(PublicDebateListSchema.parse(
-        await options.publications.list(limit, offset)
+        await options.publications.list(limit, offset, languages)
       ));
     }
   );
