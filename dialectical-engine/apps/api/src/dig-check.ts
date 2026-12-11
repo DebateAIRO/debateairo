@@ -7,7 +7,8 @@ import {
   decryptContentForRun, digCheckSealIdOf, encryptAttestedContentForRun, withRunContentLease, type OwnDigCheckRounds, type Pool
 } from "@debateai/db";
 import {
-  digPublicTextsOf, digTextMaxChars, digVersionOf, isRemovablePointer, isSourcePointer, refusedTextsOf, submittedVersionOf, type DigPublicTexts, type DigVersion
+  applyDigVersion, digCheckCallsOf, digPublicTextsOf, digTextMaxChars, digVersionOf, isRemovablePointer, isSourcePointer, offerCheckCallsOf, refusedTextsOf,
+  submittedVersionOf, type DigPublicTexts, type DigVersion
 } from "@debateai/judgement";
 import { exhaustive } from "@debateai/kernel";
 
@@ -37,7 +38,8 @@ export type DigCheckRoutePorts = Readonly<{
   recheckShare?: (checkedRounds: number) => Promise<Readonly<{ check: number; withRewrite: number; oneCall: number }> | null>;
 }>;
 
-type Opened = Readonly<{ round: number; offer: DigVersion; judged: DigPublicTexts; problem: readonly string[]; refused: ReadonlyMap<string, ReadonlySet<string>> }>;
+type Opened = Readonly<{ round: number; offer: DigVersion; judged: DigPublicTexts; judgedRow: Readonly<Record<string, unknown>>; problem: readonly string[];
+  refused: ReadonlyMap<string, ReadonlySet<string>> }>;
 
 /** The newest refusal of the person's rounds, when a version may be sent for it: its offer opened, the texts it judged, and every refused text. */
 async function openRefusal(ports: DigCheckRoutePorts, rounds: OwnDigCheckRounds): Promise<Opened | null> {
@@ -52,10 +54,25 @@ async function openRefusal(ports: DigCheckRoutePorts, rounds: OwnDigCheckRounds)
   };
   return withRunContentLease(pool, [runId], async () => {
     const offer = digVersionOf(await decryptContentForRun<unknown>(pool, runId, DIG_CHECK_VERDICT_CARRIER, digCheckSealIdOf(runId, newest.round), offerEnvelope, null));
-    const judged = digPublicTextsOf(await openRow(newest.judged_update_id!));
+    const judgedRow = await openRow(newest.judged_update_id!);
+    const judged = digPublicTextsOf(judgedRow);
     if (offer === null || judged === null) return null;
-    return Object.freeze({ round: newest.round, offer, judged, problem: newest.problem_pointers, refused: await refusedTextsOf(openRow, rounds.verdicts) });
+    return Object.freeze({ round: newest.round, offer, judged, judgedRow: judgedRow as Readonly<Record<string, unknown>>, problem: newest.problem_pointers,
+      refused: await refusedTextsOf(openRow, rounds.verdicts) });
   });
+}
+
+/**
+ * How many calls the small check makes for the offer as it was, as the runner builds them (`offerCheckCallsOf` on the row the offer
+ * makes): one for each kind the offer rewrote, a kind something was taken out of read whole; the full check's count when the runner
+ * would fall back to it.
+ */
+function offerCheckCallCountOf(opened: Opened): number {
+  const held = submittedVersionOf({ judged: opened.judged, problem: opened.problem, offer: opened.offer, submitted: { texts: [], remove: [] }, refused: opened.refused });
+  if ("problem" in held) return 1;
+  const applied = digPublicTextsOf(applyDigVersion(opened.judgedRow, held.version, held.edits));
+  if (applied === null) return 1;
+  return Math.max(1, (offerCheckCallsOf(applied, opened.offer) ?? digCheckCallsOf(applied)).length);
 }
 
 /** The state of the person's dig as their page says it. */
@@ -107,9 +124,10 @@ export async function readOwnDigCheck(ports: DigCheckRoutePorts): Promise<OwnDig
     rounds: rounds.verdicts.map((verdict) => ({ round: verdict.round, verdict: verdict.verdict, reason: verdict.reason, recorded_at: new Date(verdict.recorded_at).toISOString() })),
     proposal, may_send: proposal !== null, own_edits_left: Math.max(0, Math.min(3, rounds.own_edits_left)),
     // A version with the person's own words is a full check, and a path that moved is written again first. The offer as it was, on a path
-    // that did not move, is read by the small check alone: one call, what one call of this dig's checks took on average.
+    // that did not move, is read by the small check alone: as many calls as it makes for this offer, each at what one call of this
+    // dig's checks took on average.
     ...(share === null ? {} : { recheck_month_basis_points: rounds.path_moved ? share.withRewrite : share.check,
-      offer_check_month_basis_points: rounds.path_moved ? share.withRewrite : share.oneCall }),
+      offer_check_month_basis_points: rounds.path_moved ? share.withRewrite : share.oneCall * (opened === null ? 1 : offerCheckCallCountOf(opened)) }),
     ...(proposal === null ? {} : { recheck_rewrites: rounds.path_moved })
   };
   // What was stored never makes the read fail: a refusal whose offer the page cannot show is told without it, and no version is offered.

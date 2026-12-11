@@ -218,6 +218,11 @@ $$;
 CREATE OR REPLACE FUNCTION dig_check.close_unwritten_round() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
+  -- An ordinary settle has no round turn left unwritten: it opens no subtransaction.
+  IF NOT EXISTS (SELECT 1 FROM identity.path_update_turn AS turn WHERE turn.run_id = NEW.dig_run_id AND turn.kind = 'PUBLIC_DIG' AND turn.climb_step = 0
+      AND turn.attempt > 100 AND NOT EXISTS (SELECT 1 FROM identity.path_update AS written WHERE written.update_id = turn.update_id)) THEN
+    RETURN NEW;
+  END IF;
   IF NOT COALESCE(core.run_private_content_is_live(NEW.dig_run_id), false) THEN RETURN NEW; END IF;
   -- Never the reason a settle, a hide or a take-down fails: a row the runner writes at the same moment wins (ON CONFLICT), and a dig whose
   -- deletion or account closing committed meanwhile keeps no row (0132's PRIVATE_CONTENT_ERASED); the line's own rule reads such a turn

@@ -518,7 +518,16 @@ export async function writePublicDigRound(settings: TreeUpdateSettings, input: R
       log("PATH_CLIMB_DELAYED", { runId: input.digRunId, step: 0, round: input.round, failureCode: record.delayed, retryInMs: wait });
       return "LEFT";
     }
-    const stored = await ports.tree.record({ ...record, settingsVersion: settings.settingsVersionOf?.(input.digRunId) ?? null });
+    let stored: Awaited<ReturnType<typeof ports.tree.record>>;
+    try {
+      stored = await ports.tree.record({ ...record, settingsVersion: settings.settingsVersionOf?.(input.digRunId) ?? null });
+    } catch (error) {
+      // The round was settled meanwhile with no row of its own, and migration 0249's trigger closed its turn FAILED first: the row this
+      // write meant is not written, and the round goes on from that closed turn.
+      if ((error as { code?: unknown }).code !== "23505") throw error;
+      log("PATH_CLIMB_ROUND_CLOSED", { runId: input.digRunId, step: 0, round: input.round, code: "23505" });
+      return "STOPPED";
+    }
     log("PATH_CLIMB_STORED", { runId: input.digRunId, step: 0, round: input.round, outcome: record.outcome, changed: record.changed, failureCode: record.failureCode, stored });
     if (stored === "BASE_MOVED" || stored === "WAIT_TURN") continue;
     if (stored === "RECORDED" || stored === "ALREADY") {

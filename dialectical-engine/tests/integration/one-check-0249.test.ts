@@ -5,7 +5,7 @@
 // and never reaches the page; a version waits for room and is opened later; a dig with nothing new to check goes public with no check,
 // and each text above it is recorded as such. Debates and digs are made up; a dig's own rows on the path are written past their triggers,
 // as the database's own fixtures do. The runner's and the API's code over these functions is in tests/integration/public-tree-flow.test.ts.
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -687,6 +687,74 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     expect(await verdict(run, 1, row, "ALLOWED")).toBe("RECORDED");
     const danRun = await joinedDig(dan, debate);
     expect((await firstRow(dan, debate, danRun)).length).toBe(36);
+  }, 300_000);
+
+  it("0150's hide with a round open: in either order with the runner's row, the hide succeeds and the line is left clear", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const hide = async (debate: Debate) => {
+      const operation = randomUUID();
+      const client = await database.pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SELECT identity.public_review_apply($1::uuid,'HIDE',$2::uuid,NULL,NULL,NULL,NULL,NULL,0,$3::uuid,$4)",
+          [randomUUID(), debate.ref, operation, createHash("sha256").update(operation).digest("hex")]);
+        await client.query("COMMIT");
+      } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+    };
+    // The hide first: the round's turn has no row, the hide settles it and the trigger closes it FAILED.
+    const first = await publishedDebate(ana);
+    const unwritten = await joinedDig(bo, first);
+    expect(await verdict(unwritten, 1, await firstRow(bo, first, unwritten), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, unwritten, 2, true, [])).toBe("OPENED");
+    await hide(first);
+    expect(await outcomeOf(unwritten)).toBe("UNAVAILABLE");
+    expect((await database.pool.query("SELECT outcome FROM identity.path_update WHERE update_id=$1", [roundUpdateIdOf(unwritten, 2)])).rows).toEqual([{ outcome: "FAILED" }]);
+    // The runner's row first: the hide settles the round and leaves the row as written.
+    const second = await publishedDebate(ana);
+    const written = await joinedDig(cy, second);
+    expect(await verdict(written, 1, await firstRow(cy, second, written), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(cy, written, 2, true, [])).toBe("OPENED");
+    await roundRow(cy, second, written, 2);
+    await hide(second);
+    expect(await outcomeOf(written)).toBe("UNAVAILABLE");
+    expect((await database.pool.query("SELECT outcome FROM identity.path_update WHERE update_id=$1", [roundUpdateIdOf(written, 2)])).rows).toEqual([{ outcome: "READY" }]);
+  }, 300_000);
+
+  it("each part's kept answer: only for the round open, rounds kept apart, never changed, nobody else's to read, and gone with its contribution", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await joinedDig(bo, debate);
+    const row = await firstRow(bo, debate, run);
+    const key = (n: number) => String(n).repeat(64).slice(0, 64);
+    expect(await checks().recordPartAnswer(run, 1, key(1), sealed)).toBe("RECORDED");
+    expect(await checks().recordPartAnswer(run, 1, key(1), sealed)).toBe("ALREADY");
+    // Not the round open: refused.
+    expect(await checks().recordPartAnswer(run, 2, key(2), sealed)).toBe("NOT_CURRENT");
+    expect((await checks().readPartAnswers(run, 1)).map((kept) => kept.part_key)).toEqual([key(1)]);
+    // Never changed, never deleted on its own.
+    await expect(database.pool.query("UPDATE dig_check.part_answer SET part_key=$2 WHERE dig_run_id=$1", [run, key(3)])).rejects.toThrow("DIG_CHECK_APPEND_ONLY");
+    await expect(database.pool.query("DELETE FROM dig_check.part_answer WHERE dig_run_id=$1", [run])).rejects.toThrow("DIG_CHECK_APPEND_ONLY");
+    // Round 2's answers are its own: round 1's are not read for it.
+    expect(await verdict(run, 1, row, "REFUSED", "PERSONAL")).toBe("RECORDED");
+    // Settled: nothing more is kept for it.
+    expect(await checks().recordPartAnswer(run, 1, key(4), sealed)).toBe("NOT_CURRENT");
+    expect(await send(bo, run, 2, true, [])).toBe("OPENED");
+    expect(await checks().readPartAnswers(run, 2)).toEqual([]);
+    expect(await checks().recordPartAnswer(run, 2, key(5), sealed)).toBe("RECORDED");
+    expect((await checks().readPartAnswers(run, 1)).map((kept) => kept.part_key)).toEqual([key(1)]);
+    expect((await checks().readPartAnswers(run, 2)).map((kept) => kept.part_key)).toEqual([key(5)]);
+    // Only the runner's login: no other reads or writes them.
+    for (const url of ["ERASURE_DATABASE_URL", "DATA_EXPORT_DATABASE_URL", "AUTHORIZATION_DATABASE_URL"] as const) {
+      const pool = createPool(logins!.url(url), { max: 1 });
+      opened.push(pool);
+      await expect(pool.query("SELECT dig_check.read_part_answers($1,1::smallint)", [run]), url).rejects.toMatchObject({ code: "42501" });
+      await expect(pool.query("SELECT * FROM dig_check.part_answer"), url).rejects.toMatchObject({ code: "42501" });
+    }
+    await expect(asOwner(bo, () => request.query("SELECT dig_check.read_part_answers($1,1::smallint)", [run]))).rejects.toMatchObject({ code: "42501" });
+    // Gone with its contribution.
+    await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,now(),1,0)", [run]]]);
+    await database.pool.query("SELECT identity.forget_erased_debate_public($1)", [run]);
+    expect((await database.pool.query("SELECT count(*)::int AS left FROM dig_check.part_answer WHERE dig_run_id=$1", [run])).rows).toEqual([{ left: 0 }]);
   }, 300_000);
 
   it("the step applied again changes nothing", async () => {

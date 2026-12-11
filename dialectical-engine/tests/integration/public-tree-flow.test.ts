@@ -4860,7 +4860,9 @@ describe("the one check proposes a version, and its owner's version is checked a
     const runtime = logins!.apiPools().runtime;
     if (contentCipherFor(runtime) === undefined) configureContentEncryption(runtime, contentCipherFor(api)!);
     const { readOwnDigCheck, sendDigVersion } = await import("../../apps/api/src/dig-check.js");
-    const ports = (room: boolean) => ({ pool: runtime, ownerRef: who.ownerRef, runId: run, hasRoom: async () => room });
+    // What one re-check is shown to take: made-up shares, so the estimate's arithmetic can be read (10 is one call).
+    const ports = (room: boolean) => ({ pool: runtime, ownerRef: who.ownerRef, runId: run, hasRoom: async () => room,
+      recheckShare: async () => ({ check: 30, withRewrite: 200, oneCall: 10 }) });
     return {
       read: (room = true) => inAccountRequest(token, () => readOwnDigCheck(ports(room))),
       send: (body: unknown, room = true) => inAccountRequest(token, () => sendDigVersion(ports(room), body))
@@ -5080,6 +5082,40 @@ describe("the one check proposes a version, and its owner's version is checked a
     expect(again).not.toContain("0");
     expect(again.length).toBeGreaterThan(0);
     expect(await checkSpends(run) - spentBefore).toBe(again.length);
+  });
+
+  it("a kept refusal gives the same offer on a later try, its part not asked again; the offer's estimate counts the small check's calls", async () => {
+    const [author, ana] = [await account(), await account()];
+    const debate = await publishedDebate(author);
+    let failing = true;
+    const world = vendors({ refuseWhen: () => true, failPart: (part) => failing && part === "DIG_PATHS",
+      propose: () => ({ problem: ["line"], texts: [{ pointer: "line", text: PROPOSED_LINE }] }) });
+    const run = await dig(ana, debate, world);
+    expect(await contributionOf(run)).toMatchObject({ outcome: null });
+    const rewrittenAsked = async () => (await database.pool.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM ledger.ledger_entry WHERE run_id=$1 AND call_site_key LIKE 'CONTRIBUTION_CHECK:%' AND subject_item_id LIKE '%:part-0%'", [run])).rows[0]!.n;
+    const before = await rewrittenAsked();
+    failing = false;
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0, now: () => new Date(Date.now() + 3 * 60 * 60_000) });
+    expect(await contributionOf(run)).toMatchObject({ outcome: "REFUSED" });
+    expect(await rewrittenAsked()).toBe(before);
+    const read = (await (await digCheckOf(ana, run)).read())!;
+    expect(read.proposal!.texts).toEqual([expect.objectContaining({ pointer: "line", after: PROPOSED_LINE })]);
+    // The offer rewrites one text of the rewritten path: one small call, one call's share; a full re-check is the check's share.
+    expect(read).toMatchObject({ offer_check_month_basis_points: 10, recheck_month_basis_points: 30, recheck_rewrites: false });
+  });
+
+  it("the offer's estimate when the small check is more than one call: a text taken out makes the rewritten path a full call, a rewritten point another", async () => {
+    const [author, ana] = [await account(), await account()];
+    const debate = await publishedDebate(author);
+    const world = vendors({ refuseWhen: () => true, digResult: { settled: "Winter demand is real." },
+      propose: (packet) => fieldsOf(packet).get("part") === "DIG_PATHS"
+        ? { problem: ["dig_paths/0/points/0"], texts: [{ pointer: "dig_paths/0/points/0", text: "Ridership grew." }] }
+        : { problem: ["settled"], texts: [], remove: ["settled"] } });
+    const run = await dig(ana, debate, world);
+    const read = (await (await digCheckOf(ana, run)).read())!;
+    expect(read.proposal!.texts.map((text) => [text.pointer, text.remove_offered])).toEqual(expect.arrayContaining([["settled", true], ["dig_paths/0/points/0", false]]));
+    expect(read.offer_check_month_basis_points).toBe(20);
   });
 
   it("what was stored never makes the person's read fail: a refusal with nothing named is told without an offer", async () => {
