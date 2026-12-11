@@ -28,7 +28,7 @@ import { askThrough, claudeArguments, codexArguments, emptyWorkDir, type Termina
 import {
   TOOLS, digCallsFor, latestRecords, offerCallsFor, questionCallsFor, readDigAnswer, type PlannedCall, type ToolName, type TrialRecord
 } from "./trial-plan.js";
-import { proposalsToReadOf, summaryOf, type ReportMeta } from "./trial-report.js";
+import { proposalsToReadOf, summaryOf, tablesOf, type ReportColumn, type ReportMeta } from "./trial-report.js";
 
 type Options = Readonly<{ command: string; out: string; confirm: boolean; tools: readonly ToolName[]; maxCalls: number; atOnce: number; minutes: number;
   models: Readonly<Record<ToolName, string>>; effort: string; questionSuite: boolean }>;
@@ -36,7 +36,7 @@ type Options = Readonly<{ command: string; out: string; confirm: boolean; tools:
 export function parseOptions(argv: readonly string[]): Options {
   const value = (name: string): string | undefined => argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
   const command = argv.find((arg) => !arg.startsWith("--")) ?? "plan";
-  if (!["plan", "probe", "run", "report"].includes(command)) throw new Error(`unknown command ${command}`);
+  if (!["plan", "probe", "run", "report", "report-all"].includes(command)) throw new Error(`unknown command ${command}`);
   const out = value("out");
   if (out === undefined || out.trim() === "") throw new Error("--out=<folder> is needed");
   const tools = (value("tools") ?? "claude,codex").split(",").filter((tool): tool is ToolName => tool === "claude" || tool === "codex");
@@ -50,14 +50,27 @@ export function parseOptions(argv: readonly string[]): Options {
 /* ----------------------------------------------------------------- what is on disk */
 
 const rawDir = (options: Options) => join(options.out, "raw");
+/**
+ * The records of one effort level. A record is kept with its effort in its key (`<key>@<effort>`) and as a member; the first run's
+ * records carry neither and were all asked at "low". Read back, only the records of this run's effort are taken, with the plain key the
+ * plan looks up, so an answer at one effort is never taken for another.
+ */
+export function recordsAtEffort(records: readonly TrialRecord[], effort: string): TrialRecord[] {
+  return records.flatMap((record) => {
+    const at = record.effort ?? "low";
+    if (at !== effort) return [];
+    const suffix = `@${at}`;
+    return [{ ...record, key: record.key.endsWith(suffix) ? record.key.slice(0, -suffix.length) : record.key }];
+  });
+}
 function readRecords(options: Options): TrialRecord[] {
   if (!existsSync(rawDir(options))) return [];
-  return readdirSync(rawDir(options)).filter((name) => name.endsWith(".jsonl")).flatMap((name) => readFileSync(join(rawDir(options), name), "utf8")
-    .split("\n").filter((line) => line.trim() !== "").flatMap((line) => { try { return [JSON.parse(line) as TrialRecord]; } catch { return []; } }));
+  return recordsAtEffort(readdirSync(rawDir(options)).filter((name) => name.endsWith(".jsonl")).flatMap((name) => readFileSync(join(rawDir(options), name), "utf8")
+    .split("\n").filter((line) => line.trim() !== "").flatMap((line) => { try { return [JSON.parse(line) as TrialRecord]; } catch { return []; } })), options.effort);
 }
 const keep = (options: Options, file: string, record: TrialRecord): void => {
   mkdirSync(rawDir(options), { recursive: true });
-  appendFileSync(join(rawDir(options), file), `${JSON.stringify(record)}\n`, "utf8");
+  appendFileSync(join(rawDir(options), file), `${JSON.stringify({ ...record, key: `${record.key}@${options.effort}`, effort: options.effort })}\n`, "utf8");
 };
 type ToolsState = Partial<Record<ToolName, string>>;
 const statePath = (options: Options) => join(options.out, "tools-state.json");
@@ -199,7 +212,8 @@ function meta(options: Options): ReportMeta {
     }),
     limits: Object.freeze([
       "Neither tool is a bare model call. Claude Code still adds text of its own (about 585 input tokens on a one-word prompt) and keeps its own output handling; Codex still adds hidden text of its own (about 4,700 input tokens on a one-word prompt, against our prompt's few thousand), and its model sees our system part as its instructions, not as a system message. The site sends exactly two messages through its gates.",
-      "Effort: both asked at \"low\", the site's setting for its checks; how each tool maps \"low\" onto its model is the tool's own. Temperature and the answer-length limit are the tools' defaults, not the site's.",
+      `Effort: both asked at "${options.effort}" (the site asks its checks at "low"); how each tool maps a level onto its model is the tool's own.`
+      + " Temperature and the answer-length limit are the tools' defaults, not the site's.",
       "Output mode: the site asks its gates for a JSON object (json_object); neither tool is given a schema here, so the answer's form rests on the prompt alone, which is the harder test.",
       "One send per call: the site, when an answer has no form or does not copy the call value, asks the same AI again with the same bytes and then a backup AI. Here every call is sent once, so the form table counts what the first answer did.",
       "Codex's model: the trial asked for the model id the owner's Codex sign-in lists as GPT-6-Luna; the site seats Luna through its NanoGPT gate (openai/gpt-6-luna). Same name, a different route.",
@@ -219,11 +233,43 @@ function report(options: Options, write: (line: string) => void): void {
   write(`REPORT: ${join(options.out, "summary.md")} and proposals-to-read.md written from ${String(all.length)} records.`);
 }
 
+/**
+ * The combined report: one column per AI and level, each level read from its own folder and only at its own effort, written to `--out`.
+ * `--levels=low=<folder>|high=<folder>|xhigh=<folder>`.
+ */
+function reportAll(options: Options, argv: readonly string[], write: (line: string) => void): void {
+  const spec = argv.find((arg) => arg.startsWith("--levels="))?.slice("--levels=".length) ?? "";
+  const levels = spec.split("|").filter((part) => part.includes("=")).map((part) => {
+    const [effort, ...folder] = part.split("=");
+    return { effort: effort!, folder: resolve(folder.join("=")) };
+  });
+  const columns: ReportColumn[] = [];
+  const how: string[] = [];
+  for (const tool of ["codex", "claude"] as const) {
+    for (const level of levels) {
+      const at: Options = { ...options, out: level.folder, effort: level.effort };
+      const all = readRecords(at);
+      columns.push({ label: `${tool === "codex" ? "Luna" : "Claude"} ${level.effort}`, tool, records: latestRecords(all), all });
+    }
+  }
+  const one = meta({ ...options, effort: levels.map((level) => level.effort).join(", ") });
+  how.push(`- **Luna** (Codex): model \`${options.models.codex}\`; levels ${levels.map((level) => level.effort).join(", ")} through \`-c model_reasoning_effort=…\`.`, `  ${one.tools.codex.how}`,
+    `- **Claude**: model \`${options.models.claude}\`; levels ${levels.map((level) => level.effort).join(", ")} through \`--effort …\`.`, `  ${one.tools.claude.how}`);
+  const extra = levels.map((level) => `- Level ${level.effort}: raw answers in \`${level.folder}/raw\`.`);
+  mkdirSync(options.out, { recursive: true });
+  writeFileSync(join(options.out, "summary.md"), tablesOf({ cases: DIG_CASES, questionCases: options.questionSuite ? QUESTION_CASES : [], subjects: subjectsOf(), columns,
+    title: "Trial of the dig check: Luna and Claude Haiku at each effort level, through the command-line tools on the Mac", when: one.when, how, limits: one.limits,
+    extra: ["Where each level's answers are:", "", ...extra, "", "Cross-judging stays within a level: a rewrite made at one level is judged by the other AI at that same level.", ""] }));
+  writeFileSync(join(options.out, "proposals-to-read.md"), proposalsToReadOf(DIG_CASES, columns));
+  write(`REPORT-ALL: ${join(options.out, "summary.md")} and proposals-to-read.md written, ${String(columns.length)} columns.`);
+}
+
 /* ----------------------------------------------------------------- the command */
 
 export async function main(argv: readonly string[], write: (line: string) => void): Promise<number> {
   const options = parseOptions(argv);
   if (options.command === "report") { report(options, write); return 0; }
+  if (options.command === "report-all") { reportAll(options, argv, write); return 0; }
   const planned = printPlan(options, write);
   if (options.command === "plan") return 0;
   if (options.command === "run" && !options.confirm) { write("Not started: add --confirm to make these calls."); return 0; }

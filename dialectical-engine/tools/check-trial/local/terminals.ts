@@ -109,6 +109,8 @@ async function askClaude(prompt: TrialPrompt, settings: TerminalSettings): Promi
   for (const name of ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]) {
     if (typeof usage[name] === "number") numbers[name] = usage[name];
   }
+  const details = typeof usage.output_tokens_details === "object" && usage.output_tokens_details !== null ? usage.output_tokens_details as Record<string, unknown> : {};
+  if (typeof details.thinking_tokens === "number") numbers.thinking_tokens = details.thinking_tokens;
   if (typeof value.duration_api_ms === "number") numbers.api_ms = value.duration_api_ms;
   return { ok: true, text: result, seconds: done.seconds, answeredBy: models.length === 0 ? null : models.join(","), usage: numbers };
 }

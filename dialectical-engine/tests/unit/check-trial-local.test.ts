@@ -10,6 +10,7 @@ import {
   questionHolds, readDigAnswer, readQuestionAnswer, type TrialRecord
 } from "../../tools/check-trial/local/trial-plan.js";
 import { proposalsToReadOf, summaryOf } from "../../tools/check-trial/local/trial-report.js";
+import { recordsAtEffort } from "../../tools/check-trial/local/run.js";
 
 const record = (key: string, text: string | null, expectedCall: string, over: Partial<TrialRecord> = {}): TrialRecord => ({ key, tool: "codex", model: "m",
   answeredBy: null, suite: "dig", caseId: "x", index: 0, expectedCall, startedAt: "2026-01-01T00:00:00Z", seconds: 1, status: text === null ? "FAILED" : "ANSWERED",
@@ -120,12 +121,22 @@ describe("reading an answer as the runner reads it", () => {
     expect(offerVerdictOf(check, "codex", "R01", judged).verdict).toEqual({ kind: "ALLOW" });
     const proposals = proposalsToReadOf([item], judged);
     expect(proposals).toContain("proposed: \"A resident counted the queues herself.\"");
-    expect(proposals).toContain("Claude's verdict on it (small check): ALLOW");
+    expect(proposals).toContain("The other AI's verdict on it (small check): ALLOW");
     const subjects = subjectsForAsk(readQuestionSubjects(QUESTION_SUBJECTS_PATH), true);
     const summary = summaryOf({ cases: [item], questionCases: [], subjects, records: judged, all: [...judged.values()], meta: {
       when: "now", limits: [], tools: { claude: { model: "a", effort: "low", how: "", state: "ready" }, codex: { model: "b", effort: "low", how: "", state: "ready" } } } });
     expect(summary).toContain("| PRIVATE_PERSON | pending | 1/1 refused; 1 right reason; 1 named the text (1 only it) |");
     expect(summary).toContain("| allowed by the other AI | 0 | 1 |");
+  });
+});
+
+describe("effort levels kept apart", () => {
+  it("takes only the records of the run's effort, the first run's records as low, with the key the plan looks up", () => {
+    const old = record("dig:R01:0:codex", allowed(), CALL);
+    const high = record("dig:R01:0:codex@high", allowed(), CALL, { effort: "high" });
+    expect(recordsAtEffort([old, high], "low").map((one) => [one.key, one.effort])).toEqual([["dig:R01:0:codex", undefined]]);
+    expect(recordsAtEffort([old, high], "high").map((one) => one.key)).toEqual(["dig:R01:0:codex"]);
+    expect(recordsAtEffort([old, high], "xhigh")).toEqual([]);
   });
 });
 

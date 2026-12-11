@@ -41,6 +41,8 @@ export type PlannedCall = Readonly<{
 export type TrialRecord = Readonly<{
   key: string; tool: ToolName; model: string; answeredBy: string | null; suite: "dig" | "question" | "offer" | "probe"; caseId: string; index: number;
   proposer?: ToolName; offerHash?: string;
+  /** The effort the call was asked at; absent on the first run's records, which were all asked at "low". */
+  effort?: string;
   expectedCall: string; startedAt: string; seconds: number; status: "ANSWERED" | "FAILED"; text: string | null; failure: string | null;
   usage?: Readonly<Record<string, number>>;
 }>;
