@@ -2,11 +2,13 @@
 // Every typed code the tree can throw, read from the source: each `new TypedDomainError(…)` and each construction of a class that
 // passes its own argument on as the code (`class X extends TypedDomainError` whose constructor hands a parameter to super(), or has
 // no constructor). A code argument is resolved when it is a string literal, a named string constant, a ternary between two literals,
-// or a parameter of the enclosing function whose every call in the same file passes one of those. Anything else is a site the
-// caller's table must declare (codes, or the constant sets it draws from); a site neither resolved nor declared is reported, never
-// skipped. Comments are blanked first, so a code named in a comment is not a code.
+// or a parameter of the enclosing function whose every call in the same file passes one of those. A named constant is read in the
+// site's own file first, then in the file it is imported from (following re-exports), so two files that give one name two values
+// each keep their own; a name read neither way, or declared twice in one file with two values, is not resolved. Anything else is a
+// site the caller's table must declare (codes, or the constant sets it draws from); a site neither resolved nor declared is
+// reported, never skipped. Comments are blanked first, so a code named in a comment is not a code.
 import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** A site the sweep cannot resolve by itself: its file, the code argument as written, how many such sites the file has, and its codes. */
 export type DeclaredSite = Readonly<{
@@ -24,6 +26,8 @@ export type DeclaredSite = Readonly<{
 export type CodeSweep = Readonly<{
   /** Each code and one file that throws it. */
   codes: ReadonlyMap<string, string>;
+  /** Each file and the codes its own sites (and its declared ones) throw. */
+  byFile: ReadonlyMap<string, ReadonlySet<string>>;
   /** Sites neither resolved nor declared, and calls of a code-taking helper whose code could not be read. */
   unresolved: readonly string[];
   /** Declared sites that no longer match the tree (a different count, or gone). */
@@ -32,15 +36,45 @@ export type CodeSweep = Readonly<{
   sites: number;
 }>;
 
-async function sources(directory: string): Promise<string[]> {
-  const found: string[] = [];
+type Tree = { files: string[]; manifests: string[] };
+
+async function walk(directory: string, tree: Tree): Promise<void> {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (entry.name === "node_modules" || entry.name === "tests" || entry.name === "dist") continue;
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) found.push(...await sources(path));
-    else if (/\.(?:ts|tsx|mts)$/u.test(entry.name) && !/\.(?:test|spec)\.tsx?$/u.test(entry.name) && !entry.name.endsWith(".d.ts")) found.push(path);
+    if (entry.isDirectory()) await walk(path, tree);
+    else if (entry.name === "package.json") tree.manifests.push(path);
+    else if (/\.(?:ts|tsx|mts)$/u.test(entry.name) && !/\.(?:test|spec)\.tsx?$/u.test(entry.name) && !entry.name.endsWith(".d.ts")) tree.files.push(path);
   }
-  return found;
+}
+
+/** Each package's import names (`@scope/name`, `@scope/name/sub`) and the source file each one opens, from the packages' manifests. */
+async function packageEntries(manifests: readonly string[]): Promise<Map<string, string>> {
+  const entries = new Map<string, string>();
+  const target = (value: unknown): string | null => {
+    if (typeof value === "string") return value;
+    if (typeof value !== "object" || value === null) return null;
+    const conditions = value as Record<string, unknown>;
+    return target(conditions["import"] ?? conditions["default"]);
+  };
+  for (const manifest of manifests) {
+    const parsed = JSON.parse(await readFile(manifest, "utf8")) as { name?: unknown; exports?: unknown; main?: unknown };
+    if (typeof parsed.name !== "string") continue;
+    const root = dirname(manifest);
+    const exported = parsed.exports ?? parsed.main;
+    const subpaths = typeof exported === "object" && exported !== null && Object.keys(exported).some((key) => key.startsWith("."));
+    if (!subpaths) {
+      const file = target(exported);
+      if (file !== null) entries.set(parsed.name, join(root, file));
+      continue;
+    }
+    for (const [key, value] of Object.entries(exported as Record<string, unknown>)) {
+      const file = target(value);
+      if (file === null || key.includes("*") || file.includes("*")) continue;
+      entries.set(key === "." ? parsed.name : `${parsed.name}/${key.replace(/^\.\//u, "")}`, join(root, file));
+    }
+  }
+  return entries;
 }
 
 /** The source with its comments blanked to spaces (lengths kept); strings stay. */
@@ -100,17 +134,25 @@ export function argumentsAt(source: string, open: number): string[] {
 }
 
 const STRING = /^(?:"([^"\\\n]*)"|'([^'\\\n]*)'|`([^`$\\\n]*)`)$/u;
+/** A string constant: `const NAME = "VALUE"`, with or without a type, `as const` or `export`. */
+const CONSTANT = /\bconst ([A-Z][A-Z0-9_]*)(?:\s*:\s*[^=\n]+)?\s*=\s*"([^"\n]*)"/gu;
+
+/** The value of a named constant as the site's file sees it, or null when it cannot be read. */
+type Resolve = (name: string) => string | null;
 
 /** The codes one argument can be: a literal, a named constant, a ternary between two of those; null when it is anything else. */
-function valuesOf(argument: string, constants: ReadonlyMap<string, string>): string[] | null {
+function valuesOf(argument: string, resolve: Resolve): string[] | null {
   const text = argument.replace(/!$/u, "").trim();
   const literal = STRING.exec(text);
   if (literal !== null) return [literal[1] ?? literal[2] ?? literal[3]!];
-  if (/^[A-Z][A-Z0-9_]*$/u.test(text)) return constants.has(text) ? [constants.get(text)!] : null;
+  if (/^[A-Z][A-Z0-9_]*$/u.test(text)) {
+    const value = resolve(text);
+    return value === null ? null : [value];
+  }
   const ternary = /^[^"'`?]+\?\s*([\s\S]+?)\s*:\s*([\s\S]+)$/u.exec(text);
   if (ternary !== null) {
-    const one = valuesOf(ternary[1]!, constants);
-    const other = valuesOf(ternary[2]!, constants);
+    const one = valuesOf(ternary[1]!, resolve);
+    const other = valuesOf(ternary[2]!, resolve);
     return one === null || other === null ? null : [...one, ...other];
   }
   return null;
@@ -124,6 +166,55 @@ function setValues(source: string, name: string): string[] | null {
   const end = source.indexOf(";", start);
   const body = source.slice(start, end < 0 ? undefined : end);
   return [...body.matchAll(/"([A-Z][A-Z0-9_:]*)"/gu)].map((match) => match[1]!);
+}
+
+/** A name another module gives: the module as written and the name it has there. */
+type Binding = Readonly<{ from: string; name: string }>;
+
+/** What a file says about names: its own string constants (null for one declared twice with two values) and what it imports and passes on. */
+type Scope = Readonly<{
+  own: ReadonlyMap<string, string | null>;
+  /** Each local name it imports by name (type-only imports left out). */
+  imports: ReadonlyMap<string, Binding>;
+  /** `export { local as exported }` with no `from`: the exported name to the local one. */
+  exportsAs: ReadonlyMap<string, string>;
+  /** `export { name as exported } from "…"`: the exported name to where it comes from. */
+  reexports: ReadonlyMap<string, Binding>;
+  /** The modules of `export * from "…"`. */
+  stars: readonly string[];
+}>;
+
+/** The `[name there, name here]` pairs of an import or export list, type-only names left out. */
+function specifiers(list: string): [string, string][] {
+  return list.split(",").map((part) => part.trim()).filter((part) => part !== "" && !/^type\s/u.test(part))
+    .flatMap((part): [string, string][] => {
+      const named = /^([\w$]+)(?:\s+as\s+([\w$]+))?$/u.exec(part);
+      return named === null ? [] : [[named[1]!, named[2] ?? named[1]!]];
+    });
+}
+
+function scopeOf(body: string): Scope {
+  const own = new Map<string, string | null>();
+  for (const match of body.matchAll(CONSTANT)) {
+    const [name, value] = [match[1]!, match[2]!];
+    own.set(name, own.has(name) && own.get(name) !== value ? null : value);
+  }
+  const imports = new Map<string, Binding>();
+  for (const match of body.matchAll(/\bimport\s+(type\s+)?(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\s*["']([^"']+)["']/gu)) {
+    if (match[1] !== undefined) continue;
+    for (const [there, here] of specifiers(match[2]!)) imports.set(here, { from: match[3]!, name: there });
+  }
+  const exportsAs = new Map<string, string>();
+  const reexports = new Map<string, Binding>();
+  for (const match of body.matchAll(/\bexport\s+(type\s+)?\{([^}]*)\}(\s*from\s*["']([^"']+)["'])?/gu)) {
+    if (match[1] !== undefined) continue;
+    for (const [there, here] of specifiers(match[2]!)) {
+      if (match[4] === undefined) exportsAs.set(here, there);
+      else reexports.set(here, { from: match[4], name: there });
+    }
+  }
+  const stars = [...body.matchAll(/\bexport\s+\*\s+from\s*["']([^"']+)["']/gu)].map((match) => match[1]!);
+  return { own, imports, exportsAs, reexports, stars };
 }
 
 type Definition = Readonly<{ name: string; at: number; params: readonly string[] }>;
@@ -168,8 +259,7 @@ function definitionsBefore(source: string, limit: number): Definition[] {
 }
 
 /** The codes `parameter` can be at a site: what every call of its function in the same file passes there. */
-function parameterCodes(file: string, source: string, site: number, parameter: string, constants: ReadonlyMap<string, string>,
-  unresolved: string[]): string[] | null {
+function parameterCodes(file: string, source: string, site: number, parameter: string, resolve: Resolve, unresolved: string[]): string[] | null {
   // The innermost function the site stands in: the nearest one declared before it. Its parameter, or nothing the sweep can follow.
   const owner = definitionsBefore(source, site).at(-1);
   if (owner === undefined || !owner.params.includes(parameter)) return null;
@@ -182,7 +272,7 @@ function parameterCodes(file: string, source: string, site: number, parameter: s
     if (definitionsBefore(source, call.index + call[0].length).some((definition) => definition.at === call.index)) continue;
     const args = argumentsAt(source, call.index + call[0].length);
     if (args.length <= index) continue;
-    const values = valuesOf(args[index]!, constants);
+    const values = valuesOf(args[index]!, resolve);
     if (values === null) unresolved.push(`${file}: ${name}(…, ${args[index]!.slice(0, 60)}, …) passes a code the sweep cannot read`);
     else codes.push(...values);
   }
@@ -191,15 +281,50 @@ function parameterCodes(file: string, source: string, site: number, parameter: s
 
 /** Reads every code thrown under `roots` (relative to the repository), with `declared` for the sites it cannot resolve. */
 export async function sweepTypedCodes(roots: readonly string[], declared: readonly DeclaredSite[]): Promise<CodeSweep> {
-  const files = (await Promise.all(roots.map((root) => sources(root)))).flat().sort();
+  const tree: Tree = { files: [], manifests: [] };
+  for (const root of roots) await walk(root, tree);
+  const files = tree.files.sort();
+  const fileSet: ReadonlySet<string> = new Set(files);
+  const packages = await packageEntries(tree.manifests);
   const bodies = new Map(await Promise.all(files.map(async (file) => [file, withoutComments(await readFile(file, "utf8"))] as const)));
-  const constants = new Map<string, string>();
-  for (const body of bodies.values()) {
-    for (const match of body.matchAll(/\bconst ([A-Z][A-Z0-9_]*)(?:\s*:\s*[^=\n]+)?\s*=\s*"([^"\n]*)"/gu)) constants.set(match[1]!, match[2]!);
-  }
+  const scopes = new Map([...bodies].map(([file, body]) => [file, scopeOf(body)] as const));
+
+  /** The file a module specifier opens from `from`: a relative path, or a package's import name; null for anything else. */
+  const moduleOf = (from: string, specifier: string): string | null => {
+    if (!specifier.startsWith(".")) return packages.get(specifier) ?? null;
+    const base = join(dirname(from), specifier);
+    const stem = base.replace(/\.m?jsx?$/u, "");
+    for (const candidate of [base, `${stem}.ts`, `${stem}.tsx`, `${stem}.mts`, join(base, "index.ts")]) if (fileSet.has(candidate)) return candidate;
+    return null;
+  };
+  /** The value of `name` as `file` exports it: its own constant, or one it passes on from another module. */
+  const exportedValue = (file: string | null, name: string, hops: number): string | null => {
+    const scope = file === null || hops > 12 ? undefined : scopes.get(file);
+    if (file === null || scope === undefined) return null;
+    const local = scope.exportsAs.get(name);
+    if (local !== undefined) return localValue(file, local, hops + 1);
+    if (scope.own.has(name)) return scope.own.get(name) ?? null;
+    const passed = scope.reexports.get(name);
+    if (passed !== undefined) return exportedValue(moduleOf(file, passed.from), passed.name, hops + 1);
+    const found = new Set(scope.stars.map((star) => exportedValue(moduleOf(file, star), name, hops + 1)).filter((value) => value !== null));
+    return found.size === 1 ? [...found][0]! : null;
+  };
+  /** The value of `name` as `file` sees it: its own constant first, then the one it imports under that name. */
+  const localValue = (file: string, name: string, hops: number): string | null => {
+    const scope = scopes.get(file)!;
+    if (scope.own.has(name)) return scope.own.get(name) ?? null;
+    const imported = scope.imports.get(name);
+    return imported === undefined ? null : exportedValue(moduleOf(file, imported.from), imported.name, hops + 1);
+  };
+  const resolverOf = (file: string): Resolve => (name) => localValue(file, name, 0);
+
   const codes = new Map<string, string>();
   const unresolved: string[] = [];
-  const add = (code: string, file: string): void => { if (!codes.has(code)) codes.set(code, file); };
+  const byFile = new Map<string, Set<string>>();
+  const add = (code: string, file: string): void => {
+    if (!codes.has(code)) codes.set(code, file);
+    byFile.set(file, (byFile.get(file) ?? new Set<string>()).add(code));
+  };
   // The classes that carry a code: TypedDomainError itself (argument 0), and each direct subclass, by what its constructor hands super().
   const carriers = new Map<string, number>([["TypedDomainError", 0]]);
   for (const [file, body] of bodies) {
@@ -214,7 +339,7 @@ export async function sweepTypedCodes(roots: readonly string[], declared: readon
       const superCall = /\bsuper\s*\(/u.exec(segment);
       const first = superCall === null ? undefined : argumentsAt(segment, superCall.index + superCall[0].length)[0];
       if (first === undefined) { unresolved.push(`${file}: ${declaredClass[1]!} hands super() no code`); continue; }
-      const values = valuesOf(first, constants);
+      const values = valuesOf(first, resolverOf(file));
       if (values !== null) values.forEach((code) => add(code, file));
       else if (params.includes(first)) carriers.set(declaredClass[1]!, params.indexOf(first));
       else unresolved.push(`${file}: ${declaredClass[1]!} hands super() ${first}`);
@@ -223,6 +348,7 @@ export async function sweepTypedCodes(roots: readonly string[], declared: readon
   const seen = new Map<string, number>();
   let sites = 0;
   for (const [file, body] of bodies) {
+    const resolve = resolverOf(file);
     for (const [carrier, index] of carriers) {
       for (const site of body.matchAll(new RegExp(`\\bnew ${carrier}\\s*\\(`, "gu"))) {
         const args = argumentsAt(body, site.index + site[0].length);
@@ -232,16 +358,16 @@ export async function sweepTypedCodes(roots: readonly string[], declared: readon
         const key = `${file}|${argument}`;
         seen.set(key, (seen.get(key) ?? 0) + 1);
         if (declared.some((entry) => entry.file === file && entry.expr === argument)) continue;
-        const values = valuesOf(argument, constants);
+        const values = valuesOf(argument, resolve);
         if (values !== null) { values.forEach((code) => add(code, file)); continue; }
         if (/^[a-z]\w*$/u.test(argument)) {
-          const fromCallers = parameterCodes(file, body, site.index, argument, constants, unresolved);
+          const fromCallers = parameterCodes(file, body, site.index, argument, resolve, unresolved);
           if (fromCallers !== null) { fromCallers.forEach((code) => add(code, file)); continue; }
         }
         // A template around one parameter of the innermost function (`${familyCode}_INVALID`): each value its callers pass, put in.
         const template = /^`([^`$]*)\$\{([a-z]\w*)\}([^`$]*)`$/u.exec(argument);
         if (template !== null) {
-          const fromCallers = parameterCodes(file, body, site.index, template[2]!, constants, unresolved);
+          const fromCallers = parameterCodes(file, body, site.index, template[2]!, resolve, unresolved);
           if (fromCallers !== null) { fromCallers.forEach((value) => add(`${template[1]!}${value}${template[3]!}`, file)); continue; }
         }
         unresolved.push(`${file}: new ${carrier}(${argument}) is neither resolved nor declared`);
@@ -259,5 +385,5 @@ export async function sweepTypedCodes(roots: readonly string[], declared: readon
       else values.forEach((code) => add(code, entry.file));
     }
   }
-  return Object.freeze({ codes, unresolved: Object.freeze(unresolved), stale: Object.freeze(stale), sites });
+  return Object.freeze({ codes, byFile, unresolved: Object.freeze(unresolved), stale: Object.freeze(stale), sites });
 }
