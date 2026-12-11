@@ -7,8 +7,9 @@
 --                                 retry or records it FAILED, never changed: the run, the work item, a running number, when, what
 --                                 happened next (PARKED, FAILED, or NOT_RECORDED when neither took), the error's code, the step the run
 --                                 was in and its path, the call-site key it was on, the place in our program (at most eight frames of
---                                 `file:line function`, 2 KiB) and the number of the refused prompt kept for it. Ids, codes, keys and
---                                 positions only: nothing a person, a page or an AI wrote.
+--                                 `file:line function`, 2 KiB) and the id of the refused prompt kept for it. Ids, codes, keys and
+--                                 positions only: nothing a person, a page or an AI wrote. A row names its refused prompt by that prompt's
+--                                 own id, which no wipe or later number reuses.
 --   core.record_run_failure       the runner's writer (the cross-account marker).
 --   core.read_run_failures        the failures of the last days by run, each run with its refused prompts' numbers and codes: what a
 --                                 later Team page list reads behind its own door. No login may call it yet.
@@ -57,7 +58,9 @@ CREATE TABLE IF NOT EXISTS core.run_failure (
   call_site_key text CONSTRAINT run_failure_call_check CHECK (call_site_key IS NULL OR call_site_key ~ '^[\x21-\x7e]{1,200}$'),
   -- The place in our program: frames joined by newlines, each `file:line` or `file:line function`, printable characters only.
   place text NOT NULL DEFAULT '' CONSTRAINT run_failure_place_check CHECK (octet_length(place) <= 2048 AND place ~ '^[\x20-\x7e\n]*$'),
-  refused_prompt_no smallint CONSTRAINT run_failure_refused_prompt_check CHECK (refused_prompt_no IS NULL OR refused_prompt_no BETWEEN 1 AND 200),
+  -- The refused prompt kept for this failure, by its own id (identity.refused_prompt.prompt_id): a number would be reused once the sweep
+  -- took the run's prompts. No foreign key: the prompt goes with the debate's page texts, the row stays.
+  refused_prompt_id uuid,
   CONSTRAINT run_failure_pkey PRIMARY KEY (run_id, failure_no),
   CONSTRAINT run_failure_place_frames_check CHECK (place = '' OR pg_catalog.array_length(pg_catalog.string_to_array(place, E'\n'), 1) <= 8)
 );
@@ -131,7 +134,7 @@ FOR EACH ROW EXECUTE FUNCTION identity.guard_refused_prompt();
 -- this write can never stop them). The next running number of the run under a lock of its own. A work item of another run, or a value
 -- out of its column's rule, is refused (22023 RUN_FAILURE_INPUT_INVALID, 23514). Returns the running number.
 CREATE OR REPLACE FUNCTION core.record_run_failure(p_run_id uuid, p_work_item_id uuid, p_outcome text, p_code text, p_step text,
-  p_path_ref text, p_call_site_key text, p_place text, p_refused_prompt_no integer) RETURNS integer
+  p_path_ref text, p_call_site_key text, p_place text, p_refused_prompt_id uuid) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_no integer;
@@ -142,15 +145,16 @@ BEGIN
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('core:run-failure:' || p_run_id::text, 0));
   SELECT COALESCE(pg_catalog.max(failure.failure_no), 0) + 1 INTO v_no FROM core.run_failure AS failure WHERE failure.run_id = p_run_id;
-  INSERT INTO core.run_failure (run_id, failure_no, work_item_id, outcome, code, step, path_ref, call_site_key, place, refused_prompt_no)
-  VALUES (p_run_id, v_no, p_work_item_id, p_outcome, p_code, p_step, p_path_ref, p_call_site_key, COALESCE(p_place, ''), p_refused_prompt_no);
+  INSERT INTO core.run_failure (run_id, failure_no, work_item_id, outcome, code, step, path_ref, call_site_key, place, refused_prompt_id)
+  VALUES (p_run_id, v_no, p_work_item_id, p_outcome, p_code, p_step, p_path_ref, p_call_site_key, COALESCE(p_place, ''), p_refused_prompt_id);
   RETURN v_no;
 END
 $$;
 
 -- One refused prompt, under the run's web-evidence lock (0132's: a deletion that commits meanwhile is waited for, then found). The
 -- next number of the run: the first five keep the sealed prompt (STORED), later ones up to 200 the code and the key only, whatever was
--- handed in (COUNTED), past 200 nothing (FULL); a run that is not a live private debate, nothing (NOT_LIVE). {outcome, refusal_no}.
+-- handed in (COUNTED), past 200 nothing (FULL); a run that is not a live private debate, nothing (NOT_LIVE). {outcome, refusal_no,
+-- prompt_id}: the id is the one a failure's row names it by.
 CREATE OR REPLACE FUNCTION identity.record_refused_prompt(p_run_id uuid, p_prompt_id uuid, p_code text, p_call_site_key text,
   p_content jsonb, p_attestation bytea) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -163,13 +167,13 @@ BEGIN
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:web-evidence:' || p_run_id::text, 0));
   v_owner := identity.web_evidence_run_owner(p_run_id);
-  IF v_owner IS NULL THEN RETURN pg_catalog.jsonb_build_object('outcome', 'NOT_LIVE', 'refusal_no', NULL); END IF;
+  IF v_owner IS NULL THEN RETURN pg_catalog.jsonb_build_object('outcome', 'NOT_LIVE', 'refusal_no', NULL, 'prompt_id', NULL); END IF;
   SELECT COALESCE(pg_catalog.max(refused.refusal_no), 0) + 1 INTO v_no FROM identity.refused_prompt AS refused WHERE refused.run_id = p_run_id;
-  IF v_no > 200 THEN RETURN pg_catalog.jsonb_build_object('outcome', 'FULL', 'refusal_no', NULL); END IF;
+  IF v_no > 200 THEN RETURN pg_catalog.jsonb_build_object('outcome', 'FULL', 'refusal_no', NULL, 'prompt_id', NULL); END IF;
   INSERT INTO identity.refused_prompt (prompt_id, run_id, refusal_no, owner_ref, code, call_site_key, content_ciphertext, content_attestation)
   VALUES (p_prompt_id, p_run_id, v_no, v_owner, p_code, p_call_site_key,
     CASE WHEN v_no <= 5 THEN p_content END, CASE WHEN v_no <= 5 THEN p_attestation END);
-  RETURN pg_catalog.jsonb_build_object('outcome', CASE WHEN v_no <= 5 THEN 'STORED' ELSE 'COUNTED' END, 'refusal_no', v_no);
+  RETURN pg_catalog.jsonb_build_object('outcome', CASE WHEN v_no <= 5 THEN 'STORED' ELSE 'COUNTED' END, 'refusal_no', v_no, 'prompt_id', p_prompt_id);
 END
 $$;
 
@@ -203,8 +207,8 @@ $$;
 
 -- 5. The later Team page list (no login's yet) ------------------------------------------------------------------------------------
 -- The runs with a failure written in the last p_days days (1 to 90), newest failure first, at most p_limit runs (1 to 500): {from, runs:
--- [{run_id, failures: [{failure_no, work_item_id, failed_at, outcome, code, step, path_ref, call_site_key, place, refused_prompt_no}],
--- refused_prompts: [{refusal_no, refused_at, code, call_site_key, kept}]}]}. `kept`: the prompt itself is stored (the first five). Ids,
+-- [{run_id, failures: [{failure_no, work_item_id, failed_at, outcome, code, step, path_ref, call_site_key, place, refused_prompt_id}],
+-- refused_prompts: [{prompt_id, refusal_no, refused_at, code, call_site_key, kept}]}]}. `kept`: the prompt itself is stored (the first five). Ids,
 -- codes, keys and positions only: a refused prompt is opened only under its debate's own key, by a door of its own.
 CREATE OR REPLACE FUNCTION core.read_run_failures(p_days integer, p_limit integer) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -221,9 +225,9 @@ BEGIN
         'failures', (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('failure_no', failure.failure_no,
             'work_item_id', failure.work_item_id, 'failed_at', failure.failed_at, 'outcome', failure.outcome, 'code', failure.code,
             'step', failure.step, 'path_ref', failure.path_ref, 'call_site_key', failure.call_site_key, 'place', failure.place,
-            'refused_prompt_no', failure.refused_prompt_no) ORDER BY failure.failure_no)
+            'refused_prompt_id', failure.refused_prompt_id) ORDER BY failure.failure_no)
           FROM core.run_failure AS failure WHERE failure.run_id = listed.run_id AND failure.failed_at >= v_from),
-        'refused_prompts', COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('refusal_no', refused.refusal_no,
+        'refused_prompts', COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('prompt_id', refused.prompt_id, 'refusal_no', refused.refusal_no,
             'refused_at', refused.refused_at, 'code', refused.code, 'call_site_key', refused.call_site_key,
             'kept', refused.content_ciphertext IS NOT NULL) ORDER BY refused.refusal_no)
           FROM identity.refused_prompt AS refused WHERE refused.run_id = listed.run_id), '[]'::jsonb))
@@ -240,10 +244,10 @@ $$;
 REVOKE ALL ON core.run_failure, identity.refused_prompt
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION core.reject_run_failure_change(), identity.guard_refused_prompt(),
-  core.record_run_failure(uuid,uuid,text,text,text,text,text,text,integer),
+  core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid),
   identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea), identity.wipe_refused_prompts(integer), core.read_run_failures(integer,integer)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
-GRANT EXECUTE ON FUNCTION core.record_run_failure(uuid,uuid,text,text,text,text,text,text,integer) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.wipe_refused_prompts(integer) TO debateai_rls_all_accounts;
 
@@ -276,7 +280,7 @@ BEGIN
     RAISE EXCEPTION 'FAILURE_SAYS_WHAT_AND_WHERE_CONTRACT refused prompt';
   END IF;
   FOREACH v_name IN ARRAY ARRAY[
-    'core.record_run_failure(uuid,uuid,text,text,text,text,text,text,integer)', 'identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)',
+    'core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)', 'identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)',
     'identity.wipe_refused_prompts(integer)', 'core.read_run_failures(integer,integer)', 'identity.guard_refused_prompt()'
   ] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name)
@@ -287,7 +291,7 @@ BEGIN
     FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
       'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
       IF pg_catalog.has_function_privilege(v_role, v_name, 'EXECUTE') IS DISTINCT FROM (v_role = CASE v_name
-          WHEN 'core.record_run_failure(uuid,uuid,text,text,text,text,text,text,integer)' THEN 'debateai_rls_all_accounts'
+          WHEN 'core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.wipe_refused_prompts(integer)' THEN 'debateai_rls_all_accounts'
           ELSE '' END) THEN

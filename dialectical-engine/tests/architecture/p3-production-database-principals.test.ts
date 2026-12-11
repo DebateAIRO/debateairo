@@ -2245,7 +2245,7 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0252_failure_says_what_and_where.sql",
-  "grants": ["EXECUTE ON FUNCTION core.record_run_failure(uuid,uuid,text,text,text,text,text,text,integer)",
+  "grants": ["EXECUTE ON FUNCTION core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)",
     "EXECUTE ON FUNCTION identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)", "EXECUTE ON FUNCTION identity.wipe_refused_prompts(integer)"]
 }
 ]);

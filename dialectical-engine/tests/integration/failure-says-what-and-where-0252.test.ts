@@ -51,8 +51,8 @@ const harness = previewDebateHarness({ pool: () => database.pool, stubClosers })
 
 const WORKER = "runner:failure-rows";
 const failures = async (runId: string) => (await database.pool.query<{ failure_no: number; outcome: string; code: string; step: string | null;
-  path_ref: string | null; call_site_key: string | null; place: string; refused_prompt_no: number | null; work_item_id: string }>(
-  `SELECT failure_no, outcome, code, step, path_ref, call_site_key, place, refused_prompt_no, work_item_id::text
+  path_ref: string | null; call_site_key: string | null; place: string; refused_prompt_id: string | null; work_item_id: string }>(
+  `SELECT failure_no, outcome, code, step, path_ref, call_site_key, place, refused_prompt_id::text, work_item_id::text
    FROM core.run_failure WHERE run_id=$1 ORDER BY failure_no`, [runId])).rows;
 const refusedPrompts = async (runId: string) => (await database.pool.query<{ prompt_id: string; refusal_no: number; code: string; call_site_key: string;
   content: unknown; kept: boolean }>(
@@ -74,8 +74,8 @@ async function workItem(runId: string, state: "CLAIMED" | "READY"): Promise<stri
   } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
 }
 const facts = (code: string, extra: Partial<Readonly<{ step: string | null; pathRef: string | null; callSiteKey: string | null;
-  place: readonly string[]; refusedPromptNo: number | null }>> = {}) => ({ code, step: null, pathRef: null, callSiteKey: null, place: [],
-  refusedPromptNo: null, ...extra });
+  place: readonly string[]; refusedPromptId: string | null }>> = {}) => ({ code, step: null, pathRef: null, callSiteKey: null, place: [],
+  refusedPromptId: null, ...extra });
 const packet = (words: string): PromptPacket => Object.freeze({ messages: Object.freeze([
   Object.freeze({ role: "system" as const, content: "instructions" }), Object.freeze({ role: "user" as const, content: words })]) });
 /** The person's Delete of one debate, as the API's route asks it: a fresh confirmation, then 0248's checked prepare. */
@@ -124,7 +124,7 @@ describe("0252: a failure's row", () => {
       place: ["packages/providers/src/sent-form.ts:46 unplaced", "apps/runner/src/index.ts:15480 Object.call"] });
     expect(await work.parkForRetry({ runId, workItemId: item, delaySeconds: 1, failure: first })).toBe("PARKED");
     expect(await failures(runId)).toEqual([{ failure_no: 1, outcome: "PARKED", code: "PROVIDER_PAGE_TEXT_UNPLACED", step: "ARGUING", path_ref: "b1",
-      call_site_key: "JUDGE", place: first.place.join("\n"), refused_prompt_no: null, work_item_id: item }]);
+      call_site_key: "JUDGE", place: first.place.join("\n"), refused_prompt_id: null, work_item_id: item }]);
     // Retried before: the park writes nothing, its row included; the FAILED write then writes the second row.
     expect(await work.parkForRetry({ runId, workItemId: item, delaySeconds: 1, failure: first })).toBe("RETRIED");
     expect(await failures(runId)).toHaveLength(1);
@@ -161,13 +161,14 @@ describe("0252: a failure's row", () => {
 describe("0252: a refused prompt is kept sealed with the debate", () => {
   it("the first five keep the prompt, the sixth is counted with its code and key only; the debate's deletion takes them all", async () => {
     const runId = await createEncryptedStoryRun(database.pool, owner, `refused prompts ${randomUUID()}`);
-    const numbers: (number | null)[] = [];
+    const ids: (string | null)[] = [];
     for (let at = 1; at <= 6; at += 1) {
-      numbers.push(await keepRefusedPrompt(runner, { runId, callSiteKey: `WEB:read1:${String(at)}:0`, code: "PROVIDER_PAGE_TEXT_UNPLACED",
+      ids.push(await keepRefusedPrompt(runner, { runId, callSiteKey: `WEB:read1:${String(at)}:0`, code: "PROVIDER_PAGE_TEXT_UNPLACED",
         refused: packet(`Sursa spune "Romania are 19 milioane de locuitori ${String(at)}`), built: null }));
     }
-    expect(numbers).toEqual([1, 2, 3, 4, 5, 6]);
     const rows = await refusedPrompts(runId);
+    // Each keep answers its row's own id.
+    expect(ids).toEqual(rows.map((row) => row.prompt_id));
     expect(rows.map((row) => [row.refusal_no, row.kept, row.code, row.call_site_key])).toEqual([1, 2, 3, 4, 5, 6].map((at) =>
       [at, at <= 5, "PROVIDER_PAGE_TEXT_UNPLACED", `WEB:read1:${String(at)}:0`]));
     // Sealed: the words are nowhere in plain text, and the run's key opens the prompt as it was.
@@ -190,8 +191,11 @@ describe("0252: a refused prompt is kept sealed with the debate", () => {
   it("the passage sweep takes a debate's refused prompts once nothing runs on it, as it takes its page texts", async () => {
     const runId = await createEncryptedStoryRun(database.pool, owner, `refused prompts swept ${randomUUID()}`);
     const item = await workItem(runId, "CLAIMED");
-    expect(await keepRefusedPrompt(runner, { runId, callSiteKey: "JUDGE", code: "PROMPT_FRAME_MATERIAL_MALFORMED", refused: packet("swept"),
-      built: packet("as built") })).toBe(1);
+    const swept = await keepRefusedPrompt(runner, { runId, callSiteKey: "JUDGE", code: "PROMPT_FRAME_MATERIAL_MALFORMED", refused: packet("swept"),
+      built: packet("as built") });
+    // A failure's row names it by its id.
+    await new WorkItemRepository(runner, { releaseKey: "legacy", workerId: WORKER }).recordUnsettledFailure({ runId, workItemId: item,
+      failure: facts("PROMPT_FRAME_MATERIAL_MALFORMED", { refusedPromptId: swept }) });
     const [row] = await refusedPrompts(runId);
     expect(await opened(runId, row!.prompt_id, row!.content)).toEqual({ form: "RECORDED", messages: packet("swept").messages,
       built: packet("as built").messages });
@@ -204,6 +208,12 @@ describe("0252: a refused prompt is kept sealed with the debate", () => {
       reason: "RUNNER_EXECUTION_FAILED:PROMPT_FRAME_MATERIAL_MALFORMED" });
     await sweepPassages(runner, () => undefined);
     expect(await refusedPrompts(runId)).toEqual([]);
+    // Numbers start again after the sweep; the failure's row still names the prompt it had, never the new one.
+    const later = await keepRefusedPrompt(runner, { runId, callSiteKey: "JUDGE", code: "PROVIDER_SENT_FORM_INVALID", refused: packet("later"),
+      built: null });
+    expect((await refusedPrompts(runId)).map((row) => [row.refusal_no, row.prompt_id])).toEqual([[1, later]]);
+    expect(later).not.toBe(swept);
+    expect((await failures(runId)).map((row) => row.refused_prompt_id)).toEqual([swept]);
   }, 120_000);
 });
 
@@ -226,8 +236,8 @@ describe("0252: today's failure, replayed", () => {
     // The first failure: parked for its one retry, and its row says what and where.
     expect(await dispatchOnce()).toEqual({ ok: { kind: "RETRY_PARKED" } });
     const [parked] = await failures(debate.runId);
-    expect(parked).toMatchObject({ failure_no: 1, outcome: "PARKED", code: "PROVIDER_PAGE_TEXT_UNPLACED", step: "ARGUING", path_ref: "b1",
-      refused_prompt_no: 1 });
+    expect(parked).toMatchObject({ failure_no: 1, outcome: "PARKED", code: "PROVIDER_PAGE_TEXT_UNPLACED", step: "ARGUING", path_ref: "b1" });
+    expect(parked!.refused_prompt_id).toBe((await refusedPrompts(debate.runId))[0]!.prompt_id);
     expect(seatBaseCallSiteKey(parked!.call_site_key!)).toBe("JUDGE");
     expect(parked!.place.split("\n")[0]).toMatch(/^packages\/providers\/src\/sent-form\.ts:\d+ unplaced$/u);
 

@@ -3680,14 +3680,14 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
     // Only new objects: two tables, their two guards and four definers; no earlier function replaced, no erasure grant.
     const FUNCTIONS = ["core.reject_run_failure_change()", "identity.guard_refused_prompt()",
-      "core.record_run_failure(uuid,uuid,text,text,text,text,text,text,integer)", "identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)",
+      "core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)", "identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)",
       "identity.wipe_refused_prompts(integer)", "core.read_run_failures(integer,integer)"];
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
     expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1]))
       .toEqual(["core.run_failure", "identity.refused_prompt"]);
     expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
-      "GRANT EXECUTE ON FUNCTION core.record_run_failure(uuid,uuid,text,text,text,text,text,text,integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.wipe_refused_prompts(integer) TO debateai_rls_all_accounts;"]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");

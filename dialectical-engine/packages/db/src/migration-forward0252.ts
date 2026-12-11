@@ -20,7 +20,7 @@ const PREVIOUS = "0250_one_check_with_a_proposed_version.sql";
 const FUNCTIONS: readonly string[] = [
   "core.reject_run_failure_change()",
   "identity.guard_refused_prompt()",
-  "core.record_run_failure(uuid,uuid,text,text,text,text,text,text,integer)",
+  "core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)",
   "identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)",
   "identity.wipe_refused_prompts(integer)",
   "core.read_run_failures(integer,integer)"

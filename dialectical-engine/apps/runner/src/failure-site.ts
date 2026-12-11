@@ -8,7 +8,7 @@
  *   gateway, so a failure while a call was being built or made names its call-site key (such as `WEB:read1:2:0`).
  * - The step the run was in (`markFailureStep`): set by the run's own catch from its step marks (`runFailureSteps`): a
  *   path debate's or a dig's path step (FINDING_SOURCES, ARGUING, CHECKING) and the path, where known.
- * - The refused prompt kept for it (`markRefusedPrompt`): its number among the run's refused prompts (refused-prompt.ts).
+ * - The refused prompt kept for it (`markRefusedPrompt`): that prompt's own id (refused-prompt.ts).
  *
  * Each fact is set once, by the first place that knows it (the innermost), as a property of the thrown object itself, never
  * in a variable shared between runs: several debates run in one process at once.
@@ -52,7 +52,7 @@ export function logCodeOf(error: unknown): string {
 }
 
 const SITE = Symbol("debateai.failure-site");
-type SiteMarks = { callSiteKey?: string; step?: string; pathRef?: string; refusedPromptNo?: number };
+type SiteMarks = { callSiteKey?: string; step?: string; pathRef?: string; refusedPromptId?: string };
 
 function marksOf(error: unknown): SiteMarks | undefined {
   if (typeof error !== "object" || error === null) return undefined;
@@ -91,12 +91,12 @@ export function markFailureStep(error: unknown, at: Readonly<{ step: string | nu
   });
 }
 
-/** The number of the refused prompt kept for this failure (refused-prompt.ts). */
-export function markRefusedPrompt(error: unknown, refusalNo: number): void {
-  if (Number.isSafeInteger(refusalNo) && refusalNo >= 1 && refusalNo <= REFUSED_PROMPTS_ROWS_MAX) mark(error, { refusedPromptNo: refusalNo });
+/** The refused prompt kept for this failure, by its own id (refused-prompt.ts). */
+export function markRefusedPrompt(error: unknown, promptId: string): void {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(promptId)) mark(error, { refusedPromptId: promptId });
 }
 
-export type FailureSite = Readonly<{ callSiteKey: string | null; step: string | null; pathRef: string | null; refusedPromptNo: number | null }>;
+export type FailureSite = Readonly<{ callSiteKey: string | null; step: string | null; pathRef: string | null; refusedPromptId: string | null }>;
 
 /** What a failure carries: each fact or null. */
 export function failureSiteOf(error: unknown): FailureSite {
@@ -105,12 +105,9 @@ export function failureSiteOf(error: unknown): FailureSite {
     callSiteKey: marks?.callSiteKey ?? null,
     step: marks?.step ?? null,
     pathRef: marks?.pathRef ?? null,
-    refusedPromptNo: marks?.refusedPromptNo ?? null
+    refusedPromptId: marks?.refusedPromptId ?? null
   });
 }
-
-/** At most this many rows of one run's refused prompts (0252's identity.refused_prompt), the first few holding the prompt. */
-const REFUSED_PROMPTS_ROWS_MAX = 200;
 
 /** The place in our program: at most this many frames, together at most this many bytes. */
 const FAILURE_PLACE_FRAMES_MAX = 8;

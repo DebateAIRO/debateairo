@@ -31,12 +31,12 @@ function tell(line: Readonly<Record<string, unknown>>): void {
 }
 
 /**
- * Seals and stores one refused prompt. Never rejects. Answers the refusal's number among the run's refused prompts when a row was
- * written (STORED with the prompt, or COUNTED without it), else null.
+ * Seals and stores one refused prompt. Never rejects. Answers the row's own id when a row was written (STORED with the prompt, or
+ * COUNTED without it), else null.
  */
 export async function keepRefusedPrompt(pool: Pool, input: Readonly<{
   runId: string; callSiteKey: string; code: string; refused: PromptPacket; built: PromptPacket | null;
-}>): Promise<number | null> {
+}>): Promise<string | null> {
   // Only a refusal of our own prompt checks is kept; any other code (a step's own throw) keeps nothing and says nothing.
   if (!PROMPT_CHECK_REFUSALS.has(input.code)) return null;
   const line = { runId: input.runId, code: input.code, callSiteKey: CALL_SITE_KEY.test(input.callSiteKey) ? input.callSiteKey : null };
@@ -61,7 +61,7 @@ export async function keepRefusedPrompt(pool: Pool, input: Readonly<{
         runId: input.runId, promptId, code: input.code, callSiteKey: input.callSiteKey, sealed
       });
       tell({ event: kept.outcome, ...line, refusalNo: kept.refusalNo });
-      return kept.refusalNo;
+      return kept.promptId;
     } finally {
       await leased.close();
     }
@@ -72,21 +72,21 @@ export async function keepRefusedPrompt(pool: Pool, input: Readonly<{
 }
 
 /**
- * One call's refused prompts: `keep` stores one (never rejects), and `kept` is the number of the first one this call stored, which the
+ * One call's refused prompts: `keep` stores one (never rejects), and `kept` is the id of the first one this call stored, which the
  * call's failure then names (failure-site.ts `markRefusedPrompt`). A call with no run keeps nothing.
  */
 export type RefusedPromptNotes = Readonly<{
   keep: (code: string, refused: PromptPacket, built: PromptPacket | null) => Promise<void>;
-  kept: () => number | null;
+  kept: () => string | null;
 }>;
 
 export function refusedPromptNotes(pool: Pool, request: Pick<ProviderCallRequest, "runId" | "callSiteKey">): RefusedPromptNotes {
-  let kept: number | null = null;
+  let kept: string | null = null;
   return Object.freeze({
     keep: async (code: string, refused: PromptPacket, built: PromptPacket | null): Promise<void> => {
       if (request.runId === null) return;
-      const refusalNo = await keepRefusedPrompt(pool, { runId: request.runId, callSiteKey: request.callSiteKey, code, refused, built });
-      if (refusalNo !== null && kept === null) kept = refusalNo;
+      const promptId = await keepRefusedPrompt(pool, { runId: request.runId, callSiteKey: request.callSiteKey, code, refused, built });
+      if (promptId !== null && kept === null) kept = promptId;
     },
     kept: () => kept
   });

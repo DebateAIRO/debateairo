@@ -14968,7 +14968,7 @@ export function runFailureFactsOf(error: unknown): RunFailureFacts {
   const site = failureSiteOf(error);
   return Object.freeze({
     code: runnerFailureCodeOf(error), step: site.step, pathRef: site.pathRef, callSiteKey: site.callSiteKey,
-    place: failurePlaceOf(error), refusedPromptNo: site.refusedPromptNo
+    place: failurePlaceOf(error), refusedPromptId: site.refusedPromptId
   });
 }
 
@@ -14978,7 +14978,7 @@ function logRunFailure(event: RunFailureOutcome, dispatch: Readonly<{ runId: str
   try {
     console.warn(JSON.stringify({
       kind: "DEBATEAI_RUN_FAILURE", event, runId: dispatch.runId, workItemId: dispatch.workItemId, attempt, code: facts.code,
-      step: facts.step, pathRef: facts.pathRef, callSiteKey: facts.callSiteKey, place: facts.place, refusedPromptNo: facts.refusedPromptNo,
+      step: facts.step, pathRef: facts.pathRef, callSiteKey: facts.callSiteKey, place: facts.place, refusedPromptId: facts.refusedPromptId,
       // The alarm a FAILED write that did not take raises, beside the capture envelope (which has no emitter installed today).
       ...(event === "NOT_RECORDED" ? { alarm: "RUNNER_FAILURE_STATE_NOT_RECORDED" } : {})
     }));

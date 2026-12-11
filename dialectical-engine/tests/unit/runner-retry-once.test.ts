@@ -58,7 +58,7 @@ describe("one automatic retry from where it stopped (Task 57e)", () => {
     expect(await task.dispatch()).toEqual({ kind: "RETRY_PARKED" });
     // 0252: the park carries the first failure's row, written on the park's own transaction.
     expect(task.parks).toEqual([{ runId: DISPATCH.runId, workItemId: DISPATCH.workItemId,
-      failure: expect.objectContaining({ code: "PROVIDER_CALL_FAILED", step: null, callSiteKey: null, refusedPromptNo: null }) }]);
+      failure: expect.objectContaining({ code: "PROVIDER_CALL_FAILED", step: null, callSiteKey: null, refusedPromptId: null }) }]);
     expect(task.recordTerminalFailure).not.toHaveBeenCalled();
     // The lapsed re-send, once the delay passed: the same work item, claimed again, resumes and finishes.
     expect(await task.dispatch()).toEqual({ kind: "COMPLETED", answerId: "44444444-4444-4444-8444-444444444444" });

@@ -4024,8 +4024,8 @@ and the refused prompt is kept with the debate.
     database refuses never stops them), or on its own when neither took (`recordUnsettledFailure`, outcome `NOT_RECORDED`). Its running
     number per run, when, the outcome, the code (a typed error's own code when it is well formed, else the runner's bounded
     diagnostic), the step and the path (a path debate's or a dig's FINDING_SOURCES, ARGUING or CHECKING), the call-site key, the place
-    (at most eight `file:line function` frames of our own code, 2 KiB, never the error's message) and the number of the refused prompt
-    kept for it. Never changed: `core.reject_run_failure_change()` refuses an UPDATE or a DELETE (`RUN_FAILURE_APPEND_ONLY`). No login
+    (at most eight `file:line function` frames of our own code, 2 KiB, never the error's message) and the id of the refused prompt
+    kept for it, which no wipe or later number reuses. Never changed: `core.reject_run_failure_change()` refuses an UPDATE or a DELETE (`RUN_FAILURE_APPEND_ONLY`). No login
     has any right on it.
   - `identity.refused_prompt`: a prompt our own check refused before it was sent (the passage record's swap, the gateway's frame door,
     its sent form, its input line), as it was handed to the check, sealed under the debate's key (carrier `identity.refused_prompt`, the
@@ -4042,7 +4042,7 @@ and the refused prompt is kept with the debate.
     run's web-evidence lock as 0132's writers. The passage sweep's, on the same login: `identity.wipe_refused_prompts(integer)`, every
     refused prompt of a debate on which nothing runs or that is no live private debate (`REFUSED_PROMPT_WIPE_INVALID` out of 1 to 500).
   - `core.read_run_failures(integer,integer)`, no login's: the runs with a failure in the last 1 to 90 days, each with its failures and
-    its refused prompts' numbers, codes and keys (`RUN_FAILURES_INPUT_INVALID`), for a later Team page door to call as its owner.
+    its refused prompts' ids, numbers, codes and keys (`RUN_FAILURES_INPUT_INVALID`), for a later Team page door to call as its owner.
 - A failure before this step has no row, and a debate with no refused prompt has none: every reader answers nothing for it. Ids, codes,
   keys and positions only in plain columns. Its behaviour on real rows: `tests/integration/failure-says-what-and-where-0252.test.ts`.
 

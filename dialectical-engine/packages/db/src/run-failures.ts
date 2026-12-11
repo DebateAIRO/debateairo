@@ -28,17 +28,18 @@ export type RunFailureFacts = Readonly<{
   callSiteKey: string | null;
   /** `file:line function` frames of our own code, at most 8, together at most 2 KiB. */
   place: readonly string[];
-  refusedPromptNo: number | null;
+  /** The refused prompt kept for this failure, by its own id (a number would be reused after the sweep took the run's prompts). */
+  refusedPromptId: string | null;
 }>;
 
 /** core.record_run_failure's call, with the values in this order: run, work item, outcome, then `runFailureValues`. */
 export const RUN_FAILURE_INSERT = "SELECT core.record_run_failure($1,$2,$3,$4,$5,$6,$7,$8,$9) AS failure_no" as const;
 
 export function runFailureValues(runId: string, workItemId: string, outcome: RunFailureOutcome, facts: RunFailureFacts): unknown[] {
-  return [runId, workItemId, outcome, facts.code, facts.step, facts.pathRef, facts.callSiteKey, facts.place.join("\n"), facts.refusedPromptNo];
+  return [runId, workItemId, outcome, facts.code, facts.step, facts.pathRef, facts.callSiteKey, facts.place.join("\n"), facts.refusedPromptId];
 }
 
-export type RefusedPromptOutcome = Readonly<{ outcome: "STORED" | "COUNTED" | "FULL" | "NOT_LIVE"; refusalNo: number | null }>;
+export type RefusedPromptOutcome = Readonly<{ outcome: "STORED" | "COUNTED" | "FULL" | "NOT_LIVE"; refusalNo: number | null; promptId: string | null }>;
 export type SealedRefusedPrompt = Readonly<{ envelope: CryptoEnvelope; attestation: Buffer }>;
 
 export class PostgresRunFailureRepository {
@@ -47,10 +48,10 @@ export class PostgresRunFailureRepository {
   /** One refused prompt, sealed under the run's key and bound to `promptId`. */
   async recordRefusedPrompt(input: Readonly<{ runId: string; promptId: string; code: string; callSiteKey: string; sealed: SealedRefusedPrompt }>):
     Promise<RefusedPromptOutcome> {
-    const row = (await this.pool.query<{ answer: { outcome: RefusedPromptOutcome["outcome"]; refusal_no: number | null } }>(
+    const row = (await this.pool.query<{ answer: { outcome: RefusedPromptOutcome["outcome"]; refusal_no: number | null; prompt_id: string | null } }>(
       "SELECT identity.record_refused_prompt($1,$2,$3,$4,$5::jsonb,$6) AS answer",
       [input.runId, input.promptId, input.code, input.callSiteKey, JSON.stringify(input.sealed.envelope), input.sealed.attestation])).rows[0]!.answer;
-    return Object.freeze({ outcome: row.outcome, refusalNo: row.refusal_no });
+    return Object.freeze({ outcome: row.outcome, refusalNo: row.refusal_no, promptId: row.prompt_id });
   }
 
   /** The refused prompts of at most `limit` debates on which nothing runs, or that are no live private debate: how many rows went. */

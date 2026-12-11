@@ -96,20 +96,21 @@ describe("the facts a failure carries (failure-site.ts)", () => {
     markFailureCall(error, "WEB:read1:2:0");
     markFailureStep(error, { step: "ARGUING", pathRef: "a1" });
     markFailureStep(error, { step: "CHECKING", pathRef: "a2" });
-    markRefusedPrompt(error, 3);
-    expect(failureSiteOf(error)).toEqual({ callSiteKey: "JUDGE", step: "ARGUING", pathRef: "a1", refusedPromptNo: 3 });
+    markRefusedPrompt(error, "00000000-0000-4000-8000-0000000000aa");
+    markRefusedPrompt(error, "not an id");
+    expect(failureSiteOf(error)).toEqual({ callSiteKey: "JUDGE", step: "ARGUING", pathRef: "a1", refusedPromptId: "00000000-0000-4000-8000-0000000000aa" });
     // The fact is no enumerable property: nothing that serialises the error sees it.
     expect(Object.keys(error)).toEqual(Object.keys(new TypedDomainError("PROVIDER_PAGE_TEXT_UNPLACED", "x")));
     const frozen = Object.freeze(new TypedDomainError("X_CODE", "x"));
     expect(() => markFailureCall(frozen, "JUDGE")).not.toThrow();
     expect(failureSiteOf(frozen).callSiteKey).toBeNull();
     markFailureCall("thrown text", "JUDGE");
-    expect(failureSiteOf("thrown text")).toEqual({ callSiteKey: null, step: null, pathRef: null, refusedPromptNo: null });
+    expect(failureSiteOf("thrown text")).toEqual({ callSiteKey: null, step: null, pathRef: null, refusedPromptId: null });
     // A key or step the records would not keep is not set.
     const odd = new Error("x");
     markFailureCall(odd, "has a blank");
     markFailureStep(odd, { step: "arguing", pathRef: "a\"1" });
-    expect(failureSiteOf(odd)).toEqual({ callSiteKey: null, step: null, pathRef: null, refusedPromptNo: null });
+    expect(failureSiteOf(odd)).toEqual({ callSiteKey: null, step: null, pathRef: null, refusedPromptId: null });
   });
 
   it("the step a run was in: a root's call or a path's panel names its path, any other call the step marked last", () => {
@@ -138,7 +139,7 @@ describe("the facts a failure carries (failure-site.ts)", () => {
     markFailureCall(error, "JUDGE");
     markFailureStep(error, { step: "ARGUING", pathRef: "a1" });
     const facts = runFailureFactsOf(error);
-    expect(facts).toMatchObject({ code: "PROVIDER_PAGE_TEXT_UNPLACED", step: "ARGUING", pathRef: "a1", callSiteKey: "JUDGE", refusedPromptNo: null });
+    expect(facts).toMatchObject({ code: "PROVIDER_PAGE_TEXT_UNPLACED", step: "ARGUING", pathRef: "a1", callSiteKey: "JUDGE", refusedPromptId: null });
     // Made in this test file, which is no place of ours: no frame.
     expect(facts.place).toEqual([]);
     expect(JSON.stringify(facts)).not.toContain("Romania");
