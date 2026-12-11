@@ -107,3 +107,41 @@ describe("the runner's gateway: which of the run's own rules bind a call", () =>
     }
   });
 });
+
+describe("a call or search the site pays for, on a team-funded debate", () => {
+  /** PostgreSQL's refusal as billing.reserve_internal_provider_call raises it (RAISE EXCEPTION '<code>'). */
+  const refusalOf = (message: string) => Object.assign(new Error(message), { code: "P0001" });
+  /** A guard over a team grant whose reservation answers `refusal` (null: the grant has room). */
+  function teamGuard(refusal: string | null) {
+    const store: ModelSpendStore = {
+      recordSpend: async () => undefined,
+      readRunSpentMicros: async () => 0,
+      readRunStorySpentMicros: async () => 0,
+      readDaySpentMicros: async () => 0,
+      admitNewRun: async () => Object.freeze({ admitted: true, committedMicros: 0 }),
+      reserveInternalCall: async () => { if (refusal !== null) throw refusalOf(refusal); return true; },
+      settleInternalCall: async () => undefined
+    };
+    return new CostEnvelopeGuard({ store, clock: () => NOW,
+      policy: { perRunCeilingMicros: RUN_CEILING, dailyCeilingMicros: 2_000_000, perStoryCeilingMicros: 100_000, closingCeilingMicros: 440_000 } });
+  }
+
+  it("a grant whose allowance is used refuses the person's call and search; the site's are admitted as ordinary calls", async () => {
+    const used = teamGuard("INTERNAL_ALLOWANCE_REACHED");
+    await expect(call(used, false)).rejects.toMatchObject({ message: "INTERNAL_ALLOWANCE_REACHED" });
+    await expect(search(used, false)).rejects.toMatchObject({ message: "INTERNAL_ALLOWANCE_REACHED" });
+    expect(await call(used, true)).toMatchObject({ kind: "ORDINARY" });
+    expect(await search(used, true)).toMatchObject({ kind: "ORDINARY" });
+  });
+
+  it("every other refusal of the reservation still refuses the site's call: an account on security hold, a grant no longer valid", async () => {
+    for (const refusal of ["RUN_PROVIDER_ACCOUNT_UNAVAILABLE", "INTERNAL_FUNDING_UNAVAILABLE", "REQUEST_OWNER_MISMATCH"]) {
+      await expect(call(teamGuard(refusal), true)).rejects.toMatchObject({ message: refusal });
+      await expect(search(teamGuard(refusal), true)).rejects.toMatchObject({ message: refusal });
+    }
+  });
+
+  it("a grant with room reserves the site's call as before", async () => {
+    expect(await call(teamGuard(null), true)).toMatchObject({ kind: "INTERNAL" });
+  });
+});

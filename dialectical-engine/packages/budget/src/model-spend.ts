@@ -866,6 +866,15 @@ export interface RunProviderSeamInput extends ProviderSeamInput {
 }
 
 /**
+ * billing.reserve_internal_provider_call's refusal for a grant whose day, week or whole allowance the call would pass, and for nothing
+ * else: it raises it only after the run, its owner, the account's security hold and the grant's validity were all checked.
+ */
+function internalAllowanceReached(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "P0001"
+    && (error as { message?: unknown }).message === "INTERNAL_ALLOWANCE_REACHED";
+}
+
+/**
  * The key the calls in flight count a site-paid call under: the runner's whole count (the site's day) sees it, the run's own (its
  * ceiling, its owner's month) does not.
  */
@@ -1344,7 +1353,7 @@ export class CostEnvelopeGuard {
         person: othersOfRun
       });
     }
-    return this.#reserveFunding(runId, projectedMicros, args);
+    return this.#reserveFunding(runId, projectedMicros, { ...args, sitePaid: !countsAgainstRun });
   }
 
   /** The run's own ceiling and the room a call names (T12-R0/R1), with the run's other calls in flight. */
@@ -1362,13 +1371,24 @@ export class CostEnvelopeGuard {
     }
   }
 
-  /** The funding admission and the internal reservation, for every call and search, a site-paid one included. */
+  /**
+   * The funding admission and the internal reservation, for every call and search, a site-paid one included. A site-paid one that only a
+   * team grant's used allowance refuses (INTERNAL_ALLOWANCE_REACHED: the grant still valid, the account free, the owner the run's) is
+   * admitted as an ordinary call instead: the site pays it, so the grant has nothing to reserve, and its charge is written as any ordinary
+   * charge (with its attempt id, so its waiver takes it off the grant again). Every other refusal of the reservation stands for it too.
+   */
   async #reserveFunding(runId: string, projectedMicros: number, args: Readonly<{ spendSource: MeteredSpendSource; phase: CostEnvelopePhase | null;
-    admissions: WeakSet<ProviderCallAdmission> }>): Promise<ProviderCallAdmission | undefined> {
+    admissions: WeakSet<ProviderCallAdmission>; sitePaid: boolean }>): Promise<ProviderCallAdmission | undefined> {
     await this.#fundingAdmission?.assertProviderFundingAdmission(runId, this.#clock());
     const callId = randomUUID();
     if (this.#store.reserveInternalCall === undefined) return undefined;
-    const internal = await this.#store.reserveInternalCall({ callId, runId, projectedMicros, spendSource: args.spendSource, spendPhase: args.phase });
+    let internal: unknown;
+    try {
+      internal = await this.#store.reserveInternalCall({ callId, runId, projectedMicros, spendSource: args.spendSource, spendPhase: args.phase });
+    } catch (error) {
+      if (!args.sitePaid || !internalAllowanceReached(error)) throw error;
+      internal = false;
+    }
     if (typeof internal !== "boolean") throw new TypedDomainError("INTERNAL_FUNDING_UNAVAILABLE","Provider funding admission returned no decision");
     const admission: ProviderCallAdmission = Object.freeze({kind:internal ? "INTERNAL" : "ORDINARY",callId});
     args.admissions.add(admission);

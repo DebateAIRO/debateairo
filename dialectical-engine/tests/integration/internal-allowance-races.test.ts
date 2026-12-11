@@ -139,6 +139,34 @@ describe("finite grants serialize fake provider admissions and settle admitted c
   expect(await store.readOwnerCountedHoldsMicros(p.actor.ownerRef,basis)).toBe(800);await reserve(randomUUID(),p.runId,200);expect(await store.readOwnerCountedHoldsMicros(p.actor.ownerRef,basis)).toBe(1000);
   await expect(reserve(randomUUID(),p.runId,1)).rejects.toThrow("INTERNAL_ALLOWANCE_REACHED");
  });
+ it("a call and a search the site pays for are admitted past a grant the person nearly used, charged as ordinary rows, then taken off the grant by their waiver; the grant's validity still binds them",async()=>{
+  // A team-funded debate whose owner has used 95 of the grant's 100 when Continue makes calls and searches again for our sweep.
+  const p=await pinned({amountMicros:100,dayMicros:100,weekMicros:100}),used=randomUUID();await reserve(used,p.runId,95);await settle(used,95,p.runId,randomUUID());
+  const C=(billing as any).FundingAwarePersonAllowanceSource,source=new C({allowances:p.allowances,entitlements:p.entitlements,plans:billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value,"test:site-paid"),closeBasisPoints:9500});
+  const store=new PostgresModelSpendStore(runtime),guard=new CostEnvelopeGuard({store,policy:{perRunCeilingMicros:250000,dailyCeilingMicros:10000000},fundingAdmission:source});
+  const price={inputMicrosPerMillionTokens:1000000,outputMicrosPerMillionTokens:1000000},projection={requestBytes:2,completionTokenCeiling:10};
+  const grantSpent=()=>(store.readOwnerSpentMicros as any)(p.actor.ownerRef,new Date(p.command.startsAt),new Date(p.command.expiresAt),{kind:"INTERNAL",grantId:p.grant.grantId,grantEventId:p.grant.grantEventId},"PERSON_GRANT");
+  const seamOf=(sitePaid:boolean)=>guard.providerSeam({runId:p.runId,price,phase:"BODY",sharedWall:"EXEMPT",requireReportedUsage:true,...(sitePaid?{sitePaid:true}:{})});
+  // The person's own call (11 projected, 5 left) and search are refused by the grant, as before.
+  await expect(seamOf(false).assertCallAllowed(projection)).rejects.toThrow("INTERNAL_ALLOWANCE_REACHED");
+  await expect(guard.searchSeam({runId:p.runId,requestMicros:6}).assertSearchAllowed()).rejects.toThrow("INTERNAL_ALLOWANCE_REACHED");
+  // The site's: admitted as ordinary calls, nothing reserved against the grant, each charge written with its attempt id.
+  const seam=seamOf(true),admission=await seam.assertCallAllowed(projection);expect(admission).toMatchObject({kind:"ORDINARY"});
+  const callAttempt=randomUUID();await seam.recordCall({admission:admission as never,providerRef:"fake-provider",usage:{prompt_tokens:1,completion_tokens:1,total_tokens:2},projection,attemptId:callAttempt});
+  const search=guard.searchSeam({runId:p.runId,requestMicros:6}),searchAdmission=await search.assertSearchAllowed({sitePaid:true});expect(searchAdmission).toMatchObject({kind:"ORDINARY"});
+  const searchAttempt=randomUUID();await search.recordSearch({outcome:"SUCCEEDED",admission:searchAdmission,attemptId:searchAttempt});
+  expect((await database.pool.query("SELECT count(*)::int AS n FROM billing.internal_provider_admission WHERE run_id=$1",[p.runId])).rows[0].n).toBe(1);
+  expect((await database.pool.query("SELECT attempt_id::text AS attempt,charge_micros::int AS charge FROM ledger.model_spend WHERE run_id=$1 AND attempt_id=ANY($2::uuid[]) ORDER BY charge",[p.runId,[callAttempt,searchAttempt]])).rows)
+   .toEqual([{attempt:callAttempt,charge:2},{attempt:searchAttempt,charge:6}]);
+  // Until their waiver they count on the grant; once the site takes them over, only the person's 95 do.
+  expect(await grantSpent()).toBe(103);
+  expect((await runtime.query("SELECT ledger.record_call_waiver($1::uuid,$2::uuid[]) AS waived",[p.runId,[callAttempt,searchAttempt]])).rows[0].waived).toBe(2);
+  expect(await grantSpent()).toBe(95);
+  // The grant's validity still binds the site's calls: once it is revoked, they are refused too.
+  await fixture.revoke(p.actor,p.grant.grantId);
+  await expect(seamOf(true).assertCallAllowed(projection)).rejects.toThrow();
+  await expect(guard.searchSeam({runId:p.runId,requestMicros:6}).assertSearchAllowed({sitePaid:true})).rejects.toThrow();
+ });
  it("row-level security (0126): the same roles with no account context read no person and open no hold",async()=>{
   const actor=await fixture.fundedActor(),runId=await fixture.run(actor.ownerRef,"free");
   // The control on the system twin: the person reads as Free.
