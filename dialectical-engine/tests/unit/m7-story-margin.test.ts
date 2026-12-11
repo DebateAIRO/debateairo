@@ -147,16 +147,18 @@ describe("M7 · the story's ceiling with its margin", () => {
     }
   });
 
-  it("lets the story seam admit a call landing exactly on 60 000 and refuse the one that would cross it", async () => {
+  it("lets the story seam admit a call while the story's real spend is below 60 000, and refuse it once that is reached", async () => {
     const policy = { perRunCeilingMicros: 250_000, dailyCeilingMicros: 2_000_000,
       perStoryCeilingMicros: 50_000, perStoryOverrunBasisPoints: 2_000 };
     const at = (spent: number) => new CostEnvelopeGuard({ store: spendStore(spent).store, policy, clock: () => NOW })
       .storySeam({ runId: "run-1", price: PRICE, requireReportedUsage: true })
       .assertCallAllowed(PROJECTION);
-    await expect(at(60_000 - PROJECTED)).resolves.toBeUndefined();
-    await expect(at(60_000 - PROJECTED + 1))
+    // The real-spend rule: the call's own worst case no longer decides while real spend is below the ceiling.
+    await expect(at(60_000 - PROJECTED + 1)).resolves.toBeUndefined();
+    await expect(at(60_000 - 1)).resolves.toBeUndefined();
+    await expect(at(60_000))
       .rejects.toThrowError(expect.objectContaining({ code: "STORY_COST_ENVELOPE_REACHED" }));
-    // Past the old cap of 50 000 and inside the margin: admitted now, refused before.
+    // Past the old cap of 50 000 and inside the margin: admitted.
     await expect(at(55_000)).resolves.toBeUndefined();
   });
 
@@ -165,8 +167,8 @@ describe("M7 · the story's ceiling with its margin", () => {
     const at = (spent: number) => new CostEnvelopeGuard({ store: spendStore(spent).store, policy, clock: () => NOW })
       .storySeam({ runId: "run-1", price: PRICE, requireReportedUsage: true })
       .assertCallAllowed(PROJECTION);
-    await expect(at(50_000 - PROJECTED)).resolves.toBeUndefined();
-    await expect(at(50_000 - PROJECTED + 1))
+    await expect(at(50_000 - 1)).resolves.toBeUndefined();
+    await expect(at(50_000))
       .rejects.toThrowError(expect.objectContaining({ code: "STORY_COST_ENVELOPE_REACHED" }));
   });
 

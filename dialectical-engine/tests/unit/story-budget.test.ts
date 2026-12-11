@@ -55,14 +55,14 @@ function guard(spendStore: ModelSpendStore, perStoryCeilingMicros?: number) {
 }
 
 describe("the story's money seam counts STORY spend only", () => {
-  it("admits a story call that lands exactly on the 50 000 micro-unit ceiling", async () => {
-    const { spendStore } = store({ run: 0, story: 50_000 - 464 });
+  it("admits a story call while its real spend is below the 50 000 micro-unit ceiling, whatever the call's worst case", async () => {
+    const { spendStore } = store({ run: 0, story: 50_000 - 1 });
     const seam = guard(spendStore, 50_000).storySeam({ runId: "run-1", price: PRICE, requireReportedUsage: true });
     await expect(seam.assertCallAllowed(PROJECTION)).resolves.toBeUndefined();
   });
 
-  it("refuses the story call that would cross it, under the story's own code", async () => {
-    const { spendStore } = store({ run: 0, story: 50_000 - 463 });
+  it("refuses a story call once its real spend has reached the ceiling, under the story's own code", async () => {
+    const { spendStore } = store({ run: 0, story: 50_000 });
     const seam = guard(spendStore, 50_000).storySeam({ runId: "run-1", price: PRICE, requireReportedUsage: true });
     await expect(seam.assertCallAllowed(PROJECTION))
       .rejects.toThrowError(expect.objectContaining({ code: "STORY_COST_ENVELOPE_REACHED" }));
