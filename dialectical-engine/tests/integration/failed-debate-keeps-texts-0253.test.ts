@@ -388,6 +388,27 @@ describe("0253's Continue: what is made again because our sweep took it is the s
     }
   });
 
+  it("the run's own ceilings also leave out an earlier copy's call that a later copy bought again (0165's older waiver): the new purchase counts once", async () => {
+    const ana = await account();
+    const runId = await run(ana);
+    const spend = new PostgresModelSpendStore(runner);
+    const budget = new BudgetRepository(runner);
+    const day = (await database.pool.query<{ day: string }>("SELECT ((clock_timestamp() AT TIME ZONE 'UTC')::date)::text AS day")).rows[0]!.day;
+    const site = new PostgresModelSpendStore(database.pool);
+    const dayBefore = await site.readDaySpentMicros(day);
+    // The first copy's call (a try that failed and its answer, both charged), which this copy could not hand back and bought again.
+    const original = [await attempt(runId, "JUDGE:attack:root0:r1:p0", 2), await attempt(runId, "JUDGE:attack:root0:r1:p0", 7)];
+    await attempt(runId, "JUDGE:attack:root0:r1:p0", 9);
+    await attempt(runId, "WEB:plan", 3);
+    expect(await spend.readRunSpentMicros(runId)).toBe(21);
+    expect(await budget.countRunModelAttempts(runId)).toBe(4);
+    // 57f's writer, as the replay gateway calls it for a call bought again: the earlier copy's charged attempts go to the site.
+    expect(await waiveRedoneCalls(runner, runId, original)).toBe(2);
+    expect(await spend.readRunSpentMicros(runId)).toBe(12);
+    expect(await budget.countRunModelAttempts(runId)).toBe(2);
+    expect(await site.readDaySpentMicros(day)).toBe(dayBefore + 21);
+  });
+
   it("the structure repair of a call made again is the site's too: its tries in this copy are waived with the call's, another call's repair is not", async () => {
     const ana = await account();
     const runId = await run(ana);
