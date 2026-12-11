@@ -2477,7 +2477,8 @@ function V4Debate({
   const apartHead = apart.kind !== "NONE" && served !== null && servedRunId !== null ? (
     <V4DigApart apart={apart} runId={servedRunId} questionLine={served.answer.question_line} catalog={catalog} locale={locale}
       publicCatalog={publicCatalog} stillApart={stillApart}
-      onDeleted={(news) => setDeletedHere(news === "DONE" || news === "DIG_DONE" ? "DIG_DONE" : "DIG_PENDING")} />
+      onDeleted={(news) => setDeletedHere(news === "DONE" || news === "DIG_DONE" ? "DIG_DONE" : "DIG_PENDING")}
+      onCheckMoved={() => { void loadAnswer(servedRunId).then((next) => { if (next !== null) setFreshAnswer(next); }); }} />
   ) : null;
   const apartShown = apartHead !== null;
   // A dig on a public page about to be moved there: the loading look, never the dig's own head first.

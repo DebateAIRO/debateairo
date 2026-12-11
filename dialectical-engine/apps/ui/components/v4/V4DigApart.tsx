@@ -42,7 +42,7 @@ export function noDeleteLineKey(apart: Exclude<DigApart, { kind: "NONE" }>): str
   }
 }
 
-export function V4DigApart({ apart, runId, questionLine, catalog, locale, publicCatalog, stillApart, onDeleted }: Readonly<{
+export function V4DigApart({ apart, runId, questionLine, catalog, locale, publicCatalog, stillApart, onDeleted, onCheckMoved }: Readonly<{
   apart: Exclude<DigApart, { kind: "NONE" }>;
   runId: string;
   /** The dig's whole question line: its own words, and (on a public debate) the debate's question in its first added line. */
@@ -55,6 +55,8 @@ export function V4DigApart({ apart, runId, questionLine, catalog, locale, public
   /** The page's own word, read again, that the dig may still be deleted (V4DeletePrivate's `dig`). */
   stillApart: () => Promise<boolean | null>;
   onDeleted: (news: DeletedNews) => void;
+  /** The check on the dig moved on (V4DigCheck): the page reads the dig's answer again, so its note above says the same. */
+  onCheckMoved?: () => void;
 }>) {
   const words = ownWords(questionLine);
   const debateQuestion = parseDigDetail(questionLine, catalog)?.parentQuestion.trim() ?? "";
@@ -78,7 +80,8 @@ export function V4DigApart({ apart, runId, questionLine, catalog, locale, public
       )}
       {apart.kind === "PUBLIC" ? <V4ContributionNote contribution={apart.contribution} catalog={catalog} /> : null}
       {apart.kind === "PUBLIC" ? (
-        <V4DigCheck runId={runId} publicRef={apart.contribution.public_ref} noteState={apart.contribution.state} catalog={catalog} locale={locale} />
+        <V4DigCheck runId={runId} publicRef={apart.contribution.public_ref} noteState={apart.contribution.state} catalog={catalog} locale={locale}
+          {...(onCheckMoved === undefined ? {} : { onMoved: onCheckMoved })} />
       ) : null}
       {noDelete === null ? null : <p className="sm t2" data-dig-apart-no-delete={noDelete}>{t(catalog, noDelete)}</p>}
       {apart.deletable ? (
