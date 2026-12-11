@@ -36,6 +36,20 @@ describe("the debate's PDF", () => {
     expect(model.reservation).toBeNull();
   });
 
+  it("leaves the About page's \"Checked by\" row out for a story served not checked, and keeps it for every other story", () => {
+    const checkedBy = t(ENGLISH.publicCatalog, "public.report.about.checkedBy");
+    const labels = (story: ReturnType<typeof storyFixture>) => buildReportModel(STORY_FIXTURE_ANSWER, story, GENERATED, ENGLISH, null).about.rows
+      .map((row) => row.label);
+    expect(labels(notChecked())).not.toContain(checkedBy);
+    expect(labels(notChecked())).toContain(t(ENGLISH.publicCatalog, "public.report.about.writtenBy"));
+    expect(labels(storyFixture("READY_WITH_RESERVATION"))).toContain(checkedBy);
+    expect(labels(storyFixture("READY"))).toContain(checkedBy);
+    // A checked story whose checker was not recorded still says so.
+    const unrecorded = buildReportModel(STORY_FIXTURE_ANSWER, { ...storyFixture("READY"), checker: null }, GENERATED, ENGLISH, null).about.rows
+      .find((row) => row.label === checkedBy);
+    expect(unrecorded?.value).toBe(t(ENGLISH.publicCatalog, "public.report.about.notRecorded"));
+  });
+
   it("keeps today's intro and the gentle line for a story a checker objected to, and today's intro for a checked one", () => {
     const reserved = buildReportModel(STORY_FIXTURE_ANSWER, storyFixture("READY_WITH_RESERVATION"), GENERATED, ENGLISH, null);
     expect(reserved.storyIntro).toBe(t(ENGLISH.publicCatalog, "public.report.storyIntro"));

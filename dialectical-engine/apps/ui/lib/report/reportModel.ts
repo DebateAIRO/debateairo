@@ -687,7 +687,8 @@ export function buildReportModel(
         ...answerModelRows(disclosure, publicCatalog),
         { label: t(publicCatalog, "public.report.about.written"), value: story.written_at === null ? notRecorded : moment(locale, story.written_at) },
         { label: t(publicCatalog, "public.report.about.writtenBy"), value: lineageWords(story.storyteller) ?? notRecorded },
-        { label: t(publicCatalog, "public.report.about.checkedBy"), value: lineageWords(story.checker) ?? notRecorded }
+        // A story served not checked had no checker: its intro says a second AI could not check it, so no row says one was not recorded.
+        ...(notChecked ? [] : [{ label: t(publicCatalog, "public.report.about.checkedBy"), value: lineageWords(story.checker) ?? notRecorded }])
       ],
       // Charts (design 2026-10-28): how they were made, said once, only when the report has some.
       notes: [
