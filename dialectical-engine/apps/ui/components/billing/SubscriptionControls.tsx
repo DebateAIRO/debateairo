@@ -504,6 +504,13 @@ export function SubscriptionControls({
   const downgradeWords = live === null || downgrade === null ? null : splitQuestion(t(catalog, "billing.subscription.downgradeConfirm", {
     plan: planName(catalog, downgrade.planId), price: formatMoney(locale, downgrade.netPrice, downgrade.currency), date: nextRenewalText
   }), locale);
+  // A plan whose cancel is pending can still be upgraded (paying undoes the cancel), but not moved down: a lower plan
+  // starts at a renewal that will not happen. So its Change plan shows only where the server offers the upgrade, and,
+  // as for the undo, never once the paid month is over by the page's own clock. A plan of another payment system
+  // (`can_buy_new` on a live plan) can be neither renewed nor changed here: a new plan replaces it instead.
+  const replaceable = live !== null && live.can_buy_new;
+  const canChangePlan = live !== null && live.status === "ACTIVE" && !replaceable
+    && (!live.cancel_requested || (live.can_upgrade && !periodOver));
 
   return (
     <section className="st-sec st-says" id="subscription" aria-labelledby="subscription-heading">
@@ -544,7 +551,13 @@ export function SubscriptionControls({
               {live.status === "PAST_DUE" ? <Note kind="bad">{t(catalog, "billing.subscription.pastDue")}</Note> : null}
               {live.status === "SUSPENDED" ? <Note kind="tell">{t(catalog, "billing.subscription.suspended")}</Note> : null}
               {statusLine}
-              {live.scheduled_downgrade_plan_id !== null && nextRenewal !== null ? (
+              {replaceable ? (
+                <p className="read" data-subscription-buy-new="">
+                  {t(catalog, "billing.subscription.replaceWithNewPlan")}{" "}
+                  <a className="link" href="/pricing">{t(catalog, "billing.subscription.choosePlan")}</a>
+                </p>
+              ) : null}
+              {!replaceable && live.scheduled_downgrade_plan_id !== null && nextRenewal !== null ? (
                 <p className="b">{t(catalog, "billing.subscription.downgradeScheduled", {
                   plan: planName(catalog, live.scheduled_downgrade_plan_id), date: nextRenewalText
                 })}</p>
@@ -565,18 +578,12 @@ export function SubscriptionControls({
                 />
               ) : null}
               <div className="row g12">
-                {live.status === "ACTIVE" && !live.cancel_requested ? (
-                  <button type="button" className="btn" disabled={busy} aria-expanded={panel === "CHANGE"}
-                    onClick={() => setPanel(panel === "CHANGE" ? "NONE" : "CHANGE")}>
-                    {t(catalog, "billing.subscription.changePlan")}
-                  </button>
-                ) : null}
-                {/* C-15: Undo only where the server says the revoke route would accept it (`can_revoke_cancel`): never for
-                    a plan of another payment system, whose cancel stands. After the period end the server refuses the undo
-                    (NOT_SUBSCRIBED) and the sweep ends the plan: offer neither (the page's own clock hides it too, for a
-                    view read just before the end). While SUSPENDED it refuses the undo too, whatever wrote the cancel
-                    (P2-W10, the W7 review's item 3); a won dispute resumes the plan, and the undo comes back until the
-                    period end (C5). P2-W10: a plan paused by a dispute can be cancelled; nothing ends at once. */}
+                {/* Undo only where the server says the revoke route would accept it (`can_revoke_cancel`): never for a
+                    plan of another payment system, whose cancel stands. After the period end the server refuses the undo
+                    and the sweep ends the plan: offer neither (the page's own clock hides it too, for a view read just
+                    before the end). While SUSPENDED it refuses the undo too, whatever wrote the cancel; a won dispute
+                    resumes the plan, and the undo comes back until the period end. A plan paused by a dispute can be
+                    cancelled; nothing ends at once. Undo comes first, before Change plan: it is the plain way back. */}
                 {live.cancel_requested ? (!live.can_revoke_cancel || periodOver ? null : (
                   <button type="button" className="btn" disabled={busy}
                     onClick={(event) => {
@@ -592,6 +599,12 @@ export function SubscriptionControls({
                     {t(catalog, "billing.subscription.revoke")}
                   </button>
                 )) : null}
+                {canChangePlan ? (
+                  <button type="button" className="btn" disabled={busy} aria-expanded={panel === "CHANGE"}
+                    onClick={() => setPanel(panel === "CHANGE" ? "NONE" : "CHANGE")}>
+                    {t(catalog, "billing.subscription.changePlan")}
+                  </button>
+                ) : null}
                 {live.can_change_card
                   ? <a className="btn out" href="/settings/card">{t(catalog, "billing.subscription.updateCard")}</a>
                   : null}
@@ -617,7 +630,7 @@ export function SubscriptionControls({
                       {t(catalog, "billing.subscription.upgradeTo", { plan: planName(catalog, planId) })}
                     </button>
                   )) : null}
-                  {DOWNGRADE_TARGETS.filter((planId) => rankOf(planId) < currentRank).map((planId) => (
+                  {live.cancel_requested ? null : DOWNGRADE_TARGETS.filter((planId) => rankOf(planId) < currentRank).map((planId) => (
                     <button key={planId} type="button" className="btn out sm" disabled={busy} aria-pressed={downgrade?.planId === planId}
                       onClick={() => askDowngrade(planId, live.currency)}>
                       {t(catalog, "billing.subscription.downgradeTo", { plan: planName(catalog, planId) })}
@@ -650,6 +663,11 @@ export function SubscriptionControls({
               // A7: this is the price the next renewal charges without an M3 notice, so it is seen before paying.
               recurringTotal: formatMoney(locale, upgrade.quote.recurring_total, upgrade.quote.currency)
             })}</p>
+            {/* The quote was made while a cancel was pending: paying also undoes it, and the person is told before
+                paying. The monthly total is in the sentence above, so this one names no figure. */}
+            {upgrade.quote.undoes_cancel
+              ? <p className="read" data-upgrade-undoes-cancel="">{t(catalog, "billing.subscription.upgradeUndoesCancel")}</p>
+              : null}
             {/* Spec §2.18: the card-saving agreement with the new plan's monthly total, before NETOPIA's page. The
                 sentence being agreed to sits on the orange tint; the box in it is a real box. */}
             <div className="say st-agree">

@@ -6,6 +6,7 @@ import type { BillingInvoicesResponse, BillingSubscriptionResponse } from "@deba
 import type { BillingRepository } from "@debateai/db";
 import type { BillingPolicy, PlanId } from "@debateai/register";
 import { isThisPaymentSystem } from "./outbox.js";
+import { blocksNewPurchase } from "./quote.js";
 import { renewalLeadMs } from "./renewal-rules.js";
 import type { SubscriptionRouteDeps } from "./subscription-deps.js";
 
@@ -79,9 +80,10 @@ const iso = (value: Date | null): string | null => value === null ? null : value
 
 /**
  * An upgrade is offered only while it can be charged at a prorated price: ACTIVE, below Max, no postponed renewal
- * running, outside the renewal's lead (P12c refuses it there with UPGRADE_NOT_AVAILABLE_NOW), and a NETOPIA plan of
- * the environment this API serves (spec §2.5.4, §2.10; P2-W3 (a): the upgrade refuses any other plan NOT_SUBSCRIBED).
- * The upgrade route serves NETOPIA plans only (`servedByNetopia`'s rule), so another system's plan is never offered it.
+ * running, outside the renewal's lead (the quote refuses it there with UPGRADE_NOT_AVAILABLE_NOW), and a NETOPIA plan of
+ * the environment this API serves (the upgrade route refuses any other plan NOT_SUBSCRIBED). A plan whose cancel is
+ * pending is offered it too: paying undoes the cancel, and these conditions already hold everything the undo of a
+ * cancel asks (ACTIVE, this payment system, before the period end).
  */
 function upgradeOffered(input: WindowInput): boolean {
   const { state, now } = input;
@@ -115,12 +117,15 @@ function revokeCancelOffered(input: WindowInput): boolean {
 
 export function subscriptionView(input: WindowInput): SubscriptionView {
   const { state } = input;
-  const renewsOn = state.status === "ACTIVE" && !state.cancelRequested
+  // Only a plan of this payment system is ever charged again here, and only while no cancel is pending: a plan of
+  // another system is never renewed nor retried, so no renewal date or total is promised for it.
+  const chargeable = served(input) && !state.cancelRequested;
+  const renewsOn = state.status === "ACTIVE" && chargeable
     ? state.renewalPostponedUntil ?? state.currentPeriodEnd
     : null;
   // The card page names the total its agreement charges again (spec §2.18): a renewing ACTIVE plan's, and a PAST_DUE
   // plan's whose renewal is still retried (a PAST_DUE cancel ends it at once). The fold holds one after ACTIVATED.
-  const chargedAgain = renewsOn !== null || (state.status === "PAST_DUE" && !state.cancelRequested);
+  const chargedAgain = renewsOn !== null || (state.status === "PAST_DUE" && chargeable);
   const withdrawal = openWithdrawal(input);
   return Object.freeze({
     plan_id: paidPlanOf(state.planId),
@@ -139,7 +144,10 @@ export function subscriptionView(input: WindowInput): SubscriptionView {
       ? null : consumerCalendarDay(state.activatedAt, input.taxCountry),
     can_upgrade: upgradeOffered(input),
     can_change_card: cardChangeOffered(input),
-    can_revoke_cancel: revokeCancelOffered(input)
+    can_revoke_cancel: revokeCancelOffered(input),
+    // The quote and the checkout's own rule: only a live plan of this payment system stops a new purchase. A live plan
+    // of another one does not, and Settings then says the new plan replaces it from the moment it is paid.
+    can_buy_new: !blocksNewPurchase(state, input.paymentEnvironment)
   });
 }
 
