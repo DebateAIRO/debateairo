@@ -207,6 +207,88 @@ export function packetWithPassageRefs(packet: PromptPacket, texts: ReadonlyMap<s
   return recorded;
 }
 
+/** The packet with only `texts` put back to their references, the same object when none stands in it. */
+function packetNaming(packet: PromptPacket, texts: readonly (readonly [string, string])[]): PromptPacket {
+  let changed = false;
+  const messages = packet.messages.map((message) => {
+    if (message.role !== "user") return message;
+    const content = withPassageRefs(message.content, texts);
+    if (content === message.content) return message;
+    changed = true;
+    return Object.freeze({ role: message.role, content });
+  });
+  return changed ? Object.freeze({ messages: Object.freeze(messages) }) : packet;
+}
+
+/** Whether filling `named` into `recorded` gives back `packet` byte for byte. */
+function fillsBack(packet: PromptPacket, recorded: PromptPacket, named: ReadonlyMap<string, string>): boolean {
+  try {
+    const again = packetWithPageTexts(recorded, named);
+    return again.messages.every((message, index) => message.content === packet.messages[index]!.content);
+  } catch (error) {
+    if (error instanceof TypedDomainError && error.code === PROVIDER_PAGE_TEXT_UNPLACED) return false;
+    throw error;
+  }
+}
+
+/** What `packetWithExactPassageRefs` makes of a packet. */
+export type PassageRecordedForm = Readonly<{
+  /** The packet as the record may keep it. */
+  packet: PromptPacket;
+  /** The texts the recorded form names by reference, in the order the sent form fills them back (`packetWithPageTexts`). */
+  named: ReadonlyMap<string, string>;
+  /** How many texts still stand whole in the recorded form because their swap could not be made exact. */
+  leftIn: number;
+  /** The refusal the swap of every text at once gave, when it gave one; null when every swap was exact. */
+  refused: typeof PROVIDER_PAGE_TEXT_UNPLACED | typeof PROVIDER_SENT_FORM_INVALID | null;
+}>;
+
+/**
+ * The recorded form, never refused. When every text's swap is exact this is `packetWithPassageRefs` and fills back with every text,
+ * byte for byte as it always was. When it is refused (PROVIDER_PAGE_TEXT_UNPLACED or PROVIDER_SENT_FORM_INVALID: what is left of
+ * that is a text holding another text's reference name), the texts are taken one at a time instead and a text whose swap cannot be
+ * made exact stays in the recorded form as it is, so the call still goes out. The owner chose this: our bookkeeping must not end
+ * work a person paid for, and a text left in stays only in that call's record, which goes when the debate is deleted.
+ *
+ * One at a time: the texts that stand in the packet, by reference name (so the answer never depends on the order they are held in).
+ * First each alone: a text whose swap alone fills back exactly is a candidate (one whose reference name stands elsewhere in the
+ * packet never is). Then all candidates together; when that still does not fill back exactly, they are added one by one, each kept
+ * only when the packet still fills back with it. The sent form fills back the texts in `named` only, in that order, so a reference
+ * name inside a text left in is never touched. The same packet and texts always give the same form, on a retry and on a continued
+ * copy alike.
+ */
+export function packetWithExactPassageRefs(packet: PromptPacket, texts: ReadonlyMap<string, string>): PassageRecordedForm {
+  let refused: PassageRecordedForm["refused"];
+  try {
+    return Object.freeze({ packet: packetWithPassageRefs(packet, texts), named: texts, leftIn: 0, refused: null });
+  } catch (error) {
+    if (!(error instanceof TypedDomainError) || (error.code !== PROVIDER_PAGE_TEXT_UNPLACED && error.code !== PROVIDER_SENT_FORM_INVALID)) {
+      throw error;
+    }
+    refused = error.code;
+  }
+  const standing = [...texts]
+    .filter(([, text]) => text !== "")
+    .sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0))
+    .filter((entry) => packetNaming(packet, [entry]) !== packet);
+  const alone = standing.filter((entry) => fillsBack(packet, packetNaming(packet, [entry]), new Map([entry])));
+  let named = new Map(alone);
+  let recorded = packetNaming(packet, alone);
+  if (!fillsBack(packet, recorded, named)) {
+    named = new Map();
+    recorded = packet;
+    for (const entry of alone) {
+      const trial = new Map([...named, entry]);
+      const trialRecorded = packetNaming(packet, [...trial]);
+      if (!fillsBack(packet, trialRecorded, trial)) continue;
+      named = trial;
+      recorded = trialRecorded;
+    }
+  }
+  const leftIn = standing.filter((entry) => !named.has(entry[0]) && packetNaming(recorded, [entry]) !== recorded).length;
+  return Object.freeze({ packet: recorded, named, leftIn, refused });
+}
+
 /**
  * Refuses a sent form that is not `recorded` with only its material blocks changed: the same number of turns, each with
  * the same role, every non-user turn byte for byte, and the door passed again with the same fence, canary and contract

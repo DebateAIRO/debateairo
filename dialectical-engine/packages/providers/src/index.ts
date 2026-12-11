@@ -3694,7 +3694,8 @@ export {
 export { ProviderUnbilledRefusal } from "./unbilled-refusal.js";
 
 export {
-  PROVIDER_PAGE_TEXT_UNPLACED, PROVIDER_SENT_FORM_INVALID, PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts, packetWithPassageRefs
+  PROVIDER_PAGE_TEXT_UNPLACED, PROVIDER_SENT_FORM_INVALID, PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithExactPassageRefs, packetWithPageTexts,
+  packetWithPassageRefs, type PassageRecordedForm
 } from "./sent-form.js";
 // Story format robustness (2026-10-12): the tolerant decode of a model's JSON answer.
 export {
