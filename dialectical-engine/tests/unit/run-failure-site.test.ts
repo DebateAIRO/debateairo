@@ -144,8 +144,9 @@ describe("the facts a failure carries (failure-site.ts)", () => {
     expect(JSON.stringify(facts)).not.toContain("Romania");
   });
 
-  it("one log code: a typed code, a database state, else the class name, else UNTYPED; never the message", () => {
+  it("one log code: a listed typed code, a database state, else the class name, else UNTYPED; never the message", () => {
     expect(logCodeOf(new TypedDomainError("WEB_EVIDENCE_NOT_LIVE", WORDS))).toBe("WEB_EVIDENCE_NOT_LIVE");
+    expect(logCodeOf(new TypedDomainError("AKIAIOSFODNN7EXAMPLE", WORDS))).toBe("TYPED_DOMAIN_ERROR");
     expect(logCodeOf(new TypedDomainError("has blanks", WORDS))).toBe("TYPED_DOMAIN_ERROR");
     expect(logCodeOf(Object.assign(new Error(WORDS), { code: "23505" }))).toBe("SQLSTATE_23505");
     expect(logCodeOf(new TypeError(WORDS))).toBe("TypeError");
@@ -159,7 +160,8 @@ describe("the code a work item records (runnerTerminalFailureReason)", () => {
     // Today's failure: off the runner's fixed list, recorded by its own name now.
     expect(runnerTerminalFailureReason(new TypedDomainError("PROVIDER_PAGE_TEXT_UNPLACED", WORDS)))
       .toBe("RUNNER_EXECUTION_FAILED:PROVIDER_PAGE_TEXT_UNPLACED");
-    expect(runnerFailureCodeOf(new TypedDomainError("A_CODE_NO_LIST_KNOWS_1", "x"))).toBe("A_CODE_NO_LIST_KNOWS_1");
+    // A code-shaped code that is on no list is the catch-all: only listed codes are stored (recorded-codes.ts).
+    expect(runnerFailureCodeOf(new TypedDomainError("A_CODE_NO_LIST_KNOWS_1", "x"))).toBe("UNRECOGNIZED_DOMAIN_ERROR");
     for (const malformed of ["lower_case", "HAS BLANK", "NETOPIA_IPN_KEYS_INVALID:why", "X".repeat(65), "", "ÄCODE"]) {
       expect(runnerTerminalFailureReason(new TypedDomainError(malformed, WORDS)), malformed).toBe("RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR");
     }
@@ -169,12 +171,14 @@ describe("the code a work item records (runnerTerminalFailureReason)", () => {
 });
 
 describe("each reader of terminal_reason, given a code it has never seen", () => {
-  const unseen = runnerTerminalFailureReason(new TypedDomainError("A_CODE_NO_LIST_KNOWS_1", "x"));
+  // A listed code that none of the readers names (today's failure's).
+  const unseen = runnerTerminalFailureReason(new TypedDomainError("PROVIDER_PAGE_TEXT_UNPLACED", "x"));
   const unrecognized = "RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR";
   const failed = (terminalReason: string): RunContinueFacts => ({ state: "FAILED", terminal_reason: terminalReason, content_live: true,
     waived: false, settled: false, paused: false, reopened: false, failed_continues: 0 });
 
   it("Continue (apps/api run-continue.ts): ours and continuable, as UNRECOGNIZED_DOMAIN_ERROR is", () => {
+    expect(unseen).toBe("RUNNER_EXECUTION_FAILED:PROVIDER_PAGE_TEXT_UNPLACED");
     expect(stopIsOurs(unseen)).toBe(stopIsOurs(unrecognized));
     expect(stopIsOurs(unseen)).toBe(true);
     expect(failedRunContinuable(failed(unseen))).toBe(failedRunContinuable(failed(unrecognized)));

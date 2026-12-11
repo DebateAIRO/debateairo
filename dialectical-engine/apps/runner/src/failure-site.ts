@@ -18,8 +18,9 @@ import type { PathId } from "@debateai/contract";
 import type { PathStep } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import { seatBaseCallSiteKey } from "@debateai/serve";
+import { RECORDED_CODES } from "./recorded-codes.js";
 
-/** A code our own typed errors carry and the records keep as it is: capitals, digits and underscores, at most 64. */
+/** The shape of every code on the runtime list: capitals, digits and underscores, at most 64. */
 export const FAILURE_CODE_PATTERN = /^[0-9A-Z_]{1,64}$/u;
 /** A call-site key as the records keep it: printable characters without blanks, at most 200. */
 const CALL_SITE_KEY_PATTERN = /^[\x21-\x7e]{1,200}$/u;
@@ -28,13 +29,16 @@ const STEP_PATTERN = /^[A-Z][A-Z_]{1,31}$/u;
 /** A path reference as the web store keeps one (0132's path_ref rule). */
 const PATH_REF_PATTERN = /^[\x21\x23-\x5b\x5d-\x7e]{1,150}$/u;
 
-/** A typed error's own code when it is well formed, else null. */
+/**
+ * A typed error's own code when it is on the runtime list (recorded-codes.ts), else null. Only a listed code is ever stored or
+ * logged: a code built from data, however code-shaped, is not on the list.
+ */
 export function typedFailureCodeOf(error: unknown): string | null {
-  return error instanceof TypedDomainError && FAILURE_CODE_PATTERN.test(error.code) ? error.code : null;
+  return error instanceof TypedDomainError && RECORDED_CODES.has(error.code) ? error.code : null;
 }
 
 /**
- * One code for a log line: our typed error's own well-formed code, else a database or system error's five-character code
+ * One code for a log line: our typed error's own listed code, else a database or system error's five-character code
  * (`SQLSTATE_<code>`), else the error's class name, else UNTYPED. Never its message.
  */
 export function logCodeOf(error: unknown): string {
