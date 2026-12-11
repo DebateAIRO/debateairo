@@ -124,11 +124,9 @@ const checks = () => new PostgresDigCheckRunnerRepository(runner);
 const own = (who: StoryEncryptedOwner) => new PostgresDigCheckRepository(request);
 const asOwner = <T>(who: StoryEncryptedOwner, use: () => Promise<T>) => inAccountRequest(tokens.get(who.ownerRef)!, use);
 /** The runner's verdict on round `round`, judging `row`, on the base the line gave it. */
-async function verdict(run: string, round: number, row: string, kind: "ALLOWED" | "REFUSED" | "NOTHING_NEW" | "PROPOSAL_AS_IS",
+async function verdict(run: string, round: number, row: string, kind: "ALLOWED" | "REFUSED" | "NOTHING_NEW" | "OFFER_CHECKED",
   reason: "PERSONAL" | "CONTENT" | "OFF_TOPIC" | null = null, proposal = kind === "REFUSED" && reason !== "OFF_TOPIC", possiblyIllegal = false) {
-  const turn = await new PostgresPublicTreeRunnerRepository(runner).readTurn(row);
   return checks().recordVerdict({ runId: run, round, verdict: kind, reason, checkRef: randomUUID(), judgedUpdateId: row,
-    base: turn?.base_kind === null || turn?.base_id === null || turn === null ? null : { kind: turn.base_kind, id: turn.base_id },
     problem: kind === "REFUSED" ? ["dig_paths/0/points/1"] : [], proposal: proposal ? sealed : null, possiblyIllegal, settingsVersion: 7 });
 }
 /** The dig's picks as the join stores them: `authors`, one pick each (none: a set with no picks). */
@@ -485,7 +483,7 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     expect(await send(bo, run, 6, true, [])).toBe("OPENED");
   }, 300_000);
 
-  it("the offer as it was goes public with no check only when the round before refused with an offer, nothing is the person's own, and the path did not move", async () => {
+  it("the offer as it was is allowed by the small check (OFFER_CHECKED) only when the round before refused with an offer, nothing is the person's own, and the path did not move; the base stored is the row's own", async () => {
     const [ana, bo, dan] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
     // Edited: no.
@@ -493,17 +491,17 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     expect(await verdict(edited, 1, await firstRow(bo, debate, edited), "REFUSED", "PERSONAL")).toBe("RECORDED");
     expect(await send(bo, edited, 2)).toBe("OPENED");
     const editedRow = await roundRow(bo, debate, edited, 2);
-    expect(await verdict(edited, 2, editedRow, "PROPOSAL_AS_IS")).toBe("NOT_AS_PROPOSED");
+    expect(await verdict(edited, 2, editedRow, "OFFER_CHECKED")).toBe("NOT_AS_OFFERED");
     expect(await verdict(edited, 2, editedRow, "ALLOWED")).toBe("RECORDED");
     // As it was, the path unmoved: public, recorded as such with the round whose offer it was.
     const asIs = await joinedDig(bo, debate);
     expect(await verdict(asIs, 1, await firstRow(bo, debate, asIs), "REFUSED", "PERSONAL")).toBe("RECORDED");
     expect((await asOwner(bo, () => own(bo).readOwnRounds(bo.ownerRef, asIs)))?.path_moved).toBe(false);
     expect(await send(bo, asIs, 2, true, [])).toBe("OPENED");
-    expect(await verdict(asIs, 2, await roundRow(bo, debate, asIs, 2), "PROPOSAL_AS_IS")).toBe("RECORDED");
+    expect(await verdict(asIs, 2, await roundRow(bo, debate, asIs, 2), "OFFER_CHECKED")).toBe("RECORDED");
     expect(await outcomeOf(asIs)).toBe("ALLOWED");
     expect((await database.pool.query("SELECT verdict, taken_from_round FROM dig_check.verdict WHERE dig_run_id=$1 AND round=2", [asIs])).rows)
-      .toEqual([{ verdict: "PROPOSAL_AS_IS", taken_from_round: 1 }]);
+      .toEqual([{ verdict: "OFFER_CHECKED", taken_from_round: 1 }]);
     // As it was, but the path moved since (Dan landed): written again, so checked.
     const moved = await joinedDig(dan, debate);
     expect(await verdict(moved, 1, await firstRow(dan, debate, moved), "REFUSED", "PERSONAL")).toBe("RECORDED");
@@ -512,11 +510,11 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     expect((await asOwner(dan, () => own(dan).readOwnRounds(dan.ownerRef, moved)))?.path_moved).toBe(true);
     expect(await send(dan, moved, 2, true, [])).toBe("OPENED");
     const movedRow = await roundRow(dan, debate, moved, 2);
-    expect(await verdict(moved, 2, movedRow, "PROPOSAL_AS_IS")).toBe("NOT_AS_PROPOSED");
+    expect(await verdict(moved, 2, movedRow, "OFFER_CHECKED")).toBe("NOT_AS_OFFERED");
     expect(await verdict(moved, 2, movedRow, "ALLOWED")).toBe("RECORDED");
     // Never on a first round.
     const first = await joinedDig(bo, debate);
-    await expect(verdict(first, 1, await firstRow(bo, debate, first), "PROPOSAL_AS_IS")).rejects.toThrow("DIG_CHECK_INVALID");
+    await expect(verdict(first, 1, await firstRow(bo, debate, first), "OFFER_CHECKED")).rejects.toThrow("DIG_CHECK_INVALID");
   }, 300_000);
 
   it("no version opens while the dig's debate is not public, or its deletion started; a waiting one then says so instead of waiting forever", async () => {
@@ -582,6 +580,54 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     await database.pool.query("SELECT identity.forget_erased_debate_public($1)", [refused]);
     expect((await database.pool.query("SELECT count(*)::int AS left FROM dig_check.submission WHERE dig_run_id=$1", [refused])).rows).toEqual([{ left: 0 }]);
     expect((await database.pool.query("SELECT count(*)::int AS left FROM dig_check.verdict WHERE dig_run_id=$1", [refused])).rows).toEqual([{ left: 0 }]);
+    // An account deleted takes its versions: the reference cascades from the account itself.
+    const [cy, dee] = [await account(), await account()];
+    const other = await publishedDebate(cy);
+    const theirs = await joinedDig(dee, other);
+    expect(await verdict(theirs, 1, await firstRow(dee, other, theirs), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(dee, theirs, 2, false)).toBe("WAITING");
+    await database.pool.query("SET session_replication_role = 'origin'");
+    await database.pool.query(`DELETE FROM identity."user" WHERE user_id = $1`, [dee.userId]);
+    expect((await database.pool.query("SELECT count(*)::int AS left FROM dig_check.submission WHERE dig_run_id=$1", [theirs])).rows).toEqual([{ left: 0 }]);
+  }, 300_000);
+
+  it("a round settled with no row of its own never holds its path: its turn ends FAILED in the same step, and Dan after Bo is at the front", async () => {
+    const [ana, bo, dan] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await joinedDig(bo, debate);
+    expect(await verdict(run, 1, await firstRow(bo, debate, run), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, run, 2, true, [])).toBe("OPENED");
+    // The runner leaves before writing (its public material gone): it settles the round UNAVAILABLE with no row.
+    expect(await new PostgresPublicDebateRunnerRepository(runner).settleCheck(run, "UNAVAILABLE", null)).toBe("RECORDED");
+    expect((await database.pool.query("SELECT outcome, failure_code FROM identity.path_update WHERE update_id=$1", [roundUpdateIdOf(run, 2)])).rows)
+      .toEqual([{ outcome: "FAILED", failure_code: "DIG_ROUND_UNWRITTEN" }]);
+    const danRun = await joinedDig(dan, debate);
+    // Dan's turn is at the front (firstRow writes only a turn at the front).
+    const danRow = await firstRow(dan, debate, danRun);
+    expect(await verdict(danRun, 1, danRow, "ALLOWED")).toBe("RECORDED");
+    // The line's own rule too: a public dig's turn with no row whose contribution is settled reads FAILED, even with its row never written.
+    const lost = await joinedDig(bo, debate);
+    expect(await verdict(lost, 1, await firstRow(bo, debate, lost), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, lost, 2, true, [])).toBe("OPENED");
+    await seeded([["UPDATE identity.public_contribution SET outcome='UNAVAILABLE', checked_at=now() WHERE dig_run_id=$1", [lost]]]);
+    expect((await lineOf(debate)).find((entry) => entry.entry_id === roundUpdateIdOf(lost, 2))).toMatchObject({ state: "FAILED", held: false });
+  }, 300_000);
+
+  it("one re-check of a person's at a time, even sent at the same moment on digs under two debates; none while another of theirs is open by an attempt", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const [one, two] = [await publishedDebate(ana), await publishedDebate(ana)];
+    const [first, second] = [await joinedDig(bo, one), await joinedDig(bo, two)];
+    expect(await verdict(first, 1, await firstRow(bo, one, first), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await verdict(second, 1, await firstRow(bo, two, second), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    const outcomes = await Promise.all([send(bo, first, 2, true, []), send(bo, second, 2, true, [])]);
+    expect([...outcomes].sort()).toEqual(["OPENED", "WAITING"]);
+    // The open one's check cannot finish; its retry (0196's attempt) opens it again: the other still waits.
+    const opened = outcomes[0] === "OPENED" ? first : second;
+    const waiting = opened === first ? second : first;
+    expect(await new PostgresPublicDebateRunnerRepository(runner).settleCheck(opened, "UNAVAILABLE", null)).toBe("RECORDED");
+    expect((await runner.query("SELECT identity.open_dig_attempt($1,'CONTRIBUTION','SWEEP','r9-0123456789ae',NULL,NULL,NULL,NULL) AS opened", [opened])).rows[0].opened)
+      .toMatchObject({ outcome: "OPENED" });
+    expect(await asOwner(bo, () => own(bo).openOwnWaiting(bo.ownerRef, waiting))).toBe("ANOTHER_OPEN");
   }, 300_000);
 
   it("the step applied again changes nothing", async () => {

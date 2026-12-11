@@ -162,7 +162,7 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // path-rewrite.climb-writer.v1, last: the writers whose form says the rules code holds their reply to
 // (18292cc89b1821554c8b8b0db97428caf3391c8f5f9f7b4de8fe713470916348, history). Then + public.dig-check.v1, last: the one check on a dig of a
 // public debate, with its proposed version.
-const ENGINE_CONTRACT_HASH_SEALED = "4af92a7114f63b8285c93b906efbe7a2b96e88804089e2c4c0f30b356c79aaaf";
+const ENGINE_CONTRACT_HASH_SEALED = "d4c6e0bde3338e859f97abfaf9bd6250995d2e37c7c262aa7584c59417402f4b";
 const SELECT = "SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2";
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-16T12:00:00.000Z" };

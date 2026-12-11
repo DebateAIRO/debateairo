@@ -17,7 +17,7 @@ import {
   PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresPublicTreeRunnerRepository, PostgresPublicationRepository, PostgresStartPathsStore, PostgresTreeUpdateRepository, configureContentEncryption, contentCipherFor, createPool,
   decryptContentForRun, migrate, PostgresModerationStatementRepository, PostgresPublicFlagMailRepository, withRunContentLease, type Pool, type PublicFlagLimits,
   PUBLIC_REPORT_CARRIER_MARK, PostgresPublicationCheckRecordRepository, RunRepository, withOwnerAskAdmissionLease,
-  PostgresCheckDeletedPublicPageRepository, PostgresSynthesisCheckErasureRepository, SynthesisCheckErasureCoordinator, outsideRequestScope, PostgresDigCheckRunnerRepository
+  PostgresCheckDeletedPublicPageRepository, PostgresSynthesisCheckErasureRepository, SynthesisCheckErasureCoordinator, outsideRequestScope, PostgresDigCheckRunnerRepository, DIG_CHECK_VERDICT_CARRIER, digCheckSealIdOf
 } from "@debateai/db";
 import { ServeRepository, SynthesisCheckRepository, makerKeysOf, readRowsOfRuns, readRunCallRows, runCallCountsByKind, runCallsOf, runTotalsOf, synthesisCheckWindowMs } from "@debateai/serve";
 import { renderMail } from "@debateai/mail-templates";
@@ -198,6 +198,12 @@ let texts = 0;
 type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failCheck?: boolean; writeWith?: string; rewriteCheckUnusable?: () => boolean;
   /** The reason the dig check names when it refuses (default CONTENT). */
   refuseReason?: "CONTENT" | "PERSONAL" | "OFF_TOPIC" | "UNSURE";
+  /** A content refusal of the dig check says the text may be illegal. */
+  possiblyIllegal?: boolean;
+  /** While it says so, the dig check copies a value that is not its call's, as an answer copied from the material would. */
+  wrongCall?: () => boolean;
+  /** The dig check names its `propose` pointers in every call, whether that call read them or not. */
+  nameAnywhere?: boolean;
   /**
    * What the one check names and proposes when it refuses (0249); absent: it names the rewritten line and proposes a plain one in its
    * place (none when the reason is OFF_TOPIC).
@@ -217,16 +223,16 @@ const PROPOSED_LINE = "Partly: what the pier does for the town.";
  * and names only the texts this call read (a call that read none of the named texts allows its own).
  */
 function digCheckReply(packet: PromptPacket, script: Script): unknown {
-  const call = /[0-9a-f]{32}/u.exec(readPromptFrame(packet).fence)?.[0] ?? "";
+  const call = script.wrongCall?.() === true ? "f".repeat(32) : /[0-9a-f]{32}/u.exec(readPromptFrame(packet).fence)?.[0] ?? "";
   const allowed = { call, verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null, possibly_illegal: false };
   if (script.refuseWhen?.(packet) !== true) return allowed;
   const reason = script.refuseReason ?? "CONTENT";
   const read = JSON.parse(fieldsOf(packet).get("would_be_public") ?? "{}") as { texts?: Array<{ pointer: string }>; sources?: Array<{ pointer: string }> };
   const here = new Set([...(read.texts ?? []), ...(read.sources ?? [])].map((one) => one.pointer));
   const named = script.propose?.(packet) ?? { problem: ["line"], texts: [{ pointer: "line", text: PROPOSED_LINE }] };
-  const problem = named.problem.filter((pointer) => here.has(pointer));
+  const problem = script.nameAnywhere === true ? [...named.problem] : named.problem.filter((pointer) => here.has(pointer));
   if (problem.length === 0) return allowed;
-  return { call, verdict: "NOT_ALLOWED", reason, problem_texts: problem, possibly_illegal: false,
+  return { call, verdict: "NOT_ALLOWED", reason, problem_texts: problem, possibly_illegal: reason === "CONTENT" && script.possiblyIllegal === true,
     proposal: reason === "OFF_TOPIC" ? null : { texts: named.texts.filter((entry) => here.has(entry.pointer)), remove_texts: [...(named.remove ?? [])].filter((pointer) => here.has(pointer)),
       drop_sources: [...(named.drop ?? [])].filter((pointer) => here.has(pointer)) } };
 }
@@ -4862,7 +4868,7 @@ describe("the one check proposes a version, and its owner's version is checked a
     "SELECT count(*)::text AS total FROM ledger.model_spend WHERE run_id=$1 AND spend_source='CONTRIBUTION_CHECK'", [run])).rows[0]!.total);
   const sweep = (world: ReturnType<typeof vendors>) => sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
 
-  it("three rounds: refused with an offer, the owner's edited version refused again with a new one, then the offer as it was goes public with no check; each checked round judged fresh, charged to the digger, its reason kept; the page marks what was edited", async () => {
+  it("three rounds: refused with an offer, the owner's edited version refused again with a new one, then the offer as it was is read by the small check alone and lands; each round judged fresh, charged to the digger, its reason kept; the page marks what was edited", async () => {
     const [ana, dan, eve] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
     let round = 1;
@@ -4903,12 +4909,18 @@ describe("the one check proposes a version, and its owner's version is checked a
     round = 3;
     await sweep(world);
     expect(await contributionOf(run)).toMatchObject({ outcome: "ALLOWED" });
-    // The offer as it was, on the text it judged: public with no check, recorded as such, naming the round whose offer it was.
-    expect((await mine.read())!.rounds.map((one) => [one.round, one.verdict])).toEqual([[1, "REFUSED"], [2, "REFUSED"], [3, "PROPOSAL_AS_IS"]]);
+    // The offer as it was, on the text it judged: read by one small call, recorded as such, naming the round whose offer it was.
+    expect((await mine.read())!.rounds.map((one) => [one.round, one.verdict])).toEqual([[1, "REFUSED"], [2, "REFUSED"], [3, "OFFER_CHECKED"]]);
     expect((await database.pool.query("SELECT taken_from_round FROM dig_check.verdict WHERE dig_run_id=$1 AND round=3", [run])).rows).toEqual([{ taken_from_round: 2 }]);
-    // Each checked round's calls were its own, charged to the digger on the check's own seam; the third asked no AI.
-    expect(checksOf(world.sent)).toHaveLength(2 * perRound);
-    expect(await checkSpends(run)).toBe(2 * perRound);
+    // Each round's calls were its own, charged to the digger on the check's own seam; the third was one call.
+    expect(checksOf(world.sent)).toHaveLength(2 * perRound + 1);
+    expect(await checkSpends(run)).toBe(2 * perRound + 1);
+    // The small call read only the summary the offer changed, beside the line as context, and carried nothing the person wrote.
+    const small = checksOf(world.sent).at(-1)!;
+    expect(fieldsOf(small).get("part")).toBe("OFFER");
+    expect(fieldsOf(small).has("person_wrote")).toBe(false);
+    expect(publicTextsOf(small)).toEqual([{ pointer: "summary", text: SUMMARY }]);
+    expect(JSON.stringify(small.messages)).not.toContain("tourists keep it full");
     await settleAll(world);
     const shown = (await page(debate.ref)).contributions!.find((entry) => entry.own_rewrite === true)!;
     expect([shown.line, shown.summary]).toEqual([EDITED, SUMMARY]);
@@ -5000,6 +5012,60 @@ describe("the one check proposes a version, and its owner's version is checked a
     expect(await contributionOf(other)).toMatchObject({ outcome: "ALLOWED" });
   });
 
+  it("the small check may refuse the offer as it was: a new offer, kept private, never counted toward the three; an offer after a refusal flagged possibly illegal is read by it too", async () => {
+    const [author, ana] = [await account(), await account()];
+    const debate = await publishedDebate(author);
+    let round = 1;
+    const SECOND = "Partly: what the pier may do.";
+    const world = vendors({ refuseWhen: () => round <= 2, refuseReason: "CONTENT", possiblyIllegal: true,
+      propose: () => round === 1 ? { problem: ["line"], texts: [{ pointer: "line", text: PROPOSED_LINE }] } : { problem: ["line"], texts: [{ pointer: "line", text: SECOND }] } });
+    const run = await dig(ana, debate, world);
+    expect((await database.pool.query("SELECT possibly_illegal FROM dig_check.verdict WHERE dig_run_id=$1", [run])).rows).toEqual([{ possibly_illegal: true }]);
+    const mine = await digCheckOf(ana, run);
+    expect(await mine.send({ round: 2, texts: [] })).toMatchObject({ kind: "ACCEPTED" });
+    const before = checksOf(world.sent).length;
+    round = 2;
+    await sweep(world);
+    // One small call read the offer, refused it with a new one; the dig stays private, and the person still has three of their own.
+    expect(checksOf(world.sent).length).toBe(before + 1);
+    expect(fieldsOf(checksOf(world.sent).at(-1)!).get("part")).toBe("OFFER");
+    const read = (await mine.read())!;
+    expect(read).toMatchObject({ state: "KEPT_PRIVATE", own_edits_left: 3, rounds: [{ verdict: "REFUSED" }, { verdict: "REFUSED", reason: "CONTENT" }] });
+    expect(read.proposal!.texts[0]).toMatchObject({ pointer: "line", after: SECOND });
+    expect(read.offer_check_month_basis_points ?? 0).toBeGreaterThanOrEqual(0);
+  });
+
+  it("an answer that is not its call's own is never taken, now or on a later try, and a refusal naming none of a call's texts is no answer: the round waits, then is asked anew", async () => {
+    const [author, ana, bo] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(author);
+    let wrong = true;
+    const world = vendors({ refuseWhen: () => true, wrongCall: () => wrong });
+    const run = await dig(ana, debate, world);
+    expect(await contributionOf(run)).toMatchObject({ outcome: null });
+    const asked = checksOf(world.sent).length;
+    wrong = false;
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0, now: () => new Date(Date.now() + 3 * 60 * 60_000) });
+    // Asked anew (no answer handed back from the earlier try), and only then refused.
+    expect(checksOf(world.sent).length).toBeGreaterThan(asked);
+    expect(await contributionOf(run)).toMatchObject({ outcome: "REFUSED" });
+    // A refusal that names only texts no call read keeps the dig unsettled: never a refusal with nothing to answer.
+    const nameless = vendors({ refuseWhen: () => true, nameAnywhere: true, propose: () => ({ problem: ["dig_paths/9/line"], texts: [] }) });
+    const other = await dig(bo, debate, nameless);
+    expect(await contributionOf(other)).toMatchObject({ outcome: null });
+  });
+
+  it("what was stored never makes the person's read fail: a refusal with nothing named is told without an offer", async () => {
+    const [author, ana] = [await account(), await account()];
+    const debate = await publishedDebate(author);
+    const world = vendors({ failCheck: true });
+    const run = await dig(ana, debate, world);
+    const sealed = await encryptAttestedContentForRun(database.pool, run, DIG_CHECK_VERDICT_CARRIER, digCheckSealIdOf(run, 1), { texts: [], remove_texts: [], drop_sources: [] });
+    expect(await new PostgresDigCheckRunnerRepository(runner).recordVerdict({ runId: run, round: 1, verdict: "REFUSED", reason: "PERSONAL", checkRef: randomUUID(),
+      judgedUpdateId: pathUpdateIdOf(run, 0), problem: [], proposal: { envelope: sealed!.envelope, attestation: sealed!.attestation }, possiblyIllegal: false,
+      settingsVersion: PIECE_VERSION })).toBe("RECORDED");
+    expect(await (await digCheckOf(ana, run)).read()).toMatchObject({ state: "KEPT_PRIVATE", proposal: null, may_send: false });
+  });
+
   it("an off-topic refusal offers no proposal and takes no version", async () => {
     const [author, ana] = [await account(), await account()];
     const debate = await publishedDebate(author);
@@ -5018,7 +5084,7 @@ describe("the one check proposes a version, and its owner's version is checked a
     // No pick of the person's, and no page read: the database takes "nothing new" only then.
     const run = await dig(dan, debate, world, []);
     expect(await new PostgresDigCheckRunnerRepository(runner).recordVerdict({ runId: run, round: 1, verdict: "NOTHING_NEW", reason: null, checkRef: randomUUID(),
-      judgedUpdateId: pathUpdateIdOf(run, 0), base: null, problem: [], proposal: null, possiblyIllegal: false, settingsVersion: PIECE_VERSION })).toBe("RECORDED");
+      judgedUpdateId: pathUpdateIdOf(run, 0), problem: [], proposal: null, possiblyIllegal: false, settingsVersion: PIECE_VERSION })).toBe("RECORDED");
     const asked: string[] = [];
     const watching: PublicationContentCheck = { check: async ({ runId }) => { asked.push(runId); return { outcome: "ALLOW" }; } };
     const digChecks = new PostgresDigCheckRunnerRepository(api);
