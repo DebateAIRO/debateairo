@@ -38,12 +38,12 @@ export function typedFailureCodeOf(error: unknown): string | null {
 }
 
 /**
- * One code for a log line: our typed error's own listed code, else a database or system error's five-character code
- * (`SQLSTATE_<code>`), else the error's class name, else UNTYPED. Never its message.
+ * One code for a background lane's log line: our typed error's own code when it is code-shaped (as these lines printed it before),
+ * else a database or system error's five-character code (`SQLSTATE_<code>`), else the error's class name, else UNTYPED. Never its
+ * message. What is stored (the work item's reason, a failure's row and its line) reads the runtime list instead (`typedFailureCodeOf`).
  */
 export function logCodeOf(error: unknown): string {
-  const typed = typedFailureCodeOf(error);
-  if (typed !== null) return typed;
+  if (error instanceof TypedDomainError && FAILURE_CODE_PATTERN.test(error.code)) return error.code;
   if (error instanceof TypedDomainError) return "TYPED_DOMAIN_ERROR";
   const code = typeof error === "object" && error !== null ? (error as { readonly code?: unknown }).code : undefined;
   if (typeof code === "string" && /^[0-9A-Z]{5}$/u.test(code)) return `SQLSTATE_${code}`;

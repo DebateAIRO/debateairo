@@ -145,9 +145,8 @@ describe("the facts a failure carries (failure-site.ts)", () => {
     expect(JSON.stringify(facts)).not.toContain("Romania");
   });
 
-  it("one log code: a listed typed code, a database state, else the class name, else UNTYPED; never the message", () => {
+  it("one log code: a code-shaped typed code, a database state, else the class name, else UNTYPED; never the message", () => {
     expect(logCodeOf(new TypedDomainError("WEB_EVIDENCE_NOT_LIVE", WORDS))).toBe("WEB_EVIDENCE_NOT_LIVE");
-    expect(logCodeOf(new TypedDomainError("AKIAIOSFODNN7EXAMPLE", WORDS))).toBe("TYPED_DOMAIN_ERROR");
     expect(logCodeOf(new TypedDomainError("has blanks", WORDS))).toBe("TYPED_DOMAIN_ERROR");
     expect(logCodeOf(Object.assign(new Error(WORDS), { code: "23505" }))).toBe("SQLSTATE_23505");
     expect(logCodeOf(new TypeError(WORDS))).toBe("TypeError");

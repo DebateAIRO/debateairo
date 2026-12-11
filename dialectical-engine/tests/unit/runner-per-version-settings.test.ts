@@ -568,6 +568,9 @@ function scriptedPool(options: Readonly<{
     // Side-by-side spec §4, §9 (S7): Phase 1's set-aside of one item, and the run's waiver on the same transaction.
     if (sql.includes("SET state = 'FAILED'")) return { rows: [], rowCount: options.setAsideRows ?? 1 };
     if (sql.includes("INSERT INTO ledger.model_spend_waiver")) return { rows: [], rowCount: 1 };
+    // 0252: the set-aside's failure row, in a savepoint of the same transaction.
+    if (/^(?:SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT) run_failure_row$/u.test(sql)) return { rows: [] };
+    if (sql.includes("core.record_run_failure")) return { rows: [{ failure_no: 1 }] };
     throw new Error("SCRIPTED_POOL_UNSCRIPTED");
   };
   const client = { query: async (sql: string, params?: readonly unknown[]) => answer(sql, params), release: () => undefined };
@@ -753,7 +756,9 @@ describe("a settings version this release cannot run (side-by-side spec §13, §
     expect(setAsideAt).toBeGreaterThan(claimAt);
     expect(waiverAt).toBe(setAsideAt + 1);
     expect(db.statements[setAsideAt - 1]).toBe("BEGIN");
-    expect(db.statements[waiverAt + 1]).toBe("COMMIT");
+    // 0252: then the set-aside's failure row, in a savepoint of the same transaction, before the commit.
+    expect(db.statements.slice(waiverAt + 1, waiverAt + 5).map((sql) => sql.replace(/ AS failure_no$/u, ""))).toEqual(["SAVEPOINT run_failure_row",
+      "SELECT core.record_run_failure($1,$2,$3,$4,$5,$6,$7,$8,$9)", "RELEASE SAVEPOINT run_failure_row", "COMMIT"]);
     // Phase 1's set-aside of THIS item of THIS run, its claimed state allowed (not READY-only), fenced to this release
     // and this worker; and exactly one waiver, with the same reason.
     const [setAside, waiver, ...more] = writes(db);

@@ -1048,9 +1048,9 @@ export class WorkItemRepository {
        SELECT work_item_id, run_id FROM set_aside ORDER BY created_at_seq, work_item_id`,
       [this.#fence.releaseKey, terminalReason, input.limit, this.#fence.workerId]
     );
-    // 0252: each set-aside's failure row, on the same transaction.
-    for (const row of result.rows) await recordReasonFailureOn(client, row.work_item_id, terminalReason, row.run_id);
     await waiveSetAsideRuns(client, result.rows.map((row) => row.run_id), input.reason);
+    // 0252: each set-aside's failure row, on the same transaction, after its waiver.
+    for (const row of result.rows) await recordReasonFailureOn(client, row.work_item_id, terminalReason, row.run_id);
     return Object.freeze(result.rows.map((row) => Object.freeze({
       runId: row.run_id,
       workItemId: row.work_item_id
@@ -1088,9 +1088,9 @@ export class WorkItemRepository {
       [input.workItemId, input.runId, terminalReason, this.#fence.releaseKey, this.#fence.workerId, input.readyOnly]
     );
     if (result.rowCount !== 1) return false;
-    // 0252: the set-aside's failure row, on the same transaction.
-    await recordReasonFailureOn(client, input.workItemId, terminalReason, input.runId);
     await waiveSetAsideRuns(client, [input.runId], input.reason);
+    // 0252: the set-aside's failure row, on the same transaction, after its waiver.
+    await recordReasonFailureOn(client, input.workItemId, terminalReason, input.runId);
     return true;
   }
 
