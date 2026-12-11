@@ -185,7 +185,7 @@
   "home.landing.barLabel": "Örneğin güven çubuğu",
   "home.landing.pointLabel": "Örnek nokta {n}, {stance}: {text}",
   "home.landing.points": "Noktalar: {count}",
-  "home.landing.openingSignIn": "Oturum açma açılıyor",
+  "home.landing.openingSignUp": "Kayıt açılıyor",
   "home.landing.closingTitle": "Neden tek bir model aboneliği değil de Dialectical Engine?",
   "home.landing.closingLede": "Tek bir model size tek bir yanıt verir ve yanıldığında da aynı derecede emin görünür. Burada farklı şirketlerin birkaç yapay zekâsı sorunuzu her yönden tartışır ve birbirini kontrol eder. Hangi noktaların ayakta kaldığını, hangilerinin hâlâ tartışıldığını ve hangilerinin ayakta kalamadığını görürsünüz.",
   "home.landing.topTitle": "En iyi 5 tartışma",

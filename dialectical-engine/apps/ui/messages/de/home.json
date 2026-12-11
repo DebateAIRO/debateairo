@@ -185,7 +185,7 @@
   "home.landing.barLabel": "Vertrauensleiste für das Beispiel",
   "home.landing.pointLabel": "Beispielpunkt {n}, {stance}: {text}",
   "home.landing.points": "Punkte: {count}",
-  "home.landing.openingSignIn": "Anmeldung wird geöffnet",
+  "home.landing.openingSignUp": "Registrierung wird geöffnet",
   "home.landing.closingTitle": "Warum Dialectical Engine und nicht ein Abo für ein einzelnes Modell?",
   "home.landing.closingLede": "Ein Modell gibt Ihnen eine Antwort, und sie klingt genauso sicher, wenn sie falsch ist. Hier erörtern mehrere KIs verschiedener Firmen Ihre Frage von allen Seiten und prüfen sich gegenseitig. Sie sehen, welche Punkte standhielten, welche noch umstritten sind und welche nicht standhielten.",
   "home.landing.topTitle": "Top 5 Debatten",

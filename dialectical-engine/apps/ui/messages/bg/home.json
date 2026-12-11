@@ -185,7 +185,7 @@
   "home.landing.barLabel": "Лента на доверието за примера",
   "home.landing.pointLabel": "Точка {n} от примера, {stance}: {text}",
   "home.landing.points": "Точки: {count}",
-  "home.landing.openingSignIn": "Отваряне на входа",
+  "home.landing.openingSignUp": "Отваряне на регистрацията",
   "home.landing.closingTitle": "Защо Dialectical Engine, а не абонамент за един модел?",
   "home.landing.closingLede": "Един модел ви дава един отговор и звучи също толкова сигурно, когато греши. Тук няколко ИИ от различни компании обсъждат въпроса ви от всички страни и се проверяват взаимно. Виждате кои точки са издържали, кои са още спорни и кои не са издържали.",
   "home.landing.topTitle": "Топ 5 дебата",

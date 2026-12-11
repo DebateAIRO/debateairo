@@ -187,7 +187,7 @@
   "home.landing.barLabel": "Traka pouzdanosti za primjer",
   "home.landing.pointLabel": "Točka iz primjera {n}, {stance}: {text}",
   "home.landing.points": "Točke: {count}",
-  "home.landing.openingSignIn": "Otvaranje prijave",
+  "home.landing.openingSignUp": "Otvaranje registracije",
   "home.landing.closingTitle": "Zašto Dialectical Engine, a ne pretplata na jedan model?",
   "home.landing.closingLede": "Jedan model daje vam jedan odgovor i zvuči jednako sigurno i kad griješi. Ovdje nekoliko modela umjetne inteligencije različitih tvrtki raspravlja o vašem pitanju sa svih strana i provjeravaju jedni druge. Vidite koje su se točke održale, koje su još sporne, a koje se nisu održale.",
   "home.landing.topTitle": "Top 5 rasprava",

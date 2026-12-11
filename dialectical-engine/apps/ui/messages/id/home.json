@@ -183,7 +183,7 @@
   "home.landing.barLabel": "Bilah kepercayaan untuk contoh",
   "home.landing.pointLabel": "Poin contoh {n}, {stance}: {text}",
   "home.landing.points": "Poin: {count}",
-  "home.landing.openingSignIn": "Membuka halaman masuk",
+  "home.landing.openingSignUp": "Membuka halaman daftar",
   "home.landing.closingTitle": "Mengapa Dialectical Engine dan bukan langganan satu model?",
   "home.landing.closingLede": "Satu model memberi Anda satu jawaban, dan jawabannya terdengar sama yakinnya saat keliru. Di sini, beberapa AI dari perusahaan berbeda memperdebatkan pertanyaan Anda dari segala sisi dan saling memeriksa. Anda melihat poin mana yang bertahan, mana yang masih diperdebatkan, dan mana yang tidak bertahan.",
   "home.landing.topTitle": "5 debat teratas",

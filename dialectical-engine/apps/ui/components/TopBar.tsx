@@ -281,7 +281,7 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
     ? <Link className="btn out sm" href="/debates" aria-current="page" onClick={guardLeave}>{askWords}<PendingMark /></Link>
     : signedIn
       ? <Link className="btn cta sm" href="/debates" onClick={guardLeave}>{askWords}<PendingMark /></Link>
-      : <a className="btn cta sm" href={`/login?next=${encodeURIComponent("/debates")}`} data-passkey-first="">{askWords}</a>;
+      : <a className="btn cta sm" href={`/sign-up?next=${encodeURIComponent("/debates")}`}>{askWords}</a>;
 
   return (
     <header className="topbar" data-session={session.toLowerCase()}>

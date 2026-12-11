@@ -183,7 +183,7 @@
   "home.landing.barLabel": "例の信頼度バー",
   "home.landing.pointLabel": "例の論点{n}、{stance}：{text}",
   "home.landing.points": "論点：{count}",
-  "home.landing.openingSignIn": "ログインを開いています",
+  "home.landing.openingSignUp": "登録を開いています",
   "home.landing.closingTitle": "単一モデルのサブスクリプションではなく、なぜDialectical Engineなのか？",
   "home.landing.closingLede": "ひとつのモデルが返す答えはひとつだけで、間違っているときも同じくらい自信ありげに聞こえます。ここでは、異なる企業の複数のAIがあなたの質問をあらゆる角度から議論し、互いに確認し合います。どの論点が持ちこたえ、どれがまだ議論中で、どれが崩れたかがわかります。",
   "home.landing.topTitle": "トップ5のディベート",

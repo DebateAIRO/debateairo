@@ -185,7 +185,7 @@
   "home.landing.barLabel": "उदाहरण की भरोसा पट्टी",
   "home.landing.pointLabel": "उदाहरण का बिंदु {n}, {stance}: {text}",
   "home.landing.points": "बिंदु: {count}",
-  "home.landing.openingSignIn": "लॉग इन खुल रहा है",
+  "home.landing.openingSignUp": "साइन अप खुल रहा है",
   "home.landing.closingTitle": "एक ही मॉडल की सदस्यता के बजाय Dialectical Engine क्यों?",
   "home.landing.closingLede": "एक मॉडल आपको एक जवाब देता है, और गलत होने पर भी वह उतना ही पक्का लगता है। यहाँ अलग-अलग कंपनियों के कई AI आपके प्रश्न पर हर पहलू से बहस करते हैं और एक-दूसरे को जाँचते हैं। आप देखते हैं कि कौन-से बिंदु टिके, कौन-से अब भी विवादित हैं, और कौन-से नहीं टिके।",
   "home.landing.topTitle": "शीर्ष 5 वाद-विवाद",

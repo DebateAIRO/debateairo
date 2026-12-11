@@ -193,7 +193,7 @@
   "home.landing.barLabel": "شريط الثقة للمثال",
   "home.landing.pointLabel": "نقطة المثال {n}، {stance}: {text}",
   "home.landing.points": "النقاط: {count}",
-  "home.landing.openingSignIn": "جارٍ فتح تسجيل الدخول",
+  "home.landing.openingSignUp": "جارٍ فتح إنشاء الحساب",
   "home.landing.closingTitle": "لماذا Dialectical Engine وليس اشتراكًا في نموذج واحد؟",
   "home.landing.closingLede": "النموذج الواحد يعطيك إجابة واحدة، ويبدو واثقًا بالقدر نفسه حين يخطئ. هنا تناقش عدة نماذج ذكاء اصطناعي من شركات مختلفة سؤالك من كل الجوانب ويتحقق بعضها من بعض. ترى أي النقاط صمدت، وأيها لا يزال محل نقاش، وأيها لم يصمد.",
   "home.landing.topTitle": "أفضل 5 مناظرات",

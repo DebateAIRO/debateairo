@@ -185,7 +185,7 @@
   "home.landing.barLabel": "Förtroendestapel för exemplet",
   "home.landing.pointLabel": "Exempelpunkt {n}, {stance}: {text}",
   "home.landing.points": "Punkter: {count}",
-  "home.landing.openingSignIn": "Öppnar inloggningen",
+  "home.landing.openingSignUp": "Öppnar registreringen",
   "home.landing.closingTitle": "Varför Dialectical Engine och inte en prenumeration på en enda modell?",
   "home.landing.closingLede": "En modell ger dig ett svar, och den låter lika säker när den har fel. Här diskuterar flera AI från olika företag din fråga från alla håll och granskar varandra. Du ser vilka punkter som stod sig, vilka som fortfarande är omstridda och vilka som inte stod sig.",
   "home.landing.topTitle": "Topp 5 debatter",
