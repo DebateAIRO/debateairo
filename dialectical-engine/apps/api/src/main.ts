@@ -38,6 +38,7 @@ import { ConsumerSecurityService } from "./consumer-security.js";
 import { PostgresConsumerSecurityRepository } from "@debateai/db";
 import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, PostgresWebResearchedRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationRepository } from "@debateai/db";
 import { PostgresDigCheckRunnerRepository } from "@debateai/db";
+import { expireHelpChats, PostgresHelpChatRepository } from "@debateai/db";
 import { PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRoomRepository, PostgresLateWorkStaffRepository, PostgresPublishWaitRepository } from "@debateai/db";
 import { publishWaitsOf, sweepPublishWaits } from "./publish-wait.js";
 import { investigationReportContentOpener } from "./investigation-report.js";
@@ -280,6 +281,7 @@ import { riskSignalFailureIdentity } from "./risk-signal-identity.js";
 import { previewMainOriginAdmitted } from "./preview-origin.js";
 import { createUnattributedEntriesReporter } from "./run-key-store-report.js";
 import { createSupportKeyPort } from "./support/keys.js";
+import { createHelpChatConversations } from "./support/conversations.js";
 import { createSupportAnswerService } from "./support/answer.js";
 import { projectSupportDraftReport,type SupportDraftReport } from "./support/response-policy.js";
 import {
@@ -1740,6 +1742,15 @@ const triggerRetentionPurge=createSingleFlightErasureReconciler(
   ()=>console.error("[RETENTION_PURGE_PENDING]")
 );
 const retentionPurgeTimer=gatedInterval(releaseWatcher,triggerRetentionPurge,86_400_000);
+// 0252: the help chat's saved conversations go 12 months after their last message. As the retention purge: once each time this
+// release becomes current (below), then daily while it is current. On the support login, through 0252's expire_due, which holds the
+// period itself; the line says only how many went.
+const helpChats = new PostgresHelpChatRepository(supportPool);
+const triggerHelpChatExpiry=createSingleFlightErasureReconciler(
+  async ()=>{ await expireHelpChats(helpChats,(line)=>console.error(line)); },
+  ()=>console.error("[HELP_CHAT_EXPIRY_PENDING]")
+);
+const helpChatExpiryTimer=gatedInterval(releaseWatcher,triggerHelpChatExpiry,86_400_000);
 // The security review's 0171 (F5): the clarify reservations no charge took (a refused, skipped or abandoned call) go hourly, and once each time this
 // release becomes current (below), whether or not anyone reserves again, so none outlives about two hours. Outside any request, so `pool` sends it to
 // the API's system login, which holds the cross-account marker the sweep is granted to. Whatever the route: rows may predate a change of it.
@@ -2514,6 +2525,10 @@ const api = buildApi({
   support: {
     configuration: supportConfiguration,
     sourcePseudonym: (value: string) => supportKeys.sourcePseudonym(value),
+    // 0252: each exchange the chat admits is saved, sealed under its conversation's own key, on the support login; a failed
+    // save is one line with its code.
+    conversations: createHelpChatConversations({ keys: supportKeys, repository: helpChats }),
+    report: (code: string) => reportSupportDiagnostic(code),
     limiter: supportLimiter,
     degraded: supportDegraded,
     answer: supportAnswers,
@@ -2622,6 +2637,7 @@ api.addHook("onClose",async () => billingRuntime?.stop());
 api.addHook("onClose",async () => providerOnlyJobs?.stop());
 api.addHook("onClose",async () => clearInterval(authenticationRiskCleanupTimer));
 api.addHook("onClose",async () => clearInterval(retentionPurgeTimer));
+api.addHook("onClose",async () => clearInterval(helpChatExpiryTimer));
 api.addHook("onClose",async () => clearInterval(askClarifyReservationSweepTimer));
 api.addHook("onClose",async () => clearInterval(unfinishedSignupExpiryTimer));
 api.addHook("onClose",async () => askWaker?.stop());
@@ -2824,6 +2840,7 @@ endBecameCurrent = releaseWatcher.onBecameCurrent(() => {
   triggerDataExportWork();
   triggerAuthenticationRiskCleanup();
   triggerRetentionPurge();
+  triggerHelpChatExpiry();
   triggerAskClarifyReservationSweep();
   triggerUnfinishedSignupExpiry();
   billingRuntime?.start({ when: () => releaseWatcher.ownIsCurrent() });

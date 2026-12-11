@@ -13,6 +13,7 @@ import { SupportMessageLimiter, supportMessageLimitsFrom } from "./memory-limits
 import type { SupportDegradedPort } from "./degraded.js";
 import { supportTemplate } from "./templates.js";
 import { recoverySecurityGuidance, type SupportSecurityRecoveryKind } from "./security-guidance.js";
+import type { HelpChatConversationPort, HelpChatSaved, HelpChatSavedOutcome } from "./conversations.js";
 
 export const SUPPORT_ROUTE_PATHS = Object.freeze([
   "POST /v1/support/messages",
@@ -25,7 +26,10 @@ export interface SupportKnowledgeStatusPort {
   snapshot?(version: string): LoadedHelpCorpus | undefined;
 }
 
-/** No conversation, case, or message repository is composed for the chat. */
+/**
+ * No case or message repository of the old support store is composed for the chat. Since 0252 each admitted exchange is saved,
+ * encrypted, through `conversations` (absent: nothing is saved), and a failed save is reported by code alone through `report`.
+ */
 export interface SupportApplication {
   readonly configuration: Pick<SupportConfigurationPort, "current">;
   readonly limiter: SupportMessageLimiter;
@@ -35,6 +39,9 @@ export interface SupportApplication {
   readonly knowledge: SupportKnowledgeStatusPort;
   readonly sourcePseudonym: (network: string) => string;
   readonly clock?: () => Date;
+  readonly conversations?: HelpChatConversationPort;
+  /** One code, never a word of the conversation: `support.conversation.write_failed`. */
+  readonly report?: (code: string) => void;
 }
 
 export type SupportAdmissionScope = "supportReads" | "supportSessions" | "supportModelCalls";
@@ -52,6 +59,10 @@ export type SupportRoutePolicy = (route: SupportRoutePath) => Readonly<{
 }>;
 
 const SUPPORT_MESSAGE_BYTE_CEILING = 16 * 1_024;
+/** How long the route waits for a save before it answers without one. */
+const CONVERSATION_SAVE_BOUND_MS = 2_000;
+/** The conversation token the browser sends back: 32 random bytes, base64url (the contract's SupportConversationTokenSchema). */
+const CONVERSATION_TOKEN = /^[A-Za-z0-9_-]{43}$/u;
 const SUPPORT_STATUS_CACHE_MS = 1_000;
 const POST_MESSAGE = "POST /v1/support/messages" as const;
 const GET_STATUS = "GET /v1/support/status" as const;
@@ -89,6 +100,49 @@ function tooLong(reply: FastifyReply, language: SupportLanguage) {
   return reply.send({ outcome: "TOO_LONG", text: supportTemplate("TOO_LONG", language) });
 }
 
+/** The exchange the route saves: the person's message, as it came, and what is shown back. */
+type SupportExchange = Readonly<{ text: string; language: SupportLanguage; token: string | null }>;
+type SupportReplyBody = Readonly<Record<string, unknown>> & Readonly<{ outcome: HelpChatSavedOutcome; text: string }>;
+
+function idsOf(list: unknown): readonly string[] {
+  return Array.isArray(list) ? list.flatMap((item: unknown) => typeof item === "object" && item !== null
+    && typeof (item as { id?: unknown }).id === "string" ? [(item as { id: string }).id] : []) : [];
+}
+
+/**
+ * Saves one exchange within CONVERSATION_SAVE_BOUND_MS. Null when nothing is composed, when the save fails, or when it takes
+ * longer: the person is answered anyway, without a token, and the failure is reported by its code alone.
+ */
+async function saveExchange(
+  application: SupportApplication, request: FastifyRequest, exchange: SupportExchange, body: SupportReplyBody
+): Promise<HelpChatSaved | null> {
+  const conversations = application.conversations;
+  if (conversations === undefined) return null;
+  const link = typeof body.link === "string" ? body.link : typeof body.refusal_link === "string" ? body.refusal_link : undefined;
+  const saving = conversations.record({
+    token: exchange.token, ownerRef: request.authenticatedSession?.ownerRef ?? null, language: exchange.language,
+    personText: exchange.text,
+    shown: { outcome: body.outcome, text: body.text, sources: idsOf(body.sources), actions: idsOf(body.actions),
+      ...(link === undefined ? {} : { link }) }
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"LATE">((resolve) => {
+    timer = setTimeout(() => resolve("LATE"), CONVERSATION_SAVE_BOUND_MS);
+    timer.unref?.();
+  });
+  try {
+    const saved = await Promise.race([saving, late]);
+    if (saved !== "LATE") return saved;
+    saving.catch(() => undefined);
+  } catch {
+    // Reported below; the person's text never leaves this function.
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+  application.report?.("support.conversation.write_failed");
+  return null;
+}
+
 export function installSupportRoutes(
   api: FastifyInstance,
   application: SupportApplication | undefined,
@@ -101,6 +155,13 @@ export function installSupportRoutes(
   const modelShare = (sourceKey: string): boolean =>
     admit.charge("supportModelCalls", POST_MESSAGE, sourceKey);
   let statusCache: Readonly<{ at: number; body: Readonly<Record<string, unknown>> }> | null = null;
+  /** Every reply after the limiter admitted the message, but a crisis reply, goes through here: saved, then sent. */
+  const answered = async (
+    request: FastifyRequest, reply: FastifyReply, exchange: SupportExchange, body: SupportReplyBody, status = 200
+  ) => {
+    const saved = application === undefined ? null : await saveExchange(application, request, exchange, body);
+    return reply.status(status).send(saved === null ? body : { ...body, ...saved });
+  };
 
   api.post("/v1/support/messages", policy(POST_MESSAGE), async (request, reply) => {
     const body = typeof request.body === "object" && request.body !== null
@@ -112,8 +173,11 @@ export function installSupportRoutes(
       return tooLong(reply, candidateLanguage);
     }
     const language = languageFrom(body.language);
-    if (Object.keys(body).sort().join(",") !== "language,text"
-      || typeof body.text !== "string" || language === null) {
+    const keys = Object.keys(body).sort().join(",");
+    if ((keys !== "language,text" && keys !== "conversation,language,text")
+      || typeof body.text !== "string" || language === null
+      || (keys === "conversation,language,text"
+        && (typeof body.conversation !== "string" || !CONVERSATION_TOKEN.test(body.conversation)))) {
       return reply.status(400).send({ error: "SUPPORT_MESSAGE_INVALID" });
     }
     if (recognisedSupportCrisis(body.text) !== null) {
@@ -145,11 +209,14 @@ export function installSupportRoutes(
       limits: supportMessageLimitsFrom(state.snapshot.values)
     });
     if (admitted === "RATE_LIMITED") return rateLimited(reply, language);
+    // From here every reply is saved with the person's message, but a crisis reply (below), which leaves no trace.
+    const exchange: SupportExchange = Object.freeze({ text: body.text, language,
+      token: typeof body.conversation === "string" ? body.conversation : null });
 
     if (publicGuideBoundary.kind === "PRIVATE_RECORD_REQUEST"
       && classification.outcome !== "REFUSE_INJECTION"
       && classification.outcome !== "REFUSE_SAFETY") {
-      return reply.send({ outcome: "REFUSE_ZONE", text: privateRecordRefusal(language),
+      return answered(request, reply, exchange, { outcome: "REFUSE_ZONE", text: privateRecordRefusal(language),
         sources: [], actions: [] });
     }
     if (classification.securityNavigation === "FORGOT_PASSWORD"
@@ -160,7 +227,7 @@ export function installSupportRoutes(
           ? "CREDENTIAL_OPERATION_AND_FORGOT_PASSWORD"
           : classification.securityNavigation === "FORGOT_PASSWORD"
             ? "FORGOT_PASSWORD" : "CREDENTIAL_OPERATION";
-      return reply.send({ outcome: "REFUSE_ZONE",
+      return answered(request, reply, exchange, { outcome: "REFUSE_ZONE",
         text: recoverySecurityGuidance(recoveryKind, language),
         sources: [], actions: [],
         ...(classification.securityNavigation === "FORGOT_PASSWORD"
@@ -168,7 +235,7 @@ export function installSupportRoutes(
     }
     if (classification.outcome === "INCIDENT") {
       if (application.incidents === undefined) return unavailable(reply);
-      return reply.send(formatIncidentAnswer(
+      return answered(request, reply, exchange, formatIncidentAnswer(
         await application.incidents.readActiveIncidents(), language
       ));
     }
@@ -178,16 +245,20 @@ export function installSupportRoutes(
       const text = classification.outcome === "REFUSE_ZONE" && classification.link !== null
         ? supportTemplate("REFUSE_ZONE", language).replace("{link}", classification.link)
         : supportTemplate(classification.outcome, language);
-      return reply.send({ outcome: classification.outcome, text,
+      return answered(request, reply, exchange, { outcome: classification.outcome, text,
         ...(classification.outcome === "REFUSE_ZONE" && classification.link !== null
           ? { link: classification.link } : {}) });
     }
-    if (!modelShare(source)) return rateLimited(reply, language);
+    if (!modelShare(source)) {
+      return answered(request, reply, exchange, {
+        outcome: "RATE_LIMITED", text: supportTemplate("RATE_LIMITED", language)
+      }, 429);
+    }
     const knowledge = await application.knowledge.status();
     const snapshot = application.knowledge.snapshot?.(knowledge.kbVersion);
     if (snapshot === undefined) {
-      return reply.status(503).send({ outcome: "DEGRADED",
-        code: "SUPPORT_KB_SNAPSHOT_UNAVAILABLE", text: supportTemplate("DEGRADED", language) });
+      return answered(request, reply, exchange, { outcome: "DEGRADED",
+        code: "SUPPORT_KB_SNAPSHOT_UNAVAILABLE", text: supportTemplate("DEGRADED", language) }, 503);
     }
     if (application.answer !== undefined) {
       const result = await application.answer.respond({
@@ -196,11 +267,14 @@ export function installSupportRoutes(
         kbVersion: knowledge.kbVersion, snapshot,
         signedIn: request.authenticatedSession !== undefined, receivedAt: now
       });
-      return reply.send({ outcome: result.outcome, text: result.text,
-        can_escalate: result.canEscalate, sources: result.sources ?? [], actions: result.actions ?? [] });
+      const shown = { text: result.text, can_escalate: result.canEscalate,
+        sources: result.sources ?? [], actions: result.actions ?? [] };
+      // A crisis reply from the answer service leaves no trace either: neither text nor that it happened.
+      if (result.outcome === "CRISIS") return reply.send({ outcome: result.outcome, ...shown });
+      return answered(request, reply, exchange, { outcome: result.outcome, ...shown });
     }
-    return reply.status(503).send({ outcome: "DEGRADED", code: "SUPPORT_RELAY_NOT_COMPOSED",
-      text: supportTemplate("DEGRADED", language) });
+    return answered(request, reply, exchange, { outcome: "DEGRADED", code: "SUPPORT_RELAY_NOT_COMPOSED",
+      text: supportTemplate("DEGRADED", language) }, 503);
   });
 
   api.get("/v1/support/status", policy(GET_STATUS), async (request, reply) => {

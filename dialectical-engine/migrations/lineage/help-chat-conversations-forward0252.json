@@ -1,0 +1,18 @@
+{
+  "version": "help-chat-conversations-forward0252-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0251_support_status_read.sql",
+    "manifestSha256": "887bcf4acbd5fb7c0cd721378c2803b4dbde116874399822cc5f82f3f76d4b03",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0252_help_chat_conversations.sql",
+    "sha256": "282fff47632248faea5c4571a701b292a212a18b58b4aa39e1f62d5d584381ac"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

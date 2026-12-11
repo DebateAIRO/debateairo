@@ -94,7 +94,7 @@ export const snapshotA: ExportSnapshot = {
   billing: { customers: [], customer_xmoney: [], customer_profile_events: [], quotes: [], subscription_events: [],
     entitlement_events: [], run_charge_scopes: [], charges: [], internal_grants: [], withdrawal_owner_settlements: [],
     charge_events: [], quote_uses: [], invoice_intents: [], invoices: [], location_evidence: [] },
-  support: { sessions: [], cases: [] },
+  support: { sessions: [], cases: [], help_chats: [] },
   activity: { events: [] },
   recipient: "ada@example.test"
 };

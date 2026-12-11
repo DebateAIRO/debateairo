@@ -3702,6 +3702,61 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0251: 0251, `support-status-read-forward0251.json`, and", "0131 to 0251 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
+  it("chains the help chat's saved conversations 0252 after 0251 as an expand step in a schema of its own, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0252_help_chat_conversations.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0251_support_status_read.sql", "0252_help_chat_conversations.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/help-chat-conversations-forward0252.json")).toString("utf8"))).toEqual({
+      version: "help-chat-conversations-forward0252-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0251_support_status_read.sql", manifestSha256: sha256(await bytesOf("lineage/support-status-read-forward0251.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0252_help_chat_conversations.sql", sha256: sha256(await bytesOf("0252_help_chat_conversations.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/help-chat-conversations-forward0252.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Its own schema and tables, and functions no earlier step defines; nothing in the schema support, nothing billing, nothing dropped.
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toHaveLength(20);
+    expect(created.every((name) => /^(?:support_chat\.|staff\.(?:help_chat_|read_help_chat|open_help_chat|confirm_help_chat|change_help_chat)|identity\.read_data_export_help_chats$)/u.test(name!))).toBe(true);
+    const tables = [...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1]);
+    expect(tables).toEqual(["support_chat.conversation", "support_chat.conversation_key", "support_chat.turn", "staff.help_chat_reader"]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bDROP (?:TABLE|FUNCTION|SCHEMA|INDEX|COLUMN)\b|\bbilling\.|ON (?:TABLE )?support\.|FUNCTION support\./u);
+    expect(statements).toContain("HELP_CHAT_0252_CONTRACT");
+    for (const name of created) {
+      for (const earlier of names.slice(0, at)) expect((await bytesOf(earlier)).toString("utf8"), `${earlier} ${name}`).not.toContain(`FUNCTION ${name}(`);
+    }
+    const loader = await readFile(new URL("migration-forward0252.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0251_support_status_read.sql";');
+    expect(loader).toContain('"support_chat.append(uuid,text,uuid,text,bytea,text,uuid,bytea,uuid,bytea)"');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## The help chat's saved conversations (0252)"));
+    expect(section.startsWith("## The help chat's saved conversations (0252)")).toBe(true);
+    for (const needle of ["0251", "0252_help_chat_conversations.sql", "help-chat-conversations-forward0252.json", "packages/db/src/migration-forward0252.ts",
+      "MIGRATION_FORWARD0252_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "support_chat", "staff.help_chat_reader",
+      "HELP_CHAT_0252_CONTRACT", "assertSupportPrincipalRole", "tests/integration/help-chat-0252.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and the help chat's saved conversations \(0252, below\) the one hundred and fortieth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0252_help_chat_conversations.sql") {
+      expect(flat).toContain("(0252, below) the one hundred and fortieth. A step is added");
+      for (const needle of ["(after 0252: 0252, `help-chat-conversations-forward0252.json`, and", "0131 to 0252 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
 
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();

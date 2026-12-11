@@ -183,7 +183,11 @@ export type ExportSnapshot = Readonly<{
   debates: Readonly<{ debates: DebateEntry[]; digs_on_public_debates: DigsOnPublicDebate[]; digs_whose_debate_is_gone: DigsWhoseDebateIsGone[];
     digs_on_debates_not_yours: DebateEntry[]; records_of_debates_not_listed: Row[]; public_report_requests: Row[]; public_reports_written: Row[]; web_sources: WebSourceEntry[] }>;
   billing: Readonly<{ customers: Row[]; customer_xmoney: Row[]; customer_profile_events: Row[]; quotes: Row[]; subscription_events: Row[]; entitlement_events: Row[]; run_charge_scopes: Row[]; charges: Row[]; internal_grants: Row[]; withdrawal_owner_settlements: Row[]; charge_events: Row[]; quote_uses: Row[]; invoice_intents: Row[]; invoices: Row[]; location_evidence: Row[] }>;
-  support: Readonly<{ sessions: SupportSessionEntry[]; cases: SupportCaseEntry[] }>;
+  /**
+   * `sessions` and `cases`: the old support store's, empty since 0129. `help_chats`: the account's saved help chat conversations
+   * (0252), each with its reference, language, times and turns (the person's text as saved, masked, and what the helper showed).
+   */
+  support: Readonly<{ sessions: SupportSessionEntry[]; cases: SupportCaseEntry[]; help_chats: Row[] }>;
   activity: Readonly<{ events: Readonly<{ type: string; at: string }>[] }>;
   recipient: string;
 }>;

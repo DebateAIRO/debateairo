@@ -251,6 +251,19 @@ describe("DEV-03 isolated development database LOGIN principals", () => {
       `);
       expect(supportInsertRows.rows.map(({ table_name }) => table_name))
         .toEqual(["public_incident", "shred_audit"]);
+      // 0252: the support login reaches the saved help chats through support_chat's functions alone; the runtime login not at all.
+      const chat = await supportPool.query<{ usage: boolean; table_privilege: boolean; functions: number }>(`
+        SELECT has_schema_privilege(current_user,'support_chat','USAGE') AS usage,
+          COALESCE((SELECT bool_or(has_table_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+            FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid=c.relnamespace WHERE n.nspname='support_chat'),false) AS table_privilege,
+          (SELECT count(*)::int FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid=p.pronamespace
+            WHERE n.nspname='support_chat' AND has_function_privilege(current_user,p.oid,'EXECUTE')) AS functions`);
+      expect(chat.rows[0]).toEqual({ usage: true, table_privilege: false, functions: 8 });
+      const runtimeChat = await runtimePool.query<{ usage: boolean; functions: number }>(`
+        SELECT has_schema_privilege(current_user,'support_chat','USAGE') AS usage,
+          (SELECT count(*)::int FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid=p.pronamespace
+            WHERE n.nspname='support_chat' AND has_function_privilege(current_user,p.oid,'EXECUTE')) AS functions`);
+      expect(runtimeChat.rows[0]).toEqual({ usage: false, functions: 0 });
       await expect(assertSupportDatabaseRole(runtimePool, supportPool)).resolves.toBeUndefined();
     } finally {
       await Promise.all([runtimePool.end(), supportPool.end()]);

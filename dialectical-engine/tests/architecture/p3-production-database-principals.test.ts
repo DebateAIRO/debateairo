@@ -380,7 +380,7 @@ describe("P3-01 production database-principal manifest", () => {
           ownsDatabases: ["debateai"],
           ownsSchemas: [
             "audit_crypto_internal", "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_reconcile", "evidence", "identity",
-            "ledger", "legal", "memory", "obs", "observation", "register", "rls", "scorecard", "serve", "support"
+            "ledger", "legal", "memory", "obs", "observation", "register", "rls", "scorecard", "serve", "support", "support_chat"
           ]
         });
         expect(principal.connectionPurposes).toEqual([
@@ -2239,6 +2239,28 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0250_one_check_with_a_proposed_version.sql",
   "grants": ["USAGE ON SCHEMA dig_check", "EXECUTE ON FUNCTION dig_check.read_own_rounds(uuid,uuid)", "EXECUTE ON FUNCTION dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)", "EXECUTE ON FUNCTION dig_check.open_own_waiting(uuid,uuid)"]
+},
+// 0252: the help chat's saved conversations. Its own schema, which the release before does not count, and in it the support login's
+// writers, the staff owner's three readers for its doors; the team's doors on the billing role, as 0235's; the export's reader on the worker.
+{
+  "roleName": "debateai_support",
+  "source": "migrations/0252_help_chat_conversations.sql",
+  "grants": ["USAGE ON SCHEMA support_chat", "EXECUTE ON FUNCTION support_chat.resolve(text,uuid)", "EXECUTE ON FUNCTION support_chat.append(uuid,text,uuid,text,bytea,text,uuid,bytea,uuid,bytea)", "EXECUTE ON FUNCTION support_chat.expire_due(integer)", "EXECUTE ON FUNCTION support_chat.erase_owner(uuid)", "EXECUTE ON FUNCTION support_chat.live_owner_count(uuid)", "EXECUTE ON FUNCTION support_chat.list_wrapped_keys()", "EXECUTE ON FUNCTION support_chat.replace_wrapped_key(uuid,bytea,bytea)", "EXECUTE ON FUNCTION support_chat.assert_key_coverage()"]
+},
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0252_help_chat_conversations.sql",
+  "grants": ["USAGE ON SCHEMA support_chat", "EXECUTE ON FUNCTION support_chat.list_internal(timestamp with time zone,integer,text)", "EXECUTE ON FUNCTION support_chat.hold_internal(uuid)", "EXECUTE ON FUNCTION support_chat.sealed_internal(uuid)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0252_help_chat_conversations.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.read_help_chats(jsonb,text,timestamp with time zone,integer,text)", "EXECUTE ON FUNCTION staff.open_help_chat(jsonb,text,uuid,uuid,jsonb)", "EXECUTE ON FUNCTION staff.confirm_help_chat(jsonb,text,uuid,uuid)", "EXECUTE ON FUNCTION staff.read_help_chat_readers(jsonb,text)", "EXECUTE ON FUNCTION staff.change_help_chat_reader(jsonb,uuid,jsonb,jsonb,jsonb)"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0252_help_chat_conversations.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_data_export_help_chats(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3747,6 +3769,28 @@ it("discloses exactly 0250's grants: its schema and the runner's and sweep's fun
   expect(sql).not.toMatch(/GRANT[^;]*(?:current_round|may_take_version|round_turn_id|open_round|open_waiting|own_edits_left|other_round_open|forget_owner|close_unwritten_round)[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
   expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_data_export_worker|debateai_runtime);$/mu);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0252's grants: its schema to the support login and the staff owner, the writers to the support login, the readers to the staff owner, the doors to the billing role, the export reader to the worker", async () => {
+  const SOURCE = "migrations/0252_help_chat_conversations.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker|debateai_support";
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // The schema's USAGE twice and seventeen functions, no table; the export owner's USAGE and its one function are given by role name
+  // inside a DO block, so the step works whatever that owner is called.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(19);
+  expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
+  expect(sql).not.toMatch(/^GRANT [^;]* ON (?:support_chat|staff)\.[a-z_]+ TO /mu);
+  expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_runtime|debateai_authorization_runtime|debateai_rls_all_accounts);$/mu);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
