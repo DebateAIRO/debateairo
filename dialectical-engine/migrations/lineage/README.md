@@ -4021,7 +4021,10 @@ and the refused prompt is kept with the debate.
   (`loadForward0252`, appended last to `STEPS`, `MIGRATION_FORWARD0252_` refusals): two tables and seven functions.
   - `core.run_failure`: one row per failure of a run's work, appended in the transaction that parks the work item for its retry or
     records it FAILED (packages/battery `WorkItemRepository.parkForRetry` and `recordTerminalFailure`, inside a savepoint, so a row the
-    database refuses never stops them), or on its own when neither took (`recordUnsettledFailure`, outcome `NOT_RECORDED`). Its running
+    database refuses never stops them), or on its own when neither took (`recordUnsettledFailure`, outcome `NOT_RECORDED`). Every other
+    writer of FAILED writes one too, with the reason written as its code and no step, call or place: a set-aside and the backstop
+    (`RUN_SET_ASIDE:…`), a step's tries used up (`CALL_BUDGET_EXHAUSTED`), a setup that did not finish (`RUN_SETUP_FAILED:…`, written
+    only where the caller's login may run the writer) and the runner's team gate (on its own statement right after). Its running
     number per run, when, the outcome, the code (a typed error's own code when it is well formed, else the runner's bounded
     diagnostic), the step and the path (a path debate's or a dig's FINDING_SOURCES, ARGUING or CHECKING), the call-site key, the place
     (at most eight `file:line function` frames of our own code, 2 KiB, never the error's message) and the id of the refused prompt

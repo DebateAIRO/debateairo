@@ -4,7 +4,8 @@
 -- with two ids, and the second left a work item reason that named a code from a fixed list or "unrecognized". Nothing recorded the
 -- step, the call or the place in our program, and a prompt our own check refused before it was sent existed nowhere. From this step:
 --   core.run_failure              one row per failure of a run's work, appended in the transaction that parks the work item for its
---                                 retry or records it FAILED, never changed: the run, the work item, a running number, when, what
+--                                 retry or records it FAILED (every writer of FAILED: the task's catch, a set-aside, a step's tries
+--                                 used up, a setup that did not finish, the team gate), never changed: the run, the work item, a running number, when, what
 --                                 happened next (PARKED, FAILED, or NOT_RECORDED when neither took), the error's code, the step the run
 --                                 was in and its path, the call-site key it was on, the place in our program (at most eight frames of
 --                                 `file:line function`, 2 KiB) and the id of the refused prompt kept for it. Ids, codes, keys and
@@ -56,7 +57,9 @@ CREATE TABLE IF NOT EXISTS core.run_failure (
   work_item_id uuid NOT NULL,
   failed_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   outcome text NOT NULL CONSTRAINT run_failure_outcome_check CHECK (outcome IN ('PARKED','FAILED','NOT_RECORDED')),
-  code text NOT NULL CONSTRAINT run_failure_code_check CHECK (code ~ '^[0-9A-Z_]{1,64}$'),
+  -- The error's code, or, for a FAILED written with no error (a set-aside, a step's tries used up, a setup that did not finish, the
+  -- team gate), the reason written: a code with at most two parts after it (RUN_SET_ASIDE:BACKSTOP, RUN_SETUP_FAILED:WORK_QUEUE).
+  code text NOT NULL CONSTRAINT run_failure_code_check CHECK (code ~ '^[0-9A-Z_]{1,64}(:[0-9A-Z_]{1,64}){0,2}$'),
   step text CONSTRAINT run_failure_step_check CHECK (step IS NULL OR step ~ '^[A-Z][A-Z_]{1,31}$'),
   path_ref text CONSTRAINT run_failure_path_check CHECK (path_ref IS NULL OR path_ref ~ '^[\x21\x23-\x5b\x5d-\x7e]{1,150}$'),
   call_site_key text CONSTRAINT run_failure_call_check CHECK (call_site_key IS NULL OR call_site_key ~ '^[\x21-\x7e]{1,200}$'),

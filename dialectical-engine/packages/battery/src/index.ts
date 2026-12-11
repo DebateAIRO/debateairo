@@ -336,6 +336,32 @@ export const RUN_PATH_SET_REFUSALS: ReadonlySet<string> = new Set([
  */
 export type RunFailureRow = RunFailureFacts & Readonly<{ notWritten?: (state: string) => void }>;
 
+/**
+ * A FAILED written with no error object (a set-aside, a step's tries used up, a setup that did not finish, the team gate): its row
+ * carries the reason written as its code, and no step, call or place. On the caller's transaction, in a savepoint as any row.
+ */
+async function recordReasonFailureOn(client: PoolClient, workItemId: string, reason: string, runId?: string): Promise<void> {
+  const run = runId ?? (await client.query<{ run_id: string | null }>("SELECT run_id FROM core.work_item WHERE work_item_id = $1", [workItemId]))
+    .rows[0]?.run_id ?? null;
+  if (run === null) return;
+  await recordRunFailureOn(client, run, workItemId, "FAILED", reasonFailure(reason));
+}
+
+const reasonFailure = (reason: string): RunFailureRow =>
+  Object.freeze({ code: reason, step: null, pathRef: null, callSiteKey: null, place: Object.freeze([]), refusedPromptId: null });
+
+/**
+ * The same row for a FAILED written outside this repository's transactions (the runner's team gate), on its own statement after the
+ * write. Never rejects: a row that cannot be written leaves the FAILED as it is.
+ */
+export async function recordReasonFailure(pool: Pool, runId: string, workItemId: string, reason: string): Promise<void> {
+  try {
+    await pool.query(RUN_FAILURE_INSERT, runFailureValues(runId, workItemId, "FAILED", reasonFailure(reason)));
+  } catch {
+    // The row never changes the FAILED it records.
+  }
+}
+
 async function recordRunFailureOn(client: PoolClient, runId: string, workItemId: string, outcome: RunFailureOutcome,
   failure: RunFailureRow): Promise<void> {
   await client.query("SAVEPOINT run_failure_row");
@@ -856,6 +882,8 @@ export class WorkItemRepository {
          WHERE work_item_id = $1 AND settled_attempt_id IS NULL`,
         [input.workItemId, input.attemptId, input.artifactRef]
       );
+      // 0252: the failure's row, on the same transaction.
+      if (result.rowCount === 1) await recordReasonFailureOn(client, input.workItemId, "CALL_BUDGET_EXHAUSTED");
       return result.rowCount === 1;
     });
   }
@@ -887,6 +915,12 @@ export class WorkItemRepository {
           WHERE core.work_item.run_id = EXCLUDED.run_id AND core.work_item.state = 'READY'`,
         [input.runId, input.batteryRowId, input.commandKey, input.reason, sequence]
       );
+      // 0252: the failure's row, on the same transaction, for the job the setup closed.
+      if (result.rowCount === 1) {
+        const closed = (await client.query<{ work_item_id: string }>("SELECT work_item_id FROM core.work_item WHERE command_key = $1",
+          [input.commandKey])).rows[0]?.work_item_id;
+        if (closed !== undefined) await recordReasonFailureOn(client, closed, input.reason, input.runId);
+      }
       return result.rowCount === 1;
     });
   }
@@ -1014,6 +1048,8 @@ export class WorkItemRepository {
        SELECT work_item_id, run_id FROM set_aside ORDER BY created_at_seq, work_item_id`,
       [this.#fence.releaseKey, terminalReason, input.limit, this.#fence.workerId]
     );
+    // 0252: each set-aside's failure row, on the same transaction.
+    for (const row of result.rows) await recordReasonFailureOn(client, row.work_item_id, terminalReason, row.run_id);
     await waiveSetAsideRuns(client, result.rows.map((row) => row.run_id), input.reason);
     return Object.freeze(result.rows.map((row) => Object.freeze({
       runId: row.run_id,
@@ -1052,6 +1088,8 @@ export class WorkItemRepository {
       [input.workItemId, input.runId, terminalReason, this.#fence.releaseKey, this.#fence.workerId, input.readyOnly]
     );
     if (result.rowCount !== 1) return false;
+    // 0252: the set-aside's failure row, on the same transaction.
+    await recordReasonFailureOn(client, input.workItemId, terminalReason, input.runId);
     await waiveSetAsideRuns(client, [input.runId], input.reason);
     return true;
   }

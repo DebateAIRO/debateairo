@@ -18,6 +18,7 @@ import { seatBaseCallSiteKey } from "@debateai/serve";
 import { declareHatchetWalkingSkeletonTask } from "@debateai/runner";
 import { keepRefusedPrompt } from "../../apps/runner/src/refused-prompt.js";
 import { sweepPassages } from "../../apps/runner/src/passage-sweep.js";
+import { postgresRunnerPreviewTeamGateStore } from "../../apps/runner/src/runner-preview-team-gate.js";
 import { provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
 import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -285,4 +286,40 @@ describe("0252: today's failure, replayed", () => {
       AND NOT EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry WHERE entry.attempt_id = prompt.attempt_id
         AND split_part(entry.call_site_key, ':seat:', 1) <> 'JUDGE')`, [debate.runId])).rows[0]!.n).toBe("0");
   }, 600_000);
+});
+
+describe("0252: every writer of FAILED writes the failure's row", () => {
+  it("a set-aside, the backstop, a step's tries used up, a setup that did not finish and the team gate: each row names the reason written", async () => {
+    const work = new WorkItemRepository(runner, { releaseKey: "legacy", workerId: WORKER });
+    const run = () => createEncryptedStoryRun(database.pool, owner, `failure rows writers ${randomUUID()}`);
+    const onlyRow = async (runId: string) => (await failures(runId)).map((row) => ({ outcome: row.outcome, code: row.code, step: row.step,
+      call: row.call_site_key, place: row.place }));
+    const reason = (code: string) => [{ outcome: "FAILED", code, step: null, call: null, place: "" }];
+
+    const setAside = await run();
+    expect(await work.setAsideWorkItem({ runId: setAside, workItemId: await workItem(setAside, "READY"), reason: "SETTINGS_VERSION_UNSUPPORTED",
+      readyOnly: true })).toBe(true);
+    expect(await onlyRow(setAside)).toEqual(reason("RUN_SET_ASIDE:SETTINGS_VERSION_UNSUPPORTED"));
+
+    const backstop = await run();
+    await workItem(backstop, "READY");
+    const setAsideAll = await work.setAsideOpenWork({ reason: "BACKSTOP", limit: 100 });
+    expect(setAsideAll.map((item) => item.runId)).toContain(backstop);
+    expect(await onlyRow(backstop)).toEqual(reason("RUN_SET_ASIDE:BACKSTOP"));
+
+    const exhausted = await run();
+    expect(await work.failFromExhaustedAttempt({ workItemId: await workItem(exhausted, "CLAIMED"), attemptId: randomUUID(), artifactRef: null }))
+      .toBe(true);
+    expect(await onlyRow(exhausted)).toEqual(reason("CALL_BUDGET_EXHAUSTED"));
+
+    const setup = await run();
+    expect(await work.recordSetupFailure({ runId: setup, batteryRowId: "Q1", commandKey: `failure-rows-setup:${randomUUID()}`,
+      reason: "RUN_SETUP_FAILED:WORK_QUEUE" })).toBe(true);
+    expect(await onlyRow(setup)).toEqual(reason("RUN_SETUP_FAILED:WORK_QUEUE"));
+
+    const gated = await run();
+    expect(await postgresRunnerPreviewTeamGateStore(runner, "legacy").work.failClaimable({ runId: gated, workItemId: await workItem(gated, "READY"),
+      reason: "RUN_SETUP_FAILED:PREVIEW_TEAM_ONLY" })).toBe(true);
+    expect(await onlyRow(gated)).toEqual(reason("RUN_SETUP_FAILED:PREVIEW_TEAM_ONLY"));
+  }, 120_000);
 });
