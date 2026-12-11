@@ -2253,6 +2253,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "staff.read_ai_problems(jsonb,text,integer)",
     // 0235: the Owner's list of who may read AI work, behind a staff privilege token.
     "staff.read_ai_work_readers(jsonb,text)",
+    // 0252: the Owner's list of who may read help chats, behind a staff privilege token.
+    "staff.read_help_chat_readers(jsonb,text)",
     "staff.read_member_allowance_command(jsonb,text,uuid,uuid)", "staff.read_member_allowance_page(jsonb,text)",
     "staff.read_mutation_target(jsonb,text,uuid,text)", "staff.read_public_flag_queue(jsonb,text)", "staff.read_public_flag_queue_answered(jsonb,text)",
     "staff.read_public_review(jsonb,text,uuid)",
@@ -2344,6 +2346,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // staff context and session token they are handed, through 0235's staff.ai_work_access_internal, which asks 0087's
     // staff.read_current_context as staff.require_http_authority does, and then the Owner's authority or the member's gift.
     "staff.read_ai_problems_v2(jsonb,text,integer,boolean)", "staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)", "staff.confirm_ai_work(jsonb,text,uuid,boolean)",
+    // 0252: the saved help chats' list, an opening of one and its confirmation, for the Owner or a member the Owner allowed. Gated by
+    // the staff context and session token they are handed, through 0252's staff.help_chat_access_internal, as 0235's doors are.
+    "staff.read_help_chats(jsonb,text,timestamp with time zone,integer,text)", "staff.open_help_chat(jsonb,text,uuid,uuid,jsonb)",
+    "staff.confirm_help_chat(jsonb,text,uuid,uuid)",
     // 0236: every AI call of one debate, for the Owner or a member the Owner allowed, gated as 0235's read of the AI problems beside it.
     "staff.read_debate_ai_calls(jsonb,text,uuid,bigint,boolean,boolean)",
     // 0238: the same door under its new name, each call with what it wrote to the prompt cache.
@@ -2382,6 +2388,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "staff.record_gate_reopen(jsonb,uuid,jsonb,jsonb,jsonb)",
     // 0235: the Owner's one door that gives or takes back "may read AI work", gated by the Owner's hardware-key proof it is handed.
     "staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)",
+    // 0252: the Owner's one door that gives or takes back "may read help chats", gated as 0235's beside it.
+    "staff.change_help_chat_reader(jsonb,uuid,jsonb,jsonb,jsonb)",
     "staff.public_flag_close(jsonb,uuid,jsonb,uuid,text,uuid,jsonb)", "staff.public_flag_dismiss(jsonb,uuid,jsonb,uuid,uuid,jsonb)",
     // 0174: 0150's door without a ground is no longer the runtime's; only 0172's door with the law is.
     "staff.public_review_act_grounded(jsonb,uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text)",

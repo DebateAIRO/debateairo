@@ -87,9 +87,9 @@ describe("the worker reads 0200's reader", () => {
       worker_member: name === "worker", request_count: name === "request" ? 4 : 0, worker_count: workerCount, privileged: false });
     const pool = (name: string, workerCount: number) => ({ query: async (_sql: string, params: unknown[]) => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 33) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 34) as never)).resolves.toBeUndefined();
     const listed = seen[1]?.[1] as string[];
-    expect(listed).toHaveLength(33);
+    expect(listed).toHaveLength(34);
     expect(listed.indexOf(READER)).toBe(listed.indexOf("identity.read_data_export_report_mail_wishes(uuid,uuid)") + 1);
     expect(seen[1]?.[0]).not.toContain(READER);
   });

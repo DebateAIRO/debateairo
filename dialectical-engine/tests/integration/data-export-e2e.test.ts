@@ -142,7 +142,9 @@ describe("data export over a real database and encrypted file store", () => {
           : decrypt(userKey, envelope as Parameters<typeof decrypt>[1],
             ["identity", field, userId, "run:none", userId, `user-dek:${userId}`, "1"]).toString("utf8"),
           openRecord: (aad, ciphertext) => recordsKey === undefined ? "{}" : openRecord(recordsKey, aad, ciphertext).toString("utf8"),
-          openSupport: async () => "fixture-support", openRunContent: runContent,
+          // A help chat's helper turn is the JSON 0252's save seals; every other support text is the plain fixture.
+          openSupport: async (_handle, _wrapped, context) => (context as { role?: unknown }).role === "helper"
+            ? JSON.stringify({ text: "fixture-support", sources: [], actions: [] }) : "fixture-support", openRunContent: runContent,
           ...(runRecords === undefined ? {} : { openRunRecords: runRecords }) }, now: () => new Date() }); }
         catch (error) { if (actualOwnerView) { let current: unknown = error; for (let i = 0; i < 5 && current instanceof Error; i++) { lines.push(`E3:${current.stack ?? current}`); current = current.cause; } } throw error; }
       },
@@ -513,6 +515,12 @@ describe("data export over a real database and encrypted file store", () => {
     } catch (error) { await anonymousClient.query("ROLLBACK"); throw error; }
     finally { anonymousClient.release(); }
     await db.pool.query("INSERT INTO serve.private_run_erasure_tombstone(run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES($1,$2,0,1)", [runId, deletedAt]);
+    // 0252: a saved help chat of the account's, and one signed out (nobody's), as the API's save writes them (sealed bytes made up).
+    const helpChat = randomUUID(), anonymousHelpChat = randomUUID();
+    for (const [conversationId, ownerRef] of [[helpChat, a.ownerRef], [anonymousHelpChat, null]] as const) {
+      await db.pool.query("SELECT support_chat.append($1,$2,$3,'en',$4,'ANSWER_GROUNDED',$5,$6,$7,$6)", [conversationId, randomBytes(32).toString("hex"),
+        ownerRef, Buffer.concat([Buffer.from([1]), randomBytes(60)]), randomUUID(), Buffer.concat([Buffer.from([2]), randomBytes(40)]), randomUUID()]);
+    }
     const oldHash = `sha256:${"f".repeat(64)}`, leaseOwner = randomUUID(), oldId = randomUUID();
     await db.pool.query(`WITH t AS (SELECT clock_timestamp() at) INSERT INTO identity.data_export(export_id,user_id,session_id,locale,status,requested_at,link_token_hash,archive_sha256,archive_bytes,sent_at,expires_at)
       SELECT $1,$2,$3,'en','SENT',t.at-interval '2 hours',$4,$5,100,t.at-interval '1 hour',t.at+interval '23 hours' FROM t`,
@@ -542,10 +550,14 @@ describe("data export over a real database and encrypted file store", () => {
       ["E1", "billing.json", "123456789"], ["E2", "billing.json", "matrix-tax"],
       ["E3", "billing.json", "CONFIRMED_BY_PERSON"],
       ["F1/session", "support.json", supportId], ["F1/case", "support.json", supportCaseId],
+      ["F3/help-chat", "support.json", `"reference": "${helpChat.slice(0, 8).toUpperCase()}"`],
       ["G1", "activity.json", "identity.data_export.requested"]
     ] as const;
     for (const [specRow, filename, marker] of inRows)
       expect(archive[filename], specRow).toContain(marker);
+    expect(JSON.parse(archive["support.json"]!).help_chats.map(({ reference, turns }: { reference: string; turns: Array<{ role: string; text: string }> }) =>
+      [reference, turns.map(({ role, text }) => [role, text])]), "F3 the saved help chat, opened").toEqual([[helpChat.slice(0, 8).toUpperCase(),
+      [["person", "fixture-support"], ["helper", "fixture-support"]]]]);
     expect(JSON.parse(archive["security.json"]!).sessions.some((session: { last_seen_at: string }) =>
       Date.parse(session.last_seen_at) === Date.parse("2026-10-09T01:23:45Z")), "B4 seeded session time").toBe(true);
     const deleted = JSON.parse(archive["debates.json"]!).debates.find((debate: { reference: string }) => debate.reference === runId);
@@ -556,7 +568,7 @@ describe("data export over a real database and encrypted file store", () => {
     const outRows = [["X1", hashToken("step-up-grant", a.grantToken)], ["X2", noticeId], ["X3", riskId],
       ["X4", "2031-07-08"], ["X5", executionRef], ["X6/link", oldHash], ["X6/lease", leaseOwner],
       ["C4", publicationRef], ["C5", "matrix-internal-prompt"], ["C6", legacyAuditId],
-      ["D3", "2030-06-07"], ["F2", anonymousSupportId],
+      ["D3", "2030-06-07"], ["F2", anonymousSupportId], ["F3/signed-out", anonymousHelpChat.slice(0, 8).toUpperCase()], ["F3/id", helpChat],
       ["Z1/email", b.email], ["Z1/pseudonym", b.userId]] as const;
     for (const [specRow, marker] of outRows) expect(all, specRow).not.toContain(marker);
     expect(JSON.parse(archive["security.json"]!).recovery_requests).toEqual(expect.arrayContaining([

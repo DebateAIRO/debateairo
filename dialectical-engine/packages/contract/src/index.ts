@@ -80,6 +80,8 @@ export * from "./publication-review.js";
 export * from "./publication-review-snapshot.js";
 export * from "./romania-address.js";
 export * from "./billing-address.js";
+// The help chat's message body and the conversation token it carries back (migration 0252).
+export * from "./support-chat.js";
 
 export const RiskTierSchema = z.enum(["casual", "standard", "high-stakes"]);
 export const TierSourceSchema = z.enum(TIER_SOURCES);
@@ -955,7 +957,13 @@ export const BillingSubscriptionResponseSchema = z.object({
     can_upgrade: z.boolean(),
     can_change_card: z.boolean(),
     /** C-15: Settings offers "Undo cancellation" only when the revoke route would accept it. */
-    can_revoke_cancel: z.boolean()
+    can_revoke_cancel: z.boolean(),
+    /**
+     * Whether a new plan can be bought while this one is shown: false only for a live plan of the payment system the
+     * site pays in. A live plan of another one (it can never be renewed or changed here) is replaced by the new plan
+     * from the moment it is paid, and Settings says so with a link to the plans page.
+     */
+    can_buy_new: z.boolean()
   }).strict().nullable()
 }).strict();
 export type BillingSubscriptionResponse = z.infer<typeof BillingSubscriptionResponseSchema>;
@@ -1000,7 +1008,12 @@ export const BillingUpgradeQuoteResponseSchema = z.object({
   tax_country: z.string().regex(/^[A-Z]{2}$/u),
   recurring_total: BillingDecimalMoneySchema,
   renews_on: z.iso.datetime(),
-  expires_at: z.iso.datetime()
+  expires_at: z.iso.datetime(),
+  /**
+   * True when a cancel was pending when this quote was made: paying for the upgrade also undoes it, and the plan then
+   * renews every month at the new price. The confirmation says so before the pay button.
+   */
+  undoes_cancel: z.boolean()
 }).strict();
 export type BillingUpgradeQuoteResponse = z.infer<typeof BillingUpgradeQuoteResponseSchema>;
 /** N12 (spec §2.10, §2.18): the quote, and the card-saving agreement the page showed (recorded, surface UPGRADE). */

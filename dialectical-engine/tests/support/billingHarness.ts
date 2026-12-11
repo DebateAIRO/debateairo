@@ -314,7 +314,8 @@ export async function startBillingHarness(start = new Date("2026-10-01T10:00:00.
   const auditLines: Array<Readonly<Record<string, unknown>>> = [];
   const audit: BillingAudit = (event, fields) => { auditLines.push(Object.freeze({ event, ...fields })); };
   const quotes = new QuoteService({
-    repository, tax, geo, countryPolicy: testCountryPolicy, policy: testBillingPolicy, plans: testBillingPlans, recordsKey, audit
+    repository, paymentEnvironment: "sandbox", tax, geo, countryPolicy: testCountryPolicy, policy: testBillingPolicy,
+    plans: testBillingPlans, recordsKey, audit
   });
   const checkoutDeps: CheckoutDeps = {
     repository, jobs, acceptances, payments, geo, countryPolicy: testCountryPolicy, policy: testBillingPolicy,
@@ -332,7 +333,8 @@ export async function startBillingHarness(start = new Date("2026-10-01T10:00:00.
     policy: testBillingPolicy, recordsKey, audit, netopia: netopiaPort
   });
   verify.registerSettlement("INITIAL", createInitialSettlement({
-    repository, entitlements, acceptances, policy: testBillingPolicy, publicAppUrl: TEST_PUBLIC_APP_URL
+    repository, entitlements, acceptances, policy: testBillingPolicy, publicAppUrl: TEST_PUBLIC_APP_URL,
+    paymentEnvironment: "sandbox"
   }));
   const erasures = new Set<string>();
   const frozen = new Set<string>();
@@ -377,7 +379,7 @@ export async function startBillingHarness(start = new Date("2026-10-01T10:00:00.
   const mail = Object.freeze({ sent: sentMail, drain: () => mailWorker.drain(10) });
   /** A quote service under another `billingPlans` version (a price published later; P11a's price test). */
   const quotesWith = (plans: BillingPlans): QuoteService => new QuoteService({
-    repository, tax, geo, countryPolicy: testCountryPolicy, policy: testBillingPolicy, plans, recordsKey, audit
+    repository, paymentEnvironment: "sandbox", tax, geo, countryPolicy: testCountryPolicy, policy: testBillingPolicy, plans, recordsKey, audit
   });
   return Object.freeze({
     database, recordsKey, clock, payments, tax, geo, repository, jobs, entitlements, acceptances,

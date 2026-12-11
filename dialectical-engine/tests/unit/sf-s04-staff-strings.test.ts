@@ -15,7 +15,8 @@ const placeholders = (text: string) => [...text.matchAll(/\{[A-Za-z][A-Za-z0-9_]
 describe("S04 staff message keys", () => {
   it("keeps only the capability label and the four audit labels in English and Romanian, with no placeholders", () => {
     for (const catalog of [english, romanian]) {
-      const actual = Object.keys(catalog).filter(key => /threat/iu.test(key)).sort();
+      // The help chats' reply kind THREAT (a message the help chat read as a threat to someone) is not about the threat reports.
+      const actual = Object.keys(catalog).filter(key => /threat/iu.test(key) && key !== "staff.helpChats.kind.THREAT").sort();
       expect(actual).toEqual(keys);
       for (const key of keys) expect(placeholders(catalog[key as keyof typeof catalog])).toEqual([]);
     }

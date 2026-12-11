@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 import { TypedDomainError } from "@debateai/kernel";
 import {
   microsToDecimal, monthCreditInForce, upgradeMonthCreditOverrideMicros, upgradeProrationMicros, type PlansInForcePort,
-  type PriceCurrency, type SubscriptionState
+  type PriceCurrency, type SubscriptionEvent, type SubscriptionState
 } from "@debateai/billing-core";
 import type { BillingUpgradeQuoteResponse, BillingUpgradeResponse } from "@debateai/contract";
 import type { BillingRepository, ChargeRow, EntitlementRepository, QuoteRow } from "@debateai/db";
@@ -24,7 +24,8 @@ import { recurringNetOf, renewalLeadMs, renewalPendingUntil } from "./renewal-ru
 import { chargeEvent, newChargeId } from "./rows.js";
 import { APPLIED, type ChargeSettlement, type SettlementContext, type SettlementResult } from "./settlement.js";
 import { quoteTax, storedTaxContext, type StoredTaxContext } from "./stored-tax-context.js";
-import { appendChecked, lockedSubscription, refuse, type NextEvent } from "./subscription-core.js";
+import { revokeCancelLocked } from "./subscription-actions.js";
+import { appendChecked, lockedSubscription, refuse, type LockedSubscription, type NextEvent } from "./subscription-core.js";
 import type { SubscriptionRouteDeps } from "./subscription-deps.js";
 
 /** How long a REQUESTED upgrade with no page yet counts as a start on its way (the call's own time bound). */
@@ -107,6 +108,24 @@ export async function monthlyQuoteOf(
 }
 
 /**
+ * Whether paying an upgrade quoted at `quotedAt` also undoes the cancel now pending: only a cancel requested before
+ * the quote was made, which the quote's answer told the person the payment would undo (`undoes_cancel`). A cancel
+ * requested after the quote stands, so a person always gets what the sentence they saw said. The quote answers by the
+ * same rule under the owner lock (a cancel written meanwhile is either seen there or dated after the quote), so the
+ * quote and the settlement read the same events the same way and nothing more is stored with the quote.
+ */
+export function cancelUndoneBy(
+  locked: Readonly<{
+    state: Pick<SubscriptionState, "cancelRequested">; events: ReadonlyArray<Pick<SubscriptionEvent, "kind" | "at">>;
+  }>,
+  quotedAt: Date
+): boolean {
+  if (!locked.state.cancelRequested) return false;
+  const requested = [...locked.events].reverse().find((event) => event.kind === "CANCEL_REQUESTED");
+  return requested !== undefined && requested.at.getTime() < quotedAt.getTime();
+}
+
+/**
  * Terms §12: the net this subscription pays now (the latest ACTIVATED / UPGRADED, or the downgrade a renewal
  * applied), P11a's `recurringNetOf`. Never the register's current price, which only reaches new checkouts.
  */
@@ -119,13 +138,16 @@ function ownNetMicros(events: Parameters<typeof recurringNetOf>[0]): number {
 }
 
 /**
- * The UPGRADE quote: (new net − old net) × remaining seconds ÷ period seconds in whole cents (P2), taxed at P11's
- * stored location — the old net being the subscriber's own (`ownNetMicros`, Terms §12), the new one the higher plan's
- * price today; and A7's announced recurring total — the new plan's full monthly price with tax — kept on the same
- * quote row (`recurring_total_micros`, R-31) for the UPGRADED event. The monthly quote itself (that price's net, tax
- * and total) is written beside it as a row of its own (`monthlyQuoteIdOf`), in the same transaction: the settlement
- * records its net as the price the plan renews at, so a person who was shown one monthly price is never renewed at
- * another, even when the plan prices change between this quote and the payment.
+ * The UPGRADE quote: (new net − old net) × remaining seconds ÷ period seconds in whole cents, taxed at the stored
+ * location — the old net being the subscriber's own (`ownNetMicros`: what they pay, never the plan's price today), the
+ * new one the higher plan's price today; and the new plan's full monthly price with tax, the total the next renewals
+ * charge, kept on the same quote row (`recurring_total_micros`) for the UPGRADED event. The monthly quote itself (that
+ * price's net, tax and total) is written beside it as a row of its own (`monthlyQuoteIdOf`), in the same transaction:
+ * the settlement records its net as the price the plan renews at, so a person who was shown one monthly price is never
+ * renewed at another, even when the plan prices change between this quote and the payment.
+ *
+ * A plan whose cancel is pending can be upgraded too, and paying undoes the cancel (`cancelUndoneBy`); the answer's
+ * `undoes_cancel` says so before the person pays, read under the owner lock in the transaction that stores the quote.
  */
 export async function quoteUpgrade(deps: SubscriptionRouteDeps, input: Readonly<{
   ownerRef: string; planId: "PRO" | "MAX"; ip: string; now: Date;
@@ -178,9 +200,11 @@ export async function quoteUpgrade(deps: SubscriptionRouteDeps, input: Readonly<
     createdAt: input.now, expiresAt, locationCiphertext: monthlySealed.ciphertext, keyId: monthlySealed.keyId,
     recurringTotalMicros: null, currency: state.currency
   });
-  await deps.billing.withTransaction(async (client) => {
+  const undoesCancel = await deps.billing.withTransaction(async (client) => {
+    const locked = await lockedSubscription(deps, client, input.ownerRef);
     await deps.billing.insertQuote(client, row);
     await deps.billing.insertQuote(client, monthly);
+    return locked !== null && locked.state.subscriptionId === state.subscriptionId && cancelUndoneBy(locked, input.now);
   });
   return Object.freeze({
     quote_ref: quoteId, plan_id: input.planId,
@@ -188,7 +212,8 @@ export async function quoteUpgrade(deps: SubscriptionRouteDeps, input: Readonly<
     total: microsToDecimal(prorated.totalMicros), currency: row.currency, tax_name: prorated.taxName,
     tax_rate_basis_points: prorated.taxRateBasisPoints, tax_country: prorated.taxCountry,
     recurring_total: microsToDecimal(recurring.totalMicros),
-    renews_on: state.currentPeriodEnd.toISOString(), expires_at: expiresAt.toISOString()
+    renews_on: state.currentPeriodEnd.toISOString(), expires_at: expiresAt.toISOString(),
+    undoes_cancel: undoesCancel
   });
 }
 
@@ -480,10 +505,11 @@ export function upgradeSucceededWrites(input: Readonly<{
 }
 
 /**
- * A8a's `paid_through` for the UPGRADED row: the period end, or a later postponed renewal; and once the period end is
- * behind (the renewal waited for this upgrade, R2 Q-1's pending renewal, which P11a's `holdPending` kept with a
- * RENEWAL_PENDING row), the end of that 72-hour window too, so the row just written never cuts the hold short and
- * drops a subscriber who has just paid more to Free. A cancel pending ends the access at the period end as before.
+ * The `paid_through` of the UPGRADED row: the period end, or a later postponed renewal; and once the period end is
+ * behind (the renewal waited for this upgrade, kept by a RENEWAL_PENDING row while it waits), the end of that 72-hour
+ * window too, so the row just written never cuts the hold short and drops a subscriber who has just paid more to Free.
+ * A cancel still pending (one requested after the quote, which the payment does not undo) ends the access at the
+ * period end as before; a cancel the payment undid is no longer in `state`.
  */
 function upgradedPaidThrough(state: SubscriptionState, now: Date): Date | null {
   const planned = laterOf(state.currentPeriodEnd, state.renewalPostponedUntil);
@@ -510,6 +536,9 @@ const CLOSED_GOES_BACK: SettlementResult = Object.freeze({ kind: "REFUND" as con
  * The price the plan renews at is the net of the monthly quote kept beside the upgrade quote (`monthlyQuoteOf`),
  * whatever the plans of this process say. Only an upgrade quote written before those rows existed has none; its
  * payment is already made, so it keeps the earlier rule, the plan's price in this process.
+ * A cancel requested before the quote was made is undone in the same transaction (`cancelUndoneBy`), through the
+ * Settings undo's own rules (`revokeCancelLocked`), so the plan renews every month at the new price, as the quote's
+ * answer said. Where those rules refuse the undo (the period has ended), the payment buys nothing and goes back in full.
  */
 export function createUpgradeSettlement(deps: Readonly<{
   repository: Pick<BillingRepository,
@@ -518,6 +547,8 @@ export function createUpgradeSettlement(deps: Readonly<{
   entitlements: Pick<EntitlementRepository, "append">;
   plans: BillingPlans;
   plansInForce?: PlansInForcePort;
+  /** The NETOPIA environment this API serves: the undo of a cancel takes only a plan of this payment system. */
+  paymentEnvironment: "sandbox" | "live";
 }>): ChargeSettlement {
   return Object.freeze({
     async succeeded(context: SettlementContext): Promise<SettlementResult> {
@@ -545,6 +576,14 @@ export function createUpgradeSettlement(deps: Readonly<{
       if (charges.some((row) => row.kind === "RENEWAL" && row.periodStart.getTime() === charge.periodEnd.getTime())) {
         return goesBack;
       }
+      let locked: LockedSubscription = Object.freeze({ state: subscription, events: context.events });
+      if (cancelUndoneBy(locked, quote.createdAt)) {
+        const revoked = await revokeCancelLocked({
+          billing: deps.repository, paymentEnvironment: deps.paymentEnvironment
+        }, client, locked, now);
+        if (revoked.outcome !== "REVOKED") return goesBack;
+        locked = revoked.locked;
+      }
       const currentOverride = await deps.repository.periodCreditOverride({
         subscriptionId: subscription.subscriptionId, planId: subscription.planId,
         since: subscription.currentPeriodStart, until: now
@@ -553,12 +592,12 @@ export function createUpgradeSettlement(deps: Readonly<{
       const creditPlans = deps.plansInForce === undefined ? undefined
         : await deps.plansInForce.between(subscription.currentPeriodStart, quote.createdAt);
       const writes = upgradeSucceededWrites({
-        state: subscription, charge, quote, plans: deps.plans, currentMonthCreditOverrideMicros: currentOverride, now,
+        state: locked.state, charge, quote, plans: deps.plans, currentMonthCreditOverrideMicros: currentOverride, now,
         recurringNetMicros: monthly?.netMicros ?? planNetPrice(planById(deps.plans, quote.planId), subscription.currency),
         ...(creditPlans === undefined ? {} : { creditPlans }),
         ...(context.payment === null ? {} : { cardTokenId: context.payment.cardTokenId })
       });
-      await appendChecked(deps.repository, client, { state: subscription, events: context.events }, writes.subscriptionEvent);
+      await appendChecked(deps.repository, client, locked, writes.subscriptionEvent);
       await deps.entitlements.append(client, {
         ownerRef: context.ownerRef, ...writes.entitlement, effectiveAt: now, subscriptionId: subscription.subscriptionId
       });

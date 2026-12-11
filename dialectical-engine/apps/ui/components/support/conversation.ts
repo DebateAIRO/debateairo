@@ -222,6 +222,30 @@ export function supportActionsFrom(
 }
 
 /**
+ * A help-chat conversation the server has saved: the 43-character token the browser sends back with the next message,
+ * so the server adds the exchange to the same conversation, and the 8-character reference a person can quote when they
+ * write to us. The token is a bearer for that conversation, so `Assistant.tsx` holds it in React state only: never in
+ * this module's storage, a URL or a log. A reload forgets it, and the next message starts a new saved conversation.
+ */
+export type SavedSupportConversation = Readonly<{ token: string; reference: string }>;
+
+const CONVERSATION_TOKEN = /^[A-Za-z0-9_-]{43}$/u;
+const CONVERSATION_REFERENCE = /^[0-9A-F]{8}$/u;
+
+/**
+ * The pair a support response carries when the server saved the exchange. Null when either is absent or malformed:
+ * the browser then keeps the pair it already holds (a write that failed on the server sends none).
+ */
+export function savedSupportConversationFrom(
+  body: Readonly<Record<string, unknown>>
+): SavedSupportConversation | null {
+  const { conversation, reference } = body;
+  if (typeof conversation !== "string" || !CONVERSATION_TOKEN.test(conversation)) return null;
+  if (typeof reference !== "string" || !CONVERSATION_REFERENCE.test(reference)) return null;
+  return Object.freeze({ token: conversation, reference });
+}
+
+/**
  * DL1-F5c. A run of the API's case-capability alphabet at least as long as a
  * case bearer (43 base64url characters, `apps/ui/components/support/
  * caseLink.ts`), wherever it appears: in a sentence, in a link, or welded to a

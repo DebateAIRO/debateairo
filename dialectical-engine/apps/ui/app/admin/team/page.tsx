@@ -9,6 +9,8 @@ import { FailedStepsPanel } from "../../../components/staff/FailedStepsPanel";
 import { AiCostPanel } from "../../../components/staff/AiCostPanel";
 import { AiProblemsPanel } from "../../../components/staff/AiProblemsPanel";
 import { AiWorkReadersPanel } from "../../../components/staff/AiWorkReadersPanel";
+import { HelpChatsPanel } from "../../../components/staff/HelpChatsPanel";
+import { HelpChatReadersPanel } from "../../../components/staff/HelpChatReadersPanel";
 import { LateWorkPanel } from "../../../components/staff/LateWorkPanel";
 import { GatesPanel } from "../../../components/staff/GatesPanel";
 import { staffWords } from "../../../components/staff/staffWords";
@@ -42,6 +44,7 @@ export default async function TeamPage() {
       <TeamTab id="recovery"><RecoveryPermitsPanel locale={locale} catalog={catalog}/></TeamTab>
       <TeamTab id="failed" label={t(catalog, "staff.failedSteps.title")}><FailedStepsPanel locale={locale} catalog={catalog}/></TeamTab>
       <TeamTab id="problems" label={t(catalog, "staff.aiProblems.tab")}><AiProblemsPanel locale={locale} catalog={catalog}/><LateWorkPanel locale={locale} catalog={catalog}/><AiWorkReadersPanel locale={locale} catalog={catalog}/></TeamTab>
+      <TeamTab id="help-chats" label={t(catalog, "staff.helpChats.tab")}><HelpChatsPanel locale={locale} catalog={catalog}/><HelpChatReadersPanel locale={locale} catalog={catalog}/></TeamTab>
       <TeamTab id="public"><PublicReviewPanel catalog={catalog}/></TeamTab>
     </StaffAccessPanel>;
 }

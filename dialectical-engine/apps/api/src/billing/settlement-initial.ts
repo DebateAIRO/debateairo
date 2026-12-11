@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { computeWindows, microsToDecimal } from "@debateai/billing-core";
+import { computeWindows, microsToDecimal, REPLACED_BY_NEW_PURCHASE } from "@debateai/billing-core";
 import type { AcceptanceRepository, BillingRepository, EntitlementRepository } from "@debateai/db";
 import type { BillingPolicy } from "@debateai/register";
 import { enqueueEmail, type BillingAttachmentKind } from "./email-job.js";
-import { LIVE_SUBSCRIPTION_STATUSES } from "./quote.js";
+import { blocksNewPurchase, LIVE_SUBSCRIPTION_STATUSES } from "./quote.js";
 import { subscriptionEvent } from "./rows.js";
 import { APPLIED, type ChargeSettlement, type SettlementPrepared, type SettlementResult } from "./settlement.js";
 
@@ -12,6 +12,11 @@ export function createInitialSettlement(deps: Readonly<{
   repository: Pick<BillingRepository,
     "appendSubscriptionEvent" | "subscriptionsForOwner" | "subscriptionEvents" | "enqueue" | "ownerErasurePending">;
   entitlements: Pick<EntitlementRepository, "append">;
+  /**
+   * The NETOPIA environment this API pays in: another live plan of this payment system refunds the payment, while a
+   * live plan of another payment system is replaced by the new one.
+   */
+  paymentEnvironment: "sandbox" | "live";
   /**
    * L3a's widened `latest` (D7 #14, ruling Q-3): the Terms acceptance M1 attaches (spec §2.5.10: "the Terms of the
    * accepted version"), by the hash under which L2 archived that text.
@@ -46,13 +51,22 @@ export function createInitialSettlement(deps: Readonly<{
       }
       const reactivating = subscription.status === "ENDED" && subscription.endedCause === "ABANDONED";
       if (subscription.status !== "CREATED" && !reactivating) return Object.freeze({ kind: "REFUND", reason: "SUBSCRIPTION_ENDED" });
-      // A8c and Review Focus 2, on BOTH paths: one live plan per owner. Read on this transaction's client, after the
-      // owner lock: any competing verify for this owner committed before it released the lock, and under READ
+      // One live plan per owner, on a first activation and a late one alike. Read on this transaction's client, after
+      // the owner lock: any competing verify for this owner committed before it released the lock, and under READ
       // COMMITTED this read sees those commits as the pool would, without waiting for a second connection.
       const others = (await deps.repository.subscriptionsForOwner(context.ownerRef, client))
         .filter((other) => other.subscriptionId !== subscription.subscriptionId);
-      if (others.some((other) => LIVE_SUBSCRIPTION_STATUSES.has(other.status))) {
+      if (others.some((other) => blocksNewPurchase(other, deps.paymentEnvironment))) {
         return Object.freeze({ kind: "REFUND", reason: "ALREADY_SUBSCRIBED" });
+      }
+      // A live plan of another payment system can never be renewed, upgraded or changed here, so the new plan replaces
+      // it from this payment on: it ends in this transaction. Nothing was paid for it in this system, so no refund,
+      // invoice, credit note or mail follows, and it writes no entitlement row: the new plan's row below, effective
+      // now, is the one in force, and no later pass acts on an ended plan.
+      for (const other of others.filter((candidate) => LIVE_SUBSCRIPTION_STATUSES.has(candidate.status))) {
+        await deps.repository.appendSubscriptionEvent(client, subscriptionEvent(other, "ENDED", now, {
+          cause: "CANCEL", reason: REPLACED_BY_NEW_PURCHASE, replaced_by: subscription.subscriptionId
+        }));
       }
       // A re-activation supersedes any newer checkout still open, so a later payment for it is refused as well.
       for (const other of others.filter((candidate) => candidate.status === "CREATED")) {

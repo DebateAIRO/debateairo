@@ -168,9 +168,25 @@ describe("P1b — quotes, subscriptions and charges", () => {
     await billing.withTransaction((c) => billing.appendSubscriptionEvent(c, subscriptionEvent(checkout, ownerRef, "CREATED")));
     expect((await billing.subscriptionsForOwner(ownerRef)).map((state) => [state.subscriptionId, state.status]))
       .toEqual([[checkout, "CREATED"], [paid, "ACTIVE"]]);
-    // The one-subscription read answers the newer live one — the CREATED checkout — which is why P9b needs the list.
-    expect((await billing.subscriptionForOwner(ownerRef))?.subscriptionId).toBe(checkout);
+    // The one-subscription read answers the plan of record: the paid plan still running, never the newer checkout
+    // beside it (a live plan of another payment system and a new checkout stand side by side until the checkout is paid).
+    expect((await billing.subscriptionForOwner(ownerRef))?.subscriptionId).toBe(paid);
     expect(await billing.subscriptionsForOwner(randomUUID())).toEqual([]);
+  });
+
+  it("answers the newest open checkout when no paid plan is running, then the newest subscription", async () => {
+    const ownerRef = randomUUID();
+    const ended = randomUUID();
+    const checkout = randomUUID();
+    await billing.withTransaction(async (c) => {
+      await billing.appendSubscriptionEvent(c, subscriptionEvent(ended, ownerRef, "CREATED"));
+      await billing.appendSubscriptionEvent(c, subscriptionEvent(ended, ownerRef, "ENDED", { data: { cause: "ABANDONED" } }));
+      await billing.appendSubscriptionEvent(c, subscriptionEvent(checkout, ownerRef, "CREATED"));
+    });
+    expect((await billing.subscriptionForOwner(ownerRef))?.subscriptionId).toBe(checkout);
+    await billing.withTransaction((c) => billing.appendSubscriptionEvent(c,
+      subscriptionEvent(checkout, ownerRef, "ENDED", { data: { cause: "ABANDONED" } })));
+    expect((await billing.subscriptionForOwner(ownerRef))?.subscriptionId).toBe(checkout);
   });
 
   it("reads through the caller's transaction when handed its client, uncommitted rows included (D6b)", async () => {

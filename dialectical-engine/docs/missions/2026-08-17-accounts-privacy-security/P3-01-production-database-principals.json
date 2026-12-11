@@ -541,7 +541,8 @@
         "rls",
         "scorecard",
         "serve",
-        "support"
+        "support",
+        "support_chat"
       ],
       "connectionPurposes": [
         {
@@ -4243,6 +4244,51 @@
         "EXECUTE ON FUNCTION dig_check.read_own_rounds(uuid,uuid)",
         "EXECUTE ON FUNCTION dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)",
         "EXECUTE ON FUNCTION dig_check.open_own_waiting(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_support",
+      "source": "migrations/0252_help_chat_conversations.sql",
+      "grants": [
+        "USAGE ON SCHEMA support_chat",
+        "EXECUTE ON FUNCTION support_chat.resolve(text,uuid)",
+        "EXECUTE ON FUNCTION support_chat.append(uuid,text,uuid,text,bytea,text,uuid,bytea,uuid,bytea)",
+        "EXECUTE ON FUNCTION support_chat.expire_due(integer)",
+        "EXECUTE ON FUNCTION support_chat.erase_orphans(integer)",
+        "EXECUTE ON FUNCTION support_chat.erase_by_operator(text,text,text)",
+        "EXECUTE ON FUNCTION support_chat.erase_owner(uuid)",
+        "EXECUTE ON FUNCTION support_chat.live_owner_count(uuid)",
+        "EXECUTE ON FUNCTION support_chat.list_wrapped_keys()",
+        "EXECUTE ON FUNCTION support_chat.replace_wrapped_key(uuid,bytea,bytea)",
+        "EXECUTE ON FUNCTION support_chat.assert_key_coverage()"
+      ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0252_help_chat_conversations.sql",
+      "grants": [
+        "USAGE ON SCHEMA support_chat",
+        "EXECUTE ON FUNCTION support_chat.list_internal(timestamp with time zone,integer,text)",
+        "EXECUTE ON FUNCTION support_chat.hold_internal(uuid)",
+        "EXECUTE ON FUNCTION support_chat.sealed_internal(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0252_help_chat_conversations.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.read_help_chats(jsonb,text,timestamp with time zone,integer,text)",
+        "EXECUTE ON FUNCTION staff.open_help_chat(jsonb,text,uuid,uuid,jsonb)",
+        "EXECUTE ON FUNCTION staff.confirm_help_chat(jsonb,text,uuid,uuid)",
+        "EXECUTE ON FUNCTION staff.read_help_chat_readers(jsonb,text)",
+        "EXECUTE ON FUNCTION staff.change_help_chat_reader(jsonb,uuid,jsonb,jsonb,jsonb)"
+      ]
+    },
+    {
+      "roleName": "debateai_data_export_worker",
+      "source": "migrations/0252_help_chat_conversations.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_data_export_help_chats(uuid,uuid)"
       ]
     }
   ],

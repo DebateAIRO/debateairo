@@ -11,7 +11,7 @@ let h: BillingHarness;
 beforeAll(async () => {
   h = await startBillingHarness();
   h.verify.registerSettlement("UPGRADE", createUpgradeSettlement({
-    repository: h.repository, entitlements: h.entitlements, plans: testBillingPlans
+    repository: h.repository, entitlements: h.entitlements, plans: testBillingPlans, paymentEnvironment: "sandbox"
   }));
 }, 120_000);
 afterAll(async () => { await h?.stop(); });
@@ -146,7 +146,9 @@ describe("P12c an upgrade and a renewal are never open together", () => {
     const quote = (await h.repository.quote(upgrade.quoteId!, paid.ownerRef))!;
     const customer = (await h.repository.customerByOwner(paid.ownerRef))!;
     const rowsBefore = (await h.entitlementRows(paid.ownerRef)).length;
-    const settlement = createUpgradeSettlement({ repository: h.repository, entitlements: h.entitlements, plans: testBillingPlans });
+    const settlement = createUpgradeSettlement({
+      repository: h.repository, entitlements: h.entitlements, plans: testBillingPlans, paymentEnvironment: "sandbox"
+    });
     const result = await h.repository.withTransaction(async (client) => {
       const events = await h.repository.subscriptionEvents(paid.subscriptionId, client);
       return settlement.succeeded({

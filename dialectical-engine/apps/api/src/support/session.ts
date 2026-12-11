@@ -570,12 +570,13 @@ export type SupportSessionCapability = Readonly<{
 }>;
 
 /**
- * The two purposes a support capability can have. They are members of
+ * The purposes a support capability can have: the two retired stores' and the
+ * help chat's saved conversation (0252). They are members of
  * `@debateai/crypto`'s `TokenKind`, so no other subsystem can claim the same
  * label; the digest is computed here because SUP-01's import boundary keeps
  * support code out of that package.
  */
-export type SupportCapabilityKind = "support-session" | "support-case";
+export type SupportCapabilityKind = "support-session" | "support-case" | "support-conversation";
 
 /**
  * DL2-F4. B19's purpose-bound token hash,
@@ -594,7 +595,7 @@ export type SupportCapabilityKind = "support-session" | "support-case";
 export function hashSupportCapability(
   kind: SupportCapabilityKind, token: string
 ): string | null {
-  if (kind !== "support-session" && kind !== "support-case") {
+  if (kind !== "support-session" && kind !== "support-case" && kind !== "support-conversation") {
     throw new SupportSessionError(
       "SUPPORT_CAPABILITY_KIND_INVALID",
       "Support capability kind is invalid"
@@ -617,4 +618,26 @@ export function createSupportSessionCapability(): SupportSessionCapability {
     );
   }
   return Object.freeze({ sessionId: randomUUID(), token, tokenSha256 });
+}
+
+export type SupportConversationCapability = Readonly<{
+  conversationId: string;
+  token: string;
+  tokenSha256: string;
+}>;
+
+/**
+ * A new saved conversation's id and token (0252), made as a session's was: 32
+ * random bytes, base64url, of which only the purpose-labelled digest is stored.
+ */
+export function createSupportConversationCapability(): SupportConversationCapability {
+  const token = randomBytes(32).toString("base64url");
+  const tokenSha256 = hashSupportCapability("support-conversation", token);
+  if (tokenSha256 === null || !SHA256_PATTERN.test(tokenSha256)) {
+    throw new SupportSessionError(
+      "SUPPORT_CONVERSATION_CAPABILITY_GENERATION_FAILED",
+      "Support conversation capability generation failed"
+    );
+  }
+  return Object.freeze({ conversationId: randomUUID(), token, tokenSha256 });
 }
