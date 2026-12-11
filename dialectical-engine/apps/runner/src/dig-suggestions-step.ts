@@ -9,7 +9,7 @@ import {
   WEB_SUGGEST_DIG_PROMPT_CONTRACT, WEB_SUGGEST_PROMPT_CONTRACT, classifyStructuredArtifact, parseStructuredArtifact, webSuggestDigMaterialFields,
   webSuggestDigReplySchema, webSuggestMaterialFields, webSuggestReplySchema, webSuggestionsKept
 } from "@debateai/judgement";
-import { TypedDomainError, withQuestionLanguageField, type QuestionLanguage } from "@debateai/kernel";
+import { TypedDomainError, cutOnWholeCharacters, withQuestionLanguageField, type QuestionLanguage } from "@debateai/kernel";
 import {
   buildFramedPrompt, buildFramedRepairPrompt, rememberingAcceptedReply, schemaFailureLocator, type ContentClassification, type ModelReplyFacts,
   type ProviderCallRequest, type ProviderCallResult, type RejectedProviderContent
@@ -162,10 +162,10 @@ function uuidShaped(hex: string): string {
 }
 
 const SUGGESTION_MAX = WEB_CONTRACT_LIMITS.suggestionTextMaxChars;
-/** What the person reads and may pick: the question, then why it could change the path, cut at the contract's length. */
+/** What the person reads and may pick: the question, then why it could change the path, cut at the contract's length on whole characters. */
 const suggestionText = (question: string, why: string): string => {
   const both = `${question.trim()} ${why.trim()}`;
-  return both.length <= SUGGESTION_MAX ? both : question.trim().slice(0, SUGGESTION_MAX);
+  return both.length <= SUGGESTION_MAX ? both : cutOnWholeCharacters(question.trim(), SUGGESTION_MAX);
 };
 
 type PathInput = Readonly<{

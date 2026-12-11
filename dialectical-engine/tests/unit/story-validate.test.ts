@@ -227,13 +227,16 @@ describe("verdict story — the story classifier", () => {
     ["a control character in a reason", (body: StoryBody): void => {
       body.why.reasons[0]!.text = "The savings\u0008 argument held up.";
     }, "why.reasons.0.text"]
-  ])("refuses %s as a code and a path, without echoing the text", (_name, mutate, path) => {
+  ])("takes %s out in code instead of refusing the reply: the story is accepted with every visible character kept", (_name, mutate, path) => {
     const body = story();
     mutate(body);
-    const result = classifyStoryContent(JSON.stringify(body), INDEX);
-    expect(refused(result)).toEqual({ code: "STORY_TEXT_CONTROL_CHARACTER", path });
-    expect(result.parseError).toContain("STORY_TEXT_CONTROL_CHARACTER");
-    expect(result.parseError).not.toMatch(/Fund the|dleh|cost objection|really|leans on|worth its cost|ridership|forecast|savings/u);
+    const content = JSON.stringify(body);
+    expect(classifyStoryContent(content, INDEX).parseStatus).toBe("PARSED");
+    const textAt = (value: unknown): string => String(path.split(".").reduce<unknown>((at, key) => (at as Record<string, unknown>)[key], value));
+    const sent = textAt(body);
+    const read = textAt(parseStoryBody(content, INDEX));
+    expect(read).not.toMatch(/[\u0000-\u0008\u000B-\u001F\u202A-\u202E\u2066-\u2069]/u);
+    expect(read).toBe(sent.replace(/[\u0000-\u0008\u000B-\u001F\u202A-\u202E\u2066-\u2069]/gu, ""));
   });
 
   describe("no point numbers in the texts the site shows (there is no appendix there)", () => {
@@ -594,14 +597,12 @@ describe("verdict story — the checker classifier", () => {
   it.each([
     ["a NUL", "The summary calls the answer settled;\u0000 the label does not."],
     ["a right-to-left override", "The summary calls the answer \u202Edelttes\u202C; the label does not."]
-  ])("refuses an objection carrying %s, at the objection's path, without echoing it", (_name, objection) => {
+  ])("takes %s out of an objection in code instead of refusing it", (_name, objection) => {
     const content = JSON.stringify({
       ...SATISFIED, satisfied: false, objection, criteria: { ...SATISFIED.criteria, agrees_with_label: false }
     });
-    const result = classifyCheckerContent(content);
-    expect(refused(result)).toEqual({ code: "STORY_TEXT_CONTROL_CHARACTER", path: "objection" });
-    expect(result.parseError).toContain("STORY_TEXT_CONTROL_CHARACTER");
-    expect(result.parseError).not.toContain("calls the answer");
+    expect(classifyCheckerContent(content).parseStatus).toBe("PARSED");
+    expect(parseCheckerVerdict(content).objection).toBe(objection.replace(/[\u0000\u202C\u202E]/gu, ""));
   });
 
   it("refuses a satisfied verdict with an unmet criterion, at satisfied", () => {
@@ -742,10 +743,10 @@ describe("story v4 — the checker's misleading", () => {
       undefined, undefined, true))).toEqual({ code: "STORY_CHECKER_SATISFIED_WITH_UNMET_CRITERION", path: "satisfied" });
     expect(refused(classifyCheckerContent(JSON.stringify({ ...WORDING_NOTE, objection: null }), undefined, undefined, true)))
       .toEqual({ code: "STORY_CHECKER_OBJECTION_REQUIRED", path: "objection" });
-    const hidden = classifyCheckerContent(JSON.stringify({ ...WORDING_NOTE, objection: "Fix the ‮headline‬." }),
-      undefined, undefined, true);
-    expect(refused(hidden)).toEqual({ code: "STORY_TEXT_CONTROL_CHARACTER", path: "objection" });
-    expect(hidden.parseError).toContain("STORY_TEXT_CONTROL_CHARACTER");
+    // A hidden character is taken out in code, never a reason to ask again.
+    const hidden = JSON.stringify({ ...WORDING_NOTE, objection: "Fix the ‮headline‬." });
+    expect(classifyCheckerContent(hidden, undefined, undefined, true).parseStatus).toBe("PARSED");
+    expect(parseCheckerVerdict(hidden, undefined, true).objection).toBe("Fix the headline.");
   });
 
   it("holds the objection to LG-A's runaway limit, not to a number the form states", () => {
