@@ -5,7 +5,9 @@ import { WorkItemRepository } from "@debateai/battery";
 import { BudgetRepository, PostgresModelSpendStore } from "@debateai/budget";
 import { createPool, migrate, PostgresPassageRetentionRepository, type Pool, type WebSealed } from "@debateai/db";
 import { LEGACY_RELEASE_KEY } from "@debateai/kernel";
-import { waiveCallsMadeAgain, waiveRedoneCalls } from "../../apps/runner/src/run-replay.js";
+import type { ProviderCallRequest, ProviderCallResult, ProviderGateway } from "@debateai/providers";
+import { postgresRunnerPreviewTeamGateStore } from "../../apps/runner/src/runner-preview-team-gate.js";
+import { callCreditsOf, createReplayBook, recordedCalls, replayingGateway, waiveCallsMadeAgain, waiveRedoneCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 /**
@@ -171,6 +173,31 @@ describe("0251: when a work item failed", () => {
     expect(await failures().setAsideWorkItem({ runId: asideRun, workItemId: aside, reason: "OWNER_STOPPED", readyOnly: true })).toBe(true);
     expect(await failedAt(aside)).not.toBeNull();
   });
+
+  it("the call budget's failure, the backstop's set-aside of a release's open work and the team gate's failure date it too", async () => {
+    const ana = await account();
+    // Runs of a release of their own, so the backstop sets aside only this test's open work.
+    const RELEASE = ["r9", "0251aaaaaaaa"].join("-");
+    const inRelease = async (): Promise<Readonly<{ runId: string; item: string }>> => {
+      const runId = await run(ana);
+      await seeded([["UPDATE core.run SET release_key=$2 WHERE run_id=$1", [runId, RELEASE]]]);
+      return { runId, item: await work(runId, "READY") };
+    };
+    const fence = new WorkItemRepository(runner, { releaseKey: RELEASE, workerId: "worker:keep" });
+    const exhausted = await inRelease();
+    expect(await fence.failFromExhaustedAttempt({ workItemId: exhausted.item, attemptId: randomUUID(), artifactRef: null })).toBe(true);
+    expect(await failedAt(exhausted.item)).not.toBeNull();
+    const backstop = await inRelease();
+    expect((await fence.setAsideOpenWork({ reason: "BACKSTOP", limit: 100 })).map((row) => row.workItemId)).toEqual([backstop.item]);
+    expect(await failedAt(backstop.item)).not.toBeNull();
+    const gated = await inRelease();
+    expect(await postgresRunnerPreviewTeamGateStore(runner, RELEASE).work.failClaimable({ runId: gated.runId, workItemId: gated.item,
+      reason: "PREVIEW_TEAM_ONLY" })).toBe(true);
+    expect(await failedAt(gated.item)).not.toBeNull();
+    for (const { item } of [exhausted, backstop, gated]) {
+      expect((await database.pool.query<{ state: string }>("SELECT state FROM core.work_item WHERE work_item_id=$1", [item])).rows[0]!.state).toBe("FAILED");
+    }
+  });
 });
 
 describe("0251: a failed debate keeps its texts for 30 days", () => {
@@ -238,6 +265,25 @@ describe("0251: a failed debate keeps its texts for 30 days", () => {
     await seeded([["INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind,reason,resumable_at,planned_calls,planned_searches,planned_micros) VALUES ($1,1,$2,'PAUSED','MONTH_WALL',now()+interval '1 day',1,1,1)", [done, ana.ownerRef]]]);
     expect((await retention().wipe(done, "NOTHING_RUNS")).outcome).toBe("STILL_RUNNING");
     expect(await held(done)).toEqual([2, 1, 1, 1]);
+  });
+
+  it("a debate paused at the month wall and idle more than 30 days keeps every page text: 0133's sweep of idle texts spares it, so Continue fetches nothing", async () => {
+    const ana = await account();
+    const paused = await run(ana);
+    const pausedItem = await work(paused, "READY");
+    await webStep(ana, paused);
+    // The month pause leaves its work item CLAIMED, the claim given up (packages/battery releaseClaim), with its pause event.
+    await seeded([["UPDATE core.work_item SET state='CLAIMED', claimed_by='worker:keep', claim_deadline=clock_timestamp() WHERE work_item_id=$1", [pausedItem]],
+      ["INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind,reason,resumable_at,planned_calls,planned_searches,planned_micros) VALUES ($1,1,$2,'PAUSED','MONTH_WALL',now()+interval '1 day',1,1,1)", [paused, ana.ownerRef]],
+      ["UPDATE identity.web_page_text SET stored_at = clock_timestamp() - interval '40 days' WHERE run_id=$1", [paused]]]);
+    const done = await run(ana);
+    await work(done, "DONE");
+    const { other } = await webStep(ana, done);
+    await seeded([["UPDATE identity.web_page_text SET stored_at = clock_timestamp() - interval '40 days' WHERE run_id=$1", [done]]]);
+    await runner.query("SELECT identity.wipe_inactive_web_page_text_of_idle_debates(10000)");
+    expect(await count("identity.web_page_text", paused)).toBe(2);
+    expect((await database.pool.query<{ page_id: string }>("SELECT page_id FROM identity.web_page_text WHERE run_id=$1", [done])).rows.map((row) => row.page_id))
+      .not.toContain(other);
   });
 
   it("a failed dig keeps them for its 30 days too, and after them is swept as before even with its rewrite unwritten", async () => {
@@ -337,6 +383,64 @@ describe("0251's Continue: what is made again because our sweep took it is the s
     // The reader is the runtime role's (as 0165's per-owner reader), no other login's.
     expect((await runner.query<{ ids: string[] }>("SELECT ledger.call_waived_attempts_of_run($1) AS ids", [runId])).rows[0]!.ids).toHaveLength(1);
     await expect(erasure.query("SELECT ledger.call_waived_attempts_of_run($1)", [runId])).rejects.toMatchObject({ code: "42501" });
+  });
+});
+
+describe("0251's Continue through the runner's replay gateway: real waiver rows, a repeat that fails, then one that is answered", () => {
+  it("the first charge stays the person's; every try made again (failed or answered) is the site's; each attempt is waived once", async () => {
+    const ana = await account();
+    const runId = await run(ana);
+    await database.pool.query(`INSERT INTO billing.run_charge_scope (run_id,owner_ref,admitted_at,funding_kind,plan_id,entitlement_event_id)
+      VALUES ($1,$2,now() - interval '1 minute','SUBSCRIPTION','PLUS',gen_random_uuid())`, [runId, ana.ownerRef]);
+    const from = new Date(Date.now() - 600_000);
+    const to = new Date(Date.now() + 600_000);
+    const person = () => new PostgresModelSpendStore(runner).readOwnerSpentMicros(ana.ownerRef, from, to);
+    const waivers = async () => (await database.pool.query<{ attempt_id: string }>("SELECT attempt_id::text FROM ledger.model_spend_call_waiver WHERE run_id=$1",
+      [runId])).rows.map((row) => row.attempt_id).sort();
+    const SITE = "WEB:read-top:0:2";
+    /** One attempt the vendor billed, as the real gateway writes it: its ledger row and its charge. */
+    const billed = async (outcome: "OK" | "FAILED", micros: number): Promise<string> => {
+      const attemptId = randomUUID();
+      await seeded([[`INSERT INTO ledger.ledger_entry (sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome, actor_ref,
+          input_hash, contract_hash, started_at, finished_at)
+        VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL',$3,'work-1','UNASSIGNED',$4,'provider:a','input','contract',clock_timestamp(),clock_timestamp())`,
+        [runId, attemptId, SITE, outcome]],
+        [`INSERT INTO ledger.model_spend (spend_id,spend_source,spend_phase,run_id,provider_ref,charged_on,charge_micros,input_tokens,output_tokens,attempt_id)
+          VALUES (gen_random_uuid(),'RUN','BODY',$1,'provider:a',(clock_timestamp() AT TIME ZONE 'UTC')::date,$2,1,1,$3)`, [runId, micros, attemptId]]]);
+      return attemptId;
+    };
+    // The first copy: the reader's answer, charged 7; then the sweep took its saved reply.
+    const first = await billed("OK", 7);
+    const wiped = (attemptId: string): RecordedAttempt => ({ callSiteKey: SITE, actorRef: "provider:a", outcome: "OK", ledgerEntryRef: attemptId,
+      rawArtifactRef: randomUUID(), thinkingLevel: null, promptFingerprint: "fp", artifact: null, attemptId, charged: true, replyWiped: true });
+    const copyOf = (record: readonly RecordedAttempt[], held: readonly string[], answers: readonly ("OK" | "FAILED")[]) => {
+      const book = createReplayBook({ calls: recordedCalls(record), earlierNodes: [], credits: callCreditsOf(record), heldAttemptIds: held });
+      const inner: ProviderGateway = { call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
+        expect(request.sitePaid).toBe(true);
+        for (const outcome of answers) {
+          const attemptId = await billed(outcome, outcome === "OK" ? 5 : 3);
+          if (outcome === "OK") return { rawArtifactRef: attemptId, ledgerEntryRef: attemptId, content: "{}", provider: "openai-compatible-http",
+            model: "vendor/model-1", maker: "vendor", modelVersion: "vendor/model-1" };
+        }
+        throw Object.assign(new Error("vendor out"), { code: "PROVIDER_CALL_FAILED" });
+      } };
+      return replayingGateway(book, inner, () => undefined, false, (run_, ids) => waiveRedoneCalls(runner, run_, ids).then(() => undefined),
+        (run_, subject, site, heldIds) => waiveCallsMadeAgain(runner, run_, subject, site, heldIds).then(() => undefined));
+    };
+    const request = { runId, subjectItemId: "work-1", callSiteKey: SITE, role: "JUDGE", lane: "served", contractHash: "contract",
+      providerRef: "provider:a", bound: { maxAttempts: 3, deadlineMs: 1000, tokenCeiling: 100 },
+      packet: { messages: [{ role: "user", content: "pages" }] } } as unknown as ProviderCallRequest;
+    expect(await person()).toBe(7);
+    // Continue 1: the repeat fails twice (each try billed 3): both are the site's, the person still pays the first answer only.
+    await expect(copyOf([wiped(first)], [first], ["FAILED", "FAILED"]).call(request)).rejects.toMatchObject({ code: "PROVIDER_CALL_FAILED" });
+    expect(await person()).toBe(7);
+    expect(await waivers()).toHaveLength(2);
+    const afterFirst = (await database.pool.query<{ attempt_id: string }>("SELECT attempt_id::text FROM ledger.ledger_entry WHERE run_id=$1", [runId])).rows.map((row) => row.attempt_id);
+    // Continue 2: the repeat is answered (billed 5): the site's too; the earlier failed tries are not waived a second time.
+    await copyOf([wiped(first)], afterFirst, ["OK"]).call(request);
+    expect(await person()).toBe(7);
+    expect(await waivers()).toHaveLength(3);
+    expect(await waivers()).not.toContain(first);
   });
 });
 

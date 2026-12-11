@@ -142,6 +142,30 @@ describe("a debate continued after our sweep took its web reading", () => {
   });
 });
 
+describe("a resumed path whose other pages' texts went after 30 idle days (0133's sweep), its quotes and pack still kept", () => {
+  it("fetches those texts again at the site's cost, every reader call replays from the record, and the path ends as it was", async () => {
+    const store = memoryStore();
+    const first = team();
+    const firstResult = await runWebStep(stepInput({ members: membersOf(first.all), search: perplexity().port, prepare: store.prepare }));
+    const picked = new Set([...store.picks.values()].flat());
+    const others = [...store.texts.keys()].filter((pageId) => !picked.has(pageId));
+    expect(others.length).toBeGreaterThan(0);
+    for (const pageId of others) store.texts.delete(pageId);
+    const book = createReplayBook({ calls: recordedCalls(recorded(first.all)), earlierNodes: [] });
+    const again = team();
+    const base = perplexity();
+    const money = searchCharges();
+    const waived: string[] = [];
+    const result = await runWebStep(stepInput({ members: membersOf(again.all, (gateway) => replayingGateway(book, gateway)), search: base.port,
+      prepare: store.prepare, searchSeam: money.seam, waiveSiteSearches: async (ids) => { waived.push(...ids); } }));
+    expect(pathView(result)).toEqual(pathView(firstResult));
+    expect(again.all.reduce((sum, vendor) => sum + vendor.bodies.length, 0)).toBe(0);
+    const searchesOfOthers = new Set([...store.pages.values()].filter((row) => others.includes(row.pageId as string)).map((row) => row.searchId));
+    expect(base.queries).toHaveLength(searchesOfOthers.size);
+    expect([...waived].sort()).toEqual(money.charges.map((charge) => charge.attemptId).sort());
+  });
+});
+
 describe("the store's room for a quote, a reading and a pack (0132's CHECKs)", () => {
   it("sealedWithinRoom keeps the most items from the first that fit, seals once when all fit, and is null when not even none fit", () => {
     const sealedOf = (size: number): WebSealed => ({ envelope: { pad: "x".repeat(size) } as never, attestation: Buffer.alloc(32) });
