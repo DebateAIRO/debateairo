@@ -340,3 +340,59 @@ test("regional English preferences validate actions against the English support 
     ]);
   }
 });
+
+// ---------------------------------------------- a saved conversation's token and reference
+
+const TOKEN = "A".repeat(21) + "-_" + "z".repeat(20);
+
+test("a saved conversation is read from a response only as a whole, well-formed pair", async () => {
+  const { savedSupportConversationFrom } = await loadConversation();
+  assert.deepEqual(savedSupportConversationFrom({ outcome: "ANSWER_GROUNDED",text: "Answer",conversation: TOKEN,reference: "0A1B2C3D" }),
+    { token: TOKEN,reference: "0A1B2C3D" });
+  // Absent or malformed: nothing, so the panel keeps the pair it holds.
+  for (const body of [
+    { outcome: "NO_SOURCE",text: "Answer" },
+    { conversation: TOKEN },
+    { reference: "0A1B2C3D" },
+    { conversation: TOKEN.slice(1),reference: "0A1B2C3D" },
+    { conversation: `${TOKEN}A`,reference: "0A1B2C3D" },
+    { conversation: TOKEN.replace("-","+"),reference: "0A1B2C3D" },
+    { conversation: TOKEN,reference: "0a1b2c3d" },
+    { conversation: TOKEN,reference: "0A1B2C3" },
+    { conversation: 42,reference: "0A1B2C3D" }
+  ]) assert.equal(savedSupportConversationFrom(body),null,JSON.stringify(body));
+});
+
+test("the conversation token goes in the request body only, and never into the stored transcript", async () => {
+  const { supportPost } = await loadHttp();
+  const { writeStoredSupportConversation } = await loadConversation();
+  const original = globalThis.fetch;
+  let sent;
+  globalThis.fetch = async (path,options) => {
+    sent = { path,options };
+    return new Response(JSON.stringify({ outcome: "NO_SOURCE",text: "Answer" }));
+  };
+  try {
+    await supportPost("/api/v1/support/messages",{ text: "Question",language: "en",conversation: TOKEN });
+    assert.equal(sent.path,"/api/v1/support/messages");
+    assert.deepEqual(JSON.parse(sent.options.body),{ text: "Question",language: "en",conversation: TOKEN });
+    assert.doesNotMatch(JSON.stringify(sent.options.headers),new RegExp(TOKEN,"u"));
+  } finally {
+    globalThis.fetch = original;
+  }
+  // Even a message that carried the token in its text is stored without it.
+  const storage = memoryStorage();
+  writeStoredSupportConversation(storage,{
+    language: "en",identityBound: false,
+    messages: [{ id: "assistant-1",role: "assistant",text: `Saved as ${TOKEN}` }]
+  });
+  assert.doesNotMatch(storage.getItem(KEY),new RegExp(TOKEN,"u"));
+});
+
+test("the panel holds the saved conversation in React state, sends it back, and clears it with the conversation", () => {
+  const source = read("./Assistant.tsx");
+  assert.match(source,/useState<SavedSupportConversation \| null>\(null\)/u);
+  assert.match(source,/client\.sendMessage\(request,language,conversation\)/u);
+  assert.match(source,/function clearConversationState\(\): void \{\n\s+setMessages\(\[\]\);\n\s+setSavedConversation\(null\);/u);
+  assert.doesNotMatch(source,/(?:sessionStorage|localStorage)[^\n]*savedConversation|savedConversation[^\n]*(?:sessionStorage|localStorage|console\.)/u);
+});

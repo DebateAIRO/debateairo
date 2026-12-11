@@ -21,12 +21,14 @@ import {
   browserSupportConversationStorage,
   clearStoredSupportConversation,
   restoreSupportConversation,
+  savedSupportConversationFrom,
   serverTimeFromDateHeader,
   storedConversationVerdict,
   supportActionsFrom,
   supportSourcesFrom,
   writeStoredSupportConversation,
   SUPPORT_CONVERSATION_STORAGE_KEY,
+  type SavedSupportConversation,
   type SupportConversationMessage,
   type SupportSource,
   type WakeFacts
@@ -76,12 +78,15 @@ type SupportReply = Readonly<{
   actions?: readonly SupportAction[];
   /** S04-R05: whole seconds from the UI server's `Date` header of this response. */
   serverTime?: number;
+  /** The conversation the server saved this exchange in; absent when nothing was saved. */
+  saved?: SavedSupportConversation;
 }>;
 /** S04-R05: the server time a support response carried, when its `Date` header could be read. */
 type ServerTimed = Readonly<{ serverTime?: number }>;
 export type SupportAssistantClient = Readonly<{
   isSignedIn?(): Promise<boolean>;
-  sendMessage(text: string,language: SupportAssistantLanguage): Promise<SupportReply>;
+  /** `conversation` is the token of the saved conversation this message continues, when the panel holds one. */
+  sendMessage(text: string,language: SupportAssistantLanguage,conversation?: string): Promise<SupportReply>;
 }>;
 
 // The design's topics (helpBody TOPICS): each a living row under its own blue tile.
@@ -159,12 +164,14 @@ function replyFrom(
   if (sources === null || actions === null) return null;
   const responseLink = typeof body.refusal_link === "string"
     ? body.refusal_link : typeof body.link === "string" ? body.link : undefined;
+  const saved = savedSupportConversationFrom(body);
   return Object.freeze({
     outcome: body.outcome as SupportAssistantOutcome,
     text: body.text,
     sources,
     actions,
-    ...(responseLink === undefined ? {} : { link: responseLink })
+    ...(responseLink === undefined ? {} : { link: responseLink }),
+    ...(saved === null ? {} : { saved })
   });
 }
 
@@ -213,8 +220,10 @@ export const supportAssistantClient: SupportAssistantClient = Object.freeze({
     if (!response.ok) throw new Error("SUPPORT_IDENTITY_UNKNOWN");
     return true;
   },
-  async sendMessage(text,language) {
-    const response = await supportPost("/api/v1/support/messages",{ text,language });
+  async sendMessage(text,language,conversation) {
+    // The token goes in the body only, never in a header or the address.
+    const response = await supportPost("/api/v1/support/messages",
+      conversation === undefined ? { text,language } : { text,language,conversation });
     const body = await readJson(response);
     const signedIn = Array.isArray(body.actions) && body.actions.length > 0
       ? await supportAssistantClient.isSignedIn!() : false;
@@ -282,6 +291,11 @@ export function Assistant({
   const [identityEpoch,setIdentityEpoch] = useState(0);
   /** S04-R05: the server time of the newest support response, written with the transcript. */
   const [serverTime,setServerTime] = useState<number | undefined>(undefined);
+  /**
+   * The conversation the server saved this panel's exchanges in: its token goes back with the next message, its
+   * reference is shown on the full page. Held here only, never written to storage; cleared with the conversation.
+   */
+  const [savedConversation,setSavedConversation] = useState<SavedSupportConversation | null>(null);
   const [activeTopic,setActiveTopic] = useState("reading");
   const [pageStatus,setPageStatus] = useState<SupportPageStatus | null>(null);
   const [statusUnavailable,setStatusUnavailable] = useState(false);
@@ -611,6 +625,7 @@ export function Assistant({
   /** The state "New conversation" leaves the panel in (S04-R03). */
   function clearConversationState(): void {
     setMessages([]);
+    setSavedConversation(null);
     setHumanOpen(null);
     setActiveTopic("reading");
     if (inputRef.current !== null) inputRef.current.value = "";
@@ -682,14 +697,19 @@ export function Assistant({
     const request = redactSupportText(rawRequest.trim()).text;
     if (request.length === 0 || busy || concealedRef.current) return;
     const generation = generationRef.current;
+    const conversation = savedConversation?.token;
     setBusy(true);
     clearComposer?.();
     setMessages((current) => [...current,{
       id: `user-${current.length}`,role: "user",text: request
     }]);
     try {
-      const response = await client.sendMessage(request,language);
+      const response = conversation === undefined
+        ? await client.sendMessage(request,language)
+        : await client.sendMessage(request,language,conversation);
       if (superseded(generation)) return;
+      // A reply without a saved conversation leaves the one held: the next message continues it.
+      if (response.saved !== undefined) setSavedConversation(response.saved);
       appendReply(response);
     } catch (failure) {
       if (superseded(generation)) return;
@@ -717,7 +737,10 @@ export function Assistant({
   function humanAddress(className = "sm t2"): ReactNode {
     const sentence = t(chromeCatalog,"support.humanAddress");
     const [before,after] = sentence.split("{address}",2);
-    return <p className={className} data-support-human-address="">{before}<a className="link" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>{after}</p>;
+    // With a saved conversation, the person is told to quote its reference so the team can find it.
+    const reference = savedConversation === null || concealed ? null : savedConversation.reference;
+    return <p className={className} data-support-human-address="">{before}<a className="link" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>{after}
+      {reference === null ? null : <> <span data-support-human-reference="">{t(chromeCatalog,"support.humanAddressReference",{ reference })}</span></>}</p>;
   }
 
   /*
@@ -838,11 +861,12 @@ export function Assistant({
     <button className="btn" type="submit" data-support-send="" disabled={inert}>{t(chromeCatalog,"support.send")}</button>
   </form>;
 
-  /** What the law makes us say first (an AI, not a person; where the words go), on the blue tint, in ink. */
+  /** What the law makes us say first (an AI, not a person; that the conversation is saved), on the blue tint, in ink. */
   const tell = (lead: string,className = "") => <div className={`say tell hp-tell${className === "" ? "" : ` ${className}`}`} data-support-notice="">
     <p className={lead}>{t(chromeCatalog,"support.aiLead")}</p>
     <AiBanner catalog={chromeCatalog} />
-    <p className="sm t2">{t(chromeCatalog,"support.notice")}</p>
+    <p className="sm t2">{t(chromeCatalog,"support.notice")} <a className="link" href="/privacy"
+      data-support-privacy-link="">{t(chromeCatalog,"support.noticePrivacyLink")}</a></p>
   </div>;
 
   /*
@@ -952,6 +976,9 @@ export function Assistant({
         <dl className="facts hp-kv" data-support-metadata="">
           <div className="fact"><Tile icon="clock" size="sm" /><div><dt>{t(chromeCatalog,"support.opened")}</dt><dd>{t(chromeCatalog,"support.thisVisit")}</dd></div></div>
           <div className="fact"><Tile icon="book" size="sm" /><div><dt>{t(chromeCatalog,"support.data")}</dt><dd>{t(chromeCatalog,"support.publicGuidance")}</dd></div></div>
+          {savedConversation === null || concealed ? null : <div className="fact" data-support-reference="">
+            <Tile icon="doc" size="sm" /><div><dt>{t(chromeCatalog,"support.conversationReference")}</dt><dd>{savedConversation.reference}</dd></div>
+          </div>}
         </dl>
       </section>
 
