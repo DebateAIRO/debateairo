@@ -43,6 +43,8 @@ export const PREVIEW_SUPPORT_CONFIGURATION = Object.freeze({
   support_queue_depth: 10,
   support_lock_after_injections: 3,
   support_ip_cooldown_minutes: 60,
+  // The two retention settings must still hold valid values, but nothing acts on them: saved help-chat conversations
+  // are deleted 12 months after their last message, a period fixed by database step 0252, whatever these say.
   support_retention_policy: 'keep',
   support_retention_ratified_by: null
 } satisfies Readonly<Record<SupportConfigurationKey, unknown>>);

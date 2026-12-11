@@ -21,11 +21,13 @@ export const DEBATES_AI_SCOPE = "Generated arguments, reviews, scores and verdic
 
 /**
  * support.json: what is generated there is the support assistant's replies (support.message role "assistant", also as
- * copied into a case's transcript snapshot) and the advisory case summary (apps/api/src/support/cases.ts). The person's
- * own messages and the replies a person wrote (support.case_message role "V") are not.
+ * copied into a case's transcript snapshot; and, since 0252, each saved help chat turn with role "helper") and the advisory
+ * case summary (apps/api/src/support/cases.ts). The person's own messages (role "person" in help_chats) and the replies a
+ * person wrote (support.case_message role "V") are not.
  */
-export const SUPPORT_AI_SCOPE = "Support assistant replies (session messages with role \"assistant\", also as copied into a case's transcript_snapshot) "
-  + "and case summaries; excludes the user's own messages, replies written by a person (case messages with role \"V\") and operational records.";
+export const SUPPORT_AI_SCOPE = "Support assistant replies (session messages with role \"assistant\", also as copied into a case's transcript_snapshot, "
+  + "and help chat turns with role \"helper\") and case summaries; excludes the user's own messages (help chat turns with role \"person\"), "
+  + "replies written by a person (case messages with role \"V\") and operational records.";
 
 /**
  * account.json: the AI's words among the questions not started yet (saved questions spec 2026-11-04; the contract's

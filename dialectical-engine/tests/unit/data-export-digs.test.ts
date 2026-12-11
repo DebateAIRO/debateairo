@@ -227,7 +227,7 @@ describe("data export: digs under their debate", () => {
   it("builds the archive from it: the safe-key check passes and debates.json carries the same groups", async () => {
     const snapshot = await harness().collect();
     // raw-a.json's support message carries a column the archive's key check refuses; it has nothing to do with digs.
-    const files = readZip(buildArchive({ ...snapshot, support: { sessions: [], cases: [] } }, loadArchiveCatalog("en"), "https://site.example.test").zip);
+    const files = readZip(buildArchive({ ...snapshot, support: { sessions: [], cases: [], help_chats: [] } }, loadArchiveCatalog("en"), "https://site.example.test").zip);
     const debatesJson = JSON.parse(files.find((file) => file.name === "debates.json")!.bytes.toString("utf8"));
     expect(debatesJson.debates).toEqual(JSON.parse(JSON.stringify(snapshot.debates.debates)));
     expect(debatesJson.digs_on_public_debates[0].public_debate_reference).toBe("pub-ref-1");

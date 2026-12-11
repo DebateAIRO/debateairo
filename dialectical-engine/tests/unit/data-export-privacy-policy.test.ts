@@ -98,7 +98,11 @@ describe("data export privacy policy", () => {
     );
     // Privacy 1.8: the export also holds each remembered browser (0208; snapshot.ts: security.remembered_devices).
     expect(access).toContain(
-      "It also holds each browser you asked us to remember, with when it ends, when it was last used and the sessions it signed in. |",
+      "It also holds each browser you asked us to remember, with when it ends, when it was last used and the sessions it signed in.",
+    );
+    // The export also holds the saved help-chat conversations tied to the account (snapshot.ts: help_chats).
+    expect(access).toContain(
+      "It also holds the saved help-chat conversations tied to your account, with your messages and the replies. |",
     );
     expect(portability).toContain(
       "Use Export data in Settings: the ZIP holds your data as machine-readable JSON files plus one readable page, sent as an emailed link that works for 24 hours and only while you are signed in.",

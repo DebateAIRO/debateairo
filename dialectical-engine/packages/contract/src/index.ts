@@ -80,6 +80,8 @@ export * from "./publication-review.js";
 export * from "./publication-review-snapshot.js";
 export * from "./romania-address.js";
 export * from "./billing-address.js";
+// The help chat's message body and the conversation token it carries back (migration 0252).
+export * from "./support-chat.js";
 
 export const RiskTierSchema = z.enum(["casual", "standard", "high-stakes"]);
 export const TierSourceSchema = z.enum(TIER_SOURCES);

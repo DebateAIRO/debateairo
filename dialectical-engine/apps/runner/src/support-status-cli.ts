@@ -39,8 +39,8 @@ type ConfigurationEnvelope = Readonly<{
   source_ref: string;
 }>;
 
-export const SUPPORT_KEEPS_NOTHING_LINE =
-  "support conversations: none kept — the support chat keeps no conversation";
+export const SUPPORT_CONVERSATIONS_LINE =
+  "support conversations: saved encrypted, each deleted 12 months after its last message; never a message the chat answered with help numbers";
 
 function configurationRows(status: NonNullable<SupportConfigurationStatus>): readonly ConfigurationEnvelope[] {
   const parsed = JSON.parse(status.configurationText) as unknown;
@@ -57,16 +57,16 @@ export async function renderSupportStatus(input: Readonly<{
   try {
     register = await input.registerStatus.readSupportStatus();
   } catch {
-    return `support configuration: UNAVAILABLE\n${SUPPORT_KEEPS_NOTHING_LINE}\n`;
+    return `support configuration: UNAVAILABLE\n${SUPPORT_CONVERSATIONS_LINE}\n`;
   }
   if (register === null) {
-    return `support configuration: UNINITIALIZED\n${SUPPORT_KEEPS_NOTHING_LINE}\n`;
+    return `support configuration: UNINITIALIZED\n${SUPPORT_CONVERSATIONS_LINE}\n`;
   }
   let rows: readonly ConfigurationEnvelope[];
   try {
     rows = configurationRows(register);
   } catch {
-    return `support configuration: INVALID\n${SUPPORT_KEEPS_NOTHING_LINE}\n`;
+    return `support configuration: INVALID\n${SUPPORT_CONVERSATIONS_LINE}\n`;
   }
   const support = await input.support.readStatus();
   const lines = [
@@ -87,7 +87,7 @@ export async function renderSupportStatus(input: Readonly<{
     "refresh deadline: 1000 ms",
     `kb_version: ${support.kbVersion}`,
     `kb loaded: ${support.kbShipped} shipped, ${support.kbIgnored} ignored`,
-    SUPPORT_KEEPS_NOTHING_LINE
+    SUPPORT_CONVERSATIONS_LINE
   ];
   return `${lines.join("\n")}\n`;
 }

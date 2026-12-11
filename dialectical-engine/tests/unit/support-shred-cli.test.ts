@@ -152,4 +152,48 @@ describe("SUP-07 support:shred CLI", () => {
     expect(source).toContain("process.stderr.write(`${publicSupportShredErrorCode(error)}\\n`)");
     expect(source).not.toMatch(/stderr[.]write\([^\n]*(?:String\(error\)|error[.]message)/u);
   });
+
+  describe("0252: deleting saved help chat conversations on request", () => {
+    function eraser(result: unknown) {
+      const flow = harness();
+      const eraseByOperator = vi.fn(async () => result);
+      const dependencies = { ...flow.dependencies, createHelpChatEraser: vi.fn(() => ({ eraseByOperator })) } as unknown as SupportShredCliDependencies;
+      return { ...flow, dependencies, eraseByOperator };
+    }
+
+    it("accepts an account's owner reference or a conversation's reference, and one conversation's id or reference, each with --yes", () => {
+      expect(parseSupportShredArguments(["--help-chats-owner", OWNER, "--yes"])).toEqual({ kind: "help-chats-owner", targetRef: OWNER });
+      expect(parseSupportShredArguments(["--help-chats-owner", "0A1B2C3D", "--yes"])).toEqual({ kind: "help-chats-owner", targetRef: "0A1B2C3D" });
+      expect(parseSupportShredArguments(["--help-chat", "0A1B2C3D", "--yes"])).toEqual({ kind: "help-chat", targetRef: "0A1B2C3D" });
+      expect(parseSupportShredArguments(["--help-chat", SESSION, "--yes"])).toEqual({ kind: "help-chat", targetRef: SESSION });
+      expect(() => parseSupportShredArguments(["--help-chat", "0A1B2C3D"])).toThrow("SUPPORT_SHRED_UNCONFIRMED");
+      for (const bad of [["--help-chat", "0a1b2c3d", "--yes"], ["--help-chat", "0A1B2C3", "--yes"], ["--owner", "0A1B2C3D", "--yes"],
+        ["--session", "0A1B2C3D", "--yes"], ["--help-chats-owner", "not-a-ref", "--yes"]]) {
+        expect(() => parseSupportShredArguments(bad), bad.join(" ")).toThrow("SUPPORT_SHRED_USAGE");
+      }
+    });
+
+    it("runs the database's deletion as the operating-system user, prints only the count, and closes once", async () => {
+      const owner = eraser({ outcome: "DELETED", conversations: 3 });
+      await expect(runSupportShredCli(["--help-chats-owner", "0A1B2C3D", "--yes"], owner.dependencies))
+        .resolves.toBe("help chat conversations deleted: 3\n");
+      expect(owner.eraseByOperator).toHaveBeenCalledWith("owner", "0A1B2C3D", "operator");
+      expect(owner.shredOwner).not.toHaveBeenCalled();
+      expect(owner.end).toHaveBeenCalledTimes(1);
+      const one = eraser({ outcome: "DELETED", conversations: 1 });
+      await expect(runSupportShredCli(["--help-chat", SESSION, "--yes"], one.dependencies)).resolves.toBe("help chat conversations deleted: 1\n");
+      expect(one.eraseByOperator).toHaveBeenCalledWith("conversation", SESSION, "operator");
+    });
+
+    it("refuses with a public code when nothing matches or a reference is shared, and still closes", async () => {
+      const none = eraser({ outcome: "NOT_FOUND" });
+      const missing = await runSupportShredCli(["--help-chat", "0A1B2C3D", "--yes"], none.dependencies).catch((error: unknown) => error);
+      expect(publicSupportShredErrorCode(missing)).toBe("SUPPORT_SHRED_TARGET_NOT_FOUND");
+      expect(none.end).toHaveBeenCalledTimes(1);
+      const shared = eraser({ outcome: "AMBIGUOUS", matches: 2 });
+      const ambiguous = await runSupportShredCli(["--help-chat", "0A1B2C3D", "--yes"], shared.dependencies).catch((error: unknown) => error);
+      expect(publicSupportShredErrorCode(ambiguous)).toBe("SUPPORT_SHRED_REFERENCE_AMBIGUOUS");
+      expect(shared.end).toHaveBeenCalledTimes(1);
+    });
+  });
 });

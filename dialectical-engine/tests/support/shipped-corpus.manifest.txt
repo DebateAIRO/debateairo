@@ -251,6 +251,7 @@ apps/api/src/staff/preview-buyers.ts
 apps/api/src/staff/public-review.ts
 apps/api/src/staff/recovery-permits.ts
 apps/api/src/staff/ai-work-read.ts
+apps/api/src/staff/help-chat-read.ts
 apps/api/src/staff/routes.ts
 apps/api/src/staff/runtime.ts
 apps/api/src/staff/team-allowances.ts
@@ -273,6 +274,7 @@ apps/api/src/support/answer.ts
 apps/api/src/support/c3-admission.ts
 apps/api/src/support/cases.ts
 apps/api/src/support/classify.ts
+apps/api/src/support/conversations.ts
 apps/api/src/support/crisis-first.ts
 apps/api/src/support/degraded.ts
 apps/api/src/support/draft-screens.ts
@@ -810,6 +812,8 @@ apps/ui/components/staff/AiProblemsPanel.tsx
 apps/ui/components/staff/AiWorkReadersPanel.tsx
 apps/ui/components/staff/FailedStepsPanel.tsx
 apps/ui/components/staff/GatesPanel.tsx
+apps/ui/components/staff/HelpChatReadersPanel.tsx
+apps/ui/components/staff/HelpChatsPanel.tsx
 apps/ui/components/staff/LateWorkPanel.tsx
 apps/ui/components/staff/ReadReplyPanel.tsx
 apps/ui/components/staff/StaffParts.tsx
@@ -987,6 +991,7 @@ apps/ui/lib/failedStepsApi.ts
 apps/ui/lib/focusGuard.ts
 apps/ui/lib/format.ts
 apps/ui/lib/gatesApi.ts
+apps/ui/lib/helpChatsApi.ts
 apps/ui/lib/i18n/I18nProvider.tsx
 apps/ui/lib/i18n/acceptLanguage.ts
 apps/ui/lib/i18n/auth.test.mjs
@@ -1428,6 +1433,7 @@ packages/contract/src/social-auth.ts
 packages/contract/src/staff-access.ts
 packages/contract/src/start-paths.ts
 packages/contract/src/story.ts
+packages/contract/src/support-chat.ts
 packages/contract/src/synthesis-check.ts
 packages/contract/src/verdict-state.ts
 packages/contract/src/web.ts
@@ -1461,6 +1467,8 @@ packages/db/src/email-mfa-recovery.ts
 packages/db/src/email-sign-in-code.ts
 packages/db/src/erasure-page-memory.ts
 packages/db/src/gate-reopen.ts
+packages/db/src/help-chat.ts
+packages/db/src/help-chat-reading.ts
 packages/db/src/identity.ts
 packages/db/src/index.ts
 packages/db/src/internal-allowance.ts
@@ -1591,6 +1599,7 @@ packages/db/src/migration-forward0248.ts
 packages/db/src/migration-forward0249.ts
 packages/db/src/migration-forward0250.ts
 packages/db/src/migration-forward0251.ts
+packages/db/src/migration-forward0252.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts

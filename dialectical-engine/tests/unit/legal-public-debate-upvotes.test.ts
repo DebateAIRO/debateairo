@@ -41,8 +41,9 @@ describe("upvotes on public debates, in the Privacy Policy and the Terms of Serv
     expect([AT.collect - 1, AT.collect + 1].map((index) => cells(collect[index]!)[0])).toEqual(["**Support**", "**Reports by email**"]);
     // Privacy 1.6: the row on emailing the report follows the upvotes row in section 4; section 7 gains two rows on
     // signing in, after "Session records".
+    // Section 4 gains the row on saving help-chat conversations, after "Answering support requests".
     const purpose = rows("PRIVACY", "en", 4);
-    expect(purpose).toHaveLength(19);
+    expect(purpose).toHaveLength(20);
     expect(purpose[AT.purpose - 1]!.startsWith("| Making a debate public")).toBe(true);
     expect(purpose[AT.purpose + 1]!.startsWith("| Emailing you your report as a PDF when you ask for it |")).toBe(true);
     expect(purpose[AT.purpose + 2]!.startsWith("| Checking the synthesis of each finished debate")).toBe(true);

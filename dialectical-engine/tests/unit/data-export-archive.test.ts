@@ -26,7 +26,8 @@ const sections: Record<string, string[]> = {
   // Each dig under its debate; the digs with no debate of the person's to sit under in two named groups; and the public reports.
   "debates.json": ["debates", "digs_on_public_debates", "digs_whose_debate_is_gone", "digs_on_debates_not_yours", "records_of_debates_not_listed", "public_report_requests", "public_reports_written", "web_sources"],
   "billing.json": ["customers", "customer_xmoney", "customer_profile_events", "quotes", "subscription_events", "entitlement_events", "run_charge_scopes", "charges", "internal_grants", "withdrawal_owner_settlements", "charge_events", "quote_uses", "invoice_intents", "invoices", "location_evidence"],
-  "support.json": ["sessions", "cases"],
+  // 0252: the help chat's saved conversations beside the old store's sessions and cases.
+  "support.json": ["sessions", "cases", "help_chats"],
   "activity.json": ["events"]
 };
 const AI_GENERATED_JSON = ["account.json", "debates.json", "support.json"];
@@ -120,12 +121,13 @@ describe("data export archive", () => {
     const parsed = (name: string) => JSON.parse(files.find((entry) => entry.name === name)!.bytes.toString("utf8"));
     // debates.json: the very record the debate's JSON download carries, value for value.
     expect(parsed("debates.json").ai_disclosure).toEqual(AI_EXPORT_DISCLOSURE);
-    // support.json: the same record, its scope naming what is generated there (the assistant's replies and case
-    // summaries), never the person's own messages.
+    // support.json: the same record, its scope naming what is generated there (the assistant's replies, the help chat's
+    // helper turns and case summaries), never the person's own messages.
     expect(parsed("support.json").ai_disclosure).toEqual({
       ...AI_EXPORT_DISCLOSURE,
-      scope: "Support assistant replies (session messages with role \"assistant\", also as copied into a case's transcript_snapshot) "
-        + "and case summaries; excludes the user's own messages, replies written by a person (case messages with role \"V\") and operational records."
+      scope: "Support assistant replies (session messages with role \"assistant\", also as copied into a case's transcript_snapshot, "
+        + "and help chat turns with role \"helper\") and case summaries; excludes the user's own messages (help chat turns with role \"person\"), "
+        + "replies written by a person (case messages with role \"V\") and operational records."
     });
     // account.json: the AI's words among the questions not started yet; the readings' rows hold only times and kinds.
     expect(parsed("account.json").ai_disclosure).toEqual({

@@ -5061,7 +5061,9 @@ model `anthropic` (the gate), and the limits per visitor, per account and per da
 and one at a time, so the chat never holds more than one of the gate's few slots).
 After that it changes only what differs: on again, or the model renamed to the gate. Nothing restarts: the API reads its
 settings again within a second. Each version is kept for good, so SUPPORTOFF and SUPPORTON can run as often as needed.
-The help chat keeps no conversation: nothing a visitor writes is stored.
+The help chat saves each conversation, encrypted, for 12 months after its last message, but never a message it answered
+with help numbers; the API deletes older ones once a day. The Owner, and the team members the Owner
+allows, read them on the Team page, Help chats tab.
 
 **What it costs.** Each answer is one Claude Haiku 5.5 call through the Anthropic gate, at the gate's lowest level. It
 counts in the gate's pot and day's calls beside the debates' calls and the checks, and takes one of the gate's few

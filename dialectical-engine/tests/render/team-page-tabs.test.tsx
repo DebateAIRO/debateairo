@@ -248,7 +248,7 @@ describe("the Team page's tabs", () => {
 describe("the Team page's own list of tabs", () => {
   it("adds the Owner's Failed steps as its own tab after Account recovery, named by its catalogue title", () => {
     const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/admin/team/page.tsx"), "utf8");
-    expect([...source.matchAll(/<TeamTab id="([a-z]+)"/gu)].map((match) => match[1])).toEqual(["spending", "cost", "gates", "buyers", "recovery", "failed", "problems", "public"]);
+    expect([...source.matchAll(/<TeamTab id="([a-z-]+)"/gu)].map((match) => match[1])).toEqual(["spending", "cost", "gates", "buyers", "recovery", "failed", "problems", "help-chats", "public"]);
     expect(source).toContain('<TeamTab id="failed" label={t(catalog, "staff.failedSteps.title")}><FailedStepsPanel locale={locale} catalog={catalog}/></TeamTab>');
     expect(S["staff.failedSteps.title"]).toBe("Failed steps");
   });
@@ -265,6 +265,13 @@ describe("the Team page's own list of tabs", () => {
     expect(source).toContain('<TeamTab id="problems" label={t(catalog, "staff.aiProblems.tab")}><AiProblemsPanel locale={locale} catalog={catalog}/>'
       + '<LateWorkPanel locale={locale} catalog={catalog}/><AiWorkReadersPanel locale={locale} catalog={catalog}/></TeamTab>');
     expect(S["staff.aiProblems.tab"]).toBe("AI problems");
+  });
+
+  it("adds the help chats as their own tab right after AI problems, named by its catalogue title, with the Owner's list of who may read help chats", () => {
+    const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/admin/team/page.tsx"), "utf8");
+    expect(source).toContain('<TeamTab id="help-chats" label={t(catalog, "staff.helpChats.tab")}><HelpChatsPanel locale={locale} catalog={catalog}/>'
+      + '<HelpChatReadersPanel locale={locale} catalog={catalog}/></TeamTab>');
+    expect(S["staff.helpChats.tab"]).toBe("Help chats");
   });
 
   it("adds the Owner's spending gates as their own tab right after AI cost, named by its catalogue title", () => {

@@ -416,6 +416,7 @@
       "destroyed_at": null
     }
   ],
+  "help_chats": [],
   "audit_events": [
     {
       "event_type": "LOGIN",
