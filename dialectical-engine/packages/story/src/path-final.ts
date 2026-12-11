@@ -283,6 +283,42 @@ export function storyLineRefused(error: unknown): boolean {
   return error instanceof TypedDomainError && STORY_LINE_REFUSAL_CODES.includes(error.code);
 }
 
+/**
+ * A checker's call the 100K line refused before the checker wrote any reply at all for this draft: the checker could never be asked.
+ * The one case a paid draft is served not checked (`runStoryLoop`'s `notCheckedWhen`, `storyCheckNeverAsked`). It keeps the line's
+ * own code, so the stored cause reads as before. A refusal after the checker replied (its re-ask over the line) is never this.
+ */
+export class StoryCheckNeverAsked extends TypedDomainError {
+  constructor(readonly refusal: TypedDomainError) {
+    super(refusal.code, "The checker could not be asked: its packet is over the 100K line");
+    this.name = "StoryCheckNeverAsked";
+  }
+}
+
+/** Whether a checker's failed call is StoryCheckNeverAsked. */
+export function storyCheckNeverAsked(error: unknown): boolean {
+  return error instanceof StoryCheckNeverAsked;
+}
+
+/**
+ * Watches one checker's call: `classify` wraps the call's content classifier, which the gateway asks for every reply it gets, so a
+ * reply of the checker for this draft is known; `refusalOf` turns the call's failure into StoryCheckNeverAsked only when the line
+ * refused it and no reply was ever read, and gives back any other failure as it was.
+ */
+export function storyCheckerWatch(): Readonly<{
+  classify: <A extends unknown[], R>(classify: (...args: A) => R) => (...args: A) => R;
+  refusalOf: (error: unknown) => unknown;
+}> {
+  let replied = false;
+  return Object.freeze({
+    classify: <A extends unknown[], R>(classify: (...args: A) => R) => (...args: A): R => {
+      replied = true;
+      return classify(...args);
+    },
+    refusalOf: (error: unknown): unknown => (!replied && storyLineRefused(error) ? new StoryCheckNeverAsked(error as TypedDomainError) : error)
+  });
+}
+
 /** Task 54c: a cited extract as v4's material writes it (`storyExtractOf`, material.ts), member for member: none is added or dropped. */
 function storyPathsExtractOf(cited: EngineCitedExtract): EngineCitedExtract {
   return Object.freeze({ id: cited.id, quote: cited.quote, title: cited.title, site: cited.site, date: cited.date,

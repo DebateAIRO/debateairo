@@ -278,6 +278,21 @@ describe("W5-1 Write my report: the closing", () => {
       runId: ROOT, reportId: store.records[0]!.reportId, servedRound: 1 }]);
   });
 
+  it("a story checker that answered, whose re-ask the line then refused, is never \"not checked\": the version keeps the answer alone", async () => {
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    let storyChecks = 0;
+    const vendors = team({ glm: (packet, call) => {
+      if (!contractOf(packet).startsWith("report.story-check.")) return satisfiedCheck(packet, call);
+      storyChecks += 1;
+      if (storyChecks === 1) return "not json at all";
+      throw new TypedDomainError("INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "A report call stays under 100,000 tokens");
+    } });
+    expect(await closeInvestigation(settingsOver({ store, vendors, logged }), closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "FAILED" });
+    expect(logged.find((line) => line.event === INVESTIGATION_REPORT_STORY_NOT_CHECKED)).toBeUndefined();
+  });
+
   it("an answer resting on a ref the dossier does not give is refused and asked again (code's check)", async () => {
     const store = memoryReports();
     let calls = 0;

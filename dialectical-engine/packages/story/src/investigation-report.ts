@@ -37,7 +37,7 @@ import {
 import { runStoryLoop, storyLoopLastRound, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 import { restatesTheDugPoint, sentencesOf } from "./dig-result-text.js";
 import { DIG_RESULT_FIRMNESS_SENTENCE } from "./path-rewrite.js";
-import { storyLineRefused } from "./path-final.js";
+import { storyCheckNeverAsked, storyCheckerWatch } from "./path-final.js";
 import { WRITER_ADDRESS_SENTENCE, WRITER_PLACE_SENTENCE } from "./plain-words.js";
 import type { StoryRoleMaker } from "./writer.js";
 
@@ -1307,12 +1307,19 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
   };
   /** The check, by `maker`; a backup checker's (`backup`) at the backup call site. */
   const checkWith = (maker: StoryRoleMaker, backup: boolean): StoryLoopDependencies<D>["checkStory"] => async ({ round, candidate }) => {
-    const reading = rememberingAcceptedReply((content, reply) =>
-      decide(content, reply, step.rules.checker, () => [], call.checkerLanguageCheck).classification);
+    // Whether this checker ever replied for this draft: only a call the line refused before any reply is "never asked".
+    const watch = storyCheckerWatch();
+    const reading = rememberingAcceptedReply(watch.classify((content: string, reply?: ModelReplyFacts) =>
+      decide(content, reply, step.rules.checker, () => [], call.checkerLanguageCheck).classification));
     const request = reportRequest(call, { site: step.checkerSite, round, providerRef: maker.providerRef, contract: step.checkerContract,
       material: step.checkerMaterialOf(candidate), bound: call.checkerBound ?? INVESTIGATION_REPORT_POLICY.checkerBound,
       classifyContent: reading.classifyContent, revision: null, backup });
-    const result = await call.send(maker, request);
+    let result: ProviderCallResult;
+    try {
+      result = await call.send(maker, request);
+    } catch (error) {
+      throw watch.refusalOf(error);
+    }
     const accepted = reading.acceptedAs(result.content);
     const decided = decide(result.content, accepted.reply, step.rules.checker, () => [], undefined);
     if (decided.value === null) throw new TypedDomainError("INVESTIGATION_REPORT_CHECKER_CONTENT_INVALID", decided.classification.parseStatus);
@@ -1412,7 +1419,7 @@ export async function writeInvestigationReport(call: ReportRunCall): Promise<Rep
     writerBound: call.free ? INVESTIGATION_REPORT_POLICY.freeStoryBound : INVESTIGATION_REPORT_POLICY.storyBound,
     writerLanguageCheck: call.storyLanguageCheck,
     // The story's checker reads the story draft, so it is the call the 100K line can refuse: the paid draft is then served not checked.
-    notCheckedWhen: storyLineRefused
+    notCheckedWhen: storyCheckNeverAsked
   });
   return Object.freeze({ answer, story });
 }

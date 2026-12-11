@@ -90,7 +90,8 @@ import {
   STORY_PATHS_V6_PROMPT_CONTRACT,
   storyPathsBlocksView,
   storyPathsChartsFields,
-  storyLineRefused,
+  storyCheckNeverAsked,
+  storyCheckerWatch,
   storyPathsGuard,
   storyPathsMaterial,
   storyPathsPointsOf,
@@ -1241,13 +1242,22 @@ export class StoryWriter {
       };
     /** The check, by `maker`; a backup checker's (`backup`) at the backup call site, straight to its maker (v4's rule above). */
     const checkWith = (maker: StoryRoleMaker, backup: boolean): StoryLoopDependencies["checkStory"] => async ({ round, candidate }) => {
-      const reading = rememberingAcceptedReply((content, reply) => classifyStoryPathsCheckContent(content, reply, checkerInQuestionLanguage));
+      // Whether this checker ever replied for this draft: only a call the line refused before any reply serves the draft not checked.
+      const watch = storyCheckerWatch();
+      const reading = rememberingAcceptedReply(watch.classify((content: string, reply?: ModelReplyFacts) =>
+        classifyStoryPathsCheckContent(content, reply, checkerInQuestionLanguage)));
       const request = storyCallRequest({
         story: input, site: "CHECKER", round, providerRef: maker.providerRef, bound: checkerBound, contract: checkerContract,
         contractHash: checkerHash, material: built.checkerOf(candidate), classifyContent: reading.classifyContent, ...checkerWords, ...framing,
         ...(backup ? { backup: true as const } : {})
       });
-      const { result, servedBy } = await callStoryRole(maker, request, draftWriterByRound.get(round) ?? null, backup);
+      let called: Awaited<ReturnType<typeof callStoryRole>>;
+      try {
+        called = await callStoryRole(maker, request, draftWriterByRound.get(round) ?? null, backup);
+      } catch (error) {
+        throw watch.refusalOf(error);
+      }
+      const { result, servedBy } = called;
       const accepted = reading.acceptedAs(result.content);
       const verdict = parseStoryPathsCheckVerdict(result.content, accepted.reply);
       this.#logRepair("CHECKER", round, accepted.repairs, input);
@@ -1261,14 +1271,15 @@ export class StoryWriter {
     const checkStory = checkWith(checker, false);
     const backupChecker = (avoidRefs: readonly string[]) =>
       this.#backupCheckerFor(input, { checker, avoidRefs, checkWith: (maker) => checkWith(maker, true) });
-    // The checker reads the story draft, so it is the call the 100K line can refuse: the paid draft is then served not checked.
-    const outcome = await runStoryLoop({ maxRounds: policy.loopMaxRounds, v4: true, notCheckedWhen: storyLineRefused },
+    // The checker reads the story draft, so it is the call the 100K line can refuse: when it refused it before any reply, the paid
+    // draft is served not checked.
+    const outcome = await runStoryLoop({ maxRounds: policy.loopMaxRounds, v4: true, notCheckedWhen: storyCheckNeverAsked },
       { writeStory: writeStoryWith(storyteller, false), checkStory, backupChecker: backupChecker([]) });
     this.#logLoopOutcome(outcome, input);
     // v4's backup storytellers, each in turn, their rounds after the first loop's, under the story's one fence and line.
     const { served, backup } = await this.#withBackup(input, {
       first: outcome, firstWrite, storyteller, checker, policy,
-      loop: (teller, firstRound, avoidRefs, loopWrite) => runStoryLoop({ maxRounds: policy.loopMaxRounds, v4: true, firstRound, notCheckedWhen: storyLineRefused },
+      loop: (teller, firstRound, avoidRefs, loopWrite) => runStoryLoop({ maxRounds: policy.loopMaxRounds, v4: true, firstRound, notCheckedWhen: storyCheckNeverAsked },
         { writeStory: writeStoryWith(teller, true, loopWrite, firstRound), checkStory, backupChecker: backupChecker(avoidRefs) })
     });
     for (const round of served.rounds) {

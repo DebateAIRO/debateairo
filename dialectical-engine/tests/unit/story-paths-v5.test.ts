@@ -619,6 +619,26 @@ describe("the 100K line, on every packet as it leaves", () => {
       code: STORY_PATHS_INPUT_OVER_LIMIT, runId: PATH_RUN.runId, answerId: PATH_RUN.answerId, answerVersion: PATH_RUN.answerVersion, servedRound: 1 }]);
   });
 
+  it("a checker that answered, whose re-ask the line then refused, ends as before: FAILED, never served not checked", async () => {
+    // The checker's call reads a reply (malformed, so the gateway would ask again), and the re-ask is refused by the 100K line.
+    const provider: ProviderGateway = {
+      async call(request) {
+        if (contractOf(request) === STORY_PATHS_V6_CONTRACT_ID) {
+          const content = storyV5();
+          request.classifyContent?.(content);
+          return { rawArtifactRef: "artifact:story", ledgerEntryRef: "ledger:story", content, provider: "openai-compatible-http",
+            model: "unit/model", maker: "unit-maker", modelVersion: "unit/model" };
+        }
+        expect(request.classifyContent?.("{\"satisfied\": \"perhaps\"}").parseStatus).not.toBe("PARSED");
+        throw new TypedDomainError(STORY_PATHS_INPUT_OVER_LIMIT, "A story call stays under 100,000 tokens");
+      }
+    };
+    const { writer, inserted, events } = harness(provider);
+    await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED) });
+    expect(inserted[0]).toMatchObject({ outcome: "FAILED", failureCode: "STORY_UNEXPECTED_ERROR", body: null });
+    expect(events.find(([event]) => event === STORY_SERVED_NOT_CHECKED)).toBeUndefined();
+  });
+
   it("a draft too long for the room by the estimate but under the line by the vendor's own count: the check is asked", async () => {
     const { provider, sent, refused } = sending((request) => contractOf(request) === STORY_PATHS_V6_CONTRACT_ID ? longStory() : CHECK_SATISFIED,
       async (packet) => Math.ceil(bodyBytes(packet) / 4));
