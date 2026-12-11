@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import type { PoolClient } from "pg";
 import { afterAll,beforeAll,describe,expect,it } from "vitest";
 import { migrate } from "../../packages/db/src/index.js";
@@ -23,12 +24,28 @@ type ShapeRow = Readonly<{
 let fresh: TestDatabase;
 let upgraded: TestDatabase;
 
+/**
+ * 0251 replaced 0055's read of the help chat's settings in place, and 0055's own opening check refuses any body of its functions
+ * but its own. So the replay puts 0055's body of that read back first, and 0251's own SQL runs again after it, as on the database
+ * migrate() keeps: the migrate() below compares 0251's recorded check.
+ */
+async function bodyOf0055StatusRead(): Promise<string> {
+  const source = await readFile("migrations/0055_register_support_publication.sql", "utf8");
+  const start = source.indexOf("CREATE OR REPLACE FUNCTION register.read_support_configuration_status()");
+  const end = source.indexOf("$function$;", start);
+  if (start < 0 || end < start) throw new Error("0055 no longer defines register.read_support_configuration_status()");
+  return source.slice(start, end + "$function$;".length);
+}
+
 async function replayHistoricalSupportMigrations(): Promise<void> {
+  const statusRead0055 = await bodyOf0055StatusRead();
   try {
     await applyMigrationSql(upgraded.pool, REPAIRING_MIGRATIONS,
-      async (client: PoolClient) => client.query(
-        `GRANT INSERT ON ${HISTORICAL_SUPPORT_INSERT_TABLES} TO debateai_support`
-      ));
+      async (client: PoolClient) => {
+        await client.query(`GRANT INSERT ON ${HISTORICAL_SUPPORT_INSERT_TABLES} TO debateai_support`);
+        await client.query(statusRead0055);
+      });
+    await upgraded.pool.query(await readFile("migrations/0251_support_status_read.sql", "utf8"));
   } finally {
     await upgraded.pool.query(
       `REVOKE INSERT ON ${HISTORICAL_SUPPORT_INSERT_TABLES} FROM debateai_support`
