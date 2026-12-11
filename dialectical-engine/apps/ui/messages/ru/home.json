@@ -189,7 +189,7 @@
   "home.landing.barLabel": "Шкала надёжности для примера",
   "home.landing.pointLabel": "Тезис примера {n}, {stance}: {text}",
   "home.landing.points": "Тезисы: {count}",
-  "home.landing.openingSignIn": "Открываем вход",
+  "home.landing.openingSignUp": "Открываем регистрацию",
   "home.landing.closingTitle": "Почему Dialectical Engine, а не подписка на одну модель?",
   "home.landing.closingLede": "Одна модель даёт вам один ответ и звучит так же уверенно, когда ошибается. Здесь несколько ИИ разных компаний обсуждают ваш вопрос со всех сторон и проверяют друг друга. Вы видите, какие тезисы устояли, какие всё ещё спорны, а какие не устояли.",
   "home.landing.topTitle": "Топ-5 дебатов",

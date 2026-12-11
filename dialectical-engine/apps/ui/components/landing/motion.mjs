@@ -295,7 +295,7 @@ export function startPlanButtons(root) {
 
 /**
  * Kokonut Particle button: the three labels (idle, opening, ready) are in the markup and the button's width springs to
- * the one showing. The button is a real link to sign-in: a press (one that stays in this tab) shows "Opening sign-in"
+ * the one showing. The button is a real link to sign-up: a press (one that stays in this tab) shows "Opening sign-up"
  * while the browser opens it; coming back to this page (the browser's back button keeps pages) shows the button again.
  */
 export function startCtas(root) {

@@ -183,7 +183,7 @@
   "home.landing.barLabel": "Thanh độ tin cậy của ví dụ",
   "home.landing.pointLabel": "Luận điểm ví dụ {n}, {stance}: {text}",
   "home.landing.points": "Luận điểm: {count}",
-  "home.landing.openingSignIn": "Đang mở trang đăng nhập",
+  "home.landing.openingSignUp": "Đang mở trang đăng ký",
   "home.landing.closingTitle": "Vì sao chọn Dialectical Engine thay vì gói thuê bao một mô hình?",
   "home.landing.closingLede": "Một mô hình cho bạn một câu trả lời, và nghe vẫn chắc chắn như vậy ngay cả khi sai. Ở đây, nhiều AI của các công ty khác nhau tranh luận câu hỏi của bạn từ mọi phía và kiểm tra lẫn nhau. Bạn thấy luận điểm nào đứng vững, luận điểm nào vẫn còn tranh cãi và luận điểm nào không đứng vững.",
   "home.landing.topTitle": "5 cuộc tranh luận hàng đầu",

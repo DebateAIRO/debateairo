@@ -189,7 +189,7 @@
   "home.landing.barLabel": "Pavyzdžio patikimumo juosta",
   "home.landing.pointLabel": "Pavyzdžio punktas {n}, {stance}: {text}",
   "home.landing.points": "Punktai: {count}",
-  "home.landing.openingSignIn": "Atidaromas prisijungimas",
+  "home.landing.openingSignUp": "Atidaroma registracija",
   "home.landing.closingTitle": "Kodėl Dialectical Engine, o ne vieno modelio prenumerata?",
   "home.landing.closingLede": "Vienas modelis duoda vieną atsakymą ir skamba taip pat užtikrintai, kai klysta. Čia keli skirtingų įmonių DI aptaria jūsų klausimą iš visų pusių ir tikrina vienas kitą. Matote, kurie punktai atlaikė, kurie vis dar ginčijami, o kurie neatlaikė.",
   "home.landing.topTitle": "5 populiariausi debatai",

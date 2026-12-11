@@ -187,7 +187,7 @@
   "home.landing.barLabel": "Piemēra uzticamības josla",
   "home.landing.pointLabel": "Piemēra punkts {n}, {stance}: {text}",
   "home.landing.points": "Punkti: {count}",
-  "home.landing.openingSignIn": "Atver pierakstīšanos",
+  "home.landing.openingSignUp": "Atver reģistrāciju",
   "home.landing.closingTitle": "Kāpēc Dialectical Engine, nevis viena modeļa abonements?",
   "home.landing.closingLede": "Viens modelis sniedz jums vienu atbildi, un tā izklausās tikpat pārliecinoša arī tad, kad ir kļūdaina. Šeit vairāki dažādu uzņēmumu MI apspriež jūsu jautājumu no visām pusēm un pārbauda cits citu. Jūs redzat, kuri punkti izturēja, kuri joprojām ir apstrīdēti un kuri neizturēja.",
   "home.landing.topTitle": "Top 5 debates",

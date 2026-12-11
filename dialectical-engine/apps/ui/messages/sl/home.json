@@ -189,7 +189,7 @@
   "home.landing.barLabel": "Vrstica zanesljivosti za primer",
   "home.landing.pointLabel": "Točka primera {n}, {stance}: {text}",
   "home.landing.points": "Točke: {count}",
-  "home.landing.openingSignIn": "Odpiranje prijave",
+  "home.landing.openingSignUp": "Odpiranje registracije",
   "home.landing.closingTitle": "Zakaj Dialectical Engine in ne naročnina na en sam model?",
   "home.landing.closingLede": "En model vam da en odgovor in zveni enako prepričano, tudi ko se moti. Tu več sistemov UI različnih podjetij obravnava vaše vprašanje z vseh strani in drug drugega preverja. Vidite, katere točke so vzdržale, katere so še vedno sporne in katere niso vzdržale.",
   "home.landing.topTitle": "Top 5 razprav",

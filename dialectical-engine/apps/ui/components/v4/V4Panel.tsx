@@ -41,6 +41,7 @@ import {
 import { cardLabel, digQuestionIsAi } from "@/lib/v4/mapLooks";
 import { briefFallbackOf } from "@/lib/v4/digBrief";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
+import { V4TypedTextNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import { openPointPathOf, type DigBriefRequest } from "@debateai/contract";
 import {
@@ -738,9 +739,16 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           ))}
         </>
       )}
+      {/* A dig of this debate once public, refused for details found in its question: the note, by the dig button. */}
+      {panel.choice?.questionNote === undefined || panel.choice.questionNote === null ? null : (
+        <V4TypedTextNote of="question" note={panel.choice.questionNote} found={t(panel.catalog, "v4.dig.personalDetails.questionFound")}
+          catalog={panel.catalog} disabled={panel.choice.onUseQuestionRewrite === undefined}
+          onUse={(text) => panel.choice?.onUseQuestionRewrite?.(text)} />
+      )}
       {briefOpen ? (
         <V4DigBrief
           key={subject}
+          {...(panel.choice?.questionOffer === undefined ? {} : { questionOffer: panel.choice.questionOffer })}
           request={briefRequest}
           fallback={briefFallbackOf(props.target)}
           searchesWeb={panel.searchesWeb === true}

@@ -87,6 +87,12 @@ describe("a path card's long line folds to four lines", () => {
   it("the stylesheet folds to four lines, animates the height, fades with a mask and keeps still for reduced motion", () => {
     const css = readFileSync(resolve(__dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
     expect(css).toMatch(/\.m4PathLine\{[^}]*max-height:4lh[^}]*transition:max-height/);
+    // Browsers without the lh unit drop the lh value: an em value of the same height comes first, so the line still folds there.
+    expect(css).toMatch(/\.m4PathLine\{[^}]*max-height:5\.8em;max-height:4lh;/);
+    expect(css).toMatch(/\.m4PathLineFaded\{-webkit-mask-image:[^;]*3\.77em[^;]*;mask-image:[^;]*3\.77em[^;]*;-webkit-mask-image:[^;]*2\.6lh/);
+    // The em values are counted in .sm's line-height: if it changes, they must change with it.
+    const app = readFileSync(resolve(__dirname, "../../apps/ui/app/design/app.css"), "utf8");
+    expect(app).toMatch(/\n\.sm\{font-size:\.875rem;line-height:1\.45\}/);
     expect(css).toMatch(/\.m4PathLineFaded\{[^}]*mask-image:linear-gradient/);
     expect(css).toMatch(/\.m4LineToggle\{[^}]*position:absolute[^}]*min-height:44px/);
     expect(css).toMatch(/prefers-reduced-motion: reduce\)\{\.m4PathLine[^}]*transition:none/);

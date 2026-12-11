@@ -187,7 +187,7 @@
   "home.landing.barLabel": "Barra di fiducia dell’esempio",
   "home.landing.pointLabel": "Punto d’esempio {n}, {stance}: {text}",
   "home.landing.points": "Punti: {count}",
-  "home.landing.openingSignIn": "Apertura dell’accesso",
+  "home.landing.openingSignUp": "Apertura della registrazione",
   "home.landing.closingTitle": "Perché Dialectical Engine e non l’abbonamento a un solo modello?",
   "home.landing.closingLede": "Un modello ti dà una risposta, e sembra altrettanto sicuro quando sbaglia. Qui più IA di aziende diverse discutono la tua domanda da tutti i lati e si controllano a vicenda. Vedi quali punti hanno retto, quali sono ancora in discussione e quali non hanno retto.",
   "home.landing.topTitle": "I 5 dibattiti migliori",

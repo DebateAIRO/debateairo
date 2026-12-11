@@ -131,7 +131,7 @@ describe("a path a dig added, signed in", () => {
     expect([...sub.querySelectorAll("[data-public-dig-sources] [data-source-code]")].map((card) => card.getAttribute("data-source-code"))).toEqual(["S1-1", "S1-2"]);
     // Its own dig: its brief names the dig it hangs under; started, it goes there, by the path's place alone.
     await click(sub.querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ public_ref: PUBLIC_REF_HOMEWORK, dig_ref: PUBLIC_ADDED_PATH_UPDATE_REF,
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF_HOMEWORK, dig_ref: PUBLIC_ADDED_PATH_UPDATE_REF,
       place: "path:f4100000-0000-4000-8000-0000000000c1" });
     await click(sub.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await act(async () => { vi.advanceTimersByTime(DIG_UNDO_MS); });
@@ -150,7 +150,7 @@ describe("a path a dig added, signed in", () => {
     const at = new URLSearchParams(window.location.search).get("at")!;
     expect(at).toMatch(/^open:p:/u);
     await click(panel().querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ public_ref: PUBLIC_REF_HOMEWORK, place: at.slice("open:".length) });
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF_HOMEWORK, place: at.slice("open:".length) });
     await click(panel().querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await act(async () => { vi.advanceTimersByTime(DIG_UNDO_MS); });
     await flush();

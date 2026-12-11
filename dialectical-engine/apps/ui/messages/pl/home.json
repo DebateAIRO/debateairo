@@ -189,7 +189,7 @@
   "home.landing.barLabel": "Pasek wiarygodności dla przykładu",
   "home.landing.pointLabel": "Punkt przykładu {n}, {stance}: {text}",
   "home.landing.points": "Punkty: {count}",
-  "home.landing.openingSignIn": "Otwieranie logowania",
+  "home.landing.openingSignUp": "Otwieranie rejestracji",
   "home.landing.closingTitle": "Dlaczego Dialectical Engine, a nie subskrypcja jednego modelu?",
   "home.landing.closingLede": "Jeden model daje ci jedną odpowiedź i brzmi równie pewnie, gdy się myli. Tutaj kilka modeli AI różnych firm omawia twoje pytanie ze wszystkich stron i sprawdza się nawzajem. Widzisz, które punkty się obroniły, które są wciąż sporne, a które się nie obroniły.",
   "home.landing.topTitle": "Top 5 debat",

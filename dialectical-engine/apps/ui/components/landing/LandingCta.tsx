@@ -2,14 +2,15 @@ import type { JSX } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
 /*
- * "Ask a question" (build/landing/gen.js ctaHtml, Kokonut Particle button): a link to sign-in that returns to the ask
- * page. Its three labels are in the markup (ready to ask, opening sign-in, ready); motion.mjs startCtas shows the second
- * while the browser opens sign-in, and the polite line beside it says so.
+ * "Ask a question" (build/landing/gen.js ctaHtml, Kokonut Particle button): a link to sign-up that returns to the ask
+ * page (owner, 11 Dec 2026: the ask buttons lead to register, not to sign in). Its three labels are in the markup (ready
+ * to ask, opening sign-up, ready); motion.mjs startCtas shows the second while the browser opens sign-up, and the polite
+ * line beside it says so.
  */
 export function LandingCta({ id, catalog }: { id: string; catalog: MessageCatalog }): JSX.Element {
   return (
     <>
-      <a className="cta" id={id} href="/login?next=%2Fdebates" data-passkey-first="">
+      <a className="cta" id={id} href="/sign-up?next=%2Fdebates">
         <canvas className="burst" aria-hidden="true" />
         <span className="clip">
           <span className="lbl" data-s="idle">{t(catalog, "chrome.startRound")}</span>
@@ -18,7 +19,7 @@ export function LandingCta({ id, catalog }: { id: string; catalog: MessageCatalo
               <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="2" opacity=".25" />
               <path d="M14 8a6 6 0 0 0-6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
             </svg>
-            <span>{t(catalog, "home.landing.openingSignIn")}</span>
+            <span>{t(catalog, "home.landing.openingSignUp")}</span>
           </span>
           <span className="lbl gone" data-s="success">
             <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">

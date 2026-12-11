@@ -185,7 +185,7 @@
   "home.landing.barLabel": "Näite usaldusriba",
   "home.landing.pointLabel": "Näite punkt {n}, {stance}: {text}",
   "home.landing.points": "Punktid: {count}",
-  "home.landing.openingSignIn": "Sisselogimine avaneb",
+  "home.landing.openingSignUp": "Registreerumine avaneb",
   "home.landing.closingTitle": "Miks Dialectical Engine, mitte ühe mudeli tellimus?",
   "home.landing.closingLede": "Üks mudel annab teile ühe vastuse ja see kõlab sama kindlalt ka siis, kui see eksib. Siin arutavad mitu eri ettevõtete tehisintellekti teie küsimust igast küljest ja kontrollivad üksteist. Näete, millised punktid pidasid vastu, millised on endiselt vaieldavad ja millised ei pidanud vastu.",
   "home.landing.topTitle": "Top 5 väitlust",

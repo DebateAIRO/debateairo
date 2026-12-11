@@ -72,6 +72,25 @@ describe("signed-out visitors can sign in from the header", () => {
     expect(logIn(host)?.getAttribute("href")).toBe("/login");
     expect([...host.querySelectorAll("a")].some((link) => link.textContent?.includes("Ask a question"))).toBe(true);
   });
+
+  // Owner, 11 Dec 2026: a signed-out visitor's "Ask a question" leads to register, not to sign in (and so carries no
+  // passkey sign-in sheet); "Log in" stays the way to sign in.
+  const ask = (host: HTMLElement) => [...host.querySelectorAll<HTMLAnchorElement>("a")].find((link) => link.textContent?.includes("Ask a question"));
+
+  it("the top bar's Ask a question leads a signed-out visitor to sign-up", async () => {
+    session.read = () => Promise.reject(new Error("SESSION_REQUIRED"));
+    setPathname("/pricing");
+    const host = await render(<TopBar />);
+    expect(ask(host)?.getAttribute("href")).toBe("/sign-up?next=%2Fdebates");
+    expect(ask(host)?.hasAttribute("data-passkey-first")).toBe(false);
+  });
+
+  it("the landing header's Ask a question leads to sign-up", async () => {
+    session.read = () => Promise.reject(new Error("SESSION_REQUIRED"));
+    const host = await render(<LandingChrome catalog={{ ...home, ...chrome }} />);
+    expect(ask(host)?.getAttribute("href")).toBe("/sign-up?next=%2Fdebates");
+    expect(ask(host)?.hasAttribute("data-passkey-first")).toBe(false);
+  });
 });
 
 /*

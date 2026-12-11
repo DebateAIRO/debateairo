@@ -40,6 +40,8 @@ describe("S04 production composition", () => {
   it("projects the price from the instruction built from the subjects file", () => {
     const source = readFileSync("apps/api/src/question-check/compose.ts", "utf8");
     expect(source).toContain("Buffer.byteLength(questionCheckContract(input.subjects).instruction");
+    // A public dig's instruction, judged text by text, is the longer one: the projection counts it too.
+    expect(source).toContain("Buffer.byteLength(questionCheckContract(input.subjects, true).instruction");
   });
 
   // R22's first debate (2026-11-02): the test site has the Anthropic gate and no support target; without the gate the check
