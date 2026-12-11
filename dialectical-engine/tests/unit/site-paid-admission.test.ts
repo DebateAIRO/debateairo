@@ -14,6 +14,9 @@ import type { ProviderCallRequest, ProviderCostEnvelopeSeam } from "@debateai/pr
 import { createPostgresProviderGateway } from "@debateai/runner";
 import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { framedFixturePacket } from "../support/framed-packet.js";
+import { withStructureRepair } from "@debateai/providers";
+import { HAIKU_REF, previewGlmHarness, scriptedRepairGateway } from "../support/lg-a-harness.js";
+import { WRAPPED_QUALITY, panelRequest, scoreRequest } from "../support/structure-salvage-shapes.js";
 
 const plans = billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value, BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.sourceRef);
 const ANCHOR = new Date("2026-10-01T00:00:00.000Z");
@@ -208,5 +211,30 @@ describe("a call or search the site pays for, on a team-funded debate", () => {
 
   it("a grant with room reserves the site's call as before", async () => {
     expect(await call(teamGuard(null), true)).toMatchObject({ kind: "INTERNAL" });
+  });
+});
+
+describe("the structure repair of a call the site pays for", () => {
+  /** A panel call whose every reply stays broken in form, so it ends for the one copy call (Haiku), which records what it was asked. */
+  async function repairAsked(request: ProviderCallRequest): Promise<ProviderCallRequest> {
+    const glm = previewGlmHarness([{ content: WRAPPED_QUALITY }, { content: "{\"evidence.quality\": {\"value\": 0.5}}" }, { content: WRAPPED_QUALITY }]);
+    const haiku = scriptedRepairGateway(new Error("copy not needed for this test"));
+    await withStructureRepair(glm.gateway, { providerRef: HAIKU_REF, gateway: haiku.gateway, bound: { tokenCeiling: 32768, deadlineMs: 1_260_000 } })
+      .call(request).catch(() => undefined);
+    expect(haiku.requests).toHaveLength(1);
+    return haiku.requests[0]!;
+  }
+
+  it("is the site's too: sent marked as the site's, with the earlier copies' tries to leave out of its allowance", async () => {
+    const held = ["0e8c1d2a-1b3c-4d5e-8f60-718293a4b5c6"];
+    const repair = await repairAsked({ ...panelRequest(scoreRequest()), sitePaid: true, earlierCopyAttemptIds: held });
+    expect(repair.callSiteKey.startsWith("REPAIR:STRUCTURE:")).toBe(true);
+    expect(repair).toMatchObject({ sitePaid: true, earlierCopyAttemptIds: held });
+  });
+
+  it("the repair of the person's own call stays the person's, as before", async () => {
+    const repair = await repairAsked(panelRequest(scoreRequest()));
+    expect(repair.sitePaid).toBeUndefined();
+    expect(repair.earlierCopyAttemptIds).toBeUndefined();
   });
 });

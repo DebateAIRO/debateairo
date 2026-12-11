@@ -388,6 +388,24 @@ describe("0253's Continue: what is made again because our sweep took it is the s
     }
   });
 
+  it("the structure repair of a call made again is the site's too: its tries in this copy are waived with the call's, another call's repair is not", async () => {
+    const ana = await account();
+    const runId = await run(ana);
+    await database.pool.query(`INSERT INTO billing.run_charge_scope (run_id,owner_ref,admitted_at,funding_kind,plan_id,entitlement_event_id)
+      VALUES ($1,$2,now() - interval '1 minute','SUBSCRIPTION','PLUS',gen_random_uuid())`, [runId, ana.ownerRef]);
+    const from = new Date(Date.now() - 600_000);
+    const to = new Date(Date.now() + 600_000);
+    const person = () => new PostgresModelSpendStore(runner).readOwnerSpentMicros(ana.ownerRef, from, to);
+    const held = [await attempt(runId, "WEB:read-top:0:2", 7), await attempt(runId, "REPAIR:STRUCTURE:WEB:read-top:0:2", 1)];
+    // This copy: the call made again, its repair, and another call's repair (the person's).
+    await attempt(runId, "WEB:read-top:0:2", 5);
+    await attempt(runId, "REPAIR:STRUCTURE:WEB:read-top:0:2", 2);
+    await attempt(runId, "REPAIR:STRUCTURE:JUDGE:attack:root0:r1:p0", 3);
+    expect(await person()).toBe(18);
+    expect(await waiveCallsMadeAgain(runner, runId, "work-1", "WEB:read-top:0:2", held)).toBe(2);
+    expect(await person()).toBe(11);
+  });
+
   it("a call site's allowance for a call the site pays for leaves the earlier copy's tries out, and still counts this copy's", async () => {
     const runId = await run(await account());
     const site = "WEB:read-top:0:2";

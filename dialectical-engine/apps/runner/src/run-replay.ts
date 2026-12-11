@@ -18,6 +18,7 @@ import {
   rebuildRecordedCallContent,
   structureCopyAccepts,
   structureReplayReaders,
+  structureRepairCallSiteKey,
   ProviderCallFailedError,
   type PromptPacket,
   type ProviderCallRequest,
@@ -795,16 +796,18 @@ export async function waiveRedoneCalls(pool: Pick<Pool, "query">, runId: string,
 
 /**
  * The site takes over this copy's own attempts at one call site (0165's call waiver, as `waiveRedoneCalls`): every attempt of the run's
- * subject at `callSiteKey`, by any member, that the record did not hold when this copy's book was read (`heldAttemptIds`), so the call made
- * again because our passage sweep took its earlier answer's saved reply counts nowhere in the person's windows. Only attempts charged on
- * this debate are taken, each once; the site's day and the debate's own ceiling still count them. How many were written now.
+ * subject at `callSiteKey`, or at its structure repair's site (the repair of a call the site pays for is the site's too), by any member,
+ * that the record did not hold when this copy's book was read (`heldAttemptIds`), so the call made again because our passage sweep took
+ * its earlier answer's saved reply counts nowhere in the person's windows. Only attempts charged on this debate are taken, each once; the
+ * site's day and the debate's own ceiling still count them. How many were written now.
  */
 export async function waiveCallsMadeAgain(pool: Pick<Pool, "query">, runId: string, subjectItemId: string, callSiteKey: string,
   heldAttemptIds: readonly string[]): Promise<number> {
   const rows = await pool.query<{ attempt_id: string }>(
     `SELECT DISTINCT entry.attempt_id::text AS attempt_id FROM ledger.ledger_entry AS entry
-      WHERE entry.run_id = $1 AND entry.subject_item_id = $2 AND entry.call_site_key = $3 AND entry.action_kind = 'MODEL_CALL'
-        AND entry.attempt_id IS NOT NULL AND NOT (entry.attempt_id = ANY ($4::uuid[]))`, [runId, subjectItemId, callSiteKey, [...heldAttemptIds]]);
+      WHERE entry.run_id = $1 AND entry.subject_item_id = $2 AND entry.call_site_key IN ($3, $5) AND entry.action_kind = 'MODEL_CALL'
+        AND entry.attempt_id IS NOT NULL AND NOT (entry.attempt_id = ANY ($4::uuid[]))`,
+    [runId, subjectItemId, callSiteKey, [...heldAttemptIds], structureRepairCallSiteKey(callSiteKey)]);
   const ids = rows.rows.map((row) => row.attempt_id);
   let waived = 0;
   for (let at = 0; at < ids.length; at += 1000) waived += await waiveRedoneCalls(pool, runId, ids.slice(at, at + 1000));
