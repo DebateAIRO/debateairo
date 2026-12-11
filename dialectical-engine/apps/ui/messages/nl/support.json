@@ -6,6 +6,7 @@
   "support.notice": "Uw berichten worden naar Claude van Anthropic gestuurd, zodat Claude kan antwoorden. Wij bewaren niets van wat u hier schrijft.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Om een medewerker te bereiken, schrijft u naar {address}. Deze chat kan uw bericht niet doorgeven.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Uw bericht is te lang voor de chat. Kort het in en verstuur het opnieuw.",
   "support.helpUnavailable": "De hulp kon niet worden geladen. Laad de pagina opnieuw om het nog eens te proberen.",
   "support.close": "Hulp sluiten",

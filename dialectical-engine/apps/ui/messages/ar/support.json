@@ -6,6 +6,7 @@
   "support.notice": "تُرسل رسائلك إلى Claude من Anthropic ليتمكن من الرد عليك. لا نحتفظ بأي شيء تكتبه هنا.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "للوصول إلى شخص، اكتب إلى {address}. لا تستطيع هذه المحادثة نقل رسالتك إلى أي شخص.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "رسالتك طويلة جدًا بالنسبة إلى المحادثة. اختصرها وأرسلها مرة أخرى.",
   "support.helpUnavailable": "تعذّر تحميل محتوى المساعدة. أعد تحميل الصفحة للمحاولة مرة أخرى.",
   "support.close": "إغلاق المساعدة",

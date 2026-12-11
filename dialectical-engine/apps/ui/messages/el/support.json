@@ -6,6 +6,7 @@
   "support.notice": "Τα μηνύματά σας αποστέλλονται στο Claude της Anthropic, ώστε να μπορεί να απαντήσει. Δεν διατηρούμε τίποτα από όσα γράφετε εδώ.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Για να επικοινωνήσετε με έναν άνθρωπο, γράψτε στη διεύθυνση {address}. Αυτή η συνομιλία δεν μπορεί να προωθήσει το μήνυμά σας.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Το μήνυμά σας είναι πολύ μεγάλο για τη συνομιλία. Συντομεύστε το και στείλτε το ξανά.",
   "support.helpUnavailable": "Το περιεχόμενο βοήθειας δεν μπόρεσε να φορτωθεί. Φορτώστε ξανά τη σελίδα και δοκιμάστε πάλι.",
   "support.close": "Κλείσιμο βοήθειας",

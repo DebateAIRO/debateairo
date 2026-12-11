@@ -18,6 +18,8 @@ const expectedKeys = [
   // The notice's link to the Privacy Policy, drawn after the notice's sentence.
   "support.noticePrivacyLink",
   "support.humanAddress",
+  // After the support address, when a saved conversation is held: quote its reference so the team can find it.
+  "support.humanAddressReference",
   "support.tooLong",
   "support.helpUnavailable",
   "support.close",
@@ -103,7 +105,7 @@ const expectedKeys = [
   "support.replyWaiting"
 ].sort();
 
-test("all 35 locales expose the exact 82-key support chrome contract", () => {
+test("all 35 locales expose the exact 83-key support chrome contract", () => {
   assert.deepEqual(Object.keys(english).sort(), expectedKeys);
   const locales = readdirSync(join(root, "messages"), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())

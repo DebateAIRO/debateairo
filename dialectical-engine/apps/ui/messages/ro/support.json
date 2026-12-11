@@ -6,6 +6,7 @@
   "support.notice": "Mesajele dumneavoastră sunt trimise către Claude de la Anthropic, ca să vă poată răspunde. Nu păstrăm nimic din ce scrieți aici.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Pentru a ajunge la o persoană, scrieți la {address}. Acest chat nu vă poate transmite mesajul mai departe.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Mesajul este prea lung pentru chat. Scurtați-l și trimiteți-l din nou.",
   "support.helpUnavailable": "Ajutorul nu a putut fi încărcat. Reîncărcați pagina pentru a încerca din nou.",
   "support.close": "Închideți ajutorul",

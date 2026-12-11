@@ -6,6 +6,7 @@
   "support.notice": "Jūsu ziņojumi tiek sūtīti Anthropic modelim Claude, lai tas varētu atbildēt. Mēs neglabājam neko, ko jūs šeit rakstāt.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Lai sazinātos ar cilvēku, rakstiet uz e-pasta adresi {address}. Šī tērzēšana nevar pārsūtīt jūsu ziņojumu tālāk.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Jūsu ziņojums ir pārāk garš šai tērzēšanai. Saīsiniet to un nosūtiet vēlreiz.",
   "support.helpUnavailable": "Palīdzības saturu neizdevās ielādēt. Lai mēģinātu vēlreiz, atkārtoti ielādējiet lapu.",
   "support.close": "Aizvērt palīdzību",

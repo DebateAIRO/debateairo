@@ -6,6 +6,7 @@
   "support.notice": "Jūsų pranešimai siunčiami Anthropic modeliui Claude, kad jis galėtų atsakyti. Mes nesaugome nieko, ką čia rašote.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Norėdami susisiekti su žmogumi, rašykite adresu {address}. Šis pokalbis negali persiųsti jūsų pranešimo.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Jūsų pranešimas per ilgas pokalbiui. Sutrumpinkite jį ir išsiųskite dar kartą.",
   "support.helpUnavailable": "Pagalbos turinio nepavyko įkelti. Norėdami bandyti dar kartą, įkelkite puslapį iš naujo.",
   "support.close": "Uždaryti pagalbą",

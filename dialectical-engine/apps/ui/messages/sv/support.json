@@ -6,6 +6,7 @@
   "support.notice": "Dina meddelanden skickas till Claude från Anthropic så att Claude kan svara. Vi sparar inget av det du skriver här.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "För att nå en person, skriv till {address}. Den här chatten kan inte vidarebefordra ditt meddelande.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Ditt meddelande är för långt för chatten. Korta ner det och skicka det igen.",
   "support.helpUnavailable": "Hjälpen kunde inte laddas. Ladda om sidan och försök igen.",
   "support.close": "Stäng hjälpen",

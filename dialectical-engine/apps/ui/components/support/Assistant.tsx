@@ -737,7 +737,10 @@ export function Assistant({
   function humanAddress(className = "sm t2"): ReactNode {
     const sentence = t(chromeCatalog,"support.humanAddress");
     const [before,after] = sentence.split("{address}",2);
-    return <p className={className} data-support-human-address="">{before}<a className="link" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>{after}</p>;
+    // With a saved conversation, the person is told to quote its reference so the team can find it.
+    const reference = savedConversation === null || concealed ? null : savedConversation.reference;
+    return <p className={className} data-support-human-address="">{before}<a className="link" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>{after}
+      {reference === null ? null : <> <span data-support-human-reference="">{t(chromeCatalog,"support.humanAddressReference",{ reference })}</span></>}</p>;
   }
 
   /*

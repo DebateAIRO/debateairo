@@ -6,6 +6,7 @@
   "support.notice": "Az Ön üzenetei az Anthropic Claude nevű modelljéhez kerülnek, hogy válaszolhasson. Semmit sem őrzünk meg abból, amit itt ír.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Munkatárs eléréséhez írjon a következő címre: {address}. Ez a csevegés nem tudja továbbítani az Ön üzenetét.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Az üzenete túl hosszú a csevegéshez. Rövidítse le, és küldje el újra.",
   "support.helpUnavailable": "A súgó tartalmát nem sikerült betölteni. Töltse újra az oldalt, és próbálja meg ismét.",
   "support.close": "Súgó bezárása",

@@ -6,6 +6,7 @@
   "support.notice": "ההודעות נשלחות אל Claude של Anthropic כדי שיוכל לענות. איננו שומרים דבר ממה שנכתב כאן.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "כדי להגיע לנציג אנושי, יש לכתוב אל {address}. הצ׳אט הזה אינו יכול להעביר את הודעתך הלאה.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "הודעתך ארוכה מדי לצ׳אט. יש לקצר אותה ולשלוח שוב.",
   "support.helpUnavailable": "לא ניתן היה לטעון את תוכן העזרה. יש לרענן את הדף ולנסות שוב.",
   "support.close": "סגירת העזרה",

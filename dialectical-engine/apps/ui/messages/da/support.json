@@ -6,6 +6,7 @@
   "support.notice": "Dine beskeder sendes til Claude fra Anthropic, så Claude kan svare. Vi gemmer intet af det, du skriver her.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "For at komme i kontakt med et menneske skal du skrive til {address}. Denne chat kan ikke give din besked videre.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Din besked er for lang til chatten. Forkort den, og send den igen.",
   "support.helpUnavailable": "Hjælpeindholdet kunne ikke indlæses. Genindlæs siden for at prøve igen.",
   "support.close": "Luk hjælp",

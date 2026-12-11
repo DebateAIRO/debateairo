@@ -6,6 +6,7 @@
   "support.notice": "Viestisi lähetetään Anthropic-yhtiön Claude-mallille, jotta se voi vastata. Emme tallenna mitään, mitä tähän kirjoitat.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Jos haluat tavoittaa henkilön, kirjoita osoitteeseen {address}. Tämä keskustelu ei voi välittää viestiäsi eteenpäin.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Viestinne on liian pitkä tähän keskusteluun. Lyhentäkää viesti ja lähettäkää se uudelleen.",
   "support.helpUnavailable": "Ohjesisältöä ei voitu ladata. Lataa sivu uudelleen ja yritä uudestaan.",
   "support.close": "Sulje ohje",

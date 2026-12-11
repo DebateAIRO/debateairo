@@ -6,6 +6,7 @@
   "support.notice": "Vaše zprávy se odesílají modelu Claude od společnosti Anthropic, aby mohl odpovědět. Nic, co sem napíšete, neuchováváme.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Chcete-li se obrátit na člověka, napište na {address}. Tento chat vaši zprávu nemůže předat dál.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Vaše zpráva je pro chat příliš dlouhá. Zkraťte ji a odešlete znovu.",
   "support.helpUnavailable": "Nápovědu se nepodařilo načíst. Obnovte stránku a zkuste to znovu.",
   "support.close": "Zavřít nápovědu",

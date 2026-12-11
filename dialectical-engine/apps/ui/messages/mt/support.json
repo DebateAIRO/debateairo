@@ -6,6 +6,7 @@
   "support.notice": "Il-messaġġi tiegħek jintbagħtu lil Claude ta’ Anthropic biex ikun jista’ jwieġeb. Aħna ma nżommu xejn minn dak li tikteb hawn.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Biex tilħaq persuna, ikteb lil {address}. Din il-konverżazzjoni ma tistax tgħaddi l-messaġġ tiegħek.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Il-messaġġ tiegħek huwa twil wisq għal din il-konverżazzjoni. Qassar il-messaġġ u erġa’ ibgħat.",
   "support.helpUnavailable": "Il-kontenut tal-għajnuna ma setax jitgħabba. Erġa’ tella’ l-paġna biex tipprova mill-ġdid.",
   "support.close": "Agħlaq l-għajnuna",

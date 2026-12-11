@@ -6,6 +6,7 @@
   "support.notice": "Sus mensajes se envían a Claude, de Anthropic, para que pueda responder. No guardamos nada de lo que escriba aquí.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Para ponerse en contacto con una persona, escriba a {address}. Este chat no puede transmitir su mensaje.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Su mensaje es demasiado largo para el chat. Acórtelo y envíelo de nuevo.",
   "support.helpUnavailable": "No se pudo cargar el contenido de ayuda. Recargue la página para intentarlo de nuevo.",
   "support.close": "Cerrar la ayuda",

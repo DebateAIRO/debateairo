@@ -6,6 +6,7 @@
   "support.notice": "Vaše se poruke šalju modelu Claude tvrtke Anthropic kako bi vam mogao odgovoriti. Ne čuvamo ništa što ovdje napišete.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Da biste došli do osobe, pišite na {address}. Ovaj chat ne može proslijediti vašu poruku dalje.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Vaša je poruka predugačka za chat. Skratite je i pošaljite ponovno.",
   "support.helpUnavailable": "Sadržaj pomoći nije se mogao učitati. Osvježite stranicu i pokušajte ponovno.",
   "support.close": "Zatvorite pomoć",

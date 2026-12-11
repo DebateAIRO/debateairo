@@ -6,6 +6,7 @@
   "support.notice": "Съобщенията Ви се изпращат до Claude на Anthropic, за да може да Ви отговори. Не съхраняваме нищо от написаното тук.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "За да се свържете с човек, пишете на {address}. Този чат не може да предаде съобщението Ви.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Съобщението Ви е твърде дълго за чата. Съкратете го и го изпратете отново.",
   "support.helpUnavailable": "Помощното съдържание не можа да бъде заредено. Презаредете страницата, за да опитате отново.",
   "support.close": "Затваряне на помощта",

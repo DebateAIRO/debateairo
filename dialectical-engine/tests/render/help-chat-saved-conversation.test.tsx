@@ -149,6 +149,39 @@ describe("the help chat's saved conversation",() => {
     expect(fetch.mock.calls.every(([url]) => !String(url).includes(TOKEN_1))).toBe(true);
   });
 
+  it("tells the person to quote the reference after the support address in the widget, and only while one is held",async () => {
+    const client = transport(saved(TOKEN_1,"0A1B2C3D"));
+    await render(client,false);
+    const openHuman = async () => act(async () => document.querySelector<HTMLButtonElement>("[data-support-escalate]")!.click());
+    await openHuman();
+    const address = () => document.querySelector("[data-support-human-address]");
+    expect(address()?.textContent).toContain("support@dezbatere.ro");
+    expect(document.querySelector("[data-support-human-reference]")).toBeNull();
+    await openHuman();
+    await send("One");
+    await openHuman();
+    expect(document.querySelector("[data-support-human-reference]")?.textContent)
+      .toBe(supportEn["support.humanAddressReference"].replace("{reference}","0A1B2C3D"));
+    expect(address()?.textContent).toContain("0A1B2C3D");
+    // A fixed notice in the panel's foot, never inside a reply marked as made by an AI.
+    expect(address()?.closest("[data-ai-generated]")).toBeNull();
+  });
+
+  it("shows the reference sentence under a crisis reply's Talk to a human on the full page, and drops it on New conversation",async () => {
+    const client = transport(saved(TOKEN_1,"0A1B2C3D"),{ outcome: "CRISIS",text: "Help numbers" },{ outcome: "CRISIS",text: "Help numbers" });
+    await render(client);
+    await send("One");
+    await send("Two");
+    await act(async () => document.querySelector<HTMLButtonElement>("[data-support-help-human]")!.click());
+    expect(document.querySelector("[data-support-human-reference]")?.textContent).toContain("0A1B2C3D");
+    expect(document.querySelector("[data-support-human-address]")?.closest("[data-ai-generated]")).toBeNull();
+    await act(async () => document.querySelector<HTMLButtonElement>("[data-support-new]")!.click());
+    await send("Three");
+    await act(async () => document.querySelector<HTMLButtonElement>("[data-support-help-human]")!.click());
+    expect(document.querySelector("[data-support-human-address]")).not.toBeNull();
+    expect(document.querySelector("[data-support-human-reference]")).toBeNull();
+  });
+
   it("says the conversation is saved, with a link to the Privacy Policy, beside the AI lines",async () => {
     await render(transport());
     const notice = document.querySelector("[data-support-notice]")!;

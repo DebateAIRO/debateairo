@@ -6,6 +6,7 @@
   "support.notice": "We save this conversation so our team can read it if you need help.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "To reach a person, write to {address}. This chat cannot pass your message on.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Your message is too long for the chat. Shorten it and send it again.",
   "support.helpUnavailable": "Help could not be loaded. Reload the page to try again.",
   "support.close": "Close help",

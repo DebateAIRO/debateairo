@@ -6,6 +6,7 @@
   "support.notice": "Vaša sporočila se pošiljajo modelu Claude podjetja Anthropic, da vam lahko odgovori. Ničesar, kar tukaj napišete, ne hranimo.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Če želite doseči osebo, pišite na naslov {address}. Ta klepet vašega sporočila ne more posredovati naprej.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Vaše sporočilo je za klepet predolgo. Skrajšajte ga in ga pošljite znova.",
   "support.helpUnavailable": "Pomoči ni bilo mogoče naložiti. Znova naložite stran in poskusite še enkrat.",
   "support.close": "Zapri pomoč",

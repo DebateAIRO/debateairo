@@ -6,6 +6,7 @@
   "support.notice": "您的消息会发送给 Anthropic 的 Claude，以便它作答。您在此处写下的任何内容，我们都不会保存。",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "如需联系人工客服，请写信至 {address}。此聊天无法将您的消息转交给他人。",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "您的消息过长，无法在聊天中发送。请缩短后重新发送。",
   "support.helpUnavailable": "无法加载帮助内容。请刷新页面后重试。",
   "support.close": "关闭帮助",

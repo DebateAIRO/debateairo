@@ -6,6 +6,7 @@
   "support.notice": "Teie sõnumid saadetakse ettevõtte Anthropic mudelile Claude, et see saaks vastata. Me ei salvesta midagi, mida te siia kirjutate.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Inimesega ühenduse võtmiseks kirjutage aadressile {address}. See vestlus ei saa teie sõnumit edasi anda.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Teie sõnum on vestluse jaoks liiga pikk. Lühendage seda ja saatke see uuesti.",
   "support.helpUnavailable": "Abisisu laadimine ebaõnnestus. Laadige leht uuesti ja proovige veel kord.",
   "support.close": "Sulgege abi",

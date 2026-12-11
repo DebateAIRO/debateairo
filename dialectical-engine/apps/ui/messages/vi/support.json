@@ -6,6 +6,7 @@
   "support.notice": "Tin nhắn của bạn được gửi đến Claude của Anthropic để Claude có thể trả lời. Chúng tôi không lưu giữ bất kỳ nội dung nào bạn viết ở đây.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Để liên hệ với nhân viên hỗ trợ, vui lòng viết đến {address}. Cuộc trò chuyện này không thể chuyển tiếp tin nhắn của bạn.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Tin nhắn của bạn quá dài đối với cuộc trò chuyện này. Hãy rút ngắn rồi gửi lại.",
   "support.helpUnavailable": "Không thể tải phần trợ giúp. Vui lòng tải lại trang để thử lại.",
   "support.close": "Đóng phần trợ giúp",

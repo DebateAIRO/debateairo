@@ -6,6 +6,7 @@
   "support.notice": "Państwa wiadomości są przekazywane do modelu Claude firmy Anthropic, aby mógł Państwu odpowiedzieć. Nie przechowujemy niczego, co tutaj Państwo piszą.",
   "support.noticePrivacyLink": "Privacy Policy",
   "support.humanAddress": "Aby skontaktować się z człowiekiem, proszę napisać na adres {address}. Ten czat nie może przekazać Państwa wiadomości dalej.",
+  "support.humanAddressReference": "Quote reference {reference} so our team can find this conversation.",
   "support.tooLong": "Państwa wiadomość jest zbyt długa jak na czat. Proszę ją skrócić i wysłać ponownie.",
   "support.helpUnavailable": "Nie udało się wczytać pomocy. Proszę odświeżyć stronę, aby spróbować ponownie.",
   "support.close": "Zamknij pomoc",
