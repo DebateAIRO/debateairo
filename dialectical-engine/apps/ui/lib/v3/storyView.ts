@@ -1,4 +1,4 @@
-import type { Answer, AnswerStory } from "@debateai/contract";
+import { STORY_NOT_CHECKED_RESERVATION, type Answer, type AnswerStory } from "@debateai/contract";
 import { reportSupportedForLocale } from "../report/reportLanguage.js";
 import type { LiveVerdictState } from "../types.js";
 import type { ResolvedFloor } from "./floorAnswer.js";
@@ -42,6 +42,8 @@ export interface StoryView {
    * records and never reaches the page (spec §14.2).
    */
   readonly reservation: boolean;
+  /** Only on such a story served not checked: its checker could never be asked. The panel says so in place of the gentle line. */
+  readonly notChecked?: true;
   /**
    * Today's composed answer, shown while the story is WRITING and when it is
    * UNAVAILABLE, so the reader always sees an answer (spec §14.2). Null for a
@@ -131,6 +133,7 @@ export function toStoryView(
     change: body.short.change.text,
     reviewerNote: body.reviewer_note === null ? null : body.reviewer_note.text,
     reservation: status === "READY_WITH_RESERVATION",
+    ...(status === "READY_WITH_RESERVATION" && story?.reservation === STORY_NOT_CHECKED_RESERVATION ? { notChecked: true as const } : {}),
     fallbackText: null,
     floor: null,
     pdfHref: printable ? storyReportHref(debateId) : null,

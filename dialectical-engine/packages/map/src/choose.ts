@@ -1,3 +1,4 @@
+import { cutOnWholeCharacters } from "@debateai/kernel";
 import { MAP_INTERNAL_FIELD_NAMES, mapNamesInternalWord } from "./internal-words.js";
 import { mapRankKeyPoints, mapRankMergedAnswers } from "./items.js";
 import { MAP_OPPOSITE_SEPARATORS, MAP_OPPOSITE_TEMPLATES } from "./opposite-templates.js";
@@ -26,7 +27,8 @@ export function mapOppositeTemplate(statement: string, languageTag: string, clai
   const subtag = mapPrimarySubtag(languageTag);
   const template = Object.hasOwn(MAP_OPPOSITE_TEMPLATES, subtag) ? MAP_OPPOSITE_TEMPLATES[subtag]! : MAP_OPPOSITE_TEMPLATES.en!;
   const separator = Object.hasOwn(MAP_OPPOSITE_SEPARATORS, subtag) ? MAP_OPPOSITE_SEPARATORS[subtag]! : ": ";
-  return (statement.trim() === "" ? template.empty : `${template.lead}${separator}${statement.trim()}`).slice(0, claimMaxChars);
+  // Cut on whole characters: half an emoji in a prompt can make a vendor refuse the request.
+  return cutOnWholeCharacters(statement.trim() === "" ? template.empty : `${template.lead}${separator}${statement.trim()}`, claimMaxChars);
 }
 
 /**

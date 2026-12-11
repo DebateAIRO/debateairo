@@ -143,6 +143,7 @@ import {
   lengthRetryTokenCeiling,
   providerTargetPrice,
   rememberingAcceptedReply,
+  sameModelAsPinned,
   type CallBound,
   type ContentClassification,
   type ModelJsonRepair,
@@ -3072,6 +3073,12 @@ export interface WalkingSkeletonSettings {
    * `targetCallSubjects` elsewhere). Read only with `callScheduler`; absent, each ref is its own model behind no gate.
    */
   readonly callSubjects?: CallSubjectResolver;
+  /**
+   * The provider refs whose gateway has the vendor's own count of a packet (main.ts: `targetCountsTokens`, a target on Anthropic's
+   * wire). A path story's checker that the 100K line kept from its draft asks a backup checker among these before the draft is served
+   * not checked. Absent: none.
+   */
+  readonly countedProviderRefs?: readonly string[];
   /**
    * Ruling R31 (preview only): awaited by every lane call BEFORE it asks for a slot (`laneGateway`'s `beforeSlot`).
    * main.ts sets it to the runner-wide busy coordinator's `admit(subject.model)`, so a call to a busy model waits
@@ -6435,7 +6442,8 @@ export class WalkingSkeletonRunner {
           state = probe.state;
           modelId = probe.modelId;
           failureCode = probe.failureCode;
-          if (state === "HEALTHY" && modelId !== member.model_id) {
+          // The pinned model under a stamped name keeps its seat; any other model does not (`sameModelAsPinned`, the gateway's rule).
+          if (state === "HEALTHY" && !sameModelAsPinned(modelId, member.model_id)) {
             state = "ABSENT";
             modelId = null;
             failureCode = "CLAIM_MODEL_IDENTITY_CHANGED";
@@ -6630,7 +6638,7 @@ export class WalkingSkeletonRunner {
             failureCode: error instanceof TypedDomainError ? error.code : "CLAIM_PROVIDER_PROBE_FAILED"
           };
         }
-        const failureCode = observation.state === "HEALTHY" && observation.modelId === candidate.modelId
+        const failureCode = observation.state === "HEALTHY" && sameModelAsPinned(observation.modelId, candidate.modelId)
           ? null
           : observation.state === "HEALTHY"
             ? "CLAIM_MODEL_IDENTITY_CHANGED"
@@ -8326,8 +8334,8 @@ export class WalkingSkeletonRunner {
     /**
      * V4 start step, Task 53 (spec 2026-11-03 §4.2-§4.3; plan Task 53) — A PATH DEBATE'S PATHS, BEFORE ROOT 0. The run's own stored
      * step-2 lines are read once (null: it has none). Its set is read (a menu's or a dig's missing refuses the run, PATHS_SET_MISSING);
-     * a run that builds its own list writes its lists and their merge first (the START: calls; a menu the contract refuses refuses the
-     * run, START_MENU_INVALID), both before any root and both TERMINAL: a new copy would meet the same. More paths than the receipt
+     * a run that builds its own list writes its lists and their merge first (the START: calls; a menu the contract refuses gives way to
+     * one path, the question itself, and alarms the team), before any root and TERMINAL: a new copy would meet the same. More paths than the receipt
      * priced, or more than 3 on Free, is refused PATHS_OVER_RECEIPT. Its roots are then seated by path (`pathRootSeats`: paths may
      * outnumber companies), and beside each other run its web step (every v2 run whose runner has web settings: Free, no gate or the web
      * off record NOT_ON_PLAN or SWITCHED_OFF per path and make no call; it searches only on paid plans with a gate) and its gap round
@@ -13649,6 +13657,9 @@ export class WalkingSkeletonRunner {
                   backupMakers: storyBackupMakersFrom(synthesisMakers)
                 }
                 : {}),
+              // Beside the backups: the refs whose vendor counts a packet itself, so a checker the 100K line kept from the draft can be
+              // followed by one that counts it.
+              ...(engine.engine === 2 && settings.countedProviderRefs !== undefined ? { countedRefs: settings.countedProviderRefs } : {}),
               compositionBudgetTier: run.compositionBudgetTier,
               verdict: { label: verdictLabel.label, rung: verdictLabel.rung, trigger: verdictLabel.trigger },
               servedRootNodeId: servedRoot.nodeId,

@@ -6,10 +6,12 @@
  * ^[A-Z][A-Z0-9_]{0,95}$), and never carry the reply's text or a vendor's error body. The gate-proven unbilled refusal
  * keeps its own code (PROVIDER_PROBE_UNBILLED_REFUSAL), which the preview's busy rules read.
  */
-import { describe, expect, it } from "vitest";
-import { TypedDomainError } from "@debateai/kernel";
+import { describe, expect, it, vi } from "vitest";
+import { TEAM_ALARM_KIND, TypedDomainError } from "@debateai/kernel";
 import {
   ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND,
+  PROVIDER_MODEL_NAME_DIFFERS,
+  PROVIDER_MODEL_OTHER_ANSWERED,
   observeProviderTarget,
   PreviewChargeBookedMax,
   PreviewGateUnavailable,
@@ -147,8 +149,40 @@ describe("the reply: an answer came back, and it was not usable", () => {
     });
   }
   it("another model answered: PROVIDER_PROBE_MODEL_MISMATCH, on both wires, even with a good OK", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     expect((await probe(OPENAI, json(completion("OK", "stop", "other-model")))).observation.failureCode).toBe("PROVIDER_PROBE_MODEL_MISMATCH");
     expect((await probe(ANTHROPIC, json(message("OK", "end_turn", "claude-other")))).observation.failureCode).toBe("PROVIDER_PROBE_MODEL_MISMATCH");
+    // Another model under a stamped name of its own is still another model.
+    expect((await probe(ANTHROPIC, json(message("OK", "end_turn", "claude-other-20261201")))).observation)
+      .toMatchObject({ state: "ABSENT", modelId: null, failureCode: "PROVIDER_PROBE_MODEL_MISMATCH" });
+    const alarms = warn.mock.calls.map((call) => JSON.parse(String(call[0])) as Record<string, unknown>);
+    warn.mockRestore();
+    expect(alarms.map((line) => [line.kind, line.alarm, line.code, line.vendorModel])).toEqual([
+      [TEAM_ALARM_KIND, PROVIDER_MODEL_OTHER_ANSWERED, "PROVIDER_PROBE_MODEL_MISMATCH", "other-model"],
+      [TEAM_ALARM_KIND, PROVIDER_MODEL_OTHER_ANSWERED, "PROVIDER_PROBE_MODEL_MISMATCH", "claude-other"],
+      [TEAM_ALARM_KIND, PROVIDER_MODEL_OTHER_ANSWERED, "PROVIDER_PROBE_MODEL_MISMATCH", "claude-other-20261201"]
+    ]);
+  });
+  it("the same model under the vendor's stamped name is HEALTHY, on both wires: recorded under the vendor's own name, the team alarmed", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const chat = await probe(OPENAI, json(completion("OK", "stop", "fixture-model-20261201")));
+    const messages = await probe(ANTHROPIC, json(message("OK", "end_turn", "claude-haiku-5-5-20261001")));
+    // The pinned name itself alarms nobody.
+    const pinned = await probe(ANTHROPIC, json(message("OK")));
+    const alarms = warn.mock.calls.map((call) => JSON.parse(String(call[0])) as Record<string, unknown>);
+    // A stamped name whose answer was cut off fails for that, not for its name.
+    const cut = await probe(ANTHROPIC, json(message("", "max_tokens", "claude-haiku-5-5-20261001")));
+    warn.mockRestore();
+    expect(chat.observation).toMatchObject({ state: "HEALTHY", modelId: "fixture-model-20261201", failureCode: null });
+    expect(messages.observation).toMatchObject({ state: "HEALTHY", modelId: "claude-haiku-5-5-20261001", failureCode: null });
+    expect(pinned.observation).toMatchObject({ state: "HEALTHY", modelId: "claude-haiku-5-5", failureCode: null });
+    expect(alarms).toEqual([
+      { kind: TEAM_ALARM_KIND, alarm: PROVIDER_MODEL_NAME_DIFFERS, code: null, step: "PROVIDER_PROBE", providerRef: OPENAI.providerRef,
+        pinnedModel: "fixture-model", vendorModel: "fixture-model-20261201" },
+      { kind: TEAM_ALARM_KIND, alarm: PROVIDER_MODEL_NAME_DIFFERS, code: null, step: "PROVIDER_PROBE", providerRef: ANTHROPIC.providerRef,
+        pinnedModel: "claude-haiku-5-5", vendorModel: "claude-haiku-5-5-20261001" }
+    ]);
+    expect(cut.observation).toMatchObject({ state: "ABSENT", modelId: null, failureCode: "PROVIDER_PROBE_ANSWER_CUT_OFF" });
   });
   it("thinking spent the whole allowance (empty content, finish_reason length): PROVIDER_PROBE_ANSWER_CUT_OFF", async () => {
     for (const content of ["", null, "<think>The user wants exactly"]) {

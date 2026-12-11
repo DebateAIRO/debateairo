@@ -8,7 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   previewLineUpPolicyFromValue, previewLineUpPolicyRow, settingsGateNotServedToUsCodes, settingsGatePartnerServedCodes,
   settingsSeatableModels
@@ -22,7 +22,7 @@ import {
   observeProviderTarget, parsePreviewEnvironmentConfig, parsePreviewLineUp, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets,
   previewCallTierOfBody, previewModelRow, previewModelRowForRef, previewNanoUsdText, previewOutputTokensMember, previewProbeControls,
   previewProviderSocket, previewRefsAreReviewedSet, previewReservationNanoUsd, previewTargetGatewayControls, previewTargetJsonRow,
-  previewVendorPrices, providerCompaniesOfTargets, providerTargetGatewayControls, withPreviewProviderCallPolicy,
+  ProviderCallFailedError, previewVendorPrices, providerCompaniesOfTargets, providerTargetGatewayControls, withPreviewProviderCallPolicy,
   type PreviewBudgetExecution, type PreviewBudgetPort, type ProviderCallRequest, type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { previewGateKeyOf } from "../../apps/api/src/preview-budget-estimate.js";
@@ -357,17 +357,26 @@ describe("Luna's gateway, through the guarded fetch, sends the body its gate acc
     expect(body).toMatchObject({ model: LUNA, max_completion_tokens: 32_768, reasoning_effort: "high" });
     expect(Object.keys(body).sort()).toEqual(["max_completion_tokens", "messages", "model", "reasoning_effort"]);
   });
-  it("a reply that names the model any other way is refused, as for every pinned target", async () => {
+  it("a reply that names another model is the vendor's failure, so the seat's backup is asked; the same model under a dated name is accepted", async () => {
     const target = targets(PREVIEW_REVIEWED_PROVIDER_REFS).find(candidate => candidate.providerRef === LUNA_REF)!;
-    const { port } = recordingPorts();
-    const renamed = JSON.stringify({ ...JSON.parse(lunaReply("{}")), model: "openai.gpt-6-luna" });
-    const native = new OpenAICompatibleProviderGateway({ endpoint: target.baseUrl, model: target.model, maker: target.maker,
-      ...providerTargetGatewayControls(target), ...previewTargetGatewayControls(parse(SIX)!, target),
-      fetchImplementation: createPreviewGuardedFetch({ bedrock: port("bedrock", () => renamed) }),
-      persistRawArtifact: async artifact => artifact.artifactId, appendLedgerEntry: async entry => entry.attemptId,
-      assertNoOpenWriteTransaction: () => undefined, sleepImplementation: async () => undefined });
-    // Sent at the row's default level, as the call policy sends it, the pinned-model check ends the call with its own code.
-    await expect(native.call({ ...REQUEST, thinkingLevel: "high" })).rejects.toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
+    const nativeOver = (model: string) => {
+      const { port } = recordingPorts();
+      const renamed = JSON.stringify({ ...JSON.parse(lunaReply("{}")), model });
+      return new OpenAICompatibleProviderGateway({ endpoint: target.baseUrl, model: target.model, maker: target.maker,
+        ...providerTargetGatewayControls(target), ...previewTargetGatewayControls(parse(SIX)!, target),
+        fetchImplementation: createPreviewGuardedFetch({ bedrock: port("bedrock", () => renamed) }),
+        persistRawArtifact: async artifact => artifact.artifactId, appendLedgerEntry: async entry => entry.attemptId,
+        assertNoOpenWriteTransaction: () => undefined, sleepImplementation: async () => undefined });
+    };
+    // Sent at the row's default level, as the call policy sends it.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    for (const model of ["openai.gpt-6-luna", "openai/gpt-6-luna"]) {
+      const failure = await nativeOver(model).call({ ...REQUEST, thinkingLevel: "high" }).catch((error: unknown) => error);
+      expect(failure, model).toBeInstanceOf(ProviderCallFailedError);
+      expect((failure as ProviderCallFailedError).cause, model).toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
+    }
+    await expect(nativeOver(`${target.model}-20261201`).call({ ...REQUEST, thinkingLevel: "high" })).resolves.toMatchObject({ model: `${target.model}-20261201` });
+    warn.mockRestore();
   });
   it("the discovery probe goes through the Bedrock gate with high and the generation floor", async () => {
     const target = targets(PREVIEW_REVIEWED_PROVIDER_REFS).find(candidate => candidate.providerRef === LUNA_REF)!;

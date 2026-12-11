@@ -583,6 +583,7 @@
   "v4.panel.sinceLastLooked": "Desde la última vez que miró: {result}",
   "v4.panel.sentHeading": "Lo que preguntamos a las IA",
   "v4.story.reservation": "Partes de este resumen no pudieron verificarse del todo.",
+  "v4.story.notChecked": "A second AI could not check this summary.",
   "v4.basis.FELL": "El debate concluyó que esta respuesta no se sostiene.",
   "v4.report.sentHeading": "Lo que preguntamos a las IA",
   "v4.report.storyRetrying": "En este momento no pudimos leer la respuesta escrita. Volviendo a intentarlo…",

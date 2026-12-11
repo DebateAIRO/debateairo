@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ABSTENTION_KINDS, CLAIM_TYPES, isRunLevelSpendStop, type AbstentionKind, type ClaimType } from "@debateai/kernel";
+import { ABSTENTION_KINDS, CLAIM_TYPES, cutOnWholeCharacters, isRunLevelSpendStop, type AbstentionKind, type ClaimType } from "@debateai/kernel";
 import type { CompositionMapRegisterRow } from "@debateai/register";
 import {
   admitsOnlyTheEmptyList,
@@ -210,7 +210,7 @@ function schemaFailureMessage(error: z.ZodError): string {
     .map((issue) => `${issue.code}@${issue.path.length === 0 ? "$" : issue.path.map(String).join(".")}`)
     .join(",");
   return rendered.length > MAX_SCHEMA_FAILURE_MESSAGE_CHARS
-    ? `${rendered.slice(0, MAX_SCHEMA_FAILURE_MESSAGE_CHARS - 1)}…`
+    ? `${cutOnWholeCharacters(rendered, MAX_SCHEMA_FAILURE_MESSAGE_CHARS - 1)}…`
     : rendered;
 }
 

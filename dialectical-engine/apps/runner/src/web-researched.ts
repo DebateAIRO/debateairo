@@ -30,7 +30,7 @@ import type { WebSearchCostSeam } from "@debateai/budget";
 import { cutQuoteAtWordEdge, isDigPickPathRef } from "@debateai/contract";
 import { addressKey, findVerbatim } from "@debateai/evidence";
 import { webResearchedReadAllCallSiteKey, webResearchedReadTopCallSiteKey } from "@debateai/judgement";
-import { TypedDomainError, isRunLevelSpendStop } from "@debateai/kernel";
+import { TypedDomainError, cutOnWholeCharacters, isRunLevelSpendStop } from "@debateai/kernel";
 import { packetWithPageTexts, type PerplexitySearchPort, type ProviderGateway, type ProviderReplyRecord } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import { engineContractHash } from "./engine-contracts.js";
@@ -165,7 +165,7 @@ export async function weighAddedPage(settings: WebResearchedSettings, chosen: Re
         const seam = settings.searchSeamOf?.(runId) ?? null;
         try {
           const admission = await seam?.assertSearchAllowed();
-          const query = (about.title ?? about.site).slice(0, 200);
+          const query = cutOnWholeCharacters(about.title ?? about.site, 200);
           const found = await settings.search.search(Object.freeze({ query, mode: "DIG" as const, afterDate: null, language: foundBy.language,
             country: foundBy.language_kind === "local" ? foundBy.country : null }));
           const answered = found.outcome === "FOUND" || found.outcome === "EMPTY";

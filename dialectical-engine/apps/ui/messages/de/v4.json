@@ -574,6 +574,7 @@
   "v4.panel.sinceLastLooked": "Seit Sie zuletzt nachgesehen haben: {result}",
   "v4.panel.sentHeading": "Was wir die KI-Modelle gefragt haben",
   "v4.story.reservation": "Teile dieser Zusammenfassung konnten nicht vollständig gegengeprüft werden.",
+  "v4.story.notChecked": "A second AI could not check this summary.",
   "v4.basis.FELL": "Die Debatte hat festgestellt, dass diese Antwort nicht standhielt.",
   "v4.report.sentHeading": "Was wir die KI-Modelle gefragt haben",
   "v4.report.storyRetrying": "Die ausformulierte Antwort konnte gerade nicht gelesen werden. Wir versuchen es erneut…",

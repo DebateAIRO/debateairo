@@ -21,7 +21,8 @@ import {
   type PromptPacket,
   type ProviderCallRequest,
   type ProviderCallResult,
-  type RejectedProviderContent
+  type RejectedProviderContent,
+  type SentPacketCount
 } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import {
@@ -398,8 +399,11 @@ export type PathOutcomeRunCall = Readonly<{
   randomBytes: (size: number) => Buffer;
   /** One call through the run's gateway. */
   send: (request: ProviderCallRequest) => Promise<ProviderCallResult>;
-  /** The 100K guard on every packet sent (the first, each repair, each revision); throws to refuse before sending. */
-  guard: (packet: PromptPacket) => PromptPacket;
+  /**
+   * The 100K guard on every packet sent (the first, each repair, each revision), as the gateway's `vendorPacketOf` with its count;
+   * rejects to refuse before sending.
+   */
+  guard: (packet: PromptPacket, count?: SentPacketCount) => Promise<PromptPacket>;
   writerLanguageCheck?: PathOutcomeLanguageCheck;
   checkerLanguageCheck?: PathOutcomeLanguageCheck;
   /**
@@ -453,16 +457,16 @@ function outcomeRequest(call: PathOutcomeRunCall, input: Readonly<{
     bound: { maxAttempts: bound.maxAttempts, tokenCeiling: bound.tokenCeiling, deadlineMs: bound.deadlineMs },
     contractHash: call.contractHash,
     providerRef: input.providerRef,
-    packet: call.guard(packet),
+    packet,
     // The shared fields go first under the one cache mark (the Anthropic wire), so every round reads them from the cache.
     sharedFirstFieldCount: call.material.sharedFieldCount,
     // Decision 28: near the line the gateway asks the vendor's own count too, for each attempt as sent.
     sentInputTokensBelow: ANTHROPIC_TOKEN_COUNT.line,
     classifyContent: input.classifyContent,
-    buildRepairPacket: (rejected: RejectedProviderContent): PromptPacket => call.guard(revision === null
+    buildRepairPacket: (rejected: RejectedProviderContent): PromptPacket => revision === null
       ? buildFramedRepairPrompt(framed, schemaFailureLocator(rejected))
-      : buildFramedRevisionPrompt(framed.packet, revision.ownDraft, revision.problems, schemaFailureLocator(rejected))),
-    vendorPacketOf: (recorded: PromptPacket) => call.guard(recorded)
+      : buildFramedRevisionPrompt(framed.packet, revision.ownDraft, revision.problems, schemaFailureLocator(rejected)),
+    vendorPacketOf: (recorded: PromptPacket, count?: SentPacketCount) => call.guard(recorded, count)
   });
 }
 

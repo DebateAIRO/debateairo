@@ -3,10 +3,10 @@
 // outside the person's month wall and the run's own ceiling: a person at the wall who presses Continue is never paused, or shown the
 // limit, for work they will not pay for, and the repeat is not counted against the debate's ceiling a second time. Every other call
 // is admitted as before. Made-up spend over the real billingPlans v4 row.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { personWindowsFor } from "@debateai/billing-core";
-import { CostEnvelopeGuard, isMonthWallReached, type ModelSpendEntry, type ModelSpendStore, type PersonAllowanceSource, type PersonWindow } from "@debateai/budget";
-import { TypedDomainError } from "@debateai/kernel";
+import { CostEnvelopeGuard, END_STEP_CEILING_REFUSED, isMonthWallReached, projectedCallCeilingMicros, type ModelSpendEntry, type ModelSpendStore, type PersonAllowanceSource, type PersonWindow } from "@debateai/budget";
+import { TEAM_ALARM_KIND, TypedDomainError } from "@debateai/kernel";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, planById } from "@debateai/register";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import type { Pool } from "pg";
@@ -236,5 +236,59 @@ describe("the structure repair of a call the site pays for", () => {
     const repair = await repairAsked(panelRequest(scoreRequest()));
     expect(repair.sitePaid).toBeUndefined();
     expect(repair.earlierCopyAttemptIds).toBeUndefined();
+  });
+});
+
+describe("a site-paid call beside a story at its real-spend limit", () => {
+  const STORY_LIMIT = 100_000;
+  const alarmsIn = (spy: { readonly mock: { readonly calls: readonly (readonly unknown[])[] } }): Record<string, unknown>[] =>
+    spy.mock.calls.map((line) => String(line[0])).filter((line) => line.includes(TEAM_ALARM_KIND))
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  /** One run whose debate is at its own ceiling, whose person is at the month wall, and whose story has really spent `storySpent`. */
+  function guardBeside(storySpent: number, inFlight: ReturnType<typeof createRunInFlight>) {
+    const store: ModelSpendStore = {
+      recordSpend: async () => undefined,
+      readRunSpentMicros: async () => RUN_CEILING,
+      readRunStorySpentMicros: async () => storySpent,
+      readRunStoryUnansweredMicros: async () => 0,
+      readDaySpentMicros: async () => 0,
+      admitNewRun: async () => Object.freeze({ admitted: true, committedMicros: 0 })
+    };
+    return new CostEnvelopeGuard({
+      store, policy: { perRunCeilingMicros: RUN_CEILING, dailyCeilingMicros: 2_000_000, perStoryCeilingMicros: STORY_LIMIT, closingCeilingMicros: 440_000 },
+      clock: () => NOW, inFlight,
+      sharedWall: { finishBasisPoints: null, persons: allowance,
+        owners: { readRunChargeOwnerRef: async () => OWNER, readOwnerSpentMicros: async (_owner, from) => from.getTime() === MONTH.periodStart.getTime() ? MONTH.limitMicros : 0 } }
+    });
+  }
+  const storyCall = (guard: CostEnvelopeGuard, projection: Readonly<{ requestBytes: number; completionTokenCeiling: number }>) =>
+    guard.storySeam({ runId: "run-1", price: PRICE, requireReportedUsage: true }).assertCallAllowed(projection);
+
+  it("the site-paid call is admitted, held in flight apart from the story's own count; the ordinary story call is refused by real spend", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const inFlight = createRunInFlight();
+    const guard = guardBeside(STORY_LIMIT, inFlight);
+    const sitePaid = guard.providerSeam({ runId: "run-1", price: PRICE, requireReportedUsage: true, phase: "BODY", sitePaid: true });
+    expect(await outcome(sitePaid.assertCallAllowed(PROJECTION))).toBe("ADMITTED");
+    // Held for the runner, not the run: the debate's own calls and the story's runaway guard see none of it.
+    expect(inFlight.projectedMicros("run-1")).toBe(0n);
+    expect(inFlight.projectedMicrosAll()).toBe(BigInt(projectedCallCeilingMicros(PRICE, PROJECTION)));
+    expect(await outcome(storyCall(guard, PROJECTION))).toBe("STORY_COST_ENVELOPE_REACHED");
+    expect(alarmsIn(warn)).toEqual([expect.objectContaining({ alarm: END_STEP_CEILING_REFUSED, code: "STORY_COST_ENVELOPE_REACHED",
+      reason: "REAL_SPEND_REACHED", ceiling: "STORY", runId: "run-1", spentMicros: STORY_LIMIT, inFlightMicros: 0 })]);
+    // The debate's own ordinary call still meets the run's worst-case ceiling.
+    expect(await outcome(call(guard, false))).toBe("RUN_COST_ENVELOPE_MONEY_REACHED");
+    sitePaid.releaseInFlight?.();
+    expect(inFlight.projectedMicrosAll()).toBe(0n);
+  });
+
+  it("one unit of real spend short of the limit, the same story call is admitted by real spend, though its worst case passes the limit", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const guard = guardBeside(STORY_LIMIT - 1, createRunInFlight());
+    const projection = { requestBytes: 8_000, completionTokenCeiling: 640 };
+    expect(projectedCallCeilingMicros(PRICE, projection)).toBeGreaterThan(1);
+    expect(await outcome(storyCall(guard, projection))).toBe("ADMITTED");
   });
 });

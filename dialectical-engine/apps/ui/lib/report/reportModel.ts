@@ -1,4 +1,4 @@
-import type { Answer, AnswerDisclosure, AnswerStory, ConditionMark, Edge, MakerLineage } from "@debateai/contract";
+import { STORY_NOT_CHECKED_RESERVATION, type Answer, type AnswerDisclosure, type AnswerStory, type ConditionMark, type Edge, type MakerLineage } from "@debateai/contract";
 import { formatDate, formatNumber, t, type MessageCatalog } from "../i18n/translate.js";
 import { contractNodesById, wayOfKnowingLabel } from "../v3/adapter.js";
 import { resolveFloor } from "../v3/floorAnswer.js";
@@ -601,6 +601,8 @@ export function buildReportModel(
     throw new TypeError("REPORT_STORY_NOT_READY");
   }
   const { locale, publicCatalog } = catalogs;
+  /** A story served not checked: its checker could never be asked (its reservation is a code, never shown). */
+  const notChecked = story.status === "READY_WITH_RESERVATION" && story.reservation === STORY_NOT_CHECKED_RESERVATION;
   const points = orderedPoints(answer, story, catalogs.composeCatalog);
   const numbers = new Map(points.map((point) => [point.node.id, point.number]));
   const contractNodes = contractNodesById(answer);
@@ -649,7 +651,8 @@ export function buildReportModel(
       morePaths: morePathsWords(countStoryPositions(answer.nodes, answer.edges) - body.short.paths.length, publicCatalog, locale)
     },
     storyTitle: t(publicCatalog, "public.report.title.story"),
-    storyIntro: t(publicCatalog, "public.report.storyIntro"),
+    // A story served not checked never claims a second AI checked it: its intro says it could not, and no reservation line repeats it.
+    storyIntro: notChecked ? t(publicCatalog, "public.report.storyIntroNotChecked") : t(publicCatalog, "public.report.storyIntro"),
     sections: body.long.sections.map((section) => ({
       title: section.title,
       paragraphs: section.paragraphs.map((item) => paragraph(item.text, item.node_refs, numbers))
@@ -658,7 +661,7 @@ export function buildReportModel(
       title: t(publicCatalog, "public.story.noteTitle"),
       paragraph: paragraph(body.reviewer_note.text, body.reviewer_note.node_refs, numbers)
     },
-    reservation: story.status === "READY_WITH_RESERVATION" ? t(publicCatalog, "public.story.reservation") : null,
+    reservation: story.status === "READY_WITH_RESERVATION" && !notChecked ? t(publicCatalog, "public.story.reservation") : null,
     why: {
       title: t(publicCatalog, "public.report.title.why"),
       reasons: body.why.reasons.map((reason) => paragraph(reason.text, reason.node_refs, numbers)),
@@ -684,7 +687,8 @@ export function buildReportModel(
         ...answerModelRows(disclosure, publicCatalog),
         { label: t(publicCatalog, "public.report.about.written"), value: story.written_at === null ? notRecorded : moment(locale, story.written_at) },
         { label: t(publicCatalog, "public.report.about.writtenBy"), value: lineageWords(story.storyteller) ?? notRecorded },
-        { label: t(publicCatalog, "public.report.about.checkedBy"), value: lineageWords(story.checker) ?? notRecorded }
+        // A story served not checked had no checker: its intro says a second AI could not check it, so no row says one was not recorded.
+        ...(notChecked ? [] : [{ label: t(publicCatalog, "public.report.about.checkedBy"), value: lineageWords(story.checker) ?? notRecorded }])
       ],
       // Charts (design 2026-10-28): how they were made, said once, only when the report has some.
       notes: [

@@ -21,18 +21,24 @@ import { PATH_OUTCOME_LADDER, pathOutcomeMaterial } from "./path-outcomes.js";
  * call, and one over the line goes down the same ladder. Every attempt is checked again as it leaves (the gateway's `sentInputTokensBelow`).
  * A small call has no extra step. A failed count stops nothing: the byte guard's answer stands, and the counter logs it.
  *
- * It only ever trims. A count under the line never lets a call past the byte guard (bytes / 2 is far above the
- * real count for Latin text, so a real count could carry much more).
+ * Fitting only ever trims: the material is chosen by bytes, and a count over the line moves it down the ladder. The guards on each
+ * packet as it leaves (`storyPathsGuard`, `pathRewriteGuard`, `investigationReportGuard`) and the gateway's own line ask the same count
+ * when the bytes are over: a packet is refused only when the real count is over the line, or when no count can be had.
  *
  * THE FENCE COUNTED is fixed by code, not the call's own random one, so a closing run again counts the same bytes and lands on the same step.
  */
+/** Whether a target's calls have the vendor's own count of a packet: a target on Anthropic's wire (`targetTokenCounter`). */
+export function targetCountsTokens(target: Readonly<{ adapterKind?: string }>): boolean {
+  return target.adapterKind === ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND;
+}
+
 /**
  * The count for a target whose calls go on Anthropic's wire, by the way those calls reach it: the same base URL, the same key, the same
  * fetch (on the preview, the guarded fetch to its gate). Any other target has none.
  */
 export function targetTokenCounter(target: Readonly<{ adapterKind?: string; baseUrl: string; model: string; authorizationHeader?: string }>,
   fetchImplementation: typeof fetch | undefined, log: Log): TokenCounter | undefined {
-  if (target.adapterKind !== ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND) return undefined;
+  if (!targetCountsTokens(target)) return undefined;
   return createAnthropicTokenCounter({ endpoint: target.baseUrl, model: target.model,
     ...(target.authorizationHeader === undefined ? {} : { authorizationHeader: target.authorizationHeader }),
     ...(fetchImplementation === undefined ? {} : { fetchImplementation }), log });

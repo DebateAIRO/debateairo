@@ -202,6 +202,11 @@ export interface StorySnapshotSource {
    */
   readonly backupMakers?: readonly StoryBackupMaker[];
   /**
+   * The provider refs whose vendor counts a packet itself (`targetCountsTokens`), handed on beside the backup candidates: a path story's
+   * checker the 100K line kept from its draft asks a backup among these before the draft is served not checked. Absent: none.
+   */
+  readonly countedRefs?: readonly string[];
+  /**
    * V4 start step, Task 51: a path run's paths, main answer and gap points (`StoryPathsInput`); with them the story is v5, one
    * entry per path. `pathsFromStep` is the ladder step the runner's real count stopped at (`fitStoryPathsToTokenLine`) and
    * `randomBytes` the story's one fence source (`closingRandomBytes(seed)`, one seed per story). Without paths neither of the two
@@ -519,6 +524,7 @@ export function buildStoryRunSnapshot(source: StorySnapshotSource): StoryWriteIn
     ...(source.engine === undefined || source.engine === null ? {} : { engine: source.engine }),
     ...(source.backupCandidates === undefined ? {} : { backupCandidates: Object.freeze([...source.backupCandidates]) }),
     ...(source.backupMakers === undefined ? {} : { backupMakers: Object.freeze([...source.backupMakers]) }),
+    ...(source.countedRefs === undefined ? {} : { countedRefs: Object.freeze([...source.countedRefs]) }),
     // Task 51: story v5 only with the paths; its step and its fence source are never handed on without them.
     ...(source.paths === undefined ? {} : {
       paths: storyPathsFrom(source.paths),
