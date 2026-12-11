@@ -341,11 +341,11 @@ const byReference = ([one]: readonly [string, string], [other]: readonly [string
  * stands for two references (two texts that are the same words) the one named first is recorded, and the sent form never depends on
  * an order. For a packet with no two held texts of the same words this is exactly `packetWithPassageRefs`.
  *
- * One at a time: the texts that stand in the packet, by reference name. First each alone: one whose swap alone gives the vendor's
- * packet back is a candidate. Then all candidates together; when that still does not, they are added one by one, each kept only when
- * the packet still comes back with it. Every place is found once, in one scan per text and level, and each try only writes the taken
- * places and fills the result back (one scan per kind of reference), so a packet holding k standing texts out of n held costs one
- * search for n texts and at most 2k + 2 writes and fills, never a search per try.
+ * One at a time: the texts that stand in the packet, by reference name. First every one but one, each left out in turn: the first
+ * that gives the vendor's packet back is the form, with that one text left in. Otherwise they are added one by one from none, each
+ * kept only when the packet still comes back with it. Every place is found once, in one scan per text and level, and each try only
+ * writes the taken places and fills the result back (one scan per kind of reference), so a packet holding k standing texts out of n
+ * held costs one search for n texts and at most 2k + 1 writes and fills, never a search per try.
  */
 export function packetWithExactPassageRefs(packet: PromptPacket, texts: ReadonlyMap<string, string>): PassageRecordedForm {
   const entries = [...texts].filter(([, text]) => text !== "").sort(byReference);
@@ -369,19 +369,21 @@ export function packetWithExactPassageRefs(packet: PromptPacket, texts: Readonly
   const all = recordedWith(null);
   if (givesBack(all)) return Object.freeze({ packet: all, leftIn: 0, refused: null });
   const standing = [...new Set(found.flat().map((place) => place.ref))].sort();
-  const alone = standing.filter((ref) => givesBack(recordedWith(new Set([ref]))));
-  let kept = new Set(alone);
-  let recorded = recordedWith(kept);
-  if (!givesBack(recorded)) {
-    kept = new Set();
-    recorded = packet;
-    for (const ref of alone) {
-      const trial = new Set([...kept, ref]);
-      const trialRecorded = recordedWith(trial);
-      if (!givesBack(trialRecorded)) continue;
-      kept = trial;
-      recorded = trialRecorded;
-    }
+  // First every quote but one, each in turn: the usual case leaves one quote in.
+  for (const out of standing) {
+    const kept = new Set(standing.filter((ref) => ref !== out));
+    const recorded = recordedWith(kept);
+    if (givesBack(recorded)) return Object.freeze({ packet: recorded, leftIn: 1, refused: PROVIDER_SENT_FORM_INVALID });
+  }
+  // Then one at a time from none, each kept only when the packet still comes back with it.
+  let kept = new Set<string>();
+  let recorded = packet;
+  for (const ref of standing) {
+    const trial = new Set([...kept, ref]);
+    const trialRecorded = recordedWith(trial);
+    if (!givesBack(trialRecorded)) continue;
+    kept = trial;
+    recorded = trialRecorded;
   }
   const leftIn = standing.filter((ref) => !kept.has(ref)
     && recorded.messages.some((message) => message.role === "user" && passagePlaces(message.content, [[ref, texts.get(ref)!]]).length > 0)).length;

@@ -211,3 +211,37 @@ describe("passageRecordedRequest: the call goes out with every quote, and the re
     expect(fingerprint(again.packet)).toBe(fingerprint(first.packet));
   });
 });
+
+describe("the recorded form never depends on the order the quotes are held in", () => {
+  it("two quotes of the same words: the one whose reference name comes first goes on record, held either way", () => {
+    const packet = buildFramedPrompt({ contract, material: [{ name: "pier", content: PIER }] }).packet;
+    const forms = [new Map([[R2, PIER], [R1, PIER]]), new Map([[R1, PIER], [R2, PIER]])].map((held) => packetWithExactPassageRefs(packet, held));
+    expect(forms[0]!.packet).toEqual(forms[1]!.packet);
+    expect(JSON.stringify(forms[0]!.packet)).toContain(R1);
+    expect(JSON.stringify(forms[0]!.packet)).not.toContain(R2);
+    // The older swap keeps the one held first: this is the one kind of packet that now goes on record differently.
+    expect(JSON.stringify(packetWithPassageRefs(packet, new Map([[R2, PIER], [R1, PIER]])))).toContain(R2);
+  });
+
+  it("300 held quotes, 100 of them in the packet, any order: one form, every quote by name, given back exactly", () => {
+    const quotes = Array.from({ length: 300 }, (_, at) => [refOf(100 + at), `Quote ${String(at)}: the ferry ran ${String(at)} times in May.`] as const);
+    const packet = buildFramedPrompt({ contract, material: [{ name: "sources",
+      content: JSON.stringify(quotes.slice(0, 100).map(([, quote], at) => ({ id: `S1-${String(at + 1)}`, quote }))) }] }).packet;
+    const shuffled = [...quotes].sort((one, other) => (one[1].length * 7919 + one[0].charCodeAt(60)) % 13 - (other[1].length * 7919 + other[0].charCodeAt(60)) % 13);
+    const one = packetWithExactPassageRefs(packet, new Map(quotes));
+    const other = packetWithExactPassageRefs(packet, new Map(shuffled));
+    expect(one).toMatchObject({ leftIn: 0, refused: null });
+    expect(other.packet).toEqual(one.packet);
+    expect(JSON.stringify(one.packet)).not.toContain("the ferry ran");
+    expect(contents(packetWithPassageTexts(one.packet, new Map(shuffled)))).toEqual(contents(packet));
+  });
+
+  it("the last resort among 300 held quotes is the same form whatever their order, and gives the packet back", () => {
+    const extra = Array.from({ length: 297 }, (_, at) => [refOf(500 + at), `Unused quote ${String(at)}.`] as const);
+    const held = new Map([...SHARED_HELD, ...extra]);
+    const form = packetWithExactPassageRefs(sharedTurn(), held);
+    expect(form).toMatchObject({ leftIn: 1, refused: PROVIDER_SENT_FORM_INVALID });
+    expect(packetWithExactPassageRefs(sharedTurn(), new Map([...held].reverse())).packet).toEqual(form.packet);
+    expect(contents(packetWithPassageTexts(form.packet, held))).toEqual(contents(sharedTurn()));
+  });
+});
