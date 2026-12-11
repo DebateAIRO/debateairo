@@ -780,6 +780,11 @@ describe("the runner's snapshot", () => {
     for (const member of ["paths", "pathsFromStep", "randomBytes"]) expect(Object.hasOwn(today, member), member).toBe(false);
     expect(today).toEqual(buildStoryRunSnapshot(base));
   });
+
+  it("hands on the refs whose vendor counts a packet itself, beside the backup candidates; none when the runner gave none", () => {
+    expect(buildStoryRunSnapshot(source({ countedRefs: ["provider:haiku"] })).countedRefs).toEqual(["provider:haiku"]);
+    expect(Object.hasOwn(buildStoryRunSnapshot(source()), "countedRefs")).toBe(false);
+  });
 });
 
 /* ----------------------------------------------------------------- Task 54c: the three story features on a path run */
@@ -1227,5 +1232,108 @@ describe("a path story whose checker cannot be reached", () => {
     expect([contractOf(backup), backup.contractHash, backup.bound, backup.sharedFirstFieldCount, backup.sentInputTokensBelow])
       .toEqual([STORY_PATHS_CHECK_V6_CONTRACT_ID, planned.contractHash, planned.bound, planned.sharedFirstFieldCount, planned.sentInputTokensBelow]);
     expect(inserted[0]).toMatchObject({ outcome: "READY", rounds: 1, storytellerLineage: { provider_ref: FIRST }, checkerLineage: { provider_ref: BACKUP } });
+  });
+});
+
+/**
+ * "Not checked" is decided for the draft, never for one checker call: a paid draft is served not checked only when, in its round, no
+ * checker replied about it and no checker call failed for anything but the 100K line; and before that, a backup checker whose vendor
+ * counts the packet itself is asked when the line-up has one of another company. The three sequences the re-review traced.
+ */
+describe("a path story whose checker the 100K line kept from the draft", () => {
+  const STORYTELLER = POLICY.storytellerRoleRef;
+  const CHECKER = POLICY.storyCheckerRoleRef;
+  const lineRefusal = (): TypedDomainError => new TypedDomainError(STORY_PATHS_INPUT_OVER_LIMIT, "A story call stays under 100,000 tokens");
+  /** A gateway for every ref: each ref's own answer (a reply's text, read by the call's own classifier, or an error thrown before any reply). */
+  function routed(answers: Readonly<Record<string, () => string | Error>>) {
+    const calls: Array<[string, string]> = [];
+    const provider: ProviderGateway = { async call(request) {
+      calls.push([request.callSiteKey, request.providerRef]);
+      const answer = request.providerRef === STORYTELLER ? storyV5() : (answers[request.providerRef] ?? (() => CHECK_SATISFIED))();
+      if (answer instanceof Error) throw answer;
+      const classified = request.classifyContent?.(answer);
+      if (classified !== undefined && classified.parseStatus !== "PARSED") {
+        throw new ProviderContentUnacceptedError(2, classified.parseStatus, classified.parseError, "artifact:rejected", "ledger:rejected");
+      }
+      return { rawArtifactRef: `artifact:${String(calls.length)}`, ledgerEntryRef: `ledger:${String(calls.length)}`, content: answer,
+        provider: "openai-compatible-http", model: "unit/model", maker: "unit-maker", modelVersion: "unit/model" };
+    } };
+    const candidate = (providerRef: string, maker: string): StoryBackupCandidate => Object.freeze({ provider, providerRef, maker });
+    return { provider, calls, candidate };
+  }
+  const notCheckedEvents = (events: ReadonlyArray<[string, Record<string, unknown>]>) => events.filter(([event]) => event === STORY_SERVED_NOT_CHECKED);
+
+  it("(1) the checker replied in a broken form, then a backup checker was kept out by the line: a checker was reached, so it ends FAILED", async () => {
+    const BACKUP = "provider:backup";
+    const world = routed({ [CHECKER]: () => "not a verdict at all", [BACKUP]: () => lineRefusal() });
+    const { writer, inserted, events } = harness(world.provider);
+    await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED),
+      backupCandidates: [world.candidate(STORYTELLER, "maker-a"), world.candidate(CHECKER, "maker-b"), world.candidate(BACKUP, "maker-c")] });
+    expect(world.calls).toEqual([["STORY:STORYTELLER:1", STORYTELLER], ["STORY:CHECKER:1", CHECKER], ["STORY:CHECKER:1:BACKUP", BACKUP]]);
+    expect(inserted[0]).toMatchObject({ outcome: "FAILED", failureCode: "STORY_UNEXPECTED_ERROR", body: null });
+    expect(notCheckedEvents(events)).toEqual([]);
+  });
+
+  it("(2) the planned checker was refused for money and a cheaper one was kept out by the line: a money stop, so it ends FAILED", async () => {
+    const CHEAPER = "provider:cheaper";
+    const world = routed({ [CHECKER]: () => new TypedDomainError("STORY_COST_ENVELOPE_REACHED", "The story has spent its envelope"),
+      [CHEAPER]: () => lineRefusal() });
+    const { writer, inserted, events } = harness(world.provider);
+    await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED),
+      // The runner's cost fallback (callServeRoleWithFallback): the planned maker first, a cheaper one only after a money refusal.
+      costFallback: async ({ planned, request, refusedForMoney, call }) => {
+        try {
+          return { result: await call(planned, request), servedBy: planned };
+        } catch (error) {
+          if (!refusedForMoney(error) || planned.providerRef !== CHECKER) throw error;
+          const cheaper = { provider: world.provider, providerRef: CHEAPER };
+          return { result: await call(cheaper, { ...request, providerRef: CHEAPER }), servedBy: cheaper };
+        }
+      } });
+    expect(world.calls).toEqual([["STORY:STORYTELLER:1", STORYTELLER], ["STORY:CHECKER:1", CHECKER], ["STORY:CHECKER:1", CHEAPER]]);
+    expect(inserted[0]).toMatchObject({ outcome: "FAILED", body: null });
+    expect(inserted[0]!.reservation).not.toBe(STORY_NOT_CHECKED_RESERVATION);
+    expect(notCheckedEvents(events)).toEqual([]);
+  });
+
+  it("(3) a checker with no count was kept out by its estimate: a backup whose vendor counts the packet is asked first, and its check decides", async () => {
+    const UNCOUNTED = "provider:uncounted";
+    const COUNTED = "provider:counted";
+    const world = routed({ [CHECKER]: () => lineRefusal(), [UNCOUNTED]: () => lineRefusal() });
+    const { writer, inserted, events } = harness(world.provider);
+    await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED), countedRefs: [COUNTED],
+      backupCandidates: [world.candidate(STORYTELLER, "maker-a"), world.candidate(CHECKER, "maker-b"), world.candidate(UNCOUNTED, "maker-c"),
+        world.candidate(COUNTED, "maker-d")] });
+    // The backup without a count is never asked: the estimate that kept the draft from the checker would keep it from it too.
+    expect(world.calls).toEqual([["STORY:STORYTELLER:1", STORYTELLER], ["STORY:CHECKER:1", CHECKER], ["STORY:CHECKER:1:BACKUP", COUNTED]]);
+    expect(inserted[0]).toMatchObject({ outcome: "READY", reservation: null, checkerLineage: { provider_ref: COUNTED } });
+    expect(events.find(([event]) => event === "STORY_CHECKER_BACKUP_USED")?.[1]).toMatchObject({ signal: "OVER_LINE", backupModel: COUNTED });
+    expect(notCheckedEvents(events)).toEqual([]);
+  });
+
+  it("(3) no backup that counts (none, or only the storyteller's company): the paid draft is served not checked, as the owner decided", async () => {
+    for (const countedRefs of [undefined, [STORYTELLER, "provider:twin"]]) {
+      const world = routed({ [CHECKER]: () => lineRefusal() });
+      const { writer, inserted, events } = harness(world.provider);
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED), ...(countedRefs === undefined ? {} : { countedRefs }),
+        backupCandidates: [world.candidate(STORYTELLER, "maker-a"), world.candidate(CHECKER, "maker-b"), world.candidate("provider:twin", "maker-a")] });
+      vi.restoreAllMocks();
+      expect(world.calls).toEqual([["STORY:STORYTELLER:1", STORYTELLER], ["STORY:CHECKER:1", CHECKER]]);
+      expect(inserted[0]).toMatchObject({ outcome: "READY_WITH_RESERVATION", reservation: STORY_NOT_CHECKED_RESERVATION, checkerLineage: null });
+      expect(notCheckedEvents(events)).toHaveLength(1);
+    }
+  });
+
+  it("a backup that counts, whose own count is over the line too: no checker was reached, so the paid draft is served not checked", async () => {
+    const COUNTED = "provider:counted";
+    const world = routed({ [CHECKER]: () => lineRefusal(), [COUNTED]: () => lineRefusal() });
+    const { writer, inserted } = harness(world.provider);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED), countedRefs: [COUNTED],
+      backupCandidates: [world.candidate(STORYTELLER, "maker-a"), world.candidate(CHECKER, "maker-b"), world.candidate(COUNTED, "maker-d")] });
+    vi.restoreAllMocks();
+    expect(world.calls).toEqual([["STORY:STORYTELLER:1", STORYTELLER], ["STORY:CHECKER:1", CHECKER], ["STORY:CHECKER:1:BACKUP", COUNTED]]);
+    expect(inserted[0]).toMatchObject({ outcome: "READY_WITH_RESERVATION", reservation: STORY_NOT_CHECKED_RESERVATION, checkerLineage: null });
   });
 });

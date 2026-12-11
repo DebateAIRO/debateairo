@@ -123,7 +123,15 @@ export function pickBackupStoryteller(input: Readonly<{
  * have no more room to give (a check already at the gates' cap asks the same room again).
  */
 export const STORY_CHECKER_BACKUP_SIGNALS = Object.freeze([...STORY_BACKUP_SIGNALS, "SPENT_EARLIER"] as const);
-export type StoryCheckerBackupSignal = typeof STORY_CHECKER_BACKUP_SIGNALS[number];
+
+/**
+ * Why a backup checker that counts a packet itself was asked: the 100K line kept the draft from the checker before it could be asked
+ * (the loop's `notCheckedWhen`). No failed call gives it (`storyCheckerBackupSignalOf` never does); the loop asks for it before it
+ * would serve a draft not checked, and only a backup whose vendor counts the packet may then be picked (`counted`): an estimate that
+ * kept the draft from one checker keeps it from every checker without a count.
+ */
+export const STORY_CHECKER_OVER_LINE = "OVER_LINE" as const;
+export type StoryCheckerBackupSignal = typeof STORY_CHECKER_BACKUP_SIGNALS[number] | typeof STORY_CHECKER_OVER_LINE;
 
 /** Logged when a backup checker is asked, and when a signal was given but no company is left to ask. */
 export const STORY_CHECKER_BACKUP_USED = "STORY_CHECKER_BACKUP_USED" as const;
@@ -137,7 +145,7 @@ const CALL_SITE_ALLOWANCE_SPENT = "CALL_BUDGET_EXHAUSTED";
  * lane, an erased run, a run that must stop, a reply refused after the gateway took it, anything unknown — is no signal: another
  * model would meet the same wall, or there is nothing a second model could fix.
  */
-export function storyCheckerBackupSignalOf(error: unknown): StoryCheckerBackupSignal | null {
+export function storyCheckerBackupSignalOf(error: unknown): typeof STORY_CHECKER_BACKUP_SIGNALS[number] | null {
   const signal = storyBackupSignalOf(error);
   if (signal !== null) return signal;
   return error instanceof TypedDomainError && error.code === CALL_SITE_ALLOWANCE_SPENT ? "SPENT_EARLIER" : null;
@@ -188,15 +196,21 @@ export function storyBackupCheckerOf<B>(input: Readonly<{
    * answer passes two, the answer's own rule for its backups, so the price shown before Start can count them.
    */
   limit?: number;
+  /**
+   * Whether a candidate's vendor counts a packet itself (the gateway's `countInputTokens`). Read only when the loop asks for such a
+   * backup (`counted`, after the 100K line); absent, no candidate counts, so none is picked then.
+   */
+  counted?: (providerRef: string) => boolean;
   /** Which step logs it (the story, a rewrite, a report step...). */
   step: string;
   checkWith: (backup: StoryRoleMaker) => StoryLoopDependencies<B>["checkStory"];
   log: (event: string, detail: Record<string, unknown>) => void;
 }>): NonNullable<StoryLoopDependencies<B>["backupChecker"]> {
-  return ({ round, writerRef, signal, failedRefs }) => {
+  return ({ round, writerRef, signal, failedRefs, counted }) => {
     const failed = failedRefs ?? [];
     const avoidRefs = [...(input.avoidRefs ?? []), ...failed];
-    const chosen = pickBackupChecker({ candidates: input.candidates, writerRef, checkerRef: input.checkerRef,
+    const candidates = counted === true ? input.candidates.filter((candidate) => input.counted?.(candidate.providerRef) === true) : input.candidates;
+    const chosen = pickBackupChecker({ candidates, writerRef, checkerRef: input.checkerRef,
       ...(avoidRefs.length === 0 ? {} : { avoidRefs }), makers: input.makers });
     const tried = failed.length === 0 ? {} : { failedModels: [...failed] };
     if (chosen === null || (input.limit !== undefined && failed.length >= input.limit)) {

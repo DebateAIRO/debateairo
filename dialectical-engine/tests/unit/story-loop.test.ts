@@ -4,9 +4,12 @@ import { TypedDomainError, backupCheckerCallSiteKey } from "@debateai/kernel";
 import { ProviderCallFailedError, ProviderContentUnacceptedError } from "@debateai/providers";
 import {
   STORY_NOT_CHECKED_RESERVATION,
+  StoryCheckNeverAsked,
   runStoryLoop,
   storyBackupCheckerOf,
   storyCallSiteKey,
+  storyCheckNeverAsked,
+  storyCheckerWatch,
   type StoryCallRecord,
   type StoryCheckerVerdict,
   type StoryLoopDependencies
@@ -868,5 +871,114 @@ describe("a draft served not checked (the owner's rule: a check of ours must not
     const outcome = await runStoryLoop({ maxRounds: 2, v4: true, notCheckedWhen: ours }, double.deps);
     expect(outcome).toMatchObject({ outcome: "READY_WITH_RESERVATION", body: storyFor(1), reservation: "Surer than the riders' path allows.", servedRound: 1 });
     expect(outcome).not.toHaveProperty("notChecked");
+  });
+});
+
+/**
+ * "Never asked" holds for a draft, not for one call: the draft is served not checked only when, in its round, every checker call that
+ * failed was kept from it by the 100K line before any reply, and a backup whose vendor counts the packet itself was asked first.
+ */
+describe("a draft served not checked: decided for the draft, with a counted backup first", () => {
+  const lineRefused = (): TypedDomainError => new TypedDomainError("STORY_PATHS_INPUT_OVER_LIMIT", "A story call stays under 100,000 tokens");
+  const neverAsked = (): StoryCheckNeverAsked => new StoryCheckNeverAsked(lineRefused());
+  const money = (): TypedDomainError => new TypedDomainError("STORY_COST_ENVELOPE_REACHED", "The story has spent its envelope");
+  const lineageOf = (ref: string): MakerLineage => Object.freeze({ ...CHECKER_LINEAGE, maker: ref.replace("provider", "maker"), provider_ref: ref });
+  /** A backup dependency over named backups (each its own company): every pick asked for, and what each backup's check does. */
+  function backups(script: Readonly<Record<string, () => unknown>>, order: readonly string[]) {
+    const picks: Array<Record<string, unknown>> = [];
+    const asked: string[] = [];
+    const backupChecker: NonNullable<StoryLoopDependencies["backupChecker"]> = (input) => {
+      picks.push({ ...input });
+      const ref = order.find((candidate) => !(input.failedRefs ?? []).includes(candidate) && (input.counted !== true || candidate.endsWith(":counted")));
+      if (ref === undefined) return null;
+      return { providerRef: ref, check: async ({ round }) => {
+        asked.push(ref);
+        const failure = script[ref]?.();
+        if (failure !== undefined) throw failure;
+        return { artifactRef: `artifact:${ref}`, callSiteKey: backupCheckerCallSiteKey(storyCallSiteKey("CHECKER", round)), lineage: lineageOf(ref),
+          verdict: SATISFIED };
+      } };
+    };
+    return { backupChecker, picks, asked };
+  }
+
+  it("the watch: a call the line refused is never asked only with no reply and no try that failed otherwise", () => {
+    const quiet = storyCheckerWatch();
+    quiet.tried(lineRefused());
+    expect(storyCheckNeverAsked(quiet.refusalOf(lineRefused()))).toBe(true);
+    // A reply was read (a broken form, perhaps an objection), then the line refused its re-ask.
+    const replied = storyCheckerWatch();
+    replied.classify(() => undefined)();
+    expect(storyCheckNeverAsked(replied.refusalOf(lineRefused()))).toBe(false);
+    // The planned maker was refused for money, then the cheaper one the fallback tried was refused by the line.
+    const moneyFirst = storyCheckerWatch();
+    moneyFirst.tried(money());
+    moneyFirst.tried(lineRefused());
+    expect(storyCheckNeverAsked(moneyFirst.refusalOf(lineRefused()))).toBe(false);
+    // Any other ending is given back as it was.
+    const other = transportDied();
+    expect(storyCheckerWatch().refusalOf(other)).toBe(other);
+  });
+
+  it("(1) the checker replied unusably and the backup was never asked: a checker was reached, so the loop ends FAILED", async () => {
+    const double = recorder({ checkFails: () => contentRefused() });
+    const backup = backups({ "provider:second": neverAsked }, ["provider:second"]);
+    const outcome = await runStoryLoop({ maxRounds: 2, v4: true, notCheckedWhen: storyCheckNeverAsked }, { ...double.deps, backupChecker: backup.backupChecker });
+    expect(outcome).toMatchObject({ outcome: "FAILED", failureCode: "STORY_UNEXPECTED_ERROR", cause: "STORY_PATHS_INPUT_OVER_LIMIT" });
+    expect(outcome).not.toHaveProperty("notChecked");
+    // The unusable reply gave a signal (UNUSABLE); the backup kept out by the line then asked for a counted one, and none was left.
+    expect(backup.picks.map((pick) => [pick.signal, pick.counted ?? null])).toEqual([["UNUSABLE", null], ["OVER_LINE", true]]);
+  });
+
+  it("(2) the checker's call met a money stop (its watch hands the line's refusal back as it was): never served not checked", async () => {
+    const outcome = await runStoryLoop({ maxRounds: 2, v4: true, notCheckedWhen: storyCheckNeverAsked }, recorder({ checkFails: () => lineRefused() }).deps);
+    expect(outcome).toMatchObject({ outcome: "FAILED", failureCode: "STORY_UNEXPECTED_ERROR" });
+    expect(await runStoryLoop({ maxRounds: 2, v4: true, notCheckedWhen: storyCheckNeverAsked }, recorder({ checkFails: () => money() }).deps))
+      .toMatchObject({ outcome: "FAILED", failureCode: "STORY_ENVELOPE_EXHAUSTED" });
+  });
+
+  it("(3) the line kept the checker from the draft: a backup that counts the packet is asked first (OVER_LINE), and its check decides", async () => {
+    const double = recorder({ checkFails: () => neverAsked() });
+    const backup = backups({}, ["provider:plain", "provider:third:counted"]);
+    const outcome = await runStoryLoop({ maxRounds: 2, v4: true, notCheckedWhen: storyCheckNeverAsked }, { ...double.deps, backupChecker: backup.backupChecker });
+    expect(outcome).toMatchObject({ outcome: "READY", body: storyFor(1), reservation: null, servedRound: 1 });
+    expect(outcome.rounds).toEqual([expect.objectContaining({ round: 1, satisfied: true, checkerBackup: { signal: "OVER_LINE" },
+      checker: expect.objectContaining({ lineage: lineageOf("provider:third:counted") }) })]);
+    expect(backup.picks).toEqual([{ round: 1, writerRef: WRITER_LINEAGE.provider_ref, signal: "OVER_LINE", counted: true }]);
+    expect(backup.asked).toEqual(["provider:third:counted"]);
+  });
+
+  it("a counted backup the line keeps out too: no checker was reached, so the paid draft is served not checked", async () => {
+    const double = recorder({ checkFails: () => neverAsked() });
+    const backup = backups({ "provider:third:counted": neverAsked }, ["provider:third:counted"]);
+    const outcome = await runStoryLoop({ maxRounds: 2, v4: true, notCheckedWhen: storyCheckNeverAsked }, { ...double.deps, backupChecker: backup.backupChecker });
+    expect(outcome).toMatchObject({ outcome: "READY_WITH_RESERVATION", reservation: STORY_NOT_CHECKED_RESERVATION, notChecked: true, servedRound: 1 });
+    expect(backup.asked).toEqual(["provider:third:counted"]);
+    expect(backup.picks.map((pick) => pick.failedRefs ?? [])).toEqual([[], ["provider:third:counted"]]);
+  });
+
+  it("a counted backup refused for money: a checker was reached, so the loop ends with the money stop, never not checked", async () => {
+    const double = recorder({ checkFails: () => neverAsked() });
+    const backup = backups({ "provider:third:counted": money }, ["provider:third:counted"]);
+    expect(await runStoryLoop({ maxRounds: 2, v4: true, notCheckedWhen: storyCheckNeverAsked }, { ...double.deps, backupChecker: backup.backupChecker }))
+      .toMatchObject({ outcome: "FAILED", failureCode: "STORY_ENVELOPE_EXHAUSTED" });
+  });
+
+  it("storyBackupCheckerOf: asked for a counted backup, it picks only among candidates whose vendor counts; with no such rule, none", () => {
+    const member = (ref: string, maker: string) => Object.freeze({ provider: { call: async () => { throw new Error("unused"); } }, providerRef: ref, maker });
+    const members = [member(WRITER_LINEAGE.provider_ref, WRITER_LINEAGE.maker), member(CHECKER_LINEAGE.provider_ref, CHECKER_LINEAGE.maker),
+      member("provider:plain", "maker:plain"), member("provider:counted", "maker:counted")];
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const of = (counted?: (ref: string) => boolean) => storyBackupCheckerOf({ candidates: members, checkerRef: CHECKER_LINEAGE.provider_ref, step: "STORY",
+      ...(counted === undefined ? {} : { counted }), log: (event, detail) => { logged.push({ event, detail }); },
+      checkWith: () => async () => { throw new Error("unused"); } });
+    const ask = { round: 1, writerRef: WRITER_LINEAGE.provider_ref, signal: "OVER_LINE" as const, counted: true as const };
+    expect(of((ref) => ref === "provider:counted")(ask)?.providerRef).toBe("provider:counted");
+    expect(of()(ask)).toBeNull();
+    // Without `counted`, the first candidate of another company, as always.
+    expect(of((ref) => ref === "provider:counted")({ round: 1, writerRef: WRITER_LINEAGE.provider_ref, signal: "UNUSABLE" })?.providerRef).toBe("provider:plain");
+    expect(logged.map(({ event, detail }) => [event, detail.signal, detail.backupModel ?? detail.reason])).toEqual([
+      ["STORY_CHECKER_BACKUP_USED", "OVER_LINE", "provider:counted"], ["STORY_CHECKER_BACKUP_UNAVAILABLE", "OVER_LINE", "NO_CANDIDATE"],
+      ["STORY_CHECKER_BACKUP_USED", "UNUSABLE", "provider:plain"]]);
   });
 });

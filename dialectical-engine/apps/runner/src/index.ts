@@ -3066,6 +3066,12 @@ export interface WalkingSkeletonSettings {
    */
   readonly callSubjects?: CallSubjectResolver;
   /**
+   * The provider refs whose gateway has the vendor's own count of a packet (main.ts: `targetCountsTokens`, a target on Anthropic's
+   * wire). A path story's checker that the 100K line kept from its draft asks a backup checker among these before the draft is served
+   * not checked. Absent: none.
+   */
+  readonly countedProviderRefs?: readonly string[];
+  /**
    * Ruling R31 (preview only): awaited by every lane call BEFORE it asks for a slot (`laneGateway`'s `beforeSlot`).
    * main.ts sets it to the runner-wide busy coordinator's `admit(subject.model)`, so a call to a busy model waits
    * holding no debate, model or gate slot. Read only with `callScheduler`; absent (hosted and local), nothing waits
@@ -13636,6 +13642,9 @@ export class WalkingSkeletonRunner {
                   backupMakers: storyBackupMakersFrom(synthesisMakers)
                 }
                 : {}),
+              // Beside the backups: the refs whose vendor counts a packet itself, so a checker the 100K line kept from the draft can be
+              // followed by one that counts it.
+              ...(engine.engine === 2 && settings.countedProviderRefs !== undefined ? { countedRefs: settings.countedProviderRefs } : {}),
               compositionBudgetTier: run.compositionBudgetTier,
               verdict: { label: verdictLabel.label, rung: verdictLabel.rung, trigger: verdictLabel.trigger },
               servedRootNodeId: servedRoot.nodeId,

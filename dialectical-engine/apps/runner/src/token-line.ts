@@ -27,13 +27,18 @@ import { PATH_OUTCOME_LADDER, pathOutcomeMaterial } from "./path-outcomes.js";
  *
  * THE FENCE COUNTED is fixed by code, not the call's own random one, so a closing run again counts the same bytes and lands on the same step.
  */
+/** Whether a target's calls have the vendor's own count of a packet: a target on Anthropic's wire (`targetTokenCounter`). */
+export function targetCountsTokens(target: Readonly<{ adapterKind?: string }>): boolean {
+  return target.adapterKind === ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND;
+}
+
 /**
  * The count for a target whose calls go on Anthropic's wire, by the way those calls reach it: the same base URL, the same key, the same
  * fetch (on the preview, the guarded fetch to its gate). Any other target has none.
  */
 export function targetTokenCounter(target: Readonly<{ adapterKind?: string; baseUrl: string; model: string; authorizationHeader?: string }>,
   fetchImplementation: typeof fetch | undefined, log: Log): TokenCounter | undefined {
-  if (target.adapterKind !== ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND) return undefined;
+  if (!targetCountsTokens(target)) return undefined;
   return createAnthropicTokenCounter({ endpoint: target.baseUrl, model: target.model,
     ...(target.authorizationHeader === undefined ? {} : { authorizationHeader: target.authorizationHeader }),
     ...(fetchImplementation === undefined ? {} : { fetchImplementation }), log });

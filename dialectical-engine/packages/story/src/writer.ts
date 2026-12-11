@@ -295,6 +295,12 @@ export type StoryWriteInput = StoryRunSnapshot & {
    */
   readonly backupMakers?: readonly StoryBackupMaker[];
   /**
+   * The provider refs whose vendor counts a packet itself (the gateway's `countInputTokens`: a target on Anthropic's wire), set by the
+   * runner beside the backup candidates. When the 100K line kept a path story's checker from its draft on an estimate, a backup checker
+   * among these is asked before the draft is served not checked. Absent: none.
+   */
+  readonly countedRefs?: readonly string[];
+  /**
    * V4 start step, Task 51 (story v5): a path run's paths, main answer and gap points, set by the runner only on a path run.
    * With it the story is a path story (story.paths.v6 and its check, path-final.ts; v5 is no longer asked): one `short.paths`
    * entry per path, in the person's order, node refs from the points only. Absent: today's story, byte for byte, and the two members below are not read.
@@ -570,12 +576,21 @@ type StoryRoleCall = (
    * maker. They never go through the cost fallback, which could move them to the first storyteller's or the checker's
    * maker; a money refusal there is today's money stop (the loop's STORY_ENVELOPE_EXHAUSTED), never a silent move.
    */
-  keepMaker?: boolean
+  keepMaker?: boolean,
+  /** Hears each try that failed, the planned maker's and each cheaper maker's (a checker's watch, `storyCheckerWatch`); absent, none. */
+  tried?: (error: unknown) => void
 ) => Promise<Readonly<{ result: ProviderCallResult; servedBy: StoryRoleMaker }>>;
 
 function storyRoleCaller(input: StoryWriteInput, stepLease: StoryStepLease): StoryRoleCall {
-  return async (planned, request, preferNot, keepMaker = false) => {
-    const send = (maker: StoryRoleMaker, sent: ProviderCallRequest) => stepLease(() => maker.provider.call(sent));
+  return async (planned, request, preferNot, keepMaker = false, tried) => {
+    const send = async (maker: StoryRoleMaker, sent: ProviderCallRequest) => {
+      try {
+        return await stepLease(() => maker.provider.call(sent));
+      } catch (error) {
+        tried?.(error);
+        throw error;
+      }
+    };
     const costFallback = input.costFallback;
     if (costFallback === undefined || keepMaker) return { result: await send(planned, request), servedBy: planned };
     return costFallback({ planned, preferNot, request, refusedForMoney: isStoryMoneyRefusal, call: send });
@@ -1242,7 +1257,8 @@ export class StoryWriter {
       };
     /** The check, by `maker`; a backup checker's (`backup`) at the backup call site, straight to its maker (v4's rule above). */
     const checkWith = (maker: StoryRoleMaker, backup: boolean): StoryLoopDependencies["checkStory"] => async ({ round, candidate }) => {
-      // Whether this checker ever replied for this draft: only a call the line refused before any reply serves the draft not checked.
+      // Whether a checker replied in this call, or a try of it failed for anything but the 100K line: only a call the line refused with
+      // neither is "never asked" (the loop then asks that no other checker of the round was reached either).
       const watch = storyCheckerWatch();
       const reading = rememberingAcceptedReply(watch.classify((content: string, reply?: ModelReplyFacts) =>
         classifyStoryPathsCheckContent(content, reply, checkerInQuestionLanguage)));
@@ -1253,7 +1269,7 @@ export class StoryWriter {
       });
       let called: Awaited<ReturnType<typeof callStoryRole>>;
       try {
-        called = await callStoryRole(maker, request, draftWriterByRound.get(round) ?? null, backup);
+        called = await callStoryRole(maker, request, draftWriterByRound.get(round) ?? null, backup, watch.tried);
       } catch (error) {
         throw watch.refusalOf(error);
       }
@@ -1271,8 +1287,9 @@ export class StoryWriter {
     const checkStory = checkWith(checker, false);
     const backupChecker = (avoidRefs: readonly string[]) =>
       this.#backupCheckerFor(input, { checker, avoidRefs, checkWith: (maker) => checkWith(maker, true) });
-    // The checker reads the story draft, so it is the call the 100K line can refuse: when it refused it before any reply, the paid
-    // draft is served not checked.
+    // The checker reads the story draft, so it is the call the 100K line can refuse. When the line kept every checker of the round from
+    // the draft (none replied, none failed otherwise, and no backup checker with the vendor's own count could take it), the paid draft
+    // is served not checked.
     const outcome = await runStoryLoop({ maxRounds: policy.loopMaxRounds, v4: true, notCheckedWhen: storyCheckNeverAsked },
       { writeStory: writeStoryWith(storyteller, false), checkStory, backupChecker: backupChecker([]) });
     this.#logLoopOutcome(outcome, input);
@@ -1362,8 +1379,8 @@ export class StoryWriter {
 
   /**
    * The loop's backup checker for one story: the run's members as candidates (the same lists as the backup storyteller's), the
-   * planned checker's company excluded, and `avoidRefs` (the first storyteller, in the backup storyteller's loop) avoided too.
-   * Logged by codes and refs only, beside the answer it is for.
+   * planned checker's company excluded, and `avoidRefs` (the first storyteller, in the backup storyteller's loop) avoided too; after
+   * the 100K line, only those that count a packet themselves (`countedRefs`). Logged by codes and refs only, beside the answer it is for.
    */
   #backupCheckerFor(input: StoryWriteInput, args: Readonly<{
     checker: StoryRoleMaker;
@@ -1372,6 +1389,7 @@ export class StoryWriter {
   }>): NonNullable<StoryLoopDependencies["backupChecker"]> {
     return storyBackupCheckerOf({
       candidates: input.backupCandidates ?? [], makers: input.backupMakers, checkerRef: args.checker.providerRef, avoidRefs: args.avoidRefs,
+      ...(input.countedRefs === undefined ? {} : { counted: (providerRef: string) => input.countedRefs!.includes(providerRef) }),
       step: STORY_BACKUP_STEP, checkWith: args.checkWith,
       log: (event, detail) => this.#log(event, () => ({ answerId: input.answerId, answerVersion: input.answerVersion, ...detail }))
     });

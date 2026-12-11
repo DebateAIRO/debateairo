@@ -113,6 +113,7 @@ export {
   STORY_CHECKER_BACKUP_SIGNALS,
   STORY_CHECKER_BACKUP_UNAVAILABLE,
   STORY_CHECKER_BACKUP_USED,
+  STORY_CHECKER_OVER_LINE,
   pickBackupChecker,
   pickBackupStoryteller,
   runWithBackupWriters,

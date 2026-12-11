@@ -17,7 +17,7 @@ import { MonthPause, monthPaused } from "./month-pause.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { composeInvestigationClose } from "./investigation-close-sources.js";
 import { runSeatedModelsOf } from "./final-step-backups.js";
-import { targetTokenCounter } from "./token-line.js";
+import { targetCountsTokens, targetTokenCounter } from "./token-line.js";
 import { closingRandomBytes, pokeInvestigationClosing, startInvestigationCloseSweep } from "./investigation-close.js";
 import { lateStoryHold, startLateStorySweep } from "./late-work.js";
 import { lateStoryPortsOf, settleLateSiteShare } from "./late-work-sources.js";
@@ -618,6 +618,9 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
   webSearch: runnerWebSearchSettings({ pool, previewGate, fetch: previewFetch,
     guardOf: runnerSite.money === null ? null : runCostEnvelopeGuard, pause: monthPause }),
   callSubjects: previewGate === undefined ? targetCallSubjects(providerTargets) : previewCallSubjects(previewGate),
+  // The targets whose calls have the vendor's own count (Anthropic's wire): a path story's checker the 100K line kept from its draft asks
+  // a backup checker among these before the draft is served not checked.
+  countedProviderRefs: Object.freeze(providerTargets.filter(targetCountsTokens).map((target) => target.providerRef)),
   // Ruling R31 (preview only): a call to a busy model waits on the busy coordinator BEFORE it takes any slot.
   ...(previewGate === undefined ? {} : { callBeforeSlot: (subject: CallSubject) => previewBusy.admit(subject.model) }),
   renewals: new WorkItemRepository(keepAlivePool, workFence),

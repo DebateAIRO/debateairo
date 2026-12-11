@@ -284,9 +284,11 @@ export function storyLineRefused(error: unknown): boolean {
 }
 
 /**
- * A checker's call the 100K line refused before the checker wrote any reply at all for this draft: the checker could never be asked.
- * The one case a paid draft is served not checked (`runStoryLoop`'s `notCheckedWhen`, `storyCheckNeverAsked`). It keeps the line's
- * own code, so the stored cause reads as before. A refusal after the checker replied (its re-ask over the line) is never this.
+ * A checker's call the 100K line refused before any checker wrote a reply in it, with no try of the call failing for anything else:
+ * the checker could never be asked. Only such calls can serve a paid draft not checked (`runStoryLoop`'s `notCheckedWhen`,
+ * `storyCheckNeverAsked`; the loop also asks that no other checker call of the round failed otherwise). It keeps the line's own code,
+ * so the stored cause reads as before. A refusal after a reply (a re-ask over the line), or after a try refused for money or for a
+ * member that sits out, is never this.
  */
 export class StoryCheckNeverAsked extends TypedDomainError {
   constructor(readonly refusal: TypedDomainError) {
@@ -301,21 +303,29 @@ export function storyCheckNeverAsked(error: unknown): boolean {
 }
 
 /**
- * Watches one checker's call: `classify` wraps the call's content classifier, which the gateway asks for every reply it gets, so a
- * reply of the checker for this draft is known; `refusalOf` turns the call's failure into StoryCheckNeverAsked only when the line
- * refused it and no reply was ever read, and gives back any other failure as it was.
+ * Watches one checker's call, every maker it tries included (a cheaper maker the cost fallback moves it to): `classify` wraps the
+ * call's content classifier, which the gateway asks for every reply it gets, so any reply for this draft is known; `tried` hears each
+ * try that failed (the caller's sender passes them on), so a try refused for money, a member that sits out or anything but the line is
+ * known; `refusalOf` turns the call's failure into StoryCheckNeverAsked only when the line refused it, no reply was ever read and no try
+ * failed otherwise, and gives back any other failure as it was.
  */
 export function storyCheckerWatch(): Readonly<{
   classify: <A extends unknown[], R>(classify: (...args: A) => R) => (...args: A) => R;
+  tried: (error: unknown) => void;
   refusalOf: (error: unknown) => unknown;
 }> {
   let replied = false;
+  let failedOtherwise = false;
   return Object.freeze({
     classify: <A extends unknown[], R>(classify: (...args: A) => R) => (...args: A): R => {
       replied = true;
       return classify(...args);
     },
-    refusalOf: (error: unknown): unknown => (!replied && storyLineRefused(error) ? new StoryCheckNeverAsked(error as TypedDomainError) : error)
+    tried: (error: unknown): void => {
+      if (!storyLineRefused(error)) failedOtherwise = true;
+    },
+    refusalOf: (error: unknown): unknown => (!replied && !failedOtherwise && storyLineRefused(error)
+      ? new StoryCheckNeverAsked(error as TypedDomainError) : error)
   });
 }
 
