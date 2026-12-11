@@ -80,7 +80,7 @@ describe("a debate continued after our sweep took its web reading", () => {
     // Only the searches that had found a picked page are sent again, each once, with their own words; no page is added from them.
     const searchesOfPicked = new Set([...run.store.pages.values()].filter((row) => run.picked.has(row.pageId as string)).map((row) => row.searchId));
     expect(run.base.queries).toHaveLength(searchesOfPicked.size);
-    expect(run.base.queries.every((query) => Object.values(QUERIES).includes(query))).toBe(true);
+    expect(run.base.queries.every((query) => (Object.values(QUERIES) as readonly string[]).includes(query))).toBe(true);
     // Every one of their charges carries its own attempt id, and every one is the site's.
     expect(run.money.charges.map((charge) => charge.outcome)).toEqual(run.base.queries.map(() => "SUCCEEDED"));
     expect([...run.waivedSearches].sort()).toEqual(run.money.charges.map((charge) => charge.attemptId).sort());
