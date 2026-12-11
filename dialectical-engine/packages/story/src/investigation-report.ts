@@ -37,7 +37,7 @@ import {
 import { runStoryLoop, storyLoopLastRound, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 import { restatesTheDugPoint, sentencesOf } from "./dig-result-text.js";
 import { DIG_RESULT_FIRMNESS_SENTENCE } from "./path-rewrite.js";
-import { storyCheckNeverAsked, storyCheckerWatch } from "./path-final.js";
+import { storyCheckerWatch } from "./path-final.js";
 import { WRITER_ADDRESS_SENTENCE, WRITER_PLACE_SENTENCE } from "./plain-words.js";
 import type { StoryRoleMaker } from "./writer.js";
 
@@ -1173,8 +1173,9 @@ type StepCall<D> = Readonly<{
   /** An update's: the language check its best-effort parts must pass to be kept (`answerUpdateDraftOf`). */
   partsLanguageCheck?: ReportLanguageCheck | undefined;
   /**
-   * The story step's only: a draft whose checker could not be asked because of the 100K line is served not checked rather than
-   * lost (`runStoryLoop`'s `notCheckedWhen`). The answer step has none: its row must name the checker that passed the answer.
+   * A draft whose checker could never be asked because of the 100K line is served not checked rather than lost (`runStoryLoop`'s
+   * `notCheckedWhen`). No step passes it today: the answer step's row must name the checker that passed the answer, and the story
+   * step's row cannot yet mark a story as not checked.
    */
   notCheckedWhen?: (error: unknown) => boolean;
 }>;
@@ -1417,9 +1418,10 @@ export async function writeInvestigationReport(call: ReportRunCall): Promise<Rep
     rules: Object.freeze({ ...STORY_RULES, issues: (draft: ReportStoryDraft, index: ReportIndex) => reportStoryIssues(draft, index, served) }),
     writerMaterial: () => material.storyWriterOf(served), checkerMaterialOf: (candidate) => material.storyCheckerOf(served, candidate), index: () => material.index,
     writerBound: call.free ? INVESTIGATION_REPORT_POLICY.freeStoryBound : INVESTIGATION_REPORT_POLICY.storyBound,
-    writerLanguageCheck: call.storyLanguageCheck,
-    // The story's checker reads the story draft, so it is the call the 100K line can refuse: the paid draft is then served not checked.
-    notCheckedWhen: storyCheckNeverAsked
+    writerLanguageCheck: call.storyLanguageCheck
+    // No `notCheckedWhen` yet: a report's story served not checked must carry the mark on the report page and the PDF, and the report's
+    // row has no place to say "not checked" apart from a story the checker objected to (a database step). Until then such a story
+    // fails as it always did, and the version keeps the answer alone.
   });
   return Object.freeze({ answer, story });
 }

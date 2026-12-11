@@ -1,4 +1,4 @@
-import type { MakerLineage, StoryBody } from "@debateai/contract";
+import { STORY_NOT_CHECKED_RESERVATION, type MakerLineage, type StoryBody } from "@debateai/contract";
 import { DAILY_COST_ENVELOPE_REACHED, PERSON_ALLOWANCE_REACHED, RUN_COST_ENVELOPE_MONEY_REACHED } from "@debateai/budget";
 import { TypedDomainError } from "@debateai/kernel";
 import { ProviderCallFailedError, ProviderContentUnacceptedError } from "@debateai/providers";
@@ -67,11 +67,8 @@ const STORY_CAUSE_UNKNOWN = "UNKNOWN";
 /** A cause is a typed code or an error class name, never a message or model text. */
 const STORY_CAUSE_SHAPE = /^[A-Za-z][A-Za-z0-9_]{0,95}$/u;
 
-/**
- * The reservation of a draft served not checked (`notCheckedWhen`): a code, never a checker's words. The site shows its own fixed
- * sentence for any reservation, so no person reads it.
- */
-export const STORY_NOT_CHECKED_RESERVATION = "NOT_CHECKED" as const;
+/** The reservation of a draft served not checked (`notCheckedWhen`): a code, never a checker's words (@debateai/contract). */
+export { STORY_NOT_CHECKED_RESERVATION };
 
 /** The last round a story call-site key names (`STORY:STORYTELLER:1` to `:8`; the register caps the rounds at 8). */
 const STORY_LOOP_LAST_ROUND = 8;

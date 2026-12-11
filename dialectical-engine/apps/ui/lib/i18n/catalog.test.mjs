@@ -91,7 +91,10 @@ const SAME_AS_ENGLISH = {
   "home.landing.topTitle": ["lv", "pt"],
   "public.honesty.verdict": ["fr", "ro"],
   "public.overview.details": ["de", "nl"],
-  "public.report.point.position": ["da", "de", "fr"]
+  "public.report.point.position": ["da", "de", "fr"],
+  // A story served not checked (its checker could never be asked): English in every language but Romanian until the release's translation.
+  "public.story.notChecked": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"],
+  "public.report.storyIntroNotChecked": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"]
 };
 
 test("no home or public value is left in English outside the measured allow-list (review N8)", () => {

@@ -13,7 +13,9 @@ import type { StoredStory } from "./repository.js";
  * Final review, Important 2: a READY_WITH_RESERVATION story is published with
  * `double_checked: false`, so the public page shows the same gentle catalogue
  * line as the owner's page and the PDF (§14.2). Only that fact crosses; a
- * READY story carries no flag, exactly as before.
+ * READY story carries no flag, exactly as before. A story served not checked
+ * reads there as any reservation does: the public copy's shape is the one the
+ * way-back release reads, so it carries no member of its own for it.
  */
 export function toPublicStoryShort(stored: StoredStory): PublicStoryShort | null {
   const ready = stored.outcome === "READY" || stored.outcome === "READY_WITH_RESERVATION";

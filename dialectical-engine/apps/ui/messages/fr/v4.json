@@ -583,6 +583,7 @@
   "v4.panel.sinceLastLooked": "Depuis votre dernier passage : {result}",
   "v4.panel.sentHeading": "Ce que nous avons demandé aux modèles d’IA",
   "v4.story.reservation": "Certaines parties de ce résumé n’ont pas pu être entièrement revérifiées.",
+  "v4.story.notChecked": "A second AI could not check this summary.",
   "v4.basis.FELL": "Le débat a constaté que cette réponse ne tient pas.",
   "v4.report.sentHeading": "Ce que nous avons demandé aux modèles d’IA",
   "v4.report.storyRetrying": "Nous n’avons pas pu lire la réponse rédigée à l’instant. Nouvel essai…",

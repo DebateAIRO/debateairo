@@ -335,6 +335,13 @@ export const AnswerStorySchema = z.object({
 }).strict();
 export type AnswerStory = z.infer<typeof AnswerStorySchema>;
 
+/**
+ * The reservation of a story served not checked: a code, never a checker's words. The loop writes it (`runStoryLoop`'s
+ * `notCheckedWhen`) when the 100K line kept the story's checker from ever being asked; the owner's pages and the PDF read it and say so in a
+ * sentence of their own, in place of the reservation line.
+ */
+export const STORY_NOT_CHECKED_RESERVATION = "NOT_CHECKED" as const;
+
 const StoryShortShape = StoryBodySchema.shape.short.shape;
 
 /**

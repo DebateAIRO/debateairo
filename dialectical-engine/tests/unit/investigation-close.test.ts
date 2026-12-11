@@ -6,8 +6,8 @@
 // answer, F8 A), the newest rewrite covered, and the "paths changed since your report" count 0 right after a report and 1
 // after the next rewrite. The wipe on close is 0133's, in the same transaction as the close (the integration test).
 // V4 start step, Task 50c: a report whose root question states what the person cares about says how that goal fares (the drafts).
-import { describe, expect, it, vi } from "vitest";
-import { TEAM_ALARM_KIND, TypedDomainError } from "@debateai/kernel";
+import { describe, expect, it } from "vitest";
+import { TypedDomainError } from "@debateai/kernel";
 import { InvestigationReportStorySchema } from "@debateai/contract";
 import type { PathRewriteEntry } from "@debateai/db";
 import {
@@ -258,24 +258,19 @@ describe("W5-1 Write my report: the closing", () => {
     expect((noStory.contents.get(noStory.records[0]!.reportId) as InvestigationReportContent).story).toBeNull();
   });
 
-  it("a story whose checker the 100K line keeps from being asked: the paid story is kept with a reservation, and the team is alarmed", async () => {
+  it("a story whose checker the 100K line keeps from being asked is not served unmarked: the version keeps the answer alone, as before", async () => {
+    // A report's row cannot yet say "not checked" apart from a story a checker objected to, so the report's story is never served
+    // without that mark: it fails as it always did.
     const store = memoryReports();
     const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
     const vendors = team({ glm: (packet, call) => {
       if (contractOf(packet).startsWith("report.story-check.")) throw new TypedDomainError("INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "A report call stays under 100,000 tokens");
       return satisfiedCheck(packet, call);
     } });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     expect(await closeInvestigation(settingsOver({ store, vendors, logged }), closingOf())).toBe("RECORDED");
-    const alarms = warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes(TEAM_ALARM_KIND)).map((line) => JSON.parse(line) as Record<string, unknown>);
-    warn.mockRestore();
-    // The answer was checked as always; the story, written and paid for, is kept rather than lost.
-    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "READY_WITH_RESERVATION" });
-    expect((store.contents.get(store.records[0]!.reportId) as InvestigationReportContent).story).not.toBeNull();
-    expect(logged.find((line) => line.event === INVESTIGATION_REPORT_STORY_NOT_CHECKED)?.detail).toMatchObject({ servedRound: 1,
-      cause: "INVESTIGATION_REPORT_INPUT_OVER_LIMIT" });
-    expect(alarms).toEqual([{ kind: TEAM_ALARM_KIND, alarm: INVESTIGATION_REPORT_STORY_NOT_CHECKED, code: "INVESTIGATION_REPORT_INPUT_OVER_LIMIT",
-      runId: ROOT, reportId: store.records[0]!.reportId, servedRound: 1 }]);
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "FAILED" });
+    expect((store.contents.get(store.records[0]!.reportId) as InvestigationReportContent).story).toBeNull();
+    expect(logged.find((line) => line.event === INVESTIGATION_REPORT_STORY_NOT_CHECKED)).toBeUndefined();
   });
 
   it("a story checker that answered, whose re-ask the line then refused, is never \"not checked\": the version keeps the answer alone", async () => {

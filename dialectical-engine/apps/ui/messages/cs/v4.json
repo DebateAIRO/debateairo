@@ -592,6 +592,7 @@
   "v4.panel.sinceLastLooked": "Od vaší poslední návštěvy: {result}",
   "v4.panel.sentHeading": "Na co jsme se ptali modelů AI",
   "v4.story.reservation": "Části tohoto shrnutí se nepodařilo plně překontrolovat.",
+  "v4.story.notChecked": "A second AI could not check this summary.",
   "v4.basis.FELL": "Debata zjistila, že tato odpověď neobstála.",
   "v4.report.sentHeading": "Na co jsme se ptali modelů AI",
   "v4.report.storyRetrying": "Text odpovědi se teď nepodařilo načíst. Zkoušíme to znovu…",

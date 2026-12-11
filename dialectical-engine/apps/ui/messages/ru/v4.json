@@ -592,6 +592,7 @@
   "v4.panel.sinceLastLooked": "С вашего последнего просмотра: {result}",
   "v4.panel.sentHeading": "Что мы спросили у моделей ИИ",
   "v4.story.reservation": "Некоторые части этого изложения не удалось полностью перепроверить.",
+  "v4.story.notChecked": "A second AI could not check this summary.",
   "v4.basis.FELL": "Дебаты выяснили, что этот ответ не устоял.",
   "v4.report.sentHeading": "Что мы спросили у моделей ИИ",
   "v4.report.storyRetrying": "Сейчас не удалось прочитать письменный ответ. Пробуем снова…",
