@@ -8,7 +8,8 @@
 // followed only while every call of its function is in sight: a function that is exported, a method other files may call, or a
 // function named as a value (`.map(fail)`) is not followed. Anything else is a site the caller's table must declare (codes, or the
 // constant sets it draws from); a site neither resolved nor declared is reported, never skipped. So is a class the sweep does not
-// read: a subclass of a subclass (declared as `class X extends Y` with its codes), or the error class, or a subclass of it, reached
+// read: a subclass of a subclass (declared as `class X extends Y` with its codes), a direct subclass that hands super() a code it
+// cannot read (declared as `class X extends TypedDomainError` with its codes), or the error class, or a subclass of it, reached
 // under another name. Comments are blanked first, so a code named in a comment is not a code.
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -16,7 +17,7 @@ import { dirname, join } from "node:path";
 /** A site the sweep cannot resolve by itself: its file, the code argument as written, how many such sites the file has, and its codes. */
 export type DeclaredSite = Readonly<{
   file: string;
-  /** The code argument as written; for a subclass of a subclass, `class X extends Y`. */
+  /** The code argument as written; for a class whose code the sweep cannot read (a subclass of a subclass, or one that hands super() an unreadable code), `class X extends Y`. */
   expr: string;
   count: number;
   /** The codes it can throw. */
@@ -394,6 +395,8 @@ export async function sweepTypedCodes(roots: readonly string[], declared: readon
     if (!codes.has(code)) codes.set(code, file);
     byFile.set(file, (byFile.get(file) ?? new Set<string>()).add(code));
   };
+  // How many times each declarable site was met, by file and expression: a declaration that matches no site, or not as often, is stale.
+  const seen = new Map<string, number>();
   // The classes that carry a code: TypedDomainError itself (argument 0), and each direct subclass, by what its constructor hands super().
   const carriers = new Map<string, number>([["TypedDomainError", 0]]);
   for (const [file, body] of bodies) {
@@ -411,10 +414,15 @@ export async function sweepTypedCodes(roots: readonly string[], declared: readon
       const values = valuesOf(first, resolverOf(file));
       if (values !== null) values.forEach((code) => add(code, file));
       else if (params.includes(first)) carriers.set(declaredClass[1]!, params.indexOf(first));
-      else unresolved.push(`${file}: ${declaredClass[1]!} hands super() ${first}`);
+      else {
+        // A code the sweep cannot read (a member of a parameter, a call's result): reported unless declared, as
+        // `class X extends TypedDomainError`, with the codes it can hand super().
+        const expr = `class ${declaredClass[1]!} extends TypedDomainError`;
+        seen.set(`${file}|${expr}`, (seen.get(`${file}|${expr}`) ?? 0) + 1);
+        if (!declared.some((entry) => entry.file === file && entry.expr === expr)) unresolved.push(`${file}: ${declaredClass[1]!} hands super() ${first}`);
+      }
     }
   }
-  const seen = new Map<string, number>();
   let sites = 0;
   // A class the sweep does not read. One extending a subclass of TypedDomainError, at any depth: what it hands super() is read by no
   // rule here, so it is reported unless declared (`class X extends Y`). The error class or a subclass under another name: reported.

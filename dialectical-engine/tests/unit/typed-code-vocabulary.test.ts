@@ -213,6 +213,23 @@ describe("a site the sweep cannot follow is reported unless declared, never coun
     expect(declared.sweep.stale).toEqual([`${join(declared.root, "deep.ts")}: class Gone extends Mid declared 1, found 0`]);
   });
 
+  it("a subclass that hands super() a code it cannot read is reported unless declared as `class X extends TypedDomainError`", async () => {
+    const files = {
+      "kept.ts": `${kernel}export class Kept extends TypedDomainError {\n  constructor(readonly refusal: TypedDomainError) { super(refusal.code, "kept"); }\n}\n`
+        + "export function keep(error: TypedDomainError): never { throw new Kept(error); }\n"
+    };
+    const plain = await sweepOf(files);
+    expect(plain.sweep.unresolved).toEqual([`${join(plain.root, "kept.ts")}: Kept hands super() refusal.code`]);
+    expect(plain.sweep.codes.size).toBe(0);
+    const declared = await sweepOf(files, (root) => [
+      { file: join(root, "kept.ts"), expr: "class Kept extends TypedDomainError", count: 1, codes: ["KEPT_CODE"] },
+      { file: join(root, "kept.ts"), expr: "class Gone extends TypedDomainError", count: 1, codes: ["GONE_CODE"] }
+    ]);
+    expect(declared.sweep.unresolved).toEqual([]);
+    expect(declared.sweep.codes.get("KEPT_CODE")).toBe(join(declared.root, "kept.ts"));
+    expect(declared.sweep.stale).toEqual([`${join(declared.root, "kept.ts")}: class Gone extends TypedDomainError declared 1, found 0`]);
+  });
+
   it("the error class, or a subclass, under another name is reported: an aliased import or export, a constant, a namespace", async () => {
     const { root, sweep } = await sweepOf({
       "a.ts": "import { TypedDomainError as Oops } from \"@made/kernel\";\nexport function a(): never { throw new Oops(\"HIDDEN_IN_A\", \"x\"); }\n",

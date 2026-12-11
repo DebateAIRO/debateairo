@@ -1,7 +1,8 @@
 // tests/support/typed-code-sites.ts
 // The typed-code sites the sweep (typed-code-sweep.ts) cannot read by itself, each declared with the codes it can throw or the
 // constant sets of its own file it draws them from: a code built at the site, a helper that throws its parameter and is called from
-// other files or passed on as a value, and a subclass of a subclass of TypedDomainError. Read by
+// other files or passed on as a value, a subclass of a subclass of TypedDomainError, and a subclass that hands super() a code the sweep
+// cannot read. Read by
 // tests/unit/typed-code-vocabulary.test.ts; a new such site fails that test until it is declared here.
 import type { DeclaredSite } from "./typed-code-sweep.js";
 
@@ -78,6 +79,9 @@ export const DECLARED_CODE_SITES: readonly (DeclaredSite & Readonly<{ catchAll?:
   { file: "packages/register/src/index.ts", expr: "`STRUCTURAL_CEILING_${name.toUpperCase()}_INVALID`", count: 1,
     codes: STRUCTURAL_CEILING_MEMBERS.map((name) => `STRUCTURAL_CEILING_${name.toUpperCase()}_INVALID`), why: "STRUCTURAL_CEILING_MEMBERS" },
   { file: "packages/settlement/src/index.ts", expr: "code", count: 1, codes: ["SCORECARD_TASK_CLASS_UNRESOLVED", "SCORECARD_TASK_CLASS_AMBIGUOUS"],
-    why: "its two literals" }
+    why: "its two literals" },
+  { file: "packages/story/src/path-final.ts", expr: "class StoryCheckNeverAsked extends TypedDomainError", count: 1,
+    codes: ["STORY_PATHS_INPUT_OVER_LIMIT", "INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "PROVIDER_SENT_INPUT_OVER_LIMIT"],
+    why: "it keeps the 100K line's own refusal code: storyCheckerWatch builds it only for a call storyLineRefused, one of STORY_LINE_REFUSAL_CODES" }
 ];
 
