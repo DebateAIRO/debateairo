@@ -56,7 +56,9 @@ describe("one automatic retry from where it stopped (Task 57e)", () => {
   it("a run failing on a provider outage is parked for its one retry, and the next dispatch after the delay finishes it", async () => {
     const task = taskOver([{ throws: OUTAGE() }, { result: { kind: "COMPLETED", answerId: "44444444-4444-4444-8444-444444444444" } }]);
     expect(await task.dispatch()).toEqual({ kind: "RETRY_PARKED" });
-    expect(task.parks).toEqual([{ runId: DISPATCH.runId, workItemId: DISPATCH.workItemId }]);
+    // 0252: the park carries the first failure's row, written on the park's own transaction.
+    expect(task.parks).toEqual([{ runId: DISPATCH.runId, workItemId: DISPATCH.workItemId,
+      failure: expect.objectContaining({ code: "PROVIDER_CALL_FAILED", step: null, callSiteKey: null, refusedPromptNo: null }) }]);
     expect(task.recordTerminalFailure).not.toHaveBeenCalled();
     // The lapsed re-send, once the delay passed: the same work item, claimed again, resumes and finishes.
     expect(await task.dispatch()).toEqual({ kind: "COMPLETED", answerId: "44444444-4444-4444-8444-444444444444" });
@@ -70,7 +72,8 @@ describe("one automatic retry from where it stopped (Task 57e)", () => {
     expect("error" in second && second.error.code).toBe("PROVIDER_CALL_FAILED");
     expect(task.parkForRetry).toHaveBeenCalledTimes(2);
     expect(task.recordTerminalFailure).toHaveBeenCalledTimes(1);
-    expect(task.recordTerminalFailure).toHaveBeenCalledWith({ ...DISPATCH, reason: expect.stringMatching(/^RUNNER_EXECUTION_FAILED:[A-Z0-9_]+$/u) });
+    expect(task.recordTerminalFailure).toHaveBeenCalledWith({ ...DISPATCH, reason: expect.stringMatching(/^RUNNER_EXECUTION_FAILED:[A-Z0-9_]+$/u),
+      failure: expect.objectContaining({ code: "PROVIDER_CALL_FAILED" }) });
   });
 
   it("a refusal the person caused, the month wall and a spending wall are never retried", async () => {
@@ -96,15 +99,15 @@ describe("one automatic retry from where it stopped (Task 57e)", () => {
 
   // Review of Task 57h: a path debate's claim-time refusal that its stored set makes final is recorded FAILED by the run itself, with its plain
   // code, before it throws (refusedForGood). The park then finds the item FAILED (NOT_HELD), and the task's catch re-writes an already FAILED
-  // item's reason (WorkItemRepository.recordTerminalFailure, D2). It writes the same plain code, never the wrapped diagnostic (the three codes
-  // are outside the alphabet: UNRECOGNIZED_DOMAIN_ERROR), or Continue would offer the debate and 0165 would keep its path-list charge.
+  // item's reason (WorkItemRepository.recordTerminalFailure, D2). It writes the same plain code, never the wrapped form, or Continue would
+  // offer the debate and 0165 would keep its path-list charge.
   it("a path set refused for good keeps its plain code through the task's catch", async () => {
     for (const code of RUN_PATH_SET_REFUSALS) {
       const task = taskOver([{ throws: new TypedDomainError(code, code) }], { park: async () => "NOT_HELD" });
       const outcome = await task.outcome();
       expect("error" in outcome && outcome.error.code, code).toBe(code);
       expect(task.recordTerminalFailure, code).toHaveBeenCalledTimes(1);
-      expect(task.recordTerminalFailure, code).toHaveBeenCalledWith({ ...DISPATCH, reason: code });
+      expect(task.recordTerminalFailure, code).toHaveBeenCalledWith({ ...DISPATCH, reason: code, failure: expect.objectContaining({ code }) });
     }
   });
 

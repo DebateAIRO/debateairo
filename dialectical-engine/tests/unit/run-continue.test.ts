@@ -57,13 +57,13 @@ describe("which stops are ours (the runner's one-retry rule, read from the recor
   });
 
   it("reads exactly as the runner decided the automatic retry, for every stop the runner records with its code", () => {
-    // INTERNAL_FUNDING_UNAVAILABLE (a team grant's funding the site could not read) is outside the runner's diagnostic alphabet: the runner
-    // records it as RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR, a fault of ours like any unknown code, so it reads as continuable.
-    const unrecorded = "INTERNAL_FUNDING_UNAVAILABLE";
-    expect(runnerTerminalFailureReason(new TypedDomainError(unrecorded, unrecorded))).toBe("RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR");
-    expect(stopIsOurs(runnerTerminalFailureReason(new TypedDomainError(unrecorded, unrecorded)))).toBe(true);
-    for (const code of [...RUN_STOPS_NOT_OURS, "PROVIDER_CALL_FAILED", "RUNNER_TIME_LIMIT_REACHED", "PROVIDER_CONTENT_UNACCEPTED"]) {
-      if (code === unrecorded) continue;
+    // 0252: INTERNAL_FUNDING_UNAVAILABLE (a team grant's funding the site could not read) is outside the runner's diagnostic alphabet, and
+    // was recorded as RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR, so it read as ours and continuable. A well-formed typed code is now
+    // recorded as it is, so this wall reads as not ours, as the retry already read it; every stop below reads as the retry decided.
+    expect(runnerTerminalFailureReason(new TypedDomainError("INTERNAL_FUNDING_UNAVAILABLE", "x"))).toBe("RUNNER_EXECUTION_FAILED:INTERNAL_FUNDING_UNAVAILABLE");
+    expect(stopIsOurs(runnerTerminalFailureReason(new TypedDomainError("INTERNAL_FUNDING_UNAVAILABLE", "x")))).toBe(false);
+    for (const code of [...RUN_STOPS_NOT_OURS, "PROVIDER_CALL_FAILED", "RUNNER_TIME_LIMIT_REACHED", "PROVIDER_CONTENT_UNACCEPTED",
+      "PROVIDER_PAGE_TEXT_UNPLACED"]) {
       const error = new TypedDomainError(code, code);
       expect(runnerTerminalFailureReason(error), code).toBe(`RUNNER_EXECUTION_FAILED:${code}`);
       expect(stopIsOurs(runnerTerminalFailureReason(error)), code).toBe(runFailureRetriesOnce(error));

@@ -156,21 +156,20 @@ describe("development runner startup reconciliation", () => {
       new TypedDomainError("COMPOSITION_CONTRACT_ERROR", "composition contract")
     )).toBe("RUNNER_EXECUTION_FAILED:COMPOSITION_CONTRACT_ERROR");
 
+    // 0252: a typed error's own code is recorded as it is when it is well formed (capitals,
+    // digits and underscores, at most 64), whether or not the alphabet lists it, so a new code of ours never reads "unrecognized".
+    // A typed code is a constant of our own source: tests/unit/typed-code-vocabulary.test.ts sweeps every one thrown under
+    // apps/runner/src and packages/ and fails on one the pattern refuses. A code the pattern refuses is still bounded here.
     expect(runnerTerminalFailureReason(new TypedDomainError("DIAG_REVIEW_SENTINEL", "probe")))
-      .toBe("RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR");
-
-    const tokenTyped = runnerTerminalFailureReason(new TypedDomainError(FAKE_TOKEN, "probe"));
-    expect(tokenTyped).not.toContain(FAKE_TOKEN);
-    expect(tokenTyped).toBe("RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR");
-
-    const sqlTyped = runnerTerminalFailureReason(new TypedDomainError(SQL_FRAGMENT, "probe"));
-    expect(sqlTyped).not.toContain(SQL_FRAGMENT);
-    expect(sqlTyped).toBe("RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR");
-
-    // Non-code literals that were wrongly admitted (codex r1b F2).
+      .toBe("RUNNER_EXECUTION_FAILED:DIAG_REVIEW_SENTINEL");
     for (const notACode of ["MATCHED_EXISTING", "PROWESS_RANK", "UNASSESSABLE"]) {
       expect(runnerTerminalFailureReason(new TypedDomainError(notACode, "probe")))
-        .toBe("RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR");
+        .toBe(`RUNNER_EXECUTION_FAILED:${notACode}`);
+    }
+    for (const refused of [`${SQL_FRAGMENT} WHERE 1=1`, FILE_PATH, "secret_token_lowercase", `${FAKE_TOKEN}:${FAKE_DIGEST}`, "A".repeat(65)]) {
+      const typed = runnerTerminalFailureReason(new TypedDomainError(refused, "probe"));
+      expect(typed).not.toContain(refused);
+      expect(typed).toBe("RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR");
     }
 
     const source = await readFile("apps/runner/src/index.ts", "utf8");
