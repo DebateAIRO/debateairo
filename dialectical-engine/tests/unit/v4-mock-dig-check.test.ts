@@ -72,7 +72,10 @@ describe("the dig check in the mock", () => {
     const mock = createDigCheckMock(10);
     mock.setSend("WAIT");
     expect(mock.post(DIG_CHECK_RUN, { round: 2, texts: [] }, NOW).body).toEqual({ state: "WAITING_FOR_ROOM", round: 2 });
-    expect(OwnDigCheckSchema.parse(mock.read(DIG_CHECK_RUN, NOW + 60_000).body).state).toBe("WAITING_FOR_ROOM");
+    const waiting = OwnDigCheckSchema.parse(mock.read(DIG_CHECK_RUN, NOW + 60_000).body);
+    // As the server: a waiting version opens no round until its check starts, so the read keeps the round of the refusal it answered.
+    expect([waiting.state, waiting.round]).toEqual(["WAITING_FOR_ROOM", 1]);
+    expect(digCheckReadOf("WAITING").round).toBe(1);
     mock.setScene("REFUSED");
     mock.setSend("REFUSE_TEXT");
     expect(mock.post(DIG_CHECK_RUN, { round: 2, texts: [{ pointer: "summary", text: "Mine, with 42." }] }, NOW).body)

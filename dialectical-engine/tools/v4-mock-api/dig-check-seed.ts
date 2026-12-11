@@ -60,8 +60,9 @@ export function digCheckReadOf(scene: Exclude<DigCheckScene, "OFF">): OwnDigChec
     case "REWRITES":
       return { state: "KEPT_PRIVATE", round: 1, rounds: [refused(1)], proposal: PROPOSAL, may_send: true, own_edits_left: 3,
         recheck_month_basis_points: 264, offer_check_month_basis_points: 264, recheck_rewrites: true };
+    // The server's round is the one open: a version waiting for room has not opened one yet, so it is still the refusal's.
     case "WAITING":
-      return { state: "WAITING_FOR_ROOM", round: 2, rounds: [refused(1)], proposal: null, may_send: false, own_edits_left: 2 };
+      return { state: "WAITING_FOR_ROOM", round: 1, rounds: [refused(1)], proposal: null, may_send: false, own_edits_left: 2 };
     case "UNAVAILABLE":
       return { state: "UNAVAILABLE", round: 1, rounds: [], proposal: null, may_send: false, own_edits_left: 3 };
     case "CHECKING":
@@ -97,7 +98,8 @@ export function createDigCheckMock(checkSeconds: number) {
     if (sent === null) return { status: 200, body: base };
     const left = Math.max(0, base.own_edits_left - (sent.own ? 1 : 0));
     const after = { round: sent.round, rounds: base.rounds, proposal: null, may_send: false, own_edits_left: left };
-    if (sent.waits) return { status: 200, body: { ...after, state: "WAITING_FOR_ROOM" } };
+    // A waiting version opens no round until its check starts: the read keeps the round it answered.
+    if (sent.waits) return { status: 200, body: { ...after, round: base.round, state: "WAITING_FOR_ROOM" } };
     if (now < sent.at + checkSeconds * 1000) return { status: 200, body: { ...after, state: "CHECKING" } };
     return { status: 200, body: { ...after, state: "ON_THE_PAGE",
       rounds: [...base.rounds, { round: sent.round, verdict: sent.own ? "ALLOWED" : "OFFER_CHECKED", reason: null, recorded_at: new Date(sent.at + checkSeconds * 1000).toISOString() }] } };
