@@ -13,6 +13,7 @@ import {
   prepareLeasedContentEncryptionForRun, type Pool
 } from "@debateai/db";
 import { WorkItemRepository } from "@debateai/battery";
+import { withMailLocale } from "../../packages/db/src/mail-locale.js";
 import { packetWithPageTexts, type PromptPacket } from "@debateai/providers";
 import { seatBaseCallSiteKey } from "@debateai/serve";
 import { declareHatchetWalkingSkeletonTask } from "@debateai/runner";
@@ -48,7 +49,8 @@ let owner: StoryEncryptedOwner;
 /** The runner's login, its content cipher the harness's. */
 let runner: Pool;
 const stubClosers: (() => Promise<void>)[] = [];
-const harness = previewDebateHarness({ pool: () => database.pool, stubClosers });
+// The runner, its gateways and its story writer on the production runner login (the content cipher the pool carries).
+const harness = previewDebateHarness({ pool: () => database.pool, database: () => database, stubClosers });
 
 const WORKER = "runner:failure-rows";
 const failures = async (runId: string) => (await database.pool.query<{ failure_no: number; outcome: string; code: string; step: string | null;
@@ -87,6 +89,16 @@ async function deleteDebate(runId: string): Promise<string> {
   [randomUUID(), hashToken("step-up-grant", raw), owner.sessionId, owner.userId, runId]);
   return (await database.pool.query<{ outcome: string }>("SELECT outcome FROM erasure_dig_rule.prepare_private_run_erasure_checked($1,$2,$3,$4,$5)",
     [runId, owner.userId, owner.ownerRef, owner.sessionId, hashToken("step-up-grant", raw)])).rows[0]!.outcome;
+}
+/** A record only the definers write, put in place by the harness's superuser with triggers off for this one row. */
+async function asSuperuser(sql: string, values: unknown[]): Promise<void> {
+  const client = await database.pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(sql, values);
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
 }
 /** One refused prompt's sealed value, opened under its debate's own key. */
 async function opened(runId: string, promptId: string, envelope: unknown): Promise<unknown> {
@@ -244,7 +256,7 @@ describe("0252: today's failure, replayed", () => {
     const options: PathsDebateOptions = { label: "failure-replay", owner, web: { webPlan: "PLUS", planSearch: true } };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     forced.runId = debate.runId;
-    const work = new WorkItemRepository(database.pool, { releaseKey: "legacy", workerId: "runner:preview-busy-model" });
+    const work = new WorkItemRepository(runner, { releaseKey: "legacy", workerId: "runner:preview-busy-model" });
     const dispatchOnce = async (): Promise<unknown> => {
       const { composed } = await composedPathsRunner(harness, debate, options);
       let fn: ((dispatch: unknown) => Promise<unknown>) | null = null;
@@ -321,5 +333,44 @@ describe("0252: every writer of FAILED writes the failure's row", () => {
     expect(await postgresRunnerPreviewTeamGateStore(runner, "legacy").work.failClaimable({ runId: gated, workItemId: await workItem(gated, "READY"),
       reason: "RUN_SETUP_FAILED:PREVIEW_TEAM_ONLY" })).toBe(true);
     expect(await onlyRow(gated)).toEqual(reason("RUN_SETUP_FAILED:PREVIEW_TEAM_ONLY"));
+  }, 120_000);
+});
+
+describe("0252: a dig's deletion and the account's closure take refused prompts", () => {
+  it("deleting a debate takes the refused prompts of its digs", async () => {
+    const debate = await createEncryptedStoryRun(database.pool, owner, `refused prompts debate ${randomUUID()}`);
+    const dig = await createEncryptedStoryRun(database.pool, owner, `refused prompts dig ${randomUUID()}`, undefined, { digRun: true });
+    await asSuperuser("INSERT INTO identity.dig_link (child_run_id, owner_ref, parent_run_id, places, mode) VALUES ($1, $2, $3, '{}', 'quick')",
+      [dig, owner.ownerRef, debate]);
+    expect(await keepRefusedPrompt(runner, { runId: dig, callSiteKey: "JUDGE", code: "PROVIDER_PAGE_TEXT_UNPLACED", refused: packet("dig"), built: null }))
+      .not.toBeNull();
+    expect(await refusedPrompts(dig)).toHaveLength(1);
+    expect(await deleteDebate(debate)).toBe("PREPARED");
+    expect(await refusedPrompts(dig)).toEqual([]);
+  }, 120_000);
+
+  // Last in the file: a fresh account of its own, closed (the first owner has deletions still pending, which a closing waits for).
+  it("closing the account takes the refused prompts of every debate of it", async () => {
+    // Its own pools: a pool carries one content cipher, and this account's keys are its own.
+    const own = createPool(database.connectionString);
+    const ownRunner = createPool(logins.url("RUNNER_DATABASE_URL"));
+    const closing = await provisionStoryEncryptedOwner(own);
+    configureContentEncryption(ownRunner, contentCipherFor(own)!);
+    try {
+      const runId = await createEncryptedStoryRun(own, closing, `refused prompts closing ${randomUUID()}`);
+      expect(await keepRefusedPrompt(ownRunner, { runId, callSiteKey: "JUDGE", code: "PROVIDER_SENT_FORM_INVALID", refused: packet("closing"),
+        built: null })).not.toBeNull();
+      expect(await refusedPrompts(runId)).toHaveLength(1);
+      const erasureId = randomUUID();
+      await database.pool.query(`INSERT INTO identity.account_erasure_request(erasure_id,user_id,requested_at,execute_at)
+        VALUES ($1,$2,clock_timestamp()-interval '2 seconds',clock_timestamp()-interval '1 second')`, [erasureId, closing.userId]);
+      const prepared = await withMailLocale(database.pool, "en", (client) => client.query<{ outcome: string }>(
+        "SELECT identity.prepare_account_erasure($1,$2::uuid[],'{}','{}') AS outcome", [erasureId, [runId]]));
+      expect(prepared.rows[0]!.outcome).toBe("PREPARED");
+      expect(await refusedPrompts(runId)).toEqual([]);
+    } finally {
+      await Promise.all([own.end(), ownRunner.end()]);
+      await releaseStoryEncryptedOwner(closing);
+    }
   }, 120_000);
 });
