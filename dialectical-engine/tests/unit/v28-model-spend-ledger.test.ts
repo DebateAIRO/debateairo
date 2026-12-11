@@ -71,17 +71,19 @@ function fakeStore(seed: readonly ModelSpendEntry[] = []) {
   const spentOn = (day: string) => rows
     .filter((row) => row.chargedOn === day)
     .reduce((total, row) => total + row.chargeMicros, 0);
-  // NV-50: the story's unanswered charges are the story's, as `readRunSpentMicros`/`readRunStorySpentMicros` read them.
+  // NV-50: the story's unanswered charges are the story's, never the debate's: read apart from its answered calls, as
+  // `readRunStorySpentMicros` and `readRunStoryUnansweredMicros` read them.
   const spentByRun = (runId: string) => rows
     .filter((row) => row.runId === runId && row.spendSource !== "STORY" && row.spendSource !== "STORY_UNANSWERED")
     .reduce((total, row) => total + row.chargeMicros, 0);
-  const storySpentByRun = (runId: string) => rows
-    .filter((row) => row.runId === runId && (row.spendSource === "STORY" || row.spendSource === "STORY_UNANSWERED"))
+  const storyOfRun = (runId: string, source: "STORY" | "STORY_UNANSWERED") => rows
+    .filter((row) => row.runId === runId && row.spendSource === source)
     .reduce((total, row) => total + row.chargeMicros, 0);
   const store: ModelSpendStore = {
     recordSpend: async (entry) => { rows.push(entry); },
     readRunSpentMicros: async (runId) => spentByRun(runId),
-    readRunStorySpentMicros: async (runId) => storySpentByRun(runId),
+    readRunStorySpentMicros: async (runId) => storyOfRun(runId, "STORY"),
+    readRunStoryUnansweredMicros: async (runId) => storyOfRun(runId, "STORY_UNANSWERED"),
     readDaySpentMicros: async (day) => spentOn(day),
     admitNewRun: async (input) => {
       const run = queue.then(async () => {
@@ -284,7 +286,7 @@ describe("NV-50 the seam charges an unanswered attempt", () => {
       .rejects.toThrowError(expect.objectContaining({ code: "RUN_COST_ENVELOPE_MONEY_REACHED" }));
   });
 
-  it("a story's unanswered attempt is STORY_UNANSWERED: the story's envelope counts it, the debate's does not", async () => {
+  it("a story's unanswered attempt is STORY_UNANSWERED: the story's envelope counts it apart from its real spend, the debate's not at all", async () => {
     const { store, rows } = fakeStore();
     const seam = new CostEnvelopeGuard({
       store, policy: { perRunCeilingMicros: 250_000, dailyCeilingMicros: 2_000_000, perStoryCeilingMicros: 50_000 },
@@ -294,7 +296,8 @@ describe("NV-50 the seam charges an unanswered attempt", () => {
     await seam.recordUnanswered!(unanswered("a-1"));
 
     expect(rows.map((row) => row.spendSource)).toEqual(["STORY_UNANSWERED"]);
-    expect(await store.readRunStorySpentMicros("run-1")).toBe(projectedCallCeilingMicros(PRICE, PROJECTION));
+    expect(await store.readRunStoryUnansweredMicros!("run-1")).toBe(projectedCallCeilingMicros(PRICE, PROJECTION));
+    expect(await store.readRunStorySpentMicros("run-1")).toBe(0);
     expect(await store.readRunSpentMicros("run-1")).toBe(0);
     expect(await store.readDaySpentMicros(TODAY)).toBe(projectedCallCeilingMicros(PRICE, PROJECTION));
   });

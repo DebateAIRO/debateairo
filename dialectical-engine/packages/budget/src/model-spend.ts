@@ -430,8 +430,16 @@ export interface ModelSpendStore {
    * has its own envelope.
    */
   readRunSpentMicros(runId: string): Promise<number>;
-  /** Everything this run's verdict STORY has been charged (spend sources STORY and NV-50's STORY_UNANSWERED). */
+  /**
+   * What this run's verdict STORY has really been charged: its answered calls (spend source STORY). The worst cases booked for
+   * its tries that were sent and never answered are read apart (`readRunStoryUnansweredMicros`).
+   */
   readRunStorySpentMicros(runId: string): Promise<number>;
+  /**
+   * The worst cases booked on this run for story-lane tries that were sent and never answered (NV-50's STORY_UNANSWERED): the
+   * story's runaway guard counts them, its real spend does not. Optional: a store without it keeps no such rows apart.
+   */
+  readRunStoryUnansweredMicros?(runId: string): Promise<number>;
   /**
    * Everything this dig's path rewrite has been charged (spend source PATH_REWRITE only). Optional: a store without it
    * has no path-rewrite seam (STORY_ENVELOPE_MISSING, the story lane's own refusal), as a version without a story
@@ -833,8 +841,12 @@ type MeteredEnvelope = Readonly<{
 }> & (
   /** The debate's own ceilings: real spend plus the next call's worst case (`decideRunCostEnvelope`). */
   | Readonly<{ rule: "WORST_CASE"; refusal(decision: Extract<RunCostEnvelopeDecision, { kind: "WOULD_CROSS" }>): TypedDomainError }>
-  /** Every story-lane ceiling: the real-spend rule (`decideRealSpendEnvelope`), refused with the story's own code. */
-  | Readonly<{ rule: "REAL_SPEND" }>
+  /**
+   * Every story-lane ceiling: the real-spend rule (`decideRealSpendEnvelope`), refused with the story's own code.
+   * `readUnansweredMicros`: the worst cases booked for the envelope's tries that were sent and never answered, which its
+   * runaway guard counts; null for an envelope whose unanswered tries are not booked under it (see `#envelopeFor`).
+   */
+  | Readonly<{ rule: "REAL_SPEND"; readUnansweredMicros: ((runId: string) => Promise<number>) | null }>
 );
 
 export interface ProviderSeamInput {
@@ -1350,13 +1362,17 @@ export class CostEnvelopeGuard {
     }
     if (!Number.isSafeInteger(keepRoomMicros) || keepRoomMicros < 0) throw new TypeError("COST_ENVELOPE_KEEP_ROOM_INVALID");
     if (envelope.rule === "REAL_SPEND") {
-      // A story-lane step is admitted while its real spend is below its ceiling, with the runaway guard on its calls in flight.
-      const real = decideRealSpendEnvelope({ spentMicros: await envelope.readSpentMicros(runId), inFlightMicros: othersOfRun,
-        projectedMicros, ceilingMicros: envelope.ceilingMicros });
+      // The two totals: what the step's answered calls were really charged, and the worst cases booked for its tries that
+      // were never answered. Only the first is compared with the ceiling; the second counts only in the runaway guard, with
+      // the calls in flight, because a timed-out try may have cost nothing or be billed again when its kept answer is taken.
+      const spentMicros = await envelope.readSpentMicros(runId);
+      const unansweredMicros = envelope.readUnansweredMicros === null ? 0 : await envelope.readUnansweredMicros(runId);
+      const real = decideRealSpendEnvelope({ spentMicros, unansweredMicros, inFlightMicros: othersOfRun, projectedMicros,
+        ceilingMicros: envelope.ceilingMicros });
       if (real.kind === "WOULD_CROSS") {
         teamAlarm(END_STEP_CEILING_REFUSED, { code: STORY_COST_ENVELOPE_REACHED, reason: real.reason, ceiling: envelope.spendSource,
-          runId, spentMicros: real.spentMicros, inFlightMicros: real.inFlightMicros, projectedMicros: real.projectedMicros,
-          ceilingMicros: real.ceilingMicros });
+          runId, spentMicros: real.spentMicros, unansweredMicros: real.unansweredMicros, inFlightMicros: real.inFlightMicros,
+          projectedMicros: real.projectedMicros, ceilingMicros: real.ceilingMicros });
         throw storyRealSpendReached(real);
       }
     } else {
@@ -1466,6 +1482,12 @@ export class CostEnvelopeGuard {
    * worst-case rule (real spend plus the next call's most); every story-lane
    * ceiling uses the real-spend rule (`decideRealSpendEnvelope`).
    *
+   * A story-lane try that was sent and never answered is booked as the run's
+   * STORY_UNANSWERED whatever its seam (`recordUnanswered`), so only the STORY
+   * envelope reads those rows, in its runaway guard; the other story-lane
+   * envelopes have none booked under them (`readUnansweredMicros: null`), and
+   * their timed-out tries are bounded by their call sites' attempt allowances.
+   *
    * Task M1: within the RUN envelope the ceiling is the phase's — the body's
    * (per-run less the answer's reserve) or the answer's (per-run plus its
    * overrun) — over the same run total, with the same refusal. With neither
@@ -1498,7 +1520,8 @@ export class CostEnvelopeGuard {
           spendSource: "STORY",
           ceilingMicros,
           readSpentMicros: (runId: string) => this.#store.readRunStorySpentMicros(runId),
-          rule: "REAL_SPEND" as const
+          rule: "REAL_SPEND" as const,
+          readUnansweredMicros: (runId: string) => this.#store.readRunStoryUnansweredMicros?.(runId) ?? Promise.resolve(0)
         });
       }
       case "PATH_REWRITE": {
@@ -1514,7 +1537,8 @@ export class CostEnvelopeGuard {
           spendSource: "PATH_REWRITE",
           ceilingMicros,
           readSpentMicros: (runId: string) => read.call(this.#store, runId),
-          rule: "REAL_SPEND" as const
+          rule: "REAL_SPEND" as const,
+          readUnansweredMicros: null
         });
       }
       case "INVESTIGATION_REPORT": {
@@ -1529,7 +1553,8 @@ export class CostEnvelopeGuard {
           spendSource: "INVESTIGATION_REPORT",
           ceilingMicros: this.#closingCeiling(),
           readSpentMicros: (runId: string) => read.call(this.#store, runId),
-          rule: "REAL_SPEND" as const
+          rule: "REAL_SPEND" as const,
+          readUnansweredMicros: null
         });
       }
       case "PATH_CLIMB": {
@@ -1545,7 +1570,8 @@ export class CostEnvelopeGuard {
           spendSource: "PATH_CLIMB",
           ceilingMicros: ceilingMicros * PATH_CLIMB_SEAM_LEVELS,
           readSpentMicros: (runId: string) => read.call(this.#store, runId),
-          rule: "REAL_SPEND" as const
+          rule: "REAL_SPEND" as const,
+          readUnansweredMicros: null
         });
       }
       case "ANSWER_UPDATE": {
@@ -1560,7 +1586,8 @@ export class CostEnvelopeGuard {
           spendSource: "ANSWER_UPDATE",
           ceilingMicros: this.#closingCeiling(),
           readSpentMicros: (runId: string) => read.call(this.#store, runId),
-          rule: "REAL_SPEND" as const
+          rule: "REAL_SPEND" as const,
+          readUnansweredMicros: null
         });
       }
       case "CONTRIBUTION_CHECK": {
@@ -1572,7 +1599,8 @@ export class CostEnvelopeGuard {
           spendSource: "CONTRIBUTION_CHECK",
           ceilingMicros: this.#closingCeiling(),
           readSpentMicros: (runId: string) => read.call(this.#store, runId),
-          rule: "REAL_SPEND" as const
+          rule: "REAL_SPEND" as const,
+          readUnansweredMicros: null
         });
       }
       case "PUBLIC_REPORT": {
@@ -1584,7 +1612,8 @@ export class CostEnvelopeGuard {
           spendSource: "PUBLIC_REPORT",
           ceilingMicros: this.#closingCeiling(),
           readSpentMicros: (runId: string) => read.call(this.#store, runId),
-          rule: "REAL_SPEND" as const
+          rule: "REAL_SPEND" as const,
+          readUnansweredMicros: null
         });
       }
       default:
@@ -1795,7 +1824,7 @@ export class PostgresModelSpendStore implements ModelSpendStore {
 
   async readRunSpentMicros(runId: string): Promise<number> {
     const result = await this.pool.query<{ total: string }>(
-      // NV-50: a story's unanswered attempts are the story's (readRunStorySpentMicros), never the debate's.
+      // NV-50: a story's unanswered attempts are the story's (readRunStoryUnansweredMicros), never the debate's.
       `SELECT coalesce(sum(charge_micros),0)::text AS total FROM ledger.model_spend
        WHERE run_id = $1 AND spend_source NOT IN ('STORY', 'STORY_UNANSWERED', 'SYNTHESIS_CHECK')`,
       [runId]
@@ -1803,10 +1832,20 @@ export class PostgresModelSpendStore implements ModelSpendStore {
     return this.#total(result.rows[0]?.total);
   }
 
+  /** The story's answered calls only: a try that was never answered is read apart, by its runaway guard alone. */
   async readRunStorySpentMicros(runId: string): Promise<number> {
     const result = await this.pool.query<{ total: string }>(
       `SELECT coalesce(sum(charge_micros),0)::text AS total FROM ledger.model_spend
-       WHERE run_id = $1 AND spend_source IN ('STORY','STORY_UNANSWERED')`,
+       WHERE run_id = $1 AND spend_source = 'STORY'`,
+      [runId]
+    );
+    return this.#total(result.rows[0]?.total);
+  }
+
+  async readRunStoryUnansweredMicros(runId: string): Promise<number> {
+    const result = await this.pool.query<{ total: string }>(
+      `SELECT coalesce(sum(charge_micros),0)::text AS total FROM ledger.model_spend
+       WHERE run_id = $1 AND spend_source = 'STORY_UNANSWERED'`,
       [runId]
     );
     return this.#total(result.rows[0]?.total);

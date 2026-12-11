@@ -466,11 +466,14 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   const reserve = settings.reserveMicros[payer.free ? "free" : "paid"];
   // The plan's reserve by the real-spend rule (`decideRealSpendEnvelope`): a call is admitted while what this closing has really
   // spent is below the reserve, and the one call it sends at a time may take it at most one more reserve past it. A plans row
-  // with no reserve (0) admits nothing, as before.
+  // with no reserve (0) admits nothing, as before. The closing's total holds its own answered charges only (INVESTIGATION_REPORT,
+  // or PUBLIC_REPORT for a public report): a report try that timed out is booked as the run's STORY_UNANSWERED and never
+  // reaches it, so there is no unanswered total to add here.
   const admitted = async (callSiteKey: string, projected: number): Promise<void> => {
     const spent = await spentOf(settings, root, log);
     const decision = reserve < 1 ? null
-      : decideRealSpendEnvelope({ spentMicros: spent, inFlightMicros: 0, projectedMicros: projected, ceilingMicros: reserve });
+      : decideRealSpendEnvelope({ spentMicros: spent, unansweredMicros: 0, inFlightMicros: 0, projectedMicros: projected,
+        ceilingMicros: reserve });
     if (decision === null || decision.kind === "WOULD_CROSS") {
       const reason = decision === null ? "NO_RESERVE" : decision.reason;
       log("INVESTIGATION_REPORT_CEILING", { runId: root, callSiteKey, spentMicros: spent, projectedMicros: projected, reserve, reason });

@@ -11,7 +11,9 @@ import {
   type ModelSpendStore,
   type ProviderTargetPrice
 } from "@debateai/budget";
+import type { MakerLineage } from "@debateai/contract";
 import { TEAM_ALARM_KIND } from "@debateai/kernel";
+import { runStoryLoop } from "@debateai/story";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import {
   closingOf, deepChain, investigationInput, memoryReports, settingsOver, team
@@ -19,8 +21,8 @@ import {
 
 /**
  * The end-of-debate ceilings (the story's, a dig's rewrite and climb, the report family's plan reserves) admit a call while what
- * the step has REALLY spent is below the ceiling; a runaway guard keeps real spend plus the worst case of the step's calls in
- * flight within twice the ceiling. The figures below are the live ones: the story's 50,000 with its 20% overrun (60,000), Free's
+ * the step has REALLY spent (its answered calls) is below the ceiling; a runaway guard keeps real spend, plus the worst cases
+ * booked for its tries that were never answered, plus the worst case of its calls in flight, within twice the ceiling. The figures below are the live ones: the story's 50,000 with its 20% overrun (60,000), Free's
  * report reserve of 50,000, and the reviewed list prices of the models that sit in those seats.
  */
 
@@ -37,8 +39,13 @@ const LINE_BYTES = 195_904;
 const LIVE_STORY_POLICY = Object.freeze({ perRunCeilingMicros: 3_000_000, dailyCeilingMicros: 10_000_000,
   perStoryCeilingMicros: 50_000, perStoryOverrunBasisPoints: 2_000, serveReserveBasisPoints: 3_000, serveOverrunBasisPoints: 2_000 });
 const STORY_CEILING = 60_000;
+const LINEAGE: MakerLineage = Object.freeze({ maker: "maker:test", model_id: "model:test", transport: "openai-compatible-http",
+  provider_ref: "provider:test" });
 
-/** A store whose STORY and PATH_REWRITE totals are what the test charged (or a starting figure). */
+/**
+ * A store whose totals are what the test charged (or a starting figure), read as the shipped store reads them: the story's
+ * answered calls (STORY) apart from the worst cases booked for its tries that were never answered (STORY_UNANSWERED).
+ */
 function memoryStore(start: Readonly<{ story?: number; rewrite?: number }> = {}) {
   const rows: ModelSpendEntry[] = [];
   const sum = (sources: readonly string[], base: number) => rows.filter((row) => sources.includes(row.spendSource))
@@ -47,7 +54,8 @@ function memoryStore(start: Readonly<{ story?: number; rewrite?: number }> = {})
     recordSpend: async (entry) => { rows.push(entry); },
     recordSpendBasis: async () => true,
     readRunSpentMicros: async () => 0,
-    readRunStorySpentMicros: async () => sum(["STORY", "STORY_UNANSWERED"], start.story ?? 0),
+    readRunStorySpentMicros: async () => sum(["STORY"], start.story ?? 0),
+    readRunStoryUnansweredMicros: async () => sum(["STORY_UNANSWERED"], 0),
     readRunPathRewriteSpentMicros: async () => sum(["PATH_REWRITE"], start.rewrite ?? 0),
     readDaySpentMicros: async () => 0,
     admitNewRun: async () => Object.freeze({ admitted: true, committedMicros: 0 })
@@ -86,11 +94,22 @@ describe("the real-spend rule", () => {
   it("admits while real spend is below the ceiling; the guard keeps real spend plus the calls in flight within twice the ceiling", () => {
     expect(REAL_SPEND_IN_FLIGHT_ROOM_CEILINGS).toBe(1);
     const at = (spentMicros: number, inFlightMicros: number, projectedMicros: number) =>
-      decideRealSpendEnvelope({ spentMicros, inFlightMicros, projectedMicros, ceilingMicros: STORY_CEILING });
+      decideRealSpendEnvelope({ spentMicros, unansweredMicros: 0, inFlightMicros, projectedMicros, ceilingMicros: STORY_CEILING });
     expect(at(59_999, 0, 60_001)).toMatchObject({ kind: "WITHIN" });
     expect(at(60_000, 0, 1)).toMatchObject({ kind: "WOULD_CROSS", reason: "REAL_SPEND_REACHED" });
     expect(at(59_999, 0, 60_002)).toMatchObject({ kind: "WOULD_CROSS", reason: "RUNAWAY_GUARD" });
     expect(at(10_000, 50_000, 60_001)).toMatchObject({ kind: "WOULD_CROSS", reason: "RUNAWAY_GUARD" });
+  });
+
+  it("counts the worst cases of unanswered tries in the guard only, never as real spend", () => {
+    const at = (spentMicros: number, unansweredMicros: number, inFlightMicros: number, projectedMicros: number) =>
+      decideRealSpendEnvelope({ spentMicros, unansweredMicros, inFlightMicros, projectedMicros, ceilingMicros: STORY_CEILING });
+    // Unanswered tries far past the ceiling do not make it "reached": only the guard reads them.
+    expect(at(0, 100_000, 0, 20_000)).toMatchObject({ kind: "WITHIN", unansweredMicros: 100_000 });
+    expect(at(59_999, 30_000, 0, 30_001)).toMatchObject({ kind: "WITHIN" });
+    expect(at(59_999, 30_001, 0, 30_001)).toMatchObject({ kind: "WOULD_CROSS", reason: "RUNAWAY_GUARD" });
+    expect(at(10_000, 50_000, 10_000, 50_001)).toMatchObject({ kind: "WOULD_CROSS", reason: "RUNAWAY_GUARD" });
+    expect(at(60_000, 0, 0, 1)).toMatchObject({ kind: "WOULD_CROSS", reason: "REAL_SPEND_REACHED" });
   });
 });
 
@@ -200,20 +219,66 @@ describe("an attempt that was sent and never answered", () => {
     expect(rows[1]!.chargeMicros).toBe(29_492);
   });
 
-  it("counts in the story's real spend: one unanswered Paid writer leaves the story going, a second stops it", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  it("a timed-out Paid writer, then the same bytes re-sent and answered: the checker is admitted and the story is served", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const paidWriter = { requestBytes: LINE_BYTES, completionTokenCeiling: 81_920 };
-    const { store } = memoryStore();
+    const check = { requestBytes: 120_000, completionTokenCeiling: 16_384 };
+    const { store, rows } = memoryStore();
     const guard = guardOver(store);
-    const unanswered = async (attemptId: string) => {
-      const seam = seamOf(guard, HAIKU);
-      await seam.assertCallAllowed(paidWriter);
-      await seam.recordUnanswered!({ providerRef: "ref-haiku", usage: undefined, projection: paidWriter, attemptId });
+    const writes: number[] = [];
+    // The gateway's attempt loop, as it runs one writer call: the first try is admitted and times out (booked at its worst case),
+    // the second is admitted and takes the answer the gate kept, charged at the vendor's figure (65,000 in, 6,000 out: 9,500).
+    const writeStory = async (input: Readonly<{ round: number }>) => {
+      writes.push(input.round);
+      const writer = seamOf(guard, HAIKU);
+      await writer.assertCallAllowed(paidWriter);
+      await writer.recordUnanswered!({ providerRef: "ref-haiku", usage: undefined, projection: paidWriter, attemptId: "w1" });
+      await writer.assertCallAllowed(paidWriter);
+      await writer.recordCall({ providerRef: "ref-haiku", usage: { prompt_tokens: 65_000, completion_tokens: 6_000 }, projection: paidWriter,
+        attemptId: "w2" });
+      writer.releaseInFlight?.();
+      return { artifactRef: "artifact:writer", callSiteKey: "STORY:STORYTELLER:1", lineage: LINEAGE, body: { text: "draft" } };
     };
-    await unanswered("a1");
-    await unanswered("a2");
-    await expect(seamOf(guard, GLM).assertCallAllowed({ requestBytes: 20_000, completionTokenCeiling: 16_384 }))
-      .rejects.toMatchObject({ code: "STORY_COST_ENVELOPE_REACHED" });
+    const checkStory = async () => {
+      const checker = seamOf(guard, GLM);
+      await checker.assertCallAllowed(check);
+      await checker.recordCall({ providerRef: "ref-glm", usage: { prompt_tokens: 30_000, completion_tokens: 1_000 }, projection: check,
+        attemptId: "c1" });
+      checker.releaseInFlight?.();
+      return { artifactRef: "artifact:checker", callSiteKey: "STORY:CHECKER:1", lineage: LINEAGE,
+        verdict: { satisfied: true, objection: null, misleading: false } };
+    };
+    const outcome = await runStoryLoop({ maxRounds: 2, v4: true }, { writeStory, checkStory });
+    expect(outcome).toMatchObject({ outcome: "READY", body: { text: "draft" }, servedRound: 1 });
+    expect(writes).toEqual([1]);
+    // The vendor billed the writer once (9,500); the timed-out try's 50,756 is booked, and read by the runaway guard only:
+    // the old total (50,756 + 9,500 = 60,256) would have refused the checker.
+    expect(rows.map((row) => [row.spendSource, row.chargeMicros])).toEqual([["STORY_UNANSWERED", 50_756], ["STORY", 9_500], ["STORY", 5_000]]);
+    expect(alarmsIn(warn)).toEqual([]);
+  });
+
+  it("stops a loop of timed-out tries: two Paid writer tries are admitted, the third is refused by the runaway guard", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const paidWriter = { requestBytes: LINE_BYTES, completionTokenCeiling: 81_920 };
+    const { store, rows } = memoryStore();
+    const guard = guardOver(store);
+    const writer = seamOf(guard, HAIKU);
+    let admitted = 0;
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      try {
+        await writer.assertCallAllowed(paidWriter);
+      } catch (error) {
+        expect(error).toMatchObject({ code: "STORY_COST_ENVELOPE_REACHED" });
+        break;
+      }
+      admitted += 1;
+      await writer.recordUnanswered!({ providerRef: "ref-haiku", usage: undefined, projection: paidWriter, attemptId: `a${String(attempt)}` });
+    }
+    // After two: 101,512 booked + 50,756 for the third = 152,268, past 120,000.
+    expect(admitted).toBe(2);
+    expect(rows.map((row) => row.chargeMicros)).toEqual([50_756, 50_756]);
+    expect(alarmsIn(warn)).toEqual([expect.objectContaining({ alarm: END_STEP_CEILING_REFUSED, reason: "RUNAWAY_GUARD", ceiling: "STORY",
+      spentMicros: 0, unansweredMicros: 101_512, inFlightMicros: 0, projectedMicros: 50_756, ceilingMicros: 60_000 })]);
   });
 });
 

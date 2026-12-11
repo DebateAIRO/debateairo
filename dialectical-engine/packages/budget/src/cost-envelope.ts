@@ -470,10 +470,15 @@ export function decideRunCostEnvelope(input: Readonly<{
  * THE REAL-SPEND RULE of the end-of-debate ceilings: the story's, a dig's rewrite and climb, and the report family's (the
  * plans' reserves). A limit there is a guard against a runaway, never a cut of normal work, so it is measured the way the
  * person's month wall is (`decideMonthWall`, ./room.ts), not on the next call's worst case:
- *  - a call is admitted while what the envelope has REALLY spent is below its ceiling;
- *  - the runaway guard: what it has really spent, plus the most its calls now in flight (this one included) could cost, may
- *    not pass the ceiling plus `REAL_SPEND_IN_FLIGHT_ROOM_CEILINGS` more ceilings. So an envelope never really costs more than
- *    twice its ceiling, however its calls are timed.
+ *  - a call is admitted while what the envelope has REALLY been charged (its answered calls, at what the vendor took) is
+ *    below its ceiling;
+ *  - the runaway guard: that real spend, plus the worst cases booked for its tries that were sent and never answered, plus
+ *    the most its calls now in flight (this one included) could cost, may not pass the ceiling plus
+ *    `REAL_SPEND_IN_FLIGHT_ROOM_CEILINGS` more ceilings. So an envelope never really costs more than twice its ceiling,
+ *    however its calls are timed.
+ * A try that timed out is booked at its worst case because nothing smaller is known, but the vendor may have taken nothing,
+ * or bills it once more when a later send of the same bytes takes the answer the gate kept: counting it as real spend would
+ * end a paid step on our own arithmetic, so it counts only in the guard, which still stops a loop of timeouts.
  * The per-debate ceilings keep `decideRunCostEnvelope`: real spend plus the next call's worst case.
  */
 export const REAL_SPEND_IN_FLIGHT_ROOM_CEILINGS = 1 as const;
@@ -482,25 +487,31 @@ export const REAL_SPEND_IN_FLIGHT_ROOM_CEILINGS = 1 as const;
 export type RealSpendRefusalReason = "REAL_SPEND_REACHED" | "RUNAWAY_GUARD";
 
 export type RealSpendEnvelopeDecision =
-  | Readonly<{ kind: "WITHIN"; spentMicros: number; inFlightMicros: number; projectedMicros: number; ceilingMicros: number }>
-  | Readonly<{ kind: "WOULD_CROSS"; reason: RealSpendRefusalReason; spentMicros: number; inFlightMicros: number;
-      projectedMicros: number; ceilingMicros: number }>;
+  | Readonly<{ kind: "WITHIN"; spentMicros: number; unansweredMicros: number; inFlightMicros: number; projectedMicros: number;
+      ceilingMicros: number }>
+  | Readonly<{ kind: "WOULD_CROSS"; reason: RealSpendRefusalReason; spentMicros: number; unansweredMicros: number;
+      inFlightMicros: number; projectedMicros: number; ceilingMicros: number }>;
 
 export function decideRealSpendEnvelope(input: Readonly<{
+  /** What the envelope's answered calls were really charged. */
   spentMicros: number;
+  /** The worst cases booked for the envelope's tries that were sent and never answered; counted in the guard only. */
+  unansweredMicros: number;
   /** The most the envelope's OTHER calls now in flight could cost; 0 when none. */
   inFlightMicros: number;
   projectedMicros: number;
   ceilingMicros: number;
 }>): RealSpendEnvelopeDecision {
   const spentMicros = assertCountedInteger(input?.spentMicros, "COST_ENVELOPE_SPEND_INVALID");
+  const unansweredMicros = assertCountedInteger(input?.unansweredMicros, "COST_ENVELOPE_SPEND_INVALID");
   const inFlightMicros = assertCountedInteger(input?.inFlightMicros, "COST_ENVELOPE_PROJECTION_INVALID");
   const projectedMicros = assertCountedInteger(input?.projectedMicros, "COST_ENVELOPE_PROJECTION_INVALID");
   const ceilingMicros = assertCountedInteger(input?.ceilingMicros, "COST_ENVELOPE_CEILING_INVALID");
   if (ceilingMicros < 1) throw new TypeError("COST_ENVELOPE_CEILING_INVALID");
-  const wall = decideMonthWall({ spentMicros, inFlightMicros, projectedMicros, limitMicros: ceilingMicros,
-    toleranceMicros: ceilingMicros * REAL_SPEND_IN_FLIGHT_ROOM_CEILINGS });
-  const facts = { spentMicros, inFlightMicros, projectedMicros, ceilingMicros };
+  // The month wall's own rule: its "reached" test reads `spentMicros` alone, its tolerance adds what is passed as in flight.
+  const wall = decideMonthWall({ spentMicros, inFlightMicros: unansweredMicros + inFlightMicros, projectedMicros,
+    limitMicros: ceilingMicros, toleranceMicros: ceilingMicros * REAL_SPEND_IN_FLIGHT_ROOM_CEILINGS });
+  const facts = { spentMicros, unansweredMicros, inFlightMicros, projectedMicros, ceilingMicros };
   if (wall === "WITHIN") return Object.freeze({ kind: "WITHIN" as const, ...facts });
   return Object.freeze({ kind: "WOULD_CROSS" as const,
     reason: spentMicros >= ceilingMicros ? "REAL_SPEND_REACHED" as const : "RUNAWAY_GUARD" as const, ...facts });
@@ -761,7 +772,8 @@ export function storyRealSpendReached(
     decision.reason === "REAL_SPEND_REACHED"
       ? `The step has really spent ${decision.spentMicros} of its ${decision.ceilingMicros} ${COST_ENVELOPE_CURRENCY} micro-units`
       : `The step has really spent ${decision.spentMicros} of ${decision.ceilingMicros} ${COST_ENVELOPE_CURRENCY} micro-units, and its`
-        + ` calls in flight could cost ${decision.inFlightMicros + decision.projectedMicros} more, past its runaway guard`
+        + ` unanswered tries (${decision.unansweredMicros} booked at their worst case) and calls in flight could take it`
+        + ` ${decision.unansweredMicros + decision.inFlightMicros + decision.projectedMicros} past that, beyond its runaway guard`
   );
 }
 
