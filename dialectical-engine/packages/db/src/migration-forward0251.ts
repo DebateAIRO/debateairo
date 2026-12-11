@@ -4,27 +4,20 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0251, a failed debate keeps its texts for 30 days (expand; migrations/lineage/README.md "A failed debate keeps its texts (0251)"):
- * one nullable column on core.work_item, `failed_at`, written when an item is written FAILED, and five functions owned by the owner of
- * 0139's deletion: the 30 days, the hold, 0139's rule with the hold, and the sweep's deletion and list that read it (the last two
- * granted to the cross-account marker only); and the attempts of one run whose charge the site took over, owned by the owner of
- * 0165's reader and granted to the runtime role, which the run's own ceilings leave out. No table, trigger, function or grant of an earlier step changes, so it amends none. It keeps
- * 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
+ * 0251, the help chat's settings read by their own rows (drained; migrations/lineage/README.md "The help chat's settings read
+ * by their own rows (0251)"): 0055's register.read_support_configuration_status replaced in place, with the same signature,
+ * columns, owner, definer flag, settings and grants. Its integrity check no longer works out the whole register version's hash
+ * again on every read; it still checks the marker, the row count, the sixteen help chat rows and their own hash. 0055 is not a
+ * chain step, so no recorded check of an earlier step changes and it amends none. It keeps 0130's verifier and has no
+ * replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0251_failed_debate_keeps_its_texts.sql";
-const VERSION = "failed-debate-keeps-its-texts-forward0251-v1";
-const MANIFEST_PATH = "lineage/failed-debate-keeps-its-texts-forward0251.json";
+const NAME = "0251_support_status_read.sql";
+const VERSION = "support-status-read-forward0251-v1";
+const MANIFEST_PATH = "lineage/support-status-read-forward0251.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0250_one_check_with_a_proposed_version.sql";
-/** The six functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
-const FUNCTIONS: readonly string[] = [
-  "ledger.call_waived_attempts_of_run(uuid)",
-  "identity.failed_debate_passage_hold()",
-  "identity.failed_debate_holds_passages(uuid)",
-  "identity.debate_nothing_runs_after_hold(uuid)",
-  "identity.wipe_debate_passages_after_hold(uuid,text)",
-  "identity.read_debates_holding_passages_after_hold(integer)"
-];
+/** The function the step replaces, digested whole (owner, definer, settings, volatility, body and ACL). */
+const FUNCTIONS: readonly string[] = ["register.read_support_configuration_status()"];
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0251_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
@@ -33,7 +26,7 @@ const exactKeys = (value: unknown, keys: readonly string[]): value is Record<str
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The six functions, each whole, and the new column (type, nullability, default, comment): a change to any moves the digest. */
+/** The function, whole: a changed body, owner, setting or grant moves the digest. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,
@@ -41,13 +34,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
       (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT coalesce(pg_get_userbyid(nullif(a.grantee,0)),'PUBLIC')||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a) g) acl
     FROM unnest($1::text[]) signature JOIN pg_proc p ON p.oid=to_regprocedure(signature) ORDER BY signature`, [FUNCTIONS])).rows;
   if (functions.length !== FUNCTIONS.length) return fail("POSTCONDITION_OBJECTS");
-  const column = (await client.query(`
-    SELECT a.attname,format_type(a.atttypid,a.atttypmod) type,a.attnotnull not_null,pg_get_expr(d.adbin,d.adrelid) default_value,
-      col_description(a.attrelid,a.attnum) comment
-    FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
-    WHERE a.attrelid='core.work_item'::regclass AND a.attname='failed_at' AND NOT a.attisdropped`)).rows;
-  if (column.length !== 1) return fail("POSTCONDITION_OBJECTS");
-  return sha(JSON.stringify({ functions, column }));
+  return sha(JSON.stringify({ functions }));
 }
 
 export async function loadForward0251(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {

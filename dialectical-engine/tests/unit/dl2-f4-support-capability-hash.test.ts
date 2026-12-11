@@ -18,7 +18,8 @@ import { hashSupportCapability } from "../../apps/api/src/support/session.js";
  * purpose labels must belong to the one `TokenKind` vocabulary so no other
  * subsystem can reuse them.
  */
-const SUPPORT_KINDS = Object.freeze(["support-session", "support-case"] as const);
+// "support-conversation": the help chat's saved conversation (0252), issued and checked the same way.
+const SUPPORT_KINDS = Object.freeze(["support-session", "support-case", "support-conversation"] as const);
 
 function capability(): string {
   return randomBytes(32).toString("base64url");
@@ -49,10 +50,13 @@ describe("DL2-F4 support capabilities hash with a purpose label", () => {
     const bare = createHash("sha256").update(token, "utf8").digest("hex");
     const session = hashSupportCapability("support-session", token);
     const supportCase = hashSupportCapability("support-case", token);
+    const conversation = hashSupportCapability("support-conversation", token);
     expect(session).not.toBe(bare);
     expect(supportCase).not.toBe(bare);
-    // A token presented as a session capability can never match a case row.
+    expect(conversation).not.toBe(bare);
+    // A token presented as a session capability can never match a case row, nor a conversation's.
     expect(session).not.toBe(supportCase);
+    expect(new Set([session, supportCase, conversation]).size).toBe(3);
   });
 
   it("still refuses anything outside the 43-character capability grammar", () => {

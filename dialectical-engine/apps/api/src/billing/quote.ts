@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { computeWindows, invoiceIssuerFor, type TaxEngine } from "@debateai/billing-core";
+import { computeWindows, invoiceIssuerFor, type SubscriptionState, type TaxEngine } from "@debateai/billing-core";
 import { e164Phone, isRomanianInvoiceLocality, postcodeOptional } from "@debateai/contract";
 import type { BillingRepository, QuoteRow } from "@debateai/db";
 import type { GeoLookup } from "@debateai/geo";
@@ -15,12 +15,24 @@ import {
 } from "@debateai/register";
 import type { AccountCountryPort } from "./account-country.js";
 import type { BillingAudit } from "./audit.js";
+import { isThisPaymentSystem } from "./outbox.js";
 import { decidePaymentPlace, decidePaymentRegion, placeRefusal, regionRefusal } from "./place.js";
 import { sealQuoteLocation, taxLocationOf, type QuoteLocation } from "./records.js";
 import { BillingRefusal } from "./refusal.js";
 
-/** Plan tier during states (spec §2.5.6): a person in one of these may not start a second subscription. */
+/** The statuses of a paid plan still running: the plan's features are on, paused, or kept while a payment is retried. */
 export const LIVE_SUBSCRIPTION_STATUSES: ReadonlySet<string> = new Set(["ACTIVE", "PAST_DUE", "SUSPENDED"]);
+
+/**
+ * Whether this plan stops its owner from buying a new one: a live plan of this payment system does (one live plan per
+ * owner; it is changed in Settings instead). A live plan of another payment system does not: it can never be renewed,
+ * upgraded or changed here, so a new purchase replaces it once its first payment is made (`createInitialSettlement`).
+ */
+export function blocksNewPurchase(
+  state: Pick<SubscriptionState, "status" | "paymentProvider" | "paymentEnvironment">, environment: "sandbox" | "live"
+): boolean {
+  return LIVE_SUBSCRIPTION_STATUSES.has(state.status) && isThisPaymentSystem(state, environment);
+}
 
 export type QuoteInput = Readonly<{
   ownerRef: string;
@@ -95,7 +107,9 @@ export function addressRequired(location: QuoteLocation, taxCountry: string, pol
 
 export class QuoteService implements QuoteServicePort {
   constructor(private readonly deps: Readonly<{
-    repository: Pick<BillingRepository, "withTransaction" | "insertQuote" | "subscriptionForOwner" | "ownerErasurePending">;
+    repository: Pick<BillingRepository, "withTransaction" | "insertQuote" | "subscriptionsForOwner" | "ownerErasurePending">;
+    /** The NETOPIA environment this API pays in: only a live plan of this payment system refuses a new purchase. */
+    paymentEnvironment: "sandbox" | "live";
     tax: Pick<TaxEngine, "quote" | "validateTaxId">;
     geo: GeoLookup;
     countryPolicy: CountryPolicy;
@@ -134,8 +148,8 @@ export class QuoteService implements QuoteServicePort {
     if (await this.deps.repository.ownerErasurePending(input.ownerRef)) {
       throw this.refused(new BillingRefusal(409, "ACCOUNT_ERASURE_PENDING"));
     }
-    const existing = await this.deps.repository.subscriptionForOwner(input.ownerRef);
-    if (existing !== null && LIVE_SUBSCRIPTION_STATUSES.has(existing.status)) {
+    const subscriptions = await this.deps.repository.subscriptionsForOwner(input.ownerRef);
+    if (subscriptions.some((state) => blocksNewPurchase(state, this.deps.paymentEnvironment))) {
       throw this.refused(new BillingRefusal(409, "ALREADY_SUBSCRIBED"));
     }
     const plan = planById(this.deps.plans, input.planId);

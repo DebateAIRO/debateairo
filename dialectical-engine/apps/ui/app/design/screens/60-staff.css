@@ -210,3 +210,5 @@
 /* a stopped gate's server command: the whole command wraps on a phone, and its Copy button goes under it when there is no room beside it */
 .sf-cmd{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;padding:12px 14px;border-radius:12px;background:var(--raised)}
 .sf-cmdT{flex:1 1 280px;min-width:0;font-family:Monaco,Menlo,Consolas,"Liberation Mono",monospace;font-size:.8125rem;line-height:1.5;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+/* a saved help chat's message as it was written: its own line breaks kept, long words wrapped, at the height of its text */
+.sf-chatT{margin:0;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}

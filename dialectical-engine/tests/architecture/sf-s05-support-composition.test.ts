@@ -27,6 +27,28 @@ describe("S05 support composition", () => {
     expect(positions).toEqual([...positions].sort((left, right) => left - right));
   });
 
+  it("saves an exchange only after the limiter admitted the message, never in a crisis branch, and composes the saving in main", () => {
+    const source = readFileSync(resolve(process.cwd(), "apps/api/src/support/index.ts"), "utf8");
+    const route = source.slice(source.indexOf('api.post("/v1/support/messages"'),
+      source.indexOf('api.get("/v1/support/status"'));
+    const admitted = route.indexOf("application.limiter.admit");
+    const saves = [...route.matchAll(/answered\(/gu)].map((match) => match.index);
+    expect(saves.length).toBeGreaterThanOrEqual(8);
+    expect(saves.every((at) => at > admitted)).toBe(true);
+    // The recogniser's crisis reply comes before the limiter and is sent as it was.
+    const recogniser = route.slice(route.indexOf("recognisedSupportCrisis(body.text)"), route.indexOf("application === undefined"));
+    expect(recogniser).not.toContain("answered(");
+    // A crisis outcome from the answer service is sent without saving.
+    expect(route).toMatch(/if \(result\.outcome === "CRISIS"\) return reply\.send\(/u);
+    // Nothing between the admission check and the RATE_LIMITED refusal of the limiter saves.
+    expect(route.slice(0, route.indexOf('if (admitted === "RATE_LIMITED") return rateLimited(reply, language);'))).not.toContain("answered(");
+    const main = readFileSync(resolve(process.cwd(), "apps/api/src/main.ts"), "utf8");
+    expect(main).toContain("conversations: createHelpChatConversations({ keys: supportKeys, repository: helpChats })");
+    expect(main).toContain("const helpChats = new PostgresHelpChatRepository(supportPool);");
+    expect(main).toMatch(/gatedInterval\(releaseWatcher,triggerHelpChatExpiry,86_400_000\)/u);
+    expect(main).toMatch(/triggerRetentionPurge\(\);\s*triggerHelpChatExpiry\(\);/u);
+  });
+
   it("composes no case or escalation module in main or the routes", () => {
     const main = readFileSync(resolve(process.cwd(), "apps/api/src/main.ts"), "utf8");
     const routes = readFileSync(resolve(process.cwd(), "apps/api/src/support/index.ts"), "utf8");

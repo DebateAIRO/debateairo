@@ -5,10 +5,18 @@ import { describe, expect, it } from "vitest";
 
 const execFileAsync = promisify(execFile);
 
+/**
+ * The support code and the migration this rule covers. Since 0252 the help chat saves its conversations again, and the API deletes
+ * them after 12 months: that deletion lives in the step's SQL (support_chat.expire_due, erase_owner) and its timer in main.ts, so
+ * the new files that save and read them (conversations.ts, help-chat.ts) join this list and stay free of destructive SQL, timers
+ * and loggers of their own.
+ */
 const SUP_07_SOURCE_AND_MIGRATION_PATHS = Object.freeze([
   "apps/api/src/support/keys.ts",
   "apps/api/src/support/session.ts",
   "apps/api/src/support/index.ts",
+  "apps/api/src/support/conversations.ts",
+  "packages/db/src/help-chat.ts",
   "apps/api/src/support/shred.ts",
   "apps/api/src/support/templates.ts",
   "apps/runner/src/support-shred-cli.ts",

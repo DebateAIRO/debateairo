@@ -5,7 +5,7 @@ import { readFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Pool, PoolClient } from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PostgresInternalAllowanceRepository, createPool, migrate } from "../../packages/db/src/index.js";
+import { PostgresInternalAllowanceRepository, createPool, createSupportControlPlanePool, migrate } from "../../packages/db/src/index.js";
 import {
   buildBootstrapRegisterPublicationRows,
   computeRegisterSnapshotSha256,
@@ -84,6 +84,18 @@ const SUPPORT_PUBLICATION_MIGRATION = "0055_register_support_publication.sql";
 // SQL over it (tests/support/migrationReplay.ts) — rolled back, not committed: 0055's closing
 // grants would hand debateai_runtime EXECUTE on publish_register_version and
 // import_historical_register_version again, which 0065 revoked.
+/**
+ * 0251 replaced 0055's read of the help chat's settings in place. 0055's own opening check refuses any body of its functions but
+ * its own, so a replay of 0055's SQL on a migrated database first puts 0055's body of that read back.
+ */
+async function put0055StatusReadBack(queryable: Pick<PoolClient, "query">): Promise<void> {
+  const source = await readFile("migrations/0055_register_support_publication.sql", "utf8");
+  const start = source.indexOf("CREATE OR REPLACE FUNCTION register.read_support_configuration_status()");
+  const end = source.indexOf("$function$;", start);
+  if (start < 0 || end < start) throw new Error("0055 no longer defines register.read_support_configuration_status()");
+  await queryable.query(source.slice(start, end + "$function$;".length));
+}
+
 async function expectSupportPublicationUpgradeRetired(): Promise<void> {
   expect(await retiredUpgradeReason(database.pool, [SUPPORT_PUBLICATION_MIGRATION])).toEqual({
     refusal: "MIGRATION_LINEAGE_REFUSED UNKNOWN_MIXED_LINEAGE", unrecorded: []
@@ -315,7 +327,9 @@ describe("REGISTER-SUPPORT-PUBLICATION database contract", () => {
     // 0055 floors the allocator one above the highest version present. That floor is a setval, and
     // PostgreSQL never rolls a sequence change back, so it outlives the rolled-back replay — as it
     // stayed on every database 0055 upgraded.
-    expect(await replayMigrationRolledBack(database.pool, SUPPORT_PUBLICATION_MIGRATION)).toBe("APPLIED");
+    expect(await replayMigrationRolledBack(database.pool, SUPPORT_PUBLICATION_MIGRATION, {
+      before: put0055StatusReadBack
+    })).toBe("APPLIED");
     expect((await database.pool.query(
       "SELECT last_value::text,is_called FROM register.register_version_id_seq"
     )).rows).toEqual([{ last_value: "6", is_called: false }]);
@@ -365,6 +379,7 @@ describe("REGISTER-SUPPORT-PUBLICATION database contract", () => {
 
     // 0055's own SQL over that history, checked before the rollback.
     expect(await replayMigrationRolledBack(database.pool, SUPPORT_PUBLICATION_MIGRATION, {
+      before: put0055StatusReadBack,
       after: async (client) => {
         expect(await readHistoricalBytes(client)).toEqual(historicalBefore);
         expect((await client.query(`
@@ -702,6 +717,7 @@ describe("REGISTER-SUPPORT-PUBLICATION database contract", () => {
   });
 
   it("keeps its sequence position on migration replay", async () => {
+    await put0055StatusReadBack(database.pool);
     const before = await database.pool.query<{ last_value: string; is_called: boolean }>(
       "SELECT last_value::text,is_called FROM register.register_version_id_seq"
     );
@@ -816,6 +832,7 @@ describe("REGISTER-SUPPORT-PUBLICATION database contract", () => {
   });
 
   it("rejects a transitive runtime operator privilege bridge while allowing a future operator login", async () => {
+    await put0055StatusReadBack(database.pool);
     const migration = await readFile("migrations/0055_register_support_publication.sql", "utf8");
     const before = await database.pool.query<{ is_member: boolean; can_publish: boolean }>(`
       SELECT pg_has_role(
@@ -1123,6 +1140,75 @@ describe("REGISTER-SUPPORT-PUBLICATION database contract", () => {
       kind: "DISABLED", code: "SUPPORT_CONFIG_SCHEMA_UNSUPPORTED"
     });
   });
+
+  it("reads the help chat's settings on a register of the live site's size by the help chat's own rows, inside the API's limit", async () => {
+    // The live register when the help chat's settings were first written there: 97 rows before the marker, about 71,000
+    // characters of values, the largest about 14,000. Each value is an array of short strings, already in canonical form.
+    const words = (row: number, characters: number): string => JSON.stringify(Array.from(
+      { length: Math.ceil(characters / 60) }, (_, item) => `row ${row} item ${item} `.padEnd(56, "abcdefgh")));
+    const rows: RegisterRowInput[] = [
+      ...baseRows("fixture:live-size"),
+      ...Array.from({ length: 80 }, (_, row) => ({
+        row_key: `liveSized${String(row).padStart(2, "0")}`,
+        value_json_text: words(row, row === 0 ? 14_000 : 720),
+        source_ref: "fixture:live-size"
+      }))
+    ];
+    expect(rows).toHaveLength(97);
+    const characters = rows.reduce((total, row) => total + row.value_json_text.length, 0);
+    expect(characters).toBeGreaterThan(65_000);
+    expect(characters).toBeLessThan(80_000);
+    expect(Math.max(...rows.map((row) => row.value_json_text.length))).toBeGreaterThan(13_000);
+    await importHistorical("4", rows);
+    const published = await publishSupport({
+      publicationId: randomUUID(), base: "4", expected: null,
+      patch: completeSupportPatch(true), sourceRef: "fixture:live-size-support"
+    });
+    const version = published.register_version as string;
+    expect(published.row_count).toBe(98);
+
+    // How often one statement calls the register's functions, counted by PostgreSQL itself: the session's counts not yet sent
+    // to the statistics, read just before and just after it. The count does not depend on the machine's speed: before the fix
+    // the read called the whole register's hash once, and with it the canonical parser once per row of the version (98); the
+    // help chat needs the parser only for its sixteen rows, twice (their hash, and the configuration column it returns).
+    const callsDuring = async (statement: string, role: string | null, parameters: readonly unknown[] = []): Promise<Readonly<Record<string, number>>> => {
+      const client = await database.pool.connect();
+      const counts = async (): Promise<ReadonlyMap<string, number>> => new Map((await client.query<{ funcname: string; calls: string }>(`
+        SELECT funcname,calls::text AS calls FROM pg_catalog.pg_stat_xact_user_functions WHERE schemaname='register'
+      `)).rows.map((row) => [row.funcname, Number(row.calls)]));
+      try {
+        await client.query("BEGIN");
+        await client.query("SET LOCAL track_functions = 'all'");
+        const before = await counts();
+        if (role !== null) await client.query(`SET LOCAL ROLE ${role}`);
+        await client.query(statement, [...parameters]);
+        await client.query("RESET ROLE");
+        const after = await counts();
+        return Object.freeze(Object.fromEntries([...after].map(([name, calls]) => [name, calls - (before.get(name) ?? 0)])));
+      } finally {
+        await client.query("ROLLBACK").catch(() => undefined);
+        client.release();
+      }
+    };
+    const read = await callsDuring("SELECT * FROM register.read_support_configuration_status()", "debateai_runtime");
+    expect(read._snapshot_sha256 ?? 0).toBe(0);
+    expect(read._support_snapshot_sha256).toBe(1);
+    expect(read.canonical_json_text).toBeGreaterThanOrEqual(16);
+    expect(read.canonical_json_text).toBeLessThanOrEqual(2 * 16);
+    // The counter does see the parser: the whole register's hash, called on its own, parses every row of the version.
+    const whole = await callsDuring("SELECT register._snapshot_sha256($1::bigint)", null, [version]);
+    expect(whole.canonical_json_text).toBe(98);
+
+    // The read as the API makes it: its own pool, whose statements stop after 700 ms. The sound settings read as AVAILABLE.
+    const port = createSupportConfigurationPort(createSupportControlPlanePool(database.connectionString));
+    try {
+      const state = await port.current();
+      expect(state).toMatchObject({ kind: "AVAILABLE", snapshot: { supportRegisterVersion: version } });
+      expect(state.kind === "AVAILABLE" && state.snapshot.values.supportEnabled).toBe(true);
+    } finally {
+      await port.close();
+    }
+  }, 180_000);
 
   it("separates request and snapshot digest domains and rejects stronger isolation", async () => {
     const rows = baseRows();

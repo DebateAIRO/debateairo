@@ -20,7 +20,7 @@ function subscription(overrides: Record<string, unknown> = {}) {
     // A Romanian window: it closes at midnight in Bucharest (UTC+3 in October), the end of October 13 there, 14 days
     // after the plan started on 29 September.
     withdrawal_open_until: "2026-10-13T21:00:00.000Z", withdrawal_last_day: "2026-10-13", started_on: "2026-09-29",
-    can_upgrade: true, can_change_card: true, can_revoke_cancel: false, ...overrides
+    can_upgrade: true, can_change_card: true, can_revoke_cancel: false, can_buy_new: false, ...overrides
   };
 }
 const INVOICES = {
@@ -284,7 +284,7 @@ describe("P20 SubscriptionControls (S1)", () => {
     client.quoteSubscriptionUpgrade.mockResolvedValue({
       quote_ref: quoteRef, plan_id: "PRO", net: "30.00", tax: "6.30", total: "36.30", currency: "USD", tax_name: "TVA",
       tax_rate_basis_points: 2100, tax_country: "RO", recurring_total: "60.50",
-      renews_on: "2026-10-29T10:00:00.000Z", expires_at: "2026-10-03T12:30:00.000Z"
+      renews_on: "2026-10-29T10:00:00.000Z", expires_at: "2026-10-03T12:30:00.000Z", undoes_cancel: false
     });
     const page = "https://secure-sandbox.netopia-payments.com/ui/card?p=0123456789ab";
     client.upgradeSubscription.mockResolvedValue({ redirect_url: page, charge_ref: "0123456789abcdef0123456789abcdef" });
@@ -294,6 +294,9 @@ describe("P20 SubscriptionControls (S1)", () => {
     expect(text()).toContain(
       "Pay $36.30 now for the rest of this month. From 29 October 2026, Pro costs $60.50 a month, tax included, until you cancel."
     );
+    // No cancel was pending when the quote was made: nothing is said about one.
+    expect(container.querySelector("[data-upgrade-undoes-cancel]")).toBeNull();
+    expect(text()).not.toContain("undoes your cancellation");
     expect(text()).toContain((billingEnglish as Record<string, string>)["billing.consent.renewal"]!.replace("{total}", "$60.50"));
     expect(upgradeButton()!.textContent).toBe("Upgrade and pay $36.30");
     expect(upgradeButton()!.disabled).toBe(true);
@@ -356,6 +359,89 @@ describe("P20 SubscriptionControls (S1)", () => {
     expect(client.upgradeSubscription).toHaveBeenCalledTimes(2);
     expect(client.upgradeSubscription).toHaveBeenLastCalledWith("PRO", fresh, { locale: "en", renewal_terms: CONSENT });
     expect(goToPayment.mock.calls).toEqual([[page]]);
+  });
+
+  it("on a plan whose cancel is pending offers only the higher plans, and says before paying that paying undoes the cancel", async () => {
+    const quoteRef = "33333333-3333-4333-8333-333333333333";
+    client.getBillingSubscription.mockResolvedValue({
+      subscription: subscription({ plan_id: "PRO", cancel_requested: true, renews_on: null, renewal_total: null, can_revoke_cancel: true })
+    });
+    client.quoteSubscriptionUpgrade.mockResolvedValue({
+      quote_ref: quoteRef, plan_id: "MAX", net: "120.00", tax: "25.20", total: "145.20", currency: "USD", tax_name: "TVA",
+      tax_rate_basis_points: 2100, tax_country: "RO", recurring_total: "242.00",
+      renews_on: "2026-10-29T10:00:00.000Z", expires_at: "2026-10-03T12:30:00.000Z", undoes_cancel: true
+    });
+    const page = "https://secure-sandbox.netopia-payments.com/ui/card?p=0123456789ab";
+    client.upgradeSubscription.mockResolvedValue({ redirect_url: page, charge_ref: "0123456789abcdef0123456789abcdef" });
+    await render();
+    expect(text()).toContain("Your plan ends on 29 October 2026. You won't be charged again.");
+    expect(button("Undo cancellation")).toBeDefined();
+    await click("Change plan");
+    expect(button("Upgrade to Max")).toBeDefined();
+    // A lower plan starts at a renewal that will not happen: no move down is offered.
+    expect(button("Move to Plus at renewal")).toBeUndefined();
+    await click("Upgrade to Max");
+    expect(text()).toContain(
+      "Pay $145.20 now for the rest of this month. From 29 October 2026, Max costs $242.00 a month, tax included, until you cancel."
+    );
+    const undoes = container.querySelector("[data-upgrade-undoes-cancel]");
+    expect(undoes?.textContent).toBe(
+      "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel."
+    );
+    // Said before the pay button, and naming no figure of its own (the monthly total is in the sentence above).
+    expect(undoes!.compareDocumentPosition(upgradeButton()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(undoes!.textContent).not.toMatch(/\d/u);
+    await upgradeAndPay();
+    expect(client.upgradeSubscription).toHaveBeenCalledWith("MAX", quoteRef, { locale: "en", renewal_terms: CONSENT });
+    expect(goToPayment.mock.calls).toEqual([[page]]);
+  });
+
+  it("offers no Change plan on a plan whose cancel is pending where the server offers no upgrade, or once its month is over", async () => {
+    const cancelled = { cancel_requested: true, renews_on: null, renewal_total: null, can_revoke_cancel: true };
+    client.getBillingSubscription.mockResolvedValue({ subscription: subscription({ ...cancelled, plan_id: "MAX", can_upgrade: false }) });
+    await render();
+    expect(button("Undo cancellation")).toBeDefined();
+    expect(button("Change plan")).toBeUndefined();
+    act(() => root.unmount());
+    root = createRoot(container);
+    // A view read just before the period end: the page's own clock hides it, as it hides the undo.
+    client.getBillingSubscription.mockResolvedValue({
+      subscription: subscription({ ...cancelled, current_period_end: "2026-10-02T10:00:00.000Z" })
+    });
+    await render();
+    expect(button("Change plan")).toBeUndefined();
+    expect(button("Undo cancellation")).toBeUndefined();
+  });
+
+  it("on a plan of another payment system says a new plan replaces it, links to the plans page, and offers no change", async () => {
+    // What the server answers for it: no renewal is promised, nothing can be changed, and a new plan can be bought.
+    const elsewhere = {
+      plan_id: "PRO", renews_on: null, renewal_total: null, scheduled_downgrade_plan_id: "PLUS", can_upgrade: false,
+      can_change_card: false, can_revoke_cancel: false, withdrawal_open_until: null, withdrawal_last_day: null, can_buy_new: true
+    };
+    client.getBillingSubscription.mockResolvedValue({ subscription: subscription(elsewhere) });
+    await render();
+    const line = container.querySelector("[data-subscription-buy-new]");
+    expect(line?.textContent).toBe(
+      "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay. "
+      + "Choose a plan"
+    );
+    expect(line?.querySelector("a")?.getAttribute("href")).toBe("/pricing");
+    expect(line?.textContent).not.toMatch(/test|sandbox/iu);
+    // Nothing promises a renewal or a change that will not happen.
+    expect(button("Change plan")).toBeUndefined();
+    expect(text()).not.toContain("Renews on");
+    expect(text()).not.toContain("You'll move to");
+    expect(container.querySelector('a[href="/settings/card"]')).toBeNull();
+    // The one-click cancel stays, whatever system the plan was bought in.
+    expect(button("Cancel")).toBeDefined();
+    // Control: a plan of this payment system says none of it.
+    act(() => root.unmount());
+    root = createRoot(container);
+    client.getBillingSubscription.mockResolvedValue({ subscription: subscription() });
+    await render();
+    expect(container.querySelector("[data-subscription-buy-new]")).toBeNull();
+    expect(button("Change plan")).toBeDefined();
   });
 
   it("offers no upgrade when the server says none is possible, and still offers the downgrades", async () => {
@@ -441,16 +527,19 @@ describe("P20 SubscriptionControls (S1)", () => {
     // refuses it NOT_SUBSCRIBED, which would read "try again" until the period end. The server says so in the view.
     const pending = { cancel_requested: true, renews_on: null, renewal_total: null, can_upgrade: false, can_change_card: false,
       withdrawal_open_until: null, withdrawal_last_day: null };
-    client.getBillingSubscription.mockResolvedValue({ subscription: subscription({ ...pending, can_revoke_cancel: false }) });
+    client.getBillingSubscription.mockResolvedValue({ subscription: subscription({ ...pending, can_revoke_cancel: false, can_buy_new: true }) });
     await render();
     expect(text()).toContain("Your plan ends on 29 October 2026. You won't be charged again.");
     expect(button("Undo cancellation")).toBeUndefined();
     expect(button("Cancel")).toBeUndefined();
+    // A new plan can be bought instead, and replaces this one once it is paid.
+    expect(container.querySelector("[data-subscription-buy-new] a[href='/pricing']")).not.toBeNull();
     // Control: the same plan on its own system, where the server offers the undo.
     act(() => root.unmount());
     root = createRoot(container);
     client.getBillingSubscription.mockResolvedValue({ subscription: subscription({ ...pending, can_revoke_cancel: true }) });
     await render();
+    expect(container.querySelector("[data-subscription-buy-new]")).toBeNull();
     await click("Undo cancellation");
     expect(client.revokeSubscriptionCancel).toHaveBeenCalledTimes(1);
   });

@@ -5061,7 +5061,9 @@ model `anthropic` (the gate), and the limits per visitor, per account and per da
 and one at a time, so the chat never holds more than one of the gate's few slots).
 After that it changes only what differs: on again, or the model renamed to the gate. Nothing restarts: the API reads its
 settings again within a second. Each version is kept for good, so SUPPORTOFF and SUPPORTON can run as often as needed.
-The help chat keeps no conversation: nothing a visitor writes is stored.
+The help chat saves each conversation, encrypted, for 12 months after its last message, but never a message it answered
+with help numbers; the API deletes older ones once a day. The Owner, and the team members the Owner
+allows, read them on the Team page, Help chats tab.
 
 **What it costs.** Each answer is one Claude Haiku 5.5 call through the Anthropic gate, at the gate's lowest level. It
 counts in the gate's pot and day's calls beside the debates' calls and the checks, and takes one of the gate's few
@@ -5090,12 +5092,25 @@ if [ -n "$SQL" ]; then
   echo "written: the help chat's settings version ${OUT%%|*} (changed: ${OUT#*|})"
   sleep 3
 fi
+# The API's own read of the settings, in the API's database role and inside the API's limit: its pool stops a statement after 700 ms and then counts the help chat as off. Read-only.
+R=$(SP -c "BEGIN TRANSACTION READ ONLY" -c "SET LOCAL ROLE debateai_runtime" -c "SET LOCAL statement_timeout = 700" -c "SELECT schema_version::text || E'\t' || integrity_valid::text || E'\t' || coalesce((SELECT item ->> 'value_json_text' FROM jsonb_array_elements(configuration) AS item WHERE item ->> 'row_key' = 'support_enabled'), '') FROM register.read_support_configuration_status()" -c "COMMIT" 2>&1) && RC=0 || RC=$?
+if [ "$RC" != 0 ]; then
+  case "$R" in
+    *"statement timeout"*) echo "SUPPORTON_NOT_DONE: the settings are written, but the API's own read of them takes longer than the 700 ms the API waits, so the API counts the help chat as off: ask"; exit 1;;
+    *) echo "SUPPORTON_NOT_DONE: the settings are written, but the API's own read of them failed: $R: ask"; exit 1;;
+  esac
+fi
+[ "$R" = $'1\ttrue\ttrue' ] || { echo "SUPPORTON_NOT_DONE: the settings are written, but the API's own read of them gives '${R:-nothing}' (expected: schema 1, sound, on): ask"; exit 1; }
+echo "the API's own read of the help chat's settings: sound and on, within its 700 ms"
+# The public route, from this server. The API refuses the help chat to an address it has no served country for, and the server's own address is one, so 403 with that code is expected here.
 C=$(curl -s -m 15 -o - -w '\n%{http_code}' "https://$HOST/api/v1/support/status" || true)
 case "$(tail -n 1 <<<"$C")" in
   200) K=$(head -n 1 <<<"$C" | jq -r '.configuration.kind // empty' 2>/dev/null || true)
        [ "$K" = AVAILABLE ] || { echo "SUPPORTON_NOT_DONE: the settings are written, but the API still reads them as ${K:-unreadable}: ask"; exit 1; }
        echo "the API reads the help chat's settings: AVAILABLE";;
   401) echo "the API's answer is behind the site password: try the help chat in the browser (below)";;
+  403) [ "$(head -n 1 <<<"$C" | jq -r '.code // empty' 2>/dev/null || true)" = COUNTRY_SERVICE_UNAVAILABLE ] || { echo "SUPPORTON_NOT_DONE: the settings are written, but https://$HOST/api/v1/support/status answered 403 without the country code: ask"; exit 1; }
+       echo "the API does not serve the help chat to this server's own address (the country check): try the help chat in the browser (below)";;
   *) echo "SUPPORTON_NOT_DONE: the settings are written, but https://$HOST/api/v1/support/status answered $(tail -n 1 <<<"$C"): ask"; exit 1;;
 esac
 echo SUPPORTON_DONE
@@ -5103,7 +5118,11 @@ exit 0
 ```
 
 Expect one line saying what it does (`… set up for the first time …`, `… switched on …`, or `… on already …; nothing
-changed`), a `written:` line when it wrote, `the API reads the help chat's settings: AVAILABLE`, then `SUPPORTON_DONE`.
+changed`), a `written:` line when it wrote, `the API's own read of the help chat's settings: sound and on, within its
+700 ms`, one line about the public route, then `SUPPORTON_DONE`. The read is the API's own: the same function, in the
+API's database role, stopped after 700 ms as the API's pool stops it. The public route line is `the API reads the help
+chat's settings: AVAILABLE`, or, from this server, usually `the API does not serve the help chat to this server's own
+address …`: the help chat refuses an address with no country it serves, and the server asking itself is one.
 Then try it: open the site, press **Help**, and ask "How do I start a debate?". An answer that names the help pages is
 the help chat working. "cannot answer right now" means the gate refused or did not answer in time: run AICHECK (6b.1),
 then ask again a minute later. Any `SUPPORTON_NOT_DONE`: nothing changed unless the line says the settings are written;

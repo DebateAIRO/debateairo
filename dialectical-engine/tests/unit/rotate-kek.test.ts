@@ -87,7 +87,7 @@ async function supportKekPath(directory: string, name: string): Promise<string> 
  * cannot be clobbered.
  */
 type MutableRow = {
-  kind: "session" | "case";
+  kind: "session" | "case" | "conversation";
   ref: string;
   wrappedKey: Uint8Array;
   destroyed: boolean;

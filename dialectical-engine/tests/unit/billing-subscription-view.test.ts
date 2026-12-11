@@ -38,7 +38,7 @@ describe("P12b the subscription as the person sees it", () => {
       renewal_total: "24.20", currency: "USD", scheduled_downgrade_plan_id: null,
       // Romania: the 14 days run 2–15 October, Bucharest time; the window closes at the next local midnight.
       withdrawal_open_until: "2026-10-15T21:00:00.000Z", withdrawal_last_day: "2026-10-15", started_on: "2026-10-01",
-      can_upgrade: true, can_change_card: true, can_revoke_cancel: false
+      can_upgrade: true, can_change_card: true, can_revoke_cancel: false, can_buy_new: false
     });
   });
 
@@ -285,6 +285,22 @@ describe("P12b the subscription as the person sees it", () => {
     expect(view({ ...NETOPIA, status: "SUSPENDED" }).can_change_card).toBe(false);
   });
 
+  it("offers the upgrade on a plan whose cancel is pending, where the undo of that cancel would also be accepted", () => {
+    // Paying undoes the cancel, so the upgrade is offered exactly where Undo is, short of the renewal's lead.
+    expect(view({ ...NETOPIA, cancelRequested: true })).toMatchObject({
+      cancel_requested: true, renews_on: null, can_upgrade: true, can_revoke_cancel: true
+    });
+    const insideLead = new Date(PERIOD_END.getTime() - renewalLeadMs());
+    expect(view({ ...NETOPIA, cancelRequested: true }, "RO", insideLead)).toMatchObject({ can_upgrade: false, can_revoke_cancel: true });
+    expect(view({ ...NETOPIA, cancelRequested: true, planId: "MAX" }).can_upgrade).toBe(false);
+    expect(view({ ...NETOPIA, cancelRequested: true, status: "SUSPENDED" })).toMatchObject({ can_upgrade: false, can_revoke_cancel: false });
+    // A plan of another payment system: its cancel stands, and nothing is offered on it.
+    expect(subscriptionView({
+      state: state({ ...NETOPIA, cancelRequested: true }), taxCountry: "RO", policy: testBillingPolicy, now: NOW,
+      paymentEnvironment: "live"
+    })).toMatchObject({ can_upgrade: false, can_revoke_cancel: false });
+  });
+
   it("offers the upgrade only to a NETOPIA plan of this API's environment (N12, spec §2.5.4, §2.10)", () => {
     const read = (api: "sandbox" | "live", overrides: Partial<SubscriptionState>) => subscriptionView({
       state: state(overrides), taxCountry: "RO", policy: testBillingPolicy, now: NOW, paymentEnvironment: api
@@ -327,6 +343,31 @@ describe("P12b the subscription as the person sees it", () => {
     expect(read("sandbox", { cancelRequested: true }, PERIOD_END).can_revoke_cancel).toBe(false);
     expect(read("sandbox", { cancelRequested: true, status: "SUSPENDED" }).can_revoke_cancel).toBe(false);
     expect(read("sandbox", { cancelRequested: true, status: "ENDED" }).can_revoke_cancel).toBe(false);
+  });
+
+  it("lets a new plan be bought beside a live plan of another payment system, never beside one of this system", () => {
+    const read = (api: "sandbox" | "live", overrides: Partial<SubscriptionState> = {}) => subscriptionView({
+      state: state(overrides), taxCountry: "RO", policy: testBillingPolicy, now: NOW, paymentEnvironment: api
+    });
+    // The quote's and the checkout's own rule: a live plan of this payment system refuses a new purchase.
+    for (const status of ["ACTIVE", "PAST_DUE", "SUSPENDED"] as const) {
+      expect(read("sandbox", { status }).can_buy_new, status).toBe(false);
+      expect(read("live", { status }).can_buy_new, status).toBe(true);
+      expect(read("live", { status, cancelRequested: true }).can_buy_new, status).toBe(true);
+    }
+    // A plan no longer running stops nothing.
+    for (const status of ["ENDED", "WITHDRAWN", "CREATED"] as const) expect(read("sandbox", { status }).can_buy_new, status).toBe(true);
+  });
+
+  it("promises no renewal date or total for a plan of another payment system, which is never charged again here", () => {
+    const read = (api: "sandbox" | "live", overrides: Partial<SubscriptionState> = {}) => subscriptionView({
+      state: state(overrides), taxCountry: "RO", policy: testBillingPolicy, now: NOW, paymentEnvironment: api
+    });
+    expect(read("live")).toMatchObject({ status: "ACTIVE", renews_on: null, renewal_total: null, can_buy_new: true });
+    expect(read("live", { status: "PAST_DUE", pastDueSince: PERIOD_END })).toMatchObject({ renews_on: null, renewal_total: null });
+    // Control: the same plan on its own system renews, and its total is named.
+    expect(read("sandbox")).toMatchObject({ renews_on: PERIOD_END.toISOString(), renewal_total: "24.20", can_buy_new: false });
+    expect(read("sandbox", { status: "PAST_DUE", pastDueSince: PERIOD_END })).toMatchObject({ renews_on: null, renewal_total: "24.20" });
   });
 
   it("names only paid plans, every one of them a PlanIdSchema member, and never shows Free as a subscription", () => {

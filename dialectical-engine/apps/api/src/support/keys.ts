@@ -28,7 +28,7 @@ const SUPPORT_KEK_FILENAME = "support-kek.bin";
 const PRIVATE_DIRECTORY_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
 
-export type SupportKeyKind = "session" | "case";
+export type SupportKeyKind = "session" | "case" | "conversation";
 
 export type SupportKeyHandle = Readonly<{
   kind: SupportKeyKind;
@@ -52,7 +52,16 @@ export type SupportContentContext =
     role: "user" | "V";
     purpose: "content";
   }>
-  | Readonly<{ kind: "case-summary";caseId: string;purpose: "summary" }>;
+  | Readonly<{ kind: "case-summary";caseId: string;purpose: "summary" }>
+  // One turn of a saved help chat conversation (0252): what the person wrote, or what the helper showed, and how it was answered.
+  | Readonly<{
+    kind: "conversation-turn";
+    conversationId: string;
+    turnId: string;
+    role: "person" | "helper";
+    outcome: string;
+    purpose: "content";
+  }>;
 
 export type WrappedSupportKey = Readonly<{
   version: 1;
@@ -165,7 +174,7 @@ function currentUid(): number {
 function assertHandle(handle: SupportKeyHandle): void {
   if (handle === null
     || typeof handle !== "object"
-    || (handle.kind !== "session" && handle.kind !== "case")
+    || (handle.kind !== "session" && handle.kind !== "case" && handle.kind !== "conversation")
     || typeof handle.ref !== "string"
     || handle.ref.length === 0
     || Buffer.byteLength(handle.ref, "utf8") > 0xffff_ffff) {
@@ -225,6 +234,12 @@ function semanticHandle(context: SupportContentContext): SupportKeyHandle {
     if (context.purpose !== "summary") fail("SUPPORT_KEY_HANDLE_INVALID");
     return Object.freeze({ kind: "case",ref: context.caseId });
   }
+  if (context.kind === "conversation-turn") {
+    for (const value of [context.conversationId,context.turnId,context.outcome]) assertContextValue(value);
+    if ((context.role !== "person" && context.role !== "helper")
+      || context.purpose !== "content") fail("SUPPORT_KEY_HANDLE_INVALID");
+    return Object.freeze({ kind: "conversation",ref: context.conversationId });
+  }
   fail("SUPPORT_KEY_HANDLE_INVALID");
 }
 
@@ -240,8 +255,12 @@ function semanticAad(context: SupportContentContext): Buffer {
       : context.kind === "case-message"
         ? [["domain","support-content-v2"],["kind",context.kind],["case",context.caseId],
           ["message",context.messageId],["role",context.role],["purpose",context.purpose]]
-        : [["domain","support-content-v2"],["kind",context.kind],["case",context.caseId],
-          ["purpose",context.purpose]];
+        : context.kind === "conversation-turn"
+          ? [["domain","support-content-v2"],["kind",context.kind],["conversation",context.conversationId],
+            ["turn",context.turnId],["role",context.role],["outcome",context.outcome],
+            ["purpose",context.purpose]]
+          : [["domain","support-content-v2"],["kind",context.kind],["case",context.caseId],
+            ["purpose",context.purpose]];
   return Buffer.concat(entries.flatMap(([name,value]) => [
     lengthPrefixed(name),lengthPrefixed(value)
   ]));

@@ -81,7 +81,7 @@ function handlerFor(status: ScriptedStatus, now: { at: Date }, paymentEnvironmen
   });
   verify.registerSettlement("INITIAL", createInitialSettlement({
     repository, entitlements, acceptances: new AcceptanceRepository(database.pool), policy: testBillingPolicy,
-    publicAppUrl: TEST_PUBLIC_APP_URL
+    publicAppUrl: TEST_PUBLIC_APP_URL, paymentEnvironment
   }));
   verify.registerSettlement("RENEWAL", createRenewalSettlement({ repository, entitlements, policy: testBillingPolicy, publicAppUrl: TEST_PUBLIC_APP_URL }));
   return { verify, audit };

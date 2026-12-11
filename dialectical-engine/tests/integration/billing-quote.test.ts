@@ -28,7 +28,7 @@ afterAll(async () => { await database?.stop(); });
 beforeEach(() => { tax = new AdjustableTaxEngine(); geo = new StubGeo(); audit = []; });
 
 const service = (accountCountry?: AccountCountryPort) => new QuoteService({
-  repository, tax, geo, countryPolicy: testCountryPolicy, policy: testBillingPolicy, plans: testBillingPlans,
+  repository, paymentEnvironment: "sandbox", tax, geo, countryPolicy: testCountryPolicy, policy: testBillingPolicy, plans: testBillingPlans,
   recordsKey: KEY, audit: (event, fields) => { audit.push({ event, ...fields }); },
   ...(accountCountry === undefined ? {} : { accountCountry })
 });
@@ -143,7 +143,7 @@ describe("P8b the quote", () => {
       validateTaxId: (country: string, taxId: string) => tax.validateTaxId(country, taxId)
     };
     const quotes = new QuoteService({
-      repository, tax: refusing, geo, countryPolicy: testCountryPolicy, policy: testBillingPolicy, plans: testBillingPlans,
+      repository, paymentEnvironment: "sandbox", tax: refusing, geo, countryPolicy: testCountryPolicy, policy: testBillingPolicy, plans: testBillingPlans,
       recordsKey: KEY, audit: (event, fields) => { audit.push({ event, ...fields }); }
     });
     await expect(quotes.create(input(randomUUID()))).rejects.toMatchObject({ status: 503, code: "TAX_SERVICE_UNAVAILABLE" });
@@ -153,6 +153,29 @@ describe("P8b the quote", () => {
   it("refuses ALREADY_SUBSCRIBED while the owner has a live subscription", async () => {
     const ownerRef = randomUUID();
     await repository.withTransaction(async (client) => {
+      for (const event of activeSubscriptionEvents(ownerRef, NOW)) await repository.appendSubscriptionEvent(client, event);
+    });
+    await expect(service().create(input(ownerRef))).rejects.toMatchObject({ status: 409, code: "ALREADY_SUBSCRIBED" });
+  });
+
+  it("quotes beside a live plan of another payment system, which a new purchase replaces, and still refuses beside one of this system", async () => {
+    const ownerRef = randomUUID();
+    // This service pays in NETOPIA's sandbox; a live plan of NETOPIA's live environment is another payment system's.
+    for (const status of ["ACTIVE", "PAST_DUE", "SUSPENDED"] as const) {
+      const elsewhere = randomUUID();
+      const events = activeSubscriptionEvents(elsewhere, NOW, "PLUS", { provider: "netopia", environment: "live" });
+      await repository.withTransaction(async (client) => {
+        for (const event of events) await repository.appendSubscriptionEvent(client, event);
+        if (status !== "ACTIVE") {
+          await repository.appendSubscriptionEvent(client, { ...events[1]!, eventId: randomUUID(), kind: status, data: {}, cardTokenId: null });
+        }
+      });
+      expect((await service().create(input(elsewhere))).quote, status).toMatchObject({ kind: "SUBSCRIBE", planId: "PLUS" });
+    }
+    await repository.withTransaction(async (client) => {
+      for (const event of activeSubscriptionEvents(ownerRef, NOW, "PLUS", { provider: "netopia", environment: "live" })) {
+        await repository.appendSubscriptionEvent(client, event);
+      }
       for (const event of activeSubscriptionEvents(ownerRef, NOW)) await repository.appendSubscriptionEvent(client, event);
     });
     await expect(service().create(input(ownerRef))).rejects.toMatchObject({ status: 409, code: "ALREADY_SUBSCRIBED" });

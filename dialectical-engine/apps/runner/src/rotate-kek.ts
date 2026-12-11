@@ -19,11 +19,11 @@
 import type { KeyRotationOutcome, RotatableKeyStore } from "@debateai/crypto";
 import type { SupportKeyHandle, SupportKeyPort } from "../../api/src/support/keys.js";
 
-export type SupportKeyKind = "session" | "case";
+export type SupportKeyKind = "session" | "case" | "conversation";
 
 export type SupportWrappedKeyRow = Readonly<{
   kind: SupportKeyKind;
-  /** `session_id` or `case_id`. */
+  /** `session_id`, `case_id`, or a saved help chat conversation's `conversation_id` (0252). */
   ref: string;
   wrappedKey: Uint8Array;
   /** `destroyed_at IS NOT NULL` — a SUP-07 tombstone. */
@@ -42,7 +42,8 @@ export type SupportKeyReplacement = Readonly<{
 }>;
 
 /**
- * The seam over `support.session_key.wrapped_key` and `support.case_key.wrapped_key`.
+ * The seam over `support.session_key.wrapped_key`, `support.case_key.wrapped_key` and each saved help chat
+ * conversation's key (`support_chat.conversation_key.wrapped_key`, 0252).
  * The transaction boundary belongs to the implementation: `replaceWrappedKeys`
  * applies a whole batch atomically or not at all.
  */
@@ -205,7 +206,7 @@ function supportLabel(row: Readonly<{ kind: SupportKeyKind;ref: string }>): stri
 }
 
 /**
- * Re-wraps the two support key columns. The rows are processed in the order the
+ * Re-wraps the support key columns (the two old tables' and the saved conversations'). The rows are processed in the order the
  * repository returns them and written in batches; the verification pass then
  * re-reads what the repository now holds and opens every live row under the
  * current KEK alone.
