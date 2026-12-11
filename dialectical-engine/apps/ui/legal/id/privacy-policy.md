@@ -241,7 +241,7 @@ Dialectical Engine ditujukan untuk orang dewasa. Anda mengonfirmasi bahwa Anda b
 ## 13. Kuki
 
 
-Dialectical Engine menggunakan 21 item, semuanya mutlak diperlukan untuk layanan yang Anda minta dan semuanya hanya dipasang oleh Dialectical Engine: 13 kuki dan 8 entri di penyimpanan peramban Anda. Kami tidak memasang kuki analitik, iklan, atau pelacakan. **Kebijakan Kuki** di dezbatere.ro/cookies mencantumkannya beserta fungsi masing-masing dan pihak yang menerimanya, dan akan berubah sebelum apa pun ditambahkan.
+Dialectical Engine menggunakan 22 item, semuanya mutlak diperlukan untuk layanan yang Anda minta dan semuanya hanya dipasang oleh Dialectical Engine: 14 kuki dan 8 entri di penyimpanan peramban Anda. Kami tidak memasang kuki analitik, iklan, atau pelacakan. **Kebijakan Kuki** di dezbatere.ro/cookies mencantumkannya beserta fungsi masing-masing dan pihak yang menerimanya, dan akan berubah sebelum apa pun ditambahkan.
 
 | Nama | Jenis | Tujuan | Masa berlaku |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine menggunakan 21 item, semuanya mutlak diperlukan untuk layanan
 | `__Host-debateai-social-apple` | Kuki (HttpOnly) | Alur singkat masuk melalui penyedia atau penautan akun | Hingga 5 menit |
 | `__Host-debateai-social-browser` | Kuki (HttpOnly) | Alur singkat masuk melalui penyedia atau penautan akun | Hingga 5 menit |
 | `__Host-debateai-device` | Kuki (HttpOnly) | Setelah Anda memilih untuk mengingat browser ini, kata sandi saja sudah cukup untuk masuk di sini | 30 hari |
+| `debateai.debateLanguages` | Kuki | Mengingat bahasa lain yang Anda tambahkan ke daftar debat publik, agar debat yang diajukan dalam bahasa-bahasa itu tetap ditampilkan. | 1 tahun |
 | `debateai.consent` | Penyimpanan lokal | Mengingat bahwa Anda sudah melihat pemberitahuan kuki, sehingga pemberitahuan itu hanya muncul sekali. | Sampai Anda menghapusnya |
 | `debateai.mode` | Penyimpanan lokal | Apakah Anda menggunakan mode terang atau mode gelap. | Sampai Anda menghapusnya |
 | `debateai.languageOffer.dismissed` | Penyimpanan sesi | Mengingat, untuk tab ini, bahwa Anda menolak tawaran untuk menampilkan debat dalam bahasa lain. | Sampai Anda menutup tab |

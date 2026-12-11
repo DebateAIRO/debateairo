@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookies",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine utiliza 21 elementos, todos estrictamente necesarios para el servicio que ha solicitado y todos establecidos únicamente por Dialectical Engine: 13 cookies y 8 entradas en el almacenamiento de su navegador. No instalamos cookies analíticas, publicitarias ni de seguimiento. La Política de cookies, disponible en dezbatere.ro/cookies, los enumera indicando qué hace cada uno y quién lo recibe, y se modificará antes de añadir cualquier otra cosa." },
+      { kind: "p", text: "Dialectical Engine utiliza 22 elementos, todos estrictamente necesarios para el servicio que ha solicitado y todos establecidos únicamente por Dialectical Engine: 14 cookies y 8 entradas en el almacenamiento de su navegador. No instalamos cookies analíticas, publicitarias ni de seguimiento. La Política de cookies, disponible en dezbatere.ro/cookies, los enumera indicando qué hace cada uno y quién lo recibe, y se modificará antes de añadir cualquier otra cosa." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Archivo de cookie (HttpOnly) — Proceso breve de inicio de sesión mediante proveedor o de vinculación de cuenta — Hasta 5 minutos",
         "__Host-debateai-social-browser — Archivo de cookie (HttpOnly) — Proceso breve de inicio de sesión mediante proveedor o de vinculación de cuenta — Hasta 5 minutos",
         "__Host-debateai-device — Archivo de cookie (HttpOnly) — Cuando elige recordar este navegador, le permite iniciar sesión aquí solo con su contraseña — 30 días",
+        "debateai.debateLanguages — Archivo de cookie — Recuerda los otros idiomas que ha añadido a la lista de debates públicos, para seguir mostrando los debates planteados en ellos. — 1 año",
         "debateai.consent — Almacenamiento local — Recuerda que ya ha visto el aviso de cookies, para que solo se muestre una vez. — Hasta que lo borre",
         "debateai.mode — Almacenamiento local — Si utiliza el modo de visualización claro u oscuro. — Hasta que lo borre",
         "debateai.languageOffer.dismissed — Almacenamiento de sesión — Recuerda, para esta pestaña, que rechazó la oferta de mostrar un debate en otro idioma. — Hasta que cierre la pestaña",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Archivo de cookie (HttpOnly)","Proceso breve de inicio de sesión mediante proveedor o de vinculación de cuenta","Hasta 5 minutos"],
             ["__Host-debateai-social-browser","Archivo de cookie (HttpOnly)","Proceso breve de inicio de sesión mediante proveedor o de vinculación de cuenta","Hasta 5 minutos"],
             ["__Host-debateai-device","Archivo de cookie (HttpOnly)","Cuando elige recordar este navegador, le permite iniciar sesión aquí solo con su contraseña","30 días"],
+            ["debateai.debateLanguages","Archivo de cookie","Recuerda los otros idiomas que ha añadido a la lista de debates públicos, para seguir mostrando los debates planteados en ellos.","1 año"],
             ["debateai.consent","Almacenamiento local","Recuerda que ya ha visto el aviso de cookies, para que solo se muestre una vez.","Hasta que lo borre"],
             ["debateai.mode","Almacenamiento local","Si utiliza el modo de visualización claro u oscuro.","Hasta que lo borre"],
             ["debateai.languageOffer.dismissed","Almacenamiento de sesión","Recuerda, para esta pestaña, que rechazó la oferta de mostrar un debate en otro idioma.","Hasta que cierre la pestaña"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "1c760c2c1a30d24423edd469452604194fe4f13f56a639794f4305dae0286eed",
+  sha256: "b275f5d17177244f1afd4f59a0507a2fa3bd85e3949c9bda24b49c9018c278f9",
   eyebrow: "POLÍTICA DE PRIVACIDAD · v1.0 · EN VIGOR DESDE 7 DE DICIEMBRE DE 2026",
   title: "Qué almacenamos y por qué",
   lede: "Sus derechos y nuestras obligaciones conforme al RGPD – GDPR (EU) 2016/679, en lenguaje claro. Catorce secciones y el anexo B — desplácese hasta el final.",

@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Kolačići",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine koristi 21 stavke, sve strogo nužne za uslugu koju ste zatražili i sve ih postavlja isključivo Dialectical Engine: 13 kolačića i 8 zapisa u pohrani vašeg preglednika. Ne postavljamo analitičke, oglasne ni prateće kolačiće. Pravila o kolačićima na dezbatere.ro/cookies navode ih uz opis onoga što svaka stavka radi i tko je prima te će se promijeniti prije nego što se doda bilo što drugo." },
+      { kind: "p", text: "Dialectical Engine koristi 22 stavke, sve strogo nužne za uslugu koju ste zatražili i sve ih postavlja isključivo Dialectical Engine: 14 kolačića i 8 zapisa u pohrani vašeg preglednika. Ne postavljamo analitičke, oglasne ni prateće kolačiće. Pravila o kolačićima na dezbatere.ro/cookies navode ih uz opis onoga što svaka stavka radi i tko je prima te će se promijeniti prije nego što se doda bilo što drugo." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Kolačić (HttpOnly) — Kratka prijava preko pružatelja ili povezivanje računa — Do 5 minuta",
         "__Host-debateai-social-browser — Kolačić (HttpOnly) — Kratka prijava preko pružatelja ili povezivanje računa — Do 5 minuta",
         "__Host-debateai-device — Kolačić (HttpOnly) — Nakon što odaberete zapamtiti ovaj preglednik, ovdje se prijavljujete samo lozinkom — 30 dana",
+        "debateai.debateLanguages — Kolačić — Pamti druge jezike koje ste dodali na popis javnih rasprava kako bi i dalje prikazivao rasprave postavljene na njima. — 1 godina",
         "debateai.consent — Lokalna pohrana — Pamti da ste vidjeli obavijest o kolačićima, pa se prikazuje samo jednom. — Dok je ne izbrišete",
         "debateai.mode — Lokalna pohrana — Upotrebljavate li svijetli ili tamni način prikaza. — Dok je ne izbrišete",
         "debateai.languageOffer.dismissed — Pohrana sesije — Pamti, za ovu karticu, da ste odbili ponudu da se rasprava prikaže na drugom jeziku. — Dok ne zatvorite karticu",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Kolačić (HttpOnly)","Kratka prijava preko pružatelja ili povezivanje računa","Do 5 minuta"],
             ["__Host-debateai-social-browser","Kolačić (HttpOnly)","Kratka prijava preko pružatelja ili povezivanje računa","Do 5 minuta"],
             ["__Host-debateai-device","Kolačić (HttpOnly)","Nakon što odaberete zapamtiti ovaj preglednik, ovdje se prijavljujete samo lozinkom","30 dana"],
+            ["debateai.debateLanguages","Kolačić","Pamti druge jezike koje ste dodali na popis javnih rasprava kako bi i dalje prikazivao rasprave postavljene na njima.","1 godina"],
             ["debateai.consent","Lokalna pohrana","Pamti da ste vidjeli obavijest o kolačićima, pa se prikazuje samo jednom.","Dok je ne izbrišete"],
             ["debateai.mode","Lokalna pohrana","Upotrebljavate li svijetli ili tamni način prikaza.","Dok je ne izbrišete"],
             ["debateai.languageOffer.dismissed","Pohrana sesije","Pamti, za ovu karticu, da ste odbili ponudu da se rasprava prikaže na drugom jeziku.","Dok ne zatvorite karticu"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "5261aaa9474350594e60144a3559da40d3c90bc3c797666f43072bc59e5f59d1",
+  sha256: "2fb2091a315bccd52ca747632a68a866a8b9c006449e21ebad2a71e1e9759c8f",
   eyebrow: "PRAVILA O PRIVATNOSTI · v1.0 · NA SNAZI OD 7. PROSINCA 2026.",
   title: "Što pohranjujemo i zašto",
   lede: "Vaša prava i naše obveze prema Uredbi GDPR (EU) 2016/679, jednostavnim jezikom. Četrnaest odjeljaka i Prilog B — pomaknite se do kraja.",

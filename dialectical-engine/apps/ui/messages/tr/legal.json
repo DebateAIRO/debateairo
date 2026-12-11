@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Çerez",
   "legal.cookies.locale.purpose": "Seçtiğiniz arayüz dilini hatırlar ve size gönderdiğimiz e-postaların dilini de belirler.",
   "legal.cookies.locale.life": "1 yıl",
+  "legal.cookies.debateLanguages.purpose": "Herkese açık tartışmalar listesine eklediğiniz diğer dilleri hatırlar; böylece bu dillerde sorulan tartışmalar gösterilmeye devam eder.",
   "legal.cookies.storageTitle": "Çerezde değil, tarayıcınızda saklananlar",
   "legal.cookies.storageIntro": "Tarayıcınızın depolama alanında 8 öğe tutulur: 2'si yerel depolamada, siz temizleyene kadar; 6'sı oturum depolamasında, en geç sekmeyi kapatana kadar. Çerezlerin aksine isteklerinize otomatik olarak eklenmezler; dışa aktarma bağlantısı öğesi yalnızca bu sekme veri dışa aktarımınızı indirdiğinde Dialectical Engine'e gönderilir, yardım sohbeti öğesi ise Dialectical Engine yardım hizmetiyle yaptığınız bir konuşmanın kopyasını tutar ve bu konuşmanın mesajları siz gönderdiğinizde Dialectical Engine'e ulaşmıştır.",
   "legal.cookies.consent.kind": "Yerel depolama",

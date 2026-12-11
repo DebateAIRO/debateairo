@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Süti",
   "legal.cookies.locale.purpose": "Megjegyzi, milyen nyelvű felületet választott, és azt is, milyen nyelven írjuk az Önnek küldött e-maileket.",
   "legal.cookies.locale.life": "1 év",
+  "legal.cookies.debateLanguages.purpose": "Megjegyzi a többi nyelvet, amelyet hozzáadott a nyilvános viták listájához, hogy továbbra is megjelenítse az azokon a nyelveken feltett vitákat.",
   "legal.cookies.storageTitle": "A böngészőben tárolva, nem sütiben",
   "legal.cookies.storageIntro": "A böngészője tárhelyén 8 elemet őrzünk: 2-t a helyi tárhelyen, amíg Ön nem törli őket, és 6-ot a munkamenet-tárhelyen, legfeljebb addig, amíg be nem zárja a lapot. A sütikkel ellentétben ezeket nem csatolja a böngésző automatikusan a kéréseihez; az exportálási hivatkozás eleme csak akkor kerül elküldésre a Dialectical Engine-nek, amikor ez a lap letölti az Ön adatexportját; a súgócsevegés eleme egy olyan beszélgetés másolatát őrzi, amelyet a Dialectical Engine súgójával folytatott, és amelynek üzenetei elküldésükkor jutottak el a Dialectical Engine-hez.",
   "legal.cookies.consent.kind": "Helyi tárhely",

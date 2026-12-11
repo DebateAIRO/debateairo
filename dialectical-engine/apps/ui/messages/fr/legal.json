@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Fichier cookie",
   "legal.cookies.locale.purpose": "Mémorise la langue d’interface que vous avez choisie, et définit la langue des e-mails que nous vous envoyons.",
   "legal.cookies.locale.life": "1 an",
+  "legal.cookies.debateLanguages.purpose": "Mémorise les autres langues que vous avez ajoutées à la liste des débats publics, afin de continuer à afficher les débats posés dans ces langues.",
   "legal.cookies.storageTitle": "Stockés dans votre navigateur, et non dans des cookies",
   "legal.cookies.storageIntro": "8 éléments sont conservés dans le stockage de votre navigateur : 2 dans le stockage local, jusqu’à ce que vous les effaciez, et 6 dans le stockage de session, au plus tard jusqu’à la fermeture de l’onglet. Contrairement aux cookies, ils ne sont pas joints automatiquement à vos requêtes : l’élément du lien d’export n’est envoyé à Dialectical Engine que lorsque cet onglet télécharge votre export de données, et l’élément du chat d’aide conserve une copie d’une conversation que vous avez eue avec l’aide de Dialectical Engine, dont les messages sont parvenus à Dialectical Engine au moment où vous les avez envoyés.",
   "legal.cookies.consent.kind": "Stockage local",

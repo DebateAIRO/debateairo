@@ -235,8 +235,10 @@ describe("Accounts S8 publication architecture", () => {
     expect(summarySchema).toContain("trust_counts: PublicTrustCountsSchema.optional()");
     // The row's totals line: the page's own totals (counts only, run-calls.ts RunTotals), so the row and its page say one line.
     expect(summarySchema).toContain("totals: RunTotalsSchema.optional()");
+    // The Debates library's languages (11 Dec 2026): the debate's language, a language code only, last.
+    expect(summarySchema).toContain("language: PublicDebateLanguageSchema.optional()");
     expect([...summarySchema.matchAll(/^  ([a-z_]+):/gmu)].map((match) => match[1]))
-      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "models", "verdict", "confidence_band", "floor_verdict", "vote_count", "trust_counts", "totals"]);
+      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "models", "verdict", "confidence_band", "floor_verdict", "vote_count", "trust_counts", "totals", "language"]);
     for (const forbidden of [...ownerOnly, "leading_node_id", "basis_incomplete", "floor_reason"]) {
       expect(summarySchema).not.toContain(forbidden);
     }

@@ -241,7 +241,7 @@ Dialectical Engine está destinado a adultos. Al registrarse, confirma que tiene
 ## 13. Cookies
 
 
-Dialectical Engine utiliza 21 elementos, todos estrictamente necesarios para el servicio que ha solicitado y todos establecidos únicamente por Dialectical Engine: 13 cookies y 8 entradas en el almacenamiento de su navegador. No instalamos cookies analíticas, publicitarias ni de seguimiento. La **Política de cookies**, disponible en dezbatere.ro/cookies, los enumera indicando qué hace cada uno y quién lo recibe, y se modificará antes de añadir cualquier otra cosa.
+Dialectical Engine utiliza 22 elementos, todos estrictamente necesarios para el servicio que ha solicitado y todos establecidos únicamente por Dialectical Engine: 14 cookies y 8 entradas en el almacenamiento de su navegador. No instalamos cookies analíticas, publicitarias ni de seguimiento. La **Política de cookies**, disponible en dezbatere.ro/cookies, los enumera indicando qué hace cada uno y quién lo recibe, y se modificará antes de añadir cualquier otra cosa.
 
 | Nombre | Tipo | Finalidad | Duración |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine utiliza 21 elementos, todos estrictamente necesarios para el 
 | `__Host-debateai-social-apple` | Archivo de cookie (HttpOnly) | Proceso breve de inicio de sesión mediante proveedor o de vinculación de cuenta | Hasta 5 minutos |
 | `__Host-debateai-social-browser` | Archivo de cookie (HttpOnly) | Proceso breve de inicio de sesión mediante proveedor o de vinculación de cuenta | Hasta 5 minutos |
 | `__Host-debateai-device` | Archivo de cookie (HttpOnly) | Cuando elige recordar este navegador, le permite iniciar sesión aquí solo con su contraseña | 30 días |
+| `debateai.debateLanguages` | Archivo de cookie | Recuerda los otros idiomas que ha añadido a la lista de debates públicos, para seguir mostrando los debates planteados en ellos. | 1 año |
 | `debateai.consent` | Almacenamiento local | Recuerda que ya ha visto el aviso de cookies, para que solo se muestre una vez. | Hasta que lo borre |
 | `debateai.mode` | Almacenamiento local | Si utiliza el modo de visualización claro u oscuro. | Hasta que lo borre |
 | `debateai.languageOffer.dismissed` | Almacenamiento de sesión | Recuerda, para esta pestaña, que rechazó la oferta de mostrar un debate en otro idioma. | Hasta que cierre la pestaña |

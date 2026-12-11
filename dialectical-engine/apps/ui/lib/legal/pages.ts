@@ -17,6 +17,7 @@
  */
 
 import { CONSENT_KEY } from "../consent.js";
+import { DEBATE_LANGUAGES_COOKIE } from "../i18n/debateLanguages.js";
 import { LANGUAGE_OFFER_DISMISSED_KEY } from "../i18n/localeChoice.js";
 import { LOCALE_COOKIE, type LocaleCode } from "../i18n/locales.js";
 import type { MessageCatalog } from "../i18n/translate.js";
@@ -140,7 +141,10 @@ export const LEGAL_COOKIES: readonly LegalInventoryItem[] = Object.freeze([
   { name: "__Host-debateai-social-apple", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.social.purpose", lifeKey: "legal.cookies.social.life", recipientKey: "legal.cookies.recipient.server" },
   { name: "__Host-debateai-social-browser", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.social.purpose", lifeKey: "legal.cookies.social.life", recipientKey: "legal.cookies.recipient.server" },
   // Remember this device (0205): only after the person ticks the box at sign-in; the server keeps only the token's keyed hash.
-  { name: "__Host-debateai-device", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.rememberedDevice.purpose", lifeKey: "legal.cookies.rememberedDevice.life", recipientKey: "legal.cookies.recipient.server" }
+  { name: "__Host-debateai-device", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.rememberedDevice.purpose", lifeKey: "legal.cookies.rememberedDevice.life", recipientKey: "legal.cookies.recipient.server" },
+  // The Debates library's languages (11 Dec 2026): only after the person adds a language to the public debates; written by the
+  // browser (lib/i18n/debateLanguages.ts, Max-Age one year) and read by the server to list the debates in those languages.
+  { name: DEBATE_LANGUAGES_COOKIE, kindKey: "legal.cookies.locale.kind", purposeKey: "legal.cookies.debateLanguages.purpose", lifeKey: "legal.cookies.locale.life", recipientKey: "legal.cookies.recipient.server" }
 ]);
 
 /**

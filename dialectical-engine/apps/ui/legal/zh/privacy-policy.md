@@ -241,7 +241,7 @@ Dialectical Engine 面向成年人。注册时，您须确认自己年满 18 周
 ## 13. Cookie
 
 
-Dialectical Engine 使用21个项目，全部为您所请求的服务严格必要，且全部仅由 Dialectical Engine 设置：13个 cookie 和您浏览器存储中的8个条目。我们不设置分析、广告或跟踪 cookie。dezbatere.ro/cookies 的 **Cookie 政策**会列出这些项目，并说明每一项的作用及其接收方，且会在添加任何其他内容之前作出修改。
+Dialectical Engine 使用22个项目，全部为您所请求的服务严格必要，且全部仅由 Dialectical Engine 设置：14个 cookie 和您浏览器存储中的8个条目。我们不设置分析、广告或跟踪 cookie。dezbatere.ro/cookies 的 **Cookie 政策**会列出这些项目，并说明每一项的作用及其接收方，且会在添加任何其他内容之前作出修改。
 
 | 名称 | 类型 | 用途 | 有效期 |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine 使用21个项目，全部为您所请求的服务严格必�
 | `__Host-debateai-social-apple` | Cookie 文件 (HttpOnly) | 短期服务商登录或账户关联流程 | 最多5分钟 |
 | `__Host-debateai-social-browser` | Cookie 文件 (HttpOnly) | 短期服务商登录或账户关联流程 | 最多5分钟 |
 | `__Host-debateai-device` | Cookie 文件 (HttpOnly) | 在您选择记住此浏览器后，您在此处只需输入密码即可登录 | 30 天 |
+| `debateai.debateLanguages` | Cookie 文件 | 记住您添加到公开辩论列表中的其他语言，以便持续显示以这些语言提出的辩论。 | 1 年 |
 | `debateai.consent` | 本地存储 | 记录您已看过 Cookie 通知，因此该通知只显示一次。 | 直至您将其清除 |
 | `debateai.mode` | 本地存储 | 记录您使用浅色模式还是深色模式。 | 直至您将其清除 |
 | `debateai.languageOffer.dismissed` | 会话存储 | 在此标签页中记录您已拒绝以其他语言显示辩论的提议。 | 直至您关闭标签页 |

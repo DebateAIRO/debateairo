@@ -241,7 +241,7 @@ Dialectical Engine is for adults. You confirm that you are 18 or over when you r
 ## 13. Cookies
 
 
-Dialectical Engine uses 21 items, all strictly necessary for the service you asked for and all set only by Dialectical Engine: 13 cookies and 8 entries in your browser's storage. We set no analytics, advertising or tracking cookies. The **Cookie Policy** at dezbatere.ro/cookies lists them with what each one does and who receives it, and will change before anything else is added.
+Dialectical Engine uses 22 items, all strictly necessary for the service you asked for and all set only by Dialectical Engine: 14 cookies and 8 entries in your browser's storage. We set no analytics, advertising or tracking cookies. The **Cookie Policy** at dezbatere.ro/cookies lists them with what each one does and who receives it, and will change before anything else is added.
 
 | Name | Type | Purpose | Lasts |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine uses 21 items, all strictly necessary for the service you ask
 | `__Host-debateai-social-apple` | Cookie (HttpOnly) | Short provider sign-in or account-linking flow | Up to 5 minutes |
 | `__Host-debateai-social-browser` | Cookie (HttpOnly) | Short provider sign-in or account-linking flow | Up to 5 minutes |
 | `__Host-debateai-device` | Cookie (HttpOnly) | After you choose to remember this browser, lets your password alone sign you in here | 30 days |
+| `debateai.debateLanguages` | Cookie | Remembers the other languages you added to the list of public debates, so it keeps showing the debates asked in them. | 1 year |
 | `debateai.consent` | Local storage | Remembers that you have seen the cookie notice, so it is shown once. | Until you clear it |
 | `debateai.mode` | Local storage | Whether you use the light or the dark display. | Until you clear it |
 | `debateai.languageOffer.dismissed` | Session storage | Remembers, for this tab, that you declined the offer to show a debate in another language. | Until you close the tab |

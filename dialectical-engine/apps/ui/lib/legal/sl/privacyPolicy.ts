@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Piškotki",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine uporablja 21 elementov, ki so vsi nujno potrebni za storitev, ki ste jo zahtevali, in jih vse nastavlja izključno Dialectical Engine: 13 piškotkov in 8 vnosov v shrambi vašega brskalnika. Ne nastavljamo analitičnih, oglaševalskih ali sledilnih piškotkov. Pravilnik o piškotkih na dezbatere.ro/cookies jih navaja skupaj s tem, kaj vsak od njih počne in kdo ga prejme, in bo spremenjen, preden bo dodano karkoli drugega." },
+      { kind: "p", text: "Dialectical Engine uporablja 22 elementov, ki so vsi nujno potrebni za storitev, ki ste jo zahtevali, in jih vse nastavlja izključno Dialectical Engine: 14 piškotkov in 8 vnosov v shrambi vašega brskalnika. Ne nastavljamo analitičnih, oglaševalskih ali sledilnih piškotkov. Pravilnik o piškotkih na dezbatere.ro/cookies jih navaja skupaj s tem, kaj vsak od njih počne in kdo ga prejme, in bo spremenjen, preden bo dodano karkoli drugega." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Piškotek (HttpOnly) — Kratka prijava prek ponudnika ali povezava računa — Do 5 minut",
         "__Host-debateai-social-browser — Piškotek (HttpOnly) — Kratka prijava prek ponudnika ali povezava računa — Do 5 minut",
         "__Host-debateai-device — Piškotek (HttpOnly) — Ko izberete, da si zapomnimo ta brskalnik, se tukaj prijavite samo z geslom — 30 dni",
+        "debateai.debateLanguages — Piškotek — Zapomni si druge jezike, ki ste jih dodali na seznam javnih razprav, da še naprej prikazuje razprave, zastavljene v njih. — 1 leto",
         "debateai.consent — Lokalna shramba — Zapomni si, da ste obvestilo o piškotkih že videli, zato se prikaže le enkrat. — Dokler ga ne izbrišete",
         "debateai.mode — Lokalna shramba — Ali uporabljate svetli ali temni način prikaza. — Dokler ga ne izbrišete",
         "debateai.languageOffer.dismissed — Shramba seje — Za ta zavihek si zapomni, da ste zavrnili ponudbo, da se razprava prikaže v drugem jeziku. — Dokler ne zaprete zavihka",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Piškotek (HttpOnly)","Kratka prijava prek ponudnika ali povezava računa","Do 5 minut"],
             ["__Host-debateai-social-browser","Piškotek (HttpOnly)","Kratka prijava prek ponudnika ali povezava računa","Do 5 minut"],
             ["__Host-debateai-device","Piškotek (HttpOnly)","Ko izberete, da si zapomnimo ta brskalnik, se tukaj prijavite samo z geslom","30 dni"],
+            ["debateai.debateLanguages","Piškotek","Zapomni si druge jezike, ki ste jih dodali na seznam javnih razprav, da še naprej prikazuje razprave, zastavljene v njih.","1 leto"],
             ["debateai.consent","Lokalna shramba","Zapomni si, da ste obvestilo o piškotkih že videli, zato se prikaže le enkrat.","Dokler ga ne izbrišete"],
             ["debateai.mode","Lokalna shramba","Ali uporabljate svetli ali temni način prikaza.","Dokler ga ne izbrišete"],
             ["debateai.languageOffer.dismissed","Shramba seje","Za ta zavihek si zapomni, da ste zavrnili ponudbo, da se razprava prikaže v drugem jeziku.","Dokler ne zaprete zavihka"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "6fe3d85869c8c3c5e7020ed297d251649e69df55863e9178f2ddb3dff135eff5",
+  sha256: "5264792cae50603d5045988eb1f562ee9c6841c70b9c1dc35b1303ccaee6d2ed",
   eyebrow: "PRAVILNIK O ZASEBNOSTI · v1.0 · VELJA OD 7. DECEMBRA 2026",
   title: "Kaj hranimo in zakaj",
   lede: "Vaše pravice in naše obveznosti po GDPR (EU) 2016/679 v razumljivem jeziku. Štirinajst razdelkov in Priloga B — pomaknite se do konca.",

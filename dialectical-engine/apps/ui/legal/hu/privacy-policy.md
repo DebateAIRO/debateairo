@@ -241,7 +241,7 @@ A Dialectical Engine felnőtteknek készült. Regisztrációkor megerősíti, ho
 ## 13. Sütik
 
 
-A Dialectical Engine 21 elemet használ, amelyek mind feltétlenül szükségesek az Ön által kért szolgáltatáshoz, és mindegyiket kizárólag a Dialectical Engine helyezi el: 13 sütit és 8 bejegyzést a böngészője tárhelyén. Nem helyezünk el analitikai, reklám- vagy nyomkövető sütiket. A dezbatere.ro/cookies címen található **Sütiszabályzat** felsorolja őket, azzal együtt, hogy mire szolgál mindegyik és ki kapja meg, és bármi más hozzáadása előtt módosulni fog.
+A Dialectical Engine 22 elemet használ, amelyek mind feltétlenül szükségesek az Ön által kért szolgáltatáshoz, és mindegyiket kizárólag a Dialectical Engine helyezi el: 14 sütit és 8 bejegyzést a böngészője tárhelyén. Nem helyezünk el analitikai, reklám- vagy nyomkövető sütiket. A dezbatere.ro/cookies címen található **Sütiszabályzat** felsorolja őket, azzal együtt, hogy mire szolgál mindegyik és ki kapja meg, és bármi más hozzáadása előtt módosulni fog.
 
 | Név | Típus | Cél | Élettartam |
 |---|---|---|---|
@@ -258,6 +258,7 @@ A Dialectical Engine 21 elemet használ, amelyek mind feltétlenül szükségese
 | `__Host-debateai-social-apple` | Süti (HttpOnly) | Rövid szolgáltatói bejelentkezés vagy fiók-összekapcsolás | Legfeljebb 5 perc |
 | `__Host-debateai-social-browser` | Süti (HttpOnly) | Rövid szolgáltatói bejelentkezés vagy fiók-összekapcsolás | Legfeljebb 5 perc |
 | `__Host-debateai-device` | Süti (HttpOnly) | Miután a böngésző megjegyzését választotta, itt elég a jelszava a bejelentkezéshez | 30 nap |
+| `debateai.debateLanguages` | Süti | Megjegyzi a többi nyelvet, amelyet hozzáadott a nyilvános viták listájához, hogy továbbra is megjelenítse az azokon a nyelveken feltett vitákat. | 1 év |
 | `debateai.consent` | Helyi tárhely | Megjegyzi, hogy Ön már látta a sütikről szóló értesítést, így az csak egyszer jelenik meg. | Amíg Ön nem törli |
 | `debateai.mode` | Helyi tárhely | Megjegyzi, hogy a világos vagy a sötét módot használja. | Amíg Ön nem törli |
 | `debateai.languageOffer.dismissed` | Munkamenet-tárhely | Megjegyzi ennél a lapnál, hogy Ön elutasította az ajánlatot, hogy egy vitát más nyelven mutassunk meg. | Amíg be nem zárja a lapot |

@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Soubory cookie",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine používá 21 položek, všechny nezbytně nutné pro službu, o kterou jste požádali, a všechny nastavované pouze službou Dialectical Engine: 13 souborů cookie a 8 záznamů v úložišti vašeho prohlížeče. Nenastavujeme žádné analytické, reklamní ani sledovací soubory cookie. Zásady používání souborů cookie na adrese dezbatere.ro/cookies je uvádějí spolu s tím, k čemu každá z nich slouží a kdo ji obdrží, a budou změněny dříve, než bude přidáno cokoli dalšího." },
+      { kind: "p", text: "Dialectical Engine používá 22 položek, všechny nezbytně nutné pro službu, o kterou jste požádali, a všechny nastavované pouze službou Dialectical Engine: 14 souborů cookie a 8 záznamů v úložišti vašeho prohlížeče. Nenastavujeme žádné analytické, reklamní ani sledovací soubory cookie. Zásady používání souborů cookie na adrese dezbatere.ro/cookies je uvádějí spolu s tím, k čemu každá z nich slouží a kdo ji obdrží, a budou změněny dříve, než bude přidáno cokoli dalšího." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Soubor cookie (HttpOnly) — Krátké přihlášení přes poskytovatele nebo propojení účtu — Až 5 minut",
         "__Host-debateai-social-browser — Soubor cookie (HttpOnly) — Krátké přihlášení přes poskytovatele nebo propojení účtu — Až 5 minut",
         "__Host-debateai-device — Soubor cookie (HttpOnly) — Poté, co si zvolíte zapamatovat tento prohlížeč, vám umožní přihlásit se zde jen heslem — 30 dní",
+        "debateai.debateLanguages — Soubor cookie — Pamatuje si další jazyky, které jste přidali do seznamu veřejných debat, aby dál zobrazoval debaty položené v těchto jazycích. — 1 rok",
         "debateai.consent — Místní úložiště — Pamatuje si, že jste oznámení o souborech cookie už viděli, takže se zobrazí jen jednou. — Do vymazání",
         "debateai.mode — Místní úložiště — Zda používáte světlý, nebo tmavý režim zobrazení. — Do vymazání",
         "debateai.languageOffer.dismissed — Úložiště relace — Pamatuje si pro tuto kartu, že jste odmítli nabídku zobrazit debatu v jiném jazyce. — Do zavření karty",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Soubor cookie (HttpOnly)","Krátké přihlášení přes poskytovatele nebo propojení účtu","Až 5 minut"],
             ["__Host-debateai-social-browser","Soubor cookie (HttpOnly)","Krátké přihlášení přes poskytovatele nebo propojení účtu","Až 5 minut"],
             ["__Host-debateai-device","Soubor cookie (HttpOnly)","Poté, co si zvolíte zapamatovat tento prohlížeč, vám umožní přihlásit se zde jen heslem","30 dní"],
+            ["debateai.debateLanguages","Soubor cookie","Pamatuje si další jazyky, které jste přidali do seznamu veřejných debat, aby dál zobrazoval debaty položené v těchto jazycích.","1 rok"],
             ["debateai.consent","Místní úložiště","Pamatuje si, že jste oznámení o souborech cookie už viděli, takže se zobrazí jen jednou.","Do vymazání"],
             ["debateai.mode","Místní úložiště","Zda používáte světlý, nebo tmavý režim zobrazení.","Do vymazání"],
             ["debateai.languageOffer.dismissed","Úložiště relace","Pamatuje si pro tuto kartu, že jste odmítli nabídku zobrazit debatu v jiném jazyce.","Do zavření karty"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "e18043b17fa22909e4334d5c479daf9f02bffdce3e3ac7f84d115e137d7f2a8c",
+  sha256: "163f77227a82c5c723ceb6b9e0fb5181108ecb70295343d0326acfc0e8a1853c",
   eyebrow: "ZÁSADY OCHRANY OSOBNÍCH ÚDAJŮ · v1.0 · ÚČINNÉ OD 7. PROSINCE 2026",
   title: "Co uchováváme a proč",
   lede: "Vaše práva a naše povinnosti podle GDPR (EU) 2016/679 srozumitelným jazykem. Čtrnáct oddílů a příloha B — přejděte až na konec.",

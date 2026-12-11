@@ -263,6 +263,9 @@ tests/integration/delete-takes-the-digs-0247.test.ts
 # debate a dig, takes no dig away, hides no child and makes no allowed dig look refused; a plain debate still takes its digs; a
 # deletion marked before the rule still finishes; who may call it; the release before counts nothing new; the step applied twice.
 tests/integration/dig-deleted-alone-rule-0248.test.ts
+# The list of public debates by language (0249): each language's count and a page in some languages equal what the list holds,
+# by the language saved with each debate; held debates left out; who may call the reads; the step applied twice.
+tests/integration/public-listing-languages-0249.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Piškotek",
   "legal.cookies.locale.purpose": "Zapomni si jezik vmesnika, ki ste ga izbrali, in nastavlja jezik e-poštnih sporočil, ki vam jih pošiljamo.",
   "legal.cookies.locale.life": "1 leto",
+  "legal.cookies.debateLanguages.purpose": "Zapomni si druge jezike, ki ste jih dodali na seznam javnih razprav, da še naprej prikazuje razprave, zastavljene v njih.",
   "legal.cookies.storageTitle": "Shranjeno v vašem brskalniku, ne v piškotku",
   "legal.cookies.storageIntro": "V shrambi vašega brskalnika je shranjenih 8 elementov: 2 v lokalni shrambi, dokler ju ne izbrišete, in 6 v shrambi seje, najdlje do zaprtja zavihka. Za razliko od piškotkov se ne pripenjajo vašim zahtevam samodejno; element s povezavo za izvoz se pošlje Dialectical Engine le, ko ta zavihek prenaša izvoz vaših podatkov, element klepeta za pomoč pa hrani kopijo pogovora, ki ste ga imeli s klepetom za pomoč Dialectical Engine, njegova sporočila pa so do Dialectical Engine prispela, ko ste jih poslali.",
   "legal.cookies.consent.kind": "Lokalna shramba",

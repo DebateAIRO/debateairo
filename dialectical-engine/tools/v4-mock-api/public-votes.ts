@@ -47,9 +47,14 @@ export function voteCountOf(publicRef: string): number {
  * The list of public debates: every page `isPublic` says yes to, newest first (then by reference), `total` before paging. Each row is the
  * page's own summary and its count. A page that fails PublicDebateSchema throws: the seed is broken, and the mock says so.
  */
-export function publicList(debates: readonly unknown[], isPublic: (publicRef: string) => boolean, limit: number, offset: number): PublicDebateList {
-  const kept = debates.map((debate) => PublicDebateSchema.parse(debate)).filter((page) => isPublic(page.public_ref))
+export function publicList(debates: readonly unknown[], isPublic: (publicRef: string) => boolean, limit: number, offset: number,
+  languages?: readonly string[]): PublicDebateList {
+  const everyPublic = debates.map((debate) => PublicDebateSchema.parse(debate)).filter((page) => isPublic(page.public_ref))
     .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at) || a.public_ref.localeCompare(b.public_ref));
+  // The Debates library's languages (design of 11 Dec 2026), as the API reads 0249: a page's language is the first part of the one
+  // saved with it. Asked by language, only the pages in those languages, and every language's count; asked without, the English seed.
+  const languageOf = (page: (typeof everyPublic)[number]): string => (page.language ?? "und").split("-")[0]!.toLowerCase();
+  const kept = everyPublic.filter((page) => languages === undefined ? languageOf(page) === "en" : languages.includes(languageOf(page)));
   const items = kept.slice(offset, offset + limit).map((page) => {
     const trust = publicTrustCounts(page);
     return {
@@ -57,10 +62,16 @@ export function publicList(debates: readonly unknown[], isPublic: (publicRef: st
       verdict: page.answer.verdict, confidence_band: page.answer.confidence_band, vote_count: countOf(page.public_ref),
       ...(trust === null ? {} : { trust_counts: trust }),
       // The page's own totals line, as the API's list carries it.
-      ...(page.calls?.totals === undefined ? {} : { totals: page.calls.totals })
+      ...(page.calls?.totals === undefined ? {} : { totals: page.calls.totals }),
+      ...(languages === undefined ? {} : { language: languageOf(page) })
     };
   });
-  return { items, total: kept.length };
+  if (languages === undefined) return { items, total: kept.length };
+  const counts = new Map<string, number>();
+  for (const page of everyPublic) counts.set(languageOf(page), (counts.get(languageOf(page)) ?? 0) + 1);
+  const counted = [...counts].map(([code, total]) => ({ code, total }))
+    .sort((a, b) => b.total - a.total || a.code.localeCompare(b.code));
+  return { items, total: kept.length, languages: counted };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Ficheiro cookie",
   "legal.cookies.locale.purpose": "Memoriza o idioma da interface que escolheu e define o idioma dos e-mails que lhe enviamos.",
   "legal.cookies.locale.life": "1 ano",
+  "legal.cookies.debateLanguages.purpose": "Memoriza os outros idiomas que adicionou à lista de debates públicos, para continuar a mostrar os debates colocados neles.",
   "legal.cookies.storageTitle": "Guardado no seu navegador, não num cookie",
   "legal.cookies.storageIntro": "São guardados 8 elementos no armazenamento do seu navegador: 2 no armazenamento local, até os apagar, e 6 no armazenamento de sessão, no máximo até fechar o separador. Ao contrário dos cookies, não são anexados automaticamente aos seus pedidos: o elemento da ligação de exportação só é enviado ao Dialectical Engine quando este separador descarrega a exportação dos seus dados, e o elemento do chat de ajuda guarda uma cópia de uma conversa que teve com a ajuda do Dialectical Engine, cujas mensagens chegaram ao Dialectical Engine quando as enviou.",
   "legal.cookies.consent.kind": "Armazenamento local",
