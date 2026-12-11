@@ -22,7 +22,7 @@ import {
   observeProviderTarget, parsePreviewEnvironmentConfig, parsePreviewLineUp, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets,
   previewCallTierOfBody, previewModelRow, previewModelRowForRef, previewNanoUsdText, previewOutputTokensMember, previewProbeControls,
   previewProviderSocket, previewRefsAreReviewedSet, previewReservationNanoUsd, previewTargetGatewayControls, previewTargetJsonRow,
-  previewVendorPrices, providerCompaniesOfTargets, providerTargetGatewayControls, withPreviewProviderCallPolicy,
+  ProviderCallFailedError, previewVendorPrices, providerCompaniesOfTargets, providerTargetGatewayControls, withPreviewProviderCallPolicy,
   type PreviewBudgetExecution, type PreviewBudgetPort, type ProviderCallRequest, type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { previewGateKeyOf } from "../../apps/api/src/preview-budget-estimate.js";
@@ -357,7 +357,7 @@ describe("Luna's gateway, through the guarded fetch, sends the body its gate acc
     expect(body).toMatchObject({ model: LUNA, max_completion_tokens: 32_768, reasoning_effort: "high" });
     expect(Object.keys(body).sort()).toEqual(["max_completion_tokens", "messages", "model", "reasoning_effort"]);
   });
-  it("a reply that names the model any other way is accepted under that name; one naming no plain model is refused", async () => {
+  it("a reply that names another model is the vendor's failure, so the seat's backup is asked; the same model under a dated name is accepted", async () => {
     const target = targets(PREVIEW_REVIEWED_PROVIDER_REFS).find(candidate => candidate.providerRef === LUNA_REF)!;
     const nativeOver = (model: string) => {
       const { port } = recordingPorts();
@@ -368,12 +368,15 @@ describe("Luna's gateway, through the guarded fetch, sends the body its gate acc
         persistRawArtifact: async artifact => artifact.artifactId, appendLedgerEntry: async entry => entry.attemptId,
         assertNoOpenWriteTransaction: () => undefined, sleepImplementation: async () => undefined });
     };
-    // Sent at the row's default level, as the call policy sends it: a paid answer goes on under the vendor's own name (the team is
-    // alarmed), and only a reply with no plain model name ends the call with the model check's own code.
+    // Sent at the row's default level, as the call policy sends it.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    await expect(nativeOver("openai.gpt-6-luna").call({ ...REQUEST, thinkingLevel: "high" })).resolves.toMatchObject({ model: "openai.gpt-6-luna" });
+    for (const model of ["openai.gpt-6-luna", "openai/gpt-6-luna"]) {
+      const failure = await nativeOver(model).call({ ...REQUEST, thinkingLevel: "high" }).catch((error: unknown) => error);
+      expect(failure, model).toBeInstanceOf(ProviderCallFailedError);
+      expect((failure as ProviderCallFailedError).cause, model).toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
+    }
+    await expect(nativeOver(`${target.model}-20261201`).call({ ...REQUEST, thinkingLevel: "high" })).resolves.toMatchObject({ model: `${target.model}-20261201` });
     warn.mockRestore();
-    await expect(nativeOver("openai gpt").call({ ...REQUEST, thinkingLevel: "high" })).rejects.toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
   });
   it("the discovery probe goes through the Bedrock gate with high and the generation floor", async () => {
     const target = targets(PREVIEW_REVIEWED_PROVIDER_REFS).find(candidate => candidate.providerRef === LUNA_REF)!;

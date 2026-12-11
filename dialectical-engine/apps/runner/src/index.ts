@@ -139,6 +139,7 @@ import {
   lengthRetryTokenCeiling,
   providerTargetPrice,
   rememberingAcceptedReply,
+  sameModelAsPinned,
   type CallBound,
   type ContentClassification,
   type ModelJsonRepair,
@@ -6421,7 +6422,8 @@ export class WalkingSkeletonRunner {
           state = probe.state;
           modelId = probe.modelId;
           failureCode = probe.failureCode;
-          if (state === "HEALTHY" && modelId !== member.model_id) {
+          // The pinned model under a stamped name keeps its seat; any other model does not (`sameModelAsPinned`, the gateway's rule).
+          if (state === "HEALTHY" && !sameModelAsPinned(modelId, member.model_id)) {
             state = "ABSENT";
             modelId = null;
             failureCode = "CLAIM_MODEL_IDENTITY_CHANGED";
@@ -6616,7 +6618,7 @@ export class WalkingSkeletonRunner {
             failureCode: error instanceof TypedDomainError ? error.code : "CLAIM_PROVIDER_PROBE_FAILED"
           };
         }
-        const failureCode = observation.state === "HEALTHY" && observation.modelId === candidate.modelId
+        const failureCode = observation.state === "HEALTHY" && sameModelAsPinned(observation.modelId, candidate.modelId)
           ? null
           : observation.state === "HEALTHY"
             ? "CLAIM_MODEL_IDENTITY_CHANGED"

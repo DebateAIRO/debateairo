@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TEAM_ALARM_KIND } from "@debateai/kernel";
-import { OpenAICompatibleProviderGateway, PROVIDER_MODEL_NAME_DIFFERS, ProviderCallFailedError, isPlainModelName } from "@debateai/providers";
+import { OpenAICompatibleProviderGateway, PROVIDER_MODEL_NAME_DIFFERS, PROVIDER_MODEL_OTHER_ANSWERED, ProviderCallFailedError, isPlainModelName, sameModelAsPinned } from "@debateai/providers";
+import { seatFailureCause } from "../../apps/runner/src/run-seats.js";
 import { framedFixturePacket } from "../support/framed-packet.js";
 
 /**
@@ -9,12 +10,13 @@ import { framedFixturePacket } from "../support/framed-packet.js";
  * request for `m1` with a cheaper `m2` produced a debate whose DR-115 lineage
  * and whose "different maker" honesty marks named a model that never ran.
  *
- * The owner's rule since: a check of ours must not end work a person paid for.
- * A reply naming another model is a paid answer, so it is accepted under the
- * vendor's OWN name (the raw artifact and the result carry that name, never the
- * pinned one), and the team is alarmed once per call. Only a reply that names no
- * plain model is refused, before the OK ledger row. The raw artifact is
- * persisted first either way — the evidence of what arrived is kept.
+ * The owner's rule since: a check of ours must not end work a person paid for, for
+ * a vendor that answers the SAME model under a slightly different name (a date or a
+ * build stamp added, a provider segment put before it). Such a reply is accepted
+ * under the vendor's own name (the raw artifact and the result carry that name,
+ * never the pinned one) and the team is alarmed once per call. Any other model is
+ * never used: the call ends, after its FAILED row, as the vendor's failure, so the
+ * seat's backup AI is asked, and the team is alarmed with another code.
  */
 
 const MODEL = "vendor/pinned-model";
@@ -54,6 +56,38 @@ const REQUEST = {
   packet: framedFixturePacket("Should the proposal stand?")
 };
 
+
+describe("sameModelAsPinned: one rule for the same model under another name", () => {
+  it.each([
+    ["claude-haiku-5-5-20251001", "claude-haiku-5-5"],
+    ["claude-haiku-5-5@2025-10-01", "claude-haiku-5-5"],
+    ["openrouter/claude-haiku-5-5", "claude-haiku-5-5"],
+    ["openrouter/claude-haiku-5-5-20251001", "claude-haiku-5-5"],
+    ["zai-org/GLM-5.3-Flash-v2", "zai-org/GLM-5.3-Flash"],
+    ["openai/gpt-6-luna-2026-12-01", "openai/gpt-6-luna"],
+    ["vendor/pinned-model:20261201", "vendor/pinned-model"]
+  ])("%j is the pinned %j", (vendor, pinned) => {
+    expect(sameModelAsPinned(vendor, pinned)).toBe(true);
+  });
+
+  it.each([
+    ["deepseek-ai/DeepSeek-V4.1-Flash-1017", "deepseek-ai/DeepSeek-V4.1-Flash", "another configured model (its newer build)"],
+    ["zai-org/GLM-5.3-Flash", "claude-haiku-5-5", "another configured model, of another company"],
+    ["us.openai.gpt-6-luna", "openai/gpt-6-luna", "another configured model"],
+    ["openai/gpt-6-luna:online", "openai/gpt-6-luna", "a behaviour suffix"],
+    ["gpt-6-luna", "openai/gpt-6-luna", "a provider segment taken away, not added"],
+    ["other-org/Cheaper-Model", "zai-org/GLM-5.3-Flash", "another model"],
+    ["other-org/GLM-5.3-Flash", "zai-org/GLM-5.3-Flash", "another provider's segment in place of the pinned one"],
+    ["claude-haiku-5-5-other", "claude-haiku-5-5", "a word added"],
+    ["Claude-Haiku-5-5", "claude-haiku-5-5", "another case"],
+    ["claude-haiku-5-5-405", "claude-haiku-5-5", "a three-digit number (a size, not a build)"],
+    ["claude haiku", "claude-haiku-5-5", "not a plain model name"],
+    ["", "claude-haiku-5-5", "empty"]
+  ])("%j is never the pinned %j (%s)", (vendor, pinned) => {
+    expect(sameModelAsPinned(vendor, pinned)).toBe(false);
+  });
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -67,16 +101,16 @@ async function alarmsOf(run: () => Promise<unknown>): Promise<Record<string, unk
 }
 
 describe("L4-F10 — the provider-asserted model, read against the pinned one", () => {
-  it("accepts a relabelled response under the vendor's own name, records that name, and alarms the team", async () => {
+  it("accepts the pinned model under a stamped name, records the vendor's name, and alarms the team", async () => {
     const sink = { artifacts: [] as { model: string; parseStatus: string }[], ledger: [] as { outcome: string }[] };
     let result: unknown;
-    const alarms = await alarmsOf(async () => { result = await gatewayOver("vendor/pinned-model-2026-12-01", sink).call(REQUEST); });
-    // The record never claims the pinned model answered: the artifact and the result carry the vendor's name.
-    expect(result).toMatchObject({ content: "ok", model: "vendor/pinned-model-2026-12-01", modelVersion: "vendor/pinned-model-2026-12-01" });
-    expect(sink.artifacts).toEqual([{ model: "vendor/pinned-model-2026-12-01", parseStatus: "UNPARSED" }]);
+    const alarms = await alarmsOf(async () => { result = await gatewayOver("vendor/pinned-model-20261201", sink).call(REQUEST); });
+    // The record never claims the pinned name answered: the artifact and the result carry the vendor's name.
+    expect(result).toMatchObject({ content: "ok", model: "vendor/pinned-model-20261201", modelVersion: "vendor/pinned-model-20261201" });
+    expect(sink.artifacts).toEqual([{ model: "vendor/pinned-model-20261201", parseStatus: "UNPARSED" }]);
     expect(sink.ledger.map(({ outcome }) => outcome)).toEqual(["OK"]);
     expect(alarms).toEqual([{ kind: TEAM_ALARM_KIND, alarm: PROVIDER_MODEL_NAME_DIFFERS, code: "PROVIDER_MODEL_IDENTITY_CHANGED", runId: null,
-      callSiteKey: "JUDGE", providerRef: "provider:test", pinnedModel: MODEL, vendorModel: "vendor/pinned-model-2026-12-01", rawArtifactRef: "artifact:1" }]);
+      callSiteKey: "JUDGE", providerRef: "provider:test", pinnedModel: MODEL, vendorModel: "vendor/pinned-model-20261201", rawArtifactRef: "artifact:1" }]);
   });
 
   it("accepts the pinned model, with no alarm", async () => {
@@ -86,15 +120,25 @@ describe("L4-F10 — the provider-asserted model, read against the pinned one", 
     expect(alarms).toEqual([]);
   });
 
-  it.each(["vendor model", "vendor/model\nx", "<model>", "-model", "model\"quoted"])("refuses a reply whose model name %j is not a plain model name, with a typed code", async (name) => {
+  it.each([
+    ["another model", "vendor/cheaper-model"],
+    ["another company's configured model", "zai-org/GLM-5.3-Flash"],
+    ["a behaviour suffix", "vendor/pinned-model:online"],
+    ["a name that is not a plain model name", "vendor model"],
+    ["a name with a line break", "vendor/model\nx"]
+  ])("%s (%j): the reply is never used; the vendor's failure, so the seat's backup is asked", async (_label, name) => {
     const sink = { artifacts: [] as { model: string; parseStatus: string }[], ledger: [] as { outcome: string }[] };
-    const failure = await gatewayOver(name, sink).call(REQUEST).catch((error: unknown) => error);
-    // Review item 8: the refusal propagates as ITSELF. It used to be retried to
-    // exhaustion and re-emerge wrapped in a transport failure.
-    expect(failure).toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
+    let failure: unknown;
+    const alarms = await alarmsOf(async () => { failure = await gatewayOver(name, sink).call(REQUEST).catch((error: unknown) => error); });
+    expect(failure).toBeInstanceOf(ProviderCallFailedError);
+    expect((failure as ProviderCallFailedError).cause).toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
+    // The seat caller reads it as a vendor failure and moves the seat to its backup.
+    expect(seatFailureCause(failure)).toBe("TRANSPORT_FAILURE");
     // The evidence of what arrived is kept, and the attempt is ledgered FAILED rather than OK.
     expect(sink.artifacts).toHaveLength(1);
     expect(sink.ledger.map(({ outcome }) => outcome)).toEqual(["FAILED"]);
+    expect(alarms.map((line) => line.alarm)).toEqual([PROVIDER_MODEL_OTHER_ANSWERED]);
+    expect(JSON.stringify(failure)).not.toContain("\"ok\"");
   });
 
   it("refuses an empty model name", async () => {
@@ -104,23 +148,14 @@ describe("L4-F10 — the provider-asserted model, read against the pinned one", 
     expect(isPlainModelName(42)).toBe(false);
   });
 
-  it("names the provider ref, never the response body", async () => {
-    const failure = await gatewayOver("vendor model").call(REQUEST)
-      .catch((error: unknown) => error) as { message: string };
-    expect(failure.message).toContain("provider:test");
-    expect(failure.message).not.toContain("ok");
-    expect(failure.message).not.toContain("vendor model");
-  });
-
   /**
-   * REVIEW ITEM 8 — a reply with no plain model name is not a transient fault.
+   * REVIEW ITEM 8 — another model's answer is not a transient fault.
    *
    * The refusal was thrown INSIDE the attempt loop, so the gateway retried it to
    * exhaustion: three attempts, three ledger rows, three artifacts, three real
-   * calls. Retrying cannot repair it — it is the same class as a frame refusal,
-   * and it short-circuits the same way.
+   * calls. Retrying cannot repair it: the call ends at once, as the vendor's failure.
    */
-  it("does not retry a reply with no plain model name — one attempt, one ledger row", async () => {
+  it("does not retry another model's answer — one attempt, one ledger row", async () => {
     const sink = { artifacts: [] as { model: string; parseStatus: string }[], ledger: [] as { outcome: string }[] };
     let fetches = 0;
     const gateway = new OpenAICompatibleProviderGateway({
@@ -138,16 +173,17 @@ describe("L4-F10 — the provider-asserted model, read against the pinned one", 
         fetches += 1;
         return new Response(JSON.stringify({
           id: "cmpl-1",
-          model: "vendor cheaper model",
+          model: "vendor/cheaper-model",
           choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }]
         }), { status: 200, headers: { "content-type": "application/json" } });
       }
     });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const failure = await gateway.call({ ...REQUEST, bound: { ...REQUEST.bound, maxAttempts: 3 } })
       .catch((error: unknown) => error);
-
-    // The refusal propagates as itself, not wrapped in a transport failure.
-    expect(failure).toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
+    warn.mockRestore();
+    expect(failure).toBeInstanceOf(ProviderCallFailedError);
+    expect(failure).toMatchObject({ attempts: 1, lastLedgerEntryRef: "ledger:1" });
     expect(fetches).toBe(1);
     expect(sink.ledger).toHaveLength(1);
     expect(sink.artifacts).toHaveLength(1);

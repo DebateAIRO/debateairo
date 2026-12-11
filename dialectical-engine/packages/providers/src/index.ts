@@ -21,7 +21,7 @@ import {
   isAnthropicThinkingControl,
   readAnthropicMessagesReply
 } from "./anthropic-messages.js";
-import { PREVIEW_LATER_PROVIDER_REFS, previewModelRowForEndpoint, previewOutputTokensMember, previewPromptCacheFormFits, previewSamplingMembers, type PreviewPromptCacheForm } from "./preview-models.js";
+import { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_MODEL_ROWS, previewModelRowForEndpoint, previewOutputTokensMember, previewPromptCacheFormFits, previewSamplingMembers, type PreviewPromptCacheForm } from "./preview-models.js";
 import { promptCacheVariants } from "./prompt-cache.js";
 import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
 import { PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts } from "./sent-form.js";
@@ -1937,12 +1937,51 @@ const modelIdSchema = z.string().min(1).max(MAX_PROVIDER_MODEL_CHARS);
  */
 const PLAIN_MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/u;
 
-/** The team alarm of a reply accepted under a model name other than the pinned one. */
+/** The team alarm of a reply accepted under the pinned model's name with a build stamp or a provider segment added. */
 export const PROVIDER_MODEL_NAME_DIFFERS = "PROVIDER_MODEL_NAME_DIFFERS" as const;
+/** The team alarm of a reply that named another model: not used, and the seat's backup is asked. */
+export const PROVIDER_MODEL_OTHER_ANSWERED = "PROVIDER_MODEL_OTHER_ANSWERED" as const;
 
-/** Whether a reply's model name is one an answer may be accepted under. */
+/** Whether a reply's model name is a plain model name (`PLAIN_MODEL_NAME`). */
 export function isPlainModelName(model: unknown): model is string {
   return typeof model === "string" && PLAIN_MODEL_NAME.test(model);
+}
+
+/** One leading `<provider>/` segment of a model's name (`deepseek-ai/`, `openai/`). */
+const PROVIDER_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\//u;
+/**
+ * One trailing build stamp: a date after `-`, `@` or `:` (`-20251001`, `@2025-10-01`, `:20251001`), a version (`-v2`), or a build
+ * number of 4 to 8 digits (`-1017`). Never letters after a colon (`:online`, `:free`, `:thinking` change how a model answers).
+ */
+const BUILD_STAMP = /(?:[-@:]\d{4}-?\d{2}-?\d{2}|-v\d{1,3}|-\d{4,8})$/u;
+
+/**
+ * THE ONE RULE FOR "THE SAME MODEL" (the owner's choice: a vendor that answers under a slightly different name for the same model).
+ * The reply's name is the pinned model when it equals it, or when, after taking off one leading `<provider>/` segment that the pinned
+ * name does not start with and then one trailing build stamp (`BUILD_STAMP`), it equals the pinned name exactly, case and all. Never
+ * the same model: a name that is not a plain model name, a name that equals another configured model (`PREVIEW_MODEL_ROWS`: DeepSeek's
+ * "-1017" build is a row of its own, so it never answers for the older row), or one that keeps any other suffix.
+ */
+export function sameModelAsPinned(vendor: unknown, pinned: string): boolean {
+  if (vendor === pinned) return true;
+  if (!isPlainModelName(vendor) || PREVIEW_MODEL_ROWS.some((row) => row.model === vendor)) return false;
+  const segment = PROVIDER_SEGMENT.exec(vendor)?.[0];
+  const name = segment !== undefined && !pinned.startsWith(segment) ? vendor.slice(segment.length) : vendor;
+  if (name === pinned) return true;
+  const stamp = BUILD_STAMP.exec(name);
+  return stamp !== null && name.slice(0, stamp.index) === pinned;
+}
+
+/**
+ * A reply that named another model than the seat's (`sameModelAsPinned` false). Thrown inside an attempt and turned, once its FAILED
+ * row is written, into the vendor's failure (ProviderCallFailedError, with this as its cause), so the seat's backup AI is asked as
+ * for any vendor that failed, and the reply is never used. Its code is the model check's own.
+ */
+class ProviderOtherModelAnswered extends TypedDomainError {
+  constructor(readonly ledgerEntryRef: string | null) {
+    super("PROVIDER_MODEL_IDENTITY_CHANGED", "The response named another model than the one the seat is pinned to");
+    this.name = "ProviderOtherModelAnswered";
+  }
 }
 
 const responseSchema = z.object({
@@ -2581,13 +2620,19 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     let copyCandidate: StructureCopySource | null = null;
     /** The follow-up's one resend after an unbilled refusal (`followUpResend`) was used or given up. */
     let followUpResent = false;
-    /** A reply named another model than the pinned one: the team hears of it once per call (ids and model names only). */
+    /**
+     * Whether a reply's model is the seat's (`sameModelAsPinned`). A name other than the pinned one alarms the team, once per call:
+     * PROVIDER_MODEL_NAME_DIFFERS when it is the same model, PROVIDER_MODEL_OTHER_ANSWERED when it is not (ids and names only).
+     */
     let modelNameAlarmed = false;
-    const alarmModelName = (vendorModel: string, rawArtifactRef: string): void => {
-      if (vendorModel === this.#options.model || modelNameAlarmed) return;
-      modelNameAlarmed = true;
-      teamAlarm(PROVIDER_MODEL_NAME_DIFFERS, { code: "PROVIDER_MODEL_IDENTITY_CHANGED", runId: request.runId, callSiteKey: request.callSiteKey,
-        providerRef: request.providerRef, pinnedModel: this.#options.model, vendorModel, rawArtifactRef });
+    const modelAnswered = (vendorModel: string, rawArtifactRef: string): boolean => {
+      const same = sameModelAsPinned(vendorModel, this.#options.model);
+      if (vendorModel !== this.#options.model && !modelNameAlarmed) {
+        modelNameAlarmed = true;
+        teamAlarm(same ? PROVIDER_MODEL_NAME_DIFFERS : PROVIDER_MODEL_OTHER_ANSWERED, { code: "PROVIDER_MODEL_IDENTITY_CHANGED", runId: request.runId,
+          callSiteKey: request.callSiteKey, providerRef: request.providerRef, pinnedModel: this.#options.model, vendorModel, rawArtifactRef });
+      }
+      return same;
     };
 
     for (let attempt = 1; attempt <= callAttempts(); attempt += 1) {
@@ -3206,7 +3251,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
               wholeAnswerClass = null;
             }
             copyCandidate = wholeAnswerRefusal !== null && wholeAnswerClass === "STRUCTURE" && content !== null && candidate.success
-              && isPlainModelName(candidate.data.model)
+              && sameModelAsPinned(candidate.data.model, this.#options.model)
               ? Object.freeze({ rejected: Object.freeze({ rawText: content, parseStatus: wholeAnswerRefusal.parseStatus,
                   parseError: wholeAnswerRefusal.parseError, failureClass: "STRUCTURE" as const }), rawArtifactRef, ledgerEntryRef,
                   reply: Object.freeze({ provider: this.#anthropic ? ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND : "openai-compatible-http" as const,
@@ -3245,16 +3290,10 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
              * so the copy's row pairs with exactly this call (`structureRepairAnsweredSql`). A call that may send only once
              * gets no copy and ends refused, as it always did: the start estimate counts no copy for it.
              */
-            // The copy takes its author from this reply, so the model-name check the accept path runs below is run here first,
-            // with the same rule and the same refusal (its FAILED row is already written; the refusal short-circuits): a reply with
-            // no plain model name is refused, one naming another model goes on under the vendor's name and alarms the team.
-            if (!candidate.success || !isPlainModelName(candidate.data.model)) {
-              throw new TypedDomainError(
-                "PROVIDER_MODEL_IDENTITY_CHANGED",
-                `${request.providerRef}: the response gave no plain model name`
-              );
-            }
-            alarmModelName(candidate.data.model, rawArtifactRef);
+            // The copy takes its author from this reply, so the model check the accept path runs below is run here first, with the
+            // same rule (its FAILED row is already written): the same model under a stamped name goes on and alarms the team; any
+            // other model ends the call as the vendor's failure, so the seat's backup is asked.
+            if (!candidate.success || !modelAnswered(candidate.data.model, rawArtifactRef)) throw new ProviderOtherModelAnswered(ledgerEntryRef);
             const rejected: RejectedProviderContent = { rawText: acceptedContent ?? content ?? rawText,
               parseStatus: contentRejection.parseStatus, parseError: contentRejection.parseError, failureClass: "STRUCTURE" };
             const thisReply: StructureCopySource = Object.freeze({ rejected, rawArtifactRef, ledgerEntryRef,
@@ -3383,17 +3422,12 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         /**
          * L4-F10: the model the provider SAYS answered, before the call can be recorded as OK. The artifact already records that
          * name as the vendor gave it (`model`/`modelVersion`, the DR-115 lineage), never the pinned one, and so does every answer
-         * built from this result. A reply that names no plain model is refused, and the refusal names the provider ref only: the
-         * response body is not quoted. A reply naming a model other than the pinned one is a paid answer, so it is accepted under
-         * the vendor's own name, and the team is alarmed (PROVIDER_MODEL_NAME_DIFFERS) to look at the seat.
+         * built from this result. The pinned model under a stamped name (`sameModelAsPinned`) is accepted under the vendor's own
+         * name and alarms the team (PROVIDER_MODEL_NAME_DIFFERS). Any other model is never used: a gate that fell back to another
+         * company's model must not count as the seat's, nor as "a second AI from another company". The call ends as the vendor's
+         * failure after its FAILED row, so the seat's backup AI is asked, and the team is alarmed (PROVIDER_MODEL_OTHER_ANSWERED).
          */
-        if (!isPlainModelName(responseJson.model)) {
-          throw new TypedDomainError(
-            "PROVIDER_MODEL_IDENTITY_CHANGED",
-            `${request.providerRef}: the response gave no plain model name`
-          );
-        }
-        alarmModelName(responseJson.model, rawArtifactRef);
+        if (!modelAnswered(responseJson.model, rawArtifactRef)) throw new ProviderOtherModelAnswered(null);
         const ledgerEntryRef = await this.#options.appendLedgerEntry({
           attemptId,
           runId: request.runId,
@@ -3468,9 +3502,10 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
          *
          *  · a FRAME refusal: the packet was never sent, and the caller has to
          *    see which containment rule its builder broke.
-         *  · a MODEL IDENTITY refusal (review item 8): the reply named no plain
-         *    model. Retrying it was three real calls, three artifacts and three
-         *    ledger rows for an answer that cannot become correct.
+         *  · a MODEL IDENTITY change (review item 8): another model answered.
+         *    Retrying it was three real calls, three artifacts and three ledger
+         *    rows for an answer that cannot become correct; it now ends as the
+         *    vendor's failure (ProviderOtherModelAnswered), so a backup is asked.
          *  · a MALFORMED USAGE COUNTER (Important 1): a vendor that answered
          *    `completion_tokens: 300.5` answers the same way one backoff later.
          *    Retrying it was three billed calls to reach one refusal — and,
@@ -3529,6 +3564,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         // refusal the caller sees unwrapped. A frame refusal on the initial
         // packet never reaches here at all, and one on a repair packet has
         // already been ledgered by the rejection branch above.
+        // Another model answered: the vendor's failure, once its FAILED row is written, so the seat's backup is asked; never retried.
+        if (error instanceof ProviderOtherModelAnswered) throw new ProviderCallFailedError(error, attempt, "FAILED", error.ledgerEntryRef ?? lastLedgerEntryRef);
         if (shortCircuit) throw error;
         // NV-50: never send another paid attempt while this one's money is unrecorded (the unanswered write failed, or
         // recordCall's own store write did, whose commit outcome is unknown). Wrapped as PROVIDER_CALL_FAILED.

@@ -18,7 +18,7 @@ import {
   previewCallTierOfBody, previewModelRow, previewModelRowForRef, previewModelSeatable, previewNanoUsdText, previewOutputTokensMember, previewProbeControls,
   previewProviderSocket, previewRefsAreReviewedSet, previewReservationNanoUsd, previewRostersHonourMakerRule, previewTargetChargePrice,
   previewTargetGatewayControls, previewTargetJsonRow, previewVendorPrices, providerCompaniesOfTargets, providerTargetGatewayControls,
-  providerTargetPrice, readRecordedProviderReply, withPreviewProviderCallPolicy,
+  ProviderCallFailedError, providerTargetPrice, readRecordedProviderReply, withPreviewProviderCallPolicy,
   type OpenAICompatibleGatewayOptions, type PreviewBudgetExecution, type PreviewBudgetPort, type ProviderCallRequest,
   type ProviderCostEnvelopeSeam, type ProviderDiscoveryTarget
 } from "@debateai/providers";
@@ -453,21 +453,20 @@ describe("NanoGPT's Luna gateway, through the guarded fetch, sends the body its 
     expect(body).toMatchObject({ model: LUNA, max_completion_tokens: 32_768, reasoning_effort: "high" });
     expect(Object.keys(body).sort()).toEqual(["max_completion_tokens", "messages", "model", "reasoning_effort"]);
   });
-  it("a reply that names the model any other way, Bedrock's id included, is accepted under that name; no plain name is refused", async () => {
+  it("a reply that names the model any other way, Bedrock's id and a behaviour suffix included, is the vendor's failure; a dated name is the same model", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    for (const model of [LUNA_BEDROCK, "gpt-6-luna", "openai/gpt-6-luna:online"]) {
+    for (const model of [LUNA_BEDROCK, "gpt-6-luna", "openai/gpt-6-luna:online", "gpt 6 luna"]) {
       const { gateway, executions } = lunaGateway(JSON.stringify({ ...JSON.parse(lunaReply("{}")), model }));
-      // A paid answer goes on under the vendor's own name, sent once; the team is alarmed.
-      await expect(gateway.call(AT_HIGH), model).resolves.toMatchObject({ model });
+      // The model check ends the call after the gate sent it, as the vendor's failure (the seat's backup is asked), with no retry.
+      const failure = await gateway.call(AT_HIGH).catch((error: unknown) => error);
+      expect(failure, model).toBeInstanceOf(ProviderCallFailedError);
+      expect((failure as ProviderCallFailedError).cause, model).toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
       expect(executions.nanogpt, model).toHaveLength(1);
     }
+    const { gateway, executions } = lunaGateway(JSON.stringify({ ...JSON.parse(lunaReply("{}")), model: `${LUNA}-2026-12-01` }));
+    await expect(gateway.call(AT_HIGH)).resolves.toMatchObject({ model: `${LUNA}-2026-12-01` });
+    expect(executions.nanogpt).toHaveLength(1);
     warn.mockRestore();
-    for (const model of ["gpt 6 luna", "<luna>"]) {
-      const { gateway, executions } = lunaGateway(JSON.stringify({ ...JSON.parse(lunaReply("{}")), model }));
-      // The model check ends the call after the gate sent it, with its own code and no retry.
-      await expect(gateway.call(AT_HIGH), model).rejects.toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
-      expect(executions.nanogpt, model).toHaveLength(1);
-    }
   });
   it("the discovery probe goes through the NanoGPT gate with high and the generation floor", async () => {
     const target = lunaTarget();

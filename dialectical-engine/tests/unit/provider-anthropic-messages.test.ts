@@ -345,16 +345,19 @@ describe("PR B — reading the Anthropic reply", () => {
     expect([sent.length, ledger.length, artifacts.length]).toEqual([0, 0, 0]);
   });
 
-  it("accepts a reply naming another model under the vendor's name, one call; refuses one naming no plain model", async () => {
+  it("accepts the pinned model under a dated name; another model's reply is the vendor's failure, one call", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const renamed = gatewayWith(() => reply(message({ model: "claude-haiku-5-5-other" })));
-    await expect(renamed.gateway.call(request())).resolves.toMatchObject({ model: "claude-haiku-5-5-other", modelVersion: "claude-haiku-5-5-other" });
-    expect(renamed.sent).toHaveLength(1);
-    expect(warn.mock.calls.filter((call) => String(call[0]).includes("PROVIDER_MODEL_NAME_DIFFERS"))).toHaveLength(1);
+    const dated = gatewayWith(() => reply(message({ model: "claude-haiku-5-5-20251001" })));
+    await expect(dated.gateway.call(request())).resolves.toMatchObject({ model: "claude-haiku-5-5-20251001", modelVersion: "claude-haiku-5-5-20251001" });
+    expect(dated.sent).toHaveLength(1);
+    for (const model of ["claude-haiku-5-5-other", "zai-org/GLM-5.3-Flash"]) {
+      const { gateway, sent } = gatewayWith(() => reply(message({ model })));
+      const failure = await gateway.call(request()).catch((error: unknown) => error);
+      expect(failure, model).toBeInstanceOf(ProviderCallFailedError);
+      expect((failure as ProviderCallFailedError).cause, model).toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
+      expect(sent, model).toHaveLength(1);
+    }
     warn.mockRestore();
-    const { gateway, sent } = gatewayWith(() => reply(message({ model: "claude haiku" })));
-    await expect(gateway.call(request())).rejects.toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
-    expect(sent).toHaveLength(1);
   });
 });
 
