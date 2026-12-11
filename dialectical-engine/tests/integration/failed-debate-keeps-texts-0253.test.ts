@@ -386,6 +386,44 @@ describe("0253's Continue: what is made again because our sweep took it is the s
       await expect(pool.query("SELECT ledger.call_waived_attempts_of_run($1)", [runId])).rejects.toMatchObject({ code: "42501" });
     }
   });
+
+  it("each of the run's ceilings reads the run's waived attempts once per read, however many rows the run has", async () => {
+    const ana = await account();
+    const runId = await run(ana);
+    const earlier = await attempt(runId, "WEB:read1:0:0", 7);
+    await attempt(runId, "WEB:read1:0:0", 5);
+    expect(await waiveCallsMadeAgain(runner, runId, "work-1", "WEB:read1:0:0", [earlier])).toBe(1);
+    const rows = 40;
+    for (let at = 0; at < rows; at += 1) await attempt(runId, `JUDGE:attack:root0:r1:p${String(at)}`, 1);
+    /**
+     * How often `read` ran 0253's reader, on the runner's login, counted by PostgreSQL before and after it in one transaction (the
+     * backend's count not yet flushed carries over from its earlier transactions, so only the difference is the read's).
+     */
+    const readerCalls = async (read: (pool: Pool) => Promise<unknown>): Promise<Readonly<{ calls: number; value: unknown }>> => {
+      const client = await database.pool.connect();
+      const counted = async (): Promise<number> => (await client.query<{ calls: number }>(`SELECT coalesce(sum(calls),0)::int AS calls
+        FROM pg_stat_xact_user_functions WHERE schemaname='ledger' AND funcname='call_waived_attempts_of_run'`)).rows[0]!.calls;
+      try {
+        await client.query("BEGIN");
+        await client.query("SET LOCAL track_functions = 'all'");
+        const before = await counted();
+        await client.query("SET LOCAL ROLE keep_runner");
+        const value = await read(client as unknown as Pool);
+        await client.query("RESET ROLE");
+        return { calls: await counted() - before, value };
+      } finally {
+        await client.query("ROLLBACK");
+        client.release();
+      }
+    };
+    // The way the count is taken sees a reader called row by row: the same filter without the subquery runs it for every row.
+    const perRow = await readerCalls((pool) => pool.query(`SELECT count(*) FROM ledger.model_spend
+      WHERE run_id = $1 AND (attempt_id IS NULL OR NOT (attempt_id = ANY (ledger.call_waived_attempts_of_run($1))))`, [runId]));
+    expect(perRow.calls).toBeGreaterThan(rows);
+    // The run's money and its attempts: one read each, with the waived charge and attempt left out.
+    expect(await readerCalls((pool) => new PostgresModelSpendStore(pool).readRunSpentMicros(runId))).toEqual({ calls: 1, value: 7 + rows });
+    expect(await readerCalls((pool) => new BudgetRepository(pool).countRunModelAttempts(runId))).toEqual({ calls: 1, value: 1 + rows });
+  });
 });
 
 describe("0253's Continue through the runner's replay gateway: real waiver rows, a repeat that fails, then one that is answered", () => {

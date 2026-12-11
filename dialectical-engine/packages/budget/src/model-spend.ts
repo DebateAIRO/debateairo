@@ -1781,10 +1781,11 @@ export class PostgresModelSpendStore implements ModelSpendStore {
     const result = await this.pool.query<{ total: string }>(
       // NV-50: a story's unanswered attempts are the story's (readRunStorySpentMicros), never the debate's. 0253: a charge the site took
       // over (0165's call waiver: an earlier copy's call bought again, or a call made again because our passage sweep took its answer) is
-      // not counted against the run's own ceiling a second time; the site's day still counts it.
+      // not counted against the run's own ceiling a second time; the site's day still counts it. The waived attempts are read once
+      // per query (a scalar subquery), not once per row: the reader scans the site's whole waiver table.
       `SELECT coalesce(sum(charge_micros),0)::text AS total FROM ledger.model_spend
        WHERE run_id = $1 AND spend_source NOT IN ('STORY', 'STORY_UNANSWERED', 'SYNTHESIS_CHECK')
-         AND (attempt_id IS NULL OR NOT (attempt_id = ANY (ledger.call_waived_attempts_of_run($1))))`,
+         AND (attempt_id IS NULL OR NOT (attempt_id = ANY ((SELECT ledger.call_waived_attempts_of_run($1))::uuid[])))`,
       [runId]
     );
     return this.#total(result.rows[0]?.total);
