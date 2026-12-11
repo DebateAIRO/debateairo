@@ -1259,7 +1259,7 @@ export const AnswerContributionSchema = z.object({
 export type AnswerContribution = z.infer<typeof AnswerContributionSchema>;
 
 /**
- * Migration 0249: THE ONE CHECK ON A DIG OF A PUBLIC DEBATE, AND ITS ROUNDS, for the person who dug it alone. When the check does not
+ * Migration 0250: THE ONE CHECK ON A DIG OF A PUBLIC DEBATE, AND ITS ROUNDS, for the person who dug it alone. When the check does not
  * allow the dig's texts it names which ones cannot be public and, unless the dig is off topic, offers a version of exactly those: a text
  * rewritten, a text taken out where the page can do without it, or a web source dropped whole (a source's quote is never changed). The
  * person may send a version: each named text as offered, in their own words, or taken out where that is allowed; the same check judges it
@@ -1385,7 +1385,7 @@ export const PublicDigCheckedPointSchema = z.object({
 export type PublicDigCheckedPoint = z.infer<typeof PublicDigCheckedPointSchema>;
 
 /**
- * One text of a dig on a public debate that is not the AIs' word for word (migration 0249): the check refused the dig's first version and
+ * One text of a dig on a public debate that is not the AIs' word for word (migration 0250): the check refused the dig's first version and
  * proposed one, and its owner sent that version, as it was (`CHECK`: the check's proposed wording) or with their own words (`AUTHOR`:
  * edited by the person who dug it). `pointer` names the text in the contribution: `line`, `summary`, `settled`, `still_open/text`,
  * `still_open/would_settle`, `what_changed/<i>`, and on the dig's own path `<i>` (as `dig_paths` lists them) its `line` or its point

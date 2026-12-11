@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Súbor cookie",
   "legal.cookies.locale.purpose": "Pamätá si, aký jazyk rozhrania ste si zvolili, a určuje jazyk e-mailov, ktoré vám posielame.",
   "legal.cookies.locale.life": "1 rok",
+  "legal.cookies.debateLanguages.purpose": "Pamätá si ďalšie jazyky, ktoré ste pridali do zoznamu verejných debát, aby naďalej zobrazovala debaty položené v nich.",
   "legal.cookies.storageTitle": "Uložené vo vašom prehliadači, nie v súbore cookie",
   "legal.cookies.storageIntro": "V úložisku vášho prehliadača je uložených 8 položiek: 2 v lokálnom úložisku, kým ich nevymažete, a 6 v úložisku relácie, najneskôr do zatvorenia karty. Na rozdiel od súborov cookie sa neprikladajú k vašim požiadavkám automaticky; položka s odkazom na export sa odošle Dialectical Engine iba vtedy, keď táto karta sťahuje export vašich údajov, a položka chatu pomoci uchováva kópiu konverzácie, ktorú ste viedli s chatom pomoci Dialectical Engine, a jej správy sa k Dialectical Engine dostali v momente, keď ste ich odoslali.",
   "legal.cookies.consent.kind": "Lokálne úložisko",

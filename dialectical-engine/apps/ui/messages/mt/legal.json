@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Fajl cookie",
   "legal.cookies.locale.purpose": "Tiftakar il-lingwa tal-interfaċċja li għażilt, u tiddetermina l-lingwa tal-email li nibagħtulek.",
   "legal.cookies.locale.life": "1 sena",
+  "legal.cookies.debateLanguages.purpose": "Tiftakar il-lingwi l-oħra li żidt mal-lista tad-dibattiti pubbliċi, biex tibqa’ turi d-dibattiti mistoqsija bihom.",
   "legal.cookies.storageTitle": "Maħżuna fil-browser tiegħek, mhux f’cookie",
   "legal.cookies.storageIntro": "8 elementi jinżammu fil-ħażna tal-browser tiegħek: 2 fil-ħażna lokali, sakemm tħassarhom, u 6 fil-ħażna tas-sessjoni, l-aktar sakemm tagħlaq it-tab. B’differenza mill-cookies, ma jitwaħħlux mat-talbiet tiegħek awtomatikament; l-element tal-link tal-esportazzjoni jintbagħat lil Dialectical Engine biss meta din it-tab tniżżel l-esportazzjoni tad-data tiegħek, u l-element tal-chat tal-għajnuna jżomm kopja ta’ konversazzjoni li kellek mal-għajnuna ta’ Dialectical Engine, u l-messaġġi tagħha waslu għand Dialectical Engine meta bgħatthom.",
   "legal.cookies.consent.kind": "Ħażna lokali",

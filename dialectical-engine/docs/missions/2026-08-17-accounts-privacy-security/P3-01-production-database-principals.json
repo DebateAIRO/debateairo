@@ -4215,7 +4215,15 @@
     },
     {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0249_one_check_with_a_proposed_version.sql",
+      "source": "migrations/0249_public_listing_languages.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION serve.read_public_listing_languages()",
+        "EXECUTE ON FUNCTION serve.read_public_listing_in(text[],integer,integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0250_one_check_with_a_proposed_version.sql",
       "grants": [
         "USAGE ON SCHEMA dig_check",
         "EXECUTE ON FUNCTION dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)",
@@ -4229,7 +4237,7 @@
     },
     {
       "roleName": "debateai_billing_runtime",
-      "source": "migrations/0249_one_check_with_a_proposed_version.sql",
+      "source": "migrations/0250_one_check_with_a_proposed_version.sql",
       "grants": [
         "USAGE ON SCHEMA dig_check",
         "EXECUTE ON FUNCTION dig_check.read_own_rounds(uuid,uuid)",

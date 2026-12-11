@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "쿠키",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine은 21개 항목을 사용하며, 모두 귀하가 요청한 서비스에 엄격히 필요하고 모두 Dialectical Engine만 설정합니다. 쿠키 13개와 귀하의 브라우저 저장소에 있는 항목 8개입니다. 분석, 광고 또는 추적용 쿠키는 설정하지 않습니다. dezbatere.ro/cookies의 쿠키 정책에는 이 항목들이 각각의 역할 및 수신자와 함께 기재되어 있으며, 다른 무엇이든 추가하기 전에 변경됩니다." },
+      { kind: "p", text: "Dialectical Engine은 22개 항목을 사용하며, 모두 귀하가 요청한 서비스에 엄격히 필요하고 모두 Dialectical Engine만 설정합니다. 쿠키 14개와 귀하의 브라우저 저장소에 있는 항목 8개입니다. 분석, 광고 또는 추적용 쿠키는 설정하지 않습니다. dezbatere.ro/cookies의 쿠키 정책에는 이 항목들이 각각의 역할 및 수신자와 함께 기재되어 있으며, 다른 무엇이든 추가하기 전에 변경됩니다." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — 쿠키 (HttpOnly) — 짧은 제공자 로그인 또는 계정 연결 흐름 — 최대 5분",
         "__Host-debateai-social-browser — 쿠키 (HttpOnly) — 짧은 제공자 로그인 또는 계정 연결 흐름 — 최대 5분",
         "__Host-debateai-device — 쿠키 (HttpOnly) — 이 브라우저를 기억하도록 선택한 후에는 여기에서 비밀번호만으로 로그인할 수 있게 합니다 — 30일",
+        "debateai.debateLanguages — 쿠키 — 귀하가 공개 토론 목록에 추가한 다른 언어를 기억하여, 해당 언어로 올라온 토론이 계속 표시되도록 합니다. — 1년",
         "debateai.consent — 로컬 스토리지 — 쿠키 안내를 이미 보셨다는 사실을 기억하여 안내가 한 번만 표시되도록 합니다. — 직접 삭제할 때까지",
         "debateai.mode — 로컬 스토리지 — 라이트 모드와 다크 모드 중 어느 쪽을 사용하는지 기억합니다. — 직접 삭제할 때까지",
         "debateai.languageOffer.dismissed — 세션 스토리지 — 이 탭에서 토론을 다른 언어로 보여 주겠다는 제안을 거절하셨다는 사실을 기억합니다. — 탭을 닫을 때까지",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","쿠키 (HttpOnly)","짧은 제공자 로그인 또는 계정 연결 흐름","최대 5분"],
             ["__Host-debateai-social-browser","쿠키 (HttpOnly)","짧은 제공자 로그인 또는 계정 연결 흐름","최대 5분"],
             ["__Host-debateai-device","쿠키 (HttpOnly)","이 브라우저를 기억하도록 선택한 후에는 여기에서 비밀번호만으로 로그인할 수 있게 합니다","30일"],
+            ["debateai.debateLanguages","쿠키","귀하가 공개 토론 목록에 추가한 다른 언어를 기억하여, 해당 언어로 올라온 토론이 계속 표시되도록 합니다.","1년"],
             ["debateai.consent","로컬 스토리지","쿠키 안내를 이미 보셨다는 사실을 기억하여 안내가 한 번만 표시되도록 합니다.","직접 삭제할 때까지"],
             ["debateai.mode","로컬 스토리지","라이트 모드와 다크 모드 중 어느 쪽을 사용하는지 기억합니다.","직접 삭제할 때까지"],
             ["debateai.languageOffer.dismissed","세션 스토리지","이 탭에서 토론을 다른 언어로 보여 주겠다는 제안을 거절하셨다는 사실을 기억합니다.","탭을 닫을 때까지"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "c5b3240b3fa5d572da5228ff8492095be1b7c7c549a55c40edcf7ff9042223d3",
+  sha256: "7b69acd0561a1e680717e3f105f5710d7937079151335163251ec25177f61eea",
   eyebrow: "개인정보 처리방침 · v1.0 · 시행일 2026년 12월 7일",
   title: "당사가 저장하는 정보와 그 이유",
   lede: "GDPR (EU) 2016/679에 따른 귀하의 권리와 당사의 의무를 알기 쉽게 설명합니다. 총 14개 조항과 부속서 B — 끝까지 스크롤하십시오.",

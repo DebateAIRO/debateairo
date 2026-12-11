@@ -241,7 +241,7 @@ Dialectical Engine on tarkoitettu aikuisille. Vahvistat rekisteröityessäsi ole
 ## 13. Evästeet
 
 
-Dialectical Engine käyttää 21 kohdetta, jotka kaikki ovat ehdottoman välttämättömiä pyytämällesi palvelulle ja jotka kaikki asettaa vain Dialectical Engine: 13 evästettä ja 8 merkintää selaimesi tallennustilassa. Emme aseta analytiikka-, mainonta- tai seurantaevästeitä. Osoitteessa dezbatere.ro/cookies oleva **Evästekäytäntö** luettelee ne ja kertoo, mitä kukin tekee ja kuka sen vastaanottaa, ja sitä muutetaan ennen kuin mitään muuta lisätään.
+Dialectical Engine käyttää 22 kohdetta, jotka kaikki ovat ehdottoman välttämättömiä pyytämällesi palvelulle ja jotka kaikki asettaa vain Dialectical Engine: 14 evästettä ja 8 merkintää selaimesi tallennustilassa. Emme aseta analytiikka-, mainonta- tai seurantaevästeitä. Osoitteessa dezbatere.ro/cookies oleva **Evästekäytäntö** luettelee ne ja kertoo, mitä kukin tekee ja kuka sen vastaanottaa, ja sitä muutetaan ennen kuin mitään muuta lisätään.
 
 | Nimi | Tyyppi | Käyttötarkoitus | Voimassaolo |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine käyttää 21 kohdetta, jotka kaikki ovat ehdottoman välttä
 | `__Host-debateai-social-apple` | Eväste (HttpOnly) | Lyhyt palveluntarjoajakirjautuminen tai tilin liittäminen | Enintään 5 minuuttia |
 | `__Host-debateai-social-browser` | Eväste (HttpOnly) | Lyhyt palveluntarjoajakirjautuminen tai tilin liittäminen | Enintään 5 minuuttia |
 | `__Host-debateai-device` | Eväste (HttpOnly) | Kun olet valinnut tämän selaimen muistamisen, voit kirjautua täällä pelkällä salasanalla | 30 päivää |
+| `debateai.debateLanguages` | Eväste | Muistaa muut kielet, jotka olet lisännyt julkisten väittelyjen luetteloon, jotta luettelo näyttää jatkossakin niillä kielillä esitetyt väittelyt. | 1 vuosi |
 | `debateai.consent` | Paikallinen tallennustila | Muistaa, että olet nähnyt evästeilmoituksen, joten se näytetään vain kerran. | Kunnes tyhjennät sen |
 | `debateai.mode` | Paikallinen tallennustila | Käytätkö vaaleaa vai tummaa tilaa. | Kunnes tyhjennät sen |
 | `debateai.languageOffer.dismissed` | Istunnon tallennustila | Muistaa tämän välilehden osalta, että kieltäydyit tarjouksesta näyttää väittely toisella kielellä. | Kunnes suljet välilehden |

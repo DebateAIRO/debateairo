@@ -241,7 +241,7 @@ Dialectical Engine este destinat adulților. La înregistrare confirmați că av
 ## 13. Module cookie
 
 
-Dialectical Engine folosește 21 de elemente, toate strict necesare pentru serviciul pe care l-ați solicitat și toate setate numai de Dialectical Engine: 13 module cookie și 8 intrări în spațiul de stocare al browserului dumneavoastră. Nu setăm module cookie analitice, publicitare sau de urmărire. **Politica privind modulele cookie** de la dezbatere.ro/cookies le enumeră, arătând ce face fiecare și cine îl primește, și va fi modificată înainte de adăugarea oricărui alt element.
+Dialectical Engine folosește 22 de elemente, toate strict necesare pentru serviciul pe care l-ați solicitat și toate setate numai de Dialectical Engine: 14 module cookie și 8 intrări în spațiul de stocare al browserului dumneavoastră. Nu setăm module cookie analitice, publicitare sau de urmărire. **Politica privind modulele cookie** de la dezbatere.ro/cookies le enumeră, arătând ce face fiecare și cine îl primește, și va fi modificată înainte de adăugarea oricărui alt element.
 
 | Denumire | Tip | Scop | Durată |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine folosește 21 de elemente, toate strict necesare pentru servi
 | `__Host-debateai-social-apple` | Modul cookie (HttpOnly) | Flux scurt de autentificare prin furnizor sau asociere a contului | Cel mult 5 minute |
 | `__Host-debateai-social-browser` | Modul cookie (HttpOnly) | Flux scurt de autentificare prin furnizor sau asociere a contului | Cel mult 5 minute |
 | `__Host-debateai-device` | Modul cookie (HttpOnly) | După ce alegeți să țineți minte acest browser, vă permite să vă conectați aici doar cu parola | 30 de zile |
+| `debateai.debateLanguages` | Modul cookie | Reține celelalte limbi pe care le-ați adăugat în lista dezbaterilor publice, ca să afișeze în continuare și dezbaterile pornite în ele. | 1 an |
 | `debateai.consent` | Stocare locală | Reține că ați văzut deja notificarea despre cookie-uri, ca să fie afișată o singură dată. | Până când îl ștergeți |
 | `debateai.mode` | Stocare locală | Dacă folosiți modul luminos sau modul întunecat. | Până când îl ștergeți |
 | `debateai.languageOffer.dismissed` | Stocare de sesiune | Reține, pentru această filă, că ați refuzat propunerea de a afișa o dezbatere în altă limbă. | Până când închideți fila |

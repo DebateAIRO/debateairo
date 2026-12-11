@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookie",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine utilizza 21 elementi, tutti strettamente necessari per il servizio che hai richiesto e tutti impostati esclusivamente da Dialectical Engine: 13 cookie e 8 voci nella memoria del tuo browser. Non impostiamo cookie analitici, pubblicitari o di tracciamento. L'Informativa sui cookie disponibile su dezbatere.ro/cookies li elenca indicando a cosa serve ciascuno e chi lo riceve, e sarà modificata prima di qualsiasi altra aggiunta." },
+      { kind: "p", text: "Dialectical Engine utilizza 22 elementi, tutti strettamente necessari per il servizio che hai richiesto e tutti impostati esclusivamente da Dialectical Engine: 14 cookie e 8 voci nella memoria del tuo browser. Non impostiamo cookie analitici, pubblicitari o di tracciamento. L'Informativa sui cookie disponibile su dezbatere.ro/cookies li elenca indicando a cosa serve ciascuno e chi lo riceve, e sarà modificata prima di qualsiasi altra aggiunta." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — File cookie (HttpOnly) — Breve accesso tramite fornitore o collegamento dell’account — Fino a 5 minuti",
         "__Host-debateai-social-browser — File cookie (HttpOnly) — Breve accesso tramite fornitore o collegamento dell’account — Fino a 5 minuti",
         "__Host-debateai-device — File cookie (HttpOnly) — Dopo che hai scelto di ricordare questo browser, ti permette di accedere qui con la sola password — 30 giorni",
+        "debateai.debateLanguages — File cookie — Ricorda le altre lingue che hai aggiunto all’elenco dei dibattiti pubblici, così continua a mostrare i dibattiti posti in esse. — 1 anno",
         "debateai.consent — Archiviazione locale — Ricorda che hai già visto l’avviso sui cookie, così viene mostrato una sola volta. — Finché non lo cancelli",
         "debateai.mode — Archiviazione locale — Se usi la visualizzazione chiara o quella scura. — Finché non lo cancelli",
         "debateai.languageOffer.dismissed — Archiviazione di sessione — Ricorda, per questa scheda, che hai rifiutato la proposta di mostrare un dibattito in un’altra lingua. — Finché non chiudi la scheda",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","File cookie (HttpOnly)","Breve accesso tramite fornitore o collegamento dell’account","Fino a 5 minuti"],
             ["__Host-debateai-social-browser","File cookie (HttpOnly)","Breve accesso tramite fornitore o collegamento dell’account","Fino a 5 minuti"],
             ["__Host-debateai-device","File cookie (HttpOnly)","Dopo che hai scelto di ricordare questo browser, ti permette di accedere qui con la sola password","30 giorni"],
+            ["debateai.debateLanguages","File cookie","Ricorda le altre lingue che hai aggiunto all’elenco dei dibattiti pubblici, così continua a mostrare i dibattiti posti in esse.","1 anno"],
             ["debateai.consent","Archiviazione locale","Ricorda che hai già visto l’avviso sui cookie, così viene mostrato una sola volta.","Finché non lo cancelli"],
             ["debateai.mode","Archiviazione locale","Se usi la visualizzazione chiara o quella scura.","Finché non lo cancelli"],
             ["debateai.languageOffer.dismissed","Archiviazione di sessione","Ricorda, per questa scheda, che hai rifiutato la proposta di mostrare un dibattito in un’altra lingua.","Finché non chiudi la scheda"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "f8d150e6d7dad016121621a6f0a61e80fc39e584178996e62fc8e0b8044e79b9",
+  sha256: "5b17fb6379dcb4e3dd604f7d456e3f282f2d7e24ffbb058ed20bc99720daf5c3",
   eyebrow: "INFORMATIVA SULLA PRIVACY · v1.0 · IN VIGORE DAL 7 DICEMBRE 2026",
   title: "Cosa conserviamo e perché",
   lede: "I tuoi diritti e i nostri obblighi ai sensi del GDPR (EU) 2016/679, in un linguaggio chiaro. Quattordici sezioni e Allegato B — scorri fino alla fine.",

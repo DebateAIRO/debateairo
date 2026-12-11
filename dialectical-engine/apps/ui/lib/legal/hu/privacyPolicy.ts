@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Sütik",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "A Dialectical Engine 21 elemet használ, amelyek mind feltétlenül szükségesek az Ön által kért szolgáltatáshoz, és mindegyiket kizárólag a Dialectical Engine helyezi el: 13 sütit és 8 bejegyzést a böngészője tárhelyén. Nem helyezünk el analitikai, reklám- vagy nyomkövető sütiket. A dezbatere.ro/cookies címen található Sütiszabályzat felsorolja őket, azzal együtt, hogy mire szolgál mindegyik és ki kapja meg, és bármi más hozzáadása előtt módosulni fog." },
+      { kind: "p", text: "A Dialectical Engine 22 elemet használ, amelyek mind feltétlenül szükségesek az Ön által kért szolgáltatáshoz, és mindegyiket kizárólag a Dialectical Engine helyezi el: 14 sütit és 8 bejegyzést a böngészője tárhelyén. Nem helyezünk el analitikai, reklám- vagy nyomkövető sütiket. A dezbatere.ro/cookies címen található Sütiszabályzat felsorolja őket, azzal együtt, hogy mire szolgál mindegyik és ki kapja meg, és bármi más hozzáadása előtt módosulni fog." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Süti (HttpOnly) — Rövid szolgáltatói bejelentkezés vagy fiók-összekapcsolás — Legfeljebb 5 perc",
         "__Host-debateai-social-browser — Süti (HttpOnly) — Rövid szolgáltatói bejelentkezés vagy fiók-összekapcsolás — Legfeljebb 5 perc",
         "__Host-debateai-device — Süti (HttpOnly) — Miután a böngésző megjegyzését választotta, itt elég a jelszava a bejelentkezéshez — 30 nap",
+        "debateai.debateLanguages — Süti — Megjegyzi a többi nyelvet, amelyet hozzáadott a nyilvános viták listájához, hogy továbbra is megjelenítse az azokon a nyelveken feltett vitákat. — 1 év",
         "debateai.consent — Helyi tárhely — Megjegyzi, hogy Ön már látta a sütikről szóló értesítést, így az csak egyszer jelenik meg. — Amíg Ön nem törli",
         "debateai.mode — Helyi tárhely — Megjegyzi, hogy a világos vagy a sötét módot használja. — Amíg Ön nem törli",
         "debateai.languageOffer.dismissed — Munkamenet-tárhely — Megjegyzi ennél a lapnál, hogy Ön elutasította az ajánlatot, hogy egy vitát más nyelven mutassunk meg. — Amíg be nem zárja a lapot",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Süti (HttpOnly)","Rövid szolgáltatói bejelentkezés vagy fiók-összekapcsolás","Legfeljebb 5 perc"],
             ["__Host-debateai-social-browser","Süti (HttpOnly)","Rövid szolgáltatói bejelentkezés vagy fiók-összekapcsolás","Legfeljebb 5 perc"],
             ["__Host-debateai-device","Süti (HttpOnly)","Miután a böngésző megjegyzését választotta, itt elég a jelszava a bejelentkezéshez","30 nap"],
+            ["debateai.debateLanguages","Süti","Megjegyzi a többi nyelvet, amelyet hozzáadott a nyilvános viták listájához, hogy továbbra is megjelenítse az azokon a nyelveken feltett vitákat.","1 év"],
             ["debateai.consent","Helyi tárhely","Megjegyzi, hogy Ön már látta a sütikről szóló értesítést, így az csak egyszer jelenik meg.","Amíg Ön nem törli"],
             ["debateai.mode","Helyi tárhely","Megjegyzi, hogy a világos vagy a sötét módot használja.","Amíg Ön nem törli"],
             ["debateai.languageOffer.dismissed","Munkamenet-tárhely","Megjegyzi ennél a lapnál, hogy Ön elutasította az ajánlatot, hogy egy vitát más nyelven mutassunk meg.","Amíg be nem zárja a lapot"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "59ea3aec432e36a07b1756eb164f30313d64b6f4a3f45b7917c5977466fe7174",
+  sha256: "b2fddefbfd68ea8aa8d9c1f6812ab5feeba825fd393b0865282cd82c2f6721cd",
   eyebrow: "ADATVÉDELMI SZABÁLYZAT · v1.0 · HATÁLYOS 2026. DECEMBER 7.",
   title: "Mit tárolunk és miért",
   lede: "Az Ön jogai és a GDPR (EU) 2016/679 szerinti kötelezettségeink közérthetően. Tizennégy szakasz és a B. melléklet — görgessen a végéig.",

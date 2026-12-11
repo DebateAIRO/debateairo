@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Eväste",
   "legal.cookies.locale.purpose": "Muistaa valitsemasi käyttöliittymän kielen ja määrää kielen, jolla lähetämme sinulle sähköpostit.",
   "legal.cookies.locale.life": "1 vuosi",
+  "legal.cookies.debateLanguages.purpose": "Muistaa muut kielet, jotka olet lisännyt julkisten väittelyjen luetteloon, jotta luettelo näyttää jatkossakin niillä kielillä esitetyt väittelyt.",
   "legal.cookies.storageTitle": "Tallennettu selaimeesi, ei evästeeseen",
   "legal.cookies.storageIntro": "Selaimesi tallennustilassa säilytetään 8 kohdetta: 2 paikallisessa tallennustilassa, kunnes tyhjennät ne, ja 6 istunnon tallennustilassa, korkeintaan siihen asti, kun suljet välilehden. Toisin kuin evästeitä, niitä ei liitetä pyyntöihisi automaattisesti: vientilinkin kohde lähetetään Dialectical Engine:lle vain, kun tämä välilehti lataa tietojesi viennin; ohjekeskustelun kohde säilyttää kopion keskustelusta, jonka kävit Dialectical Engine:n ohjekeskustelussa, ja sen viestit saapuivat Dialectical Engine:lle, kun lähetit ne.",
   "legal.cookies.consent.kind": "Paikallinen tallennustila",

@@ -13,7 +13,7 @@ import {
 import { exhaustive } from "@debateai/kernel";
 
 /**
- * MIGRATION 0249: THE PERSON'S SIDE OF THE ONE CHECK ON THEIR DIG OF A PUBLIC DEBATE. The check refused the dig's texts, named the ones that
+ * MIGRATION 0250: THE PERSON'S SIDE OF THE ONE CHECK ON THEIR DIG OF A PUBLIC DEBATE. The check refused the dig's texts, named the ones that
  * cannot be public and offered a version of them; the person reads it here (each named text as their dig had it and as offered, and the
  * web sources it drops), and sends a version: each named text as offered, in their own words, or taken out where the page can do without
  * it. Code holds their words to what the check's offer is held to (no new number, address or link, no hidden character, the page's limit

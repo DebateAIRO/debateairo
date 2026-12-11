@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookies",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine utilise 21 éléments, tous strictement nécessaires au service que vous avez demandé et tous déposés uniquement par Dialectical Engine : 13 cookies et 8 entrées dans le stockage de votre navigateur. Nous ne déposons aucun cookie d'analyse, de publicité ou de suivi. La Politique relative aux cookies disponible à l'adresse dezbatere.ro/cookies les énumère en indiquant le rôle de chacun et qui le reçoit, et sera modifiée avant tout autre ajout." },
+      { kind: "p", text: "Dialectical Engine utilise 22 éléments, tous strictement nécessaires au service que vous avez demandé et tous déposés uniquement par Dialectical Engine : 14 cookies et 8 entrées dans le stockage de votre navigateur. Nous ne déposons aucun cookie d'analyse, de publicité ou de suivi. La Politique relative aux cookies disponible à l'adresse dezbatere.ro/cookies les énumère en indiquant le rôle de chacun et qui le reçoit, et sera modifiée avant tout autre ajout." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Fichier cookie (HttpOnly) — Courte connexion par fournisseur ou association de compte — Jusqu’à 5 minutes",
         "__Host-debateai-social-browser — Fichier cookie (HttpOnly) — Courte connexion par fournisseur ou association de compte — Jusqu’à 5 minutes",
         "__Host-debateai-device — Fichier cookie (HttpOnly) — Après que vous avez choisi de mémoriser ce navigateur, votre mot de passe seul vous connecte ici — 30 jours",
+        "debateai.debateLanguages — Fichier cookie — Mémorise les autres langues que vous avez ajoutées à la liste des débats publics, afin de continuer à afficher les débats posés dans ces langues. — 1 an",
         "debateai.consent — Stockage local — Retient que vous avez vu l’avis sur les cookies, afin qu’il ne s’affiche qu’une fois. — Jusqu’à ce que vous l’effaciez",
         "debateai.mode — Stockage local — Votre choix entre le mode clair et le mode sombre. — Jusqu’à ce que vous l’effaciez",
         "debateai.languageOffer.dismissed — Stockage de session — Retient, pour cet onglet, que vous avez décliné la proposition d’afficher un débat dans une autre langue. — Jusqu’à la fermeture de l’onglet",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Fichier cookie (HttpOnly)","Courte connexion par fournisseur ou association de compte","Jusqu’à 5 minutes"],
             ["__Host-debateai-social-browser","Fichier cookie (HttpOnly)","Courte connexion par fournisseur ou association de compte","Jusqu’à 5 minutes"],
             ["__Host-debateai-device","Fichier cookie (HttpOnly)","Après que vous avez choisi de mémoriser ce navigateur, votre mot de passe seul vous connecte ici","30 jours"],
+            ["debateai.debateLanguages","Fichier cookie","Mémorise les autres langues que vous avez ajoutées à la liste des débats publics, afin de continuer à afficher les débats posés dans ces langues.","1 an"],
             ["debateai.consent","Stockage local","Retient que vous avez vu l’avis sur les cookies, afin qu’il ne s’affiche qu’une fois.","Jusqu’à ce que vous l’effaciez"],
             ["debateai.mode","Stockage local","Votre choix entre le mode clair et le mode sombre.","Jusqu’à ce que vous l’effaciez"],
             ["debateai.languageOffer.dismissed","Stockage de session","Retient, pour cet onglet, que vous avez décliné la proposition d’afficher un débat dans une autre langue.","Jusqu’à la fermeture de l’onglet"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "72ab884d0b741889e93bf3019be42f884498806eea9bc9aa26ac3fc9ea1e42c7",
+  sha256: "db58f2f9690001c06b966827531de8eaa7719ef71d2d4c76a838422c16a050f8",
   eyebrow: "POLITIQUE DE CONFIDENTIALITÉ · v1.0 · EN VIGUEUR LE 7 DÉCEMBRE 2026",
   title: "Ce que nous conservons, et pourquoi",
   lede: "Vos droits et nos obligations au titre du GDPR (EU) 2016/679, en termes clairs. Quatorze sections et l'annexe B — faites défiler jusqu'à la fin.",

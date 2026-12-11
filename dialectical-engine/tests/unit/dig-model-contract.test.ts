@@ -372,7 +372,7 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // The key touch unlocks the team tools (0245): GET and POST /v1/admin/tools-unlock.
     // What the debates were expected to take (0243): GET /v1/admin/ai-cost/expected.
     // The unused legacy claim removed: POST /v1/account/legacy-runs/claim (its database claim stays).
-    // The one check on a dig of a public debate (0249): GET and POST /v1/runs/{id}/dig-check.
+    // The one check on a dig of a public debate (0250): GET and POST /v1/runs/{id}/dig-check.
     expect(contractInventory.routes).toHaveLength(260);
   });
 });

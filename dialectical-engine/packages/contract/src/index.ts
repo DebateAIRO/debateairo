@@ -1754,6 +1754,15 @@ export const RunVisibilitySchema = z.object({
   .refine((read) => read.publish_wait === undefined || read.state === "PRIVATE", { message: "a publishing wait is told only of a private debate" });
 export type RunVisibility = z.infer<typeof RunVisibilitySchema>;
 
+/**
+ * A public debate's language on the public list (design of 11 Dec 2026): a language's first subtag, two or three lowercase letters
+ * (`ro`, `pt`, `fil`), or `und` for a debate whose language could not be told.
+ */
+export const PublicDebateLanguageSchema = z.string().regex(/^[a-z]{2,3}$/u);
+/** The languages the public list is asked for at once: one to twelve, the reader's own and the ones they added, each once. */
+export const PublicDebateLanguagesSchema = z.array(PublicDebateLanguageSchema).min(1).max(12)
+  .refine((codes) => new Set(codes).size === codes.length, { message: "each language once" });
+
 export const PublicDebateSummarySchema = z.object({
   public_ref: z.uuid(),
   author_pseudonym: z.string().trim().min(1),
@@ -1777,13 +1786,21 @@ export const PublicDebateSummarySchema = z.object({
   // The row's totals line (what went into the answer, the digs the page shows counted in), the very totals the page shows under its
   // question (`PublicDebate.calls.totals`), so the row and its page say the same line. Absent when the page has none, and from an
   // earlier API: the row then shows no line.
-  totals: RunTotalsSchema.optional()
+  totals: RunTotalsSchema.optional(),
+  // The debate's language (design of 11 Dec 2026, the Debates library's languages): the one saved with the debate when it was made
+  // (core.run.argument_language_tag), its first part, `und` when no language could be told. Sent only on a list asked by language.
+  language: PublicDebateLanguageSchema.optional()
 }).strict();
 export type PublicDebateSummary = z.infer<typeof PublicDebateSummarySchema>;
 
 export const PublicDebateListSchema = z.object({
   items: z.array(PublicDebateSummarySchema),
-  total: z.number().int().nonnegative()
+  total: z.number().int().nonnegative(),
+  // On a list asked by language: every language that has public debates now, with how many, most first. Absent otherwise.
+  languages: z.array(z.object({
+    code: PublicDebateLanguageSchema,
+    total: z.number().int().positive()
+  }).strict()).optional()
 }).strict();
 export type PublicDebateList = z.infer<typeof PublicDebateListSchema>;
 
@@ -2592,7 +2609,7 @@ export const contractInventory = Object.freeze({
     "POST /v1/runs/{id}/publish",
     // Migration 0237: the person stops a Publish that waits for its checks.
     "POST /v1/runs/{id}/publish-wait/cancel",
-    // Migration 0249: the one check on the person's own dig of a public debate, its rounds and its proposal, and their version for a re-check.
+    // Migration 0250: the one check on the person's own dig of a public debate, its rounds and its proposal, and their version for a re-check.
     "GET /v1/runs/{id}/dig-check",
     "POST /v1/runs/{id}/dig-check",
     "POST /v1/runs/{id}/publication-review",

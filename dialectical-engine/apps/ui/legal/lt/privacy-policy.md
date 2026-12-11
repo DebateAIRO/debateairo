@@ -241,7 +241,7 @@ Dialectical Engine skirta suaugusiesiems. Registruodamiesi patvirtinate, kad jum
 ## 13. Slapukai
 
 
-Dialectical Engine naudoja 21 elementus – visi jie yra griežtai būtini jūsų užsakytai paslaugai ir visus juos nustato tik Dialectical Engine: 13 slapukų ir 8 įrašus jūsų naršyklės saugykloje. Nenustatome analitikos, reklamos ar sekimo slapukų. **Slapukų politikoje** adresu dezbatere.ro/cookies jie išvardyti nurodant, ką kiekvienas iš jų daro ir kas jį gauna, ir ši politika bus pakeista prieš pridedant ką nors kita.
+Dialectical Engine naudoja 22 elementus – visi jie yra griežtai būtini jūsų užsakytai paslaugai ir visus juos nustato tik Dialectical Engine: 14 slapukų ir 8 įrašus jūsų naršyklės saugykloje. Nenustatome analitikos, reklamos ar sekimo slapukų. **Slapukų politikoje** adresu dezbatere.ro/cookies jie išvardyti nurodant, ką kiekvienas iš jų daro ir kas jį gauna, ir ši politika bus pakeista prieš pridedant ką nors kita.
 
 | Pavadinimas | Tipas | Paskirtis | Trukmė |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine naudoja 21 elementus – visi jie yra griežtai būtini jūs�
 | `__Host-debateai-social-apple` | Slapukas (HttpOnly) | Trumpas prisijungimas per teikėją arba paskyros susiejimas | Iki 5 minučių |
 | `__Host-debateai-social-browser` | Slapukas (HttpOnly) | Trumpas prisijungimas per teikėją arba paskyros susiejimas | Iki 5 minučių |
 | `__Host-debateai-device` | Slapukas (HttpOnly) | Pasirinkus įsiminti šią naršyklę, čia leidžia prisijungti vien slaptažodžiu | 30 dienų |
+| `debateai.debateLanguages` | Slapukas | Įsimena kitas kalbas, kurias pridėjote prie viešų debatų sąrašo, kad toliau rodytų jomis užduotus debatus. | 1 metai |
 | `debateai.consent` | Vietinė saugykla | Įsimena, kad jau matėte pranešimą apie slapukus, todėl jis rodomas tik kartą. | Kol jo neišvalysite |
 | `debateai.mode` | Vietinė saugykla | Ar naudojate šviesųjį, ar tamsųjį režimą. | Kol jo neišvalysite |
 | `debateai.languageOffer.dismissed` | Seanso saugykla | Įsimena šiam skirtukui, kad atsisakėte pasiūlymo parodyti debatus kita kalba. | Kol uždarysite skirtuką |

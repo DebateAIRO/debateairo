@@ -421,12 +421,12 @@ export async function climbFrom(settings: TreeUpdateSettings, start: ClimbStart,
 type Level = Readonly<{
   digRunId: string; dig: PathRewriteDig; step: number; below: string; parentRunId: string; positionRef: string;
   cause: ClimbStart["cause"] | null; lease: StepLease;
-  /** A re-opened dig's round (0249): written from the version its owner sent, not from the dig's own stored paths. */
+  /** A re-opened dig's round (0250): written from the version its owner sent, not from the dig's own stored paths. */
   round?: RoundOverride;
 }>;
 
 /**
- * A round of a re-opened dig (0249), written again on the path's newest text: the dig's own paths as the version its owner sent says them
+ * A round of a re-opened dig (0250), written again on the path's newest text: the dig's own paths as the version its owner sent says them
  * (the writer works from these, the dig's arguments are not run again), the paths' points and sources as they go on the page, and the
  * last touch on the row before it is sealed (the marks of what the person changed, kept only where the text is still theirs).
  */
@@ -447,7 +447,7 @@ export async function writePublicDigLevel(settings: TreeUpdateSettings, input: R
 }
 
 /**
- * 0249: the attempt number a re-opened dig's round takes its turn under, apart from 0196's attempts 1 to 3: round r's try t is
+ * 0250: the attempt number a re-opened dig's round takes its turn under, apart from 0196's attempts 1 to 3: round r's try t is
  * 102 + 3 x (r - 2) + t (round 2 is 102), so a later round or try always has a higher attempt; a round whose turn ended FAILED is tried
  * again under 0196's next attempt with a turn of its own.
  */
@@ -463,7 +463,7 @@ export type JudgedRow = Readonly<{
 }>;
 
 /**
- * 0249: A ROUND OF A RE-OPENED DIG, its new turn at the end of its path's line. When the path's newest text is still the one the judged row
+ * 0250: A ROUND OF A RE-OPENED DIG, its new turn at the end of its path's line. When the path's newest text is still the one the judged row
  * was written on, the row is the judged row with the owner's version in it, as they sent it, and no AI is asked. When the path moved
  * meanwhile, the dig's change to it is written again on the newest text, as a late dig's is, from the version its owner sent (`round`):
  * the writer and checker of the dig's own rewrite, on the dig's own seams. Either way the one check then judges the row as it stands.
@@ -522,7 +522,7 @@ export async function writePublicDigRound(settings: TreeUpdateSettings, input: R
     try {
       stored = await ports.tree.record({ ...record, settingsVersion: settings.settingsVersionOf?.(input.digRunId) ?? null });
     } catch (error) {
-      // The round was settled meanwhile with no row of its own, and migration 0249's trigger closed its turn FAILED first: the row this
+      // The round was settled meanwhile with no row of its own, and migration 0250's trigger closed its turn FAILED first: the row this
       // write meant is not written, and the round goes on from that closed turn.
       if ((error as { code?: unknown }).code !== "23505") throw error;
       log("PATH_CLIMB_ROUND_CLOSED", { runId: input.digRunId, step: 0, round: input.round, code: "23505" });
@@ -541,7 +541,7 @@ export async function writePublicDigRound(settings: TreeUpdateSettings, input: R
 }
 
 /**
- * 0249: which turn a round is, as `levelTurnOf` for a first round: the round's newest turn, unless it ended FAILED under an earlier try than
+ * 0250: which turn a round is, as `levelTurnOf` for a first round: the round's newest turn, unless it ended FAILED under an earlier try than
  * the attempts opened since allow, when the round takes the next try's turn (at the end of the line).
  */
 async function roundTurnOf(settings: TreeUpdateSettings, digRunId: string, parentRunId: string, round: number, retries: number):
@@ -738,7 +738,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     const writer = settings.roles.resolveProvider?.(roleRefs.writerRoleRef) ?? null;
     const checker = settings.roles.resolveProvider?.(roleRefs.checkerRoleRef) ?? null;
     if (writer === null || checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
-    // A round of a re-opened dig (0249) is written from another version: no earlier attempt's calls are its own.
+    // A round of a re-opened dig (0250) is written from another version: no earlier attempt's calls are its own.
     const earlierAttempts = level.round !== undefined ? [] : attemptNumbers(levelAttempt - 1).filter((other) => other < levelAttempt)
       .map((other) => pathClimbSubjectOf(pathUpdateIdOf(runId, level.step, other)));
     const { subject, book } = await tryOf(ports, runId, pathClimbSubjectOf(updateId), level.lease, earlierAttempts);
@@ -770,7 +770,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     const drafted: PathRewriteContent = level.cause !== null ? contentOf(body, built.pointIds, built.digPathRefs)
       : Object.freeze({ ...contentOf(body, built.pointIds, built.digPathRefs, { result: resultOfRewrite(parent, body),
         basis: basisOf(body, built.pointIds, sourcedPointIdsOf(parent, digPaths)) }),
-        // A round of a re-opened dig keeps the points and sources of the version its owner sent (0249).
+        // A round of a re-opened dig keeps the points and sources of the version its owner sent (0250).
         public_points: level.round?.publicPoints ?? publicPointsOf(child.digPaths, await publicSourcesOf(ports, level.lease, level.below, child.digPaths,
           (event, detail) => log(event, { runId, step: level.step, ...detail })),
         await publicCheckedOf(ports, level.lease, level.below, level.dig.free, child.digPaths, (event, detail) => log(event, { runId, step: level.step, ...detail }))) });

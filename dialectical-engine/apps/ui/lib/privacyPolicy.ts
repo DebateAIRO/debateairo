@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookies",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine uses 21 items, all strictly necessary for the service you asked for and all set only by Dialectical Engine: 13 cookies and 8 entries in your browser's storage. We set no analytics, advertising or tracking cookies. The Cookie Policy at dezbatere.ro/cookies lists them with what each one does and who receives it, and will change before anything else is added." },
+      { kind: "p", text: "Dialectical Engine uses 22 items, all strictly necessary for the service you asked for and all set only by Dialectical Engine: 14 cookies and 8 entries in your browser's storage. We set no analytics, advertising or tracking cookies. The Cookie Policy at dezbatere.ro/cookies lists them with what each one does and who receives it, and will change before anything else is added." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Cookie (HttpOnly) — Short provider sign-in or account-linking flow — Up to 5 minutes",
         "__Host-debateai-social-browser — Cookie (HttpOnly) — Short provider sign-in or account-linking flow — Up to 5 minutes",
         "__Host-debateai-device — Cookie (HttpOnly) — After you choose to remember this browser, lets your password alone sign you in here — 30 days",
+        "debateai.debateLanguages — Cookie — Remembers the other languages you added to the list of public debates, so it keeps showing the debates asked in them. — 1 year",
         "debateai.consent — Local storage — Remembers that you have seen the cookie notice, so it is shown once. — Until you clear it",
         "debateai.mode — Local storage — Whether you use the light or the dark display. — Until you clear it",
         "debateai.languageOffer.dismissed — Session storage — Remembers, for this tab, that you declined the offer to show a debate in another language. — Until you close the tab",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Cookie (HttpOnly)","Short provider sign-in or account-linking flow","Up to 5 minutes"],
             ["__Host-debateai-social-browser","Cookie (HttpOnly)","Short provider sign-in or account-linking flow","Up to 5 minutes"],
             ["__Host-debateai-device","Cookie (HttpOnly)","After you choose to remember this browser, lets your password alone sign you in here","30 days"],
+            ["debateai.debateLanguages","Cookie","Remembers the other languages you added to the list of public debates, so it keeps showing the debates asked in them.","1 year"],
             ["debateai.consent","Local storage","Remembers that you have seen the cookie notice, so it is shown once.","Until you clear it"],
             ["debateai.mode","Local storage","Whether you use the light or the dark display.","Until you clear it"],
             ["debateai.languageOffer.dismissed","Session storage","Remembers, for this tab, that you declined the offer to show a debate in another language.","Until you close the tab"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "01787bf6d932741f0641db4bbf68080c263035dd7200fec85e9781af7af90c85",
+  sha256: "8d22c2df5f3e3a5ffd850f50ab80349d4db1f209863ac3384bcfce79f8489af4",
   eyebrow: "PRIVACY POLICY · v1.0 · EFFECTIVE 7 DECEMBER 2026",
   title: "What we store, and why",
   lede: "Your rights and our obligations under the GDPR (EU) 2016/679, in plain language. Fourteen sections and Annex B — scroll to the end.",

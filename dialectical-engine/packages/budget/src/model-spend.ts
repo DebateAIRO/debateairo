@@ -2105,7 +2105,7 @@ export class PostgresModelSpendStore implements ModelSpendStore {
   }
 
   /**
-   * 0249: what ONE dig's checks of its public texts took from its owner's quota (spend source CONTRIBUTION_CHECK only), by the rules of
+   * 0250: what ONE dig's checks of its public texts took from its owner's quota (spend source CONTRIBUTION_CHECK only), by the rules of
    * `readOwnerRunCharge`; null when the run is not the owner's on a subscription.
    */
   async readOwnerRunCheckCharge(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number; rewriteMicros: number; checkCalls: number }> | null> {

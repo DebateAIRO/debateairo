@@ -241,7 +241,7 @@ Dialectical Engine je určena dospělým. Při registraci potvrzujete, že je v�
 ## 13. Soubory cookie
 
 
-Dialectical Engine používá 21 položek, všechny nezbytně nutné pro službu, o kterou jste požádali, a všechny nastavované pouze službou Dialectical Engine: 13 souborů cookie a 8 záznamů v úložišti vašeho prohlížeče. Nenastavujeme žádné analytické, reklamní ani sledovací soubory cookie. **Zásady používání souborů cookie** na adrese dezbatere.ro/cookies je uvádějí spolu s tím, k čemu každá z nich slouží a kdo ji obdrží, a budou změněny dříve, než bude přidáno cokoli dalšího.
+Dialectical Engine používá 22 položek, všechny nezbytně nutné pro službu, o kterou jste požádali, a všechny nastavované pouze službou Dialectical Engine: 14 souborů cookie a 8 záznamů v úložišti vašeho prohlížeče. Nenastavujeme žádné analytické, reklamní ani sledovací soubory cookie. **Zásady používání souborů cookie** na adrese dezbatere.ro/cookies je uvádějí spolu s tím, k čemu každá z nich slouží a kdo ji obdrží, a budou změněny dříve, než bude přidáno cokoli dalšího.
 
 | Název | Typ | Účel | Platnost |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine používá 21 položek, všechny nezbytně nutné pro službu
 | `__Host-debateai-social-apple` | Soubor cookie (HttpOnly) | Krátké přihlášení přes poskytovatele nebo propojení účtu | Až 5 minut |
 | `__Host-debateai-social-browser` | Soubor cookie (HttpOnly) | Krátké přihlášení přes poskytovatele nebo propojení účtu | Až 5 minut |
 | `__Host-debateai-device` | Soubor cookie (HttpOnly) | Poté, co si zvolíte zapamatovat tento prohlížeč, vám umožní přihlásit se zde jen heslem | 30 dní |
+| `debateai.debateLanguages` | Soubor cookie | Pamatuje si další jazyky, které jste přidali do seznamu veřejných debat, aby dál zobrazoval debaty položené v těchto jazycích. | 1 rok |
 | `debateai.consent` | Místní úložiště | Pamatuje si, že jste oznámení o souborech cookie už viděli, takže se zobrazí jen jednou. | Do vymazání |
 | `debateai.mode` | Místní úložiště | Zda používáte světlý, nebo tmavý režim zobrazení. | Do vymazání |
 | `debateai.languageOffer.dismissed` | Úložiště relace | Pamatuje si pro tuto kartu, že jste odmítli nabídku zobrazit debatu v jiném jazyce. | Do zavření karty |

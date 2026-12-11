@@ -241,7 +241,7 @@ Dialectical Engine är avsett för vuxna. När du registrerar dig bekräftar du 
 ## 13. Cookies
 
 
-Dialectical Engine använder 21 objekt, som alla är strikt nödvändiga för den tjänst du har bett om och som alla placeras endast av Dialectical Engine: 13 cookies och 8 poster i din webbläsares lagring. Vi placerar inga cookies för analys, reklam eller spårning. **Cookiepolicyn** på dezbatere.ro/cookies listar dem med vad vart och ett gör och vem som tar emot det, och kommer att ändras innan något annat läggs till.
+Dialectical Engine använder 22 objekt, som alla är strikt nödvändiga för den tjänst du har bett om och som alla placeras endast av Dialectical Engine: 14 cookies och 8 poster i din webbläsares lagring. Vi placerar inga cookies för analys, reklam eller spårning. **Cookiepolicyn** på dezbatere.ro/cookies listar dem med vad vart och ett gör och vem som tar emot det, och kommer att ändras innan något annat läggs till.
 
 | Namn | Typ | Ändamål | Lagringstid |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine använder 21 objekt, som alla är strikt nödvändiga för de
 | `__Host-debateai-social-apple` | Kaka (HttpOnly) | Kort leverantörsinloggning eller kontolänkning | Upp till 5 minuter |
 | `__Host-debateai-social-browser` | Kaka (HttpOnly) | Kort leverantörsinloggning eller kontolänkning | Upp till 5 minuter |
 | `__Host-debateai-device` | Kaka (HttpOnly) | När du har valt att komma ihåg den här webbläsaren räcker ditt lösenord för att logga in här | 30 dagar |
+| `debateai.debateLanguages` | Kaka | Kommer ihåg vilka andra språk du har lagt till i listan över offentliga debatter, så att debatterna som ställts på dem fortsätter att visas. | 1 år |
 | `debateai.consent` | Lokal lagring | Kommer ihåg att du har sett meddelandet om kakor, så att det bara visas en gång. | Tills du rensar det |
 | `debateai.mode` | Lokal lagring | Om du använder ljust eller mörkt läge. | Tills du rensar det |
 | `debateai.languageOffer.dismissed` | Sessionslagring | Kommer ihåg, för den här fliken, att du tackade nej till att visa en debatt på ett annat språk. | Tills du stänger fliken |

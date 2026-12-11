@@ -241,7 +241,7 @@ Dialectical Engine yetişkinler içindir. Kayıt olurken 18 yaşında veya daha 
 ## 13. Çerezler
 
 
-Dialectical Engine, tamamı talep ettiğiniz hizmet için kesinlikle gerekli olan ve tamamı yalnızca Dialectical Engine tarafından yerleştirilen 21 öğe kullanır: 13 çerez ve tarayıcınızın depolama alanında 8 kayıt. Analitik, reklam veya izleme çerezi yerleştirmeyiz. dezbatere.ro/cookies adresindeki **Çerez Politikası** bunları, her birinin ne yaptığı ve kimin aldığıyla birlikte listeler ve başka herhangi bir şey eklenmeden önce değiştirilecektir.
+Dialectical Engine, tamamı talep ettiğiniz hizmet için kesinlikle gerekli olan ve tamamı yalnızca Dialectical Engine tarafından yerleştirilen 22 öğe kullanır: 14 çerez ve tarayıcınızın depolama alanında 8 kayıt. Analitik, reklam veya izleme çerezi yerleştirmeyiz. dezbatere.ro/cookies adresindeki **Çerez Politikası** bunları, her birinin ne yaptığı ve kimin aldığıyla birlikte listeler ve başka herhangi bir şey eklenmeden önce değiştirilecektir.
 
 | Ad | Tür | Amaç | Süre |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine, tamamı talep ettiğiniz hizmet için kesinlikle gerekli ola
 | `__Host-debateai-social-apple` | Çerez (HttpOnly) | Kısa sağlayıcı oturumu veya hesap bağlama akışı | En fazla 5 dakika |
 | `__Host-debateai-social-browser` | Çerez (HttpOnly) | Kısa sağlayıcı oturumu veya hesap bağlama akışı | En fazla 5 dakika |
 | `__Host-debateai-device` | Çerez (HttpOnly) | Bu tarayıcının hatırlanmasını seçtikten sonra burada yalnızca şifrenizle giriş yapmanızı sağlar | 30 gün |
+| `debateai.debateLanguages` | Çerez | Herkese açık tartışmalar listesine eklediğiniz diğer dilleri hatırlar; böylece bu dillerde sorulan tartışmalar gösterilmeye devam eder. | 1 yıl |
 | `debateai.consent` | Yerel depolama | Çerez bildirimini gördüğünüzü hatırlar, böylece bildirim yalnızca bir kez gösterilir. | Siz temizleyene kadar |
 | `debateai.mode` | Yerel depolama | Açık ve koyu görünümden hangisini kullandığınız. | Siz temizleyene kadar |
 | `debateai.languageOffer.dismissed` | Oturum depolaması | Bu sekme için bir tartışmayı başka bir dilde gösterme önerisini reddettiğinizi hatırlar. | Sekmeyi kapatana kadar |

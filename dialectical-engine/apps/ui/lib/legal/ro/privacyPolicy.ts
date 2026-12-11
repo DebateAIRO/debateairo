@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Module cookie",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine folosește 21 de elemente, toate strict necesare pentru serviciul pe care l-ați solicitat și toate setate numai de Dialectical Engine: 13 module cookie și 8 intrări în spațiul de stocare al browserului dumneavoastră. Nu setăm module cookie analitice, publicitare sau de urmărire. Politica privind modulele cookie de la dezbatere.ro/cookies le enumeră, arătând ce face fiecare și cine îl primește, și va fi modificată înainte de adăugarea oricărui alt element." },
+      { kind: "p", text: "Dialectical Engine folosește 22 de elemente, toate strict necesare pentru serviciul pe care l-ați solicitat și toate setate numai de Dialectical Engine: 14 module cookie și 8 intrări în spațiul de stocare al browserului dumneavoastră. Nu setăm module cookie analitice, publicitare sau de urmărire. Politica privind modulele cookie de la dezbatere.ro/cookies le enumeră, arătând ce face fiecare și cine îl primește, și va fi modificată înainte de adăugarea oricărui alt element." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Modul cookie (HttpOnly) — Flux scurt de autentificare prin furnizor sau asociere a contului — Cel mult 5 minute",
         "__Host-debateai-social-browser — Modul cookie (HttpOnly) — Flux scurt de autentificare prin furnizor sau asociere a contului — Cel mult 5 minute",
         "__Host-debateai-device — Modul cookie (HttpOnly) — După ce alegeți să țineți minte acest browser, vă permite să vă conectați aici doar cu parola — 30 de zile",
+        "debateai.debateLanguages — Modul cookie — Reține celelalte limbi pe care le-ați adăugat în lista dezbaterilor publice, ca să afișeze în continuare și dezbaterile pornite în ele. — 1 an",
         "debateai.consent — Stocare locală — Reține că ați văzut deja notificarea despre cookie-uri, ca să fie afișată o singură dată. — Până când îl ștergeți",
         "debateai.mode — Stocare locală — Dacă folosiți modul luminos sau modul întunecat. — Până când îl ștergeți",
         "debateai.languageOffer.dismissed — Stocare de sesiune — Reține, pentru această filă, că ați refuzat propunerea de a afișa o dezbatere în altă limbă. — Până când închideți fila",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Modul cookie (HttpOnly)","Flux scurt de autentificare prin furnizor sau asociere a contului","Cel mult 5 minute"],
             ["__Host-debateai-social-browser","Modul cookie (HttpOnly)","Flux scurt de autentificare prin furnizor sau asociere a contului","Cel mult 5 minute"],
             ["__Host-debateai-device","Modul cookie (HttpOnly)","După ce alegeți să țineți minte acest browser, vă permite să vă conectați aici doar cu parola","30 de zile"],
+            ["debateai.debateLanguages","Modul cookie","Reține celelalte limbi pe care le-ați adăugat în lista dezbaterilor publice, ca să afișeze în continuare și dezbaterile pornite în ele.","1 an"],
             ["debateai.consent","Stocare locală","Reține că ați văzut deja notificarea despre cookie-uri, ca să fie afișată o singură dată.","Până când îl ștergeți"],
             ["debateai.mode","Stocare locală","Dacă folosiți modul luminos sau modul întunecat.","Până când îl ștergeți"],
             ["debateai.languageOffer.dismissed","Stocare de sesiune","Reține, pentru această filă, că ați refuzat propunerea de a afișa o dezbatere în altă limbă.","Până când închideți fila"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "f4dfc0d7ae024cf17bbffbeb596ac3cdb2c207515d12c57335731af9245b1576",
+  sha256: "9a4acf3ff02da7e1dd39227afe91789bd10747f886b02c579ee51b6aa7595fc2",
   eyebrow: "POLITICA DE CONFIDENȚIALITATE · v1.0 · ÎN VIGOARE DE LA 7 DECEMBRIE 2026",
   title: "Ce stocăm și de ce",
   lede: "Drepturile dumneavoastră și obligațiile noastre în temeiul GDPR (EU) 2016/679, într-un limbaj clar. Paisprezece secțiuni și Anexa B — derulați până la final.",

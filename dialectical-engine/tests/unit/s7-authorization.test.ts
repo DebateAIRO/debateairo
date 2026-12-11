@@ -487,7 +487,7 @@ describe("S7 deny-by-default authorization", () => {
     // The key touch unlocks the team tools (0245): the lock (GET /v1/admin/tools-unlock) and the hour asked for (POST): 258.
     // What the debates were expected to take beside what they took (0243, the Owner's GET /v1/admin/ai-cost/expected): 259.
     // The unused legacy claim (POST /v1/account/legacy-runs/claim) removed; its database claim stays: 258.
-    // The one check on a dig of a public debate (0249): its read and the person's version (GET and POST /v1/runs/{id}/dig-check): 260.
+    // The one check on a dig of a public debate (0250): its read and the person's version (GET and POST /v1/runs/{id}/dig-check): 260.
     expect(contractInventory.routes).toHaveLength(260);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });

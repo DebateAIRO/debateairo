@@ -241,7 +241,7 @@ Dialectical Engine on mõeldud täiskasvanutele. Registreerumisel kinnitate, et 
 ## 13. Küpsised
 
 
-Dialectical Engine kasutab 21 üksust, mis kõik on teie tellitud teenuse jaoks rangelt vajalikud ja mida kõiki paigaldab ainult Dialectical Engine: 13 küpsist ja 8 kirjet teie brauseri salvestusruumis. Me ei paigalda analüüsi-, reklaami- ega jälgimisküpsiseid. **Küpsisepoliitikas** aadressil dezbatere.ro/cookies on need loetletud koos sellega, mida igaüks teeb ja kes selle saab, ning seda muudetakse enne, kui midagi muud lisatakse.
+Dialectical Engine kasutab 22 üksust, mis kõik on teie tellitud teenuse jaoks rangelt vajalikud ja mida kõiki paigaldab ainult Dialectical Engine: 14 küpsist ja 8 kirjet teie brauseri salvestusruumis. Me ei paigalda analüüsi-, reklaami- ega jälgimisküpsiseid. **Küpsisepoliitikas** aadressil dezbatere.ro/cookies on need loetletud koos sellega, mida igaüks teeb ja kes selle saab, ning seda muudetakse enne, kui midagi muud lisatakse.
 
 | Nimi | Liik | Eesmärk | Kestus |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine kasutab 21 üksust, mis kõik on teie tellitud teenuse jaoks 
 | `__Host-debateai-social-apple` | Küpsis (HttpOnly) | Lühike teenusepakkuja sisselogimine või konto sidumine | Kuni 5 minutit |
 | `__Host-debateai-social-browser` | Küpsis (HttpOnly) | Lühike teenusepakkuja sisselogimine või konto sidumine | Kuni 5 minutit |
 | `__Host-debateai-device` | Küpsis (HttpOnly) | Kui olete valinud selle brauseri meeldejätmise, saate siin sisse logida ainult parooliga | 30 päeva |
+| `debateai.debateLanguages` | Küpsis | Jätab meelde teised keeled, mille olete avalike väitluste loendisse lisanud, et selles loendis oleksid jätkuvalt näha nendes keeltes esitatud väitlused. | 1 aasta |
 | `debateai.consent` | Kohalik salvestusruum | Jätab meelde, et olete küpsiseteate näinud, nii et seda näidatakse vaid korra. | Kuni te selle kustutate |
 | `debateai.mode` | Kohalik salvestusruum | Kas kasutate heledat või tumedat kuvarežiimi. | Kuni te selle kustutate |
 | `debateai.languageOffer.dismissed` | Seansi salvestusruum | Jätab selle vahekaardi jaoks meelde, et loobusite pakkumisest näidata väitlust teises keeles. | Kuni te vahekaardi sulgete |

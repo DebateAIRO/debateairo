@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Kuki",
   "legal.cookies.locale.purpose": "Mengingat bahasa antarmuka yang Anda pilih, dan menentukan bahasa email yang kami kirimkan kepada Anda.",
   "legal.cookies.locale.life": "1 tahun",
+  "legal.cookies.debateLanguages.purpose": "Mengingat bahasa lain yang Anda tambahkan ke daftar debat publik, agar debat yang diajukan dalam bahasa-bahasa itu tetap ditampilkan.",
   "legal.cookies.storageTitle": "Disimpan di peramban Anda, bukan dalam kuki",
   "legal.cookies.storageIntro": "8 item disimpan di penyimpanan peramban Anda: 2 di penyimpanan lokal, sampai Anda menghapusnya, dan 6 di penyimpanan sesi, paling lama sampai Anda menutup tab. Berbeda dengan kuki, item ini tidak dilampirkan pada permintaan Anda secara otomatis; item tautan ekspor dikirim ke Dialectical Engine hanya saat tab ini mengunduh ekspor data Anda, dan item obrolan bantuan menyimpan salinan percakapan yang Anda lakukan dengan bantuan Dialectical Engine, dan pesan-pesannya sampai ke Dialectical Engine saat Anda mengirimnya.",
   "legal.cookies.consent.kind": "Penyimpanan lokal",

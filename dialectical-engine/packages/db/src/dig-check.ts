@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import type { CryptoEnvelope } from "@debateai/crypto";
 
 /**
- * The one check on a dig of a public debate, and its rounds (migration 0249), through 0249's definers only. A round is one judgement of
+ * The one check on a dig of a public debate, and its rounds (migration 0250), through 0250's definers only. A round is one judgement of
  * the dig's texts: round 1 is the check after the dig ran; each later round judges a version its owner sent after a refusal.
  * `PostgresDigCheckRunnerRepository` runs on a login that holds the cross-account marker (the runner's, and the API's system pool
  * outside a request); `PostgresDigCheckRepository` on the API's request login, and answers only inside the person's own signed-in request.
@@ -33,7 +33,7 @@ export type DigCheckSubmissionRead = Readonly<{
 }>;
 export type DigCheckRounds = Readonly<{
   verdicts: readonly DigCheckVerdictRead[]; submissions: readonly DigCheckSubmissionRead[];
-  /** The check before 0249 passed this dig (0147's mark): the API's sweep finishes it with the publication check, as it always did. */
+  /** The check before 0250 passed this dig (0147's mark): the API's sweep finishes it with the publication check, as it always did. */
   old_check_passed: boolean;
 }>;
 /** The owner's own read: their rounds, the contribution's outcome now, the round open and whether a version may be sent now. */

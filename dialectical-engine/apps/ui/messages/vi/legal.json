@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Tệp cookie",
   "legal.cookies.locale.purpose": "Ghi nhớ ngôn ngữ giao diện bạn đã chọn, và đặt ngôn ngữ của các email chúng tôi gửi cho bạn.",
   "legal.cookies.locale.life": "1 năm",
+  "legal.cookies.debateLanguages.purpose": "Ghi nhớ các ngôn ngữ khác bạn đã thêm vào danh sách tranh luận công khai, để tiếp tục hiển thị các cuộc tranh luận được đặt bằng những ngôn ngữ đó.",
   "legal.cookies.storageTitle": "Lưu trong trình duyệt của bạn, không phải trong cookie",
   "legal.cookies.storageIntro": "8 mục được giữ trong bộ nhớ của trình duyệt: 2 mục trong bộ nhớ cục bộ, cho đến khi bạn xóa, và 6 mục trong bộ nhớ phiên, tối đa cho đến khi bạn đóng thẻ. Khác với cookie, chúng không được tự động đính kèm vào các yêu cầu của bạn; mục liên kết xuất dữ liệu chỉ được gửi đến Dialectical Engine khi thẻ này tải xuống bản xuất dữ liệu của bạn, còn mục trò chuyện trợ giúp giữ một bản sao cuộc trò chuyện bạn đã có với bộ phận trợ giúp của Dialectical Engine, và các tin nhắn trong đó đã đến Dialectical Engine khi bạn gửi chúng.",
   "legal.cookies.consent.kind": "Bộ nhớ cục bộ",

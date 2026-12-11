@@ -42,12 +42,12 @@ import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
  *  1. The dig's own debate ran on the digger's own credit (the ask route, on their session; their run, their charge scope).
  *  2. Its rewrite of the path it dug: step 0 of the path's line, kind PUBLIC_DIG, sealed under the dig's key, written from the PUBLIC COPY only (public-tree-sources.ts). It holds the path
  *     until the check settles, and is no one's text until it is ALLOWED.
- *  3. THE ONE CHECK (`public.dig-check.v1`, 0249), charged to the digger as CONTRIBUTION_CHECK, never walled, on every text that would go public. Its verdict and the
- *     contribution's settle are one write (0249's record_verdict). ALLOWED: the API's sweep copies the text under the publication's key (the runner holds no publication key).
+ *  3. THE ONE CHECK (`public.dig-check.v1`, 0250), charged to the digger as CONTRIBUTION_CHECK, never walled, on every text that would go public. Its verdict and the
+ *     contribution's settle are one write (0250's record_verdict). ALLOWED: the API's sweep copies the text under the publication's key (the runner holds no publication key).
  *     REFUSED: the dig stays private, the path is free at once, and the texts the check named and its proposal are kept for the digger (the proposal under the dig's key).
  *     The check cannot run: UNAVAILABLE, the same for the page. Nothing the person typed and no web page read: NOTHING_NEW, allowed with no check. A dig the check before
- *     0249 passed (0147's mark) is left to the API's sweep, which finishes it with the publication check, as before.
- *  3b. A ROUND: the digger's version for a refusal re-opens the dig (0249's submit, their own press). Its new turn is at the end of the path's line; the row is their version on
+ *     0250 passed (0147's mark) is left to the API's sweep, which finishes it with the publication check, as before.
+ *  3b. A ROUND: the digger's version for a refusal re-opens the dig (0250's submit, their own press). Its new turn is at the end of the path's line; the row is their version on
  *     the text it judged, or, when the path moved, written again on the newest text from their version (`writePublicDigRound`); then the one check judges it, fresh.
  *  4. ALLOWED and really changed: the climb and the main answer (`climbFrom`), charged to the digger, never walled, on the public ports; the sweep copies each to the page.
  * Every step is worked out from stored rows, each id from the dig and the step, so `advance` run again after a crash walks what is there, free. A contribution that stops anywhere is the
@@ -241,7 +241,7 @@ function digCheckPartKeyOf(input: PublicDigCheckInput): string {
 }
 
 type OwnRow = Readonly<{ entry: PathLineEntry | null; content: unknown }>;
-/** 0196: the dig's own row is its newest step-0 turn's (a later attempt's, when one was taken); an earlier attempt's is history. 0249: so is an earlier round's. */
+/** 0196: the dig's own row is its newest step-0 turn's (a later attempt's, when one was taken); an earlier attempt's is history. 0250: so is an earlier round's. */
 export function ownTurnOf(line: readonly PathLineEntry[], digRunId: string): PathLineEntry | null {
   return line.filter((candidate) => candidate.source === "PATH_UPDATE" && candidate.kind === "PUBLIC_DIG" && candidate.run_id.toLowerCase() === digRunId.toLowerCase()).at(-1) ?? null;
 }

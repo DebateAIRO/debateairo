@@ -20,7 +20,7 @@
  */
 import { TypedDomainError } from "@debateai/kernel";
 import type { PromptPacket } from "./index.js";
-import { assertFramedPrompt } from "./prompt-frame.js";
+import { MACHINE_FIELD_NAMES, assertFramedPrompt } from "./prompt-frame.js";
 
 /** A reference that does not stand as a whole JSON text inside a material block. */
 export const PROVIDER_PAGE_TEXT_UNPLACED = "PROVIDER_PAGE_TEXT_UNPLACED" as const;
@@ -44,6 +44,22 @@ function escapedTimes(text: string, times: number): string {
 
 const unplaced = (): TypedDomainError =>
   new TypedDomainError(PROVIDER_PAGE_TEXT_UNPLACED, "A page reference stands only as a whole text inside a material block");
+
+/** What stands right before a field's content in a material block as the frame writes it. */
+const FIELD_CONTENT_KEY = "\"content\":";
+/** What stands right before the content of a field the program writes for itself, as every writer of one writes it. */
+const MACHINE_FIELD_HEADS = MACHINE_FIELD_NAMES.map((name) => `{"name":${JSON.stringify(name)},${FIELD_CONTENT_KEY}`);
+
+/** Whether `content` is the fence, one line of `JSON.stringify` output, and the fence again: a block as the frame writes it. */
+function isWrittenMaterialBlock(content: string): boolean {
+  const lines = content.split("\n");
+  if (lines.length !== 3 || lines[0] !== lines[2]) return false;
+  try {
+    return JSON.stringify(JSON.parse(lines[1]!)) === lines[1];
+  } catch {
+    return false;
+  }
+}
 
 /** `content` with every whole-text `ref` replaced by `text`, each written at the escape level its reference stood at. */
 function withText(content: string, ref: string, text: string): string {
@@ -97,24 +113,87 @@ export function packetWithPageTexts(packet: PromptPacket, texts: ReadonlyMap<str
 }
 
 /**
+ * `content` with each place where one of `texts` stands as a whole JSON text written as its reference at the same level.
+ *
+ * At level L a text is written as `whole`: 2^L - 1 backslashes and a quotation mark, the text's characters, and the same
+ * run again. A place counts only when the character before its opening run is not a backslash: then the opening mark
+ * stands at level L, and `withText` reads the reference back at level L. Otherwise the mark is an escaped one inside a
+ * longer text (a value ending with a quotation mark, or a passage quoting another) and the place stays as it is. The
+ * closing run needs no check: what stands before the closing mark is inside `whole`, the same at every place. Places are
+ * found in the content as built, not as partly rewritten, where a reference just before a place would hide the backslash
+ * that refuses it.
+ *
+ * Places may overlap: a short text can stand whole inside a longer text's place, and two places in free prose can share a
+ * quotation mark. Longer places are taken first and a place overlapping a taken one stays, so a long passage goes on
+ * record whole rather than as its words around a shorter passage's reference. Taken places share no character, so filling
+ * one back never changes what stands around another. A taken place is at least as long as any later one, so if they
+ * overlap it covers the later one's first or last character: only those two are checked.
+ *
+ * Only a field's content is material; the block's own words are not. Every user turn the door lets through is one
+ * material block, and the frame writes each one (`renderMaterialBlock`, for the first block, a re-ask's, a patch's and a
+ * revision's alike) as the fence, the envelope as one line of `JSON.stringify` output, and the fence again:
+ * `{"format":…,"frame":…,"fields":[{"name":…,"content":…},…]}`. A JSON text at level 0 there is a key, one of the
+ * frame's two fixed values, a field's name or a field's content, and only a field's content has `"content":` right before
+ * its opening mark. So in such a block a level-0 place counts only there, and it is then that field's whole content. A
+ * field the program writes for itself (`MACHINE_FIELD_NAMES`: a refusal's code, path, limit or reason, the reply form) is
+ * not material either: the door and the full re-ask read it back to the letter, so its content is never taken. Every
+ * writer writes one as `{"name":…,"content":…}`, and its content holds no quotation mark, so no deeper place stands in
+ * it. Level 1 and deeper need no rule of their own: every quotation mark of such a place is escaped, so it lies inside
+ * one JSON text of the block, a text holding a backslash, and only a field's content can (the keys and fixed values are
+ * plain words, and a field's name is a code name the door holds to lowercase letters, digits and underscores). A user
+ * turn not written that way (not three lines, or a middle line `JSON.stringify` would not write) keeps the backslash rule
+ * alone: no builder writes one, the door refuses it unless it is a block spelled with other spacing, and there taking a
+ * place is what keeps a passage out of the record.
+ */
+function withPassageRefs(content: string, texts: readonly (readonly [string, string])[]): string {
+  let writtenBlock: boolean | undefined;
+  const standsBefore = (at: number, head: string): boolean => at >= head.length && content.startsWith(head, at - head.length);
+  const isFieldContent = (at: number): boolean => !(writtenBlock ??= isWrittenMaterialBlock(content))
+    || (standsBefore(at, FIELD_CONTENT_KEY) && !MACHINE_FIELD_HEADS.some((head) => standsBefore(at, head)));
+  const places: { at: number; end: number; written: string }[] = [];
+  for (const [ref, text] of texts) {
+    for (let level = 0; level < PASSAGE_ESCAPE_LEVELS; level += 1) {
+      const whole = escapedTimes(JSON.stringify(text), level);
+      const written = escapedTimes(JSON.stringify(ref), level);
+      for (let at = content.indexOf(whole); at >= 0; at = content.indexOf(whole, at + 1)) {
+        if (content[at - 1] !== "\\" && (level > 0 || isFieldContent(at))) places.push({ at, end: at + whole.length, written });
+      }
+    }
+  }
+  if (places.length === 0) return content;
+  // Places of one length are taken from the start; one place found for two references (a text named twice) keeps the first.
+  places.sort((one, other) => (other.end - other.at) - (one.end - one.at) || one.at - other.at);
+  const covered = new Uint8Array(content.length);
+  const taken = places.filter((place) => {
+    if (covered[place.at] === 1 || covered[place.end - 1] === 1) return false;
+    covered.fill(1, place.at, place.end);
+    return true;
+  });
+  taken.sort((one, other) => one.at - other.at);
+  let recorded = "";
+  let from = 0;
+  for (const place of taken) {
+    recorded += content.slice(from, place.at) + place.written;
+    from = place.end;
+  }
+  return recorded + content.slice(from);
+}
+
+/**
  * R22 (plan 2026-10-31 decisions 6, 7): the other way round. The packet with every whole-text occurrence of each text put
  * back to its reference, in the user turns, at whatever escape level it stands: what `ledger.call_prompt` may keep of a
  * prompt built over real passages (the frame is built over the texts, so the fence is checked against them). The sent form
  * is `packetWithPageTexts(recorded, texts)`, and it must give back `packet` byte for byte, or nothing is sent
  * (PROVIDER_SENT_FORM_INVALID: the refusal names no content). A text that stands only inside a longer one stays: it is the
- * longer text's writer's own words. A packet holding none comes back as it is, the same object.
+ * longer text's writer's own words. An empty text is never put on record by a reference: there is nothing in it to keep
+ * out of the record. A packet holding none comes back as it is, the same object.
  */
 export function packetWithPassageRefs(packet: PromptPacket, texts: ReadonlyMap<string, string>): PromptPacket {
+  const swapped = [...texts].filter(([, text]) => text !== "");
   let changed = false;
   const messages = packet.messages.map((message) => {
     if (message.role !== "user") return message;
-    let content = message.content;
-    for (const [ref, text] of texts) {
-      for (let level = PASSAGE_ESCAPE_LEVELS - 1; level >= 0; level -= 1) {
-        const whole = escapedTimes(JSON.stringify(text), level);
-        if (content.includes(whole)) content = content.split(whole).join(escapedTimes(JSON.stringify(ref), level));
-      }
-    }
+    const content = withPassageRefs(message.content, swapped);
     if (content === message.content) return message;
     changed = true;
     return Object.freeze({ role: message.role, content });

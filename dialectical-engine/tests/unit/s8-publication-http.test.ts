@@ -273,6 +273,29 @@ describe("S8 publication HTTP boundary", () => {
     await api.close();
   });
 
+  it("lists by language when asked (design of 11 Dec 2026): each code once, two or three letters or und, at most twelve; anything else is a 400", async () => {
+    const asked: (readonly string[] | undefined)[] = [];
+    const api = buildApi({ application: application(), publications: publications({ list: async (_limit, _offset, languages) => {
+      asked.push(languages);
+      return languages === undefined ? { items: [], total: 0 } : { items: [], total: 0, languages: [{ code: "ro", total: 2 }] };
+    } }) });
+    const plain = await api.inject({ method: "GET", url: "/v1/public/debates?limit=10&offset=0" });
+    expect(plain.statusCode).toBe(200);
+    expect("languages" in (plain.json() as object)).toBe(false);
+    const byLanguage = await api.inject({ method: "GET", url: "/v1/public/debates?limit=10&offset=0&languages=ro,de,ro,und" });
+    expect(byLanguage.statusCode).toBe(200);
+    expect(byLanguage.json()).toEqual({ items: [], total: 0, languages: [{ code: "ro", total: 2 }] });
+    expect(asked).toEqual([undefined, ["ro", "de", "und"]]);
+    const twelve = "aa,ab,ac,ad,ae,af,ag,ah,ai,aj,ak,al";
+    expect((await api.inject({ method: "GET", url: `/v1/public/debates?limit=10&offset=0&languages=${twelve}` })).statusCode).toBe(200);
+    for (const bad of ["", "RO", "ro-RO", "r", "roma", "ro,,de", "ro;de", `${twelve},am`, "ro&languages=de"]) {
+      const refused = await api.inject({ method: "GET", url: `/v1/public/debates?limit=10&offset=0&languages=${bad}` });
+      expect(refused.statusCode, bad).toBe(400);
+    }
+    expect(asked).toHaveLength(3);
+    await api.close();
+  });
+
   it("marks the public debate reads as AI-generated, and never their refusals (EU AI Act Art. 50(2))", async () => {
     const api = buildApi({ application: application(), publications: publications() });
     const visible = await api.inject({ method: "GET", url: `/v1/public/debates/${PUBLIC_REF}` });

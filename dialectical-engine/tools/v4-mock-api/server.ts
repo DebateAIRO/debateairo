@@ -39,7 +39,7 @@ import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, priceCurr
 import { COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW, countryPolicyFromValue, countryRule } from "../../packages/register/src/country-policy.js";
 import { quadernoPricingFromKeyFile, type QuadernoPriced } from "./quaderno-tax.js";
 import {
-  contributionOf, contributionRewriteOf, mockFlagStateOf, PUBLIC_DIG_SUGGESTIONS, PUBLIC_MODES, PUBLIC_PAGE_REFS, PUBLIC_PAGES, PUBLIC_REF, PUBLIC_STATES, seedPublicDebates, visibilityOf,
+  contributionOf, contributionRewriteOf, mockFlagStateOf, PUBLIC_DIG_SUGGESTIONS, PUBLIC_MODES, PUBLIC_PAGE_REFS, PUBLIC_PAGES, PUBLIC_REF, PUBLIC_STATES, seedLanguagePages, seedPublicDebates, visibilityOf,
   writtenReport, type PublicPage,
   publicDigRowPart, type PublicMode, type PublicState
 } from "./public-seed.js";
@@ -618,7 +618,7 @@ function continueStoppedRun(run: MockRun, now = Date.now()): void {
 
 // Decision 13: the public debates, and a digger's three digs on one, each in one state of its check (seeded under the first public debate's path).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const publicDebates = new Map<string, any>(seedPublicDebates().map((debate) => [debate.public_ref as string, structuredClone(debate)]));
+const publicDebates = new Map<string, any>([...seedPublicDebates(), ...seedLanguagePages()].map((debate) => [debate.public_ref as string, structuredClone(debate)]));
 /** Task 75d: the level a public page was asked at, as its public read says (none: a page published without one). */
 const publicLevelOf = (publicRef: string): string | undefined => publicDebates.get(publicRef)?.reading_level;
 /** Upvotes (public-votes.ts): public right now, as the list and the vote routes mean it: a seeded page that is not hidden under review. */
@@ -2315,8 +2315,15 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (path === "/v1/public/debates" && isGet) {
     const limit = positiveInt(url.searchParams.get("limit"), 50);
     const offset = positiveInt(url.searchParams.get("offset"), 0);
-    if (limit === null || limit < 1 || limit > 100 || offset === null) return sendJson(req, res, 400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
-    return sendJson(req, res, 200, publicList([...publicDebates.values()].map(mockReviewed), isPublicNow, limit, offset), C.PublicDebateListSchema);
+    // The Debates library's languages (design of 11 Dec 2026): `languages=ro,de`, the API's rule (one to twelve codes, each a
+    // language's first part or `und`).
+    const asked = url.searchParams.get("languages");
+    const languages = asked === null ? undefined : [...new Set(asked.split(","))];
+    if (limit === null || limit < 1 || limit > 100 || offset === null
+      || (languages !== undefined && !C.PublicDebateLanguagesSchema.safeParse(languages).success)) {
+      return sendJson(req, res, 400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    }
+    return sendJson(req, res, 200, publicList([...publicDebates.values()].map(mockReviewed), isPublicNow, limit, offset, languages), C.PublicDebateListSchema);
   }
   // The Team page's own reads (staff-seed.ts): the Owner's enrollment, the key check, the members, the audit and the Owner's groups.
   if (parts[0] === "v1" && routeStaff(req, parts.slice(1), method, (status, body, schema, headers) => sendJson(req, res, status, body, schema === undefined ? undefined : C[schema], headers))) return;

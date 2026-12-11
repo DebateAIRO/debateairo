@@ -90,6 +90,7 @@
   "legal.cookies.locale.kind": "Cookie-Datei",
   "legal.cookies.locale.purpose": "Speichert die von Ihnen gewählte Sprache der Benutzeroberfläche und legt die Sprache der E-Mails fest, die wir Ihnen senden.",
   "legal.cookies.locale.life": "1 Jahr",
+  "legal.cookies.debateLanguages.purpose": "Merkt sich die weiteren Sprachen, die Sie der Liste der öffentlichen Debatten hinzugefügt haben, damit weiterhin die in ihnen gestellten Debatten angezeigt werden.",
   "legal.cookies.storageTitle": "In Ihrem Browser gespeichert, nicht in einem Cookie",
   "legal.cookies.storageIntro": "8 Einträge liegen im Speicher Ihres Browsers: 2 im lokalen Speicher, bis Sie sie löschen, und 6 im Sitzungsspeicher, längstens bis Sie den Tab schließen. Anders als Cookies werden sie nicht automatisch an Ihre Anfragen angehängt: Der Eintrag des Export-Links wird nur dann an Dialectical Engine gesendet, wenn dieser Tab Ihren Datenexport herunterlädt, und der Eintrag des Hilfe-Chats enthält eine Kopie eines Gesprächs, das Sie mit der Hilfe von Dialectical Engine geführt haben und dessen Nachrichten beim Senden bei Dialectical Engine angekommen sind.",
   "legal.cookies.consent.kind": "Lokaler Speicher",

@@ -241,7 +241,7 @@ Dialectical Engine è destinato agli adulti. Al momento della registrazione conf
 ## 13. Cookie
 
 
-Dialectical Engine utilizza 21 elementi, tutti strettamente necessari per il servizio che hai richiesto e tutti impostati esclusivamente da Dialectical Engine: 13 cookie e 8 voci nella memoria del tuo browser. Non impostiamo cookie analitici, pubblicitari o di tracciamento. L'**Informativa sui cookie** disponibile su dezbatere.ro/cookies li elenca indicando a cosa serve ciascuno e chi lo riceve, e sarà modificata prima di qualsiasi altra aggiunta.
+Dialectical Engine utilizza 22 elementi, tutti strettamente necessari per il servizio che hai richiesto e tutti impostati esclusivamente da Dialectical Engine: 14 cookie e 8 voci nella memoria del tuo browser. Non impostiamo cookie analitici, pubblicitari o di tracciamento. L'**Informativa sui cookie** disponibile su dezbatere.ro/cookies li elenca indicando a cosa serve ciascuno e chi lo riceve, e sarà modificata prima di qualsiasi altra aggiunta.
 
 | Nome | Tipo | Finalità | Durata |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine utilizza 21 elementi, tutti strettamente necessari per il ser
 | `__Host-debateai-social-apple` | File cookie (HttpOnly) | Breve accesso tramite fornitore o collegamento dell’account | Fino a 5 minuti |
 | `__Host-debateai-social-browser` | File cookie (HttpOnly) | Breve accesso tramite fornitore o collegamento dell’account | Fino a 5 minuti |
 | `__Host-debateai-device` | File cookie (HttpOnly) | Dopo che hai scelto di ricordare questo browser, ti permette di accedere qui con la sola password | 30 giorni |
+| `debateai.debateLanguages` | File cookie | Ricorda le altre lingue che hai aggiunto all’elenco dei dibattiti pubblici, così continua a mostrare i dibattiti posti in esse. | 1 anno |
 | `debateai.consent` | Archiviazione locale | Ricorda che hai già visto l’avviso sui cookie, così viene mostrato una sola volta. | Finché non lo cancelli |
 | `debateai.mode` | Archiviazione locale | Se usi la visualizzazione chiara o quella scura. | Finché non lo cancelli |
 | `debateai.languageOffer.dismissed` | Archiviazione di sessione | Ricorda, per questa scheda, che hai rifiutato la proposta di mostrare un dibattito in un’altra lingua. | Finché non chiudi la scheda |

@@ -110,7 +110,7 @@ export class PersonUsageReader implements BillingUsageReader {
 }
 
 /**
- * 0249: what one more check of a dig's public texts is expected to take of its owner's month: what that dig's checks took so far, over
+ * 0250: what one more check of a dig's public texts is expected to take of its owner's month: what that dig's checks took so far, over
  * the rounds they judged, as a share of the monthly quota of the plan it ran on, in basis points. Null as `runQuotaShareOf` reads it.
  */
 export function digRecheckShareOf(

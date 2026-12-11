@@ -207,7 +207,7 @@ type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failChe
   /** The dig check names its `propose` pointers in every call, whether that call read them or not. */
   nameAnywhere?: boolean;
   /**
-   * What the one check names and proposes when it refuses (0249); absent: it names the rewritten line and proposes a plain one in its
+   * What the one check names and proposes when it refuses (0250); absent: it names the rewritten line and proposes a plain one in its
    * place (none when the reason is OFF_TOPIC).
    */
   propose?: (packet: PromptPacket) => Readonly<{ problem: readonly string[]; texts: readonly Readonly<{ pointer: string; text: string }>[]; drop?: readonly string[]; remove?: readonly string[] }>;
@@ -221,7 +221,7 @@ const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicr
 /** The plain line the one check proposes by default in place of a refused dig's line: shorter, no number, nothing new. */
 const PROPOSED_LINE = "Partly: what the pier does for the town.";
 /**
- * The one check's answer (0249), as the script asks for it, for one call: it copies the call's one-time value, as an honest judge does,
+ * The one check's answer (0250), as the script asks for it, for one call: it copies the call's one-time value, as an honest judge does,
  * and names only the texts this call read (a call that read none of the named texts allows its own).
  */
 function digCheckReply(packet: PromptPacket, script: Script): unknown {
@@ -563,7 +563,7 @@ describe("a stranger's dig on a public debate", () => {
     expect(own).toEqual([expect.objectContaining({ outcome: "ALLOWED" })]);
     expect(JSON.stringify(shown)).not.toContain(debate.root);
     expect(JSON.stringify(shown)).not.toContain(run);
-    // The one check's verdict (0249), the dig's levels and the main-answer version each note the dig's settings version (0169); the
+    // The one check's verdict (0250), the dig's levels and the main-answer version each note the dig's settings version (0169); the
     // page shows none. The one check passed it: no mark for the publication check after it is written any more.
     expect(await versionsOf("SELECT settings_version FROM dig_check.verdict WHERE dig_run_id=$1", [run])).toEqual([PIECE_VERSION]);
     expect(await versionsOf("SELECT settings_version FROM identity.public_contribution_check WHERE dig_run_id=$1", [run])).toEqual([]);
@@ -1223,7 +1223,7 @@ describe("a dig on a card under the main question, through the asks route", () =
     expect([later.statusCode, later.json().error]).toEqual([409, "PUBLIC_DIG_CARD_DIGGING"]);
     expect(started).toHaveLength(2);
     await settled(eveRun, world);
-    // The first was allowed by the one check as soon as it was judged (0249), so it no longer holds the path's line: the second's own
+    // The first was allowed by the one check as soon as it was judged (0250), so it no longer holds the path's line: the second's own
     // rewrite is written at once, on the first one's text.
     const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: danRun, fixtureKey: randomUUID(), factBundle: FACTS });
     const { publicDigOnSettle } = await import("../../apps/runner/src/public-contribution.js");
@@ -2157,7 +2157,7 @@ describe("Free debates go public when finished", () => {
 });
 
 /*
- * The personal-details rule on every path a public page changes by: a dig's own texts (the one check's PERSONAL, 0249), what its climb
+ * The personal-details rule on every path a public page changes by: a dig's own texts (the one check's PERSONAL, 0250), what its climb
  * and the main answer wrote since, and a report (the publication check's rule 3). The judges are stubs that refuse under that rule; the
  * checks, their records and the sweeps are the product's own.
  */
@@ -2177,7 +2177,7 @@ describe("personal details never reach a public page (the personal-details rule)
     await settleAll(world, personalCheck());
     expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "REFUSED" });
     expect((await page(debate.ref)).contributions).toBeUndefined();
-    // The one check's reason, kept with the refusal (0206) and with its round (0249); no second check ran on it.
+    // The one check's reason, kept with the refusal (0206) and with its round (0250); no second check ran on it.
     expect((await database.pool.query("SELECT reason FROM identity.public_contribution_refusal WHERE dig_run_id=$1", [run])).rows).toEqual([{ reason: "PERSONAL" }]);
     expect((await database.pool.query("SELECT round, verdict, reason FROM dig_check.verdict WHERE dig_run_id=$1", [run])).rows).toEqual([{ round: 1, verdict: "REFUSED", reason: "PERSONAL" }]);
     expect(await recordsOf(run)).toEqual([]);
@@ -2324,7 +2324,7 @@ describe("0206: each refusal says why to its own person, and nobody else learns 
     expect((await database.pool.query("SELECT 1 FROM serve.private_run_erasure_tombstone WHERE run_id=$1", [debate.root])).rowCount).toBe(0);
   });
 
-  it("a dig the check before 0249 passed is finished the old way: the publication check after it refuses for personal details and the content rules, and the digger reads its record's codes, a mix", async () => {
+  it("a dig the check before 0250 passed is finished the old way: the publication check after it refuses for personal details and the content rules, and the digger reads its record's codes, a mix", async () => {
     const [ana, dan] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     // Its check could not answer, so it waits; meanwhile the release before had passed it (0147's mark), as one in flight at the upload.
@@ -4843,11 +4843,11 @@ describe("another attempt at a dig's last step (0196)", () => {
 });
 
 /*
- * Migration 0249: the one check proposes a version, and its owner's version is checked again. Each round is the product's own code end
+ * Migration 0250: the one check proposes a version, and its owner's version is checked again. Each round is the product's own code end
  * to end: the runner's check and rewrite, the person's read and their version through the API's own functions on the request login,
  * inside a request of the person's own live session, and the page's sweep. The vendors are stubs.
  */
-describe("the one check proposes a version, and its owner's version is checked again (0249)", () => {
+describe("the one check proposes a version, and its owner's version is checked again (0250)", () => {
   const writersOf = (sent: readonly PromptPacket[]) => sent.filter((packet) => isRewriteWriter(packet));
   const checksOf = (sent: readonly PromptPacket[]) => sent.filter((packet) => contractOf(packet) === "public.dig-check.v1");
   const publicTextsOf = (packet: PromptPacket) => (JSON.parse(fieldsOf(packet).get("would_be_public")!) as { texts: Array<{ pointer: string; text: string }> }).texts;

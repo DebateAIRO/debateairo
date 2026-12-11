@@ -241,7 +241,7 @@ Dialectical Engine ist für Erwachsene bestimmt. Bei der Registrierung bestätig
 ## 13. Cookies
 
 
-Dialectical Engine verwendet 21 Elemente, die alle für den von Ihnen angeforderten Dienst unbedingt erforderlich sind und alle ausschließlich von Dialectical Engine gesetzt werden: 13 Cookies und 8 Einträge im Speicher Ihres Browsers. Wir setzen keine Analyse-, Werbe- oder Tracking-Cookies. Die **Cookie-Richtlinie** unter dezbatere.ro/cookies führt sie auf, mit dem Zweck jedes Elements und seinem Empfänger, und wird geändert, bevor irgendetwas anderes hinzukommt.
+Dialectical Engine verwendet 22 Elemente, die alle für den von Ihnen angeforderten Dienst unbedingt erforderlich sind und alle ausschließlich von Dialectical Engine gesetzt werden: 14 Cookies und 8 Einträge im Speicher Ihres Browsers. Wir setzen keine Analyse-, Werbe- oder Tracking-Cookies. Die **Cookie-Richtlinie** unter dezbatere.ro/cookies führt sie auf, mit dem Zweck jedes Elements und seinem Empfänger, und wird geändert, bevor irgendetwas anderes hinzukommt.
 
 | Name | Art | Zweck | Laufzeit |
 |---|---|---|---|
@@ -258,6 +258,7 @@ Dialectical Engine verwendet 21 Elemente, die alle für den von Ihnen angeforder
 | `__Host-debateai-social-apple` | Cookie-Datei (HttpOnly) | Kurze Anbieteranmeldung oder Kontoverknüpfung | Bis zu 5 Minuten |
 | `__Host-debateai-social-browser` | Cookie-Datei (HttpOnly) | Kurze Anbieteranmeldung oder Kontoverknüpfung | Bis zu 5 Minuten |
 | `__Host-debateai-device` | Cookie-Datei (HttpOnly) | Nachdem Sie diesen Browser merken lassen, genügt hier Ihr Passwort allein zur Anmeldung | 30 Tage |
+| `debateai.debateLanguages` | Cookie-Datei | Merkt sich die weiteren Sprachen, die Sie der Liste der öffentlichen Debatten hinzugefügt haben, damit weiterhin die in ihnen gestellten Debatten angezeigt werden. | 1 Jahr |
 | `debateai.consent` | Lokaler Speicher | Merkt sich, dass Sie den Cookie-Hinweis gesehen haben, damit er nur einmal erscheint. | Bis zur Löschung |
 | `debateai.mode` | Lokaler Speicher | Ob Sie die helle oder die dunkle Darstellung verwenden. | Bis zur Löschung |
 | `debateai.languageOffer.dismissed` | Sitzungsspeicher | Merkt sich für diesen Tab, dass Sie das Angebot abgelehnt haben, eine Debatte in einer anderen Sprache zu zeigen. | Bis Sie den Tab schließen |

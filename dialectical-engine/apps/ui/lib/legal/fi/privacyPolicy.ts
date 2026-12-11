@@ -392,7 +392,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Evästeet",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine käyttää 21 kohdetta, jotka kaikki ovat ehdottoman välttämättömiä pyytämällesi palvelulle ja jotka kaikki asettaa vain Dialectical Engine: 13 evästettä ja 8 merkintää selaimesi tallennustilassa. Emme aseta analytiikka-, mainonta- tai seurantaevästeitä. Osoitteessa dezbatere.ro/cookies oleva Evästekäytäntö luettelee ne ja kertoo, mitä kukin tekee ja kuka sen vastaanottaa, ja sitä muutetaan ennen kuin mitään muuta lisätään." },
+      { kind: "p", text: "Dialectical Engine käyttää 22 kohdetta, jotka kaikki ovat ehdottoman välttämättömiä pyytämällesi palvelulle ja jotka kaikki asettaa vain Dialectical Engine: 14 evästettä ja 8 merkintää selaimesi tallennustilassa. Emme aseta analytiikka-, mainonta- tai seurantaevästeitä. Osoitteessa dezbatere.ro/cookies oleva Evästekäytäntö luettelee ne ja kertoo, mitä kukin tekee ja kuka sen vastaanottaa, ja sitä muutetaan ennen kuin mitään muuta lisätään." },
       {
         kind: "list",
         items: [
@@ -409,6 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         "__Host-debateai-social-apple — Eväste (HttpOnly) — Lyhyt palveluntarjoajakirjautuminen tai tilin liittäminen — Enintään 5 minuuttia",
         "__Host-debateai-social-browser — Eväste (HttpOnly) — Lyhyt palveluntarjoajakirjautuminen tai tilin liittäminen — Enintään 5 minuuttia",
         "__Host-debateai-device — Eväste (HttpOnly) — Kun olet valinnut tämän selaimen muistamisen, voit kirjautua täällä pelkällä salasanalla — 30 päivää",
+        "debateai.debateLanguages — Eväste — Muistaa muut kielet, jotka olet lisännyt julkisten väittelyjen luetteloon, jotta luettelo näyttää jatkossakin niillä kielillä esitetyt väittelyt. — 1 vuosi",
         "debateai.consent — Paikallinen tallennustila — Muistaa, että olet nähnyt evästeilmoituksen, joten se näytetään vain kerran. — Kunnes tyhjennät sen",
         "debateai.mode — Paikallinen tallennustila — Käytätkö vaaleaa vai tummaa tilaa. — Kunnes tyhjennät sen",
         "debateai.languageOffer.dismissed — Istunnon tallennustila — Muistaa tämän välilehden osalta, että kieltäydyit tarjouksesta näyttää väittely toisella kielellä. — Kunnes suljet välilehden",
@@ -434,6 +435,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
             ["__Host-debateai-social-apple","Eväste (HttpOnly)","Lyhyt palveluntarjoajakirjautuminen tai tilin liittäminen","Enintään 5 minuuttia"],
             ["__Host-debateai-social-browser","Eväste (HttpOnly)","Lyhyt palveluntarjoajakirjautuminen tai tilin liittäminen","Enintään 5 minuuttia"],
             ["__Host-debateai-device","Eväste (HttpOnly)","Kun olet valinnut tämän selaimen muistamisen, voit kirjautua täällä pelkällä salasanalla","30 päivää"],
+            ["debateai.debateLanguages","Eväste","Muistaa muut kielet, jotka olet lisännyt julkisten väittelyjen luetteloon, jotta luettelo näyttää jatkossakin niillä kielillä esitetyt väittelyt.","1 vuosi"],
             ["debateai.consent","Paikallinen tallennustila","Muistaa, että olet nähnyt evästeilmoituksen, joten se näytetään vain kerran.","Kunnes tyhjennät sen"],
             ["debateai.mode","Paikallinen tallennustila","Käytätkö vaaleaa vai tummaa tilaa.","Kunnes tyhjennät sen"],
             ["debateai.languageOffer.dismissed","Istunnon tallennustila","Muistaa tämän välilehden osalta, että kieltäydyit tarjouksesta näyttää väittely toisella kielellä.","Kunnes suljet välilehden"],
@@ -522,7 +524,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "1c84bb54fa90bc9ab0e835ab8909b9093d75dc5ecc2220f10dec861d8d3c3621",
+  sha256: "4c731af664ca07ffd43dafc5877de42c649837dcacfa429a51780903159bea91",
   eyebrow: "TIETOSUOJAKÄYTÄNTÖ · v1.0 · VOIMASSA 7. JOULUKUUTA 2026 ALKAEN",
   title: "Mitä säilytämme ja miksi",
   lede: "Oikeutesi ja velvollisuutemme GDPR (EU) 2016/679 -asetuksen nojalla selkeällä kielellä. Neljätoista osiota ja liite B — vieritä loppuun asti.",

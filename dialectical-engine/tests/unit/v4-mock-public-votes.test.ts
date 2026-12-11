@@ -7,7 +7,8 @@ import { OwnPublicVotesSchema, PublicDebateListSchema, PublicDebateSchema, Publi
 import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
 import { createContractClient } from "../../packages/contract/src/client.js";
 import {
-  PUBLIC_REF, PUBLIC_REF_AUTHOR_GONE, PUBLIC_REF_BIKES, PUBLIC_REF_FOUR_DAY, PUBLIC_REF_HOMEWORK, seedPublicDebates
+  PUBLIC_REF, PUBLIC_REF_AUTHOR_GONE, PUBLIC_REF_BIKES, PUBLIC_REF_DE_SUNDAY, PUBLIC_REF_FOUR_DAY, PUBLIC_REF_FR_CANTEENS, PUBLIC_REF_HOMEWORK,
+  PUBLIC_REF_RO_TRAMS, PUBLIC_REF_RO_VILLAGES, seedLanguagePages, seedPublicDebates
 } from "../../tools/v4-mock-api/public-seed.js";
 
 /*
@@ -121,6 +122,24 @@ describe("V4 mock API: upvotes on public debates (public-votes.ts)", () => {
     expect(page.total).toBe(4);
     expect(page.items.map((row) => row.public_ref)).toEqual([PUBLIC_REF_HOMEWORK, PUBLIC_REF_AUTHOR_GONE]);
     expect(votes.publicList(PAGES, isPublic, 50, 9)).toEqual({ items: [], total: 4 });
+  });
+  it("by language (design of 11 Dec 2026): only the pages in the languages asked, each row with its language, and every language's count", () => {
+    const pages = [...PAGES, ...seedLanguagePages()];
+    for (const page of seedLanguagePages()) expect(PublicDebateSchema.safeParse(page).success, String(page.public_ref)).toBe(true);
+    const isPublic = (ref: string): boolean => pages.some((page) => page.public_ref === ref) && !hidden.has(ref);
+    // Asked without languages, the list is the English seed, as before.
+    expect(votes.publicList(pages, isPublic, 50, 0).total).toBe(5);
+    const list = PublicDebateListSchema.parse(votes.publicList(pages, isPublic, 50, 0, ["ro", "de"]));
+    expect(list.total).toBe(3);
+    // "ro-RO" is listed as "ro": a language's first part.
+    expect(list.items.map((row) => [row.public_ref, row.language])).toEqual([
+      [PUBLIC_REF_DE_SUNDAY, "de"], [PUBLIC_REF_RO_VILLAGES, "ro"], [PUBLIC_REF_RO_TRAMS, "ro"]]);
+    expect(list.languages).toEqual([{ code: "en", total: 5 }, { code: "ro", total: 2 }, { code: "de", total: 1 }, { code: "fr", total: 1 }]);
+    expect(votes.publicList(pages, isPublic, 1, 1, ["ro", "de"]).items.map((row) => row.public_ref)).toEqual([PUBLIC_REF_RO_VILLAGES]);
+    // A hidden page leaves its language's count too.
+    hidden.add(PUBLIC_REF_FR_CANTEENS);
+    const without = votes.publicList(pages, isPublic, 50, 0, ["fr"]);
+    expect(without).toEqual({ items: [], total: 0, languages: [{ code: "en", total: 5 }, { code: "ro", total: 2 }, { code: "de", total: 1 }] });
   });
   it("each row's \"how sure\" mix is its page's, by the contract's one rule: three mixes, and none for the pages that published no tree", () => {
     const list = votes.publicList(PAGES, isPublic, 50, 0);
@@ -249,7 +268,7 @@ describe("V4 mock API: server.ts, check.ts and the README serve and name the vot
   it("server.ts serves the real list, hands the vote routes over with a stranger refused first, checks the bodies at its start", () => {
     for (const line of ['from "./public-votes.js";', "setPublicVotesLogging(!QUIET);",
       "const isPublicNow = (publicRef: string): boolean => publicDebates.has(publicRef) && mockReview.get(publicRef)?.hidden !== true;",
-      "publicList([...publicDebates.values()].map(mockReviewed), isPublicNow, limit, offset), C.PublicDebateListSchema)",
+      "publicList([...publicDebates.values()].map(mockReviewed), isPublicNow, limit, offset, languages), C.PublicDebateListSchema)",
       'if (path === "/v1/account/public-debate-votes" && isGet) {',
       'if (await routePublicVotes(req, res, path, "GET", { isPublic: isPublicNow, refs: url.searchParams.getAll("refs") })) return;']) expect(server).toContain(line);
     expect(server).not.toContain("{ items: [], total: 0 }");
