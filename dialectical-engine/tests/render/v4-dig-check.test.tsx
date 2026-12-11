@@ -108,7 +108,7 @@ describe("the check's proposed version, to take, change and send", () => {
     expect(client.sendDigCheckVersion).toHaveBeenCalledWith(RUN, { round: 2, texts: [{ pointer: "summary", text: "The dig looked at small towns. A driver says the bus runs emptier." }] });
     const state = host.querySelector<HTMLElement>("[data-dig-check='CHECKING']")!;
     expect(state.getAttribute("role")).toBe("status");
-    expect(state.textContent).toBe("Your version was sent.An AI is checking your version. This page shows its answer when it is ready.");
+    expect(state.textContent).toBe("Your version was sent.The check is reading your version now. This page shows its answer when it is ready.");
     expect(document.activeElement).toBe(state);
   });
 
@@ -189,8 +189,8 @@ describe("the check's proposed version, to take, change and send", () => {
 describe("every other state, in one calm sentence", () => {
   const cases: ReadonlyArray<readonly [Parameters<typeof digCheckReadOf>[0], string]> = [
     ["WAITING", "Your version is kept. Its check waits until your month's quota has room and no other check of yours is running. It starts when you open this page after that, or by itself while this page stays open."],
-    ["UNAVAILABLE", "No AI was available to check this dig, so it stays private. Only you can see it.To ask a person on our team to look at this dig, write to support@dezbatere.ro."],
-    ["CHECKING", "An AI is checking your version. This page shows its answer when it is ready."],
+    ["UNAVAILABLE", "The check could not run for this dig, so it stays private. Only you can see it.To ask a person on our team to look at this dig, write to support@dezbatere.ro."],
+    ["CHECKING", "The check is reading your version now. This page shows its answer when it is ready."],
     ["ON_THE_PAGE", "Your version passed the check and is on the public page.See the public page"],
     ["CANNOT_SEND", "Your version is kept, but it can no longer go on the public page: the debate is no longer public, or this dig was taken off it."],
     ["OFF_TOPIC", "The check found that this dig is not about the debate's subject, so it proposed no other version."]

@@ -860,6 +860,7 @@ apps/ui/components/v4/V4DebateHead.tsx
 apps/ui/components/v4/V4DeletePrivate.tsx
 apps/ui/components/v4/V4DigApart.tsx
 apps/ui/components/v4/V4DigBrief.tsx
+apps/ui/components/v4/V4DigCheck.tsx
 apps/ui/components/v4/V4DigFailed.tsx
 apps/ui/components/v4/V4DigGaveBack.tsx
 apps/ui/components/v4/V4DigPaths.tsx
@@ -1214,6 +1215,7 @@ apps/ui/lib/v4/digApart.ts
 apps/ui/lib/v4/digBrief.ts
 apps/ui/lib/v4/digBriefPlace.ts
 apps/ui/lib/v4/digBriefWide.ts
+apps/ui/lib/v4/digCheck.ts
 apps/ui/lib/v4/digDock.ts
 apps/ui/lib/v4/digIndex.ts
 apps/ui/lib/v4/digPathPlan.ts

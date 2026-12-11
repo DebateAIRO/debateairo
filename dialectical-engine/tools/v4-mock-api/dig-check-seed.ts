@@ -19,6 +19,7 @@
  * Shares are made-up basis points, multiples of eleven. Every body is the contract's and is checked before it is sent; server.ts checks
  * `digCheckSamples` at its start.
  */
+import { exhaustive } from "@debateai/kernel";
 import {
   DigCheckVersionAcceptedSchema, DigCheckVersionRefusedSchema, DigCheckVersionRequestSchema, OwnDigCheckSchema, type OwnDigCheck
 } from "../../packages/contract/src/index.js";
@@ -72,6 +73,8 @@ export function digCheckReadOf(scene: Exclude<DigCheckScene, "OFF">): OwnDigChec
       return { state: "CANNOT_SEND", round: 2, rounds: [refused(1)], proposal: null, may_send: false, own_edits_left: 2 };
     case "OFF_TOPIC":
       return { state: "KEPT_PRIVATE", round: 1, rounds: [refused(1, "OFF_TOPIC")], proposal: null, may_send: false, own_edits_left: 3 };
+    default:
+      return exhaustive(scene);
   }
 }
 
@@ -138,6 +141,8 @@ export function createDigCheckMock(checkSeconds: number) {
       case "WAIT":
         sent = { round: parsed.data.round, waits: send === "WAIT", own, at: now };
         return { status: 202, body: { state: send === "WAIT" ? "WAITING_FOR_ROOM" : "CHECKING", round: parsed.data.round } };
+      default:
+        return exhaustive(send);
     }
   }
 
