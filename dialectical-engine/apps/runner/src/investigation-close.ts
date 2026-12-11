@@ -10,6 +10,7 @@ import type {
 import { TypedDomainError, replyLanguageCheckFor, teamAlarm } from "@debateai/kernel";
 import type { AttemptProjection, ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
+import { END_STEP_CEILING_REFUSED, decideRealSpendEnvelope } from "@debateai/budget";
 import {
   REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, REPORT_STORY_PROSE, investigationReportFailureCode, writeInvestigationReport,
   type ReportAnswerDraft, type ReportSite, type ReportStepWritten, type ReportStoryDraft, type StoryRoleMaker
@@ -463,10 +464,18 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   const book = settings.replayBookOf === undefined ? null
     : await settings.replayBookOf(root, earlier.length === 0 ? base : earlier).catch(() => null);
   const reserve = settings.reserveMicros[payer.free ? "free" : "paid"];
+  // The plan's reserve by the real-spend rule (`decideRealSpendEnvelope`): a call is admitted while what this closing has really
+  // spent is below the reserve, and the one call it sends at a time may take it at most one more reserve past it. A plans row
+  // with no reserve (0) admits nothing, as before.
   const admitted = async (callSiteKey: string, projected: number): Promise<void> => {
     const spent = await spentOf(settings, root, log);
-    if (spent + projected > reserve) {
-      log("INVESTIGATION_REPORT_CEILING", { runId: root, callSiteKey, spentMicros: spent, projectedMicros: projected, reserve });
+    const decision = reserve < 1 ? null
+      : decideRealSpendEnvelope({ spentMicros: spent, inFlightMicros: 0, projectedMicros: projected, ceilingMicros: reserve });
+    if (decision === null || decision.kind === "WOULD_CROSS") {
+      const reason = decision === null ? "NO_RESERVE" : decision.reason;
+      log("INVESTIGATION_REPORT_CEILING", { runId: root, callSiteKey, spentMicros: spent, projectedMicros: projected, reserve, reason });
+      teamAlarm(END_STEP_CEILING_REFUSED, { code: INVESTIGATION_REPORT_CEILING_CODE, reason, ceiling: payer.free ? "FREE_RESERVE" : "PAID_RESERVE",
+        runId: root, reportId, callSiteKey, spentMicros: spent, projectedMicros: projected, ceilingMicros: reserve });
       throw new TypedDomainError(INVESTIGATION_REPORT_CEILING_CODE, "The closing keeps to its plan's reserve");
     }
   };

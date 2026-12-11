@@ -487,7 +487,7 @@ describe("each send is paid and admitted", () => {
     return { settings, store, logged, sends, vendors };
   }
 
-  it("the closing admits the second send against its reserve like a call: one that does not fit is refused before it is sent", async () => {
+  it("the closing admits the second send against its reserve like a call: by the real-spend rule, refused before it is sent once the reserve is spent", async () => {
     // A closing that fits, to read what the writer's first call and the check's two sends cost.
     const measured = glmHarness([{ content: VERDICT_REFUSED }, { content: "{\"satisfied\": true}" }, { content: SATISFIED_STORY }]);
     const fits = closingWith(measured);
@@ -496,16 +496,21 @@ describe("each send is paid and admitted", () => {
     expect(fits.store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "READY" });
     const writer = projectedMicrosOf(fits.vendors.haiku.requests[0]!);
     const [firstSend, secondSend] = fits.sends as [number, number];
-    // Room for the writer's answer, the check's first send and half of its second.
-    const reserve = writer + firstSend + Math.floor(secondSend / 2);
+    // Real spend still below the reserve when the second send is asked: it is admitted, though its worst case passes the reserve.
+    const roomy = glmHarness([{ content: VERDICT_REFUSED }, { content: "{\"satisfied\": true}" }, { content: SATISFIED_STORY }]);
+    const roomyClosing = closingWith(roomy, { reserve: writer + firstSend + Math.floor(secondSend / 2) });
+    await closeInvestigation(roomyClosing.settings, closingOf());
+    expect(roomy.bodies().length).toBeGreaterThanOrEqual(2);
+    // The writer's answer and the check's first send spend the whole reserve: the second send is refused.
+    const reserve = writer + firstSend;
     const tight = glmHarness([{ content: VERDICT_REFUSED }, { content: "{\"satisfied\": true}" }]);
     const closing = closingWith(tight, { reserve });
     await closeInvestigation(closing.settings, closingOf());
     expect(tight.bodies()).toHaveLength(1);
     expect(closing.logged.filter((entry) => entry.event === "INVESTIGATION_REPORT_CEILING").map((entry) => entry.detail))
-      .toEqual([expect.objectContaining({ callSiteKey: "INVESTIGATION_REPORT:ANSWER_CHECK:1", spentMicros: writer + firstSend, reserve })]);
+      .toEqual([expect.objectContaining({ callSiteKey: "INVESTIGATION_REPORT:ANSWER_CHECK:1", spentMicros: writer + firstSend, reserve,
+        reason: "REAL_SPEND_REACHED" })]);
     expect(closing.store.charged).toBe(writer + firstSend);
-    expect(closing.store.charged).toBeLessThanOrEqual(reserve);
   });
 
   it("a later version of the report asks under a subject of its own, so an earlier version's second sends never spend its allowance", async () => {
