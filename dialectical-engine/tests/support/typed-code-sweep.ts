@@ -4,15 +4,19 @@
 // no constructor). A code argument is resolved when it is a string literal, a named string constant, a ternary between two literals,
 // or a parameter of the enclosing function whose every call in the same file passes one of those. A named constant is read in the
 // site's own file first, then in the file it is imported from (following re-exports), so two files that give one name two values
-// each keep their own; a name read neither way, or declared twice in one file with two values, is not resolved. Anything else is a
-// site the caller's table must declare (codes, or the constant sets it draws from); a site neither resolved nor declared is
-// reported, never skipped. Comments are blanked first, so a code named in a comment is not a code.
+// each keep their own; a name read neither way, or declared twice in one file with two values, is not resolved. A parameter is
+// followed only while every call of its function is in sight: a function that is exported, a method other files may call, or a
+// function named as a value (`.map(fail)`) is not followed. Anything else is a site the caller's table must declare (codes, or the
+// constant sets it draws from); a site neither resolved nor declared is reported, never skipped. So is a class the sweep does not
+// read: a subclass of a subclass (declared as `class X extends Y` with its codes), or the error class, or a subclass of it, reached
+// under another name. Comments are blanked first, so a code named in a comment is not a code.
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 /** A site the sweep cannot resolve by itself: its file, the code argument as written, how many such sites the file has, and its codes. */
 export type DeclaredSite = Readonly<{
   file: string;
+  /** The code argument as written; for a subclass of a subclass, `class X extends Y`. */
   expr: string;
   count: number;
   /** The codes it can throw. */
@@ -99,6 +103,24 @@ export function withoutComments(source: string): string {
       const stop = end < 0 ? source.length : end + 2;
       out += source.slice(at, stop).replace(/[^\n]/gu, " ");
       at = stop - 1;
+      continue;
+    }
+    if (char === "\"" || char === "'" || char === "`") quote = char;
+    out += char;
+  }
+  return out;
+}
+
+/** A source already without comments, with the insides of its strings blanked to spaces (lengths kept), so a word in a string is no name. */
+function withoutStrings(source: string): string {
+  let out = "";
+  let quote: string | null = null;
+  for (let at = 0; at < source.length; at += 1) {
+    const char = source[at]!;
+    if (quote !== null) {
+      if (char === "\\") { out += "  "; at += 1; continue; }
+      if (char === quote) { quote = null; out += char; continue; }
+      out += char === "\n" ? "\n" : " ";
       continue;
     }
     if (char === "\"" || char === "'" || char === "`") quote = char;
@@ -217,7 +239,17 @@ function scopeOf(body: string): Scope {
   return { own, imports, exportsAs, reexports, stars };
 }
 
-type Definition = Readonly<{ name: string; at: number; params: readonly string[] }>;
+type Definition = Readonly<{
+  name: string;
+  at: number;
+  /** A `function`, a `const` or `let` bound to an arrow or function, or a method. */
+  kind: "function" | "const" | "method";
+  /** What the pattern matched, modifiers included. */
+  head: string;
+  params: readonly string[];
+  /** Each parameter's default as written, or undefined. */
+  defaults: readonly (string | undefined)[];
+}>;
 
 /** The index of the `)` closing the parenthesis opened at `open - 1` (the source's length when it does not close). */
 function closingParen(source: string, open: number): number {
@@ -236,26 +268,52 @@ function closingParen(source: string, open: number): number {
 const KEYWORDS: ReadonlySet<string> = new Set(["if", "for", "while", "switch", "catch", "return", "throw", "new", "await", "typeof", "function",
   "else", "do", "try", "super", "constructor", "void", "delete", "in", "of", "yield"]);
 
+const DEFINITIONS = [
+  { kind: "function", pattern: /\bfunction\s+(\w+)\s*(?:<[^>()]*>)?\s*\(/gu },
+  { kind: "const", pattern: /\b(?:const|let)\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?\(/gu },
+  { kind: "method", pattern: /\n\s+(?:(?:public|private|protected|static|async|readonly)\s+)*(#?\w+)\s*\(/gu }
+] as const;
+
 /** The functions and methods declared before `limit`, nearest last. */
 function definitionsBefore(source: string, limit: number): Definition[] {
   const head = source.slice(0, limit);
   const found: Definition[] = [];
-  const patterns = [
-    /\bfunction\s+(\w+)\s*(?:<[^>()]*>)?\s*\(/gu,
-    /\b(?:const|let)\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?\(/gu,
-    /\n\s+(?:(?:public|private|protected|static|async|readonly)\s+)*(#?\w+)\s*\(/gu
-  ];
-  for (const pattern of patterns) {
+  for (const { kind, pattern } of DEFINITIONS) {
     for (const match of head.matchAll(pattern)) {
       if (KEYWORDS.has(match[1]!)) continue;
       // A method is a name, its parameters and a body; a call standing at the start of a line is no definition.
-      if (pattern === patterns[2] && !/^\s*(?::[^{};=]+)?\{/u.test(head.slice(closingParen(head, match.index + match[0].length) + 1))) continue;
-      const params = argumentsAt(head + ")", match.index + match[0].length)
-        .map((param) => param.replace(/^(?:(?:override|readonly|public|private|protected)\s+)+/u, "").split(/[:=?]/u)[0]!.trim().replace(/^\.\.\./u, ""));
-      found.push({ name: match[1]!, at: match.index, params });
+      if (kind === "method" && !/^\s*(?::[^{};=]+)?\{/u.test(head.slice(closingParen(head, match.index + match[0].length) + 1))) continue;
+      const raw = argumentsAt(head + ")", match.index + match[0].length)
+        .map((param) => param.replace(/^(?:(?:override|readonly|public|private|protected)\s+)+/u, ""));
+      found.push({
+        name: match[1]!, at: match.index, kind, head: match[0],
+        params: raw.map((param) => param.split(/[:=?]/u)[0]!.trim().replace(/^\.\.\./u, "")),
+        defaults: raw.map((param) => /(?<![=!<>])=(?![=>])\s*([\s\S]+)$/u.exec(param)?.[1]?.trim())
+      });
     }
   }
   return found.sort((one, other) => one.at - other.at);
+}
+
+/** Why `owner` may be called where the sweep cannot see the call, or null when every call is in its own file and read as a call. */
+function calledOutOfSight(source: string, owner: Definition): string | null {
+  const name = owner.name.replace(/^#/u, "");
+  const before = source.slice(Math.max(0, owner.at - 40), owner.at);
+  if (owner.kind === "method" && !owner.name.startsWith("#") && !/\bprivate\b/u.test(owner.head)) return "is a method other files may call";
+  if (owner.kind === "function" && /\bexport\s+(?:default\s+)?(?:async\s+)?$/u.test(before)) return "is exported";
+  if (owner.kind === "const" && /\bexport\s+$/u.test(before)) return "is exported";
+  const plain = withoutStrings(source);
+  if (new RegExp(`\\bexport\\s*\\{[^}]*(?<![\\w$])${name}(?![\\w$])[^}]*\\}|\\bexport\\s+default\\s+${name}(?![\\w$])`, "u").test(plain)) {
+    return "is exported";
+  }
+  // Every other mention must be a call (or the definition itself): a name passed on, stored or bound may be called anywhere.
+  const mention = new RegExp(`(?<![\\w$#.])(?:this\\.)?${owner.name.startsWith("#") ? "#" : ""}${name}(?![\\w$])`, "gu");
+  for (const use of plain.matchAll(mention)) {
+    if (/^\s*(?:<[^<>();]*>\s*)?\(/u.test(plain.slice(use.index + use[0].length))) continue;
+    if (/\b(?:function\s*\*?|const|let|var)\s*$/u.test(plain.slice(Math.max(0, use.index - 16), use.index))) continue;
+    return "is named as a value (passed on, stored or bound)";
+  }
+  return null;
 }
 
 /** The codes `parameter` can be at a site: what every call of its function in the same file passes there. */
@@ -263,6 +321,11 @@ function parameterCodes(file: string, source: string, site: number, parameter: s
   // The innermost function the site stands in: the nearest one declared before it. Its parameter, or nothing the sweep can follow.
   const owner = definitionsBefore(source, site).at(-1);
   if (owner === undefined || !owner.params.includes(parameter)) return null;
+  const outOfSight = calledOutOfSight(source, owner);
+  if (outOfSight !== null) {
+    unresolved.push(`${file}: ${owner.name} throws its parameter ${parameter} and ${outOfSight}; declare the site with the codes its callers pass`);
+    return [];
+  }
   const index = owner.params.indexOf(parameter);
   const name = owner.name.replace(/^#/u, "");
   const codes: string[] = [];
@@ -271,9 +334,15 @@ function parameterCodes(file: string, source: string, site: number, parameter: s
     if (call.index === owner.at || /\b(?:function|async)\s*$/u.test(source.slice(Math.max(0, call.index - 16), call.index))) continue;
     if (definitionsBefore(source, call.index + call[0].length).some((definition) => definition.at === call.index)) continue;
     const args = argumentsAt(source, call.index + call[0].length);
-    if (args.length <= index) continue;
-    const values = valuesOf(args[index]!, resolve);
-    if (values === null) unresolved.push(`${file}: ${name}(…, ${args[index]!.slice(0, 60)}, …) passes a code the sweep cannot read`);
+    if (args.slice(0, index + 1).some((arg) => arg.startsWith("..."))) {
+      unresolved.push(`${file}: ${name}(…) spreads its arguments, so the code it passes cannot be read`);
+      continue;
+    }
+    // An argument left out takes the parameter's default; with no default there is no code to throw.
+    const argument = args[index] ?? owner.defaults[index];
+    if (argument === undefined) continue;
+    const values = valuesOf(argument, resolve);
+    if (values === null) unresolved.push(`${file}: ${name}(…, ${argument.slice(0, 60)}, …) passes a code the sweep cannot read`);
     else codes.push(...values);
   }
   return codes;
@@ -347,6 +416,39 @@ export async function sweepTypedCodes(roots: readonly string[], declared: readon
   }
   const seen = new Map<string, number>();
   let sites = 0;
+  // A class the sweep does not read. One extending a subclass of TypedDomainError, at any depth: what it hands super() is read by no
+  // rule here, so it is reported unless declared (`class X extends Y`). The error class or a subclass under another name: reported.
+  const parents = new Map<string, string>();
+  for (const body of bodies.values()) for (const declaredClass of body.matchAll(/\bclass (\w+) extends (\w+)\b/gu)) parents.set(declaredClass[1]!, declaredClass[2]!);
+  const depthOf = (name: string): number => {
+    let depth = 0;
+    for (let at: string | undefined = name; at !== undefined && depth <= parents.size; at = parents.get(at), depth += 1) {
+      if (at === "TypedDomainError") return depth;
+    }
+    return -1;
+  };
+  const errorClasses = new Set(["TypedDomainError", ...[...parents.keys()].filter((name) => depthOf(name) > 0)]);
+  for (const [file, body] of bodies) {
+    for (const deeper of body.matchAll(/\bclass (\w+) extends (\w+)\b/gu)) {
+      if (depthOf(deeper[1]!) < 2) continue;
+      const expr = `class ${deeper[1]!} extends ${deeper[2]!}`;
+      seen.set(`${file}|${expr}`, (seen.get(`${file}|${expr}`) ?? 0) + 1);
+      if (!declared.some((entry) => entry.file === file && entry.expr === expr)) {
+        unresolved.push(`${file}: ${expr}, a subclass of a subclass of TypedDomainError, is neither read nor declared`);
+      }
+    }
+    for (const list of body.matchAll(/\b(?:import|export)\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{([^}]*)\}/gu)) {
+      for (const [there, here] of specifiers(list[1]!)) {
+        if (errorClasses.has(there) && there !== here) unresolved.push(`${file}: ${there} is named ${here} here; the sweep reads the class by its own name only`);
+      }
+    }
+    for (const alias of body.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;\n]+)?=\s*(\w+)\s*[;\n]/gu)) {
+      if (errorClasses.has(alias[2]!)) unresolved.push(`${file}: ${alias[2]!} is named ${alias[1]!} here; the sweep reads the class by its own name only`);
+    }
+    for (const qualified of body.matchAll(/\bnew\s+[\w$]+\.(\w+)\s*\(/gu)) {
+      if (errorClasses.has(qualified[1]!)) unresolved.push(`${file}: new ….${qualified[1]!}(…) through a namespace; the sweep reads the class by its own name only`);
+    }
+  }
   for (const [file, body] of bodies) {
     const resolve = resolverOf(file);
     for (const [carrier, index] of carriers) {

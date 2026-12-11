@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";
 import { RECORDED_CODES } from "../../apps/runner/src/recorded-codes.js";
 import { runnerFailureCodeOf, runnerTerminalFailureReason, unlistedCodeOf } from "../../apps/runner/src/index.js";
-import { sweepTypedCodes } from "../support/typed-code-sweep.js";
+import { sweepTypedCodes, type DeclaredSite } from "../support/typed-code-sweep.js";
 import { DECLARED_CODE_SITES as DECLARED } from "../support/typed-code-sites.js";
 
 const ROOTS = ["apps/runner/src", "apps/api/src", "packages"] as const;
@@ -65,14 +65,15 @@ describe("every typed code the tree can throw is on the runner's runtime list (0
 });
 
 /** Runs the sweep over made-up files written to a fresh folder, and removes the folder after. */
-async function sweepOf(files: Readonly<Record<string, string>>): Promise<Readonly<{ root: string; sweep: Awaited<ReturnType<typeof sweepTypedCodes>> }>> {
+async function sweepOf(files: Readonly<Record<string, string>>, declared: (root: string) => readonly DeclaredSite[] = () => []):
+  Promise<Readonly<{ root: string; sweep: Awaited<ReturnType<typeof sweepTypedCodes>> }>> {
   const root = await mkdtemp(join(tmpdir(), "typed-code-sweep-"));
   try {
     for (const [name, body] of Object.entries(files)) {
       await mkdir(dirname(join(root, name)), { recursive: true });
       await writeFile(join(root, name), body);
     }
-    return { root, sweep: await sweepTypedCodes([root], []) };
+    return { root, sweep: await sweepTypedCodes([root], declared(root)) };
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -119,5 +120,88 @@ describe("the sweep reads a constant where the throwing file reads it (made-up f
       `${join(root, "d.ts")}: new TypedDomainError(TWICE) is neither resolved nor declared`
     ]);
     expect(sweep.codes.size).toBe(0);
+  });
+});
+
+describe("a site the sweep cannot follow is reported unless declared, never counted as read (made-up files)", () => {
+  const kernel = "import { TypedDomainError } from \"@made/kernel\";\n";
+  const fail = "(code: string): never { throw new TypedDomainError(code, \"x\"); }\n";
+
+  it("a helper that throws its parameter: followed to its calls in the file, unless exported, a public method, or named as a value", async () => {
+    const { root, sweep } = await sweepOf({
+      "a-exported.ts": `${kernel}export function fail${fail}`,
+      "b-caller.ts": "import { fail } from \"./a-exported.js\";\nexport function b(): never { return fail(\"NEW_CROSS_FILE_CODE\"); }\n",
+      "c-value.ts": `${kernel}function fail${fail}export function c(codes: readonly string[]): void { codes.map(fail); fail("SEEN_IN_C"); }\n`,
+      "d-listed.ts": `${kernel}function fail${fail}export { fail };\n`,
+      "e-method.ts": `${kernel}export class E {\n  fail${fail}}\n`,
+      "f-private.ts": `${kernel}export class F {\n  #fail${fail}  run(): never { return this.#fail("SEEN_IN_F"); }\n}\n`,
+      "g-local.ts": `${kernel}const fail = ${fail.replace("{", "=> {")}export function g(where: string, code = "DEFAULT_IN_G"): never {\n`
+        + "  throw new TypedDomainError(code, where);\n}\nexport function h(): never { return fail(\"SEEN_IN_G\"); }\n"
+        + "export function i(): never { return g(\"here\"); }\n"
+    });
+    const at = (name: string): string => join(root, name);
+    expect(sweep.unresolved).toEqual([
+      `${at("a-exported.ts")}: fail throws its parameter code and is exported; declare the site with the codes its callers pass`,
+      `${at("c-value.ts")}: fail throws its parameter code and is named as a value (passed on, stored or bound); declare the site with the codes its callers pass`,
+      `${at("d-listed.ts")}: fail throws its parameter code and is exported; declare the site with the codes its callers pass`,
+      `${at("e-method.ts")}: fail throws its parameter code and is a method other files may call; declare the site with the codes its callers pass`,
+      `${at("g-local.ts")}: g throws its parameter code and is exported; declare the site with the codes its callers pass`
+    ]);
+    expect(sweep.codes.has("NEW_CROSS_FILE_CODE")).toBe(false);
+    expect(sweep.codes.has("SEEN_IN_C")).toBe(false);
+    expect([...sweep.byFile.get(at("f-private.ts")) ?? []]).toEqual(["SEEN_IN_F"]);
+    expect([...sweep.byFile.get(at("g-local.ts")) ?? []]).toEqual(["SEEN_IN_G"]);
+  });
+
+  it("a declared helper site counts as read with its declared codes; a call that spreads its arguments, or leaves the code to its default, is read", async () => {
+    const { root, sweep } = await sweepOf({
+      "a-exported.ts": `${kernel}export function fail${fail}`,
+      "b-caller.ts": "import { fail } from \"./a-exported.js\";\nexport function b(): never { return fail(\"NEW_CROSS_FILE_CODE\"); }\n",
+      "c-spread.ts": `${kernel}function fail(where: string, code = "DEFAULT_IN_C"): never { throw new TypedDomainError(code, where); }\n`
+        + "export function c(args: [string, string]): void { fail(\"here\"); fail(...args); }\n"
+    }, (root) => [{ file: join(root, "a-exported.ts"), expr: "code", count: 1, codes: ["NEW_CROSS_FILE_CODE"] }]);
+    expect(sweep.stale).toEqual([]);
+    expect(sweep.unresolved).toEqual([`${join(root, "c-spread.ts")}: fail(…) spreads its arguments, so the code it passes cannot be read`]);
+    expect(sweep.byFile.get(join(root, "a-exported.ts"))?.has("NEW_CROSS_FILE_CODE")).toBe(true);
+    expect([...sweep.byFile.get(join(root, "c-spread.ts")) ?? []]).toEqual(["DEFAULT_IN_C"]);
+  });
+
+  it("a subclass of a subclass is reported unless declared as `class X extends Y`; a declaration that no longer matches is stale", async () => {
+    const files = {
+      "mid.ts": `${kernel}export class Mid extends TypedDomainError {\n  constructor(code: string) { super(code, "mid"); }\n}\n`,
+      "deep.ts": "import { Mid } from \"./mid.js\";\nexport class Deep extends Mid {\n  constructor() { super(\"DEEP_CODE\"); }\n}\n"
+        + "export class Deeper extends Deep {}\nexport function boom(): never { throw new Deep(); }\n"
+    };
+    const plain = await sweepOf(files);
+    expect(plain.sweep.unresolved).toEqual([
+      `${join(plain.root, "deep.ts")}: class Deep extends Mid, a subclass of a subclass of TypedDomainError, is neither read nor declared`,
+      `${join(plain.root, "deep.ts")}: class Deeper extends Deep, a subclass of a subclass of TypedDomainError, is neither read nor declared`
+    ]);
+    expect(plain.sweep.codes.has("DEEP_CODE")).toBe(false);
+    const declared = await sweepOf(files, (root) => [
+      { file: join(root, "deep.ts"), expr: "class Deep extends Mid", count: 1, codes: ["DEEP_CODE"] },
+      { file: join(root, "deep.ts"), expr: "class Deeper extends Deep", count: 1, codes: ["DEEP_CODE"] },
+      { file: join(root, "deep.ts"), expr: "class Gone extends Mid", count: 1, codes: ["GONE_CODE"] }
+    ]);
+    expect(declared.sweep.unresolved).toEqual([]);
+    expect(declared.sweep.codes.get("DEEP_CODE")).toBe(join(declared.root, "deep.ts"));
+    expect(declared.sweep.stale).toEqual([`${join(declared.root, "deep.ts")}: class Gone extends Mid declared 1, found 0`]);
+  });
+
+  it("the error class, or a subclass, under another name is reported: an aliased import or export, a constant, a namespace", async () => {
+    const { root, sweep } = await sweepOf({
+      "a.ts": "import { TypedDomainError as Oops } from \"@made/kernel\";\nexport function a(): never { throw new Oops(\"HIDDEN_IN_A\", \"x\"); }\n",
+      "b.ts": `${kernel}const Oops = TypedDomainError;\nexport function b(): never { throw new Oops("HIDDEN_IN_B", "x"); }\n`,
+      "c.ts": "import * as kernel from \"@made/kernel\";\nexport function c(): never { throw new kernel.TypedDomainError(\"HIDDEN_IN_C\", \"x\"); }\n",
+      "d.ts": `${kernel}export class Mine extends TypedDomainError {}\n`,
+      "e.ts": "export { Mine as Yours } from \"./d.js\";\n"
+    });
+    expect(sweep.unresolved).toEqual([
+      `${join(root, "a.ts")}: TypedDomainError is named Oops here; the sweep reads the class by its own name only`,
+      `${join(root, "b.ts")}: TypedDomainError is named Oops here; the sweep reads the class by its own name only`,
+      `${join(root, "c.ts")}: new ….TypedDomainError(…) through a namespace; the sweep reads the class by its own name only`,
+      `${join(root, "e.ts")}: Mine is named Yours here; the sweep reads the class by its own name only`
+    ]);
+    expect([...sweep.codes.keys()].filter((code) => code.startsWith("HIDDEN"))).toEqual([]);
   });
 });
