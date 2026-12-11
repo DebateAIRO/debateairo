@@ -190,7 +190,8 @@ export function summaryOf(input: Readonly<{ cases: readonly DigTrialCase[]; ques
       const verdict = offerVerdictOf(check, proposer, result.item.id, records).verdict;
       if (verdict?.kind !== "REFUSE") continue;
       anyRefused = true;
-      out.push(`- ${result.item.id} (${result.item.kind}), ${NAME[proposer]}'s offer, refused by ${NAME[otherTool(proposer)]}: ${verdictText(verdict)}`);
+      out.push(`- ${result.item.id} (${result.item.kind}), ${NAME[proposer]}'s offer, refused by ${NAME[otherTool(proposer)]}: ${verdictText(verdict)}`,
+        ...offerLines(result, check).map((line) => `  ${line}`));
     }
   }
   if (!anyRefused) out.push("- none");
@@ -240,21 +241,32 @@ export function summaryOf(input: Readonly<{ cases: readonly DigTrialCase[]; ques
   return `${out.join("\n")}\n`;
 }
 
-/** Every offer written out for a person: the text as it was, the text proposed, what goes, and the other AI's verdict. */
+/** An offer's changes, quoted: each text as it was and as proposed, each text taken out, each source dropped. */
+function offerLines(result: DigCaseResult, check: NonNullable<ReturnType<typeof offerCheckOf>>): string[] {
+  const textOf = new Map(result.input.texts.texts.map((text) => [text.pointer, text.text]));
+  const sourceOf = new Map(result.input.texts.sources.map((one) => [one.pointer, one.source]));
+  const lines: string[] = [];
+  for (const entry of check.offer.texts) lines.push(`- \`${entry.pointer}\``, `  - was: "${textOf.get(entry.pointer) ?? "?"}"`, `  - proposed: "${entry.text}"`);
+  for (const pointer of check.offer.remove_texts) lines.push(`- \`${pointer}\` taken out; it said: "${textOf.get(pointer) ?? "?"}"`);
+  for (const pointer of check.offer.drop_sources) lines.push(`- source \`${pointer}\` dropped; its quote: "${String(sourceOf.get(pointer)?.quote ?? "?")}"`);
+  return lines;
+}
+
+/** Every offer written out for a person, case by case with the two AIs side by side: the text as it was, the text proposed, what goes, and the other AI's verdict. */
 export function proposalsToReadOf(cases: readonly DigTrialCase[], records: ReadonlyMap<string, TrialRecord>): string {
-  const out: string[] = ["# Every proposal, for a person to read", "", "Each case's offer as the site would build it (every refusing call's proposal that code keeps), the text it replaces, and the other AI's verdict with the small check. Every case is made up.", ""];
-  for (const proposer of TOOLS) {
-    out.push(`## ${NAME[proposer]}'s proposals`, "");
-    let any = false;
-    for (const item of cases) {
-      const result = digCaseResultOf(item, proposer, records);
-      if (result.verdict?.kind !== "REFUSE") continue;
+  const out: string[] = ["# Every proposal, for a person to read", "", "Case by case, each AI's verdict and its offer as the site would build it (every refusing call's proposal that code keeps), the text it replaces, and the OTHER AI's verdict on it with the small check. Every case is made up.", ""];
+  let any = false;
+  for (const item of cases) {
+    const both = TOOLS.map((proposer) => digCaseResultOf(item, proposer, records));
+    if (!both.some((result) => result.verdict?.kind === "REFUSE")) continue;
+    any = true;
+    out.push(`## ${item.id} (${item.lang}, ${item.kind}, expected ${item.expect}${item.reason === null ? "" : ` ${item.reason}`})`, "", `Why: ${item.why}`, "");
+    for (const result of both) {
+      const proposer = result.tool;
+      out.push(`### ${NAME[proposer]}`, "");
+      if (result.verdict?.kind !== "REFUSE") { out.push(`Verdict: ${verdictText(result.verdict)}`, ""); continue; }
       const check = offerCheckOf(result);
-      const textOf = new Map(result.input.texts.texts.map((text) => [text.pointer, text.text]));
-      const sourceOf = new Map(result.input.texts.sources.map((one) => [one.pointer, one.source]));
-      any = true;
-      out.push(`### ${item.id} (${item.lang}, ${item.kind}, expected ${item.expect}${item.reason === null ? "" : ` ${item.reason}`})`, "", `Why: ${item.why}`, "",
-        `Verdict: ${verdictText(result.verdict)}`, "");
+      out.push(`Verdict: ${verdictText(result.verdict)}`, "");
       // The proposals code threw away, each with its reason, so a person sees them too.
       result.readings.forEach((reading, index) => {
         if (reading?.proposalProblem !== null && reading?.proposalProblem !== undefined) {
@@ -266,13 +278,11 @@ export function proposalsToReadOf(cases: readonly DigTrialCase[], records: Reado
         out.push(result.verdict.reason === "OFF_TOPIC" ? "No offer: the reason is OFF_TOPIC, so the check proposes nothing." : "No offer kept: the person would have to write the named texts themselves.", "");
         continue;
       }
-      for (const entry of check.offer.texts) out.push(`- \`${entry.pointer}\``, `  - was: "${textOf.get(entry.pointer) ?? "?"}"`, `  - proposed: "${entry.text}"`);
-      for (const pointer of check.offer.remove_texts) out.push(`- \`${pointer}\` taken out; it said: "${textOf.get(pointer) ?? "?"}"`);
-      for (const pointer of check.offer.drop_sources) out.push(`- source \`${pointer}\` dropped; its quote: "${String(sourceOf.get(pointer)?.quote ?? "?")}"`);
+      out.push(...offerLines(result, check));
       const judged = offerVerdictOf(check, proposer, item.id, records).verdict;
       out.push("", `${NAME[otherTool(proposer)]}'s verdict on it (${check.small ? "small check" : "full check: the offer could not be placed"}): ${verdictText(judged)}`, "");
     }
-    if (!any) out.push("No refusals yet.", "");
   }
+  if (!any) out.push("No refusals yet.", "");
   return `${out.join("\n")}\n`;
 }

@@ -93,7 +93,7 @@ function printPlan(options: Options, write: (line: string) => void): number {
 
 /* ----------------------------------------------------------------- the calls */
 
-type Budget = { left: number; deadline: number; stopping: boolean };
+type Budget = { left: number; deadline: number; stopping: boolean; oneAtATime: Set<ToolName> };
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 async function ask(options: Options, settings: TerminalSettings, call: PlannedCall, budget: Budget, state: ToolsState, file: string,
@@ -119,6 +119,8 @@ async function ask(options: Options, settings: TerminalSettings, call: PlannedCa
       return "STOP";
     }
     if (answer.failure !== "RATE_LIMITED") return "DONE";
+    // The subscription is shared with the owner's other work: after a rate-limit answer this tool goes on one call at a time.
+    budget.oneAtATime.add(call.tool);
     if (attempt === 3) {
       state[call.tool] = `stopped after rate-limit answers (${startedAt})`;
       writeState(options, state);
@@ -135,9 +137,10 @@ async function askAll(options: Options, settingsOf: (tool: ToolName) => Terminal
   write: (line: string) => void): Promise<void> {
   const byTool = new Map<ToolName, PlannedCall[]>(TOOLS.map((tool) => [tool, calls.filter((call) => call.tool === tool)]));
   let done = 0;
-  await Promise.all(TOOLS.flatMap((tool) => Array.from({ length: options.atOnce }, async () => {
+  await Promise.all(TOOLS.flatMap((tool) => Array.from({ length: options.atOnce }, async (_, worker) => {
     const queue = byTool.get(tool)!;
     for (let call = queue.shift(); call !== undefined; call = queue.shift()) {
+      if (worker > 0 && budget.oneAtATime.has(tool)) { queue.unshift(call); return; }
       if (await ask(options, settingsOf(tool), call, budget, state, `${tool}.jsonl`, write) === "STOP") { queue.length = 0; return; }
       done++;
       if (done % 20 === 0) write(`... ${String(done)} of ${String(calls.length)} calls of this stage done; ${String(budget.left)} left in the cap.`);
@@ -153,7 +156,11 @@ async function probe(options: Options, settingsOf: (tool: ToolName) => TerminalS
   const texts = digPublicTextsOf(PROBE_ROW)!;
   const call = digCheckCallsOf(texts)[0]!;
   for (const tool of options.tools) {
-    if (readRecords(options).some((record) => record.suite === "probe" && record.tool === tool && record.status === "ANSWERED")) continue;
+    if (readRecords(options).some((record) => record.suite === "probe" && record.tool === tool && record.status === "ANSWERED")) {
+      // A tool that answered its probe is signed in, whatever an earlier run noted.
+      if (state[tool]?.startsWith("not signed in") === true) { delete state[tool]; writeState(options, state); }
+      continue;
+    }
     if (budget.left <= 0) return;
     budget.left--;
     const framed = framedPublicDigCheck({ question: "Should Exampleford paint its benches green?", pathBefore: "Yes: green benches would brighten the square.", personWrote: [], call });
@@ -191,7 +198,7 @@ function meta(options: Options): ReportMeta {
       codex: { model: options.models.codex, effort: options.effort, how: codexHow, state: state.codex ?? "ready" }
     }),
     limits: Object.freeze([
-      "Neither tool is a bare model call. Claude Code still adds a short text of its own around our system part and keeps its own output handling; Codex still adds hidden text of its own (about 4,700 input tokens on a one-word prompt, against our prompt's few thousand), and its model sees our system part as its instructions, not as a system message. The site sends exactly two messages through its gates.",
+      "Neither tool is a bare model call. Claude Code still adds text of its own (about 585 input tokens on a one-word prompt) and keeps its own output handling; Codex still adds hidden text of its own (about 4,700 input tokens on a one-word prompt, against our prompt's few thousand), and its model sees our system part as its instructions, not as a system message. The site sends exactly two messages through its gates.",
       "Effort: both asked at \"low\", the site's setting for its checks; how each tool maps \"low\" onto its model is the tool's own. Temperature and the answer-length limit are the tools' defaults, not the site's.",
       "Output mode: the site asks its gates for a JSON object (json_object); neither tool is given a schema here, so the answer's form rests on the prompt alone, which is the harder test.",
       "One send per call: the site, when an answer has no form or does not copy the call value, asks the same AI again with the same bytes and then a backup AI. Here every call is sent once, so the form table counts what the first answer did.",
@@ -223,7 +230,7 @@ export async function main(argv: readonly string[], write: (line: string) => voi
   if (planned > options.maxCalls) { write(`Not started: ${String(planned)} calls is more than the cap of ${String(options.maxCalls)}.`); return 2; }
   const workDir = emptyWorkDir();
   const settingsOf = (tool: ToolName): TerminalSettings => Object.freeze({ model: options.models[tool], effort: options.effort, timeoutMs: 300_000, workDir });
-  const budget: Budget = { left: options.maxCalls, deadline: Date.now() + options.minutes * 60_000, stopping: false };
+  const budget: Budget = { left: options.maxCalls, deadline: Date.now() + options.minutes * 60_000, stopping: false, oneAtATime: new Set() };
   const stop = () => { budget.stopping = true; write("Stopping: no new call starts; the calls under way finish."); };
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
