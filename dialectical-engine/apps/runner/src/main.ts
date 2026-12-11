@@ -28,7 +28,7 @@ import { composePublicReport, startPublicTreeSweep } from "./public-contribution
 import { startPassageSweep, wipeInvestigationPassages } from "./passage-sweep.js";
 import { composeWebResearched, startWebResearchedSweep } from "./web-researched.js";
 import { createTerminalActivationEvaluator, WorkItemRepository } from "@debateai/battery";
-import { releaseTaskName, TypedDomainError } from "@debateai/kernel";
+import { releaseTaskName, teamAlarm, TypedDomainError } from "@debateai/kernel";
 import {
   assertHostedCostEnvelopesSealed,
   closingReservesOf,
@@ -439,8 +439,16 @@ const pathRewrite = composePathRewrite({ pool, targets: providerTargets, ...(wri
  * counts its free models at zero), and charged on the never-walled report seam above. Undefined without Haiku or GLM.
  */
 const closingPrices = buildProviderPriceMap(providerTargets, environment.DEPLOYMENT_MODE);
-// R22 decision 18: the reserves are the plans row's, on the server. A version with none refuses every closing's call.
-const closingReserves = closingReservesOf(await readBillingPlans(pool, environment.REGISTER_VERSION)) ?? { paid: 0, free: 0 };
+// R22 decision 18: the reserves are the plans row's, on the server. A version with none refuses every closing's call, so that is
+// said at start, never left a silent zero: one startup line, and on a hosted runner a team alarm.
+const closingReservesRead = closingReservesOf(await readBillingPlans(pool, environment.REGISTER_VERSION));
+if (closingReservesRead === null) {
+  console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_STARTUP", event: "CLOSING_RESERVES_MISSING", registerVersion: environment.REGISTER_VERSION }));
+  if (environment.DEPLOYMENT_MODE === "hosted") {
+    teamAlarm("CLOSING_RESERVES_MISSING", { code: "BILLING_PLANS_RESERVE_MISSING", registerVersion: environment.REGISTER_VERSION });
+  }
+}
+const closingReserves = closingReservesRead ?? { paid: 0, free: 0 };
 /**
  * V4 start step, Task 57l (S6): only a claim fills the run → version map, so a background lane charging a run this process never claimed (after a
  * restart, or another process's claim) maps it first (`runVersionMapper`): "Write my report" (sweep and poke), the path-rewrite, tree and
