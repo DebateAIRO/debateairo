@@ -45,6 +45,20 @@ function escapedTimes(text: string, times: number): string {
 const unplaced = (): TypedDomainError =>
   new TypedDomainError(PROVIDER_PAGE_TEXT_UNPLACED, "A page reference stands only as a whole text inside a material block");
 
+/** What stands right before a field's content in a material block as the frame writes it. */
+const FIELD_CONTENT_KEY = "\"content\":";
+
+/** Whether `content` is the fence, one line of `JSON.stringify` output, and the fence again: a block as the frame writes it. */
+function isWrittenMaterialBlock(content: string): boolean {
+  const lines = content.split("\n");
+  if (lines.length !== 3 || lines[0] !== lines[2]) return false;
+  try {
+    return JSON.stringify(JSON.parse(lines[1]!)) === lines[1];
+  } catch {
+    return false;
+  }
+}
+
 /** `content` with every whole-text `ref` replaced by `text`, each written at the escape level its reference stood at. */
 function withText(content: string, ref: string, text: string): string {
   let written = "";
@@ -112,15 +126,32 @@ export function packetWithPageTexts(packet: PromptPacket, texts: ReadonlyMap<str
  * record whole rather than as its words around a shorter passage's reference. Taken places share no character, so filling
  * one back never changes what stands around another. A taken place is at least as long as any later one, so if they
  * overlap it covers the later one's first or last character: only those two are checked.
+ *
+ * Only a field's content is material; the block's own words are not. Every user turn the door lets through is one
+ * material block, and the frame writes each one (`renderMaterialBlock`, for the first block, a re-ask's, a patch's and a
+ * revision's alike) as the fence, the envelope as one line of `JSON.stringify` output, and the fence again:
+ * `{"format":…,"frame":…,"fields":[{"name":…,"content":…},…]}`. A JSON text at level 0 there is a key, one of the
+ * frame's two fixed values, a field's name or a field's content, and only a field's content has `"content":` right before
+ * its opening mark. So in such a block a level-0 place counts only there, and it is then that field's whole content. Level
+ * 1 and deeper need no such rule: every quotation mark of such a place is escaped, so the place lies inside one JSON text
+ * of the block, a text holding a backslash, and only a field's content can (the keys and fixed values are plain words,
+ * and a field's name is a code name the door holds to lowercase letters, digits and underscores). A user turn not written
+ * that way (not three lines, or a middle line `JSON.stringify` would not write) keeps the backslash rule alone: no builder
+ * writes one, the door refuses it unless it is a block spelled with other spacing, and there taking a place is what keeps
+ * a passage out of the record.
  */
 function withPassageRefs(content: string, texts: readonly (readonly [string, string])[]): string {
+  let writtenBlock: boolean | undefined;
+  const isFieldContent = (at: number): boolean =>
+    !(writtenBlock ??= isWrittenMaterialBlock(content))
+    || (at >= FIELD_CONTENT_KEY.length && content.startsWith(FIELD_CONTENT_KEY, at - FIELD_CONTENT_KEY.length));
   const places: { at: number; end: number; written: string }[] = [];
   for (const [ref, text] of texts) {
     for (let level = 0; level < PASSAGE_ESCAPE_LEVELS; level += 1) {
       const whole = escapedTimes(JSON.stringify(text), level);
       const written = escapedTimes(JSON.stringify(ref), level);
       for (let at = content.indexOf(whole); at >= 0; at = content.indexOf(whole, at + 1)) {
-        if (content[at - 1] !== "\\") places.push({ at, end: at + whole.length, written });
+        if (content[at - 1] !== "\\" && (level > 0 || isFieldContent(at))) places.push({ at, end: at + whole.length, written });
       }
     }
   }

@@ -5,7 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { webExtractTextRef } from "@debateai/db";
 import {
-  assertFramedPrompt, assertSentForm, buildFramedPrompt, packetWithPageTexts, packetWithPassageRefs, readPromptFrame
+  FRAMED_MATERIAL_FORMAT, PROMPT_FRAME_VERSION, appendFramedRejection, assertFramedPrompt, assertSentForm, buildFramedPatchPrompt,
+  buildFramedPrompt, buildFramedRevisionPrompt, packetWithPageTexts, packetWithPassageRefs, readPromptFrame, type PromptPacket
 } from "@debateai/providers";
 
 const contract = { contractId: "test.whole-texts.v1", instruction: "Read the material.", answerForm: "Return JSON." };
@@ -31,18 +32,21 @@ function valueAt(level: 0 | 1 | 2 | 3, content: string): string {
   return packOf((JSON.parse((JSON.parse(content) as { outer: string }).outer) as { digest: string }).digest);
 }
 
-/**
- * Records `material` over `texts`, passes the door on the recorded form, fills it back and holds the sent form to it.
- * Returns the recorded form's fields by name.
- */
-function recordAndSend(material: readonly Field[], texts: ReadonlyMap<string, string>): { material: string; field: (name: string) => string } {
-  const packet = buildFramedPrompt({ contract, material }).packet;
+/** `packet` recorded over `texts`: the door passed on the recorded form, filled back byte for byte, the sent form held to it. */
+function recordedOf(packet: PromptPacket, texts: ReadonlyMap<string, string>): PromptPacket {
   const recorded = packetWithPassageRefs(packet, texts);
-  const fields = readPromptFrame(recorded).fields;
+  assertFramedPrompt(recorded);
   const sent = packetWithPageTexts(recorded, texts);
   expect(sent.messages.map((message) => message.content)).toEqual(packet.messages.map((message) => message.content));
   assertSentForm(recorded, sent);
   assertFramedPrompt(sent);
+  return recorded;
+}
+
+/** Records `material` over `texts` as `recordedOf` does. Returns the recorded material turns and fields by name. */
+function recordAndSend(material: readonly Field[], texts: ReadonlyMap<string, string>): { material: string; field: (name: string) => string } {
+  const recorded = recordedOf(buildFramedPrompt({ contract, material }).packet, texts);
+  const fields = readPromptFrame(recorded).fields;
   // The material turns as recorded (the safety frame has words of its own, such as "courts").
   const recordedMaterial = recorded.messages.filter((message) => message.role === "user").map((message) => message.content).join("\n");
   return { material: recordedMaterial, field: (name) => fields.find((field) => field.name === name)!.content };
@@ -156,16 +160,7 @@ describe("packetWithPassageRefs takes a passage only where it stands as a whole 
   });
 
   it("200 seeded pairs of passages over quotation marks, backslashes, letters, spaces and newlines go on record and back exactly", () => {
-    // mulberry32, so every run draws the same pairs.
-    let seed = 0x5eed_2026;
-    const next = (): number => {
-      seed = (seed + 0x6d2b79f5) | 0;
-      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
-    };
-    const alphabet = ["\"", "\\", "a", "b", " ", "\n"];
-    const draw = (): string => Array.from({ length: Math.floor(next() * 7) }, () => alphabet[Math.floor(next() * alphabet.length)]!).join("");
+    const draw = seededDraw(0x5eed_2026, ["\"", "\\", "a", "b", " ", "\n"]);
     for (let pair = 0; pair < 200; pair += 1) {
       const [first, second] = [draw(), draw()];
       const texts = new Map([[R1, first], [R2, second]]);
@@ -185,3 +180,86 @@ describe("packetWithPassageRefs takes a passage only where it stands as a whole 
     }
   });
 });
+
+/** The words the frame writes around the material (`renderMaterialBlock`), and field names real builders use. */
+const ENVELOPE_WORDS = ["format", "frame", "fields", "name", "content", FRAMED_MATERIAL_FORMAT, PROMPT_FRAME_VERSION, ":", ",", ":[{", "},{"];
+const FIELD_NAMES = ["question", "sources", "cited_extract", "machine_rejection_code", "machine_rejection_path", "machine_rejection_paths",
+  "machine_reply_form", "revision_problems"];
+
+describe("packetWithPassageRefs never takes the material block's own words", () => {
+  it.each([...ENVELOPE_WORDS, ...FIELD_NAMES])("a passage reading %j goes on record only where it is a field's content or deeper", (word) => {
+    const other = "The pier opened in May.";
+    const texts = new Map([[R1, word], [R2, other]]);
+    const base = buildFramedPrompt({ contract, material: [
+      { name: "question", content: "Is the second pier worth it?" },
+      { name: "sources", content: JSON.stringify([{ id: "S1-1", quote: word }, { id: "S1-2", quote: other }]) },
+      { name: "cited_extract", content: word },
+      { name: "nested", content: atLevel(2, word) }
+    ] }).packet;
+    const locator = { code: "SCHEMA_FAILED", path: "verdict" };
+    const packets = {
+      first: base,
+      reAsk: appendFramedRejection(base, locator),
+      patch: buildFramedPatchPrompt(base, "{\"verdict\": \"maybe\"}", { code: "SCHEMA_FAILED", paths: ["verdict"] }),
+      revision: buildFramedRevisionPrompt(base, "A first draft.", "The draft names no source.", locator)
+    };
+    for (const [kind, packet] of Object.entries(packets)) {
+      const recorded = recordedOf(packet, texts);
+      const before = readPromptFrame(packet).fields;
+      const after = readPromptFrame(recorded).fields;
+      expect(after.map((field) => field.name), kind).toEqual(before.map((field) => field.name));
+      const field = (name: string): string => after.find((one) => one.name === name)!.content;
+      expect(field("question"), kind).toBe("Is the second pier worth it?");
+      expect(field("cited_extract"), kind).toBe(R1);
+      // A word of JSON's punctuation is taken inside a field's content too, between two of the pack's own texts, so the
+      // recorded pack reads back only once filled; the round trip above holds it to the byte.
+      if (/[a-z]/u.test(word)) {
+        expect(JSON.parse(field("sources")), kind).toEqual([{ id: "S1-1", quote: R1 }, { id: "S1-2", quote: R2 }]);
+        expect(valueAt(2, field("nested")), kind).toBe(R1);
+      }
+      for (const [index, one] of before.entries()) {
+        if (one.name.startsWith("machine_") || one.name === "revision_problems") expect(after[index]!.content, kind).toBe(one.content);
+      }
+    }
+  });
+
+  it("a block spelled other than the frame writes it keeps the backslash rule alone, so a field's whole passage still goes", () => {
+    const passage = "Is the second pier worth it?";
+    const built = buildFramedPrompt({ contract, material: [{ name: "question", content: passage }, { name: "note", content: "Ferries ran." }] }).packet;
+    const [fence, middle] = built.messages[1]!.content.split("\n");
+    // The same envelope over several lines, with spaces: the door reads it, though no builder writes it.
+    const spelled = `${fence!}\n${JSON.stringify(JSON.parse(middle!), null, 1)}\n${fence!}`;
+    const packet: PromptPacket = { messages: [built.messages[0]!, { role: "user", content: spelled }] };
+    const recorded = recordedOf(packet, new Map([[R1, passage]]));
+    expect(readPromptFrame(recorded).fields).toEqual([{ name: "question", content: R1 }, { name: "note", content: "Ferries ran." }]);
+  });
+
+  it("200 seeded pairs over the block's own words and JSON's punctuation go on record and back exactly", () => {
+    const draw = seededDraw(0x2026_1211, ["\"", "\\", "a", "b", " ", "\n", ":", ",", "{", "}", "[", "]", ...ENVELOPE_WORDS.slice(0, 7), "question"]);
+    for (let pair = 0; pair < 200; pair += 1) {
+      const [first, second] = [draw(), draw()];
+      const texts = new Map([[R1, first], [R2, second]]);
+      const { field } = recordAndSend([
+        { name: "question", content: first },
+        { name: "content", content: second },
+        { name: "name", content: `${first}"${second}` },
+        { name: "fields", content: JSON.stringify([{ quote: first }, { quote: second }, { content: second, name: first }]) }
+      ], texts);
+      const stands = (value: string, text: string): boolean => (text === "" ? value === "" : texts.get(value) === text);
+      expect(stands(field("question"), first), JSON.stringify({ pair, first, second })).toBe(true);
+      expect(stands(field("content"), second), JSON.stringify({ pair, first, second })).toBe(true);
+    }
+  });
+});
+
+/** Seeded draws of 0 to 6 tokens from `alphabet` (mulberry32), so every run draws the same texts. */
+function seededDraw(start: number, alphabet: readonly string[]): () => string {
+  let seed = start;
+  const next = (): number => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+  return () => Array.from({ length: Math.floor(next() * 7) }, () => alphabet[Math.floor(next() * alphabet.length)]!).join("");
+}
