@@ -7,7 +7,7 @@ import { RUN_STOPS_NOT_OURS } from "@debateai/battery";
 import { packetWithPageTexts, type PromptPacket } from "@debateai/providers";
 import { runFailureFactsOf, runnerFailureCodeOf, runnerTerminalFailureReason } from "../../apps/runner/src/index.js";
 import {
-  FAILURE_PLACE_BYTES_MAX, failurePlaceOf, failureSiteOf, logCodeOf, markFailureCall, markFailureStep, markRefusedPrompt,
+  failurePlaceOf, failureSiteOf, logCodeOf, markFailureCall, markFailureStep, markRefusedPrompt,
   runFailureSteps, trackingPathMarks
 } from "../../apps/runner/src/failure-site.js";
 import { failedRunContinuable, stopIsOurs, type RunContinueFacts } from "../../apps/api/src/run-continue.js";
@@ -59,7 +59,7 @@ describe("the place in our program (failurePlaceOf)", () => {
     const long = withStack("x", Array.from({ length: 8 }, (_, index) =>
       `    at ${"n".repeat(119)}${index} (${ROOT}/packages/${"d".repeat(150)}/src/file${index}.ts:1:1)`));
     const bounded = failurePlaceOf(long);
-    expect(Buffer.byteLength(bounded.join("\n"), "utf8")).toBeLessThanOrEqual(FAILURE_PLACE_BYTES_MAX);
+    expect(Buffer.byteLength(bounded.join("\n"), "utf8")).toBeLessThanOrEqual(2048);
     expect(bounded.length).toBeLessThan(8);
     const odd = withStack("x", [`    at weird"name (${ROOT}/apps/runner/src/a.ts:9:1)`]);
     expect(failurePlaceOf(odd)).toEqual(["apps/runner/src/a.ts:9"]);

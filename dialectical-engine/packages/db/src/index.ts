@@ -71,9 +71,6 @@ export * from "./late-work.js";
 export * from "./gate-reopen.js";
 // The key touch unlocks the team tools (0245): the member's note and read, and the audit row once the hour has started.
 export * from "./tools-unlock.js";
-// A failure says what and where (0252): each failure of a run's work with its code, step, call and place, and the prompts our own
-// check refused, sealed under the debate's key.
-export * from "./run-failures.js";
 export { recordRunSupersession, resolveRunRef } from "./run-supersession.js";
 export { SPEND_WAIVER_REASONS, recordSpendWaiver, type SpendWaiverReason } from "./spend-waiver.js";
 export {

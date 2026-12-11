@@ -106,11 +106,11 @@ export function failureSiteOf(error: unknown): FailureSite {
 }
 
 /** At most this many rows of one run's refused prompts (0252's identity.refused_prompt), the first few holding the prompt. */
-export const REFUSED_PROMPTS_ROWS_MAX = 200;
+const REFUSED_PROMPTS_ROWS_MAX = 200;
 
 /** The place in our program: at most this many frames, together at most this many bytes. */
-export const FAILURE_PLACE_FRAMES_MAX = 8;
-export const FAILURE_PLACE_BYTES_MAX = 2048;
+const FAILURE_PLACE_FRAMES_MAX = 8;
+const FAILURE_PLACE_BYTES_MAX = 2048;
 /** One V8 stack line: `    at name (location:line:column)` or `    at location:line:column`. */
 const STACK_FRAME = /^\s*at (?:(.+?) \()?((?:file:\/\/)?[^\s()]+?):(\d+):\d+\)?$/u;
 /** A function name as a frame names it: identifiers, dots, `#`, `<anonymous>`, `new ` and brackets. */
