@@ -1175,7 +1175,8 @@ type StepCall<D> = Readonly<{
   /**
    * A draft whose checker could never be asked because of the 100K line is served not checked rather than lost (`runStoryLoop`'s
    * `notCheckedWhen`). No step passes it today: the answer step's row must name the checker that passed the answer, and the story
-   * step's row cannot yet mark a story as not checked.
+   * step's row cannot yet mark a story as not checked. A step that passes it must also hand its checker's watch each try of the call
+   * (`storyCheckerWatch().tried`, as the path story's sender does), which the report's sender does not do yet.
    */
   notCheckedWhen?: (error: unknown) => boolean;
 }>;
@@ -1308,7 +1309,8 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
   };
   /** The check, by `maker`; a backup checker's (`backup`) at the backup call site. */
   const checkWith = (maker: StoryRoleMaker, backup: boolean): StoryLoopDependencies<D>["checkStory"] => async ({ round, candidate }) => {
-    // Whether this checker ever replied for this draft: only a call the line refused before any reply is "never asked".
+    // Whether a checker replied in this call: only a call the line refused before any reply can be "never asked". The report's sender
+    // does not hand the watch its tries, and no step here passes `notCheckedWhen`, so nothing here serves a draft unchecked.
     const watch = storyCheckerWatch();
     const reading = rememberingAcceptedReply(watch.classify((content: string, reply?: ModelReplyFacts) =>
       decide(content, reply, step.rules.checker, () => [], call.checkerLanguageCheck).classification));

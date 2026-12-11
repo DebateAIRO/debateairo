@@ -1933,7 +1933,8 @@ const modelIdSchema = z.string().min(1).max(MAX_PROVIDER_MODEL_CHARS);
 /**
  * A model's name as a reply may give it and an answer may be accepted under: a letter or digit, then letters, digits and `. _ - : / @ +`,
  * no space or other character, at most 200 characters (every name the register pins reads so: `claude-haiku-5-5`,
- * `zai-org/GLM-5.3-Flash`, `us.openai.gpt-6-luna`). A reply with no such name is refused (PROVIDER_MODEL_IDENTITY_CHANGED).
+ * `zai-org/GLM-5.3-Flash`, `us.openai.gpt-6-luna`). A reply with no such name is the vendor's failure, as another model's is: it is
+ * never used, and the call ends as a ProviderCallFailedError whose cause is PROVIDER_MODEL_IDENTITY_CHANGED, so the seat's backup is asked.
  */
 const PLAIN_MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/u;
 
