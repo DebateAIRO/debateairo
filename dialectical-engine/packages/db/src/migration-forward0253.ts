@@ -5,11 +5,12 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 
 /**
  * 0253, a failed debate keeps its texts for 30 days (expand; migrations/lineage/README.md "A failed debate keeps its texts (0253)"):
- * one nullable column on core.work_item, `failed_at`, written when an item is written FAILED, and five functions owned by the owner of
- * 0139's deletion: the 30 days, the hold, 0139's rule with the hold, and the sweep's deletion and list that read it (the last two
- * granted to the cross-account marker only); and the attempts of one run whose charge the site took over, owned by the owner of
- * 0165's reader and granted to the runtime role, which the run's own ceilings leave out. No table, trigger, function or grant of an earlier step changes, so it amends none. It keeps
- * 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
+ * one nullable column on core.work_item, `failed_at`, written when an item is written FAILED, and six functions. Five are owned by the
+ * owner of 0139's deletion: the 30 days, the hold, 0139's rule with the hold, and the sweep's deletion and list that read it (the last
+ * two granted to the cross-account marker only). The sixth, the attempts of one run whose charge the site took over, which the run's
+ * own ceilings leave out, is owned by the owner of 0165's reader and granted to the cross-account marker alone. No table, trigger,
+ * function or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is
+ * its postcondition, compared on every later migrate().
  */
 const NAME = "0253_failed_debate_keeps_its_texts.sql";
 const VERSION = "failed-debate-keeps-its-texts-forward0253-v1";

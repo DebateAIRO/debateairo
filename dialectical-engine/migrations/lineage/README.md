@@ -4119,7 +4119,7 @@ swept as usual once it finishes; deleting the debate takes everything as before.
     a failure (packages/battery `WorkItemRepository`: the terminal failure, the call budget's, the setup failure, both set-asides; the
     runner's team gate). A reason written again on an item already FAILED keeps the first time; an item a Continue re-opened is dated
     again at its next failure. NULL for an item that never failed and for one that failed before this step: such an item holds nothing.
-  - Five functions, owned by the owner of 0139's `identity.wipe_debate_passages` (0115's export owner, as 0139's):
+  - Six functions. Five are owned by the owner of 0139's `identity.wipe_debate_passages` (0115's export owner, as 0139's):
     - `identity.failed_debate_passage_hold()`: the 30 days, the one place the length is written. No login's.
     - `identity.failed_debate_holds_passages(uuid)`: a work item of the debate is FAILED and failed within the 30 days. No login's.
     - `identity.debate_nothing_runs_after_hold(uuid)`: 0139's rule called as it is, and no recent failure holds the debate, in one
@@ -4134,7 +4134,7 @@ swept as usual once it finishes; deleting the debate takes everything as before.
     It runs `EXECUTE`, so it carries a `-- n1: reviewed <reason>` line.
   - The runner of the release that carries it calls the last two in place of 0139's (`packages/db/src/passage-retention.ts`). 0139's
     rule, deletion and list stay as they are; a runner of the release before keeps sweeping with them until it stops.
-  - `ledger.call_waived_attempts_of_run(uuid)`: 0165's `ledger.call_waived_attempts` for one run instead of one owner, owned by its
+  - The sixth, `ledger.call_waived_attempts_of_run(uuid)`: 0165's `ledger.call_waived_attempts` for one run instead of one owner, owned by its
     owner (`debateai_staff_security_owner`, the one role that reads 0165's table) and granted to `debateai_rls_all_accounts` alone (only
     the runner's ceilings read it; no request login may). The run's
     own ceilings (packages/budget: its money and its attempts) leave out a charge the site took over, so a call made again because the
@@ -4146,7 +4146,7 @@ swept as usual once it finishes; deleting the debate takes everything as before.
   the step applied twice). `tests/integration/r22-foundation-database.test.ts` pins the same rule beside 0139's other cases.
 
 Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one nullable column the release before never names (its writes leave
-it NULL, which reads as before) and five new functions it never calls; no earlier table, trigger, function or grant changes. No billing
+it NULL, which reads as before) and six new functions it never calls; no earlier table, trigger, function or grant changes. No billing
 relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
 `previous.verifierSha256` and its own. It amends no earlier step and has no `replayVerifierSql`: its check is its postcondition digest
 (the functions' owner, definer flag, settings, volatility, body and ACL, and the column's type, nullability, default and comment), which

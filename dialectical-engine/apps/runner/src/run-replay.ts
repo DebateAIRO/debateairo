@@ -786,8 +786,9 @@ export function callWaiverAlarm(code: "CALL_WAIVER_NOT_WRITTEN" | "MADE_AGAIN_WA
 
 /**
  * V4 start step, Task 57f: the site takes over an earlier copy's charged attempts (0165's ledger.record_call_waiver, for the runner's role): the
- * person's windows, a funded grant's and the team's no longer count them; the site's day and the debate's own ceiling still do (the money was
- * spent). Only attempts charged on this debate are taken, each once.
+ * person's windows, a funded grant's and the team's no longer count them; the site's day still does (the money was spent). The debate's own
+ * ceilings (its money and its attempts, packages/budget) leave them out too, through 0253's ledger.call_waived_attempts_of_run, so the call
+ * bought again counts there once. Only attempts charged on this debate are taken, each once.
  */
 export async function waiveRedoneCalls(pool: Pick<Pool, "query">, runId: string, attemptIds: readonly string[]): Promise<number> {
   const result = await pool.query<{ waived: number }>("SELECT ledger.record_call_waiver($1::uuid, $2::uuid[]) AS waived", [runId, [...attemptIds]]);
@@ -798,8 +799,8 @@ export async function waiveRedoneCalls(pool: Pick<Pool, "query">, runId: string,
  * The site takes over this copy's own attempts at one call site (0165's call waiver, as `waiveRedoneCalls`): every attempt of the run's
  * subject at `callSiteKey`, or at its structure repair's site (the repair of a call the site pays for is the site's too), by any member,
  * that the record did not hold when this copy's book was read (`heldAttemptIds`), so the call made again because our passage sweep took
- * its earlier answer's saved reply counts nowhere in the person's windows. Only attempts charged on this debate are taken, each once; the
- * site's day and the debate's own ceiling still count them. How many were written now.
+ * its earlier answer's saved reply counts nowhere in the person's windows, nor in the debate's own ceilings (as `waiveRedoneCalls` says).
+ * Only attempts charged on this debate are taken, each once; the site's day still counts them. How many were written now.
  */
 export async function waiveCallsMadeAgain(pool: Pick<Pool, "query">, runId: string, subjectItemId: string, callSiteKey: string,
   heldAttemptIds: readonly string[]): Promise<number> {
