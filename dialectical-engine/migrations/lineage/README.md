@@ -3970,19 +3970,31 @@ answer it changes; each is recorded so.
     page list as 0150 left it (a dig's own row goes on the page only from its newest round) and 0206's reader of a person's dig
     refusals (the newest round's reason). Each keeps its signature, and its results for every dig with no submission.
 
-Its header declares `-- n1: drained` and `-- n1: keeps-verifier`: it swaps 0196's CHECK, adds a trigger to 0137's contributions and
-restates four earlier functions, so it is uploaded the old way, with no debate waiting or running. Its runner seals a new contract
-(`public.dig-check.v1`), so the release must also publish a settings version whose `engineContractHash` is the release's engine seal:
-`settings:check-runner` refuses the live row otherwise (ENGINE_CONTRACT_HASH_MISMATCH, apps/runner/src/engine-boot.ts). The release
-before reads and writes the same through every restated function for a dig with no version sent. Going back to the release before with
-the step applied is safe only while no dig has a round: the old runner would judge an open round's dig by its first texts, not the
-version its owner sent, and the old Team page's "Failed steps" reads a round's turn (attempt 102 and on) as an attempt it does not know
-and shows no list at all. To tell, before going back, this must be 0 — `SELECT count(*) FROM identity.path_update_turn AS turn JOIN
-identity.public_contribution AS contribution ON contribution.dig_run_id = turn.run_id WHERE turn.attempt > 100 AND
-(contribution.outcome IS NULL OR contribution.contributed_at > now() - interval '30 days')` — and a waiting version, not opened, is
-then safe (the old release never opens it). The same holds during an upload's overlap: while the previous release still serves the
-Team page, its "Failed steps" tab answers 503 as soon as any listed dig has a round's turn (its contract caps an attempt at 3); the new
-release's tab shows it. A version and the dig's deletion never cross: `submit` and `open_waiting` take the
+Its header declares `-- n1: drained` and `-- n1: keeps-verifier`: it swaps 0196's CHECK, adds two triggers to 0137's contributions
+and restates four earlier functions, so it is uploaded the drained way (`deploy/vps/README.md`, "A drained upgrade"). Its runner
+seals a new contract (`public.dig-check.v1`), so the release must also publish a settings version whose `engineContractHash` is the
+release's engine seal: `settings:check-runner` refuses the live row otherwise (ENGINE_CONTRACT_HASH_MISMATCH,
+apps/runner/src/engine-boot.ts).
+
+Going back. Once this step is applied, the release before cannot run on the database. Its own `migrate()`, which its database
+command runs and which the preview kit's every start runs (its prestart `verify`, `deploy/preview-auth-dev/v1/verify-native.ts`),
+refuses a database on which a step it does not know changed earlier steps' objects: `MIGRATION_FORWARD_CHAIN_AMENDMENT_BINDING_DRIFT
+0250_one_check_with_a_proposed_version.sql`; behind it the same code would refuse `POSTCONDITION_DRIFT` for 0137, 0138, 0147, 0196,
+0197 and 0206, and `DATABASE_AHEAD_NOT_ACCEPTED NOT_EXPAND`. On the main site its API and runner start without running `migrate()`,
+but they would then run on functions the release before never checked, and the release guide forbids it (after a drained upgrade's
+migrations "the older release cannot run on the new database"). So the only way back is the database as it was: the online backup
+taken just before the step (the drained upgrade's D3), restored, then that guide's "After any restore" before any API starts. What
+was written since the backup (debates, digs, versions sent) goes with it. The upload's order therefore is: every debate finished and
+the older release stopped (D1, D2), the backup, then the step, then the new release (D3), with no overlap of the two releases; the
+older release is started again only before the step, or after that restore.
+
+The release before reads and writes the same through every restated function for a dig with no version sent: run on this schema with
+those three refusals lifted (a scratch check, 11 December, the N-1 job's eleven suites of r47), its suites pass. That is why the step's
+rows do no harm to a restore's older data, not a way back. While both releases were ever to serve the same database, the older
+"Failed steps" tab would answer 503 once any listed dig has a round's turn (its contract caps an attempt at 3); a drained upload has no
+such overlap.
+
+A version and the dig's deletion never cross: `submit` and `open_waiting` take the
 owner's own lock, then the public page's (0150's order), then the dig's private-content lease in shared mode, which the deletion takes alone and without waiting (0123's prepare,
 0247's for a dig), and a dig whose deletion has started (its key's cleanup intent) takes no version. No billing relation or function, so
 its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It amends
