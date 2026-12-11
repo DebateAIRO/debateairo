@@ -8312,8 +8312,8 @@ export class WalkingSkeletonRunner {
     /**
      * V4 start step, Task 53 (spec 2026-11-03 §4.2-§4.3; plan Task 53) — A PATH DEBATE'S PATHS, BEFORE ROOT 0. The run's own stored
      * step-2 lines are read once (null: it has none). Its set is read (a menu's or a dig's missing refuses the run, PATHS_SET_MISSING);
-     * a run that builds its own list writes its lists and their merge first (the START: calls; a menu the contract refuses refuses the
-     * run, START_MENU_INVALID), both before any root and both TERMINAL: a new copy would meet the same. More paths than the receipt
+     * a run that builds its own list writes its lists and their merge first (the START: calls; a menu the contract refuses gives way to
+     * one path, the question itself, and alarms the team), before any root and TERMINAL: a new copy would meet the same. More paths than the receipt
      * priced, or more than 3 on Free, is refused PATHS_OVER_RECEIPT. Its roots are then seated by path (`pathRootSeats`: paths may
      * outnumber companies), and beside each other run its web step (every v2 run whose runner has web settings: Free, no gate or the web
      * off record NOT_ON_PLAN or SWITCHED_OFF per path and make no call; it searches only on paid plans with a gate) and its gap round

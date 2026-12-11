@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { MENU_ID_PATTERN, StartMenuSchema, pathIdOf, type StartList, type StartMenu } from "@debateai/contract";
 import type { StartPathsStore, StoredStartPathSet } from "@debateai/db";
-import { TypedDomainError } from "@debateai/kernel";
+import { TEAM_ALARM_KIND, TypedDomainError } from "@debateai/kernel";
 import { START_SEAT_REUSE_SUFFIX, mapAnglesSpec, mapPromptContractHash, type MapCallOutcome, type MapCallRequest, type MapCaller, type MapSeat } from "@debateai/map";
 import { replyLanguageExpectation } from "@debateai/kernel";
 import { readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderGateway } from "@debateai/providers";
@@ -15,7 +15,7 @@ import { runRunnerWebStep } from "../../apps/runner/src/web-step.js";
 import type { WebReuseSource } from "../../apps/runner/src/web-reuse.js";
 import { membersOf, memoryStore, perplexity, stepInput, team } from "../support/web-step-world.js";
 import {
-  PATHS_RUN_CODES, carryOnToReportOf, gapAlreadyRaised, resolvePathsRunSet, runBuiltListSeats, runBuiltMenu, runBuiltMenuId,
+  PATHS_RUN_CODES, START_MENU_RULES_BROKEN, carryOnToReportOf, gapAlreadyRaised, resolvePathsRunSet, runBuiltListSeats, runBuiltMenu, runBuiltMenuId,
   runBuiltStartPathSet
 } from "../../apps/runner/src/paths-run.js";
 import { createRunnerMapCaller, mapStageBound, type MapStageDeps } from "../../apps/runner/src/map-stage.js";
@@ -201,13 +201,23 @@ describe("a run's own menu (the lists, then the merge on Haiku)", () => {
     expect(caller.steps).toEqual(["START:angles", "START:list:1", "START:list:2", "START:merge"]);
   });
 
-  it("a merged menu the contract refuses refuses the run, START_MENU_INVALID, and nothing is asked after the merge", async () => {
+  it("a merged menu the contract refuses is no menu: the run argues the question itself, the team is alarmed by rule, and nothing is asked after the merge", async () => {
     const caller = scripted({ repeats: [], paths: [{ ids: ["pt11", "pt21"], title: "x".repeat(500), question: "A combined question?" }],
       cards: [], suggestions: [] });
-    const refused = await runBuiltMenu(input(caller)).catch((error: unknown) => error);
-    expect(refused).toBeInstanceOf(TypedDomainError);
-    expect(refused).toMatchObject({ code: PATHS_RUN_CODES.menuInvalid });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const menu = await runBuiltMenu(input(caller));
+    const alarms = warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes(TEAM_ALARM_KIND)).map((line) => JSON.parse(line) as Record<string, unknown>);
+    warn.mockRestore();
+    expect(menu).toBeNull();
     expect(caller.steps.at(-1)).toBe("START:merge");
+    // The rule that failed, by its place and kind; never the title's words.
+    expect(alarms).toEqual([{ kind: TEAM_ALARM_KIND, alarm: START_MENU_RULES_BROKEN, code: PATHS_RUN_CODES.menuInvalid, runId: RUN, issues: 1,
+      rule1: "paths.0.title@too_big" }]);
+    expect(JSON.stringify(alarms)).not.toContain("xxx");
+    // The fallback that already stood for "no list at all": one path, the question itself.
+    const set = runBuiltStartPathSet({ runId: RUN, menu, width: 3, free: false, carryOnToReport: false, questionLine: "Should the town build a second pier?" });
+    expect(set.paths).toEqual([expect.objectContaining({ pathNo: 1, author: "PERSON_EDITED", question: "Should the town build a second pier?" })]);
+    expect(set.menu).toBeNull();
   });
 
   it("no list: no menu", async () => {
