@@ -31,7 +31,6 @@ export const DECLARED_CODE_SITES: readonly (DeclaredSite & Readonly<{ catchAll?:
     why: "the fast check's own failures, its skip codes (fast-check.ts) and a typed code it passes on; QUESTION_LANGUAGE_FAST_CHECK_HTTP_<status> names an HTTP status" },
   { file: "apps/runner/src/index.ts", expr: "PATHS_RUN_CODES.unconfigured", count: 1, codes: ["PATHS_RUNNER_UNCONFIGURED"], why: "paths-run.ts PATHS_RUN_CODES" },
   { file: "apps/runner/src/index.ts", expr: "PATHS_RUN_CODES.overReceipt", count: 2, codes: ["PATHS_OVER_RECEIPT"], why: "paths-run.ts PATHS_RUN_CODES" },
-  { file: "apps/runner/src/paths-run.ts", expr: "PATHS_RUN_CODES.menuInvalid", count: 1, codes: ["START_MENU_INVALID"], why: "PATHS_RUN_CODES" },
   { file: "apps/runner/src/paths-run.ts", expr: "PATHS_RUN_CODES.noSet", count: 1, codes: ["PATHS_SET_MISSING"], why: "PATHS_RUN_CODES" },
   { file: "apps/runner/src/index.ts", expr: "code", count: 4,
     codes: ["ANSWER_MEMORY_OBSERVATION_FAILED", "ANSWER_PERSIST_FAILED", "COMPOSITION_CONTRACT_ERROR", "EVALUATOR_CONTRACT_ERROR", "SERVE_GATE_CHAIN_FAILED",

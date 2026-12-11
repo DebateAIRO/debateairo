@@ -7,7 +7,8 @@
  *
  * The list is every code the tree can throw under apps/runner/src, apps/api/src and packages/, with the whole diagnostic alphabet of
  * index.ts: tests/unit/typed-code-vocabulary.test.ts reads the source (tests/support/typed-code-sweep.ts and the sites declared in
- * typed-code-sites.ts) and fails on a code thrown that is missing here, on a site it cannot read, and on a name here no site throws.
+ * typed-code-sites.ts) and fails on a code thrown that is missing here, on a site it cannot read, and on a name here no site throws,
+ * except a stop Continue reads as final that an older debate may have stored (START_MENU_INVALID, no longer thrown).
  * A new code: add it here, in its sorted place.
  */
 export const RECORDED_CODES: ReadonlySet<string> = new Set([

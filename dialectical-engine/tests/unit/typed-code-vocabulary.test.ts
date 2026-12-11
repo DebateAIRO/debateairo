@@ -48,8 +48,15 @@ describe("every typed code the tree can throw is on the runner's runtime list (0
     for (const code of RECORDED_CODES) expect(code, code).toMatch(/^[A-Z][A-Z0-9_]{0,63}$/u);
     const sweep = await sweepTypedCodes(ROOTS, DECLARED);
     const known = new Set(await knownAlphabet());
+    // A stop Continue reads as final (RUN_STOPS_NOT_OURS, RUN_PATH_SET_REFUSALS) stays on the list after its last throw is gone: an
+    // older debate's stored reason still names it, and the next test keeps every such stop listed. Each one is named here, so a stop
+    // that stops being thrown is a decision, never a silent exception.
+    const stops = new Set([...RUN_STOPS_NOT_OURS, ...RUN_PATH_SET_REFUSALS]);
     const unthrown = [...RECORDED_CODES].filter((code) => !sweep.codes.has(code) && !known.has(code));
-    expect(unthrown).toEqual([]);
+    expect(unthrown.filter((code) => !stops.has(code))).toEqual([]);
+    // A menu the start step's contract refuses gives way to the one-path debate now (apps/runner paths-run.ts runBuiltMenu): nothing
+    // throws START_MENU_INVALID any more, and a debate that failed on it before keeps it as its reason.
+    expect(unthrown.filter((code) => stops.has(code))).toEqual(["START_MENU_INVALID"]);
   }, 120_000);
 
   it("every stop that is not ours and every refusal of a path debate's stored set is on the list, so the reason keeps its own code", () => {
