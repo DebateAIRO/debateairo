@@ -7024,7 +7024,7 @@ const RELEASE_NOT_SERVED_SETUP_FAILURE = "RUN_SETUP_FAILED:RELEASE_NOT_SERVED";
 export type SetupFailureRow = Readonly<{ runId: string; workItemId: string; reason: string }>;
 
 /**
- * 0252 — A SETUP FAILURE'S ROW. Inside a request `recordSetupFailure` runs on the API's request login, which may not run
+ * 0254 — A SETUP FAILURE'S ROW. Inside a request `recordSetupFailure` runs on the API's request login, which may not run
  * core.record_run_failure (no request may add a failure row to any run), so the row is written once the FAILED write has committed,
  * on the API's system login (X42), as the runner's team gate writes its own. A row refused or failed there leaves the FAILED as it is
  * and writes one journal line: the database's code and the ids, never content.
@@ -7045,7 +7045,7 @@ export async function recordSetupFailureRow(pool: Pool, failure: SetupFailureRow
  * is refused loudly and harmlessly: the never-claimed first job is closed FAILED as RUN_SETUP_FAILED:RELEASE_NOT_SERVED
  * (`recordSetupFailure` closes a READY job only, and is not fenced by release, so the API's legacy-fenced repository
  * closes another release's job without widening any claim fence), the run's waiver is written when that closed it
- * (spec §9: never the person's quota), and its failure row (`failureRow`, 0252), one content-free journal line, the owner
+ * (spec §9: never the person's quota), and its failure row (`failureRow`, 0254), one content-free journal line, the owner
  * alert, and ReleaseNotServedError. A run
  * that does not exist is RUN_NOT_FOUND, and nothing is sent or closed. This is the API's only sender (the unrouted
  * dispatcher it replaces is deleted), so no path bypasses the routing.
@@ -7063,7 +7063,7 @@ export class ReleaseRoutedDispatcher implements Dispatcher {
   constructor(options: Readonly<{
     client: Pick<Hatchet, "runNoWait">; workflowName: string; hosted: boolean;
     lookup: RunReleaseLookup; work: Pick<WorkItemRepository, "recordSetupFailure">;
-    /** 0252: the closed job's failure row, after the close committed (main.ts: `recordSetupFailureRow` on the request pool). */
+    /** 0254: the closed job's failure row, after the close committed (main.ts: `recordSetupFailureRow` on the request pool). */
     failureRow: (failure: SetupFailureRow) => Promise<void>;
     waive: (runId: string) => Promise<void>; alert: ReturnType<typeof createReleaseNotServedAlert>;
   }>) {
@@ -7111,7 +7111,7 @@ export class ReleaseRoutedDispatcher implements Dispatcher {
           sqlstate: typeof code === "string" ? code : null
         })));
       }
-      // 0252: the closed job's failure row, after the close committed; it never throws.
+      // 0254: the closed job's failure row, after the close committed; it never throws.
       await this.#failureRow({ runId: input.runId, workItemId: closedJob, reason: RELEASE_NOT_SERVED_SETUP_FAILURE });
     }
     const state = release.state?.state ?? null;
@@ -8469,7 +8469,7 @@ export class PostgresAskApplication implements AskApplication {
     const reason = `RUN_SETUP_FAILED:${step}`;
     try {
       const closed = await this.#work.recordSetupFailure({ runId, ...firstRunJob(runId), reason });
-      // 0252: its failure row, once the FAILED write has committed (never throws).
+      // 0254: its failure row, once the FAILED write has committed (never throws).
       if (closed !== null) await recordSetupFailureRow(this.pool, { runId, workItemId: closed, reason });
     } catch (recordError) {
       console.error(JSON.stringify(Object.freeze({

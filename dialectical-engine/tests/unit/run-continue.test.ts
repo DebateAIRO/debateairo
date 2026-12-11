@@ -57,7 +57,7 @@ describe("which stops are ours (the runner's one-retry rule, read from the recor
   });
 
   it("reads exactly as the runner decided the automatic retry, for every stop the runner records with its code", () => {
-    // 0252: INTERNAL_FUNDING_UNAVAILABLE (a team grant's funding the site could not read) is outside the runner's diagnostic alphabet, and
+    // 0254: INTERNAL_FUNDING_UNAVAILABLE (a team grant's funding the site could not read) is outside the runner's diagnostic alphabet, and
     // was recorded as RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR, so it read as ours and continuable. A well-formed typed code is now
     // recorded as it is, so this wall reads as not ours, as the retry already read it; every stop below reads as the retry decided.
     expect(runnerTerminalFailureReason(new TypedDomainError("INTERNAL_FUNDING_UNAVAILABLE", "x"))).toBe("RUNNER_EXECUTION_FAILED:INTERNAL_FUNDING_UNAVAILABLE");

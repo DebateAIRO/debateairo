@@ -316,7 +316,7 @@ export type ChainStep=ForwardStepPlan&Readonly<{n1:N1Declaration}>;
  * team's doors and the export's reader; nothing in the schema support changes), then a failed debate keeps its texts (0253,
  * expand: one nullable column on core.work_item, when an item was written FAILED, and six functions; a debate whose work failed keeps
  * its page texts, quotes, packs and readers' saved replies for 30 days from then, the sweep's deletion and list read that hold, and the
- * run's own ceilings leave out the attempts whose charge the site took over), then a failure says what and where (0252,
+ * run's own ceilings leave out the attempts whose charge the site took over), then a failure says what and where (0254,
  * expand: two tables and eight functions; each failure of a run's work appended with its code, step, call and place in our program, and a
  * prompt our own check refused kept sealed under the debate's key, gone with its page texts and with the debate).
  * A new step appends its loader here (README).

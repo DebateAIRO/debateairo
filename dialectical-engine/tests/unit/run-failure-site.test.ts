@@ -1,5 +1,5 @@
 // tests/unit/run-failure-site.test.ts
-// A failure says what and where (0252): the place in our program, the facts a failure carries to the task's catch, the code its
+// A failure says what and where (0254): the place in our program, the facts a failure carries to the task's catch, the code its
 // work item records, and what each reader of that record does with a code it has never seen.
 import { describe, expect, it } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";

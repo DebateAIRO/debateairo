@@ -1,5 +1,5 @@
 // tests/unit/typed-code-vocabulary.test.ts
-// A failure says what and where (0252): the runner stores a typed error's code (core.work_item.terminal_reason, core.run_failure, the
+// A failure says what and where (0254): the runner stores a typed error's code (core.work_item.terminal_reason, core.run_failure, the
 // failure's journal line) only when it is on its runtime list (apps/runner/src/recorded-codes.ts); any other code is stored as
 // UNRECOGNIZED_DOMAIN_ERROR, with a loud line naming the code's length and where it was thrown, never the code. So a code built from data
 // (a token, an SQL fragment, a digest) is never stored, and this sweep keeps the list whole: every code the tree can throw under
@@ -25,7 +25,7 @@ async function knownAlphabet(): Promise<readonly string[]> {
   return [...declaration.slice(declaration.indexOf("["), declaration.indexOf("]);")).matchAll(/"([A-Z][A-Z0-9_]*)"/gu)].map((match) => match[1]!);
 }
 
-describe("every typed code the tree can throw is on the runner's runtime list (0252)", () => {
+describe("every typed code the tree can throw is on the runner's runtime list (0254)", () => {
   it("each site is read or declared, none is left unresolved, and every code it can throw is on the list", async () => {
     const sweep = await sweepTypedCodes(ROOTS, DECLARED);
     // The sweep must find the sites, or it is a test that cannot fail.

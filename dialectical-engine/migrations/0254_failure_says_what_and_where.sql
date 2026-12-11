@@ -1,4 +1,4 @@
--- 0252 · A failure says what and where (migrations/lineage/README.md "A failure says what and where (0252)").
+-- 0254 · A failure says what and where (migrations/lineage/README.md "A failure says what and where (0254)").
 --
 -- Plain words. When a debate or a dig failed on our side, the first failure, before its one automatic retry, left one journal line
 -- with two ids, and the second left a work item reason that named a code from a fixed list or "unrecognized". Nothing recorded the
@@ -273,7 +273,7 @@ END
 $$;
 
 -- 6. One owner, and what it must be able to do ----------------------------------------------------------------------------------
--- The owner of 0139's deletion (0115's export owner), which owns 0139's rule and its readers and 0251's, takes the two tables and every
+-- The owner of 0139's deletion (0115's export owner), which owns 0139's rule and its readers and 0253's, takes the two tables and every
 -- function here, so each definer runs as the role that may read the rows it reads. The step refuses to apply where that owner could not
 -- read the work items, the attestation secrets and the accounts, or run 0139's rule and 0132's owner read, and where the runner's role
 -- (debateai_runtime, beside the cross-account marker that may run the writers, checked below) could not reach the two schemas: a server

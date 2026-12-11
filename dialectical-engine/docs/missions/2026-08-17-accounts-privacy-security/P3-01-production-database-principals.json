@@ -4302,7 +4302,7 @@
     },
     {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0252_failure_says_what_and_where.sql",
+      "source": "migrations/0254_failure_says_what_and_where.sql",
       "grants": [
         "EXECUTE ON FUNCTION core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)",
         "EXECUTE ON FUNCTION identity.read_refused_prompt_room(uuid)",

@@ -56,7 +56,7 @@ describe("one automatic retry from where it stopped (Task 57e)", () => {
   it("a run failing on a provider outage is parked for its one retry, and the next dispatch after the delay finishes it", async () => {
     const task = taskOver([{ throws: OUTAGE() }, { result: { kind: "COMPLETED", answerId: "44444444-4444-4444-8444-444444444444" } }]);
     expect(await task.dispatch()).toEqual({ kind: "RETRY_PARKED" });
-    // 0252: the park carries the first failure's row, written on the park's own transaction.
+    // 0254: the park carries the first failure's row, written on the park's own transaction.
     expect(task.parks).toEqual([{ runId: DISPATCH.runId, workItemId: DISPATCH.workItemId,
       failure: expect.objectContaining({ code: "PROVIDER_CALL_FAILED", step: null, callSiteKey: null, refusedPromptId: null }) }]);
     expect(task.recordTerminalFailure).not.toHaveBeenCalled();

@@ -3,7 +3,7 @@
  * runs unit and architecture tests only): once `submit` has created a run,
  * whichever later step throws is named in the FAILED record, and the asker's
  * error is rethrown untouched. What the record does in the database is proven
- * by the integration file. 0252: the job the record closed gets its failure
+ * by the integration file. 0254: the job the record closed gets its failure
  * row after it, on the application's pool (its system login in production);
  * a row the database refuses is one line of ids and codes.
  */

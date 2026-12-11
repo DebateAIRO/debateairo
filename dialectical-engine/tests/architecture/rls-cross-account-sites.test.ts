@@ -62,7 +62,7 @@ const EXPECTED_SITES: Readonly<Record<string, readonly string[]>> = Object.freez
  * and since 0186, X39 the Owner's list of the preview's approved buyers: an account found by its address's blind index, and each
  * listed account's address opened to be shown shortened, one site both use; and since 0188, X40 the Owner's list of asks to get back
  * into an account: each asking account's address opened to be shown shortened, and whether it ever paid, one site both use; and since
- * 0235, X41 the team's "Read this reply": one AI reply's seal opened under its debate's own content lease and key; and since 0252,
+ * 0235, X41 the team's "Read this reply": one AI reply's seal opened under its debate's own content lease and key; and since 0254,
  * X42 a setup failure's row (core.record_run_failure is the marker's alone), written once the FAILED write has committed.
  * The file-level map alone cannot see a site added under an id already mapped to that file.
  */
@@ -289,11 +289,11 @@ describe("row-level security S01 C4: the apps/api cross-account sites and the T1
   });
 
   /**
-   * 0252: inside a request a setup failure's FAILED is written on the request login, which may not run core.record_run_failure (the
+   * 0254: inside a request a setup failure's FAILED is written on the request login, which may not run core.record_run_failure (the
    * marker's alone: no request may add a failure row to any run). So the row goes on the request pool's system target once the FAILED
    * has committed: one site, the row's writer and nothing else, and both of the API's setup-failure writers hand it the job they closed.
    */
-  it("S4.3 (0252) X42 is a setup failure's row writer, and both of the API's writers of a setup failure hand it their closed job", async () => {
+  it("S4.3 (0254) X42 is a setup failure's row writer, and both of the API's writers of a setup failure hand it their closed job", async () => {
     const index = await parse(INDEX);
     const x42 = callsOf(index, "crossAccountPool").filter((call) => call.arguments[1]?.getText() === '"X42"');
     expect(x42.map((call) => enclosingFunctionName(call))).toEqual(["recordSetupFailureRow"]);

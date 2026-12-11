@@ -134,7 +134,7 @@ export function postgresRunnerPreviewTeamGateStore(
              AND identity.run_release_now($2) = $4`,
           [failure.workItemId, failure.runId, failure.reason, releaseKey]
         ));
-        // 0252: the failure's row, on its own statement right after (it never changes the FAILED).
+        // 0254: the failure's row, on its own statement right after (it never changes the FAILED).
         if (result.rowCount === 1) await recordReasonFailure(pool, failure.runId, failure.workItemId, failure.reason);
         return result.rowCount === 1;
       }

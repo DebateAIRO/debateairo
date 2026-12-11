@@ -180,7 +180,7 @@ export type ProviderReplyRecord = Readonly<{
   refOf: (artifactId: string) => string;
 }>;
 
-/** 0252: a prompt one of this gateway's own checks refused before anything was sent or recorded, handed to the caller to keep. */
+/** 0254: a prompt one of this gateway's own checks refused before anything was sent or recorded, handed to the caller to keep. */
 export type ProviderRefusedPrompt = Readonly<{ code: string; callSiteKey: string; packet: PromptPacket }>;
 export type ProviderRefusedPromptRecord = Readonly<{ keep: (refused: ProviderRefusedPrompt) => Promise<void> }>;
 
@@ -220,7 +220,7 @@ export interface ProviderCallRequest {
    */
   readonly replyRecord?: ProviderReplyRecord;
   /**
-   * 0252: told of a prompt one of this gateway's own checks refused before anything was sent or recorded (the frame's door on the
+   * 0254: told of a prompt one of this gateway's own checks refused before anything was sent or recorded (the frame's door on the
    * packet, the sent form with its page references and its door, the call's input line), with the refusal's typed code and the packet
    * the check was handed, so the caller can keep it sealed with the debate (never in the call records: it can hold page texts).
    * Awaited before the refusal passes on; whatever it does or throws, the same refusal passes on unchanged. Never sent, never
@@ -2220,7 +2220,7 @@ function settleFollowUpResend(resend: FollowUpResendReport, outcome: unknown): v
 }
 
 /**
- * 0252: hands a prompt one of our own prompt checks refused (`PROMPT_CHECK_REFUSALS`) to the caller's `refusedPromptRecord`, with the
+ * 0254: hands a prompt one of our own prompt checks refused (`PROMPT_CHECK_REFUSALS`) to the caller's `refusedPromptRecord`, with the
  * refusal's code. Any other throw, typed or not (a step's page whose text was wiped, a database fault), keeps nothing; a record that
  * fails or throws changes nothing: the caller's refusal passes on.
  */
@@ -2619,7 +2619,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
       try {
         sentPacket = await sentFormOf(attemptPacket);
       } catch (error) {
-        // 0252: the sent form our own check refused (a page reference it cannot place, a frame it does not hold) is handed back to keep.
+        // 0254: the sent form our own check refused (a page reference it cannot place, a frame it does not hold) is handed back to keep.
         await keepRefusedPrompt(request, attemptPacket, error);
         throw error;
       }

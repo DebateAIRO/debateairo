@@ -1,6 +1,6 @@
 // apps/runner/src/refused-prompt.ts
 /**
- * A PROMPT OUR OWN CHECK REFUSED IS KEPT WITH THE DEBATE (migration 0252's identity.refused_prompt).
+ * A PROMPT OUR OWN CHECK REFUSED IS KEPT WITH THE DEBATE (migration 0254's identity.refused_prompt).
  *
  * Plain words: when one of our own checks refuses a prompt before it is sent (the passage record's swap at the bottom of every call,
  * the gateway's frame door, its sent form with the page references, its input line), the prompt as it was handed to that check is

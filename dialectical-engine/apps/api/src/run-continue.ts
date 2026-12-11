@@ -62,7 +62,7 @@ const RUNNER_FAILURE_PREFIX = "RUNNER_EXECUTION_FAILED:";
  * (apps/runner runFailureRetriesOnce): every stop but the person's own act and the walls (RUN_STOPS_NOT_OURS). An upload's set-aside
  * (RUN_SET_ASIDE:…, as recorded or wrapped: `stopIsSetAside`; Task 57j continues it only where it moves) and a debate never queued
  * (RUN_SETUP_FAILED:…) are not the debate's own stop; no reason, nothing to continue. The runner records a typed code as it is
- * whenever it is well formed (0252), so a wall such as INTERNAL_FUNDING_UNAVAILABLE now reads as not ours, as the runner's retry already
+ * whenever it is well formed (0254), so a wall such as INTERNAL_FUNDING_UNAVAILABLE now reads as not ours, as the runner's retry already
  * read it; any code this rule has never seen, UNRECOGNIZED_DOMAIN_ERROR included, reads as ours.
  * Task 57h: nor is a path debate the runner refused at its claim because its stored set can never run (RUN_PATH_SET_REFUSALS, recorded as
  * they are): ours, but every copy would meet it again, so it is not continued (and 0165 gives its path-list charge back).

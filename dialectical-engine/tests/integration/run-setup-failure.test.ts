@@ -21,9 +21,9 @@ import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
  * runs), yet the owner's list showed the run as generating, forever.
  *
  * Each step is broken here by the real database or a dispatcher that throws, and
- * every assertion reads the rows the owner's pages read. 0252: the closed job's
+ * every assertion reads the rows the owner's pages read. 0254: the closed job's
  * failure row says the same reason (written after the FAILED write, on the
- * application's pool; tests/integration/failure-says-what-and-where-0252.test.ts
+ * application's pool; tests/integration/failure-says-what-and-where-0254.test.ts
  * runs it on the API's production logins).
  */
 
@@ -112,7 +112,7 @@ async function jobsOf(runId: string): Promise<readonly { state: string; terminal
   return jobs.rows;
 }
 
-/** The codes of the run's failure rows (0252), oldest first. */
+/** The codes of the run's failure rows (0254), oldest first. */
 async function failureCodesOf(runId: string): Promise<readonly string[]> {
   return (await database.pool.query<{ code: string }>(
     "SELECT code FROM core.run_failure WHERE run_id=$1 ORDER BY failure_no", [runId]

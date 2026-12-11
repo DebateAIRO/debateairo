@@ -1,5 +1,5 @@
 // tests/unit/gateway-refused-prompt.test.ts
-// A failure says what and where (0252): a prompt one of OUR OWN checks refused before it was sent is handed back to the caller to be
+// A failure says what and where (0254): a prompt one of OUR OWN checks refused before it was sent is handed back to the caller to be
 // kept sealed with the debate (`refusedPromptRecord`), with the real checks: the frame's door, the sent form (a page reference it
 // cannot place in the recorded packet; a built sent form that is not the recorded one), and the call's input line. A step's own
 // throw inside the sent form (a page whose text was wiped) keeps nothing, nor does a record that fails change the refusal. Made-up
@@ -48,7 +48,7 @@ function harness() {
   return { gateway, posts, kept, request };
 }
 
-describe("a prompt our own check refused is handed back to keep (0252)", () => {
+describe("a prompt our own check refused is handed back to keep (0254)", () => {
   it("the frame's door: a packet our frame builder did not build", async () => {
     const run = harness();
     const unframed: PromptPacket = { messages: [{ role: "system", content: "Answer." }, { role: "user", content: "Is the pier worth it?" }] };

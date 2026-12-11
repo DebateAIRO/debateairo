@@ -1,6 +1,6 @@
 // apps/runner/src/recorded-codes.ts
 /**
- * THE CODES A FAILURE MAY BE RECORDED UNDER (0252). A typed error's code reaches the work item's reason, core.run_failure and the
+ * THE CODES A FAILURE MAY BE RECORDED UNDER (0254). A typed error's code reaches the work item's reason, core.run_failure and the
  * failure's journal line only when it is on this list; any other code is recorded as UNRECOGNIZED_DOMAIN_ERROR, with one loud line
  * that names the code's length and where it was thrown, never the code itself (index.ts `unlistedCodeLineOf`). A code built from data (a
  * token, an SQL fragment, a digest) is never on the list, so it is never stored nor shown to a person.

@@ -17,7 +17,7 @@ import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js
  * debateai_billing_runtime), as main.ts builds it on the runtime pool — and, since row-level security S01, with that
  * pool's cross-account target, the API's system login (the same roles and the marker role debateai_rls_all_accounts,
  * main.ts's setCrossAccountTarget(pool, systemPool)), which runs every statement made outside a request. The same
- * login with no target sends no account context and sees no run (the last case). The closed job's failure row (0252) goes
+ * login with no target sends no account context and sees no run (the last case). The closed job's failure row (0254) goes
  * on the same system target. The superuser pool only arranges rows (the release events, the runs, their holds) and reads
  * them back. Only the job system is a stand-in. CI skips this directory; run it alone.
  */

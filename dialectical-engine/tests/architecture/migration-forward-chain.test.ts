@@ -3823,24 +3823,24 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
-  it("chains a failure says what and where 0252 after 0250 as an expand step that adds two tables and eight functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains a failure says what and where 0254 after 0253 as an expand step that adds two tables and eight functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
     // step-before pointer, below.
-    const at = names.indexOf("0252_failure_says_what_and_where.sql");
-    expect(names.slice(at - 1, at + 1)).toEqual(["0250_one_check_with_a_proposed_version.sql", "0252_failure_says_what_and_where.sql"]);
+    const at = names.indexOf("0254_failure_says_what_and_where.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0253_failed_debate_keeps_its_texts.sql", "0254_failure_says_what_and_where.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
-    expect(JSON.parse((await bytesOf("lineage/failure-says-what-and-where-forward0252.json")).toString("utf8"))).toEqual({
-      version: "failure-says-what-and-where-forward0252-v1",
+    expect(JSON.parse((await bytesOf("lineage/failure-says-what-and-where-forward0254.json")).toString("utf8"))).toEqual({
+      version: "failure-says-what-and-where-forward0254-v1",
       baseRecipeSha256: plan.recipeSha256,
-      previous: { name: "0250_one_check_with_a_proposed_version.sql",
-        manifestSha256: sha256(await bytesOf("lineage/one-check-with-a-proposed-version-forward0250.json")), verifierSha256: previous.verifierSha256 },
-      migration: { name: "0252_failure_says_what_and_where.sql", sha256: sha256(await bytesOf("0252_failure_says_what_and_where.sql")) },
+      previous: { name: "0253_failed_debate_keeps_its_texts.sql",
+        manifestSha256: sha256(await bytesOf("lineage/failed-debate-keeps-its-texts-forward0253.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0254_failure_says_what_and_where.sql", sha256: sha256(await bytesOf("0254_failure_says_what_and_where.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
       amendsPostconditionsOf: []
     });
-    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/failure-says-what-and-where-forward0252.json")));
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/failure-says-what-and-where-forward0254.json")));
     expect(step.previousName).toBe(previous.name);
     expect(step.previousManifestSha256).toBe(previous.manifestSha256);
     expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
@@ -3885,25 +3885,25 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     // The guard reads no setting (0171's F4a), and the deletion's cascade comes from the run's attestation secret.
     expect(step.sql).not.toContain("current_setting");
     expect(statements).toContain("REFERENCES core.run_content_attestation_secret(run_id) ON DELETE CASCADE");
-    const loader = await readFile(new URL("migration-forward0252.ts", DB_SOURCE), "utf8");
-    expect(loader).toContain('const PREVIOUS = "0250_one_check_with_a_proposed_version.sql";');
+    const loader = await readFile(new URL("migration-forward0254.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0253_failed_debate_keeps_its_texts.sql";');
     for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
-    const section = readme.slice(readme.indexOf("## A failure says what and where (0252)"));
-    expect(section.startsWith("## A failure says what and where (0252)")).toBe(true);
-    for (const needle of ["0250", "0252_failure_says_what_and_where.sql", "failure-says-what-and-where-forward0252.json",
-      "packages/db/src/migration-forward0252.ts", "MIGRATION_FORWARD0252_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+    const section = readme.slice(readme.indexOf("## A failure says what and where (0254)"));
+    expect(section.startsWith("## A failure says what and where (0254)")).toBe(true);
+    for (const needle of ["0253", "0254_failure_says_what_and_where.sql", "failure-says-what-and-where-forward0254.json",
+      "packages/db/src/migration-forward0254.ts", "MIGRATION_FORWARD0254_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
       "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
-      "debateai_rls_all_accounts", "tests/integration/failure-says-what-and-where-0252.test.ts", "RUN_FAILURE_APPEND_ONLY",
+      "debateai_rls_all_accounts", "tests/integration/failure-says-what-and-where-0254.test.ts", "RUN_FAILURE_APPEND_ONLY",
       "REFUSED_PROMPT_APPEND_ONLY", "secret ON DELETE CASCADE",
       ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and a failure says what and where \(0252, below\) the one hundred and thirty-ninth[.,]/u);
+    expect(flat).toMatch(/and a failure says what and where \(0254, below\) the one hundred and forty-second[.,]/u);
     // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
-    if (names.at(-1) === "0252_failure_says_what_and_where.sql") {
-      expect(flat).toContain("(0252, below) the one hundred and thirty-ninth. A step is added");
-      for (const needle of ["(after 0252: 0252, `failure-says-what-and-where-forward0252.json`, and", "0131 to 0252 keep 0130's"]) expect(flat, needle).toContain(needle);
+    if (names.at(-1) === "0254_failure_says_what_and_where.sql") {
+      expect(flat).toContain("(0254, below) the one hundred and forty-second. A step is added");
+      for (const needle of ["(after 0254: 0254, `failure-says-what-and-where-forward0254.json`, and", "0131 to 0254 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
 

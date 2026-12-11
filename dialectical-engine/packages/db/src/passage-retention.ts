@@ -113,7 +113,7 @@ export class PostgresInvestigationClosingRepository {
   }
 }
 
-// A failure says what and where (0252): each failure of a run's work with its code, step, call and place, and the prompts our own
+// A failure says what and where (0254): each failure of a run's work with its code, step, call and place, and the prompts our own
 // check refused, sealed under the debate's key; they go with the debate's page texts (the sweep) and with the debate. Exported from
 // here, beside the page texts' retention, so the migrator's own module (index.ts, whose bytes the native audit pins) stays as it is.
 export * from "./run-failures.js";

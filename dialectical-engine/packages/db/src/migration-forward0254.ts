@@ -4,7 +4,7 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0252, a failure says what and where (expand; migrations/lineage/README.md "A failure says what and where (0252)"): two tables (the
+ * 0254, a failure says what and where (expand; migrations/lineage/README.md "A failure says what and where (0254)"): two tables (the
  * failures of a run's work, appended and never changed: the code, the step, the call and the place in our program of each; and the
  * prompts our own check refused before they were sent, sealed under the debate's key, gone with its page texts and with the debate),
  * their two guards, the runner's two writers, the room's question and the passage sweep's list and per-run wipe on the cross-account marker, and the
@@ -12,11 +12,11 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
  * no login's. No CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
  * replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0252_failure_says_what_and_where.sql";
-const VERSION = "failure-says-what-and-where-forward0252-v1";
-const MANIFEST_PATH = "lineage/failure-says-what-and-where-forward0252.json";
+const NAME = "0254_failure_says_what_and_where.sql";
+const VERSION = "failure-says-what-and-where-forward0254-v1";
+const MANIFEST_PATH = "lineage/failure-says-what-and-where-forward0254.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0250_one_check_with_a_proposed_version.sql";
+const PREVIOUS = "0253_failed_debate_keeps_its_texts.sql";
 /** The eight functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "core.reject_run_failure_change()",
@@ -31,7 +31,7 @@ const FUNCTIONS: readonly string[] = [
 /** The tables the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
 const TABLES: readonly string[] = ["core.run_failure", "identity.refused_prompt"];
 const AMENDS: readonly never[] = [];
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0252_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0254_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -59,7 +59,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
   return sha(JSON.stringify({ functions, tables }));
 }
 
-export async function loadForward0252(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0254(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));

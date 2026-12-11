@@ -81,7 +81,7 @@ export async function wipeInvestigationPassages(pool: Pool, rootRunId: string, l
 
 /**
  * One pass: the debates holding passages that nothing runs on, then the other pages idle past their 30 days, then the refused prompts
- * (0252) of the debates nothing runs on, which go with their page texts.
+ * (0254) of the debates nothing runs on, which go with their page texts.
  */
 export async function sweepPassages(pool: Pool, log: Log = defaultLog,
   limits: Readonly<{ debates: number; otherPages: number }> = PASSAGE_SWEEP_DEFAULTS)

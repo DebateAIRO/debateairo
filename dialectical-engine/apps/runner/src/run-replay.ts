@@ -772,7 +772,7 @@ export function replayingGateway(
       try {
         return await replayOrAsk(request);
       } catch (error) {
-        // 0252: a failure on this call, its replay's fingerprint included (the passage record can refuse there too), names its key.
+        // 0254: a failure on this call, its replay's fingerprint included (the passage record can refuse there too), names its key.
         markFailureCall(error, request.callSiteKey);
         throw error;
       }

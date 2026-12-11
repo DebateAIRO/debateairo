@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import type { CryptoEnvelope } from "@debateai/crypto";
 
 /**
- * A failure says what and where (migration 0252), on the runner's pool (the cross-account marker, debateai_rls_all_accounts):
+ * A failure says what and where (migration 0254), on the runner's pool (the cross-account marker, debateai_rls_all_accounts):
  * - `core.run_failure`: one row per failure of a run's work, written by packages/battery's WorkItemRepository in the transaction
  *   that parks the work item or records it FAILED (`RUN_FAILURE_INSERT`, inside a savepoint, so it never stops them).
  * - `identity.refused_prompt`: a prompt our own check refused before it was sent, sealed under the debate's key with the carrier
@@ -20,7 +20,7 @@ export const REFUSED_PROMPTS_KEPT = 5 as const;
 /** What happened after a failure of a run's work: parked for its one retry, recorded FAILED, or neither took. */
 export type RunFailureOutcome = "PARKED" | "FAILED" | "NOT_RECORDED";
 
-/** One failure's facts as 0252's core.run_failure keeps them. */
+/** One failure's facts as 0254's core.run_failure keeps them. */
 export type RunFailureFacts = Readonly<{
   code: string;
   step: string | null;

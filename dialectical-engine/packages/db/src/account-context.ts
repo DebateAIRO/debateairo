@@ -35,7 +35,7 @@ export const ACCOUNT_CREDENTIAL_SETTING = "debateai.session_credential";
  * account's address opened to be shown shortened, and whether it ever paid) and X41 (the team's "Read this reply", 0235: one AI
  * reply's seal opened under its debate's own content lease and key, only after 0235's door allowed the opening and wrote it down),
  * in apps/api/src/main.ts, X29 (a report press's seal under the public debate's own run, upload check Task 9) in
- * apps/api/src/public-tree.ts, X42 (a setup failure's row, 0252: core.record_run_failure is the marker's alone, and the FAILED it
+ * apps/api/src/public-tree.ts, X42 (a setup failure's row, 0254: core.record_run_failure is the marker's alone, and the FAILED it
  * records was written on the request login) in apps/api/src/index.ts, and X36 (the sign-in and recovery steps that hand out a stored secret or open a session on the API's
  * word: a passkey's credential and its sign-in, the list of the bound account's own passkeys a sign-in after the first step names to the
  * browser, a recovery's proof and its proof, a saved code's use) inside their repository methods in

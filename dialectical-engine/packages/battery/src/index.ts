@@ -329,7 +329,7 @@ export const RUN_PATH_SET_REFUSALS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * 0252 — A FAILURE'S ROW: its facts (packages/db run-failures.ts) and who hears that the row could not be written (a database
+ * 0254 — A FAILURE'S ROW: its facts (packages/db run-failures.ts) and who hears that the row could not be written (a database
  * state, never text). The row goes on the transaction that parks the work item or records it FAILED, inside a savepoint of its own:
  * a row the database refuses (a step not yet applied, a value out of its rule) is rolled back alone and the park or the FAILED
  * write commits as it would have without it.
@@ -898,7 +898,7 @@ export class WorkItemRepository {
          WHERE work_item_id = $1 AND settled_attempt_id IS NULL`,
         [input.workItemId, input.attemptId, input.artifactRef]
       );
-      // 0252: the failure's row, on the same transaction.
+      // 0254: the failure's row, on the same transaction.
       if (result.rowCount === 1) await recordReasonFailureOn(client, input.workItemId, "CALL_BUDGET_EXHAUSTED");
       return result.rowCount === 1;
     });
@@ -910,7 +910,7 @@ export class WorkItemRepository {
    * FAILED when the failure came before it was queued. A job a runner already
    * claimed or settled is left alone — that debate is under way. The closed
    * job's id when the run now reads FAILED because of this call, else null.
-   * 0252: its failure row is the caller's to write once this has committed
+   * 0254: its failure row is the caller's to write once this has committed
    * (`recordReasonFailure`), on a login that may run core.record_run_failure:
    * the API writes this on its request login inside a request, which may not.
    */
@@ -974,7 +974,7 @@ export class WorkItemRepository {
         );
         // Retried before: roll the new deadline back, so the item is left exactly as it was.
         if (recorded.rows[0]?.outcome !== "RECORDED") throw retriedBefore;
-        // 0252: the failure's row, on the park's own transaction; a row that cannot be written never undoes the park.
+        // 0254: the failure's row, on the park's own transaction; a row that cannot be written never undoes the park.
         if (input.failure !== undefined) await recordRunFailureOn(client, input.runId, input.workItemId, "PARKED", input.failure);
         return "PARKED";
       });
@@ -985,7 +985,7 @@ export class WorkItemRepository {
   }
 
   /**
-   * 0252: a failure of a run's work that neither parked nor recorded FAILED (another worker's live claim, an item already settled, a
+   * 0254: a failure of a run's work that neither parked nor recorded FAILED (another worker's live claim, an item already settled, a
    * database fault): its row alone, outcome NOT_RECORDED, on its own statement. The caller never lets it change the task's outcome.
    */
   async recordUnsettledFailure(input: Readonly<{ runId: string; workItemId: string; failure: RunFailureRow }>): Promise<void> {
@@ -1001,7 +1001,7 @@ export class WorkItemRepository {
     readonly runId: string;
     readonly workItemId: string;
     readonly reason: string;
-    /** 0252: the failure's row, written on this same transaction once the item reads FAILED; one that cannot be written changes nothing. */
+    /** 0254: the failure's row, written on this same transaction once the item reads FAILED; one that cannot be written changes nothing. */
     readonly failure?: RunFailureRow;
   }): Promise<boolean> {
     if (input.reason.trim().length === 0) {
@@ -1063,7 +1063,7 @@ export class WorkItemRepository {
       [this.#fence.releaseKey, terminalReason, input.limit, this.#fence.workerId]
     );
     await waiveSetAsideRuns(client, result.rows.map((row) => row.run_id), input.reason);
-    // 0252: each set-aside's failure row, on the same transaction, after its waiver.
+    // 0254: each set-aside's failure row, on the same transaction, after its waiver.
     for (const row of result.rows) await recordReasonFailureOn(client, row.work_item_id, terminalReason, row.run_id);
     return Object.freeze(result.rows.map((row) => Object.freeze({
       runId: row.run_id,
@@ -1103,7 +1103,7 @@ export class WorkItemRepository {
     );
     if (result.rowCount !== 1) return false;
     await waiveSetAsideRuns(client, [input.runId], input.reason);
-    // 0252: the set-aside's failure row, on the same transaction, after its waiver.
+    // 0254: the set-aside's failure row, on the same transaction, after its waiver.
     await recordReasonFailureOn(client, input.workItemId, terminalReason, input.runId);
     return true;
   }

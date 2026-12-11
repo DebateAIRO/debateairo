@@ -5968,7 +5968,7 @@ export class WalkingSkeletonRunner {
     if (claimed === null) return { kind: "NO_WORK" };
     if (claimed.runId === null) throw new TypedDomainError("WORK_ITEM_WITHOUT_RUN", claimed.workItemId);
     const claimedRunId = claimed.runId;
-    /** 0252: the steps this debate's paths reach and which path each root argues, for a failure's step (failure-site.ts). */
+    /** 0254: the steps this debate's paths reach and which path each root argues, for a failure's step (failure-site.ts). */
     const failureSteps = runFailureSteps();
     /**
      * Final fix wave S12: with a version resolver, a run this copy now holds runs on its own stamped version or not at
@@ -13812,7 +13812,7 @@ export class WalkingSkeletonRunner {
     return executed;
     });
     } catch (error) {
-      // 0252: the step the debate was in when it failed, and its path, read from the call the failure names (failure-site.ts).
+      // 0254: the step the debate was in when it failed, and its path, read from the call the failure names (failure-site.ts).
       markFailureStep(error, failureSteps.at(failureSiteOf(error).callSiteKey));
       if (error instanceof TypedDomainError && error.code === RUN_HANDOVER_IMPOSSIBLE) {
         /**
@@ -13890,7 +13890,7 @@ export interface RunnerFailureRecorder {
     readonly runId: string;
     readonly workItemId: string;
     readonly reason: string;
-    /** 0252: the failure's row, written on the same transaction as the FAILED write (packages/battery `RunFailureRow`). */
+    /** 0254: the failure's row, written on the same transaction as the FAILED write (packages/battery `RunFailureRow`). */
     readonly failure?: RunFailureRow;
   }): Promise<boolean>;
   /**
@@ -13899,7 +13899,7 @@ export interface RunnerFailureRecorder {
    * NOT_HELD: not this copy's claim). Absent (fixtures, an older wiring): no retry, today's FAILED at once.
    */
   parkForRetry?(input: Readonly<{ runId: string; workItemId: string; failure?: RunFailureRow }>): Promise<"PARKED" | "RETRIED" | "NOT_HELD">;
-  /** 0252: a failure neither parked nor recorded FAILED: its row alone. Absent (fixtures, an older wiring): no row. */
+  /** 0254: a failure neither parked nor recorded FAILED: its row alone. Absent (fixtures, an older wiring): no row. */
   recordUnsettledFailure?(input: Readonly<{ runId: string; workItemId: string; failure: RunFailureRow }>): Promise<void>;
 }
 
@@ -14969,7 +14969,7 @@ export function runnerTerminalFailureReason(error: unknown): string {
 }
 
 /**
- * 0252 — WHAT AND WHERE: one failure's facts as its row and its journal line keep them: the code (`runnerFailureCodeOf`), the step and
+ * 0254 — WHAT AND WHERE: one failure's facts as its row and its journal line keep them: the code (`runnerFailureCodeOf`), the step and
  * the path, the call-site key, the place in our program (failure-site.ts) and the refused prompt kept for it. Ids, codes, keys and
  * positions only: never the error's message.
  */
@@ -15135,7 +15135,7 @@ function pathSetRefusalOf(error: unknown): string | null {
 
 /**
  * Task 57e: parks a debate that stopped on our side for its one retry; true when parked. A park that does not take (it had its retry, the
- * claim is not this copy's) or that fails leaves today's path: the caller records FAILED. Its line names ids and an outcome only. 0252: a
+ * claim is not this copy's) or that fails leaves today's path: the caller records FAILED. Its line names ids and an outcome only. 0254: a
  * park that takes writes the failure's row on its own transaction (`failure`), so the first failure says what and where too.
  */
 async function parkedForRetry(failures: RunnerFailureRecorder, dispatch: Readonly<{ runId: string; workItemId: string }>,
@@ -15266,7 +15266,7 @@ export function declareHatchetWalkingSkeletonTask(input: {
             if (error instanceof TypedDomainError && LEAVES_WORK_ITEM_ALONE.has(error.code)) {
               throw scrubbedTaskFailure(error);
             }
-            // 0252: what failed and where, for the row written with the park or the FAILED write and for one journal line, the first
+            // 0254: what failed and where, for the row written with the park or the FAILED write and for one journal line, the first
             // failure included. The error's own place stays here: the error that leaves the task is scrubbed below as before.
             const facts = runFailureFactsOf(error);
             const failure = runFailureRowOf(dispatch, facts);
@@ -15596,7 +15596,7 @@ export function createPostgresProviderGateway(
       try {
         request = passageRecordedRequest(incoming);
       } catch (error) {
-        // 0252: a prompt the passage record's own check refused is kept sealed with the debate, as it was built (refused-prompt.ts).
+        // 0254: a prompt the passage record's own check refused is kept sealed with the debate, as it was built (refused-prompt.ts).
         if (error instanceof TypedDomainError && PROMPT_CHECK_REFUSALS.has(error.code)) await refused.keep(error.code, incoming.packet, null);
         throw error;
       }
@@ -15761,7 +15761,7 @@ export function createPostgresProviderGateway(
             assertAttemptAllowed: () => budget.assertModelAttemptAllowed(leasedRunId, costEnvelopePhase, otherAttemptsInFlight())
           } : {}),
           ...(costEnvelope === undefined ? {} : { costEnvelope }),
-          // 0252: a prompt the gateway's own checks refuse before it is sent is kept sealed with the debate (refused-prompt.ts).
+          // 0254: a prompt the gateway's own checks refuse before it is sent is kept sealed with the debate (refused-prompt.ts).
           refusedPromptRecord: refusedPromptRecordOf(refused, incoming.packet)
         });
       } catch (error) {
@@ -15798,7 +15798,7 @@ export function createPostgresProviderGateway(
       try {
         return await callRecorded(incoming, refused);
       } catch (error) {
-        // 0252: a failure while this call was built or made names its call-site key, and the refused prompt it kept (failure-site.ts).
+        // 0254: a failure while this call was built or made names its call-site key, and the refused prompt it kept (failure-site.ts).
         markFailureCall(error, incoming.callSiteKey);
         const kept = refused.kept();
         if (kept !== null) markRefusedPrompt(error, kept);

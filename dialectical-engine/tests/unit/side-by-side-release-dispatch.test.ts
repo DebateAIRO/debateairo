@@ -14,7 +14,7 @@ import type { ReleaseState } from "../../apps/api/src/release-state.js";
  * Side-by-side spec §2, §3, §4 (plan C task C4): every send is routed by the run's own release. A run whose release
  * still serves it goes to `releaseTaskName(base, run.release_key)`; one whose release no longer does is never sent —
  * its never-claimed first job is closed FAILED (RUN_SETUP_FAILED:RELEASE_NOT_SERVED), its waiver written, the closed job
- * handed to its failure row's writer (0252), one typed journal line printed at most once per release key per 30 minutes,
+ * handed to its failure row's writer (0254), one typed journal line printed at most once per release key per 30 minutes,
  * and the send refused with RELEASE_NOT_SERVED.
  */
 const BASE = "dialectical-run";

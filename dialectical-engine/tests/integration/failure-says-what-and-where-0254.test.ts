@@ -1,5 +1,5 @@
-// tests/integration/failure-says-what-and-where-0252.test.ts
-// Migration 0252 on real PostgreSQL: each failure of a run's work says what and where, and a prompt our own check refused is kept
+// tests/integration/failure-says-what-and-where-0254.test.ts
+// Migration 0254 on real PostgreSQL: each failure of a run's work says what and where, and a prompt our own check refused is kept
 // sealed with the debate. Rows are written by the code that writes them in the product: a failure's row by packages/battery's park
 // and FAILED write on the runner's login, a setup failure's by the API on its production logins (the FAILED on the request login,
 // its row on the system login), a refused prompt by the runner's own keeper (sealed under the debate's key), the sweep's
@@ -130,7 +130,7 @@ afterAll(async () => {
   if (owner !== undefined) await releaseStoryEncryptedOwner(owner);
 });
 
-describe("0252: a failure's row", () => {
+describe("0254: a failure's row", () => {
   it("the park writes the first failure's row on its own transaction; the FAILED write the second, with the real code; rows never change", async () => {
     const runId = await createEncryptedStoryRun(database.pool, owner, `failure rows ${randomUUID()}`);
     const item = await workItem(runId, "CLAIMED");
@@ -173,7 +173,7 @@ describe("0252: a failure's row", () => {
   }, 120_000);
 });
 
-describe("0252: a refused prompt is kept sealed with the debate", () => {
+describe("0254: a refused prompt is kept sealed with the debate", () => {
   it("the first five keep the prompt, the sixth is counted with its code and key only; the debate's deletion takes them all", async () => {
     const runId = await createEncryptedStoryRun(database.pool, owner, `refused prompts ${randomUUID()}`);
     const ids: (string | null)[] = [];
@@ -253,7 +253,7 @@ describe("0252: a refused prompt is kept sealed with the debate", () => {
   }, 120_000);
 });
 
-describe("0252: today's failure, replayed", () => {
+describe("0254: today's failure, replayed", () => {
   it("a path debate whose first arguing call's passage record refuses: parked with its row, then FAILED with the real code, the step, the call and the place; the prompt kept sealed, in no call record", async () => {
     const options: PathsDebateOptions = { label: "failure-replay", owner, web: { webPlan: "PLUS", planSearch: true } };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
@@ -302,7 +302,7 @@ describe("0252: today's failure, replayed", () => {
   }, 600_000);
 });
 
-describe("0252: every writer of FAILED writes the failure's row", () => {
+describe("0254: every writer of FAILED writes the failure's row", () => {
   it("a set-aside, the backstop, a step's tries used up, a setup that did not finish and the team gate: each row names the reason written", async () => {
     const work = new WorkItemRepository(runner, { releaseKey: "legacy", workerId: WORKER });
     const run = () => createEncryptedStoryRun(database.pool, owner, `failure rows writers ${randomUUID()}`);
@@ -343,7 +343,7 @@ describe("0252: every writer of FAILED writes the failure's row", () => {
   }, 120_000);
 });
 
-describe("0252: a setup failure the API records inside a request gets its row on the API's system login", () => {
+describe("0254: a setup failure the API records inside a request gets its row on the API's system login", () => {
   const WRITER = "core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)";
   const REASON = "RUN_SETUP_FAILED:RELEASE_NOT_SERVED";
 
@@ -408,7 +408,7 @@ describe("0252: a setup failure the API records inside a request gets its row on
   }, 600_000);
 });
 
-describe("0252: a dig's deletion and the account's closure take refused prompts", () => {
+describe("0254: a dig's deletion and the account's closure take refused prompts", () => {
   it("deleting a debate takes the refused prompts of its digs", async () => {
     const debate = await createEncryptedStoryRun(database.pool, owner, `refused prompts debate ${randomUUID()}`);
     const dig = await createEncryptedStoryRun(database.pool, owner, `refused prompts dig ${randomUUID()}`, undefined, { digRun: true });
