@@ -3676,7 +3676,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
     expect(step.replayVerifierSql).toBeUndefined();
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // Six new functions, the sweep's two the marker's alone and the run's waived attempts the runtime's; one nullable column with no
+    // Six new functions, the sweep's two and the run's waived attempts the marker's alone; one nullable column with no
     // default; nothing earlier replaced or taken back.
     const FUNCTIONS = ["identity.failed_debate_passage_hold()", "identity.failed_debate_holds_passages(uuid)", "identity.debate_nothing_runs_after_hold(uuid)",
       "identity.wipe_debate_passages_after_hold(uuid,text)", "identity.read_debates_holding_passages_after_hold(integer)", "ledger.call_waived_attempts_of_run(uuid)"];
@@ -3686,7 +3686,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect([...step.sql.matchAll(/^ALTER TABLE [^\n]+;$/gmu)].map(([statement]) => statement))
       .toEqual(["ALTER TABLE core.work_item ADD COLUMN IF NOT EXISTS failed_at timestamptz NULL;"]);
     expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
-      "GRANT EXECUTE ON FUNCTION ledger.call_waived_attempts_of_run(uuid) TO debateai_runtime;",
+      "GRANT EXECUTE ON FUNCTION ledger.call_waived_attempts_of_run(uuid) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.wipe_debate_passages_after_hold(uuid,text) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.read_debates_holding_passages_after_hold(integer) TO debateai_rls_all_accounts;"]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");

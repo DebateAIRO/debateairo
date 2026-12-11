@@ -4040,7 +4040,8 @@ swept as usual once it finishes; deleting the debate takes everything as before.
   - The runner of the release that carries it calls the last two in place of 0139's (`packages/db/src/passage-retention.ts`). 0139's
     rule, deletion and list stay as they are; a runner of the release before keeps sweeping with them until it stops.
   - `ledger.call_waived_attempts_of_run(uuid)`: 0165's `ledger.call_waived_attempts` for one run instead of one owner, owned by its
-    owner (`debateai_staff_security_owner`, the one role that reads 0165's table) and granted to `debateai_runtime` as it is. The run's
+    owner (`debateai_staff_security_owner`, the one role that reads 0165's table) and granted to `debateai_rls_all_accounts` alone (only
+    the runner's ceilings read it; no request login may). The run's
     own ceilings (packages/budget: its money and its attempts) leave out a charge the site took over, so a call made again because the
     sweep took its answer, or an earlier copy's call bought again, is counted against them once; the site's day still counts it.
 - Its behaviour on real rows: `tests/integration/failed-debate-keeps-texts-0251.test.ts` (every writer of FAILED dates it, a reason

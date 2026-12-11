@@ -171,7 +171,8 @@ $failed_debate_keeps_texts_owner$;
 -- 7. The site's takeovers of one run ---------------------------------------------------------------------------------------------
 -- 0165's ledger.call_waived_attempts, for one run instead of one owner: the run's own ceilings leave a charge the site took over out,
 -- so a call made again is not counted against them a second time. Owned by the owner of 0165's reader (the one role that reads 0165's
--- table), granted to the runtime role as that reader is. Ids only.
+-- table) and granted to the cross-account marker alone, as 0171 left the runner's readers: only the runner's ceilings read it, and no
+-- request login may. Ids only.
 CREATE OR REPLACE FUNCTION ledger.call_waived_attempts_of_run(p_run_id uuid) RETURNS uuid[]
 LANGUAGE sql
 STABLE
@@ -182,8 +183,8 @@ AS $$
   WHERE waived.run_id = p_run_id
 $$;
 ALTER FUNCTION ledger.call_waived_attempts_of_run(uuid) OWNER TO debateai_staff_security_owner;
-REVOKE ALL ON FUNCTION ledger.call_waived_attempts_of_run(uuid) FROM PUBLIC,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_publication_cleanup,debateai_content_provision,debateai_data_export_worker;
-GRANT EXECUTE ON FUNCTION ledger.call_waived_attempts_of_run(uuid) TO debateai_runtime;
+REVOKE ALL ON FUNCTION ledger.call_waived_attempts_of_run(uuid) FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_publication_cleanup,debateai_content_provision,debateai_data_export_worker;
+GRANT EXECUTE ON FUNCTION ledger.call_waived_attempts_of_run(uuid) TO debateai_rls_all_accounts;
 
 REVOKE ALL ON FUNCTION identity.failed_debate_passage_hold(), identity.failed_debate_holds_passages(uuid),
   identity.debate_nothing_runs_after_hold(uuid), identity.wipe_debate_passages_after_hold(uuid,text),

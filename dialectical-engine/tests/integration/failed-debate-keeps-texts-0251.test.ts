@@ -380,9 +380,11 @@ describe("0251's Continue: what is made again because our sweep took it is the s
     expect(await spend.readRunSpentMicros(runId)).toBe(7);
     expect(await budget.countRunModelAttempts(runId)).toBe(2);
     expect(await site.readDaySpentMicros(day)).toBe(dayBefore + 12);
-    // The reader is the runtime role's (as 0165's per-owner reader), no other login's.
+    // The reader is the cross-account marker's (the runner's), no other login's: not the bare runtime role a request login holds.
     expect((await runner.query<{ ids: string[] }>("SELECT ledger.call_waived_attempts_of_run($1) AS ids", [runId])).rows[0]!.ids).toHaveLength(1);
-    await expect(erasure.query("SELECT ledger.call_waived_attempts_of_run($1)", [runId])).rejects.toMatchObject({ code: "42501" });
+    for (const pool of [erasure, bareRuntime]) {
+      await expect(pool.query("SELECT ledger.call_waived_attempts_of_run($1)", [runId])).rejects.toMatchObject({ code: "42501" });
+    }
   });
 });
 
