@@ -56,7 +56,7 @@
  * copy (RUN_MONTH_PAUSED), for first debates and digs alike; the search is not stored, so the copy that resumes after
  * Continue sends it, and every stored search and replayed reader is never paid twice.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import {
   PostgresDigPicksRunnerRepository, PostgresInvestigationRunnerRepository, PostgresPassageRetentionRepository, PostgresWebEvidenceRepository, RunRepository,
@@ -83,6 +83,7 @@ import { askedFirstThenCheapest } from "./cheapest-first.js";
 import type { CallScheduler, CallSubject, DebateCallLane } from "./call-scheduler.js";
 import { readAlreadyInvestigated } from "./investigation-digest.js";
 import { isMonthPausedStop } from "./month-pause.js";
+import { waiveRedoneCalls } from "./run-replay.js";
 import { runWebPageTextDigest, storedWebPageTextsSentForm, type WebPageTextDigestKey } from "./web-page-text-gateway.js";
 import {
   planDigWebSearches, planPathWebSearches, planWebSearches, webPlannerSeats, webPlanPathStatuses, type WebDigPlannerInputPick,
@@ -155,6 +156,43 @@ export const WEB_PACK_EXTRACTS_MAX = 64 as const;
 export const WEB_DIG_QUICK_PAGES_READ_MAX = 5 as const;
 /** How much of a page's text the choice reads: its opening, cut at a word edge. */
 export const WEB_PREPICK_OPENING_CHARS = 600 as const;
+/**
+ * 0132's room for one stored row, as its CHECK counts it (`octet_length(content_ciphertext::text)`): a quote's and a reading's 64 KiB, a
+ * pack's 256 KiB. The readers are paid before these rows are written, so a row is cut to its room here (`sealedWithinRoom`) rather than
+ * refused by the store, which would leave the path without its whole pack.
+ */
+export const WEB_STORED_ROW_ROOM = Object.freeze({ extract: 65_536, reading: 65_536, pack: 262_144 });
+/** The spaces the database's text form adds after each colon and comma of an envelope's five fields, with room to spare. */
+const WEB_STORED_ROW_TEXT_SLACK = 256 as const;
+
+/** The size 0132's CHECK reads for a sealed row: its envelope as JSON, plus the database text form's spaces. */
+export function webStoredRowBytes(sealed: WebSealed): number {
+  return Buffer.byteLength(JSON.stringify(sealed.envelope), "utf8") + WEB_STORED_ROW_TEXT_SLACK;
+}
+
+/**
+ * The most of `items`, from the first, whose row `make` seals within `room`: the sealed row and how many items it keeps; null when not even
+ * none fit. The whole list is sealed first, so a row within its room is sealed once, as before.
+ */
+export function sealedWithinRoom<T>(items: readonly T[], room: number, make: (kept: readonly T[]) => WebSealed)
+  : Readonly<{ sealed: WebSealed; kept: number }> | null {
+  const whole = make(items);
+  if (webStoredRowBytes(whole) <= room) return Object.freeze({ sealed: whole, kept: items.length });
+  let low = 0;
+  let high = items.length - 1;
+  let best: Readonly<{ sealed: WebSealed; kept: number }> | null = null;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const sealed = make(items.slice(0, middle));
+    if (webStoredRowBytes(sealed) <= room) {
+      best = Object.freeze({ sealed, kept: middle });
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return best;
+}
 
 /* ----------------------------------------------------------------- the shapes */
 
@@ -227,6 +265,12 @@ export type WebStepInput = Readonly<{
   search: PerplexitySearchPort;
   /** A fresh money seam for one search (W2-2), or null where nothing is charged (local mode). */
   searchSeam: (() => WebSearchCostSeam) | null;
+  /**
+   * Hands a search's charge to the site (0165's call waiver, by the attempt id its charge was written with): a search sent again only to
+   * fetch the texts of pages this run already kept, whose texts our sweep took (`fetchKeptTextsAgain`). Absent: such a search is charged
+   * as any other (fixtures, local mode).
+   */
+  waiveSiteSearches?: (attemptIds: readonly string[]) => Promise<void>;
   recordPlanPathStatuses: RecordPlanPathStatuses;
   prepare: () => Promise<WebStepPorts>;
   /** An error the run must stop for (rethrown once every path has settled). */
@@ -813,6 +857,8 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   const keptPages = evidence.pages.filter((page) => orderOf.has(page.search_id));
   const resumed = keptPages.length > 0;
   const pages: StepPage[] = [];
+  /** Texts this copy fetched again and holds in memory only (not in the store): the sent form takes them from here. */
+  const heldTexts = new Map<string, string>();
   if (resumed) {
     const live = keptPages.filter((page) => page.text_state === "STORED").map((page) => page.page_id);
     const texts = new Map<string, Readonly<{ text: string; textDigest: Buffer }>>();
@@ -820,6 +866,15 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
       for (const row of await store.readPageTexts(runId, live.slice(from, from + 64))) {
         const text = cipher.open(WEB_EVIDENCE_CARRIERS.pageText, row.pageId, row.envelope);
         if (typeof text === "string") texts.set(row.pageId, { text, textDigest: row.textDigest });
+      }
+    }
+    // A kept page whose text is gone (our passage sweep took it from a debate that failed, or 0133's after 30 idle days): fetched again
+    // from the search that found it, at the site's cost, so this copy reads the same pages it read before. Nothing is said on the page.
+    const gone = keptPages.filter((page) => !texts.has(page.page_id) && page.text_state !== "NONE");
+    if (gone.length > 0) {
+      for (const [pageId, again] of await fetchKeptTextsAgain(context, gone)) {
+        texts.set(pageId, again);
+        heldTexts.set(pageId, again.text);
       }
     }
     for (const page of keptPages) {
@@ -914,12 +969,13 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   }
 
   // A group read back from the store sends its texts as the store holds them (the real decrypt, the digests checked).
+  // A text fetched again is held in memory only: the sent form takes it from there, its digest checked against the reference.
   const fromStore = resumed
     ? storedWebPageTextsSentForm({ runId, store, openText: (pageId, envelope) => {
       const text = cipher.open(WEB_EVIDENCE_CARRIERS.pageText, pageId, envelope);
       if (typeof text !== "string") throw new TypedDomainError("WEB_PAGE_TEXT_UNREADABLE", "A stored page text does not read");
       return text;
-    }, lease: cipher.lease })
+    }, lease: cipher.lease, ...(heldTexts.size === 0 ? {} : { held: heldTexts }) })
     : null;
   const call = callShape(input, context.keepRoom);
   // R22 (0139): a reader's reply copies passages, so its bytes go to their own store and the call record keeps only their name.
@@ -1020,12 +1076,22 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
       pageId, reader: reading.reader, maker: reading.maker, outcome: reading.outcome, grade: reading.grade,
       line: reading.outcome === "READ" ? CARRIED_TOP_LINE as object : null })))
   ];
+  let leadsLeftOut = 0;
   for (const reading of readings) {
     const readingId = webStepRowId(runId, "reading", reading.pageId, String(reading.reader));
+    let line: WebSealed | null = null;
+    if (reading.line !== null) {
+      // Readers 2 and 3's leads are cut to the reading's room, the later ones first; any other line is sealed as it is.
+      const leads = (reading.line as { leads?: unknown }).leads;
+      const fitted = Array.isArray(leads) && Object.keys(reading.line).length === 1
+        ? sealedWithinRoom(leads, WEB_STORED_ROW_ROOM.reading, (kept) => cipher.seal(WEB_EVIDENCE_CARRIERS.reading, readingId, { leads: kept }))
+        : null;
+      if (fitted !== null && Array.isArray(leads)) leadsLeftOut += leads.length - fitted.kept;
+      line = fitted?.sealed ?? cipher.seal(WEB_EVIDENCE_CARRIERS.reading, readingId, reading.line);
+    }
     const answer = await store.recordReading({ runId, readingId, pageId: reading.pageId, reader: reading.reader, maker: reading.maker,
       settingsVersion: input.settingsVersion ?? null,
-      outcome: reading.outcome, grade: reading.grade,
-      line: reading.line === null ? null : cipher.seal(WEB_EVIDENCE_CARRIERS.reading, readingId, reading.line) });
+      outcome: reading.outcome, grade: reading.grade, line });
     // Two readers of one company on a page is refused by 0132; the reading is left out, the group goes on.
     if (answer === "SAME_MAKER") { log("WEB_READING_SAME_MAKER", { runId, path: index, reader: reading.reader }); continue; }
     written(answer);
@@ -1052,12 +1118,46 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     ? known.get(pageId)!.extracts.filter((extract) => findVerbatim(pageOf.get(pageId)!.text, extract.quote) !== null)
       .map((extract) => Object.freeze({ pageId, quote: extract.quote, foundBy: extract.foundBy }))
     : freshOf.get(pageId) ?? []);
-  const extracts = merged.slice(0, WEB_PACK_EXTRACTS_MAX).map((extract, at) => Object.freeze({
-    ...extract, label: `S${String(index + 1)}-${String(at + 1)}` }));
+  // Each quote is sealed for its own row; one past a quote's room is left out, and the labels run on over the ones kept, so a pack with
+  // no such quote is labelled exactly as before.
+  let quotesLeftOut = 0;
+  const sealedExtracts: Array<Readonly<{ pageId: string; quote: string; foundBy: readonly (1 | 2 | 3)[]; label: string; extractId: string; sealed: WebSealed }>> = [];
+  for (const extract of merged) {
+    if (sealedExtracts.length >= WEB_PACK_EXTRACTS_MAX) break;
+    const label = `S${String(index + 1)}-${String(sealedExtracts.length + 1)}`;
+    const extractId = webStepRowId(runId, "extract", label);
+    const sealed = cipher.seal(WEB_EVIDENCE_CARRIERS.extract, extractId, { quote: extract.quote });
+    if (webStoredRowBytes(sealed) > WEB_STORED_ROW_ROOM.extract) { quotesLeftOut += 1; continue; }
+    sealedExtracts.push(Object.freeze({ ...extract, label, extractId, sealed }));
+  }
+  // The pack the arguing calls read (W4-1): the top pages and their checked extracts, and the readers' leads. It keeps the quotes that fit
+  // its room, in order, and leaves out the ones past it; with not even none fitting, the later leads go. Only the quotes it keeps are
+  // written as rows.
+  const packId = webStepRowId(runId, "pack", group.pathRef);
+  const allLeads = top.leads.map((lead) => lead.text);
+  const packOf = (kept: readonly (typeof sealedExtracts)[number][], leads: readonly string[]): WebSealed => cipher.seal(WEB_EVIDENCE_CARRIERS.pack, packId, {
+    path_ref: group.pathRef,
+    pages: keptTop.map((pageId, rank) => { const page = pageOf.get(pageId)!; return { page_id: pageId, rank: rank + 1,
+      title: page.title, site: page.site, url: page.url, date: page.date, read_depth: page.readDepth,
+      // Decision 8: reader 1's note, for every AI that reads this pack or an extract of it.
+      note: readOf.get(pageId)?.note ?? null }; }),
+    extracts: kept.map((extract) => ({ label: extract.label, page_id: extract.pageId, quote: extract.quote, found_by: extract.foundBy })),
+    leads
+  });
+  const byQuotes = sealedWithinRoom(sealedExtracts, WEB_STORED_ROW_ROOM.pack, (kept) => packOf(kept, allLeads));
+  const byLeads = byQuotes !== null ? null : sealedWithinRoom(allLeads, WEB_STORED_ROW_ROOM.pack, (kept) => packOf([], kept));
+  const packQuotesLeftOut = byQuotes !== null ? sealedExtracts.length - byQuotes.kept : byLeads !== null ? sealedExtracts.length : 0;
+  const packLeadsLeftOut = byLeads === null ? 0 : allLeads.length - byLeads.kept;
+  if (quotesLeftOut + packQuotesLeftOut + packLeadsLeftOut + leadsLeftOut > 0) {
+    log("WEB_STORED_ROOM_CUT", { runId, path: index, quotes: quotesLeftOut, packQuotes: packQuotesLeftOut, packLeads: packLeadsLeftOut,
+      readingLeads: leadsLeftOut });
+  }
+  const pack = byQuotes?.sealed ?? byLeads?.sealed ?? null;
+  const extracts = sealedExtracts.slice(0, byQuotes?.kept ?? 0);
   for (const extract of extracts) {
-    const extractId = webStepRowId(runId, "extract", extract.label);
+    const extractId = extract.extractId;
     written(await store.recordExtract({ runId, extractId, pageId: extract.pageId, label: extract.label, foundBy: extract.foundBy,
-      quote: cipher.seal(WEB_EVIDENCE_CARRIERS.extract, extractId, { quote: extract.quote }) }));
+      quote: extract.sealed }));
     // R22 (0139): the 120-character quote people and every later AI read, kept apart: it outlives the passage.
     if (retention !== undefined) {
       written(await retention.recordShownQuote(runId, extractId,
@@ -1065,21 +1165,90 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     }
   }
   written(await store.recordPicks(runId, group.pathRef, keptTop));
-
-  // The pack the arguing calls read (W4-1): the top pages and their checked extracts, and the readers' leads.
-  const packId = webStepRowId(runId, "pack", group.pathRef);
+  // Not even an empty pack fits (its pages and notes alone are past the room): the path goes on without one, as before, with its line.
+  if (pack === null) {
+    log("WEB_PACK_OVER_ROOM", { runId, path: index, pages: keptTop.length });
+    return outcome(missing);
+  }
   const labels = extracts.map((extract) => extract.label);
-  written(await store.recordPack({ runId, packId, pathRef: group.pathRef, extractLabels: labels,
-    pack: cipher.seal(WEB_EVIDENCE_CARRIERS.pack, packId, {
-      path_ref: group.pathRef,
-      pages: keptTop.map((pageId, rank) => { const page = pageOf.get(pageId)!; return { page_id: pageId, rank: rank + 1,
-        title: page.title, site: page.site, url: page.url, date: page.date, read_depth: page.readDepth,
-        // Decision 8: reader 1's note, for every AI that reads this pack or an extract of it.
-        note: readOf.get(pageId)?.note ?? null }; }),
-      extracts: extracts.map((extract) => ({ label: extract.label, page_id: extract.pageId, quote: extract.quote, found_by: extract.foundBy })),
-      leads: top.leads.map((lead) => lead.text)
-    }) }));
+  written(await store.recordPack({ runId, packId, pathRef: group.pathRef, extractLabels: labels, pack }));
   return outcome(missing, keptTop, packId, labels);
+}
+
+/** A page this run already kept, as 0132's reader gives it back. */
+type KeptPage = WebEvidenceRead["pages"][number];
+
+/**
+ * The texts of pages this run already kept whose texts are gone (our passage sweep took them from a debate that failed, or 0133's sweep
+ * after 30 idle days), fetched again for a resumed copy, so it reads the same pages the debate read before. A page's text comes back only
+ * with a search's answer: each search that found such a page is sent again with its own words and settings (its row stays as it is, and
+ * no new page is taken from the answer), and each page is matched to the answer by its address. The search's charge is the site's
+ * (`waiveSiteSearches`), and nothing is said on the person's page. A page the search no longer finds is left out, and the path goes on
+ * with what can be read; a page whose text changed since is read as it is now (its reference names the new text). Each text comes back
+ * with its keyed digest, and is held in memory only. Logs codes, ids and counts. Throws only what `stops` names.
+ */
+async function fetchKeptTextsAgain(context: GroupContext, gone: readonly KeptPage[])
+  : Promise<ReadonlyMap<string, Readonly<{ text: string; textDigest: Buffer }>>> {
+  const { input, ports, group, log, stops } = context;
+  const { cipher } = ports;
+  const runId = input.runId;
+  const fetched = new Map<string, Readonly<{ text: string; textDigest: Buffer }>>();
+  const searchOf = new Map(group.searches.map((search) => [webStepRowId(runId, "search", search.key), search] as const));
+  const bySearch = new Map<string, KeptPage[]>();
+  for (const page of gone) bySearch.set(page.search_id, [...(bySearch.get(page.search_id) ?? []), page]);
+  let sent = 0;
+  let changed = 0;
+  const codes = new Set<string>();
+  await Promise.all([...bySearch].map(async ([searchId, pages]) => {
+    const search = searchOf.get(searchId);
+    if (search === undefined || search.text === null || search.language === null) {
+      codes.add("WEB_RESUME_SEARCH_UNKNOWN");
+      return;
+    }
+    const seam = input.searchSeam?.() ?? null;
+    let found: readonly PerplexityPage[];
+    try {
+      let admission: Awaited<ReturnType<WebSearchCostSeam["assertSearchAllowed"]>>;
+      try {
+        admission = await seam?.assertSearchAllowed(context.keepRoom);
+      } catch (error) {
+        if (stops(error)) throw error;
+        codes.add(codeOf(error));
+        return;
+      }
+      const outcome = await input.search.search(Object.freeze({ query: search.text, mode: group.searchMode, afterDate: search.afterDate,
+        language: search.language, country: search.country }));
+      sent += 1;
+      const answered = outcome.outcome === "FOUND" || outcome.outcome === "EMPTY";
+      // The charge is written with an attempt id of its own, so the site can take it over as it takes over a call made again.
+      const attemptId = randomUUID();
+      try {
+        await seam?.recordSearch({ outcome: answered ? "SUCCEEDED" : "FAILED", attemptId, ...(admission === undefined ? {} : { admission }) });
+        if (answered && seam !== null) await input.waiveSiteSearches?.([attemptId]);
+      } catch (error) {
+        if (stops(error)) throw error;
+        log("WEB_RESUME_SEARCH_CHARGE_NOT_WAIVED", { runId, path: group.index, code: codeOf(error) });
+      }
+      if (outcome.outcome === "FAILED") { codes.add(`WEB_SEARCH_${outcome.failure}`); return; }
+      if (outcome.outcome === "REFUSED") { codes.add(`WEB_SEARCH_${outcome.refusal}`); return; }
+      found = [...outcome.pages, ...outcome.reused];
+    } finally {
+      seam?.releaseInFlight();
+    }
+    for (const page of pages) {
+      const about = aboutOf(cipher.open(WEB_EVIDENCE_CARRIERS.page, page.page_id, page.content));
+      const wanted = about === null ? null : addressKey(about.url);
+      const match = wanted === null ? undefined : found.find((candidate) => addressKey(candidate.url) === wanted);
+      if (match === undefined) continue;
+      const textDigest = runWebPageTextDigest(cipher.lease, page.page_id, match.text);
+      if (page.text_digest !== null && textDigest.toString("hex") !== page.text_digest) changed += 1;
+      fetched.set(page.page_id, Object.freeze({ text: match.text, textDigest }));
+    }
+  }));
+  const missing = gone.filter((page) => !fetched.has(page.page_id)).map((page) => page.page_id);
+  log("WEB_RESUME_TEXTS_FETCHED", { runId, path: group.index, gone: gone.length, fetched: fetched.size, changed, searches: sent,
+    ...(missing.length === 0 ? {} : { missingPageIds: missing }), ...(codes.size === 0 ? {} : { codes: [...codes] }) });
+  return fetched;
 }
 
 /** The page choice's one content code: a reply that names no page id that was shown (it has its own follow-up sentence). */
@@ -1403,6 +1572,7 @@ export async function runRunnerWebStep(input: Omit<WebStepInput, "planId" | "web
     webSwitchedOn,
     search: lane === null ? port : laneSearchPort({ lane: lane.lane, scheduler: lane.scheduler, subject: settings.searchSubject, port }),
     searchSeam: settings.searchSeamOf === null ? null : () => settings.searchSeamOf!(rest.runId),
+    waiveSiteSearches: rest.waiveSiteSearches ?? ((attemptIds) => waiveRedoneCalls(pool, rest.runId, attemptIds).then(() => undefined)),
     recordPlanPathStatuses: stepPorts?.recordPlanPathStatuses ?? postgresWebPlanStatusRecorder(pool),
     prepare: stepPorts?.prepare ?? (() => postgresWebStepPorts(pool, rest.runId))
   });

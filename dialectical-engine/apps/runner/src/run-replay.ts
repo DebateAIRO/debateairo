@@ -64,6 +64,11 @@ export interface RecordedAttempt {
   /** Task 57f: whether the person was charged for this attempt (a `ledger.model_spend` row of the run names it, more than nothing). */
   readonly charged?: boolean;
   /**
+   * The attempt's reply named a reader's saved reply (0139's `web-reply-text:<id>`) that is no longer stored: our own passage sweep took it.
+   * Its call cannot be handed back, so a later copy makes it again (`ReplayBook.takeWiped`). Absent or false for every other attempt.
+   */
+  readonly replyWiped?: boolean;
+  /**
    * A structure-repair call's attempt only: the reply its prompt asked to be copied (its `broken_reply` field as recorded, the
    * text itself or a stored reply's name); null when it cannot be read.
    */
@@ -171,6 +176,8 @@ export type CallCredit = Readonly<{
   ledgerEntryRefs: readonly string[];
   /** The charged attempts' ids, in ledger order: what the site takes over. */
   attemptIds: readonly string[];
+  /** The call was answered, and its reply was a reader's saved reply our sweep took (`RecordedAttempt.replyWiped`). */
+  wiped: boolean;
 }>;
 
 export function callCreditsOf(attempts: readonly RecordedAttempt[]): readonly CallCredit[] {
@@ -178,9 +185,11 @@ export function callCreditsOf(attempts: readonly RecordedAttempt[]): readonly Ca
   const credits: CallCredit[] = [];
   const creditOf = (segment: readonly RecordedAttempt[], answered: boolean): void => {
     const attemptIds = segment.flatMap((attempt) => attempt.charged === true && typeof attempt.attemptId === "string" ? [attempt.attemptId] : []);
-    if (attemptIds.length === 0) return;
+    // A call whose saved reply our sweep took is kept even when nothing of it was charged: the call made again for it is the site's.
+    const wiped = answered && segment.at(-1)?.replyWiped === true;
+    if (attemptIds.length === 0 && !wiped) return;
     credits.push(Object.freeze({ callSiteKey: segment[0]!.callSiteKey, actorRef: segment[0]!.actorRef, answered,
-      ledgerEntryRefs: Object.freeze(segment.map((attempt) => attempt.ledgerEntryRef)), attemptIds: Object.freeze(attemptIds) }));
+      ledgerEntryRefs: Object.freeze(segment.map((attempt) => attempt.ledgerEntryRef)), attemptIds: Object.freeze(attemptIds), wiped }));
   };
   for (const attempt of attempts) {
     const site = JSON.stringify([attempt.callSiteKey, attempt.actorRef]);
@@ -359,6 +368,15 @@ export interface ReplayBook {
    * attempts at the same call (any seat, any member) that never got an answer.
    */
   takeRedo?(request: Readonly<{ callSiteKey: string; providerRef: string }>, spoiled: TakenReplay | null): readonly string[] | null;
+  /**
+   * This copy made `request` again (answered) and an earlier copy's answer at the same call was a reader's saved reply our own passage sweep
+   * took (`CallCredit.wiped`): that earlier call is settled now, as the person's one purchase (nothing of it is waived), and true is returned:
+   * the call made now is the site's. Looked up at the same site and member first, then at the same call by any member (another AI answering
+   * in the place of one that is out now). False when no such call is left.
+   */
+  takeWiped?(request: Readonly<{ callSiteKey: string; providerRef: string }>): boolean;
+  /** Every attempt id the run's record held when this book was read: an attempt at a call site that is not among them is this copy's. */
+  readonly heldAttemptIds?: readonly string[];
   /** How many sends of this run that got no answer this copy may still send again byte for byte (each once). */
   readonly lostSends?: number;
   /** The newest such send whose prompt has `fingerprint`, taken now (never again), or null. */
@@ -412,6 +430,8 @@ export function createReplayBook(input: Readonly<{
   readLostSend?: (ledgerEntryRef: string) => Promise<LostSend | null>;
   /** The lost sends found at claim, the oldest first (`readLostSendRows`: an earlier copy's, its runner dead); absent, none. */
   lostSends?: readonly LostSend[];
+  /** Every attempt id the record held when the book was read (`ReplayBook.heldAttemptIds`); absent, none. */
+  heldAttemptIds?: readonly string[];
 }>): ReplayBook {
   const pending = [...input.calls];
   const credits = [...(input.credits ?? [])];
@@ -441,6 +461,17 @@ export function createReplayBook(input: Readonly<{
     get stood() { return stood; },
     get redoCredits() { return credits.length; },
     get lostSends() { return lost.length; },
+    heldAttemptIds: Object.freeze([...(input.heldAttemptIds ?? [])]),
+    takeWiped(request) {
+      let index = credits.findIndex((credit) => credit.wiped && credit.callSiteKey === request.callSiteKey && credit.actorRef === request.providerRef);
+      if (index < 0) {
+        const base = seatBaseCallSiteKey(request.callSiteKey);
+        index = credits.findIndex((credit) => credit.wiped && seatBaseCallSiteKey(credit.callSiteKey) === base);
+      }
+      if (index < 0) return false;
+      credits.splice(index, 1);
+      return true;
+    },
     takeLostSend(fingerprint) {
       const index = lost.findLastIndex((send) => send.fingerprint === fingerprint);
       return index < 0 ? null : lost.splice(index, 1)[0]!;
@@ -605,7 +636,13 @@ export function replayingGateway(
    * V4 start step, Task 57f: hands an earlier copy's charged attempts to the site (0165's call waiver), when this copy buys a call again that
    * an earlier copy paid for and cannot hand back. Absent (and with nothing paid for earlier), the gateway is today's.
    */
-  waiveCalls?: (runId: string, attemptIds: readonly string[]) => Promise<void>
+  waiveCalls?: (runId: string, attemptIds: readonly string[]) => Promise<void>,
+  /**
+   * Hands this copy's own attempts at a call site to the site (0165's call waiver, `waiveCallsMadeAgain`), when the call is made again only
+   * because our passage sweep took the saved reply an earlier copy was answered with (`ReplayBook.takeWiped`): the person keeps paying for the
+   * first answer only, and nothing of the call made again counts in their month. Absent: such a call is bought again as `waiveCalls` reads it.
+   */
+  waiveMadeAgain?: (runId: string, callSiteKey: string, heldAttemptIds: readonly string[]) => Promise<void>
 ): ProviderGateway {
   /**
    * A call asked anew. When this copy sent the same prompt before and got no answer (a lost send of the same fingerprint),
@@ -631,6 +668,8 @@ export function replayingGateway(
   /** Task 57f: bought (answered) `request` again: the earlier call it replaces is the site's. A waiver not written never fails the call. */
   const boughtAgain = async (request: ProviderCallRequest, spoiled: TakenReplay | null): Promise<ProviderCallResult> => {
     const bought = await askAnew(request);
+    // Made again only because our sweep took the earlier answer's saved reply: this call is the site's, the earlier one stays the person's.
+    const wiped = waiveMadeAgain !== undefined && spoiled === null && request.runId !== null && (book.takeWiped?.(request) ?? false);
     const earlier = waiveCalls === undefined ? null : book.takeRedo?.(request, spoiled) ?? null;
     if (earlier !== null && earlier.length > 0 && request.runId !== null) {
       try {
@@ -639,11 +678,18 @@ export function replayingGateway(
         console.warn(JSON.stringify({ kind: "DEBATEAI_RUN_CALL_WAIVER", event: "NOT_WRITTEN", runId: request.runId, calls: earlier.length }));
       }
     }
+    if (wiped) {
+      try {
+        await waiveMadeAgain!(request.runId!, request.callSiteKey, book.heldAttemptIds ?? []);
+      } catch {
+        console.warn(JSON.stringify({ kind: "DEBATEAI_RUN_CALL_WAIVER", event: "MADE_AGAIN_NOT_WRITTEN", runId: request.runId }));
+      }
+    }
     return bought;
   };
   return Object.freeze({
     call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
-      const redo = waiveCalls !== undefined && (book.redoCredits ?? 0) > 0;
+      const redo = (waiveCalls !== undefined || waiveMadeAgain !== undefined) && (book.redoCredits ?? 0) > 0;
       if (book.pending === 0 && !redo) return askAnew(request);
       mayCall();
       const replay = book.pending === 0 ? null : book.take({
@@ -697,6 +743,24 @@ export function replayingGateway(
 export async function waiveRedoneCalls(pool: Pick<Pool, "query">, runId: string, attemptIds: readonly string[]): Promise<number> {
   const result = await pool.query<{ waived: number }>("SELECT ledger.record_call_waiver($1::uuid, $2::uuid[]) AS waived", [runId, [...attemptIds]]);
   return result.rows[0]?.waived ?? 0;
+}
+
+/**
+ * The site takes over this copy's own attempts at one call site (0165's call waiver, as `waiveRedoneCalls`): every attempt of the run at
+ * `callSiteKey`, by any member, that the record did not hold when this copy's book was read (`heldAttemptIds`), so the call made again
+ * because our passage sweep took its earlier answer's saved reply counts nowhere in the person's windows. Only attempts charged on this
+ * debate are taken, each once; the site's day and the debate's own ceiling still count them. How many were written now.
+ */
+export async function waiveCallsMadeAgain(pool: Pick<Pool, "query">, runId: string, callSiteKey: string,
+  heldAttemptIds: readonly string[]): Promise<number> {
+  const rows = await pool.query<{ attempt_id: string }>(
+    `SELECT DISTINCT entry.attempt_id::text AS attempt_id FROM ledger.ledger_entry AS entry
+      WHERE entry.run_id = $1 AND entry.call_site_key = $2 AND entry.action_kind = 'MODEL_CALL' AND entry.attempt_id IS NOT NULL
+        AND NOT (entry.attempt_id = ANY ($3::uuid[]))`, [runId, callSiteKey, [...heldAttemptIds]]);
+  const ids = rows.rows.map((row) => row.attempt_id);
+  let waived = 0;
+  for (let at = 0; at < ids.length; at += 1000) waived += await waiveRedoneCalls(pool, runId, ids.slice(at, at + 1000));
+  return waived;
 }
 
 /** The reply a structure-repair call's recorded prompt asked to be copied (its `broken_reply` field), or null when it cannot be read. */
@@ -887,6 +951,11 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
       const id = webReplyTextIdOf(reply.rawText);
       return id === null ? reply.rawText : storedReplies.get(id) ?? null;
     };
+    /** A reply recorded by its saved reply's name whose text is no longer stored: our passage sweep took it. */
+    const wipedReply = (reply: Readonly<{ rawText?: unknown }> | null): boolean => {
+      const id = typeof reply?.rawText === "string" ? webReplyTextIdOf(reply.rawText) : null;
+      return id !== null && !storedReplies.has(id);
+    };
     /** The prompts this book reads that got a reply, and when each was recorded: a lost send of the same prompt before one is not needed. */
     const answered: Array<Readonly<{ fingerprint: string; at: Date }>> = [];
     const attempts = rows.rows.map((row, index): RecordedAttempt => {
@@ -910,6 +979,7 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
         contractHash: row.contract_hash,
         attemptId: row.attempt_id,
         charged: row.charged,
+        ...(wipedReply(opened[index] ?? null) ? { replyWiped: true } : {}),
         promptFingerprint: typeof prompt?.promptFingerprint === "string" ? prompt.promptFingerprint : null,
         artifact: replyText === null ? null : Object.freeze({
           rawText: replyText, provider: row.provider!, modelId: row.model_id!, maker: row.maker!,
@@ -925,6 +995,7 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
       runId,
       readLostSend: lostSendReader,
       lostSends,
+      heldAttemptIds: rows.rows.flatMap((row) => row.attempt_id === null ? [] : [row.attempt_id]),
       calls: recordedCalls(attempts),
       credits: callCreditsOf(attempts),
       earlierNodes: nodes.rows.map((row) => Object.freeze({ nodeId: row.node_id, provenanceRef: row.provenance_ref }))

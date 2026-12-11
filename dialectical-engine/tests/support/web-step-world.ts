@@ -255,7 +255,9 @@ export function memoryStore(options: Readonly<{ refusePagesOf?: (searchId: strin
         charge_micros: row.chargeMicros as number, result_count: row.resultCount as number, searched_at: "now",
         content: (row.words as WebSealed | null)?.envelope ?? null })),
       pages: [...pages.values()].map((row) => ({ page_id: row.pageId as string, search_id: row.searchId as string, rank: row.rank as number,
-        read_depth: row.readDepth as string, text_chars: null, text_digest: null, found_at: "now",
+        read_depth: row.readDepth as string, text_chars: null, found_at: "now",
+        // The keyed digest the page was stored with (0132 keeps it after its text is wiped), as hex.
+        text_digest: (row.text as Readonly<{ digest: Buffer }> | null)?.digest.toString("hex") ?? null,
         content: (row.about as WebSealed).envelope, text_state: texts.has(row.pageId as string) ? "STORED" as const : "WIPED" as const })),
       // W4-2: the readings too, as 0132 reads them back (a dig's reused page carries its reading from the first write).
       readings: [...readings.values()].map((row) => ({ reading_id: row.readingId as string, page_id: row.pageId as string,

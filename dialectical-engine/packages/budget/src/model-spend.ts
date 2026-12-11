@@ -531,7 +531,11 @@ export interface ProviderCostSeam {
  */
 export interface WebSearchCostSeam {
   assertSearchAllowed(options?: Readonly<{ keepRoomMicros?: number }>): Promise<ProviderCallAdmission | undefined>;
-  recordSearch(observed: Readonly<{ outcome: WebSearchOutcome; admission?: ProviderCallAdmission }>): Promise<void>;
+  /**
+   * `attemptId`: written on the charge's row, so the site can take that one charge over (0165's call waiver), as for a search a resumed
+   * debate sends again only to fetch the texts our sweep took. Absent: the row names no attempt, as every search's did before.
+   */
+  recordSearch(observed: Readonly<{ outcome: WebSearchOutcome; admission?: ProviderCallAdmission; attemptId?: string }>): Promise<void>;
   /** Releases the search still counted in flight (idempotent), for a search that never reached `recordSearch`. */
   releaseInFlight(): void;
 }
@@ -1391,7 +1395,7 @@ export class CostEnvelopeGuard {
             inputTokens: 0,
             outputTokens: 0,
             spendPhase: "BODY" as const,
-            attemptId: null
+            attemptId: observed.attemptId ?? null
           });
           if (admission?.kind === "INTERNAL") {
             try { await this.#store.settleInternalCall!(admission.callId, entry); }

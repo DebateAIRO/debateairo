@@ -2,8 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WorkItemRepository } from "@debateai/battery";
+import { PostgresModelSpendStore } from "@debateai/budget";
 import { createPool, migrate, PostgresPassageRetentionRepository, type Pool, type WebSealed } from "@debateai/db";
 import { LEGACY_RELEASE_KEY } from "@debateai/kernel";
+import { waiveCallsMadeAgain, waiveRedoneCalls } from "../../apps/runner/src/run-replay.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 /**
@@ -264,6 +266,50 @@ describe("0251: a failed debate keeps its texts for 30 days", () => {
     expect([await count("identity.web_shown_quote", runId), await count("identity.web_page", runId)]).toEqual([0, 0]);
     expect((await retention().readHolding(500))).not.toContain(runId);
     expect((await retention().wipe(runId, "NOTHING_RUNS")).outcome).toBe("NOT_LIVE");
+  });
+});
+
+describe("0251's Continue: what is made again because our sweep took it is the site's", () => {
+  /** One attempt of the run at `site`, charged `micros` to it (0 writes no charge), as the gateway records an attempt and its charge. */
+  async function attempt(runId: string, site: string, micros: number): Promise<string> {
+    const attemptId = randomUUID();
+    await seeded([[`INSERT INTO ledger.ledger_entry (sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome, actor_ref,
+        input_hash, contract_hash, started_at, finished_at)
+      VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL',$3,'work-1','UNASSIGNED','OK','provider:a','input','contract',clock_timestamp(),clock_timestamp())`,
+      [runId, attemptId, site]],
+      ...(micros === 0 ? [] : [[`INSERT INTO ledger.model_spend (spend_id,spend_source,spend_phase,run_id,provider_ref,charged_on,charge_micros,input_tokens,output_tokens,attempt_id)
+        VALUES (gen_random_uuid(),'RUN','BODY',$1,'provider:a',(clock_timestamp() AT TIME ZONE 'UTC')::date,$2,1,1,$3)`, [runId, micros, attemptId]] as const])]);
+    return attemptId;
+  }
+
+  it("this copy's attempts at a call made again are the site's; the earlier answer and every other call stay the person's; a search sent again too", async () => {
+    const ana = await account();
+    const runId = await run(ana);
+    await database.pool.query(`INSERT INTO billing.run_charge_scope (run_id,owner_ref,admitted_at,funding_kind,plan_id,entitlement_event_id)
+      VALUES ($1,$2,now() - interval '1 minute','SUBSCRIPTION','PLUS',gen_random_uuid())`, [runId, ana.ownerRef]);
+    const from = new Date(Date.now() - 600_000);
+    const to = new Date(Date.now() + 600_000);
+    const person = () => new PostgresModelSpendStore(runner).readOwnerSpentMicros(ana.ownerRef, from, to);
+    // The earlier copy: reader 1's answer (its saved reply since taken by the sweep) and the planner's.
+    const earlier = await attempt(runId, "WEB:read1:0:0", 7);
+    const planner = await attempt(runId, "WEB:plan", 3);
+    const held = [earlier, planner];
+    // This copy: reader 1 made again (a first try that failed but was charged, then its answer), and a new call of its own.
+    await attempt(runId, "WEB:read1:0:0", 2);
+    await attempt(runId, "WEB:read1:0:0", 5);
+    await attempt(runId, "JUDGE:attack:root0:r1:p0", 11);
+    expect(await person()).toBe(28);
+    expect(await waiveCallsMadeAgain(runner, runId, "WEB:read1:0:0", held)).toBe(2);
+    expect(await person()).toBe(21);
+    // Asked again, nothing more is taken.
+    expect(await waiveCallsMadeAgain(runner, runId, "WEB:read1:0:0", held)).toBe(0);
+    // A search sent again to fetch texts: its charge names its own attempt, and the runner hands it to the site.
+    const search = randomUUID();
+    await database.pool.query(`INSERT INTO ledger.model_spend (spend_id,spend_source,spend_phase,run_id,provider_ref,charged_on,charge_micros,input_tokens,output_tokens,attempt_id)
+      VALUES (gen_random_uuid(),'RUN','BODY',$1,'search:perplexity-search-fast',(clock_timestamp() AT TIME ZONE 'UTC')::date,1000,0,0,$2)`, [runId, search]);
+    expect(await person()).toBe(1021);
+    expect(await waiveRedoneCalls(runner, runId, [search])).toBe(1);
+    expect(await person()).toBe(21);
   });
 });
 
