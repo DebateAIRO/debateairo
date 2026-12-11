@@ -83,7 +83,7 @@ import { askedFirstThenCheapest } from "./cheapest-first.js";
 import type { CallScheduler, CallSubject, DebateCallLane } from "./call-scheduler.js";
 import { readAlreadyInvestigated } from "./investigation-digest.js";
 import { isMonthPausedStop } from "./month-pause.js";
-import { waiveRedoneCalls } from "./run-replay.js";
+import { callWaiverAlarm, waiveRedoneCalls } from "./run-replay.js";
 import { runWebPageTextDigest, storedWebPageTextsSentForm, type WebPageTextDigestKey } from "./web-page-text-gateway.js";
 import {
   planDigWebSearches, planPathWebSearches, planWebSearches, webPlannerSeats, webPlanPathStatuses, type WebDigPlannerInputPick,
@@ -1366,14 +1366,9 @@ async function fetchKeptTextsAgain(context: GroupContext, gone: readonly KeptPag
   let sent = 0;
   let changed = 0;
   const codes = new Set<string>();
-  await Promise.all([...bySearch].map(async ([searchId, pages]) => {
-    const search = searchOf.get(searchId);
-    if (search === undefined || search.text === null || search.language === null) {
-      codes.add("WEB_RESUME_SEARCH_UNKNOWN");
-      return;
-    }
+  /** One search sent again with its own words and settings, at the site's cost: admitted site-paid, charged under its own attempt, waived. */
+  const sendAgain = async (search: StepSearch, searchId: string): Promise<OneSearchAnswer> => {
     const seam = input.searchSeam?.() ?? null;
-    let found: readonly PerplexityPage[];
     try {
       let admission: Awaited<ReturnType<WebSearchCostSeam["assertSearchAllowed"]>>;
       try {
@@ -1381,10 +1376,9 @@ async function fetchKeptTextsAgain(context: GroupContext, gone: readonly KeptPag
         admission = await seam?.assertSearchAllowed({ ...context.keepRoom, sitePaid: true });
       } catch (error) {
         if (stops(error)) throw error;
-        codes.add(codeOf(error));
-        return;
+        return { refused: codeOf(error) };
       }
-      const outcome = await input.search.search(Object.freeze({ query: search.text, mode: group.searchMode, afterDate: search.afterDate,
+      const outcome = await input.search.search(Object.freeze({ query: search.text!, mode: group.searchMode, afterDate: search.afterDate,
         language: search.language, country: search.country }));
       sent += 1;
       const answered = outcome.outcome === "FOUND" || outcome.outcome === "EMPTY";
@@ -1392,17 +1386,40 @@ async function fetchKeptTextsAgain(context: GroupContext, gone: readonly KeptPag
       const attemptId = randomUUID();
       try {
         await seam?.recordSearch({ outcome: answered ? "SUCCEEDED" : "FAILED", attemptId, ...(admission === undefined ? {} : { admission }) });
-        if (answered && seam !== null) await input.waiveSiteSearches?.([attemptId]);
       } catch (error) {
         if (stops(error)) throw error;
-        log("WEB_RESUME_SEARCH_CHARGE_NOT_WAIVED", { runId, path: group.index, code: codeOf(error) });
+        log("WEB_RESUME_SEARCH_CHARGE_NOT_RECORDED", { runId, path: group.index, code: codeOf(error) });
+        return { outcome };
       }
-      if (outcome.outcome === "FAILED") { codes.add(`WEB_SEARCH_${outcome.failure}`); return; }
-      if (outcome.outcome === "REFUSED") { codes.add(`WEB_SEARCH_${outcome.refusal}`); return; }
-      found = [...outcome.pages, ...outcome.reused];
+      if (answered && seam !== null && input.waiveSiteSearches !== undefined) {
+        try {
+          await input.waiveSiteSearches([attemptId]);
+        } catch (error) {
+          callWaiverAlarm("SEARCH_WAIVER_NOT_WRITTEN", { runId, subjectItemId: input.subjectItemId, callSiteKey: `WEB:search:${searchId}` }, error, 1);
+        }
+      }
+      return { outcome };
     } finally {
       seam?.releaseInFlight();
     }
+  };
+  await Promise.all([...bySearch].map(async ([searchId, pages]) => {
+    const search = searchOf.get(searchId);
+    if (search === undefined || search.text === null || search.language === null) {
+      codes.add("WEB_RESUME_SEARCH_UNKNOWN");
+      return;
+    }
+    // The same words from two picks of a dig were one search: sent again once, its answer handed to both (no second charge).
+    const share = search.sameAs ?? null;
+    const shared = share === null ? undefined : context.oneSearch.get(`fetch-again:${share}`);
+    const sending = shared ?? sendAgain(search, searchId);
+    if (share !== null && shared === undefined) context.oneSearch.set(`fetch-again:${share}`, sending);
+    const answer = await sending;
+    if ("refused" in answer) { codes.add(answer.refused); return; }
+    const { outcome } = answer;
+    if (outcome.outcome === "FAILED") { codes.add(`WEB_SEARCH_${outcome.failure}`); return; }
+    if (outcome.outcome === "REFUSED") { codes.add(`WEB_SEARCH_${outcome.refusal}`); return; }
+    const found: readonly PerplexityPage[] = [...outcome.pages, ...outcome.reused];
     for (const page of pages) {
       const about = aboutOf(cipher.open(WEB_EVIDENCE_CARRIERS.page, page.page_id, page.content));
       const wanted = about === null ? null : addressKey(about.url);

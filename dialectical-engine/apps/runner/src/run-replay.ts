@@ -391,6 +391,15 @@ export interface ReplayBook {
   noteFailedSend?(ledgerEntryRef: string): Promise<void>;
 }
 
+/**
+ * The family a call belongs to for reading a path again: reader 1's batches of one path (`WEB:read1:<path>:<batch>`) are one family,
+ * `WEB:read1:<path>`, since how many batches a reading takes follows from its pages; every other call is its own (its seat base).
+ */
+export function callFamilyOf(callSiteKey: string): string {
+  const batch = /^(WEB:read1:\d+):\d+$/u.exec(callSiteKey);
+  return batch === null ? seatBaseCallSiteKey(callSiteKey) : batch[1]!;
+}
+
 /** A site's place on a member's site: the site itself, or the site with a seat or a route after it. */
 const onSite = (callSiteKey: string, member: string): boolean => callSiteKey === member || callSiteKey.startsWith(`${member}:`);
 
@@ -445,6 +454,8 @@ export function createReplayBook(input: Readonly<{
   const creditIndexOf = (replay: TakenReplay): number => credits.findIndex((credit) => credit.ledgerEntryRefs.includes(replay.accepted.ledgerEntryRef));
   /** The calls (by seat base) this copy is making again because the sweep took their answers: every ask of them is the site's. */
   const repeatedSites = new Set<string>();
+  /** The call families (`callFamilyOf`) an earlier copy's answer was taken from: a new batch in one of them is a redo too. */
+  const wipedFamilies = new Set(credits.filter((credit) => credit.wiped).map((credit) => callFamilyOf(credit.callSiteKey)));
   const earliestByReply = new Map<string, string>();
   for (const node of input.earlierNodes) {
     if (node.provenanceRef === null) continue;
@@ -470,6 +481,8 @@ export function createReplayBook(input: Readonly<{
     get repeating() { return repeatedSites.size > 0; },
     takeWiped(request) {
       const base = seatBaseCallSiteKey(request.callSiteKey);
+      // A reader-1 batch no earlier copy asked (the pages changed, or one did not come back) is part of reading the path again.
+      if (!repeatedSites.has(base) && wipedFamilies.has(callFamilyOf(request.callSiteKey))) repeatedSites.add(base);
       let index = credits.findIndex((credit) => credit.wiped && credit.callSiteKey === request.callSiteKey && credit.actorRef === request.providerRef);
       if (index < 0) index = credits.findIndex((credit) => credit.wiped && seatBaseCallSiteKey(credit.callSiteKey) === base);
       if (index >= 0) {
@@ -680,22 +693,31 @@ export function replayingGateway(
     // (`sitePaid`: admitted outside the person's walls and the run's ceilings); its own attempts are waived, the earlier one stays the
     // person's.
     const wiped = waiveMadeAgain !== undefined && spoiled === null && request.runId !== null && (book.takeWiped?.(request) ?? false);
-    const bought = await askAnew(wiped ? Object.freeze({ ...request, sitePaid: true as const }) : request);
+    // Its charged tries are the site's whether or not it ends answered here: a call made again that fails leaves nothing on the person.
+    const waiveMade = async (): Promise<void> => {
+      if (!wiped) return;
+      try {
+        await waiveMadeAgain!(request.runId!, request.subjectItemId, request.callSiteKey, book.heldAttemptIds ?? []);
+      } catch (error) {
+        callWaiverAlarm("MADE_AGAIN_WAIVER_NOT_WRITTEN", request, error);
+      }
+    };
+    let bought: ProviderCallResult;
+    try {
+      bought = await askAnew(wiped ? Object.freeze({ ...request, sitePaid: true as const }) : request);
+    } catch (error) {
+      await waiveMade();
+      throw error;
+    }
     const earlier = waiveCalls === undefined ? null : book.takeRedo?.(request, spoiled) ?? null;
     if (earlier !== null && earlier.length > 0 && request.runId !== null) {
       try {
         await waiveCalls!(request.runId, earlier);
-      } catch {
-        console.warn(JSON.stringify({ kind: "DEBATEAI_RUN_CALL_WAIVER", event: "NOT_WRITTEN", runId: request.runId, calls: earlier.length }));
+      } catch (error) {
+        callWaiverAlarm("CALL_WAIVER_NOT_WRITTEN", request, error, earlier.length);
       }
     }
-    if (wiped) {
-      try {
-        await waiveMadeAgain!(request.runId!, request.subjectItemId, request.callSiteKey, book.heldAttemptIds ?? []);
-      } catch {
-        console.warn(JSON.stringify({ kind: "DEBATEAI_RUN_CALL_WAIVER", event: "MADE_AGAIN_NOT_WRITTEN", runId: request.runId }));
-      }
-    }
+    await waiveMade();
     return bought;
   };
   return Object.freeze({
@@ -744,6 +766,19 @@ export function replayingGateway(
       });
     }
   });
+}
+
+/**
+ * A waiver that could not be written leaves the person paying a call the site meant to take over, which only the team can put right: a
+ * team alarm of its own kind (`DEBATEAI_TEAM_ALARM`), one JSON line with the code, the database's code, the run, its subject, the call
+ * site and how many attempts. Ids and codes only.
+ */
+export function callWaiverAlarm(code: "CALL_WAIVER_NOT_WRITTEN" | "MADE_AGAIN_WAIVER_NOT_WRITTEN" | "SEARCH_WAIVER_NOT_WRITTEN",
+  call: Readonly<{ runId: string | null; subjectItemId: string; callSiteKey: string }>, error: unknown, attempts?: number): void {
+  const reason = typeof error === "object" && error !== null && typeof (error as { code?: unknown }).code === "string"
+    && /^[0-9A-Z_]{1,64}$/u.test((error as { code: string }).code) ? (error as { code: string }).code : "UNTYPED";
+  console.warn(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", code, reason, runId: call.runId, subjectItemId: call.subjectItemId,
+    callSiteKey: call.callSiteKey, ...(attempts === undefined ? {} : { attempts }) }));
 }
 
 /**

@@ -485,7 +485,9 @@ describe("the replaying gateway hands the earlier charge to the site when it buy
       const answered = await replayingGateway(book, vendor().inner, () => undefined, false,
         async () => { throw Object.assign(new Error("db down"), { code: "57P01" }); }).call(request("PANEL", "q"));
       expect(answered.rawArtifactRef).toBe("fresh");
-      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_RUN_CALL_WAIVER", event: "NOT_WRITTEN", runId: RUN, calls: 1 }));
+      // The person would pay both: a team alarm of its own kind, with codes and ids only.
+      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", code: "CALL_WAIVER_NOT_WRITTEN", reason: "57P01", runId: RUN,
+        subjectItemId: "item", callSiteKey: "PANEL", attempts: 1 }));
     } finally {
       warn.mockRestore();
     }
@@ -575,7 +577,7 @@ describe("a call whose saved reply our passage sweep took is made again at the s
     expect(madeAgain).toEqual([[RUN, "item", "WEB:read-top:0:2:seat:runnerUp", ["t1"]]]);
   });
 
-  it("a call made again that fails waives nothing and keeps the earlier call for the next copy; a call answered from the record is never touched", async () => {
+  it("a call made again that fails still has its charged tries waived, and its next ask in this copy is the site's too; a call answered from the record is never touched", async () => {
     const earlier = [wipedAnswer("WEB:pick:0", "p1"),
       attempt({ callSiteKey: "WEB:plan", outcome: "OK", promptFingerprint: fp("plan"), attemptId: "plan1", artifact: artifact("{}") })];
     const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier), heldAttemptIds: ["p1", "plan1"] });
@@ -583,13 +585,28 @@ describe("a call whose saved reply our passage sweep took is made again at the s
     const waiveMade = async (_runId: string, _subject: string, callSiteKey: string) => { madeAgain.push(callSiteKey); };
     await expect(replayingGateway(book, vendor(true).inner, () => undefined, false, async () => undefined, waiveMade).call(request("WEB:pick:0", "pages")))
       .rejects.toMatchObject({ code: "PROVIDER_CALL_FAILED" });
-    expect(madeAgain).toEqual([]);
+    expect(madeAgain).toEqual(["WEB:pick:0"]);
     const { sent, inner } = vendor();
     const gateway = replayingGateway(book, inner, () => undefined, false, async () => undefined, waiveMade);
     expect((await gateway.call(request("WEB:plan", "plan"))).rawArtifactRef).not.toBe("fresh");
     await gateway.call(request("WEB:pick:0", "pages"));
     expect(sent).toEqual(["WEB:pick:0"]);
-    expect(madeAgain).toEqual(["WEB:pick:0"]);
+    expect(madeAgain).toEqual(["WEB:pick:0", "WEB:pick:0"]);
+  });
+
+  it("a reader-1 batch no earlier copy asked, in a path whose reading the sweep took, is part of reading it again: the site's; another path's is not", async () => {
+    const earlier = [wipedAnswer("WEB:read1:0:0", "r1")];
+    const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier) });
+    const madeAgain: string[] = [];
+    const marks: string[] = [];
+    const inner: ProviderGateway = { call: async (call) => { if (call.sitePaid === true) marks.push(call.callSiteKey);
+      return { rawArtifactRef: "fresh", ledgerEntryRef: "fresh", content: "{}", provider: "openai-compatible-http", model: "vendor/model-1",
+        maker: "vendor", modelVersion: "vendor/model-1" }; } };
+    const gateway = replayingGateway(book, inner, () => undefined, false, async () => undefined,
+      async (_runId, _subject, callSiteKey) => { madeAgain.push(callSiteKey); });
+    for (const key of ["WEB:read1:0:0", "WEB:read1:0:1", "WEB:read1:1:0", "WEB:pick:0"]) await gateway.call(request(key, `pages ${key}`));
+    expect(madeAgain).toEqual(["WEB:read1:0:0", "WEB:read1:0:1"]);
+    expect(marks).toEqual(["WEB:read1:0:0", "WEB:read1:0:1"]);
   });
 
   it("without the made-again port such a call is bought again as before: the earlier answer's charge goes to the site instead", async () => {
@@ -623,7 +640,8 @@ describe("a call whose saved reply our passage sweep took is made again at the s
       const answered = await replayingGateway(book, vendor().inner, () => undefined, false, async () => undefined,
         async () => { throw Object.assign(new Error("db down"), { code: "57P01" }); }).call(request("WEB:read1:0:0", "pages"));
       expect(answered.rawArtifactRef).toBe("fresh");
-      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_RUN_CALL_WAIVER", event: "MADE_AGAIN_NOT_WRITTEN", runId: RUN }));
+      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", code: "MADE_AGAIN_WAIVER_NOT_WRITTEN", reason: "57P01", runId: RUN,
+        subjectItemId: "item", callSiteKey: "WEB:read1:0:0" }));
     } finally {
       warn.mockRestore();
     }
