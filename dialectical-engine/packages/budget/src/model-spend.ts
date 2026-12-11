@@ -34,7 +34,6 @@ import type { ExpectedFigure } from "./expected-estimate.js";
 import { TYPICAL_RUN_SPEND_SOURCES } from "./typical-estimate.js";
 import {
   COST_ENVELOPE_CHARGE_UNREPRESENTABLE,
-  chargeMicrosForUsage,
   settledChargeForUsage,
   type ChargeBasis,
   type SettledCharge,
@@ -1253,10 +1252,15 @@ export class CostEnvelopeGuard {
           try {
             const read = chargeableUsage(observed.usage, observed.projection);
             usage = read ?? projectedCallUsage(observed.projection);
-            // Without a usage block there is no vendor figure either: the projected maximum, as admitted.
+            // Without a usage block there is no vendor figure either: the projected maximum, exactly as admitted (the plain
+            // prices, never a price step a guessed prompt size would pick). It is the most the vendor can have taken, and the
+            // preview gate itself books its whole hold for a call that was sent and failed; no smaller figure is known. A vendor
+            // that states each call's cost and stated none is marked as a fallback, so the team can tell this figure is ours.
             if (read === null) {
-              const projected = chargeMicrosForUsage(input.price, usage);
-              settled = { chargeMicros: projected, listMicros: projected, basis: "LIST_PRICE" };
+              const projected = projectedCallCeilingMicros(input.price, observed.projection);
+              settled = input.price.reportedCostMember === undefined
+                ? { chargeMicros: projected, listMicros: projected, basis: "LIST_PRICE" }
+                : { chargeMicros: projected, listMicros: projected, basis: "LIST_FALLBACK", fallback: "MISSING" };
             } else settled = settledChargeForUsage(input.price, usage, observed.usage);
           } catch (error) {
             if (error instanceof TypedDomainError) throw error;
