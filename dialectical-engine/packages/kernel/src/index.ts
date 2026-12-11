@@ -516,6 +516,7 @@ export * from "./reading-level.js";
 export * from "./web-sentences.js";
 export * from "./support-credentials.js";
 export * from "./support-text-views.js";
+export * from "./team-alarm.js";
 
 export { TypedDomainError } from "./typed-domain-error.js";
 

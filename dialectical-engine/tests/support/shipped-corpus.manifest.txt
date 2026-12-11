@@ -1710,6 +1710,7 @@ packages/kernel/src/staff-access.ts
 packages/kernel/src/start-step-limits.ts
 packages/kernel/src/support-credentials.ts
 packages/kernel/src/support-text-views.ts
+packages/kernel/src/team-alarm.ts
 packages/kernel/src/typed-domain-error.ts
 packages/kernel/src/web-sentences.ts
 packages/ledger/src/index.ts
