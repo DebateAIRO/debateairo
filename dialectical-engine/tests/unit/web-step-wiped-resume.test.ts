@@ -61,7 +61,7 @@ async function continuedAfterSweep(options: Readonly<{ search?: (base: Perplexit
   const earlierWaived: string[] = [];
   const logged: Logged = [];
   const replayed = (gateway: ProviderGateway): ProviderGateway => replayingGateway(book, gateway, () => undefined, false,
-    async (_runId, ids) => { earlierWaived.push(...ids); }, async (_runId, callSiteKey) => { madeAgain.push(callSiteKey); });
+    async (_runId, ids) => { earlierWaived.push(...ids); }, async (_runId, _subject, callSiteKey) => { madeAgain.push(callSiteKey); });
   const result = await runWebStep(stepInput({ members: membersOf(again.all, replayed), search: options.search?.(base.port) ?? base.port,
     prepare: store.prepare, searchSeam: money.seam, waiveSiteSearches: async (ids) => { waivedSearches.push(...ids); },
     log: (event, detail) => { logged.push({ event, detail }); } }));

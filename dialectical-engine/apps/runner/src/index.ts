@@ -6399,8 +6399,8 @@ export class WalkingSkeletonRunner {
     const waiveCalls = (runId: string, attemptIds: readonly string[]) => waiveRedoneCalls(this.pool, runId, attemptIds).then(() => undefined);
     // A web reader's call made again only because our passage sweep took its saved reply (a debate that failed before 0251's hold, or
     // after its 30 days): this copy's attempts at it are the site's, and the earlier answer stays the person's one purchase.
-    const waiveMadeAgain = (runId: string, callSiteKey: string, held: readonly string[]) =>
-      waiveCallsMadeAgain(this.pool, runId, callSiteKey, held).then(() => undefined);
+    const waiveMadeAgain = (runId: string, subjectItemId: string, callSiteKey: string, held: readonly string[]) =>
+      waiveCallsMadeAgain(this.pool, runId, subjectItemId, callSiteKey, held).then(() => undefined);
     const replayedMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
       if (replayBook.pending === 0 && (replayBook.redoCredits ?? 0) === 0) return maker;
       const provider = replayingGateway(replayBook, maker.provider, () => keepAlive.assertMayCall(), structureReplay, waiveCalls, waiveMadeAgain);

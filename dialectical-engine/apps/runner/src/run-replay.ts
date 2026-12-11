@@ -642,7 +642,7 @@ export function replayingGateway(
    * because our passage sweep took the saved reply an earlier copy was answered with (`ReplayBook.takeWiped`): the person keeps paying for the
    * first answer only, and nothing of the call made again counts in their month. Absent: such a call is bought again as `waiveCalls` reads it.
    */
-  waiveMadeAgain?: (runId: string, callSiteKey: string, heldAttemptIds: readonly string[]) => Promise<void>
+  waiveMadeAgain?: (runId: string, subjectItemId: string, callSiteKey: string, heldAttemptIds: readonly string[]) => Promise<void>
 ): ProviderGateway {
   /**
    * A call asked anew. When this copy sent the same prompt before and got no answer (a lost send of the same fingerprint),
@@ -680,7 +680,7 @@ export function replayingGateway(
     }
     if (wiped) {
       try {
-        await waiveMadeAgain!(request.runId!, request.callSiteKey, book.heldAttemptIds ?? []);
+        await waiveMadeAgain!(request.runId!, request.subjectItemId, request.callSiteKey, book.heldAttemptIds ?? []);
       } catch {
         console.warn(JSON.stringify({ kind: "DEBATEAI_RUN_CALL_WAIVER", event: "MADE_AGAIN_NOT_WRITTEN", runId: request.runId }));
       }
@@ -746,17 +746,17 @@ export async function waiveRedoneCalls(pool: Pick<Pool, "query">, runId: string,
 }
 
 /**
- * The site takes over this copy's own attempts at one call site (0165's call waiver, as `waiveRedoneCalls`): every attempt of the run at
- * `callSiteKey`, by any member, that the record did not hold when this copy's book was read (`heldAttemptIds`), so the call made again
- * because our passage sweep took its earlier answer's saved reply counts nowhere in the person's windows. Only attempts charged on this
- * debate are taken, each once; the site's day and the debate's own ceiling still count them. How many were written now.
+ * The site takes over this copy's own attempts at one call site (0165's call waiver, as `waiveRedoneCalls`): every attempt of the run's
+ * subject at `callSiteKey`, by any member, that the record did not hold when this copy's book was read (`heldAttemptIds`), so the call made
+ * again because our passage sweep took its earlier answer's saved reply counts nowhere in the person's windows. Only attempts charged on
+ * this debate are taken, each once; the site's day and the debate's own ceiling still count them. How many were written now.
  */
-export async function waiveCallsMadeAgain(pool: Pick<Pool, "query">, runId: string, callSiteKey: string,
+export async function waiveCallsMadeAgain(pool: Pick<Pool, "query">, runId: string, subjectItemId: string, callSiteKey: string,
   heldAttemptIds: readonly string[]): Promise<number> {
   const rows = await pool.query<{ attempt_id: string }>(
     `SELECT DISTINCT entry.attempt_id::text AS attempt_id FROM ledger.ledger_entry AS entry
-      WHERE entry.run_id = $1 AND entry.call_site_key = $2 AND entry.action_kind = 'MODEL_CALL' AND entry.attempt_id IS NOT NULL
-        AND NOT (entry.attempt_id = ANY ($3::uuid[]))`, [runId, callSiteKey, [...heldAttemptIds]]);
+      WHERE entry.run_id = $1 AND entry.subject_item_id = $2 AND entry.call_site_key = $3 AND entry.action_kind = 'MODEL_CALL'
+        AND entry.attempt_id IS NOT NULL AND NOT (entry.attempt_id = ANY ($4::uuid[]))`, [runId, subjectItemId, callSiteKey, [...heldAttemptIds]]);
   const ids = rows.rows.map((row) => row.attempt_id);
   let waived = 0;
   for (let at = 0; at < ids.length; at += 1000) waived += await waiveRedoneCalls(pool, runId, ids.slice(at, at + 1000));

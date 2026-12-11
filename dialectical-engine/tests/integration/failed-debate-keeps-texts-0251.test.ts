@@ -271,12 +271,12 @@ describe("0251: a failed debate keeps its texts for 30 days", () => {
 
 describe("0251's Continue: what is made again because our sweep took it is the site's", () => {
   /** One attempt of the run at `site`, charged `micros` to it (0 writes no charge), as the gateway records an attempt and its charge. */
-  async function attempt(runId: string, site: string, micros: number): Promise<string> {
+  async function attempt(runId: string, site: string, micros: number, subject = "work-1"): Promise<string> {
     const attemptId = randomUUID();
     await seeded([[`INSERT INTO ledger.ledger_entry (sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome, actor_ref,
         input_hash, contract_hash, started_at, finished_at)
-      VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL',$3,'work-1','UNASSIGNED','OK','provider:a','input','contract',clock_timestamp(),clock_timestamp())`,
-      [runId, attemptId, site]],
+      VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL',$3,$4,'UNASSIGNED','OK','provider:a','input','contract',clock_timestamp(),clock_timestamp())`,
+      [runId, attemptId, site, subject]],
       ...(micros === 0 ? [] : [[`INSERT INTO ledger.model_spend (spend_id,spend_source,spend_phase,run_id,provider_ref,charged_on,charge_micros,input_tokens,output_tokens,attempt_id)
         VALUES (gen_random_uuid(),'RUN','BODY',$1,'provider:a',(clock_timestamp() AT TIME ZONE 'UTC')::date,$2,1,1,$3)`, [runId, micros, attemptId]] as const])]);
     return attemptId;
@@ -298,18 +298,20 @@ describe("0251's Continue: what is made again because our sweep took it is the s
     await attempt(runId, "WEB:read1:0:0", 2);
     await attempt(runId, "WEB:read1:0:0", 5);
     await attempt(runId, "JUDGE:attack:root0:r1:p0", 11);
-    expect(await person()).toBe(28);
-    expect(await waiveCallsMadeAgain(runner, runId, "WEB:read1:0:0", held)).toBe(2);
-    expect(await person()).toBe(21);
+    // The same key under another subject of the run is another step's call: never taken here.
+    await attempt(runId, "WEB:read1:0:0", 13, "other-subject");
+    expect(await person()).toBe(41);
+    expect(await waiveCallsMadeAgain(runner, runId, "work-1", "WEB:read1:0:0", held)).toBe(2);
+    expect(await person()).toBe(34);
     // Asked again, nothing more is taken.
-    expect(await waiveCallsMadeAgain(runner, runId, "WEB:read1:0:0", held)).toBe(0);
+    expect(await waiveCallsMadeAgain(runner, runId, "work-1", "WEB:read1:0:0", held)).toBe(0);
     // A search sent again to fetch texts: its charge names its own attempt, and the runner hands it to the site.
     const search = randomUUID();
     await database.pool.query(`INSERT INTO ledger.model_spend (spend_id,spend_source,spend_phase,run_id,provider_ref,charged_on,charge_micros,input_tokens,output_tokens,attempt_id)
       VALUES (gen_random_uuid(),'RUN','BODY',$1,'search:perplexity-search-fast',(clock_timestamp() AT TIME ZONE 'UTC')::date,1000,0,0,$2)`, [runId, search]);
-    expect(await person()).toBe(1021);
+    expect(await person()).toBe(1034);
     expect(await waiveRedoneCalls(runner, runId, [search])).toBe(1);
-    expect(await person()).toBe(21);
+    expect(await person()).toBe(34);
   });
 });
 

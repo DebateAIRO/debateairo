@@ -543,7 +543,7 @@ describe("a call whose saved reply our passage sweep took is made again at the s
   // The reader's answer is on record by its saved reply's name; the sweep took the reply, so the record cannot hand it back.
   const wipedAnswer = (callSiteKey: string, attemptId: string, extra: Partial<RecordedAttempt> = {}) =>
     attempt({ callSiteKey, outcome: "OK", promptFingerprint: fp("pages"), attemptId, artifact: null, replyWiped: true, ...extra });
-  type MadeAgain = readonly [string, string, readonly string[]];
+  type MadeAgain = readonly [string, string, string, readonly string[]];
 
   it("the earlier answer stays the person's one purchase; this copy's own attempts at the call are the site's", async () => {
     const book = createReplayBook({ calls: recordedCalls([wipedAnswer("WEB:read1:0:0", "r1")]), earlierNodes: [],
@@ -553,11 +553,11 @@ describe("a call whose saved reply our passage sweep took is made again at the s
     const waived: (readonly string[])[] = [];
     const madeAgain: MadeAgain[] = [];
     const gateway = replayingGateway(book, inner, () => undefined, false, async (_runId, ids) => { waived.push(ids); },
-      async (runId, callSiteKey, held) => { madeAgain.push([runId, callSiteKey, held]); });
+      async (runId, subject, callSiteKey, held) => { madeAgain.push([runId, subject, callSiteKey, held]); });
     expect((await gateway.call(request("WEB:read1:0:0", "pages"))).rawArtifactRef).toBe("fresh");
     expect(sent).toEqual(["WEB:read1:0:0"]);
     expect(waived).toEqual([]);
-    expect(madeAgain).toEqual([[RUN, "WEB:read1:0:0", ["r1", "other-held"]]]);
+    expect(madeAgain).toEqual([[RUN, "item", "WEB:read1:0:0", ["r1", "other-held"]]]);
     expect(book.redoCredits).toBe(0);
     // Once: a later call at the same site is the person's own.
     await gateway.call(request("WEB:read1:0:0", "pages"));
@@ -570,9 +570,9 @@ describe("a call whose saved reply our passage sweep took is made again at the s
     const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier), heldAttemptIds: ["t1"] });
     const madeAgain: MadeAgain[] = [];
     await replayingGateway(book, vendor().inner, () => undefined, false, async () => undefined,
-      async (runId, callSiteKey, held) => { madeAgain.push([runId, callSiteKey, held]); })
+      async (runId, subject, callSiteKey, held) => { madeAgain.push([runId, subject, callSiteKey, held]); })
       .call({ ...request("WEB:read-top:0:2:seat:runnerUp", "pages"), providerRef: "preview:backup" });
-    expect(madeAgain).toEqual([[RUN, "WEB:read-top:0:2:seat:runnerUp", ["t1"]]]);
+    expect(madeAgain).toEqual([[RUN, "item", "WEB:read-top:0:2:seat:runnerUp", ["t1"]]]);
   });
 
   it("a call made again that fails waives nothing and keeps the earlier call for the next copy; a call answered from the record is never touched", async () => {
@@ -580,7 +580,7 @@ describe("a call whose saved reply our passage sweep took is made again at the s
       attempt({ callSiteKey: "WEB:plan", outcome: "OK", promptFingerprint: fp("plan"), attemptId: "plan1", artifact: artifact("{}") })];
     const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier), heldAttemptIds: ["p1", "plan1"] });
     const madeAgain: string[] = [];
-    const waiveMade = async (_runId: string, callSiteKey: string) => { madeAgain.push(callSiteKey); };
+    const waiveMade = async (_runId: string, _subject: string, callSiteKey: string) => { madeAgain.push(callSiteKey); };
     await expect(replayingGateway(book, vendor(true).inner, () => undefined, false, async () => undefined, waiveMade).call(request("WEB:pick:0", "pages")))
       .rejects.toMatchObject({ code: "PROVIDER_CALL_FAILED" });
     expect(madeAgain).toEqual([]);
