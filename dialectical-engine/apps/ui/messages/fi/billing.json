@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "Käsittelemme uusimistasi. Tilauksesi pysyy sillä välin voimassa.",
   "billing.subscription.endsOn": "Tilauksesi päättyy {date}. Sinulta ei veloiteta enää.",
   "billing.subscription.wontRenew": "Tilaustasi ei uusita. Sinulta ei veloiteta enää.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Viimeisin maksusi epäonnistui. Tilauksesi pysyy voimassa, kun yritämme uudelleen.",
   "billing.subscription.suspended": "Maksulliset ominaisuudet on keskeytetty, kunnes maksukiista on ratkaistu.",
   "billing.subscription.downgradeScheduled": "Siirryt {plan}-tilaukseen {date}.",

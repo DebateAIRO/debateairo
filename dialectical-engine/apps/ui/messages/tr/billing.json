@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "Yenilemenizi işliyoruz. Bu sırada planınız etkin kalır.",
   "billing.subscription.endsOn": "Planınız {date} tarihinde sona eriyor. Sizden yeniden ücret alınmayacak.",
   "billing.subscription.wontRenew": "Planınız yenilenmeyecek. Sizden yeniden ücret alınmayacak.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Son ödemeniz başarısız oldu. Biz yeniden denerken planınızı korursunuz.",
   "billing.subscription.suspended": "Bir ödeme itirazı açık kaldığı sürece ücretli özellikler duraklatılır.",
   "billing.subscription.downgradeScheduled": "{date} tarihinde {plan} planına geçeceksiniz.",

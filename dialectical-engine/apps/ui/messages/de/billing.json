@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "Wir bearbeiten Ihre Verlängerung. Ihr Tarif bleibt in der Zwischenzeit aktiv.",
   "billing.subscription.endsOn": "Ihr Tarif endet am {date}. Es wird nichts mehr abgebucht.",
   "billing.subscription.wontRenew": "Ihr Tarif wird nicht verlängert. Es wird nichts mehr abgebucht.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Ihre letzte Zahlung ist fehlgeschlagen. Sie behalten Ihren Tarif, während wir es erneut versuchen.",
   "billing.subscription.suspended": "Kostenpflichtige Funktionen sind pausiert, solange eine Zahlungsanfechtung offen ist.",
   "billing.subscription.downgradeScheduled": "Sie wechseln am {date} zu {plan}.",

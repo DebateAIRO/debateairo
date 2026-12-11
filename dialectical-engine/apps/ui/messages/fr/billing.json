@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "Nous traitons votre renouvellement. Votre formule reste active entre-temps.",
   "billing.subscription.endsOn": "Votre formule prend fin le {date}. Vous ne serez plus prélevé.",
   "billing.subscription.wontRenew": "Votre formule ne sera pas renouvelée. Vous ne serez plus prélevé.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Votre dernier paiement a échoué. Vous conservez votre formule pendant que nous réessayons.",
   "billing.subscription.suspended": "Les fonctionnalités payantes sont suspendues tant qu’une contestation de paiement est en cours.",
   "billing.subscription.downgradeScheduled": "Vous passerez à {plan} le {date}.",

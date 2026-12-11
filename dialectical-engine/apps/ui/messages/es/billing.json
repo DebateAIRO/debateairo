@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "Estamos procesando su renovación. Su plan sigue activo mientras tanto.",
   "billing.subscription.endsOn": "Su plan termina el {date}. No se le volverá a cobrar.",
   "billing.subscription.wontRenew": "Su plan no se renovará. No se le volverá a cobrar.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Su último pago falló. Conserva su plan mientras lo intentamos de nuevo.",
   "billing.subscription.suspended": "Las funciones de pago están en pausa mientras haya una disputa de pago abierta.",
   "billing.subscription.downgradeScheduled": "Pasará a {plan} el {date}.",

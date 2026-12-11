@@ -98,7 +98,8 @@ function deskFor(port: RefundPort, clock: { now: Date }, paymentEnvironment: "sa
     recordsKey: TEST_RECORDS_KEY, audit, netopia: { payments: port, paymentEnvironment, jobs }
   });
   verify.registerSettlement("INITIAL", createInitialSettlement({
-    repository, entitlements, acceptances: new AcceptanceRepository(database.pool), policy: testBillingPolicy, publicAppUrl: TEST_PUBLIC_APP_URL
+    repository, entitlements, acceptances: new AcceptanceRepository(database.pool), policy: testBillingPolicy, publicAppUrl: TEST_PUBLIC_APP_URL,
+    paymentEnvironment
   }));
   return { refunds, verify, audit };
 }

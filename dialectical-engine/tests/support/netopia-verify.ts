@@ -39,7 +39,7 @@ export function netopiaVerifyHandler(pool: Pool, input: Readonly<{
   });
   verify.registerSettlement("INITIAL", createInitialSettlement({
     repository, entitlements, acceptances: new AcceptanceRepository(pool), policy: testBillingPolicy,
-    publicAppUrl: TEST_PUBLIC_APP_URL
+    publicAppUrl: TEST_PUBLIC_APP_URL, paymentEnvironment
   }));
   verify.registerSettlement("RENEWAL", createRenewalSettlement({
     repository, entitlements, policy: testBillingPolicy, publicAppUrl: TEST_PUBLIC_APP_URL

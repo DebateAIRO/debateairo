@@ -66,6 +66,13 @@ type Working = {
 const ENDED_CAUSES: ReadonlySet<string> = new Set<EndedCause>(["CANCEL", "DUNNING", "ERASURE", "ABANDONED", "DISPUTE"]);
 /** P9b: a live plan paid with a card from a blocked country ends at once, without a cancel request. */
 const BLOCKED_CARD_REASON = "CARD_COUNTRY_BLOCKED";
+/**
+ * The `reason` of the ENDED(CANCEL) that ends a live plan of another payment system once its owner's new plan is paid:
+ * that plan can never be renewed, upgraded or changed where it is no longer served, so the new purchase replaces it.
+ * It needs no cancel request, and it ends a plan paused by a dispute too: that dispute is the other system's, and
+ * nothing here acts on it.
+ */
+export const REPLACED_BY_NEW_PURCHASE = "REPLACED_BY_NEW_PURCHASE";
 
 function illegal(detail: string): never {
   throw new TypedDomainError("BILLING_SUBSCRIPTION_EVENTS_INVALID", `subscription events are not a legal history: ${detail}`);
@@ -217,6 +224,10 @@ function apply(state: Working, event: SubscriptionEvent): void {
       const cause = endedCause(event);
       switch (cause) {
         case "CANCEL":
+          if (event.data.reason === REPLACED_BY_NEW_PURCHASE) {
+            requireStatus(state, event, ["ACTIVE", "PAST_DUE", "SUSPENDED"]);
+            break;
+          }
           requireStatus(state, event, ["ACTIVE", "PAST_DUE"]);
           if (!state.cancelRequested && event.data.reason !== BLOCKED_CARD_REASON) {
             illegal("ENDED(CANCEL) with no cancel pending");

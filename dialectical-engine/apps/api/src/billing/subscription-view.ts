@@ -6,6 +6,7 @@ import type { BillingInvoicesResponse, BillingSubscriptionResponse } from "@deba
 import type { BillingRepository } from "@debateai/db";
 import type { BillingPolicy, PlanId } from "@debateai/register";
 import { isThisPaymentSystem } from "./outbox.js";
+import { blocksNewPurchase } from "./quote.js";
 import { renewalLeadMs } from "./renewal-rules.js";
 import type { SubscriptionRouteDeps } from "./subscription-deps.js";
 
@@ -116,12 +117,15 @@ function revokeCancelOffered(input: WindowInput): boolean {
 
 export function subscriptionView(input: WindowInput): SubscriptionView {
   const { state } = input;
-  const renewsOn = state.status === "ACTIVE" && !state.cancelRequested
+  // Only a plan of this payment system is ever charged again here, and only while no cancel is pending: a plan of
+  // another system is never renewed nor retried, so no renewal date or total is promised for it.
+  const chargeable = served(input) && !state.cancelRequested;
+  const renewsOn = state.status === "ACTIVE" && chargeable
     ? state.renewalPostponedUntil ?? state.currentPeriodEnd
     : null;
   // The card page names the total its agreement charges again (spec §2.18): a renewing ACTIVE plan's, and a PAST_DUE
   // plan's whose renewal is still retried (a PAST_DUE cancel ends it at once). The fold holds one after ACTIVATED.
-  const chargedAgain = renewsOn !== null || (state.status === "PAST_DUE" && !state.cancelRequested);
+  const chargedAgain = renewsOn !== null || (state.status === "PAST_DUE" && chargeable);
   const withdrawal = openWithdrawal(input);
   return Object.freeze({
     plan_id: paidPlanOf(state.planId),
@@ -140,7 +144,10 @@ export function subscriptionView(input: WindowInput): SubscriptionView {
       ? null : consumerCalendarDay(state.activatedAt, input.taxCountry),
     can_upgrade: upgradeOffered(input),
     can_change_card: cardChangeOffered(input),
-    can_revoke_cancel: revokeCancelOffered(input)
+    can_revoke_cancel: revokeCancelOffered(input),
+    // The quote and the checkout's own rule: only a live plan of this payment system stops a new purchase. A live plan
+    // of another one does not, and Settings then says the new plan replaces it from the moment it is paid.
+    can_buy_new: !blocksNewPurchase(state, input.paymentEnvironment)
   });
 }
 

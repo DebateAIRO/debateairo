@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "갱신을 처리하고 있습니다. 그동안 요금제는 계속 유지됩니다.",
   "billing.subscription.endsOn": "요금제가 {date}에 종료됩니다. 더 이상 요금이 청구되지 않습니다.",
   "billing.subscription.wontRenew": "요금제가 갱신되지 않습니다. 더 이상 요금이 청구되지 않습니다.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "마지막 결제에 실패했습니다. 다시 시도하는 동안 요금제는 유지됩니다.",
   "billing.subscription.suspended": "결제 이의 제기가 진행 중인 동안 유료 기능이 일시 중지됩니다.",
   "billing.subscription.downgradeScheduled": "{date}에 {plan}(으)로 변경됩니다.",

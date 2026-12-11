@@ -17,7 +17,7 @@ import { clientIdOf, netopiaNotifyUrl, payerFromProfile, paymentReturnUrl } from
 import { englishOrderText, planName, type BillingOrderText } from "./order-text.js";
 import { isThisPaymentSystem } from "./outbox.js";
 import { decidePaymentPlace, decidePaymentRegion, placeRefusal, regionRefusal } from "./place.js";
-import { addressRequired, LIVE_SUBSCRIPTION_STATUSES } from "./quote.js";
+import { addressRequired, blocksNewPurchase } from "./quote.js";
 import { statusNeedsVerify } from "./reconcile.js";
 import {
   openPaymentUrl, openQuoteLocation, sealBillingProfile, type BillingProfile, type QuoteLocation
@@ -55,7 +55,7 @@ export interface CheckoutServicePort {
 
 export type CheckoutDeps = Readonly<{
   repository: Pick<BillingRepository,
-    | "withTransaction" | "quote" | "subscriptionForOwner" | "subscriptionEvents" | "chargesForSubscription" | "charge"
+    | "withTransaction" | "quote" | "subscriptionsForOwner" | "subscriptionEvents" | "chargesForSubscription" | "charge"
     | "appendSubscriptionEvent" | "useQuote" | "ensureCustomer" | "appendProfile" | "insertCharge" | "appendChargeEvent"
     | "ownerErasurePending" | "insertHostedPayment" | "hostedPaymentForCharge" | "newestNoticeForOrder"
     | "insertStatusRead" | "enqueue">;
@@ -163,6 +163,15 @@ function samePurchaser(a: QuoteLocation, b: QuoteLocation): boolean {
 /** The read before the lock, for the open charge it was made for. */
 type OpenPaymentRead = Readonly<{ chargeId: string; read: PaymentReport | "NO_SUCH_ORDER" | "READ_FAILED" }>;
 
+/**
+ * The owner's open checkout, if any: the newest CREATED subscription (a new checkout abandons the one before it, so
+ * there is at most one). Looked for among all the owner's subscriptions, never as "the" subscription: a live plan of
+ * another payment system can stand beside it until the new plan is paid, and that plan is the owner's plan of record.
+ */
+function openCheckoutOf(subscriptions: ReadonlyArray<SubscriptionState>): SubscriptionState | null {
+  return subscriptions.find((state) => state.status === "CREATED") ?? null;
+}
+
 type Verdict =
   | Readonly<{ kind: "PENDING"; chargeId: string }>
   | Readonly<{ kind: "REUSE"; chargeId: string; redirectUrl: string }>
@@ -209,11 +218,12 @@ export class CheckoutService implements CheckoutServicePort {
       }
       // Every read under the lock runs on this transaction's connection (P1b's trailing executor): a read on the pool
       // would wait for a second connection while this one is held.
-      const existing = await this.deps.repository.subscriptionForOwner(input.ownerRef, client);
-      if (existing !== null && LIVE_SUBSCRIPTION_STATUSES.has(existing.status)) {
+      const subscriptions = await this.deps.repository.subscriptionsForOwner(input.ownerRef, client);
+      if (subscriptions.some((state) => blocksNewPurchase(state, this.deps.payments.environment))) {
         throw new BillingRefusal(409, "ALREADY_SUBSCRIBED");
       }
-      if (existing !== null && existing.status === "CREATED") {
+      const existing = openCheckoutOf(subscriptions);
+      if (existing !== null) {
         const verdict = await this.openCheckoutVerdict(client, existing, quote, location, glimpse, input.now);
         if (verdict.kind === "PENDING") throw new BillingRefusal(409, "CHECKOUT_PENDING", verdict.chargeId);
         if (verdict.kind === "REUSE") {
@@ -320,8 +330,8 @@ export class CheckoutService implements CheckoutServicePort {
    * as the reconciler's read does, so the plan starts without waiting for the status schedule.
    */
   private async readOpenPayment(ownerRef: string, now: Date): Promise<OpenPaymentRead | null> {
-    const existing = await this.deps.repository.subscriptionForOwner(ownerRef);
-    if (existing === null || existing.status !== "CREATED") return null;
+    const existing = openCheckoutOf(await this.deps.repository.subscriptionsForOwner(ownerRef));
+    if (existing === null) return null;
     const initial = (await this.deps.repository.chargesForSubscription(existing.subscriptionId))
       .find((charge) => charge.kind === "INITIAL");
     if (initial === undefined || !this.servedHere(initial)) return null;

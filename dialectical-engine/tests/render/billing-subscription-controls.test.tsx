@@ -20,7 +20,7 @@ function subscription(overrides: Record<string, unknown> = {}) {
     // A Romanian window: it closes at midnight in Bucharest (UTC+3 in October), the end of October 13 there, 14 days
     // after the plan started on 29 September.
     withdrawal_open_until: "2026-10-13T21:00:00.000Z", withdrawal_last_day: "2026-10-13", started_on: "2026-09-29",
-    can_upgrade: true, can_change_card: true, can_revoke_cancel: false, ...overrides
+    can_upgrade: true, can_change_card: true, can_revoke_cancel: false, can_buy_new: false, ...overrides
   };
 }
 const INVOICES = {
@@ -413,6 +413,37 @@ describe("P20 SubscriptionControls (S1)", () => {
     expect(button("Undo cancellation")).toBeUndefined();
   });
 
+  it("on a plan of another payment system says a new plan replaces it, links to the plans page, and offers no change", async () => {
+    // What the server answers for it: no renewal is promised, nothing can be changed, and a new plan can be bought.
+    const elsewhere = {
+      plan_id: "PRO", renews_on: null, renewal_total: null, scheduled_downgrade_plan_id: "PLUS", can_upgrade: false,
+      can_change_card: false, can_revoke_cancel: false, withdrawal_open_until: null, withdrawal_last_day: null, can_buy_new: true
+    };
+    client.getBillingSubscription.mockResolvedValue({ subscription: subscription(elsewhere) });
+    await render();
+    const line = container.querySelector("[data-subscription-buy-new]");
+    expect(line?.textContent).toBe(
+      "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay. "
+      + "Choose a plan"
+    );
+    expect(line?.querySelector("a")?.getAttribute("href")).toBe("/pricing");
+    expect(line?.textContent).not.toMatch(/test|sandbox/iu);
+    // Nothing promises a renewal or a change that will not happen.
+    expect(button("Change plan")).toBeUndefined();
+    expect(text()).not.toContain("Renews on");
+    expect(text()).not.toContain("You'll move to");
+    expect(container.querySelector('a[href="/settings/card"]')).toBeNull();
+    // The one-click cancel stays, whatever system the plan was bought in.
+    expect(button("Cancel")).toBeDefined();
+    // Control: a plan of this payment system says none of it.
+    act(() => root.unmount());
+    root = createRoot(container);
+    client.getBillingSubscription.mockResolvedValue({ subscription: subscription() });
+    await render();
+    expect(container.querySelector("[data-subscription-buy-new]")).toBeNull();
+    expect(button("Change plan")).toBeDefined();
+  });
+
   it("offers no upgrade when the server says none is possible, and still offers the downgrades", async () => {
     client.getBillingSubscription.mockResolvedValue({ subscription: subscription({ plan_id: "PRO", can_upgrade: false }) });
     await render();
@@ -496,16 +527,19 @@ describe("P20 SubscriptionControls (S1)", () => {
     // refuses it NOT_SUBSCRIBED, which would read "try again" until the period end. The server says so in the view.
     const pending = { cancel_requested: true, renews_on: null, renewal_total: null, can_upgrade: false, can_change_card: false,
       withdrawal_open_until: null, withdrawal_last_day: null };
-    client.getBillingSubscription.mockResolvedValue({ subscription: subscription({ ...pending, can_revoke_cancel: false }) });
+    client.getBillingSubscription.mockResolvedValue({ subscription: subscription({ ...pending, can_revoke_cancel: false, can_buy_new: true }) });
     await render();
     expect(text()).toContain("Your plan ends on 29 October 2026. You won't be charged again.");
     expect(button("Undo cancellation")).toBeUndefined();
     expect(button("Cancel")).toBeUndefined();
+    // A new plan can be bought instead, and replaces this one once it is paid.
+    expect(container.querySelector("[data-subscription-buy-new] a[href='/pricing']")).not.toBeNull();
     // Control: the same plan on its own system, where the server offers the undo.
     act(() => root.unmount());
     root = createRoot(container);
     client.getBillingSubscription.mockResolvedValue({ subscription: subscription({ ...pending, can_revoke_cancel: true }) });
     await render();
+    expect(container.querySelector("[data-subscription-buy-new]")).toBeNull();
     await click("Undo cancellation");
     expect(client.revokeSubscriptionCancel).toHaveBeenCalledTimes(1);
   });

@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "Procesăm reînnoirea. Abonamentul dvs. rămâne activ între timp.",
   "billing.subscription.endsOn": "Abonamentul dvs. se încheie pe {date}. Nu veți mai fi taxat.",
   "billing.subscription.wontRenew": "Abonamentul dvs. nu se va reînnoi. Nu veți mai fi taxat.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Ultima dvs. plată nu a reușit. Vă păstrați abonamentul cât timp încercăm din nou.",
   "billing.subscription.suspended": "Funcțiile plătite sunt suspendate cât timp o contestație de plată este deschisă.",
   "billing.subscription.downgradeScheduled": "Treceți la {plan} pe {date}.",

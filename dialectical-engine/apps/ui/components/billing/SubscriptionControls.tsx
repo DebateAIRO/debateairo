@@ -506,8 +506,10 @@ export function SubscriptionControls({
   }), locale);
   // A plan whose cancel is pending can still be upgraded (paying undoes the cancel), but not moved down: a lower plan
   // starts at a renewal that will not happen. So its Change plan shows only where the server offers the upgrade, and,
-  // as for the undo, never once the paid month is over by the page's own clock.
-  const canChangePlan = live !== null && live.status === "ACTIVE"
+  // as for the undo, never once the paid month is over by the page's own clock. A plan of another payment system
+  // (`can_buy_new` on a live plan) can be neither renewed nor changed here: a new plan replaces it instead.
+  const replaceable = live !== null && live.can_buy_new;
+  const canChangePlan = live !== null && live.status === "ACTIVE" && !replaceable
     && (!live.cancel_requested || (live.can_upgrade && !periodOver));
 
   return (
@@ -549,7 +551,13 @@ export function SubscriptionControls({
               {live.status === "PAST_DUE" ? <Note kind="bad">{t(catalog, "billing.subscription.pastDue")}</Note> : null}
               {live.status === "SUSPENDED" ? <Note kind="tell">{t(catalog, "billing.subscription.suspended")}</Note> : null}
               {statusLine}
-              {live.scheduled_downgrade_plan_id !== null && nextRenewal !== null ? (
+              {replaceable ? (
+                <p className="read" data-subscription-buy-new="">
+                  {t(catalog, "billing.subscription.replaceWithNewPlan")}{" "}
+                  <a className="link" href="/pricing">{t(catalog, "billing.subscription.choosePlan")}</a>
+                </p>
+              ) : null}
+              {!replaceable && live.scheduled_downgrade_plan_id !== null && nextRenewal !== null ? (
                 <p className="b">{t(catalog, "billing.subscription.downgradeScheduled", {
                   plan: planName(catalog, live.scheduled_downgrade_plan_id), date: nextRenewalText
                 })}</p>

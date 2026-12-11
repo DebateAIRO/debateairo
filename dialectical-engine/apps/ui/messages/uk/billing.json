@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "Ми обробляємо подовження. Тим часом план залишається активним.",
   "billing.subscription.endsOn": "Ваш план закінчується {date}. Більше списань не буде.",
   "billing.subscription.wontRenew": "Ваш план не буде подовжено. Більше списань не буде.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Останній платіж не пройшов. План зберігається, поки ми пробуємо знову.",
   "billing.subscription.suspended": "Платні функції призупинено, доки відкритий спір щодо платежу.",
   "billing.subscription.downgradeScheduled": "{date} ви перейдете на {plan}.",

@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "Apdorojame jūsų atnaujinimą. Jūsų planas kol kas lieka aktyvus.",
   "billing.subscription.endsOn": "Jūsų planas baigiasi {date}. Mokestis daugiau nebus nuskaičiuotas.",
   "billing.subscription.wontRenew": "Jūsų planas nebus pratęstas. Mokestis daugiau nebus nuskaičiuotas.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Paskutinis jūsų mokėjimas nepavyko. Planą išsaugote, kol bandome dar kartą.",
   "billing.subscription.suspended": "Mokamos funkcijos sustabdytos, kol vyksta mokėjimo ginčas.",
   "billing.subscription.downgradeScheduled": "{date} pereisite prie {plan}.",

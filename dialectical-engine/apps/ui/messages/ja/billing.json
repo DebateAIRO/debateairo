@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "更新を処理しています。その間もプランは有効です。",
   "billing.subscription.endsOn": "プランは {date} に終了します。今後請求されることはありません。",
   "billing.subscription.wontRenew": "プランは更新されません。今後請求されることはありません。",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "前回のお支払いができませんでした。再試行の間もプランはそのままご利用いただけます。",
   "billing.subscription.suspended": "お支払いに関する異議申し立ての間、有料機能は一時停止されます。",
   "billing.subscription.downgradeScheduled": "{date} に {plan} に切り替わります。",

@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "Spracúvame obnovenie. Váš program medzitým zostáva aktívny.",
   "billing.subscription.endsOn": "Váš program sa končí {date}. Nič ďalšie vám nebude účtované.",
   "billing.subscription.wontRenew": "Váš program sa neobnoví. Nič ďalšie vám nebude účtované.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Vaša posledná platba neprešla. Program si ponechávate, kým to skúšame znova.",
   "billing.subscription.suspended": "Platené funkcie sú pozastavené, kým je otvorený spor o platbu.",
   "billing.subscription.downgradeScheduled": "{date} prejdete na {plan}.",

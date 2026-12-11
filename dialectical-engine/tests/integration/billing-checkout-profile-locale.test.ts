@@ -78,8 +78,8 @@ function checkoutWorld() {
   const geo = new StubGeo();
   geo.country = "RO";
   const quotes = new QuoteService({
-    repository, tax: new AdjustableTaxEngine(), geo, countryPolicy: testCountryPolicy, policy: testBillingPolicy,
-    plans: testBillingPlans, recordsKey: TEST_RECORDS_KEY, audit
+    repository, paymentEnvironment: "sandbox", tax: new AdjustableTaxEngine(), geo, countryPolicy: testCountryPolicy,
+    policy: testBillingPolicy, plans: testBillingPlans, recordsKey: TEST_RECORDS_KEY, audit
   });
   const deps: CheckoutDeps = {
     repository, jobs, acceptances: new AcceptanceRepository(database.pool), payments,
@@ -121,7 +121,8 @@ async function activate(world: ReturnType<typeof checkoutWorld>, bought: Awaited
   });
   verify.registerSettlement("INITIAL", createInitialSettlement({
     repository: world.repository, entitlements: new EntitlementRepository(database.pool),
-    acceptances: new AcceptanceRepository(database.pool), policy: testBillingPolicy, publicAppUrl: TEST_PUBLIC_APP_URL
+    acceptances: new AcceptanceRepository(database.pool), policy: testBillingPolicy, publicAppUrl: TEST_PUBLIC_APP_URL,
+    paymentEnvironment: "sandbox"
   }));
   const job = {
     jobId: randomUUID(), kind: "VERIFY_PAYMENT", ref: bought.chargeId, payload: { charge_id: bought.chargeId }, attempts: 1,

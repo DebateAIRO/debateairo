@@ -955,7 +955,13 @@ export const BillingSubscriptionResponseSchema = z.object({
     can_upgrade: z.boolean(),
     can_change_card: z.boolean(),
     /** C-15: Settings offers "Undo cancellation" only when the revoke route would accept it. */
-    can_revoke_cancel: z.boolean()
+    can_revoke_cancel: z.boolean(),
+    /**
+     * Whether a new plan can be bought while this one is shown: false only for a live plan of the payment system the
+     * site pays in. A live plan of another one (it can never be renewed or changed here) is replaced by the new plan
+     * from the moment it is paid, and Settings says so with a link to the plans page.
+     */
+    can_buy_new: z.boolean()
   }).strict().nullable()
 }).strict();
 export type BillingSubscriptionResponse = z.infer<typeof BillingSubscriptionResponseSchema>;

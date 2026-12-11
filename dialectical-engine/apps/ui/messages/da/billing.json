@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "Vi behandler din fornyelse. Din plan forbliver aktiv imens.",
   "billing.subscription.endsOn": "Din plan slutter den {date}. Du bliver ikke opkrævet igen.",
   "billing.subscription.wontRenew": "Din plan fornyes ikke. Du bliver ikke opkrævet igen.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Din seneste betaling mislykkedes. Du beholder din plan, mens vi prøver igen.",
   "billing.subscription.suspended": "Betalte funktioner er sat på pause, så længe en betalingstvist er åben.",
   "billing.subscription.downgradeScheduled": "Du skifter til {plan} den {date}.",

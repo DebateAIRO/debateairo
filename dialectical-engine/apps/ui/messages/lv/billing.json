@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "Apstrādājam jūsu atjaunošanu. Jūsu plāns pa to laiku paliek aktīvs.",
   "billing.subscription.endsOn": "Jūsu plāns beidzas {date}. No jums vairs netiks iekasēta maksa.",
   "billing.subscription.wontRenew": "Jūsu plāns netiks atjaunots. No jums vairs netiks iekasēta maksa.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Jūsu pēdējais maksājums neizdevās. Plāns jums saglabājas, kamēr mēģinām vēlreiz.",
   "billing.subscription.suspended": "Maksas funkcijas ir apturētas, kamēr maksājuma strīds ir atvērts.",
   "billing.subscription.downgradeScheduled": "{date} pāriesiet uz {plan}.",

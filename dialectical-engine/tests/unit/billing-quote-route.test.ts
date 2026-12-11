@@ -138,12 +138,13 @@ describe("payment region blocks: the real quote behind the route (spec 2026-10-2
     const insertQuote = vi.fn(async () => {});
     const repository = {
       withTransaction: async <T>(fn: (client: never) => Promise<T>): Promise<T> => fn({} as never),
-      insertQuote, subscriptionForOwner: async () => null, ownerErasurePending: async () => false
-    } as unknown as Pick<BillingRepository, "withTransaction" | "insertQuote" | "subscriptionForOwner" | "ownerErasurePending">;
+      insertQuote, subscriptionsForOwner: async () => [], ownerErasurePending: async () => false
+    } as unknown as Pick<BillingRepository, "withTransaction" | "insertQuote" | "subscriptionsForOwner" | "ownerErasurePending">;
     const geo = new StubGeo();
     geo.country = country;
     const quotes = new QuoteService({
-      repository, geo, countryPolicy: testClosedRegionsPolicy, policy: testBillingPolicy, plans: testBillingPlans,
+      repository, paymentEnvironment: "sandbox", geo, countryPolicy: testClosedRegionsPolicy, policy: testBillingPolicy,
+      plans: testBillingPlans,
       recordsKey: TEST_RECORDS_KEY, audit: () => {},
       tax: {
         quote: (i) => { taxCalls("quote"); return tax.quote(i); },

@@ -167,7 +167,8 @@ export function createBillingRuntime(deps: BillingRuntimeDeps): BillingRuntime {
     netopia: { payments: deps.connectors.payments, paymentEnvironment: deps.connectors.paymentEnvironment, jobs }
   });
   verify.registerSettlement("INITIAL", createInitialSettlement({
-    repository, entitlements, acceptances, policy: deps.policy, publicAppUrl: deps.connectors.publicAppUrl
+    repository, entitlements, acceptances, policy: deps.policy, publicAppUrl: deps.connectors.publicAppUrl,
+    paymentEnvironment: deps.connectors.paymentEnvironment
   }));
   const renewalSettlement = createRenewalSettlement({
     repository, entitlements, policy: deps.policy, publicAppUrl: deps.connectors.publicAppUrl
@@ -326,8 +327,9 @@ export function createBillingRuntime(deps: BillingRuntimeDeps): BillingRuntime {
     // The plans list says a place is closed for payment by the same country policy the quote and the checkout use.
     countryPolicy: deps.countryPolicy,
     quotes: new QuoteService({
-      repository, tax: deps.connectors.tax, geo: deps.geo, countryPolicy: deps.countryPolicy, policy: deps.policy,
-      plans: deps.plans, recordsKey: deps.connectors.recordsKey, audit: deps.audit,
+      repository, paymentEnvironment: deps.connectors.paymentEnvironment, tax: deps.connectors.tax, geo: deps.geo,
+      countryPolicy: deps.countryPolicy, policy: deps.policy, plans: deps.plans, recordsKey: deps.connectors.recordsKey,
+      audit: deps.audit,
       ...(deps.accountCountry === undefined ? {} : { accountCountry: deps.accountCountry })
     }),
     checkout, charges: new ChargeStatusReader({ repository, jobs, clock: deps.clock }),

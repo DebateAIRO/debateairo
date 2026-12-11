@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "We're processing your renewal. Your plan stays active meanwhile.",
   "billing.subscription.endsOn": "Your plan ends on {date}. You won't be charged again.",
   "billing.subscription.wontRenew": "Your plan won't renew. You won't be charged again.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Your last payment failed. You keep your plan while we try again.",
   "billing.subscription.suspended": "Paid features are paused while a payment dispute is open.",
   "billing.subscription.downgradeScheduled": "You'll move to {plan} on {date}.",

@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "Feldolgozzuk a megújítást. A csomagja addig is aktív marad.",
   "billing.subscription.endsOn": "A csomagja ekkor ér véget: {date}. Több terhelés nem lesz.",
   "billing.subscription.wontRenew": "A csomagja nem újul meg. Több terhelés nem lesz.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Az utolsó fizetése nem sikerült. A csomagja megmarad, amíg újra próbálkozunk.",
   "billing.subscription.suspended": "A fizetős funkciók szünetelnek, amíg egy fizetési vita nyitott.",
   "billing.subscription.downgradeScheduled": "{date} napon átvált erre: {plan}.",

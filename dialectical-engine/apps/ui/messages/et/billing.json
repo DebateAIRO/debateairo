@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "Töötleme teie uuendamist. Teie pakett jääb seni aktiivseks.",
   "billing.subscription.endsOn": "Teie pakett lõpeb {date}. Teilt ei võeta enam tasu.",
   "billing.subscription.wontRenew": "Teie paketti ei pikendata. Teilt ei võeta enam tasu.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Teie viimane makse ebaõnnestus. Pakett jääb teile, kuni me uuesti proovime.",
   "billing.subscription.suspended": "Tasulised funktsioonid on peatatud, kuni maksevaidlus on lahtine.",
   "billing.subscription.downgradeScheduled": "Lähete {date} üle paketile {plan}.",

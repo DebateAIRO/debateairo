@@ -191,6 +191,7 @@
   "billing.subscription.renewalProcessing": "We verwerken uw verlenging. Uw abonnement blijft intussen actief.",
   "billing.subscription.endsOn": "Uw abonnement eindigt op {date}. Er wordt niets meer in rekening gebracht.",
   "billing.subscription.wontRenew": "Uw abonnement wordt niet verlengd. Er wordt niets meer in rekening gebracht.",
+  "billing.subscription.replaceWithNewPlan": "This plan can't be renewed or changed. You can choose a new plan at any time; it replaces this one from the moment you pay.",
   "billing.subscription.pastDue": "Uw laatste betaling is mislukt. U houdt uw abonnement terwijl we het opnieuw proberen.",
   "billing.subscription.suspended": "Betaalde functies zijn gepauzeerd zolang een betalingsgeschil loopt.",
   "billing.subscription.downgradeScheduled": "U stapt op {date} over naar {plan}.",
