@@ -25,13 +25,17 @@
 --                                 digs, and 0248 through 0247), is its foreign key's parent ON DELETE CASCADE. It is not in the person's
 --                                 data export, as no prompt is (third parties' passages, kept only while the debate runs, as 0139 leaves
 --                                 out the saved replies).
---   identity.record_refused_prompt the runner's writer (the cross-account marker): STORED, COUNTED (past five: no prompt), FULL, NOT_LIVE.
+--   identity.read_refused_prompt_room  the runner's question first (the cross-account marker): PROMPT (fewer than five kept), COUNT (only
+--                                 the code and the key would be kept), FULL or NOT_LIVE, so nothing is sealed or sent that would be
+--                                 thrown away.
+--   identity.record_refused_prompt the runner's writer (the cross-account marker): STORED, COUNTED (past five, or handed no prompt), FULL,
+--                                 NOT_LIVE.
 --   identity.wipe_refused_prompts  the passage sweep's: every refused prompt of a debate on which nothing runs, or that is no live private
 --                                 debate any more.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: two new tables, two triggers' functions and five new functions, which the release before never reads,
+--   expand          additive only: two new tables, two triggers' functions and six new functions, which the release before never reads,
 --                   writes or calls. No earlier table, function, CHECK or grant changes: 0132's identity.enforce_web_evidence_content and
 --                   0139's identity.debate_nothing_runs and 0132's identity.web_evidence_run_owner are called, not changed; the foreign
 --                   keys to core.run and core.run_content_attestation_secret add only the database's own internal triggers.
@@ -93,8 +97,8 @@ CREATE TABLE IF NOT EXISTS identity.refused_prompt (
   content_ciphertext jsonb CONSTRAINT refused_prompt_content_size CHECK (content_ciphertext IS NULL OR octet_length(content_ciphertext::text) <= 8388608),
   content_attestation bytea,
   CONSTRAINT refused_prompt_once UNIQUE (run_id, refusal_no),
-  -- The first five hold the prompt, later ones the code and the key only.
-  CONSTRAINT refused_prompt_kept_check CHECK ((refusal_no <= 5) = (content_ciphertext IS NOT NULL)),
+  -- Only the first five may hold the prompt; any row may hold the code and the key only (counted).
+  CONSTRAINT refused_prompt_kept_check CHECK (content_ciphertext IS NULL OR refusal_no <= 5),
   -- The debate's deletion removes its attestation secret when it marks the run, and its refused prompts with it.
   CONSTRAINT refused_prompt_secret_fk FOREIGN KEY (run_id) REFERENCES core.run_content_attestation_secret(run_id) ON DELETE CASCADE
 );
@@ -151,10 +155,23 @@ BEGIN
 END
 $$;
 
+-- Whether a refused prompt of the run would be kept: PROMPT (fewer than five rows), COUNT (its code and key only, up to 200), FULL, or
+-- NOT_LIVE. Asked first, so the runner seals and sends a prompt only when it would be kept; the writer below decides again under the lock.
+CREATE OR REPLACE FUNCTION identity.read_refused_prompt_room(p_run_id uuid) RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  v_rows integer;
+BEGIN
+  IF p_run_id IS NULL OR identity.web_evidence_run_owner(p_run_id) IS NULL THEN RETURN 'NOT_LIVE'; END IF;
+  SELECT COALESCE(pg_catalog.max(refused.refusal_no), 0) INTO v_rows FROM identity.refused_prompt AS refused WHERE refused.run_id = p_run_id;
+  RETURN CASE WHEN v_rows < 5 THEN 'PROMPT' WHEN v_rows < 200 THEN 'COUNT' ELSE 'FULL' END;
+END
+$$;
+
 -- One refused prompt, under the run's web-evidence lock (0132's: a deletion that commits meanwhile is waited for, then found). The
--- next number of the run: the first five keep the sealed prompt (STORED), later ones up to 200 the code and the key only, whatever was
--- handed in (COUNTED), past 200 nothing (FULL); a run that is not a live private debate, nothing (NOT_LIVE). {outcome, refusal_no,
--- prompt_id}: the id is the one a failure's row names it by.
+-- next number of the run: among the first five, a sealed prompt handed in is kept (STORED); otherwise, up to 200, the code and the key
+-- only (COUNTED: past five whatever was handed in, or no prompt handed in); past 200 nothing (FULL); a run that is not a live private
+-- debate, nothing (NOT_LIVE). {outcome, refusal_no, prompt_id}: the id is the one a failure's row names it by.
 CREATE OR REPLACE FUNCTION identity.record_refused_prompt(p_run_id uuid, p_prompt_id uuid, p_code text, p_call_site_key text,
   p_content jsonb, p_attestation bytea) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -162,7 +179,7 @@ DECLARE
   v_owner uuid;
   v_no integer;
 BEGIN
-  IF p_run_id IS NULL OR p_prompt_id IS NULL OR p_code IS NULL OR p_call_site_key IS NULL OR p_content IS NULL OR p_attestation IS NULL THEN
+  IF p_run_id IS NULL OR p_prompt_id IS NULL OR p_code IS NULL OR p_call_site_key IS NULL OR (p_content IS NULL) <> (p_attestation IS NULL) THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='REFUSED_PROMPT_INVALID';
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:web-evidence:' || p_run_id::text, 0));
@@ -173,7 +190,8 @@ BEGIN
   INSERT INTO identity.refused_prompt (prompt_id, run_id, refusal_no, owner_ref, code, call_site_key, content_ciphertext, content_attestation)
   VALUES (p_prompt_id, p_run_id, v_no, v_owner, p_code, p_call_site_key,
     CASE WHEN v_no <= 5 THEN p_content END, CASE WHEN v_no <= 5 THEN p_attestation END);
-  RETURN pg_catalog.jsonb_build_object('outcome', CASE WHEN v_no <= 5 THEN 'STORED' ELSE 'COUNTED' END, 'refusal_no', v_no, 'prompt_id', p_prompt_id);
+  RETURN pg_catalog.jsonb_build_object('outcome', CASE WHEN v_no <= 5 AND p_content IS NOT NULL THEN 'STORED' ELSE 'COUNTED' END,
+    'refusal_no', v_no, 'prompt_id', p_prompt_id);
 END
 $$;
 
@@ -239,15 +257,17 @@ END
 $$;
 
 -- 6. Grants --------------------------------------------------------------------------------------------------------------------
--- Only the new objects. The two writers and the sweep's wipe to the cross-account marker (the runner's login, as 0171 moved 0139's
+-- Only the new objects. The two writers, the room's question and the sweep's wipe to the cross-account marker (the runner's login, as 0171 moved 0139's
 -- writers); the list to no login (a later door calls it as its owner); the guards to nobody.
 REVOKE ALL ON core.run_failure, identity.refused_prompt
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION core.reject_run_failure_change(), identity.guard_refused_prompt(),
   core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid),
-  identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea), identity.wipe_refused_prompts(integer), core.read_run_failures(integer,integer)
+  identity.read_refused_prompt_room(uuid), identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea), identity.wipe_refused_prompts(integer),
+  core.read_run_failures(integer,integer)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION identity.read_refused_prompt_room(uuid) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.wipe_refused_prompts(integer) TO debateai_rls_all_accounts;
 
@@ -280,18 +300,19 @@ BEGIN
     RAISE EXCEPTION 'FAILURE_SAYS_WHAT_AND_WHERE_CONTRACT refused prompt';
   END IF;
   FOREACH v_name IN ARRAY ARRAY[
-    'core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)', 'identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)',
-    'identity.wipe_refused_prompts(integer)', 'core.read_run_failures(integer,integer)', 'identity.guard_refused_prompt()'
+    'core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)', 'identity.read_refused_prompt_room(uuid)',
+    'identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)', 'identity.wipe_refused_prompts(integer)', 'core.read_run_failures(integer,integer)', 'identity.guard_refused_prompt()'
   ] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name)
         AND p.prosecdef AND p.proconfig = '{search_path=pg_catalog}'::text[]) THEN
       RAISE EXCEPTION 'FAILURE_SAYS_WHAT_AND_WHERE_CONTRACT definers %', v_name;
     END IF;
-    -- The two writers and the wipe the marker's alone; the list and the guard no login's.
+    -- The two writers, the room's question and the wipe the marker's alone; the list and the guard no login's.
     FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
       'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
       IF pg_catalog.has_function_privilege(v_role, v_name, 'EXECUTE') IS DISTINCT FROM (v_role = CASE v_name
           WHEN 'core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)' THEN 'debateai_rls_all_accounts'
+          WHEN 'identity.read_refused_prompt_room(uuid)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.wipe_refused_prompts(integer)' THEN 'debateai_rls_all_accounts'
           ELSE '' END) THEN

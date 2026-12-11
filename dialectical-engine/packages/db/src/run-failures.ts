@@ -45,12 +45,19 @@ export type SealedRefusedPrompt = Readonly<{ envelope: CryptoEnvelope; attestati
 export class PostgresRunFailureRepository {
   constructor(private readonly pool: Executor) {}
 
-  /** One refused prompt, sealed under the run's key and bound to `promptId`. */
-  async recordRefusedPrompt(input: Readonly<{ runId: string; promptId: string; code: string; callSiteKey: string; sealed: SealedRefusedPrompt }>):
+  /** Whether a refused prompt of the run would be kept whole (PROMPT), only counted (COUNT), or not at all (FULL, NOT_LIVE). */
+  async refusedPromptRoom(runId: string): Promise<"PROMPT" | "COUNT" | "FULL" | "NOT_LIVE"> {
+    return (await this.pool.query<{ room: "PROMPT" | "COUNT" | "FULL" | "NOT_LIVE" }>(
+      "SELECT identity.read_refused_prompt_room($1) AS room", [runId])).rows[0]!.room;
+  }
+
+  /** One refused prompt, sealed under the run's key and bound to `promptId`, or (`sealed` null) its code and call only. */
+  async recordRefusedPrompt(input: Readonly<{ runId: string; promptId: string; code: string; callSiteKey: string; sealed: SealedRefusedPrompt | null }>):
     Promise<RefusedPromptOutcome> {
     const row = (await this.pool.query<{ answer: { outcome: RefusedPromptOutcome["outcome"]; refusal_no: number | null; prompt_id: string | null } }>(
       "SELECT identity.record_refused_prompt($1,$2,$3,$4,$5::jsonb,$6) AS answer",
-      [input.runId, input.promptId, input.code, input.callSiteKey, JSON.stringify(input.sealed.envelope), input.sealed.attestation])).rows[0]!.answer;
+      [input.runId, input.promptId, input.code, input.callSiteKey, input.sealed === null ? null : JSON.stringify(input.sealed.envelope),
+        input.sealed?.attestation ?? null])).rows[0]!.answer;
     return Object.freeze({ outcome: row.outcome, refusalNo: row.refusal_no, promptId: row.prompt_id });
   }
 

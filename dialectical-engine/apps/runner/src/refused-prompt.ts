@@ -6,7 +6,8 @@
  * the gateway's frame door, its sent form with the page references, its input line), the prompt as it was handed to that check is
  * sealed under the debate's own key and stored beside the debate's other deletable content, with the refusal's code and the call-site
  * key. It can hold page texts, so it never goes into the AI call records; it goes when the debate's page texts go and when the
- * debate is deleted. The first five of a run keep the prompt, later ones only the code and the key, and past 200 nothing.
+ * debate is deleted. The first five of a run keep the prompt, later ones only the code and the key, and past 200 nothing: the room
+ * is asked first, so a prompt is sealed and sent only when it would be kept.
  *
  * Keeping it never fails the call: whatever goes wrong here is one content-free line with its code, and the refusal goes on exactly
  * as it would have. The sealed value is `{ form, messages, built? }`: the packet the check was handed (BUILT, or RECORDED when it was
@@ -45,6 +46,19 @@ export async function keepRefusedPrompt(pool: Pool, input: Readonly<{
     return null;
   }
   try {
+    const repository = new PostgresRunFailureRepository(pool);
+    // Asked first: past five only the code and the call are kept, and past 200 nothing, so no prompt is sealed and sent for nothing.
+    const room = await repository.refusedPromptRoom(input.runId);
+    if (room === "FULL" || room === "NOT_LIVE") {
+      tell({ event: room, ...line });
+      return null;
+    }
+    if (room === "COUNT") {
+      const counted = await repository.recordRefusedPrompt({ runId: input.runId, promptId: randomUUID(), code: input.code,
+        callSiteKey: input.callSiteKey, sealed: null });
+      tell({ event: counted.outcome, ...line, refusalNo: counted.refusalNo });
+      return counted.promptId;
+    }
     const leased = await prepareLeasedContentEncryptionForRun(pool, input.runId);
     try {
       const promptId = randomUUID();
@@ -57,7 +71,7 @@ export async function keepRefusedPrompt(pool: Pool, input: Readonly<{
         tell({ event: "NOT_KEPT", ...line, reason: "ENCRYPTION_REQUIRED" });
         return null;
       }
-      const kept = await new PostgresRunFailureRepository(pool).recordRefusedPrompt({
+      const kept = await repository.recordRefusedPrompt({
         runId: input.runId, promptId, code: input.code, callSiteKey: input.callSiteKey, sealed
       });
       tell({ event: kept.outcome, ...line, refusalNo: kept.refusalNo });

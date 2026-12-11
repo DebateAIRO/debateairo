@@ -102,6 +102,27 @@ describe("a prompt our own check refused is handed back to keep (0252)", () => {
     expect(run.posts).toHaveLength(1);
   });
 
+  it("the runner's keeper asks for room first: past five it only counts, past 200 it does nothing, never sealing a prompt it would not keep", async () => {
+    const asked: string[] = [];
+    const pool = (room: string) => ({ query: async (text: string, values?: unknown[]) => {
+      asked.push(text);
+      if (text.includes("read_refused_prompt_room")) return { rows: [{ room }] };
+      if (text.includes("record_refused_prompt")) {
+        expect(values?.[4]).toBeNull();
+        expect(values?.[5]).toBeNull();
+        return { rows: [{ answer: { outcome: "COUNTED", refusal_no: 6, prompt_id: "00000000-0000-4000-8000-000000000006" } }] };
+      }
+      throw new Error(`test: the keeper must not lease or seal (${text.slice(0, 40)})`);
+    } });
+    const input = { runId: RUN_ID, callSiteKey: "JUDGE", code: PROVIDER_PAGE_TEXT_UNPLACED, refused: FRAMED.packet, built: null };
+    expect(await keepRefusedPrompt(pool("COUNT") as never, input)).toBe("00000000-0000-4000-8000-000000000006");
+    expect(asked.map((text) => /identity\.\w+/u.exec(text)?.[0])).toEqual(["identity.read_refused_prompt_room", "identity.record_refused_prompt"]);
+    asked.length = 0;
+    expect(await keepRefusedPrompt(pool("FULL") as never, input)).toBeNull();
+    expect(await keepRefusedPrompt(pool("NOT_LIVE") as never, input)).toBeNull();
+    expect(asked.map((text) => /identity\.\w+/u.exec(text)?.[0])).toEqual(["identity.read_refused_prompt_room", "identity.read_refused_prompt_room"]);
+  });
+
   it("the runner's keeper keeps only our checks' refusals: another code never reaches the database", async () => {
     const untouched = { query: async () => { throw new Error("test: the keeper must not ask the database"); } };
     for (const code of ["WEB_PAGE_TEXT_WIPED", "DATABASE_POOL_FAILED", "RUN_CONTENT_LEASE_UNAVAILABLE"]) {

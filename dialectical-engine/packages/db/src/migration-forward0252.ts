@@ -7,7 +7,8 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
  * 0252, a failure says what and where (expand; migrations/lineage/README.md "A failure says what and where (0252)"): two tables (the
  * failures of a run's work, appended and never changed: the code, the step, the call and the place in our program of each; and the
  * prompts our own check refused before they were sent, sealed under the debate's key, gone with its page texts and with the debate),
- * their two guards, the runner's two writers and the passage sweep's wipe on the cross-account marker, and the later Team page list,
+ * their two guards, the runner's two writers, the room's question and the passage sweep's wipe on the cross-account marker, and the
+ * later Team page list,
  * no login's. No CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
  * replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
@@ -16,11 +17,12 @@ const VERSION = "failure-says-what-and-where-forward0252-v1";
 const MANIFEST_PATH = "lineage/failure-says-what-and-where-forward0252.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0250_one_check_with_a_proposed_version.sql";
-/** The six functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The seven functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "core.reject_run_failure_change()",
   "identity.guard_refused_prompt()",
   "core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)",
+  "identity.read_refused_prompt_room(uuid)",
   "identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)",
   "identity.wipe_refused_prompts(integer)",
   "core.read_run_failures(integer,integer)"

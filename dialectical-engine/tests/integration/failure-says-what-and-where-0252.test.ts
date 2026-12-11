@@ -188,6 +188,27 @@ describe("0252: a refused prompt is kept sealed with the debate", () => {
       .toBeNull();
   }, 120_000);
 
+  it("numbers are given one at a time under the run's lock, however many refusals come at once; past 200 nothing is kept", async () => {
+    const runId = await createEncryptedStoryRun(database.pool, owner, `refused prompts at once ${randomUUID()}`);
+    const at = await Promise.all(Array.from({ length: 8 }, (_, index) => keepRefusedPrompt(runner, { runId, callSiteKey: `JUDGE:root:${String(index)}`,
+      code: "PROVIDER_SENT_FORM_INVALID", refused: packet(`at once ${String(index)}`), built: null })));
+    const rows = await refusedPrompts(runId);
+    expect(rows.map((row) => row.refusal_no)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(new Set(at).size).toBe(8);
+    // At most five keep the prompt, whichever arrived first; the rest are counted.
+    expect(rows.filter((row) => row.kept).length).toBe(5);
+    expect(rows.slice(5).every((row) => !row.kept)).toBe(true);
+    // The store fills to 200 counted rows; the 201st writes nothing and answers nothing.
+    for (let next = 9; next <= 200; next += 1) {
+      await keepRefusedPrompt(runner, { runId, callSiteKey: "JUDGE", code: "PROVIDER_SENT_FORM_INVALID", refused: packet("again"), built: null });
+    }
+    expect(await refusedPrompts(runId)).toHaveLength(200);
+    expect(await keepRefusedPrompt(runner, { runId, callSiteKey: "JUDGE", code: "PROVIDER_SENT_FORM_INVALID", refused: packet("full"), built: null }))
+      .toBeNull();
+    expect(await refusedPrompts(runId)).toHaveLength(200);
+    expect((await runner.query<{ room: string }>("SELECT identity.read_refused_prompt_room($1) AS room", [runId])).rows[0]!.room).toBe("FULL");
+  }, 180_000);
+
   it("the passage sweep takes a debate's refused prompts once nothing runs on it, as it takes its page texts", async () => {
     const runId = await createEncryptedStoryRun(database.pool, owner, `refused prompts swept ${randomUUID()}`);
     const item = await workItem(runId, "CLAIMED");

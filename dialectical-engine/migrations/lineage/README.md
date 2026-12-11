@@ -4018,7 +4018,7 @@ in our program, and a prompt our own check refused before it was sent existed no
 and the refused prompt is kept with the debate.
 
 - `0252_failure_says_what_and_where.sql`, `failure-says-what-and-where-forward0252.json`, `packages/db/src/migration-forward0252.ts`
-  (`loadForward0252`, appended last to `STEPS`, `MIGRATION_FORWARD0252_` refusals): two tables and six functions.
+  (`loadForward0252`, appended last to `STEPS`, `MIGRATION_FORWARD0252_` refusals): two tables and seven functions.
   - `core.run_failure`: one row per failure of a run's work, appended in the transaction that parks the work item for its retry or
     records it FAILED (packages/battery `WorkItemRepository.parkForRetry` and `recordTerminalFailure`, inside a savepoint, so a row the
     database refuses never stops them), or on its own when neither took (`recordUnsettledFailure`, outcome `NOT_RECORDED`). Its running
@@ -4037,7 +4037,8 @@ and the refused prompt is kept with the debate.
     secret ON DELETE CASCADE: every deletion of a debate removes that secret when it marks the run (0040, 0110, 0123, 0126, 0178, 0247's
     digs, and 0248 through 0247), so no new erasure function is needed and the erasure login's attested list is unchanged. It is not in
     the person's data export, as no prompt is. No login has any right on it.
-  - The runner's writers, on `debateai_rls_all_accounts`: `core.record_run_failure` (`RUN_FAILURE_INPUT_INVALID` for a work item of
+  - The runner's writers, on `debateai_rls_all_accounts`: `identity.read_refused_prompt_room(uuid)`, asked first (PROMPT, COUNT,
+    FULL, NOT_LIVE), so a prompt is sealed and sent only when it would be kept; `core.record_run_failure` (`RUN_FAILURE_INPUT_INVALID` for a work item of
     another run) and `identity.record_refused_prompt` (STORED, COUNTED, FULL, NOT_LIVE; `REFUSED_PROMPT_INVALID`), the latter under the
     run's web-evidence lock as 0132's writers. The passage sweep's, on the same login: `identity.wipe_refused_prompts(integer)`, every
     refused prompt of a debate on which nothing runs or that is no live private debate (`REFUSED_PROMPT_WIPE_INVALID` out of 1 to 500).
@@ -4046,7 +4047,7 @@ and the refused prompt is kept with the debate.
 - A failure before this step has no row, and a debate with no refused prompt has none: every reader answers nothing for it. Ids, codes,
   keys and positions only in plain columns. Its behaviour on real rows: `tests/integration/failure-says-what-and-where-0252.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: two new tables and six new functions the release before never reads,
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: two new tables and seven new functions the release before never reads,
 writes or calls; no earlier table, function, CHECK or grant changes (0132's content check, 0132's `identity.web_evidence_run_owner` and
 0139's `identity.debate_nothing_runs` are called, not changed; the two foreign keys add only the database's internal triggers); no
 billing relation or function is added, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
