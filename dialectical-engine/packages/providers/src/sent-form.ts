@@ -97,24 +97,67 @@ export function packetWithPageTexts(packet: PromptPacket, texts: ReadonlyMap<str
 }
 
 /**
+ * `content` with each place where one of `texts` stands as a whole JSON text written as its reference at the same level.
+ *
+ * At level L a text is written as `whole`: 2^L - 1 backslashes and a quotation mark, the text's characters, and the same
+ * run again. A place counts only when the character before its opening run is not a backslash: then the opening mark
+ * stands at level L, and `withText` reads the reference back at level L. Otherwise the mark is an escaped one inside a
+ * longer text (a value ending with a quotation mark, or a passage quoting another) and the place stays as it is. The
+ * closing run needs no check: what stands before the closing mark is inside `whole`, the same at every place. Places are
+ * found in the content as built, not as partly rewritten, where a reference just before a place would hide the backslash
+ * that refuses it.
+ *
+ * Places may overlap: a short text can stand whole inside a longer text's place, and two places in free prose can share a
+ * quotation mark. Longer places are taken first and a place overlapping a taken one stays, so a long passage goes on
+ * record whole rather than as its words around a shorter passage's reference. Taken places share no character, so filling
+ * one back never changes what stands around another. A taken place is at least as long as any later one, so if they
+ * overlap it covers the later one's first or last character: only those two are checked.
+ */
+function withPassageRefs(content: string, texts: readonly (readonly [string, string])[]): string {
+  const places: { at: number; end: number; written: string }[] = [];
+  for (const [ref, text] of texts) {
+    for (let level = 0; level < PASSAGE_ESCAPE_LEVELS; level += 1) {
+      const whole = escapedTimes(JSON.stringify(text), level);
+      const written = escapedTimes(JSON.stringify(ref), level);
+      for (let at = content.indexOf(whole); at >= 0; at = content.indexOf(whole, at + 1)) {
+        if (content[at - 1] !== "\\") places.push({ at, end: at + whole.length, written });
+      }
+    }
+  }
+  if (places.length === 0) return content;
+  // Places of one length are taken from the start; one place found for two references (a text named twice) keeps the first.
+  places.sort((one, other) => (other.end - other.at) - (one.end - one.at) || one.at - other.at);
+  const covered = new Uint8Array(content.length);
+  const taken = places.filter((place) => {
+    if (covered[place.at] === 1 || covered[place.end - 1] === 1) return false;
+    covered.fill(1, place.at, place.end);
+    return true;
+  });
+  taken.sort((one, other) => one.at - other.at);
+  let recorded = "";
+  let from = 0;
+  for (const place of taken) {
+    recorded += content.slice(from, place.at) + place.written;
+    from = place.end;
+  }
+  return recorded + content.slice(from);
+}
+
+/**
  * R22 (plan 2026-10-31 decisions 6, 7): the other way round. The packet with every whole-text occurrence of each text put
  * back to its reference, in the user turns, at whatever escape level it stands: what `ledger.call_prompt` may keep of a
  * prompt built over real passages (the frame is built over the texts, so the fence is checked against them). The sent form
  * is `packetWithPageTexts(recorded, texts)`, and it must give back `packet` byte for byte, or nothing is sent
  * (PROVIDER_SENT_FORM_INVALID: the refusal names no content). A text that stands only inside a longer one stays: it is the
- * longer text's writer's own words. A packet holding none comes back as it is, the same object.
+ * longer text's writer's own words. An empty text is never put on record by a reference: there is nothing in it to keep
+ * out of the record. A packet holding none comes back as it is, the same object.
  */
 export function packetWithPassageRefs(packet: PromptPacket, texts: ReadonlyMap<string, string>): PromptPacket {
+  const swapped = [...texts].filter(([, text]) => text !== "");
   let changed = false;
   const messages = packet.messages.map((message) => {
     if (message.role !== "user") return message;
-    let content = message.content;
-    for (const [ref, text] of texts) {
-      for (let level = PASSAGE_ESCAPE_LEVELS - 1; level >= 0; level -= 1) {
-        const whole = escapedTimes(JSON.stringify(text), level);
-        if (content.includes(whole)) content = content.split(whole).join(escapedTimes(JSON.stringify(ref), level));
-      }
-    }
+    const content = withPassageRefs(message.content, swapped);
     if (content === message.content) return message;
     changed = true;
     return Object.freeze({ role: message.role, content });

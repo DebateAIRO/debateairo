@@ -1,0 +1,187 @@
+// The recorded form puts a passage's reference only where the passage stands as a whole JSON text. A passage's characters
+// that follow an escaped quotation mark inside a longer text stay as they are, a passage that holds another goes on record
+// whole, and the sent form still gives back the packet byte for byte. Every packet is a real framed prompt, so the door is
+// passed on the recorded form and the sent form is held to it. Everything is made up.
+import { describe, expect, it } from "vitest";
+import { webExtractTextRef } from "@debateai/db";
+import {
+  assertFramedPrompt, assertSentForm, buildFramedPrompt, packetWithPageTexts, packetWithPassageRefs, readPromptFrame
+} from "@debateai/providers";
+
+const contract = { contractId: "test.whole-texts.v1", instruction: "Read the material.", answerForm: "Return JSON." };
+const refOf = (n: number): string => webExtractTextRef(`11111111-1111-4111-8111-${String(n).padStart(12, "0")}`);
+const [R1, R2, R3] = [refOf(1), refOf(2), refOf(3)] as const;
+
+type Field = { name: string; content: string };
+
+/** `value` as a field's content at escape level `level`: plain, in a pack (a JSON list), or in a pack inside a digest. */
+function atLevel(level: 0 | 1 | 2 | 3, value: string): string {
+  if (level === 0) return value;
+  if (level === 1) return JSON.stringify([{ id: "S1-1", quote: value }]);
+  if (level === 2) return JSON.stringify({ digest: JSON.stringify([{ id: "S1-1", quote: value }]) });
+  return JSON.stringify({ outer: JSON.stringify({ digest: JSON.stringify([{ id: "S1-1", quote: value }]) }) });
+}
+
+/** The value `atLevel` put in `content`. */
+function valueAt(level: 0 | 1 | 2 | 3, content: string): string {
+  if (level === 0) return content;
+  const packOf = (json: string): string => (JSON.parse(json) as { quote: string }[])[0]!.quote;
+  if (level === 1) return packOf(content);
+  if (level === 2) return packOf((JSON.parse(content) as { digest: string }).digest);
+  return packOf((JSON.parse((JSON.parse(content) as { outer: string }).outer) as { digest: string }).digest);
+}
+
+/**
+ * Records `material` over `texts`, passes the door on the recorded form, fills it back and holds the sent form to it.
+ * Returns the recorded form's fields by name.
+ */
+function recordAndSend(material: readonly Field[], texts: ReadonlyMap<string, string>): { material: string; field: (name: string) => string } {
+  const packet = buildFramedPrompt({ contract, material }).packet;
+  const recorded = packetWithPassageRefs(packet, texts);
+  const fields = readPromptFrame(recorded).fields;
+  const sent = packetWithPageTexts(recorded, texts);
+  expect(sent.messages.map((message) => message.content)).toEqual(packet.messages.map((message) => message.content));
+  assertSentForm(recorded, sent);
+  assertFramedPrompt(sent);
+  // The material turns as recorded (the safety frame has words of its own, such as "courts").
+  const recordedMaterial = recorded.messages.filter((message) => message.role === "user").map((message) => message.content).join("\n");
+  return { material: recordedMaterial, field: (name) => fields.find((field) => field.name === name)!.content };
+}
+
+const LEVELS = [0, 1, 2] as const;
+
+describe("packetWithPassageRefs takes a passage only where it stands as a whole text", () => {
+  it.each(LEVELS)("an empty passage is skipped, and a value ending with a quotation mark stays (level %i)", (level) => {
+    const question = "What does the law call \"fair use\"";
+    const passage = "The pier \"opened\" in May.";
+    const texts = new Map([[R1, ""], [R2, passage]]);
+    const { material, field } = recordAndSend([
+      { name: "question", content: atLevel(level, question) },
+      { name: "empty", content: atLevel(level, "") },
+      { name: "passage", content: atLevel(level, passage) }
+    ], texts);
+    expect(valueAt(level, field("question"))).toBe(question);
+    expect(valueAt(level, field("empty"))).toBe("");
+    expect(valueAt(level, field("passage"))).toBe(R2);
+    expect(material).not.toContain(R1);
+  });
+
+  it.each(LEVELS)("a short passage after a value's escaped quotation mark stays there, and is taken where it stands whole (level %i)", (level) => {
+    const texts = new Map([[R1, "2030"]]);
+    const { field } = recordAndSend([
+      { name: "agenda", content: atLevel(level, "Agenda \"2030") },
+      { name: "year", content: atLevel(level, "2030") }
+    ], texts);
+    expect(valueAt(level, field("agenda"))).toBe("Agenda \"2030");
+    expect(valueAt(level, field("year"))).toBe(R1);
+  });
+
+  it.each(LEVELS)("a passage that ends a longer passage after its quotation mark: both are taken whole (level %i)", (level) => {
+    const longer = "The court spoke of \"fair use";
+    const texts = new Map([[R1, "fair use"], [R2, longer]]);
+    const { material, field } = recordAndSend([
+      { name: "short", content: atLevel(level, "fair use") },
+      { name: "long", content: atLevel(level, longer) }
+    ], texts);
+    expect(valueAt(level, field("short"))).toBe(R1);
+    expect(valueAt(level, field("long"))).toBe(R2);
+    expect(material).not.toContain("court");
+  });
+
+  it("a passage holding backslashes and quotation marks itself is taken whole at every level", () => {
+    const passage = "C:\\docs\\\"draft\" said \\\"no\\\" \u2014 a \"quoted\" end\\";
+    const texts = new Map([[R1, passage]]);
+    const levels = [0, 1, 2, 3] as const;
+    const { material, field } = recordAndSend(levels.map((level) => ({ name: `at_${String(level)}`, content: atLevel(level, passage) })), texts);
+    for (const level of levels) expect(valueAt(level, field(`at_${String(level)}`))).toBe(R1);
+    expect(material).not.toContain("draft");
+    expect(material).not.toContain("quoted");
+  });
+
+  it.each([
+    { part: "suffix", longer: "The court spoke of \"fair use" },
+    { part: "prefix", longer: "\"fair use\" is what the court called it" },
+    { part: "middle", longer: "The court spoke of \"fair use\" in 2030" }
+  ])("a passage that is the $part of another: the longer one is taken whole, whichever is named first", ({ longer }) => {
+    for (const order of [[[R1, "fair use"], [R2, longer]], [[R2, longer], [R1, "fair use"]]] as const) {
+      const texts = new Map<string, string>(order);
+      for (const level of LEVELS) {
+        const { material, field } = recordAndSend([
+          { name: "short", content: atLevel(level, "fair use") },
+          { name: "long", content: atLevel(level, longer) },
+          { name: "both", content: JSON.stringify([{ quote: longer }, { quote: "fair use" }]) }
+        ], texts);
+        expect(valueAt(level, field("short"))).toBe(R1);
+        expect(valueAt(level, field("long"))).toBe(R2);
+        expect(JSON.parse(field("both"))).toEqual([{ quote: R2 }, { quote: R1 }]);
+        expect(material).not.toContain("court");
+      }
+    }
+  });
+
+  it("a passage taken just before a place does not hide the backslash that refuses that place", () => {
+    // The note reads "a\\"b" (a quotation mark, a, two backslashes, a quotation mark, b, a quotation mark): the passage a\
+    // stands whole in it, and b's opening mark is the escaped one that closes a\.
+    const texts = new Map([[R1, "a\\"], [R2, "b"]]);
+    const { field } = recordAndSend([
+      { name: "note", content: "\"a\\\\\"b\"" },
+      { name: "single", content: "b" }
+    ], texts);
+    expect(field("note")).toBe(`"${R1}"b"`);
+    expect(field("single")).toBe(R2);
+  });
+
+  it("the same passage under two references is taken once, and filled back exactly", () => {
+    const passage = "Ferries ran at \"dawn\".";
+    const texts = new Map([[R1, passage], [R2, passage]]);
+    const { material, field } = recordAndSend([
+      { name: "plain", content: passage },
+      { name: "pack", content: atLevel(1, passage) }
+    ], texts);
+    expect(field("plain")).toBe(R1);
+    expect(valueAt(1, field("pack"))).toBe(R1);
+    expect(material).not.toContain("Ferries");
+  });
+
+  it("a short common passage is taken wherever it stands whole, a field of its own and a pack's value included", () => {
+    const texts = new Map([[R1, "yes"], [R3, "The vote said \"yes\" twice."]]);
+    const { field } = recordAndSend([
+      { name: "answer", content: "yes" },
+      { name: "pack", content: JSON.stringify([{ verdict: "yes", quote: "The vote said \"yes\" twice." }, { quote: "yes" }]) },
+      { name: "note", content: "They said \"yes\" and left." }
+    ], texts);
+    expect(field("answer")).toBe(R1);
+    expect(JSON.parse(field("pack"))).toEqual([{ verdict: R1, quote: R3 }, { quote: R1 }]);
+    expect(field("note")).toBe(`They said "${R1}" and left.`);
+  });
+
+  it("200 seeded pairs of passages over quotation marks, backslashes, letters, spaces and newlines go on record and back exactly", () => {
+    // mulberry32, so every run draws the same pairs.
+    let seed = 0x5eed_2026;
+    const next = (): number => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+    };
+    const alphabet = ["\"", "\\", "a", "b", " ", "\n"];
+    const draw = (): string => Array.from({ length: Math.floor(next() * 7) }, () => alphabet[Math.floor(next() * alphabet.length)]!).join("");
+    for (let pair = 0; pair < 200; pair += 1) {
+      const [first, second] = [draw(), draw()];
+      const texts = new Map([[R1, first], [R2, second]]);
+      const material: Field[] = [
+        { name: "first", content: first },
+        { name: "second", content: second },
+        { name: "joined", content: `${first}"${second}` },
+        { name: "pack", content: JSON.stringify([{ quote: first }, { quote: second }, { note: `${second}"${first}"` }]) },
+        { name: "digest", content: atLevel(2, `${first}"${second}`) }
+      ];
+      const { field } = recordAndSend(material, texts);
+      const stands = (value: string, text: string): boolean => (text === "" ? value === "" : texts.get(value) === text);
+      expect(stands(field("first"), first), JSON.stringify({ pair, first, second })).toBe(true);
+      expect(stands(field("second"), second), JSON.stringify({ pair, first, second })).toBe(true);
+      const pack = JSON.parse(field("pack")) as { quote: string }[];
+      expect(stands(pack[0]!.quote, first) && stands(pack[1]!.quote, second), JSON.stringify({ pair, first, second })).toBe(true);
+    }
+  });
+});
