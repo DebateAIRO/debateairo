@@ -1,8 +1,11 @@
-// A story served not checked (its checker could never be asked) is marked so wherever a person reads it: the owner's debate page and
-// the public page say "A second AI could not check this summary." in place of the reservation line, and the debate's PDF never claims a
-// second AI checked it. Everything is made up.
+// A story served not checked (its checker could never be asked) is marked so wherever a person reads it: the owner's debate page says
+// "A second AI could not check this summary." in place of the reservation line, and the debate's PDF never claims a second AI checked it
+// and leaves its "Checked by" row out. The public page says the same sentence for a debate published after this mark existed: the
+// snapshot's short story keeps the shape the way-back release reads (`double_checked: false`, as any reservation), and the mark rides
+// among the published answer's badges (`PUBLIC_STORY_NOT_CHECKED_BADGE`); a debate published before it keeps the reservation line.
+// Everything is made up.
 import { beforeAll, describe, expect, it } from "vitest";
-import { STORY_NOT_CHECKED_RESERVATION } from "@debateai/contract";
+import { PUBLIC_STORY_NOT_CHECKED_BADGE, STORY_NOT_CHECKED_RESERVATION } from "@debateai/contract";
 import { loadNamespace } from "../../apps/ui/lib/i18n/server.js";
 import { t } from "../../apps/ui/lib/i18n/translate.js";
 import { loadReportCatalogs, type ReportCatalogs } from "../../apps/ui/lib/report/reportLanguage.js";
@@ -11,7 +14,9 @@ import { STORY_FIXTURE_ANSWER, storyFixture } from "../../apps/ui/lib/v3/storyFi
 import { toStoryView } from "../../apps/ui/lib/v3/storyView.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { toPublicStoryShort } from "../../packages/story/src/public.js";
-import { PublicStoryShortSchema } from "../../packages/contract/src/index.js";
+import { PublicDebateSchema, PublicStoryShortSchema } from "../../packages/contract/src/index.js";
+import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
+import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
 let ENGLISH: ReportCatalogs;
 const GENERATED = new Date("2026-12-11T10:00:00.000Z");
@@ -60,5 +65,15 @@ describe("the public snapshot", () => {
     expect(short).not.toHaveProperty("not_checked");
     expect(JSON.stringify(short)).not.toContain(STORY_NOT_CHECKED_RESERVATION);
     expect(PublicStoryShortSchema.safeParse(short).success).toBe(true);
+  });
+
+  it("the public page's map is marked only when the answer's badges carry the mark beside double_checked false", () => {
+    const seeded = PublicDebateSchema.parse(seedPublicDebates()[0]);
+    const withStory = (doubleChecked: boolean | undefined, badges: readonly string[]) => PublicDebateSchema.parse({ ...seeded,
+      answer: { ...seeded.answer, badges }, story_short: { ...seeded.story_short!, ...(doubleChecked === undefined ? {} : { double_checked: doubleChecked }) } });
+    expect(publicMapOf(withStory(false, [PUBLIC_STORY_NOT_CHECKED_BADGE])).map).toMatchObject({ reservation: true, notChecked: true });
+    expect(publicMapOf(withStory(false, [])).map).not.toHaveProperty("notChecked");
+    expect(publicMapOf(withStory(false, [])).map.reservation).toBe(true);
+    expect(publicMapOf(withStory(undefined, [PUBLIC_STORY_NOT_CHECKED_BADGE])).map).not.toHaveProperty("notChecked");
   });
 });

@@ -342,6 +342,14 @@ export type AnswerStory = z.infer<typeof AnswerStorySchema>;
  */
 export const STORY_NOT_CHECKED_RESERVATION = "NOT_CHECKED" as const;
 
+/**
+ * The public copy's mark of a story served not checked: a code among the published answer's `badges`, written at publish time beside
+ * the story's `double_checked: false`; the public page reads the two together and says so in place of the reservation line. The short
+ * story's own member is a yes or no, so it cannot tell a story nobody checked from one a checker objected to, and its shape is the one
+ * the release before reads strictly; `badges` is a list of codes that release reads as any text and shows on no public page.
+ */
+export const PUBLIC_STORY_NOT_CHECKED_BADGE = "STORY-NOT-CHECKED" as const;
+
 const StoryShortShape = StoryBodySchema.shape.short.shape;
 
 /**
