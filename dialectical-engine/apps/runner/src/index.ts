@@ -15607,7 +15607,9 @@ export function createPostgresProviderGateway(
       try {
         request = passageRecordedRequest(incoming);
       } catch (error) {
-        // 0254: a prompt the passage record's own check refused is kept sealed with the debate, as it was built (refused-prompt.ts).
+        // 0254: a prompt a prompt check refused here is kept sealed with the debate, as it was built (refused-prompt.ts). The passage
+        // record's own swap no longer refuses (a text it cannot swap exactly stays on record and the team is alarmed), so this is kept for
+        // any check that still throws on the way in.
         if (error instanceof TypedDomainError && PROMPT_CHECK_REFUSALS.has(error.code)) await refused.keep(error.code, incoming.packet, null);
         throw error;
       }

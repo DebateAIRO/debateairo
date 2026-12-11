@@ -31,7 +31,8 @@ export const PROVIDER_SENT_INPUT_OVER_LIMIT = "PROVIDER_SENT_INPUT_OVER_LIMIT" a
 /**
  * The refusals of our own prompt checks, the only ones whose prompt is kept (`ProviderCallRequest.refusedPromptRecord`): a page
  * reference that cannot be placed, a sent form that is not the recorded one, the call's input line, the frame's door (also run on
- * the sent form), and the passage record's round trip, which raises the first two. A step's own throw inside the sent form (a page
+ * the sent form), and a passage swap's round trip (`packetWithPassageRefs`), which raises the first two; the runner's passage record
+ * swaps with `packetWithExactPassageRefs`, which never refuses. A step's own throw inside the sent form (a page
  * whose text was wiped, a database or lease fault) is no refusal of a prompt, and keeps nothing.
  */
 export const PROMPT_CHECK_REFUSALS: ReadonlySet<string> = new Set([PROVIDER_PAGE_TEXT_UNPLACED, PROVIDER_SENT_FORM_INVALID,
