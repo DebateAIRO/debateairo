@@ -185,7 +185,7 @@
   "home.landing.barLabel": "Tillidsbjælke for eksemplet",
   "home.landing.pointLabel": "Eksempelpunkt {n}, {stance}: {text}",
   "home.landing.points": "Punkter: {count}",
-  "home.landing.openingSignIn": "Åbner login",
+  "home.landing.openingSignUp": "Åbner oprettelse af konto",
   "home.landing.closingTitle": "Hvorfor Dialectical Engine og ikke et abonnement på én model?",
   "home.landing.closingLede": "Én model giver dig ét svar, og den lyder lige så sikker, når den tager fejl. Her diskuterer flere AI'er fra forskellige firmaer dit spørgsmål fra alle sider og tjekker hinanden. Du ser, hvilke punkter der holdt, hvilke der stadig er omtvistede, og hvilke der ikke holdt.",
   "home.landing.topTitle": "Top 5-debatter",

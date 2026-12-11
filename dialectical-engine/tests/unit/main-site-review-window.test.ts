@@ -133,7 +133,7 @@ describe('the addresses the window opens', () => {
     '/_next/static/chunks/app/debate/%5bid%5d/page-1.js', '/_next/static/chunks/webpack-1.js?dpl=abc'
   ];
   const CLOSED = [
-    '', '/login', '/login?next=%2Fdebates', '/sign-up', '/settings', '/settings/security', '/settings/card',
+    '', '/login', '/login?next=%2Fdebates', '/sign-up', '/sign-up?next=%2Fdebates', '/settings', '/settings/security', '/settings/card',
     '/settings/notices', '/checkout', '/checkout?plan=PLUS', '/checkout/return', '/new', '/debates', '/debates/x/report',
     '/debates/x/report/pdf', '/help', '/export', '/admin/team', '/admin/reviews', '/admin/invitation', '/recover',
     '/recover-authenticator', '/reset-password', '/enroll-mfa', '/verify-email', '/verify-backup-email',
@@ -192,6 +192,8 @@ describe('the addresses the window opens', () => {
     '/login': 'sign-in stays behind the site password',
     '/login?next=%2Fdebates': 'sign-in stays behind the site password',
     '/sign-up': 'sign-up stays behind the site password',
+    // Owner, 11 Dec 2026: "Ask a question" leads to register, not to sign in.
+    '/sign-up?next=%2Fdebates': 'sign-up stays behind the site password',
     '/settings': 'an account page; a stranger has no account',
     '/help': 'the help assistant; the footer hides its link while the help check answers 401'
   };

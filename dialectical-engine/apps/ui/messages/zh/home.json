@@ -183,7 +183,7 @@
   "home.landing.barLabel": "示例的可信度条",
   "home.landing.pointLabel": "示例要点 {n}，{stance}：{text}",
   "home.landing.points": "要点：{count}",
-  "home.landing.openingSignIn": "正在打开登录",
+  "home.landing.openingSignUp": "正在打开注册",
   "home.landing.closingTitle": "为什么选择 Dialectical Engine，而不是订阅单一模型？",
   "home.landing.closingLede": "一个模型只给你一个答案，而且出错时听起来也同样笃定。在这里，来自不同公司的多个 AI 从各个方面辩论你的问题，并相互核查。你能看到哪些要点站住了，哪些仍有争议，哪些站不住脚。",
   "home.landing.topTitle": "前 5 名辩论",

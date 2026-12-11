@@ -187,7 +187,7 @@
   "home.landing.barLabel": "פס אמון לדוגמה",
   "home.landing.pointLabel": "נקודה {n} בדוגמה, {stance}: {text}",
   "home.landing.points": "נקודות: {count}",
-  "home.landing.openingSignIn": "פותחים את ההתחברות",
+  "home.landing.openingSignUp": "פותחים את ההרשמה",
   "home.landing.closingTitle": "למה Dialectical Engine ולא מינוי למודל אחד?",
   "home.landing.closingLede": "מודל אחד נותן לכם תשובה אחת, והוא נשמע בטוח באותה מידה גם כשהוא טועה. כאן כמה מודלים של בינה מלאכותית מחברות שונות דנים בשאלה שלכם מכל הצדדים ובודקים זה את זה. אתם רואים אילו נקודות החזיקו מעמד, אילו עדיין במחלוקת ואילו לא החזיקו מעמד.",
   "home.landing.topTitle": "5 הדיונים המובילים",

@@ -185,7 +185,7 @@
   "home.landing.barLabel": "Betrouwbaarheidsbalk voor het voorbeeld",
   "home.landing.pointLabel": "Voorbeeldpunt {n}, {stance}: {text}",
   "home.landing.points": "Punten: {count}",
-  "home.landing.openingSignIn": "Aanmelden wordt geopend",
+  "home.landing.openingSignUp": "Registreren wordt geopend",
   "home.landing.closingTitle": "Waarom Dialectical Engine en niet een abonnement op één model?",
   "home.landing.closingLede": "Eén model geeft je één antwoord, en het klinkt net zo zeker als het fout zit. Hier bespreken meerdere AI's van verschillende bedrijven je vraag van alle kanten en controleren ze elkaar. Je ziet welke punten standhielden, welke nog betwist zijn en welke geen stand hielden.",
   "home.landing.topTitle": "Top 5 debatten",

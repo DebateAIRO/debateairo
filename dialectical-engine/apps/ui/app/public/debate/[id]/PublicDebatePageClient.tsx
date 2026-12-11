@@ -157,7 +157,7 @@ function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCat
 
 /**
  * The page's one call, for a reader who is not signed in (public-f13: decided by the page's one session read, so it never shows to a signed-in reader):
- * "Ask your own question", what the product does, and "Ask a question" (to sign in, then the ask page). The threads run behind it and meet at the button.
+ * "Ask your own question", what the product does, and "Ask a question" (to sign up, then the ask page). The threads run behind it and meet at the button.
  */
 function AskYourOwn({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
   const signedIn = usePublicSignedIn();
@@ -168,7 +168,7 @@ function AskYourOwn({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
         <h2 className="q big" id="pd-askT" data-quiet="">{t(catalog, "v4.public.askYourOwn")}</h2>
         <p className="lead read" data-quiet="">{t(catalog, "v4.ask.promise")}</p>
       </div>
-      <div className="pd-askGo"><a className="btn cta lg" href={`/login?next=${encodeURIComponent("/debates")}`} data-flow-focus="">{t(catalog, "v4.maps.ask")}</a></div>
+      <div className="pd-askGo"><a className="btn cta lg" href={`/sign-up?next=${encodeURIComponent("/debates")}`} data-flow-focus="">{t(catalog, "v4.maps.ask")}</a></div>
     </ThreadsHost>
   );
 }

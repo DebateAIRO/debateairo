@@ -324,7 +324,7 @@ describe("T9-C2 chrome labels & CTAs", () => {
       .find((candidate) => (candidate.querySelector(".hideS")?.textContent ?? candidate.textContent ?? "").replace("→", "").trim() === "Ask a question");
 
     expect(primary).toBeDefined();
-    expect(primary?.getAttribute("href")).toBe("/login?next=%2Fdebates");
+    expect(primary?.getAttribute("href")).toBe("/sign-up?next=%2Fdebates");
     expect(primary?.getAttribute("href")).not.toBe("#");
     expect(primary?.getAttribute("href")).not.toBe("/debates");
   });
@@ -841,7 +841,7 @@ describe("T9-C4 landing content", () => {
     const primary = links.find((link) => label(link) === "Ask a question");
 
     expect(primary).toBeDefined();
-    expect(primary?.getAttribute("href")).toBe("/login?next=%2Fdebates");
+    expect(primary?.getAttribute("href")).toBe("/sign-up?next=%2Fdebates");
     expect(hero?.querySelectorAll("a.cta")).toHaveLength(1);
     expect(links.find((link) => label(link) === "Read a scored transcript")).toBeUndefined();
   });
@@ -856,6 +856,6 @@ describe("T9-C4 landing content", () => {
       .find((link) => (link.querySelector('.lbl[data-s="idle"]')?.textContent ?? "").trim() === "Ask a question");
 
     expect(primary).toBeDefined();
-    expect(primary?.getAttribute("href")).toBe("/login?next=%2Fdebates");
+    expect(primary?.getAttribute("href")).toBe("/sign-up?next=%2Fdebates");
   });
 });

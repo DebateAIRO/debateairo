@@ -183,7 +183,7 @@
   "home.landing.barLabel": "예시의 신뢰 막대",
   "home.landing.pointLabel": "예시 쟁점 {n}, {stance}: {text}",
   "home.landing.points": "쟁점: {count}",
-  "home.landing.openingSignIn": "로그인 여는 중",
+  "home.landing.openingSignUp": "가입 여는 중",
   "home.landing.closingTitle": "단일 모델 구독이 아니라 왜 Dialectical Engine일까요?",
   "home.landing.closingLede": "모델 하나는 답 하나를 주고, 틀렸을 때도 똑같이 확신에 차 보입니다. 여기서는 여러 회사의 AI 여럿이 질문을 모든 측면에서 논쟁하고 서로를 확인합니다. 어떤 쟁점이 버텼는지, 어떤 쟁점이 아직 논쟁 중인지, 어떤 쟁점이 성립하지 않았는지 볼 수 있습니다.",
   "home.landing.topTitle": "상위 5개 토론",

@@ -185,7 +185,7 @@
   "home.landing.barLabel": "Esimerkin luottamuspalkki",
   "home.landing.pointLabel": "Esimerkin kohta {n}, {stance}: {text}",
   "home.landing.points": "Kohdat: {count}",
-  "home.landing.openingSignIn": "Avataan kirjautumista",
+  "home.landing.openingSignUp": "Avataan rekisteröitymistä",
   "home.landing.closingTitle": "Miksi Dialectical Engine eikä yhden mallin tilaus?",
   "home.landing.closingLede": "Yksi malli antaa sinulle yhden vastauksen, ja se kuulostaa yhtä varmalta silloinkin, kun se on väärässä. Täällä useat eri yritysten tekoälyt käsittelevät kysymystäsi joka puolelta ja tarkistavat toisiaan. Näet, mitkä kohdat kestivät, mitkä ovat yhä kiistassa ja mitkä kaatuivat.",
   "home.landing.topTitle": "Top 5 -väittelyt",

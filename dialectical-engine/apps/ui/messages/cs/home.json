@@ -189,7 +189,7 @@
   "home.landing.barLabel": "Pruh důvěry pro příklad",
   "home.landing.pointLabel": "Bod příkladu {n}, {stance}: {text}",
   "home.landing.points": "Body: {count}",
-  "home.landing.openingSignIn": "Otevírá se přihlášení",
+  "home.landing.openingSignUp": "Otevírá se registrace",
   "home.landing.closingTitle": "Proč Dialectical Engine, a ne předplatné jednoho modelu?",
   "home.landing.closingLede": "Jeden model vám dá jednu odpověď a zní stejně jistě, i když se mýlí. Tady vaši otázku ze všech stran probírá několik AI od různých firem a navzájem se kontrolují. Vidíte, které body obstály, které jsou stále sporné a které neobstály.",
   "home.landing.topTitle": "Top 5 debat",

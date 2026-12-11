@@ -185,7 +185,7 @@
   "home.landing.barLabel": "Trust bar for the example",
   "home.landing.pointLabel": "Example point {n}, {stance}: {text}",
   "home.landing.points": "Points: {count}",
-  "home.landing.openingSignIn": "Opening sign-in",
+  "home.landing.openingSignUp": "Opening sign-up",
   "home.landing.closingTitle": "Why Dialectical Engine and not a single model subscription?",
   "home.landing.closingLede": "One model gives you one answer, and it sounds just as sure when it is wrong. Here, several AIs from different companies argue your question from all sides and check each other. You see which points held, which are still argued, and which didn't hold.",
   "home.landing.topTitle": "Top 5 debates",

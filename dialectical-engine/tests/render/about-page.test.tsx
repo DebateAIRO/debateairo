@@ -142,7 +142,7 @@ describe("/about: a letter from us, how we got here, the team and the company", 
     expect(card.querySelector(".saysT > p.t2")?.textContent).toBe(homeEnglish["home.closingLede"]);
     const actions = [...card.querySelectorAll(".saysA > a")];
     expect(actions.map((link) => [link.className, link.getAttribute("href"), link.textContent])).toEqual([
-      ["btn cta lg", "/login?next=%2Fdebates", chromeEnglish["chrome.startRound"]],
+      ["btn cta lg", "/sign-up?next=%2Fdebates", chromeEnglish["chrome.startRound"]],
       ["btn out lg", "/contact", chromeEnglish["chrome.footer.contact"]]
     ]);
     // The orange button asks a question and nothing else on the page is orange-buttoned.

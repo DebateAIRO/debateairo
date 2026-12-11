@@ -189,7 +189,7 @@
   "home.landing.barLabel": "Шкала впевненості для прикладу",
   "home.landing.pointLabel": "Пункт прикладу {n}, {stance}: {text}",
   "home.landing.points": "Пункти: {count}",
-  "home.landing.openingSignIn": "Відкриваємо вхід",
+  "home.landing.openingSignUp": "Відкриваємо реєстрацію",
   "home.landing.closingTitle": "Чому Dialectical Engine, а не підписка на одну модель?",
   "home.landing.closingLede": "Одна модель дає вам одну відповідь і звучить так само впевнено, коли помиляється. Тут кілька ШІ від різних компаній обговорюють ваше запитання з усіх боків і перевіряють одне одного. Ви бачите, які пункти витримали, які досі спірні, а які не витримали.",
   "home.landing.topTitle": "Топ-5 дебатів",
