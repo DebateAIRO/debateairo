@@ -7,7 +7,7 @@ import type {
   InvestigationReportOutcome, InvestigationReportRecord, InvestigationReportsRead, PostgresInvestigationReportRunnerRepository,
   UnreportedClosing, WebSealed
 } from "@debateai/db";
-import { TypedDomainError, replyLanguageCheckFor } from "@debateai/kernel";
+import { TypedDomainError, replyLanguageCheckFor, teamAlarm } from "@debateai/kernel";
 import type { AttemptProjection, ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
@@ -115,6 +115,9 @@ export type InvestigationReportContent = Readonly<{
  * the paths themselves. Such a version says it was shortened.
  */
 export const INVESTIGATION_REPORT_CONTENT_MAX_BYTES = 700 * 1024;
+
+/** The log line and team alarm of a report whose story is served with no check, because the 100K line kept its checker from being asked. */
+export const INVESTIGATION_REPORT_STORY_NOT_CHECKED = "INVESTIGATION_REPORT_STORY_NOT_CHECKED" as const;
 
 export function fittedReportContent(content: InvestigationReportContent, maxBytes: number = INVESTIGATION_REPORT_CONTENT_MAX_BYTES): InvestigationReportContent {
   const fits = (candidate: InvestigationReportContent): boolean => Buffer.byteLength(JSON.stringify(candidate), "utf8") <= maxBytes;
@@ -507,6 +510,12 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   if (storyOutcome !== null && storyOutcome.outcome === "FAILED") {
     // N14: a missing story is a defect to prevent; the backup ran already. The version keeps the answer alone.
     log("INVESTIGATION_REPORT_STORY_FAILED", { runId: root, failureCode: storyOutcome.failureCode, cause: storyOutcome.cause });
+  } else if (storyOutcome !== null && storyOutcome.notChecked === true) {
+    // The story's checker could not be asked because of the 100K line: the paid story is kept, marked with a reservation, and the
+    // team is alarmed (the owner's rule: a check of ours must not end work a person paid for).
+    const cause = storyOutcome.laterFailure?.cause ?? "UNKNOWN";
+    log(INVESTIGATION_REPORT_STORY_NOT_CHECKED, { runId: root, servedRound: storyOutcome.servedRound, cause });
+    teamAlarm(INVESTIGATION_REPORT_STORY_NOT_CHECKED, { code: cause, runId: root, reportId, servedRound: storyOutcome.servedRound });
   }
   // A source the contract refuses leaves the list, so a point's numbers follow the places that remain.
   const places = new Map<number, number>();

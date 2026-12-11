@@ -3,6 +3,7 @@ import type { MakerLineage, StoryBody } from "@debateai/contract";
 import { TypedDomainError, backupCheckerCallSiteKey } from "@debateai/kernel";
 import { ProviderCallFailedError, ProviderContentUnacceptedError } from "@debateai/providers";
 import {
+  STORY_NOT_CHECKED_RESERVATION,
   runStoryLoop,
   storyBackupCheckerOf,
   storyCallSiteKey,
@@ -831,5 +832,41 @@ describe("the backup checker", () => {
     expect(outcome).toMatchObject({ outcome: "READY", servedRound: 3 });
     expect(outcome.rounds[0]!.checker?.callSiteKey).toBe("STORY:CHECKER:3:BACKUP");
     expect(backup.picks).toEqual([{ round: 3, writerRef: WRITER_LINEAGE.provider_ref, signal: "TOO_SLOW" }]);
+  });
+});
+
+describe("a draft served not checked (the owner's rule: a check of ours must not end work a person paid for)", () => {
+  const lineRefused = (): TypedDomainError => new TypedDomainError("STORY_PATHS_INPUT_OVER_LIMIT", "A story call stays under 100,000 tokens");
+  const ours = (error: unknown): boolean => error instanceof TypedDomainError && error.code === "STORY_PATHS_INPUT_OVER_LIMIT";
+
+  it("a checker the line kept from being asked: the paid draft is served with the not-checked reservation and no checker", async () => {
+    const double = recorder({ checkFails: () => lineRefused() });
+    const outcome = await runStoryLoop({ maxRounds: 2, v4: true, notCheckedWhen: ours }, double.deps);
+    expect(outcome).toMatchObject({
+      outcome: "READY_WITH_RESERVATION", body: storyFor(1), reservation: STORY_NOT_CHECKED_RESERVATION, servedRound: 1, notChecked: true,
+      laterFailure: { failureCode: "STORY_CHECK_UNAVAILABLE", cause: "STORY_PATHS_INPUT_OVER_LIMIT" }
+    });
+    expect(outcome.rounds).toEqual([expect.objectContaining({ round: 1, checker: null, satisfied: false, objection: null })]);
+    expect(double.writes).toHaveLength(1);
+  });
+
+  it("without the rule, or for any other failure of the checker, the loop ends FAILED as before", async () => {
+    expect(await runStoryLoop({ maxRounds: 2, v4: true }, recorder({ checkFails: () => lineRefused() }).deps))
+      .toMatchObject({ outcome: "FAILED", failureCode: "STORY_UNEXPECTED_ERROR", cause: "STORY_PATHS_INPUT_OVER_LIMIT" });
+    expect(await runStoryLoop({ maxRounds: 2, v4: true, notCheckedWhen: ours }, recorder({ checkFails: () => transportDied() }).deps))
+      .toMatchObject({ outcome: "FAILED", failureCode: "STORY_TRANSPORT_DEATH" });
+    expect(await runStoryLoop({ maxRounds: 2, v4: true, notCheckedWhen: ours }, recorder({ checkFails: () => contentRefused() }).deps))
+      .toMatchObject({ outcome: "FAILED", failureCode: "STORY_CHECK_UNAVAILABLE" });
+    // A rule that throws is no such check.
+    expect(await runStoryLoop({ maxRounds: 2, v4: true, notCheckedWhen: () => { throw new Error("defect"); } },
+      recorder({ checkFails: () => lineRefused() }).deps)).toMatchObject({ outcome: "FAILED" });
+  });
+
+  it("a checker that answered still decides: a refusal of round 2's check keeps round 1's checked draft, never round 2's unchecked one", async () => {
+    const misleading: StoryCheckerVerdict = Object.freeze({ ...unsatisfied("Surer than the riders' path allows."), misleading: true });
+    const double = recorder({ verdicts: [misleading], checkFails: (round) => round === 2 ? lineRefused() : undefined });
+    const outcome = await runStoryLoop({ maxRounds: 2, v4: true, notCheckedWhen: ours }, double.deps);
+    expect(outcome).toMatchObject({ outcome: "READY_WITH_RESERVATION", body: storyFor(1), reservation: "Surer than the riders' path allows.", servedRound: 1 });
+    expect(outcome).not.toHaveProperty("notChecked");
   });
 });

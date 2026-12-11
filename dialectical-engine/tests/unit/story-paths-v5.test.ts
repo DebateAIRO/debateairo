@@ -6,11 +6,11 @@
 // for every round of one story. Without paths the story is today's, byte for byte. All data is made up.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PathOutcome, StoryBody, StoryFate, TrustWord } from "@debateai/contract";
 import type { Pool } from "@debateai/db";
 import {
-  READER_SENTENCE_STORY_CHECKER, READER_SENTENCE_WRITING, TEXT_NOT_IN_QUESTION_LANGUAGE, TypedDomainError, WEB_WRITER_SENTENCES, questionLanguageFromRun,
+  READER_SENTENCE_STORY_CHECKER, READER_SENTENCE_WRITING, TEAM_ALARM_KIND, TEXT_NOT_IN_QUESTION_LANGUAGE, TypedDomainError, WEB_WRITER_SENTENCES, questionLanguageFromRun,
   questionLanguageSentence, type EngineCitedExtract, type PathId
 } from "@debateai/kernel";
 import {
@@ -21,7 +21,7 @@ import {
   engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, resolveLengthGuidance, type StoryPolicy
 } from "@debateai/register";
 import {
-  PATH_FINAL_V6_SEALED_CONTRACTS, STORYTELLER_V4_CONTRACT_ID, STORY_CHECKER_V4_CONTRACT_ID,
+  PATH_FINAL_V6_SEALED_CONTRACTS, STORYTELLER_V4_CONTRACT_ID, STORY_CHECKER_V4_CONTRACT_ID, STORY_NOT_CHECKED_RESERVATION, STORY_SERVED_NOT_CHECKED,
   STORY_PATHS_CHECK_CRITERIA, STORY_PATHS_CHECK_V5_ANSWER_FORM, STORY_PATHS_ISSUES, STORY_PATHS_LADDER,
   STORY_PATHS_INPUT_OVER_LIMIT, STORY_PATHS_LIMITS, STORY_PATHS_V5_ANSWER_FORM, StoryPathsCheckVerdictSchema, StoryWriter, loadStoryPack,
   resolveStoryPackDir, storyLengthField, storyPathsGuard, storyPathsIssues, storyPathsMaterial, storyPathsPointsOf, type StoryNodeEnrichment,
@@ -489,7 +489,7 @@ describe("the writer on a path run", () => {
     // leaves; a packet under the line goes out exactly as framed.
     for (const request of calls) {
       expect(request.sentInputTokensBelow, request.callSiteKey).toBe(ANTHROPIC_TOKEN_COUNT.line);
-      expect(request.vendorPacketOf?.(request.packet), request.callSiteKey).toBe(request.packet);
+      expect(await request.vendorPacketOf?.(request.packet), request.callSiteKey).toBe(request.packet);
     }
     const other = scripted(answering([]));
     await harness(other.provider).writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(Buffer.from("another made-up seed")) });
@@ -560,15 +560,18 @@ describe("the writer on a path run", () => {
  * gateway does, so what would leave is measured: each attempt's sent form first (the caller's `vendorPacketOf`, which may refuse
  * it), then the call's input line (`sentInputTokensBelow`, the gateway's window count), and only then is it sent.
  */
-function sending(answer: (request: ProviderCallRequest) => string) {
+function sending(answer: (request: ProviderCallRequest) => string, count?: (packet: PromptPacket) => Promise<number | null>) {
   const sent: Array<{ key: string; bytes: number }> = [];
   const refused: string[] = [];
   const provider: ProviderGateway = {
     async call(request) {
       let packet: PromptPacket;
       try {
-        packet = request.vendorPacketOf === undefined ? request.packet : await request.vendorPacketOf(request.packet);
-        if (request.sentInputTokensBelow !== undefined && estimateWindowTokens(packet.messages) >= request.sentInputTokensBelow) {
+        packet = request.vendorPacketOf === undefined ? request.packet : await request.vendorPacketOf(request.packet, count);
+        // The gateway's own line: the estimate, or, over it, the vendor's own count when there is one.
+        const real = count === undefined ? null : await count(packet);
+        if (request.sentInputTokensBelow !== undefined && estimateWindowTokens(packet.messages) >= request.sentInputTokensBelow
+          && (real === null || real >= request.sentInputTokensBelow)) {
           throw new TypedDomainError(PROVIDER_SENT_INPUT_OVER_LIMIT, "over the call's input line");
         }
       } catch (error) {
@@ -598,17 +601,52 @@ describe("the 100K line, on every packet as it leaves", () => {
     return JSON.stringify(parsed);
   };
 
-  it("a draft too long for the room: its check is refused before it leaves, so nothing goes past the line", async () => {
+  it("a draft too long for the room, with no count to be had: its check is refused before it leaves, and the paid draft is served not checked", async () => {
     const { provider, sent, refused } = sending((request) => contractOf(request) === STORY_PATHS_V6_CONTRACT_ID ? longStory() : CHECK_SATISFIED);
-    const { writer, inserted } = harness(provider);
+    const { writer, inserted, events } = harness(provider);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED) });
+    const alarms = warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes(TEAM_ALARM_KIND));
+    warn.mockRestore();
     for (const packet of sent) expect(packet.bytes, packet.key).toBeLessThanOrEqual(LINE);
     expect(sent.map((packet) => packet.key)).toEqual(["STORY:STORYTELLER:1"]);
     expect(refused).toEqual(["STORY:CHECKER:1"]);
-    expect(inserted[0]).toMatchObject({ outcome: "FAILED", body: null });
+    // The owner's rule: the story was written and paid for, so it is served, with a reservation and no checker named.
+    expect(inserted[0]).toMatchObject({ outcome: "READY_WITH_RESERVATION", reservation: STORY_NOT_CHECKED_RESERVATION, checkerLineage: null, failureCode: null });
+    expect(inserted[0]!.body).not.toBeNull();
+    expect(events.find(([event]) => event === STORY_SERVED_NOT_CHECKED)?.[1]).toMatchObject({ servedRound: 1, cause: STORY_PATHS_INPUT_OVER_LIMIT });
+    expect(alarms.map((line) => JSON.parse(line) as Record<string, unknown>)).toEqual([{ kind: TEAM_ALARM_KIND, alarm: STORY_SERVED_NOT_CHECKED,
+      code: STORY_PATHS_INPUT_OVER_LIMIT, runId: PATH_RUN.runId, answerId: PATH_RUN.answerId, answerVersion: PATH_RUN.answerVersion, servedRound: 1 }]);
   });
 
-  it("the guard measures a packet as the material is measured: at the line it passes as it is, one byte over it is refused", () => {
+  it("a draft too long for the room by the estimate but under the line by the vendor's own count: the check is asked", async () => {
+    const { provider, sent, refused } = sending((request) => contractOf(request) === STORY_PATHS_V6_CONTRACT_ID ? longStory() : CHECK_SATISFIED,
+      async (packet) => Math.ceil(bodyBytes(packet) / 4));
+    const { writer, inserted } = harness(provider);
+    await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED) });
+    expect(sent.map((packet) => packet.key)).toEqual(["STORY:STORYTELLER:1", "STORY:CHECKER:1"]);
+    expect(sent[1]!.bytes).toBeGreaterThan(LINE);
+    expect(refused).toEqual([]);
+    expect(inserted[0]).toMatchObject({ outcome: "READY", reservation: null });
+  });
+
+  it("a check refused by the line after a misleading first round keeps the checked first draft, as before: nothing unchecked is served", async () => {
+    let checks = 0;
+    const { provider, refused } = sending((request) => {
+      if (contractOf(request) === STORY_PATHS_V6_CONTRACT_ID) return request.callSiteKey === "STORY:STORYTELLER:1" ? storyV5() : longStory();
+      checks += 1;
+      return CHECK_MISLEADING;
+    });
+    const { writer, inserted } = harness(provider);
+    await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED) });
+    expect(checks).toBe(1);
+    expect(refused).toEqual(["STORY:CHECKER:2"]);
+    expect(inserted[0]).toMatchObject({ outcome: "READY_WITH_RESERVATION" });
+    expect(inserted[0]!.reservation).not.toBe(STORY_NOT_CHECKED_RESERVATION);
+    expect(inserted[0]!.checkerLineage).not.toBeNull();
+  });
+
+  it("the guard measures a packet as the material is measured: at the line it passes as it is, one byte over it is refused", async () => {
     const at = (bytes: number): PromptPacket => {
       const framed = (filler: number) => buildFramedPrompt({ contract: PATH_FINAL_V6_SEALED_CONTRACTS[0]!,
         material: [{ name: "points", content: "a".repeat(filler) }], randomBytes: closingRandomBytes(SEED) }).packet;
@@ -617,11 +655,20 @@ describe("the 100K line, on every packet as it leaves", () => {
     };
     const line = at(LINE);
     expect(bodyBytes(line)).toBe(LINE);
-    expect(storyPathsGuard(line)).toBe(line);
+    expect(await storyPathsGuard(line)).toBe(line);
     const over = at(LINE + 1);
     expect(bodyBytes(over)).toBe(LINE + 1);
-    expect(() => storyPathsGuard(over)).toThrow(expect.objectContaining({ code: STORY_PATHS_INPUT_OVER_LIMIT }));
+    await expect(storyPathsGuard(over)).rejects.toMatchObject({ code: STORY_PATHS_INPUT_OVER_LIMIT });
     expect(STORY_PATHS_INPUT_OVER_LIMIT).toBe("STORY_PATHS_INPUT_OVER_LIMIT");
+    // Over by the estimate, the vendor's own count decides: under 100,000 tokens it goes; at or over it, or with no count, it is refused.
+    let asked = 0;
+    expect(await storyPathsGuard(over, async () => { asked += 1; return 99_999; })).toBe(over);
+    expect(asked).toBe(1);
+    await expect(storyPathsGuard(over, async () => 100_000)).rejects.toMatchObject({ code: STORY_PATHS_INPUT_OVER_LIMIT });
+    await expect(storyPathsGuard(over, async () => null)).rejects.toMatchObject({ code: STORY_PATHS_INPUT_OVER_LIMIT });
+    // Under the estimate nothing is asked.
+    expect(await storyPathsGuard(line, async () => { asked += 1; return 1_000_000; })).toBe(line);
+    expect(asked).toBe(1);
   });
 });
 
@@ -995,7 +1042,7 @@ describe("Task 54c: a path story keeps the web quotes, the backup storyteller an
     }));
     // Every v5 packet leaves under the line, the chart call's too; its material shares nothing with the story's, so a fresh fence.
     expect(chart.sentInputTokensBelow).toBe(ANTHROPIC_TOKEN_COUNT.line);
-    expect(chart.vendorPacketOf?.(chart.packet)).toBe(chart.packet);
+    expect(await chart.vendorPacketOf?.(chart.packet)).toBe(chart.packet);
     expect(Object.hasOwn(chart, "sharedFirstFieldCount")).toBe(false);
     // Stored with node ids, as v4 stores them; a path run ranks no path, so code adds no ranking.
     const record = inserted[0]!;
@@ -1018,7 +1065,7 @@ describe("Task 54c: a path story keeps the web quotes, the backup storyteller an
     expect(readPromptFrame(chart.packet).fields.at(-1)).toEqual({ name: "question_language", content: JSON.stringify(EN) });
     expect(systemOf(chart)).toContain(questionLanguageSentence(EN));
     const over = buildFramedPrompt({ contract: buildStoryChartsContract(), material: [{ name: "points", content: "a".repeat(LINE) }] }).packet;
-    expect(() => chart.vendorPacketOf!(over)).toThrow(expect.objectContaining({ code: STORY_PATHS_INPUT_OVER_LIMIT }));
+    await expect(chart.vendorPacketOf!(over)).rejects.toMatchObject({ code: STORY_PATHS_INPUT_OVER_LIMIT });
     expect(inserted[0]).toMatchObject({ outcome: "READY" });
     expect(inserted[0]).not.toHaveProperty("charts");
     expect(inserted[0]).not.toHaveProperty("tables");

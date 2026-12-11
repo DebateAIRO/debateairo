@@ -37,6 +37,13 @@ import type { StoryCheckerVerdict } from "./validate.js";
  * failed in this loop (`failedRefs`), so each remaining model of another company is asked in turn, never one that already failed.
  * A checker that answered (an objection included), a money stop, a stopped run or anything unknown asks for no backup. When no
  * company is left, the loop stops exactly as it does today, with the last failure. Without the dependency, nothing changes.
+ *
+ * A DRAFT SERVED NOT CHECKED (`notCheckedWhen`, optional; the owner's rule: a check of ours must not end work a person paid for).
+ * When the checker could not even be asked because of a check of ours that the caller names (the size line on the checker's
+ * packet, which holds the draft), and the loop would otherwise end FAILED (no earlier checked draft to keep), the draft just
+ * written and paid for is served READY_WITH_RESERVATION, marked `notChecked`, with `STORY_NOT_CHECKED_RESERVATION` as its
+ * reservation and the check that could not be made as its `laterFailure`. In no other case is an unchecked draft served: a checker
+ * that answered (an objection included) is read as always, and an earlier objected draft is kept as always.
  */
 
 export const STORY_LOOP_FAILURE_CODES = Object.freeze({
@@ -59,6 +66,12 @@ const STORY_CHECKER_OBJECTION_REQUIRED = "STORY_CHECKER_OBJECTION_REQUIRED";
 const STORY_CAUSE_UNKNOWN = "UNKNOWN";
 /** A cause is a typed code or an error class name, never a message or model text. */
 const STORY_CAUSE_SHAPE = /^[A-Za-z][A-Za-z0-9_]{0,95}$/u;
+
+/**
+ * The reservation of a draft served not checked (`notCheckedWhen`): a code, never a checker's words. The site shows its own fixed
+ * sentence for any reservation, so no person reads it.
+ */
+export const STORY_NOT_CHECKED_RESERVATION = "NOT_CHECKED" as const;
 
 /** The last round a story call-site key names (`STORY:STORYTELLER:1` to `:8`; the register caps the rounds at 8). */
 const STORY_LOOP_LAST_ROUND = 8;
@@ -140,8 +153,10 @@ export type StoryLoopOutcome<B = StoryBody> =
      * story the reader sees.
      */
     readonly servedRound: number;
-    /** Set only when a later round failed and the earlier draft was kept. */
+    /** Set when a later round failed and the earlier draft was kept, and on a draft served not checked (the check that could not be made). */
     readonly laterFailure: StoryLaterFailure | null;
+    /** Set only on a draft served with no check at all (`notCheckedWhen`): its round has no checker. */
+    readonly notChecked?: true;
     readonly rounds: readonly StoryRoundRecord[];
   }
   | {
@@ -212,7 +227,11 @@ function storyFailureCode(error: unknown, stage: "WRITE" | "CHECK"): string {
 }
 
 export async function runStoryLoop<B = StoryBody>(
-  input: { readonly maxRounds: number; readonly v4?: true; readonly firstRound?: number },
+  input: {
+    readonly maxRounds: number; readonly v4?: true; readonly firstRound?: number;
+    /** Whether a checker's failed call failed because a check of ours could not let it be asked (see "A DRAFT SERVED NOT CHECKED"). */
+    readonly notCheckedWhen?: (error: unknown) => boolean;
+  },
   deps: StoryLoopDependencies<B>
 ): Promise<StoryLoopOutcome<B>> {
   if (!Number.isInteger(input.maxRounds) || input.maxRounds < 1) {
@@ -253,6 +272,25 @@ export async function runStoryLoop<B = StoryBody>(
     reservation: null,
     servedRound: round,
     laterFailure: null,
+    rounds: Object.freeze([...rounds])
+  });
+
+  /** The caller's rule for a check of ours that kept the checker from being asked; a rule that throws is no such check. */
+  const notCheckedWhen = (error: unknown): boolean => {
+    try {
+      return input.notCheckedWhen?.(error) === true;
+    } catch {
+      return false;
+    }
+  };
+  /** This round's draft, written and paid for, served with no check (see "A DRAFT SERVED NOT CHECKED"). */
+  const notChecked = (round: number, body: B, error: unknown): StoryLoopOutcome<B> => Object.freeze({
+    outcome: "READY_WITH_RESERVATION" as const,
+    body,
+    reservation: STORY_NOT_CHECKED_RESERVATION,
+    servedRound: round,
+    laterFailure: Object.freeze({ failureCode: STORY_LOOP_FAILURE_CODES.checkUnavailable, cause: storyFailureCause(error) }),
+    notChecked: true as const,
     rounds: Object.freeze([...rounds])
   });
 
@@ -311,6 +349,7 @@ export async function runStoryLoop<B = StoryBody>(
         const taken: TakenBackup | null = backupAfter(error, round, writer);
         if (taken === null) {
           rounds.push(Object.freeze({ round, writer, checker: null, satisfied: false, objection: null }));
+          if (lastUnsatisfied === null && notCheckedWhen(error)) return notChecked(round, body, error);
           return stopped(storyFailureCode(error, "CHECK"), storyFailureCause(error));
         }
         backup = taken;

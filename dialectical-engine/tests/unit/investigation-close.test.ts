@@ -6,7 +6,8 @@
 // answer, F8 A), the newest rewrite covered, and the "paths changed since your report" count 0 right after a report and 1
 // after the next rewrite. The wipe on close is 0133's, in the same transaction as the close (the integration test).
 // V4 start step, Task 50c: a report whose root question states what the person cares about says how that goal fares (the drafts).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { TEAM_ALARM_KIND, TypedDomainError } from "@debateai/kernel";
 import { InvestigationReportStorySchema } from "@debateai/contract";
 import type { PathRewriteEntry } from "@debateai/db";
 import {
@@ -16,7 +17,7 @@ import {
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, closingReservesOf } from "@debateai/register";
 import { engineContractHash, ENGINE_SEALED_CONTRACT_IDS } from "../../apps/runner/src/engine-contracts.js";
 import {
-  closeInvestigation, closingRandomBytes, investigationReportIdOf, type InvestigationCloseSettings, type InvestigationReportContent,
+  INVESTIGATION_REPORT_STORY_NOT_CHECKED, closeInvestigation, closingRandomBytes, investigationReportIdOf, type InvestigationCloseSettings, type InvestigationReportContent,
   type InvestigationReportSettled
 } from "../../apps/runner/src/investigation-close.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
@@ -255,6 +256,26 @@ describe("W5-1 Write my report: the closing", () => {
     closingOf());
     expect(noStory.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "FAILED" });
     expect((noStory.contents.get(noStory.records[0]!.reportId) as InvestigationReportContent).story).toBeNull();
+  });
+
+  it("a story whose checker the 100K line keeps from being asked: the paid story is kept with a reservation, and the team is alarmed", async () => {
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const vendors = team({ glm: (packet, call) => {
+      if (contractOf(packet).startsWith("report.story-check.")) throw new TypedDomainError("INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "A report call stays under 100,000 tokens");
+      return satisfiedCheck(packet, call);
+    } });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await closeInvestigation(settingsOver({ store, vendors, logged }), closingOf())).toBe("RECORDED");
+    const alarms = warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes(TEAM_ALARM_KIND)).map((line) => JSON.parse(line) as Record<string, unknown>);
+    warn.mockRestore();
+    // The answer was checked as always; the story, written and paid for, is kept rather than lost.
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "READY_WITH_RESERVATION" });
+    expect((store.contents.get(store.records[0]!.reportId) as InvestigationReportContent).story).not.toBeNull();
+    expect(logged.find((line) => line.event === INVESTIGATION_REPORT_STORY_NOT_CHECKED)?.detail).toMatchObject({ servedRound: 1,
+      cause: "INVESTIGATION_REPORT_INPUT_OVER_LIMIT" });
+    expect(alarms).toEqual([{ kind: TEAM_ALARM_KIND, alarm: INVESTIGATION_REPORT_STORY_NOT_CHECKED, code: "INVESTIGATION_REPORT_INPUT_OVER_LIMIT",
+      runId: ROOT, reportId: store.records[0]!.reportId, servedRound: 1 }]);
   });
 
   it("an answer resting on a ref the dossier does not give is refused and asked again (code's check)", async () => {

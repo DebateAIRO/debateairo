@@ -25,7 +25,7 @@ import { PREVIEW_LATER_PROVIDER_REFS, previewModelRowForEndpoint, previewOutputT
 import { promptCacheVariants } from "./prompt-cache.js";
 import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
 import { PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts } from "./sent-form.js";
-import { ANTHROPIC_TOKEN_COUNT, type TokenCounter } from "./anthropic-token-count.js";
+import { ANTHROPIC_TOKEN_COUNT, type SentPacketCount, type TokenCounter } from "./anthropic-token-count.js";
 import { contentRepairsOf, type ModelJsonRepair, type ModelReplyFacts } from "./model-json.js";
 import { replyWordCount } from "./reply-words.js";
 import { replyFailureClassOf, type ReplyFailureClass } from "./reply-fixer.js";
@@ -204,9 +204,10 @@ export interface ProviderCallRequest {
    * form, while the body, its byte cap, the money projection, the declared window and `sentInputTokensBelow` all measure
    * the sent one. A throw (a page whose text was wiped, a guard of the caller's) refuses the attempt before anything is
    * sent or recorded and passes through untouched. Absent: the recorded packet is sent, byte for byte as before. Never
-   * sent itself.
+   * sent itself. `count`, always passed by this gateway: the vendor's own count of a packet as this call sends it, or null when
+   * none can be had, so a caller's guard that estimates can ask it before refusing (`underLineByCount`).
    */
-  readonly vendorPacketOf?: (recorded: PromptPacket) => PromptPacket | Promise<PromptPacket>;
+  readonly vendorPacketOf?: (recorded: PromptPacket, count?: SentPacketCount) => PromptPacket | Promise<PromptPacket>;
   /**
    * R22 (plan 2026-10-31 decisions 6, 7): a call whose reply copies page passages (the web readers). The call records are
    * append-only and replayed, so the reply never enters them: `store` keeps the vendor's whole body in its own wiped store
@@ -229,8 +230,9 @@ export interface ProviderCallRequest {
    */
   readonly sharedFirstFieldName?: string;
   /**
-   * W3-0: the window count (`estimateWindowTokens`) every sent form of this call stays below (reader 1's Haiku line,
-   * 100,000). The first packet over it is refused before anything is sent or recorded (PROVIDER_SENT_INPUT_OVER_LIMIT);
+   * W3-0: the input tokens every sent form of this call stays below (reader 1's Haiku line, 100,000), by the window count
+   * (`estimateWindowTokens`) or, where the gateway has the vendor's own count (`countInputTokens`), by that count whenever the
+   * estimate is near or over the line. The first packet over it is refused before anything is sent or recorded (PROVIDER_SENT_INPUT_OVER_LIMIT);
    * a repair packet over it is not sent (the patch gives way to the full re-ask, a later attempt ends the call as the
    * declared window does). Absent: no such line. Never sent.
    */
@@ -1584,7 +1586,8 @@ export interface OpenAICompatibleGatewayOptions {
   readonly maxOutputTokens?: number;
   /**
    * R22 decision 28: Anthropic's free token count. A call with `sentInputTokensBelow` whose estimate looks close to the line
-   * (`ANTHROPIC_TOKEN_COUNT.fromEstimate`) asks it first, for each attempt's packet as sent. Absent, or a failed count: the estimate alone.
+   * (`ANTHROPIC_TOKEN_COUNT.fromEstimate`), or over it, asks it first, for each attempt's packet as sent, and the count decides.
+   * Absent, or a failed count: the estimate alone. It is also handed to `vendorPacketOf`, for a caller's own guard.
    */
   readonly countInputTokens?: TokenCounter;
   /**
@@ -2478,9 +2481,22 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
       repliesHandedBack.set(ref, reply);
       return ref;
     };
+    /** The vendor's own count of a packet as sent, asked once per packet of this call; null with no count or a failed one. */
+    const counted = new WeakMap<PromptPacket, Promise<number | null>>();
+    const countSent: SentPacketCount = (packet) => {
+      const count = this.#options.countInputTokens;
+      if (count === undefined) return Promise.resolve(null);
+      let real = counted.get(packet);
+      if (real === undefined) {
+        real = count({ packet, ...(request.sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount: request.sharedFirstFieldCount }),
+          ...(request.sharedFirstFieldName === undefined ? {} : { sharedFirstFieldName: request.sharedFirstFieldName }) });
+        counted.set(packet, real);
+      }
+      return real;
+    };
     const sentFormOf = async (recorded: PromptPacket): Promise<PromptPacket> => {
       if (vendorPacketOf === undefined && repliesHandedBack.size === 0) return recorded;
-      const filled = vendorPacketOf === undefined ? recorded : await vendorPacketOf(recorded);
+      const filled = vendorPacketOf === undefined ? recorded : await vendorPacketOf(recorded, countSent);
       const sent = repliesHandedBack.size === 0 ? filled : packetWithPageTexts(filled, repliesHandedBack);
       assertSentForm(recorded, sent);
       return sent;
@@ -2488,13 +2504,12 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     const underSentLine = async (sent: PromptPacket): Promise<boolean> => {
       if (request.sentInputTokensBelow === undefined) return true;
       const estimate = estimateWindowTokens(sent.messages);
-      if (estimate >= request.sentInputTokensBelow) return false;
-      const count = this.#options.countInputTokens;
-      if (count === undefined || estimate < ANTHROPIC_TOKEN_COUNT.fromEstimate) return true;
-      // Bytes are an estimate; near the line the vendor's own count decides. A failed count (null) leaves the estimate's answer.
-      const real = await count({ packet: sent, ...(request.sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount: request.sharedFirstFieldCount }),
-        ...(request.sharedFirstFieldName === undefined ? {} : { sharedFirstFieldName: request.sharedFirstFieldName }) });
-      return real === null || real < request.sentInputTokensBelow;
+      const over = estimate >= request.sentInputTokensBelow;
+      if (this.#options.countInputTokens === undefined || (!over && estimate < ANTHROPIC_TOKEN_COUNT.fromEstimate)) return !over;
+      // Bytes are an estimate; near the line, and over it, the vendor's own count decides (the owner's rule: a check of ours must not
+      // end paid work it need not end). A failed count (null) leaves the estimate's answer.
+      const real = await countSent(sent);
+      return real === null ? !over : real < request.sentInputTokensBelow;
     };
     /**
      * Whether a repair packet can go out: its sent form can be made, and fits the packet cap (less the body's other

@@ -529,7 +529,9 @@ describe("the material", () => {
     const problem = CJK.repeat(4000);
     const { gateway, requests, sent } = team(() => JSON.stringify(draft), () => JSON.stringify({ satisfied: false, problem, part: "summary" }));
     const outcome = await runPathOutcomeFor(jobOf({ gateway, store: memoryStore().store, question, language: ZH, paths: [path] }), "b1");
-    expect(requests.map((request) => request.callSiteKey)).toEqual(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1"]);
+    // The revision is refused as it leaves (the guard is the gateway's `vendorPacketOf`, with no count to be had here): asked, never sent.
+    expect(requests.map((request) => request.callSiteKey)).toEqual(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1", "PATH_OUTCOME:WRITER:1:2"]);
+    expect(sent.map((one) => one.key)).toEqual(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1"]);
     for (const one of sent) expect(pathRewriteBodyBytes(one.packet), one.key).toBeLessThanOrEqual(LINE);
     expect(outcome).toMatchObject({ state: "READY_WITH_RESERVATION", text: { line: draft.line, fate: "PARTLY_HELD" } });
     // Not vacuous: the revision round 2 would have sent is over the line.

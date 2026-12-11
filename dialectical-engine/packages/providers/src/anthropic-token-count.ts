@@ -50,3 +50,21 @@ export function createAnthropicTokenCounter(options: Readonly<{
     }
   };
 }
+
+/**
+ * The vendor's own count of a packet as the call sends it, or null when none can be had (the target has no count, or the count
+ * failed). The gateway hands one to `ProviderCallRequest.vendorPacketOf`, so a caller's own guard can ask it too.
+ */
+export type SentPacketCount = (packet: PromptPacket) => Promise<number | null>;
+
+/**
+ * THE OWNER'S RULE FOR A LINE THAT ESTIMATES: a check of ours must not end work a person paid for. A packet the estimate puts
+ * under the line passes. One it puts over is asked the vendor's own count: it passes when the count is under the line, and is
+ * refused only when the count is over, or when no count can be had.
+ */
+export async function underLineByCount(estimateOver: boolean, packet: PromptPacket, count: SentPacketCount | undefined, line: number)
+  : Promise<boolean> {
+  if (!estimateOver) return true;
+  const real = count === undefined ? null : await count(packet);
+  return real !== null && real < line;
+}

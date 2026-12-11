@@ -21,8 +21,9 @@ import { PATH_OUTCOME_LADDER, pathOutcomeMaterial } from "./path-outcomes.js";
  * call, and one over the line goes down the same ladder. Every attempt is checked again as it leaves (the gateway's `sentInputTokensBelow`).
  * A small call has no extra step. A failed count stops nothing: the byte guard's answer stands, and the counter logs it.
  *
- * It only ever trims. A count under the line never lets a call past the byte guard (bytes / 2 is far above the
- * real count for Latin text, so a real count could carry much more).
+ * Fitting only ever trims: the material is chosen by bytes, and a count over the line moves it down the ladder. The guards on each
+ * packet as it leaves (`storyPathsGuard`, `pathRewriteGuard`, `investigationReportGuard`) and the gateway's own line ask the same count
+ * when the bytes are over: a packet is refused only when the real count is over the line, or when no count can be had.
  *
  * THE FENCE COUNTED is fixed by code, not the call's own random one, so a closing run again counts the same bytes and lands on the same step.
  */

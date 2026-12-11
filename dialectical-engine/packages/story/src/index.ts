@@ -96,6 +96,7 @@ export {
 } from "./material.js";
 export {
   STORY_LOOP_FAILURE_CODES,
+  STORY_NOT_CHECKED_RESERVATION,
   runStoryLoop,
   storyCallSiteKey,
   type StoryCallRecord,
@@ -173,6 +174,7 @@ export {
   type StoryQuestionForm
 } from "./forms.js";
 export {
+  STORY_SERVED_NOT_CHECKED,
   StoryWriter,
   storyV4ShapeId,
   withoutStoryNodeIds,

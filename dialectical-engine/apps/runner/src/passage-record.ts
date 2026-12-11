@@ -20,7 +20,8 @@
  */
 import { teamAlarm } from "@debateai/kernel";
 import {
-  packetWithExactPassageRefs, packetWithPageTexts, type PassageRecordedForm, type PromptPacket, type ProviderCallRequest, type ProviderGateway
+  packetWithExactPassageRefs, packetWithPageTexts, type PassageRecordedForm, type PromptPacket, type ProviderCallRequest, type ProviderGateway,
+  type SentPacketCount
 } from "@debateai/providers";
 
 const held = new Map<string, ReadonlyMap<string, string>>();
@@ -78,8 +79,8 @@ export function passageRecordedRequest(request: ProviderCallRequest): ProviderCa
         return form.packet;
       }
     }),
-    vendorPacketOf: async (recorded: PromptPacket) =>
-      packetWithPageTexts(inner === undefined ? recorded : await inner(recorded), namedBy.get(recorded) ?? first.named)
+    vendorPacketOf: async (recorded: PromptPacket, count?: SentPacketCount) =>
+      packetWithPageTexts(inner === undefined ? recorded : await inner(recorded, count), namedBy.get(recorded) ?? first.named)
   });
 }
 

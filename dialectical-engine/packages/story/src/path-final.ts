@@ -5,7 +5,10 @@ import {
   START_PATH_AUTHORS, TypedDomainError, withQuestionLanguageField, withReaderField, type EngineCitedExtract, type PathId, type QuestionLanguage,
   type ReadingLevel
 } from "@debateai/kernel";
-import { PREVIEW_FINAL_WRITER_LIMITS, buildFramedPrompt, type FramedMaterialField, type PromptContract, type PromptPacket } from "@debateai/providers";
+import {
+  PREVIEW_FINAL_WRITER_LIMITS, PROVIDER_SENT_INPUT_OVER_LIMIT, buildFramedPrompt, underLineByCount, type FramedMaterialField, type PromptContract,
+  type PromptPacket, type SentPacketCount
+} from "@debateai/providers";
 import { storyFiguresField } from "./blocks.js";
 import { WRITER_PLACE_SENTENCE } from "./plain-words.js";
 import { STORY_QUOTE_SENTENCE, STORY_REVISION_FOLLOW_UP } from "./contracts.js";
@@ -255,14 +258,29 @@ export const STORY_PATHS_INPUT_OVER_LIMIT = "STORY_PATHS_INPUT_OVER_LIMIT" as co
  * Review of Task 51 (plan Global: every end-of-debate body at or under 195,904 bytes): the line on EVERY packet of a v5 story
  * as it leaves (the writer hands it to the gateway as `vendorPacketOf`, so the first attempt, each repair and each round-2
  * revision pass it), as the report's and the path rewrite's guards are on theirs. The material keeps room for one draft; a
- * draft longer than that room (the check's candidate, or round 2's own draft) is refused here, before anything is sent,
- * never sent past the line the start of the debate priced. Measured as the material is (`storyPathsBodyBytes`).
+ * draft longer than that room (the check's candidate, or round 2's own draft) puts the packet over the estimate
+ * (`storyPathsBodyBytes`). Then the vendor's own count is asked (`count`, the gateway's), and the packet is refused, before
+ * anything is sent, only when that count is over 100,000 tokens or none can be had (`underLineByCount`): bytes / 2 is a cautious
+ * estimate, and the line the start of the debate priced is in tokens.
  */
-export function storyPathsGuard(packet: PromptPacket): PromptPacket {
-  if (storyPathsBodyBytes(packet) > STORY_PATHS_LIMITS.bodyMaxBytes) {
-    throw new TypedDomainError(STORY_PATHS_INPUT_OVER_LIMIT, "A story call stays under 100,000 tokens");
-  }
-  return packet;
+export async function storyPathsGuard(packet: PromptPacket, count?: SentPacketCount): Promise<PromptPacket> {
+  const over = storyPathsBodyBytes(packet) > STORY_PATHS_LIMITS.bodyMaxBytes;
+  if (await underLineByCount(over, packet, count, PREVIEW_FINAL_WRITER_LIMITS.inputTokensLine)) return packet;
+  throw new TypedDomainError(STORY_PATHS_INPUT_OVER_LIMIT, "A story call stays under 100,000 tokens");
+}
+
+/**
+ * The refusals of the 100K line on a story's or a report's packet: this file's guard, the report's guard (apps/runner
+ * investigation-dossier.ts, `investigationReportGuard`; a test holds the two names together) and the gateway's own line on the same
+ * 100,000 tokens. Each means a call that could not be sent because of a check of ours, never a vendor's or a checker's answer.
+ */
+export const STORY_LINE_REFUSAL_CODES: readonly string[] = Object.freeze([
+  STORY_PATHS_INPUT_OVER_LIMIT, "INVESTIGATION_REPORT_INPUT_OVER_LIMIT", PROVIDER_SENT_INPUT_OVER_LIMIT
+]);
+
+/** Whether a call was refused by the 100K line on its packet (`STORY_LINE_REFUSAL_CODES`). */
+export function storyLineRefused(error: unknown): boolean {
+  return error instanceof TypedDomainError && STORY_LINE_REFUSAL_CODES.includes(error.code);
 }
 
 /** Task 54c: a cited extract as v4's material writes it (`storyExtractOf`, material.ts), member for member: none is added or dropped. */

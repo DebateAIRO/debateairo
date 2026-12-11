@@ -21,7 +21,8 @@ import {
   type PromptPacket,
   type ProviderCallRequest,
   type ProviderCallResult,
-  type RejectedProviderContent
+  type RejectedProviderContent,
+  type SentPacketCount
 } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
@@ -36,6 +37,7 @@ import {
 import { runStoryLoop, storyLoopLastRound, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 import { restatesTheDugPoint, sentencesOf } from "./dig-result-text.js";
 import { DIG_RESULT_FIRMNESS_SENTENCE } from "./path-rewrite.js";
+import { storyLineRefused } from "./path-final.js";
 import { WRITER_ADDRESS_SENTENCE, WRITER_PLACE_SENTENCE } from "./plain-words.js";
 import type { StoryRoleMaker } from "./writer.js";
 
@@ -1118,8 +1120,8 @@ export type ReportRunCall = Readonly<{
   writerSpentEarlier?: true;
   material: ReportCallMaterial;
   send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
-  /** The 100K guard on every packet sent; throws to refuse before sending. */
-  guard: (packet: PromptPacket) => PromptPacket;
+  /** The 100K guard on every packet sent, as the gateway's `vendorPacketOf` with its count; rejects to refuse before sending. */
+  guard: (packet: PromptPacket, count?: SentPacketCount) => Promise<PromptPacket>;
   /**
    * F5 (owner: one fence per closing, so a step's later rounds read its first round's material from the cache): the
    * closing's own random source, the same for every call of one closing. Absent: a new fence per call, as every other step.
@@ -1170,6 +1172,11 @@ type StepCall<D> = Readonly<{
   writerLanguageCheck: ReportLanguageCheck | undefined;
   /** An update's: the language check its best-effort parts must pass to be kept (`answerUpdateDraftOf`). */
   partsLanguageCheck?: ReportLanguageCheck | undefined;
+  /**
+   * The story step's only: a draft whose checker could not be asked because of the 100K line is served not checked rather than
+   * lost (`runStoryLoop`'s `notCheckedWhen`). The answer step has none: its row must name the checker that passed the answer.
+   */
+  notCheckedWhen?: (error: unknown) => boolean;
 }>;
 
 /** The writer's one ask, as one step's calls see it: what it may name now, and what asking does. */
@@ -1219,15 +1226,15 @@ function reportRequest(call: StepRun, input: Readonly<{
     bound: { maxAttempts: input.bound.maxAttempts, tokenCeiling: input.bound.tokenCeiling, deadlineMs: input.bound.deadlineMs },
     contractHash: call.contractHash,
     providerRef: input.providerRef,
-    packet: call.guard(packet),
+    packet,
     // Decision 28: near the line the gateway asks the vendor's own count too, for each attempt as sent.
     sentInputTokensBelow: ANTHROPIC_TOKEN_COUNT.line,
     ...(call.material.sharedFieldCount === undefined ? {} : { sharedFirstFieldCount: call.material.sharedFieldCount }),
     classifyContent: input.classifyContent,
-    buildRepairPacket: (rejected: RejectedProviderContent): PromptPacket => call.guard(revision === null
+    buildRepairPacket: (rejected: RejectedProviderContent): PromptPacket => revision === null
       ? buildFramedRepairPrompt(framed, schemaFailureLocator(rejected))
-      : buildFramedRevisionPrompt(framed.packet, revision.ownDraft, revision.problems, schemaFailureLocator(rejected))),
-    vendorPacketOf: (recorded: PromptPacket) => call.guard(recorded)
+      : buildFramedRevisionPrompt(framed.packet, revision.ownDraft, revision.problems, schemaFailureLocator(rejected)),
+    vendorPacketOf: (recorded: PromptPacket, count?: SentPacketCount) => call.guard(recorded, count)
   });
 }
 
@@ -1326,13 +1333,14 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
     ...(call.checkerBackupLimit === undefined ? {} : { limit: call.checkerBackupLimit }),
     step: `INVESTIGATION_REPORT_${step.checkerSite}`, checkWith: (maker) => checkWith(maker, true), log: call.log
   });
-  const first = await runStoryLoop<D>({ maxRounds: call.maxRounds, v4: true },
+  const notChecked = step.notCheckedWhen === undefined ? {} : { notCheckedWhen: step.notCheckedWhen };
+  const first = await runStoryLoop<D>({ maxRounds: call.maxRounds, v4: true, ...notChecked },
     { writeStory: writeWith(call.writer), checkStory: check, backupChecker: backupChecker([]) });
   // Each backup writer in turn, each loop on the rounds after the first loop's (a loop that failed at its first write used none).
   return runWithBackupWriters<D>({ first, firstWrite, candidates: call.backupCandidates, makers: call.backupMakers,
     writerRef: call.writer.providerRef, checkerRef: call.checker.providerRef, step: `INVESTIGATION_REPORT_${step.writerSite}`, log: call.log,
     ...(call.writerSpentEarlier === true ? { spentEarlier: true } : {}),
-    loop: (teller, avoidRefs, loopWrite) => runStoryLoop<D>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1 },
+    loop: (teller, avoidRefs, loopWrite) => runStoryLoop<D>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1, ...notChecked },
       { writeStory: writeWith(teller, loopWrite, call.maxRounds + 1), checkStory: check, backupChecker: backupChecker(avoidRefs) }) });
 }
 
@@ -1402,7 +1410,9 @@ export async function writeInvestigationReport(call: ReportRunCall): Promise<Rep
     rules: Object.freeze({ ...STORY_RULES, issues: (draft: ReportStoryDraft, index: ReportIndex) => reportStoryIssues(draft, index, served) }),
     writerMaterial: () => material.storyWriterOf(served), checkerMaterialOf: (candidate) => material.storyCheckerOf(served, candidate), index: () => material.index,
     writerBound: call.free ? INVESTIGATION_REPORT_POLICY.freeStoryBound : INVESTIGATION_REPORT_POLICY.storyBound,
-    writerLanguageCheck: call.storyLanguageCheck
+    writerLanguageCheck: call.storyLanguageCheck,
+    // The story's checker reads the story draft, so it is the call the 100K line can refuse: the paid draft is then served not checked.
+    notCheckedWhen: storyLineRefused
   });
   return Object.freeze({ answer, story });
 }
