@@ -11,7 +11,8 @@
 --                                 `file:line function`, 2 KiB) and the id of the refused prompt kept for it. Ids, codes, keys and
 --                                 positions only: nothing a person, a page or an AI wrote. A row names its refused prompt by that prompt's
 --                                 own id, which no wipe or later number reuses.
---   core.record_run_failure       the runner's writer (the cross-account marker).
+--   core.record_run_failure       the writer of a failure's row (the cross-account marker): the runner's, and the API's system
+--                                 login's for a setup failure, whose FAILED the API writes on its request login.
 --   core.read_run_failures        the failures of the last days by run, each run with its refused prompts' numbers and codes: what a
 --                                 later Team page list reads behind its own door. No login may call it yet.
 --   identity.refused_prompt       a prompt our own check refused before it was sent (the frame's door, the sent form, a page reference
@@ -20,8 +21,9 @@
 --                                 first five of a run hold the prompt; later ones, up to 200, hold the code and the key only; past 200
 --                                 nothing is written, so a loop cannot fill the store. It can hold page texts, so it is no record of the
 --                                 AI calls (ledger.call_prompt keeps none) and follows a debate's page texts: the passage sweep takes it
---                                 when nothing runs on the debate (identity.debate_nothing_runs, 0139's rule as later steps left it), and
---                                 the debate's deletion takes it at once: its run's attestation secret, which every deletion of a debate
+--                                 when nothing runs on the debate and no failure of it in the last 30 days holds its texts
+--                                 (identity.debate_nothing_runs_after_hold, 0253's reading of 0139's rule), and the debate's deletion
+--                                 takes it at once: its run's attestation secret, which every deletion of a debate
 --                                 removes when it marks the run (0040's account erasure, 0110, 0123's Delete, 0126's check, 0178, 0247's
 --                                 digs, and 0248 through 0247), is its foreign key's parent ON DELETE CASCADE. It is not in the person's
 --                                 data export, as no prompt is (third parties' passages, kept only while the debate runs, as 0139 leaves
@@ -32,14 +34,15 @@
 --   identity.record_refused_prompt the runner's writer (the cross-account marker): STORED, COUNTED (past five, or handed no prompt), FULL,
 --                                 NOT_LIVE.
 --   identity.read_debates_holding_refused_prompts, identity.wipe_refused_prompts
---                                 the passage sweep's: the debates holding refused prompts on which nothing runs, or that are no live
---                                 private debate any more, then each one's prompts, one run per call.
+--                                 the passage sweep's: the debates holding refused prompts on which nothing runs and no failure of the
+--                                 last 30 days holds the texts, or that are no live private debate any more, then each one's prompts,
+--                                 one run per call.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
 --   expand          additive only: two new tables, two triggers' functions and six new functions, which the release before never reads,
 --                   writes or calls. No earlier table, function, CHECK or grant changes: 0132's identity.enforce_web_evidence_content and
---                   0139's identity.debate_nothing_runs and 0132's identity.web_evidence_run_owner are called, not changed; the foreign
+--                   0253's identity.debate_nothing_runs_after_hold and 0132's identity.web_evidence_run_owner are called, not changed; the foreign
 --                   keys to core.run and core.run_content_attestation_secret add only the database's own internal triggers.
 --                   core.work_item.terminal_reason keeps its column and its one CHECK: it takes any code, and the new codes the runner
 --                   writes there are read as before (apps/api/src/run-continue.ts, apps/ui/lib/v3/runFailure.ts, 0165 and 0168).
@@ -116,7 +119,8 @@ CREATE TRIGGER aaa_enforce_web_evidence_content BEFORE INSERT ON identity.refuse
 FOR EACH ROW EXECUTE FUNCTION identity.enforce_web_evidence_content('prompt_id');
 
 -- No UPDATE. A DELETE only of a row whose debate is gone or settled: its attestation secret removed (the deletion's cascade), its
--- account gone (the account's cascade), its private content no longer live, or nothing running on it (the sweep below). It reads no
+-- account gone (the account's cascade), its private content no longer live, or nothing running on it and no failure of it in the last
+-- 30 days holding its texts (0253's rule, the same as the sweep's below, so the guard lets go exactly what the sweep takes). It reads no
 -- setting (0171's F4a): no login holds DELETE on the table, so only these definers and the two cascades ever ask.
 CREATE OR REPLACE FUNCTION identity.guard_refused_prompt() RETURNS trigger
 LANGUAGE plpgsql
@@ -127,7 +131,7 @@ BEGIN
   IF TG_OP = 'DELETE' AND (NOT EXISTS (SELECT 1 FROM core.run_content_attestation_secret AS secret WHERE secret.run_id = OLD.run_id)
     OR NOT EXISTS (SELECT 1 FROM identity."user" AS identity_user WHERE identity_user.owner_ref = OLD.owner_ref)
     OR identity.web_evidence_run_owner(OLD.run_id) IS NULL
-    OR COALESCE(identity.debate_nothing_runs(OLD.run_id), false)) THEN
+    OR COALESCE(identity.debate_nothing_runs_after_hold(OLD.run_id), false)) THEN
     RETURN OLD;
   END IF;
   RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='REFUSED_PROMPT_APPEND_ONLY';
@@ -137,7 +141,7 @@ DROP TRIGGER IF EXISTS guard_refused_prompt ON identity.refused_prompt;
 CREATE TRIGGER guard_refused_prompt BEFORE UPDATE OR DELETE ON identity.refused_prompt
 FOR EACH ROW EXECUTE FUNCTION identity.guard_refused_prompt();
 
--- 3. The runner's writers (the cross-account marker) ---------------------------------------------------------------------------
+-- 3. The writers (the cross-account marker: the runner's login, and for a setup failure's row the API's system login) ----------
 -- One failure of a run's work, in the caller's transaction (the park's or the FAILED write's, inside a savepoint of the caller's, so
 -- this write can never stop them). The next running number of the run under a lock of its own. A work item of another run, or a value
 -- out of its column's rule, is refused (22023 RUN_FAILURE_INPUT_INVALID, 23514). Returns the running number.
@@ -200,8 +204,9 @@ END
 $$;
 
 -- 4. The passage sweep's (the cross-account marker) ------------------------------------------------------------------------------
--- The debates holding refused prompts that the sweep may wipe: on which nothing runs (0139's rule), or that are no live private debate
--- any more, oldest first, at most p_limit (1 to 500): a JSON array of run ids. It reads only and takes no lock.
+-- The debates holding refused prompts that the sweep may wipe: on which nothing runs and no recent failure holds the texts (0253's
+-- reading of 0139's rule: a failed debate keeps its refused prompts for the 30 days it keeps its page texts), or that are no live
+-- private debate any more, oldest first, at most p_limit (1 to 500): a JSON array of run ids. It reads only and takes no lock.
 CREATE OR REPLACE FUNCTION identity.read_debates_holding_refused_prompts(p_limit integer) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
@@ -213,13 +218,13 @@ BEGIN
       WITH runs AS MATERIALIZED (SELECT refused.run_id, pg_catalog.min(refused.refused_at) AS since FROM identity.refused_prompt AS refused
         GROUP BY refused.run_id)
       SELECT runs.run_id, runs.since FROM runs
-      WHERE identity.web_evidence_run_owner(runs.run_id) IS NULL OR COALESCE(identity.debate_nothing_runs(runs.run_id), false)
+      WHERE identity.web_evidence_run_owner(runs.run_id) IS NULL OR COALESCE(identity.debate_nothing_runs_after_hold(runs.run_id), false)
       ORDER BY runs.since, runs.run_id LIMIT p_limit) AS held), '[]'::jsonb);
 END
 $$;
 
 -- One debate's refused prompts, under its run's web-evidence lock as the passage wipe takes it, asked again under the lock: only when
--- nothing runs on it or it is no live private debate. Returns how many rows went. One run per call, so the sweep holds each run's
+-- nothing runs on it and no recent failure holds its texts (the same rule), or it is no live private debate. Returns how many rows went. One run per call, so the sweep holds each run's
 -- lock only for that run's own statement, never for the whole pass.
 CREATE OR REPLACE FUNCTION identity.wipe_refused_prompts(p_run_id uuid) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -230,7 +235,7 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='REFUSED_PROMPT_WIPE_INVALID';
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:web-evidence:' || p_run_id::text, 0));
-  IF identity.web_evidence_run_owner(p_run_id) IS NOT NULL AND NOT COALESCE(identity.debate_nothing_runs(p_run_id), false) THEN
+  IF identity.web_evidence_run_owner(p_run_id) IS NOT NULL AND NOT COALESCE(identity.debate_nothing_runs_after_hold(p_run_id), false) THEN
     RETURN 0;
   END IF;
   DELETE FROM identity.refused_prompt AS refused WHERE refused.run_id = p_run_id;
@@ -275,9 +280,9 @@ $$;
 -- 6. One owner, and what it must be able to do ----------------------------------------------------------------------------------
 -- The owner of 0139's deletion (0115's export owner), which owns 0139's rule and its readers and 0253's, takes the two tables and every
 -- function here, so each definer runs as the role that may read the rows it reads. The step refuses to apply where that owner could not
--- read the work items, the attestation secrets and the accounts, or run 0139's rule and 0132's owner read, and where the runner's role
--- (debateai_runtime, beside the cross-account marker that may run the writers, checked below) could not reach the two schemas: a server
--- with separate roles fails here, not at the first failure.
+-- read the work items, the attestation secrets and the accounts, or run 0253's reading of 0139's rule and 0132's owner read, and where
+-- the runner's role (debateai_runtime, beside the cross-account marker that may run the writers, checked below) could not reach the
+-- two schemas: a server with separate roles fails here, not at the first failure.
 -- n1: reviewed gives only the two new tables and eight new functions the owner of 0139's deletion and checks what that owner and the runner's role may use; touches no earlier object
 DO $failure_says_what_and_where_owner$
 DECLARE
@@ -301,7 +306,7 @@ BEGIN
     OR NOT pg_catalog.has_column_privilege(v_owner, 'core.work_item', 'work_item_id', 'SELECT')
     OR NOT pg_catalog.has_column_privilege(v_owner, 'core.run_content_attestation_secret', 'run_id', 'SELECT')
     OR NOT pg_catalog.has_column_privilege(v_owner, 'identity."user"', 'owner_ref', 'SELECT')
-    OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.debate_nothing_runs(uuid)', 'EXECUTE')
+    OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.debate_nothing_runs_after_hold(uuid)', 'EXECUTE')
     OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.web_evidence_run_owner(uuid)', 'EXECUTE')
     OR NOT pg_catalog.has_schema_privilege('debateai_runtime', 'core', 'USAGE')
     OR NOT pg_catalog.has_schema_privilege('debateai_runtime', 'identity', 'USAGE') THEN

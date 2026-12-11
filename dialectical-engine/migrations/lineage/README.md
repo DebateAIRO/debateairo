@@ -4188,8 +4188,9 @@ and the refused prompt is kept with the debate.
     attestation bound to `prompt_id` by 0132's `identity.enforce_web_evidence_content`), with its code and call-site key. The first five
     of a run keep the prompt (`refused_prompt_kept_check`), later ones up to 200 the code and the key only, and past 200 nothing. It goes
     with the debate's page texts and with the debate: `identity.guard_refused_prompt()` lets a row go only when its run's attestation
-    secret is gone, its account is gone, its private content is no longer live, or nothing runs on it (0139's
-    `identity.debate_nothing_runs`), and refuses an UPDATE (`REFUSED_PROMPT_APPEND_ONLY`). Its foreign key names its run's attestation
+    secret is gone, its account is gone, its private content is no longer live, or nothing runs on it and no failure of it in the
+    last 30 days holds its texts (0253's `identity.debate_nothing_runs_after_hold`, 0139's rule with the failed debate's hold: a
+    failed debate keeps its refused prompts as long as its page texts), and refuses an UPDATE (`REFUSED_PROMPT_APPEND_ONLY`). Its foreign key names its run's attestation
     secret ON DELETE CASCADE: every deletion of a debate removes that secret when it marks the run (0040, 0110, 0123, 0126, 0178, 0247's
     digs, and 0248 through 0247), so no new erasure function is needed and the erasure login's attested list is unchanged. It is not in
     the person's data export, as no prompt is. No login has any right on it.
@@ -4198,8 +4199,8 @@ and the refused prompt is kept with the debate.
     FULL, NOT_LIVE), so a prompt is sealed and sent only when it would be kept; `core.record_run_failure` (`RUN_FAILURE_INPUT_INVALID` for a work item of
     another run) and `identity.record_refused_prompt` (STORED, COUNTED, FULL, NOT_LIVE; `REFUSED_PROMPT_INVALID`), the latter under the
     run's web-evidence lock as 0132's writers. The passage sweep's, on the same login: `identity.read_debates_holding_refused_prompts(integer)`, the
-    debates holding refused prompts on which nothing runs or that are no live private debate (`REFUSED_PROMPT_WIPE_INVALID` out of 1 to
-    500), then `identity.wipe_refused_prompts(uuid)` for each, under that run's lock and asking again, one run per call so a lock is held
+    debates holding refused prompts on which nothing runs and no failure of the last 30 days holds the texts, or that are no live
+    private debate (`REFUSED_PROMPT_WIPE_INVALID` out of 1 to 500), then `identity.wipe_refused_prompts(uuid)` for each, under that run's lock and asking again, one run per call so a lock is held
     only for its own statement.
   - `core.read_run_failures(integer,integer)`, no login's: the runs with a failure in the last 1 to 90 days, each with its failures and
     its refused prompts' ids, numbers, codes and keys (`RUN_FAILURES_INPUT_INVALID`), for a later Team page door to call as its owner.
@@ -4208,12 +4209,12 @@ and the refused prompt is kept with the debate.
 
 Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: two new tables and eight new functions the release before never reads,
 writes or calls; no earlier table, function, CHECK or grant changes (0132's content check, 0132's `identity.web_evidence_run_owner` and
-0139's `identity.debate_nothing_runs` are called, not changed; the two foreign keys add only the database's internal triggers); no
+0253's `identity.debate_nothing_runs_after_hold` are called, not changed; the two foreign keys add only the database's internal triggers); no
 billing relation or function is added, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
 `previous.verifierSha256` and its own. Its one `-- n1: reviewed <reason>` line stands before the block that gives its two tables and eight
 functions the owner of 0139's deletion (0115's export owner, as 0253 does for its functions) and refuses to apply
 (`FAILURE_SAYS_WHAT_AND_WHERE_OWNER_UNABLE`) where that owner could not read the work items, the attestation secrets and the accounts, or
-run 0139's rule and 0132's owner read, or where the runner's role (`debateai_runtime`) could not reach the two schemas; the contract
+run 0253's reading of 0139's rule (`identity.debate_nothing_runs_after_hold`) and 0132's owner read, or where the runner's role (`debateai_runtime`) could not reach the two schemas; the contract
 block after it checks that the cross-account marker, and no other login, may run each writer; its triggers are on its own new
 tables. It amends no earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the functions' owner, definer flag,
 settings, volatility, body and ACL; the tables' owner, ACL, columns, constraints, indexes and triggers), which every later `migrate()`

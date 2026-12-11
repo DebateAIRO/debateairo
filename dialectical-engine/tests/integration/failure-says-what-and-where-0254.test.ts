@@ -224,7 +224,7 @@ describe("0254: a refused prompt is kept sealed with the debate", () => {
     expect((await runner.query<{ room: string }>("SELECT identity.read_refused_prompt_room($1) AS room", [runId])).rows[0]!.room).toBe("FULL");
   }, 180_000);
 
-  it("the passage sweep takes a debate's refused prompts once nothing runs on it, as it takes its page texts", async () => {
+  it("the passage sweep takes a debate's refused prompts once nothing runs on it and a failure's 30 days are over, as it takes its page texts", async () => {
     const runId = await createEncryptedStoryRun(database.pool, owner, `refused prompts swept ${randomUUID()}`);
     const item = await workItem(runId, "CLAIMED");
     const swept = await keepRefusedPrompt(runner, { runId, callSiteKey: "JUDGE", code: "PROMPT_FRAME_MATERIAL_MALFORMED", refused: packet("swept"),
@@ -242,6 +242,14 @@ describe("0254: a refused prompt is kept sealed with the debate", () => {
     expect(await refusedPrompts(runId)).toHaveLength(1);
     await new WorkItemRepository(runner, { releaseKey: "legacy", workerId: WORKER }).recordTerminalFailure({ runId, workItemId: item,
       reason: "RUNNER_EXECUTION_FAILED:PROMPT_FRAME_MATERIAL_MALFORMED" });
+    // Failed now: 0253 keeps a failed debate's texts for 30 days from its failure, and its refused prompts with them.
+    await sweepPassages(runner, () => undefined);
+    expect(await refusedPrompts(runId)).toHaveLength(1);
+    await expect(runner.query("SELECT identity.wipe_refused_prompts($1) AS rows", [runId])).resolves.toMatchObject({ rows: [{ rows: 0 }] });
+    // The guard holds them by the same rule: not even the database's owner deletes them while the hold lasts.
+    await expect(database.pool.query("DELETE FROM identity.refused_prompt WHERE run_id=$1", [runId])).rejects.toMatchObject({ code: "55000" });
+    // Its failure 31 days ago: the hold is over, and the sweep takes them.
+    await asSuperuser("UPDATE core.work_item SET failed_at = clock_timestamp() - interval '31 days' WHERE work_item_id = $1", [item]);
     await sweepPassages(runner, () => undefined);
     expect(await refusedPrompts(runId)).toEqual([]);
     // Numbers start again after the sweep; the failure's row still names the prompt it had, never the new one.
