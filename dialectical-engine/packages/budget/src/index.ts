@@ -998,7 +998,7 @@ export class BudgetRepository {
    */
   async countRunModelAttempts(runId: string): Promise<number> {
     const result = await this.pool.query<{ count: string }>(
-      // 0251: an attempt whose charge the site took over (0165's call waiver) is not counted against the run's ceiling a second time.
+      // 0253: an attempt whose charge the site took over (0165's call waiver) is not counted against the run's ceiling a second time.
       `SELECT count(*)::text AS count
        FROM ledger.ledger_entry
        WHERE run_id = $1 AND action_kind = 'MODEL_CALL' AND outcome <> 'REFUSED'

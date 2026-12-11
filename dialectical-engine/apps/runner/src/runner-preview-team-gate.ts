@@ -124,7 +124,7 @@ export function postgresRunnerPreviewTeamGateStore(
       },
       async failClaimable(failure: Readonly<{ runId: string; workItemId: string; reason: string }>): Promise<boolean> {
         // `recordTerminalFailure`'s write, narrowed to exactly what `claimById` could still take, of this release only; dated as
-        // it dates a failure (0251's failed_at: the item is READY or CLAIMED here, so always now).
+        // it dates a failure (0253's failed_at: the item is READY or CLAIMED here, so always now).
         const result = await withWriteTransaction(pool, (client) => client.query(
           `UPDATE core.work_item
            SET state = 'FAILED', claimed_by = NULL, claim_deadline = NULL, terminal_reason = $3, failed_at = clock_timestamp()

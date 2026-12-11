@@ -1,5 +1,5 @@
--- 0251 · A failed debate keeps its page texts and passages for 30 days (migrations/lineage/README.md "A failed debate keeps its
--- texts (0251)").
+-- 0253 · A failed debate keeps its page texts and passages for 30 days (migrations/lineage/README.md "A failed debate keeps its
+-- texts (0253)").
 --
 -- Plain words. 0139's passage sweep deletes a debate's whole page texts, its quotes (extracts), its packs and its readers' saved
 -- replies once nothing runs on it, and 0139's rule (identity.debate_nothing_runs, as 0197 restated it) counts a FAILED work item as
@@ -46,7 +46,7 @@
 -- 1. When a work item failed ---------------------------------------------------------------------------------------------------
 ALTER TABLE core.work_item ADD COLUMN IF NOT EXISTS failed_at timestamptz NULL;
 COMMENT ON COLUMN core.work_item.failed_at IS
-  'When the work item was written FAILED (0251), by the code that records a failure. NULL for an item that never failed and for one that failed before 0251. Read only while the item is FAILED: a Continue leaves it as it was, and a failure after a Continue writes it again. Ids and times only.';
+  'When the work item was written FAILED (0253), by the code that records a failure. NULL for an item that never failed and for one that failed before 0253. Read only while the item is FAILED: a Continue leaves it as it was, and a failure after a Continue writes it again. Ids and times only.';
 
 -- 2. The 30 days -------------------------------------------------------------------------------------------------------------------
 -- How long a debate whose work failed keeps its page texts, quotes, packs and readers' saved replies, counted from when it failed,

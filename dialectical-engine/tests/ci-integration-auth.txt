@@ -275,9 +275,9 @@ tests/integration/public-listing-languages-0249.test.ts
 # refusal readable; a dig landed meanwhile is the next round's base; only the newest round's row is owed to the page; a version waits for
 # room; nothing new goes public unchecked and is recorded so; who may call what; the step applied twice.
 tests/integration/one-check-0250.test.ts
-# A failed debate keeps its texts (0251): every writer of FAILED dates it; a failed debate's page texts, quotes, packs and saved replies are
+# A failed debate keeps its texts (0253): every writer of FAILED dates it; a failed debate's page texts, quotes, packs and saved replies are
 # held for 30 days from then and swept after; a continued, paused or deleted debate and an undated failure behave as before; who may call it.
-tests/integration/failed-debate-keeps-texts-0251.test.ts
+tests/integration/failed-debate-keeps-texts-0253.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

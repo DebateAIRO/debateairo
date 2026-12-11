@@ -1,5 +1,5 @@
 // tests/unit/site-paid-admission.test.ts
-// A call or a search the site pays for (made again because our passage sweep took its earlier answer, 0251's Continue) is admitted
+// A call or a search the site pays for (made again because our passage sweep took its earlier answer, 0253's Continue) is admitted
 // outside the person's month wall and the run's own ceiling: a person at the wall who presses Continue is never paused, or shown the
 // limit, for work they will not pay for, and the repeat is not counted against the debate's ceiling a second time. Every other call
 // is admitted as before. Made-up spend over the real billingPlans v4 row.

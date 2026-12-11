@@ -4,7 +4,7 @@ import type { WebSealed } from "./web-evidence.js";
 
 /**
  * Page texts and passages go when nothing runs (migration 0139; plan 2026-10-31-r22-owner-changes decisions 6 and 7), through 0139's definers only
- * (the sweep's list and deletion through 0251's, which keep a failed debate's for 30 days from its failure and are otherwise 0139's),
+ * (the sweep's list and deletion through 0253's, which keep a failed debate's for 30 days from its failure and are otherwise 0139's),
  * on the runner's pool: the shown quotes' reader (`readShownQuotes`), which the API's answer read calls too, is debateai_runtime's; the writers of a
  * debate's replies and shown quotes, the sweep's list (`readHolding`), the wipe and the replies' reader (`readReplyTexts`) need the cross-account
  * marker (debateai_rls_all_accounts), which the runner, the scheduler and the API's system pool outside a request hold and the API's request login
@@ -87,7 +87,7 @@ export class PostgresPassageRetentionRepository {
 
   /**
    * One debate's whole page texts and passages, when nothing runs on it. The notes, links, quotes and "other pages" stay. A debate whose work
-   * failed keeps them for 30 days from its failure (0251), so a Continue reuses them: within that time this answers STILL_RUNNING.
+   * failed keeps them for 30 days from its failure (0253), so a Continue reuses them: within that time this answers STILL_RUNNING.
    */
   async wipe(runId: string, reason: PassageWipeReason): Promise<PassageWipeResult> {
     const row = (await this.pool.query<{ outcome: PassageWipeResult["outcome"]; page_texts: number; extracts: number; packs: number; replies: number }>(
@@ -95,7 +95,7 @@ export class PostgresPassageRetentionRepository {
     return Object.freeze({ outcome: row.outcome, pageTexts: row.page_texts, extracts: row.extracts, packs: row.packs, replies: row.replies });
   }
 
-  /** The debates a sweep may wipe, oldest first: a debate within its 30 days after a failure (0251) is not among them. */
+  /** The debates a sweep may wipe, oldest first: a debate within its 30 days after a failure (0253) is not among them. */
   async readHolding(limit = 100): Promise<readonly string[]> {
     return (await this.pool.query<{ runs: string[] }>("SELECT identity.read_debates_holding_passages_after_hold($1) AS runs", [limit])).rows[0]!.runs;
   }

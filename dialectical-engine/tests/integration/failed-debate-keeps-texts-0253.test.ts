@@ -11,9 +11,9 @@ import { callCreditsOf, createReplayBook, recordedCalls, replayingGateway, waive
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 /**
- * 0251 on real PostgreSQL: a debate whose work failed keeps its page texts, quotes, packs and readers' saved replies for 30 days from
+ * 0253 on real PostgreSQL: a debate whose work failed keeps its page texts, quotes, packs and readers' saved replies for 30 days from
  * when it failed, then is swept as before; a continued debate is running again and is swept once it finishes; a paused debate and a
- * deleted one behave as before; a failure written before 0251 (no time) holds nothing. Every writer of FAILED in packages/battery dates
+ * deleted one behave as before; a failure written before 0253 (no time) holds nothing. Every writer of FAILED in packages/battery dates
  * the failure, a reason written again keeps the first date, and a failure after a Continue is dated anew. The clock is moved the way
  * the neighbouring tests move it: the failure's time is set back by the migrator. Data are made up.
  */
@@ -142,7 +142,7 @@ afterAll(async () => {
   await database?.stop();
 });
 
-describe("0251: when a work item failed", () => {
+describe("0253: when a work item failed", () => {
   it("every writer of FAILED dates it; a reason written again keeps the first date; a failure after a Continue is dated anew", async () => {
     const ana = await account();
     const runId = await run(ana);
@@ -177,7 +177,7 @@ describe("0251: when a work item failed", () => {
   it("the call budget's failure, the backstop's set-aside of a release's open work and the team gate's failure date it too", async () => {
     const ana = await account();
     // Runs of a release of their own, so the backstop sets aside only this test's open work.
-    const RELEASE = ["r9", "0251aaaaaaaa"].join("-");
+    const RELEASE = ["r9", "0253aaaaaaaa"].join("-");
     const inRelease = async (): Promise<Readonly<{ runId: string; item: string }>> => {
       const runId = await run(ana);
       await seeded([["UPDATE core.run SET release_key=$2 WHERE run_id=$1", [runId, RELEASE]]]);
@@ -200,7 +200,7 @@ describe("0251: when a work item failed", () => {
   });
 });
 
-describe("0251: a failed debate keeps its texts for 30 days", () => {
+describe("0253: a failed debate keeps its texts for 30 days", () => {
   it("holds them from its failure, still at 29 days, and is swept as before once 30 days have passed", async () => {
     const ana = await account();
     const runId = await run(ana);
@@ -222,7 +222,7 @@ describe("0251: a failed debate keeps its texts for 30 days", () => {
     expect([await count("identity.web_shown_quote", runId), await count("identity.web_page", runId), await count("identity.web_passage_wipe", runId)]).toEqual([1, 2, 1]);
   });
 
-  it("a failure written before 0251 carries no time and holds nothing, as before", async () => {
+  it("a failure written before 0253 carries no time and holds nothing, as before", async () => {
     const ana = await account();
     const runId = await run(ana);
     const item = await work(runId, "READY");
@@ -316,7 +316,7 @@ describe("0251: a failed debate keeps its texts for 30 days", () => {
   });
 });
 
-describe("0251's Continue: what is made again because our sweep took it is the site's", () => {
+describe("0253's Continue: what is made again because our sweep took it is the site's", () => {
   /** One attempt of the run at `site`, charged `micros` to it (0 writes no charge), as the gateway records an attempt and its charge. */
   async function attempt(runId: string, site: string, micros: number, subject = "work-1"): Promise<string> {
     const attemptId = randomUUID();
@@ -388,7 +388,7 @@ describe("0251's Continue: what is made again because our sweep took it is the s
   });
 });
 
-describe("0251's Continue through the runner's replay gateway: real waiver rows, a repeat that fails, then one that is answered", () => {
+describe("0253's Continue through the runner's replay gateway: real waiver rows, a repeat that fails, then one that is answered", () => {
   it("the first charge stays the person's; every try made again (failed or answered) is the site's; each attempt is waived once", async () => {
     const ana = await account();
     const runId = await run(ana);
@@ -447,7 +447,7 @@ describe("0251's Continue through the runner's replay gateway: real waiver rows,
   });
 });
 
-describe("0251: who may call it, and the step applied twice", () => {
+describe("0253: who may call it, and the step applied twice", () => {
   it("the sweep's list and deletion are the cross-account marker's alone; the 30 days and the rule are no login's", async () => {
     const runId = await run(await account());
     for (const sql of ["SELECT identity.read_debates_holding_passages_after_hold(1)", "SELECT * FROM identity.wipe_debate_passages_after_hold($1,'NOTHING_RUNS')"]) {
@@ -472,7 +472,7 @@ describe("0251: who may call it, and the step applied twice", () => {
     expect(new Set(before.filter((row) => row.signature.startsWith("identity.")).map((row) => row.owner)).size).toBe(1);
     const columnBefore = await column();
     expect(columnBefore).toEqual([{ type: "timestamp with time zone", attnotnull: false }]);
-    await database.pool.query(await readFile(new URL("../../migrations/0251_failed_debate_keeps_its_texts.sql", import.meta.url), "utf8"));
+    await database.pool.query(await readFile(new URL("../../migrations/0253_failed_debate_keeps_its_texts.sql", import.meta.url), "utf8"));
     expect(await measure()).toEqual(before);
     expect(await column()).toEqual(columnBefore);
   });

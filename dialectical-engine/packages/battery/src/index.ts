@@ -388,7 +388,7 @@ const NOT_MONTH_PAUSED = (runColumn: string): string =>
 const NOT_PARKED = (item: string): string => `NOT identity.run_work_is_parked(${item}.run_id, ${item}.state, ${item}.claim_deadline)`;
 const RELEASE_NOW = (runColumn: string): string => `identity.run_release_now(${runColumn})`;
 /**
- * When a work item failed (0251's core.work_item.failed_at), written by every statement here that writes FAILED: now, unless the item is
+ * When a work item failed (0253's core.work_item.failed_at), written by every statement here that writes FAILED: now, unless the item is
  * FAILED already with a time, which stays, so writing the reason of an already failed item again never lengthens the 30 days a failed
  * debate keeps its page texts and passages. An item a Continue re-opened is CLAIMED again, so its next failure is dated afresh.
  */

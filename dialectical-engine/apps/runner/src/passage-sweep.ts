@@ -3,7 +3,7 @@
  * THE PASSAGE SWEEP (plan 2026-10-31 decision 7; migration 0139). Whole page texts and passages go when nothing runs on the
  * debate, or after the report is written. "Other pages" stay until 30 days after the investigation's last activity, so "Add
  * to researched" works, and then 0133's sweep takes them. Links, the 120-character quotes and the notes stay.
- * A debate whose work failed counts as running for 30 days from its failure (0251's hold, read by the list and the deletion), so
+ * A debate whose work failed counts as running for 30 days from its failure (0253's hold, read by the list and the deletion), so
  * a Continue reuses the web reading already paid for; after that it is swept as any debate nothing runs on.
  *
  * - STILL_RUNNING is normal: `wipe` itself decides, under the run's lock, so a debate that starts running again is safe.

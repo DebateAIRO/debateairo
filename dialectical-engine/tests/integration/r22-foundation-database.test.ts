@@ -527,8 +527,8 @@ describe("0139: the deletion keeps the quote and the notes", () => {
       outcome: "FAILED", failureCode: "FIXTURE_FAILED", fateBefore: "HELD_UP", fateAfter: null, verdict: null, writerLineage: null, checkerLineage: null, rounds: 0, artifactRefs: [], content: null, settingsVersion: 4 });
     // 0197: a private dig's rewrite that failed within 14 days, with an attempt left, keeps the passages its later try reads.
     expect((await repo.wipe(dig, "NOTHING_RUNS")).outcome).toBe("STILL_RUNNING");
-    // 0251: a debate whose work failed holds its passages for 30 days from when it failed, and is swept as before once they have
-    // passed. A failure written before 0251 carries no time and holds nothing, as before.
+    // 0253: a debate whose work failed holds its passages for 30 days from when it failed, and is swept as before once they have
+    // passed. A failure written before 0253 carries no time and holds nothing, as before.
     await work(failed, "FAILED");
     await database.pool.query("UPDATE core.work_item SET failed_at = clock_timestamp() WHERE run_id=$1", [failed]);
     expect((await repo.wipe(failed, "NOTHING_RUNS")).outcome).toBe("STILL_RUNNING");

@@ -541,7 +541,7 @@ describe("the replaying gateway hands the earlier charge to the site when it buy
 
 // ── A web reader's call made again only because our passage sweep took its saved reply: the site's, not the person's ────────────────
 
-describe("a call whose saved reply our passage sweep took is made again at the site's cost (0251's Continue)", () => {
+describe("a call whose saved reply our passage sweep took is made again at the site's cost (0253's Continue)", () => {
   // The reader's answer is on record by its saved reply's name; the sweep took the reply, so the record cannot hand it back.
   const wipedAnswer = (callSiteKey: string, attemptId: string, extra: Partial<RecordedAttempt> = {}) =>
     attempt({ callSiteKey, outcome: "OK", promptFingerprint: fp("pages"), attemptId, artifact: null, replyWiped: true, ...extra });

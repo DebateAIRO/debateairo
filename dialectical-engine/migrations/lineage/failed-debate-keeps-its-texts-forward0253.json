@@ -1,14 +1,14 @@
 {
-  "version": "failed-debate-keeps-its-texts-forward0251-v1",
+  "version": "failed-debate-keeps-its-texts-forward0253-v1",
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
-    "name": "0250_one_check_with_a_proposed_version.sql",
-    "manifestSha256": "d881fa216c319615c1b579c110c1f95d6f87f1478e3c01dc96261c9fb900f846",
+    "name": "0252_help_chat_conversations.sql",
+    "manifestSha256": "0d1ba64a94d3d6dcca64b4fac782d7e6e41b38918eec1cd48027c4da46db4b76",
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
-    "name": "0251_failed_debate_keeps_its_texts.sql",
-    "sha256": "8eee29897e7edb6ab19eb90831b98e4cdabb327028ffef9c899e947cd1cd37ab"
+    "name": "0253_failed_debate_keeps_its_texts.sql",
+    "sha256": "cdf730b796fb8b317374e3bed0d8c71150f6589c06d9211ad2c9fde6ffd76e61"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

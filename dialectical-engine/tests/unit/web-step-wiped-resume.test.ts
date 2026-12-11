@@ -1,5 +1,5 @@
 // tests/unit/web-step-wiped-resume.test.ts
-// A debate continued after our passage sweep took its web reading (a debate that failed before 0251's hold, or after its 30 days): the
+// A debate continued after our passage sweep took its web reading (a debate that failed before 0253's hold, or after its 30 days): the
 // copy that continues fetches the gone page texts again from the searches that found them, makes again the reader calls whose saved
 // replies are gone, and ends with the same pages read; every search and call made again only for that is the site's, and nothing new
 // is shown to the person. A page that no longer comes back, or whose text changed, never fails the debate. And the store's room for a

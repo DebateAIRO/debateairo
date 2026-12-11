@@ -6397,7 +6397,7 @@ export class WalkingSkeletonRunner {
     // V4 start step, Task 57f (the owner's 7 Nov answers: "Only if we can't re-use, then we need to pay for this ourselves"): a call an earlier
     // copy paid for that this copy must buy again (no answer, or one that no longer answers it) is the site's: its earlier charge is waived.
     const waiveCalls = (runId: string, attemptIds: readonly string[]) => waiveRedoneCalls(this.pool, runId, attemptIds).then(() => undefined);
-    // A web reader's call made again only because our passage sweep took its saved reply (a debate that failed before 0251's hold, or
+    // A web reader's call made again only because our passage sweep took its saved reply (a debate that failed before 0253's hold, or
     // after its 30 days): this copy's attempts at it are the site's, and the earlier answer stays the person's one purchase.
     const waiveMadeAgain = (runId: string, subjectItemId: string, callSiteKey: string, held: readonly string[]) =>
       waiveCallsMadeAgain(this.pool, runId, subjectItemId, callSiteKey, held).then(() => undefined);
