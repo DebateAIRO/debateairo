@@ -2,6 +2,8 @@
 
 **Status: Proposed** — V ratifies this ADR. No seat writes `Accepted`.
 
+**Superseded in part (2026-12-11):** items 4 and 5 are replaced by [ADR-0040](ADR-0040-help-chat-saves-conversations.md): the help chat saves its conversations, encrypted, for 12 months. Items 1 to 3 and 6 stand.
+
 | Field | Value |
 |---|---|
 | **Date** | 2026-10-19 — written by seat `ARCH-SF-S05` (node `ARCH(S05)`, ticket `t_daa0bfca`) of mission `synthesis-flag`, slice S05. |

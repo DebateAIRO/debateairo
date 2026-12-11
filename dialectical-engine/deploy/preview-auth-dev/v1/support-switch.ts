@@ -43,6 +43,8 @@ export const PREVIEW_SUPPORT_CONFIGURATION = Object.freeze({
   support_queue_depth: 10,
   support_lock_after_injections: 3,
   support_ip_cooldown_minutes: 60,
+  // The two retention settings must still hold valid values, but nothing acts on them: saved help-chat conversations
+  // are deleted 12 months after their last message, a period fixed by database step 0252, whatever these say.
   support_retention_policy: 'keep',
   support_retention_ratified_by: null
 } satisfies Readonly<Record<SupportConfigurationKey, unknown>>);
@@ -51,6 +53,23 @@ const SOURCE_REF = Object.freeze({ on: 'main-site:supporton#help-chat-on-the-ant
 
 /** The status query the step runs first, as the support-config operator: the line parseStatusLine reads, none when never set up. */
 export const SUPPORT_STATUS_SQL = "SET ROLE debateai_support_config_operator; SELECT support_register_version || E'\\t' || base_register_version || E'\\t' || configuration::text FROM register.read_support_configuration_status();";
+
+/**
+ * SUPPORTON's last check: the read the API makes, in the API's database role and inside the API's own limit. The API reads the
+ * help chat's settings on a pool that stops a statement after 700 ms (createSupportControlPlanePool) and then counts the help
+ * chat as off, so a read that is sound but slower fails here as it fails there. Read-only; one psql `-c` each, in this order.
+ * Its one line is `schema_version<TAB>integrity_valid<TAB>support_enabled`, `1<TAB>true<TAB>true` when the API reads the help chat as on.
+ */
+export const SUPPORT_API_READ_STATEMENTS = Object.freeze([
+  'BEGIN TRANSACTION READ ONLY',
+  'SET LOCAL ROLE debateai_runtime',
+  'SET LOCAL statement_timeout = 700',
+  "SELECT schema_version::text || E'\\t' || integrity_valid::text || E'\\t' || coalesce((SELECT item ->> 'value_json_text' FROM jsonb_array_elements(configuration) AS item WHERE item ->> 'row_key' = 'support_enabled'), '') FROM register.read_support_configuration_status()",
+  'COMMIT'
+] as const);
+
+/** The line SUPPORT_API_READ_STATEMENTS prints when the API reads the help chat's settings as sound and on. */
+export const SUPPORT_API_READ_ON = '1\ttrue\ttrue';
 
 export class SupportSwitchError extends Error {
   constructor(readonly code: string) { super(code); this.name = 'SupportSwitchError'; }

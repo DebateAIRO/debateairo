@@ -50,8 +50,8 @@ async function checkoutIn(locale: string, now: Date) {
   const geo = new StubGeo();
   geo.country = "RO";
   const quotes = new QuoteService({
-    repository, tax: new AdjustableTaxEngine(), geo, countryPolicy: testCountryPolicy, policy: testBillingPolicy,
-    plans: testBillingPlans, recordsKey: TEST_RECORDS_KEY, audit
+    repository, paymentEnvironment: "sandbox", tax: new AdjustableTaxEngine(), geo, countryPolicy: testCountryPolicy,
+    policy: testBillingPolicy, plans: testBillingPlans, recordsKey: TEST_RECORDS_KEY, audit
   });
   const deps: CheckoutDeps = {
     repository, jobs, acceptances: new AcceptanceRepository(database.pool), payments: new OpenPagePayments(),

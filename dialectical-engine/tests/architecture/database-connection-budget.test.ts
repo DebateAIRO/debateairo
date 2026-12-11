@@ -155,11 +155,11 @@ describe("no pool is smaller than what one of its flows holds at once", () => {
       // The erasure timer holds the notice lease plus one more; one delete runs one statement and never waits (NV-30).
       erasure: 2 + 1,
       evaluatorDevMenu: 1,
-      // No support flow holds two connections since synthesis-flag S05 (0129 retired case opens and the stored
-      // transcript, so NV-32's case-open read is gone): an incident answer is one statement
-      // (apps/api/src/support/incidents.ts). Two overlapping ones, plus the erasure timer's support shred and its
-      // readback, one connection at a time (C-1), plus 1 free.
-      support: 2 * 1 + 1 + 1,
+      // No support flow holds two connections: an incident answer is one statement (apps/api/src/support/incidents.ts),
+      // and a help chat save since 0252 is its look-up and then its save, one after the other (packages/db/src/help-chat.ts).
+      // Two overlapping ones, plus the erasure timer's support shred and its readback, one connection at a time (C-1),
+      // plus the daily deletion of conversations past their 12 months, call by call, plus 1 free.
+      support: 2 * 1 + 1 + 1 + 1,
       // One export build at a time (single-flight timer) on one connection (V-43): its lease renewal queues behind its snapshot read.
       dataExport: 1,
       // The release watcher's reads chain (one at a time, never overlapping; apps/api/src/release-state.ts).

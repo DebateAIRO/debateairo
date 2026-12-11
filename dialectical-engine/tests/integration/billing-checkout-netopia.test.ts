@@ -86,8 +86,8 @@ function world(extra: Partial<CheckoutDeps> = {}) {
   let kicks = 0;
   const tax = new AdjustableTaxEngine();
   const quotes = new QuoteService({
-    repository, tax, geo, countryPolicy: testCountryPolicy, policy: testBillingPolicy, plans: testBillingPlans,
-    recordsKey: TEST_RECORDS_KEY, audit
+    repository, paymentEnvironment: "sandbox", tax, geo, countryPolicy: testCountryPolicy, policy: testBillingPolicy,
+    plans: testBillingPlans, recordsKey: TEST_RECORDS_KEY, audit
   });
   const deps: CheckoutDeps = {
     repository, jobs, acceptances: new AcceptanceRepository(database.pool), payments,
@@ -335,7 +335,7 @@ describe("N18 one open checkout at a time (spec §2.6.3)", () => {
   });
 
   it("makes one charge and one start for two checkouts at once; the other waits on that charge", async () => {
-    // Both reads before the lock (the only subscriptionForOwner calls without the transaction's client) finish before
+    // Both reads before the lock (the only subscriptionsForOwner calls without the transaction's client) finish before
     // either checkout goes on, so neither transaction has committed when they run: the second checkout always meets
     // the first's charge under the owner lock. Without this gate the second checkout's first query can wait for a new
     // pool connection until the first checkout is done, and then reuse its page (measured).
@@ -344,8 +344,8 @@ describe("N18 one open checkout at a time (spec §2.6.3)", () => {
     let preLockReads = 0;
     let release!: () => void;
     const bothRead = new Promise<void>((resolve) => { release = resolve; });
-    gated.subscriptionForOwner = async (ownerRef, executor) => {
-      const found = await base.subscriptionForOwner(ownerRef, executor);
+    gated.subscriptionsForOwner = async (ownerRef, executor) => {
+      const found = await base.subscriptionsForOwner(ownerRef, executor);
       if (executor === undefined) {
         preLockReads += 1;
         if (preLockReads === 2) release();

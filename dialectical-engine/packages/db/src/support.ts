@@ -451,11 +451,15 @@ export class PostgresSupportShredRepository {
    * user's notification lease: a 55P03 throws, and the next 30 s cycle retries. Since 0129 (synthesis-flag S05)
    * emptied the support tables and revoked the support role's INSERT on them, this is NONE for every owner; it stays
    * as the erasure's guard for any support row a later release might persist again.
+   *
+   * In the same transaction, first, the owner's saved help chat conversations (0252) are deleted with their keys and
+   * turns, whatever the old tables hold; the result still reports the old tables alone, and liveOwnerKeyCount counts both.
    */
   async shredOwnerForErasure(ownerRef: string, actor: string, at: Date): Promise<SupportErasureShredResult> {
     assertSupportShredInput(ownerRef, actor, at);
     return withSupportTransaction(this.pool, async (client) => {
       await client.query("SET LOCAL lock_timeout = '5s'");
+      await client.query("SELECT support_chat.erase_owner($1::uuid)", [ownerRef]);
       const target = await lockOwnerShredTarget(client, ownerRef);
       if (target === undefined) return Object.freeze({ kind: "NONE" as const });
       return destroyLockedShredTarget(client, target, "owner", ownerRef, actor, at);
@@ -467,7 +471,8 @@ export class PostgresSupportShredRepository {
    * cases (a case by its session's owner or its own identity_owner_ref) that are not fully shredded. The erasure
    * accepts only 0. The session branch and the case-by-session branch use support_session_identity_owner_ref_idx and
    * support_case_session_id_idx. The case-by-own-owner branch has no index (0065:267-268 indexes session_id only),
-   * so it scans support."case" once per readback.
+   * so it scans support."case" once per readback. The owner's saved help chat conversations (0252) are counted too:
+   * account erasure deletes them, so any still there is live.
    */
   async liveOwnerKeyCount(ownerRef: string): Promise<number> {
     if (typeof ownerRef !== "string" || !CANONICAL_SUPPORT_UUID.test(ownerRef)) {
@@ -493,6 +498,7 @@ export class PostgresSupportShredRepository {
           LEFT JOIN support.case_key AS key ON key.case_id=owned_case.case_id
           WHERE owned_case.shredded_at IS NULL OR key.case_id IS NULL OR key.destroyed_at IS NULL
             OR key.wrapped_key<>pg_catalog.decode(pg_catalog.repeat('00',61),'hex'))
+        + support_chat.live_owner_count($1::uuid)
       )::text AS live
     `, [ownerRef])).rows[0];
     const live = Number(row?.live);
@@ -502,33 +508,36 @@ export class PostgresSupportShredRepository {
 }
 
 export type SupportWrappedKeyRow = Readonly<{
-  kind: "session" | "case";
+  kind: "session" | "case" | "conversation";
   ref: string;
   wrappedKey: Buffer;
   destroyed: boolean;
 }>;
 
 export type SupportKeyReplacement = Readonly<{
-  kind: "session" | "case";
+  kind: "session" | "case" | "conversation";
   ref: string;
   previous: Uint8Array;
   next: Uint8Array;
 }>;
 
 /**
- * V-3. The two `bytea` columns a support-KEK rotation re-wraps. Reads and writes
- * only `wrapped_key`; the envelope shape is unchanged (61 bytes, version byte 1),
- * so no migration and no change to either table's CHECK constraint.
+ * V-3. The `bytea` columns a support-KEK rotation re-wraps: the two old tables' and,
+ * since 0252, each saved help chat conversation's key (support_chat.conversation_key,
+ * through 0252's list_wrapped_keys and replace_wrapped_key). Reads and writes only
+ * the wrapped key; the envelope shape is unchanged (61 bytes, version byte 1). A
+ * conversation's key is never a tombstone: the conversation is deleted with it.
  *
  * The connection must be the `debateai_support` principal: it is the only role
- * granted `UPDATE (wrapped_key, destroyed_at)` on these tables (0054:884-885).
+ * granted `UPDATE (wrapped_key, destroyed_at)` on the old tables (0054:884-885) and
+ * EXECUTE on 0252's two functions.
  */
 export class PostgresSupportKeyRotationRepository {
   constructor(readonly pool: Pool) {}
 
   async listWrappedKeys(): Promise<readonly SupportWrappedKeyRow[]> {
     const rows = (await this.pool.query<{
-      kind: "session" | "case";
+      kind: "session" | "case" | "conversation";
       ref: string;
       wrapped_key: Buffer;
       destroyed: boolean;
@@ -540,6 +549,10 @@ export class PostgresSupportKeyRotationRepository {
       SELECT 'case' AS kind, key.case_id::text AS ref, key.wrapped_key,
         key.destroyed_at IS NOT NULL AS destroyed
       FROM support.case_key AS key
+      UNION ALL
+      SELECT 'conversation' AS kind, key.conversation_id::text AS ref, key.wrapped_key,
+        false AS destroyed
+      FROM support_chat.list_wrapped_keys() AS key
       ORDER BY kind, ref
     `)).rows;
     return Object.freeze(rows.map((row) => Object.freeze({
@@ -565,6 +578,14 @@ export class PostgresSupportKeyRotationRepository {
     return withSupportTransaction(this.pool, async (client) => {
       let changed = 0;
       for (const replacement of replacements) {
+        if (replacement.kind === "conversation") {
+          const replaced = (await client.query<{ replaced: boolean }>(
+            "SELECT support_chat.replace_wrapped_key($1::uuid,$3,$2) AS replaced",
+            [replacement.ref, Buffer.from(replacement.next), Buffer.from(replacement.previous)]
+          )).rows[0]?.replaced;
+          changed += replaced === true ? 1 : 0;
+          continue;
+        }
         const statement = replacement.kind === "session"
           ? `UPDATE support.session_key SET wrapped_key=$2
              WHERE session_id=$1 AND destroyed_at IS NULL AND wrapped_key=$3`
@@ -582,10 +603,13 @@ export class PostgresSupportKeyRotationRepository {
   }
 }
 
-/** Fail closed before accepting traffic if any hierarchy or audit is incoherent. */
+/**
+ * Fail closed before accepting traffic if any hierarchy or audit is incoherent: the old tables', and each saved help chat
+ * conversation's key and turns (0252's support_chat.assert_key_coverage).
+ */
 export async function assertSupportKeyCoverage(pool: Pool): Promise<void> {
   const invalid = (await pool.query<{ invalid: boolean }>(`
-    SELECT EXISTS (
+    SELECT NOT support_chat.assert_key_coverage() OR EXISTS (
       SELECT 1 FROM support.session AS parent
       FULL JOIN support.session_key AS key ON key.session_id=parent.session_id
       WHERE parent.session_id IS NULL OR key.session_id IS NULL

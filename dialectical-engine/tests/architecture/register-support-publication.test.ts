@@ -613,6 +613,26 @@ describe("REGISTER-SUPPORT-PUBLICATION schema source contract", () => {
       ") = 16",
       "integrity_valid boolean"
     ]) expect(status).toContain(invariant);
+    // The read in force is 0251's: the same checks but one. It no longer works out the whole register version's hash again,
+    // whose cost grows with every row of the register and ran past the pool's 700 ms on the live register; the help chat's
+    // own rows are still hashed again on every read.
+    const replacing = await readFile("migrations/0251_support_status_read.sql", "utf8");
+    const currentStart = replacing.indexOf("FUNCTION register.read_support_configuration_status");
+    const current = replacing.slice(currentStart, replacing.indexOf("$function$;", currentStart));
+    expect(currentStart).toBeGreaterThan(-1);
+    for (const invariant of [
+      "JOIN register.register_version AS version USING (register_version)",
+      "annotated.marker_value ->> 'target_register_version'",
+      "annotated.marker_schema_version",
+      "register._support_snapshot_sha256(annotated.register_version)",
+      ") = 16",
+      ") = 8",
+      "annotated.row_count = (",
+      "integrity_valid boolean",
+      "SECURITY DEFINER",
+      "SET search_path = pg_catalog, register"
+    ]) expect(current, invariant).toContain(invariant);
+    expect(current).not.toMatch(/register[.]_snapshot_sha256\(/u);
     expect(supportSource).toContain("schema_version,integrity_valid");
     expect(supportSource).not.toContain("1::integer AS schema_version");
   });

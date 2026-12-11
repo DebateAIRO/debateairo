@@ -10,13 +10,14 @@ import {
 } from "../support/billingSubscriptionFixtures.js";
 import { netopiaVerifyHandler, verifyJob } from "../support/netopia-verify.js";
 import { StubCardPayments, stubPaymentReport } from "../support/stub-card-payments.js";
+import { cancelForOwner } from "../../apps/api/src/billing/subscription-actions.js";
 import { createUpgradeSettlement, quoteUpgrade, startUpgrade } from "../../apps/api/src/billing/upgrade.js";
 
 let h: BillingHarness;
 beforeAll(async () => {
   h = await startBillingHarness();
   h.verify.registerSettlement("UPGRADE", createUpgradeSettlement({
-    repository: h.repository, entitlements: h.entitlements, plans: testBillingPlans
+    repository: h.repository, entitlements: h.entitlements, plans: testBillingPlans, paymentEnvironment: "sandbox"
   }));
 }, 120_000);
 afterAll(async () => { await h?.stop(); });
@@ -127,5 +128,36 @@ describe("P15 no new money while an account erasure is pending", () => {
     const kinds = (await h.repository.charge(started.charge_ref))!.events.map((event) => [event.kind, event.errorCode]);
     expect(kinds).toEqual(expect.arrayContaining([["REFUND_REQUESTED", "SUBSCRIPTION_ENDED"]]));
     expect(foldSubscription(await h.repository.subscriptionEvents(seeded.subscriptionId)).planId).toBe("PLUS");
+  });
+
+  it("on a plan whose cancel is pending, refuses the upgrade quote and refunds a payment that would have undone the cancel", async () => {
+    const ownerRef = randomUUID();
+    // A clock of this test's own: the harness's is shared by the file.
+    const clock = { now: new Date(h.clock.now.getTime()) };
+    const seeded = await seedNetopiaSubscription(h.database.pool, {
+      ownerRef, planId: "PLUS", activatedAt: new Date(clock.now.getTime() - 5 * 86_400_000), taxCountry: "RO"
+    });
+    const payments = new StubCardPayments();
+    const deps = subscriptionDeps(h.database.pool, { tax: h.tax, geo: new StubGeo(), clock: () => clock.now, payments });
+    await cancelForOwner(deps, ownerRef);
+    clock.now = new Date(clock.now.getTime() + 1_000);
+    const quoted = await quoteUpgrade(deps, { ownerRef, planId: "PRO", ip: IP, now: clock.now });
+    expect(quoted.undoes_cancel).toBe(true);
+    const started = await startUpgrade(deps, {
+      ownerRef, userId: randomUUID(), planId: "PRO", quoteRef: quoted.quote_ref, ip: IP, userAgent: "p15-guard",
+      locale: "en", agreement: testAgreement("en")!
+    });
+    await scheduleErasure(h.database.pool, ownerRef);
+    await expect(quoteUpgrade(deps, { ownerRef, planId: "PRO", ip: IP, now: clock.now }))
+      .rejects.toMatchObject({ code: "ACCOUNT_ERASURE_PENDING" });
+    const charge = (await h.repository.charge(started.charge_ref))!;
+    payments.scriptStatus(started.charge_ref, stubPaymentReport(started.charge_ref, "PAID", { amountMicros: charge.totalMicros }));
+    const { verify } = netopiaVerifyHandler(h.database.pool, { payments, clock: () => clock.now });
+    await verify.handle(verifyJob(started.charge_ref, clock.now), clock.now);
+    const kinds = (await h.repository.charge(started.charge_ref))!.events.map((event) => [event.kind, event.errorCode]);
+    expect(kinds).toEqual(expect.arrayContaining([["REFUND_REQUESTED", "SUBSCRIPTION_ENDED"]]));
+    // The deletion's pending renewal stop is never undone by a payment: the cancel stands and the plan is unchanged.
+    expect(foldSubscription(await h.repository.subscriptionEvents(seeded.subscriptionId)))
+      .toMatchObject({ planId: "PLUS", cancelRequested: true });
   });
 });
