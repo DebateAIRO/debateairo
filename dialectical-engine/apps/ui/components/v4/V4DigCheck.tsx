@@ -265,15 +265,16 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
           const error = textErrors.get(text.pointer) ?? null;
           const base = `${ids}-${text.pointer.replace(/\//gu, "-")}`;
           return (
-            <fieldset key={text.pointer} className="stack g8" data-dig-check-text={text.pointer}
+            // One group per named text, named by its heading (a group, not a framed fieldset, as the site's cards draw no frames).
+            <div key={text.pointer} className="stack g8" role="group" aria-labelledby={`${base}-name`} data-dig-check-text={text.pointer}
               aria-describedby={error === null ? undefined : `${base}-error`}>
-              <legend className="b">{textLabel(text.pointer, catalog)}</legend>
+              <p className="b" id={`${base}-name`} data-dig-check-name="">{textLabel(text.pointer, catalog)}</p>
               <p className="sm mut">{t(catalog, "v4.digCheck.now")}</p>
-              <blockquote className="t2" dir="auto" data-ai-generated="true" data-dig-check-before="">{text.before}</blockquote>
+              <p className="t2" dir="auto" data-ai-generated="true" data-dig-check-before="">{text.before}</p>
               {text.after !== null ? (
                 <>
                   <p className="sm mut">{t(catalog, "v4.digCheck.proposed")}</p>
-                  <blockquote dir="auto" data-ai-generated="true" data-dig-check-after="">{text.after}</blockquote>
+                  <p dir="auto" data-ai-generated="true" data-dig-check-after="">{text.after}</p>
                 </>
               ) : text.remove_offered ? (
                 <p className="sm" data-dig-check-after="OUT">{t(catalog, "v4.digCheck.proposedOut")}</p>
@@ -309,7 +310,7 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
                   <I.warn /><span>{t(catalog, error.key, { max: error.max })}</span>
                 </p>
               )}
-            </fieldset>
+            </div>
           );
         })}
         {proposal.drop_sources.length === 0 ? null : (

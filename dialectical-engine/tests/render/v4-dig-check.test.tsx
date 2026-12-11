@@ -72,13 +72,13 @@ describe("the check's proposed version, to take, change and send", () => {
     expect(host.querySelector("h2")!.textContent).toBe("The check's proposed changes");
     expect(host.querySelector("[data-dig-check-why]")!.textContent).toBe("Why: the check found details that could identify a person.");
     const summary = textOf(host, "summary");
-    expect(summary.querySelector("legend")!.textContent).toBe("The path's summary");
+    expect(summary.querySelector("[data-dig-check-name]")!.textContent).toBe("The path's summary");
     expect(summary.querySelector("[data-dig-check-before]")!.textContent).toContain("Ana Pop");
     expect(summary.querySelector("[data-dig-check-after]")!.textContent).toBe("The dig looked at small towns. A local bus driver says the bus runs emptier since fares went.");
     expect([...summary.querySelectorAll<HTMLInputElement>("[data-dig-check-choice]")].map((radio) => [radio.dataset.digCheckChoice, radio.checked]))
       .toEqual([["OFFER", true], ["OWN", false]]);
     const changed = textOf(host, "what_changed/0");
-    expect(changed.querySelector("legend")!.textContent).toBe("What changed, sentence 1");
+    expect(changed.querySelector("[data-dig-check-name]")!.textContent).toBe("What changed, sentence 1");
     expect(changed.querySelector("[data-dig-check-after]")!.textContent).toBe("Proposed: take this part out.");
     expect(changed.querySelector("[data-dig-check-choice='OFFER']")!.parentElement!.textContent).toBe("Take it out, as proposed");
     expect(host.querySelector("[data-dig-check-sources] li")!.textContent).toBe("Valea Mare bus timetable and driver rota (valea-mare.example)");
