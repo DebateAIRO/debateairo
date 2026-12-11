@@ -2481,16 +2481,20 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
       repliesHandedBack.set(ref, reply);
       return ref;
     };
-    /** The vendor's own count of a packet as sent, asked once per packet of this call; null with no count or a failed one. */
-    const counted = new WeakMap<PromptPacket, Promise<number | null>>();
+    /**
+     * The vendor's own count of a packet as sent; null with no count or a failed one. Asked once per distinct packet of this call, by
+     * its turns, so a caller's guard and the input line below, measuring the same sent form, share one count.
+     */
+    const counted = new Map<string, Promise<number | null>>();
     const countSent: SentPacketCount = (packet) => {
       const count = this.#options.countInputTokens;
       if (count === undefined) return Promise.resolve(null);
-      let real = counted.get(packet);
+      const key = JSON.stringify(packet.messages);
+      let real = counted.get(key);
       if (real === undefined) {
         real = count({ packet, ...(request.sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount: request.sharedFirstFieldCount }),
           ...(request.sharedFirstFieldName === undefined ? {} : { sharedFirstFieldName: request.sharedFirstFieldName }) });
-        counted.set(packet, real);
+        counted.set(key, real);
       }
       return real;
     };

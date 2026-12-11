@@ -245,3 +245,27 @@ describe("the recorded form never depends on the order the quotes are held in", 
     expect(contents(packetWithPassageTexts(form.packet, held))).toEqual(contents(sharedTurn()));
   });
 });
+
+describe("one count of the form that is sent", () => {
+  it("a caller's guard and the gateway's input line share one count, taken on the quotes, never on their references", async () => {
+    const long = `${"The ferry ran at dawn and the pier was full. ".repeat(3000)}End of the long quote.`;
+    holdRunPassages(RUN_ID, new Map([[R1, long]]));
+    const packet = buildFramedPrompt({ contract, material: [{ name: "sources", content: JSON.stringify([{ id: "S1-1", quote: long }]) }] }).packet;
+    const counted: string[] = [];
+    const guardSaw: (number | null)[] = [];
+    const inner = new OpenAICompatibleProviderGateway({
+      endpoint: "http://fixture/v1", model: "fixture/model", maker: "fixture",
+      countInputTokens: async ({ packet: asked }) => { counted.push(JSON.stringify(asked.messages)); return 40_000; },
+      fetchImplementation: async () => new Response(JSON.stringify({ id: "c", model: "fixture/model",
+        choices: [{ message: { content: "{\"answer\": \"At dawn\"}" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } })),
+      sleepImplementation: async () => undefined, persistRawArtifact: async (artifact) => artifact.artifactId, appendLedgerEntry: async () => "ledger:1",
+      persistCallPrompt: async () => undefined, assertNoOpenWriteTransaction: () => undefined
+    });
+    await passageRecordingGateway(inner).call({ ...requestOf(packet), sentInputTokensBelow: 100_000,
+      vendorPacketOf: async (recorded, count) => { guardSaw.push(await count!(recorded)); return recorded; } });
+    expect(guardSaw).toEqual([40_000]);
+    expect(counted).toHaveLength(1);
+    expect(counted[0]).toContain("End of the long quote.");
+    expect(counted[0]).not.toContain(R1);
+  });
+});

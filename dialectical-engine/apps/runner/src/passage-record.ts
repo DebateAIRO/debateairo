@@ -76,8 +76,11 @@ export function passageRecordedRequest(request: ProviderCallRequest): ProviderCa
     ...(repair === undefined ? {} : {
       buildRepairPacket: (rejected: Parameters<typeof repair>[0]) => recordedForm(request, repair(rejected), passages, true).packet
     }),
+    // A caller's guard is handed the count of the form that is SENT (its quotes filled back), the very count the gateway's input line
+    // asks for the same packet, so the call counts once and never on references in place of quotes.
     vendorPacketOf: async (recorded: PromptPacket, count?: SentPacketCount) =>
-      packetWithPassageTexts(inner === undefined ? recorded : await inner(recorded, count), passages)
+      packetWithPassageTexts(inner === undefined ? recorded
+        : await inner(recorded, count === undefined ? undefined : (packet) => count(packetWithPassageTexts(packet, passages))), passages)
   });
 }
 
