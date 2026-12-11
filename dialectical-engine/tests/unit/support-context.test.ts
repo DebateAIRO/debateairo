@@ -119,9 +119,9 @@ describe("Support knowledge context", () => {
     // chat texts and SOL records (the owner has not read them) moved the version again.
     // 2026-12-11 (debate-languages): the owner signed the privacy-consent pair at 14 cookies (the cookie that keeps the
     // languages a reader added to the public debates); its bytes, recovery rows and OWNER records moved the version.
-    // The English support-cases and settings-help-menus articles say the help chat saves each conversation for 12
-    // months: their bytes, chat texts and SOL records (the owner has not read them) moved the version again.
-    expect(corpus.kbVersion).toBe("ac3107075e67b873524f362f92d563bcd1c40c671ed4b1094399a756fb1bc887");
+    // The support-cases and settings-help-menus articles, English and Romanian, say the help chat saves each conversation
+    // for 12 months: their bytes, chat texts and SOL records (the owner has not read them) moved the version again.
+    expect(corpus.kbVersion).toBe("302c69043c5a1f83d2e343b43f61d77aa990f64628dce3afd145702eda6e6ea5");
     expect(Object.isFrozen(corpus)).toBe(true);
     expect(Object.isFrozen(corpus.entries)).toBe(true);
 
@@ -589,7 +589,9 @@ describe("Support knowledge context", () => {
     ["ro","support.topic.scores.prompt",[],[],[]],
     ["ro","support.topic.publishing.prompt",["public-answer-disclosure","view-public-debate","browse-public-debates"],[],[]],
     ["ro","support.topic.account.prompt",["settings-help-menus","account-settings","privacy-consent"],["settings-help-menus"],["active-sessions"]],
-    ["ro","support.topic.privacy.prompt",["support-status-limits","app-navigation","settings-help-menus"],[],[]],
+    // The Romanian support-cases article now says the chat saves each conversation, so it replaces settings-help-menus
+    // as the third source for this prompt.
+    ["ro","support.topic.privacy.prompt",["support-status-limits","app-navigation","support-cases"],[],[]],
   ] as const)("keeps dev's %s retrieval for the %s topic-chip prompt",(
     language,key,sourceIds,recoverySourceIds,requestedActionIds
   ) => {

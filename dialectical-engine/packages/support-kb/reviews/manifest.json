@@ -342,13 +342,11 @@
     {
       "id": "settings-help-menus",
       "lang": "ro",
-      "sha256": "80f369918e938cd38f49ca499fd5b3f75c54e9f435786658d19764c87402457b",
-      "reviewedBy": "OWNER",
-      "reviewerSession": "f43657c1-25f1-4ea5-94dd-fd90bc3b599f",
-      "reviewedOn": "2026-10-23",
-      "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
-      "ratifiedBy": "V",
-      "ratifiedOn": "2026-10-23"
+      "sha256": "8ad95ab6447c1ac25f1ab3e0872778e1e0221edeff10606686d203c57b66773a",
+      "reviewedBy": "SOL",
+      "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; the owner has not read this text)",
+      "reviewedOn": "2026-12-11",
+      "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
     },
     {
       "id": "support-cases",
@@ -362,13 +360,11 @@
     {
       "id": "support-cases",
       "lang": "ro",
-      "sha256": "ad7400b88023ca821b9020ca08e791c6c946f5d6c5fcca00880b9158cd8ff063",
-      "reviewedBy": "OWNER",
-      "reviewerSession": "f43657c1-25f1-4ea5-94dd-fd90bc3b599f",
-      "reviewedOn": "2026-10-23",
-      "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
-      "ratifiedBy": "V",
-      "ratifiedOn": "2026-10-23"
+      "sha256": "421dc1a0e2d923eaaa0d3aa3e1c88f390c569519a09c96dca00f35a4443bb54d",
+      "reviewedBy": "SOL",
+      "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; the owner has not read this text)",
+      "reviewedOn": "2026-12-11",
+      "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
     },
     {
       "id": "support-status-limits",
@@ -430,7 +426,7 @@
     }
   ],
   "recovery": {
-    "componentFileSha256": "160f26cb720c355d914c88c5db9c485f763c29ecc4a5d6cb0c6743b6bc00a4e7",
+    "componentFileSha256": "36cbbaaa30480bf0d7eb6e3220587ffcc86c03494b0f52a09d93e934d812f5ea",
     "components": [
       {
         "id": "account-access",
@@ -890,15 +886,15 @@
       {
         "id": "settings-help-menus",
         "lang": "ro",
-        "articleSha256": "80f369918e938cd38f49ca499fd5b3f75c54e9f435786658d19764c87402457b",
+        "articleSha256": "8ad95ab6447c1ac25f1ab3e0872778e1e0221edeff10606686d203c57b66773a",
         "modelProjectionSha256": "a61978797da260bc155d808bd01b15f1cfbf239319332527286fcb03ce062b46",
         "fallbackSha256": "a61978797da260bc155d808bd01b15f1cfbf239319332527286fcb03ce062b46",
-        "reviewedBy": "OWNER",
-        "reviewerSession": "f43657c1-25f1-4ea5-94dd-fd90bc3b599f",
-        "reviewedOn": "2026-10-23",
+        "reviewedBy": "SOL",
+        "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; no separate editor read it and the owner has not read this chat text)",
+        "reviewedOn": "2026-12-11",
         "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
-        "ratifiedBy": "V",
-        "ratifiedOn": "2026-10-23"
+        "ratifiedBy": "",
+        "ratifiedOn": ""
       },
       {
         "id": "support-cases",
@@ -916,15 +912,15 @@
       {
         "id": "support-cases",
         "lang": "ro",
-        "articleSha256": "ad7400b88023ca821b9020ca08e791c6c946f5d6c5fcca00880b9158cd8ff063",
-        "modelProjectionSha256": "313935a4998ac1747840861ecdfba7d4ac724600c987f704d22623b903ea0c93",
-        "fallbackSha256": "747bb83cfe32d06311ff491d464c80efbba3e1da0066231f0657d6db51c764c9",
-        "reviewedBy": "OWNER",
-        "reviewerSession": "f43657c1-25f1-4ea5-94dd-fd90bc3b599f",
-        "reviewedOn": "2026-10-23",
+        "articleSha256": "421dc1a0e2d923eaaa0d3aa3e1c88f390c569519a09c96dca00f35a4443bb54d",
+        "modelProjectionSha256": "acd3806f720dcb3225deb8fb00911cd8f66a8065bd634dc030de8aa149765d93",
+        "fallbackSha256": "5e4e272d7c5008911e602c70f35ab9419f197ea83b8a9c24fe9341945c4e7f47",
+        "reviewedBy": "SOL",
+        "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; no separate editor read it and the owner has not read this chat text)",
+        "reviewedOn": "2026-12-11",
         "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
-        "ratifiedBy": "V",
-        "ratifiedOn": "2026-10-23"
+        "ratifiedBy": "",
+        "ratifiedOn": ""
       },
       {
         "id": "support-status-limits",
