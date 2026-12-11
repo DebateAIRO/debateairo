@@ -24,7 +24,7 @@ import {
 import { PREVIEW_LATER_PROVIDER_REFS, previewModelRowForEndpoint, previewOutputTokensMember, previewPromptCacheFormFits, previewSamplingMembers, type PreviewPromptCacheForm } from "./preview-models.js";
 import { promptCacheVariants } from "./prompt-cache.js";
 import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
-import { PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts } from "./sent-form.js";
+import { PROMPT_CHECK_REFUSALS, PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts } from "./sent-form.js";
 import { ANTHROPIC_TOKEN_COUNT, type TokenCounter } from "./anthropic-token-count.js";
 import { contentRepairsOf, type ModelJsonRepair, type ModelReplyFacts } from "./model-json.js";
 import { replyWordCount } from "./reply-words.js";
@@ -2206,11 +2206,12 @@ function settleFollowUpResend(resend: FollowUpResendReport, outcome: unknown): v
 }
 
 /**
- * 0252: hands a prompt one of this gateway's own checks refused to the caller's `refusedPromptRecord`, with the refusal's typed code.
- * An untyped throw is no refusal of ours and keeps nothing; a record that fails or throws changes nothing: the caller's refusal passes on.
+ * 0252: hands a prompt one of our own prompt checks refused (`PROMPT_CHECK_REFUSALS`) to the caller's `refusedPromptRecord`, with the
+ * refusal's code. Any other throw, typed or not (a step's page whose text was wiped, a database fault), keeps nothing; a record that
+ * fails or throws changes nothing: the caller's refusal passes on.
  */
 async function keepRefusedPrompt(request: ProviderCallRequest, packet: PromptPacket, error: unknown): Promise<void> {
-  if (request.refusedPromptRecord === undefined || !(error instanceof TypedDomainError)) return;
+  if (request.refusedPromptRecord === undefined || !(error instanceof TypedDomainError) || !PROMPT_CHECK_REFUSALS.has(error.code)) return;
   try {
     await request.refusedPromptRecord.keep(Object.freeze({ code: error.code, callSiteKey: request.callSiteKey, packet }));
   } catch {
@@ -3734,7 +3735,8 @@ export {
 export { ProviderUnbilledRefusal } from "./unbilled-refusal.js";
 
 export {
-  PROVIDER_PAGE_TEXT_UNPLACED, PROVIDER_SENT_FORM_INVALID, PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts, packetWithPassageRefs
+  PROMPT_CHECK_REFUSALS, PROVIDER_PAGE_TEXT_UNPLACED, PROVIDER_SENT_FORM_INVALID, PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts,
+  packetWithPassageRefs
 } from "./sent-form.js";
 // Story format robustness (2026-10-12): the tolerant decode of a model's JSON answer.
 export {

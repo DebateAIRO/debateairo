@@ -20,7 +20,7 @@
  */
 import { TypedDomainError } from "@debateai/kernel";
 import type { PromptPacket } from "./index.js";
-import { MACHINE_FIELD_NAMES, assertFramedPrompt } from "./prompt-frame.js";
+import { MACHINE_FIELD_NAMES, PROMPT_DOOR_REFUSALS, assertFramedPrompt } from "./prompt-frame.js";
 
 /** A reference that does not stand as a whole JSON text inside a material block. */
 export const PROVIDER_PAGE_TEXT_UNPLACED = "PROVIDER_PAGE_TEXT_UNPLACED" as const;
@@ -28,6 +28,14 @@ export const PROVIDER_PAGE_TEXT_UNPLACED = "PROVIDER_PAGE_TEXT_UNPLACED" as cons
 export const PROVIDER_SENT_FORM_INVALID = "PROVIDER_SENT_FORM_INVALID" as const;
 /** A sent form at or over the call's input line (`ProviderCallRequest.sentInputTokensBelow`). */
 export const PROVIDER_SENT_INPUT_OVER_LIMIT = "PROVIDER_SENT_INPUT_OVER_LIMIT" as const;
+/**
+ * The refusals of our own prompt checks, the only ones whose prompt is kept (`ProviderCallRequest.refusedPromptRecord`): a page
+ * reference that cannot be placed, a sent form that is not the recorded one, the call's input line, the frame's door (also run on
+ * the sent form), and the passage record's round trip, which raises the first two. A step's own throw inside the sent form (a page
+ * whose text was wiped, a database or lease fault) is no refusal of a prompt, and keeps nothing.
+ */
+export const PROMPT_CHECK_REFUSALS: ReadonlySet<string> = new Set([PROVIDER_PAGE_TEXT_UNPLACED, PROVIDER_SENT_FORM_INVALID,
+  PROVIDER_SENT_INPUT_OVER_LIMIT, ...PROMPT_DOOR_REFUSALS]);
 
 /** The deepest a material text stands: a JSON text in a field's JSON in a list's JSON in the block's own. */
 const PASSAGE_ESCAPE_LEVELS = 4;

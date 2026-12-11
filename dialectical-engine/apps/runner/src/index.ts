@@ -135,6 +135,7 @@ import {
   type FramedPrompt,
   type PromptContract,
   OpenAICompatibleProviderGateway,
+  PROMPT_CHECK_REFUSALS,
   PROVIDER_USAGE_CAP,
   ProviderCallFailedError,
   ProviderContentUnacceptedError,
@@ -15575,7 +15576,7 @@ export function createPostgresProviderGateway(
         request = passageRecordedRequest(incoming);
       } catch (error) {
         // 0252: a prompt the passage record's own check refused is kept sealed with the debate, as it was built (refused-prompt.ts).
-        if (error instanceof TypedDomainError) await refused.keep(error.code, incoming.packet, null);
+        if (error instanceof TypedDomainError && PROMPT_CHECK_REFUSALS.has(error.code)) await refused.keep(error.code, incoming.packet, null);
         throw error;
       }
       if (request.runId === null) {

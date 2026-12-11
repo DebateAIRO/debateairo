@@ -17,8 +17,8 @@ import type { Pool } from "pg";
 import {
   PostgresRunFailureRepository, REFUSED_PROMPT_CARRIER, encryptAttestedLeasedContentForRun, prepareLeasedContentEncryptionForRun
 } from "@debateai/db";
-import type { PromptPacket, ProviderCallRequest, ProviderRefusedPromptRecord } from "@debateai/providers";
-import { FAILURE_CODE_PATTERN, logCodeOf } from "./failure-site.js";
+import { PROMPT_CHECK_REFUSALS, type PromptPacket, type ProviderCallRequest, type ProviderRefusedPromptRecord } from "@debateai/providers";
+import { logCodeOf } from "./failure-site.js";
 
 const CALL_SITE_KEY = /^[\x21-\x7e]{1,200}$/u;
 
@@ -37,9 +37,10 @@ function tell(line: Readonly<Record<string, unknown>>): void {
 export async function keepRefusedPrompt(pool: Pool, input: Readonly<{
   runId: string; callSiteKey: string; code: string; refused: PromptPacket; built: PromptPacket | null;
 }>): Promise<number | null> {
-  const line = { runId: input.runId, code: FAILURE_CODE_PATTERN.test(input.code) ? input.code : "UNRECOGNIZED_DOMAIN_ERROR",
-    callSiteKey: CALL_SITE_KEY.test(input.callSiteKey) ? input.callSiteKey : null };
-  if (!FAILURE_CODE_PATTERN.test(input.code) || !CALL_SITE_KEY.test(input.callSiteKey)) {
+  // Only a refusal of our own prompt checks is kept; any other code (a step's own throw) keeps nothing and says nothing.
+  if (!PROMPT_CHECK_REFUSALS.has(input.code)) return null;
+  const line = { runId: input.runId, code: input.code, callSiteKey: CALL_SITE_KEY.test(input.callSiteKey) ? input.callSiteKey : null };
+  if (!CALL_SITE_KEY.test(input.callSiteKey)) {
     tell({ event: "NOT_KEPT", ...line, reason: "UNNAMED" });
     return null;
   }
