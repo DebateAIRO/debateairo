@@ -242,30 +242,30 @@
     {
       "id": "settings-help-menus",
       "lang": "en",
-      "articleSha256": "95f8dcb1ca768508b109f34c97b12642f0ce1659fd7115acc8783bc365a5e417",
+      "articleSha256": "cd0617f306e5f245fe245dee53ca2a582f486b93d2fcda57b70c136b22b7d11d",
       "modelProjection": "The Account menu offers Account, Security, and Log out. Account contains email, Active sessions, and Delete account; Security contains the phone profile and sign in or recovery methods. The phone remains unverified; revealing the full number is explicit and temporary. Sensitive operations require action-specific confirmation. Help can offer fixed links and explain prerequisites, but cannot inspect private account state, receive credentials or codes, or operate these controls. Report a bug prepares ordinary public-guide text; to reach a person, write to support@dezbatere.ro, the address Talk to a human shows.",
       "fallback": "The Account menu offers Account, Security, and Log out. Account contains email, Active sessions, and Delete account; Security contains the phone profile and sign in or recovery methods. The phone remains unverified; revealing the full number is explicit and temporary. Sensitive operations require action-specific confirmation. Help can offer fixed links and explain prerequisites, but cannot inspect private account state, receive credentials or codes, or operate these controls. Report a bug prepares ordinary public-guide text; to reach a person, write to support@dezbatere.ro, the address Talk to a human shows."
     },
     {
       "id": "settings-help-menus",
       "lang": "ro",
-      "articleSha256": "80f369918e938cd38f49ca499fd5b3f75c54e9f435786658d19764c87402457b",
+      "articleSha256": "7088f050584604c629210e1f82a5c6ec0f4c50e8897d01e0ecd70a12ebdb3a41",
       "modelProjection": "Meniul Cont oferă Cont, Securitate și Deconectare. Cont include emailul, Sesiuni active și Șterge contul; Securitate include profilul telefonului și metodele de autentificare sau recuperare. Telefonul rămâne neverificat; afișarea numărului complet este explicită și temporară. Operațiile sensibile cer confirmarea acțiunii exacte. Ajutor poate oferi legături fixe și explica cerințele, dar nu inspectează date private ale contului, nu primește credențiale sau coduri și nu execută aceste operații. Raportează o eroare pregătește text obișnuit pentru ghidul public; pentru a ajunge la o persoană, scrie la support@dezbatere.ro, adresa afișată de „Vorbiți cu o persoană”.",
       "fallback": "Meniul Cont oferă Cont, Securitate și Deconectare. Cont include emailul, Sesiuni active și Șterge contul; Securitate include profilul telefonului și metodele de autentificare sau recuperare. Telefonul rămâne neverificat; afișarea numărului complet este explicită și temporară. Operațiile sensibile cer confirmarea acțiunii exacte. Ajutor poate oferi legături fixe și explica cerințele, dar nu inspectează date private ale contului, nu primește credențiale sau coduri și nu execută aceste operații. Raportează o eroare pregătește text obișnuit pentru ghidul public; pentru a ajunge la o persoană, scrie la support@dezbatere.ro, adresa afișată de „Vorbiți cu o persoană”."
     },
     {
       "id": "support-cases",
       "lang": "en",
-      "articleSha256": "0c0de8398d6625a7bba50a52a7f054f76ab1cd6c8af07549adac37aafa8e61ad",
-      "modelProjection": "To reach a person, write to support@dezbatere.ro; a person reads the mail sent there. Talk to a human in Support shows this address, sends nothing and opens no case. The support chat keeps nothing the visitor writes and cannot pass a message on, so the email itself must say everything a person needs to know. Support is not a telephone line.",
-      "fallback": "Write to support@dezbatere.ro to reach a person; Talk to a human shows this address. The support chat keeps nothing and cannot pass a message on."
+      "articleSha256": "1173d1ef4fd1892f548f90a8f923e9d8eddf22e798ed2424f9e0fb2230b0480d",
+      "modelProjection": "To reach a person, write to support@dezbatere.ro; a person reads the mail sent there. Talk to a human in Support shows this address, sends nothing and opens no case. The support chat saves each conversation and keeps it for 12 months after its last message so the team can read it, but it cannot pass a message on, so the email itself must say everything a person needs to know. Support is not a telephone line.",
+      "fallback": "Write to support@dezbatere.ro to reach a person; Talk to a human shows this address. The support chat keeps each conversation for 12 months after its last message but cannot pass a message on."
     },
     {
       "id": "support-cases",
       "lang": "ro",
-      "articleSha256": "ad7400b88023ca821b9020ca08e791c6c946f5d6c5fcca00880b9158cd8ff063",
-      "modelProjection": "Pentru a ajunge la o persoană, scrie la support@dezbatere.ro; o persoană citește mesajele trimise acolo. „Vorbiți cu o persoană” din Asistență afișează această adresă, nu trimite nimic și nu deschide niciun caz. Chatul de asistență nu păstrează nimic din ce scrie vizitatorul și nu poate transmite un mesaj mai departe, așa că emailul trebuie să spună tot ce are nevoie să știe o persoană. Asistența nu este o linie telefonică.",
-      "fallback": "Scrie la support@dezbatere.ro pentru a ajunge la o persoană; „Vorbiți cu o persoană” afișează această adresă. Chatul de asistență nu păstrează nimic și nu poate transmite un mesaj mai departe."
+      "articleSha256": "9debda584b199463252dc00f44cbfeddb5e64000a49c2218bd655fc5912bced6",
+      "modelProjection": "Pentru a ajunge la o persoană, scrie la support@dezbatere.ro; o persoană citește mesajele trimise acolo. „Vorbiți cu o persoană” din Asistență afișează această adresă, nu trimite nimic și nu deschide niciun caz. Chatul de asistență salvează fiecare conversație și o păstrează 12 luni după ultimul ei mesaj, ca echipa să o poată citi, dar nu poate transmite un mesaj mai departe, așa că emailul trebuie să spună tot ce are nevoie să știe o persoană. Asistența nu este o linie telefonică.",
+      "fallback": "Scrie la support@dezbatere.ro pentru a ajunge la o persoană; „Vorbiți cu o persoană” afișează această adresă. Chatul de asistență păstrează fiecare conversație 12 luni după ultimul ei mesaj, dar nu poate transmite un mesaj mai departe."
     },
     {
       "id": "support-status-limits",

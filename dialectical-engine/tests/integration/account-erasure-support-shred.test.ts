@@ -375,6 +375,34 @@ describe("C-1 · account erasure shreds the owner's support keys", () => {
     expect(await ownerAudits(identity.ownerRef)).toEqual([]);
   });
 
+  it("erasure deletes the owner's saved help chat conversations (0252) before FINALIZE, and leaves another owner's and a signed-out one", async () => {
+    const identity = await createIdentity("help-chats");
+    // 0252's save writes only for an active account: the other owner is a real one too.
+    const other = (await createIdentity("help-chats-other")).ownerRef;
+    const saved = async (ownerRef: string | null): Promise<string> => {
+      const conversationId = randomUUID();
+      // As the API's save writes one (sealed bytes made up), on the embedded superuser as the other seeds are.
+      await database.pool.query(`SELECT support_chat.append($1,$2,$3,'en',$4,'ANSWER_GROUNDED',$5,$6,$7,$6)`, [conversationId,
+        randomBytes(32).toString("hex"), ownerRef, Buffer.concat([Buffer.from([1]), randomBytes(60)]), randomUUID(),
+        Buffer.concat([Buffer.from([2]), randomBytes(40)]), randomUUID()]);
+      return conversationId;
+    };
+    await saved(identity.ownerRef);
+    await saved(identity.ownerRef);
+    const kept = [await saved(other), await saved(null)];
+    const shreds = new PostgresSupportShredRepository(supportRolePool);
+    expect(await shreds.liveOwnerKeyCount(identity.ownerRef)).toBe(2);
+    const erasureId = await schedule(identity);
+    await due(identity.userId);
+    expect(await eraseToClean(erasureId, coordinator())).toBe("CLEANED");
+    expect(await shreds.liveOwnerKeyCount(identity.ownerRef)).toBe(0);
+    expect((await database.pool.query("SELECT count(*)::int AS n FROM support_chat.conversation WHERE owner_ref=$1", [identity.ownerRef])).rows[0].n).toBe(0);
+    expect((await database.pool.query("SELECT count(*)::int AS n FROM support_chat.conversation WHERE conversation_id=ANY($1::uuid[])", [kept])).rows[0].n).toBe(2);
+    // The old tables held nothing for this owner: no shred audit row.
+    expect(await ownerAudits(identity.ownerRef)).toEqual([]);
+    await expect(assertSupportKeyCoverage(database.pool)).resolves.toBeUndefined();
+  });
+
   it("erasure after an operator's manual owner shred completes and keeps that one audit row", async () => {
     const identity = await createIdentity("manual");
     await seedSupport({ ownerRef: identity.ownerRef, sessionId: randomUUID(), caseId: randomUUID() });

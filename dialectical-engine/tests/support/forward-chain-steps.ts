@@ -153,6 +153,9 @@ const STEPS: ReadonlyArray<readonly [name: string, n1: ForwardStepN1]> = [
   ["0248_dig_deleted_alone_rule.sql", "expand"],
   ["0249_public_listing_languages.sql", "expand"],
   ["0250_one_check_with_a_proposed_version.sql", "drained"],
+  ["0251_support_status_read.sql", "drained"],
+  ["0252_help_chat_conversations.sql", "expand"],
+  ["0253_failed_debate_keeps_its_texts.sql", "expand"],
   ["0252_failure_says_what_and_where.sql", "expand"]
 ];
 

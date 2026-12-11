@@ -24,6 +24,7 @@ import { AiCostHttpError, registerAiCostRoutes, type AiCostStaffService } from '
 import { AiProblemsHttpError, registerAiProblemRoutes, type AiProblemsStaffService } from './ai-problems.js';
 import { LateWorkHttpError, registerLateWorkRoutes, type LateWorkStaffService } from './late-work.js';
 import { AiWorkReadHttpError, canonicalAiWorkReaderBinding, isAiWorkReaderIntent, registerAiWorkReadRoutes, type AiWorkReaderIntent, type AiWorkReadStaffService } from './ai-work-read.js';
+import { canonicalHelpChatReaderBinding, HelpChatReadHttpError, isHelpChatReaderIntent, registerHelpChatReadRoutes, type HelpChatReaderIntent, type HelpChatReadStaffService } from './help-chat-read.js';
 import { gateReopenBinding, GatesHttpError, isGateReopenIntent, registerGateRoutes, type GateReopenIntent, type GatesStaffService } from './gates.js';
 import { registerToolsUnlockRoutes, TOOLS_UNLOCK_AUDIT_REFERENCE, ToolsUnlockHttpError, type ToolsUnlockStaffService } from './tools-unlock.js';
 export const staffAuthorizationPolicyInventory = Object.freeze([
@@ -95,6 +96,14 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'GET /v1/admin/ai-work/readers', auth: 'staff', resource: 'staff-team', action: 'ai-work-readers-read' },
     { route: 'POST /v1/admin/ai-work/readers/{staffId}', auth: 'staff', resource: 'staff-team', action: 'ai-work-reader-give' },
     { route: 'DELETE /v1/admin/ai-work/readers/{staffId}', auth: 'staff', resource: 'staff-team', action: 'ai-work-reader-take-back' },
+    // The help chat's saved conversations (0252): the list and an opening, for the Owner or a member the Owner allowed to read help chats,
+    // asked inside the database before anything is read (an opening is written in the staff audit trail before the turns are handed out).
+    { route: 'GET /v1/admin/help-chats', auth: 'staff', resource: 'staff-team', action: 'help-chats-read' },
+    { route: 'POST /v1/admin/help-chats/{id}/read', auth: 'staff', resource: 'staff-team', action: 'help-chat-read' },
+    // Who may read help chats (0252): the Owner's list, a gift and a taking back with the key. The Owner alone (TEAM_GRANT and the owner designation), asked before anything is read.
+    { route: 'GET /v1/admin/help-chats/readers', auth: 'staff', resource: 'staff-team', action: 'help-chat-readers-read' },
+    { route: 'POST /v1/admin/help-chats/readers/{staffId}', auth: 'staff', resource: 'staff-team', action: 'help-chat-reader-give' },
+    { route: 'DELETE /v1/admin/help-chats/readers/{staffId}', auth: 'staff', resource: 'staff-team', action: 'help-chat-reader-take-back' },
     // The Owner's spending gates: every gate's state, and a re-open with the key. The Owner alone (TEAM_GRANT and the owner designation), asked inside each handler before any gate is asked.
     { route: 'GET /v1/admin/gates', auth: 'staff', resource: 'staff-team', action: 'gates-read' },
     { route: 'POST /v1/admin/gates/{gate}/reopen', auth: 'staff', resource: 'staff-team', action: 'gates-reopen' },
@@ -134,6 +143,8 @@ export interface StaffHttpApplication {
     lateWork?: LateWorkStaffService;
     /** Reading the AIs' work (0235): "Read this reply" and the Owner's list of who may read; absent, the routes answer 404. */
     aiWork?: AiWorkReadStaffService;
+    /** Reading the help chat's saved conversations (0252): the list, an opening and the Owner's list of who may read; absent, the routes answer 404. */
+    helpChats?: HelpChatReadStaffService;
     /** The Owner's spending gates (one port per gate socket of the preview's settings); absent off the preview, where the routes answer 404. */
     gates?: GatesStaffService;
     /** The key touch unlocks the team tools (0245): the member's note and root's request service; absent without the server's
@@ -188,7 +199,7 @@ const ordinary = (base: AuthenticatedSession) => ({ userId: base.userId, ordinar
 const reason = (wire: z.infer<typeof contract.ReasonSchema>): Reason => ({ code: wire.code, ...(wire.ticket_ref === undefined ? {} : { ticketRef: wire.ticket_ref }) });
 const receipt = (value: SecurityReceipt) => ({ operation_id: value.operationId, outcome: value.outcome, recorded_at: value.recordedAt.toISOString() });
 /** Fixed field order + sorted sets make the proof independent of browser object/key ordering. */
-export function canonicalStaffActionBinding(intent: Exclude<contract.StaffActionIntent, PublicationReviewIntent | TeamLimitIntent | PublicReviewIntent | PublicFlagIntent | PreviewBuyerIntent | RecoveryPermitIntent | GateReopenIntent | AiWorkReaderIntent>, auth: StaffAuthentication): ActionBinding {
+export function canonicalStaffActionBinding(intent: Exclude<contract.StaffActionIntent, PublicationReviewIntent | TeamLimitIntent | PublicReviewIntent | PublicFlagIntent | PreviewBuyerIntent | RecoveryPermitIntent | GateReopenIntent | AiWorkReaderIntent | HelpChatReaderIntent>, auth: StaffAuthentication): ActionBinding {
     if (intent.action === 'CREDENTIAL_REGISTER') {
         const body = { action: intent.action, target_id: auth.context.userId, expected_revision: auth.context.grantRevision, operation_id: intent.operation_id };
         return { action: intent.action, targetId: auth.context.userId, expectedRevision: auth.context.grantRevision,
@@ -234,6 +245,8 @@ function capability(intent: contract.FundedStaffActionIntent): StaffCapability |
     if (isGateReopenIntent(intent)) return 'TEAM_GRANT';
     // 0235: giving and taking back "may read AI work" are the Owner's TEAM_GRANT, the action their proof is made under.
     if (isAiWorkReaderIntent(intent)) return 'TEAM_GRANT';
+    // 0252: giving and taking back "may read help chats" are the Owner's TEAM_GRANT, the action their proof is made under.
+    if (isHelpChatReaderIntent(intent)) return 'TEAM_GRANT';
     return intent.action === 'CREDENTIAL_REGISTER' ? null : intent.action;
 }
 export function registerStaffRoutes(api: FastifyInstance, application: StaffHttpApplication | undefined, routePolicy: RoutePolicy, transport: StaffRouteTransport): void {
@@ -327,6 +340,12 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
             if (authentication.context.designation !== 'OWNER') refuse();
             if (application!.aiWork === undefined) throw new AiWorkReadHttpError(404, 'NOT_FOUND');
             binding = canonicalAiWorkReaderBinding(intent);
+        } else if (isHelpChatReaderIntent(intent)) {
+            // The Owner first: who is on the team, and who may read help chats, goes to nobody else.
+            await application!.access.requireCapability(authentication, 'TEAM_GRANT');
+            if (authentication.context.designation !== 'OWNER') refuse();
+            if (application!.helpChats === undefined) throw new HelpChatReadHttpError(404, 'NOT_FOUND');
+            binding = canonicalHelpChatReaderBinding(intent);
         } else binding = canonicalStaffActionBinding(intent, authentication);
         await application!.access.assertCurrent(authentication);
         if (required !== null)
@@ -354,7 +373,7 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
                 catch (error) {
                     if (error instanceof StaffHttpRefusal)
                         return reply.code(error.status).send({ error: error.code });
-                    if (error instanceof TeamLimitHttpError || error instanceof TeamAllowanceHttpError || error instanceof PublicReviewHttpError || error instanceof PreviewBuyerHttpError || error instanceof RecoveryPermitHttpError || error instanceof FailedStepsHttpError || error instanceof AiCostHttpError || error instanceof AiProblemsHttpError || error instanceof AiWorkReadHttpError || error instanceof GatesHttpError || error instanceof LateWorkHttpError || error instanceof ToolsUnlockHttpError)
+                    if (error instanceof TeamLimitHttpError || error instanceof TeamAllowanceHttpError || error instanceof PublicReviewHttpError || error instanceof PreviewBuyerHttpError || error instanceof RecoveryPermitHttpError || error instanceof FailedStepsHttpError || error instanceof AiCostHttpError || error instanceof AiProblemsHttpError || error instanceof AiWorkReadHttpError || error instanceof HelpChatReadHttpError || error instanceof GatesHttpError || error instanceof LateWorkHttpError || error instanceof ToolsUnlockHttpError)
                         return reply.code(error.status).send({ error: error.code });
                     if (error instanceof PublicationReviewRefusal) {
                         const status = error.code === 'PUBLICATION_REVIEW_NOT_FOUND' ? 404
@@ -504,6 +523,8 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
     registerLateWorkRoutes(route, () => application!.lateWork, () => application!.access, () => application!.intents, auth,
         async () => { try { await requireUnlocked(); return true; } catch { return false; } });
     registerAiWorkReadRoutes(route, () => application!.aiWork, () => application!.access, () => application!.intents, auth,
+        async () => { try { await requireUnlocked(); return true; } catch { return false; } }, actionAuthority);
+    registerHelpChatReadRoutes(route, () => application!.helpChats, () => application!.access, () => application!.intents, auth,
         async () => { try { await requireUnlocked(); return true; } catch { return false; } }, actionAuthority);
     registerGateRoutes(route, () => application!.gates, () => application!.access, () => application!.intents, auth, actionAuthority);
     // Unlocked only with a fresh alert proof the runtime read now; with no readiness composed the tools never read as unlocked.

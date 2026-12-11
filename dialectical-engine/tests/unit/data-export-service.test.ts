@@ -43,7 +43,7 @@ function snapshotA(claim: ExportClaim, now: Date): ExportSnapshot {
     consents: { legal_acceptances: [], sensitive_data_consents: [] },
     debates: { debates: [], digs_on_public_debates: [], digs_whose_debate_is_gone: [], digs_on_debates_not_yours: [], records_of_debates_not_listed: [], public_report_requests: [], public_reports_written: [], web_sources: [] },
     billing: { customers: [], customer_xmoney: [], customer_profile_events: [], quotes: [], subscription_events: [], entitlement_events: [], run_charge_scopes: [], charges: [], internal_grants: [], withdrawal_owner_settlements: [], charge_events: [], quote_uses: [], invoice_intents: [], invoices: [], location_evidence: [] },
-    support: { sessions: [], cases: [] }, activity: { events: [] }
+    support: { sessions: [], cases: [], help_chats: [] }, activity: { events: [] }
   };
 }
 

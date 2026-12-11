@@ -114,13 +114,14 @@ function quoteHarness(country: string) {
   const repository = {
     withTransaction: async <T>(fn: (client: PoolClient) => Promise<T>): Promise<T> => fn({} as PoolClient),
     insertQuote: async (_client: PoolClient, row: QuoteRow) => { inserted.push(row); },
-    subscriptionForOwner: async () => null,
+    subscriptionsForOwner: async () => [],
     ownerErasurePending: async () => false
-  } as unknown as Pick<BillingRepository, "withTransaction" | "insertQuote" | "subscriptionForOwner" | "ownerErasurePending">;
+  } as unknown as Pick<BillingRepository, "withTransaction" | "insertQuote" | "subscriptionsForOwner" | "ownerErasurePending">;
   const geo = new StubGeo();
   geo.country = country;
   const service = new QuoteService({
-    repository, tax: recording, geo, countryPolicy: testClosedRegionsPolicy, policy: testBillingPolicy,
+    repository, paymentEnvironment: "sandbox", tax: recording, geo, countryPolicy: testClosedRegionsPolicy,
+    policy: testBillingPolicy,
     plans: testBillingPlans, recordsKey: TEST_RECORDS_KEY, audit: (event, fields) => { audit.push({ event, ...fields }); }
   });
   const input = (fields: Partial<QuoteInput>): QuoteInput => ({

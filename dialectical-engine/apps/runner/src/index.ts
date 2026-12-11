@@ -355,7 +355,7 @@ import {
 import { purposeLinesOf } from "./path-rewrite-sources.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
-import { EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, waiveRedoneCalls, type ReplayBook } from "./run-replay.js";
+import { EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, waiveCallsMadeAgain, waiveRedoneCalls, type ReplayBook } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
 import type { RunInFlight } from "./run-in-flight.js";
@@ -6407,9 +6407,13 @@ export class WalkingSkeletonRunner {
     // V4 start step, Task 57f (the owner's 7 Nov answers: "Only if we can't re-use, then we need to pay for this ourselves"): a call an earlier
     // copy paid for that this copy must buy again (no answer, or one that no longer answers it) is the site's: its earlier charge is waived.
     const waiveCalls = (runId: string, attemptIds: readonly string[]) => waiveRedoneCalls(this.pool, runId, attemptIds).then(() => undefined);
+    // A web reader's call made again only because our passage sweep took its saved reply (a debate that failed before 0253's hold, or
+    // after its 30 days): this copy's attempts at it are the site's, and the earlier answer stays the person's one purchase.
+    const waiveMadeAgain = (runId: string, subjectItemId: string, callSiteKey: string, held: readonly string[]) =>
+      waiveCallsMadeAgain(this.pool, runId, subjectItemId, callSiteKey, held).then(() => undefined);
     const replayedMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
       if (replayBook.pending === 0 && (replayBook.redoCredits ?? 0) === 0) return maker;
-      const provider = replayingGateway(replayBook, maker.provider, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
+      const provider = replayingGateway(replayBook, maker.provider, () => keepAlive.assertMayCall(), structureReplay, waiveCalls, waiveMadeAgain);
       return Object.freeze({ ...maker, provider, judge: new Judge(provider) });
     };
     const configuredByProviderRef = new Map(this.#configuredMakers.map((maker) => [maker.providerRef, replayedMaker(maker)] as const));
@@ -15425,6 +15429,18 @@ export const FIRST_POSITION_CALL_SITE_KEY = "JUDGE" as const;
  * every answer-writing call (the seam never walls SERVE either), the story's
  * calls and the evaluator add-on's, none of which is the debate's arguing.
  */
+/**
+ * Which of the run's own rules bind one call. A story's and the authenticated evaluator's calls are bound by their own seams, never the
+ * run's attempt ceiling. A call the site pays for (`sitePaid`: made again because our passage sweep took its earlier answer,
+ * run-replay.ts) is not counted against the run's attempt ceiling, in flight or after (its attempts are waived), and its money seam is
+ * built site-paid: no run money ceiling, no shared wall, no month pause. The call site's own allowance still binds every call.
+ */
+export function providerCallRunRules(request: Pick<ProviderCallRequest, "sitePaid">,
+  scopes: Readonly<{ authenticatedEvaluatorScope: boolean; storyScope: boolean }>): Readonly<{ sitePaid: boolean; runCeilingBinds: boolean }> {
+  const sitePaid = request.sitePaid === true && !scopes.authenticatedEvaluatorScope && !scopes.storyScope;
+  return Object.freeze({ sitePaid, runCeilingBinds: !scopes.authenticatedEvaluatorScope && !scopes.storyScope && !sitePaid });
+}
+
 export function providerCallSharedWall(
   request: Pick<ProviderCallRequest, "role" | "lane" | "callSiteKey">
 ): SharedWallApplication {
@@ -15518,7 +15534,9 @@ export function createPostgresProviderGateway(
       readonly buildCostEnvelopeSeam?: (
         runId: string,
         phase: CostEnvelopePhase,
-        sharedWall: SharedWallApplication
+        sharedWall: SharedWallApplication,
+        /** A call the site pays for (`ProviderCallRequest.sitePaid`): its seam admits it outside the run's ceiling and every wall. */
+        options?: Readonly<{ sitePaid?: boolean }>
       ) => InFlightReleasingSeam;
       /**
        * Verdict story (spec §8): the STORY's own money bound, built per call
@@ -15669,7 +15687,7 @@ export function createPostgresProviderGateway(
       // is bounded by its sealed call bound (the per-site count below), and the
       // rounds by `storyLoopMaxRounds`; the RUN's ceiling is never consulted,
       // so a debate that used every attempt still gets its story.
-      const runCeilingBinds = !authenticatedEvaluatorScope && !storyScope;
+      const { sitePaid, runCeilingBinds } = providerCallRunRules(request, { authenticatedEvaluatorScope, storyScope });
       // Parallel AI calls (spec 2026-10-12 §3.5): a call the run's ceiling binds
       // counts itself in flight FIRST, synchronously, and every ceiling check
       // then adds the run's OTHER calls in flight, counted before the ledger is
@@ -15690,7 +15708,9 @@ export function createPostgresProviderGateway(
         callSiteKey: request.callSiteKey,
         // Run resilience (spec 2026-10-12, fix (b)): the preview's call policy asks for the step's allowance per
         // maker; the incident's fourth fallback hop was refused here on rows three OTHER makers had written.
-        ...(request.attemptScope === "actor" ? { actorRef: request.providerRef } : {})
+        ...(request.attemptScope === "actor" ? { actorRef: request.providerRef } : {}),
+        // A call the site pays for counts only this copy's tries here: an earlier copy's, whose answer our sweep took, are left out.
+        ...(sitePaid && request.earlierCopyAttemptIds !== undefined ? { leaveOut: request.earlierCopyAttemptIds } : {})
       });
       const remaining = remainingProviderAttempts(request.bound.maxAttempts, consumed);
       if (remaining <= 0) {
@@ -15722,6 +15742,7 @@ export function createPostgresProviderGateway(
        */
       costEnvelope = storyScope
         ? storyLaneSeam?.(leasedRunId)
+        : sitePaid ? buildCostEnvelopeSeam?.(leasedRunId, costEnvelopePhase, "EXEMPT", { sitePaid: true })
         : buildCostEnvelopeSeam?.(leasedRunId, costEnvelopePhase, providerCallSharedWall(request));
       // NV-50: a sent attempt's charge that could not be written leaves a journal line before the call stops.
       costEnvelope = withUnansweredWriteJournal(costEnvelope, leasedRunId, request.callSiteKey);

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  foldSubscription, microsToDecimal, paymentError, upgradeMonthCreditOverrideMicros, upgradeProrationMicros,
+  decimalToMicros, foldSubscription, microsToDecimal, paymentError, upgradeMonthCreditOverrideMicros, upgradeProrationMicros,
   type HostedPaymentStart, type HostedPaymentStarted, type PriceCurrency
 } from "@debateai/billing-core";
 import { BillingUpgradePendingErrorSchema, BillingUpgradeResponseSchema } from "@debateai/contract";
@@ -684,6 +684,137 @@ describe("N12 the subscription view and the undo of a cancel for a NETOPIA plan 
 
     const other = await start("n12-view-live", { paymentEnvironment: "live" });
     expect(await view(other)).toMatchObject({ can_upgrade: false, can_revoke_cancel: false });
+    await other.api.close();
+  });
+});
+
+describe("an upgrade of a plan whose cancel is pending", () => {
+  const view = async (run: Run) => (await run.api.inject({
+    method: "GET", url: "/v1/billing/subscription", headers: run.headers
+  })).json().subscription as Record<string, unknown>;
+  const post = (run: Run, path: "cancel" | "cancel-revoke") =>
+    run.api.inject({ method: "POST", url: `/v1/billing/subscription/${path}`, headers: run.headers });
+  /** Moves the clock on, so the next action is dated after the last one, as it is for a person. */
+  const later = (run: Run, ms = 1_000) => { run.clock.now = new Date(run.clock.now.getTime() + ms); };
+  const kinds = async (subscriptionId: string) => (await repository.subscriptionEvents(subscriptionId)).map((event) => event.kind);
+  const renewalOf = (run: Run) => new RenewalService({
+    repository, jobs: new BillingJobQueries(database.pool), entitlements: new EntitlementRepository(database.pool),
+    tax: run.deps.tax, settlement: createRenewalSettlement({
+      repository, entitlements: new EntitlementRepository(database.pool), policy: testBillingPolicy, publicAppUrl: TEST_PUBLIC_APP_URL
+    }),
+    policy: testBillingPolicy, plans: run.deps.plans, recordsKey: TEST_RECORDS_KEY, publicAppUrl: TEST_PUBLIC_APP_URL,
+    audit: run.audit, clock: () => run.clock.now, kick: () => undefined,
+    netopia: { payments: run.payments, paymentEnvironment: "sandbox", recipients: { currentAddress: async () => EMAIL }, orderText: englishOrderText }
+  });
+
+  it("is offered, says before paying that the payment undoes the cancel, and the paid upgrade does: the plan renews at the new price", async () => {
+    const run = await start("undo-cancel-paid");
+    expect((await run.quoteResponse("PRO")).json()).toMatchObject({ undoes_cancel: false });
+    later(run);
+    expect((await post(run, "cancel")).statusCode).toBe(204);
+    expect(await view(run)).toMatchObject({ cancel_requested: true, renews_on: null, can_upgrade: true, can_revoke_cancel: true });
+    later(run);
+    const quoted = (await run.quoteResponse("PRO")).json() as { quote_ref: string; undoes_cancel: boolean; recurring_total: string };
+    expect(quoted.undoes_cancel).toBe(true);
+    const answer = BillingUpgradeResponseSchema.parse((await run.upgrade("PRO", quoted.quote_ref)).json());
+    later(run);
+    await pay(run, answer.charge_ref);
+    // One transaction: the cancel is taken back, then the plan moves up, both at the payment's decision.
+    expect(await kinds(run.seeded.subscriptionId)).toEqual([
+      "CREATED", "ACTIVATED", "CANCEL_REQUESTED", "CANCEL_REVOKED", "UPGRADED"
+    ]);
+    const events = await repository.subscriptionEvents(run.seeded.subscriptionId);
+    expect(events.at(-2)!.at.getTime()).toBe(events.at(-1)!.at.getTime());
+    expect(await stateOf(run.seeded.subscriptionId)).toMatchObject({ planId: "PRO", status: "ACTIVE", cancelRequested: false });
+    // The paid access runs to the period end, and from then on renews: nothing says or acts as if the plan ends.
+    expect(await new EntitlementRepository(database.pool).current(run.identity.authenticated.ownerRef, run.clock.now))
+      .toMatchObject({ planId: "PRO", cause: "UPGRADED", paidThrough: run.seeded.periodEnd });
+    expect(await view(run)).toMatchObject({
+      plan_id: "PRO", cancel_requested: false, renews_on: run.seeded.periodEnd.toISOString(),
+      renewal_total: quoted.recurring_total, can_revoke_cancel: false
+    });
+    // The renewal pass charges the next month at PRO's price, as the quote announced.
+    run.clock.now = new Date(run.seeded.periodEnd.getTime() + MINUTE);
+    expect(await renewalOf(run).renew(run.seeded.subscriptionId)).toBe("charged");
+    const renewals = (await repository.chargesForSubscription(run.seeded.subscriptionId)).filter((charge) => charge.kind === "RENEWAL");
+    expect(renewals).toEqual([expect.objectContaining({ netMicros: 50_000_000, totalMicros: decimalToMicros(quoted.recurring_total) })]);
+    await run.api.close();
+  });
+
+  it("leaves a cancel made after the quote standing: the plan moves up and still ends at the period end", async () => {
+    const run = await start("cancel-after-quote");
+    const quoted = (await run.quoteResponse("PRO")).json() as { quote_ref: string; undoes_cancel: boolean };
+    expect(quoted.undoes_cancel).toBe(false);
+    later(run);
+    expect((await post(run, "cancel")).statusCode).toBe(204);
+    const answer = BillingUpgradeResponseSchema.parse((await run.upgrade("PRO", quoted.quote_ref)).json());
+    later(run);
+    await pay(run, answer.charge_ref);
+    expect(await kinds(run.seeded.subscriptionId)).toEqual(["CREATED", "ACTIVATED", "CANCEL_REQUESTED", "UPGRADED"]);
+    expect(await stateOf(run.seeded.subscriptionId)).toMatchObject({ planId: "PRO", cancelRequested: true });
+    expect(await new EntitlementRepository(database.pool).current(run.identity.authenticated.ownerRef, run.clock.now))
+      .toMatchObject({ planId: "PRO", paidThrough: run.seeded.periodEnd });
+    expect(await view(run)).toMatchObject({ plan_id: "PRO", cancel_requested: true, renews_on: null });
+    await run.api.close();
+  });
+
+  it("leaves a cancel made again after the quote standing, though an earlier one was pending when it was made", async () => {
+    const run = await start("cancel-again-after-quote");
+    expect((await post(run, "cancel")).statusCode).toBe(204);
+    later(run);
+    const quoted = (await run.quoteResponse("PRO")).json() as { quote_ref: string; undoes_cancel: boolean };
+    expect(quoted.undoes_cancel).toBe(true);
+    later(run);
+    expect((await post(run, "cancel-revoke")).statusCode).toBe(204);
+    later(run);
+    expect((await post(run, "cancel")).statusCode).toBe(204);
+    const answer = BillingUpgradeResponseSchema.parse((await run.upgrade("PRO", quoted.quote_ref)).json());
+    later(run);
+    await pay(run, answer.charge_ref);
+    expect(await stateOf(run.seeded.subscriptionId)).toMatchObject({ planId: "PRO", cancelRequested: true });
+    expect((await kinds(run.seeded.subscriptionId)).slice(2)).toEqual([
+      "CANCEL_REQUESTED", "CANCEL_REVOKED", "CANCEL_REQUESTED", "UPGRADED"
+    ]);
+    await run.api.close();
+  });
+
+  it("refunds an upgrade that would undo a cancel once the period has ended, and the cancel stands", async () => {
+    const run = await start("undo-cancel-too-late");
+    expect((await post(run, "cancel")).statusCode).toBe(204);
+    later(run);
+    const quoted = (await run.quoteResponse("PRO")).json() as { quote_ref: string; undoes_cancel: boolean };
+    expect(quoted.undoes_cancel).toBe(true);
+    const answer = BillingUpgradeResponseSchema.parse((await run.upgrade("PRO", quoted.quote_ref)).json());
+    // The payment is confirmed only after the period end, before the period-end sweep ended the plan.
+    run.clock.now = new Date(run.seeded.periodEnd.getTime() + MINUTE);
+    await pay(run, answer.charge_ref);
+    const charge = (await repository.charge(answer.charge_ref))!;
+    expect(charge.events.find((event) => event.kind === "REFUND_REQUESTED")).toMatchObject({
+      errorCode: "SUBSCRIPTION_ENDED", amountMicros: charge.totalMicros
+    });
+    expect(await kinds(run.seeded.subscriptionId)).toEqual(["CREATED", "ACTIVATED", "CANCEL_REQUESTED"]);
+    expect(await stateOf(run.seeded.subscriptionId)).toMatchObject({ planId: "PLUS", cancelRequested: true });
+    await run.api.close();
+  });
+
+  it("is refused as today inside the renewal's lead and for a plan of another payment system", async () => {
+    const lead = await start("undo-cancel-lead");
+    expect((await post(lead, "cancel")).statusCode).toBe(204);
+    lead.clock.now = new Date(lead.seeded.periodEnd.getTime() - MINUTE);
+    expect(await view(lead)).toMatchObject({ cancel_requested: true, can_upgrade: false });
+    const inLead = await lead.quoteResponse("PRO");
+    expect([inLead.statusCode, inLead.json().error]).toEqual([409, "UPGRADE_NOT_AVAILABLE_NOW"]);
+    await lead.api.close();
+
+    // The API serves the live environment; the plan was made on the sandbox. Its cancel stands, and no upgrade starts.
+    const other = await start("undo-cancel-other-system", { paymentEnvironment: "live" });
+    expect((await post(other, "cancel")).statusCode).toBe(204);
+    later(other);
+    expect(await view(other)).toMatchObject({ cancel_requested: true, can_upgrade: false, can_revoke_cancel: false });
+    const otherQuote = (await other.quoteResponse("PRO")).json() as { quote_ref: string };
+    const refused = await other.upgrade("PRO", otherQuote.quote_ref);
+    expect([refused.statusCode, refused.json().error]).toEqual([409, "NOT_SUBSCRIBED"]);
+    expect(await upgradeCharges(other.seeded.subscriptionId)).toEqual([]);
     await other.api.close();
   });
 });

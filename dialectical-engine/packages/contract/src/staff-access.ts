@@ -199,7 +199,10 @@ export const StaffActionIntentSchema = z.discriminatedUnion("action", [
     z.object({ action: z.literal("GATE_REOPEN"), ...GateReopenShape }).strict(),
     // 0235: both bound under the existing action TEAM_GRANT, which only the Owner holds; the change and the member are in the proof's body.
     z.object({ action: z.literal("AI_WORK_READER_GIVE"), target_staff_id: z.uuid(), operation_id: z.uuid() }).strict(),
-    z.object({ action: z.literal("AI_WORK_READER_TAKE_BACK"), target_staff_id: z.uuid(), operation_id: z.uuid() }).strict()
+    z.object({ action: z.literal("AI_WORK_READER_TAKE_BACK"), target_staff_id: z.uuid(), operation_id: z.uuid() }).strict(),
+    // 0252: both bound under the existing action TEAM_GRANT, which only the Owner holds; the change and the member are in the proof's body.
+    z.object({ action: z.literal("HELP_CHAT_READER_GIVE"), target_staff_id: z.uuid(), operation_id: z.uuid() }).strict(),
+    z.object({ action: z.literal("HELP_CHAT_READER_TAKE_BACK"), target_staff_id: z.uuid(), operation_id: z.uuid() }).strict()
 ]);
 export const StaffActionOptionsRequestSchema = z.object({ intent: StaffActionIntentSchema }).strict();
 export const StaffActionVerifyRequestSchema = z.object({ intent: StaffActionIntentSchema,
@@ -789,6 +792,76 @@ export const AiWorkReaderParamsSchema = z.object({ staffId: z.uuid() }).strict()
 export const AiWorkReaderChangeRequestSchema = z.object({ operation_id: z.uuid(), proof_handle: OpaqueHandleSchema }).strict();
 
 /**
+ * The Team page's "Help chats" (migration 0252): the help chat's saved conversations, for the Owner and the team members the Owner
+ * allows ("may read help chats", a permission of its own, not "may read AI work"). The list shows no words: when each started, its
+ * last message, its language, whether the person was signed in, how many turns it holds and its reference (the first eight
+ * characters of its id, upper case, the one the chat shows the person). Newest last message first, `limit` at a time (1 to 100, 50
+ * when not named); `before` is the page before's `next_before`, passed back as it came; `reference` keeps the conversations whose
+ * reference starts with it (1 to 8 of 0-9 and A-F, either case). Nothing is written in the audit trail for the list.
+ */
+const HelpChatInstantSchema = z.string().min(20).max(40)
+    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/u);
+const HelpChatLanguageSchema = z.string().regex(/^[a-z]{2,3}$/u);
+const HelpChatReferenceSchema = z.string().regex(/^[0-9A-F]{8}$/u);
+/** How the help chat answered a saved message: the outcomes 0252's turn table accepts (a crisis reply is never saved). */
+export const HELP_CHAT_OUTCOMES = Object.freeze(["ANSWER_GROUNDED", "NO_SOURCE", "OFF_TOPIC", "THREAT", "REFUSE_SAFETY", "REFUSE_ZONE",
+    "REFUSE_INJECTION", "ANSWER_INCIDENT", "NO_INCIDENT", "DEGRADED", "DISABLED", "RATE_LIMITED"] as const);
+export const HelpChatOutcomeSchema = z.enum(HELP_CHAT_OUTCOMES);
+export type HelpChatOutcome = z.infer<typeof HelpChatOutcomeSchema>;
+export const HelpChatsQuerySchema = z.object({
+    before: HelpChatInstantSchema.optional(),
+    limit: z.string().regex(/^[1-9][0-9]{0,2}$/u).transform(Number).pipe(z.number().int().min(1).max(100)).default(50),
+    reference: z.string().regex(/^[0-9A-Fa-f]{1,8}$/u).transform((value) => value.toUpperCase()).optional()
+}).strict();
+export const HelpChatListedSchema = z.object({
+    id: z.uuid(), reference: HelpChatReferenceSchema, started_at: HelpChatInstantSchema, last_message_at: HelpChatInstantSchema,
+    language: HelpChatLanguageSchema, signed_in: z.boolean(), turns: z.number().int().min(0).max(400)
+}).strict();
+export type HelpChatListed = z.infer<typeof HelpChatListedSchema>;
+export const HelpChatsPageSchema = z.object({
+    conversations: z.array(HelpChatListedSchema).max(100), next_before: HelpChatInstantSchema.nullable()
+}).strict();
+export type HelpChatsPage = z.infer<typeof HelpChatsPageSchema>;
+/**
+ * Opening one conversation (POST /v1/admin/help-chats/{id}/read, the body empty): the Owner or a reader, with the team tools
+ * unlocked. The database writes the opening in the staff audit trail (reference `help-chat-read:<id>`) before it hands out the
+ * sealed turns; the API opens them, asks the database again, and only then answers, with no-store. Each turn: who wrote it (the
+ * person, or the help chat), when, how the message was answered, the text, and for the help chat's turn the ids of the help
+ * articles it answered from, the ids of the buttons it offered and its one link (null when none).
+ */
+export const HelpChatReadParamsSchema = z.object({ id: z.uuid() }).strict();
+export const HelpChatReadRequestSchema = z.object({}).strict();
+export const HelpChatTurnSchema = z.object({
+    seq: z.number().int().min(1).max(400), role: z.enum(["person", "helper"]), at: HelpChatInstantSchema, outcome: HelpChatOutcomeSchema,
+    text: z.string().max(200_000), sources: z.array(z.string().min(1).max(200)).max(100), actions: z.array(z.string().min(1).max(200)).max(100),
+    link: z.string().min(1).max(2_000).nullable()
+}).strict();
+export type HelpChatTurn = z.infer<typeof HelpChatTurnSchema>;
+export const HelpChatReadResponseSchema = z.object({
+    id: z.uuid(), reference: HelpChatReferenceSchema, language: HelpChatLanguageSchema, signed_in: z.boolean(),
+    started_at: HelpChatInstantSchema, last_message_at: HelpChatInstantSchema, turns: z.array(HelpChatTurnSchema).max(400)
+}).strict();
+export type HelpChatReadResponse = z.infer<typeof HelpChatReadResponseSchema>;
+/**
+ * Why a conversation was not shown, each answered as `{ error: code }`: HELP_CHAT_READ_NOT_FOUND (404: no such conversation, or it
+ * is past its 12 months; nothing was written), HELP_CHAT_READ_GONE (409: deleted while it was being opened, by its 12 months or its
+ * account's closing), HELP_CHAT_READ_EXPIRED (409: the opening took too long; ask again).
+ */
+export const HELP_CHAT_READ_REFUSALS = Object.freeze(["HELP_CHAT_READ_NOT_FOUND", "HELP_CHAT_READ_GONE", "HELP_CHAT_READ_EXPIRED"] as const);
+export type HelpChatReadRefusalCode = typeof HELP_CHAT_READ_REFUSALS[number];
+/**
+ * The Owner's list of who may read help chats (0252), on the Help chats tab: every active member but the Owner, named as the
+ * Allowances tab names them, with since when they may (null: they may not). The Owner gives it and takes it back with the key; the
+ * proof binds the change, the member and the operation.
+ */
+export const HelpChatReadersPageSchema = z.object({
+    members: z.array(z.object({ staff_id: z.uuid(), pseudonym: z.string().regex(/^staff-[0-9a-f]{32}$/u), since: z.iso.datetime({ offset: true }).nullable() }).strict()).max(100)
+}).strict();
+export type HelpChatReadersPage = z.infer<typeof HelpChatReadersPageSchema>;
+export const HelpChatReaderParamsSchema = z.object({ staffId: z.uuid() }).strict();
+export const HelpChatReaderChangeRequestSchema = z.object({ operation_id: z.uuid(), proof_handle: OpaqueHandleSchema }).strict();
+
+/**
  * The Owner's "Gates" tab on the Team page: each spending gate as the gate itself answers (on or stopped, since when, why,
  * today's counts, its past halts, whether the page may re-open it). Counts, codes and times only: no amount of money.
  */
@@ -866,6 +939,8 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/failed-steps", "POST /v1/admin/failed-steps/{dig}/retry",
         "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}", "GET /v1/admin/ai-cost/expected", "GET /v1/admin/ai-problems", "GET /v1/admin/ai-calls/{ref}", "POST /v1/admin/ai-work/{ref}/read",
         "GET /v1/admin/ai-work/readers", "POST /v1/admin/ai-work/readers/{staffId}", "DELETE /v1/admin/ai-work/readers/{staffId}",
+        "GET /v1/admin/help-chats", "POST /v1/admin/help-chats/{id}/read",
+        "GET /v1/admin/help-chats/readers", "POST /v1/admin/help-chats/readers/{staffId}", "DELETE /v1/admin/help-chats/readers/{staffId}",
         "GET /v1/admin/gates", "POST /v1/admin/gates/{gate}/reopen",
         "GET /v1/admin/late-work", "POST /v1/admin/late-work/{kind}/{item}/retry",
         "GET /v1/admin/tools-unlock", "POST /v1/admin/tools-unlock"
@@ -892,6 +967,8 @@ export const staffContractInventory = Object.freeze({
         AiProblemsQuerySchema, AiProblemsPageSchema, AiProblemsTabSchema, AiCallsParamsSchema, AiCallsQuerySchema, AiCallsPageSchema, AiCallsTabSchema,
         AiWorkReadParamsSchema, AiWorkReadRequestSchema, AiWorkReadResponseSchema,
         AiWorkReadersPageSchema, AiWorkReaderParamsSchema, AiWorkReaderChangeRequestSchema,
+        HelpChatOutcomeSchema, HelpChatsQuerySchema, HelpChatListedSchema, HelpChatsPageSchema, HelpChatReadParamsSchema, HelpChatReadRequestSchema,
+        HelpChatTurnSchema, HelpChatReadResponseSchema, HelpChatReadersPageSchema, HelpChatReaderParamsSchema, HelpChatReaderChangeRequestSchema,
         GatesPageSchema, GateStateSchema, GateParamsSchema, GateReopenRequestSchema,
         LateWorkPageSchema, LateWorkQuerySchema, LateWorkPressParamsSchema, LateWorkPressRequestSchema, LateWorkPressResponseSchema,
         ToolsUnlockStateSchema, ToolsUnlockRequestSchema, ToolsUnlockRefusalSchema

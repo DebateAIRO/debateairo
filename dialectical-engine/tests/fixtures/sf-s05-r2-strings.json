@@ -7,11 +7,11 @@
       "TOO_LONG": "رسالتك طويلة جدًا بالنسبة إلى المحادثة. اختصرها وأرسلها مرة أخرى."
     },
     "support": {
-      "support.notice": "تُرسل رسائلك إلى Claude من Anthropic ليتمكن من الرد عليك. لا نحتفظ بأي شيء تكتبه هنا.",
+      "support.notice": "نحفظ هذه المحادثة ليتمكن فريقنا من قراءتها إن احتجت إلى المساعدة.",
       "support.humanAddress": "للوصول إلى شخص، اكتب إلى {address}. لا تستطيع هذه المحادثة نقل رسالتك إلى أي شخص.",
       "support.tooLong": "رسالتك طويلة جدًا بالنسبة إلى المحادثة. اختصرها وأرسلها مرة أخرى.",
       "support.helpUnavailable": "تعذّر تحميل محتوى المساعدة. أعد تحميل الصفحة للمحاولة مرة أخرى.",
-      "support.escalateBody": "هذه المحادثة لا تحتفظ بأي شيء ولا تستطيع نقل رسالتك إلى أي شخص. راسلنا ويقرأ رسالتك شخص.",
+      "support.escalateBody": "لا تستطيع هذه المحادثة نقل رسالتك إلى أي شخص. راسلنا ويقرأ رسالتك شخص.",
       "support.agentLead": "يجيب استنادًا إلى إرشادات المنتج العامة، ويذكر مصدره، ويعرض عنوان الدعم لدينا عندما يتعذّر عليه الإجابة.",
       "support.aiBanner": "الردود مولّدة بالذكاء الاصطناعي وموسومة بما يمكن للآلة قراءته، وقد تكون خاطئة."
     },
@@ -46,11 +46,11 @@
       "TOO_LONG": "Съобщението Ви е твърде дълго за чата. Съкратете го и го изпратете отново."
     },
     "support": {
-      "support.notice": "Съобщенията Ви се изпращат до Claude на Anthropic, за да може да Ви отговори. Не съхраняваме нищо от написаното тук.",
+      "support.notice": "Запазваме този разговор, за да може нашият екип да го прочете, ако имате нужда от помощ.",
       "support.humanAddress": "За да се свържете с човек, пишете на {address}. Този чат не може да предаде съобщението Ви.",
       "support.tooLong": "Съобщението Ви е твърде дълго за чата. Съкратете го и го изпратете отново.",
       "support.helpUnavailable": "Помощното съдържание не можа да бъде заредено. Презаредете страницата, за да опитате отново.",
-      "support.escalateBody": "Този чат не съхранява нищо и не може да предаде съобщението Ви. Пишете ни и написаното ще бъде прочетено от човек.",
+      "support.escalateBody": "Този чат не може да предаде съобщението Ви. Пишете ни и написаното ще бъде прочетено от човек.",
       "support.agentLead": "Отговаря въз основа на публичните насоки за продукта, посочва източника си и показва нашия адрес за поддръжка, когато не може да помогне.",
       "support.aiBanner": "Отговорите са генерирани от ИИ, обозначени са в машинночетим вид и може да са погрешни."
     },
@@ -86,11 +86,11 @@
       "TOO_LONG": "Vaše zpráva je pro chat příliš dlouhá. Zkraťte ji a odešlete znovu."
     },
     "support": {
-      "support.notice": "Vaše zprávy se odesílají modelu Claude od společnosti Anthropic, aby mohl odpovědět. Nic, co sem napíšete, neuchováváme.",
+      "support.notice": "Tuto konverzaci ukládáme, aby si ji náš tým mohl přečíst, pokud budete potřebovat pomoc.",
       "support.humanAddress": "Chcete-li se obrátit na člověka, napište na {address}. Tento chat vaši zprávu nemůže předat dál.",
       "support.tooLong": "Vaše zpráva je pro chat příliš dlouhá. Zkraťte ji a odešlete znovu.",
       "support.helpUnavailable": "Nápovědu se nepodařilo načíst. Obnovte stránku a zkuste to znovu.",
-      "support.escalateBody": "Tento chat nic neuchovává a vaši zprávu nemůže předat dál. Napište nám a člověk si to přečte.",
+      "support.escalateBody": "Tento chat vaši zprávu nemůže předat dál. Napište nám a člověk si to přečte.",
       "support.agentLead": "Odpovídá na základě veřejných pokynů k produktu, uvádí svůj zdroj a zobrazí naši adresu podpory, když si neví rady.",
       "support.aiBanner": "Odpovědi jsou generované AI, strojově čitelně označené a mohou být chybné."
     },
@@ -125,11 +125,11 @@
       "TOO_LONG": "Din besked er for lang til chatten. Forkort den, og send den igen."
     },
     "support": {
-      "support.notice": "Dine beskeder sendes til Claude fra Anthropic, så Claude kan svare. Vi gemmer intet af det, du skriver her.",
+      "support.notice": "Vi gemmer denne samtale, så vores team kan læse den, hvis du har brug for hjælp.",
       "support.humanAddress": "For at komme i kontakt med et menneske skal du skrive til {address}. Denne chat kan ikke give din besked videre.",
       "support.tooLong": "Din besked er for lang til chatten. Forkort den, og send den igen.",
       "support.helpUnavailable": "Hjælpeindholdet kunne ikke indlæses. Genindlæs siden for at prøve igen.",
-      "support.escalateBody": "Denne chat gemmer intet og kan ikke give din besked videre. Skriv til os, så læser et menneske det.",
+      "support.escalateBody": "Denne chat kan ikke give din besked videre. Skriv til os, så læser et menneske det.",
       "support.agentLead": "Den svarer ud fra offentlig produktvejledning, angiver sin kilde og viser vores supportadresse, når den ikke kan hjælpe.",
       "support.aiBanner": "Svar er AI-genereret, maskinlæsbart markeret og kan være forkerte."
     },
@@ -164,11 +164,11 @@
       "TOO_LONG": "Ihre Nachricht ist für den Chat zu lang. Kürzen Sie sie und senden Sie sie erneut."
     },
     "support": {
-      "support.notice": "Ihre Nachrichten werden an Claude von Anthropic gesendet, damit Claude antworten kann. Wir speichern nichts von dem, was Sie hier schreiben.",
+      "support.notice": "Wir speichern diese Unterhaltung, damit unser Team sie lesen kann, wenn Sie Hilfe brauchen.",
       "support.humanAddress": "Um einen Menschen zu erreichen, schreiben Sie an {address}. Dieser Chat kann Ihre Nachricht nicht weitergeben.",
       "support.tooLong": "Ihre Nachricht ist für den Chat zu lang. Kürzen Sie sie und senden Sie sie erneut.",
       "support.helpUnavailable": "Die Hilfeinhalte konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
-      "support.escalateBody": "Dieser Chat speichert nichts und kann Ihre Nachricht nicht weitergeben. Schreiben Sie uns, dann liest es ein Mensch.",
+      "support.escalateBody": "Dieser Chat kann Ihre Nachricht nicht weitergeben. Schreiben Sie uns, dann liest es ein Mensch.",
       "support.agentLead": "Er antwortet auf Grundlage öffentlicher Produkthinweise, nennt seine Quelle und zeigt unsere Support-Adresse an, wenn er nicht weiterhelfen kann.",
       "support.aiBanner": "Antworten werden von KI erzeugt, maschinenlesbar gekennzeichnet und können fehlerhaft sein."
     },
@@ -204,11 +204,11 @@
       "TOO_LONG": "Το μήνυμά σας είναι πολύ μεγάλο για τη συνομιλία. Συντομεύστε το και στείλτε το ξανά."
     },
     "support": {
-      "support.notice": "Τα μηνύματά σας αποστέλλονται στο Claude της Anthropic, ώστε να μπορεί να απαντήσει. Δεν διατηρούμε τίποτα από όσα γράφετε εδώ.",
+      "support.notice": "Αποθηκεύουμε αυτή τη συνομιλία, ώστε η ομάδα μας να μπορεί να τη διαβάσει αν χρειαστείτε βοήθεια.",
       "support.humanAddress": "Για να επικοινωνήσετε με έναν άνθρωπο, γράψτε στη διεύθυνση {address}. Αυτή η συνομιλία δεν μπορεί να προωθήσει το μήνυμά σας.",
       "support.tooLong": "Το μήνυμά σας είναι πολύ μεγάλο για τη συνομιλία. Συντομεύστε το και στείλτε το ξανά.",
       "support.helpUnavailable": "Το περιεχόμενο βοήθειας δεν μπόρεσε να φορτωθεί. Φορτώστε ξανά τη σελίδα και δοκιμάστε πάλι.",
-      "support.escalateBody": "Αυτή η συνομιλία δεν διατηρεί τίποτα και δεν μπορεί να προωθήσει το μήνυμά σας. Γράψτε μας και ένας άνθρωπος θα το διαβάσει.",
+      "support.escalateBody": "Αυτή η συνομιλία δεν μπορεί να προωθήσει το μήνυμά σας. Γράψτε μας και ένας άνθρωπος θα το διαβάσει.",
       "support.agentLead": "Απαντά με βάση δημόσιες οδηγίες για το προϊόν, αναφέρει την πηγή του και εμφανίζει τη διεύθυνση υποστήριξής μας όταν δεν μπορεί να βοηθήσει.",
       "support.aiBanner": "Οι απαντήσεις δημιουργούνται από ΤΝ, επισημαίνονται με μηχανικώς αναγνώσιμο τρόπο και μπορεί να είναι λανθασμένες."
     },
@@ -243,11 +243,11 @@
       "TOO_LONG": "Your message is too long for the chat. Shorten it and send it again."
     },
     "support": {
-      "support.notice": "Your messages go to Anthropic's Claude so it can answer. We keep nothing you write here.",
+      "support.notice": "We save this conversation so our team can read it if you need help.",
       "support.humanAddress": "To reach a person, write to {address}. This chat cannot pass your message on.",
       "support.tooLong": "Your message is too long for the chat. Shorten it and send it again.",
       "support.helpUnavailable": "Help could not be loaded. Reload the page to try again.",
-      "support.escalateBody": "This chat keeps nothing and cannot pass your message on. Write to us and a person reads it.",
+      "support.escalateBody": "This chat cannot pass your message on. Write to us and a person reads it.",
       "support.agentLead": "It answers from public product guidance, cites its source, and shows our support address when it cannot help.",
       "support.aiBanner": "Replies are AI-generated, machine-readably marked, and can be wrong."
     },
@@ -280,11 +280,11 @@
       "TOO_LONG": "Su mensaje es demasiado largo para el chat. Acórtelo y envíelo de nuevo."
     },
     "support": {
-      "support.notice": "Sus mensajes se envían a Claude, de Anthropic, para que pueda responder. No guardamos nada de lo que escriba aquí.",
+      "support.notice": "Guardamos esta conversación para que nuestro equipo pueda leerla si necesita ayuda.",
       "support.humanAddress": "Para ponerse en contacto con una persona, escriba a {address}. Este chat no puede transmitir su mensaje.",
       "support.tooLong": "Su mensaje es demasiado largo para el chat. Acórtelo y envíelo de nuevo.",
       "support.helpUnavailable": "No se pudo cargar el contenido de ayuda. Recargue la página para intentarlo de nuevo.",
-      "support.escalateBody": "Este chat no guarda nada y no puede transmitir su mensaje. Escríbanos y una persona lo leerá.",
+      "support.escalateBody": "Este chat no puede transmitir su mensaje. Escríbanos y una persona lo leerá.",
       "support.agentLead": "Responde a partir de la información pública sobre el producto, cita su fuente y muestra nuestra dirección de soporte cuando no puede ayudar.",
       "support.aiBanner": "Las respuestas las genera la IA, llevan una marca legible por máquina y pueden ser erróneas."
     },
@@ -319,11 +319,11 @@
       "TOO_LONG": "Teie sõnum on vestluse jaoks liiga pikk. Lühendage seda ja saatke see uuesti."
     },
     "support": {
-      "support.notice": "Teie sõnumid saadetakse ettevõtte Anthropic mudelile Claude, et see saaks vastata. Me ei salvesta midagi, mida te siia kirjutate.",
+      "support.notice": "Salvestame selle vestluse, et meie meeskond saaks seda lugeda, kui vajate abi.",
       "support.humanAddress": "Inimesega ühenduse võtmiseks kirjutage aadressile {address}. See vestlus ei saa teie sõnumit edasi anda.",
       "support.tooLong": "Teie sõnum on vestluse jaoks liiga pikk. Lühendage seda ja saatke see uuesti.",
       "support.helpUnavailable": "Abisisu laadimine ebaõnnestus. Laadige leht uuesti ja proovige veel kord.",
-      "support.escalateBody": "See vestlus ei salvesta midagi ega saa teie sõnumit edasi anda. Kirjutage meile ja inimene loeb seda.",
+      "support.escalateBody": "See vestlus ei saa teie sõnumit edasi anda. Kirjutage meile ja inimene loeb seda.",
       "support.agentLead": "See vastab avaliku tooteteabe põhjal, viitab oma allikale ja näitab meie tugiaadressi, kui ei suuda aidata.",
       "support.aiBanner": "Vastused on tehisintellekti loodud, masinloetavalt märgistatud ja võivad olla valed."
     },
@@ -359,11 +359,11 @@
       "TOO_LONG": "Viestinne on liian pitkä tähän keskusteluun. Lyhentäkää viesti ja lähettäkää se uudelleen."
     },
     "support": {
-      "support.notice": "Viestisi lähetetään Anthropic-yhtiön Claude-mallille, jotta se voi vastata. Emme tallenna mitään, mitä tähän kirjoitat.",
+      "support.notice": "Tallennamme tämän keskustelun, jotta tiimimme voi lukea sen, jos tarvitset apua.",
       "support.humanAddress": "Jos haluat tavoittaa henkilön, kirjoita osoitteeseen {address}. Tämä keskustelu ei voi välittää viestiäsi eteenpäin.",
       "support.tooLong": "Viestinne on liian pitkä tähän keskusteluun. Lyhentäkää viesti ja lähettäkää se uudelleen.",
       "support.helpUnavailable": "Ohjesisältöä ei voitu ladata. Lataa sivu uudelleen ja yritä uudestaan.",
-      "support.escalateBody": "Tämä keskustelu ei tallenna mitään eikä voi välittää viestiäsi eteenpäin. Kirjoita meille, niin henkilö lukee kirjoittamasi.",
+      "support.escalateBody": "Tämä keskustelu ei voi välittää viestiäsi eteenpäin. Kirjoita meille, niin henkilö lukee kirjoittamasi.",
       "support.agentLead": "Se vastaa julkisen tuoteohjeistuksen perusteella, mainitsee lähteensä ja näyttää tukiosoitteemme, kun se ei pysty auttamaan.",
       "support.aiBanner": "Vastaukset ovat tekoälyn tuottamia ja koneellisesti luettavasti merkittyjä, ja ne voivat olla vääriä."
     },
@@ -398,11 +398,11 @@
       "TOO_LONG": "Votre message est trop long pour le chat. Raccourcissez-le et envoyez-le de nouveau."
     },
     "support": {
-      "support.notice": "Vos messages sont envoyés à Claude, d’Anthropic, afin qu’il puisse répondre. Nous ne conservons rien de ce que vous écrivez ici.",
+      "support.notice": "Nous enregistrons cette conversation afin que notre équipe puisse la lire si vous avez besoin d’aide.",
       "support.humanAddress": "Pour joindre une personne, écrivez à {address}. Ce chat ne peut pas transmettre votre message.",
       "support.tooLong": "Votre message est trop long pour le chat. Raccourcissez-le et envoyez-le de nouveau.",
       "support.helpUnavailable": "Le contenu d’aide n’a pas pu être chargé. Rechargez la page pour réessayer.",
-      "support.escalateBody": "Ce chat ne conserve rien et ne peut pas transmettre votre message. Écrivez-nous et une personne lira votre message.",
+      "support.escalateBody": "Ce chat ne peut pas transmettre votre message. Écrivez-nous et une personne lira votre message.",
       "support.agentLead": "Il répond à partir des informations publiques sur le produit, indique d’où elles proviennent et affiche notre adresse d’assistance lorsqu’il ne peut pas répondre.",
       "support.aiBanner": "Les réponses sont générées par l’IA, signalées dans un format lisible par machine et peuvent être erronées."
     },
@@ -437,11 +437,11 @@
       "TOO_LONG": "Tá do theachtaireacht rófhada don chomhrá. Giorraigh í agus seol arís í."
     },
     "support": {
-      "support.notice": "Seoltar do theachtaireachtaí chuig Claude ó Anthropic chun go mbeidh sé in ann freagra a thabhairt. Ní choinnímid aon rud a scríobhann tú anseo.",
+      "support.notice": "Sábhálaimid an comhrá seo ionas gur féidir lenár bhfoireann é a léamh má bhíonn cabhair uait.",
       "support.humanAddress": "Chun teagmháil a dhéanamh le duine, scríobh chuig {address}. Ní féidir leis an gcomhrá seo do theachtaireacht a chur ar aghaidh.",
       "support.tooLong": "Tá do theachtaireacht rófhada don chomhrá. Giorraigh í agus seol arís í.",
       "support.helpUnavailable": "Níorbh fhéidir an t-ábhar cabhrach a luchtú. Athluchtaigh an leathanach chun triail eile a bhaint as.",
-      "support.escalateBody": "Ní choinníonn an comhrá seo aon rud agus ní féidir leis do theachtaireacht a chur ar aghaidh. Scríobh chugainn agus léann duine an méid a scríobhann tú.",
+      "support.escalateBody": "Ní féidir leis an gcomhrá seo do theachtaireacht a chur ar aghaidh. Scríobh chugainn agus léann duine an méid a scríobhann tú.",
       "support.agentLead": "Freagraíonn sé bunaithe ar threoir phoiblí faoin táirge, luann sé a fhoinse, agus taispeánann sé ár seoladh tacaíochta nuair nach féidir leis cabhrú.",
       "support.aiBanner": "Is é IS a ghineann na freagraí, marcáiltear iad ar bhealach atá inléite ag meaisín, agus d’fhéadfadh siad a bheith mícheart."
     },
@@ -476,11 +476,11 @@
       "TOO_LONG": "הודעתך ארוכה מדי לצ׳אט. יש לקצר אותה ולשלוח שוב."
     },
     "support": {
-      "support.notice": "ההודעות נשלחות אל Claude של Anthropic כדי שיוכל לענות. איננו שומרים דבר ממה שנכתב כאן.",
+      "support.notice": "אנו שומרים את השיחה הזו כדי שהצוות שלנו יוכל לקרוא אותה אם יהיה צורך בעזרה.",
       "support.humanAddress": "כדי להגיע לנציג אנושי, יש לכתוב אל {address}. הצ׳אט הזה אינו יכול להעביר את הודעתך הלאה.",
       "support.tooLong": "הודעתך ארוכה מדי לצ׳אט. יש לקצר אותה ולשלוח שוב.",
       "support.helpUnavailable": "לא ניתן היה לטעון את תוכן העזרה. יש לרענן את הדף ולנסות שוב.",
-      "support.escalateBody": "הצ׳אט הזה אינו שומר דבר ואינו יכול להעביר את הודעתך הלאה. יש לכתוב לנו, ונציג אנושי קורא את מה שנכתב.",
+      "support.escalateBody": "הצ׳אט הזה אינו יכול להעביר את הודעתך הלאה. יש לכתוב לנו, ונציג אנושי קורא את מה שנכתב.",
       "support.agentLead": "הוא עונה על סמך הנחיות ציבוריות על המוצר, מציין את המקור ומציג את כתובת התמיכה שלנו כשאינו יכול לעזור.",
       "support.aiBanner": "התשובות נוצרות בידי בינה מלאכותית, מסומנות באופן קריא למכונה ועלולות להיות שגויות."
     },
@@ -515,11 +515,11 @@
       "TOO_LONG": "आपका संदेश चैट के लिए बहुत लंबा है। उसे छोटा करें और फिर से भेजें।"
     },
     "support": {
-      "support.notice": "आपके संदेश उत्तर देने के लिए Anthropic के Claude को भेजे जाते हैं। आप यहाँ जो कुछ लिखते हैं, उसमें से हम कुछ भी नहीं रखते।",
+      "support.notice": "हम यह बातचीत सहेजते हैं ताकि यदि आपको मदद चाहिए तो हमारी टीम इसे पढ़ सके।",
       "support.humanAddress": "किसी व्यक्ति तक पहुँचने के लिए {address} पर लिखें। यह चैट आपका संदेश आगे नहीं पहुँचा सकती।",
       "support.tooLong": "आपका संदेश चैट के लिए बहुत लंबा है। उसे छोटा करें और फिर से भेजें।",
       "support.helpUnavailable": "सहायता सामग्री लोड नहीं हो सकी। फिर से प्रयास करने के लिए पृष्ठ को रीलोड करें।",
-      "support.escalateBody": "यह चैट कुछ भी सहेजकर नहीं रखती और आपका संदेश आगे नहीं पहुँचा सकती। हमें लिखें और कोई व्यक्ति उसे पढ़ता है।",
+      "support.escalateBody": "यह चैट आपका संदेश आगे नहीं पहुँचा सकती। हमें लिखें और कोई व्यक्ति उसे पढ़ता है।",
       "support.agentLead": "यह सार्वजनिक उत्पाद मार्गदर्शन के आधार पर उत्तर देता है, अपना स्रोत बताता है और जब उत्तर नहीं दे पाता तो हमारा सहायता ईमेल पता दिखाता है।",
       "support.aiBanner": "उत्तर AI द्वारा जनरेट किए गए हैं, मशीन-पठनीय रूप में चिह्नित हैं और गलत हो सकते हैं।"
     },
@@ -555,11 +555,11 @@
       "TOO_LONG": "Vaša je poruka predugačka za chat. Skratite je i pošaljite ponovno."
     },
     "support": {
-      "support.notice": "Vaše se poruke šalju modelu Claude tvrtke Anthropic kako bi vam mogao odgovoriti. Ne čuvamo ništa što ovdje napišete.",
+      "support.notice": "Ovaj razgovor spremamo kako bi ga naš tim mogao pročitati ako vam zatreba pomoć.",
       "support.humanAddress": "Da biste došli do osobe, pišite na {address}. Ovaj chat ne može proslijediti vašu poruku dalje.",
       "support.tooLong": "Vaša je poruka predugačka za chat. Skratite je i pošaljite ponovno.",
       "support.helpUnavailable": "Sadržaj pomoći nije se mogao učitati. Osvježite stranicu i pokušajte ponovno.",
-      "support.escalateBody": "Ovaj chat ne čuva ništa i ne može proslijediti vašu poruku dalje. Napišite nam, a poruku čita osoba.",
+      "support.escalateBody": "Ovaj chat ne može proslijediti vašu poruku dalje. Napišite nam, a poruku čita osoba.",
       "support.agentLead": "Odgovara na temelju javnih uputa o proizvodu, navodi svoj izvor i prikazuje našu adresu podrške kada ne može pomoći.",
       "support.aiBanner": "Odgovore generira umjetna inteligencija; ti su odgovori strojno čitljivo označeni i mogu biti pogrešni."
     },
@@ -594,11 +594,11 @@
       "TOO_LONG": "Az üzenete túl hosszú a csevegéshez. Rövidítse le, és küldje el újra."
     },
     "support": {
-      "support.notice": "Az Ön üzenetei az Anthropic Claude nevű modelljéhez kerülnek, hogy válaszolhasson. Semmit sem őrzünk meg abból, amit itt ír.",
+      "support.notice": "Ezt a beszélgetést elmentjük, hogy csapatunk elolvashassa, ha segítségre van szüksége.",
       "support.humanAddress": "Munkatárs eléréséhez írjon a következő címre: {address}. Ez a csevegés nem tudja továbbítani az Ön üzenetét.",
       "support.tooLong": "Az üzenete túl hosszú a csevegéshez. Rövidítse le, és küldje el újra.",
       "support.helpUnavailable": "A súgó tartalmát nem sikerült betölteni. Töltse újra az oldalt, és próbálja meg ismét.",
-      "support.escalateBody": "Ez a csevegés semmit sem őriz meg, és nem tudja továbbítani az Ön üzenetét. Írjon nekünk, és azt egy munkatárs olvassa el.",
+      "support.escalateBody": "Ez a csevegés nem tudja továbbítani az Ön üzenetét. Írjon nekünk, és azt egy munkatárs olvassa el.",
       "support.agentLead": "Nyilvános termékútmutatás alapján válaszol, megjelöli a forrását, és megjeleníti ügyfélszolgálatunk e-mail-címét, ha nem tud segíteni.",
       "support.aiBanner": "A válaszokat MI hozza létre, géppel olvashatóan jelöljük őket, és tévesek lehetnek."
     },
@@ -633,11 +633,11 @@
       "TOO_LONG": "Pesan Anda terlalu panjang untuk obrolan ini. Persingkat, lalu kirim lagi."
     },
     "support": {
-      "support.notice": "Pesan Anda dikirim ke Claude milik Anthropic agar dapat menjawab. Kami tidak menyimpan apa pun yang Anda tulis di sini.",
+      "support.notice": "Kami menyimpan percakapan ini agar tim kami dapat membacanya jika Anda memerlukan bantuan.",
       "support.humanAddress": "Untuk menghubungi petugas, tulis ke {address}. Obrolan ini tidak dapat meneruskan pesan Anda.",
       "support.tooLong": "Pesan Anda terlalu panjang untuk obrolan ini. Persingkat, lalu kirim lagi.",
       "support.helpUnavailable": "Konten bantuan tidak dapat dimuat. Muat ulang halaman untuk mencoba lagi.",
-      "support.escalateBody": "Obrolan ini tidak menyimpan apa pun dan tidak dapat meneruskan pesan Anda. Tulis kepada kami dan petugas membacanya.",
+      "support.escalateBody": "Obrolan ini tidak dapat meneruskan pesan Anda. Tulis kepada kami dan petugas membacanya.",
       "support.agentLead": "Asisten ini menjawab berdasarkan panduan produk publik, menyebutkan sumbernya, dan menampilkan alamat dukungan kami jika tidak dapat membantu.",
       "support.aiBanner": "Balasan dibuat oleh AI, diberi penanda yang dapat dibaca mesin, dan mungkin salah."
     },
@@ -672,11 +672,11 @@
       "TOO_LONG": "Il suo messaggio è troppo lungo per la chat. Lo abbrevi e lo invii di nuovo."
     },
     "support": {
-      "support.notice": "I tuoi messaggi vengono inviati a Claude di Anthropic perché possa risponderti. Non conserviamo nulla di ciò che scrivi qui.",
+      "support.notice": "Salviamo questa conversazione perché il nostro team possa leggerla se hai bisogno di aiuto.",
       "support.humanAddress": "Per raggiungere una persona, scrivi a {address}. Questa chat non può inoltrare il tuo messaggio.",
       "support.tooLong": "Il suo messaggio è troppo lungo per la chat. Lo abbrevi e lo invii di nuovo.",
       "support.helpUnavailable": "Non è stato possibile caricare i contenuti dell’Aiuto. Ricarica la pagina per riprovare.",
-      "support.escalateBody": "Questa chat non conserva nulla e non può inoltrare il tuo messaggio. Scrivici e una persona lo legge.",
+      "support.escalateBody": "Questa chat non può inoltrare il tuo messaggio. Scrivici e una persona lo legge.",
       "support.agentLead": "Risponde sulla base delle indicazioni pubbliche sul prodotto, cita la fonte e mostra il nostro indirizzo di supporto quando non è in grado di aiutare.",
       "support.aiBanner": "Le risposte sono generate dall’IA, contrassegnate in un formato leggibile dalle macchine e possono essere errate."
     },
@@ -711,11 +711,11 @@
       "TOO_LONG": "メッセージがチャットには長すぎます。短くして、もう一度送信してください。"
     },
     "support": {
-      "support.notice": "メッセージは、回答するためにAnthropicのClaudeに送信されます。ここに入力された内容を当社が保存することはありません。",
+      "support.notice": "サポートが必要な場合に当社チームが読めるよう、この会話を保存します。",
       "support.humanAddress": "担当者に連絡するには、次のアドレスにメールを送ってください：{address}。このチャットではメッセージを転送できません。",
       "support.tooLong": "メッセージがチャットには長すぎます。短くして、もう一度送信してください。",
       "support.helpUnavailable": "ヘルプの内容を読み込めませんでした。ページを再読み込みして、もう一度お試しください。",
-      "support.escalateBody": "このチャットは何も保存せず、メッセージを転送することもできません。メールでご連絡いただければ、担当者が読みます。",
+      "support.escalateBody": "このチャットではメッセージを転送できません。メールでご連絡いただければ、担当者が読みます。",
       "support.agentLead": "公開されている製品情報に基づいて回答し、情報源を示し、対応できない場合は当社のサポート用メールアドレスを表示します。",
       "support.aiBanner": "回答はAIが生成し、機械可読の印が付きますが、誤っている場合があります。"
     },
@@ -751,11 +751,11 @@
       "TOO_LONG": "메시지가 너무 길어 채팅으로 보낼 수 없습니다. 줄여서 다시 보내세요."
     },
     "support": {
-      "support.notice": "메시지는 답변을 위해 Anthropic의 Claude로 전송됩니다. 여기에 입력한 내용은 저희가 저장하지 않습니다.",
+      "support.notice": "도움이 필요할 때 저희 팀이 읽을 수 있도록 이 대화를 저장합니다.",
       "support.humanAddress": "상담원에게 연락하려면 다음 주소로 이메일을 보내세요: {address}. 이 채팅은 메시지를 다른 사람에게 전달할 수 없습니다.",
       "support.tooLong": "메시지가 너무 길어 채팅으로 보낼 수 없습니다. 줄여서 다시 보내세요.",
       "support.helpUnavailable": "도움말을 불러오지 못했습니다. 페이지를 새로고침하여 다시 시도하세요.",
-      "support.escalateBody": "이 채팅은 아무것도 저장하지 않으며 메시지를 다른 사람에게 전달할 수 없습니다. 저희에게 이메일을 보내면 상담원이 읽습니다.",
+      "support.escalateBody": "이 채팅은 메시지를 다른 사람에게 전달할 수 없습니다. 저희에게 이메일을 보내면 상담원이 읽습니다.",
       "support.agentLead": "공개된 제품 안내를 바탕으로 답변하고 출처를 밝히며, 답변할 수 없을 때는 저희 지원 이메일 주소를 보여 줍니다.",
       "support.aiBanner": "답변은 AI가 생성하고 기계 판독 가능 표시가 있으며 틀릴 수 있습니다."
     },
@@ -791,11 +791,11 @@
       "TOO_LONG": "Jūsų pranešimas per ilgas pokalbiui. Sutrumpinkite jį ir išsiųskite dar kartą."
     },
     "support": {
-      "support.notice": "Jūsų pranešimai siunčiami Anthropic modeliui Claude, kad jis galėtų atsakyti. Mes nesaugome nieko, ką čia rašote.",
+      "support.notice": "Šį pokalbį išsaugome, kad mūsų komanda galėtų jį perskaityti, jei jums prireiktų pagalbos.",
       "support.humanAddress": "Norėdami susisiekti su žmogumi, rašykite adresu {address}. Šis pokalbis negali persiųsti jūsų pranešimo.",
       "support.tooLong": "Jūsų pranešimas per ilgas pokalbiui. Sutrumpinkite jį ir išsiųskite dar kartą.",
       "support.helpUnavailable": "Pagalbos turinio nepavyko įkelti. Norėdami bandyti dar kartą, įkelkite puslapį iš naujo.",
-      "support.escalateBody": "Šis pokalbis nieko nesaugo ir negali persiųsti jūsų pranešimo. Parašykite mums, o laišką skaito žmogus.",
+      "support.escalateBody": "Šis pokalbis negali persiųsti jūsų pranešimo. Parašykite mums, o laišką skaito žmogus.",
       "support.agentLead": "Jis atsako remdamasis vieša informacija apie produktą, nurodo šaltinį ir parodo mūsų pagalbos el. pašto adresą, kai negali padėti.",
       "support.aiBanner": "Atsakymus generuoja DI, jie pažymėti kompiuterio skaitoma žyma ir gali būti klaidingi."
     },
@@ -831,11 +831,11 @@
       "TOO_LONG": "Jūsu ziņojums ir pārāk garš šai tērzēšanai. Saīsiniet to un nosūtiet vēlreiz."
     },
     "support": {
-      "support.notice": "Jūsu ziņojumi tiek sūtīti Anthropic modelim Claude, lai tas varētu atbildēt. Mēs neglabājam neko, ko jūs šeit rakstāt.",
+      "support.notice": "Mēs saglabājam šo sarunu, lai mūsu komanda to varētu izlasīt, ja jums vajadzīga palīdzība.",
       "support.humanAddress": "Lai sazinātos ar cilvēku, rakstiet uz e-pasta adresi {address}. Šī tērzēšana nevar pārsūtīt jūsu ziņojumu tālāk.",
       "support.tooLong": "Jūsu ziņojums ir pārāk garš šai tērzēšanai. Saīsiniet to un nosūtiet vēlreiz.",
       "support.helpUnavailable": "Palīdzības saturu neizdevās ielādēt. Lai mēģinātu vēlreiz, atkārtoti ielādējiet lapu.",
-      "support.escalateBody": "Šī tērzēšana neglabā neko un nevar pārsūtīt jūsu ziņojumu tālāk. Rakstiet mums, un to izlasa cilvēks.",
+      "support.escalateBody": "Šī tērzēšana nevar pārsūtīt jūsu ziņojumu tālāk. Rakstiet mums, un to izlasa cilvēks.",
       "support.agentLead": "Tas atbild, balstoties uz publisku informāciju par produktu, norāda savu avotu un parāda mūsu atbalsta e-pasta adresi, ja nevar palīdzēt.",
       "support.aiBanner": "Atbildes ģenerē MI, tās ir mašīnlasāmi marķētas un var būt kļūdainas."
     },
@@ -871,11 +871,11 @@
       "TOO_LONG": "Il-messaġġ tiegħek huwa twil wisq għal din il-konverżazzjoni. Qassar il-messaġġ u erġa’ ibgħat."
     },
     "support": {
-      "support.notice": "Il-messaġġi tiegħek jintbagħtu lil Claude ta’ Anthropic biex ikun jista’ jwieġeb. Aħna ma nżommu xejn minn dak li tikteb hawn.",
+      "support.notice": "Naħżnu din il-konverżazzjoni biex it-tim tagħna jkun jista’ jaqraha jekk ikollok bżonn għajnuna.",
       "support.humanAddress": "Biex tilħaq persuna, ikteb lil {address}. Din il-konverżazzjoni ma tistax tgħaddi l-messaġġ tiegħek.",
       "support.tooLong": "Il-messaġġ tiegħek huwa twil wisq għal din il-konverżazzjoni. Qassar il-messaġġ u erġa’ ibgħat.",
       "support.helpUnavailable": "Il-kontenut tal-għajnuna ma setax jitgħabba. Erġa’ tella’ l-paġna biex tipprova mill-ġdid.",
-      "support.escalateBody": "Din il-konverżazzjoni ma żżommx xejn u ma tistax tgħaddi l-messaġġ tiegħek. Ikteb lilna u persuna taqra dak li tikteb.",
+      "support.escalateBody": "Din il-konverżazzjoni ma tistax tgħaddi l-messaġġ tiegħek. Ikteb lilna u persuna taqra dak li tikteb.",
       "support.agentLead": "Iwieġeb abbażi ta’ gwida pubblika dwar il-prodott, jikkwota s-sors tiegħu, u juri l-indirizz tal-email tal-appoġġ tagħna meta ma jkunx jista’ jgħin.",
       "support.aiBanner": "It-tweġibiet huma ġġenerati mill-IA, immarkati b’mod li jista’ jinqara minn magna, u jistgħu jkunu żbaljati."
     },
@@ -910,11 +910,11 @@
       "TOO_LONG": "Uw bericht is te lang voor de chat. Kort het in en verstuur het opnieuw."
     },
     "support": {
-      "support.notice": "Uw berichten worden naar Claude van Anthropic gestuurd, zodat Claude kan antwoorden. Wij bewaren niets van wat u hier schrijft.",
+      "support.notice": "Wij slaan dit gesprek op, zodat ons team het kan lezen als u hulp nodig hebt.",
       "support.humanAddress": "Om een medewerker te bereiken, schrijft u naar {address}. Deze chat kan uw bericht niet doorgeven.",
       "support.tooLong": "Uw bericht is te lang voor de chat. Kort het in en verstuur het opnieuw.",
       "support.helpUnavailable": "De hulp kon niet worden geladen. Laad de pagina opnieuw om het nog eens te proberen.",
-      "support.escalateBody": "Deze chat bewaart niets en kan uw bericht niet doorgeven. Schrijf ons, dan leest een medewerker uw bericht.",
+      "support.escalateBody": "Deze chat kan uw bericht niet doorgeven. Schrijf ons, dan leest een medewerker uw bericht.",
       "support.agentLead": "Hij antwoordt op basis van openbare productinformatie, vermeldt zijn bron en toont ons ondersteuningsadres als hij niet verder kan helpen.",
       "support.aiBanner": "Antwoorden worden door AI gegenereerd, zijn machineleesbaar gemarkeerd en kunnen fout zijn."
     },
@@ -949,11 +949,11 @@
       "TOO_LONG": "Państwa wiadomość jest zbyt długa jak na czat. Proszę ją skrócić i wysłać ponownie."
     },
     "support": {
-      "support.notice": "Państwa wiadomości są przekazywane do modelu Claude firmy Anthropic, aby mógł Państwu odpowiedzieć. Nie przechowujemy niczego, co tutaj Państwo piszą.",
+      "support.notice": "Zapisujemy tę rozmowę, aby nasz zespół mógł ją przeczytać, jeśli będą Państwo potrzebować pomocy.",
       "support.humanAddress": "Aby skontaktować się z człowiekiem, proszę napisać na adres {address}. Ten czat nie może przekazać Państwa wiadomości dalej.",
       "support.tooLong": "Państwa wiadomość jest zbyt długa jak na czat. Proszę ją skrócić i wysłać ponownie.",
       "support.helpUnavailable": "Nie udało się wczytać pomocy. Proszę odświeżyć stronę, aby spróbować ponownie.",
-      "support.escalateBody": "Ten czat niczego nie przechowuje i nie może przekazać Państwa wiadomości dalej. Proszę do nas napisać, a człowiek to przeczyta.",
+      "support.escalateBody": "Ten czat nie może przekazać Państwa wiadomości dalej. Proszę do nas napisać, a człowiek to przeczyta.",
       "support.agentLead": "Odpowiada na podstawie publicznych informacji o produkcie, podaje źródło i wyświetla nasz adres pomocy technicznej, gdy nie może pomóc.",
       "support.aiBanner": "Odpowiedzi są generowane przez AI, oznaczone w sposób możliwy do odczytu maszynowego i mogą być błędne."
     },
@@ -988,11 +988,11 @@
       "TOO_LONG": "A sua mensagem é demasiado longa para o chat. Encurte-a e envie-a novamente."
     },
     "support": {
-      "support.notice": "As suas mensagens são enviadas para o Claude, da Anthropic, para que possa responder. Não guardamos nada do que escreve aqui.",
+      "support.notice": "Guardamos esta conversa para que a nossa equipa a possa ler se precisar de ajuda.",
       "support.humanAddress": "Para contactar uma pessoa, escreva para {address}. Este chat não pode reencaminhar a sua mensagem.",
       "support.tooLong": "A sua mensagem é demasiado longa para o chat. Encurte-a e envie-a novamente.",
       "support.helpUnavailable": "Não foi possível carregar a ajuda. Recarregue a página para tentar novamente.",
-      "support.escalateBody": "Este chat não guarda nada e não pode reencaminhar a sua mensagem. Escreva-nos e uma pessoa lê a sua mensagem.",
+      "support.escalateBody": "Este chat não pode reencaminhar a sua mensagem. Escreva-nos e uma pessoa lê a sua mensagem.",
       "support.agentLead": "Responde com base em orientações públicas sobre o produto, cita a sua fonte e mostra o nosso endereço de apoio quando não consegue ajudar.",
       "support.aiBanner": "As respostas são geradas por IA, marcadas de forma legível por máquina e podem estar erradas."
     },
@@ -1027,11 +1027,11 @@
       "TOO_LONG": "Mesajul tău este prea lung pentru chat. Scurtează-l și trimite-l din nou."
     },
     "support": {
-      "support.notice": "Mesajele dumneavoastră sunt trimise către Claude de la Anthropic, ca să vă poată răspunde. Nu păstrăm nimic din ce scrieți aici.",
+      "support.notice": "Salvăm această conversație pentru ca echipa noastră să o poată citi dacă aveți nevoie de ajutor.",
       "support.humanAddress": "Pentru a ajunge la o persoană, scrieți la {address}. Acest chat nu vă poate transmite mesajul mai departe.",
       "support.tooLong": "Mesajul este prea lung pentru chat. Scurtați-l și trimiteți-l din nou.",
       "support.helpUnavailable": "Ajutorul nu a putut fi încărcat. Reîncărcați pagina pentru a încerca din nou.",
-      "support.escalateBody": "Acest chat nu păstrează nimic și nu vă poate transmite mesajul mai departe. Scrieți-ne și o persoană îl citește.",
+      "support.escalateBody": "Acest chat nu vă poate transmite mesajul mai departe. Scrieți-ne și o persoană îl citește.",
       "support.agentLead": "Răspunde pe baza îndrumărilor publice despre produs, își citează sursa și vă arată adresa noastră de asistență atunci când nu poate ajuta.",
       "support.aiBanner": "Răspunsurile sunt generate de IA, marcate într-un format care poate fi citit automat și pot fi greșite."
     },
@@ -1079,11 +1079,11 @@
       "TOO_LONG": "Ваше сообщение слишком длинное для чата. Сократите его и отправьте снова."
     },
     "support": {
-      "support.notice": "Ваши сообщения отправляются в Claude от Anthropic, чтобы он мог ответить. Мы ничего не храним из того, что вы здесь пишете.",
+      "support.notice": "Мы сохраняем этот разговор, чтобы наша команда могла его прочитать, если вам понадобится помощь.",
       "support.humanAddress": "Чтобы связаться с человеком, напишите на адрес {address}. Этот чат не может передать ваше сообщение дальше.",
       "support.tooLong": "Ваше сообщение слишком длинное для чата. Сократите его и отправьте снова.",
       "support.helpUnavailable": "Справку не удалось загрузить. Перезагрузите страницу, чтобы повторить попытку.",
-      "support.escalateBody": "Этот чат ничего не хранит и не может передать ваше сообщение дальше. Напишите нам, и человек прочитает ваше письмо.",
+      "support.escalateBody": "Этот чат не может передать ваше сообщение дальше. Напишите нам, и человек прочитает ваше письмо.",
       "support.agentLead": "Он отвечает на основе общедоступной информации о продукте, указывает источник и показывает наш адрес поддержки, если не может помочь.",
       "support.aiBanner": "Ответы создаются ИИ, имеют машиночитаемую маркировку и могут быть ошибочными."
     },
@@ -1119,11 +1119,11 @@
       "TOO_LONG": "Vaša správa je na chat príliš dlhá. Skráťte ju a odošlite znova."
     },
     "support": {
-      "support.notice": "Vaše správy sa odosielajú modelu Claude od spoločnosti Anthropic, aby vám mohol odpovedať. Nič, čo tu napíšete, neuchovávame.",
+      "support.notice": "Túto konverzáciu ukladáme, aby si ju náš tím mohol prečítať, ak budete potrebovať pomoc.",
       "support.humanAddress": "Ak sa chcete spojiť s človekom, napíšte na adresu {address}. Tento chat nemôže vašu správu odovzdať ďalej.",
       "support.tooLong": "Vaša správa je na chat príliš dlhá. Skráťte ju a odošlite znova.",
       "support.helpUnavailable": "Nepodarilo sa načítať pomoc. Znova načítajte stránku a skúste to ešte raz.",
-      "support.escalateBody": "Tento chat nič neuchováva a nemôže vašu správu odovzdať ďalej. Napíšte nám a človek si ju prečíta.",
+      "support.escalateBody": "Tento chat nemôže vašu správu odovzdať ďalej. Napíšte nám a človek si ju prečíta.",
       "support.agentLead": "Odpovedá na základe verejných informácií o produkte, uvádza svoj zdroj a zobrazí našu adresu podpory, keď nevie pomôcť.",
       "support.aiBanner": "Odpovede sú vytvorené AI, strojovo čitateľne označené a môžu byť nesprávne."
     },
@@ -1159,11 +1159,11 @@
       "TOO_LONG": "Vaše sporočilo je za klepet predolgo. Skrajšajte ga in ga pošljite znova."
     },
     "support": {
-      "support.notice": "Vaša sporočila se pošiljajo modelu Claude podjetja Anthropic, da vam lahko odgovori. Ničesar, kar tukaj napišete, ne hranimo.",
+      "support.notice": "Ta pogovor shranimo, da ga lahko naša ekipa prebere, če boste potrebovali pomoč.",
       "support.humanAddress": "Če želite doseči osebo, pišite na naslov {address}. Ta klepet vašega sporočila ne more posredovati naprej.",
       "support.tooLong": "Vaše sporočilo je za klepet predolgo. Skrajšajte ga in ga pošljite znova.",
       "support.helpUnavailable": "Pomoči ni bilo mogoče naložiti. Znova naložite stran in poskusite še enkrat.",
-      "support.escalateBody": "Ta klepet ničesar ne hrani in vašega sporočila ne more posredovati naprej. Pišite nam in oseba bo prebrala vaše sporočilo.",
+      "support.escalateBody": "Ta klepet vašega sporočila ne more posredovati naprej. Pišite nam in oseba bo prebrala vaše sporočilo.",
       "support.agentLead": "Odgovarja na podlagi javnih informacij o izdelku, navede svoj vir in prikaže naš naslov podpore, kadar ne more pomagati.",
       "support.aiBanner": "Odgovori so ustvarjeni z UI, strojno berljivo označeni in so lahko napačni."
     },
@@ -1199,11 +1199,11 @@
       "TOO_LONG": "Ditt meddelande är för långt för chatten. Korta ner det och skicka det igen."
     },
     "support": {
-      "support.notice": "Dina meddelanden skickas till Claude från Anthropic så att Claude kan svara. Vi sparar inget av det du skriver här.",
+      "support.notice": "Vi sparar det här samtalet så att vårt team kan läsa det om du behöver hjälp.",
       "support.humanAddress": "För att nå en person, skriv till {address}. Den här chatten kan inte vidarebefordra ditt meddelande.",
       "support.tooLong": "Ditt meddelande är för långt för chatten. Korta ner det och skicka det igen.",
       "support.helpUnavailable": "Hjälpen kunde inte laddas. Ladda om sidan och försök igen.",
-      "support.escalateBody": "Den här chatten sparar inget och kan inte vidarebefordra ditt meddelande. Skriv till oss så läser en person det.",
+      "support.escalateBody": "Den här chatten kan inte vidarebefordra ditt meddelande. Skriv till oss så läser en person det.",
       "support.agentLead": "Den svarar utifrån offentlig produktvägledning, anger sin källa och visar vår supportadress när den inte kan hjälpa till.",
       "support.aiBanner": "Svaren är AI-genererade, maskinläsbart märkta och kan vara felaktiga."
     },
@@ -1238,11 +1238,11 @@
       "TOO_LONG": "Mesajınız sohbet için çok uzun. Kısaltıp yeniden gönderin."
     },
     "support": {
-      "support.notice": "Mesajlarınız, yanıt verebilmesi için Anthropic şirketinin Claude modeline gönderilir. Burada yazdığınız hiçbir şeyi saklamıyoruz.",
+      "support.notice": "Yardıma ihtiyacınız olursa ekibimizin okuyabilmesi için bu konuşmayı kaydediyoruz.",
       "support.humanAddress": "Bir yetkiliye ulaşmak için {address} adresine yazın. Bu sohbet mesajınızı başkasına iletemez.",
       "support.tooLong": "Mesajınız sohbet için çok uzun. Kısaltıp yeniden gönderin.",
       "support.helpUnavailable": "Yardım yüklenemedi. Yeniden denemek için sayfayı yenileyin.",
-      "support.escalateBody": "Bu sohbet hiçbir şey saklamaz ve mesajınızı iletemez. Bize yazın, bir yetkili okur.",
+      "support.escalateBody": "Bu sohbet mesajınızı iletemez. Bize yazın, bir yetkili okur.",
       "support.agentLead": "Ürüne ilişkin herkese açık rehberliğe dayanarak yanıt verir, kaynağını belirtir ve yardımcı olamadığında destek adresimizi gösterir.",
       "support.aiBanner": "Yanıtlar yapay zekâ tarafından üretilir, makinece okunabilir biçimde işaretlenir ve yanlış olabilir."
     },
@@ -1278,11 +1278,11 @@
       "TOO_LONG": "Ваше повідомлення задовге для чату. Скоротіть його й надішліть ще раз."
     },
     "support": {
-      "support.notice": "Ваші повідомлення надходять до Claude від Anthropic, щоб він міг відповісти. Ми нічого не зберігаємо з того, що ви тут пишете.",
+      "support.notice": "Ми зберігаємо цю розмову, щоб наша команда могла її прочитати, якщо вам знадобиться допомога.",
       "support.humanAddress": "Щоб зв’язатися з людиною, напишіть на адресу {address}. Цей чат не може передати ваше повідомлення далі.",
       "support.tooLong": "Ваше повідомлення задовге для чату. Скоротіть його й надішліть ще раз.",
       "support.helpUnavailable": "Довідку не вдалося завантажити. Перезавантажте сторінку, щоб спробувати ще раз.",
-      "support.escalateBody": "Цей чат нічого не зберігає й не може передати ваше повідомлення далі. Напишіть нам, і людина прочитає ваш лист.",
+      "support.escalateBody": "Цей чат не може передати ваше повідомлення далі. Напишіть нам, і людина прочитає ваш лист.",
       "support.agentLead": "Він відповідає на основі загальнодоступної інформації про продукт, зазначає джерело й показує нашу адресу підтримки, коли не може допомогти.",
       "support.aiBanner": "Відповіді створює ШІ; вони мають машинозчитуване маркування й можуть бути помилковими."
     },
@@ -1317,11 +1317,11 @@
       "TOO_LONG": "Tin nhắn của bạn quá dài đối với cuộc trò chuyện này. Hãy rút ngắn rồi gửi lại."
     },
     "support": {
-      "support.notice": "Tin nhắn của bạn được gửi đến Claude của Anthropic để Claude có thể trả lời. Chúng tôi không lưu giữ bất kỳ nội dung nào bạn viết ở đây.",
+      "support.notice": "Chúng tôi lưu cuộc trò chuyện này để nhóm của chúng tôi có thể đọc nếu bạn cần trợ giúp.",
       "support.humanAddress": "Để liên hệ với nhân viên hỗ trợ, vui lòng viết đến {address}. Cuộc trò chuyện này không thể chuyển tiếp tin nhắn của bạn.",
       "support.tooLong": "Tin nhắn của bạn quá dài đối với cuộc trò chuyện này. Hãy rút ngắn rồi gửi lại.",
       "support.helpUnavailable": "Không thể tải phần trợ giúp. Vui lòng tải lại trang để thử lại.",
-      "support.escalateBody": "Cuộc trò chuyện này không lưu giữ gì và không thể chuyển tiếp tin nhắn của bạn. Vui lòng viết thư cho chúng tôi, nhân viên hỗ trợ sẽ đọc thư đó.",
+      "support.escalateBody": "Cuộc trò chuyện này không thể chuyển tiếp tin nhắn của bạn. Vui lòng viết thư cho chúng tôi, nhân viên hỗ trợ sẽ đọc thư đó.",
       "support.agentLead": "Trợ lý trả lời dựa trên hướng dẫn công khai về sản phẩm, nêu nguồn và hiển thị địa chỉ hỗ trợ của chúng tôi khi không thể giúp.",
       "support.aiBanner": "Phản hồi do AI tạo, có dấu hiệu máy có thể đọc và có thể sai."
     },
@@ -1356,11 +1356,11 @@
       "TOO_LONG": "您的消息过长，无法在聊天中发送。请缩短后重新发送。"
     },
     "support": {
-      "support.notice": "您的消息会发送给 Anthropic 的 Claude，以便它作答。您在此处写下的任何内容，我们都不会保存。",
+      "support.notice": "我们会保存此对话，以便在您需要帮助时由我们的团队阅读。",
       "support.humanAddress": "如需联系人工客服，请写信至 {address}。此聊天无法将您的消息转交给他人。",
       "support.tooLong": "您的消息过长，无法在聊天中发送。请缩短后重新发送。",
       "support.helpUnavailable": "无法加载帮助内容。请刷新页面后重试。",
-      "support.escalateBody": "此聊天不会保存任何内容，也无法转交您的消息。请给我们写信，人工客服会阅读来信。",
+      "support.escalateBody": "此聊天无法转交您的消息。请给我们写信，人工客服会阅读来信。",
       "support.agentLead": "它根据公开的产品指南作答，注明来源，无法解答时会显示我们的支持邮箱地址。",
       "support.aiBanner": "回复由 AI 生成，带有机器可读标记，并且可能有误。"
     },

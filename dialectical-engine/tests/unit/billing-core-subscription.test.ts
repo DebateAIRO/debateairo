@@ -173,6 +173,19 @@ describe("P2 — subscription fold: the legal paths", () => {
     expect(entitlementPlanOf(state)).toBe("FREE");
   });
 
+  it("a live plan of another payment system ends as CANCEL without a request when a new purchase replaces it", () => {
+    const replaced = () => event("ENDED", { data: { cause: "CANCEL", reason: "REPLACED_BY_NEW_PURCHASE", replaced_by: "new-plan" } });
+    // ACTIVE, PAST_DUE and SUSPENDED (whose dispute belongs to the other system): none of them needs a cancel request.
+    for (const before of [[], [event("PAST_DUE")], [event("SUSPENDED")], [event("CANCEL_REQUESTED")]]) {
+      const state = fold(created(), activated(), ...before, replaced());
+      expect(state).toMatchObject({ status: "ENDED", endedCause: "CANCEL" });
+      expect(entitlementPlanOf(state)).toBe("FREE");
+    }
+    // Nothing follows it, and a checkout that never paid is abandoned, never replaced.
+    expect(() => fold(created(), activated(), replaced(), event("RESUMED"))).toThrow(illegal);
+    expect(() => fold(created(), replaced())).toThrow(illegal);
+  });
+
   it("notices land on ACTIVE and PAST_DUE alike", () => {
     const state = fold(created(), activated(), event("PAST_DUE"), event("RENEWAL_NOTICE_SENT", {
       data: { announced_total_micros: 24_400_000 }

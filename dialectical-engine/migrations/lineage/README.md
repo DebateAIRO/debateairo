@@ -10,13 +10,13 @@ base verifier).
 
 Every migration after 0110 is a forward step in an ordered chain anchored on 0110; 0111 (NETOPIA, PR-54, PR-58) is the
 first, the auth DB batch (0112, below) the second, Part C's prices (0113, below) the third, role rotation (0114,
-below) the fourth, the data export (0115, V-41) the fifth, the mail locale (0116, below) the sixth, the debate shape's map (0117, below) the seventh, the language check (0118, below) the eighth, the reclaim resume (0119, below) the ninth, the reply measures (0120, below) the tenth, the engine verdict (0121, below) the eleventh, the engine's map answer step (0122, below) the twelfth, the side-by-side releases (0123, below) the thirteenth, the settings activation (0124, below) the fourteenth, the Italy-specific approval (0125, below) the fifteenth, the synthesis check (0126, below) the sixteenth, the publication review (0127, below) the seventeenth, the threat reports (0128, below) the eighteenth, the support answer scope (0129, below) the nineteenth, row-level security (0130, below) the twentieth, the V4 account memory (0131, below) the twenty-first, the web evidence store (0132, below) the twenty-second, the investigations (0133, below) the twenty-third, the dig model with the month pause (0134, below) the twenty-fourth, the dig picks (0135, below) the twenty-fifth, the investigation reports (0136, below) the twenty-sixth, the public debates (0137, below) the twenty-seventh, the tree updates (0138, below) the twenty-eighth, the passage retention (0139, below) the twenty-ninth, the funded spend kinds (0140, below) the thirtieth, the path suggestions (0141, below) the thirty-first, the team's one limit (0142, below) the thirty-second, the hand-over (0143, below) the thirty-third, the small AI's quota charge (0144, below) the thirty-fourth, the pages waiting after "Add to researched" (0145, below) the thirty-fifth, the Owner's allowances for team members (0146, below) the thirty-sixth, the public tree (0147, below) the thirty-seventh, an erased account keeping its public debates (0148, below) the thirty-eighth, a funded person's public report in the team's month (0149, below) the thirty-ninth, a public debate under review (0150, below) the fortieth, the Report button with the sealed originals' six months (0151, below) the forty-first and a reporter's own reports in their export with what the AI checks on public rows used (0152, below) the forty-second, a finished dig's mark (0153, below) the forty-third, Iceland and Liechtenstein in the Region list (0154, below) the forty-fourth, the owner's two writes on their own answer (0155, below) the forty-fifth, the moderation notice (0156, below) the forty-sixth, the moderation statements (0157, below) the forty-seventh, the small AIs before Start in the person's quota (0158, below) the forty-eighth, the chosen paths sealed per run (0159, below) the forty-ninth, the path results per run (0160, below) the fiftieth, the path progress per run (0161, below) the fifty-first, the saved questions (0162, below) the fifty-second, the carry-on digs without a live sign-in (0163, below) the fifty-third, a dig under the main question updating the main answer (0164, below) the fifty-fourth, a failed question giving back its path-list charge (0165, below) the fifty-fifth, a later main-answer version revising the newest one, whichever table holds it (0166, below) the fifty-sixth, a visitor's report of a public debate carried by a run of their own (0167, below) the fifty-seventh, a debate an update set aside continuing where it stopped (0168, below) the fifty-eighth, the runner reading which settings are switched on (0169, below) the fifty-ninth, the daily outbound mail limit (0170, below) the sixtieth, the security review's fixes in the database (0171, below) the sixty-first, the moderation notice fixes (0172, below) the sixty-second, the check's answer on a report a person already closed (0173, below) the sixty-third, 0150's staff review door without a ground closed to the runtime (0174, below) the sixty-fourth, the statement to a debate's author saying an AI read the report first only for a verdict (0175, below) the sixty-fifth, everyone told "until the review ends" hearing how it ended (0176, below) the sixty-sixth, an erased account's owner reference leaving its debates (0177, below) the sixty-seventh, the security fixes of audit run 3 (0178, below) the sixty-eighth, the three recovery notice due indexes (0179, 0180 and 0181, below) the sixty-ninth to seventy-first, the MFA recovery control user index (0182, below) the seventy-second, a sign-up not finished within 24 hours being deleted (0183, below) the seventy-third, and the staff re-key permit (0184, below) the seventy-fourth, and the reader of the release switches (0185, below) the seventy-fifth, and the preview's approved buyers (0186, below) the seventy-sixth, and the passkeys a sign-in after the first step may use (0187, below) the seventy-seventh, and the recovery permit (0188, below) the seventy-eighth, and a Free debate the publication check kept private (0189, below) the seventy-ninth, and the check deleting a public debate with the Free sweep reading past waiting debates (0190, below) the eightieth, and the Owner adding a buyer with the security key alone (0191, below) the eighty-first, and the sign-up country read for prices (0192, below) the eighty-second, and a Google sign-in connecting to its account by itself (0193, below) the eighty-third, and upvotes on public debates (0194, below) the eighty-fourth, and where each report on a public debate stands (0195, below) the eighty-fifth, and a dig's last step getting another try (0196, below) the eighty-sixth, and a private dig's rewrite getting another try (0197, below) the eighty-seventh, and the report by email (0198, below) the eighty-eighth, and a passkey added right after a sign-in (0199, below) the eighty-ninth, and sign in with an emailed code (0200, below) the ninetieth, and a new passkey waits (0201, below) the ninety-first, and one dig per card under a public debate's main question (0202, below) the ninety-second, and a session survives a change of its browser line (0203, below) the ninety-third, and what the person's own lists need (0204, below) the ninety-fourth, and the publication check's record holds a refusal for personal details (0205, below) the ninety-fifth, and a refusal says why, and a public report's reservation (0206, below) the ninety-sixth, and what a debate really cost in AI money (0207, below) the ninety-seventh, and remember this device (0208, below) the ninety-eighth, and a gate re-opened from the Team page (0209, below) the ninety-ninth, and the indexes by debate (0210 to 0230, below) the hundredth to the one hundred and twentieth, and a session checked without a write (0231, below) the one hundred and twenty-first, and the list of public debates (0232, below) the one hundred and twenty-second, and the refusal record (0233, below) the one hundred and twenty-third, and the Owner's AI problems (0234, below) the one hundred and twenty-fourth, and reading the AIs' work (0235, below) the one hundred and twenty-fifth, and every AI call of one debate (0236, below) the one hundred and twenty-sixth, and publishing waits for its checks (0237, below) the one hundred and twenty-seventh, and cache writes (0238, below) the one hundred and twenty-eighth, and the backups the AI reads missed (0240, below) the one hundred and twenty-ninth, and the export's improve setting and publish waits (0241, below) the one hundred and thirtieth, and late, not lost (0242, below) the one hundred and thirty-first, and what a debate was expected to take (0243, below) the one hundred and thirty-second, and the key touch unlocks the team tools (0245, below) the one hundred and thirty-third, and the call records by debate (0246, below) the one hundred and thirty-fourth, and deleting a debate takes its digs (0247, below) the one hundred and thirty-fifth, and a dig is deleted alone only when the rule allows it (0248, below) the one hundred and thirty-sixth, and the list of public debates by language (0249, below) the one hundred and thirty-seventh, and one check for a dig, with a proposed version (0250, below) the one hundred and thirty-eighth, and a failure says what and where (0252, below) the one hundred and thirty-ninth. A step is added with new files only; NNNN is its number, the step before's number plus one:
+below) the fourth, the data export (0115, V-41) the fifth, the mail locale (0116, below) the sixth, the debate shape's map (0117, below) the seventh, the language check (0118, below) the eighth, the reclaim resume (0119, below) the ninth, the reply measures (0120, below) the tenth, the engine verdict (0121, below) the eleventh, the engine's map answer step (0122, below) the twelfth, the side-by-side releases (0123, below) the thirteenth, the settings activation (0124, below) the fourteenth, the Italy-specific approval (0125, below) the fifteenth, the synthesis check (0126, below) the sixteenth, the publication review (0127, below) the seventeenth, the threat reports (0128, below) the eighteenth, the support answer scope (0129, below) the nineteenth, row-level security (0130, below) the twentieth, the V4 account memory (0131, below) the twenty-first, the web evidence store (0132, below) the twenty-second, the investigations (0133, below) the twenty-third, the dig model with the month pause (0134, below) the twenty-fourth, the dig picks (0135, below) the twenty-fifth, the investigation reports (0136, below) the twenty-sixth, the public debates (0137, below) the twenty-seventh, the tree updates (0138, below) the twenty-eighth, the passage retention (0139, below) the twenty-ninth, the funded spend kinds (0140, below) the thirtieth, the path suggestions (0141, below) the thirty-first, the team's one limit (0142, below) the thirty-second, the hand-over (0143, below) the thirty-third, the small AI's quota charge (0144, below) the thirty-fourth, the pages waiting after "Add to researched" (0145, below) the thirty-fifth, the Owner's allowances for team members (0146, below) the thirty-sixth, the public tree (0147, below) the thirty-seventh, an erased account keeping its public debates (0148, below) the thirty-eighth, a funded person's public report in the team's month (0149, below) the thirty-ninth, a public debate under review (0150, below) the fortieth, the Report button with the sealed originals' six months (0151, below) the forty-first and a reporter's own reports in their export with what the AI checks on public rows used (0152, below) the forty-second, a finished dig's mark (0153, below) the forty-third, Iceland and Liechtenstein in the Region list (0154, below) the forty-fourth, the owner's two writes on their own answer (0155, below) the forty-fifth, the moderation notice (0156, below) the forty-sixth, the moderation statements (0157, below) the forty-seventh, the small AIs before Start in the person's quota (0158, below) the forty-eighth, the chosen paths sealed per run (0159, below) the forty-ninth, the path results per run (0160, below) the fiftieth, the path progress per run (0161, below) the fifty-first, the saved questions (0162, below) the fifty-second, the carry-on digs without a live sign-in (0163, below) the fifty-third, a dig under the main question updating the main answer (0164, below) the fifty-fourth, a failed question giving back its path-list charge (0165, below) the fifty-fifth, a later main-answer version revising the newest one, whichever table holds it (0166, below) the fifty-sixth, a visitor's report of a public debate carried by a run of their own (0167, below) the fifty-seventh, a debate an update set aside continuing where it stopped (0168, below) the fifty-eighth, the runner reading which settings are switched on (0169, below) the fifty-ninth, the daily outbound mail limit (0170, below) the sixtieth, the security review's fixes in the database (0171, below) the sixty-first, the moderation notice fixes (0172, below) the sixty-second, the check's answer on a report a person already closed (0173, below) the sixty-third, 0150's staff review door without a ground closed to the runtime (0174, below) the sixty-fourth, the statement to a debate's author saying an AI read the report first only for a verdict (0175, below) the sixty-fifth, everyone told "until the review ends" hearing how it ended (0176, below) the sixty-sixth, an erased account's owner reference leaving its debates (0177, below) the sixty-seventh, the security fixes of audit run 3 (0178, below) the sixty-eighth, the three recovery notice due indexes (0179, 0180 and 0181, below) the sixty-ninth to seventy-first, the MFA recovery control user index (0182, below) the seventy-second, a sign-up not finished within 24 hours being deleted (0183, below) the seventy-third, and the staff re-key permit (0184, below) the seventy-fourth, and the reader of the release switches (0185, below) the seventy-fifth, and the preview's approved buyers (0186, below) the seventy-sixth, and the passkeys a sign-in after the first step may use (0187, below) the seventy-seventh, and the recovery permit (0188, below) the seventy-eighth, and a Free debate the publication check kept private (0189, below) the seventy-ninth, and the check deleting a public debate with the Free sweep reading past waiting debates (0190, below) the eightieth, and the Owner adding a buyer with the security key alone (0191, below) the eighty-first, and the sign-up country read for prices (0192, below) the eighty-second, and a Google sign-in connecting to its account by itself (0193, below) the eighty-third, and upvotes on public debates (0194, below) the eighty-fourth, and where each report on a public debate stands (0195, below) the eighty-fifth, and a dig's last step getting another try (0196, below) the eighty-sixth, and a private dig's rewrite getting another try (0197, below) the eighty-seventh, and the report by email (0198, below) the eighty-eighth, and a passkey added right after a sign-in (0199, below) the eighty-ninth, and sign in with an emailed code (0200, below) the ninetieth, and a new passkey waits (0201, below) the ninety-first, and one dig per card under a public debate's main question (0202, below) the ninety-second, and a session survives a change of its browser line (0203, below) the ninety-third, and what the person's own lists need (0204, below) the ninety-fourth, and the publication check's record holds a refusal for personal details (0205, below) the ninety-fifth, and a refusal says why, and a public report's reservation (0206, below) the ninety-sixth, and what a debate really cost in AI money (0207, below) the ninety-seventh, and remember this device (0208, below) the ninety-eighth, and a gate re-opened from the Team page (0209, below) the ninety-ninth, and the indexes by debate (0210 to 0230, below) the hundredth to the one hundred and twentieth, and a session checked without a write (0231, below) the one hundred and twenty-first, and the list of public debates (0232, below) the one hundred and twenty-second, and the refusal record (0233, below) the one hundred and twenty-third, and the Owner's AI problems (0234, below) the one hundred and twenty-fourth, and reading the AIs' work (0235, below) the one hundred and twenty-fifth, and every AI call of one debate (0236, below) the one hundred and twenty-sixth, and publishing waits for its checks (0237, below) the one hundred and twenty-seventh, and cache writes (0238, below) the one hundred and twenty-eighth, and the backups the AI reads missed (0240, below) the one hundred and twenty-ninth, and the export's improve setting and publish waits (0241, below) the one hundred and thirtieth, and late, not lost (0242, below) the one hundred and thirty-first, and what a debate was expected to take (0243, below) the one hundred and thirty-second, and the key touch unlocks the team tools (0245, below) the one hundred and thirty-third, and the call records by debate (0246, below) the one hundred and thirty-fourth, and deleting a debate takes its digs (0247, below) the one hundred and thirty-fifth, and a dig is deleted alone only when the rule allows it (0248, below) the one hundred and thirty-sixth, and the list of public debates by language (0249, below) the one hundred and thirty-seventh, and one check for a dig, with a proposed version (0250, below) the one hundred and thirty-eighth, and the help chat's settings read by their own rows (0251, below) the one hundred and thirty-ninth, and the help chat's saved conversations (0252, below) the one hundred and fortieth, and a failed debate keeps its texts (0253, below) the one hundred and forty-first, and a failure says what and where (0252, below) the one hundred and forty-second. A step is added with new files only; NNNN is its number, the step before's number plus one:
 
 1. `migrations/NNNN_<name>.sql`: the SQL, forward-only and replayable.
 2. A manifest in `lineage/`, shaped like `billing-netopia-forward111.json`: its version, the recipe's SHA-256,
-   `previous` = the name, manifest SHA-256 and EFFECTIVE verifier SHA-256 of the step before (after 0252: 0252,
-   `failure-says-what-and-where-forward0252.json`, and `verify-effective-capabilities-130.sql`, which supersedes 0111's,
-   which 0112 to 0129 keep; 0131 to 0252 keep 0130's),
+   `previous` = the name, manifest SHA-256 and EFFECTIVE verifier SHA-256 of the step before (after 0253: 0253,
+   `failed-debate-keeps-its-texts-forward0253.json`, and `verify-effective-capabilities-130.sql`, which supersedes 0111's,
+   which 0112 to 0129 keep; 0131 to 0253 keep 0130's),
    and its own migration and verifier. (0111's own `previous` is 0110: `auth-dev-preview-20261006-forward110.json`
    and the sealed `verify-effective-capabilities.sql`.)
 3. A new verifier `lineage/verify-effective-capabilities-NNNN.sql` only when the step adds billing relations or
@@ -4008,6 +4008,158 @@ dig's private-content lease, the Delete alone and without waiting. Until the ste
 edit recompute `migration.sha256` in its manifest (the one-liner of 0184's section, with this step's manifest). When another step reaches
 `origin/dev` before it, set this step's `previous` to that step; when another branch takes 0250 first, renumber this step as 0193's section
 says and set `previous` to the step then before it.
+
+## The help chat's settings read by their own rows (0251)
+
+The one hundred and thirty-ninth chain step, after one check for a dig, with a proposed version (0250). The API answers the help chat
+only while it reads the help chat's settings as sound, through 0055's `register.read_support_configuration_status()`, on its own
+pool that cancels a statement after 700 ms (`createSupportControlPlanePool`). That read's `integrity_valid` also worked out the
+hash of the whole register version again (`register._snapshot_sha256`), each row's JSON re-read by the PL/pgSQL canonical parser,
+so its cost grew with the whole register. On a register of about a hundred rows and seventy thousand characters it took about one
+and a half seconds; the pool cancelled it every time and the help chat stayed off.
+
+- `0251_support_status_read.sql`, `support-status-read-forward0251.json`, `packages/db/src/migration-forward0251.ts`
+  (`loadForward0251`, appended last to `STEPS`, `MIGRATION_FORWARD0251_` refusals): `register.read_support_configuration_status()`
+  replaced in place, same signature, result columns, owner (`debateai_register_publication_owner`), `SECURITY DEFINER`,
+  volatility, search_path and grants (`debateai_runtime` and `debateai_support_config_operator`). `integrity_valid` keeps every
+  other term: the marker's schema version, shape, eight fields, target, source and recorded time; the stored row count; the
+  sixteen help chat rows; and their own hash (`register._support_snapshot_sha256`) worked out again on every read. The whole
+  register's hash is still worked out again where a version is written: 0055's seal guard (`_register_version_seal_guard`)
+  refuses a seal whose stored hash differs, and `_assert_register_base_integrity` checks the base before a publication builds on
+  it; a sealed version's rows cannot change afterwards (0000's `reject_mutation`, 0056's TRUNCATE guard, 0055's row guard).
+- Its closing `DO` block refuses to apply (`SUPPORT_STATUS_READ_DEFINITION_DRIFT`, 42501) where the replaced function's owner,
+  definer flag, volatility, search_path or grants are not 0055's.
+- Where it is tested: `tests/integration/register-support-publication.test.ts` (a register version of about a hundred rows and
+  seventy thousand characters with the help chat's settings on it, read as the API reads it: the read calls the whole register's
+  hash not once and the canonical parser only for the sixteen help chat rows, and the API's reader answers AVAILABLE). That file
+  and `tests/integration/support-upgrade-catalog.test.ts` also replay 0055's own SQL; 0055 refuses any body of the read but its
+  own, so they put 0055's body back first, and the replay that commits runs this step's SQL again after it.
+
+Its header declares `-- n1: drained` and `-- n1: keeps-verifier`: it replaces an earlier function in place, which an expand step
+may not do, and it adds no billing relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`)
+as both `previous.verifierSha256` and its own. 0055 is not a chain step, so it declares no amendment, and it has no
+`replayVerifierSql`: its check is its postcondition digest (the function whole: owner, definer flag, settings, volatility, body
+and ACL), which every later `migrate()` compares.
+
+The release before reads the same columns from the replaced function, so the step can stay applied if the site goes back. It
+goes in with a drained upload, as the main-site uploads of `deploy/preview-auth-dev/v1/MAIN-SITE.md` are.
+
+Its `previous` is 0250, so its `previous.manifestSha256` is the SHA-256 of `one-check-with-a-proposed-version-forward0250.json`. Until the
+step is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the one-liner
+of 0184's section, with this step's manifest). When another step reaches `origin/dev` before it, set this step's `previous` to
+that step; when another branch takes 0251 first, renumber this step as 0193's section says and set `previous` to the step then
+before it.
+
+## The help chat's saved conversations (0252)
+
+The one hundred and fortieth chain step, after the help chat's settings read by their own rows (0251). Since 0129 the help chat kept
+nothing; from this step it saves each conversation, encrypted: what the person wrote, with the passwords, codes and keys the API's
+filter recognises masked, and what the chat showed back. Each turn is sealed by the API under the conversation's own data key, and
+that key is stored only wrapped under the support master key. Nothing of a message the chat answered with help numbers is saved,
+and nothing is saved for a message refused before the chat admits it.
+
+- `0252_help_chat_conversations.sql`, `help-chat-conversations-forward0252.json`, `packages/db/src/migration-forward0252.ts`
+  (`loadForward0252`, appended last to `STEPS`, `MIGRATION_FORWARD0252_` refusals).
+- A new schema, `support_chat`, owned by the owner of `support.session`, with `support_chat.conversation` (the digest of the token
+  the browser holds, the account's `owner_ref` or none, the language, when it started, its last message and its turn count, at
+  most 400), `support_chat.conversation_key` (61 bytes, version 1) and `support_chat.turn` (who, how the message was answered,
+  when, the sealed text; a turn is never changed), and `support_chat.erasure_audit` (each deletion an operator ran on request: when,
+  the operating-system user, the account's owner reference or the conversation's id, how many; never changed). No login holds a
+  privilege on any of them; each has the TRUNCATE guard.
+- `staff.help_chat_reader`: the members the Owner gave "may read help chats", a permission of its own, kept as 0235's
+  `staff.ai_work_reader` is.
+- The API's support login (`debateai_support`) calls `resolve`, `append`, `expire_due`, `erase_orphans`, `erase_by_operator`,
+  `erase_owner`, `live_owner_count`, `list_wrapped_keys`, `replace_wrapped_key` and `assert_key_coverage`. The 12 months are
+  `expire_due`'s own, not a setting's. `append` saves for an account only while it is active, holding the account's row shared
+  until it commits; an account's closing marks it suspended first (0178's prepare), so a save and a closing never cross.
+  `erase_orphans`, on the same daily pass, deletes conversations whose account's row is gone. `erase_by_operator` is
+  `pnpm support:shred --help-chats-owner <owner_ref> --yes` and `--help-chat <id or reference> --yes`.
+- The staff owner's doors call `list_internal`, `hold_internal` and `sealed_internal`; the team's doors on the API's billing role
+  are `staff.read_help_chats`, `staff.open_help_chat` (the audit row, reason SECURITY_RESPONSE and reference
+  `help-chat-read:<id>`, before the sealed turns), `staff.confirm_help_chat`, `staff.read_help_chat_readers` and
+  `staff.change_help_chat_reader` (reason GRANT_CHANGE), as 0235's.
+- The export worker calls `identity.read_data_export_help_chats`, owned by 0115's export owner, behind 0128's lease gate, which
+  reads through `support_chat.export_internal`.
+- Its closing `DO` block refuses to apply (`HELP_CHAT_0252_CONTRACT`) where an owner, a definer flag, a search_path or a grant is
+  not as above, where PUBLIC holds anything in the schema, or where any login role holds a privilege on its tables.
+- Where it is tested: `tests/integration/help-chat-0252.test.ts`.
+
+Nothing in the schema `support` changes: no grant, table or function there. The release before counts the support login's
+privileges in that schema exactly at boot (`assertSupportPrincipalRole`), and they are the same, so it still starts on a database
+that has this step; it never calls the new functions.
+
+Going back to a release without this step leaves the tables in place and the release before neither saves nor reads them. It also
+closes accounts without deleting their saved conversations, and it does not run the daily deletion; the first pass of a release
+with this step that becomes current again (the pass runs each time a release becomes current, then daily) deletes the
+conversations past their 12 months and those whose account was closed meanwhile (`erase_orphans`).
+
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: a new schema, tables and functions, grants only on new objects,
+no earlier CHECK widened (the audit rows use 0085's event GRANT with the reasons SECURITY_RESPONSE and GRANT_CHANGE), and no billing
+relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
+`previous.verifierSha256` and its own. It amends nothing and has no `replayVerifierSql`: its check is its postcondition digest (the
+schema's owner and ACL, the twenty-two functions and the five tables whole), which every later `migrate()` compares.
+
+Its `previous` is 0251, so its `previous.manifestSha256` is the SHA-256 of `support-status-read-forward0251.json`. Until the step
+is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the one-liner of
+0184's section, with this step's manifest). When another step reaches `origin/dev` before it, set this step's `previous` to that
+step; when another branch takes 0252 first, renumber this step as 0193's section says and set `previous` to the step then before it.
+
+## A failed debate keeps its texts (0253)
+
+The one hundred and forty-first chain step, after the help chat's saved conversations (0252). 0139's passage sweep deletes a
+debate's whole page texts, its quotes (extracts), its packs and its readers' saved replies once nothing runs on it, and 0139's rule
+(`identity.debate_nothing_runs`, as 0197 restated it) counted a FAILED work item as "nothing runs". So a debate that failed lost them
+within five minutes, and a Continue could not reuse the web reading already paid for. From this step a debate whose work failed keeps
+them for 30 days from when it failed; after that it is swept as before. A continued debate is running again (0139's rule keeps it) and is
+swept as usual once it finishes; deleting the debate takes everything as before.
+
+- `0253_failed_debate_keeps_its_texts.sql`, `failed-debate-keeps-its-texts-forward0253.json`, `packages/db/src/migration-forward0253.ts`
+  (`loadForward0253`, appended last to `STEPS`, `MIGRATION_FORWARD0253_` refusals):
+  - `core.work_item.failed_at`: one nullable column without a default, written when an item is written FAILED by the code that records
+    a failure (packages/battery `WorkItemRepository`: the terminal failure, the call budget's, the setup failure, both set-asides; the
+    runner's team gate). A reason written again on an item already FAILED keeps the first time; an item a Continue re-opened is dated
+    again at its next failure. NULL for an item that never failed and for one that failed before this step: such an item holds nothing.
+  - Six functions. Five are owned by the owner of 0139's `identity.wipe_debate_passages` (0115's export owner, as 0139's):
+    - `identity.failed_debate_passage_hold()`: the 30 days, the one place the length is written. No login's.
+    - `identity.failed_debate_holds_passages(uuid)`: a work item of the debate is FAILED and failed within the 30 days. No login's.
+    - `identity.debate_nothing_runs_after_hold(uuid)`: 0139's rule called as it is, and no recent failure holds the debate, in one
+      statement. Every other case of the rule (the month pause, a page added to researched, the private and public dig holds) is the
+      rule itself. No login's.
+    - `identity.wipe_debate_passages_after_hold(uuid,text)`: STILL_RUNNING for a live debate within its hold, else 0139's deletion
+      called as it is, under the same per-run lock. Granted to `debateai_rls_all_accounts` alone, as 0171 left 0139's.
+    - `identity.read_debates_holding_passages_after_hold(integer)`: 0139's list with the new rule. Granted to
+      `debateai_rls_all_accounts` alone.
+  - Its `DO` block gives the five functions that owner and refuses to apply (`FAILED_DEBATE_KEEPS_TEXTS_OWNER_UNABLE`, 42501) where
+    that owner could not read the work items' `run_id`, `state` and `failed_at`, or run 0139's rule, deletion and the readers they use.
+    It runs `EXECUTE`, so it carries a `-- n1: reviewed <reason>` line.
+  - The runner of the release that carries it calls the last two in place of 0139's (`packages/db/src/passage-retention.ts`). 0139's
+    rule, deletion and list stay as they are; a runner of the release before keeps sweeping with them until it stops.
+  - The sixth, `ledger.call_waived_attempts_of_run(uuid)`: 0165's `ledger.call_waived_attempts` for one run instead of one owner, owned by its
+    owner (`debateai_staff_security_owner`, the one role that reads 0165's table) and granted to `debateai_rls_all_accounts` alone (only
+    the runner's ceilings read it; no request login may). The run's
+    own ceilings (packages/budget: its money and its attempts) leave out a charge the site took over, so a call made again because the
+    sweep took its answer, or an earlier copy's call bought again, is counted against them once; the site's day still counts it.
+- Its behaviour on real rows: `tests/integration/failed-debate-keeps-texts-0253.test.ts` (every writer of FAILED dates it, a reason
+  written again keeps the first date, a failure after a Continue is dated anew; a failed debate held at once and at 29 days, swept at 31;
+  an undated failure held by nothing; a continued debate held while it runs and swept once done; a paused debate held as before; a failed
+  dig held for its 30 days, then swept even with its rewrite unwritten; a deleted debate leaving nothing; who may call the functions;
+  the step applied twice). `tests/integration/r22-foundation-database.test.ts` pins the same rule beside 0139's other cases.
+
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one nullable column the release before never names (its writes leave
+it NULL, which reads as before) and six new functions it never calls; no earlier table, trigger, function or grant changes. No billing
+relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
+`previous.verifierSha256` and its own. It amends no earlier step and has no `replayVerifierSql`: its check is its postcondition digest
+(the functions' owner, definer flag, settings, volatility, body and ACL, and the column's type, nullability, default and comment), which
+every later `migrate()` compares.
+
+The database step goes first and can be applied beside the serving release: the release that reads the hold calls functions only this
+step creates and writes a column only this step adds. The release before never names either, so the step can stay applied if the site
+goes back. Until the last runner of the release before stops, its sweep keeps deleting a failed debate's passages at once, as today.
+
+Its `previous` is 0252, so its `previous.manifestSha256` is the SHA-256 of `help-chat-conversations-forward0252.json`. Until
+the step is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the one-liner of
+0184's section, with this step's manifest). When another step reaches `origin/dev` before it, set this step's `previous` to that step;
+when another branch takes 0253 first, renumber this step as 0193's section says and set `previous` to the step then before it.
 
 ## A failure says what and where (0252)
 

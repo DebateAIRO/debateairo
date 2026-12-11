@@ -374,7 +374,9 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // What the debates were expected to take (0243): GET /v1/admin/ai-cost/expected.
     // The unused legacy claim removed: POST /v1/account/legacy-runs/claim (its database claim stays).
     // The one check on a dig of a public debate (0250): GET and POST /v1/runs/{id}/dig-check.
-    expect(contractInventory.routes).toHaveLength(260);
+    // The help chat's saved conversations on the Team page (0252): GET /v1/admin/help-chats, POST …/{id}/read, and the Owner's
+    // GET …/readers, POST and DELETE …/readers/{staffId}.
+    expect(contractInventory.routes).toHaveLength(265);
   });
 });
 

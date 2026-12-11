@@ -17,7 +17,10 @@ export const RAW_SECTIONS = [
   "email_change_requests", "recovery_email_requests", "recovery_requests", "runs",
   "erasure_tombstones", "visibility_events", "legal_acceptances", "sensitive_data_consents",
   "billing", "support_sessions", "support_messages", "support_cases", "support_case_events",
-  "support_case_messages", "support_ratings", "support_key_states", "audit_events", "threat_reports",
+  "support_case_messages", "support_ratings", "support_key_states",
+  // The help chat's saved conversations of the account (0252, identity.read_data_export_help_chats), each sealed under its own key.
+  "help_chats",
+  "audit_events", "threat_reports",
   // V4 account memory (migration 0131, identity.read_data_export_page_memory).
   "page_reading_level", "debate_visits", "dig_links",
   // The Perplexity plan's stores: each debate's web evidence (0132, identity.read_data_export_web_evidence) and the
@@ -85,7 +88,7 @@ export interface OwnerViewPort {
 }
 
 export type UserDekField = "user.email_ciphertext" | "user.recovery_email_ciphertext" | "user.phone_ciphertext";
-export type SupportKeyHandle = Readonly<{ kind: "session" | "case"; ref: string }>;
+export type SupportKeyHandle = Readonly<{ kind: "session" | "case" | "conversation"; ref: string }>;
 export type SupportContentContext = Readonly<Record<string, unknown>>;
 /** 0132's carriers the archive opens. A page's text (identity.web_page_text) and a path's pack are never among them. */
 export type WebExportCarrier = "identity.web_search" | "identity.web_page" | "identity.web_reading" | "identity.web_extract" | "identity.web_shown_quote";
@@ -161,6 +164,8 @@ export const KEEP_COLUMNS = {
   support_case_messages: ["role", "content_ciphertext", "at"],
   support_ratings: ["rating", "at"],
   support_key_states: ["kind", "ref", "destroyed_at"],
+  // A saved help chat conversation (0252): its reference, language and times; its turns are opened in collectSupport.
+  help_chats: ["reference", "language", "started_at", "last_message_at"],
   audit_events: ["event_type", "occurred_at"],
   threat_reports: ["question", "kept_at"],
   page_reading_level: ["reading_level", "updated_at"],
@@ -556,7 +561,48 @@ async function collectSupport(raw: RawExportRows, decrypt: ExportDecryptors): Pr
       events: caseEvents.filter((item) => item.case_id === reference).map((item) => project(item, KEEP_COLUMNS.support_case_events)),
       messages: outputMessages });
   }
-  return { sessions, cases };
+  return { sessions, cases, help_chats: await collectHelpChats(raw, decrypt) };
+}
+
+/** What a saved turn keeps beside its text: its place, who wrote it, how the message was answered and when. */
+const HELP_CHAT_TURN_COLUMNS = ["seq", "role", "outcome", "at"] as const;
+
+function idList(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new DataExportBuildError("DATA_EXPORT_SOURCE_FAILED");
+  return value.map(string);
+}
+
+function hex(value: unknown): Buffer {
+  if (typeof value !== "string" || !/^(?:[0-9a-f]{2})*$/u.test(value)) throw new DataExportBuildError("DATA_EXPORT_SOURCE_FAILED");
+  return Buffer.from(value, "hex");
+}
+
+/**
+ * The account's saved help chat conversations (0252), oldest first, each turn opened under the conversation's own key: the
+ * person's text (masked as it was saved) and what the helper showed, with the ids of the articles and buttons it offered and its
+ * link. A turn that does not open fails the export rather than leave it out.
+ */
+async function collectHelpChats(raw: RawExportRows, decrypt: ExportDecryptors): Promise<Row[]> {
+  const output: Row[] = [];
+  for (const source of rows(raw.help_chats)) {
+    const conversationId = string(source.id);
+    const wrapped = hex(source.wrapped_key);
+    const turns: Row[] = [];
+    for (const turn of rows(source.turns)) {
+      const role = turn.role;
+      if (role !== "person" && role !== "helper") throw new DataExportBuildError("DATA_EXPORT_SOURCE_FAILED");
+      const text = await decrypt.openSupport({ kind: "conversation", ref: conversationId }, wrapped,
+        { kind: "conversation-turn", conversationId, turnId: string(turn.turn_id), role, outcome: string(turn.outcome), purpose: "content" },
+        hex(turn.content));
+      const kept = project(turn, HELP_CHAT_TURN_COLUMNS);
+      if (role === "person") { turns.push({ ...kept, text }); continue; }
+      const shown = row(JSON.parse(text) as unknown);
+      turns.push({ ...kept, text: string(shown.text), sources: idList(shown.sources), actions: idList(shown.actions),
+        link: shown.link === undefined ? null : string(shown.link) });
+    }
+    output.push({ ...project(source, KEEP_COLUMNS.help_chats), turns });
+  }
+  return output;
 }
 
 async function collectBilling(rawBilling: unknown, decrypt: ExportDecryptors): Promise<ExportSnapshot["billing"]> {
@@ -648,7 +694,7 @@ export async function collectSnapshot(input: {
         quote: await opened(source.quote, "quote"), emailed_at: source.emailed_at ?? null });
     }
     const earlierNotices: Row[] = listOf(moderation.earlier_notices).map(({ kind, publication_ref, happened_at, emailed_at }) => ({ kind, debate_reference: string(publication_ref), happened_at, emailed_at: emailed_at ?? null }));
-    const simple = <K extends Exclude<RawSection, "billing" | "web_evidence" | "investigations" | "public_flags" | "moderation" | "saved_questions" | typeof DIG_RAW_SECTIONS[number]>>(section: K): Row[] => rows(raw[section]).map((source) => project(source, KEEP_COLUMNS[section]));
+    const simple = <K extends Exclude<RawSection, "billing" | "web_evidence" | "investigations" | "public_flags" | "moderation" | "saved_questions" | "help_chats" | typeof DIG_RAW_SECTIONS[number]>>(section: K): Row[] => rows(raw[section]).map((source) => project(source, KEEP_COLUMNS[section]));
     return utcTimestampStrings({
       exportId: claim.exportId, userId: claim.userId, locale: claim.locale,
       requestedAt: claim.requestedAt, generatedAt: input.now(), recipient: email ?? "",

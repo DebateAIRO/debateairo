@@ -3344,6 +3344,15 @@ If `support:status` refuses, the credential stays in `/run/debateai/support-data
 
 `support:switch off` is the emergency stop and takes the same arguments.
 
+**Deleting a person's saved help chat conversations on request** (migration 0252), without closing the account: ask them to
+quote a conversation's reference (eight characters, shown under "This conversation"; for all of an account's conversations, one
+they had while signed in), then, from `/opt/debateai/dialectical-engine`, run
+`install -d -m 0700 secrets && (umask 0177 && sed -n 's/^SUPPORT_DATABASE_URL=//p' /etc/debateai/api.env | node -e 'let u="";process.stdin.on("data",(d)=>{u+=d;}).on("end",()=>{process.stdout.write(JSON.stringify({format:"debateai.production-database-principal-credentials.v1",credentials:[{principalId:"api-support",databaseUrl:u.trim()}]}));});' > secrets/api-support.json) && NODE_ENV=production pnpm support:shred --help-chats-owner <REFERENCE> --yes; shred -u secrets/api-support.json`
+(`--help-chat <REFERENCE>` deletes that one conversation instead, the way for a signed-out person; `--help-chats-owner` also takes
+the account's `owner_ref`). It prints how many went; the database writes who ran it, when and how many in
+`support_chat.erasure_audit`, never a word of them. `SUPPORT_SHRED_REFERENCE_AMBIGUOUS` means two conversations share that
+reference: ask for another one.
+
 ### Staff independent alerts (v2 source only; activation blocked)
 
 Task5 prepares encrypted producers and a dispatcher under explicit staff policy v2.

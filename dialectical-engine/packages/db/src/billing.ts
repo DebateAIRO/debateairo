@@ -632,13 +632,19 @@ export class BillingRepository {
   }
 
   /**
+   * The owner's plan of record: the newest paid plan still running (ACTIVE, PAST_DUE or SUSPENDED); else the newest
+   * open checkout (CREATED); else the newest subscription. A paid plan comes before a newer checkout because the two
+   * can stand side by side: a live plan of another payment system does not stop a new purchase, and it is replaced
+   * only once the new plan's first payment is made, so until then (and for good, if the checkout is abandoned) the old
+   * plan is the one the person has. The checkout finds its open checkout in `subscriptionsForOwner` itself.
    * STRICT on purpose: an owner whose history does not fold is refused (BILLING_SUBSCRIPTION_EVENTS_INVALID), so
    * that one owner fails closed and is never offered a second subscription beside a broken one.
    */
   async subscriptionForOwner(ownerRef: string, executor: BillingReadExecutor = this.pool): Promise<SubscriptionState | null> {
     const folded = await this.subscriptionsForOwner(ownerRef, executor);
-    const live = folded.find((state) => state.status !== "ENDED" && state.status !== "WITHDRAWN");
-    return live ?? folded[0] ?? null;
+    const paid = folded.find((state) => state.status === "ACTIVE" || state.status === "PAST_DUE" || state.status === "SUSPENDED");
+    const open = folded.find((state) => state.status === "CREATED");
+    return paid ?? open ?? folded[0] ?? null;
   }
 
   /**

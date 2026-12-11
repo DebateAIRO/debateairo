@@ -514,7 +514,7 @@ describe("0139: the deletion keeps the quote and the notes", () => {
     expect(await count("identity.web_passage_wipe")).toBe(0);
   });
 
-  it("a dig holds its passages until its own rewrite is written, and a rewrite that failed with an attempt left keeps them for it; a failed debate holds nothing", async () => {
+  it("a dig holds its passages until its own rewrite is written, and a rewrite that failed with an attempt left keeps them for it; a failed debate holds them for 30 days from its failure", async () => {
     const ana = await account();
     const [root, dig, failed] = [await run(ana), await run(ana), await run(ana)];
     await database.pool.query("SELECT outcome FROM identity.join_investigation_nested($1,$2,$3,'{}'::text[],'quick')", [ana.ownerRef, root, dig]);
@@ -527,8 +527,16 @@ describe("0139: the deletion keeps the quote and the notes", () => {
       outcome: "FAILED", failureCode: "FIXTURE_FAILED", fateBefore: "HELD_UP", fateAfter: null, verdict: null, writerLineage: null, checkerLineage: null, rounds: 0, artifactRefs: [], content: null, settingsVersion: 4 });
     // 0197: a private dig's rewrite that failed within 14 days, with an attempt left, keeps the passages its later try reads.
     expect((await repo.wipe(dig, "NOTHING_RUNS")).outcome).toBe("STILL_RUNNING");
+    // 0253: a debate whose work failed holds its passages for 30 days from when it failed, and is swept as before once they have
+    // passed. A failure written before 0253 carries no time and holds nothing, as before.
     await work(failed, "FAILED");
+    await database.pool.query("UPDATE core.work_item SET failed_at = clock_timestamp() WHERE run_id=$1", [failed]);
+    expect((await repo.wipe(failed, "NOTHING_RUNS")).outcome).toBe("STILL_RUNNING");
+    await database.pool.query("UPDATE core.work_item SET failed_at = clock_timestamp() - interval '31 days' WHERE run_id=$1", [failed]);
     expect((await repo.wipe(failed, "NOTHING_RUNS")).outcome).toBe("WIPED");
+    const undated = await run(ana);
+    await work(undated, "FAILED");
+    expect((await repo.wipe(undated, "NOTHING_RUNS")).outcome).toBe("WIPED");
   });
 
   it("a closing keeps every page text; the caller's wipe decides them", async () => {

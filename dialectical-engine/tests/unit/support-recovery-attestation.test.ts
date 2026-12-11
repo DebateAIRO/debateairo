@@ -159,6 +159,18 @@ const APP_NAVIGATION_CHAT_REVIEW = Object.freeze({
   ratifiedOn: "",
 });
 
+// The support-cases and settings-help-menus articles, English and Romanian, now say the help chat saves each conversation
+// for 12 months; the owner signed the older text, so these four records are SOL until the owner reads the new one.
+const HELP_CHAT_SAVES_CHAT_REVIEW = Object.freeze({
+  reviewedBy: "SOL",
+  reviewerSession: "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; no separate editor read it and the owner has not read this chat text)",
+  reviewedOn: "2026-12-11",
+  evidence: "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
+  ratifiedBy: "",
+  ratifiedOn: "",
+});
+const HELP_CHAT_SAVES_KEYS = new Set(["support-cases.en", "settings-help-menus.en", "support-cases.ro", "settings-help-menus.ro"]);
+
 const GUIDE_IDS = new Set([
   "app-navigation",
   "settings-help-menus",
@@ -200,10 +212,10 @@ const EXPECTED = [
   ["publish-a-debate", "ro", "f84f19deb5e5465871020b36370ed37b4c932ff6e896eec6354d5e13748bad28", "2e4c0469601c8391568029df044c634eef61de4e9997b656efb869e41bdcbae7", "d147192e989cdda9b24a145e67d7ba59529ab910f059596696a36eeca7d2802b"],
   ["risk-tier-choice", "en", "3ca67a93a3b159c0b284b2bd75093fd9bc70e20d03c357f4ac1fdcb3df522715", "37a5e399d53e5c284febfd79f40fe36bfc611eddb254ccb9a758469e66557929", "7908d0b36c5c62a863ee064095bc3f528792d9588fba9f88c523ea978dffb7f2"],
   ["risk-tier-choice", "ro", "00cffb0532c7f79072da508618c3f2f0b5d93fac02dc5c574b662f3355032173", "cbdf51987dff98813c12728216ba81b88559869d2e165018698ed286dcb928a5", "3d938be89e4673f9958381aa1e652ce2ee377d38cb5701c689701391f8774874"],
-  ["settings-help-menus", "en", "95f8dcb1ca768508b109f34c97b12642f0ce1659fd7115acc8783bc365a5e417", "022b625b96e3ee87a83fbfe30a374f6dee48eebed9cad33087640af70d4c6396", "022b625b96e3ee87a83fbfe30a374f6dee48eebed9cad33087640af70d4c6396"],
-  ["settings-help-menus", "ro", "80f369918e938cd38f49ca499fd5b3f75c54e9f435786658d19764c87402457b", "a61978797da260bc155d808bd01b15f1cfbf239319332527286fcb03ce062b46", "a61978797da260bc155d808bd01b15f1cfbf239319332527286fcb03ce062b46"],
-  ["support-cases", "en", "0c0de8398d6625a7bba50a52a7f054f76ab1cd6c8af07549adac37aafa8e61ad", "30ea4d21a0add2d17b79583ffdd77d23b8a391f148c5e2ee6cd3a393212cadbc", "7670279a78a29487e85a3224738a70218c933455b7eba4d975471773497cbf4d"],
-  ["support-cases", "ro", "ad7400b88023ca821b9020ca08e791c6c946f5d6c5fcca00880b9158cd8ff063", "313935a4998ac1747840861ecdfba7d4ac724600c987f704d22623b903ea0c93", "747bb83cfe32d06311ff491d464c80efbba3e1da0066231f0657d6db51c764c9"],
+  ["settings-help-menus", "en", "cd0617f306e5f245fe245dee53ca2a582f486b93d2fcda57b70c136b22b7d11d", "022b625b96e3ee87a83fbfe30a374f6dee48eebed9cad33087640af70d4c6396", "022b625b96e3ee87a83fbfe30a374f6dee48eebed9cad33087640af70d4c6396"],
+  ["settings-help-menus", "ro", "7088f050584604c629210e1f82a5c6ec0f4c50e8897d01e0ecd70a12ebdb3a41", "a61978797da260bc155d808bd01b15f1cfbf239319332527286fcb03ce062b46", "a61978797da260bc155d808bd01b15f1cfbf239319332527286fcb03ce062b46"],
+  ["support-cases", "en", "1173d1ef4fd1892f548f90a8f923e9d8eddf22e798ed2424f9e0fb2230b0480d", "133ade4c5d3f92e75dbb1cf715007378e07b4f196ac9de82a95db8c13d8fada4", "bdf8886d520d0cda4866eb8beca0733c34903556a9f5a93fa8ab660564afddf7"],
+  ["support-cases", "ro", "9debda584b199463252dc00f44cbfeddb5e64000a49c2218bd655fc5912bced6", "100f5c760f8f94d7aaee1a0b37042b4d85b42db69771e9ab911dfb8588eb4e37", "dd8cd00a0ad5ce0fef5351c6fdc300aaaec5d511e61ea0eafe91715f311e2c6d"],
   ["support-status-limits", "en", "f5344e3c0e5f0bec3bb3b5b10dff77b12a85d90233a6d7a7cf8a31f38cc7bfe7", "932f33969c279c6e7db4dc9d0d47fee7eb535b0d1cb593f9b9e9ccc743913385", "875854ecea195464759705f8035052bd5389c71a1acc439713326784bb5e2981"],
   ["support-status-limits", "ro", "ca0b2c95cbce0f684867a92c6f2551829b89c0c18e83b9c1af921a9f8af3d2be", "6976ed6a37edafff50ea7d0e82d31cc2fc82a6ee4f194cc1e13aa911904a093e", "f4a18f49bb1010aa86579a2eac64761a0ac85f6fbbe2afeba8495acbe2e084da"],
   ["unpublish-a-debate", "en", "5d66f53b182dd9831fe2668fe79220e27983465e9562cfbf95f121a971eb2882", "451eb3cecc223c356acfbfc69ce9075913f2228a6695e96808151cd871fbf1f5", "0f43b448db4c3cfa56ca26a07c752b3669d6045560b4f4799068f82a945a4529"],
@@ -241,7 +253,7 @@ describe("production Support recovery attestation", () => {
         articleSha256,
         modelProjectionSha256,
         fallbackSha256,
-        ...(id === "unpublish-a-debate" ? R22_UNPUBLISH_CHAT_REVIEW : id === "app-navigation" ? APP_NAVIGATION_CHAT_REVIEW : R22_CHAT_IDS.has(id) ? R22_CHAT_REVIEW : ["support-cases","settings-help-menus","ai-transparency"].includes(id) ? S05_R2_OWNER_REVIEW : ["account-access","account-settings"].includes(id) ? ACCOUNT_FLOW_REVIEW : S05_KEYS.has(`${id}.${lang}`)
+        ...(HELP_CHAT_SAVES_KEYS.has(`${id}.${lang}`) ? HELP_CHAT_SAVES_CHAT_REVIEW : id === "unpublish-a-debate" ? R22_UNPUBLISH_CHAT_REVIEW : id === "app-navigation" ? APP_NAVIGATION_CHAT_REVIEW : R22_CHAT_IDS.has(id) ? R22_CHAT_REVIEW : ["support-cases","settings-help-menus","ai-transparency"].includes(id) ? S05_R2_OWNER_REVIEW : ["account-access","account-settings"].includes(id) ? ACCOUNT_FLOW_REVIEW : S05_KEYS.has(`${id}.${lang}`)
           ? S05_OWNER_REVIEW
           : id === "privacy-consent"
           ? COOKIE_COPY_OWNER_REVIEW
@@ -269,7 +281,7 @@ describe("production Support recovery attestation", () => {
       },
       recovery: {
         componentFileSha256:
-          "876a7fd9b0b961621019de5e5d85593b9572684851715f361db9be4acc42035f",
+          "2644f02042c1ffa24959b6ea4f4fe0aaafbaa4937cb35643da26a4299256f387",
         components: expectedRows,
       },
     });
@@ -327,8 +339,9 @@ describe("production Support recovery attestation", () => {
       previewReviewedCount: 21,
       ownerRatifiedCount: 2,
       recoveryReviewedCount: 23,
-      // app-navigation's chat texts are SOL until the owner reads them, so one owner-ratified pair fewer.
-      recoveryOwnerRatifiedCount: 5,
+      // app-navigation's chat texts are SOL until the owner reads them, so one owner-ratified pair fewer; the English
+      // support-cases and settings-help-menus chat texts changed after the owner signed them, so two fewer again.
+      recoveryOwnerRatifiedCount: 3,
     });
 
     for (const [index, expected] of EXPECTED.entries()) {

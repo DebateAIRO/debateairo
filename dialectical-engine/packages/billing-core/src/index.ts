@@ -21,6 +21,7 @@ export {
 export { upgradeMonthCreditOverrideMicros } from "./upgrade-credit.js";
 export { addBusinessDays, businessDaysBetween, invoiceIssuerFor, periodBoundary } from "./calendar.js";
 export {
+  REPLACED_BY_NEW_PURCHASE,
   SUBSCRIPTION_EVENT_KINDS,
   entitlementPlanOf,
   foldSubscription,

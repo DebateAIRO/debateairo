@@ -91,6 +91,8 @@ export type WebPageTextStore = Readonly<{
  * A `vendorPacketOf` that reads the texts back from the store for every packet it is handed: the references found,
  * their pages read (64 at a time), each text opened under the run's lease and its digest checked twice (the stored one
  * and the one recomputed under the run's secret, both against the reference's), then put in (`packetWithPageTexts`).
+ * A page in `held` (a text a resumed copy fetched again because the store's was gone, kept in memory only) is taken from
+ * there instead, its digest recomputed under the run's secret and checked against the reference's.
  * A packet with no reference comes back as it is. Nothing read is kept between calls.
  */
 export function storedWebPageTextsSentForm(input: Readonly<{
@@ -99,11 +101,14 @@ export function storedWebPageTextsSentForm(input: Readonly<{
   /** Opens one sealed text (carrier identity.web_page_text, primary key the page id) under the run's content lease. */
   openText: (pageId: string, envelope: CryptoEnvelope) => string;
   lease: WebPageTextDigestKey;
+  /** Texts fetched again and held in memory, by page id; absent: every text is read from the store. */
+  held?: ReadonlyMap<string, string>;
 }>): (recorded: PromptPacket) => Promise<PromptPacket> {
   return async (recorded) => {
     const refs = webPageTextRefsIn(recorded);
     if (refs.length === 0) return recorded;
-    const pageIds = [...new Set(refs.map((found) => found.pageId))];
+    const held = input.held ?? new Map<string, string>();
+    const pageIds = [...new Set(refs.map((found) => found.pageId))].filter((pageId) => !held.has(pageId));
     const stored = new Map<string, Readonly<{ textDigest: Buffer; envelope: CryptoEnvelope }>>();
     for (let from = 0; from < pageIds.length; from += STORE_READ_PAGES_MAX) {
       for (const row of await input.store.readPageTexts(input.runId, pageIds.slice(from, from + STORE_READ_PAGES_MAX))) {
@@ -114,6 +119,14 @@ export function storedWebPageTextsSentForm(input: Readonly<{
     if (wiped.length > 0) throw new WebPageTextWipedError(Object.freeze(wiped));
     const texts = new Map<string, string>();
     for (const found of refs) {
+      const inMemory = held.get(found.pageId);
+      if (inMemory !== undefined) {
+        if (!timingSafeEqual(runWebPageTextDigest(input.lease, found.pageId, inMemory), found.textDigest)) {
+          throw new TypedDomainError(WEB_PAGE_TEXT_CHANGED, "A page text fetched again does not match the reference its call was built with");
+        }
+        texts.set(found.ref, inMemory);
+        continue;
+      }
       const row = stored.get(found.pageId)!;
       const text = input.openText(found.pageId, row.envelope);
       const recomputed = runWebPageTextDigest(input.lease, found.pageId, text);

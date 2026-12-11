@@ -341,6 +341,20 @@ export interface ProviderCallRequest {
    */
   readonly attemptScope?: "actor";
   /**
+   * Set only by the run's replay book (apps/runner run-replay.ts) for a call made again because our own passage sweep took the
+   * saved reply an earlier copy was answered with: the site pays for it (its attempts are waived), so the runner's gateway admits
+   * it outside the person's walls and the month pause, and without counting it against the run's own ceilings a second time
+   * (`sitePaid` on the run's seam). The call site's allowance, the gates' own limits and the funding admission still apply.
+   * Absent: today's admission, byte for byte. Never sent.
+   */
+  readonly sitePaid?: true;
+  /**
+   * Set only with `sitePaid`, by the same book: every attempt the run's record held when this copy began. The call site's allowance
+   * leaves them out for a site-paid call, so a call made again is not refused because an earlier copy used its tries there; this
+   * copy's own tries still count against it, so a loop still stops. Never sent.
+   */
+  readonly earlierCopyAttemptIds?: readonly string[];
+  /**
    * V-28: the money bound for THIS call. Per request and not per gateway,
    * because the price is the target's but the SPEND is the run's, and a gateway
    * is built once per target and then serves every run that reaches it.

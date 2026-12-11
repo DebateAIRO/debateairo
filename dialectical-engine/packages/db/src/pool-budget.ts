@@ -102,9 +102,12 @@ export const API_DATABASE_POOLS = Object.freeze({
   erasure: budget("api:erasure", 4, 5_000),
   // Development only: the runtime environment refuses it anywhere else.
   evaluatorDevMenu: budget("api:evaluator-dev-menu", 2, 5_000),
-  // No support flow holds two connections since synthesis-flag S05 (0129 retired case opens and the stored
-  // transcript): an incident answer is one statement, and the erasure timer's support shred and its readback take
-  // one connection, one at a time (C-1).
+  // No support flow holds two connections: an incident answer is one statement; a help chat message saved since 0252
+  // takes one connection for the look-up of its conversation and then one for the save (one transaction, at most two
+  // seconds), one after the other; the daily deletion of conversations past their 12 months takes one, call by call;
+  // and the erasure timer's support shred and its readback take one connection, one at a time (C-1). Six are enough
+  // for six messages saved at once; a seventh waits for one to free, and the person is answered after two seconds
+  // without the save.
   support: budget("api:support", 6, 5_000),
   // (synthesis-flag S05, V-111/V-114: the relay queue and its call count live in the API's memory, so the
   // 18-connection api:support-relay-lease pool is gone.)

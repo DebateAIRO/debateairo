@@ -30,7 +30,7 @@ function subscription(overrides: Record<string, unknown> = {}) {
     plan_id: "PLUS", status: "ACTIVE", cancel_requested: false, current_period_end: "2026-10-29T10:00:00.000Z",
     renews_on: "2026-10-29T10:00:00.000Z", renewal_total: "24.20", currency: "USD", scheduled_downgrade_plan_id: null,
     withdrawal_open_until: "2026-10-13T21:00:00.000Z", withdrawal_last_day: "2026-10-13", started_on: "2026-09-29",
-    can_upgrade: true, can_change_card: true, can_revoke_cancel: false, ...overrides
+    can_upgrade: true, can_change_card: true, can_revoke_cancel: false, can_buy_new: false, ...overrides
   };
 }
 const PLANS = {
