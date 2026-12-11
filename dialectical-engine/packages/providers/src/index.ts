@@ -337,6 +337,12 @@ export interface ProviderCallRequest {
    */
   readonly sitePaid?: true;
   /**
+   * Set only with `sitePaid`, by the same book: every attempt the run's record held when this copy began. The call site's allowance
+   * leaves them out for a site-paid call, so a call made again is not refused because an earlier copy used its tries there; this
+   * copy's own tries still count against it, so a loop still stops. Never sent.
+   */
+  readonly earlierCopyAttemptIds?: readonly string[];
+  /**
    * V-28: the money bound for THIS call. Per request and not per gateway,
    * because the price is the target's but the SPEND is the run's, and a gateway
    * is built once per target and then serves every run that reaches it.

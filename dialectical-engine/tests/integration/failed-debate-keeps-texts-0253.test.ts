@@ -5,6 +5,7 @@ import { WorkItemRepository } from "@debateai/battery";
 import { BudgetRepository, PostgresModelSpendStore } from "@debateai/budget";
 import { createPool, migrate, PostgresPassageRetentionRepository, type Pool, type WebSealed } from "@debateai/db";
 import { LEGACY_RELEASE_KEY } from "@debateai/kernel";
+import { LedgerRepository } from "@debateai/ledger";
 import { buildFramedPrompt, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
 import { postgresRunnerPreviewTeamGateStore } from "../../apps/runner/src/runner-preview-team-gate.js";
 import { callCreditsOf, createReplayBook, recordedCalls, replayingGateway, waiveCallsMadeAgain, waiveRedoneCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
@@ -385,6 +386,19 @@ describe("0253's Continue: what is made again because our sweep took it is the s
     for (const pool of [erasure, bareRuntime]) {
       await expect(pool.query("SELECT ledger.call_waived_attempts_of_run($1)", [runId])).rejects.toMatchObject({ code: "42501" });
     }
+  });
+
+  it("a call site's allowance for a call the site pays for leaves the earlier copy's tries out, and still counts this copy's", async () => {
+    const runId = await run(await account());
+    const site = "WEB:read-top:0:2";
+    const earlier = [await attempt(runId, site, 7), await attempt(runId, site, 0), await attempt(runId, site, 0)];
+    await attempt(runId, site, 5);
+    const ledger = new LedgerRepository(runner);
+    const asked = { runId, workItemId: "work-1", contractHash: "contract", callSiteKey: site };
+    expect(await ledger.countModelAttempts(asked)).toBe(4);
+    expect(await ledger.countModelAttempts({ ...asked, leaveOut: earlier })).toBe(1);
+    expect(await ledger.countModelAttempts({ ...asked, actorRef: "provider:a", leaveOut: earlier })).toBe(1);
+    expect(await ledger.countModelAttempts({ ...asked, leaveOut: [] })).toBe(4);
   });
 
   it("each of the run's ceilings reads the run's waived attempts once per read, however many rows the run has", async () => {

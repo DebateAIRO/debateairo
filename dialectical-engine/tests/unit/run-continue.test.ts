@@ -632,6 +632,20 @@ describe("a call whose saved reply our passage sweep took is made again at the s
     expect(marks).toEqual([["WEB:read1:0:0", true], ["PANEL", false], ["JUDGE", false]]);
   });
 
+  it("the call made again carries the attempts the record held, so the runner leaves the earlier copies' tries out of its call site's allowance; no other call carries them", async () => {
+    const earlier = [wipedAnswer("WEB:read-top:0:2", "t1"), wipedAnswer("WEB:read-top:0:2", "t2"),
+      attempt({ callSiteKey: "PANEL", outcome: "FAILED", promptFingerprint: "p", attemptId: "p1" })];
+    const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier), heldAttemptIds: ["t1", "t2", "p1"] });
+    const seen: Array<readonly [string, readonly string[] | undefined]> = [];
+    const inner: ProviderGateway = { call: async (call) => { seen.push([call.callSiteKey, call.earlierCopyAttemptIds]);
+      return { rawArtifactRef: "fresh", ledgerEntryRef: "fresh", content: "{}", provider: "openai-compatible-http", model: "vendor/model-1",
+        maker: "vendor", modelVersion: "vendor/model-1" }; } };
+    const gateway = replayingGateway(book, inner, () => undefined, false, async () => undefined, async () => undefined);
+    await gateway.call(request("WEB:read-top:0:2", "pages"));
+    await gateway.call(request("PANEL", "q"));
+    expect(seen).toEqual([["WEB:read-top:0:2", ["t1", "t2", "p1"]], ["PANEL", undefined]]);
+  });
+
   it("a made-again waiver that cannot be written never fails the call: one content-free line", async () => {
     const earlier = [wipedAnswer("WEB:read1:0:0", "r1")];
     const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier) });

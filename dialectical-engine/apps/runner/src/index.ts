@@ -15598,7 +15598,9 @@ export function createPostgresProviderGateway(
         callSiteKey: request.callSiteKey,
         // Run resilience (spec 2026-10-12, fix (b)): the preview's call policy asks for the step's allowance per
         // maker; the incident's fourth fallback hop was refused here on rows three OTHER makers had written.
-        ...(request.attemptScope === "actor" ? { actorRef: request.providerRef } : {})
+        ...(request.attemptScope === "actor" ? { actorRef: request.providerRef } : {}),
+        // A call the site pays for counts only this copy's tries here: an earlier copy's, whose answer our sweep took, are left out.
+        ...(sitePaid && request.earlierCopyAttemptIds !== undefined ? { leaveOut: request.earlierCopyAttemptIds } : {})
       });
       const remaining = remainingProviderAttempts(request.bound.maxAttempts, consumed);
       if (remaining <= 0) {

@@ -9,6 +9,11 @@ import { CostEnvelopeGuard, isMonthWallReached, type ModelSpendEntry, type Model
 import { TypedDomainError } from "@debateai/kernel";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, planById } from "@debateai/register";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
+import type { Pool } from "pg";
+import type { ProviderCallRequest, ProviderCostEnvelopeSeam } from "@debateai/providers";
+import { createPostgresProviderGateway } from "@debateai/runner";
+import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
+import { framedFixturePacket } from "../support/framed-packet.js";
 
 const plans = billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value, BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.sourceRef);
 const ANCHOR = new Date("2026-10-01T00:00:00.000Z");
@@ -105,6 +110,66 @@ describe("the runner's gateway: which of the run's own rules bind a call", () =>
       expect(readFileSync(new URL(composition, import.meta.url), "utf8"), composition)
         .toContain("providerSeam({ runId, price, requireReportedUsage: true, phase, sharedWall, ...(options?.sitePaid === true ? { sitePaid: true } : {}) })");
     }
+  });
+});
+
+describe("the runner's gateway: a call site's allowance for a call the site pays for", () => {
+  const PASSED = "TEST_SEAM_REACHED_AFTER_THE_ALLOWANCE";
+  const EARLIER = ["0e8c1d2a-1b3c-4d5e-8f60-718293a4b5c6", "1f9d2e3b-2c4d-4e6f-9071-8293a4b5c6d7", "2a0e3f4c-3d5e-4f70-8182-93a4b5c6d7e8"];
+  /**
+   * The ledger at one call site: the earlier copy's tries (EARLIER) and `ownTries` of this copy. The site's count leaves out the
+   * attempts it is handed, as packages/ledger countModelAttempts does with `leaveOut`; the run's own count says 0.
+   */
+  function ledgerPool(ownTries: number) {
+    return {
+      query: async (sql: string, values?: readonly unknown[]) => {
+        if (sql.includes("SELECT envelope_basis")) return { rows: [{ envelope_basis: fixtureStructuralCeiling(40) }] };
+        if (sql.includes("SELECT count(*)::text") && sql.includes("NOT LIKE 'STORY:%'")) return { rows: [{ count: "0" }] };
+        if (sql.includes("SELECT count(*)::text")) {
+          const leftOut = sql.includes("attempt_id = ANY ($5::uuid[])") ? (values?.[4] as readonly string[]) : [];
+          return { rows: [{ count: String(EARLIER.filter((id) => !leftOut.includes(id)).length + ownTries) }] };
+        }
+        throw new Error(`UNEXPECTED_QUERY:${sql}`);
+      },
+      connect: async () => ({
+        query: async (sql: string, values?: readonly unknown[]) => {
+          if (sql.includes("pg_try_advisory_lock")) return { rows: [{ acquired: true }] };
+          if (sql.includes("run_private_content_is_live")) return { rows: [{ run_id: String((values?.[0] as readonly string[])[0]), live: true }] };
+          if (sql.includes("pg_advisory_unlock")) return { rows: [{ unlocked: true }] };
+          throw new Error(`UNEXPECTED_CLIENT_QUERY:${sql}`);
+        },
+        release: () => undefined
+      })
+    } as unknown as Pool;
+  }
+  /** The gateway over that ledger; its money seam refuses with PASSED, so reaching it means the allowance let the call through. */
+  const gatewayOver = (ownTries: number) => createPostgresProviderGateway(ledgerPool(ownTries), {
+    endpoint: "http://127.0.0.1:1", model: "test/model", maker: "test-maker",
+    buildCostEnvelopeSeam: (): ProviderCostEnvelopeSeam => ({
+      assertCallAllowed: () => { throw new TypedDomainError(PASSED, "reached the money seam"); },
+      recordCall: () => undefined, assertUsageReported: () => undefined
+    })
+  });
+  const readAgain = (overrides: Partial<ProviderCallRequest> = {}): ProviderCallRequest => ({
+    runId: "run:site-paid", subjectItemId: "work:site-paid", callSiteKey: "WEB:read-top:0:2", role: "JUDGE", lane: "served",
+    bound: { maxAttempts: 3, tokenCeiling: 64, deadlineMs: 1_000 }, contractHash: "a".repeat(64), providerRef: "provider:test",
+    packet: framedFixturePacket("read the page again"), ...overrides
+  });
+  const tried = (gateway: ReturnType<typeof gatewayOver>, request: ProviderCallRequest) =>
+    gateway.call(request).then(() => "SENT", (error: unknown) => error instanceof TypedDomainError ? error.code : "UNTYPED");
+
+  it("the earlier copy's tries at the site do not spend the repeat's allowance; an ordinary call still meets them", async () => {
+    // The first copy answered on its last allowed try (3 of 3) before our sweep took the answer.
+    expect(await tried(gatewayOver(0), readAgain())).toBe("CALL_BUDGET_EXHAUSTED");
+    expect(await tried(gatewayOver(0), readAgain({ sitePaid: true, earlierCopyAttemptIds: EARLIER }))).toBe(PASSED);
+    // Without the earlier copy's ids (no book), or on a call that is not the site's, they count as before.
+    expect(await tried(gatewayOver(0), readAgain({ sitePaid: true }))).toBe("CALL_BUDGET_EXHAUSTED");
+    expect(await tried(gatewayOver(0), readAgain({ earlierCopyAttemptIds: EARLIER }))).toBe("CALL_BUDGET_EXHAUSTED");
+  });
+
+  it("the repeat's own tries still spend the allowance, so a repeat that keeps failing stops", async () => {
+    expect(await tried(gatewayOver(2), readAgain({ sitePaid: true, earlierCopyAttemptIds: EARLIER }))).toBe(PASSED);
+    expect(await tried(gatewayOver(3), readAgain({ sitePaid: true, earlierCopyAttemptIds: EARLIER }))).toBe("CALL_BUDGET_EXHAUSTED");
   });
 });
 

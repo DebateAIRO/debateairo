@@ -704,7 +704,8 @@ export function replayingGateway(
     };
     let bought: ProviderCallResult;
     try {
-      bought = await askAnew(wiped ? Object.freeze({ ...request, sitePaid: true as const }) : request);
+      // The earlier copies' tries at its call site are left out of its allowance there: only this copy's count.
+      bought = await askAnew(wiped ? Object.freeze({ ...request, sitePaid: true as const, earlierCopyAttemptIds: book.heldAttemptIds ?? [] }) : request);
     } catch (error) {
       await waiveMade();
       throw error;
