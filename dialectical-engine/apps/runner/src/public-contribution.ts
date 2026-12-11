@@ -1,19 +1,19 @@
 import { createHash } from "node:crypto";
 import {
-  DIG_CHECK_SUBMISSION_CARRIER, DIG_CHECK_VERDICT_CARRIER, PATH_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PUBLIC_REPORT_CARRIER, PostgresDigAttemptRunnerRepository,
+  DIG_CHECK_PART_ANSWER_CARRIER, DIG_CHECK_SUBMISSION_CARRIER, DIG_CHECK_VERDICT_CARRIER, PATH_UPDATE_CARRIER, digCheckPartSealIdOf, PUBLIC_DIG_INPUT_CARRIER, PUBLIC_REPORT_CARRIER, PostgresDigAttemptRunnerRepository,
   PostgresDigCheckRunnerRepository, PostgresLateWorkRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresTreeUpdateRunnerRepository, PostgresWebEvidenceRepository,
   type DigAttemptCandidate, type DigCheckRounds, PostgresPublicTreeRunnerRepository, decryptContentForRun, digCheckSealIdOf,
   encryptAttestedContentForRun, withRunContentLease, type InvestigationReportRecord, type PublicContributionRefusalReason, type PathLineEntry, type PieceSettingsVersion, type Pool, type PublicContributionRead, type PublicReportUnwritten, type UnreportedClosing, type WebSealed
 } from "@debateai/db";
 import {
   DIG_TEXT_POINTER, PublicDigCheckReplySchema, applyDigVersion, digSubmissionOf, digVersionOf, refusedTextsOf, classifyStructuredArtifact, combineDigCheckCalls, digCheckCallsOf, digPublicTextsOf,
-  digTextEditsOf, framedPublicDigCheck, parseStructuredArtifact, offerCheckCallOf, proposalProblem, replyIsThisCalls, submittedVersionOf, type DigCheckCall, type DigCheckCallResult,
+  digTextEditsOf, framedPublicDigCheck, parseStructuredArtifact, offerCheckCallsOf, proposalProblem, publicDigCheckFields, PUBLIC_DIG_CHECK_CONTRACT_ID, replyIsThisCalls, submittedVersionOf, type DigCheckCall, type DigCheckCallResult,
   type DigCheckVerdict, type DigPublicTexts, type DigSubmission, type DigVersion, type PublicDigCheckInput, type PublicDigCheckReply
 } from "@debateai/judgement";
 import { isPublicAddedPathRef } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  buildFramedRepairPrompt, rememberingAcceptedReply, schemaFailureLocator, type AttemptProjection, type ContentClassification, type ModelReplyFacts,
+  appendFramedRejection, buildFramedRepairPrompt, rememberingAcceptedReply, schemaFailureLocator, type AttemptProjection, type ContentClassification, type ModelReplyFacts,
   type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type RejectedProviderContent, type TokenCounter, type PromptPacket
 } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
@@ -171,7 +171,9 @@ async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
         runId: digRunId, subjectItemId: subject, callSiteKey: CHECK_SITE(Math.min(at + 1, 2)), role: "EVALUATOR" as const, lane: "story" as const, preferredResponseFormat: "json_object" as const,
         bound: { maxAttempts: bound.maxAttempts, tokenCeiling: bound.tokenCeiling, deadlineMs: bound.deadlineMs },
         contractHash: settings.contractHash ?? engineContractHash(), providerRef: maker.providerRef, packet: framed.packet, classifyContent: reading.classifyContent,
-        buildRepairPacket: (rejected: RejectedProviderContent) => buildFramedRepairPrompt(framed, schemaFailureLocator(rejected))
+        // The repair follows the prompt that was sent (a lost send's own, marker included), so its answer is held to that marker.
+        buildRepairPacket: (rejected: RejectedProviderContent) => sent === framed.packet ? buildFramedRepairPrompt(framed, schemaFailureLocator(rejected))
+          : appendFramedRejection(sent, schemaFailureLocator(rejected))
       });
       const result: ProviderCallResult = await lease(() => gateway.call(request));
       const parsed = parseStructuredArtifact(result.content, PublicDigCheckReplySchema, reading.acceptedAs(result.content).reply);
@@ -203,11 +205,39 @@ async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
 async function runCheck(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, digRunId: string, round: number,
   context: Readonly<{ question: string; pathBefore: string; personWrote: readonly string[] }>, calls: readonly DigCheckCall[],
   refused: ReadonlyMap<string, ReadonlySet<string>>, lease: StepLease): Promise<DigCheckVerdict> {
+  const checks = new PostgresDigCheckRunnerRepository(settings.pool);
+  const pool = settings.pool;
+  // A part already answered in this round keeps its answer: a later try asks again only the parts that did not answer.
+  const kept = new Map<string, PublicDigCheckReply>();
+  for (const entry of await checks.readPartAnswers(digRunId, round).catch(() => [])) {
+    const opened = await withRunContentLease(pool, [digRunId], () => decryptContentForRun<unknown>(pool, digRunId, DIG_CHECK_PART_ANSWER_CARRIER,
+      digCheckPartSealIdOf(digRunId, round, entry.part_key), entry.answer, null)).catch(() => null);
+    const reply = PublicDigCheckReplySchema.safeParse(opened);
+    if (reply.success) kept.set(entry.part_key, reply.data);
+  }
   const results: DigCheckCallResult[] = [];
   for (const [part, call] of calls.entries()) {
-    results.push(await runCall(settings, dig, digRunId, round, part, { ...context, call }, lease));
+    const input = { ...context, call };
+    const key = digCheckPartKeyOf(input);
+    const answered = kept.get(key);
+    if (answered !== undefined) {
+      results.push(Object.freeze({ kind: "ANSWERED" as const, call, reply: answered }));
+      continue;
+    }
+    const result = await runCall(settings, dig, digRunId, round, part, input, lease);
+    if (result.kind === "ANSWERED") {
+      const sealed = await withRunContentLease(pool, [digRunId], () => encryptAttestedContentForRun(pool, digRunId, DIG_CHECK_PART_ANSWER_CARRIER,
+        digCheckPartSealIdOf(digRunId, round, key), result.reply)).catch(() => null);
+      if (sealed !== null) await checks.recordPartAnswer(digRunId, round, key, sealed).catch(() => undefined);
+    }
+    results.push(result);
   }
   return combineDigCheckCalls(results, refused);
+}
+
+/** A part's key: the SHA-256 of what it sends (its contract and its fields, never its per-call marker), so a kept answer is that part's own. */
+function digCheckPartKeyOf(input: PublicDigCheckInput): string {
+  return createHash("sha256").update(JSON.stringify([PUBLIC_DIG_CHECK_CONTRACT_ID, publicDigCheckFields(input).map((field) => [field.name, field.content])])).digest("hex");
 }
 
 type OwnRow = Readonly<{ entry: PathLineEntry | null; content: unknown }>;
@@ -285,7 +315,7 @@ async function roundVersionOf(settings: PublicTreeRunnerSettings, digRunId: stri
     return "NOT_A_VERSION";
   }
   // The check's own offer as it was: code's guards on an offer are applied again here, to the texts the refusal judged and every text
-  // refused before; an offer code did not keep is never one. Such a version is read by the small check alone (D3').
+  // refused before; an offer code did not keep is never one. Such a version is read by the small check alone.
   const asIs = !held.ownWords && sent.edited_pointers.length === 0 && proposalProblem(judgedTexts, answered.problem_pointers, offer, refused) === null
     && offer.texts.length + offer.remove_texts.length + offer.drop_sources.length > 0;
   // The result word as the version leaves the row, by the runner's own rule, on the path's text the refusal judged.
@@ -420,9 +450,13 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
   const pathBefore = newest?.line ?? publicPathBeforeOf(copy, contribution.position_ref ?? "")?.line ?? "";
   const personWrote = [...dig.picks.filter((pick) => pick.by !== "AI_SUGGESTION").map((pick) => pick.text), ...(asked === null ? [] : [asked])];
   const refused = round === 1 ? new Map<string, ReadonlySet<string>>() : await refusedTextsOf((updateId) => openOwnRow(settings, contribution, digRunId, updateId), rounds.verdicts);
-  const outcome = await runCheck(settings, dig, digRunId, round, { question: dig.question.line, pathBefore, personWrote: smallCheck ? [] : personWrote },
-    smallCheck ? [offerCheckCallOf(texts, asProposed!.offer)] : digCheckCallsOf(texts), refused, lease);
-  if (smallCheck) settings.log("PUBLIC_CONTRIBUTION_OFFER_CHECKED", { runId: digRunId, round, outcome: outcome.kind });
+  // The small check's calls, or, when what the offer rewrote cannot be shown to be what they send, the full check.
+  const offerCalls = smallCheck ? offerCheckCallsOf(texts, asProposed!.offer) : null;
+  const small = offerCalls !== null;
+  if (smallCheck && !small) settings.log("PUBLIC_CONTRIBUTION_OFFER_UNPLACED", { runId: digRunId, round });
+  const outcome = await runCheck(settings, dig, digRunId, round, { question: dig.question.line, pathBefore, personWrote: small ? [] : personWrote },
+    offerCalls ?? digCheckCallsOf(texts), refused, lease);
+  if (small) settings.log("PUBLIC_CONTRIBUTION_OFFER_CHECKED", { runId: digRunId, round, outcome: outcome.kind });
   const checkRef = digCheckIdOf(digRunId, round);
   if (outcome.kind === "UNAVAILABLE") {
     // No AI could check every part: ours. Kept unsettled for a later try, until its give-up since the rewrite was written; the rewrite itself
@@ -445,7 +479,7 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
   if (outcome.kind === "ALLOW") {
     // The one check passed (or, for the offer as it was, the small check): the dig is allowed in the same transaction as its verdict, and
     // the page's sweep copies it as any allowed dig.
-    await checks.recordVerdict({ runId: digRunId, round, verdict: smallCheck ? "OFFER_CHECKED" : "ALLOWED", reason: null, checkRef, judgedUpdateId, problem: [], proposal: null,
+    await checks.recordVerdict({ runId: digRunId, round, verdict: small ? "OFFER_CHECKED" : "ALLOWED", reason: null, checkRef, judgedUpdateId, problem: [], proposal: null,
       possiblyIllegal: false, settingsVersion: settings.settingsVersionOf?.(digRunId) ?? null });
     return;
   }

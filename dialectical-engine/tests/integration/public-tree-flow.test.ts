@@ -202,6 +202,8 @@ type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failChe
   possiblyIllegal?: boolean;
   /** While it says so, the dig check copies a value that is not its call's, as an answer copied from the material would. */
   wrongCall?: () => boolean;
+  /** While it says so for a part, the dig check's reply to that part's call has no form. */
+  failPart?: (part: string) => boolean;
   /** The dig check names its `propose` pointers in every call, whether that call read them or not. */
   nameAnywhere?: boolean;
   /**
@@ -254,7 +256,8 @@ function vendors(script: Script = {}) {
       const packet = { messages: (JSON.parse(String(init?.body)) as { messages: PromptPacket["messages"] }).messages };
       sent.push(packet);
       const contract = contractOf(packet);
-      const content = contract === "public.dig-check.v1" ? (script.failCheck === true ? "not json" : JSON.stringify(digCheckReply(packet, script)))
+      const content = contract === "public.dig-check.v1" ? (script.failCheck === true || script.failPart?.(fieldsOf(packet).get("part") ?? "") === true ? "not json"
+        : JSON.stringify(digCheckReply(packet, script)))
         : contract.startsWith("report.answer-check") && script.reportAnswerObjects?.() === true
           ? JSON.stringify({ satisfied: false, problem: "It calls the winter fall settled, but the dig left it disputed.", part: "segments" })
         : isChecker(packet) && script.rewriteCheckUnusable?.() === true ? "not json"
@@ -4892,7 +4895,7 @@ describe("the one check proposes a version, and its owner's version is checked a
     const EDITED = "Partly: the pier helps the town in summer.";
     // The text the check refused, sent back as the person's own, is refused by code.
     expect(await mine.send({ round: 2, texts: [{ pointer: "line", text: ` ${first.proposal!.texts[0]!.before.toUpperCase()} ` }] }))
-      .toEqual({ kind: "REFUSED", status: 400, error: "DIG_CHECK_VERSION_INVALID" });
+      .toEqual({ kind: "REFUSED", status: 400, error: "DIG_CHECK_VERSION_INVALID", pointer: "line", guard: "ALREADY_REFUSED" });
     expect(await mine.send({ round: 2, texts: [{ pointer: "line", text: EDITED }] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 2 } });
     expect(await contributionOf(run)).toMatchObject({ outcome: null });
     round = 2;
@@ -5003,7 +5006,8 @@ describe("the one check proposes a version, and its owner's version is checked a
     expect(read.proposal!.texts).toEqual([expect.objectContaining({ pointer: "line", after: null })]);
     expect(await theirs.send({ round: 2, texts: [] })).toEqual({ kind: "REFUSED", status: 400, error: "DIG_CHECK_VERSION_INVALID" });
     // Longer than the page takes for that text: refused by code before anything is sealed.
-    expect(await theirs.send({ round: 2, texts: [{ pointer: "line", text: "x".repeat(2001) }] })).toEqual({ kind: "REFUSED", status: 400, error: "DIG_CHECK_VERSION_INVALID" });
+    expect(await theirs.send({ round: 2, texts: [{ pointer: "line", text: "x".repeat(2001) }] }))
+      .toEqual({ kind: "REFUSED", status: 400, error: "DIG_CHECK_VERSION_INVALID", pointer: "line", guard: "TOO_LONG" });
     expect(await theirs.send({ round: 2, texts: [{ pointer: "line", text: "Partly: what the pier does in summer." }] })).toMatchObject({ kind: "ACCEPTED" });
     const before = checksOf(bad.sent).length;
     refusing = false;
@@ -5052,6 +5056,30 @@ describe("the one check proposes a version, and its owner's version is checked a
     const nameless = vendors({ refuseWhen: () => true, nameAnywhere: true, propose: () => ({ problem: ["dig_paths/9/line"], texts: [] }) });
     const other = await dig(bo, debate, nameless);
     expect(await contributionOf(other)).toMatchObject({ outcome: null });
+  });
+
+  it("a later try of a round asks again only the parts that did not answer, and only those are charged again", async () => {
+    const [author, ana] = [await account(), await account()];
+    const debate = await publishedDebate(author);
+    let failing = true;
+    const world = vendors({ failPart: (part) => failing && part !== "REWRITTEN_PATH" });
+    const run = await dig(ana, debate, world);
+    expect(await contributionOf(run)).toMatchObject({ outcome: null });
+    // This dig's check calls, by the part each asked (its subject ends with the part's place: 0 is the rewritten path).
+    const asked = async () => (await database.pool.query<{ subject: string }>(
+      "SELECT subject_item_id AS subject FROM ledger.ledger_entry WHERE run_id=$1 AND call_site_key LIKE 'CONTRIBUTION_CHECK:%' ORDER BY sequence", [run])).rows
+      .map((row) => /:part-(\d+)/u.exec(row.subject)?.[1] ?? "?");
+    const askedBefore = (await asked()).length;
+    expect((await asked()).filter((part) => part === "0").length).toBeGreaterThan(0);
+    const spentBefore = await checkSpends(run);
+    failing = false;
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0, now: () => new Date(Date.now() + 3 * 60 * 60_000) });
+    expect(await contributionOf(run)).toMatchObject({ outcome: "ALLOWED" });
+    // The rewritten path's answer was kept: it was not asked again; the parts that had no answer were, and only they were charged.
+    const again = (await asked()).slice(askedBefore);
+    expect(again).not.toContain("0");
+    expect(again.length).toBeGreaterThan(0);
+    expect(await checkSpends(run) - spentBefore).toBe(again.length);
   });
 
   it("what was stored never makes the person's read fail: a refusal with nothing named is told without an offer", async () => {

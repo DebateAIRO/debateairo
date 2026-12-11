@@ -3889,30 +3889,33 @@ own words, or taken out where the page can do without it; only that re-opens the
 end of its path's line, is written again onto the newest text if the path moved, and is judged again, fresh; the offer as it was, on a
 path that did not move, is read by one small call (only the texts the offer changed, beside their neighbours, never what the person
 wrote) and, allowed, lands as OFFER_CHECKED. Every part of a round must be judged: a part no AI could judge makes the round
-UNAVAILABLE, never a refusal with an offer. Three versions in the person's own words may be refused; then only
+UNAVAILABLE, never a refusal with an offer. The small check reads each text the offer rewrote beside its whole group, and judges again
+whole a group a text was taken out of or a source dropped from. Three versions in the person's own words may be refused; then only
 the offer as it was may be sent. A round whose check could not run is tried again as a first check is (0196's attempts). A dig for
 which the person typed nothing and that read no web page goes public with no check, and so do the rewrites above it and the main
 answer it changes; each is recorded so.
 
 - `0249_one_check_with_a_proposed_version.sql`, `one-check-with-a-proposed-version-forward0249.json`,
   `packages/db/src/migration-forward0249.ts` (`loadForward0249`, appended last to `STEPS`, `MIGRATION_FORWARD0249_` refusals):
-  - One schema, `dig_check`, the migration executor's, as 0247's `erasure_digs` is, and in it three append-only tables and eighteen
+  - One schema, `dig_check`, the migration executor's, as 0247's `erasure_digs` is, and in it four append-only tables and twenty
     functions, owned by the owner of 0137's contributions, as 0206's refusal table and settle are (that owner may use the schema). The
     release before counts the functions some logins may run in `identity`, `core`, `serve`, `erasure_reconcile` and `erasure_digs`,
-    and never looks in `dig_check`. Of these functions, the cross-account marker may run five and the API's billing role three; no
+    and never looks in `dig_check`. Of these functions, the cross-account marker may run seven and the API's billing role three; no
     other login (the request roles, the erasure login, the replay login and the export worker included) may run any.
     - `dig_check.verdict`: one row per round (ALLOWED, REFUSED, NOTHING_NEW, or OFFER_CHECKED with the round whose offer it was), its
       reason, whether the check found a refused text possibly illegal, the row it judged, the path's text that row was written on, the
       pointers of the texts it named, its offer sealed under the dig's key (carrier `dig_check.verdict`) and the settings version its
       calls were charged under. `dig_check.submission`: each version the owner sent (carrier `dig_check.submission`), the pointers in
-      their own words, and when it was opened (only by the transaction that opens it). `dig_check.page_unchecked`: each text above a
+      their own words, and when it was opened (only by the transaction that opens it). `dig_check.part_answer`: each part of a round's check its AI
+      answered (carrier `dig_check.part_answer`), so a later try of the round asks again only the parts that did not answer.
+      `dig_check.page_unchecked`: each text above a
       NOTHING_NEW dig copied with no check. Each goes with its contribution (and a submission with its account); when a contribution's
       name goes (0137's forget), a trigger on 0137's contributions clears the owner's reference from its versions; when a contribution is
       settled with a round's turn still unwritten, a second trigger ends that turn FAILED in the same step.
     - The runner's, on the cross-account marker: `record_verdict` (the verdict and the contribution's settle in one transaction; a
       first refusal keeps 0206's reason row; the path's text a row was written on is read from the row; NOTHING_NEW and OFFER_CHECKED only
       when what the database stored agrees), `read_rounds`,
-      `take_round_turn`. The API sweep's: `read_nothing_new`, `record_page_unchecked` (only a text of the dig's own). The owner's, on
+      `take_round_turn`, `record_part_answer` and `read_part_answers`. The API sweep's: `read_nothing_new`, `record_page_unchecked` (only a text of the dig's own). The owner's, on
       the request login, answering only inside the owner's own signed-in request: `read_own_rounds`, `submit` and `open_own_waiting`.
       No login's: `current_round`, `may_take_version`, `round_turn_id`, `open_round`, `open_waiting`,
       `own_edits_left`, `other_round_open` (one re-check of a person's open at a time, under the owner's own lock) and the triggers'
@@ -3934,7 +3937,9 @@ version its owner sent, and the old Team page's "Failed steps" reads a round's t
 and shows no list at all. To tell, before going back, this must be 0 — `SELECT count(*) FROM identity.path_update_turn AS turn JOIN
 identity.public_contribution AS contribution ON contribution.dig_run_id = turn.run_id WHERE turn.attempt > 100 AND
 (contribution.outcome IS NULL OR contribution.contributed_at > now() - interval '30 days')` — and a waiting version, not opened, is
-then safe (the old release never opens it). A version and the dig's deletion never cross: `submit` and `open_waiting` take the
+then safe (the old release never opens it). The same holds during an upload's overlap: while the previous release still serves the
+Team page, its "Failed steps" tab answers 503 as soon as any listed dig has a round's turn (its contract caps an attempt at 3); the new
+release's tab shows it. A version and the dig's deletion never cross: `submit` and `open_waiting` take the
 owner's own lock, then the public page's (0150's order), then the dig's private-content lease in shared mode, which the deletion takes alone and without waiting (0123's prepare,
 0247's for a dig), and a dig whose deletion has started (its key's cleanup intent) takes no version. No billing relation or function, so
 its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It amends

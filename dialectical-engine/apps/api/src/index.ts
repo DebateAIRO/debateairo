@@ -6444,7 +6444,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (ports === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
     if (!admitOrRefuse(reply, "asks", "POST /v1/runs/{id}/dig-check", ports.ownerRef)) return reply;
     const sent = await sendDigVersion(ports, request.body);
-    if (sent.kind === "REFUSED") return reply.status(sent.status).send({ error: sent.error, message: sent.error });
+    if (sent.kind === "REFUSED") return reply.status(sent.status).send({ error: sent.error, message: sent.error,
+      ...(sent.pointer === undefined ? {} : { pointer: sent.pointer }), ...(sent.guard === undefined ? {} : { guard: sent.guard }) });
     return reply.status(202).header("Cache-Control", "no-store").send(sent.body);
   });
   const publicationReviewOwner = options.publicationReviews === undefined ? null : createPublicationReviewOwnerRoutes({

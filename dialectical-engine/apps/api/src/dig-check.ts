@@ -1,5 +1,6 @@
 import {
-  DigCheckVersionAcceptedSchema, DigCheckVersionRequestSchema, OwnDigCheckSchema, type DigCheckVersionAccepted, type OwnDigCheck
+  DigCheckVersionAcceptedSchema, DigCheckVersionRefusedSchema, DigCheckVersionRequestSchema, OwnDigCheckSchema, type DigCheckVersionAccepted,
+  type DigCheckVersionRefused, type OwnDigCheck
 } from "@debateai/contract";
 import {
   DIG_CHECK_SUBMISSION_CARRIER, DIG_CHECK_VERDICT_CARRIER, PATH_UPDATE_CARRIER, PostgresDigCheckRepository, PostgresPublicTreeRunnerRepository,
@@ -120,7 +121,7 @@ export async function readOwnDigCheck(ports: DigCheckRoutePorts): Promise<OwnDig
 
 export type DigVersionSent =
   | Readonly<{ kind: "ACCEPTED"; body: DigCheckVersionAccepted }>
-  | Readonly<{ kind: "REFUSED"; status: 400 | 404 | 409; error: string }>;
+  | Readonly<{ kind: "REFUSED"; status: 400 | 404 | 409; error: string; pointer?: string; guard?: DigCheckVersionRefused["guard"] }>;
 
 /**
  * POST /v1/runs/{id}/dig-check: the person's version for the round after their newest refusal, held to it (`submittedVersionOf`: only the
@@ -138,7 +139,12 @@ export async function sendDigVersion(ports: DigCheckRoutePorts, body: unknown): 
   if (opened === null || parsed.data.round !== opened.round + 1) return Object.freeze({ kind: "REFUSED", status: 409, error: "DIG_CHECK_NO_PROPOSAL" });
   const submitted = { texts: parsed.data.texts, remove: parsed.data.remove ?? [] };
   const held = submittedVersionOf({ judged: opened.judged, problem: opened.problem, offer: opened.offer, submitted, refused: opened.refused });
-  if ("problem" in held) return Object.freeze({ kind: "REFUSED", status: 400, error: "DIG_CHECK_VERSION_INVALID" });
+  if ("problem" in held) {
+    // A text of the person's own that does not pass a guard is named, with the guard, for the page to show beside it.
+    const guard = DigCheckVersionRefusedSchema.shape.guard.unwrap().safeParse(held.problem);
+    return Object.freeze({ kind: "REFUSED", status: 400, error: "DIG_CHECK_VERSION_INVALID",
+      ...(held.pointer === undefined || !guard.success ? {} : { pointer: held.pointer, guard: guard.data }) });
+  }
   if (held.ownWords && rounds.own_edits_left < 1) return Object.freeze({ kind: "REFUSED", status: 409, error: "DIG_CHECK_NO_OWN_EDITS_LEFT" });
   // Sealed as the person sent it, each text trimmed; texts equal to the offer's are the offer's (`edits`), never the person's.
   const own = held.edits.filter((edit) => edit.by === "AUTHOR").map((edit) => edit.pointer);

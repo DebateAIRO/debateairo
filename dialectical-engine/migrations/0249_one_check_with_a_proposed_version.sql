@@ -23,10 +23,14 @@
 --   dig_check.submission        one row per version the owner sent for a re-check (round 2 on): the version, sealed under the dig's
 --                               key, the pointers of the texts the person changed, when it was sent and when it was opened (it waits
 --                               while the person's month has no room). Insert, then opened once; it goes with its contribution.
+--   dig_check.part_answer       each part of a round's check its AI answered, by the hash of that part's material, the answer sealed
+--                               under the dig's key: a later try of the round asks again only the parts that did not answer. Insert only.
 --   dig_check.page_unchecked    one row per text of a NOTHING_NEW dig (the rewrite above it, the main answer) that went on the page
 --                               with no check, so the record shows why none ran. Insert only; it goes with its contribution.
 --   dig_check.record_verdict    the runner's verdict on the round now open, and the contribution settled with it in one transaction
 --                               (ALLOWED or REFUSED under the round's check id; a first refusal keeps 0206's reason row as before).
+--   dig_check.record_part_answer / dig_check.read_part_answers
+--                               the runner's: a part's answer kept for the round open, and the answers kept for a round.
 --   dig_check.read_rounds       the runner's read of a dig's rounds and versions (sealed).
 --   dig_check.read_own_rounds   the owner's own read of their dig's rounds, on the request login, for their own dig only.
 --   dig_check.submit            the owner's version for the newest refusal that carries a proposal: kept, and opened at once when the
@@ -62,6 +66,9 @@
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
 --   row security    outside 0130's scope rule: no login can SELECT a new table; the owner's functions answer only inside the owner's own
 --                   signed-in request (0130's context), never outside a request.
+--   cost rule       one re-check of an owner's opens at a time (dig_check.other_round_open); 0196's attempt opener, which re-opens a round
+--                   its check could not finish, does not ask it: that rule is about what a person is charged at once, not about safety, and
+--                   an attempt only re-opens a round the person already opened.
 --
 -- Replay-safe in the repository's form: CREATE SCHEMA / TABLE IF NOT EXISTS, DROP/ADD CONSTRAINT by name, DROP TRIGGER IF EXISTS before
 -- CREATE TRIGGER, CREATE OR REPLACE FUNCTION, core.install_truncate_guard (idempotent, 0056).
@@ -126,6 +133,21 @@ CREATE TABLE IF NOT EXISTS dig_check.submission (
 CREATE INDEX IF NOT EXISTS submission_owner ON dig_check.submission (owner_ref);
 CREATE INDEX IF NOT EXISTS submission_waiting ON dig_check.submission (submitted_at) WHERE opened_at IS NULL;
 SELECT core.install_truncate_guard('dig_check.submission');
+
+-- Each part of a round's check its AI answered, kept so that a later try of the same round asks again only the parts that did not
+-- answer: a paid answer is never bought twice. Keyed by the SHA-256 of the part's material (its fields, never its per-call marker), so an
+-- answer is only ever this part's own; the answer itself sealed under the dig's key. Insert only; it goes with its contribution.
+CREATE TABLE IF NOT EXISTS dig_check.part_answer (
+  dig_run_id uuid NOT NULL REFERENCES identity.public_contribution(dig_run_id) ON DELETE CASCADE,
+  round smallint NOT NULL CONSTRAINT part_answer_round_check CHECK (round BETWEEN 1 AND 9999),
+  part_key text NOT NULL CONSTRAINT part_answer_key_check CHECK (part_key ~ '^[0-9a-f]{64}$'),
+  answer_ciphertext jsonb NOT NULL CONSTRAINT part_answer_answer_check CHECK (jsonb_typeof(answer_ciphertext) = 'object'
+    AND octet_length(answer_ciphertext::text) <= 524288),
+  answer_attestation bytea NOT NULL,
+  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT part_answer_pkey PRIMARY KEY (dig_run_id, round, part_key)
+);
+SELECT core.install_truncate_guard('dig_check.part_answer');
 
 CREATE TABLE IF NOT EXISTS dig_check.page_unchecked (
   source_id uuid PRIMARY KEY,
@@ -197,13 +219,21 @@ CREATE OR REPLACE FUNCTION dig_check.close_unwritten_round() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF NOT COALESCE(core.run_private_content_is_live(NEW.dig_run_id), false) THEN RETURN NEW; END IF;
-  INSERT INTO identity.path_update (update_id, run_id, owner_ref, parent_run_id, position_ref, based_on_kind, based_on_id, outcome, failure_code,
-    changed, fate_before, fate_after, writer_lineage, checker_lineage, rounds, artifact_refs, content_ciphertext)
-  SELECT turn.update_id, turn.run_id, turn.owner_ref, turn.parent_run_id, turn.position_ref, NULL, NULL, 'FAILED', 'DIG_ROUND_UNWRITTEN',
-    NULL, 'SET_ASIDE', NULL, NULL, NULL, 0, '[]'::jsonb, NULL
-  FROM identity.path_update_turn AS turn
-  WHERE turn.run_id = NEW.dig_run_id AND turn.kind = 'PUBLIC_DIG' AND turn.climb_step = 0 AND turn.attempt > 100
-    AND NOT EXISTS (SELECT 1 FROM identity.path_update AS written WHERE written.update_id = turn.update_id);
+  -- Never the reason a settle, a hide or a take-down fails: a row the runner writes at the same moment wins (ON CONFLICT), and a dig whose
+  -- deletion or account closing committed meanwhile keeps no row (0132's PRIVATE_CONTENT_ERASED); the line's own rule reads such a turn
+  -- FAILED anyway. Any other error is not this trigger's to hide.
+  BEGIN
+    INSERT INTO identity.path_update (update_id, run_id, owner_ref, parent_run_id, position_ref, based_on_kind, based_on_id, outcome, failure_code,
+      changed, fate_before, fate_after, writer_lineage, checker_lineage, rounds, artifact_refs, content_ciphertext)
+    SELECT turn.update_id, turn.run_id, turn.owner_ref, turn.parent_run_id, turn.position_ref, NULL, NULL, 'FAILED', 'DIG_ROUND_UNWRITTEN',
+      NULL, 'SET_ASIDE', NULL, NULL, NULL, 0, '[]'::jsonb, NULL
+    FROM identity.path_update_turn AS turn
+    WHERE turn.run_id = NEW.dig_run_id AND turn.kind = 'PUBLIC_DIG' AND turn.climb_step = 0 AND turn.attempt > 100
+      AND NOT EXISTS (SELECT 1 FROM identity.path_update AS written WHERE written.update_id = turn.update_id)
+    ON CONFLICT (update_id) DO NOTHING;
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN
+    IF SQLERRM <> 'PRIVATE_CONTENT_ERASED' THEN RAISE; END IF;
+  END;
   RETURN NEW;
 END;
 $$;
@@ -214,6 +244,8 @@ FOR EACH ROW WHEN (OLD.outcome IS NULL AND NEW.outcome IS NOT NULL) EXECUTE FUNC
 DROP TRIGGER IF EXISTS dig_check_forget_owner ON identity.public_contribution;
 CREATE TRIGGER dig_check_forget_owner AFTER UPDATE OF owner_ref ON identity.public_contribution
 FOR EACH ROW WHEN (OLD.owner_ref IS NOT NULL AND NEW.owner_ref IS NULL) EXECUTE FUNCTION dig_check.forget_owner();
+DROP TRIGGER IF EXISTS guard_record ON dig_check.part_answer;
+CREATE TRIGGER guard_record BEFORE UPDATE OR DELETE ON dig_check.part_answer FOR EACH ROW EXECUTE FUNCTION dig_check.guard_record();
 DROP TRIGGER IF EXISTS guard_record ON dig_check.page_unchecked;
 CREATE TRIGGER guard_record BEFORE UPDATE OR DELETE ON dig_check.page_unchecked FOR EACH ROW EXECUTE FUNCTION dig_check.guard_record();
 
@@ -503,6 +535,29 @@ BEGIN
 END;
 $$;
 
+-- A part's answer for the round now open, kept (RECORDED, or ALREADY when that part's answer is kept), and the kept answers of a round.
+-- NOT_CURRENT when the round is not the one open or the contribution is settled.
+CREATE OR REPLACE FUNCTION dig_check.record_part_answer(p_run_id uuid, p_round smallint, p_part_key text, p_answer jsonb, p_attestation bytea) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF p_run_id IS NULL OR p_round IS NULL OR p_part_key IS NULL OR p_answer IS NULL OR p_attestation IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='DIG_CHECK_INVALID';
+  END IF;
+  IF dig_check.current_round(p_run_id) <> p_round OR NOT EXISTS (SELECT 1 FROM identity.public_contribution AS contribution
+      WHERE contribution.dig_run_id = p_run_id AND contribution.outcome IS NULL) THEN
+    RETURN 'NOT_CURRENT';
+  END IF;
+  INSERT INTO dig_check.part_answer (dig_run_id, round, part_key, answer_ciphertext, answer_attestation)
+  VALUES (p_run_id, p_round, p_part_key, p_answer, p_attestation) ON CONFLICT (dig_run_id, round, part_key) DO NOTHING;
+  RETURN CASE WHEN FOUND THEN 'RECORDED' ELSE 'ALREADY' END;
+END;
+$$;
+CREATE OR REPLACE FUNCTION dig_check.read_part_answers(p_run_id uuid, p_round smallint) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('part_key', kept.part_key, 'answer', kept.answer_ciphertext) ORDER BY kept.part_key), '[]'::jsonb)
+  FROM dig_check.part_answer AS kept WHERE kept.dig_run_id = p_run_id AND kept.round = p_round
+$$;
+
 -- Every round of a dig: its verdicts (each with its proposal, sealed) and the versions its owner sent (sealed), oldest first, and whether
 -- the check before this step passed it (0147's mark: the API's sweep finishes such a dig with the publication check, as before). The
 -- runner's, on the cross-account marker. {verdicts, submissions, old_check_passed}, empty lists when none.
@@ -745,7 +800,7 @@ DECLARE
 BEGIN
   SELECT pg_catalog.pg_get_userbyid(c.relowner) INTO STRICT v_owner FROM pg_catalog.pg_class AS c WHERE c.oid = 'identity.public_contribution'::regclass;
   EXECUTE pg_catalog.format('GRANT USAGE ON SCHEMA dig_check TO %I', v_owner);
-  FOREACH v_name IN ARRAY ARRAY['dig_check.verdict', 'dig_check.submission', 'dig_check.page_unchecked'] LOOP
+  FOREACH v_name IN ARRAY ARRAY['dig_check.verdict', 'dig_check.submission', 'dig_check.part_answer', 'dig_check.page_unchecked'] LOOP
     EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['dig_check.guard_record()', 'dig_check.current_round(uuid)', 'dig_check.may_take_version(identity.public_contribution,smallint)',
@@ -753,23 +808,24 @@ BEGIN
     'dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)', 'dig_check.read_rounds(uuid)',
     'dig_check.take_round_turn(uuid,uuid,smallint,smallint)', 'dig_check.read_own_rounds(uuid,uuid)', 'dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)',
     'dig_check.open_own_waiting(uuid,uuid)', 'dig_check.open_waiting(uuid,smallint)', 'dig_check.read_nothing_new(uuid[])',
-    'dig_check.record_page_unchecked(uuid,uuid,text)', 'dig_check.own_edits_left(uuid)', 'dig_check.forget_owner()', 'dig_check.other_round_open(uuid,uuid)', 'dig_check.close_unwritten_round()'] LOOP
+    'dig_check.record_page_unchecked(uuid,uuid,text)', 'dig_check.record_part_answer(uuid,smallint,text,jsonb,bytea)', 'dig_check.read_part_answers(uuid,smallint)', 'dig_check.own_edits_left(uuid)', 'dig_check.forget_owner()', 'dig_check.other_round_open(uuid,uuid)', 'dig_check.close_unwritten_round()'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
 END
 $one_check_owner$;
 
 -- Grants.
--- The tables are no login's. The helpers, the guard and the trigger are no login's: the definers call them as their owner. The runner's
--- three and the API sweep's two are the cross-account marker's; the owner's three are the API's billing role's, asked on the request
+-- The tables are no login's. The helpers, the guard and the triggers are no login's: the definers call them as their owner. The runner's
+-- seven and the API sweep's two are the cross-account marker's; the owner's three are the API's billing role's, asked on the request
 -- login, and each answers only inside the owner's own signed-in request.
-REVOKE ALL ON dig_check.verdict, dig_check.submission, dig_check.page_unchecked
+REVOKE ALL ON dig_check.verdict, dig_check.submission, dig_check.part_answer, dig_check.page_unchecked
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts;
 REVOKE ALL ON FUNCTION dig_check.guard_record(), dig_check.current_round(uuid), dig_check.may_take_version(identity.public_contribution,smallint),
   dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint), dig_check.read_rounds(uuid),
   dig_check.take_round_turn(uuid,uuid,smallint,smallint), dig_check.read_own_rounds(uuid,uuid), dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean),
   dig_check.open_waiting(uuid,smallint), dig_check.read_nothing_new(uuid[]),
-  dig_check.record_page_unchecked(uuid,uuid,text), dig_check.open_own_waiting(uuid,uuid), dig_check.round_turn_id(uuid,smallint),
+  dig_check.record_page_unchecked(uuid,uuid,text), dig_check.record_part_answer(uuid,smallint,text,jsonb,bytea), dig_check.read_part_answers(uuid,smallint),
+  dig_check.open_own_waiting(uuid,uuid), dig_check.round_turn_id(uuid,smallint),
   dig_check.open_round(uuid,smallint), dig_check.own_edits_left(uuid), dig_check.forget_owner(),
   dig_check.other_round_open(uuid,uuid), dig_check.close_unwritten_round() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint) TO debateai_rls_all_accounts;
@@ -777,6 +833,8 @@ GRANT EXECUTE ON FUNCTION dig_check.read_rounds(uuid) TO debateai_rls_all_accoun
 GRANT EXECUTE ON FUNCTION dig_check.take_round_turn(uuid,uuid,smallint,smallint) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION dig_check.read_nothing_new(uuid[]) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION dig_check.record_page_unchecked(uuid,uuid,text) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION dig_check.record_part_answer(uuid,smallint,text,jsonb,bytea) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION dig_check.read_part_answers(uuid,smallint) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION dig_check.read_own_rounds(uuid,uuid) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION dig_check.open_own_waiting(uuid,uuid) TO debateai_billing_runtime;
@@ -784,14 +842,15 @@ GRANT EXECUTE ON FUNCTION dig_check.open_own_waiting(uuid,uuid) TO debateai_bill
 -- 12. What this step promises, checked when it applies --------------------------------------------------------------------------------
 -- The schema is the migration executor's; its tables and functions share one owner, the owner of 0137's contributions, who may use the
 -- schema and read and write what the definers touch; each definer has the pinned path. Of them, the cross-account marker may run the
--- runner's three and the sweep's two, and the API's billing role the owner's three; no other login, the request roles, the erasure login,
+-- runner's seven and the sweep's two, and the API's billing role the owner's three; no other login, the request roles, the erasure login,
 -- the replay login and the export worker included, may run any, so no other login's count of the functions it may run moves.
 DO $one_check_with_a_proposed_version$
 DECLARE
   v_owner oid := (SELECT c.relowner FROM pg_catalog.pg_class AS c WHERE c.oid = 'identity.public_contribution'::regclass);
   v_executor oid := (SELECT role.oid FROM pg_catalog.pg_roles AS role WHERE role.rolname = current_user);
   v_runner text[] := ARRAY['dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)', 'dig_check.read_rounds(uuid)',
-    'dig_check.take_round_turn(uuid,uuid,smallint,smallint)', 'dig_check.read_nothing_new(uuid[])', 'dig_check.record_page_unchecked(uuid,uuid,text)'];
+    'dig_check.take_round_turn(uuid,uuid,smallint,smallint)', 'dig_check.read_nothing_new(uuid[])', 'dig_check.record_page_unchecked(uuid,uuid,text)',
+    'dig_check.record_part_answer(uuid,smallint,text,jsonb,bytea)', 'dig_check.read_part_answers(uuid,smallint)'];
   v_owners text[] := ARRAY['dig_check.read_own_rounds(uuid,uuid)', 'dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)',
     'dig_check.open_own_waiting(uuid,uuid)'];
   v_helpers text[] := ARRAY['dig_check.current_round(uuid)', 'dig_check.may_take_version(identity.public_contribution,smallint)',
@@ -858,7 +917,7 @@ BEGIN
       RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='ONE_CHECK_0249_DRIFT';
     END IF;
   END LOOP;
-  FOREACH v_signature IN ARRAY ARRAY['dig_check.verdict', 'dig_check.submission', 'dig_check.page_unchecked'] LOOP
+  FOREACH v_signature IN ARRAY ARRAY['dig_check.verdict', 'dig_check.submission', 'dig_check.part_answer', 'dig_check.page_unchecked'] LOOP
     FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime', 'debateai_erasure_runtime',
       'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
       IF has_table_privilege(v_role, v_signature, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN

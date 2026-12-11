@@ -5,11 +5,11 @@ import type { ForwardStepAnchor, ForwardStepPlan, PostconditionAmendment } from 
 
 /**
  * 0249, one check for a dig on a public debate, with a proposed version (drained; migrations/lineage/README.md "One check for a dig,
- * with a proposed version (0249)"): one schema of its own, dig_check, with three append-only tables (each round's verdict, the versions
- * the owner sent, the texts copied with no check) and eighteen functions; the wider attempt CHECK on 0138's identity.path_update_turn; a
- * trigger on 0137's contributions; and four earlier functions restated in place (0137's contribution guard, 0138's line rule, 0147's page
- * list, 0206's reader of a person's dig refusals). Its own postcondition pins the schema, the three tables, the turn table's attempt CHECK,
- * the contributions' trigger and every function it creates or restates (owner,
+ * with a proposed version (0249)"): one schema of its own, dig_check, with four append-only tables (each round's verdict, the versions
+ * the owner sent, each part's kept answer, the texts copied with no check) and twenty functions; the wider attempt CHECK on 0138's
+ * identity.path_update_turn; two triggers on 0137's contributions; and four earlier functions restated in place (0137's contribution guard, 0138's line rule, 0147's page
+ * list, 0206's reader of a person's dig refusals). Its own postcondition pins the schema, the four tables, the turn table's attempt CHECK,
+ * the contributions' triggers and every function it creates or restates (owner,
  * definer, settings, volatility, body and ACL); the earlier steps whose digests change are declared as amendments. It keeps 0130's
  * verifier and carries no verifier of its own.
  */
@@ -38,13 +38,15 @@ const FUNCTIONS: readonly string[] = [
   "dig_check.open_waiting(uuid,smallint)",
   "dig_check.read_nothing_new(uuid[])",
   "dig_check.record_page_unchecked(uuid,uuid,text)",
+  "dig_check.record_part_answer(uuid,smallint,text,jsonb,bytea)",
+  "dig_check.read_part_answers(uuid,smallint)",
   "identity.guard_public_debate_record()",
   "identity.path_line_entries(uuid,text)",
   "identity.read_public_page_owed(integer)",
   "identity.read_own_dig_refusals(uuid,uuid)"
 ];
-/** The three tables it creates, digested whole. */
-const TABLES: readonly string[] = ["dig_check.verdict", "dig_check.submission", "dig_check.page_unchecked"];
+/** The four tables it creates, digested whole. */
+const TABLES: readonly string[] = ["dig_check.verdict", "dig_check.submission", "dig_check.part_answer", "dig_check.page_unchecked"];
 /** The turn table's CHECK it swaps. */
 const TURN = "identity.path_update_turn";
 /** The contributions table, which takes the trigger that clears the owner's reference from their versions. */

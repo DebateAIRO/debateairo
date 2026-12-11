@@ -2501,7 +2501,8 @@ export const CONTENT_CARRIERS = Object.freeze([
   // 0249: the one check on a dig of a public debate: each round's proposal and each version the dig's owner sent, sealed under the
   // DIG's run key and bound to the dig and the round.
   "dig_check.verdict",
-  "dig_check.submission"
+  "dig_check.submission",
+  "dig_check.part_answer"
 ] as const);
 
 export type ContentCarrier = typeof CONTENT_CARRIERS[number];

@@ -14,6 +14,9 @@ export const DIG_CHECK_VERDICT_CARRIER = "dig_check.verdict" as const;
 /** Each version its owner sent, sealed under the dig's run key and bound to `<dig run>:<round>`. */
 export const DIG_CHECK_SUBMISSION_CARRIER = "dig_check.submission" as const;
 export const digCheckSealIdOf = (digRunId: string, round: number): string => `${digRunId.toLowerCase()}:${String(round)}`;
+/** Each part's kept answer, sealed under the dig's run key and bound to `<dig run>:<round>:<part key>`. */
+export const DIG_CHECK_PART_ANSWER_CARRIER = "dig_check.part_answer" as const;
+export const digCheckPartSealIdOf = (digRunId: string, round: number, partKey: string): string => `${digRunId.toLowerCase()}:${String(round)}:${partKey}`;
 
 export type DigCheckVerdictKind = "ALLOWED" | "REFUSED" | "NOTHING_NEW" | "OFFER_CHECKED";
 export type DigCheckReason = "CONTENT" | "PERSONAL" | "OFF_TOPIC" | "UNSURE";
@@ -62,6 +65,18 @@ export class PostgresDigCheckRunnerRepository {
       "SELECT dig_check.record_verdict($1,$2,$3,$4,$5,$6,$7::text[],$8::jsonb,$9,$10,$11) AS outcome",
       [record.runId, record.round, record.verdict, record.reason, record.checkRef, record.judgedUpdateId, [...record.problem], record.proposal === null ? null : JSON.stringify(record.proposal.envelope), record.proposal?.attestation ?? null,
         record.possiblyIllegal, record.settingsVersion])).rows[0]!.outcome;
+  }
+
+  /** A part's answer for the round open, kept so that a later try asks again only the parts that did not answer. */
+  async recordPartAnswer(runId: string, round: number, partKey: string, answer: Readonly<{ envelope: CryptoEnvelope; attestation: Buffer }>):
+    Promise<"RECORDED" | "ALREADY" | "NOT_CURRENT"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_CURRENT" }>("SELECT dig_check.record_part_answer($1,$2,$3,$4::jsonb,$5) AS outcome",
+      [runId, round, partKey, JSON.stringify(answer.envelope), answer.attestation])).rows[0]!.outcome;
+  }
+
+  /** The answers kept for a round, each by its part's key (sealed). */
+  async readPartAnswers(runId: string, round: number): Promise<readonly Readonly<{ part_key: string; answer: CryptoEnvelope }>[]> {
+    return (await this.pool.query<{ kept: Array<{ part_key: string; answer: CryptoEnvelope }> }>("SELECT dig_check.read_part_answers($1,$2) AS kept", [runId, round])).rows[0]!.kept;
   }
 
   async readRounds(runId: string): Promise<DigCheckRounds> {

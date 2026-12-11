@@ -406,7 +406,8 @@ export const FailedDigStepSchema = z.object({
     levels: z.array(z.object({ update_id: z.uuid(), step: z.number().int().min(0).max(10), attempt: z.number().int().min(1).max(3),
         round: z.number().int().min(2).max(9999).optional(), taken_at: FailedStepInstantSchema,
         outcome: z.string().max(40), failure_code: FailedStepCodeSchema, recorded_at: FailedStepInstantSchema.nullable(), rounds: z.number().int().min(0).max(32).nullable(),
-        writer: FailedStepCodeSchema, checker: FailedStepCodeSchema })).max(64),
+        // A dig's turns: its levels, each attempt's, and each round's tries (0249); never more than a dig can take, never cut at a small count.
+        writer: FailedStepCodeSchema, checker: FailedStepCodeSchema })).max(2000),
     answers: z.array(z.object({ update_id: z.uuid(), outcome: z.string().max(40), failure_code: FailedStepCodeSchema, recorded_at: FailedStepInstantSchema })).max(64),
     attempts: z.array(z.object({ attempt: z.number().int().min(2).max(3), step: z.enum(["CONTRIBUTION", "CLIMB", "REWRITE"]), opened_by: z.enum(["SWEEP", "STAFF"]),
         release_key: FailedStepCodeSchema, writer_ref: FailedStepCodeSchema, checker_ref: FailedStepCodeSchema, opened_at: FailedStepInstantSchema,

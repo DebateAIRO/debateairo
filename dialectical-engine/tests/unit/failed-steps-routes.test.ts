@@ -44,6 +44,11 @@ describe("the Owner's failed steps", () => {
     const page = await world({ listed: [listed, broken as FailedDigStep] }).call("GET /v1/admin/failed-steps") as { steps: FailedDigStep[] };
     expect(page.steps.map((one) => one.dig_run_id)).toEqual([DIG]);
     expect(page.steps[0]!.levels.map((level) => [level.round, level.attempt])).toEqual([[undefined, 1], [2, 2]]);
+    // A dig with many turns (rounds and their tries, levels above) stays on the list whole.
+    const many = step({ levels: Array.from({ length: 70 }, (_, at) => ({ ...step().levels[0]!, update_id: `d4000000-0000-5000-8000-${String(at).padStart(12, "0")}`,
+      attempt: 102 + at })) });
+    const long = await world({ listed: [many] }).call("GET /v1/admin/failed-steps") as { steps: FailedDigStep[] };
+    expect(long.steps[0]!.levels).toHaveLength(70);
     // Try again works on it from the tab: its contribution, as for any check that could not finish.
     const here = world({ listed: [listed] });
     expect(await here.call("POST /v1/admin/failed-steps/:dig/retry", { params: { dig: DIG }, body: retryBody() })).toEqual({ outcome: "OPENED", attempt: 2 });

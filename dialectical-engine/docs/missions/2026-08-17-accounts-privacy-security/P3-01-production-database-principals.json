@@ -4222,7 +4222,9 @@
         "EXECUTE ON FUNCTION dig_check.read_rounds(uuid)",
         "EXECUTE ON FUNCTION dig_check.take_round_turn(uuid,uuid,smallint,smallint)",
         "EXECUTE ON FUNCTION dig_check.read_nothing_new(uuid[])",
-        "EXECUTE ON FUNCTION dig_check.record_page_unchecked(uuid,uuid,text)"
+        "EXECUTE ON FUNCTION dig_check.record_page_unchecked(uuid,uuid,text)",
+        "EXECUTE ON FUNCTION dig_check.record_part_answer(uuid,smallint,text,jsonb,bytea)",
+        "EXECUTE ON FUNCTION dig_check.read_part_answers(uuid,smallint)"
       ]
     },
     {

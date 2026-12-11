@@ -28,7 +28,7 @@ const SEALED_IDS = ["map.gap-paths.v1", "path.outcome.v1", "path.outcome-check.v
 const REMOVED_DRAFT_IDS = ["judge.path-root.unknown.v1", "judge.path-root.resolved.v1", "judge.path-root.unknown.sources.v1",
   "judge.path-root.resolved.sources.v1", "story.paths.v5", "story.paths-check.v5"];
 /** tests/unit/engine-contract-hash.test.ts's ENGINE_CONTRACT_HASH_SEALED: the engine seal the code gives. */
-const ENGINE_CONTRACT_HASH_SEALED = "d4c6e0bde3338e859f97abfaf9bd6250995d2e37c7c262aa7584c59417402f4b";
+const ENGINE_CONTRACT_HASH_SEALED = "abc4aaaf585bdab980abbaf171f621f03792a6b69ea886e90fdf7294ed237945";
 const FIRST_GROUPS = [PATH_GAP_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS];
 /** Every answer-so-far call site: paths 1 to 8, the writer and the checker, rounds 1 and 2. */
 const OUTCOME_KEYS = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((pathNo) => ([1, 2] as const).flatMap((round) =>

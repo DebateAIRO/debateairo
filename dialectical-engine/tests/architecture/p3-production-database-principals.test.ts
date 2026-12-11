@@ -2226,7 +2226,7 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0249_one_check_with_a_proposed_version.sql",
-  "grants": ["USAGE ON SCHEMA dig_check", "EXECUTE ON FUNCTION dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)", "EXECUTE ON FUNCTION dig_check.read_rounds(uuid)", "EXECUTE ON FUNCTION dig_check.take_round_turn(uuid,uuid,smallint,smallint)", "EXECUTE ON FUNCTION dig_check.read_nothing_new(uuid[])", "EXECUTE ON FUNCTION dig_check.record_page_unchecked(uuid,uuid,text)"]
+  "grants": ["USAGE ON SCHEMA dig_check", "EXECUTE ON FUNCTION dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)", "EXECUTE ON FUNCTION dig_check.read_rounds(uuid)", "EXECUTE ON FUNCTION dig_check.take_round_turn(uuid,uuid,smallint,smallint)", "EXECUTE ON FUNCTION dig_check.read_nothing_new(uuid[])", "EXECUTE ON FUNCTION dig_check.record_page_unchecked(uuid,uuid,text)", "EXECUTE ON FUNCTION dig_check.record_part_answer(uuid,smallint,text,jsonb,bytea)", "EXECUTE ON FUNCTION dig_check.read_part_answers(uuid,smallint)"]
 },
 {
   "roleName": "debateai_billing_runtime",
@@ -3712,9 +3712,9 @@ it("discloses exactly 0249's grants: its schema and the runner's and sweep's fun
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  // The schema's USAGE twice and eight functions, no table; no erasure, replay or export login; the helpers are nobody's.
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(10);
-  expect(sql).not.toMatch(/GRANT[^;]*(?:current_round|may_take_version|round_turn_id|open_round|open_waiting|own_edits_left|other_round_open|forget_owner)[^;]*TO debateai_/u);
+  // The schema's USAGE twice and ten functions, no table; no erasure, replay or export login; the helpers are nobody's.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(12);
+  expect(sql).not.toMatch(/GRANT[^;]*(?:current_round|may_take_version|round_turn_id|open_round|open_waiting|own_edits_left|other_round_open|forget_owner|close_unwritten_round)[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
   expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_data_export_worker|debateai_runtime);$/mu);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);

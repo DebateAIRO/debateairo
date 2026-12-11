@@ -630,6 +630,65 @@ describe("0249: one check for a dig of a public debate, and a refused dig re-ope
     expect(await asOwner(bo, () => own(bo).openOwnWaiting(bo.ownerRef, waiting))).toBe("ANOTHER_OPEN");
   }, 300_000);
 
+  it("the round's trigger never makes a settle, a take-down or a hide fail: a row written at the same moment wins, a dig no longer live keeps none", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    // The runner writes the round's row while the settle runs: the settle waits, then goes on, and the runner's row stands.
+    const run = await joinedDig(bo, debate);
+    expect(await verdict(run, 1, await firstRow(bo, debate, run), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, run, 2, true, [])).toBe("OPENED");
+    const writer = await database.pool.connect();
+    try {
+      await writer.query("BEGIN");
+      await writer.query("SET LOCAL session_replication_role = 'replica'");
+      const turn = await new PostgresPublicTreeRunnerRepository(runner).readTurn(roundUpdateIdOf(run, 2));
+      await writer.query(`INSERT INTO identity.path_update (update_id,run_id,owner_ref,parent_run_id,position_ref,based_on_kind,based_on_id,outcome,changed,fate_before,fate_after,
+          writer_lineage,checker_lineage,rounds,artifact_refs,content_ciphertext)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,'READY',true,'SET_ASIDE','HELD_UP','{}'::jsonb,'{}'::jsonb,1,'[]'::jsonb,'{}'::jsonb)`,
+      [roundUpdateIdOf(run, 2), run, bo.ownerRef, debate.root, PATH, turn!.base_kind, turn!.base_id]);
+      const settling = new PostgresPublicDebateRunnerRepository(runner).settleCheck(run, "UNAVAILABLE", null);
+      expect(await Promise.race([settling.then(() => "SETTLED"), new Promise((resolve) => setTimeout(() => resolve("WAITING"), 300))])).toBe("WAITING");
+      await writer.query("COMMIT");
+      expect(await settling).toBe("RECORDED");
+    } finally {
+      writer.release();
+    }
+    expect((await database.pool.query("SELECT outcome FROM identity.path_update WHERE update_id=$1", [roundUpdateIdOf(run, 2)])).rows).toEqual([{ outcome: "READY" }]);
+    // The check's take-down of the page (0190) settles an open round on it, with a round turn unwritten, and writes it FAILED.
+    // A dig whose deletion has started is no longer live: its turn keeps no row, and nothing fails.
+    const [taken, gone] = [await joinedDig(bo, debate), await joinedDig(ana, debate)];
+    expect(await verdict(taken, 1, await firstRow(bo, debate, taken), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await verdict(gone, 1, await firstRow(ana, debate, gone), "REFUSED", "PERSONAL")).toBe("RECORDED");
+    expect(await send(bo, taken, 2, true, [])).toBe("OPENED");
+    expect(await send(ana, gone, 2, true, [])).toBe("OPENED");
+    await seeded([["INSERT INTO serve.private_run_key_cleanup_intent (request_ref,user_id,run_id,requested_at,cleanup_publication_refs) VALUES ($1,$2,$3,now(),'{}')",
+      [randomUUID(), ana.userId, gone]]]);
+    await database.pool.query("SELECT identity.close_public_page_of_deleted_debate($1)", [debate.ref]);
+    expect(await outcomeOf(taken)).toBe("UNAVAILABLE");
+    expect(await outcomeOf(gone)).toBe("UNAVAILABLE");
+    expect((await database.pool.query("SELECT outcome FROM identity.path_update WHERE update_id=$1", [roundUpdateIdOf(taken, 2)])).rows).toEqual([{ outcome: "FAILED" }]);
+    expect((await database.pool.query("SELECT 1 FROM identity.path_update WHERE update_id=$1", [roundUpdateIdOf(gone, 2)])).rows).toEqual([]);
+    expect((await lineOf(debate)).find((entry) => entry.entry_id === roundUpdateIdOf(gone, 2))).toMatchObject({ state: "FAILED", held: false });
+  }, 300_000);
+
+  it("a first-round dig settled with no row is re-opened by its attempt and written then: its turn holds nobody while settled", async () => {
+    const [ana, bo, dan] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await joinedDig(bo, debate);
+    const row = randomUUID();
+    await seeded([[`INSERT INTO identity.path_update_turn (update_id,run_id,owner_ref,parent_run_id,position_ref,kind,climb_step,cause_kind,cause_id,taken_at)
+      VALUES ($1,$2,$3,$4,$5,'PUBLIC_DIG',0,'DIG_SETTLED',NULL,clock_timestamp())`, [row, run, bo.ownerRef, debate.root, PATH]]]);
+    expect(await new PostgresPublicDebateRunnerRepository(runner).settleCheck(run, "UNAVAILABLE", null)).toBe("RECORDED");
+    expect((await lineOf(debate)).find((entry) => entry.entry_id === row)).toMatchObject({ state: "FAILED", held: false });
+    expect((await runner.query("SELECT identity.open_dig_attempt($1,'CONTRIBUTION','SWEEP','r9-0123456789af',NULL,NULL,NULL,NULL) AS opened", [run])).rows[0].opened)
+      .toEqual({ outcome: "OPENED", attempt: 2 });
+    expect((await lineOf(debate)).find((entry) => entry.entry_id === row)).toMatchObject({ state: "WRITING", held: true });
+    await writtenRow(bo, debate, run, row);
+    expect(await verdict(run, 1, row, "ALLOWED")).toBe("RECORDED");
+    const danRun = await joinedDig(dan, debate);
+    expect((await firstRow(dan, debate, danRun)).length).toBe(36);
+  }, 300_000);
+
   it("the step applied again changes nothing", async () => {
     await migrate(database.pool);
     expect((await database.pool.query("SELECT count(*)::int AS steps FROM public.debateai_schema_migration WHERE name='0249_one_check_with_a_proposed_version.sql'")).rows).toEqual([{ steps: 1 }]);

@@ -1345,6 +1345,18 @@ export const DigCheckVersionRequestSchema = z.object({
 }).strict().refine((request) => request.texts.reduce((sum, entry) => sum + entry.text.length, 0) <= DIG_CHECK_LIMITS.requestTextChars,
   { message: "a version carries at most requestTextChars of the person's own words" });
 export type DigCheckVersionRequest = z.infer<typeof DigCheckVersionRequestSchema>;
+/**
+ * The 400 of POST /v1/runs/{id}/dig-check when a text of the person's own does not pass code's guards: which text (`pointer`) and which
+ * guard (`guard`), so the page can say it beside that text. TOO_LONG: longer than the page takes there; HIDDEN_CHARACTERS: a character no
+ * reader sees; NEW_DETAIL: a number, a link or an email the text it replaces did not have; EMPTY_TEXT; ALREADY_REFUSED: a text the check
+ * already refused at that place.
+ */
+export const DigCheckVersionRefusedSchema = z.object({
+  error: z.literal("DIG_CHECK_VERSION_INVALID"), message: z.string().max(200),
+  pointer: DigCheckPointerSchema.optional(),
+  guard: z.enum(["TOO_LONG", "HIDDEN_CHARACTERS", "NEW_DETAIL", "EMPTY_TEXT", "ALREADY_REFUSED"]).optional()
+}).strict();
+export type DigCheckVersionRefused = z.infer<typeof DigCheckVersionRefusedSchema>;
 /** The 202 of POST /v1/runs/{id}/dig-check: the re-check starts (CHECKING) or waits for room in the person's month (WAITING_FOR_ROOM). */
 export const DigCheckVersionAcceptedSchema = z.object({
   state: z.enum(["CHECKING", "WAITING_FOR_ROOM"]),
