@@ -1,0 +1,18 @@
+{
+  "version": "failed-debate-keeps-its-texts-forward0251-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0250_one_check_with_a_proposed_version.sql",
+    "manifestSha256": "d881fa216c319615c1b579c110c1f95d6f87f1478e3c01dc96261c9fb900f846",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0251_failed_debate_keeps_its_texts.sql",
+    "sha256": "ed01311c67ac96f704da27034d1312a7a13356836a7aba1663d2c026b0bd7ff8"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

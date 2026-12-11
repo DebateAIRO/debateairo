@@ -387,6 +387,13 @@ const NOT_MONTH_PAUSED = (runColumn: string): string =>
  */
 const NOT_PARKED = (item: string): string => `NOT identity.run_work_is_parked(${item}.run_id, ${item}.state, ${item}.claim_deadline)`;
 const RELEASE_NOW = (runColumn: string): string => `identity.run_release_now(${runColumn})`;
+/**
+ * When a work item failed (0251's core.work_item.failed_at), written by every statement here that writes FAILED: now, unless the item is
+ * FAILED already with a time, which stays, so writing the reason of an already failed item again never lengthens the 30 days a failed
+ * debate keeps its page texts and passages. An item a Continue re-opened is CLAIMED again, so its next failure is dated afresh.
+ */
+const FAILED_AT_NOW = (item: string): string =>
+  `CASE WHEN ${item}.state = 'FAILED' AND ${item}.failed_at IS NOT NULL THEN ${item}.failed_at ELSE clock_timestamp() END`;
 
 export class WorkItemRepository {
   readonly #fence: Readonly<{ releaseKey: string; workerId: string | null }>;
@@ -823,7 +830,8 @@ export class WorkItemRepository {
          SET state = 'FAILED', claimed_by = NULL, claim_deadline = NULL,
              settled_attempt_id = CASE WHEN $3::uuid IS NULL THEN NULL ELSE $2::uuid END,
              settled_artifact_ref = $3::uuid,
-             terminal_reason = 'CALL_BUDGET_EXHAUSTED'
+             terminal_reason = 'CALL_BUDGET_EXHAUSTED',
+             failed_at = ${FAILED_AT_NOW("core.work_item")}
          WHERE work_item_id = $1 AND settled_attempt_id IS NULL`,
         [input.workItemId, input.attemptId, input.artifactRef]
       );
@@ -851,10 +859,10 @@ export class WorkItemRepository {
       const sequence = await allocateSequence(client);
       const result = await client.query(
         `INSERT INTO core.work_item (
-          run_id, battery_row_id, node_set, command_key, state, terminal_reason, created_at_seq
-        ) VALUES ($1,$2,'[]'::jsonb,$3,'FAILED',$4,$5)
+          run_id, battery_row_id, node_set, command_key, state, terminal_reason, created_at_seq, failed_at
+        ) VALUES ($1,$2,'[]'::jsonb,$3,'FAILED',$4,$5,clock_timestamp())
         ON CONFLICT (command_key) DO UPDATE
-          SET state = 'FAILED', terminal_reason = EXCLUDED.terminal_reason
+          SET state = 'FAILED', terminal_reason = EXCLUDED.terminal_reason, failed_at = clock_timestamp()
           WHERE core.work_item.run_id = EXCLUDED.run_id AND core.work_item.state = 'READY'`,
         [input.runId, input.batteryRowId, input.commandKey, input.reason, sequence]
       );
@@ -922,7 +930,7 @@ export class WorkItemRepository {
       const failed = await client.query(
         `UPDATE core.work_item AS item
          SET state = 'FAILED', claimed_by = NULL, claim_deadline = NULL,
-             terminal_reason = $3
+             terminal_reason = $3, failed_at = ${FAILED_AT_NOW("item")}
          FROM core.run AS run
          WHERE item.work_item_id = $1 AND item.run_id = $2
            AND item.state <> 'DONE' AND item.settled_attempt_id IS NULL
@@ -962,7 +970,7 @@ export class WorkItemRepository {
          FOR UPDATE OF item
        ), set_aside AS (
          UPDATE core.work_item AS item
-         SET state = 'FAILED', claimed_by = NULL, claim_deadline = NULL, terminal_reason = $2
+         SET state = 'FAILED', claimed_by = NULL, claim_deadline = NULL, terminal_reason = $2, failed_at = clock_timestamp()
          FROM candidate
          WHERE item.work_item_id = candidate.work_item_id
          RETURNING item.work_item_id, item.run_id, item.created_at_seq
@@ -998,7 +1006,7 @@ export class WorkItemRepository {
     if (typeof input.readyOnly !== "boolean") throw new TypeError("Set-aside readyOnly must be a boolean");
     const result = await client.query(
       `UPDATE core.work_item AS item
-       SET state = 'FAILED', claimed_by = NULL, claim_deadline = NULL, terminal_reason = $3
+       SET state = 'FAILED', claimed_by = NULL, claim_deadline = NULL, terminal_reason = $3, failed_at = clock_timestamp()
        FROM core.run AS run
        WHERE item.work_item_id = $1 AND item.run_id = $2
          AND run.run_id = item.run_id AND ${RELEASE_NOW("run.run_id")} = $4

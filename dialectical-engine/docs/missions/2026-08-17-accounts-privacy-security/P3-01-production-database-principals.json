@@ -4244,6 +4244,14 @@
         "EXECUTE ON FUNCTION dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)",
         "EXECUTE ON FUNCTION dig_check.open_own_waiting(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0251_failed_debate_keeps_its_texts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.wipe_debate_passages_after_hold(uuid,text)",
+        "EXECUTE ON FUNCTION identity.read_debates_holding_passages_after_hold(integer)"
+      ]
     }
   ],
   "privilegeRevocations": [

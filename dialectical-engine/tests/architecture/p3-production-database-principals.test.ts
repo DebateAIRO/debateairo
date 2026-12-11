@@ -2239,6 +2239,13 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0250_one_check_with_a_proposed_version.sql",
   "grants": ["USAGE ON SCHEMA dig_check", "EXECUTE ON FUNCTION dig_check.read_own_rounds(uuid,uuid)", "EXECUTE ON FUNCTION dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)", "EXECUTE ON FUNCTION dig_check.open_own_waiting(uuid,uuid)"]
+},
+// 0251: a failed debate keeps its texts for 30 days. The sweep's deletion and list that read the hold, on the cross-account marker alone,
+// as 0171 left 0139's; the 30 days and the rule are no login's.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0251_failed_debate_keeps_its_texts.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.wipe_debate_passages_after_hold(uuid,text)", "EXECUTE ON FUNCTION identity.read_debates_holding_passages_after_hold(integer)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3747,6 +3754,29 @@ it("discloses exactly 0250's grants: its schema and the runner's and sweep's fun
   expect(sql).not.toMatch(/GRANT[^;]*(?:current_round|may_take_version|round_turn_id|open_round|open_waiting|own_edits_left|other_round_open|forget_owner|close_unwritten_round)[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
   expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_data_export_worker|debateai_runtime);$/mu);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0251's grants: the sweep's deletion and list that read a failed debate's hold, to the cross-account marker alone", async () => {
+  const SOURCE = "migrations/0251_failed_debate_keeps_its_texts.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Two functions, the marker's alone (the runner's sweep, as 0171 left 0139's): no table grant, nothing taken back.
+  expect(declared).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.read_debates_holding_passages_after_hold(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.wipe_debate_passages_after_hold(uuid,text) TO debateai_rls_all_accounts;"
+  ]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
+  expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

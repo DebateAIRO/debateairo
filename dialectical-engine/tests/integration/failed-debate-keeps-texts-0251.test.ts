@@ -1,0 +1,298 @@
+import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { WorkItemRepository } from "@debateai/battery";
+import { createPool, migrate, PostgresPassageRetentionRepository, type Pool, type WebSealed } from "@debateai/db";
+import { LEGACY_RELEASE_KEY } from "@debateai/kernel";
+import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+
+/**
+ * 0251 on real PostgreSQL: a debate whose work failed keeps its page texts, quotes, packs and readers' saved replies for 30 days from
+ * when it failed, then is swept as before; a continued debate is running again and is swept once it finishes; a paused debate and a
+ * deleted one behave as before; a failure written before 0251 (no time) holds nothing. Every writer of FAILED in packages/battery dates
+ * the failure, a reason written again keeps the first date, and a failure after a Continue is dated anew. The clock is moved the way
+ * the neighbouring tests move it: the failure's time is set back by the migrator. Data are made up.
+ */
+let database: TestDatabase;
+let runner: Pool;
+let bareRuntime: Pool;
+let erasure: Pool;
+let sequence = 9_900_000;
+const SECRET = Buffer.alloc(32, 7);
+const ENVELOPE = { v: 1, keyId: "fixture-key", nonce: "AAAAAAAAAAAAAAAA", tag: "AAAAAAAAAAAAAAAAAAAAAA==", ct: "YQ==" };
+const NEW_FUNCTIONS = [
+  "identity.failed_debate_passage_hold()",
+  "identity.failed_debate_holds_passages(uuid)",
+  "identity.debate_nothing_runs_after_hold(uuid)",
+  "identity.wipe_debate_passages_after_hold(uuid,text)",
+  "identity.read_debates_holding_passages_after_hold(integer)"
+];
+
+const loginPool = (role: string, password: string): Pool => {
+  const url = new URL(database.connectionString);
+  url.username = role;
+  url.password = password;
+  return createPool(url.toString());
+};
+type Account = Readonly<{ userId: string; ownerRef: string }>;
+async function account(): Promise<Account> {
+  const userId = randomUUID();
+  await database.pool.query(`INSERT INTO identity."user" (user_id,email_blind_index,email_ciphertext,recovery_email_ciphertext,password_hash,pseudonym,state,adult_affirmed_at)
+    VALUES ($1,$2,'{}','{}','fixture-password',$3,'active',now())`, [userId, createHash("sha256").update(userId).digest(), `keep-${userId}`]);
+  const ownerRef = (await database.pool.query<{ owner_ref: string }>('SELECT owner_ref FROM identity."user" WHERE user_id=$1', [userId])).rows[0]!.owner_ref;
+  return { userId, ownerRef };
+}
+async function seeded(statements: ReadonlyArray<readonly [string, readonly unknown[]]>): Promise<void> {
+  const seed = await database.pool.connect();
+  try {
+    await seed.query("BEGIN");
+    await seed.query("SET LOCAL session_replication_role = 'replica'");
+    for (const [sql, values] of statements) await seed.query(sql, [...values]);
+    await seed.query("COMMIT");
+  } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
+}
+/** A live private debate of `owner`, sealed with its own key, in the legacy release. */
+async function run(owner: Account): Promise<string> {
+  const runId = randomUUID();
+  const seq = ++sequence;
+  await seeded([[`INSERT INTO core.run
+      (run_id,question_line,asker_id,session_id,caller_scope,as_of,asker_risk_tier,risk_tier,
+       tier_source,tier_provenance_ref,composition_budget_tier,depth_params,agent_count,discovered_panel,
+       stranger_sample_rate,envelope_basis,register_version,battery_version,ask_contract,created_at_seq,
+       question_blind_index_version,content_encryption_version)
+      VALUES ($1,'Fixture question',$2,$3,'ASKER',now(),'standard','standard','ASKER','fixture','low',
+       '{}'::jsonb,2,'[{},{}]'::jsonb,0,'{}'::jsonb,1,'fixture','{}'::jsonb,$4,1,1)`, [runId, `owner:${owner.ownerRef}`, randomUUID(), seq]],
+    ["INSERT INTO core.run_ownership_event(run_id,owner_ref,at_seq) VALUES ($1,$2,$3)", [runId, owner.ownerRef, seq]],
+    ["INSERT INTO core.run_content_attestation_secret(run_id,secret,created_at) VALUES ($1,$2,now())", [runId, SECRET]]]);
+  return runId;
+}
+/** The debate's one work item, READY or DONE as the battery leaves it. */
+async function work(runId: string, state: "READY" | "DONE"): Promise<string> {
+  const workItemId = randomUUID();
+  await seeded([[`INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,node_set,command_key,state,created_at_seq)
+    VALUES ($1,$2,'fixture','[]'::jsonb,$3,$4,$5)`, [workItemId, runId, `fixture:${randomUUID()}`, state, ++sequence]]]);
+  return workItemId;
+}
+/** The runner's own write of a failure (packages/battery), on the runner's login, for this debate's legacy release. */
+const failures = (): WorkItemRepository => new WorkItemRepository(runner, { releaseKey: LEGACY_RELEASE_KEY, workerId: "worker:keep" });
+async function fail(runId: string, workItemId: string, reason = "RUNNER_EXECUTION_FAILED:FIXTURE"): Promise<void> {
+  expect(await failures().recordTerminalFailure({ runId, workItemId, reason })).toBe(true);
+}
+const failedAt = async (workItemId: string): Promise<Date | null> =>
+  (await database.pool.query<{ failed_at: Date | null }>("SELECT failed_at FROM core.work_item WHERE work_item_id=$1", [workItemId])).rows[0]!.failed_at;
+/** Moves the failure back by `days` (the migrator, as the neighbouring tests move a clock). */
+const failedDaysAgo = (workItemId: string, days: number) =>
+  database.pool.query("UPDATE core.work_item SET failed_at = clock_timestamp() - make_interval(days => $2) WHERE work_item_id=$1", [workItemId, days]);
+async function sealed(runId: string, carrier: string, ref: string): Promise<WebSealed> {
+  const attestation = (await database.pool.query<{ value: Buffer }>(`SELECT audit_crypto_internal.hmac(
+      core.content_envelope_attestation_bytes($1,$2,$3,'content_ciphertext',$4::jsonb),$5::bytea,'sha256') AS value`,
+    [runId, carrier, ref, JSON.stringify(ENVELOPE), SECRET])).rows[0]!.value;
+  return { envelope: ENVELOPE as never, attestation };
+}
+/** 0132's rows of a web step (a top page and an "other page", a pick, an extract with its shown quote, a pack) and a saved reply. */
+async function webStep(owner: Account, runId: string): Promise<Readonly<{ top: string; other: string }>> {
+  const search = randomUUID();
+  const [top, other] = [randomUUID(), randomUUID()];
+  const extractId = randomUUID();
+  const envelope = JSON.stringify(ENVELOPE);
+  const digest = Buffer.alloc(32, 3);
+  await seeded([
+    [`INSERT INTO identity.web_search (search_id,run_id,owner_ref,path_ref,side,language_kind,language,look_back,outcome,charge_micros,result_count,content_ciphertext,content_attestation)
+      VALUES ($1,$2,$3,'pos-1','for','english','en','none','FOUND',1,2,$4::jsonb,$5)`, [search, runId, owner.ownerRef, envelope, SECRET]],
+    ...[[top, 1], [other, 2]].flatMap(([page, rank]) => [
+      [`INSERT INTO identity.web_page (page_id,run_id,owner_ref,search_id,rank,read_depth,text_kept,text_chars,text_digest,content_ciphertext,content_attestation)
+        VALUES ($1,$2,$3,$4,$5,'whole',true,10,$6,$7::jsonb,$8)`, [page, runId, owner.ownerRef, search, rank, digest, envelope, SECRET]] as const,
+      [`INSERT INTO identity.web_page_text (page_id,run_id,owner_ref,content_ciphertext,content_attestation) VALUES ($1,$2,$3,$4::jsonb,$5)`,
+        [page, runId, owner.ownerRef, envelope, SECRET]] as const]),
+    ["INSERT INTO identity.web_pick (run_id,owner_ref,path_ref,rank,page_id) VALUES ($1,$2,'pos-1',1,$3)", [runId, owner.ownerRef, top]],
+    [`INSERT INTO identity.web_extract (extract_id,run_id,owner_ref,page_id,path_ref,label,found_by,content_ciphertext,content_attestation)
+      VALUES ($1,$2,$3,$4,'pos-1','S1-1','{1}',$5::jsonb,$6)`, [extractId, runId, owner.ownerRef, top, envelope, SECRET]],
+    [`INSERT INTO identity.web_pack (pack_id,run_id,owner_ref,path_ref,extract_labels,content_ciphertext,content_attestation)
+      VALUES ($1,$2,$3,'pos-1','{S1-1}',$4::jsonb,$5)`, [randomUUID(), runId, owner.ownerRef, envelope, SECRET]]]);
+  const retention = new PostgresPassageRetentionRepository(runner);
+  expect(await retention.recordShownQuote(runId, extractId, await sealed(runId, "identity.web_shown_quote", extractId))).toBe("RECORDED");
+  const artifact = randomUUID();
+  expect(await retention.recordReplyText(runId, artifact, await sealed(runId, "identity.web_reply_text", artifact))).toBe("RECORDED");
+  return { top, other };
+}
+const count = async (table: string, runId: string): Promise<number> =>
+  Number((await database.pool.query<{ n: string }>(`SELECT count(*) AS n FROM ${table} WHERE run_id=$1`, [runId])).rows[0]!.n);
+/** The four kinds the sweep takes: page texts (both pages here), extracts, packs, saved replies. */
+const held = async (runId: string): Promise<readonly number[]> => [await count("identity.web_page_text", runId), await count("identity.web_extract", runId),
+  await count("identity.web_pack", runId), await count("identity.web_reply_text", runId)];
+const retention = (): PostgresPassageRetentionRepository => new PostgresPassageRetentionRepository(runner);
+
+beforeAll(async () => {
+  database = await startTestDatabase();
+  await migrate(database.pool);
+  await database.pool.query("CREATE ROLE keep_runner LOGIN PASSWORD 'keep-runner-test-only' IN ROLE debateai_runtime,debateai_rls_all_accounts");
+  await database.pool.query("CREATE ROLE keep_bare LOGIN PASSWORD 'keep-bare-test-only' IN ROLE debateai_runtime");
+  await database.pool.query("CREATE ROLE keep_erasure LOGIN PASSWORD 'keep-erasure-test-only' IN ROLE debateai_erasure_runtime");
+  runner = loginPool("keep_runner", "keep-runner-test-only");
+  bareRuntime = loginPool("keep_bare", "keep-bare-test-only");
+  erasure = loginPool("keep_erasure", "keep-erasure-test-only");
+}, 600_000);
+afterAll(async () => {
+  await Promise.all([runner?.end(), bareRuntime?.end(), erasure?.end()]);
+  await database?.stop();
+});
+
+describe("0251: when a work item failed", () => {
+  it("every writer of FAILED dates it; a reason written again keeps the first date; a failure after a Continue is dated anew", async () => {
+    const ana = await account();
+    const runId = await run(ana);
+    const item = await work(runId, "READY");
+    expect(await failedAt(item)).toBeNull();
+    const before = (await database.pool.query<{ now: Date }>("SELECT clock_timestamp() AS now")).rows[0]!.now;
+    await fail(runId, item);
+    const first = await failedAt(item);
+    expect(first).not.toBeNull();
+    expect(first!.getTime()).toBeGreaterThanOrEqual(before.getTime());
+    // The same item's reason written again (D2): the date stays, so the 30 days never grow.
+    await fail(runId, item, "RUNNER_EXECUTION_FAILED:AGAIN");
+    expect(await failedAt(item)).toEqual(first);
+    // Continue re-opens it as 0165's core.continue_failed_run does (a claim by no live copy, the reason cleared); its next failure is new.
+    await failedDaysAgo(item, 10);
+    const moved = await failedAt(item);
+    await database.pool.query("UPDATE core.work_item SET state='CLAIMED', terminal_reason=NULL, claimed_by='continue', claim_deadline=clock_timestamp() WHERE work_item_id=$1", [item]);
+    await fail(runId, item, "RUNNER_EXECUTION_FAILED:AFTER_CONTINUE");
+    expect((await failedAt(item))!.getTime()).toBeGreaterThan(moved!.getTime() + 9 * 24 * 3600_000);
+    // The setup failure (the API's write, not fenced by release) and the set-aside date it too.
+    const setupRun = await run(ana);
+    expect(await new WorkItemRepository(runner).recordSetupFailure({ runId: setupRun, batteryRowId: "Q1" as never, commandKey: `S00:${setupRun}:Q1`,
+      reason: "RUN_SETUP_FAILED:FIXTURE" })).toBe(true);
+    expect((await database.pool.query<{ dated: boolean }>("SELECT failed_at IS NOT NULL AS dated FROM core.work_item WHERE run_id=$1", [setupRun])).rows)
+      .toEqual([{ dated: true }]);
+    const asideRun = await run(ana);
+    const aside = await work(asideRun, "READY");
+    expect(await failures().setAsideWorkItem({ runId: asideRun, workItemId: aside, reason: "OWNER_STOPPED", readyOnly: true })).toBe(true);
+    expect(await failedAt(aside)).not.toBeNull();
+  });
+});
+
+describe("0251: a failed debate keeps its texts for 30 days", () => {
+  it("holds them from its failure, still at 29 days, and is swept as before once 30 days have passed", async () => {
+    const ana = await account();
+    const runId = await run(ana);
+    const item = await work(runId, "READY");
+    const { other } = await webStep(ana, runId);
+    await fail(runId, item);
+    expect((await retention().readHolding(500))).not.toContain(runId);
+    expect((await retention().wipe(runId, "NOTHING_RUNS")).outcome).toBe("STILL_RUNNING");
+    expect((await retention().wipe(runId, "REPORT_WRITTEN")).outcome).toBe("STILL_RUNNING");
+    expect(await held(runId)).toEqual([2, 1, 1, 1]);
+    await failedDaysAgo(item, 29);
+    expect((await retention().readHolding(500))).not.toContain(runId);
+    expect((await retention().wipe(runId, "NOTHING_RUNS")).outcome).toBe("STILL_RUNNING");
+    await failedDaysAgo(item, 31);
+    expect((await retention().readHolding(500))).toContain(runId);
+    expect(await retention().wipe(runId, "NOTHING_RUNS")).toEqual({ outcome: "WIPED", pageTexts: 1, extracts: 1, packs: 1, replies: 1 });
+    // The other page keeps its text for its own 30 days; the quote, the pages and the wipe's one row stay.
+    expect((await database.pool.query<{ page_id: string }>("SELECT page_id FROM identity.web_page_text WHERE run_id=$1", [runId])).rows.map((row) => row.page_id)).toEqual([other]);
+    expect([await count("identity.web_shown_quote", runId), await count("identity.web_page", runId), await count("identity.web_passage_wipe", runId)]).toEqual([1, 2, 1]);
+  });
+
+  it("a failure written before 0251 carries no time and holds nothing, as before", async () => {
+    const ana = await account();
+    const runId = await run(ana);
+    const item = await work(runId, "READY");
+    await webStep(ana, runId);
+    await fail(runId, item);
+    await database.pool.query("UPDATE core.work_item SET failed_at = NULL WHERE work_item_id=$1", [item]);
+    expect((await retention().readHolding(500))).toContain(runId);
+    expect((await retention().wipe(runId, "NOTHING_RUNS")).outcome).toBe("WIPED");
+  });
+
+  it("a continued debate runs again and keeps them; once it finishes it is swept as usual", async () => {
+    const ana = await account();
+    const runId = await run(ana);
+    const item = await work(runId, "READY");
+    await webStep(ana, runId);
+    await fail(runId, item);
+    await failedDaysAgo(item, 40);
+    // Continue (0165) re-opens the item: it runs, so 0139's rule keeps everything, whatever the old failure's date.
+    await database.pool.query("UPDATE core.work_item SET state='CLAIMED', terminal_reason=NULL, claimed_by='continue', claim_deadline=clock_timestamp() WHERE work_item_id=$1", [item]);
+    expect((await retention().readHolding(500))).not.toContain(runId);
+    expect((await retention().wipe(runId, "NOTHING_RUNS")).outcome).toBe("STILL_RUNNING");
+    await database.pool.query("UPDATE core.work_item SET state='DONE', claimed_by=NULL, claim_deadline=NULL WHERE work_item_id=$1", [item]);
+    expect((await retention().readHolding(500))).toContain(runId);
+    expect(await retention().wipe(runId, "NOTHING_RUNS")).toEqual({ outcome: "WIPED", pageTexts: 1, extracts: 1, packs: 1, replies: 1 });
+  });
+
+  it("a paused debate keeps them as before, failed or not", async () => {
+    const ana = await account();
+    const runId = await run(ana);
+    const item = await work(runId, "READY");
+    await webStep(ana, runId);
+    await fail(runId, item);
+    await failedDaysAgo(item, 31);
+    await seeded([["INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind,reason,resumable_at,planned_calls,planned_searches,planned_micros) VALUES ($1,1,$2,'PAUSED','MONTH_WALL',now()+interval '1 day',1,1,1)", [runId, ana.ownerRef]]]);
+    expect((await retention().readHolding(500))).not.toContain(runId);
+    expect((await retention().wipe(runId, "NOTHING_RUNS")).outcome).toBe("STILL_RUNNING");
+    const done = await run(ana);
+    await work(done, "DONE");
+    await webStep(ana, done);
+    await seeded([["INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind,reason,resumable_at,planned_calls,planned_searches,planned_micros) VALUES ($1,1,$2,'PAUSED','MONTH_WALL',now()+interval '1 day',1,1,1)", [done, ana.ownerRef]]]);
+    expect((await retention().wipe(done, "NOTHING_RUNS")).outcome).toBe("STILL_RUNNING");
+    expect(await held(done)).toEqual([2, 1, 1, 1]);
+  });
+
+  it("a failed dig keeps them for its 30 days too, and after them is swept as before even with its rewrite unwritten", async () => {
+    const ana = await account();
+    const [root, dig] = [await run(ana), await run(ana)];
+    await database.pool.query("SELECT outcome FROM identity.join_investigation_nested($1,$2,$3,'{}'::text[],'quick')", [ana.ownerRef, root, dig]);
+    await seeded([["INSERT INTO identity.dig_pick_set (run_id,owner_ref,parent_run_id,position_ref,pick_count) VALUES ($1,$2,$3,'pos-1',0)", [dig, ana.ownerRef, root]]]);
+    const item = await work(dig, "READY");
+    await webStep(ana, dig);
+    await fail(dig, item);
+    expect((await retention().wipe(dig, "NOTHING_RUNS")).outcome).toBe("STILL_RUNNING");
+    await failedDaysAgo(item, 31);
+    expect((await retention().wipe(dig, "NOTHING_RUNS")).outcome).toBe("WIPED");
+  });
+
+  it("deleting a failed debate within its 30 days takes everything, as today", async () => {
+    const ana = await account();
+    const runId = await run(ana);
+    const item = await work(runId, "READY");
+    await webStep(ana, runId);
+    await fail(runId, item);
+    await seeded([[`INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count)
+      VALUES ($1,clock_timestamp(),1,0)`, [runId]]]);
+    await erasure.query("SELECT identity.forget_erased_debate_web_evidence($1)", [runId]);
+    await erasure.query("SELECT identity.forget_erased_debate_passages($1)", [runId]);
+    expect(await held(runId)).toEqual([0, 0, 0, 0]);
+    expect([await count("identity.web_shown_quote", runId), await count("identity.web_page", runId)]).toEqual([0, 0]);
+    expect((await retention().readHolding(500))).not.toContain(runId);
+    expect((await retention().wipe(runId, "NOTHING_RUNS")).outcome).toBe("NOT_LIVE");
+  });
+});
+
+describe("0251: who may call it, and the step applied twice", () => {
+  it("the sweep's list and deletion are the cross-account marker's alone; the 30 days and the rule are no login's", async () => {
+    const runId = await run(await account());
+    for (const sql of ["SELECT identity.read_debates_holding_passages_after_hold(1)", "SELECT * FROM identity.wipe_debate_passages_after_hold($1,'NOTHING_RUNS')"]) {
+      await expect(bareRuntime.query(sql, sql.includes("$1") ? [runId] : [])).rejects.toMatchObject({ code: "42501" });
+    }
+    for (const sql of ["SELECT identity.failed_debate_passage_hold()", "SELECT identity.failed_debate_holds_passages($1)", "SELECT identity.debate_nothing_runs_after_hold($1)"]) {
+      await expect(runner.query(sql, sql.includes("$1") ? [runId] : [])).rejects.toMatchObject({ code: "42501" });
+    }
+    expect((await database.pool.query<{ hold: string }>("SELECT identity.failed_debate_passage_hold()::text AS hold")).rows[0]!.hold).toBe("30 days");
+    await expect(runner.query("SELECT * FROM identity.wipe_debate_passages_after_hold($1,'SOMETHING')", [runId])).rejects.toMatchObject({ code: "22023", message: "PASSAGE_WIPE_INVALID" });
+    await expect(runner.query("SELECT identity.read_debates_holding_passages_after_hold(0)")).rejects.toMatchObject({ code: "22023", message: "PASSAGE_WIPE_INVALID" });
+  });
+
+  it("applies twice to the same functions and column: the step's SQL run again leaves them as they were", async () => {
+    const measure = async () => (await database.pool.query<{ signature: string; owner: string; definition: string; acl: string | null }>(`
+      SELECT signature,pg_get_userbyid(p.proowner) AS owner,pg_get_functiondef(p.oid) AS definition,p.proacl::text AS acl
+      FROM unnest($1::text[]) AS signature JOIN pg_proc AS p ON p.oid=to_regprocedure(signature) ORDER BY signature`, [NEW_FUNCTIONS])).rows;
+    const column = async () => (await database.pool.query("SELECT format_type(atttypid,atttypmod) AS type, attnotnull FROM pg_attribute WHERE attrelid='core.work_item'::regclass AND attname='failed_at'")).rows;
+    const before = await measure();
+    expect(before).toHaveLength(NEW_FUNCTIONS.length);
+    expect(new Set(before.map((row) => row.owner)).size).toBe(1);
+    const columnBefore = await column();
+    expect(columnBefore).toEqual([{ type: "timestamp with time zone", attnotnull: false }]);
+    await database.pool.query(await readFile(new URL("../../migrations/0251_failed_debate_keeps_its_texts.sql", import.meta.url), "utf8"));
+    expect(await measure()).toEqual(before);
+    expect(await column()).toEqual(columnBefore);
+  });
+});
