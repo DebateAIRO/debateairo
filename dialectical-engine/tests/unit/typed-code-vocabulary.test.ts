@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";
+import { RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS } from "@debateai/battery";
 import { RECORDED_CODES } from "../../apps/runner/src/recorded-codes.js";
 import { runFailureFactsOf, runnerFailureCodeOf, runnerTerminalFailureReason, unlistedCodeLineOf } from "../../apps/runner/src/index.js";
 import { markFailureCall, markFailureStep } from "../../apps/runner/src/failure-site.js";
@@ -50,6 +51,15 @@ describe("every typed code the tree can throw is on the runner's runtime list (0
     const unthrown = [...RECORDED_CODES].filter((code) => !sweep.codes.has(code) && !known.has(code));
     expect(unthrown).toEqual([]);
   }, 120_000);
+
+  it("every stop that is not ours and every refusal of a path debate's stored set is on the list, so the reason keeps its own code", () => {
+    // Off the list such a stop would be stored as the catch-all: the runner would still not retry it, but Continue (run-continue.ts
+    // stopIsOurs) would read the catch-all and offer to continue a debate that stopped at a money limit.
+    const stops = [...RUN_STOPS_NOT_OURS, ...RUN_PATH_SET_REFUSALS];
+    expect(stops.length).toBeGreaterThanOrEqual(11);
+    expect(stops.filter((code) => !RECORDED_CODES.has(code))).toEqual([]);
+    for (const code of stops) expect(runnerTerminalFailureReason(new TypedDomainError(code, "x")), code).toBe(`RUNNER_EXECUTION_FAILED:${code}`);
+  });
 
   it("a listed code is stored as it is; an unlisted one, however code-shaped, is the catch-all, its line naming only its length and its throw", () => {
     expect(runnerTerminalFailureReason(new TypedDomainError("PROVIDER_PAGE_TEXT_UNPLACED", "x"))).toBe("RUNNER_EXECUTION_FAILED:PROVIDER_PAGE_TEXT_UNPLACED");

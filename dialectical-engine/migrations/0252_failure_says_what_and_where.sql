@@ -208,10 +208,13 @@ BEGIN
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='REFUSED_PROMPT_WIPE_INVALID';
   END IF;
+  -- One row per run first (materialized, so the planner does not push the rules back down to each row): each rule is asked once per run.
   RETURN COALESCE((SELECT pg_catalog.jsonb_agg(held.run_id ORDER BY held.since, held.run_id) FROM (
-      SELECT refused.run_id, pg_catalog.min(refused.refused_at) AS since FROM identity.refused_prompt AS refused
-      WHERE identity.web_evidence_run_owner(refused.run_id) IS NULL OR COALESCE(identity.debate_nothing_runs(refused.run_id), false)
-      GROUP BY refused.run_id ORDER BY since, refused.run_id LIMIT p_limit) AS held), '[]'::jsonb);
+      WITH runs AS MATERIALIZED (SELECT refused.run_id, pg_catalog.min(refused.refused_at) AS since FROM identity.refused_prompt AS refused
+        GROUP BY refused.run_id)
+      SELECT runs.run_id, runs.since FROM runs
+      WHERE identity.web_evidence_run_owner(runs.run_id) IS NULL OR COALESCE(identity.debate_nothing_runs(runs.run_id), false)
+      ORDER BY runs.since, runs.run_id LIMIT p_limit) AS held), '[]'::jsonb);
 END
 $$;
 

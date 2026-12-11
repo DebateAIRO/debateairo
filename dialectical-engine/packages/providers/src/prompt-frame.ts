@@ -1093,16 +1093,16 @@ export function answerFormNames(answerForm: string): readonly string[] {
     ...[...answerForm.matchAll(FORM_BRACE_LIST)].flatMap((match) => match[1]!.split(",").map((name) => name.trim()))];
 }
 
+/** Every refusal the door below can raise: the codes of a prompt our own frame check refused. */
+export const PROMPT_DOOR_REFUSALS: ReadonlySet<string> = new Set(["PROMPT_FRAME_ABSENT", "PROMPT_FRAME_FENCE_FORGED", "PROMPT_FRAME_FENCE_MISMATCH",
+  "PROMPT_FRAME_FOREIGN_TURN", "PROMPT_FRAME_MATERIAL_MALFORMED"]);
+
 /**
  * THE DOOR. The provider gateway calls this on the initial packet and on every
  * repair packet, so a hand-off that assembles a prompt without the frame is
  * refused before any bytes leave the process — the structural form of "no call
  * site can assemble a prompt without the frame".
  */
-/** Every refusal the door below can raise: the codes of a prompt our own frame check refused. */
-export const PROMPT_DOOR_REFUSALS: ReadonlySet<string> = new Set(["PROMPT_FRAME_ABSENT", "PROMPT_FRAME_FENCE_FORGED", "PROMPT_FRAME_FENCE_MISMATCH",
-  "PROMPT_FRAME_FOREIGN_TURN", "PROMPT_FRAME_MATERIAL_MALFORMED"]);
-
 export function assertFramedPrompt(packet: PromptPacket): PromptFramePresence {
   const [system, ...rest] = packet.messages;
   if (system === undefined || system.role !== "system"

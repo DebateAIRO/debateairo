@@ -4025,9 +4025,9 @@ and the refused prompt is kept with the debate.
     writer of FAILED writes one too, with the reason written as its code and no step, call or place: a set-aside and the backstop
     (`RUN_SET_ASIDE:…`), a step's tries used up (`CALL_BUDGET_EXHAUSTED`), a setup that did not finish (`RUN_SETUP_FAILED:…`: the API
     writes its FAILED on its request login, which may not run the writer, so it writes the row once that has committed, on its system
-    login, cross-account site X42) and the runner's team gate (on its own statement right after). Its running
-    number per run, when, the outcome, the code (a typed error's own code when it is well formed, else the runner's bounded
-    diagnostic), the step and the path (a path debate's or a dig's FINDING_SOURCES, ARGUING or CHECKING), the call-site key, the place
+    login, cross-account site X42) and the runner's team gate (on its own statement right after). Its running number per run, when,
+    the outcome, the code (a typed error's own code when it is on the runner's list, `apps/runner/src/recorded-codes.ts`, else the
+    runner's bounded diagnostic), the step and the path (a path debate's or a dig's FINDING_SOURCES, ARGUING or CHECKING), the call-site key, the place
     (at most eight `file:line function` frames of our own code, 2 KiB, never the error's message) and the id of the refused prompt
     kept for it, which no wipe or later number reuses. Never changed: `core.reject_run_failure_change()` refuses an UPDATE or a DELETE (`RUN_FAILURE_APPEND_ONLY`). No login
     has any right on it.

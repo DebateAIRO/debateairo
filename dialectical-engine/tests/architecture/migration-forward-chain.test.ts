@@ -3696,8 +3696,17 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect(statements).not.toMatch(/\bbilling\.|\bDROP (?!TRIGGER IF EXISTS (?:reject_change|aaa_enforce_web_evidence_content|guard_refused_prompt) ON (?:core\.run_failure|identity\.refused_prompt);)/u);
     // Its only ALTERs give its own two tables and eight functions one owner, the owner of 0139's deletion, under a reviewed line, and the
-    // same block refuses to apply where that owner or the runner's login could not do their work.
-    expect([...statements.matchAll(/\bALTER (\w+)/gu)].map((match) => match[1])).toEqual(["TABLE", "FUNCTION"]);
+    // same block refuses to apply where that owner or the runner's login could not do their work. Pinned by object: two dynamic
+    // statements, the only ones in the step, each over exactly the step's own objects by name, so an ALTER of an earlier object fails.
+    expect([...statements.matchAll(/\bALTER\b[^\n]*/giu)].map(([line]) => line.trim()))
+      .toEqual(["ALTER TABLE %s OWNER TO %I', v_name, v_owner);", "ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);"]);
+    expect([...statements.matchAll(/^\s*EXECUTE\b[^\n]*/gimu)].map(([line]) => line.trim())).toEqual([
+      "EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);",
+      "EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);"]);
+    const owned = [...statements.matchAll(
+      /FOREACH v_name IN ARRAY ARRAY\[([^\]]*)\] LOOP\s*EXECUTE pg_catalog\.format\('ALTER (TABLE|FUNCTION) %s OWNER TO %I', v_name, v_owner\);\s*END LOOP;/gu)]
+      .map((match) => [match[2], [...match[1]!.matchAll(/'([^']+)'/gu)].map((name) => name[1])]);
+    expect(owned).toEqual([["TABLE", ["core.run_failure", "identity.refused_prompt"]], ["FUNCTION", FUNCTIONS]]);
     expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
     expect(statements).toContain("FAILURE_SAYS_WHAT_AND_WHERE_OWNER_UNABLE");
     expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
