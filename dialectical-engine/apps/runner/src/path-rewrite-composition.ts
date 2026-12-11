@@ -9,7 +9,7 @@ import { firstDebateSuggestionFacts } from "./investigation-digest.js";
 import { advanceAfterStory, advanceTree, delayedDigs, type TreeSweepSettings, type TreeUpdateSettings } from "./path-climb.js";
 import { postgresTreeUpdatePorts, readRecentTreeDigs } from "./path-climb-sources.js";
 import { createPathRewriteInFlight, owedDigSuggestions, type PathRewriteRunnerSettings } from "./path-rewrite.js";
-import { publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
+import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
 import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
@@ -84,7 +84,10 @@ export function composePathRewrite(input: Readonly<{
         step: written.step, writer: written.writer, send: written.send, log: written.log }));
     } });
   // Decision 13: a dig on a public debate is a contribution, on its own pipeline (public-contribution.ts), read only from the public copy.
-  const publicTree: PublicTreeRunnerSettings = Object.freeze({ pool, roles, writerRoleRef, checkerRoleRef, inFlight, delays, log: input.log, ...tokenCount, ...versionOf,
+  // The one check's first AIs, wherever this runner has an address for them, whatever a dig's line-up seats (as the web step's readers).
+  const checkSeats = Object.freeze({ checker: input.targets.find((target) => target.model === DIG_CHECK_MODEL)?.providerRef ?? null,
+    offerReader: input.targets.find((target) => target.model === DIG_CHECK_OFFER_READER_MODEL)?.providerRef ?? null });
+  const publicTree: PublicTreeRunnerSettings = Object.freeze({ pool, roles, writerRoleRef, checkerRoleRef, checkSeats, inFlight, delays, log: input.log, ...tokenCount, ...versionOf,
     ...(input.releaseKey === undefined ? {} : { releaseKey: input.releaseKey }) });
   const settings: PathRewriteRunnerSettings = Object.freeze({
     ...tokenCount,
