@@ -205,19 +205,155 @@ export function pickAsStored(pick: DigPick, stored: string | null): boolean {
 }
 
 /**
- * The suggestion the server holds for each pick of a dig on a public debate, or null where it holds none (an own view; an id or text it
- * never offered; a read that fails). On the person's own map, their debate's answer by the pick's suggestion id (`ownSuggestionText`); on
- * someone else's page, the pick's own words when that page offers them as a suggestion, spaces closed up as the page writes them
- * (`pageSuggestions`, suggestionTextsOf).
+ * The suggestion the server holds for each pick of a dig on a public debate, in the server's own words, or null where it holds none (an own
+ * view; an id or text it never offered; a read that fails). On the person's own map, their debate's answer by the pick's suggestion id
+ * (`ownSuggestionText`); on someone else's page, the suggestion that page offers whose words, spaces closed up, are the pick's
+ * (`pageSuggestions`, suggestionTextsOf). The words given back are the server's, never the pick's, so a pick whose own words differ from
+ * them in any character (a line break, an odd space) is not taken as stored (`pickAsStored`).
  */
 export async function storedSuggestionsOfPublicDig(picks: readonly DigPick[], from: Readonly<{ pageSuggestions: ReadonlySet<string> }>
   | Readonly<{ ownSuggestionText: (suggestionId: string) => Promise<string | null> }>): Promise<readonly (string | null)[]> {
   return Object.freeze(await Promise.all(picks.map(async (pick) => {
     if (pick.suggestion_id === null) return null;
-    if ("pageSuggestions" in from) return from.pageSuggestions.has(oneLine(pick.text)) ? pick.text : null;
+    if ("pageSuggestions" in from) return from.pageSuggestions.has(oneLine(pick.text)) ? oneLine(pick.text) : null;
     return await from.ownSuggestionText(pick.suggestion_id).catch(() => null);
   })));
 }
+
+/**
+ * Every suggestion a public page offers, by its id: the `suggestion_id` and `text` of each item of a `suggestions` list at any depth, the text
+ * trimmed as the page holds it. An id the page gives two different texts names none (null): the server could not say which it is.
+ */
+export function pageSuggestionsByIdOf(value: unknown, into: Map<string, string | null> = new Map()): ReadonlyMap<string, string | null> {
+  if (Array.isArray(value)) for (const item of value) pageSuggestionsByIdOf(item, into);
+  else if (value !== null && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      if (key === "suggestions" && Array.isArray(item)) {
+        for (const one of item) {
+          const entry = one !== null && typeof one === "object" ? one as Readonly<Record<string, unknown>> : null;
+          const id = entry?.suggestion_id;
+          const text = typeof entry?.text === "string" ? entry.text.trim() : "";
+          if (typeof id !== "string" || text.length === 0) continue;
+          into.set(id, into.has(id) && into.get(id) !== text ? null : text);
+        }
+      }
+      pageSuggestionsByIdOf(item, into);
+    }
+  }
+  return into;
+}
+
+/** The page's own words of a dig's earlier question, on one line (apps/ui/lib/v4/askText.ts ownWords, then oneLine). */
+const ownWordsLineOf = (question: string): string => {
+  const text = question.trim();
+  const at = text.search(BLANK_LINE);
+  return oneLine(at === -1 ? text : text.slice(0, at));
+};
+/** The lines after the earlier question's first blank line, each trimmed, none empty (askText.ts addedLines). */
+const addedLinesOf = (question: string): readonly string[] => {
+  const text = question.trim();
+  const match = BLANK_LINE.exec(text);
+  return match === null ? [] : text.slice(match.index + match[0].length).split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
+};
+
+/**
+ * A brief's lines by the place a dig's question holds each in (start-step/signing.ts DigBriefSlotLines), as the page writes them
+ * (askText.ts briefParts): its goal question, its notes for the debaters, and each question's offered answers as their sentences.
+ */
+export function digBriefSlotLinesOf(brief: DigBrief): Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[] }> {
+  const line = (text: string): string => oneLine(text).slice(0, WEB_CONTRACT_LIMITS.purposeLineMaxChars);
+  return Object.freeze({
+    goal: oneLine(brief.goal_question),
+    notes: Object.freeze([oneLine(brief.note_for_debaters), ...(brief.note_per_candidate === undefined ? [] : [oneLine(brief.note_per_candidate)])]),
+    answers: Object.freeze(brief.questions.map((asked) => Object.freeze(asked.answers.map((answer) => purposeAnswerSentence({ question: line(asked.text), answer: line(answer) })))))
+  });
+}
+
+/**
+ * Whether a dig's question is exactly the one the server builds itself from what it holds: the question the page writes for a dig started
+ * from its brief with nothing typed (askText.ts digQuestion with a brief): the brief's goal question; then, when the page's question has words,
+ * a blank line, that question in quote marks, at most one offered answer of each of the brief's questions in their order, at most one of its
+ * notes, and the page's question's own added lines. Each of the brief's lines is compared by its signed hash (`slots`, `hashOf`), each line
+ * must be written exactly as the page writes it, and nothing may be added, left out, repeated or moved. No brief that verifies (`slots` null):
+ * not the server's. A question cut to fit, or any other shape, is not the server's either: it then counts as typed.
+ */
+export function isServersDigQuestion(input: Readonly<{ questionLine: string; pageQuestion: string;
+  slots: Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[] }> | null; hashOf: (line: string) => string }>): boolean {
+  const { slots, hashOf } = input;
+  if (slots === null) return false;
+  const exact = (line: string): boolean => line.length > 0 && line === oneLine(line);
+  const text = input.questionLine;
+  const at = text.indexOf("\n\n");
+  const body = at === -1 ? text : text.slice(0, at);
+  if (!exact(body) || hashOf(body) !== slots.goal) return false;
+  const parent = ownWordsLineOf(input.pageQuestion);
+  if (parent.length === 0) return at === -1;
+  if (at === -1) return false;
+  const [context, ...rest] = text.slice(at + 2).split("\n");
+  if (context !== `${QUOTE_OPEN}${parent}${QUOTE_CLOSE}`) return false;
+  let line = 0;
+  let next = 0;
+  while (line < rest.length && exact(rest[line]!)) {
+    const hash = hashOf(rest[line]!);
+    const asked = slots.answers.findIndex((offered, place) => place >= next && offered.includes(hash));
+    if (asked === -1) break;
+    next = asked + 1;
+    line += 1;
+  }
+  if (line < rest.length && exact(rest[line]!) && slots.notes.includes(hashOf(rest[line]!))) line += 1;
+  const added = addedLinesOf(input.pageQuestion);
+  const tail = rest.slice(line);
+  return tail.length === added.length && tail.every((one, place) => one === added[place]);
+}
+
+/** The request members of a dig that only the site's own pages fill, at the values they always send (apps/ui/lib/v4/askConfig.ts). */
+export const PAGE_ASK_DEFAULTS = Object.freeze({ decisionScope: "personal", tierProvenanceRefs: Object.freeze(["machine:plan-tier-free", "asker:ui-selection"]) });
+
+/** What Start keeps of one pick of a dig on a public debate: whether it is a suggestion the page offers as it is, and the words kept for it. */
+export type PublicDigPickKept = Readonly<{ asOffered: boolean; text: string; suggestionId: string | null }>;
+
+/**
+ * Start's decision on what the person typed in a dig on a public debate, as the dig keeps it for the one check after it. Made from the server's
+ * own records only, never from what the page says about its texts:
+ * - each pick is taken as the page's own only when its suggestion id names a suggestion the PUBLIC page offers now and its words are that
+ *   suggestion's exactly (trimmed); its kept words are then the page's, never the bytes sent. Any other pick is the person's, kept in their
+ *   words, and a suggestion id the server could not match is not kept as sent (`PUBLIC_DIG_UNMATCHED_SUGGESTION`).
+ * - nothing was typed only when: every pick is the page's own (no own view); the question is exactly the one the server builds itself from a
+ *   brief written from the public page (`isServersDigQuestion`); no purpose lines and no check of Next were sent; every chosen path holds no
+ *   words but the page's own suggestions (`paths`; sent but unverified: typed); a card dug under the main question is one the public page shows
+ *   (what would change the answer, an objection; never a path left out before Start, read from the owner's own list); the request members only
+ *   the site's pages fill are at their values (`PAGE_ASK_DEFAULTS`); and the check before Start found no typed text (`judgeTyped`).
+ */
+export function publicDigStartDecision(input: Readonly<{
+  picks: readonly DigPick[];
+  pageSuggestions: ReadonlyMap<string, string | null>;
+  questionIsServers: boolean;
+  purposeLinesSent: boolean;
+  startCheckSent: boolean;
+  startPathsSent: boolean;
+  paths: readonly TypedPath[] | null;
+  cardPlace: string | null;
+  members: Readonly<{ decisionScope: string; tierProvenanceRef: string; steeringPresets: readonly string[]; steeringAnnotations: readonly string[] }>;
+  judgeTyped: number;
+}>): Readonly<{ picks: readonly PublicDigPickKept[]; nothingTyped: boolean }> {
+  const picks = input.picks.map((pick): PublicDigPickKept => {
+    const offered = pick.kind === "OWN_VIEW" || pick.suggestion_id === null ? null : input.pageSuggestions.get(pick.suggestion_id) ?? null;
+    if (offered !== null && offered === pick.text.trim()) return Object.freeze({ asOffered: true, text: offered, suggestionId: pick.suggestion_id });
+    return Object.freeze({ asOffered: false, text: pick.text, suggestionId: pick.suggestion_id === null ? null : PUBLIC_DIG_UNMATCHED_SUGGESTION });
+  });
+  const offeredWords = new Set(picks.filter((pick) => pick.asOffered).map((pick) => pick.text));
+  const pathsOwn = input.startPathsSent && (input.paths === null
+    || input.paths.some((path) => path.ownWords.some((word) => word.trim().length > 0 && !offeredWords.has(word.trim()))));
+  const card = input.cardPlace === null || input.cardPlace === "w" || input.cardPlace.startsWith("o:");
+  const members = input.members.decisionScope === PAGE_ASK_DEFAULTS.decisionScope && PAGE_ASK_DEFAULTS.tierProvenanceRefs.includes(input.members.tierProvenanceRef)
+    && input.members.steeringPresets.length === 0 && input.members.steeringAnnotations.length === 0;
+  const nothingTyped = picks.every((pick) => pick.asOffered) && input.questionIsServers && !input.purposeLinesSent && !input.startCheckSent
+    && !pathsOwn && card && members && input.judgeTyped === 0;
+  return Object.freeze({ picks: Object.freeze(picks), nothingTyped });
+}
+
+/** The suggestion id kept for a pick that names a suggestion the server could not match: never the id the page sent. */
+export const PUBLIC_DIG_UNMATCHED_SUGGESTION = "not-offered" as const;
 
 /**
  * Which texts of a dig on a public debate the person typed, by the server's own records:
@@ -230,9 +366,6 @@ export async function storedSuggestionsOfPublicDig(picks: readonly DigPick[], fr
  * A pick that is the stored suggestion word for word, and `context` (the public debate's own question, the dug card's text, the question's
  * proven lines), go to the judge as context only. A text typed twice is given once, under its first id; `refsOf` names every place it was
  * typed. Nothing typed at all: `typed` is empty, and no call is made.
- * The same answer is kept with the dig when it joins the public debate, so the one check after the dig reads Start's decision and never
- * makes its own: `picksAsStored` (each pick, in order: true only for a suggestion picked as the server holds it) and `nothingTyped` (no
- * text of the dig is the person's).
  */
 export function typedTextsOfPublicDig(input: Readonly<{
   picks: readonly DigPick[];
@@ -240,7 +373,7 @@ export function typedTextsOfPublicDig(input: Readonly<{
   paths: readonly TypedPath[] | null;
   question: QuestionTypedPart | null;
   context: readonly string[];
-}>): Readonly<{ forJudge: TypedTextsForCheck; refsOf: (id: string) => readonly string[]; picksAsStored: readonly boolean[]; nothingTyped: boolean }> {
+}>): Readonly<{ forJudge: TypedTextsForCheck; refsOf: (id: string) => readonly string[] }> {
   const typed: Array<{ id: string; text: string }> = [];
   const refs = new Map<string, string[]>();
   const add = (ref: string, text: string): void => {
@@ -255,15 +388,16 @@ export function typedTextsOfPublicDig(input: Readonly<{
     refs.set(ref, [ref]);
   };
   const context: string[] = [];
-  const picksAsStored = input.picks.map((pick, at) => {
-    if (pickAsStored(pick, input.storedSuggestions[at] ?? null)) {
-      context.push(pick.text.trim());
-      return true;
-    }
-    add(`pick:${String(at)}`, pick.text);
-    return false;
+  const asStored = input.picks.map((pick, at) => pickAsStored(pick, input.storedSuggestions[at] ?? null));
+  input.picks.forEach((pick, at) => {
+    if (asStored[at] === true) context.push(pick.text.trim());
+    else add(`pick:${String(at)}`, pick.text);
   });
-  const pickWords = provenTextsOf(input.picks.map((pick) => pick.text));
+  // A path's words that are a pick's are that pick's: a suggestion taken as stored (its words are then the server's), its first line or the
+  // page's cut of it; or the whole words of a pick the person typed, which is judged as itself. Never a line of a typed pick on its own.
+  const storedWords = provenTextsOf(input.picks.filter((_pick, at) => asStored[at] === true).map((pick) => pick.text));
+  const typedPicks = new Set(input.picks.filter((_pick, at) => asStored[at] !== true).map((pick) => oneLine(pick.text)));
+  const pickWords = { has: (word: string): boolean => storedWords.has(word) || typedPicks.has(oneLine(word)) };
   (input.paths ?? []).forEach((path, at) => {
     const words = [...new Set(path.ownWords.map((word) => word.trim()))].filter((word) => word.length > 0 && !pickWords.has(word));
     if (words.length > 0) add(`path:${String(at)}`, words.join("\n"));
@@ -292,8 +426,6 @@ export function typedTextsOfPublicDig(input: Readonly<{
   return Object.freeze({
     forJudge: Object.freeze({ typed: Object.freeze(typed.map((one) => Object.freeze({ ...one }))),
       context: Object.freeze(contextTexts), compareWith, contextHolds }),
-    refsOf: (id: string) => Object.freeze([...(refs.get(id) ?? [])]),
-    picksAsStored: Object.freeze(picksAsStored),
-    nothingTyped: typed.length === 0 && picksAsStored.every((asStored) => asStored)
+    refsOf: (id: string) => Object.freeze([...(refs.get(id) ?? [])])
   });
 }

@@ -58,7 +58,12 @@ type BoundPayload = Readonly<{ v: 1; t: "CHECK" | "LIST" | "MENU"; o: string; q:
 type CheckPayload = BoundPayload & Readonly<{ l: LockWithoutOriginal; r: string | null; y?: string; j?: "PUBLIC_TEXT" }>;
 type CombinePayload = Readonly<{ v: 1; t: "COMBINE"; o: string; c: string; m: string; h: string }>;
 /** A dig brief's own lines (`w`, one hash each), bound to the person and to the debate and point the brief was written for (`c`). */
-type BriefWordsPayload = Readonly<{ v: 1; t: "BRIEF_WORDS"; o: string; c: string; h: string; w: readonly string[]; a: number }>;
+/**
+ * `s`: the brief's lines by their place in a dig's question (`DigBriefSlots`, each a line's hash), signed only for a brief written from the
+ * public page itself; absent on any other.
+ */
+type BriefWordsPayload = Readonly<{ v: 1; t: "BRIEF_WORDS"; o: string; c: string; h: string; w: readonly string[]; a: number;
+  s?: Readonly<{ g: string; n: readonly string[]; q: readonly (readonly string[])[] }> }>;
 type Payload = BoundPayload | CheckPayload | CombinePayload | BriefWordsPayload;
 
 type RefusalCode = typeof START_PATHS_INVALID | typeof START_PATHS_STALE;
@@ -361,11 +366,32 @@ const BRIEF_WORDS_CLOCK_SKEW_MS = 5 * 60_000;
  * time it was signed. Nothing is kept on the server and no word rides the reference, only a hash of each line: at Start the server can
  * tell a line of the question that is the brief's word for word (an AI's, which the person left as it was) from one the person wrote.
  */
-export function signDigBriefWords(key: StartStepKey, b: BriefWordsBinding, lines: readonly string[], now: Date): string {
+export function signDigBriefWords(key: StartStepKey, b: BriefWordsBinding, lines: readonly string[], now: Date, slots?: DigBriefSlotLines): string {
   const hashes = [...new Set(lines.map(briefLineHash))];
   const payload: BriefWordsPayload = { v: 1, t: "BRIEF_WORDS", o: ownerOf(b.ownerScope), c: briefWordsContext(b), h: sha(hashes.join(",")), w: hashes,
-    a: now.getTime() };
+    a: now.getTime(), ...(slots === undefined ? {} : { s: { g: briefLineHash(slots.goal), n: slots.notes.map(briefLineHash),
+      q: slots.answers.map((offered) => offered.map(briefLineHash)) } }) };
   return seal(key, payload);
+}
+
+/**
+ * A brief's lines by the place a dig's question holds each in, as the page writes them (apps/ui/lib/v4/askText.ts briefParts): its goal
+ * question first; then at most one offered answer of each of its questions, in their order; then one of its notes for the debaters.
+ */
+export type DigBriefSlotLines = Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[] }>;
+/** The same, each line as its hash (`briefLineHash`): what a reference carries. */
+export type DigBriefSlots = DigBriefSlotLines;
+
+/**
+ * The slots a brief's reference carries, when it is this key's, of this person, debate, point and page, signed within its lifetime, and
+ * written from the public page; null for anything else. Never throws.
+ */
+export function digBriefSlotsOf(key: StartStepKey, b: BriefWordsBinding, ref: unknown, now: Date): DigBriefSlots | null {
+  if (digBriefLineHashes(key, b, ref, now) === null) return null;
+  const slots = (payloadOf(key, ref) as BriefWordsPayload | null)?.s;
+  if (!isRecord(slots) || !isText(slots.g) || !Array.isArray(slots.n) || !slots.n.every(isText) || !Array.isArray(slots.q)
+    || !slots.q.every((offered) => Array.isArray(offered) && offered.every(isText))) return null;
+  return Object.freeze({ goal: slots.g, notes: Object.freeze([...slots.n]), answers: Object.freeze(slots.q.map((offered) => Object.freeze([...offered]))) });
 }
 
 /**

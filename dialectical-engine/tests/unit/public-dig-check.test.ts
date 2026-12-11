@@ -461,23 +461,27 @@ describe("nothing new came in: the decision Start made and kept, never one of it
 describe("what a dig keeps of Start's decision", () => {
   const suggestion = (text: string): DigPick => ({ kind: "UNDOCUMENTED", suggestion_id: "s1", place: "path:b1", text });
   const view: DigPick = { kind: "OWN_VIEW", suggestion_id: null, place: "path:b1", text: "Tourists keep it full." };
-  it("a suggestion is the AI's only where Start found it as stored; an own view is always the person's", () => {
-    expect(publicDigStartKept([suggestion("Would a pier help?"), suggestion("Would a pier help?!"), view], { picksAsStored: [true, false, false], nothingTyped: false }))
-      .toEqual({ authors: ["AI_SUGGESTION", "PERSON_EDITED", "PERSON_OWN_VIEW"], nothingTyped: false });
-    expect(publicDigStartKept([suggestion("Would a pier help?")], { picksAsStored: [true], nothingTyped: true }))
-      .toEqual({ authors: ["AI_SUGGESTION"], nothingTyped: true });
-    expect(publicDigStartKept([], { picksAsStored: [], nothingTyped: true })).toEqual({ authors: [], nothingTyped: true });
+  const offered = (text: string) => ({ asOffered: true, text, suggestionId: "s1" });
+  const theirs = (text: string) => ({ asOffered: false, text, suggestionId: "not-offered" });
+  it("a suggestion is the AI's only where Start found the page offers it as it is, and its words are then the page's; an own view is the person's", () => {
+    expect(publicDigStartKept([suggestion("Would a pier help? "), suggestion("Would a pier help?!"), view],
+      { picks: [offered("Would a pier help?"), theirs("Would a pier help?!"), { asOffered: false, text: view.text, suggestionId: null }], nothingTyped: false }))
+      .toEqual({ picks: [{ author: "AI_SUGGESTION", text: "Would a pier help?", suggestionId: "s1" },
+        { author: "PERSON_EDITED", text: "Would a pier help?!", suggestionId: "not-offered" }, { author: "PERSON_OWN_VIEW", text: view.text, suggestionId: null }], nothingTyped: false });
+    expect(publicDigStartKept([suggestion("Would a pier help?")], { picks: [offered("Would a pier help?")], nothingTyped: true }))
+      .toEqual({ picks: [{ author: "AI_SUGGESTION", text: "Would a pier help?", suggestionId: "s1" }], nothingTyped: true });
+    expect(publicDigStartKept([], { picks: [], nothingTyped: true })).toEqual({ picks: [], nothingTyped: true });
   });
-  it("no decision, or one that does not name every pick, keeps every suggestion as the person's and the dig typed", () => {
-    for (const decision of [null, undefined, { picksAsStored: [true, true], nothingTyped: true }, { picksAsStored: [], nothingTyped: true }]) {
-      expect(publicDigStartKept([suggestion("Would a pier help?")], decision)).toEqual({ authors: ["PERSON_EDITED"], nothingTyped: false });
+  it("no decision, or one that does not name every pick, keeps every pick as the person's, never with the id it was sent with, and the dig typed", () => {
+    for (const decision of [null, undefined, { picks: [offered("a"), offered("b")], nothingTyped: true }, { picks: [], nothingTyped: true }]) {
+      expect(publicDigStartKept([suggestion("Would a pier help?")], decision))
+        .toEqual({ picks: [{ author: "PERSON_EDITED", text: "Would a pier help?", suggestionId: "not-offered" }], nothingTyped: false });
     }
-    expect(publicDigStartKept([], null)).toEqual({ authors: [], nothingTyped: false });
+    expect(publicDigStartKept([], null)).toEqual({ picks: [], nothingTyped: false });
   });
-  it("a decision that says nothing was typed beside a pick it did not find as stored is never taken as nothing", () => {
-    expect(publicDigStartKept([suggestion("Would a pier help?"), view], { picksAsStored: [true, false], nothingTyped: true }))
-      .toEqual({ authors: ["AI_SUGGESTION", "PERSON_OWN_VIEW"], nothingTyped: false });
-    expect(publicDigStartKept([view], { picksAsStored: [true], nothingTyped: true })).toEqual({ authors: ["PERSON_OWN_VIEW"], nothingTyped: false });
+  it("a decision that says nothing was typed beside a pick it did not find as offered is never taken as nothing", () => {
+    expect(publicDigStartKept([suggestion("Would a pier help?"), view], { picks: [offered("Would a pier help?"), offered(view.text)], nothingTyped: true }).nothingTyped)
+      .toBe(false);
   });
 });
 

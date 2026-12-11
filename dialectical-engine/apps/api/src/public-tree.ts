@@ -14,6 +14,7 @@ import {
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
 import type { PoolClient } from "pg";
 import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, type DigPathIndex, type DigPickAuthor } from "./dig-admission.js";
+import { PUBLIC_DIG_UNMATCHED_SUGGESTION, type PublicDigPickKept } from "./question-check/typed-texts.js";
 import type { PublicationCheckRecorder, PublicationCheckResult, PublicationContentCheck } from "./publication-check/check.js";
 import { digCallsOf, pageCountsCopyOf, pageCountsIn, pageTotalsOf, type PageCounts, type StoredPageCounts } from "./public-page-counts.js";
 
@@ -532,23 +533,30 @@ const sealFor = (pool: Pool, runId: string, carrier: typeof PUBLIC_MATERIAL_CARR
   withRunContentLease(pool, [runId], () => encryptAttestedContentForRun(pool, runId, carrier, id, content));
 
 /**
- * What Start decided about what the person typed in a dig on a public debate (`typedTextsOfPublicDig`, the answer its check before Start used): for
- * each pick in order, whether it is a suggestion picked as the server holds it, and whether no text of the dig is theirs.
+ * What Start decided about what the person typed in a dig on a public debate (question-check/typed-texts.ts `publicDigStartDecision`): for each
+ * pick in order, whether it is a suggestion the public page offers as it is and the words and suggestion id to keep for it; and whether nothing
+ * at all is the person's.
  */
-export type PublicDigStartDecision = Readonly<{ picksAsStored: readonly boolean[]; nothingTyped: boolean }>;
+export type PublicDigStartDecision = Readonly<{ picks: readonly PublicDigPickKept[]; nothingTyped: boolean }>;
+
+/** One pick as the dig keeps it: its author, its words and its suggestion id, each by Start's decision. */
+export type PublicDigPickStored = Readonly<{ author: DigPickAuthor; text: string; suggestionId: string | null }>;
 
 /**
- * What a dig keeps of Start's decision, so the one check after it reads that decision and makes none of its own: each pick's author, and whether
- * its copy says nothing was typed. A suggestion is the AI's only where Start found it as stored. A decision that is missing, or does not name
- * every pick, makes every suggestion the person's (never passed off as an AI's) and the dig typed: unsure is never nothing.
+ * What a dig keeps of Start's decision, so the one check after it reads that decision and makes none of its own. A suggestion is the AI's only
+ * where Start found the public page offers it as it is, and then its words are the page's. A decision that is missing, or does not name every
+ * pick, makes every pick the person's and the dig typed (unsure is never nothing); its suggestion ids are then never kept as sent.
  */
 export function publicDigStartKept(picks: readonly DigPick[], decision: PublicDigStartDecision | null | undefined):
-  Readonly<{ authors: readonly DigPickAuthor[]; nothingTyped: boolean }> {
-  const whole = decision !== null && decision !== undefined && decision.picksAsStored.length === picks.length ? decision : null;
-  const authors = picks.map((pick, at): DigPickAuthor => pick.kind === "OWN_VIEW" ? "PERSON_OWN_VIEW"
-    : whole?.picksAsStored[at] === true ? "AI_SUGGESTION" : "PERSON_EDITED");
-  return Object.freeze({ authors: Object.freeze(authors),
-    nothingTyped: whole !== null && whole.nothingTyped && authors.every((author) => author === "AI_SUGGESTION") });
+  Readonly<{ picks: readonly PublicDigPickStored[]; nothingTyped: boolean }> {
+  const whole = decision !== null && decision !== undefined && decision.picks.length === picks.length ? decision : null;
+  const kept = picks.map((pick, at): PublicDigPickStored => {
+    const decided = whole?.picks[at];
+    if (pick.kind === "OWN_VIEW") return Object.freeze({ author: "PERSON_OWN_VIEW", text: pick.text, suggestionId: null });
+    if (decided?.asOffered === true) return Object.freeze({ author: "AI_SUGGESTION", text: decided.text, suggestionId: decided.suggestionId ?? PUBLIC_DIG_UNMATCHED_SUGGESTION });
+    return Object.freeze({ author: "PERSON_EDITED", text: pick.text, suggestionId: PUBLIC_DIG_UNMATCHED_SUGGESTION });
+  });
+  return Object.freeze({ picks: Object.freeze(kept), nothingTyped: whole !== null && whole.nothingTyped && kept.every((pick) => pick.author === "AI_SUGGESTION") });
 }
 
 /**
@@ -570,7 +578,7 @@ export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; c
     const debate = await input.readPublicDebate(admission.publicationRef);
     if (debate === null) return say("PUBLIC_DIG_PAGE_UNREAD");
     // The card's text goes into this dig's copy only: the runner writes the new path from it, never from what the dig sent. So does Start's
-    // decision that nothing was typed, and each pick keeps its author by the same decision.
+    // decision that nothing was typed; each pick keeps its author, words and suggestion id by the same decision.
     const kept = publicDigStartKept(admission.picks, input.startDecision);
     const sealed = await sealFor(input.pool, input.childRunId, PUBLIC_MATERIAL_CARRIER, input.childRunId,
       publicMaterialOf(debate, { now: input.now, ...(admission.card === undefined ? {} : { card: admission.card }), nothingTyped: kept.nothingTyped }));
@@ -579,9 +587,10 @@ export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; c
     const picks = await withRunContentLease(input.pool, [input.childRunId], async () => {
       const sealedPicks = [];
       for (const [at, pick] of admission.picks.entries()) {
-        const content = await encryptAttestedContentForRun(input.pool, input.childRunId, DIG_PICK_CARRIER, String(at + 1), { text: pick.text });
+        const stored = kept.picks[at]!;
+        const content = await encryptAttestedContentForRun(input.pool, input.childRunId, DIG_PICK_CARRIER, String(at + 1), { text: stored.text });
         if (content === null) return null;
-        sealedPicks.push({ kind: pick.kind, suggestion_id: pick.suggestion_id, place: pick.place, author: kept.authors[at]!, content: content.envelope,
+        sealedPicks.push({ kind: pick.kind, suggestion_id: stored.suggestionId, place: pick.place, author: stored.author, content: content.envelope,
           attestation: content.attestation.toString("hex") });
       }
       return sealedPicks;

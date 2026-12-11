@@ -17,7 +17,8 @@ import {
 import { readQuestionSubjects, subjectsForAsk, type QuestionSubjects } from "../../apps/api/src/question-check/subjects.js";
 import type { QuestionCheckPort } from "../../apps/api/src/question-check/transport.js";
 import {
-  digBriefLinesOf, provenTextsOf, questionLineTypedPart, storedSuggestionsOfPublicDig, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
+  digBriefLinesOf, digBriefSlotLinesOf, isServersDigQuestion, pageSuggestionsByIdOf, provenTextsOf, PUBLIC_DIG_UNMATCHED_SUGGESTION, publicDigStartDecision,
+  questionLineTypedPart, stringsOf, typedTextsOfPublicDig
 } from "../../apps/api/src/question-check/typed-texts.js";
 import { SUPPORT_RELAY_PROVIDER_REF } from "../../apps/api/src/support/model.js";
 
@@ -68,60 +69,90 @@ describe("which texts of a public dig the person typed, by the server's own reco
 });
 
 /*
- * Start's decision, as the dig keeps it for the one check after it (apps/api/src/public-tree.ts publicDigStartKept): which picks are suggestions as
- * the server holds them, and whether nothing at all was typed. The check after the dig reads only this; it never decides again.
+ * Start's decision for the one check after a dig on a public debate (publicDigStartDecision), made apart from what the check before Start reads:
+ * the question must be exactly the one the server builds from a brief written from the public page, and a pick a suggestion the public page
+ * offers now, by its id and in its words. The attacks through POST /v1/asks are in tests/unit/question-check-personal-details.test.ts.
  */
 describe("Start's decision on what was typed, kept with the dig", () => {
   const OFFERED = "Would a pier help in winter?";
-  const page = { pageSuggestions: suggestionTextsOf({ paths: [{ suggestions: [{ text: OFFERED }, { text: "Who pays for the pier?" }] }] }) };
-  const own = (held: string | null) => ({ ownSuggestionText: async (id: string) => (id === "s1" ? held : null) });
-  const decided = async (picks: readonly DigPick[], from: Parameters<typeof storedSuggestionsOfPublicDig>[1],
-    more: Partial<Pick<Parameters<typeof typedTextsOfPublicDig>[0], "paths" | "question">> = {}) => {
-    const storedSuggestions = await storedSuggestionsOfPublicDig(picks, from);
-    const { picksAsStored, nothingTyped } = typedTextsOfPublicDig({ picks, storedSuggestions, paths: null, question: null, context: [], ...more });
-    return { picksAsStored, nothingTyped };
-  };
+  const PAGE_Q = "Should the town build a second ferry pier?";
+  const page = pageSuggestionsByIdOf({ dig_suggestions: [{ position_ref: "b1", suggestions: [{ suggestion_id: "s1", text: OFFERED }, { suggestion_id: "s2", text: "Who pays?" }] }] });
+  const BRIEF: DigBrief = { goal_question: "Would the winters fill it?", candidates: ["Yes", "No"], done_when: "When it is clear.", already_found: [],
+    questions: [{ text: "Which winters?", answers: ["The last five", "Any"] }, { text: "Which boats?", answers: ["Small ones"] }],
+    needs_facts: false, note_for_debaters: "Weigh both candidates." };
+  const slotLines = digBriefSlotLinesOf(BRIEF);
+  const hashOf = (line: string): string => `h:${line}`;
+  const slots = { goal: hashOf(slotLines.goal), notes: slotLines.notes.map(hashOf), answers: slotLines.answers.map((offered) => offered.map(hashOf)) };
+  const winters = purposeAnswerSentence({ question: "Which winters?", answer: "The last five" });
+  const boats = purposeAnswerSentence({ question: "Which boats?", answer: "Small ones" });
+  const servers = `${BRIEF.goal_question}\n\n“${PAGE_Q}”\n${winters}\n${boats}\n${BRIEF.note_for_debaters}`;
+  const isServers = (questionLine: string, pageQuestion = PAGE_Q) => isServersDigQuestion({ questionLine, pageQuestion, slots, hashOf });
+  const MEMBERS = { decisionScope: "personal", tierProvenanceRef: "machine:plan-tier-free", steeringPresets: [], steeringAnnotations: [] };
+  const decide = (picks: readonly DigPick[], more: Partial<Parameters<typeof publicDigStartDecision>[0]> = {}) => publicDigStartDecision({ picks,
+    pageSuggestions: page, questionIsServers: true, purposeLinesSent: false, startCheckSent: false, startPathsSent: false, paths: null, cardPlace: null,
+    members: MEMBERS, judgeTyped: 0, ...more });
 
-  it("a suggestion picked as it was, with nothing else typed, is nothing typed: on someone else's page and on the person's own map", async () => {
-    expect(await decided([suggestion(OFFERED)], page)).toEqual({ picksAsStored: [true], nothingTyped: true });
-    expect(await decided([suggestion(OFFERED)], own(OFFERED))).toEqual({ picksAsStored: [true], nothingTyped: true });
-    // A dig of a card or a whole path names no pick.
-    expect(await decided([], page)).toEqual({ picksAsStored: [], nothingTyped: true });
+  it("the question the server builds itself from the brief is not typed; answers and the note may be left out, never moved, repeated or added to", () => {
+    expect(isServers(servers)).toBe(true);
+    expect(isServers(`${BRIEF.goal_question}\n\n“${PAGE_Q}”\n${BRIEF.note_for_debaters}`)).toBe(true);
+    expect(isServers(`${BRIEF.goal_question}\n\n“${PAGE_Q}”`)).toBe(true);
+    expect(isServers(BRIEF.goal_question, "")).toBe(true);
+    for (const forged of [
+      `${BRIEF.goal_question}\n\n“${PAGE_Q}”\n${boats}\n${winters}`, // reordered
+      `${BRIEF.goal_question}\n\n“${PAGE_Q}”\n${winters}\n${winters}`, // repeated
+      `${BRIEF.goal_question}\n\n“${PAGE_Q}”\n${BRIEF.note_for_debaters}\n${winters}`, // after the note
+      `${BRIEF.goal_question}\n\n“${PAGE_Q}”\n${PAGE_Q}`, // a page line stacked on
+      `${BRIEF.goal_question}\n\n“${PAGE_Q}”\n${BRIEF.note_for_debaters}\n${BRIEF.note_for_debaters}`,
+      `${BRIEF.goal_question} Ask Ion.\n\n“${PAGE_Q}”`, // the question edited
+      `${BRIEF.goal_question}\n\n“${PAGE_Q} and more”`, // the page's question edited
+      `${BRIEF.goal_question}  \n\n“${PAGE_Q}”`, ` ${BRIEF.goal_question}\n\n“${PAGE_Q}”`, `${BRIEF.goal_question}\n\n“${PAGE_Q}”\n`, // spaces
+      `${winters}\n\n“${PAGE_Q}”`, // a brief line in the goal's place
+      `${BRIEF.goal_question}\n\n“${PAGE_Q}”\nWhich winters? Mine.` // an answer typed under "Other…"
+    ]) expect(isServers(forged), forged).toBe(false);
+    // No brief that verifies: never the server's.
+    expect(isServersDigQuestion({ questionLine: servers, pageQuestion: PAGE_Q, slots: null, hashOf })).toBe(false);
   });
 
-  it("spaces: someone else's page compares with spaces closed up, as it writes its suggestions; the own map compares the stored words, trimmed", async () => {
-    expect(await decided([suggestion("Would a  pier help in   winter?")], page)).toEqual({ picksAsStored: [true], nothingTyped: true });
-    expect(await decided([suggestion("Would a  pier help in   winter?")], own(OFFERED))).toEqual({ picksAsStored: [false], nothingTyped: false });
-    expect(await decided([suggestion(OFFERED)], own(`  ${OFFERED} `))).toEqual({ picksAsStored: [true], nothingTyped: true });
+  it("the page's own added lines are carried exactly, in order", () => {
+    const withLines = `${PAGE_Q}\n\nWhere? Bucharest.`;
+    expect(isServers(`${BRIEF.goal_question}\n\n“${PAGE_Q}”\nWhere? Bucharest.`, withLines)).toBe(true);
+    expect(isServers(`${BRIEF.goal_question}\n\n“${PAGE_Q}”`, withLines)).toBe(false);
+    expect(isServers(`${BRIEF.goal_question}\n\n“${PAGE_Q}”\nWhere? Cluj.`, withLines)).toBe(false);
   });
 
-  it("a change of letter case, a word, or a mark is typed: a typed pick dressed as a suggestion", async () => {
-    for (const text of ["would a pier help in winter?", "Would a pier help in summer?", "Would a pier help in winter?!"]) {
-      expect(await decided([suggestion(text)], page)).toEqual({ picksAsStored: [false], nothingTyped: false });
-      expect(await decided([suggestion(text)], own(OFFERED))).toEqual({ picksAsStored: [false], nothingTyped: false });
+  it("a pick is the page's own only by its id and in its words: the words kept are the server's", () => {
+    expect(decide([suggestion(OFFERED)])).toEqual({ picks: [{ asOffered: true, text: OFFERED, suggestionId: "s1" }], nothingTyped: true });
+    expect(decide([])).toEqual({ picks: [], nothingTyped: true });
+    for (const text of ["Would a  pier help in winter?", "Would\na\npier\nhelp\nin\nwinter?", "would a pier help in winter?", "Would a pier\thelp in winter?",
+      "Would a pier\u2028help in winter?", "Would a\u3000pier help in winter?", "Who pays?"]) {
+      expect(decide([suggestion(text)]), JSON.stringify(text)).toEqual({ picks: [{ asOffered: false, text, suggestionId: PUBLIC_DIG_UNMATCHED_SUGGESTION }], nothingTyped: false });
     }
+    // An id the page never offered, or one it gives two texts: the person's, and the id sent is not kept.
+    expect(decide([suggestion(OFFERED, "s9")]).picks).toEqual([{ asOffered: false, text: OFFERED, suggestionId: PUBLIC_DIG_UNMATCHED_SUGGESTION }]);
+    const twice = pageSuggestionsByIdOf({ a: { suggestions: [{ suggestion_id: "s1", text: OFFERED }] }, b: { suggestions: [{ suggestion_id: "s1", text: "Other." }] } });
+    expect(decide([suggestion(OFFERED)], { pageSuggestions: twice }).nothingTyped).toBe(false);
+    expect(decide([view("Tourists keep it full.")])).toEqual({ picks: [{ asOffered: false, text: "Tourists keep it full.", suggestionId: null }], nothingTyped: false });
   });
 
-  it("a suggestion the server no longer holds (the page changed, an id it never offered, a read that fails) is typed", async () => {
-    const changed = { pageSuggestions: suggestionTextsOf({ paths: [{ suggestions: [{ text: "Who pays for the pier?" }] }] }) };
-    expect(await decided([suggestion(OFFERED)], changed)).toEqual({ picksAsStored: [false], nothingTyped: false });
-    expect(await decided([suggestion(OFFERED, "s9")], own(OFFERED))).toEqual({ picksAsStored: [false], nothingTyped: false });
-    expect(await decided([suggestion(OFFERED)], { ownSuggestionText: async () => { throw new Error("unreadable"); } }))
-      .toEqual({ picksAsStored: [false], nothingTyped: false });
-  });
-
-  it("an own view, a reworded path or words of the dig's own question make the dig typed, beside suggestions kept as they were", async () => {
-    expect(await decided([suggestion(OFFERED), view("Tourists keep it full.")], page)).toEqual({ picksAsStored: [true, false], nothingTyped: false });
-    expect(await decided([suggestion(OFFERED)], page, { paths: [{ ownWords: ["My own path"] }] })).toEqual({ picksAsStored: [true], nothingTyped: false });
-    expect(await decided([suggestion(OFFERED)], page, { question: { text: "And what about the ferry crews?", rewritable: true } }))
-      .toEqual({ picksAsStored: [true], nothingTyped: false });
-    // A path title the page writes from a pick is that pick's words, not new ones.
-    expect(await decided([suggestion(OFFERED)], page, { paths: [{ ownWords: [OFFERED] }] })).toEqual({ picksAsStored: [true], nothingTyped: true });
-  });
-
-  it("a dig of several places is typed when any one pick is typed; each pick keeps its own answer", async () => {
-    expect(await decided([suggestion(OFFERED), suggestion("Who pays for the pier?", "s2"), suggestion("Who pays for it?", "s3")], page))
-      .toEqual({ picksAsStored: [true, true, false], nothingTyped: false });
+  it("anything else sent with the dig makes it typed", () => {
+    expect(decide([], { questionIsServers: false }).nothingTyped).toBe(false);
+    expect(decide([], { purposeLinesSent: true }).nothingTyped).toBe(false);
+    expect(decide([], { startCheckSent: true }).nothingTyped).toBe(false);
+    expect(decide([], { startPathsSent: true, paths: null }).nothingTyped).toBe(false);
+    expect(decide([], { startPathsSent: true, paths: [{ ownWords: ["My own path"] }] }).nothingTyped).toBe(false);
+    expect(decide([], { startPathsSent: true, paths: [{ ownWords: [] }] }).nothingTyped).toBe(true);
+    expect(decide([suggestion(OFFERED)], { startPathsSent: true, paths: [{ ownWords: [OFFERED] }] }).nothingTyped).toBe(true);
+    expect(decide([], { judgeTyped: 1 }).nothingTyped).toBe(false);
+    // A card the public page shows (what would change the answer, an objection) is the page's; a path left out before Start is the owner's list.
+    expect(decide([], { cardPlace: "w" }).nothingTyped).toBe(true);
+    expect(decide([], { cardPlace: "o:0" }).nothingTyped).toBe(true);
+    expect(decide([], { cardPlace: "more-k1" }).nothingTyped).toBe(false);
+    // Members only the site's own pages fill: at their values, or typed.
+    expect(decide([], { members: { ...MEMBERS, tierProvenanceRef: "asker:ui-selection" } }).nothingTyped).toBe(true);
+    expect(decide([], { members: { ...MEMBERS, decisionScope: "Ask Ion at the harbour." } }).nothingTyped).toBe(false);
+    expect(decide([], { members: { ...MEMBERS, tierProvenanceRef: "Ask Ion." } }).nothingTyped).toBe(false);
+    expect(decide([], { members: { ...MEMBERS, steeringPresets: ["x"] } }).nothingTyped).toBe(false);
+    expect(decide([], { members: { ...MEMBERS, steeringAnnotations: ["Ask Ion."] } }).nothingTyped).toBe(false);
   });
 });
 

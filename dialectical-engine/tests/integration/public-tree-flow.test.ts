@@ -36,7 +36,7 @@ import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPrevie
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
-import { storedSuggestionsOfPublicDig, typedTextsOfPublicDig } from "../../apps/api/src/question-check/typed-texts.js";
+import { pageSuggestionsByIdOf, publicDigStartDecision } from "../../apps/api/src/question-check/typed-texts.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
 import { GraphRepository } from "@debateai/graph";
 import { LedgerRepository } from "@debateai/ledger";
@@ -5235,14 +5235,14 @@ describe("the one check proposes a version, and its owner's version is checked a
   it("the check after a dig reads the decision Start made on what was typed: an untouched suggestion with no page read is not checked; a typed pick dressed as a suggestion, a dig that read the web, and a dig with no kept decision are", async () => {
     const author = await account();
     const debate = await publishedDebate(author);
-    // What the page offers as suggestions, as Start reads them from the page, and Start's own decision from them (the asks route's functions).
+    // What the page offers as suggestions, as Start reads them from the page, and Start's own decision from them (the asks route's function;
+    // the question here stands for one the server built itself from a brief, which the route's own tests cover).
     const OFFERED = "Would winter ridership fill a second pier?";
-    const offered = { pageSuggestions: new Set([OFFERED]) };
+    const offered = pageSuggestionsByIdOf({ dig_suggestions: [{ position_ref: debate.position, suggestions: [{ suggestion_id: "sg-1", text: OFFERED }] }] });
     const pickOf = (text: string): DigPick => ({ kind: "UNDOCUMENTED", suggestion_id: "sg-1", place: `path:${debate.position}`, text });
-    const decisionOf = async (picks: readonly DigPick[]): Promise<PublicDigStartDecision> => {
-      const decided = typedTextsOfPublicDig({ picks, storedSuggestions: await storedSuggestionsOfPublicDig(picks, offered), paths: null, question: null, context: [] });
-      return { picksAsStored: decided.picksAsStored, nothingTyped: decided.nothingTyped };
-    };
+    const decisionOf = async (picks: readonly DigPick[]): Promise<PublicDigStartDecision> => publicDigStartDecision({ picks, pageSuggestions: offered,
+      questionIsServers: true, purposeLinesSent: false, startCheckSent: false, startPathsSent: false, paths: null, cardPlace: null,
+      members: { decisionScope: "personal", tierProvenanceRef: "machine:plan-tier-free", steeringPresets: [], steeringAnnotations: [] }, judgeTyped: 0 });
     const verdictsOf = async (run: string): Promise<string[]> => (await database.pool.query<{ verdict: string }>(
       "SELECT verdict FROM dig_check.verdict WHERE dig_run_id=$1 ORDER BY round", [run])).rows.map((row) => row.verdict);
     const authorsOf = async (run: string): Promise<string[]> => (await database.pool.query<{ author: string }>(
@@ -5276,6 +5276,9 @@ describe("the one check proposes a version, and its owner's version is checked a
     const dressedWorld = vendors();
     const typedRun = await decidedDig(dressed, await decisionOf(dressed), dressedWorld);
     expect(await authorsOf(typedRun)).toEqual(["PERSON_EDITED"]);
+    // The id it was sent with names a suggestion whose words it does not carry: never kept as sent.
+    expect((await database.pool.query<{ suggestion_id: string }>("SELECT suggestion_id FROM identity.dig_pick WHERE run_id=$1", [typedRun])).rows)
+      .toEqual([{ suggestion_id: "not-offered" }]);
     expect(await verdictsOf(typedRun)).toEqual(["ALLOWED"]);
     expect(checkCalls(dressedWorld)).toBeGreaterThan(0);
 
