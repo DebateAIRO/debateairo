@@ -10,7 +10,8 @@ import {
 } from "../../packages/register/src/index.js";
 import { SUPPORT_GATE_MODEL_REF } from "../../apps/api/src/support/gate-model.js";
 import {
-  PREVIEW_SUPPORT_CONFIGURATION, SUPPORT_STATUS_SQL, parseStatusLine, planSupportSwitch, publicationSql
+  PREVIEW_SUPPORT_CONFIGURATION, SUPPORT_API_READ_ON, SUPPORT_API_READ_STATEMENTS, SUPPORT_STATUS_SQL, parseStatusLine,
+  planSupportSwitch, publicationSql
 } from "../../deploy/preview-auth-dev/v1/support-switch.js";
 import { importHistoricalRegisterFixture, registerFixtureRow } from "../support/registerFixtures.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -51,6 +52,22 @@ async function run(want: "on" | "off"): Promise<string> {
   return plan.say;
 }
 
+/** SUPPORTON's last check, statement by statement as psql -c runs them: the one line, or nothing when nothing comes back. */
+async function apiRead(): Promise<string> {
+  const client = await database.pool.connect();
+  try {
+    let line = "";
+    for (const statement of SUPPORT_API_READ_STATEMENTS) {
+      const row = (await client.query(statement)).rows[0] as Record<string, unknown> | undefined;
+      if (row !== undefined) line = String(Object.values(row)[0]);
+    }
+    return line;
+  } finally {
+    await client.query("ROLLBACK").catch(() => undefined);
+    client.release();
+  }
+}
+
 async function current() {
   // The reader ends its pool when closed, so it gets its own, as the API's does.
   const port = createSupportConfigurationPort(databaseApi.createPool(database.connectionString));
@@ -73,8 +90,10 @@ describe("the help chat switched on and off on the test server", () => {
 
   it("on sets up all sixteen settings, switched on, naming the gate's ref; the API's reader sees it", async () => {
     expect(Object.keys(PREVIEW_SUPPORT_CONFIGURATION).sort()).toEqual([...SUPPORT_CONFIGURATION_KEYS].sort());
+    expect(await apiRead()).toBe("");
     expect(await run("on")).toMatch(/set up for the first time/u);
     expect(await current()).toEqual({ kind: "AVAILABLE", enabled: true, modelRef: SUPPORT_GATE_MODEL_REF });
+    expect(await apiRead()).toBe(SUPPORT_API_READ_ON);
     expect(SUPPORT_GATE_MODEL_REF).toBe("anthropic");
   });
 
@@ -83,6 +102,7 @@ describe("the help chat switched on and off on the test server", () => {
     const before = await createPostgresRegisterPublicationPort(database.pool).readSupportStatus();
     expect(await run("off")).toMatch(/switched off/u);
     expect(await current()).toEqual({ kind: "AVAILABLE", enabled: false, modelRef: SUPPORT_GATE_MODEL_REF });
+    expect(await apiRead()).toBe("1\ttrue\tfalse");
     expect(await run("on")).toMatch(/^the help chat is switched on \(/u);
     expect(await current()).toEqual({ kind: "AVAILABLE", enabled: true, modelRef: SUPPORT_GATE_MODEL_REF });
     const after = await createPostgresRegisterPublicationPort(database.pool).readSupportStatus();

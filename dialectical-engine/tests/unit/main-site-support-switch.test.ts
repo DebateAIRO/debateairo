@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { SUPPORT_STATUS_SQL } from '../../deploy/preview-auth-dev/v1/support-switch.js';
+import { SUPPORT_API_READ_ON, SUPPORT_API_READ_STATEMENTS, SUPPORT_STATUS_SQL } from '../../deploy/preview-auth-dev/v1/support-switch.js';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const runbook = readFileSync(resolve(ROOT, 'deploy/preview-auth-dev/v1/MAIN-SITE.md'), 'utf8');
@@ -49,6 +49,10 @@ type Server = Readonly<{
   status?: string;
   /** The configuration kind the API's status route reads after the change, or an HTTP status other than 200. */
   api?: string | number;
+  /** The code a 403 from the status route carries; the country check's by default. */
+  refusal?: string;
+  /** What the API's own read prints, or how it fails: its 700 ms limit ran out, or another error. */
+  read?: string | 'TIMEOUT' | 'ERROR';
 }>;
 
 const ROW = (key: string, value: string) => ({ row_key: key, value_json_text: value, source_ref: 'fixture' });
@@ -64,14 +68,21 @@ function run(step: 'SUPPORTON' | 'SUPPORTOFF', server: Server = {}) {
   writeFileSync(join(dir, 'api.env'), 'PUBLIC_APP_URL=https://dezbatere.ro\nREGISTER_VERSION=4\n');
   writeFileSync(join(dir, 'status'), server.status ?? '');
   const api = server.api ?? 'AVAILABLE';
+  const apiRead = server.read ?? SUPPORT_API_READ_ON;
+  writeFileSync(join(dir, 'read'), apiRead === 'TIMEOUT' || apiRead === 'ERROR' ? '' : `${apiRead}\n`);
+  const readFails = apiRead === 'TIMEOUT' ? 'echo "ERROR:  canceling statement due to statement timeout" >&2; return 1'
+    : apiRead === 'ERROR' ? 'echo "ERROR:  permission denied for function read_support_configuration_status" >&2; return 1' : '';
   const names = [
     `D='${dir}'; A="$D/api.env"; CAPI='${capi}'; N='${process.execPath}'; HOST=dezbatere.ro`,
     `aion() { ${server.gate === false ? 'return 1' : 'return 0'}; }`,
     'sleep() { :; }',
-    typeof api === 'number' ? `curl() { printf '\\n%s' ${api}; }` : `curl() { printf '{"configuration":{"kind":"%s"}}\\n200' ${api}; }`
+    api === 403 ? `curl() { printf '{"outcome":"DISABLED","code":"%s"}\\n403' ${server.refusal ?? 'COUNTRY_SERVICE_UNAVAILABLE'}; }`
+      : typeof api === 'number' ? `curl() { printf '\\n%s' ${api}; }` : `curl() { printf '{"configuration":{"kind":"%s"}}\\n200' ${api}; }`
   ].join('\n');
   const fakeSp = [
-    'SP() { printf "%s\\n" "$*" >> "$D/calls"; if [ "$1" = -c ]; then printf "%s\\n" "$2" > "$D/status-sql"; cat "$D/status"; else cat > "$D/published.sql"; echo "12|support_enabled"; fi; }'
+    'SP() { printf "%s\\n" "$*" >> "$D/calls"; if [ "$1" = -c ] && [ "$2" = "BEGIN TRANSACTION READ ONLY" ]; then '
+      + 'printf "%s\\0" "$@" > "$D/read-args"; ' + (readFails === '' ? 'cat "$D/read"; ' : `${readFails}; `) + 'return 0; fi; '
+      + 'if [ "$1" = -c ]; then printf "%s\\n" "$2" > "$D/status-sql"; cat "$D/status"; else cat > "$D/published.sql"; echo "12|support_enabled"; fi; }'
   ].join('\n');
   const text = swapped(script(step), {
     '. /root/preview-archive/main-site/names.sh': names,
@@ -80,7 +91,8 @@ function run(step: 'SUPPORTON' | 'SUPPORTOFF', server: Server = {}) {
   const out = spawnSync('bash', ['-c', text], { encoding: 'utf8', cwd: dir, timeout: 60_000 });
   const read = (name: string) => existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : null;
   const all = `${out.stdout}${out.stderr}`.trim().split('\n');
-  return { status: out.status, all, last: out.stdout.trim().split('\n').at(-1), published: read('published.sql'), statusSql: read('status-sql'), calls: read('calls') };
+  const readArgs = existsSync(join(dir, 'read-args')) ? readFileSync(join(dir, 'read-args'), 'utf8').split('\0').slice(0, -1) : null;
+  return { status: out.status, all, last: out.stdout.trim().split('\n').at(-1), published: read('published.sql'), statusSql: read('status-sql'), calls: read('calls'), readArgs };
 }
 
 describe('SUPPORTON: the help chat switched on through the Anthropic gate', () => {
@@ -122,6 +134,28 @@ describe('SUPPORTON: the help chat switched on through the Anthropic gate', () =
     const behind = run('SUPPORTON', { api: 401 });
     expect(behind.last).toBe('SUPPORTON_DONE');
     expect(behind.all).toContain('the API\'s answer is behind the site password: try the help chat in the browser (below)');
+  });
+
+  it('makes the API\'s own read, in the API\'s role and inside its 700 ms, and passes on it from the server itself', () => {
+    const result = run('SUPPORTON');
+    expect(result.readArgs).toEqual(SUPPORT_API_READ_STATEMENTS.flatMap((statement) => ['-c', statement]));
+    expect(result.all).toContain('the API\'s own read of the help chat\'s settings: sound and on, within its 700 ms');
+    // The server's own address gets the country check's 403 from the public route: expected there, not a fault.
+    const own = run('SUPPORTON', { api: 403 });
+    expect(own.last).toBe('SUPPORTON_DONE');
+    expect(own.all).toContain('the API does not serve the help chat to this server\'s own address (the country check): try the help chat in the browser (below)');
+    expect(run('SUPPORTON', { api: 403, refusal: 'CSRF_VALIDATION_FAILED' }).last)
+      .toBe('SUPPORTON_NOT_DONE: the settings are written, but https://dezbatere.ro/api/v1/support/status answered 403 without the country code: ask');
+  });
+
+  it('fails when the API\'s own read runs past 700 ms, fails, or reads the settings as unsound or off', () => {
+    expect(run('SUPPORTON', { read: 'TIMEOUT' }).last).toBe('SUPPORTON_NOT_DONE: the settings are written, but the API\'s own read of them takes longer than the 700 ms the API waits, so the API counts the help chat as off: ask');
+    expect(run('SUPPORTON', { read: 'ERROR' }).last).toBe('SUPPORTON_NOT_DONE: the settings are written, but the API\'s own read of them failed: ERROR:  permission denied for function read_support_configuration_status: ask');
+    for (const [line, shown] of [['1\tfalse\ttrue', '1\tfalse\ttrue'], ['1\ttrue\tfalse', '1\ttrue\tfalse'], ['', 'nothing']] as const) {
+      const result = run('SUPPORTON', { read: line });
+      expect(result.status).toBe(1);
+      expect(result.last).toBe(`SUPPORTON_NOT_DONE: the settings are written, but the API's own read of them gives '${shown}' (expected: schema 1, sound, on): ask`);
+    }
   });
 });
 

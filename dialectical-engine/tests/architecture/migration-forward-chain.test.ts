@@ -3650,6 +3650,58 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0250: 0250, `one-check-with-a-proposed-version-forward0250.json`, and", "0131 to 0250 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
+  it("chains the help chat's settings read by their own rows 0251 after 0250 as a drained step that replaces 0055's read in place, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0251_support_status_read.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0250_one_check_with_a_proposed_version.sql", "0251_support_status_read.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/support-status-read-forward0251.json")).toString("utf8"))).toEqual({
+      version: "support-status-read-forward0251-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0250_one_check_with_a_proposed_version.sql", manifestSha256: sha256(await bytesOf("lineage/one-check-with-a-proposed-version-forward0250.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0251_support_status_read.sql", sha256: sha256(await bytesOf("0251_support_status_read.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/support-status-read-forward0251.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: false, drained: true, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // One function replaced, 0055's read; no table, index, trigger or grant; the whole register's hash is no longer called.
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(["register.read_support_configuration_status"]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY|VIEW|SCHEMA)\b|\bGRANT\b|\bREVOKE\b|\bDROP\b|\bALTER\b|\bUPDATE\b|\bDELETE\b|\bINSERT\b|\bbilling\./u);
+    expect(statements).not.toMatch(/register[.]_snapshot_sha256\(/u);
+    expect(statements).toContain("register._support_snapshot_sha256(annotated.register_version)");
+    expect(statements).toContain("SUPPORT_STATUS_READ_DEFINITION_DRIFT");
+    const loader = await readFile(new URL("migration-forward0251.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0250_one_check_with_a_proposed_version.sql";');
+    expect(loader).toContain('"register.read_support_configuration_status()"');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## The help chat's settings read by their own rows (0251)"));
+    expect(section.startsWith("## The help chat's settings read by their own rows (0251)")).toBe(true);
+    for (const needle of ["0250", "0251_support_status_read.sql", "support-status-read-forward0251.json", "packages/db/src/migration-forward0251.ts",
+      "MIGRATION_FORWARD0251_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "register.read_support_configuration_status()",
+      "register._snapshot_sha256", "register._support_snapshot_sha256", "SUPPORT_STATUS_READ_DEFINITION_DRIFT",
+      "tests/integration/register-support-publication.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and the help chat's settings read by their own rows \(0251, below\) the one hundred and thirty-ninth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0251_support_status_read.sql") {
+      expect(flat).toContain("(0251, below) the one hundred and thirty-ninth. A step is added");
+      for (const needle of ["(after 0251: 0251, `support-status-read-forward0251.json`, and", "0131 to 0251 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
 
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
