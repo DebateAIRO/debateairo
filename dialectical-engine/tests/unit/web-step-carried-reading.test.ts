@@ -78,7 +78,7 @@ async function continuedAfterSweep(options: Readonly<{ long?: boolean; again?: P
   const result = await runWebStep(stepInput({ members: membersOf(again.all, replayed), search: options.search?.(base) ?? base, prepare: world.prepare,
     log: (event, detail) => { logged.push({ event, detail }); } }));
   const asked = again.all.flatMap((vendor) => vendor.requests.map((request) => request.callSiteKey));
-  return { world, firstResult, firstQuotes, firstPicks, shownBefore, again, asked, madeAgain, logged, result };
+  return { world, firstTeam: first, firstResult, firstQuotes, firstPicks, shownBefore, again, asked, madeAgain, logged, result };
 }
 /** What the page shows under each label, and what the AIs are given under it. */
 function labelsAgree(world: ReturnType<typeof retainedStore>): void {
@@ -135,6 +135,48 @@ describe("a path already read is carried after the sweep, never read or picked a
     for (const entry of run.world.shown.values()) expect(given.get(entry.row.label as string)).toBe(entry.quote.replace(/…$/u, ""));
     labelsAgree(run.world);
     expect(JSON.stringify([...given.values()])).not.toContain(CANARY);
+  });
+
+  it.each([
+    { case: "short quotes", long: false },
+    { case: "quotes longer than 120 characters", long: true }
+  ])("a second Continue after a carried one ($case): the pack that copy wrote is carried as it stands, no reader is asked and no quote is written again", async ({ long }) => {
+    const second = await continuedAfterSweep({ long, again: { deepseek: { topExtracts: (text) => [text.slice(0, text.indexOf(".") + 1)] } } });
+    const extractsAfterSecond = [...second.world.store.extracts.keys()].sort();
+    const shownAfterSecond = new Map([...second.world.shown].map(([id, entry]) => [id, entry.quote]));
+    const givenAfterSecond = packQuotes(second.world);
+    // The second copy held the texts it fetched in memory only: the third finds the pack stored and the texts gone.
+    expect(second.world.store.packs.size).toBeGreaterThan(0);
+    // The record the third copy reads: the first copy's (its saved replies taken) and the second's own calls.
+    const earlier = [...recordAfterSweep(recorded(second.firstTeam.all)), ...recorded(second.again.all).map((attempt) => ({ ...attempt,
+      attemptId: attempt.ledgerEntryRef, charged: true }))];
+    const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier),
+      heldAttemptIds: earlier.map((attempt) => attempt.attemptId!) });
+    // Readers that would now pick the other way round and copy more passages, each a different one.
+    const third = team({ haiku: { pick: (ids) => [...ids].reverse() },
+      deepseek: { topExtracts: (text) => [CANARY, text.slice(0, 40)] }, glm: { topExtracts: (text) => [CANARY, text.slice(10, 60)] } });
+    const madeAgain: string[] = [];
+    const logged: Array<Readonly<{ event: string; detail: Readonly<Record<string, unknown>> }>> = [];
+    const replayed = (gateway: ProviderGateway): ProviderGateway => replayingGateway(book, gateway, () => undefined, false, async () => undefined,
+      async (_runId, _subject, callSiteKey) => { madeAgain.push(callSiteKey); });
+    const result = await runWebStep(stepInput({ members: membersOf(third.all, replayed),
+      search: long ? withLongOpenings(perplexity().port) : perplexity().port, prepare: second.world.prepare,
+      log: (event, detail) => { logged.push({ event, detail }); } }));
+    expect(third.all.flatMap((vendor) => vendor.requests.map((request) => request.callSiteKey)).filter((key) => READER.test(key))).toEqual([]);
+    expect(madeAgain).toEqual([]);
+    // No new extract row and no new shown quote (no S1-4 and the like that no AI was given).
+    expect([...second.world.store.extracts.keys()].sort()).toEqual(extractsAfterSecond);
+    expect(new Map([...second.world.shown].map(([id, entry]) => [id, entry.quote]))).toEqual(shownAfterSecond);
+    // The AIs read the pack the second copy wrote, by its id: the same words under each label, and the same labels and top pages.
+    expect(result.paths.map((path) => [path.status, path.top, path.packId, path.extractLabels, path.pageIds]))
+      .toEqual(second.result.paths.map((path) => [path.status, path.top, path.packId, path.extractLabels, path.pageIds]));
+    expect(packQuotes(second.world)).toEqual(givenAfterSecond);
+    for (const path of result.paths) {
+      const pack = second.world.store.packs.get(path.packId!)!;
+      expect(pack.extractLabels).toEqual(path.extractLabels);
+    }
+    labelsAgree(second.world);
+    expect(logged.filter((line) => line.event === "WEB_RESUME_PACK_CARRIED").map((line) => line.detail.path)).toEqual([0, 1]);
   });
 
   it("a top page whose text the web no longer gives back stays on top with its shown quotes, and is not read again", async () => {

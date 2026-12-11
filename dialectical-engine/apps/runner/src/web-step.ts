@@ -863,6 +863,8 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   const pages: StepPage[] = [];
   /** Texts this copy fetched again and holds in memory only (not in the store): the sent form takes them from here. */
   const heldTexts = new Map<string, string>();
+  /** How many kept pages had no text to read back when this copy began. */
+  let textsGone = 0;
   if (resumed) {
     const live = keptPages.filter((page) => page.text_state === "STORED").map((page) => page.page_id);
     const texts = new Map<string, Readonly<{ text: string; textDigest: Buffer }>>();
@@ -875,6 +877,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     // A kept page whose text is gone (our passage sweep took it from a debate that failed, or 0133's after 30 idle days): fetched again
     // from the search that found it, at the site's cost, so this copy reads the same pages it read before. Nothing is said on the page.
     const gone = keptPages.filter((page) => !texts.has(page.page_id) && page.text_state !== "NONE");
+    textsGone = gone.length;
     if (gone.length > 0) {
       for (const [pageId, again] of await fetchKeptTextsAgain(context, gone)) {
         texts.set(pageId, again);
@@ -1006,6 +1009,14 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     }
   };
 
+  // A resumed path whose pack is stored while texts it read are gone (an earlier copy carried it after our sweep and held the texts
+  // in memory only) is carried from that pack as it stands: no reader is asked, nothing is picked, quoted or written again, and the
+  // AIs read the pack that copy wrote, the same words under each label (`packAsStored`).
+  const asStored = resumed && textsGone > 0 ? packAsStored(context, keptPages, orderOf) : null;
+  if (asStored !== null) {
+    log("WEB_RESUME_PACK_CARRIED", { runId, path: index, top: asStored.top.length, quotes: asStored.labels.length });
+    return outcome(null, asStored.top, asStored.packId, asStored.labels, asStored.pageIds);
+  }
   // A resumed path whose reading had reached its quotes before our sweep took the pack (its picks or its shown quotes are stored, its
   // pack is gone) is carried as it was read: its top pages, notes, leads and labels from the store, never read or picked again, so
   // what the page shows under each label is what the AIs are given under it (`carriedReading`).
@@ -1259,6 +1270,41 @@ const CUT_MARK_AT_END = /\u2026$/u;
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 const asGrade = (value: number | null): 0 | 1 | 2 | 3 => value === 0 || value === 1 || value === 2 || value === 3 ? value : 1;
 
+/** Every page the path kept, in the order it read them (its searches' order, then each search's rank). */
+function keptPageIdsInReadingOrder(keptPages: readonly KeptPage[], orderOf: ReadonlyMap<string, number>): readonly string[] {
+  return Object.freeze([...keptPages].sort((a, b) => (orderOf.get(a.search_id) ?? 0) - (orderOf.get(b.search_id) ?? 0) || a.rank - b.rank)
+    .map((page) => page.page_id));
+}
+
+/**
+ * A resumed path's stored pack, as it stands: its id, its top pages in rank order, its labels and every page the path kept. Read for
+ * a path some of whose kept texts are gone, so nothing is read, picked, quoted or written again and the AIs read the very pack an
+ * earlier copy wrote. Null when the path has no stored pack, or its pack does not open (then the path goes on as before; logged
+ * with a code).
+ */
+function packAsStored(context: GroupContext, keptPages: readonly KeptPage[], orderOf: ReadonlyMap<string, number>)
+  : Readonly<{ packId: string; top: readonly string[]; labels: readonly string[]; pageIds: readonly string[] }> | null {
+  const { input, ports, evidence, group, log, stops } = context;
+  const pack = evidence.packs.find((row) => row.path_ref === group.pathRef);
+  if (pack === undefined) return null;
+  let opened: unknown;
+  try {
+    opened = ports.cipher.open(WEB_EVIDENCE_CARRIERS.pack, pack.pack_id, pack.content);
+  } catch (error) {
+    if (stops(error)) throw error;
+    log("WEB_RESUME_PACK_UNREAD", { runId: input.runId, path: group.index, code: codeOf(error) });
+    return null;
+  }
+  const pages = isObject(opened) && Array.isArray(opened.pages) ? opened.pages.filter(isObject) : null;
+  if (pages === null || pages.some((page) => typeof page.page_id !== "string" || typeof page.rank !== "number")) {
+    log("WEB_RESUME_PACK_UNREAD", { runId: input.runId, path: group.index, code: "WEB_PACK_SHAPE" });
+    return null;
+  }
+  const top = [...pages].sort((a, b) => (a.rank as number) - (b.rank as number)).map((page) => page.page_id as string);
+  return Object.freeze({ packId: pack.pack_id, top: Object.freeze(top), labels: Object.freeze([...pack.extract_labels]),
+    pageIds: keptPageIdsInReadingOrder(keptPages, orderOf) });
+}
+
 /**
  * A resumed path whose reading reached its quotes before its pack was taken (its picks or its shown quotes are stored, its pack is
  * not), as it was read: its top pages (the stored picks; with none, the pages of its shown quotes), reader 1's notes and grades and
@@ -1333,8 +1379,7 @@ async function carriedReading(context: GroupContext, keptPages: readonly KeptPag
       for (const lead of found) if (typeof lead === "string" && !leads.includes(lead)) leads.push(lead);
     }
   }
-  const pageIds = [...keptPages].sort((a, b) => (orderOf.get(a.search_id) ?? 0) - (orderOf.get(b.search_id) ?? 0) || a.rank - b.rank)
-    .map((page) => page.page_id);
+  const pageIds = keptPageIdsInReadingOrder(keptPages, orderOf);
   if (quotes.length < labelled.length) log("WEB_RESUME_QUOTES_OFF_TOP", { runId, path: group.index, left: labelled.length - quotes.length });
   return Object.freeze({
     keptTop: Object.freeze(keptTop), pageIds: Object.freeze(pageIds), pageOf,
