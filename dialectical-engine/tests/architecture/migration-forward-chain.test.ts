@@ -3651,7 +3651,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
-  it("chains a failure says what and where 0252 after 0250 as an expand step that adds two tables and seven functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains a failure says what and where 0252 after 0250 as an expand step that adds two tables and eight functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
@@ -3682,7 +3682,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     const FUNCTIONS = ["core.reject_run_failure_change()", "identity.guard_refused_prompt()",
       "core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)", "identity.read_refused_prompt_room(uuid)",
       "identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)",
-      "identity.wipe_refused_prompts(integer)", "core.read_run_failures(integer,integer)"];
+      "identity.read_debates_holding_refused_prompts(integer)", "identity.wipe_refused_prompts(uuid)", "core.read_run_failures(integer,integer)"];
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
     expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1]))
@@ -3691,10 +3691,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "GRANT EXECUTE ON FUNCTION core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.read_refused_prompt_room(uuid) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea) TO debateai_rls_all_accounts;",
-      "GRANT EXECUTE ON FUNCTION identity.wipe_refused_prompts(integer) TO debateai_rls_all_accounts;"]);
+      "GRANT EXECUTE ON FUNCTION identity.read_debates_holding_refused_prompts(integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.wipe_refused_prompts(uuid) TO debateai_rls_all_accounts;"]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect(statements).not.toMatch(/\bbilling\.|\bDROP (?!TRIGGER IF EXISTS (?:reject_change|aaa_enforce_web_evidence_content|guard_refused_prompt) ON (?:core\.run_failure|identity\.refused_prompt);)/u);
-    // Its only ALTERs give its own two tables and seven functions one owner, the owner of 0139's deletion, under a reviewed line, and the
+    // Its only ALTERs give its own two tables and eight functions one owner, the owner of 0139's deletion, under a reviewed line, and the
     // same block refuses to apply where that owner or the runner's login could not do their work.
     expect([...statements.matchAll(/\bALTER (\w+)/gu)].map((match) => match[1])).toEqual(["TABLE", "FUNCTION"]);
     expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);

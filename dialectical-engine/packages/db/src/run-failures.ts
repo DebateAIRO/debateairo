@@ -61,8 +61,16 @@ export class PostgresRunFailureRepository {
     return Object.freeze({ outcome: row.outcome, refusalNo: row.refusal_no, promptId: row.prompt_id });
   }
 
-  /** The refused prompts of at most `limit` debates on which nothing runs, or that are no live private debate: how many rows went. */
+  /**
+   * The refused prompts of at most `limit` debates on which nothing runs, or that are no live private debate: the list, then one call per
+   * run, so each run's lock is held only for its own statement. How many rows went.
+   */
   async wipeRefusedPrompts(limit = 100): Promise<number> {
-    return (await this.pool.query<{ wiped: number }>("SELECT identity.wipe_refused_prompts($1) AS wiped", [limit])).rows[0]!.wiped;
+    const runs = (await this.pool.query<{ runs: string[] }>("SELECT identity.read_debates_holding_refused_prompts($1) AS runs", [limit])).rows[0]!.runs;
+    let wiped = 0;
+    for (const runId of runs) {
+      wiped += (await this.pool.query<{ wiped: number }>("SELECT identity.wipe_refused_prompts($1) AS wiped", [runId])).rows[0]!.wiped;
+    }
+    return wiped;
   }
 }

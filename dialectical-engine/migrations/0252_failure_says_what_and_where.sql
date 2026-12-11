@@ -31,8 +31,9 @@
 --                                 thrown away.
 --   identity.record_refused_prompt the runner's writer (the cross-account marker): STORED, COUNTED (past five, or handed no prompt), FULL,
 --                                 NOT_LIVE.
---   identity.wipe_refused_prompts  the passage sweep's: every refused prompt of a debate on which nothing runs, or that is no live private
---                                 debate any more.
+--   identity.read_debates_holding_refused_prompts, identity.wipe_refused_prompts
+--                                 the passage sweep's: the debates holding refused prompts on which nothing runs, or that are no live
+--                                 private debate any more, then each one's prompts, one run per call.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
@@ -199,29 +200,38 @@ END
 $$;
 
 -- 4. The passage sweep's (the cross-account marker) ------------------------------------------------------------------------------
--- Every refused prompt of at most p_limit (1 to 500) debates on which nothing runs (0139's rule), or that are no live private debate any
--- more, oldest first, each under its run's web-evidence lock as the passage wipe takes it. Returns how many rows went.
-CREATE OR REPLACE FUNCTION identity.wipe_refused_prompts(p_limit integer) RETURNS integer
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE
-  v_run uuid;
-  v_rows integer := 0;
-  v_step integer;
+-- The debates holding refused prompts that the sweep may wipe: on which nothing runs (0139's rule), or that are no live private debate
+-- any more, oldest first, at most p_limit (1 to 500): a JSON array of run ids. It reads only and takes no lock.
+CREATE OR REPLACE FUNCTION identity.read_debates_holding_refused_prompts(p_limit integer) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='REFUSED_PROMPT_WIPE_INVALID';
   END IF;
-  FOR v_run IN
-    SELECT held.run_id FROM identity.refused_prompt AS held GROUP BY held.run_id ORDER BY pg_catalog.min(held.refused_at), held.run_id
-  LOOP
-    EXIT WHEN p_limit <= 0;
-    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:web-evidence:' || v_run::text, 0));
-    CONTINUE WHEN identity.web_evidence_run_owner(v_run) IS NOT NULL AND NOT COALESCE(identity.debate_nothing_runs(v_run), false);
-    DELETE FROM identity.refused_prompt AS refused WHERE refused.run_id = v_run;
-    GET DIAGNOSTICS v_step = ROW_COUNT;
-    v_rows := v_rows + v_step;
-    p_limit := p_limit - 1;
-  END LOOP;
+  RETURN COALESCE((SELECT pg_catalog.jsonb_agg(held.run_id ORDER BY held.since, held.run_id) FROM (
+      SELECT refused.run_id, pg_catalog.min(refused.refused_at) AS since FROM identity.refused_prompt AS refused
+      WHERE identity.web_evidence_run_owner(refused.run_id) IS NULL OR COALESCE(identity.debate_nothing_runs(refused.run_id), false)
+      GROUP BY refused.run_id ORDER BY since, refused.run_id LIMIT p_limit) AS held), '[]'::jsonb);
+END
+$$;
+
+-- One debate's refused prompts, under its run's web-evidence lock as the passage wipe takes it, asked again under the lock: only when
+-- nothing runs on it or it is no live private debate. Returns how many rows went. One run per call, so the sweep holds each run's
+-- lock only for that run's own statement, never for the whole pass.
+CREATE OR REPLACE FUNCTION identity.wipe_refused_prompts(p_run_id uuid) RETURNS integer
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  v_rows integer;
+BEGIN
+  IF p_run_id IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='REFUSED_PROMPT_WIPE_INVALID';
+  END IF;
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:web-evidence:' || p_run_id::text, 0));
+  IF identity.web_evidence_run_owner(p_run_id) IS NOT NULL AND NOT COALESCE(identity.debate_nothing_runs(p_run_id), false) THEN
+    RETURN 0;
+  END IF;
+  DELETE FROM identity.refused_prompt AS refused WHERE refused.run_id = p_run_id;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
   RETURN v_rows;
 END
 $$;
@@ -265,7 +275,7 @@ $$;
 -- read the work items, the attestation secrets and the accounts, or run 0139's rule and 0132's owner read, and where the runner's role
 -- (debateai_runtime, beside the cross-account marker that may run the writers, checked below) could not reach the two schemas: a server
 -- with separate roles fails here, not at the first failure.
--- n1: reviewed gives only the two new tables and seven new functions the owner of 0139's deletion and checks what that owner and the runner's role may use; touches no earlier object
+-- n1: reviewed gives only the two new tables and eight new functions the owner of 0139's deletion and checks what that owner and the runner's role may use; touches no earlier object
 DO $failure_says_what_and_where_owner$
 DECLARE
   v_owner name;
@@ -278,7 +288,8 @@ BEGIN
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['core.reject_run_failure_change()', 'identity.guard_refused_prompt()',
     'core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)', 'identity.read_refused_prompt_room(uuid)',
-    'identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)', 'identity.wipe_refused_prompts(integer)', 'core.read_run_failures(integer,integer)'] LOOP
+    'identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)', 'identity.read_debates_holding_refused_prompts(integer)', 'identity.wipe_refused_prompts(uuid)',
+    'core.read_run_failures(integer,integer)'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
   IF NOT pg_catalog.has_schema_privilege(v_owner, 'core', 'USAGE')
@@ -303,13 +314,14 @@ REVOKE ALL ON core.run_failure, identity.refused_prompt
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION core.reject_run_failure_change(), identity.guard_refused_prompt(),
   core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid),
-  identity.read_refused_prompt_room(uuid), identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea), identity.wipe_refused_prompts(integer),
+  identity.read_refused_prompt_room(uuid), identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea), identity.read_debates_holding_refused_prompts(integer), identity.wipe_refused_prompts(uuid),
   core.read_run_failures(integer,integer)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.read_refused_prompt_room(uuid) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea) TO debateai_rls_all_accounts;
-GRANT EXECUTE ON FUNCTION identity.wipe_refused_prompts(integer) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION identity.read_debates_holding_refused_prompts(integer) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION identity.wipe_refused_prompts(uuid) TO debateai_rls_all_accounts;
 
 -- 8. THE CONTRACT THIS FILE CLAIMS, checked rather than assumed -----------------------------------------------------------------
 DO $failure_says_what_and_where_contract$
@@ -341,7 +353,8 @@ BEGIN
   END IF;
   FOREACH v_name IN ARRAY ARRAY[
     'core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)', 'identity.read_refused_prompt_room(uuid)',
-    'identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)', 'identity.wipe_refused_prompts(integer)', 'core.read_run_failures(integer,integer)', 'identity.guard_refused_prompt()'
+    'identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)', 'identity.read_debates_holding_refused_prompts(integer)', 'identity.wipe_refused_prompts(uuid)', 'core.read_run_failures(integer,integer)',
+    'identity.guard_refused_prompt()'
   ] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name)
         AND p.prosecdef AND p.proconfig = '{search_path=pg_catalog}'::text[]) THEN
@@ -354,7 +367,8 @@ BEGIN
           WHEN 'core.record_run_failure(uuid,uuid,text,text,text,text,text,text,uuid)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.read_refused_prompt_room(uuid)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)' THEN 'debateai_rls_all_accounts'
-          WHEN 'identity.wipe_refused_prompts(integer)' THEN 'debateai_rls_all_accounts'
+          WHEN 'identity.read_debates_holding_refused_prompts(integer)' THEN 'debateai_rls_all_accounts'
+          WHEN 'identity.wipe_refused_prompts(uuid)' THEN 'debateai_rls_all_accounts'
           ELSE '' END) THEN
         RAISE EXCEPTION 'FAILURE_SAYS_WHAT_AND_WHERE_CONTRACT privileges % %', v_role, v_name;
       END IF;

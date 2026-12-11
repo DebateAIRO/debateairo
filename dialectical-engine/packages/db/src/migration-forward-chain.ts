@@ -307,7 +307,7 @@ export type ChainStep=ForwardStepPlan&Readonly<{n1:N1Declaration}>;
  * proposed version (0250, drained: the dig_check schema with each round's verdict, the owner's versions, each part's kept answer and the
  * texts copied unchecked; a refused dig re-opened only by its owner's submission, on a new turn at the end of its path's line; four earlier
  * functions, two triggers on the contributions and the turn table's attempt CHECK restated), then a failure says what and where (0252,
- * expand: two tables and six functions; each failure of a run's work appended with its code, step, call and place in our program, and a
+ * expand: two tables and eight functions; each failure of a run's work appended with its code, step, call and place in our program, and a
  * prompt our own check refused kept sealed under the debate's key, gone with its page texts and with the debate).
  * A new step appends its loader here (README).
  */

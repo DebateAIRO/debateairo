@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0252_failure_says_what_and_where.sql",
-    "sha256": "70b1c37a69a7871171d00859b0f0fb4ca7d063c346ff4f19292ba46d154c96f1"
+    "sha256": "5bb6f3e8a92a7dc93d75ab078c4554c7f20de8d92722c3cbb8379b293c53872d"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

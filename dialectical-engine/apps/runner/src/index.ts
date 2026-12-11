@@ -15118,7 +15118,7 @@ export function runFailureRetriesOnce(error: unknown): boolean {
  * Review of Task 57h: a path debate's claim-time refusal that its stored set makes final (packages/battery RUN_PATH_SET_REFUSALS) is recorded
  * FAILED by the run itself, with its plain code, before it throws (refusedForGood), and the task's catch below re-writes an already FAILED
  * item's reason (WorkItemRepository.recordTerminalFailure, D2). So the catch writes that same code, one of the set's three literals, never the
- * wrapped diagnostic: the codes are outside the alphabet (UNRECOGNIZED_DOMAIN_ERROR), and Continue and 0165 read the plain code. Null otherwise.
+ * wrapped form RUNNER_EXECUTION_FAILED:<code>: Continue and 0165 read the plain code. Null otherwise.
  */
 function pathSetRefusalOf(error: unknown): string | null {
   return error instanceof TypedDomainError && RUN_PATH_SET_REFUSALS.has(error.code) ? error.code : null;
