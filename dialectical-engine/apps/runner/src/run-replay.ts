@@ -30,6 +30,7 @@ import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { CALL_CONCURRENCY_LIMITS } from "@debateai/register";
 import { seatBaseCallSiteKey } from "@debateai/serve";
 import { passageRecordedPacket } from "./passage-record.js";
+import { markFailureCall } from "./failure-site.js";
 
 /** One recorded reply: the vendor's own bytes (`raw_artifact.raw_text`) and who gave it. */
 export interface RecordedArtifact {
@@ -641,8 +642,7 @@ export function replayingGateway(
     }
     return bought;
   };
-  return Object.freeze({
-    call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
+  const replayOrAsk = async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const redo = waiveCalls !== undefined && (book.redoCredits ?? 0) > 0;
       if (book.pending === 0 && !redo) return askAnew(request);
       mayCall();
@@ -685,6 +685,16 @@ export function replayingGateway(
         reasoningTokens: accepted.artifact.thinkingTokens,
         repairAttempts
       });
+  };
+  return Object.freeze({
+    call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
+      try {
+        return await replayOrAsk(request);
+      } catch (error) {
+        // 0252: a failure on this call, its replay's fingerprint included (the passage record can refuse there too), names its key.
+        markFailureCall(error, request.callSiteKey);
+        throw error;
+      }
     }
   });
 }

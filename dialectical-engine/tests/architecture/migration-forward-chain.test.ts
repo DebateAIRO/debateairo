@@ -3651,6 +3651,73 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
+  it("chains a failure says what and where 0252 after 0250 as an expand step that adds two tables and six functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
+    // step-before pointer, below.
+    const at = names.indexOf("0252_failure_says_what_and_where.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0250_one_check_with_a_proposed_version.sql", "0252_failure_says_what_and_where.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/failure-says-what-and-where-forward0252.json")).toString("utf8"))).toEqual({
+      version: "failure-says-what-and-where-forward0252-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0250_one_check_with_a_proposed_version.sql",
+        manifestSha256: sha256(await bytesOf("lineage/one-check-with-a-proposed-version-forward0250.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0252_failure_says_what_and_where.sql", sha256: sha256(await bytesOf("0252_failure_says_what_and_where.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/failure-says-what-and-where-forward0252.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects: two tables, their two guards and four definers; no earlier function replaced, no erasure grant.
+    const FUNCTIONS = ["core.reject_run_failure_change()", "identity.guard_refused_prompt()",
+      "core.record_run_failure(uuid,uuid,text,text,text,text,text,text,integer)", "identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)",
+      "identity.wipe_refused_prompts(integer)", "core.read_run_failures(integer,integer)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1]))
+      .toEqual(["core.run_failure", "identity.refused_prompt"]);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION core.record_run_failure(uuid,uuid,text,text,text,text,text,text,integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.wipe_refused_prompts(integer) TO debateai_rls_all_accounts;"]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bALTER\b|\bDROP (?!TRIGGER IF EXISTS (?:reject_change|aaa_enforce_web_evidence_content|guard_refused_prompt) ON (?:core\.run_failure|identity\.refused_prompt);)/u);
+    expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
+    // The guard reads no setting (0171's F4a), and the deletion's cascade comes from the run's attestation secret.
+    expect(step.sql).not.toContain("current_setting");
+    expect(statements).toContain("REFERENCES core.run_content_attestation_secret(run_id) ON DELETE CASCADE");
+    const loader = await readFile(new URL("migration-forward0252.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0250_one_check_with_a_proposed_version.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A failure says what and where (0252)"));
+    expect(section.startsWith("## A failure says what and where (0252)")).toBe(true);
+    for (const needle of ["0250", "0252_failure_says_what_and_where.sql", "failure-says-what-and-where-forward0252.json",
+      "packages/db/src/migration-forward0252.ts", "MIGRATION_FORWARD0252_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+      "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
+      "debateai_rls_all_accounts", "tests/integration/failure-says-what-and-where-0252.test.ts", "RUN_FAILURE_APPEND_ONLY",
+      "REFUSED_PROMPT_APPEND_ONLY", "secret ON DELETE CASCADE",
+      ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a failure says what and where \(0252, below\) the one hundred and thirty-ninth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0252_failure_says_what_and_where.sql") {
+      expect(flat).toContain("(0252, below) the one hundred and thirty-ninth. A step is added");
+      for (const needle of ["(after 0252: 0252, `failure-says-what-and-where-forward0252.json`, and", "0131 to 0252 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

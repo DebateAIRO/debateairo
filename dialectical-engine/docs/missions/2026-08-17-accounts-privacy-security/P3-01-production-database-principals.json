@@ -4244,6 +4244,15 @@
         "EXECUTE ON FUNCTION dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)",
         "EXECUTE ON FUNCTION dig_check.open_own_waiting(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0252_failure_says_what_and_where.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.record_run_failure(uuid,uuid,text,text,text,text,text,text,integer)",
+        "EXECUTE ON FUNCTION identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)",
+        "EXECUTE ON FUNCTION identity.wipe_refused_prompts(integer)"
+      ]
     }
   ],
   "privilegeRevocations": [

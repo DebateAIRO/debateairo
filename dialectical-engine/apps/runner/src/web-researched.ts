@@ -40,6 +40,7 @@ import { readReplayBook, replayingGateway, type ReplayBook } from "./run-replay.
 import { runWebPageTextDigest } from "./web-page-text-gateway.js";
 import { WEB_READER_INPUT_OVER_LIMIT, WEB_READER_ONE_LIMITS, readAllPages, type ReaderOneCall, type ReaderOnePageRead } from "./web-reader-all.js";
 import { runWebTopReaders, type WebTopReaderCall } from "./web-readers-top.js";
+import { logCodeOf } from "./failure-site.js";
 import {
   WEB_TOP_READER_MODEL_ORDER, aboutOf, postgresWebStepPorts, storedAskSiteLanguage, webMakerSlug, webReaderOneLadder, webStepRowId,
   webTopRecordedPacket, type WebStepMember
@@ -85,7 +86,8 @@ export type WebResearchedSettings = Readonly<{
 
 export type WebResearchedOutcome = "ADDS" | "DOES_NOT_ADD" | "FAILED" | "ALREADY" | "NOT_LIVE";
 
-const codeOf = (error: unknown): string => error instanceof TypedDomainError ? error.code : "UNTYPED";
+/** A typed code, a database state, else the error's class name (failure-site.ts `logCodeOf`): never its message. */
+const codeOf = logCodeOf;
 const defaultLog = (event: string, detail: Readonly<Record<string, unknown>>): void => {
   console.warn(JSON.stringify({ kind: "DEBATEAI_WEB_RESEARCHED", event, ...detail }));
 };

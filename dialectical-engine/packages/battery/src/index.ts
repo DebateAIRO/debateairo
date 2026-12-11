@@ -3,8 +3,12 @@ import type { Pool, PoolClient } from "pg";
 import {
   allocateSequence,
   recordSpendWaiver,
+  RUN_FAILURE_INSERT,
+  runFailureValues,
   SPEND_WAIVER_REASONS,
   withWriteTransaction,
+  type RunFailureFacts,
+  type RunFailureOutcome,
   type SpendWaiverReason
 } from "@debateai/db";
 
@@ -323,6 +327,31 @@ export const RUN_PATH_SET_REFUSALS: ReadonlySet<string> = new Set([
   "START_MENU_INVALID",
   "PATHS_OVER_RECEIPT"
 ]);
+
+/**
+ * 0252 — A FAILURE'S ROW: its facts (packages/db run-failures.ts) and who hears that the row could not be written (a database
+ * state, never text). The row goes on the transaction that parks the work item or records it FAILED, inside a savepoint of its own:
+ * a row the database refuses (a step not yet applied, a value out of its rule) is rolled back alone and the park or the FAILED
+ * write commits as it would have without it.
+ */
+export type RunFailureRow = RunFailureFacts & Readonly<{ notWritten?: (state: string) => void }>;
+
+async function recordRunFailureOn(client: PoolClient, runId: string, workItemId: string, outcome: RunFailureOutcome,
+  failure: RunFailureRow): Promise<void> {
+  await client.query("SAVEPOINT run_failure_row");
+  try {
+    await client.query(RUN_FAILURE_INSERT, runFailureValues(runId, workItemId, outcome, failure));
+    await client.query("RELEASE SAVEPOINT run_failure_row");
+  } catch (error) {
+    await client.query("ROLLBACK TO SAVEPOINT run_failure_row");
+    const code = typeof error === "object" && error !== null ? (error as { readonly code?: unknown }).code : undefined;
+    try {
+      failure.notWritten?.(typeof code === "string" && /^[0-9A-Z]{5}$/u.test(code) ? code : "UNKNOWN");
+    } catch {
+      // The listener never changes the park or the FAILED write.
+    }
+  }
+}
 
 /**
  * What a park for the one retry did: PARKED (this copy's claim kept until the delay, the retry recorded), RETRIED (the work item had its
@@ -870,7 +899,7 @@ export class WorkItemRepository {
    * already is left exactly as it was (RETRIED: the caller records FAILED as today), and so is one this copy does not hold (NOT_HELD: another
    * worker's claim, another release, settled, FAILED or DONE). A repository told no worker id parks nothing.
    */
-  async parkForRetry(input: Readonly<{ runId: string; workItemId: string; delaySeconds?: number }>): Promise<WorkItemRetryPark> {
+  async parkForRetry(input: Readonly<{ runId: string; workItemId: string; delaySeconds?: number; failure?: RunFailureRow }>): Promise<WorkItemRetryPark> {
     const delaySeconds = input.delaySeconds ?? WORK_ITEM_RETRY.delaySeconds;
     if (!Number.isSafeInteger(delaySeconds) || delaySeconds < 1 || delaySeconds > 3_600) {
       throw new TypeError("Retry delay must be a whole number of seconds between 1 and 3600");
@@ -897,12 +926,22 @@ export class WorkItemRepository {
         );
         // Retried before: roll the new deadline back, so the item is left exactly as it was.
         if (recorded.rows[0]?.outcome !== "RECORDED") throw retriedBefore;
+        // 0252: the failure's row, on the park's own transaction; a row that cannot be written never undoes the park.
+        if (input.failure !== undefined) await recordRunFailureOn(client, input.runId, input.workItemId, "PARKED", input.failure);
         return "PARKED";
       });
     } catch (error) {
       if (error === retriedBefore) return "RETRIED";
       throw error;
     }
+  }
+
+  /**
+   * 0252: a failure of a run's work that neither parked nor recorded FAILED (another worker's live claim, an item already settled, a
+   * database fault): its row alone, outcome NOT_RECORDED, on its own statement. The caller never lets it change the task's outcome.
+   */
+  async recordUnsettledFailure(input: Readonly<{ runId: string; workItemId: string; failure: RunFailureRow }>): Promise<void> {
+    await this.pool.query(RUN_FAILURE_INSERT, runFailureValues(input.runId, input.workItemId, "NOT_RECORDED", input.failure));
   }
 
   /**
@@ -914,6 +953,8 @@ export class WorkItemRepository {
     readonly runId: string;
     readonly workItemId: string;
     readonly reason: string;
+    /** 0252: the failure's row, written on this same transaction once the item reads FAILED; one that cannot be written changes nothing. */
+    readonly failure?: RunFailureRow;
   }): Promise<boolean> {
     if (input.reason.trim().length === 0) {
       throw new TypeError("Terminal failure reason must be a typed non-empty value");
@@ -931,6 +972,9 @@ export class WorkItemRepository {
                     AND item.claimed_by IS DISTINCT FROM $5::text)`,
         [input.workItemId, input.runId, input.reason, this.#fence.releaseKey, this.#fence.workerId]
       );
+      if (failed.rowCount === 1 && input.failure !== undefined) {
+        await recordRunFailureOn(client, input.runId, input.workItemId, "FAILED", input.failure);
+      }
       return failed.rowCount === 1;
     });
   }

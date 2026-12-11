@@ -180,6 +180,10 @@ export type ProviderReplyRecord = Readonly<{
   refOf: (artifactId: string) => string;
 }>;
 
+/** 0252: a prompt one of this gateway's own checks refused before anything was sent or recorded, handed to the caller to keep. */
+export type ProviderRefusedPrompt = Readonly<{ code: string; callSiteKey: string; packet: PromptPacket }>;
+export type ProviderRefusedPromptRecord = Readonly<{ keep: (refused: ProviderRefusedPrompt) => Promise<void> }>;
+
 export interface ProviderCallRequest {
   readonly runId: string | null;
   readonly subjectItemId: string;
@@ -215,6 +219,14 @@ export interface ProviderCallRequest {
    * the structure-repair call carries the same seam. Absent: the reply is recorded as it came.
    */
   readonly replyRecord?: ProviderReplyRecord;
+  /**
+   * 0252: told of a prompt one of this gateway's own checks refused before anything was sent or recorded (the frame's door on the
+   * packet, the sent form with its page references and its door, the call's input line), with the refusal's typed code and the packet
+   * the check was handed, so the caller can keep it sealed with the debate (never in the call records: it can hold page texts).
+   * Awaited before the refusal passes on; whatever it does or throws, the same refusal passes on unchanged. Never sent, never
+   * recorded. Absent: nothing is kept, as before.
+   */
+  readonly refusedPromptRecord?: ProviderRefusedPromptRecord;
   /**
    * F5: the packet's first this many material fields are the same bytes, under the same fence, on several calls of one
    * closing: on the Anthropic wire they go first, with the one cache mark, so a call with another instruction reads them from
@@ -2193,6 +2205,19 @@ function settleFollowUpResend(resend: FollowUpResendReport, outcome: unknown): v
   }
 }
 
+/**
+ * 0252: hands a prompt one of this gateway's own checks refused to the caller's `refusedPromptRecord`, with the refusal's typed code.
+ * An untyped throw is no refusal of ours and keeps nothing; a record that fails or throws changes nothing: the caller's refusal passes on.
+ */
+async function keepRefusedPrompt(request: ProviderCallRequest, packet: PromptPacket, error: unknown): Promise<void> {
+  if (request.refusedPromptRecord === undefined || !(error instanceof TypedDomainError)) return;
+  try {
+    await request.refusedPromptRecord.keep(Object.freeze({ code: error.code, callSiteKey: request.callSiteKey, packet }));
+  } catch {
+    // Keeping the prompt never changes the call.
+  }
+}
+
 export class OpenAICompatibleProviderGateway implements ProviderGateway {
   readonly #options: OpenAICompatibleGatewayOptions;
   /** PR B: true when this gateway speaks the Anthropic Messages wire. */
@@ -2360,7 +2385,13 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
      * rather than of a list of remembered call sites. It runs before the first
      * byte leaves the process and it is re-run on every repair packet below.
      */
-    const frame = assertFramedPrompt(request.packet);
+    let frame: ReturnType<typeof assertFramedPrompt>;
+    try {
+      frame = assertFramedPrompt(request.packet);
+    } catch (error) {
+      await keepRefusedPrompt(request, request.packet, error);
+      throw error;
+    }
     // The refusal record's names (./refusal-record.ts): the names this step's answer form states, read once, at the first refusal.
     let refusalNames: ReadonlySet<string> | undefined;
     const namesForRefusals = (): ReadonlySet<string> => refusalNames ??= refusalNamesOf(request.packet, request.callSiteKey);
@@ -2569,12 +2600,21 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
       // W3-0: this attempt's packet as SENT, made here and measured below; `attemptPacket` stays the recorded form. A later
       // attempt over the call's input line ends the call as one over the window does; the first is refused before
       // anything is sent or recorded.
-      const sentPacket = await sentFormOf(attemptPacket);
+      let sentPacket: PromptPacket;
+      try {
+        sentPacket = await sentFormOf(attemptPacket);
+      } catch (error) {
+        // 0252: the sent form our own check refused (a page reference it cannot place, a frame it does not hold) is handed back to keep.
+        await keepRefusedPrompt(request, attemptPacket, error);
+        throw error;
+      }
       const sentUnderLine = await underSentLine(sentPacket);
       if (attempt > 1 && (!fitsContextWindow(sentPacket, attemptTokenCeiling) || !sentUnderLine)) break;
       if (!sentUnderLine) {
-        throw new TypedDomainError(PROVIDER_SENT_INPUT_OVER_LIMIT,
+        const overLine = new TypedDomainError(PROVIDER_SENT_INPUT_OVER_LIMIT,
           `${request.providerRef}: this call is sent only under ${String(request.sentInputTokensBelow)} input tokens`);
+        await keepRefusedPrompt(request, attemptPacket, overLine);
+        throw overLine;
       }
       // Spec 2026-10-12 §4.4: the original packet (and its length retries) runs at the call's level; an adopted repair
       // packet (the patch follow-up or the full re-ask, `repairForm` set, reset by a length retry) at the repair level.

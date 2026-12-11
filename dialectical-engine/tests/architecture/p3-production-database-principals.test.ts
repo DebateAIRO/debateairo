@@ -2239,6 +2239,14 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0250_one_check_with_a_proposed_version.sql",
   "grants": ["USAGE ON SCHEMA dig_check", "EXECUTE ON FUNCTION dig_check.read_own_rounds(uuid,uuid)", "EXECUTE ON FUNCTION dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)", "EXECUTE ON FUNCTION dig_check.open_own_waiting(uuid,uuid)"]
+},
+// 0252: a failure says what and where. The runner's two writers (a failure's row, a refused prompt) and the passage sweep's wipe of refused
+// prompts, on the cross-account marker; the later Team page list and the two guards are no login's.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0252_failure_says_what_and_where.sql",
+  "grants": ["EXECUTE ON FUNCTION core.record_run_failure(uuid,uuid,text,text,text,text,text,text,integer)",
+    "EXECUTE ON FUNCTION identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)", "EXECUTE ON FUNCTION identity.wipe_refused_prompts(integer)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3726,6 +3734,27 @@ it("discloses exactly 0249's grants: the public list's two reads by language, to
   ]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
   expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0252's grants: the runner's two writers and the sweep's wipe to the cross-account marker, the list and the guards to no login", async () => {
+  const SOURCE = "migrations/0252_failure_says_what_and_where.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Three functions, the marker's alone; no table grant, no erasure grant (the debate's deletion takes a refused prompt by its cascade).
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(3);
+  expect(sql).not.toMatch(/GRANT[^;]*(?:reject_run_failure_change|guard_refused_prompt|read_run_failures)[^;]*TO debateai_/u);
+  expect(sql).not.toMatch(/GRANT [^;]* ON (?:TABLE )?(?:core\.run_failure|identity\.refused_prompt) /u);
+  expect(sql).not.toMatch(/TO debateai_erasure_runtime/u);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

@@ -156,6 +156,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0237 publishing waits for its checks: one row per debate, its latest wait; it leaves with the account.
       "publish_wait",
       "recovery_code", "recovery_email_request",
+      // 0252: a prompt our own check refused before it was sent, sealed under the debate's key; it goes with the debate's page texts and the debate.
+      "refused_prompt",
       // 0188 the Owner's permit for a locked-out account: the asks, and the sealed mails of each.
       "recovery_permit", "recovery_permit_notice", "recovery_permit_notice_binding", "registration_region",
       // 0208 remember this device: one row per remembered browser (the device token's keyed hash), and each session one made; they leave with the account.
