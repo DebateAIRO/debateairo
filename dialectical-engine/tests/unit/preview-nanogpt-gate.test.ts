@@ -7,7 +7,7 @@
  * NanoGPT.
  */
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { chargeMicrosForUsage, chargeableUsage, settledChargeForUsage } from "@debateai/budget";
 import {
   OpenAICompatibleProviderGateway, PREVIEW_BEDROCK_CHAT_COMPLETIONS_URL, PREVIEW_CALL_TIER_LIMITS, PREVIEW_GATE_SOCKET_KEYS,
@@ -453,10 +453,18 @@ describe("NanoGPT's Luna gateway, through the guarded fetch, sends the body its 
     expect(body).toMatchObject({ model: LUNA, max_completion_tokens: 32_768, reasoning_effort: "high" });
     expect(Object.keys(body).sort()).toEqual(["max_completion_tokens", "messages", "model", "reasoning_effort"]);
   });
-  it("a reply that names the model any other way, Bedrock's id included, is refused, as for every pinned target", async () => {
+  it("a reply that names the model any other way, Bedrock's id included, is accepted under that name; no plain name is refused", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     for (const model of [LUNA_BEDROCK, "gpt-6-luna", "openai/gpt-6-luna:online"]) {
       const { gateway, executions } = lunaGateway(JSON.stringify({ ...JSON.parse(lunaReply("{}")), model }));
-      // The pinned-model check ends the call after the gate sent it, with its own code and no retry.
+      // A paid answer goes on under the vendor's own name, sent once; the team is alarmed.
+      await expect(gateway.call(AT_HIGH), model).resolves.toMatchObject({ model });
+      expect(executions.nanogpt, model).toHaveLength(1);
+    }
+    warn.mockRestore();
+    for (const model of ["gpt 6 luna", "<luna>"]) {
+      const { gateway, executions } = lunaGateway(JSON.stringify({ ...JSON.parse(lunaReply("{}")), model }));
+      // The model check ends the call after the gate sent it, with its own code and no retry.
       await expect(gateway.call(AT_HIGH), model).rejects.toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
       expect(executions.nanogpt, model).toHaveLength(1);
     }

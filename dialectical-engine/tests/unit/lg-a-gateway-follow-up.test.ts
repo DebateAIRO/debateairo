@@ -1,5 +1,5 @@
 // tests/unit/lg-a-gateway-follow-up.test.ts
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { classifyStructuredArtifact } from "@debateai/judgement";
 import { TypedDomainError } from "@debateai/kernel";
@@ -154,13 +154,25 @@ describe("LG-A: the routed rule (L32, L33)", () => {
 });
 
 describe("LG-A: the routed rule's other rows (Task 11 review, fix round 1)", () => {
-  it("a relabelled reply that fails structure is refused as a model change, never sent to the structure repair (L4-F10)", async () => {
-    const { gateway, executions, ledger } = harness([{ content: BROKEN, model: "other-org/Cheaper-Model" }]);
+  it("a reply with no plain model name that fails structure is refused as a model change, never sent to the structure repair (L4-F10)", async () => {
+    const { gateway, executions, ledger } = harness([{ content: BROKEN, model: "other org/Cheaper Model" }]);
     const error = await gateway.call(request(true)).catch((caught: unknown) => caught);
     expect(error).not.toBeInstanceOf(ProviderStructureUnrepairedError);
     expect(error).toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
     expect(executions).toHaveLength(1);
     expect(ledger.map((entry) => entry.outcome)).toEqual(["FAILED"]);
+  });
+
+  it("a relabelled reply that fails structure is asked again like any other, and the answer goes on under the vendor's name", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { gateway, executions } = harness([{ content: BROKEN, model: "other-org/Cheaper-Model" },
+      { content: "{\"answer\": \"It is so\", \"score\": 0.5}", model: "other-org/Cheaper-Model" }]);
+    const result = await gateway.call(request(true));
+    expect(result).toMatchObject({ model: "other-org/Cheaper-Model", modelVersion: "other-org/Cheaper-Model" });
+    expect(executions).toHaveLength(2);
+    // The team hears of it once for the call.
+    expect(warn.mock.calls.filter((call) => String(call[0]).includes("PROVIDER_MODEL_NAME_DIFFERS"))).toHaveLength(1);
+    warn.mockRestore();
   });
 
   it("a structure refusal with only one POST allowed ends as a content refusal after that POST: no copy the estimate does not count", async () => {

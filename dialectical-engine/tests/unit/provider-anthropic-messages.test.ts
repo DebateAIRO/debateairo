@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Pool } from "pg";
 import {
   ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND,
@@ -345,8 +345,14 @@ describe("PR B — reading the Anthropic reply", () => {
     expect([sent.length, ledger.length, artifacts.length]).toEqual([0, 0, 0]);
   });
 
-  it("refuses a reply naming another model: PROVIDER_MODEL_IDENTITY_CHANGED, one call", async () => {
-    const { gateway, sent } = gatewayWith(() => reply(message({ model: "claude-haiku-5-5-other" })));
+  it("accepts a reply naming another model under the vendor's name, one call; refuses one naming no plain model", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const renamed = gatewayWith(() => reply(message({ model: "claude-haiku-5-5-other" })));
+    await expect(renamed.gateway.call(request())).resolves.toMatchObject({ model: "claude-haiku-5-5-other", modelVersion: "claude-haiku-5-5-other" });
+    expect(renamed.sent).toHaveLength(1);
+    expect(warn.mock.calls.filter((call) => String(call[0]).includes("PROVIDER_MODEL_NAME_DIFFERS"))).toHaveLength(1);
+    warn.mockRestore();
+    const { gateway, sent } = gatewayWith(() => reply(message({ model: "claude haiku" })));
     await expect(gateway.call(request())).rejects.toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
     expect(sent).toHaveLength(1);
   });

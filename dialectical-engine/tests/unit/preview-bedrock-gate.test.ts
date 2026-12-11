@@ -8,7 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   previewLineUpPolicyFromValue, previewLineUpPolicyRow, settingsGateNotServedToUsCodes, settingsGatePartnerServedCodes,
   settingsSeatableModels
@@ -357,17 +357,23 @@ describe("Luna's gateway, through the guarded fetch, sends the body its gate acc
     expect(body).toMatchObject({ model: LUNA, max_completion_tokens: 32_768, reasoning_effort: "high" });
     expect(Object.keys(body).sort()).toEqual(["max_completion_tokens", "messages", "model", "reasoning_effort"]);
   });
-  it("a reply that names the model any other way is refused, as for every pinned target", async () => {
+  it("a reply that names the model any other way is accepted under that name; one naming no plain model is refused", async () => {
     const target = targets(PREVIEW_REVIEWED_PROVIDER_REFS).find(candidate => candidate.providerRef === LUNA_REF)!;
-    const { port } = recordingPorts();
-    const renamed = JSON.stringify({ ...JSON.parse(lunaReply("{}")), model: "openai.gpt-6-luna" });
-    const native = new OpenAICompatibleProviderGateway({ endpoint: target.baseUrl, model: target.model, maker: target.maker,
-      ...providerTargetGatewayControls(target), ...previewTargetGatewayControls(parse(SIX)!, target),
-      fetchImplementation: createPreviewGuardedFetch({ bedrock: port("bedrock", () => renamed) }),
-      persistRawArtifact: async artifact => artifact.artifactId, appendLedgerEntry: async entry => entry.attemptId,
-      assertNoOpenWriteTransaction: () => undefined, sleepImplementation: async () => undefined });
-    // Sent at the row's default level, as the call policy sends it, the pinned-model check ends the call with its own code.
-    await expect(native.call({ ...REQUEST, thinkingLevel: "high" })).rejects.toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
+    const nativeOver = (model: string) => {
+      const { port } = recordingPorts();
+      const renamed = JSON.stringify({ ...JSON.parse(lunaReply("{}")), model });
+      return new OpenAICompatibleProviderGateway({ endpoint: target.baseUrl, model: target.model, maker: target.maker,
+        ...providerTargetGatewayControls(target), ...previewTargetGatewayControls(parse(SIX)!, target),
+        fetchImplementation: createPreviewGuardedFetch({ bedrock: port("bedrock", () => renamed) }),
+        persistRawArtifact: async artifact => artifact.artifactId, appendLedgerEntry: async entry => entry.attemptId,
+        assertNoOpenWriteTransaction: () => undefined, sleepImplementation: async () => undefined });
+    };
+    // Sent at the row's default level, as the call policy sends it: a paid answer goes on under the vendor's own name (the team is
+    // alarmed), and only a reply with no plain model name ends the call with the model check's own code.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await expect(nativeOver("openai.gpt-6-luna").call({ ...REQUEST, thinkingLevel: "high" })).resolves.toMatchObject({ model: "openai.gpt-6-luna" });
+    warn.mockRestore();
+    await expect(nativeOver("openai gpt").call({ ...REQUEST, thinkingLevel: "high" })).rejects.toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
   });
   it("the discovery probe goes through the Bedrock gate with high and the generation floor", async () => {
     const target = targets(PREVIEW_REVIEWED_PROVIDER_REFS).find(candidate => candidate.providerRef === LUNA_REF)!;

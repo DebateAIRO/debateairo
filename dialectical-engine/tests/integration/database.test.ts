@@ -512,13 +512,13 @@ function panelAssessmentDouble(fidelity: number): string {
 
 /**
  * L4-F10 (SYNC3-B): the model an OpenAI-compatible request asks for. The gateway
- * sends its target's PIN as `model` and refuses, as PROVIDER_MODEL_IDENTITY_CHANGED,
- * an answer asserting any other model, so the double below — an HONEST vendor —
+ * sends its target's PIN as `model`; an answer asserting any other model is kept under
+ * the vendor's own name and alarms the team, so the double below — an HONEST vendor —
  * answers with the model it was asked for. It used to assert a placeholder
  * ("test-layer/model", "model:test-layer") whatever the target was pinned to,
  * which only a gateway without the check could accept. A body naming no model is
  * answered without one, which the gateway refuses as malformed: the double never
- * guesses a model. The refusal of a relabelled answer is proved where the check
+ * guesses a model. How a relabelled answer is read is proved where the check
  * lives, `tests/unit/provider-gateway-model-identity.test.ts`.
  */
 function requestedModel(body: string): string | undefined {

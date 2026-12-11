@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { z } from "zod";
 import {
-  THINKING_LEVEL_DEFAULT_ONLY, TypedDomainError, isDebateRole, lengthCallStepOf, type DebateRole, type ProviderCallAdmission, type RefusalIssue
+  THINKING_LEVEL_DEFAULT_ONLY, TypedDomainError, isDebateRole, lengthCallStepOf, teamAlarm, type DebateRole, type ProviderCallAdmission, type RefusalIssue
 } from "@debateai/kernel";
 import { assertFramedPrompt, buildFramedPatchPrompt, buildFramedReAskWithOwnReply, fullReAskHandsBack, sharedFirstChatMessages } from "./prompt-frame.js";
 import { PATCH_KEY_NOT_REQUESTED, mergePatchReply, planPatchFollowUp, type PatchFollowUpPlan } from "./patch-follow-up.js";
@@ -1927,6 +1927,21 @@ const usageSchema = z.object({
 
 const modelIdSchema = z.string().min(1).max(MAX_PROVIDER_MODEL_CHARS);
 
+/**
+ * A model's name as a reply may give it and an answer may be accepted under: a letter or digit, then letters, digits and `. _ - : / @ +`,
+ * no space or other character, at most 200 characters (every name the register pins reads so: `claude-haiku-5-5`,
+ * `zai-org/GLM-5.3-Flash`, `us.openai.gpt-6-luna`). A reply with no such name is refused (PROVIDER_MODEL_IDENTITY_CHANGED).
+ */
+const PLAIN_MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/u;
+
+/** The team alarm of a reply accepted under a model name other than the pinned one. */
+export const PROVIDER_MODEL_NAME_DIFFERS = "PROVIDER_MODEL_NAME_DIFFERS" as const;
+
+/** Whether a reply's model name is one an answer may be accepted under. */
+export function isPlainModelName(model: unknown): model is string {
+  return typeof model === "string" && PLAIN_MODEL_NAME.test(model);
+}
+
 const responseSchema = z.object({
   id: z.string().min(1),
   model: modelIdSchema,
@@ -2547,6 +2562,14 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     let copyCandidate: StructureCopySource | null = null;
     /** The follow-up's one resend after an unbilled refusal (`followUpResend`) was used or given up. */
     let followUpResent = false;
+    /** A reply named another model than the pinned one: the team hears of it once per call (ids and model names only). */
+    let modelNameAlarmed = false;
+    const alarmModelName = (vendorModel: string, rawArtifactRef: string): void => {
+      if (vendorModel === this.#options.model || modelNameAlarmed) return;
+      modelNameAlarmed = true;
+      teamAlarm(PROVIDER_MODEL_NAME_DIFFERS, { code: "PROVIDER_MODEL_IDENTITY_CHANGED", runId: request.runId, callSiteKey: request.callSiteKey,
+        providerRef: request.providerRef, pinnedModel: this.#options.model, vendorModel, rawArtifactRef });
+    };
 
     for (let attempt = 1; attempt <= callAttempts(); attempt += 1) {
       // This send answers a follow-up (a short follow-up or a full re-ask), never the original question.
@@ -3164,7 +3187,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
               wholeAnswerClass = null;
             }
             copyCandidate = wholeAnswerRefusal !== null && wholeAnswerClass === "STRUCTURE" && content !== null && candidate.success
-              && candidate.data.model === this.#options.model
+              && isPlainModelName(candidate.data.model)
               ? Object.freeze({ rejected: Object.freeze({ rawText: content, parseStatus: wholeAnswerRefusal.parseStatus,
                   parseError: wholeAnswerRefusal.parseError, failureClass: "STRUCTURE" as const }), rawArtifactRef, ledgerEntryRef,
                   reply: Object.freeze({ provider: this.#anthropic ? ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND : "openai-compatible-http" as const,
@@ -3203,15 +3226,16 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
              * so the copy's row pairs with exactly this call (`structureRepairAnsweredSql`). A call that may send only once
              * gets no copy and ends refused, as it always did: the start estimate counts no copy for it.
              */
-            // The copy takes its author from this reply, and a model the vendor relabelled is not asked again either, so the
-            // pinned-model check the accept path runs below is run here first, with the same comparison and the same refusal
-            // (its FAILED row is already written; the refusal short-circuits).
-            if (!candidate.success || candidate.data.model !== this.#options.model) {
+            // The copy takes its author from this reply, so the model-name check the accept path runs below is run here first,
+            // with the same rule and the same refusal (its FAILED row is already written; the refusal short-circuits): a reply with
+            // no plain model name is refused, one naming another model goes on under the vendor's name and alarms the team.
+            if (!candidate.success || !isPlainModelName(candidate.data.model)) {
               throw new TypedDomainError(
                 "PROVIDER_MODEL_IDENTITY_CHANGED",
-                `${request.providerRef} is pinned to ${this.#options.model} and the response asserted a different model`
+                `${request.providerRef}: the response gave no plain model name`
               );
             }
+            alarmModelName(candidate.data.model, rawArtifactRef);
             const rejected: RejectedProviderContent = { rawText: acceptedContent ?? content ?? rawText,
               parseStatus: contentRejection.parseStatus, parseError: contentRejection.parseError, failureClass: "STRUCTURE" };
             const thisReply: StructureCopySource = Object.freeze({ rejected, rawArtifactRef, ledgerEntryRef,
@@ -3338,22 +3362,19 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         lastContentRejection = null;
         const responseJson = responseSchema.parse(decoded);
         /**
-         * L4-F10: the model the provider SAYS answered, compared with the model
-         * this target is pinned to, before the call can be recorded as OK.
-         *
-         * Until now the asserted value was copied straight into the artifact's
-         * `model`/`modelVersion` — the DR-115 lineage — with nothing checking
-         * it, so a gateway that served a cheaper model produced a debate whose
-         * lineage named a model that never ran, and whose "different maker"
-         * honesty marks rested on it. It fails closed, and it names the PINNED
-         * model and the provider ref only: the response body is not quoted.
+         * L4-F10: the model the provider SAYS answered, before the call can be recorded as OK. The artifact already records that
+         * name as the vendor gave it (`model`/`modelVersion`, the DR-115 lineage), never the pinned one, and so does every answer
+         * built from this result. A reply that names no plain model is refused, and the refusal names the provider ref only: the
+         * response body is not quoted. A reply naming a model other than the pinned one is a paid answer, so it is accepted under
+         * the vendor's own name, and the team is alarmed (PROVIDER_MODEL_NAME_DIFFERS) to look at the seat.
          */
-        if (responseJson.model !== this.#options.model) {
+        if (!isPlainModelName(responseJson.model)) {
           throw new TypedDomainError(
             "PROVIDER_MODEL_IDENTITY_CHANGED",
-            `${request.providerRef} is pinned to ${this.#options.model} and the response asserted a different model`
+            `${request.providerRef}: the response gave no plain model name`
           );
         }
+        alarmModelName(responseJson.model, rawArtifactRef);
         const ledgerEntryRef = await this.#options.appendLedgerEntry({
           attemptId,
           runId: request.runId,
@@ -3428,10 +3449,9 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
          *
          *  · a FRAME refusal: the packet was never sent, and the caller has to
          *    see which containment rule its builder broke.
-         *  · a MODEL IDENTITY change (review item 8): the gateway has already
-         *    proved it answers with the wrong model. Retrying it was three real
-         *    calls, three artifacts and three ledger rows for an answer that
-         *    cannot become correct.
+         *  · a MODEL IDENTITY refusal (review item 8): the reply named no plain
+         *    model. Retrying it was three real calls, three artifacts and three
+         *    ledger rows for an answer that cannot become correct.
          *  · a MALFORMED USAGE COUNTER (Important 1): a vendor that answered
          *    `completion_tokens: 300.5` answers the same way one backoff later.
          *    Retrying it was three billed calls to reach one refusal — and,

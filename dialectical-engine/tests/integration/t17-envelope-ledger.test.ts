@@ -267,8 +267,8 @@ function siteIdentity(body: string): string {
 
 /**
  * L4-F10 (SYNC3-C, as SYNC3-B did in database.test.ts): the model the request
- * asks for. The gateway sends its target's PIN as `model` and refuses, as
- * PROVIDER_MODEL_IDENTITY_CHANGED, an answer asserting any other model. This
+ * asks for. The gateway sends its target's PIN as `model`; an answer asserting
+ * any other model is kept under the vendor's own name and alarms the team. This
  * double asserted "test-layer/model" to targets pinned to
  * test-layer/primary-model and test-layer/secondary-model, which only a gateway
  * without the check accepted. A body naming no model is answered without one,
