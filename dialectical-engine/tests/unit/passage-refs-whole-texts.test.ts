@@ -5,8 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { webExtractTextRef } from "@debateai/db";
 import {
-  FRAMED_MATERIAL_FORMAT, PROMPT_FRAME_VERSION, appendFramedRejection, assertFramedPrompt, assertSentForm, buildFramedPatchPrompt,
-  buildFramedPrompt, buildFramedRevisionPrompt, packetWithPageTexts, packetWithPassageRefs, readPromptFrame, type PromptPacket
+  CONTENT_FOLLOW_UP_SENTENCES, FRAMED_MATERIAL_FORMAT, PROMPT_FRAME_VERSION, appendFramedRejection, assertFramedPrompt, assertSentForm,
+  buildFramedPatchPrompt, buildFramedPrompt, buildFramedReAskWithOwnReply, buildFramedRevisionPrompt, packetWithPageTexts, packetWithPassageRefs, readPromptFrame, type PromptPacket
 } from "@debateai/providers";
 
 const contract = { contractId: "test.whole-texts.v1", instruction: "Read the material.", answerForm: "Return JSON." };
@@ -221,6 +221,57 @@ describe("packetWithPassageRefs never takes the material block's own words", () 
         if (one.name.startsWith("machine_") || one.name === "revision_problems") expect(after[index]!.content, kind).toBe(one.content);
       }
     }
+  });
+
+  it("a passage equal to a field the program writes for itself stays there, on every follow-up, and goes where it is material", () => {
+    const reason = CONTENT_FOLLOW_UP_SENTENCES.SCHEMA_FAILED;
+    const limit = { path: "verdict", bound: "at most", size: 200, unit: "characters" } as const;
+    const followUps = (base: PromptPacket): Record<string, PromptPacket> => {
+      const reAsk = appendFramedRejection(base, { code: "SCHEMA_FAILED", path: "verdict", limit, reason });
+      return {
+        reAsk,
+        reAskWithOwnReply: buildFramedReAskWithOwnReply(base, reAsk, "{\"verdict\": \"maybe\"}")!,
+        patch: buildFramedPatchPrompt(base, "{\"verdict\": \"maybe\"}", { code: "SCHEMA_FAILED", paths: ["verdict", "score"], limits: [limit], reason }),
+        revision: buildFramedRevisionPrompt(base, "A first draft.", "The draft names no source.", { code: "SCHEMA_FAILED", path: "verdict", limit, reason })
+      };
+    };
+    const baseOf = (passage: string): PromptPacket => buildFramedPrompt({ contract, material: [
+      { name: "question", content: "Is the second pier worth it?" },
+      { name: "echo", content: passage },
+      { name: "sources", content: JSON.stringify([{ id: "S1-1", quote: passage }]) }
+    ] }).packet;
+    // Every field the follow-up writers put in their block, read back from what they wrote.
+    const template = baseOf("x");
+    const own = Object.values(followUps(template)).flatMap((packet) => readPromptFrame(packet).fields.slice(readPromptFrame(template).fields.length))
+      .filter((field) => field.name !== "revision_problems");
+    expect(new Set(own.map((field) => field.name))).toEqual(new Set(["machine_rejection_code", "machine_rejection_path", "machine_rejection_paths",
+      "machine_rejection_limit", "machine_rejection_limits", "machine_rejection_reason", "machine_reply_form"]));
+    for (const passage of new Set(own.map((field) => field.content))) {
+      const base = baseOf(passage);
+      for (const [kind, packet] of Object.entries(followUps(base))) {
+        const recorded = recordedOf(packet, new Map([[R1, passage]]));
+        const before = readPromptFrame(packet).fields;
+        const after = readPromptFrame(recorded).fields;
+        const shared = readPromptFrame(base).fields.length;
+        expect(after.slice(shared), `${kind} ${passage}`).toEqual(before.slice(shared));
+        expect(after.find((field) => field.name === "echo")!.content, `${kind} ${passage}`).toBe(R1);
+        expect(JSON.parse(after.find((field) => field.name === "sources")!.content), `${kind} ${passage}`).toEqual([{ id: "S1-1", quote: R1 }]);
+      }
+    }
+    // The checker's problems are its own text, material like any other: a passage standing as all of it goes.
+    const revision = followUps(baseOf("x")).revision!;
+    const recorded = recordedOf(revision, new Map([[R1, "The draft names no source."]]));
+    expect(readPromptFrame(recorded).fields.find((field) => field.name === "revision_problems")!.content).toBe(R1);
+  });
+
+  it("a passage of JSON's punctuation alone is taken inside a pack, between the pack's own texts, and still fills back exactly", () => {
+    // Pinned as it stands: the recorded pack does not read as JSON until it is filled, the door passes, the bytes come back.
+    const { field } = recordAndSend([
+      { name: "question", content: "Is the second pier worth it?" },
+      { name: "sources", content: JSON.stringify([{ id: "S1-1", quote: "x" }]) }
+    ], new Map([[R1, ":"]]));
+    expect(field("sources")).toBe(`[{"id"${R1}"S1-1","quote"${R1}"x"}]`);
+    expect(field("question")).toBe("Is the second pier worth it?");
   });
 
   it("a block spelled other than the frame writes it keeps the backslash rule alone, so a field's whole passage still goes", () => {

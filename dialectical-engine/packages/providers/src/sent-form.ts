@@ -20,7 +20,7 @@
  */
 import { TypedDomainError } from "@debateai/kernel";
 import type { PromptPacket } from "./index.js";
-import { assertFramedPrompt } from "./prompt-frame.js";
+import { MACHINE_FIELD_NAMES, assertFramedPrompt } from "./prompt-frame.js";
 
 /** A reference that does not stand as a whole JSON text inside a material block. */
 export const PROVIDER_PAGE_TEXT_UNPLACED = "PROVIDER_PAGE_TEXT_UNPLACED" as const;
@@ -47,6 +47,8 @@ const unplaced = (): TypedDomainError =>
 
 /** What stands right before a field's content in a material block as the frame writes it. */
 const FIELD_CONTENT_KEY = "\"content\":";
+/** What stands right before the content of a field the program writes for itself, as every writer of one writes it. */
+const MACHINE_FIELD_HEADS = MACHINE_FIELD_NAMES.map((name) => `{"name":${JSON.stringify(name)},${FIELD_CONTENT_KEY}`);
 
 /** Whether `content` is the fence, one line of `JSON.stringify` output, and the fence again: a block as the frame writes it. */
 function isWrittenMaterialBlock(content: string): boolean {
@@ -132,19 +134,22 @@ export function packetWithPageTexts(packet: PromptPacket, texts: ReadonlyMap<str
  * revision's alike) as the fence, the envelope as one line of `JSON.stringify` output, and the fence again:
  * `{"format":…,"frame":…,"fields":[{"name":…,"content":…},…]}`. A JSON text at level 0 there is a key, one of the
  * frame's two fixed values, a field's name or a field's content, and only a field's content has `"content":` right before
- * its opening mark. So in such a block a level-0 place counts only there, and it is then that field's whole content. Level
- * 1 and deeper need no such rule: every quotation mark of such a place is escaped, so the place lies inside one JSON text
- * of the block, a text holding a backslash, and only a field's content can (the keys and fixed values are plain words,
- * and a field's name is a code name the door holds to lowercase letters, digits and underscores). A user turn not written
- * that way (not three lines, or a middle line `JSON.stringify` would not write) keeps the backslash rule alone: no builder
- * writes one, the door refuses it unless it is a block spelled with other spacing, and there taking a place is what keeps
- * a passage out of the record.
+ * its opening mark. So in such a block a level-0 place counts only there, and it is then that field's whole content. A
+ * field the program writes for itself (`MACHINE_FIELD_NAMES`: a refusal's code, path, limit or reason, the reply form) is
+ * not material either: the door and the full re-ask read it back to the letter, so its content is never taken. Every
+ * writer writes one as `{"name":…,"content":…}`, and its content holds no quotation mark, so no deeper place stands in
+ * it. Level 1 and deeper need no rule of their own: every quotation mark of such a place is escaped, so it lies inside
+ * one JSON text of the block, a text holding a backslash, and only a field's content can (the keys and fixed values are
+ * plain words, and a field's name is a code name the door holds to lowercase letters, digits and underscores). A user
+ * turn not written that way (not three lines, or a middle line `JSON.stringify` would not write) keeps the backslash rule
+ * alone: no builder writes one, the door refuses it unless it is a block spelled with other spacing, and there taking a
+ * place is what keeps a passage out of the record.
  */
 function withPassageRefs(content: string, texts: readonly (readonly [string, string])[]): string {
   let writtenBlock: boolean | undefined;
-  const isFieldContent = (at: number): boolean =>
-    !(writtenBlock ??= isWrittenMaterialBlock(content))
-    || (at >= FIELD_CONTENT_KEY.length && content.startsWith(FIELD_CONTENT_KEY, at - FIELD_CONTENT_KEY.length));
+  const standsBefore = (at: number, head: string): boolean => at >= head.length && content.startsWith(head, at - head.length);
+  const isFieldContent = (at: number): boolean => !(writtenBlock ??= isWrittenMaterialBlock(content))
+    || (standsBefore(at, FIELD_CONTENT_KEY) && !MACHINE_FIELD_HEADS.some((head) => standsBefore(at, head)));
   const places: { at: number; end: number; written: string }[] = [];
   for (const [ref, text] of texts) {
     for (let level = 0; level < PASSAGE_ESCAPE_LEVELS; level += 1) {
