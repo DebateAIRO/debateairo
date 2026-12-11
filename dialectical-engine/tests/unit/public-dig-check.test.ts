@@ -7,10 +7,10 @@ import {
 } from "@debateai/judgement";
 import { readPromptFrame } from "@debateai/providers";
 import { DIG_CHECK_LIMITS, DIG_MODEL_LIMITS, DIG_RESULT_LIMITS, DigCheckVersionRequestSchema, PUBLIC_DIG_TEXT_POINTER, PublicContributionSchema, STORY_RUNAWAY_LIMITS,
-  WEB_CONTRACT_LIMITS } from "@debateai/contract";
+  WEB_CONTRACT_LIMITS, type DigPick } from "@debateai/contract";
 import { PUBLICATION_CHECK_PERSONAL_DETAILS_LIMITS, PUBLICATION_CHECK_PERSONAL_DETAILS_RULE } from "../../apps/api/src/publication-check/policy.js";
 import { nothingNewCameIn } from "../../apps/runner/src/public-contribution.js";
-import { editedOfRow, pathCopyOf } from "../../apps/api/src/public-tree.js";
+import { editedOfRow, pathCopyOf, publicDigStartKept } from "../../apps/api/src/public-tree.js";
 
 /**
  * The one check on a dig of a public debate (packages/judgement public-dig-check-prompt.ts): its answer's form, the texts it reads, and
@@ -434,20 +434,50 @@ describe("the person's version and the row it makes", () => {
   });
 });
 
-describe("nothing new came in: decided from what the server stored", () => {
+describe("nothing new came in: the decision Start made and kept, never one of its own", () => {
   const quiet = { searches: [], pages: [], extracts: [] };
-  it("only when no stored pick is the person's, the picks were read, the dig asked nothing in its own words, and its web step kept nothing", () => {
-    expect(nothingNewCameIn({ picks: [{ by: "AI_SUGGESTION" }], picksRead: true, ownQuestionWords: null, web: quiet })).toBe(true);
-    expect(nothingNewCameIn({ picks: [], picksRead: true, ownQuestionWords: null, web: quiet })).toBe(true);
+  const at = (picks: readonly { by: string }[], more: Partial<Parameters<typeof nothingNewCameIn>[0]> = {}) =>
+    nothingNewCameIn({ picks, picksRead: true, nothingTypedAtStart: true, web: quiet, ...more });
+  it("only when Start kept that nothing was typed, every stored pick is a suggestion it found as stored, the picks were read, and the web step kept nothing", () => {
+    expect(at([{ by: "AI_SUGGESTION" }])).toBe(true);
+    expect(at([{ by: "AI_SUGGESTION" }, { by: "AI_SUGGESTION" }])).toBe(true);
+    expect(at([])).toBe(true);
   });
-  it("a pick the server stored as the person's is typed; so are picks that cannot be read, any own question, any page read, an unread store", () => {
-    expect(nothingNewCameIn({ picks: [{ by: "PERSON_EDITED" }], picksRead: true, ownQuestionWords: null, web: quiet })).toBe(false);
-    expect(nothingNewCameIn({ picks: [{ by: "PERSON_OWN_VIEW" }], picksRead: true, ownQuestionWords: null, web: quiet })).toBe(false);
-    expect(nothingNewCameIn({ picks: [], picksRead: false, ownQuestionWords: null, web: quiet })).toBe(false);
-    expect(nothingNewCameIn({ picks: [], picksRead: true, ownQuestionWords: "Is the pier worth it?", web: quiet })).toBe(false);
-    expect(nothingNewCameIn({ picks: [], picksRead: true, ownQuestionWords: null, web: { ...quiet, searches: [{}] } })).toBe(false);
-    expect(nothingNewCameIn({ picks: [], picksRead: true, ownQuestionWords: null, web: { ...quiet, pages: [{}] } })).toBe(false);
-    expect(nothingNewCameIn({ picks: [], picksRead: true, ownQuestionWords: null, web: null })).toBe(false);
+  it("no decision kept (a typed dig, or one started before Start kept it) is typed, whatever its picks say", () => {
+    expect(at([{ by: "AI_SUGGESTION" }], { nothingTypedAtStart: false })).toBe(false);
+    expect(at([], { nothingTypedAtStart: false })).toBe(false);
+  });
+  it("a pick stored as the person's is typed even beside the decision; so are picks that cannot be read, any page read, an unread store", () => {
+    expect(at([{ by: "AI_SUGGESTION" }, { by: "PERSON_EDITED" }])).toBe(false);
+    expect(at([{ by: "PERSON_OWN_VIEW" }])).toBe(false);
+    expect(at([], { picksRead: false })).toBe(false);
+    expect(at([], { web: { ...quiet, searches: [{}] } })).toBe(false);
+    expect(at([], { web: { ...quiet, pages: [{}] } })).toBe(false);
+    expect(at([], { web: { ...quiet, extracts: [{}] } })).toBe(false);
+    expect(at([], { web: null })).toBe(false);
+  });
+});
+
+describe("what a dig keeps of Start's decision", () => {
+  const suggestion = (text: string): DigPick => ({ kind: "UNDOCUMENTED", suggestion_id: "s1", place: "path:b1", text });
+  const view: DigPick = { kind: "OWN_VIEW", suggestion_id: null, place: "path:b1", text: "Tourists keep it full." };
+  it("a suggestion is the AI's only where Start found it as stored; an own view is always the person's", () => {
+    expect(publicDigStartKept([suggestion("Would a pier help?"), suggestion("Would a pier help?!"), view], { picksAsStored: [true, false, false], nothingTyped: false }))
+      .toEqual({ authors: ["AI_SUGGESTION", "PERSON_EDITED", "PERSON_OWN_VIEW"], nothingTyped: false });
+    expect(publicDigStartKept([suggestion("Would a pier help?")], { picksAsStored: [true], nothingTyped: true }))
+      .toEqual({ authors: ["AI_SUGGESTION"], nothingTyped: true });
+    expect(publicDigStartKept([], { picksAsStored: [], nothingTyped: true })).toEqual({ authors: [], nothingTyped: true });
+  });
+  it("no decision, or one that does not name every pick, keeps every suggestion as the person's and the dig typed", () => {
+    for (const decision of [null, undefined, { picksAsStored: [true, true], nothingTyped: true }, { picksAsStored: [], nothingTyped: true }]) {
+      expect(publicDigStartKept([suggestion("Would a pier help?")], decision)).toEqual({ authors: ["PERSON_EDITED"], nothingTyped: false });
+    }
+    expect(publicDigStartKept([], null)).toEqual({ authors: [], nothingTyped: false });
+  });
+  it("a decision that says nothing was typed beside a pick it did not find as stored is never taken as nothing", () => {
+    expect(publicDigStartKept([suggestion("Would a pier help?"), view], { picksAsStored: [true, false], nothingTyped: true }))
+      .toEqual({ authors: ["AI_SUGGESTION", "PERSON_OWN_VIEW"], nothingTyped: false });
+    expect(publicDigStartKept([view], { picksAsStored: [true], nothingTyped: true })).toEqual({ authors: ["PERSON_OWN_VIEW"], nothingTyped: false });
   });
 });
 

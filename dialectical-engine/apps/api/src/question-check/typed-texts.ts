@@ -199,6 +199,26 @@ export function questionLineTypedPart(input: Readonly<{ questionLine: string; br
     known: Object.freeze(known) });
 }
 
+/** A pick is a suggestion as the server holds it: not an own view, and word for word the stored suggestion (both trimmed). */
+export function pickAsStored(pick: DigPick, stored: string | null): boolean {
+  return pick.kind !== "OWN_VIEW" && stored !== null && same(stored, pick.text);
+}
+
+/**
+ * The suggestion the server holds for each pick of a dig on a public debate, or null where it holds none (an own view; an id or text it
+ * never offered; a read that fails). On the person's own map, their debate's answer by the pick's suggestion id (`ownSuggestionText`); on
+ * someone else's page, the pick's own words when that page offers them as a suggestion, spaces closed up as the page writes them
+ * (`pageSuggestions`, suggestionTextsOf).
+ */
+export async function storedSuggestionsOfPublicDig(picks: readonly DigPick[], from: Readonly<{ pageSuggestions: ReadonlySet<string> }>
+  | Readonly<{ ownSuggestionText: (suggestionId: string) => Promise<string | null> }>): Promise<readonly (string | null)[]> {
+  return Object.freeze(await Promise.all(picks.map(async (pick) => {
+    if (pick.suggestion_id === null) return null;
+    if ("pageSuggestions" in from) return from.pageSuggestions.has(oneLine(pick.text)) ? pick.text : null;
+    return await from.ownSuggestionText(pick.suggestion_id).catch(() => null);
+  })));
+}
+
 /**
  * Which texts of a dig on a public debate the person typed, by the server's own records:
  * - each own view (`OWN_VIEW` pick);
@@ -210,6 +230,9 @@ export function questionLineTypedPart(input: Readonly<{ questionLine: string; br
  * A pick that is the stored suggestion word for word, and `context` (the public debate's own question, the dug card's text, the question's
  * proven lines), go to the judge as context only. A text typed twice is given once, under its first id; `refsOf` names every place it was
  * typed. Nothing typed at all: `typed` is empty, and no call is made.
+ * The same answer is kept with the dig when it joins the public debate, so the one check after the dig reads Start's decision and never
+ * makes its own: `picksAsStored` (each pick, in order: true only for a suggestion picked as the server holds it) and `nothingTyped` (no
+ * text of the dig is the person's).
  */
 export function typedTextsOfPublicDig(input: Readonly<{
   picks: readonly DigPick[];
@@ -217,7 +240,7 @@ export function typedTextsOfPublicDig(input: Readonly<{
   paths: readonly TypedPath[] | null;
   question: QuestionTypedPart | null;
   context: readonly string[];
-}>): Readonly<{ forJudge: TypedTextsForCheck; refsOf: (id: string) => readonly string[] }> {
+}>): Readonly<{ forJudge: TypedTextsForCheck; refsOf: (id: string) => readonly string[]; picksAsStored: readonly boolean[]; nothingTyped: boolean }> {
   const typed: Array<{ id: string; text: string }> = [];
   const refs = new Map<string, string[]>();
   const add = (ref: string, text: string): void => {
@@ -232,10 +255,13 @@ export function typedTextsOfPublicDig(input: Readonly<{
     refs.set(ref, [ref]);
   };
   const context: string[] = [];
-  input.picks.forEach((pick, at) => {
-    const stored = pick.kind === "OWN_VIEW" ? null : input.storedSuggestions[at] ?? null;
-    if (stored !== null && same(stored, pick.text)) context.push(pick.text.trim());
-    else add(`pick:${String(at)}`, pick.text);
+  const picksAsStored = input.picks.map((pick, at) => {
+    if (pickAsStored(pick, input.storedSuggestions[at] ?? null)) {
+      context.push(pick.text.trim());
+      return true;
+    }
+    add(`pick:${String(at)}`, pick.text);
+    return false;
   });
   const pickWords = provenTextsOf(input.picks.map((pick) => pick.text));
   (input.paths ?? []).forEach((path, at) => {
@@ -266,6 +292,8 @@ export function typedTextsOfPublicDig(input: Readonly<{
   return Object.freeze({
     forJudge: Object.freeze({ typed: Object.freeze(typed.map((one) => Object.freeze({ ...one }))),
       context: Object.freeze(contextTexts), compareWith, contextHolds }),
-    refsOf: (id: string) => Object.freeze([...(refs.get(id) ?? [])])
+    refsOf: (id: string) => Object.freeze([...(refs.get(id) ?? [])]),
+    picksAsStored: Object.freeze(picksAsStored),
+    nothingTyped: typed.length === 0 && picksAsStored.every((asStored) => asStored)
   });
 }

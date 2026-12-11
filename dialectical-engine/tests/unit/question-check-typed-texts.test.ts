@@ -17,7 +17,7 @@ import {
 import { readQuestionSubjects, subjectsForAsk, type QuestionSubjects } from "../../apps/api/src/question-check/subjects.js";
 import type { QuestionCheckPort } from "../../apps/api/src/question-check/transport.js";
 import {
-  digBriefLinesOf, provenTextsOf, questionLineTypedPart, stringsOf, typedTextsOfPublicDig
+  digBriefLinesOf, provenTextsOf, questionLineTypedPart, storedSuggestionsOfPublicDig, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
 } from "../../apps/api/src/question-check/typed-texts.js";
 import { SUPPORT_RELAY_PROVIDER_REF } from "../../apps/api/src/support/model.js";
 
@@ -64,6 +64,64 @@ describe("which texts of a public dig the person typed, by the server's own reco
   it("a rewrite of the question is compared with the question's first part only", () => {
     const { forJudge } = typedTextsOfPublicDig({ picks: [], storedSuggestions: [], paths: null, question: { text: "My question?\n\n“The debate”", rewritable: true }, context: [] });
     expect(forJudge.compareWith.get("question")).toBe("My question?");
+  });
+});
+
+/*
+ * Start's decision, as the dig keeps it for the one check after it (apps/api/src/public-tree.ts publicDigStartKept): which picks are suggestions as
+ * the server holds them, and whether nothing at all was typed. The check after the dig reads only this; it never decides again.
+ */
+describe("Start's decision on what was typed, kept with the dig", () => {
+  const OFFERED = "Would a pier help in winter?";
+  const page = { pageSuggestions: suggestionTextsOf({ paths: [{ suggestions: [{ text: OFFERED }, { text: "Who pays for the pier?" }] }] }) };
+  const own = (held: string | null) => ({ ownSuggestionText: async (id: string) => (id === "s1" ? held : null) });
+  const decided = async (picks: readonly DigPick[], from: Parameters<typeof storedSuggestionsOfPublicDig>[1],
+    more: Partial<Pick<Parameters<typeof typedTextsOfPublicDig>[0], "paths" | "question">> = {}) => {
+    const storedSuggestions = await storedSuggestionsOfPublicDig(picks, from);
+    const { picksAsStored, nothingTyped } = typedTextsOfPublicDig({ picks, storedSuggestions, paths: null, question: null, context: [], ...more });
+    return { picksAsStored, nothingTyped };
+  };
+
+  it("a suggestion picked as it was, with nothing else typed, is nothing typed: on someone else's page and on the person's own map", async () => {
+    expect(await decided([suggestion(OFFERED)], page)).toEqual({ picksAsStored: [true], nothingTyped: true });
+    expect(await decided([suggestion(OFFERED)], own(OFFERED))).toEqual({ picksAsStored: [true], nothingTyped: true });
+    // A dig of a card or a whole path names no pick.
+    expect(await decided([], page)).toEqual({ picksAsStored: [], nothingTyped: true });
+  });
+
+  it("spaces: someone else's page compares with spaces closed up, as it writes its suggestions; the own map compares the stored words, trimmed", async () => {
+    expect(await decided([suggestion("Would a  pier help in   winter?")], page)).toEqual({ picksAsStored: [true], nothingTyped: true });
+    expect(await decided([suggestion("Would a  pier help in   winter?")], own(OFFERED))).toEqual({ picksAsStored: [false], nothingTyped: false });
+    expect(await decided([suggestion(OFFERED)], own(`  ${OFFERED} `))).toEqual({ picksAsStored: [true], nothingTyped: true });
+  });
+
+  it("a change of letter case, a word, or a mark is typed: a typed pick dressed as a suggestion", async () => {
+    for (const text of ["would a pier help in winter?", "Would a pier help in summer?", "Would a pier help in winter?!"]) {
+      expect(await decided([suggestion(text)], page)).toEqual({ picksAsStored: [false], nothingTyped: false });
+      expect(await decided([suggestion(text)], own(OFFERED))).toEqual({ picksAsStored: [false], nothingTyped: false });
+    }
+  });
+
+  it("a suggestion the server no longer holds (the page changed, an id it never offered, a read that fails) is typed", async () => {
+    const changed = { pageSuggestions: suggestionTextsOf({ paths: [{ suggestions: [{ text: "Who pays for the pier?" }] }] }) };
+    expect(await decided([suggestion(OFFERED)], changed)).toEqual({ picksAsStored: [false], nothingTyped: false });
+    expect(await decided([suggestion(OFFERED, "s9")], own(OFFERED))).toEqual({ picksAsStored: [false], nothingTyped: false });
+    expect(await decided([suggestion(OFFERED)], { ownSuggestionText: async () => { throw new Error("unreadable"); } }))
+      .toEqual({ picksAsStored: [false], nothingTyped: false });
+  });
+
+  it("an own view, a reworded path or words of the dig's own question make the dig typed, beside suggestions kept as they were", async () => {
+    expect(await decided([suggestion(OFFERED), view("Tourists keep it full.")], page)).toEqual({ picksAsStored: [true, false], nothingTyped: false });
+    expect(await decided([suggestion(OFFERED)], page, { paths: [{ ownWords: ["My own path"] }] })).toEqual({ picksAsStored: [true], nothingTyped: false });
+    expect(await decided([suggestion(OFFERED)], page, { question: { text: "And what about the ferry crews?", rewritable: true } }))
+      .toEqual({ picksAsStored: [true], nothingTyped: false });
+    // A path title the page writes from a pick is that pick's words, not new ones.
+    expect(await decided([suggestion(OFFERED)], page, { paths: [{ ownWords: [OFFERED] }] })).toEqual({ picksAsStored: [true], nothingTyped: true });
+  });
+
+  it("a dig of several places is typed when any one pick is typed; each pick keeps its own answer", async () => {
+    expect(await decided([suggestion(OFFERED), suggestion("Who pays for the pier?", "s2"), suggestion("Who pays for it?", "s3")], page))
+      .toEqual({ picksAsStored: [true, true, false], nothingTyped: false });
   });
 });
 

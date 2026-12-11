@@ -1,6 +1,6 @@
 import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
-  PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
+  PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type DigPick, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
   type OpenNow, DIG_CHECK_LIMITS, PublicDigTextEditSchema, type PublicDigTextEdit
@@ -13,7 +13,7 @@ import {
 } from "@debateai/db";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
 import type { PoolClient } from "pg";
-import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, digPickAuthorOf, type DigPathIndex } from "./dig-admission.js";
+import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, type DigPathIndex, type DigPickAuthor } from "./dig-admission.js";
 import type { PublicationCheckRecorder, PublicationCheckResult, PublicationContentCheck } from "./publication-check/check.js";
 import { digCallsOf, pageCountsCopyOf, pageCountsIn, pageTotalsOf, type PageCounts, type StoredPageCounts } from "./public-page-counts.js";
 
@@ -380,7 +380,9 @@ function digPathExtracts(sources: readonly PublicDigSource[], points: number, po
  */
 export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ writtenAt?: (updateRef: string) => string | null; now: Date;
   /** Only for the copy of a dig on a card under the main question: the card's place and its text, as admission read them (`admitPublicDig`). */
-  card?: PublicCard }>): PublicMaterial {
+  card?: PublicCard;
+  /** Only for the copy of a dig whose Start found that the person typed nothing in it (`publicDigStartKept`): true. */
+  nothingTyped?: boolean }>): PublicMaterial {
   const paths: PublicMaterialPath[] = firstPaths(debate).map((path) => ({ ...path }));
   const digs: PublicMaterial["digs"][number][] = [];
   const contributions = debate.contributions ?? [];
@@ -424,7 +426,8 @@ export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ written
     main_answer: main === undefined ? null : { version: 1 + contributions.length, segments: main.segments.map((segment) => segment.text) }, paths, digs,
     earlier_report: report === undefined ? null : { version: report.report_version, segments: report.answer.segments },
     ...(debate.reading_level === undefined ? {} : { reading_level: debate.reading_level }),
-    ...(input.card === undefined ? {} : { card: { place: input.card.place, text: input.card.text } }) });
+    ...(input.card === undefined ? {} : { card: { place: input.card.place, text: input.card.text } }),
+    ...(input.nothingTyped === true ? { nothing_typed: true as const } : {}) });
 }
 
 /** The paths a dig may land on: the debate's, or those of the contribution it is dug under. Points' ids as the place rule reads them. */
@@ -529,12 +532,33 @@ const sealFor = (pool: Pool, runId: string, carrier: typeof PUBLIC_MATERIAL_CARR
   withRunContentLease(pool, [runId], () => encryptAttestedContentForRun(pool, runId, carrier, id, content));
 
 /**
+ * What Start decided about what the person typed in a dig on a public debate (`typedTextsOfPublicDig`, the answer its check before Start used): for
+ * each pick in order, whether it is a suggestion picked as the server holds it, and whether no text of the dig is theirs.
+ */
+export type PublicDigStartDecision = Readonly<{ picksAsStored: readonly boolean[]; nothingTyped: boolean }>;
+
+/**
+ * What a dig keeps of Start's decision, so the one check after it reads that decision and makes none of its own: each pick's author, and whether
+ * its copy says nothing was typed. A suggestion is the AI's only where Start found it as stored. A decision that is missing, or does not name
+ * every pick, makes every suggestion the person's (never passed off as an AI's) and the dig typed: unsure is never nothing.
+ */
+export function publicDigStartKept(picks: readonly DigPick[], decision: PublicDigStartDecision | null | undefined):
+  Readonly<{ authors: readonly DigPickAuthor[]; nothingTyped: boolean }> {
+  const whole = decision !== null && decision !== undefined && decision.picksAsStored.length === picks.length ? decision : null;
+  const authors = picks.map((pick, at): DigPickAuthor => pick.kind === "OWN_VIEW" ? "PERSON_OWN_VIEW"
+    : whole?.picksAsStored[at] === true ? "AI_SUGGESTION" : "PERSON_EDITED");
+  return Object.freeze({ authors: Object.freeze(authors),
+    nothingTyped: whole !== null && whole.nothingTyped && authors.every((author) => author === "AI_SUGGESTION") });
+}
+
+/**
  * At start: the dig joins the public tree, keeps its copy of the page, and its picks, each under its own run key. Never throws: a dig that cannot join stays what it is, the person's own
- * private debate, and leaves the page alone (one code line, never a text).
+ * private debate, and leaves the page alone (one code line, never a text). `startDecision`: what Start decided the person typed (`publicDigStartKept`);
+ * absent or null, the dig counts as typed.
  */
 export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; childRunId: string; admission: Extract<PublicDigAdmission, { kind: "ADMIT" }>; now: Date; pool: Pool;
   tree: Pick<PostgresPublicTreeRepository, "join" | "recordMaterial">; contributions: Pick<PostgresPublicDebateRepository, "recordPicks">;
-  readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>; log?: (line: string) => void }>): Promise<string> {
+  readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>; log?: (line: string) => void; startDecision?: PublicDigStartDecision | null }>): Promise<string> {
   const log = input.log ?? ((line: string) => console.error(line));
   const say = (code: string): string => { log(JSON.stringify({ kind: "DEBATEAI_PUBLIC_DIG", code })); return code; };
   const { admission } = input;
@@ -545,19 +569,22 @@ export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; c
     if (joined.outcome !== "JOINED" && joined.outcome !== "ALREADY") return say(`PUBLIC_DIG_${joined.outcome}`);
     const debate = await input.readPublicDebate(admission.publicationRef);
     if (debate === null) return say("PUBLIC_DIG_PAGE_UNREAD");
-    // The card's text goes into this dig's copy only: the runner writes the new path from it, never from what the dig sent.
+    // The card's text goes into this dig's copy only: the runner writes the new path from it, never from what the dig sent. So does Start's
+    // decision that nothing was typed, and each pick keeps its author by the same decision.
+    const kept = publicDigStartKept(admission.picks, input.startDecision);
     const sealed = await sealFor(input.pool, input.childRunId, PUBLIC_MATERIAL_CARRIER, input.childRunId,
-      publicMaterialOf(debate, { now: input.now, ...(admission.card === undefined ? {} : { card: admission.card }) }));
+      publicMaterialOf(debate, { now: input.now, ...(admission.card === undefined ? {} : { card: admission.card }), nothingTyped: kept.nothingTyped }));
     if (sealed === null) return say("PUBLIC_DIG_NOT_SEALED");
     await input.tree.recordMaterial(input.childRunId, input.childRunId, admission.publicationRef, "DIG", sealed);
     const picks = await withRunContentLease(input.pool, [input.childRunId], async () => {
-      const kept = [];
+      const sealedPicks = [];
       for (const [at, pick] of admission.picks.entries()) {
         const content = await encryptAttestedContentForRun(input.pool, input.childRunId, DIG_PICK_CARRIER, String(at + 1), { text: pick.text });
         if (content === null) return null;
-        kept.push({ kind: pick.kind, suggestion_id: pick.suggestion_id, place: pick.place, author: digPickAuthorOf(pick, null), content: content.envelope, attestation: content.attestation.toString("hex") });
+        sealedPicks.push({ kind: pick.kind, suggestion_id: pick.suggestion_id, place: pick.place, author: kept.authors[at]!, content: content.envelope,
+          attestation: content.attestation.toString("hex") });
       }
-      return kept;
+      return sealedPicks;
     });
     if (picks === null) return say("PUBLIC_DIG_NOT_SEALED");
     await input.contributions.recordPicks(input.ownerRef, input.childRunId, picks);

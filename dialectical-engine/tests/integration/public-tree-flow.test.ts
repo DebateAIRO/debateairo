@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
-import { AnswerSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate } from "@debateai/contract";
+import { AnswerSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate, type DigPick } from "@debateai/contract";
 import {
   ContentCipher, encrypt, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, generateVerificationToken, hashToken, loadKek, type RunContentKeyStore
 } from "../../packages/crypto/src/index.js";
@@ -35,7 +35,8 @@ import { createPartJudgeStub } from "../support/hs-s02-judge-stub.js";
 import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
-import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
+import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
+import { storedSuggestionsOfPublicDig, typedTextsOfPublicDig } from "../../apps/api/src/question-check/typed-texts.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
 import { GraphRepository } from "@debateai/graph";
 import { LedgerRepository } from "@debateai/ledger";
@@ -5229,5 +5230,67 @@ describe("the one check proposes a version, and its owner's version is checked a
     await settleAll(other, watching);
     await pageSweep(watching, { digChecks });
     expect(asked).toContain(checkedRun);
+  });
+
+  it("the check after a dig reads the decision Start made on what was typed: an untouched suggestion with no page read is not checked; a typed pick dressed as a suggestion, a dig that read the web, and a dig with no kept decision are", async () => {
+    const author = await account();
+    const debate = await publishedDebate(author);
+    // What the page offers as suggestions, as Start reads them from the page, and Start's own decision from them (the asks route's functions).
+    const OFFERED = "Would winter ridership fill a second pier?";
+    const offered = { pageSuggestions: new Set([OFFERED]) };
+    const pickOf = (text: string): DigPick => ({ kind: "UNDOCUMENTED", suggestion_id: "sg-1", place: `path:${debate.position}`, text });
+    const decisionOf = async (picks: readonly DigPick[]): Promise<PublicDigStartDecision> => {
+      const decided = typedTextsOfPublicDig({ picks, storedSuggestions: await storedSuggestionsOfPublicDig(picks, offered), paths: null, question: null, context: [] });
+      return { picksAsStored: decided.picksAsStored, nothingTyped: decided.nothingTyped };
+    };
+    const verdictsOf = async (run: string): Promise<string[]> => (await database.pool.query<{ verdict: string }>(
+      "SELECT verdict FROM dig_check.verdict WHERE dig_run_id=$1 ORDER BY round", [run])).rows.map((row) => row.verdict);
+    const authorsOf = async (run: string): Promise<string[]> => (await database.pool.query<{ author: string }>(
+      "SELECT author FROM identity.dig_pick WHERE run_id=$1 ORDER BY pick_no", [run])).rows.map((row) => row.author);
+    const checkCalls = (world: ReturnType<typeof vendors>) => world.sent.filter((packet) => contractOf(packet) === "public.dig-check.v1").length;
+    const decidedDig = async (picks: readonly DigPick[], startDecision: PublicDigStartDecision | null, world: ReturnType<typeof vendors>,
+      before?: (run: string, digger: StoryEncryptedOwner) => Promise<void>): Promise<string> => {
+      const digger = await account();
+      const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+      const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: debate.position, parentRunId: debate.root, publicationRef: debate.ref,
+        places: [`path:${debate.position}`], mode: "quick", picks: [...picks] };
+      expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
+        contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined, startDecision })).toBe("JOINED");
+      await before?.(run, digger);
+      const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+      expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
+      return run;
+    };
+
+    // The suggestion picked as the page offers it, nothing else typed, no web page read: Start found nothing typed, and the dig goes public with no check.
+    const untouched = [pickOf(OFFERED)];
+    const quietWorld = vendors();
+    const quiet = await decidedDig(untouched, await decisionOf(untouched), quietWorld);
+    expect(await authorsOf(quiet)).toEqual(["AI_SUGGESTION"]);
+    expect(await verdictsOf(quiet)).toEqual(["NOTHING_NEW"]);
+    expect(checkCalls(quietWorld)).toBe(0);
+    expect(await contributionOf(quiet)).toMatchObject({ outcome: "ALLOWED" });
+
+    // The same kind and id with words of the person's own (a typed pick dressed as a suggestion): typed, so the check reads it.
+    const dressed = [pickOf("Would winter ridership fill a second pier? Ask Ion at the harbour office.")];
+    const dressedWorld = vendors();
+    const typedRun = await decidedDig(dressed, await decisionOf(dressed), dressedWorld);
+    expect(await authorsOf(typedRun)).toEqual(["PERSON_EDITED"]);
+    expect(await verdictsOf(typedRun)).toEqual(["ALLOWED"]);
+    expect(checkCalls(dressedWorld)).toBeGreaterThan(0);
+
+    // Nothing typed, but the dig read the web: checked once.
+    const webWorld = vendors();
+    const browsed = await decidedDig(untouched, await decisionOf(untouched), webWorld, (run, digger) => searchesSent(digger, run, 1));
+    expect(await authorsOf(browsed)).toEqual(["AI_SUGGESTION"]);
+    expect(await verdictsOf(browsed)).toEqual(["ALLOWED"]);
+    expect(checkCalls(webWorld)).toBeGreaterThan(0);
+
+    // No decision kept with the dig (as for a dig started before Start kept one): the untouched suggestion counts as typed, and is checked.
+    const unknownWorld = vendors();
+    const unknown = await decidedDig(untouched, null, unknownWorld);
+    expect(await authorsOf(unknown)).toEqual(["PERSON_EDITED"]);
+    expect(await verdictsOf(unknown)).toEqual(["ALLOWED"]);
+    expect(checkCalls(unknownWorld)).toBeGreaterThan(0);
   });
 });

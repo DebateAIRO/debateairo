@@ -1570,7 +1570,15 @@ export const PublicMaterialSchema = z.object({
    * owner's own list (a path left out before Start), never from what the dig sent. The new path is written from it. A runner of a release
    * before this member cannot read such a copy and leaves the dig for a runner that can.
    */
-  card: z.object({ place: z.string().min(1).max(160), text: MaterialTextSchema }).strict().optional()
+  card: z.object({ place: z.string().min(1).max(160), text: MaterialTextSchema }).strict().optional(),
+  /**
+   * Only on the copy of a dig on a public debate whose Start found that the person typed nothing in it: its picks are the page's
+   * suggestions as the server holds them, and its question and paths hold no words of theirs (the API's typedTextsOfPublicDig, the same
+   * answer its check before Start used). The one check after the dig reads this decision and never makes its own. Absent: the person typed
+   * something, or Start made no decision for this dig (a copy kept before this member): either way the dig counts as typed. Written only
+   * when true, so a copy of a typed dig stays readable by a runner of the release before it.
+   */
+  nothing_typed: z.literal(true).optional()
 }).strict();
 export type PublicMaterial = z.infer<typeof PublicMaterialSchema>;
 export type PublicMaterialPath = z.infer<typeof PublicMaterialPathSchema>;

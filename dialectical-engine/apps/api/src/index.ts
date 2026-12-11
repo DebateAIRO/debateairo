@@ -47,7 +47,8 @@ import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./q
 import { askTextGoesPublic } from "./question-check/public-text.js";
 import { questionCheckFirstPart } from "./question-check/verdict.js";
 import {
-  digBriefLinesOf, eitherProven, provenTextsOf, questionLineTypedPart, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
+  digBriefLinesOf, eitherProven, pickAsStored, provenTextsOf, questionLineTypedPart, storedSuggestionsOfPublicDig, stringsOf, suggestionTextsOf,
+  typedTextsOfPublicDig
 } from "./question-check/typed-texts.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
@@ -5026,8 +5027,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // answered here, before the question check and before anything is charged or sealed: 400 INVALID or TOO_MANY, 409 STALE or NARROWED.
     // Task 36b (spec: "Digs work the same way"): the dig the hand-over reads, own or public, by one rule: its parent's run and its picks.
     // A public dig's parent is the run behind the page (admitPublicDig's, never one the page sends), and its picks are never passed off as
-    // an AI's: nothing of a stranger's debate is read to compare them with, so each is `digPickAuthorOf(pick, null)`, as
-    // joinPublicDigAtStart records it.
+    // an AI's here: nothing of a stranger's debate is read to compare them with, so each is `digPickAuthorOf(pick, null)`. (The picks the
+    // dig keeps for its check after the dig carry the decision below, typedTextsOfPublicDig's.)
     const digOfStart = digParent !== undefined ? { parentRunId: digParent.parent_run_id, picks: digParent.picks ?? [], places: digParent.places, own: true }
       : publicAdmission === null ? null : { parentRunId: publicAdmission.parentRunId, picks: publicAdmission.picks, places: publicAdmission.places, own: false };
     let start: StartHandOverAtAsk | null = null;
@@ -5078,13 +5079,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const debate = await publicDebateTextsOf(publicAdmission.publicationRef);
       // A suggestion is compared with the one the server stored: on the person's own map, their debate's answer (which they may read); on
       // someone else's page, the suggestions that public page offers, word for word. A suggestion the server holds nowhere counts as typed.
-      const storedSuggestions = await Promise.all(publicAdmission.picks.map(async (pick) => {
-        if (pick.suggestion_id === null) return null;
-        if (ask.parent === undefined) return debate.suggestions.has(pick.text.replace(/\s+/gu, " ").trim()) ? pick.text : null;
-        return await digSuggestionText(owner.ownerRef, ask.parent.parent_run_id, pick.suggestion_id).catch(() => null);
-      }));
-      const asStored = (pick: DigPick, at: number): boolean => pick.kind !== "OWN_VIEW" && storedSuggestions[at] !== null
-        && storedSuggestions[at]!.trim() === pick.text.trim();
+      const ownParent = ask.parent;
+      const storedSuggestions = await storedSuggestionsOfPublicDig(publicAdmission.picks, ownParent === undefined ? { pageSuggestions: debate.suggestions }
+        : { ownSuggestionText: (suggestionId) => digSuggestionText(owner.ownerRef, ownParent.parent_run_id, suggestionId) });
+      const asStored = (pick: DigPick, at: number): boolean => pickAsStored(pick, storedSuggestions[at] ?? null);
       const paths = ask.start_paths === undefined ? null : start?.verified?.paths ?? null;
       // The dig's question line: the lines the server can prove are not the person's go as context (the brief it signed for this person,
       // debate, point and page, kept word for word; the page's readable texts and the picks taken as stored, alone or in the page's own
@@ -5192,8 +5190,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     // Decision 13: a public dig's own run joins the public tree, with its copy of the page and its picks.
     if (publicAdmission !== null && digOwner !== undefined && options.publicTree !== undefined) {
+      // What Start decided the person typed is kept with the dig, so the one check after it reads this decision (none: typed).
       const joined = await joinPublicDigAtStart({ ownerRef: digOwner, childRunId: accepted.run_ref, admission: publicAdmission, now: new Date(), pool: options.publicTree.pool, tree: options.publicTree.tree,
-        contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate });
+        contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate,
+        startDecision: typed === null ? null : { picksAsStored: typed.picksAsStored, nothingTyped: typed.nothingTyped } });
       // A join admitted a moment ago is refused now only by a race (the page or its root made private meanwhile, a climb past level 10) or a store that failed in between, and that
       // can only be said plainly: the debate runs as the person's own, a dig all the same by its row above, and the page is left alone.
       if (joined !== "JOINED" && joined !== "ALREADY") return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, public_dig_not_joined: true } });
