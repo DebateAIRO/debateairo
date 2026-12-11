@@ -3,7 +3,8 @@
  * security-key check that unlocks the team tools, the members and the audit (from the render tests' Owner scenario,
  * tests/render/fixtures/staff-team-ui.json), and the Owner's own groups (the team's limit, the quotas, who may buy, the
  * requests to get back into an account) in the shapes the render tests use, the Owner's AI cost (ai-cost-seed.ts), the Owner's
- * AI problems (ai-problems-seed.ts), every AI call of one debate (ai-calls-seed.ts) and the Owner's spending gates (gates-seed.ts).
+ * AI problems (ai-problems-seed.ts), every AI call of one debate (ai-calls-seed.ts), the Owner's spending gates (gates-seed.ts) and
+ * the help chat's saved conversations (made up below).
  *
  * Reads only. Every change the page can ask for is refused (403), so nothing here pretends a change was made. The
  * security key itself is the browser's business: a browser with no key cannot pass the check, so whoever looks at the
@@ -33,6 +34,16 @@ const at = (offset: number) => new Date(Date.now() + offset).toISOString();
 /** Who may read AI work (0235), for the mock's life: the holder may since two days ago, the member may not. */
 const aiWorkReaderSince = new Map<string, string | null>([[MEMBER, null], [HOLDER, at(-2 * DAY)]]);
 const aiWorkReaders = () => [...aiWorkReaderSince].map(([staffId, since]) => ({ staff_id: staffId, pseudonym: `staff-${staffId.replaceAll("-", "")}`, since }));
+/** Who may read help chats (0252), for the mock's life: nobody but the Owner at first. */
+const helpChatReaderSince = new Map<string, string | null>([[MEMBER, null], [HOLDER, null]]);
+const helpChatReaders = () => [...helpChatReaderSince].map(([staffId, since]) => ({ staff_id: staffId, pseudonym: `staff-${staffId.replaceAll("-", "")}`, since }));
+/** Sixty made-up saved help chats, one an hour back from now, so the list has a second page. */
+const HELP_CHAT_LANGUAGES = ["en", "ro", "de", "ar"] as const;
+const helpChats = Array.from({ length: 60 }, (_, index) => {
+  const id = `${(0xa0000000 + index * 0x10001).toString(16)}-0000-4000-8000-${String(index).padStart(12, "0")}`;
+  return { id, reference: id.slice(0, 8).toUpperCase(), started_at: at(-(index + 1) * HOUR - 300_000), last_message_at: at(-(index + 1) * HOUR),
+    language: HELP_CHAT_LANGUAGES[index % HELP_CHAT_LANGUAGES.length]!, signed_in: index % 3 === 0, turns: 2 + 2 * (index % 4) };
+});
 
 /** The staff cookies in the exact forms the website's proxy passes (app/api/[...path]/route.ts lawfulSetCookie). */
 function staffCookies(): string[] {
@@ -116,6 +127,36 @@ export function routeStaff(req: IncomingMessage, parts: readonly string[], metho
       "AiWorkReadResponseSchema");
     return true;
   }
+  // A saved help chat opened (0252): two made-up exchanges for any listed conversation.
+  if (method === "POST" && parts.length === 4 && parts[1] === "help-chats" && parts[3] === "read") {
+    if (!holdsStaff) { send(401, { error: "STAFF_AUTHORITY_INVALID" }); return true; }
+    const chat = helpChats.find((item) => item.id === parts[2]);
+    if (chat === undefined) { send(404, { error: "HELP_CHAT_READ_NOT_FOUND" }); return true; }
+    const turn = (seq: number, role: "person" | "helper", outcome: string, text: string, more: Record<string, unknown> = {}) =>
+      ({ seq, role, at: chat.started_at, outcome, text, sources: [], actions: [], link: null, ...more });
+    const { turns: _turns, ...facts } = chat;
+    send(200, { ...facts, turns: [
+      turn(1, "person", "ANSWER_GROUNDED", "How do I make my debate public? (made up for the mock)"),
+      turn(2, "helper", "ANSWER_GROUNDED", "Open the debate and press Publish. A practice answer, made up for the mock.",
+        { sources: ["publish-a-debate"], actions: ["open-debates"], link: "/help" }),
+      turn(3, "person", "OFF_TOPIC", "What is the weather like today?"),
+      turn(4, "helper", "OFF_TOPIC", "I can only help with this site. A practice answer, made up for the mock.")
+    ] }, "HelpChatReadResponseSchema");
+    return true;
+  }
+  // Who may read help chats (0252): the Owner's list, and a gift or a taking back after the pretend key, for the mock's life.
+  if (parts[1] === "help-chats" && parts[2] === "readers") {
+    if (!holdsStaff) { send(401, { error: "STAFF_AUTHORITY_INVALID" }); return true; }
+    if (method === "GET" && parts.length === 3) { send(200, { members: helpChatReaders() }, "HelpChatReadersPageSchema"); return true; }
+    const member = parts.length === 4 ? helpChatReaderSince.has(parts[3]!) : false;
+    if (!member || (method !== "POST" && method !== "DELETE")) { send(404, { error: "HELP_CHAT_READER_NOT_A_MEMBER" }); return true; }
+    const given = helpChatReaderSince.get(parts[3]!) !== null;
+    if (method === "POST" && given) { send(409, { error: "HELP_CHAT_READER_ALREADY" }); return true; }
+    if (method === "DELETE" && !given) { send(409, { error: "HELP_CHAT_READER_NOT_GIVEN" }); return true; }
+    helpChatReaderSince.set(parts[3]!, method === "POST" ? new Date().toISOString() : null);
+    send(200, { operation_id: randomUUID(), outcome: "COMPLETED", recorded_at: new Date().toISOString() }, "SecurityReceiptSchema");
+    return true;
+  }
   // Who may read AI work (0235): the Owner's list, and a gift or a taking back after the pretend key, for the mock's life.
   if (parts[1] === "ai-work" && parts[2] === "readers") {
     if (!holdsStaff) { send(401, { error: "STAFF_AUTHORITY_INVALID" }); return true; }
@@ -137,6 +178,16 @@ export function routeStaff(req: IncomingMessage, parts: readonly string[], metho
     const days = Number(new URL(req.url ?? "/", "http://127.0.0.1").searchParams.get("days") ?? "7");
     if (!Number.isInteger(days) || days < 1 || days > 90) { send(400, { error: "STAFF_INPUT_INVALID" }); return true; }
     send(200, aiCostPage(days), "AiCostPageSchema");
+    return true;
+  }
+  // The saved help chats (0252): 50 at a time, newest last message first, before the page's cursor and by reference.
+  if (path === "/help-chats") {
+    const query = new URL(req.url ?? "/", "http://127.0.0.1").searchParams;
+    const before = query.get("before");
+    const reference = (query.get("reference") ?? "").toUpperCase();
+    if (reference !== "" && !/^[0-9A-F]{1,8}$/u.test(reference)) { send(422, { error: "STAFF_INPUT_INVALID" }); return true; }
+    const shown = helpChats.filter((chat) => (before === null || chat.last_message_at < before) && chat.reference.startsWith(reference)).slice(0, 50);
+    send(200, { conversations: shown, next_before: shown.length === 50 ? shown.at(-1)!.last_message_at : null }, "HelpChatsPageSchema");
     return true;
   }
   // The Owner's AI problems (ai-problems-seed.ts): today, the last 7 or the last 30 days (7 when the page names none).

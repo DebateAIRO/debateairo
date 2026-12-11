@@ -270,6 +270,14 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "GET /v1/admin/ai-work/readers", auth: "staff", resource: "staff-team", action: "ai-work-readers-read" },
   { route: "POST /v1/admin/ai-work/readers/{staffId}", auth: "staff", resource: "staff-team", action: "ai-work-reader-give" },
   { route: "DELETE /v1/admin/ai-work/readers/{staffId}", auth: "staff", resource: "staff-team", action: "ai-work-reader-take-back" },
+  // The help chat's saved conversations (0252): the list and an opening; the database's door asks whether this is the Owner or a
+  // member the Owner allowed to read help chats.
+  { route: "GET /v1/admin/help-chats", auth: "staff", resource: "staff-team", action: "help-chats-read" },
+  { route: "POST /v1/admin/help-chats/{id}/read", auth: "staff", resource: "staff-team", action: "help-chat-read" },
+  // Who may read help chats (0252): each handler asks TEAM_GRANT and the owner designation itself.
+  { route: "GET /v1/admin/help-chats/readers", auth: "staff", resource: "staff-team", action: "help-chat-readers-read" },
+  { route: "POST /v1/admin/help-chats/readers/{staffId}", auth: "staff", resource: "staff-team", action: "help-chat-reader-give" },
+  { route: "DELETE /v1/admin/help-chats/readers/{staffId}", auth: "staff", resource: "staff-team", action: "help-chat-reader-take-back" },
   // The Owner's spending gates: every gate's state, and a re-open with the key; each handler asks TEAM_GRANT and the owner designation itself.
   { route: "GET /v1/admin/gates", auth: "staff", resource: "staff-team", action: "gates-read" },
   { route: "POST /v1/admin/gates/{gate}/reopen", auth: "staff", resource: "staff-team", action: "gates-reopen" },
@@ -431,15 +439,16 @@ describe("S7 deny-by-default authorization", () => {
     // The WHOLE inventory, staff rows included, row for row (no route family is filtered out).
     const order=(a:{route:string},b:{route:string})=>a.route<b.route?-1:a.route>b.route?1:0;
     expect([...authorizationPolicyInventory].sort(order)).toEqual([...EXPECTED_AUTHORIZATION_MATRIX].sort(order));
-    // 57 staff contract routes (five of them the team limit's, four decision 33's public review, two decision 35's report queue, four
+    // 62 staff contract routes (five of them the team limit's, four decision 33's public review, two decision 35's report queue, four
     // 0186's approved buyers of the preview, three 0188's asks to get back into an account, two 0196's failed steps, three of the Owner's
     // AI cost (0243's expected figures among them), the AI problems, 0236's every AI call of one debate, 0235's four (its "Read this reply" and the Owner's list of who may
     // read AI work, a gift and a taking back), two of the Owner's spending gates, and 0242's two (the stories and reports that did not
-    // finish, and the Owner's "Try again"), and 0245's two (the team tools' lock and the hour asked by a key touch); the four
+    // finish, and the Owner's "Try again"), 0245's two (the team tools' lock and the hour asked by a key touch), and 0252's five (the
+    // help chats' list and an opening, and the Owner's list of who may read help chats, a gift and a taking back); the four
     // threat-report routes went with the threat reports) + the two internal-allowance routes + decision 32's three (the Owner's
     // allowance for a member).
-    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(62);
-    expect(staffContractInventory.routes).toHaveLength(57);
+    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(67);
+    expect(staffContractInventory.routes).toHaveLength(62);
     // The merged closed inventory adds the twenty-one external recovery routes to the current ordinary inventory and 20 staff/internal
     // allowance routes; set equality and Fastify mounting above check each one. NETOPIA's card page (N13) adds
     // GET /v1/billing/subscription/card, the auth DB batch's four MFA-recovery wait routes, beside dev's 158, and
@@ -488,7 +497,9 @@ describe("S7 deny-by-default authorization", () => {
     // What the debates were expected to take beside what they took (0243, the Owner's GET /v1/admin/ai-cost/expected): 259.
     // The unused legacy claim (POST /v1/account/legacy-runs/claim) removed; its database claim stays: 258.
     // The one check on a dig of a public debate (0250): its read and the person's version (GET and POST /v1/runs/{id}/dig-check): 260.
-    expect(contractInventory.routes).toHaveLength(260);
+    // The help chat's saved conversations on the Team page (0252): the list (GET /v1/admin/help-chats), an opening (POST …/{id}/read)
+    // and the Owner's three of who may read help chats (GET …/readers, POST and DELETE …/readers/{staffId}): 265.
+    expect(contractInventory.routes).toHaveLength(265);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

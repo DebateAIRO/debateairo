@@ -65,6 +65,8 @@ export * from "./ai-problems.js";
 export * from "./ai-work-reading.js";
 // The help chat's saved conversations (0252), on the support login.
 export * from "./help-chat.js";
+// Reading the help chat's saved conversations on the Team page (0252): the list, an opening and its confirmation, and who may read.
+export * from "./help-chat-reading.js";
 // Publishing waits for its checks (0237): the press's wait, the owner's read and stop, and the sweep's tries and publish.
 export * from "./publish-wait.js";
 // Late, not lost (0242): a story or a report whose writers all failed on our side, tried again, the team told, and "Try again".

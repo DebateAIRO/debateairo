@@ -38,7 +38,7 @@ import { ConsumerSecurityService } from "./consumer-security.js";
 import { PostgresConsumerSecurityRepository } from "@debateai/db";
 import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, PostgresWebResearchedRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationRepository } from "@debateai/db";
 import { PostgresDigCheckRunnerRepository } from "@debateai/db";
-import { expireHelpChats, PostgresHelpChatRepository } from "@debateai/db";
+import { expireHelpChats, PostgresHelpChatReadRepository, PostgresHelpChatRepository } from "@debateai/db";
 import { PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRoomRepository, PostgresLateWorkStaffRepository, PostgresPublishWaitRepository } from "@debateai/db";
 import { publishWaitsOf, sweepPublishWaits } from "./publish-wait.js";
 import { investigationReportContentOpener } from "./investigation-report.js";
@@ -281,7 +281,7 @@ import { riskSignalFailureIdentity } from "./risk-signal-identity.js";
 import { previewMainOriginAdmitted } from "./preview-origin.js";
 import { createUnattributedEntriesReporter } from "./run-key-store-report.js";
 import { createSupportKeyPort } from "./support/keys.js";
-import { createHelpChatConversations } from "./support/conversations.js";
+import { createHelpChatConversations, openHelpChatTurns } from "./support/conversations.js";
 import { createSupportAnswerService } from "./support/answer.js";
 import { projectSupportDraftReport,type SupportDraftReport } from "./support/response-policy.js";
 import {
@@ -1381,6 +1381,10 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   lateWork: { repository: new PostgresLateWorkStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
   // Reading the AIs' work (0235): its doors on the API's billing role, as the AI problems read; the seal opened by openProblemReply.
   aiWork: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresAiWorkReadRepository(pool), openSealed: openProblemReply },
+  // The help chat's saved conversations (0252): its doors on the API's billing role, as the AI work's; the turns opened under the
+  // support master key (composed further down, before any request is served) only after the database wrote the opening down.
+  helpChats: { repository: new PostgresHelpChatReadRepository(pool),
+    openTurns: (conversationId: string, wrappedKey: string, turns: Parameters<typeof openHelpChatTurns>[3]) => openHelpChatTurns(supportKeys, conversationId, wrappedKey, turns) },
   // The Owner's spending gates, on the preview only: each gate's socket in the gate settings, and 0209's door (the key proof
   // used and the audit row written before a gate is asked to re-open) on the API's billing role, as the recovery permits' door.
   ...(previewGate === undefined ? {} : { gates: { ports: gateStatePortsOf(previewGate), repository: new PostgresGateReopenRepository(pool) } }),
