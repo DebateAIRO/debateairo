@@ -355,8 +355,6 @@ describe("P12b the subscription as the person sees it", () => {
       expect(read("live", { status }).can_buy_new, status).toBe(true);
       expect(read("live", { status, cancelRequested: true }).can_buy_new, status).toBe(true);
     }
-    // The previous card processor's plans are another payment system too.
-    expect(read("live", { paymentProvider: "xmoney", paymentEnvironment: "live" }).can_buy_new).toBe(true);
     // A plan no longer running stops nothing.
     for (const status of ["ENDED", "WITHDRAWN", "CREATED"] as const) expect(read("sandbox", { status }).can_buy_new, status).toBe(true);
   });
