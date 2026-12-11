@@ -472,11 +472,13 @@ export function decideRunCostEnvelope(input: Readonly<{
  * person's month wall is (`decideMonthWall`, ./room.ts), not on the next call's worst case:
  *  - a call is admitted while what the envelope has REALLY been charged (its answered calls, at what the vendor took) is
  *    below its ceiling;
- *  - the runaway guard: that real spend, plus the worst cases booked for its tries that were sent and never answered, plus
- *    the most its calls now in flight (this one included) could cost, may not pass the ceiling plus
- *    `REAL_SPEND_IN_FLIGHT_ROOM_CEILINGS` more ceilings. So an envelope never really costs more than twice its ceiling,
- *    however its calls are timed.
- * A try that timed out is booked at its worst case because nothing smaller is known, but the vendor may have taken nothing,
+ *  - the runaway guard: that real spend, plus what was booked for its tries that were sent and never answered, plus what was
+ *    projected for its calls now in flight (this one included), may not pass the ceiling plus
+ *    `REAL_SPEND_IN_FLIGHT_ROOM_CEILINGS` more ceilings.
+ * The guard bounds what was really charged plus what was projected for the calls still running, not what those calls will
+ * be charged: a call the vendor charges above its projection (a prompt-cache write is priced above plain input, for one)
+ * takes the envelope past twice its ceiling by that call's shortfall.
+ * A try that timed out is booked at the projection it was admitted at because nothing smaller is known, but the vendor may have taken nothing,
  * or bills it once more when a later send of the same bytes takes the answer the gate kept: counting it as real spend would
  * end a paid step on our own arithmetic, so it counts only in the guard, which still stops a loop of timeouts.
  * The per-debate ceilings keep `decideRunCostEnvelope`: real spend plus the next call's worst case.

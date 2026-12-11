@@ -1264,10 +1264,12 @@ export class CostEnvelopeGuard {
           try {
             const read = chargeableUsage(observed.usage, observed.projection);
             usage = read ?? projectedCallUsage(observed.projection);
-            // Without a usage block there is no vendor figure either: the projected maximum, exactly as admitted (the plain
-            // prices, never a price step a guessed prompt size would pick). It is the most the vendor can have taken, and the
-            // preview gate itself books its whole hold for a call that was sent and failed; no smaller figure is known. A vendor
-            // that states each call's cost and stated none is marked as a fallback, so the team can tell this figure is ours.
+            // Without a usage block there is no vendor figure either: the projection, exactly as admitted (the plain prices,
+            // never a price step a guessed prompt size would pick). It is our estimate, not a bound on what the vendor took: it
+            // may have taken nothing, or more than this when it charged prompt-cache writes, which are priced above plain
+            // input. The preview gate itself books its whole hold for a call that was sent and failed, and no better figure is
+            // known. A vendor that states each call's cost and stated none is marked as a fallback, so the team can tell this
+            // figure is ours.
             if (read === null) {
               const projected = projectedCallCeilingMicros(input.price, observed.projection);
               settled = input.price.reportedCostMember === undefined
