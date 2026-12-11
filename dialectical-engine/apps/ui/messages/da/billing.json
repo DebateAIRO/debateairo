@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Opgrader til {plan}",
   "billing.subscription.downgradeTo": "Skift til {plan} ved fornyelse",
   "billing.subscription.upgradeQuote": "Betal {total} nu for resten af denne måned. Fra den {date} koster {plan} {recurringTotal} om måneden inkl. skat, indtil du opsiger.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Bestil med betalingspligt",
   "billing.subscription.upgradePay": "Bestil med betalingspligt ({amount})",
   "billing.subscription.upgraded": "Du har {plan} nu.",

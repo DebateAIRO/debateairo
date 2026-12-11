@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Tingkatkan ke {plan}",
   "billing.subscription.downgradeTo": "Pindah ke {plan} saat perpanjangan",
   "billing.subscription.upgradeQuote": "Bayar {total} sekarang untuk sisa bulan ini. Mulai {date}, {plan} seharga {recurringTotal} per bulan, termasuk pajak, hingga Anda membatalkan.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Pesan dengan kewajiban membayar",
   "billing.subscription.upgradePay": "Pesan dengan kewajiban membayar ({amount})",
   "billing.subscription.upgraded": "Anda kini menggunakan {plan}.",

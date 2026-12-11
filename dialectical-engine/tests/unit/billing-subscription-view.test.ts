@@ -285,6 +285,22 @@ describe("P12b the subscription as the person sees it", () => {
     expect(view({ ...NETOPIA, status: "SUSPENDED" }).can_change_card).toBe(false);
   });
 
+  it("offers the upgrade on a plan whose cancel is pending, where the undo of that cancel would also be accepted", () => {
+    // Paying undoes the cancel, so the upgrade is offered exactly where Undo is, short of the renewal's lead.
+    expect(view({ ...NETOPIA, cancelRequested: true })).toMatchObject({
+      cancel_requested: true, renews_on: null, can_upgrade: true, can_revoke_cancel: true
+    });
+    const insideLead = new Date(PERIOD_END.getTime() - renewalLeadMs());
+    expect(view({ ...NETOPIA, cancelRequested: true }, "RO", insideLead)).toMatchObject({ can_upgrade: false, can_revoke_cancel: true });
+    expect(view({ ...NETOPIA, cancelRequested: true, planId: "MAX" }).can_upgrade).toBe(false);
+    expect(view({ ...NETOPIA, cancelRequested: true, status: "SUSPENDED" })).toMatchObject({ can_upgrade: false, can_revoke_cancel: false });
+    // A plan of another payment system: its cancel stands, and nothing is offered on it.
+    expect(subscriptionView({
+      state: state({ ...NETOPIA, cancelRequested: true }), taxCountry: "RO", policy: testBillingPolicy, now: NOW,
+      paymentEnvironment: "live"
+    })).toMatchObject({ can_upgrade: false, can_revoke_cancel: false });
+  });
+
   it("offers the upgrade only to a NETOPIA plan of this API's environment (N12, spec §2.5.4, §2.10)", () => {
     const read = (api: "sandbox" | "live", overrides: Partial<SubscriptionState>) => subscriptionView({
       state: state(overrides), taxCountry: "RO", policy: testBillingPolicy, now: NOW, paymentEnvironment: api

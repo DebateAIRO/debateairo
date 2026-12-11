@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Uasghrádaigh go {plan}",
   "billing.subscription.downgradeTo": "Aistrigh go {plan} ag an athnuachan",
   "billing.subscription.upgradeQuote": "Íoc {total} anois don chuid eile den mhí seo. Ó {date}, cosnaíonn {plan} {recurringTotal} sa mhí, cáin san áireamh, go dtí go gcuireann tú ar ceal é.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Ordú le hoibleagáid íocaíochta",
   "billing.subscription.upgradePay": "Ordú le hoibleagáid íocaíochta ({amount})",
   "billing.subscription.upgraded": "Tá tú ar {plan} anois.",

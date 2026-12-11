@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Passa a {plan}",
   "billing.subscription.downgradeTo": "Passa a {plan} al rinnovo",
   "billing.subscription.upgradeQuote": "Paga ora {total} per il resto di questo mese. Dal {date}, {plan} costa {recurringTotal} al mese, imposte incluse, finché non disdici.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Ordine con obbligo di pagamento",
   "billing.subscription.upgradePay": "Ordine con obbligo di pagamento ({amount})",
   "billing.subscription.upgraded": "Ora hai {plan}.",

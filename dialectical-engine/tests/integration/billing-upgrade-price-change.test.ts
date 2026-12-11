@@ -28,7 +28,7 @@ beforeAll(async () => {
   h = await startBillingHarness();
   // The process that verifies payments already has the later plans.
   h.verify.registerSettlement("UPGRADE", createUpgradeSettlement({
-    repository: h.repository, entitlements: h.entitlements, plans: LATER
+    repository: h.repository, entitlements: h.entitlements, plans: LATER, paymentEnvironment: "sandbox"
   }));
 }, 120_000);
 afterAll(async () => { await h?.stop(); });

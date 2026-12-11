@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Aġġorna għal {plan}",
   "billing.subscription.downgradeTo": "Aqleb għal {plan} mat-tiġdid",
   "billing.subscription.upgradeQuote": "Ħallas {total} issa għall-bqija ta’ dan ix-xahar. Mill-{date}, {plan} jiswa {recurringTotal} fix-xahar, inkluża t-taxxa, sakemm tikkanċella.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Ordna b’obbligu ta’ ħlas",
   "billing.subscription.upgradePay": "Ordna b’obbligu ta’ ħlas ({amount})",
   "billing.subscription.upgraded": "Issa qiegħed fuq {plan}.",

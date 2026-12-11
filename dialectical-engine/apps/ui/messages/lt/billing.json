@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Pereiti prie {plan}",
   "billing.subscription.downgradeTo": "Pereiti prie {plan} atnaujinant",
   "billing.subscription.upgradeQuote": "Sumokėkite dabar {total} už likusią šio mėnesio dalį. Nuo {date} {plan} kainuoja {recurringTotal} per mėnesį su mokesčiais, kol atšauksite.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Užsakymas su prievole sumokėti",
   "billing.subscription.upgradePay": "Užsakymas su prievole sumokėti ({amount})",
   "billing.subscription.upgraded": "Dabar naudojatės {plan}.",

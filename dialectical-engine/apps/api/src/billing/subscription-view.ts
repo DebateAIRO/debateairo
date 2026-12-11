@@ -79,9 +79,10 @@ const iso = (value: Date | null): string | null => value === null ? null : value
 
 /**
  * An upgrade is offered only while it can be charged at a prorated price: ACTIVE, below Max, no postponed renewal
- * running, outside the renewal's lead (P12c refuses it there with UPGRADE_NOT_AVAILABLE_NOW), and a NETOPIA plan of
- * the environment this API serves (spec §2.5.4, §2.10; P2-W3 (a): the upgrade refuses any other plan NOT_SUBSCRIBED).
- * The upgrade route serves NETOPIA plans only (`servedByNetopia`'s rule), so another system's plan is never offered it.
+ * running, outside the renewal's lead (the quote refuses it there with UPGRADE_NOT_AVAILABLE_NOW), and a NETOPIA plan of
+ * the environment this API serves (the upgrade route refuses any other plan NOT_SUBSCRIBED). A plan whose cancel is
+ * pending is offered it too: paying undoes the cancel, and these conditions already hold everything the undo of a
+ * cancel asks (ACTIVE, this payment system, before the period end).
  */
 function upgradeOffered(input: WindowInput): boolean {
   const { state, now } = input;

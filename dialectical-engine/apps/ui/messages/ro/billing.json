@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Treceți la {plan}",
   "billing.subscription.downgradeTo": "Treceți la {plan} la reînnoire",
   "billing.subscription.upgradeQuote": "Plătiți acum {total} pentru restul acestei luni. Din {date}, {plan} costă {recurringTotal} pe lună, cu taxe incluse, până când anulați.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Comandă cu obligație de plată",
   "billing.subscription.upgradePay": "Comandă cu obligație de plată ({amount})",
   "billing.subscription.upgraded": "Acum aveți {plan}.",

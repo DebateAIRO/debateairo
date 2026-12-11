@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Upgrade to {plan}",
   "billing.subscription.downgradeTo": "Move to {plan} at renewal",
   "billing.subscription.upgradeQuote": "Pay {total} now for the rest of this month. From {date}, {plan} costs {recurringTotal} a month, tax included, until you cancel.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Upgrade and pay",
   "billing.subscription.upgradePay": "Upgrade and pay {amount}",
   "billing.subscription.upgraded": "You're on {plan} now.",

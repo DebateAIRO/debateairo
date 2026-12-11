@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Перейти на {plan}",
   "billing.subscription.downgradeTo": "Перейти на {plan} під час подовження",
   "billing.subscription.upgradeQuote": "Сплатіть зараз {total} за решту цього місяця. З {date} {plan} коштує {recurringTotal} на місяць з урахуванням податку, доки ви не скасуєте.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Замовлення з обов’язком оплати",
   "billing.subscription.upgradePay": "Замовлення з обов’язком оплати ({amount})",
   "billing.subscription.upgraded": "Тепер у вас {plan}.",

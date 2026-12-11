@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "שדרוג ל-{plan}",
   "billing.subscription.downgradeTo": "מעבר ל-{plan} בחידוש",
   "billing.subscription.upgradeQuote": "שלמו עכשיו {total} עבור יתרת החודש. החל מ-{date}, {plan} עולה {recurringTotal} לחודש כולל מס, עד שתבטלו.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "הזמנה עם חובת תשלום",
   "billing.subscription.upgradePay": "הזמנה עם חובת תשלום ({amount})",
   "billing.subscription.upgraded": "אתם עכשיו ב-{plan}.",

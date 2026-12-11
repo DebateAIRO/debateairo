@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Prijeđite na {plan}",
   "billing.subscription.downgradeTo": "Prijeđite na {plan} pri obnovi",
   "billing.subscription.upgradeQuote": "Platite {total} sada za ostatak ovog mjeseca. Od {date} {plan} stoji {recurringTotal} mjesečno, s uključenim porezom, dok ne otkažete.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Narudžba s obvezom plaćanja",
   "billing.subscription.upgradePay": "Narudžba s obvezom plaćanja ({amount})",
   "billing.subscription.upgraded": "Sada koristite {plan}.",

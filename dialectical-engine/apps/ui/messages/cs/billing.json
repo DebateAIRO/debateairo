@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Přejít na {plan}",
   "billing.subscription.downgradeTo": "Přejít na {plan} při obnovení",
   "billing.subscription.upgradeQuote": "Zaplaťte teď {total} za zbytek tohoto měsíce. Od {date} stojí {plan} {recurringTotal} měsíčně včetně daně, dokud nezrušíte.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Objednávka zavazující k platbě",
   "billing.subscription.upgradePay": "Objednávka zavazující k platbě ({amount})",
   "billing.subscription.upgraded": "Teď máte {plan}.",

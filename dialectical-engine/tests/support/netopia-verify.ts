@@ -44,7 +44,9 @@ export function netopiaVerifyHandler(pool: Pool, input: Readonly<{
   verify.registerSettlement("RENEWAL", createRenewalSettlement({
     repository, entitlements, policy: testBillingPolicy, publicAppUrl: TEST_PUBLIC_APP_URL
   }));
-  verify.registerSettlement("UPGRADE", createUpgradeSettlement({ repository, entitlements, plans: testBillingPlans }));
+  verify.registerSettlement("UPGRADE", createUpgradeSettlement({
+    repository, entitlements, plans: testBillingPlans, paymentEnvironment
+  }));
   verify.registerSettlement("CARD_CHECK", createCardCheckSettlement({
     repository, recordsKey: TEST_RECORDS_KEY, countryPolicy: testCountryPolicy, audit
   }));

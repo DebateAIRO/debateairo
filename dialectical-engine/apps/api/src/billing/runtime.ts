@@ -175,7 +175,8 @@ export function createBillingRuntime(deps: BillingRuntimeDeps): BillingRuntime {
   verify.registerSettlement("RENEWAL", renewalSettlement);
   // P12c: a paid upgrade changes the plan only here, inside VERIFY_PAYMENT's one transaction (A3f).
   verify.registerSettlement("UPGRADE", createUpgradeSettlement({
-    repository, entitlements, plans: deps.plans, ...(deps.plansInForce === undefined ? {} : { plansInForce: deps.plansInForce })
+    repository, entitlements, plans: deps.plans, ...(deps.plansInForce === undefined ? {} : { plansInForce: deps.plansInForce }),
+    paymentEnvironment: deps.connectors.paymentEnvironment
   }));
   // P12e (A12): a card change's paid hold moves the order and the card only here, then RefundDesk releases it.
   verify.registerSettlement("CARD_CHECK", createCardCheckSettlement({

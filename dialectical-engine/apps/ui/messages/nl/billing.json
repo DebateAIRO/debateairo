@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Upgraden naar {plan}",
   "billing.subscription.downgradeTo": "Overstappen naar {plan} bij verlenging",
   "billing.subscription.upgradeQuote": "Betaal nu {total} voor de rest van deze maand. Vanaf {date} kost {plan} {recurringTotal} per maand, inclusief belasting, tot u opzegt.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Bestelling met betalingsverplichting",
   "billing.subscription.upgradePay": "Bestelling met betalingsverplichting ({amount})",
   "billing.subscription.upgraded": "U hebt nu {plan}.",

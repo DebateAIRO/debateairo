@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "升级到 {plan}",
   "billing.subscription.downgradeTo": "续订时改为 {plan}",
   "billing.subscription.upgradeQuote": "现在支付 {total}，用于本月剩余时间。自 {date} 起，{plan} 每月 {recurringTotal}（含税），直到您取消。",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "提交订单并承担付款义务",
   "billing.subscription.upgradePay": "提交订单并承担付款义务 ({amount})",
   "billing.subscription.upgraded": "您现在使用的是 {plan}。",

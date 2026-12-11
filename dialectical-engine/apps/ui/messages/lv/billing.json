@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Pāriet uz {plan}",
   "billing.subscription.downgradeTo": "Pāriet uz {plan} atjaunošanas brīdī",
   "billing.subscription.upgradeQuote": "Samaksājiet tagad {total} par atlikušo šī mēneša daļu. No {date} {plan} maksā {recurringTotal} mēnesī, ieskaitot nodokli, līdz atceļat.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Pasūtījums ar pienākumu maksāt",
   "billing.subscription.upgradePay": "Pasūtījums ar pienākumu maksāt ({amount})",
   "billing.subscription.upgraded": "Tagad jums ir {plan}.",

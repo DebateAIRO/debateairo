@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Auf {plan} upgraden",
   "billing.subscription.downgradeTo": "Bei Verlängerung zu {plan} wechseln",
   "billing.subscription.upgradeQuote": "Zahlen Sie jetzt {total} für den Rest dieses Monats. Ab dem {date} kostet {plan} {recurringTotal} pro Monat inkl. Steuer, bis Sie kündigen.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Zahlungspflichtig bestellen",
   "billing.subscription.upgradePay": "Zahlungspflichtig bestellen ({amount})",
   "billing.subscription.upgraded": "Sie nutzen jetzt {plan}.",

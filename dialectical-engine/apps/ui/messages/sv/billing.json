@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Uppgradera till {plan}",
   "billing.subscription.downgradeTo": "Byt till {plan} vid förnyelse",
   "billing.subscription.upgradeQuote": "Betala {total} nu för resten av den här månaden. Från den {date} kostar {plan} {recurringTotal} per månad inklusive skatt tills du säger upp.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Beställ med betalningsskyldighet",
   "billing.subscription.upgradePay": "Beställ med betalningsskyldighet ({amount})",
   "billing.subscription.upgraded": "Du har {plan} nu.",

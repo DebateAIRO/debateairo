@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { foldSubscription, type SubscriptionEvent, type SubscriptionState } from "@debateai/billing-core";
 import type { ChargeRow, QuoteRow } from "@debateai/db";
 import {
-  chargeInCurrentPeriod, createUpgradeSettlement, monthlyQuoteIdOf, monthlyQuoteOf, upgradeSucceededWrites
+  cancelUndoneBy, chargeInCurrentPeriod, createUpgradeSettlement, monthlyQuoteIdOf, monthlyQuoteOf, upgradeSucceededWrites
 } from "../../apps/api/src/billing/upgrade.js";
 import { activeSubscriptionEvents, testBillingPlans, testRegionalPlans } from "../support/billingFixtures.js";
 
@@ -204,7 +204,7 @@ describe("an upgrade renews at the monthly price the person was shown, not at th
         appendSubscriptionEvent: async (_client, event) => { written.push(event); }
       },
       entitlements: { append: async () => undefined as never },
-      plans: testBillingPlans
+      plans: testBillingPlans, paymentEnvironment: "sandbox"
     });
     expect(await settlement.succeeded({
       client, now: new Date(MIDDLE.getTime() + 5_000), charge: paid, payment: null, subscription, events, quote: shown,
@@ -224,5 +224,25 @@ describe("an upgrade renews at the monthly price the person was shown, not at th
     expect((await settled(shown)).data).toEqual({
       announced_total_micros: SHOWN_TOTAL, quote_ref: shown.quoteId, recurring_net_micros: 50_000_000
     });
+  });
+});
+
+describe("which cancel an upgrade's payment undoes", () => {
+  const at = (ms: number) => new Date(MIDDLE.getTime() + ms);
+  const event = (kind: SubscriptionEvent["kind"], ms: number) => ({ kind, at: at(ms) });
+  const pending = (...events: ReadonlyArray<ReturnType<typeof event>>) => ({ state: { cancelRequested: true }, events });
+
+  it("undoes only a cancel requested before the quote was made, and still pending", () => {
+    expect(cancelUndoneBy(pending(event("CANCEL_REQUESTED", -1)), MIDDLE)).toBe(true);
+    // Requested at the quote's own instant or after it: the quote did not say it would undo it, so it stands.
+    expect(cancelUndoneBy(pending(event("CANCEL_REQUESTED", 0)), MIDDLE)).toBe(false);
+    expect(cancelUndoneBy(pending(event("CANCEL_REQUESTED", 1)), MIDDLE)).toBe(false);
+    // Undone and requested again after the quote: the newer cancel is the one pending, and it stands.
+    expect(cancelUndoneBy(pending(
+      event("CANCEL_REQUESTED", -2_000), event("CANCEL_REVOKED", 1_000), event("CANCEL_REQUESTED", 2_000)
+    ), MIDDLE)).toBe(false);
+    // Nothing pending: nothing to undo, whatever the history.
+    expect(cancelUndoneBy({ state: { cancelRequested: false }, events: [event("CANCEL_REQUESTED", -1), event("CANCEL_REVOKED", 1)] }, MIDDLE))
+      .toBe(false);
   });
 });

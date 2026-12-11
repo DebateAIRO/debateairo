@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Minge üle paketile {plan}",
   "billing.subscription.downgradeTo": "Minge uuendamisel üle paketile {plan}",
   "billing.subscription.upgradeQuote": "Makske nüüd {total} selle kuu ülejäänud osa eest. Alates {date} maksab {plan} {recurringTotal} kuus koos maksuga, kuni tühistate.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Esita maksekohustusega tellimus",
   "billing.subscription.upgradePay": "Esita maksekohustusega tellimus ({amount})",
   "billing.subscription.upgraded": "Teil on nüüd {plan}.",

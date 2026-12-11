@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Αναβάθμιση σε {plan}",
   "billing.subscription.downgradeTo": "Μετάβαση σε {plan} κατά την ανανέωση",
   "billing.subscription.upgradeQuote": "Πληρώστε τώρα {total} για το υπόλοιπο αυτού του μήνα. Από τις {date}, το {plan} κοστίζει {recurringTotal} τον μήνα, με τον φόρο, μέχρι να ακυρώσετε.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Παραγγελία με υποχρέωση πληρωμής",
   "billing.subscription.upgradePay": "Παραγγελία με υποχρέωση πληρωμής ({amount})",
   "billing.subscription.upgraded": "Είστε πλέον στο {plan}.",

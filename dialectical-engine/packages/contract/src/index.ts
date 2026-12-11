@@ -1000,7 +1000,12 @@ export const BillingUpgradeQuoteResponseSchema = z.object({
   tax_country: z.string().regex(/^[A-Z]{2}$/u),
   recurring_total: BillingDecimalMoneySchema,
   renews_on: z.iso.datetime(),
-  expires_at: z.iso.datetime()
+  expires_at: z.iso.datetime(),
+  /**
+   * True when a cancel was pending when this quote was made: paying for the upgrade also undoes it, and the plan then
+   * renews every month at the new price. The confirmation says so before the pay button.
+   */
+  undoes_cancel: z.boolean()
 }).strict();
 export type BillingUpgradeQuoteResponse = z.infer<typeof BillingUpgradeQuoteResponseSchema>;
 /** N12 (spec §2.10, §2.18): the quote, and the card-saving agreement the page showed (recorded, surface UPGRADE). */

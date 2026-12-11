@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Преминете към {plan}",
   "billing.subscription.downgradeTo": "Преминете към {plan} при подновяване",
   "billing.subscription.upgradeQuote": "Платете {total} сега за остатъка от този месец. От {date} {plan} струва {recurringTotal} на месец с включен данък, докато не прекратите.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Поръчка със задължение за плащане",
   "billing.subscription.upgradePay": "Поръчка със задължение за плащане ({amount})",
   "billing.subscription.upgraded": "Вече сте на {plan}.",

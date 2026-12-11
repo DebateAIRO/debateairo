@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "{plan} पर अपग्रेड करें",
   "billing.subscription.downgradeTo": "नवीनीकरण पर {plan} पर जाएँ",
   "billing.subscription.upgradeQuote": "इस महीने के बाकी समय के लिए अभी {total} का भुगतान करें। {date} से, रद्द करने तक {plan} की कीमत कर सहित {recurringTotal} प्रति माह है।",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "भुगतान दायित्व के साथ ऑर्डर करें",
   "billing.subscription.upgradePay": "भुगतान दायित्व के साथ ऑर्डर करें ({amount})",
   "billing.subscription.upgraded": "अब आप {plan} पर हैं।",

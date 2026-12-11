@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Siirry {plan}-tilaukseen",
   "billing.subscription.downgradeTo": "Siirry {plan}-tilaukseen uusimisen yhteydessä",
   "billing.subscription.upgradeQuote": "Maksa nyt {total} tämän kuukauden loppuosasta. {date} alkaen {plan} maksaa {recurringTotal} kuukaudessa veroineen, kunnes peruutat.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Tilaa ja sitoudu maksamaan",
   "billing.subscription.upgradePay": "Tilaa ja sitoudu maksamaan ({amount})",
   "billing.subscription.upgraded": "Käytössäsi on nyt {plan}.",

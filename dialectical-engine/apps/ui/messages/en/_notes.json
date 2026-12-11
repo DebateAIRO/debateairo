@@ -24,6 +24,7 @@
   "billing.checkout.total": "{day} is a day of the month; English shows it as an ordinal (29th), other languages as a number: word the sentence so a plain number reads naturally.",
   "billing.checkout.county": "The Romanian judet (or Bucharest); in Romanian use 'Județ'.",
   "billing.subscription.upgradeQuote": "{recurringTotal} is the new plan's full monthly price with tax; keep it in the sentence.",
+  "billing.subscription.upgradeUndoesCancel": "Shown under billing.subscription.upgradeQuote, before the pay button, only when the person had cancelled their plan: the upgrade's payment also takes that cancellation back, so the plan renews again. 'Undoes your cancellation' must match the meaning of the Settings button billing.subscription.revoke ('Undo cancellation'). The price is in the sentence above, so name no amount here.",
   "billing.subscription.upgradeConfirm": "This button places a paid order. Romanian should use the Terms §12 'obligation to pay' wording (e.g. 'Comandă cu obligație de plată'); elsewhere use the local legal wording for an order with an obligation to pay.",
   "billing.subscription.upgradePay": "This button places a paid order ({amount} is the sum paid now). Romanian reads 'Comandă cu obligație de plată ({amount})' (Terms §12); elsewhere use the local legal wording for an order with an obligation to pay.",
   "billing.checkout.taxLabel": "{tax} is the tax amount, {taxName} its name (VAT, MwSt., TVA), {rate} a number: keep all four, in the order that reads naturally.",

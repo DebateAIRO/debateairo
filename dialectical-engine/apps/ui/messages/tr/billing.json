@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "{plan} planına yükselt",
   "billing.subscription.downgradeTo": "Yenilemede {plan} planına geç",
   "billing.subscription.upgradeQuote": "Bu ayın kalanı için şimdi {total} ödeyin. {date} tarihinden itibaren {plan}, iptal edene kadar vergi dahil ayda {recurringTotal} tutar.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Ödeme yükümlülüğüyle sipariş ver",
   "billing.subscription.upgradePay": "Ödeme yükümlülüğüyle sipariş ver ({amount})",
   "billing.subscription.upgraded": "Artık {plan} planındasınız.",

@@ -150,13 +150,42 @@ export async function cancelForOwner(deps: SubscriptionRouteDeps, ownerRef: stri
   if (outcome === "REQUESTED") deps.audit("billing.cancel", { source: "SETTINGS" });
 }
 
+export type RevokeOutcome = "REVOKED" | "NOTHING" | "NOT_SUBSCRIBED" | "ERASURE_PENDING";
+
 /**
- * CANCEL_REVOKED, allowed before the period ends; with nothing to revoke it is a quiet success. Gated on the Terms
- * re-acceptance (spec §2.3.2, R2 Q-10: the server's refusal is the real guard): a revoke commits the person to
- * renewing under the Terms in force, so it waits until they have accepted the current version. W7 (P2-I10): refused
- * ACCOUNT_ERASURE_PENDING while an account deletion is pending (read under the owner lock): P11a's guard would never
- * renew the plan then, so an undone cancel would keep a paid plan ACTIVE past its paid month. Once the person cancels
- * the deletion, the undo works as always.
+ * CANCEL_REVOKED inside the caller's transaction, under the owner lock, where the rules allow it; the one place those
+ * rules live, for the Settings undo and for an upgrade paid while a cancel was pending. Only an ACTIVE or PAST_DUE plan
+ * of this payment system, with a cancel pending, before its period ends, and with no account deletion pending:
+ * - a plan of another payment system is never renewed here, so its cancel stands (undone, it would stay ACTIVE for
+ *   ever, never renewed and never ended);
+ * - after the period end the plan is over: the period-end sweep ends it;
+ * - while an account deletion is pending no renewal is ever made, so an undone cancel would keep a paid plan ACTIVE
+ *   past its paid month. Once the person cancels the deletion, the undo works as always.
+ * Returns the locked view after the revoke (the same view when nothing was written), so the caller can append more
+ * events in the same transaction.
+ */
+export async function revokeCancelLocked(
+  deps: Readonly<{
+    billing: Pick<SubscriptionRouteDeps["billing"], "appendSubscriptionEvent" | "ownerErasurePending">;
+    paymentEnvironment: "sandbox" | "live";
+  }>,
+  client: PoolClient, locked: LockedSubscription, now: Date
+): Promise<Readonly<{ outcome: RevokeOutcome; locked: LockedSubscription }>> {
+  const { state } = locked;
+  const unchanged = (outcome: Exclude<RevokeOutcome, "REVOKED">) => Object.freeze({ outcome, locked });
+  if (state.status !== "ACTIVE" && state.status !== "PAST_DUE") return unchanged("NOT_SUBSCRIBED");
+  if (!isThisPaymentSystem(state, deps.paymentEnvironment)) return unchanged("NOT_SUBSCRIBED");
+  if (!state.cancelRequested) return unchanged("NOTHING");
+  if (state.currentPeriodEnd !== null && now.getTime() >= state.currentPeriodEnd.getTime()) return unchanged("NOT_SUBSCRIBED");
+  if (await deps.billing.ownerErasurePending(state.ownerRef, client)) return unchanged("ERASURE_PENDING");
+  const revoked = await appendChecked(deps.billing, client, locked, { kind: "CANCEL_REVOKED", at: now });
+  return Object.freeze({ outcome: "REVOKED" as const, locked: lockedAfter(locked, revoked) });
+}
+
+/**
+ * The Settings undo of a cancel (`revokeCancelLocked`); with nothing to revoke it is a quiet success. Gated on the
+ * Terms re-acceptance first: a revoke commits the person to renewing under the Terms in force, so it waits until they
+ * have accepted the current version (the server's refusal is the real guard, whatever the page shows).
  */
 export async function revokeCancelForOwner(deps: SubscriptionRouteDeps, ownerRef: string): Promise<void> {
   const now = deps.clock();
@@ -164,20 +193,7 @@ export async function revokeCancelForOwner(deps: SubscriptionRouteDeps, ownerRef
   const outcome = await deps.billing.withTransaction(async (client) => {
     const locked = await lockedSubscription(deps, client, ownerRef);
     if (locked === null) return "NOT_SUBSCRIBED" as const;
-    const { state } = locked;
-    if (state.status !== "ACTIVE" && state.status !== "PAST_DUE") return "NOT_SUBSCRIBED" as const;
-    // D5 5h (P2-I4), spec §2.5.4: a plan of another payment system is never renewed here, so its cancel stands (a
-    // sandbox plan revoked on live would stay ACTIVE for ever and refuse the next live start).
-    if (!isThisPaymentSystem(state, deps.paymentEnvironment)) {
-      return "NOT_SUBSCRIBED" as const;
-    }
-    if (!state.cancelRequested) return "NOTHING" as const;
-    if (state.currentPeriodEnd !== null && now.getTime() >= state.currentPeriodEnd.getTime()) {
-      return "NOT_SUBSCRIBED" as const;
-    }
-    if (await deps.billing.ownerErasurePending(ownerRef, client)) return "ERASURE_PENDING" as const;
-    await appendChecked(deps.billing, client, locked, { kind: "CANCEL_REVOKED", at: now });
-    return "REVOKED" as const;
+    return (await revokeCancelLocked(deps, client, locked, now)).outcome;
   });
   if (outcome === "NOT_SUBSCRIBED") refuse(409, "NOT_SUBSCRIBED");
   if (outcome === "ERASURE_PENDING") refuse(409, "ACCOUNT_ERASURE_PENDING");

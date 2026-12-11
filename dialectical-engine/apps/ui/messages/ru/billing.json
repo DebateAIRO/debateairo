@@ -198,6 +198,7 @@
   "billing.subscription.upgradeTo": "Перейти на {plan}",
   "billing.subscription.downgradeTo": "Перейти на {plan} при продлении",
   "billing.subscription.upgradeQuote": "Оплатите сейчас {total} за остаток этого месяца. С {date} {plan} стоит {recurringTotal} в месяц с учётом налога, пока вы не отмените.",
+  "billing.subscription.upgradeUndoesCancel": "Paying for this upgrade also undoes your cancellation. Your plan will renew every month at the new price until you cancel.",
   "billing.subscription.upgradeConfirm": "Заказ с обязательством оплаты",
   "billing.subscription.upgradePay": "Заказ с обязательством оплаты ({amount})",
   "billing.subscription.upgraded": "Теперь у вас {plan}.",
