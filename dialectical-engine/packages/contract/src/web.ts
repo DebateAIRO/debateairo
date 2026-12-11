@@ -1317,8 +1317,9 @@ export const DigCheckProposalSchema = z.object({
  * while a version may be sent for it (`may_send`); null for an off-topic refusal. `own_edits_left`: how many more versions with the person's
  * own words may be sent (0: only the offer as it was). `recheck_month_basis_points`: what one re-check of a version with the person's own
  * words is expected to take of the person's month (320 is 3.2%), from what this dig's own checks took, and more when the path moved
- * (`recheck_rewrites`); `offer_check_month_basis_points`: at most what the offer as it was takes, read by the small check alone while the
- * path has not moved (with the path moved it is a re-check like any other); absent when the server cannot say. Never an amount of money.
+ * (`recheck_rewrites`); `offer_check_month_basis_points`: what the offer as it was is expected to take, read by the small check alone (one
+ * call, at what one call of this dig's checks took on average) while the path has not moved (with the path moved it is a re-check like
+ * any other); absent when the server cannot say. Never an amount of money.
  */
 export const OwnDigCheckSchema = z.object({
   state: z.enum(["CHECKING", "ON_THE_PAGE", "KEPT_PRIVATE", "UNAVAILABLE", "WAITING_FOR_ROOM", "CANNOT_SEND"]),
