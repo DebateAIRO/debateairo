@@ -167,8 +167,9 @@
 /* V 2026-12-07 (V4PathLineFold): a path card's line stops after four lines and fades out; "Read it all", laid over the room the line
    keeps under it, opens the rest. The line grows to its own height (max-height, set in px while it moves, none once open) and the
    fade goes; the fade is a mask, so it fades into whatever the card stands on (selected, hovered, dark or light) */
-.m4PathLine{display:block;overflow:hidden;max-height:4lh;transition:max-height .42s cubic-bezier(.23,1,.32,1)}
-.m4PathLineFaded{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 2.6lh),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 2.6lh),transparent)}
+/* 5.8em and 3.77em are 4 and 2.6 lines of .sm (line-height 1.45), for browsers without the lh unit (Safari <16.4, Firefox <120), which would drop the lh value and show the whole line. */
+.m4PathLine{display:block;overflow:hidden;max-height:5.8em;max-height:4lh;transition:max-height .42s cubic-bezier(.23,1,.32,1)}
+.m4PathLineFaded{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 3.77em),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 3.77em),transparent);-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 2.6lh),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 2.6lh),transparent)}
 .m4LineRoom{display:block;height:44px;margin-top:-4px}
 .m4PathCardHost{position:relative;min-width:0}
 .m4LineToggle{position:absolute;inset-inline-start:18px;z-index:2;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);color:var(--ink);font:inherit;font-size:.9375rem;font-weight:500;line-height:1;cursor:pointer;transition:background-color .15s var(--ease),transform .15s var(--ease)}
