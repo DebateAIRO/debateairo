@@ -14,6 +14,7 @@ import {
 import type { MakerLineage } from "@debateai/contract";
 import { TEAM_ALARM_KIND } from "@debateai/kernel";
 import { runStoryLoop } from "@debateai/story";
+import { endStepCallsInFlight } from "../../packages/budget/src/model-spend.js";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import {
   closingOf, deepChain, investigationInput, memoryReports, settingsOver, team
@@ -196,6 +197,28 @@ describe("the story's ceiling under the live 60,000", () => {
     await expect(rewriteSeam(0).assertCallAllowed(check)).resolves.toBeUndefined();
     await expect(rewriteSeam(49_371).assertCallAllowed(check)).resolves.toBeUndefined();
     await expect(rewriteSeam(49_372).assertCallAllowed(check)).rejects.toMatchObject({ code: "STORY_COST_ENVELOPE_REACHED" });
+  });
+});
+
+describe("the story-lane calls in flight", () => {
+  it("each envelope's view counts its own calls on a run, and every call it holds in all: taking one's own call away is never negative", () => {
+    const counter = endStepCallsInFlight();
+    const story = counter.of("STORY");
+    const rewrite = counter.of("PATH_REWRITE");
+    const releaseStory = story.begin("run-1", 50_756n);
+    const releaseRewrite = rewrite.begin("run-1", 30_000n);
+    expect(story.projectedMicros("run-1")).toBe(50_756n);
+    expect(rewrite.projectedMicros("run-1")).toBe(30_000n);
+    expect(story.projectedMicros("run-2")).toBe(0n);
+    // What the admission computes as the others of the whole counter, after counting its own call: never below zero.
+    expect(story.projectedMicrosAll() - 50_756n).toBe(30_000n);
+    expect(rewrite.projectedMicrosAll() - 30_000n).toBe(50_756n);
+    releaseStory();
+    releaseStory();
+    expect(story.projectedMicros("run-1")).toBe(0n);
+    expect(rewrite.projectedMicrosAll()).toBe(30_000n);
+    releaseRewrite();
+    expect(story.projectedMicrosAll()).toBe(0n);
   });
 });
 

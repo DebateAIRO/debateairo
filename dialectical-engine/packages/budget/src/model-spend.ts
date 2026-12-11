@@ -873,6 +873,44 @@ export interface RunProviderSeamInput extends ProviderSeamInput {
 }
 
 /**
+ * The story-lane calls in flight through one guard (a run is admitted by its own version's guard only), at the projection
+ * each was admitted at, by envelope (spend source and run): the real-spend rule's runaway guard adds an envelope's calls on
+ * its run (`decideRealSpendEnvelope`). `of(spendSource)` is one envelope's view in the shape the admission reads
+ * (`InFlightSpend`): `projectedMicros(runId)` counts that envelope's calls on the run, `projectedMicrosAll()` every call this
+ * counter holds, whatever its envelope or run. An admission counts its own call first and then takes it away from either
+ * figure, so neither "others" figure can be negative.
+ */
+export function endStepCallsInFlight(): Readonly<{ of(spendSource: Exclude<MeteredSpendSource, "RUN">): InFlightSpend }> {
+  const counts = new Map<string, bigint>();
+  const all = (): bigint => {
+    let total = 0n;
+    for (const projected of counts.values()) total += projected;
+    return total;
+  };
+  return Object.freeze({
+    of: (spendSource: Exclude<MeteredSpendSource, "RUN">): InFlightSpend => {
+      const keyOf = (runId: string): string => `${spendSource}:${runId}`;
+      return Object.freeze({
+        begin: (runId: string, projectedMicros: bigint) => {
+          const key = keyOf(runId);
+          counts.set(key, (counts.get(key) ?? 0n) + projectedMicros);
+          let released = false;
+          return () => {
+            if (released) return;
+            released = true;
+            const left = (counts.get(key) ?? 0n) - projectedMicros;
+            if (left > 0n) counts.set(key, left);
+            else counts.delete(key);
+          };
+        },
+        projectedMicros: (runId: string) => counts.get(keyOf(runId)) ?? 0n,
+        projectedMicrosAll: all
+      });
+    }
+  });
+}
+
+/**
  * The two V-28 guards, over one store and one sealed policy.
  *
  * Both read the persisted total at the moment they decide rather than caching
@@ -894,11 +932,8 @@ export class CostEnvelopeGuard {
   readonly #sharedWall: SharedWallInput | null;
   readonly #fundingAdmission: CostEnvelopeGuardInput["fundingAdmission"];
   readonly #inFlight: InFlightSpend | null;
-  /**
-   * The story-lane calls in flight in this process, by envelope (spend source and run), at the most each could cost: the
-   * runaway guard of the real-spend rule adds them (`decideRealSpendEnvelope`). Never part of a run's own count or the site's day.
-   */
-  readonly #endStepInFlight = new Map<string, bigint>();
+  /** The story-lane calls in flight through this guard (`endStepCallsInFlight`). Never part of a run's own count or the site's day. */
+  readonly #endStepInFlight = endStepCallsInFlight();
 
   constructor(input: CostEnvelopeGuardInput) {
     if (input?.store === undefined || input?.policy === undefined) {
@@ -1154,14 +1189,14 @@ export class CostEnvelopeGuard {
     /**
      * Parallel AI calls (spec 2026-10-12 §3.5): the RUN's calls in flight. A
      * story-lane call is counted apart, in its own envelope's count, which only
-     * the real-spend rule's runaway guard reads (`#endStepInFlightOf`). One
+     * the real-spend rule's runaway guard reads (`endStepCallsInFlight`). One
      * seam serves one gateway call, whose attempts run one after another, so it
      * holds at most one projection: released when its charge is written, when
      * the next attempt is admitted (an attempt that was sent and never charged is
      * charged by `recordUnanswered`, NV-50), on refusal, or by the gateway once the
      * call settles.
      */
-    const inFlight = spendSource === "RUN" ? this.#inFlight : this.#endStepInFlightOf(spendSource);
+    const inFlight = spendSource === "RUN" ? this.#inFlight : this.#endStepInFlight.of(spendSource);
     let releaseCurrent: (() => void) | null = null;
     const releaseInFlight = (): void => {
       const release = releaseCurrent;
@@ -1311,28 +1346,6 @@ export class CostEnvelopeGuard {
       },
       releaseInFlight
     };
-  }
-
-  /** One story-lane envelope's calls in flight, in the shape the admission reads (`InFlightSpend`), keyed by its source. */
-  #endStepInFlightOf(spendSource: MeteredSpendSource): InFlightSpend {
-    const counts = this.#endStepInFlight;
-    const keyOf = (runId: string): string => `${spendSource}:${runId}`;
-    return Object.freeze({
-      begin: (runId: string, projectedMicros: bigint) => {
-        const key = keyOf(runId);
-        counts.set(key, (counts.get(key) ?? 0n) + projectedMicros);
-        let released = false;
-        return () => {
-          if (released) return;
-          released = true;
-          const left = (counts.get(key) ?? 0n) - projectedMicros;
-          if (left > 0n) counts.set(key, left);
-          else counts.delete(key);
-        };
-      },
-      projectedMicros: (runId: string) => counts.get(keyOf(runId)) ?? 0n,
-      projectedMicrosAll: () => 0n
-    });
   }
 
   /**
