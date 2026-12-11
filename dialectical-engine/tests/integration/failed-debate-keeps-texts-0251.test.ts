@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WorkItemRepository } from "@debateai/battery";
-import { PostgresModelSpendStore } from "@debateai/budget";
+import { BudgetRepository, PostgresModelSpendStore } from "@debateai/budget";
 import { createPool, migrate, PostgresPassageRetentionRepository, type Pool, type WebSealed } from "@debateai/db";
 import { LEGACY_RELEASE_KEY } from "@debateai/kernel";
 import { waiveCallsMadeAgain, waiveRedoneCalls } from "../../apps/runner/src/run-replay.js";
@@ -23,6 +23,7 @@ let sequence = 9_900_000;
 const SECRET = Buffer.alloc(32, 7);
 const ENVELOPE = { v: 1, keyId: "fixture-key", nonce: "AAAAAAAAAAAAAAAA", tag: "AAAAAAAAAAAAAAAAAAAAAA==", ct: "YQ==" };
 const NEW_FUNCTIONS = [
+  "ledger.call_waived_attempts_of_run(uuid)",
   "identity.failed_debate_passage_hold()",
   "identity.failed_debate_holds_passages(uuid)",
   "identity.debate_nothing_runs_after_hold(uuid)",
@@ -313,6 +314,30 @@ describe("0251's Continue: what is made again because our sweep took it is the s
     expect(await waiveRedoneCalls(runner, runId, [search])).toBe(1);
     expect(await person()).toBe(34);
   });
+
+  it("the run's own ceilings count a call the site took over once: its money and its attempts leave the waived ones out, the site's day keeps them", async () => {
+    const ana = await account();
+    const runId = await run(ana);
+    const spend = new PostgresModelSpendStore(runner);
+    const budget = new BudgetRepository(runner);
+    const day = (await database.pool.query<{ day: string }>("SELECT ((clock_timestamp() AT TIME ZONE 'UTC')::date)::text AS day")).rows[0]!.day;
+    const site = new PostgresModelSpendStore(database.pool);
+    const dayBefore = await site.readDaySpentMicros(day);
+    const earlier = await attempt(runId, "WEB:read1:0:0", 7);
+    const held = [earlier];
+    await attempt(runId, "WEB:read1:0:0", 5);
+    await attempt(runId, "WEB:read1:0:0", 0);
+    expect(await spend.readRunSpentMicros(runId)).toBe(12);
+    expect(await budget.countRunModelAttempts(runId)).toBe(3);
+    expect(await waiveCallsMadeAgain(runner, runId, "work-1", "WEB:read1:0:0", held)).toBe(1);
+    // The waived charge (5) and its attempt leave the run's ceilings; the uncharged try has no waiver and still counts as an attempt.
+    expect(await spend.readRunSpentMicros(runId)).toBe(7);
+    expect(await budget.countRunModelAttempts(runId)).toBe(2);
+    expect(await site.readDaySpentMicros(day)).toBe(dayBefore + 12);
+    // The reader is the runtime role's (as 0165's per-owner reader), no other login's.
+    expect((await runner.query<{ ids: string[] }>("SELECT ledger.call_waived_attempts_of_run($1) AS ids", [runId])).rows[0]!.ids).toHaveLength(1);
+    await expect(erasure.query("SELECT ledger.call_waived_attempts_of_run($1)", [runId])).rejects.toMatchObject({ code: "42501" });
+  });
 });
 
 describe("0251: who may call it, and the step applied twice", () => {
@@ -336,7 +361,8 @@ describe("0251: who may call it, and the step applied twice", () => {
     const column = async () => (await database.pool.query("SELECT format_type(atttypid,atttypmod) AS type, attnotnull FROM pg_attribute WHERE attrelid='core.work_item'::regclass AND attname='failed_at'")).rows;
     const before = await measure();
     expect(before).toHaveLength(NEW_FUNCTIONS.length);
-    expect(new Set(before.map((row) => row.owner)).size).toBe(1);
+    // The hold's five share 0139's owner; the run's waived attempts, 0165's reader's owner.
+    expect(new Set(before.filter((row) => row.signature.startsWith("identity.")).map((row) => row.owner)).size).toBe(1);
     const columnBefore = await column();
     expect(columnBefore).toEqual([{ type: "timestamp with time zone", attnotnull: false }]);
     await database.pool.query(await readFile(new URL("../../migrations/0251_failed_debate_keeps_its_texts.sql", import.meta.url), "utf8"));

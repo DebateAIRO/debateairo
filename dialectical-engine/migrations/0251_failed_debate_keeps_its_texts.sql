@@ -24,12 +24,16 @@
 --   identity.read_debates_holding_passages_after_hold(integer)
 --                                                   the sweep's list: 0139's list with the new rule.
 -- The runner of the release that carries this step calls the two last ones in place of 0139's (packages/db passage-retention.ts).
+--   ledger.call_waived_attempts_of_run(uuid)        the attempts of one run whose charge the site took over (0165's call waiver: an
+--                                                   earlier copy's call bought again, or a call made again because the sweep took its
+--                                                   answer), so the run's own ceilings (packages/budget: its money and its attempts)
+--                                                   count each call once. The site's day still counts every charge.
 -- No question, answer, page or quote text is read or written here: ids, states and times.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
 --   expand          one nullable column without a default on core.work_item (no row rewritten or filled; the release before never
---                   names it, so its writes leave it NULL, which reads as before) and five new functions the release before never
+--                   names it, so its writes leave it NULL, which reads as before) and six new functions the release before never
 --                   calls. No earlier function, trigger, constraint or grant changes: 0139's rule, deletion and list stay as they
 --                   are, and a runner of the release before keeps sweeping with them until it stops.
 -- n1: keeps-verifier
@@ -163,6 +167,23 @@ BEGIN
   END IF;
 END
 $failed_debate_keeps_texts_owner$;
+
+-- 7. The site's takeovers of one run ---------------------------------------------------------------------------------------------
+-- 0165's ledger.call_waived_attempts, for one run instead of one owner: the run's own ceilings leave a charge the site took over out,
+-- so a call made again is not counted against them a second time. Owned by the owner of 0165's reader (the one role that reads 0165's
+-- table), granted to the runtime role as that reader is. Ids only.
+CREATE OR REPLACE FUNCTION ledger.call_waived_attempts_of_run(p_run_id uuid) RETURNS uuid[]
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path=pg_catalog
+AS $$
+  SELECT COALESCE(pg_catalog.array_agg(waived.attempt_id), '{}'::uuid[]) FROM ledger.model_spend_call_waiver AS waived
+  WHERE waived.run_id = p_run_id
+$$;
+ALTER FUNCTION ledger.call_waived_attempts_of_run(uuid) OWNER TO debateai_staff_security_owner;
+REVOKE ALL ON FUNCTION ledger.call_waived_attempts_of_run(uuid) FROM PUBLIC,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_publication_cleanup,debateai_content_provision,debateai_data_export_worker;
+GRANT EXECUTE ON FUNCTION ledger.call_waived_attempts_of_run(uuid) TO debateai_runtime;
 
 REVOKE ALL ON FUNCTION identity.failed_debate_passage_hold(), identity.failed_debate_holds_passages(uuid),
   identity.debate_nothing_runs_after_hold(uuid), identity.wipe_debate_passages_after_hold(uuid,text),

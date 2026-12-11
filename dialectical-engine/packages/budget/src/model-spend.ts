@@ -530,7 +530,8 @@ export interface ProviderCostSeam {
  * `recordSearch` once it has ended, with the admission it was given.
  */
 export interface WebSearchCostSeam {
-  assertSearchAllowed(options?: Readonly<{ keepRoomMicros?: number }>): Promise<ProviderCallAdmission | undefined>;
+  /** `sitePaid`: a search the site pays for (sent again to fetch page texts our sweep took), admitted as a site-paid call is. */
+  assertSearchAllowed(options?: Readonly<{ keepRoomMicros?: number; sitePaid?: boolean }>): Promise<ProviderCallAdmission | undefined>;
   /**
    * `attemptId`: written on the charge's row, so the site can take that one charge over (0165's call waiver), as for a search a resumed
    * debate sends again only to fetch the texts our sweep took. Absent: the row names no attempt, as every search's did before.
@@ -856,6 +857,20 @@ export interface RunProviderSeamInput extends ProviderSeamInput {
   readonly phase: CostEnvelopePhase;
   /** B9: absent means "APPLY"; the runner's gateway passes "EXEMPT" for the first position's own call. */
   readonly sharedWall?: SharedWallApplication;
+  /**
+   * A call the site pays for (a call made again because our passage sweep took its earlier answer's saved reply): admitted outside
+   * the shared wall (the site's day, the person's windows) and the run's own ceiling, and counted in flight for the whole runner but
+   * not as the run's (`SITE_PAID_IN_FLIGHT`). Its charge is still written, then waived. Absent or false: today's seam.
+   */
+  readonly sitePaid?: boolean;
+}
+
+/**
+ * The key the calls in flight count a site-paid call under: the runner's whole count (the site's day) sees it, the run's own (its
+ * ceiling, its owner's month) does not.
+ */
+function sitePaidInFlightKey(runId: string): string {
+  return `site-paid:${runId}`;
 }
 
 /**
@@ -1003,7 +1018,8 @@ export class CostEnvelopeGuard {
     if (application !== "APPLY" && application !== "EXEMPT") {
       throw new TypeError("COST_ENVELOPE_GUARD_INPUT_INVALID");
     }
-    return this.#meteredSeam(input, "RUN", input.phase, input.phase === "BODY" && application === "APPLY");
+    const sitePaid = input.sitePaid === true;
+    return this.#meteredSeam(input, "RUN", input.phase, input.phase === "BODY" && application === "APPLY" && !sitePaid, !sitePaid);
   }
 
   /**
@@ -1107,7 +1123,8 @@ export class CostEnvelopeGuard {
     input: ProviderSeamInput,
     spendSource: MeteredSpendSource,
     phase: CostEnvelopePhase | null,
-    walled: boolean
+    walled: boolean,
+    countsAgainstRun = true
   ): ProviderCostSeam {
     if (typeof input?.runId !== "string" || input.runId.trim() === "") {
       throw new TypeError("COST_ENVELOPE_RUN_REQUIRED");
@@ -1154,7 +1171,7 @@ export class CostEnvelopeGuard {
         const projectedMicros = projectedCallCeilingMicros(input.price, projection);
         try {
           return await this.#admit({ runId: input.runId, projectedMicros, keepRoomMicros: projection.keepRoomMicros ?? 0,
-            envelope, walled, spendSource, phase, inFlight, admissions, hold: (release) => { releaseCurrent = release; } });
+            envelope, walled, countsAgainstRun, spendSource, phase, inFlight, admissions, hold: (release) => { releaseCurrent = release; } });
         } catch (error) {
           // Refused, or the admission failed: nothing will be sent for it.
           releaseInFlight();
@@ -1298,6 +1315,8 @@ export class CostEnvelopeGuard {
     keepRoomMicros: number;
     envelope: MeteredEnvelope;
     walled: boolean;
+    /** False for a call or search the site pays for: no run ceiling, and counted in flight for the runner, not the run. */
+    countsAgainstRun?: boolean;
     spendSource: MeteredSpendSource;
     phase: CostEnvelopePhase | null;
     inFlight: InFlightSpend | null;
@@ -1305,15 +1324,31 @@ export class CostEnvelopeGuard {
     hold: (release: () => void) => void;
   }>): Promise<ProviderCallAdmission | undefined> {
     const { runId, projectedMicros, keepRoomMicros, envelope, inFlight } = args;
+    const countsAgainstRun = args.countsAgainstRun !== false;
     let othersOfRun = 0;
     let othersOfRunner = 0;
     if (inFlight !== null) {
       const own = BigInt(projectedMicros);
-      args.hold(inFlight.begin(runId, own));
-      othersOfRun = Number(inFlight.projectedMicros(runId) - own);
+      args.hold(inFlight.begin(countsAgainstRun ? runId : sitePaidInFlightKey(runId), own));
+      othersOfRun = Number(inFlight.projectedMicros(runId) - (countsAgainstRun ? own : 0n));
       othersOfRunner = Number(inFlight.projectedMicrosAll() - own);
     }
     if (!Number.isSafeInteger(keepRoomMicros) || keepRoomMicros < 0) throw new TypeError("COST_ENVELOPE_KEEP_ROOM_INVALID");
+    // A site-paid call never meets the run's own ceiling or its walls (`walled` is false for it): the site pays it, and the record
+    // bounds how many there can be (one per earlier answer our sweep took). The funding admission below still applies.
+    if (countsAgainstRun) await this.#assertRunRoom(runId, projectedMicros, keepRoomMicros, envelope, othersOfRun);
+    // B9: then the shared wall, for a walled BODY call on a guard that has one.
+    if (args.walled && this.#sharedWall !== null) {
+      await this.#assertSharedWall(this.#sharedWall, runId, projectedMicros, {
+        siteDay: othersOfRunner,
+        person: othersOfRun
+      });
+    }
+    return this.#reserveFunding(runId, projectedMicros, args);
+  }
+
+  /** The run's own ceiling and the room a call names (T12-R0/R1), with the run's other calls in flight. */
+  async #assertRunRoom(runId: string, projectedMicros: number, keepRoomMicros: number, envelope: MeteredEnvelope, othersOfRun: number): Promise<void> {
     const spentMicros = await envelope.readSpentMicros(runId) + othersOfRun;
     const decision = decideRunCostEnvelope({ spentMicros, projectedMicros, ceilingMicros: envelope.ceilingMicros });
     if (decision.kind === "WOULD_CROSS") throw envelope.refusal(decision);
@@ -1325,13 +1360,11 @@ export class CostEnvelopeGuard {
         ceilingMicros: envelope.ceilingMicros });
       if (withRoom.kind === "WOULD_CROSS") throw runCostEnvelopeRoomKept(withRoom, keepRoomMicros);
     }
-    // B9: then the shared wall, for a walled BODY call on a guard that has one.
-    if (args.walled && this.#sharedWall !== null) {
-      await this.#assertSharedWall(this.#sharedWall, runId, projectedMicros, {
-        siteDay: othersOfRunner,
-        person: othersOfRun
-      });
-    }
+  }
+
+  /** The funding admission and the internal reservation, for every call and search, a site-paid one included. */
+  async #reserveFunding(runId: string, projectedMicros: number, args: Readonly<{ spendSource: MeteredSpendSource; phase: CostEnvelopePhase | null;
+    admissions: WeakSet<ProviderCallAdmission> }>): Promise<ProviderCallAdmission | undefined> {
     await this.#fundingAdmission?.assertProviderFundingAdmission(runId, this.#clock());
     const callId = randomUUID();
     if (this.#store.reserveInternalCall === undefined) return undefined;
@@ -1369,9 +1402,10 @@ export class CostEnvelopeGuard {
     return {
       assertSearchAllowed: async (options = {}) => {
         releaseInFlight();
+        const sitePaid = options.sitePaid === true;
         try {
           return await this.#admit({ runId: input.runId, projectedMicros: requestMicros, keepRoomMicros: options.keepRoomMicros ?? 0,
-            envelope, walled: true, spendSource: "RUN", phase: "BODY", inFlight, admissions,
+            envelope, walled: !sitePaid, countsAgainstRun: !sitePaid, spendSource: "RUN", phase: "BODY", inFlight, admissions,
             hold: (release) => { releaseCurrent = release; } });
         } catch (error) {
           releaseInFlight();
@@ -1745,9 +1779,12 @@ export class PostgresModelSpendStore implements ModelSpendStore {
 
   async readRunSpentMicros(runId: string): Promise<number> {
     const result = await this.pool.query<{ total: string }>(
-      // NV-50: a story's unanswered attempts are the story's (readRunStorySpentMicros), never the debate's.
+      // NV-50: a story's unanswered attempts are the story's (readRunStorySpentMicros), never the debate's. 0251: a charge the site took
+      // over (0165's call waiver: an earlier copy's call bought again, or a call made again because our passage sweep took its answer) is
+      // not counted against the run's own ceiling a second time; the site's day still counts it.
       `SELECT coalesce(sum(charge_micros),0)::text AS total FROM ledger.model_spend
-       WHERE run_id = $1 AND spend_source NOT IN ('STORY', 'STORY_UNANSWERED', 'SYNTHESIS_CHECK')`,
+       WHERE run_id = $1 AND spend_source NOT IN ('STORY', 'STORY_UNANSWERED', 'SYNTHESIS_CHECK')
+         AND (attempt_id IS NULL OR NOT (attempt_id = ANY (ledger.call_waived_attempts_of_run($1))))`,
       [runId]
     );
     return this.#total(result.rows[0]?.total);

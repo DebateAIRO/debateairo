@@ -559,9 +559,9 @@ describe("a call whose saved reply our passage sweep took is made again at the s
     expect(waived).toEqual([]);
     expect(madeAgain).toEqual([[RUN, "item", "WEB:read1:0:0", ["r1", "other-held"]]]);
     expect(book.redoCredits).toBe(0);
-    // Once: a later call at the same site is the person's own.
+    // The same call asked again in this copy (an AI in the place of one that failed) is made again too: the site's as well.
     await gateway.call(request("WEB:read1:0:0", "pages"));
-    expect(madeAgain).toHaveLength(1);
+    expect(madeAgain).toHaveLength(2);
   });
 
   it("the same when another AI answers in the place of the one out now (the seat's runner-up), and when nothing of it was charged", async () => {
@@ -598,6 +598,21 @@ describe("a call whose saved reply our passage sweep took is made again at the s
     const waived: (readonly string[])[] = [];
     await replayingGateway(book, vendor().inner, () => undefined, false, async (_runId, ids) => { waived.push(ids); }).call(request("WEB:read1:0:0", "pages"));
     expect(waived).toEqual([["r1"]]);
+  });
+
+  it("the call made again goes out marked as the site's, so the runner admits it outside the person's walls; every other call does not", async () => {
+    const earlier = [wipedAnswer("WEB:read1:0:0", "r1"),
+      attempt({ callSiteKey: "PANEL", outcome: "FAILED", promptFingerprint: "p", attemptId: "p1" })];
+    const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier) });
+    const marks: Array<readonly [string, boolean]> = [];
+    const inner: ProviderGateway = { call: async (call) => { marks.push([call.callSiteKey, call.sitePaid === true]);
+      return { rawArtifactRef: "fresh", ledgerEntryRef: "fresh", content: "{}", provider: "openai-compatible-http", model: "vendor/model-1",
+        maker: "vendor", modelVersion: "vendor/model-1" }; } };
+    const gateway = replayingGateway(book, inner, () => undefined, false, async () => undefined, async () => undefined);
+    await gateway.call(request("WEB:read1:0:0", "pages"));
+    await gateway.call(request("PANEL", "q"));
+    await gateway.call(request("JUDGE", "q"));
+    expect(marks).toEqual([["WEB:read1:0:0", true], ["PANEL", false], ["JUDGE", false]]);
   });
 
   it("a made-again waiver that cannot be written never fails the call: one content-free line", async () => {

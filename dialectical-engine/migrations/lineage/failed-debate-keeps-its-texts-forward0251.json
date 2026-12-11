@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0251_failed_debate_keeps_its_texts.sql",
-    "sha256": "ed01311c67ac96f704da27034d1312a7a13356836a7aba1663d2c026b0bd7ff8"
+    "sha256": "3048e544321b559c1d91f9a03af2928c21ce73cf50cab6684895f5e0371810a6"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

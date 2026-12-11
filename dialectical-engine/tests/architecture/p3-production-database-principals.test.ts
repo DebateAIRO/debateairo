@@ -2246,6 +2246,12 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0251_failed_debate_keeps_its_texts.sql",
   "grants": ["EXECUTE ON FUNCTION identity.wipe_debate_passages_after_hold(uuid,text)", "EXECUTE ON FUNCTION identity.read_debates_holding_passages_after_hold(integer)"]
+},
+// 0251: the attempts of one run whose charge the site took over, for the run's own ceilings, read as the runtime role as 0165's reader is.
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0251_failed_debate_keeps_its_texts.sql",
+  "grants": ["EXECUTE ON FUNCTION ledger.call_waived_attempts_of_run(uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3757,7 +3763,7 @@ it("discloses exactly 0250's grants: its schema and the runner's and sweep's fun
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0251's grants: the sweep's deletion and list that read a failed debate's hold, to the cross-account marker alone", async () => {
+it("discloses exactly 0251's grants: the sweep's deletion and list that read a failed debate's hold to the cross-account marker, a run's waived attempts to the runtime role", async () => {
   const SOURCE = "migrations/0251_failed_debate_keeps_its_texts.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
@@ -3770,12 +3776,14 @@ it("discloses exactly 0251's grants: the sweep's deletion and list that read a f
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  // Two functions, the marker's alone (the runner's sweep, as 0171 left 0139's): no table grant, nothing taken back.
+  // The sweep's two functions, the marker's alone (as 0171 left 0139's), and a run's waived attempts, the runtime role's (as 0165's
+  // reader): no table grant, nothing taken back.
   expect(declared).toEqual([
     "GRANT EXECUTE ON FUNCTION identity.read_debates_holding_passages_after_hold(integer) TO debateai_rls_all_accounts;",
-    "GRANT EXECUTE ON FUNCTION identity.wipe_debate_passages_after_hold(uuid,text) TO debateai_rls_all_accounts;"
+    "GRANT EXECUTE ON FUNCTION identity.wipe_debate_passages_after_hold(uuid,text) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION ledger.call_waived_attempts_of_run(uuid) TO debateai_runtime;"
   ]);
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(3);
   expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });

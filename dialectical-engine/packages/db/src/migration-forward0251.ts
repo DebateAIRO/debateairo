@@ -7,7 +7,8 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
  * 0251, a failed debate keeps its texts for 30 days (expand; migrations/lineage/README.md "A failed debate keeps its texts (0251)"):
  * one nullable column on core.work_item, `failed_at`, written when an item is written FAILED, and five functions owned by the owner of
  * 0139's deletion: the 30 days, the hold, 0139's rule with the hold, and the sweep's deletion and list that read it (the last two
- * granted to the cross-account marker only). No table, trigger, function or grant of an earlier step changes, so it amends none. It keeps
+ * granted to the cross-account marker only); and the attempts of one run whose charge the site took over, owned by the owner of
+ * 0165's reader and granted to the runtime role, which the run's own ceilings leave out. No table, trigger, function or grant of an earlier step changes, so it amends none. It keeps
  * 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
 const NAME = "0251_failed_debate_keeps_its_texts.sql";
@@ -15,8 +16,9 @@ const VERSION = "failed-debate-keeps-its-texts-forward0251-v1";
 const MANIFEST_PATH = "lineage/failed-debate-keeps-its-texts-forward0251.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0250_one_check_with_a_proposed_version.sql";
-/** The five functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The six functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
+  "ledger.call_waived_attempts_of_run(uuid)",
   "identity.failed_debate_passage_hold()",
   "identity.failed_debate_holds_passages(uuid)",
   "identity.debate_nothing_runs_after_hold(uuid)",
@@ -31,7 +33,7 @@ const exactKeys = (value: unknown, keys: readonly string[]): value is Record<str
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The five functions, each whole, and the new column (type, nullability, default, comment): a change to any moves the digest. */
+/** The six functions, each whole, and the new column (type, nullability, default, comment): a change to any moves the digest. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,

@@ -1377,7 +1377,8 @@ async function fetchKeptTextsAgain(context: GroupContext, gone: readonly KeptPag
     try {
       let admission: Awaited<ReturnType<WebSearchCostSeam["assertSearchAllowed"]>>;
       try {
-        admission = await seam?.assertSearchAllowed(context.keepRoom);
+        // The site pays for it: admitted outside the person's walls and the run's own ceiling (the month never pauses for it).
+        admission = await seam?.assertSearchAllowed({ ...context.keepRoom, sitePaid: true });
       } catch (error) {
         if (stops(error)) throw error;
         codes.add(codeOf(error));

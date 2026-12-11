@@ -15325,6 +15325,18 @@ export const FIRST_POSITION_CALL_SITE_KEY = "JUDGE" as const;
  * every answer-writing call (the seam never walls SERVE either), the story's
  * calls and the evaluator add-on's, none of which is the debate's arguing.
  */
+/**
+ * Which of the run's own rules bind one call. A story's and the authenticated evaluator's calls are bound by their own seams, never the
+ * run's attempt ceiling. A call the site pays for (`sitePaid`: made again because our passage sweep took its earlier answer,
+ * run-replay.ts) is not counted against the run's attempt ceiling, in flight or after (its attempts are waived), and its money seam is
+ * built site-paid: no run money ceiling, no shared wall, no month pause. The call site's own allowance still binds every call.
+ */
+export function providerCallRunRules(request: Pick<ProviderCallRequest, "sitePaid">,
+  scopes: Readonly<{ authenticatedEvaluatorScope: boolean; storyScope: boolean }>): Readonly<{ sitePaid: boolean; runCeilingBinds: boolean }> {
+  const sitePaid = request.sitePaid === true && !scopes.authenticatedEvaluatorScope && !scopes.storyScope;
+  return Object.freeze({ sitePaid, runCeilingBinds: !scopes.authenticatedEvaluatorScope && !scopes.storyScope && !sitePaid });
+}
+
 export function providerCallSharedWall(
   request: Pick<ProviderCallRequest, "role" | "lane" | "callSiteKey">
 ): SharedWallApplication {
@@ -15418,7 +15430,9 @@ export function createPostgresProviderGateway(
       readonly buildCostEnvelopeSeam?: (
         runId: string,
         phase: CostEnvelopePhase,
-        sharedWall: SharedWallApplication
+        sharedWall: SharedWallApplication,
+        /** A call the site pays for (`ProviderCallRequest.sitePaid`): its seam admits it outside the run's ceiling and every wall. */
+        options?: Readonly<{ sitePaid?: boolean }>
       ) => InFlightReleasingSeam;
       /**
        * Verdict story (spec §8): the STORY's own money bound, built per call
@@ -15563,7 +15577,7 @@ export function createPostgresProviderGateway(
       // is bounded by its sealed call bound (the per-site count below), and the
       // rounds by `storyLoopMaxRounds`; the RUN's ceiling is never consulted,
       // so a debate that used every attempt still gets its story.
-      const runCeilingBinds = !authenticatedEvaluatorScope && !storyScope;
+      const { sitePaid, runCeilingBinds } = providerCallRunRules(request, { authenticatedEvaluatorScope, storyScope });
       // Parallel AI calls (spec 2026-10-12 §3.5): a call the run's ceiling binds
       // counts itself in flight FIRST, synchronously, and every ceiling check
       // then adds the run's OTHER calls in flight, counted before the ledger is
@@ -15616,6 +15630,7 @@ export function createPostgresProviderGateway(
        */
       costEnvelope = storyScope
         ? storyLaneSeam?.(leasedRunId)
+        : sitePaid ? buildCostEnvelopeSeam?.(leasedRunId, costEnvelopePhase, "EXEMPT", { sitePaid: true })
         : buildCostEnvelopeSeam?.(leasedRunId, costEnvelopePhase, providerCallSharedWall(request));
       // NV-50: a sent attempt's charge that could not be written leaves a journal line before the call stops.
       costEnvelope = withUnansweredWriteJournal(costEnvelope, leasedRunId, request.callSiteKey);

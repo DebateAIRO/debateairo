@@ -4252,6 +4252,13 @@
         "EXECUTE ON FUNCTION identity.wipe_debate_passages_after_hold(uuid,text)",
         "EXECUTE ON FUNCTION identity.read_debates_holding_passages_after_hold(integer)"
       ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0251_failed_debate_keeps_its_texts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION ledger.call_waived_attempts_of_run(uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

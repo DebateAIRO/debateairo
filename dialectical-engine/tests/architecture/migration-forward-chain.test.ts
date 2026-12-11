@@ -3650,7 +3650,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0250: 0250, `one-check-with-a-proposed-version-forward0250.json`, and", "0131 to 0250 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
-  it("chains a failed debate keeping its texts 0251 after 0250 as an expand step that adds one nullable column and five functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains a failed debate keeping its texts 0251 after 0250 as an expand step that adds one nullable column and six functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
@@ -3676,15 +3676,17 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
     expect(step.replayVerifierSql).toBeUndefined();
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // Five new functions, the sweep's two the marker's alone; one nullable column with no default; nothing earlier replaced or taken back.
+    // Six new functions, the sweep's two the marker's alone and the run's waived attempts the runtime's; one nullable column with no
+    // default; nothing earlier replaced or taken back.
     const FUNCTIONS = ["identity.failed_debate_passage_hold()", "identity.failed_debate_holds_passages(uuid)", "identity.debate_nothing_runs_after_hold(uuid)",
-      "identity.wipe_debate_passages_after_hold(uuid,text)", "identity.read_debates_holding_passages_after_hold(integer)"];
+      "identity.wipe_debate_passages_after_hold(uuid,text)", "identity.read_debates_holding_passages_after_hold(integer)", "ledger.call_waived_attempts_of_run(uuid)"];
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
     expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
     expect(step.sql).not.toMatch(/\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY|VIEW|SCHEMA)\b/u);
     expect([...step.sql.matchAll(/^ALTER TABLE [^\n]+;$/gmu)].map(([statement]) => statement))
       .toEqual(["ALTER TABLE core.work_item ADD COLUMN IF NOT EXISTS failed_at timestamptz NULL;"]);
     expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION ledger.call_waived_attempts_of_run(uuid) TO debateai_runtime;",
       "GRANT EXECUTE ON FUNCTION identity.wipe_debate_passages_after_hold(uuid,text) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.read_debates_holding_passages_after_hold(integer) TO debateai_rls_all_accounts;"]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");

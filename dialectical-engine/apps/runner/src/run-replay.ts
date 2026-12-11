@@ -372,11 +372,14 @@ export interface ReplayBook {
    * This copy made `request` again (answered) and an earlier copy's answer at the same call was a reader's saved reply our own passage sweep
    * took (`CallCredit.wiped`): that earlier call is settled now, as the person's one purchase (nothing of it is waived), and true is returned:
    * the call made now is the site's. Looked up at the same site and member first, then at the same call by any member (another AI answering
-   * in the place of one that is out now). False when no such call is left.
+   * in the place of one that is out now). Once a call is known so, every later ask of it in this copy (by seat base: a backup after a
+   * failure, the seat's runner-up) is the site's too. False for every other call. Asked before the call is sent.
    */
   takeWiped?(request: Readonly<{ callSiteKey: string; providerRef: string }>): boolean;
   /** Every attempt id the run's record held when this book was read: an attempt at a call site that is not among them is this copy's. */
   readonly heldAttemptIds?: readonly string[];
+  /** Whether this copy is making any call again because the sweep took its answer (`takeWiped`): its later asks are looked up too. */
+  readonly repeating?: boolean;
   /** How many sends of this run that got no answer this copy may still send again byte for byte (each once). */
   readonly lostSends?: number;
   /** The newest such send whose prompt has `fingerprint`, taken now (never again), or null. */
@@ -440,6 +443,8 @@ export function createReplayBook(input: Readonly<{
   const seenLost = new Set<string>(lost.map((send) => send.attemptId));
   /** The credit of a recorded call (its answer's ledger row is one of the credit's). */
   const creditIndexOf = (replay: TakenReplay): number => credits.findIndex((credit) => credit.ledgerEntryRefs.includes(replay.accepted.ledgerEntryRef));
+  /** The calls (by seat base) this copy is making again because the sweep took their answers: every ask of them is the site's. */
+  const repeatedSites = new Set<string>();
   const earliestByReply = new Map<string, string>();
   for (const node of input.earlierNodes) {
     if (node.provenanceRef === null) continue;
@@ -462,15 +467,18 @@ export function createReplayBook(input: Readonly<{
     get redoCredits() { return credits.length; },
     get lostSends() { return lost.length; },
     heldAttemptIds: Object.freeze([...(input.heldAttemptIds ?? [])]),
+    get repeating() { return repeatedSites.size > 0; },
     takeWiped(request) {
+      const base = seatBaseCallSiteKey(request.callSiteKey);
       let index = credits.findIndex((credit) => credit.wiped && credit.callSiteKey === request.callSiteKey && credit.actorRef === request.providerRef);
-      if (index < 0) {
-        const base = seatBaseCallSiteKey(request.callSiteKey);
-        index = credits.findIndex((credit) => credit.wiped && seatBaseCallSiteKey(credit.callSiteKey) === base);
+      if (index < 0) index = credits.findIndex((credit) => credit.wiped && seatBaseCallSiteKey(credit.callSiteKey) === base);
+      if (index >= 0) {
+        credits.splice(index, 1);
+        repeatedSites.add(base);
+        return true;
       }
-      if (index < 0) return false;
-      credits.splice(index, 1);
-      return true;
+      // The same call asked again in this copy (another AI in the place of one that failed, the seat's runner-up) is made again too.
+      return repeatedSites.has(base);
     },
     takeLostSend(fingerprint) {
       const index = lost.findLastIndex((send) => send.fingerprint === fingerprint);
@@ -578,6 +586,7 @@ export function createReplayBook(input: Readonly<{
       }
       pending.splice(0, pending.length);
       credits.splice(0, credits.length);
+      repeatedSites.clear();
       lost.splice(0, lost.length);
       earliestByReply.clear();
     }
@@ -667,9 +676,11 @@ export function replayingGateway(
   };
   /** Task 57f: bought (answered) `request` again: the earlier call it replaces is the site's. A waiver not written never fails the call. */
   const boughtAgain = async (request: ProviderCallRequest, spoiled: TakenReplay | null): Promise<ProviderCallResult> => {
-    const bought = await askAnew(request);
-    // Made again only because our sweep took the earlier answer's saved reply: this call is the site's, the earlier one stays the person's.
+    // Made again only because our sweep took the earlier answer's saved reply: known before it is sent, so it goes out as the site's
+    // (`sitePaid`: admitted outside the person's walls and the run's ceilings); its own attempts are waived, the earlier one stays the
+    // person's.
     const wiped = waiveMadeAgain !== undefined && spoiled === null && request.runId !== null && (book.takeWiped?.(request) ?? false);
+    const bought = await askAnew(wiped ? Object.freeze({ ...request, sitePaid: true as const }) : request);
     const earlier = waiveCalls === undefined ? null : book.takeRedo?.(request, spoiled) ?? null;
     if (earlier !== null && earlier.length > 0 && request.runId !== null) {
       try {
@@ -689,7 +700,7 @@ export function replayingGateway(
   };
   return Object.freeze({
     call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
-      const redo = (waiveCalls !== undefined || waiveMadeAgain !== undefined) && (book.redoCredits ?? 0) > 0;
+      const redo = (waiveCalls !== undefined || waiveMadeAgain !== undefined) && ((book.redoCredits ?? 0) > 0 || book.repeating === true);
       if (book.pending === 0 && !redo) return askAnew(request);
       mayCall();
       const replay = book.pending === 0 ? null : book.take({
