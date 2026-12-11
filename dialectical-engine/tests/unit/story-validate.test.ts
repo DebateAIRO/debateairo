@@ -749,6 +749,13 @@ describe("story v4 — the checker's misleading", () => {
     expect(parseCheckerVerdict(hidden, undefined, true).objection).toBe("Fix the headline.");
   });
 
+  it("a verdict read with the schema alone, outside the classifiers, still has a hidden character in its objection refused", () => {
+    const raw = { ...MISLEADING, objection: "Fix the \u202eheadline\u202c." };
+    const parsed = StoryCheckerV4VerdictSchema.safeParse(raw);
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.message)).toContain("STORY_TEXT_CONTROL_CHARACTER");
+  });
+
   it("holds the objection to LG-A's runaway limit, not to a number the form states", () => {
     const at = "x".repeat(STORY_CHECKER_RUNAWAY_LIMITS.maxObjectionChars);
     expect(classifyCheckerContent(JSON.stringify({ ...MISLEADING, objection: at }), undefined, undefined, true).parseStatus).toBe("PARSED");

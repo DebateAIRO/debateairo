@@ -86,3 +86,18 @@ describe("a dig pick's words in the sources", () => {
     expect(isWhole(entry.chosen)).toBe(true);
   });
 });
+
+describe("the other cuts of AI text on the debate path", () => {
+  it("the map's stand-in second answer is cut on whole characters", async () => {
+    const { mapOppositeTemplate } = await import("@debateai/map");
+    const statement = `${"a".repeat(30)}${SMILE}tail`;
+    for (let limit = 30; limit < 40; limit += 1) expect(isWhole(mapOppositeTemplate(statement, "en", limit))).toBe(true);
+  });
+
+  it("a dig pick's path title is cut on whole characters", async () => {
+    const { digPathTitleOf } = await import("../../apps/api/src/start-paths-at-ask.js");
+    const title = digPathTitleOf(`${"x".repeat(118)}${SMILE}${"y".repeat(20)}`);
+    expect(isWhole(title)).toBe(true);
+    expect(title).toBe(`${"x".repeat(118)}…`);
+  });
+});

@@ -71,8 +71,10 @@ export interface StoryMaterialIndex {
  * C0 control characters other than tab and line feed, and the bidirectional
  * embedding, override and isolate characters (U+202A–U+202E, U+2066–U+2069):
  * never in a model text a person reads, the story's and the checker's objection.
- * Code takes them out of a decoded reply first (`withoutHiddenCharacters`); the
- * rule stays, so a text that reaches the checks with one is still refused.
+ * The classifiers take them out of a decoded reply first (`withoutHiddenCharacters`),
+ * so the story's texts never reach a rule with one. The checker verdict schemas keep
+ * the rule (`checkerRules`) for a verdict read with the schema alone, outside the
+ * classifiers: such an objection is still refused.
  */
 const STORY_TEXT_FORBIDDEN = /[\u0000-\u0008\u000B-\u001F\u202A-\u202E\u2066-\u2069]/u;
 /** Every match of STORY_TEXT_FORBIDDEN, for `withoutHiddenCharacters`. */
@@ -80,9 +82,12 @@ const STORY_TEXT_FORBIDDEN_ALL = new RegExp(STORY_TEXT_FORBIDDEN.source, "gu");
 
 /**
  * The decoded reply with every hidden or reordering character (STORY_TEXT_FORBIDDEN) taken out of each of its texts, in code, before
- * any rule reads it. Such a character changes no word a reader sees (an Arabic or Hebrew quote copied with its direction marks, a stray
- * carriage return), and refusing the reply for it cost another call; a reader still never meets one. Only texts are changed, never a
- * member's name. The other rules (scores, engine words, point numbers, references) refuse exactly as before.
+ * any rule reads it (an Arabic or Hebrew quote copied with its direction marks, a stray carriage return or escape character). Every
+ * letter the AI wrote stays, and a reader never meets a hidden character. What can change: a direction override or isolate (U+202A to
+ * U+202E, U+2066 to U+2069) decides the order in which the characters around it are shown, so without it those characters are shown in
+ * the order they were written, which may differ from what the AI's marks would have shown. Refusing the reply for it cost another
+ * call. Only texts are changed, never a member's name. The other rules (scores, engine words, point numbers, references) refuse exactly
+ * as before.
  */
 function withoutHiddenCharacters(value: unknown): unknown {
   if (typeof value === "string") return value.replace(STORY_TEXT_FORBIDDEN_ALL, "");
@@ -355,9 +360,8 @@ function storyContentIssues(body: StoryBody, index: StoryMaterialIndex): readonl
   const storyPaths = index.storyPaths;
   const scores = storyScorePattern(index.scoreTexts);
   const engineTokens = storyEngineTokenPattern(index.engineTokens);
-  /** Every text a person reads: no hidden or reordering characters, none of the material's scores, none of its codes. */
+  /** Every text a person reads: none of the material's scores, none of its codes (hidden characters were taken out before). */
   const text = (value: string, at: readonly (string | number)[]): void => {
-    if (STORY_TEXT_FORBIDDEN.test(value)) issue(at, "STORY_TEXT_CONTROL_CHARACTER");
     if (scores !== null && scores.test(value)) issue(at, "STORY_TEXT_SCORE_VALUE");
     if (engineTokens !== null && engineTokens.test(value)) issue(at, "STORY_TEXT_ENGINE_TOKEN");
   };
