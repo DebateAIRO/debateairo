@@ -3757,6 +3757,71 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0252: 0252, `help-chat-conversations-forward0252.json`, and", "0131 to 0252 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
+  it("chains a failed debate keeping its texts 0253 after 0252 as an expand step that adds one nullable column and six functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
+    // step-before pointer, below.
+    const at = names.indexOf("0253_failed_debate_keeps_its_texts.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0252_help_chat_conversations.sql", "0253_failed_debate_keeps_its_texts.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/failed-debate-keeps-its-texts-forward0253.json")).toString("utf8"))).toEqual({
+      version: "failed-debate-keeps-its-texts-forward0253-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0252_help_chat_conversations.sql",
+        manifestSha256: sha256(await bytesOf("lineage/help-chat-conversations-forward0252.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0253_failed_debate_keeps_its_texts.sql", sha256: sha256(await bytesOf("0253_failed_debate_keeps_its_texts.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/failed-debate-keeps-its-texts-forward0253.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Six new functions, the sweep's two and the run's waived attempts the marker's alone; one nullable column with no
+    // default; nothing earlier replaced or taken back.
+    const FUNCTIONS = ["identity.failed_debate_passage_hold()", "identity.failed_debate_holds_passages(uuid)", "identity.debate_nothing_runs_after_hold(uuid)",
+      "identity.wipe_debate_passages_after_hold(uuid,text)", "identity.read_debates_holding_passages_after_hold(integer)", "ledger.call_waived_attempts_of_run(uuid)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect(step.sql).not.toMatch(/\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY|VIEW|SCHEMA)\b/u);
+    expect([...step.sql.matchAll(/^ALTER TABLE [^\n]+;$/gmu)].map(([statement]) => statement))
+      .toEqual(["ALTER TABLE core.work_item ADD COLUMN IF NOT EXISTS failed_at timestamptz NULL;"]);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION ledger.call_waived_attempts_of_run(uuid) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.wipe_debate_passages_after_hold(uuid,text) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.read_debates_holding_passages_after_hold(integer) TO debateai_rls_all_accounts;"]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP\b|\bUPDATE\b|\bDELETE\b|\bINSERT\b/u);
+    // 0139's rule, deletion and list are called, never redefined; the 30 days are written once.
+    for (const earlier of ["identity.debate_nothing_runs(", "identity.wipe_debate_passages(", "identity.read_debates_holding_passages("]) {
+      expect(statements, earlier).not.toContain(`FUNCTION ${earlier}`);
+    }
+    expect(statements.match(/interval '30 days'/gu)).toHaveLength(1);
+    const loader = await readFile(new URL("migration-forward0253.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0252_help_chat_conversations.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A failed debate keeps its texts (0253)"));
+    expect(section.startsWith("## A failed debate keeps its texts (0253)")).toBe(true);
+    for (const needle of ["0252", "0253_failed_debate_keeps_its_texts.sql", "failed-debate-keeps-its-texts-forward0253.json",
+      "packages/db/src/migration-forward0253.ts", "MIGRATION_FORWARD0253_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
+      "debateai_rls_all_accounts", "core.work_item.failed_at", "FAILED_DEBATE_KEEPS_TEXTS_OWNER_UNABLE",
+      "tests/integration/failed-debate-keeps-texts-0253.test.ts", ...FUNCTIONS
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a failed debate keeps its texts \(0253, below\) the one hundred and forty-first[.,]/u);
+    if (names.at(-1) === "0253_failed_debate_keeps_its_texts.sql") {
+      expect(flat).toContain("(0253, below) the one hundred and forty-first. A step is added");
+      for (const needle of ["(after 0253: 0253, `failed-debate-keeps-its-texts-forward0253.json`, and", "0131 to 0253 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
 
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();

@@ -307,7 +307,7 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
       // Side-by-side spec §13 (S6): every call is charged to its OWN run's version's guard (`runCostEnvelopeGuard`).
       // W3-2 (the money rule): a walled call (BODY, not the first position's) pauses the debate at the month wall
       // (`monthPaused`); W3-8: the pause records the run's body room left as the planned work's estimate.
-      buildCostEnvelopeSeam: (runId: string, phase: CostEnvelopePhase, sharedWall: SharedWallApplication) => monthPaused(runCostEnvelopeGuard(runId).providerSeam({ runId, price, requireReportedUsage: true, phase, sharedWall }), { runId, phase, sharedWall, pause: monthPause, plannedMicros: () => runCostEnvelopeGuard(runId).bodyMicrosLeft(runId) }),
+      buildCostEnvelopeSeam: (runId: string, phase: CostEnvelopePhase, sharedWall: SharedWallApplication, options?: Readonly<{ sitePaid?: boolean }>) => monthPaused(runCostEnvelopeGuard(runId).providerSeam({ runId, price, requireReportedUsage: true, phase, sharedWall, ...(options?.sitePaid === true ? { sitePaid: true } : {}) }), { runId, phase, sharedWall, pause: monthPause, plannedMicros: () => runCostEnvelopeGuard(runId).bodyMicrosLeft(runId) }),
       // Verdict story (spec §8): the story's calls spend its OWN envelope, its run's version's story ceiling. A
       // version that sealed no story ceiling refuses inside the guard (STORY_ENVELOPE_MISSING), the code the gateway
       // used to raise without a seam; the story writer refuses before that anyway (no story rows, no story).

@@ -81,6 +81,15 @@ describe("W2-2 · the search seam writes one RUN row per successful search", () 
       chargedOn: "2026-10-30", chargeMicros: 1_000, inputTokens: 0, outputTokens: 0, spendPhase: "BODY", attemptId: null });
   });
 
+  it("a search sent again to fetch page texts our sweep took names its own attempt on its row, so the site can take that charge over", async () => {
+    const { spend, written } = store();
+    const seam = new CostEnvelopeGuard({ store: spend, policy: POLICY, clock: () => NOW }).searchSeam({ runId: "run-1" });
+    expect(await code(seam.assertSearchAllowed())).toBe("ADMITTED");
+    await seam.recordSearch({ outcome: "SUCCEEDED", attemptId: "6f0c2b8e-4a51-4c0d-9b6e-2d7f1a3c5e90" });
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ spendSource: "RUN", runId: "run-1", chargeMicros: 1_000, attemptId: "6f0c2b8e-4a51-4c0d-9b6e-2d7f1a3c5e90" });
+  });
+
   it("a failed search writes nothing", async () => {
     const { spend, written } = store();
     const seam = new CostEnvelopeGuard({ store: spend, policy: POLICY, clock: () => NOW }).searchSeam({ runId: "run-1" });

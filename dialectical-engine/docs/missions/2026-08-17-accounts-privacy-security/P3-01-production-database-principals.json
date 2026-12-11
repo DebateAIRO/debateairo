@@ -4290,6 +4290,15 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.read_data_export_help_chats(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0253_failed_debate_keeps_its_texts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.wipe_debate_passages_after_hold(uuid,text)",
+        "EXECUTE ON FUNCTION identity.read_debates_holding_passages_after_hold(integer)",
+        "EXECUTE ON FUNCTION ledger.call_waived_attempts_of_run(uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [
