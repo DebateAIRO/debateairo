@@ -49,19 +49,21 @@ function sweep(world: ReturnType<typeof retainedStore>): void {
 const recordAfterSweep = (attempts: readonly RecordedAttempt[]): RecordedAttempt[] => attempts.map((attempt) => ({ ...attempt,
   attemptId: attempt.ledgerEntryRef, charged: true,
   ...(READER.test(attempt.callSiteKey) && attempt.outcome === "OK" ? { artifact: null, replyWiped: true } : {}) }));
-const withLongOpenings = (base: PerplexitySearchPort): PerplexitySearchPort => ({ search: async (request) => {
+/** The search with a long first sentence on every page, or only on the pages of searches whose words include `only`. */
+const withLongOpenings = (base: PerplexitySearchPort, only?: string): PerplexitySearchPort => ({ search: async (request) => {
   const answer = await base.search(request);
-  return answer.outcome === "FOUND" ? { ...answer, pages: answer.pages.map((page) => ({ ...page, text: `${longOpening(page.title ?? "")} ${page.text}` })) } : answer;
+  if (answer.outcome !== "FOUND" || (only !== undefined && !request.query.includes(only))) return answer;
+  return { ...answer, pages: answer.pages.map((page) => ({ ...page, text: `${longOpening(page.title ?? "")} ${page.text}` })) };
 } });
 const packQuotes = (world: ReturnType<typeof retainedStore>): ReadonlyMap<string, string> => new Map([...world.store.packs.values()].flatMap((row) =>
   (openedValue(row.pack as WebSealed) as { extracts: Array<{ label: string; quote: string }> }).extracts.map((extract) => [extract.label, extract.quote] as const)));
 
-async function continuedAfterSweep(options: Readonly<{ long?: boolean; again?: Partial<Record<"haiku" | "deepseek" | "glm" | "qwen", Behaviour>>;
+async function continuedAfterSweep(options: Readonly<{ long?: boolean; longOnly?: string; again?: Partial<Record<"haiku" | "deepseek" | "glm" | "qwen", Behaviour>>;
   search?: (base: PerplexitySearchPort) => PerplexitySearchPort }> = {}) {
   const world = retainedStore();
   const first = team();
   const firstResult = await runWebStep(stepInput({ members: membersOf(first.all),
-    search: options.long === true ? withLongOpenings(perplexity().port) : perplexity().port, prepare: world.prepare }));
+    search: options.long === true ? withLongOpenings(perplexity().port, options.longOnly) : perplexity().port, prepare: world.prepare }));
   const firstQuotes = packQuotes(world);
   const firstPicks = new Map(world.store.picks);
   const shownBefore = new Map([...world.shown].map(([id, entry]) => [id, entry.quote]));
@@ -74,11 +76,13 @@ async function continuedAfterSweep(options: Readonly<{ long?: boolean; again?: P
   const logged: Array<Readonly<{ event: string; detail: Readonly<Record<string, unknown>> }>> = [];
   const replayed = (gateway: ProviderGateway): ProviderGateway => replayingGateway(book, gateway, () => undefined, false, async () => undefined,
     async (_runId, _subject, callSiteKey) => { madeAgain.push(callSiteKey); });
-  const base = options.long === true ? withLongOpenings(perplexity().port) : perplexity().port;
+  const engine = perplexity();
+  const base = options.long === true ? withLongOpenings(engine.port, options.longOnly) : engine.port;
   const result = await runWebStep(stepInput({ members: membersOf(again.all, replayed), search: options.search?.(base) ?? base, prepare: world.prepare,
     log: (event, detail) => { logged.push({ event, detail }); } }));
   const asked = again.all.flatMap((vendor) => vendor.requests.map((request) => request.callSiteKey));
-  return { world, firstTeam: first, firstResult, firstQuotes, firstPicks, shownBefore, again, asked, madeAgain, logged, result };
+  return { world, firstTeam: first, firstResult, firstQuotes, firstPicks, shownBefore, again, asked, madeAgain, logged, result,
+    searchedAgain: engine.queries };
 }
 /** What the page shows under each label, and what the AIs are given under it. */
 function labelsAgree(world: ReturnType<typeof retainedStore>): void {
@@ -107,6 +111,8 @@ describe("a path already read is carried after the sweep, never read or picked a
     labelsAgree(run.world);
     expect(run.logged.filter((line) => line.event === "WEB_RESUME_READING_CARRIED").map((line) => line.detail))
       .toEqual([0, 1].map((path) => expect.objectContaining({ path, cut: 0, recovered: 0 })));
+    // No quote is cut, so no page is read again: no search is sent again for the texts our sweep took.
+    expect(run.searchedAgain).toEqual([]);
     // The step's answer has the same members as before: nothing new is shown or returned.
     for (const [at, path] of run.result.paths.entries()) expect(Object.keys(path).sort()).toEqual(Object.keys(run.firstResult.paths[at]!).sort());
   });
@@ -126,6 +132,20 @@ describe("a path already read is carried after the sweep, never read or picked a
     labelsAgree(run.world);
     const carried = run.logged.filter((line) => line.event === "WEB_RESUME_READING_CARRIED").map((line) => line.detail);
     for (const line of carried) expect(line.recovered).toBe(line.cut);
+    // Only the searches that found a top page with a cut quote are sent again, each once; a search that found none of them is not.
+    const cutPages = new Set([...run.world.shown.values()].filter((entry) => entry.quote.endsWith("…")).map((entry) => entry.row.page_id as string));
+    const needed = new Set([...run.world.store.pages.values()].filter((page) => cutPages.has(page.pageId as string)).map((page) => page.searchId as string));
+    expect(run.searchedAgain).toHaveLength(needed.size);
+  });
+
+  it("a quote cut on the pages of one search only: only that search is sent again, the other pages stay unread and their quotes as they were", async () => {
+    const run = await continuedAfterSweep({ long: true, longOnly: "harbour", again: { deepseek: { topExtracts: (text) => [text.slice(0, text.indexOf(".") + 1)] } } });
+    const cut = [...run.world.shown.values()].filter((entry) => entry.quote.endsWith("…"));
+    expect(cut.length).toBeGreaterThan(0);
+    expect(cut.length).toBeLessThan(run.world.shown.size);
+    expect(run.searchedAgain).toEqual(["harbour ferry pier queue times"]);
+    expect(run.result.paths.map((path) => [path.top, path.extractLabels])).toEqual(run.firstResult.paths.map((path) => [path.top, path.extractLabels]));
+    labelsAgree(run.world);
   });
 
   it("readers that now copy only other passages leave every label its shown quote's words: the page and the AIs still read the same quote", async () => {
@@ -159,9 +179,12 @@ describe("a path already read is carried after the sweep, never read or picked a
     const logged: Array<Readonly<{ event: string; detail: Readonly<Record<string, unknown>> }>> = [];
     const replayed = (gateway: ProviderGateway): ProviderGateway => replayingGateway(book, gateway, () => undefined, false, async () => undefined,
       async (_runId, _subject, callSiteKey) => { madeAgain.push(callSiteKey); });
+    const engine = perplexity();
     const result = await runWebStep(stepInput({ members: membersOf(third.all, replayed),
-      search: long ? withLongOpenings(perplexity().port) : perplexity().port, prepare: second.world.prepare,
+      search: long ? withLongOpenings(engine.port) : engine.port, prepare: second.world.prepare,
       log: (event, detail) => { logged.push({ event, detail }); } }));
+    // Nothing of the pages is read again, so no search is sent again either.
+    expect(engine.queries).toEqual([]);
     expect(third.all.flatMap((vendor) => vendor.requests.map((request) => request.callSiteKey)).filter((key) => READER.test(key))).toEqual([]);
     expect(madeAgain).toEqual([]);
     // No new extract row and no new shown quote (no S1-4 and the like that no AI was given).

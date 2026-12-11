@@ -863,8 +863,9 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   const pages: StepPage[] = [];
   /** Texts this copy fetched again and holds in memory only (not in the store): the sent form takes them from here. */
   const heldTexts = new Map<string, string>();
-  /** How many kept pages had no text to read back when this copy began. */
-  let textsGone = 0;
+  /** A resumed path already read, carried as it stands: from its stored pack, or from its shown quotes (decided before any text is fetched). */
+  let asStored: ReturnType<typeof packAsStored> = null;
+  let carried: CarriedReading | null = null;
   if (resumed) {
     const live = keptPages.filter((page) => page.text_state === "STORED").map((page) => page.page_id);
     const texts = new Map<string, Readonly<{ text: string; textDigest: Buffer }>>();
@@ -874,12 +875,26 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
         if (typeof text === "string") texts.set(row.pageId, { text, textDigest: row.textDigest });
       }
     }
-    // A kept page whose text is gone (our passage sweep took it from a debate that failed, or 0133's after 30 idle days): fetched again
-    // from the search that found it, at the site's cost, so this copy reads the same pages it read before. Nothing is said on the page.
     const gone = keptPages.filter((page) => !texts.has(page.page_id) && page.text_state !== "NONE");
-    textsGone = gone.length;
-    if (gone.length > 0) {
-      for (const [pageId, again] of await fetchKeptTextsAgain(context, gone)) {
+    // A resumed path whose pack is stored while texts it read are gone (an earlier copy carried it after our sweep and held the texts
+    // in memory only) is carried from that pack as it stands: no reader is asked, nothing is picked, quoted or written again, and the
+    // AIs read the pack that copy wrote, the same words under each label (`packAsStored`).
+    asStored = gone.length > 0 ? packAsStored(context, keptPages, orderOf) : null;
+    // A resumed path whose reading had reached its quotes before our sweep took the pack (its picks or its shown quotes are stored, its
+    // pack is gone) is carried as it was read: its top pages, notes, leads and labels from the store, never read or picked again, so
+    // what the page shows under each label is what the AIs are given under it (`carriedReading`).
+    const fromQuotes = asStored === null ? await carriedReading(context, keptPages, orderOf) : null;
+    carried = fromQuotes;
+    // A kept page whose text is gone (our passage sweep took it from a debate that failed, or 0133's after 30 idle days) is fetched again
+    // from the search that found it, at the site's cost, only where this copy reads it: every such page of a path read again; of a path
+    // carried from its shown quotes, the top pages with a quote cut that readers 2 and 3 may find whole there; of one carried from its
+    // pack, none. A search whose pages are not needed is not sent again. Nothing is said on the page.
+    const carriedRead = fromQuotes === null || context.topMembers.length === 0 ? null
+      : new Set(fromQuotes.quotes.filter((quote) => quote.cut && fromQuotes.keptTop.includes(quote.pageId)).map((quote) => quote.pageId));
+    const wanted = asStored !== null ? [] : fromQuotes === null ? gone : gone.filter((page) => carriedRead?.has(page.page_id) === true);
+    if (wanted.length < gone.length) log("WEB_RESUME_TEXTS_LEFT", { runId, path: index, gone: gone.length, fetched: wanted.length });
+    if (wanted.length > 0) {
+      for (const [pageId, again] of await fetchKeptTextsAgain(context, wanted)) {
         texts.set(pageId, again);
         heldTexts.set(pageId, again.text);
       }
@@ -894,9 +909,9 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
       // same way (a first debate reuses nothing, so opens no reading here).
       if (group.reuse === null) continue;
       const one = evidence.readings.find((reading) => reading.page_id === page.page_id && reading.reader === 1 && reading.outcome === "READ");
-      const carried = one === undefined || one.content === null ? null
+      const reusedReading = one === undefined || one.content === null ? null
         : reusedOfReadingContent(cipher.open(WEB_EVIDENCE_CARRIERS.reading, one.reading_id, one.content), one.grade, one.maker, text.text);
-      if (carried !== null) known.set(page.page_id, carried);
+      if (reusedReading !== null) known.set(page.page_id, reusedReading);
     }
   }
   // The pages found now: the group's page rules across its searches (one page per site, each address once), then stored,
@@ -1009,18 +1024,12 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     }
   };
 
-  // A resumed path whose pack is stored while texts it read are gone (an earlier copy carried it after our sweep and held the texts
-  // in memory only) is carried from that pack as it stands: no reader is asked, nothing is picked, quoted or written again, and the
-  // AIs read the pack that copy wrote, the same words under each label (`packAsStored`).
-  const asStored = resumed && textsGone > 0 ? packAsStored(context, keptPages, orderOf) : null;
+  // A path carried from its stored pack, as it stands (decided above).
   if (asStored !== null) {
     log("WEB_RESUME_PACK_CARRIED", { runId, path: index, top: asStored.top.length, quotes: asStored.labels.length });
     return outcome(null, asStored.top, asStored.packId, asStored.labels, asStored.pageIds);
   }
-  // A resumed path whose reading had reached its quotes before our sweep took the pack (its picks or its shown quotes are stored, its
-  // pack is gone) is carried as it was read: its top pages, notes, leads and labels from the store, never read or picked again, so
-  // what the page shows under each label is what the AIs are given under it (`carriedReading`).
-  const carried = resumed ? await carriedReading(context, keptPages, orderOf) : null;
+  // A path carried from its shown quotes (decided above).
   if (carried !== null) {
     const pageOf = new Map(pages.map((page) => [page.pageId, page]));
     // A quote longer than its shown 120 characters lost its tail with the sweep: readers 2 and 3 read the top pages again (at the
