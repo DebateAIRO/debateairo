@@ -216,8 +216,12 @@ export type WebStepCipher = Readonly<{
 /** What the step stores into, opened only once the planner planned a search (Free and the off switch touch nothing). */
 export type WebStepPorts = Readonly<{
   store: WebStepStore; cipher: WebStepCipher; close: () => Promise<void>;
-  /** 0139's writers: the shown quote kept for good, a reader's reply kept apart from the call record. Absent: scripted fixtures only. */
-  retention?: Pick<PostgresPassageRetentionRepository, "recordShownQuote" | "recordReplyText">;
+  /**
+   * 0139's writers: the shown quote kept for good, a reader's reply kept apart from the call record; and its reader of the shown quotes,
+   * which a resumed path whose pack our sweep took is carried from (`carriedReading`). Absent: scripted fixtures only.
+   */
+  retention?: Pick<PostgresPassageRetentionRepository, "recordShownQuote" | "recordReplyText">
+    & Partial<Pick<PostgresPassageRetentionRepository, "readShownQuotes">>;
 }>;
 /**
  * The planner's per-path decision, stored so the page can say "no search planned, because …" (serve W3-3). Written once,
@@ -956,17 +960,12 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   const reused = Object.freeze(pages.filter((page) => known.has(page.pageId)).map((page) => page.pageId));
   // A reused page whose text was wiped there was fetched again by this group's own search (W4-2, owner Q4).
   const refetched = Object.freeze(reused.filter((pageId) => known.get(pageId)!.text === null));
-  const outcome = (code: string | null, top: readonly string[] = [], packId: string | null = null, labels: readonly string[] = []): GroupOutcome =>
+  const outcome = (code: string | null, top: readonly string[] = [], packId: string | null = null, labels: readonly string[] = [],
+    pageIds: readonly string[] = pages.map((page) => page.pageId)): GroupOutcome =>
     Object.freeze({ path: Object.freeze({ pathRef: group.pathRef, status: answeredAny ? "SEARCHED" as const : "FAILED" as const,
-      code: answeredAny ? code : firstFailure ?? code, searchesSent, pageIds: Object.freeze(pages.map((page) => page.pageId)),
+      code: answeredAny ? code : firstFailure ?? code, searchesSent, pageIds: Object.freeze([...pageIds]),
       top: Object.freeze([...top]), packId, extractLabels: Object.freeze([...labels]) }), reused, refetched });
   if (!answeredAny) return outcome(firstFailure);
-  if (pages.length === 0) return outcome(null);
-  if (context.readersOne.length === 0) {
-    // Nobody can read the pages: the path goes on without them, and the page says it was not looked up (its pages have no reading).
-    log("WEB_READER_ONE_NO_SEAT", { runId, path: index, pages: pages.length });
-    return outcome("WEB_READER_ONE_NO_SEAT");
-  }
 
   // A group read back from the store sends its texts as the store holds them (the real decrypt, the digests checked).
   // A text fetched again is held in memory only: the sent form takes it from there, its digest checked against the reference.
@@ -987,6 +986,72 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     },
     refOf: webReplyTextRef
   }) };
+  // Readers 2 and 3's one call each (`runWebTopReaders`), through the debate's lane.
+  const topCall: WebTopReaderCall = async (request) => {
+    const member = context.topMembers.find((entry) => entry.providerRef === request.seat.providerRef)!;
+    try {
+      const packet = webTopRecordedPacket(request.contract, request.material, request.pageTexts);
+      const result = await member.provider.call({ ...call, callSiteKey: request.callSiteKey, providerRef: member.providerRef, packet,
+        bound: withOutputRoom(call.bound, WEB_TOP_READER_OUTPUT_ROOM),
+        vendorPacketOf: fromStore ?? ((recorded) => packetWithPageTexts(recorded, request.pageTexts)),
+        classifyContent: request.classifyContent, ...replyRecord });
+      return { kind: "ANSWERED", content: result.content, maker: result.maker };
+    } catch (error) {
+      if (stops(error)) throw error;
+      log("WEB_READER_CALL_UNAVAILABLE", { runId, path: index, callSiteKey: request.callSiteKey, code: codeOf(error) });
+      // A money stop: no other company is asked in this reader's place.
+      const noBackup = input.stopsHere?.(error) === true ? { noBackup: true as const } : {};
+      // Task 91j D: a reply cut off at its output room: the reader keeps its whole entries, with no extra call.
+      return cutOffError(error) ? { kind: "UNAVAILABLE", cutOff: { maker: member.maker }, ...noBackup } : { kind: "UNAVAILABLE", ...noBackup };
+    }
+  };
+
+  // A resumed path whose reading had reached its quotes before our sweep took the pack (its picks or its shown quotes are stored, its
+  // pack is gone) is carried as it was read: its top pages, notes, leads and labels from the store, never read or picked again, so
+  // what the page shows under each label is what the AIs are given under it (`carriedReading`).
+  const carried = resumed ? await carriedReading(context, keptPages, orderOf) : null;
+  if (carried !== null) {
+    const pageOf = new Map(pages.map((page) => [page.pageId, page]));
+    // A quote longer than its shown 120 characters lost its tail with the sweep: readers 2 and 3 read the top pages again (at the
+    // site's cost) only to find it whole; a new quote takes a label only when it is that label's shown quote, whole.
+    const recover = carried.quotes.filter((quote) => quote.cut && pageOf.has(quote.pageId));
+    const targets = carried.keptTop.filter((pageId) => pageOf.has(pageId) && recover.some((quote) => quote.pageId === pageId));
+    let found: readonly Readonly<{ pageId: string; quote: string }>[] = [];
+    if (targets.length > 0 && context.topMembers.length > 0) {
+      const readerOneMaker = context.readersOne[0]?.maker ?? "";
+      const again = await runWebTopReaders({
+        pathIndex: index, mode: input.mode, question: input.question, answer: group.answer,
+        pages: targets.map((pageId) => { const page = pageOf.get(pageId)!; return Object.freeze({ pageId, title: page.title ?? page.site,
+          site: page.site, date: page.date, text: page.text, textDigest: page.textDigest }); }),
+        readerOne: targets.map((pageId) => ({ pageId, grade: carried.gradeOf(pageId),
+          extracts: carried.quotes.filter((quote) => quote.pageId === pageId && quote.foundBy.includes(1)).map((quote) => quote.quote) })),
+        readerOneMaker,
+        otherReaderOneMakers: context.topMembers.filter((member) => carried.readerOneMakerSlugs.has(webMakerSlug(member.maker))
+          && !sameMakerName(member.maker, readerOneMaker)).map((member) => member.maker),
+        candidates: context.topMembers.map((member) => Object.freeze({ maker: member.maker, providerRef: member.providerRef })),
+        verbatim: (pageText, extract) => findVerbatim(pageText, extract) !== null,
+        call: topCall,
+        ...(input.openReplayStep === undefined ? {} : { openReplayStep: (members) => input.openReplayStep!(members, input.contractHash) })
+      });
+      found = again.extracts;
+    }
+    const quotes = carried.quotes.map((quote) => {
+      if (!quote.cut) return quote;
+      const whole = found.find((candidate) => candidate.pageId === quote.pageId && cutQuoteAtWordEdge(candidate.quote) === quote.shown);
+      return whole === undefined ? quote : Object.freeze({ ...quote, quote: whole.quote, cut: false });
+    });
+    log("WEB_RESUME_READING_CARRIED", { runId, path: index, top: carried.keptTop.length, quotes: quotes.length,
+      cut: recover.length, recovered: quotes.filter((quote, at) => carried.quotes[at]!.cut && !quote.cut).length });
+    const stored = await storePack({ keptTop: carried.keptTop, pageOf: (pageId) => carried.pageOf.get(pageId)!, noteOf: carried.noteOf,
+      quotes, leads: carried.leads, leadsLeftOut: 0 });
+    return outcome(null, stored.packId === null ? [] : carried.keptTop, stored.packId, stored.labels, carried.pageIds);
+  }
+  if (pages.length === 0) return outcome(null);
+  if (context.readersOne.length === 0) {
+    // Nobody can read the pages: the path goes on without them, and the page says it was not looked up (its pages have no reading).
+    log("WEB_READER_ONE_NO_SEAT", { runId, path: index, pages: pages.length });
+    return outcome("WEB_READER_ONE_NO_SEAT");
+  }
 
   // Reader 1 and its pick (a reused page is not read again: its reading joins the pick as it was given). A reading call asks
   // its output room (web-reader-all.ts `readerOneRoundRoom`), never less than the run's own bound; the pick keeps the bound.
@@ -1026,24 +1091,6 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   // Readers 2 and 3 on the top pages they have not read in the investigation; a reused top page they read is carried.
   const carriedTop = new Set(read.top.filter((pageId) => (known.get(pageId)?.topReadings.length ?? 0) > 0));
   const toRead = read.top.filter((pageId) => !carriedTop.has(pageId));
-  const topCall: WebTopReaderCall = async (request) => {
-    const member = context.topMembers.find((entry) => entry.providerRef === request.seat.providerRef)!;
-    try {
-      const packet = webTopRecordedPacket(request.contract, request.material, request.pageTexts);
-      const result = await member.provider.call({ ...call, callSiteKey: request.callSiteKey, providerRef: member.providerRef, packet,
-        bound: withOutputRoom(call.bound, WEB_TOP_READER_OUTPUT_ROOM),
-        vendorPacketOf: fromStore ?? ((recorded) => packetWithPageTexts(recorded, request.pageTexts)),
-        classifyContent: request.classifyContent, ...replyRecord });
-      return { kind: "ANSWERED", content: result.content, maker: result.maker };
-    } catch (error) {
-      if (stops(error)) throw error;
-      log("WEB_READER_CALL_UNAVAILABLE", { runId, path: index, callSiteKey: request.callSiteKey, code: codeOf(error) });
-      // A money stop: no other company is asked in this reader's place.
-      const noBackup = input.stopsHere?.(error) === true ? { noBackup: true as const } : {};
-      // Task 91j D: a reply cut off at its output room: the reader keeps its whole entries, with no extra call.
-      return cutOffError(error) ? { kind: "UNAVAILABLE", cutOff: { maker: member.maker }, ...noBackup } : { kind: "UNAVAILABLE", ...noBackup };
-    }
-  };
   const readOf = new Map(read.pages.filter((page): page is ReaderOnePageRead => page.outcome === "READ").map((page) => [page.pageId, page]));
   const top: WebTopReadersResult = await runWebTopReaders({
     pathIndex: index, mode: input.mode, question: input.question, answer: group.answer,
@@ -1118,65 +1165,185 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     ? known.get(pageId)!.extracts.filter((extract) => findVerbatim(pageOf.get(pageId)!.text, extract.quote) !== null)
       .map((extract) => Object.freeze({ pageId, quote: extract.quote, foundBy: extract.foundBy }))
     : freshOf.get(pageId) ?? []);
-  // Each quote is sealed for its own row; one past a quote's room is left out, and the labels run on over the ones kept, so a pack with
-  // no such quote is labelled exactly as before.
-  let quotesLeftOut = 0;
-  const sealedExtracts: Array<Readonly<{ pageId: string; quote: string; foundBy: readonly (1 | 2 | 3)[]; label: string; extractId: string; sealed: WebSealed }>> = [];
-  for (const extract of merged) {
-    if (sealedExtracts.length >= WEB_PACK_EXTRACTS_MAX) break;
-    const label = `S${String(index + 1)}-${String(sealedExtracts.length + 1)}`;
-    const extractId = webStepRowId(runId, "extract", label);
-    const sealed = cipher.seal(WEB_EVIDENCE_CARRIERS.extract, extractId, { quote: extract.quote });
-    if (webStoredRowBytes(sealed) > WEB_STORED_ROW_ROOM.extract) { quotesLeftOut += 1; continue; }
-    sealedExtracts.push(Object.freeze({ ...extract, label, extractId, sealed }));
-  }
-  // The pack the arguing calls read (W4-1): the top pages and their checked extracts, and the readers' leads. It keeps the quotes that fit
-  // its room, in order, and leaves out the ones past it; with not even none fitting, the later leads go. Only the quotes it keeps are
-  // written as rows.
-  const packId = webStepRowId(runId, "pack", group.pathRef);
-  const allLeads = top.leads.map((lead) => lead.text);
-  const packOf = (kept: readonly (typeof sealedExtracts)[number][], leads: readonly string[]): WebSealed => cipher.seal(WEB_EVIDENCE_CARRIERS.pack, packId, {
-    path_ref: group.pathRef,
-    pages: keptTop.map((pageId, rank) => { const page = pageOf.get(pageId)!; return { page_id: pageId, rank: rank + 1,
-      title: page.title, site: page.site, url: page.url, date: page.date, read_depth: page.readDepth,
-      // Decision 8: reader 1's note, for every AI that reads this pack or an extract of it.
-      note: readOf.get(pageId)?.note ?? null }; }),
-    extracts: kept.map((extract) => ({ label: extract.label, page_id: extract.pageId, quote: extract.quote, found_by: extract.foundBy })),
-    leads
-  });
-  const byQuotes = sealedWithinRoom(sealedExtracts, WEB_STORED_ROW_ROOM.pack, (kept) => packOf(kept, allLeads));
-  const byLeads = byQuotes !== null ? null : sealedWithinRoom(allLeads, WEB_STORED_ROW_ROOM.pack, (kept) => packOf([], kept));
-  const packQuotesLeftOut = byQuotes !== null ? sealedExtracts.length - byQuotes.kept : byLeads !== null ? sealedExtracts.length : 0;
-  const packLeadsLeftOut = byLeads === null ? 0 : allLeads.length - byLeads.kept;
-  if (quotesLeftOut + packQuotesLeftOut + packLeadsLeftOut + leadsLeftOut > 0) {
-    log("WEB_STORED_ROOM_CUT", { runId, path: index, quotes: quotesLeftOut, packQuotes: packQuotesLeftOut, packLeads: packLeadsLeftOut,
-      readingLeads: leadsLeftOut });
-  }
-  const pack = byQuotes?.sealed ?? byLeads?.sealed ?? null;
-  const extracts = sealedExtracts.slice(0, byQuotes?.kept ?? 0);
-  for (const extract of extracts) {
-    const extractId = extract.extractId;
-    written(await store.recordExtract({ runId, extractId, pageId: extract.pageId, label: extract.label, foundBy: extract.foundBy,
-      quote: extract.sealed }));
-    // R22 (0139): the 120-character quote people and every later AI read, kept apart: it outlives the passage.
-    if (retention !== undefined) {
-      written(await retention.recordShownQuote(runId, extractId,
-        cipher.seal(WEB_SHOWN_QUOTE_CARRIER, extractId, { quote: cutQuoteAtWordEdge(extract.quote) })));
+  const stored = await storePack({ keptTop, pageOf: (pageId) => pageOf.get(pageId)!, noteOf: (pageId) => readOf.get(pageId)?.note ?? null,
+    quotes: merged, leads: top.leads.map((lead) => lead.text), leadsLeftOut });
+  return stored.packId === null ? outcome(missing) : outcome(missing, keptTop, stored.packId, stored.labels);
+
+  /**
+   * The path's quotes, picks and pack, written. Each quote is sealed for its own row, under its stored label when it has one (a carried
+   * path) or the next label (S<path>-<n>) over the ones kept; one past a quote's room is left out, so a pack with no such quote is
+   * labelled exactly as before. The pack keeps the quotes that fit its room, in order, and leaves out the ones past it; with not even
+   * none fitting, the later leads go. Only the quotes the pack keeps are written as rows, each with its shown quote (kept as it was
+   * where one is stored). Counts are logged. No pack id when not even an empty pack fits.
+   */
+  async function storePack(args: Readonly<{
+    keptTop: readonly string[];
+    pageOf: (pageId: string) => Readonly<{ title: string | null; site: string; url: string; date: string | null; readDepth: string }>;
+    noteOf: (pageId: string) => string | null;
+    quotes: readonly Readonly<{ pageId: string; quote: string; foundBy: readonly (1 | 2 | 3)[]; label?: string }>[];
+    leads: readonly string[];
+    leadsLeftOut: number;
+  }>): Promise<Readonly<{ packId: string | null; labels: readonly string[] }>> {
+    let quotesLeftOut = 0;
+    const sealedExtracts: Array<Readonly<{ pageId: string; quote: string; foundBy: readonly (1 | 2 | 3)[]; label: string; extractId: string; sealed: WebSealed }>> = [];
+    for (const extract of args.quotes) {
+      if (sealedExtracts.length >= WEB_PACK_EXTRACTS_MAX) break;
+      const label = extract.label ?? `S${String(index + 1)}-${String(sealedExtracts.length + 1)}`;
+      const extractId = webStepRowId(runId, "extract", label);
+      const sealed = cipher.seal(WEB_EVIDENCE_CARRIERS.extract, extractId, { quote: extract.quote });
+      if (webStoredRowBytes(sealed) > WEB_STORED_ROW_ROOM.extract) { quotesLeftOut += 1; continue; }
+      sealedExtracts.push(Object.freeze({ pageId: extract.pageId, quote: extract.quote, foundBy: extract.foundBy, label, extractId, sealed }));
     }
+    // The pack the arguing calls read (W4-1): the top pages and their checked extracts, and the readers' leads.
+    const packId = webStepRowId(runId, "pack", group.pathRef);
+    const packOf = (kept: readonly (typeof sealedExtracts)[number][], leads: readonly string[]): WebSealed => cipher.seal(WEB_EVIDENCE_CARRIERS.pack, packId, {
+      path_ref: group.pathRef,
+      pages: args.keptTop.map((pageId, rank) => { const page = args.pageOf(pageId); return { page_id: pageId, rank: rank + 1,
+        title: page.title, site: page.site, url: page.url, date: page.date, read_depth: page.readDepth,
+        // Decision 8: reader 1's note, for every AI that reads this pack or an extract of it.
+        note: args.noteOf(pageId) }; }),
+      extracts: kept.map((extract) => ({ label: extract.label, page_id: extract.pageId, quote: extract.quote, found_by: extract.foundBy })),
+      leads
+    });
+    const byQuotes = sealedWithinRoom(sealedExtracts, WEB_STORED_ROW_ROOM.pack, (kept) => packOf(kept, args.leads));
+    const byLeads = byQuotes !== null ? null : sealedWithinRoom(args.leads, WEB_STORED_ROW_ROOM.pack, (kept) => packOf([], kept));
+    const packQuotesLeftOut = byQuotes !== null ? sealedExtracts.length - byQuotes.kept : byLeads !== null ? sealedExtracts.length : 0;
+    const packLeadsLeftOut = byLeads === null ? 0 : args.leads.length - byLeads.kept;
+    if (quotesLeftOut + packQuotesLeftOut + packLeadsLeftOut + args.leadsLeftOut > 0) {
+      log("WEB_STORED_ROOM_CUT", { runId, path: index, quotes: quotesLeftOut, packQuotes: packQuotesLeftOut, packLeads: packLeadsLeftOut,
+        readingLeads: args.leadsLeftOut });
+    }
+    const pack = byQuotes?.sealed ?? byLeads?.sealed ?? null;
+    const extracts = sealedExtracts.slice(0, byQuotes?.kept ?? 0);
+    for (const extract of extracts) {
+      written(await store.recordExtract({ runId, extractId: extract.extractId, pageId: extract.pageId, label: extract.label,
+        foundBy: extract.foundBy, quote: extract.sealed }));
+      // R22 (0139): the 120-character quote people and every later AI read, kept apart: it outlives the passage.
+      if (retention !== undefined) {
+        written(await retention.recordShownQuote(runId, extract.extractId,
+          cipher.seal(WEB_SHOWN_QUOTE_CARRIER, extract.extractId, { quote: cutQuoteAtWordEdge(extract.quote) })));
+      }
+    }
+    written(await store.recordPicks(runId, group.pathRef, args.keptTop));
+    // Not even an empty pack fits (its pages and notes alone are past the room): the path goes on without one, as before, with its line.
+    if (pack === null) {
+      log("WEB_PACK_OVER_ROOM", { runId, path: index, pages: args.keptTop.length });
+      return Object.freeze({ packId: null, labels: Object.freeze([]) });
+    }
+    const labels = extracts.map((extract) => extract.label);
+    written(await store.recordPack({ runId, packId, pathRef: group.pathRef, extractLabels: labels, pack }));
+    return Object.freeze({ packId, labels: Object.freeze(labels) });
   }
-  written(await store.recordPicks(runId, group.pathRef, keptTop));
-  // Not even an empty pack fits (its pages and notes alone are past the room): the path goes on without one, as before, with its line.
-  if (pack === null) {
-    log("WEB_PACK_OVER_ROOM", { runId, path: index, pages: keptTop.length });
-    return outcome(missing);
-  }
-  const labels = extracts.map((extract) => extract.label);
-  written(await store.recordPack({ runId, packId, pathRef: group.pathRef, extractLabels: labels, pack }));
-  return outcome(missing, keptTop, packId, labels);
 }
 
 /** A page this run already kept, as 0132's reader gives it back. */
 type KeptPage = WebEvidenceRead["pages"][number];
+
+/** One quote of a carried path: its stored label, page and finders, the words the AIs are given, and the shown quote kept for it. */
+type CarriedQuote = Readonly<{ label: string; pageId: string; quote: string; foundBy: readonly (1 | 2 | 3)[]; shown: string;
+  /** The shown quote is cut and no whole quote is stored: `quote` is its first 120 characters until readers find it whole again. */
+  cut: boolean }>;
+type CarriedReading = Readonly<{
+  keptTop: readonly string[];
+  /** Every page the path kept, in reading order, whether or not its text came back. */
+  pageIds: readonly string[];
+  pageOf: ReadonlyMap<string, Readonly<{ title: string | null; site: string; url: string; date: string | null; readDepth: string }>>;
+  noteOf: (pageId: string) => string | null;
+  gradeOf: (pageId: string) => 0 | 1 | 2 | 3;
+  /** The companies (0132's maker words) that read the pages as reader 1: readers 2 and 3 are never of them. */
+  readerOneMakerSlugs: ReadonlySet<string>;
+  leads: readonly string[];
+  quotes: readonly CarriedQuote[];
+}>;
+const CUT_MARK_AT_END = /\u2026$/u;
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
+const asGrade = (value: number | null): 0 | 1 | 2 | 3 => value === 0 || value === 1 || value === 2 || value === 3 ? value : 1;
+
+/**
+ * A resumed path whose reading reached its quotes before its pack was taken (its picks or its shown quotes are stored, its pack is
+ * not), as it was read: its top pages (the stored picks; with none, the pages of its shown quotes), reader 1's notes and grades and
+ * readers 2 and 3's leads from their stored readings, and each label with the page and finders it was shown with. A label's words
+ * are its whole stored quote where the extract is still stored, else its shown quote without the cut mark (marked `cut` when it was
+ * cut): never another reading's quote, so the page and the AIs read the same quote under the same label. Nothing is read or picked
+ * again here, and nothing is written. Null for every other path (one never read so far, or one whose pack is stored), and when the
+ * shown quotes cannot be read (then the path is read as before). Codes and counts only in its lines.
+ */
+async function carriedReading(context: GroupContext, keptPages: readonly KeptPage[], orderOf: ReadonlyMap<string, number>)
+  : Promise<CarriedReading | null> {
+  const { input, ports, evidence, group, log, stops } = context;
+  const { cipher } = ports;
+  const runId = input.runId;
+  if (evidence.packs.some((pack) => pack.path_ref === group.pathRef)) return null;
+  const retention = ports.retention;
+  if (retention?.readShownQuotes === undefined) return null;
+  const picks = evidence.picks.filter((pick) => pick.path_ref === group.pathRef).sort((a, b) => a.rank - b.rank).map((pick) => pick.page_id);
+  let rows: Awaited<ReturnType<PostgresPassageRetentionRepository["readShownQuotes"]>>;
+  try {
+    rows = await retention.readShownQuotes(runId);
+  } catch (error) {
+    if (stops(error)) throw error;
+    log("WEB_RESUME_SHOWN_QUOTES_UNREAD", { runId, path: group.index, code: codeOf(error) });
+    return null;
+  }
+  const labelNo = (label: string): number => Number(label.slice(label.indexOf("-") + 1));
+  const finders = (value: readonly number[]): readonly (1 | 2 | 3)[] =>
+    Object.freeze(value.filter((reader): reader is 1 | 2 | 3 => reader === 1 || reader === 2 || reader === 3));
+  const shown = (rows ?? []).filter((row) => row.path_ref === group.pathRef).flatMap((row) => {
+    const opened = cipher.open(WEB_SHOWN_QUOTE_CARRIER, row.extract_id, row.content);
+    return isObject(opened) && typeof opened.quote === "string"
+      ? [Object.freeze({ label: row.label, pageId: row.page_id, foundBy: finders(row.found_by), shown: opened.quote })] : [];
+  }).sort((a, b) => labelNo(a.label) - labelNo(b.label));
+  // A whole quote still stored (a pack lost while its quotes stayed) is used whole.
+  const whole = new Map(evidence.extracts.filter((extract) => extract.path_ref === group.pathRef).flatMap((extract) => {
+    const opened = cipher.open(WEB_EVIDENCE_CARRIERS.extract, extract.extract_id, extract.content);
+    return isObject(opened) && typeof opened.quote === "string"
+      ? [[extract.label, Object.freeze({ label: extract.label, pageId: extract.page_id, foundBy: finders(extract.found_by), quote: opened.quote })] as const]
+      : [];
+  }));
+  if (picks.length === 0 && shown.length === 0 && whole.size === 0) return null;
+  const labelled: CarriedQuote[] = shown.length > 0
+    ? shown.map((row) => { const kept = whole.get(row.label);
+      return Object.freeze({ ...row, quote: kept?.quote ?? row.shown.replace(CUT_MARK_AT_END, ""), cut: kept === undefined && CUT_MARK_AT_END.test(row.shown) }); })
+    : [...whole.values()].sort((a, b) => labelNo(a.label) - labelNo(b.label))
+      .map((row) => Object.freeze({ ...row, shown: cutQuoteAtWordEdge(row.quote), cut: false }));
+  const pageOf = new Map(keptPages.flatMap((page) => {
+    const about = aboutOf(cipher.open(WEB_EVIDENCE_CARRIERS.page, page.page_id, page.content));
+    return about === null ? [] : [[page.page_id, Object.freeze({ ...about, readDepth: page.read_depth })] as const];
+  }));
+  const keptTop = (picks.length > 0 ? picks : [...new Set(labelled.map((quote) => quote.pageId))]).filter((pageId) => pageOf.has(pageId));
+  const quotes = labelled.filter((quote) => keptTop.includes(quote.pageId));
+  const readingsOf = (reader: number) => evidence.readings.filter((reading) => reading.reader === reader && reading.outcome === "READ"
+    && reading.content !== null && keptTop.includes(reading.page_id));
+  const lineOf = (reading: (typeof evidence.readings)[number]): Readonly<Record<string, unknown>> | null => {
+    const opened = cipher.open(WEB_EVIDENCE_CARRIERS.reading, reading.reading_id, reading.content!);
+    return isObject(opened) ? opened : null;
+  };
+  const notes = new Map<string, string>();
+  const grades = new Map<string, 0 | 1 | 2 | 3>();
+  for (const reading of readingsOf(1)) {
+    const line = lineOf(reading);
+    if (typeof line?.note === "string") notes.set(reading.page_id, line.note);
+    grades.set(reading.page_id, asGrade(reading.grade));
+  }
+  const leads: string[] = [];
+  for (const reader of [2, 3]) {
+    for (const reading of readingsOf(reader)) {
+      const found = lineOf(reading)?.leads;
+      if (!Array.isArray(found)) continue;
+      for (const lead of found) if (typeof lead === "string" && !leads.includes(lead)) leads.push(lead);
+    }
+  }
+  const pageIds = [...keptPages].sort((a, b) => (orderOf.get(a.search_id) ?? 0) - (orderOf.get(b.search_id) ?? 0) || a.rank - b.rank)
+    .map((page) => page.page_id);
+  if (quotes.length < labelled.length) log("WEB_RESUME_QUOTES_OFF_TOP", { runId, path: group.index, left: labelled.length - quotes.length });
+  return Object.freeze({
+    keptTop: Object.freeze(keptTop), pageIds: Object.freeze(pageIds), pageOf,
+    noteOf: (pageId: string) => notes.get(pageId) ?? null,
+    gradeOf: (pageId: string) => grades.get(pageId) ?? 1,
+    readerOneMakerSlugs: new Set(evidence.readings.filter((reading) => reading.reader === 1).map((reading) => reading.maker)),
+    leads: Object.freeze(leads), quotes: Object.freeze(quotes)
+  });
+}
 
 /**
  * The texts of pages this run already kept whose texts are gone (our passage sweep took them from a debate that failed, or 0133's sweep

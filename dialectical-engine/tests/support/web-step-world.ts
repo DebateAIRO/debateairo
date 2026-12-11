@@ -55,7 +55,11 @@ export type Behaviour = Readonly<{ planner?: string | ((packet: PromptPacket) =>
   /** Readers 2 and 3: the grade a page gets, by its text (default 3). */
   topGrade?: (pageText: string) => number;
   /** Reader 1's choice of pages to read whole: its reply, from the pages it was shown (default: the first top_count). */
-  prepick?: (pages: readonly Readonly<{ page_id: string; title: string; opening: string }>[], readMax: number) => string }>;
+  prepick?: (pages: readonly Readonly<{ page_id: string; title: string; opening: string }>[], readMax: number) => string;
+  /** The pick: the page ids it puts on top, from the ones it was shown, in order (default: all of them, as shown). */
+  pick?: (pageIds: readonly string[]) => readonly string[];
+  /** Readers 2 and 3: the passages they copy from a page, by its text (default: its opening sentence). */
+  topExtracts?: (pageText: string) => readonly string[] }>;
 
 const opening = (text: string): string => text.slice(0, text.indexOf(".") + 1);
 function fieldOf(packet: PromptPacket, name: string): string {
@@ -79,10 +83,10 @@ export function vendor(name: string, model: string, maker: string, behaviour: Be
       return JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: 2, adds: "It counts ferry riders.",
         extracts: [opening(page.text ?? "")] })) });
     }
-    if (contractId.startsWith("web.pick")) return JSON.stringify({ top: pages.map((page) => page.page_id) });
+    if (contractId.startsWith("web.pick")) return JSON.stringify({ top: behaviour.pick?.(pages.map((page) => page.page_id)) ?? pages.map((page) => page.page_id) });
     if (contractId.startsWith("web.read-top")) {
       return JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: behaviour.topGrade?.(page.text ?? "") ?? 3,
-        extracts: [opening(page.text ?? "")] })), worth_looking_into: ["Winter ridership numbers."] });
+        extracts: behaviour.topExtracts?.(page.text ?? "") ?? [opening(page.text ?? "")] })), worth_looking_into: ["Winter ridership numbers."] });
     }
     if (contractId.startsWith("web.prepick")) {
       const shown = JSON.parse(fieldOf(packet, "pages")) as Array<{ page_id: string; title: string; opening: string }>;
@@ -263,7 +267,14 @@ export function memoryStore(options: Readonly<{ refusePagesOf?: (searchId: strin
       readings: [...readings.values()].map((row) => ({ reading_id: row.readingId as string, page_id: row.pageId as string,
         reader: row.reader as number, maker: row.maker as string, outcome: row.outcome as string, grade: row.grade as number | null,
         read_at: "now", content: (row.line as WebSealed | null)?.envelope ?? null })),
-      extracts: [], picks: [], packs: [], researched: []
+      // 0132 reads the extracts, picks and packs back too (each extract's path is its page's search's).
+      extracts: [...extracts.values()].map((row) => ({ extract_id: row.extractId as string, page_id: row.pageId as string,
+        path_ref: searches.get(pages.get(row.pageId as string)?.searchId as string)?.pathRef as string, label: row.label as string,
+        found_by: [...(row.foundBy as number[])], created_at: "now", content: (row.quote as WebSealed).envelope })),
+      picks: [...picks.entries()].flatMap(([pathRef, pageIds]) => pageIds.map((pageId, at) => ({ path_ref: pathRef, rank: at + 1, page_id: pageId }))),
+      packs: [...packs.values()].map((row) => ({ pack_id: row.packId as string, path_ref: row.pathRef as string,
+        extract_labels: [...(row.extractLabels as string[])], created_at: "now", content: (row.pack as WebSealed).envelope })),
+      researched: []
     }),
     readPageTexts: async (_runId, pageIds) => pageIds.flatMap((pageId) => {
       const row = texts.get(pageId);
