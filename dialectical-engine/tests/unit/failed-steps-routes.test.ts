@@ -37,6 +37,24 @@ describe("the Owner's failed steps", () => {
     await expect(world({ designation: "MEMBER" }).call("GET /v1/admin/failed-steps")).rejects.toMatchObject({ status: 403, code: "STAFF_REQUEST_REFUSED" });
   });
 
+  it("a dig re-checked after its owner's version shows its round turns as their round and try; one step the page cannot read never empties the list", async () => {
+    const round = { ...step().levels[0]!, update_id: "d4000000-0000-5000-8000-000000000006", attempt: 103, failure_code: "DIG_ROUND_UNWRITTEN" };
+    const listed = step({ levels: [step().levels[0]!, round] });
+    const broken = { ...step({ dig_run_id: "d1000000-0000-4000-8000-000000000009" }), position_ref: "x".repeat(400) };
+    const page = await world({ listed: [listed, broken as FailedDigStep] }).call("GET /v1/admin/failed-steps") as { steps: FailedDigStep[] };
+    expect(page.steps.map((one) => one.dig_run_id)).toEqual([DIG]);
+    expect(page.steps[0]!.levels.map((level) => [level.round, level.attempt])).toEqual([[undefined, 1], [2, 2]]);
+    // A dig with many turns (rounds and their tries, levels above) stays on the list whole.
+    const many = step({ levels: Array.from({ length: 70 }, (_, at) => ({ ...step().levels[0]!, update_id: `d4000000-0000-5000-8000-${String(at).padStart(12, "0")}`,
+      attempt: 102 + at })) });
+    const long = await world({ listed: [many] }).call("GET /v1/admin/failed-steps") as { steps: FailedDigStep[] };
+    expect(long.steps[0]!.levels).toHaveLength(70);
+    // Try again works on it from the tab: its contribution, as for any check that could not finish.
+    const here = world({ listed: [listed] });
+    expect(await here.call("POST /v1/admin/failed-steps/:dig/retry", { params: { dig: DIG }, body: retryBody() })).toEqual({ outcome: "OPENED", attempt: 2 });
+    expect(here.retries).toEqual([expect.objectContaining({ step: "CONTRIBUTION" })]);
+  });
+
   it("Try again: the attempt the step needs, with the alert, as a change under TEAM_GRANT", async () => {
     const here = world();
     expect(await here.call("POST /v1/admin/failed-steps/:dig/retry", { params: { dig: DIG }, body: retryBody() })).toEqual({ outcome: "OPENED", attempt: 2 });

@@ -3,11 +3,11 @@ import {
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
-  type OpenNow
+  type OpenNow, DIG_CHECK_LIMITS, PublicDigTextEditSchema, type PublicDigTextEdit
 } from "@debateai/contract";
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
 import {
-  DIG_PICK_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPublicTreeRunnerRepository, PUBLIC_MATERIAL_CARRIER, PUBLIC_REPORT_CARRIER, PUBLIC_REPORT_CARRIER_MARK, crossAccount, type StartRunInput, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type Pool,
+  DIG_PICK_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, type PostgresDigCheckRunnerRepository, PostgresPublicTreeRunnerRepository, PUBLIC_MATERIAL_CARRIER, PUBLIC_REPORT_CARRIER, PUBLIC_REPORT_CARRIER_MARK, crossAccount, type StartRunInput, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type Pool,
   type PostgresPublicDebateRepository, type PostgresPublicDebateRunnerRepository, type PostgresPublicPageRepository, type PostgresPublicTreeRepository, type PublicCardState, type PublicPageOwed, type PublicPageUpdateRead,
   type PublicReportCopyRead, type PublicReportOutcomeRead, type WebSealed
 } from "@debateai/db";
@@ -22,8 +22,9 @@ import { digCallsOf, pageCountsCopyOf, pageCountsIn, pageTotalsOf, type PageCoun
  * here:
  *  - THE COPY: what a stranger's AI work may read is the page, `publicMaterialOf`, sealed again under the dig's (or the report's carrier's) own run key. Nothing else ever reaches them.
  *  - THE ADMISSION: a dig names a page (`public_ref`) and, under a contribution, its public reference (`dig_ref`), never a run id. A debate that is not public is the closed 404, whatever is guessed.
- *  - THE PAGE'S SWEEP: a contribution the AI check passed goes through the publication check (HS-S02) on the very strings that would go public; allowed, it is copied under the publication's key,
- *    as is whatever the climb and the main answer wrote. A text the publication check refuses never reaches the page: the older text stands.
+ *  - THE PAGE'S SWEEP: a contribution the one check allowed (0250) is copied under the publication's key, and so is whatever the climb and the main answer wrote, each after the
+ *    publication check (HS-S02), unless nothing new came into the dig (0250's NOTHING_NEW: copied unchecked and recorded so). A contribution the check before 0250 passed goes
+ *    through the publication check on the very strings that would go public first, as before. A text the publication check refuses never reaches the page: the older text stands.
  * `readPublicDebate` serves the first snapshot with these copies merged in (`mergedPublicDebate`); the snapshot itself never changes.
  */
 
@@ -57,9 +58,22 @@ export type PublicPathCopy = Readonly<{
   basis?: DigResultBasis;
   settled?: string;
   still_open?: DigStillOpen;
+  /**
+   * 0250: on a dig's own rewrite, the texts its owner's version changed (`editedOfRow`). The page reads a copy member by member, so a
+   * release that does not know it reads the copy as before.
+   */
+  edited?: readonly PublicDigTextEdit[];
 }>;
 /** A main-answer version as the page keeps it; `moved`, what moved in the answer because of the dig (absent on one written before). */
 export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: StoredPageCounts; first_searches?: number; moved?: string }>;
+
+/** 0250: a copy's marks of the texts its owner's version changed, each kept only when it reads as the contract's. */
+function editedOfCopy(value: Readonly<Record<string, unknown>>): Readonly<{ edited?: readonly PublicDigTextEdit[] }> {
+  if (!Array.isArray(value.edited)) return {};
+  const edited = value.edited.flatMap((mark: unknown) => { const parsed = PublicDigTextEditSchema.safeParse(mark); return parsed.success ? [parsed.data] : []; })
+    .slice(0, DIG_CHECK_LIMITS.textsMax);
+  return edited.length === 0 ? {} : { edited };
+}
 
 /** What a sealed text or copy says the dig gave back: each member kept only when it reads as the contract's. */
 export function digResultOfValue(value: Readonly<Record<string, unknown>>): Readonly<{ result?: DigResult; basis?: DigResultBasis; settled?: string; still_open?: DigStillOpen }> {
@@ -200,7 +214,9 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
       dig_paths: digPathsWithMarks(opened),
       ...(adds ? { added_path: true } : {}),
       // What the dig gave back, on its own rewrite's copy when the copy carries it.
-      ...(opened.own_rewrite === true ? digResultOfValue(opened) : {}) });
+      ...(opened.own_rewrite === true ? digResultOfValue(opened) : {}),
+      // 0250: which of its texts are not the AIs' word for word.
+      ...(opened.own_rewrite === true ? editedOfCopy(opened) : {}) });
     if (parsed.success) {
       contributions.push(parsed.data);
       contributionCounts.push({ seq: update.update_seq, counts: pageCountsIn(opened) });
@@ -741,6 +757,11 @@ export type PublicPageSweepDeps = Readonly<{
   giveUpMs?: number;
   /** The same for a report: the writer waited and paid, so it is tried for longer. */
   reportGiveUpMs?: number;
+  /**
+   * 0250: the digs that went public with nothing new to check (the person typed nothing and the dig read no web page), and the record
+   * of each of their texts copied with no check. Absent: every text above a dig's own rewrite is checked, as before.
+   */
+  digChecks?: Pick<PostgresDigCheckRunnerRepository, "readNothingNew" | "recordPageUnchecked">;
   now?: () => Date;
   log?: (event: string, detail: Record<string, unknown>) => void;
 }>;
@@ -817,10 +838,13 @@ export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean
   };
   const result = input.ownRewrite ? digResultOfValue(value) : {};
   const digChecked: Array<Readonly<{ position_ref: string; points: readonly PublicDigCheckedPoint[] }>> = [];
-  const digPaths = !input.ownRewrite || !Array.isArray(value.dig_paths) ? [] : value.dig_paths.flatMap((path: unknown) => {
+  // Where each of the row's own paths stands among the copy's (a path the copy leaves out has no place), for the marks of edited texts.
+  const placeOf = new Map<number, number>();
+  const digPaths = !input.ownRewrite || !Array.isArray(value.dig_paths) ? [] : value.dig_paths.flatMap((path: unknown, at: number) => {
     if (!isRecord(path) || typeof path.position_ref !== "string" || typeof path.line !== "string") return [];
     const pathFate = StoryFateSchema.safeParse(path.fate);
     if (!pathFate.success) return [];
+    placeOf.set(at, placeOf.size);
     const said = points(path.position_ref);
     const listed = sources(path.position_ref, said.length);
     // Only the marks the page may draw: each names a point and the listed page its locator names, which cites it; none where the result
@@ -835,7 +859,29 @@ export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean
     // copy adds the card's path, so a copy without it reads the same.
     ...(input.ownRewrite && input.onRef === null && isPublicAddedPathRef(input.positionRef ?? "") ? { added_path: true as const } : {}),
     // What the dig gave back, on its own rewrite: what the sealed text carries of it.
-    ...result });
+    ...result,
+    // 0250: the texts its owner's version changed, named as the copy places them.
+    ...(input.ownRewrite ? editedOfRow(value, placeOf) : {}) });
+}
+
+/**
+ * 0250: the marks a row keeps of the texts its owner's version changed (`edited`, packages/judgement `applyDigVersion`), each named as the
+ * page's copy places the text: a dig path's index is its place among the paths the copy keeps; a mark on a path the copy leaves out, or one
+ * not in the contract's form, is dropped. Nothing when there is none.
+ */
+export function editedOfRow(value: Readonly<Record<string, unknown>>, placeOf: ReadonlyMap<number, number>): Readonly<{ edited?: readonly PublicDigTextEdit[] }> {
+  if (!Array.isArray(value.edited)) return {};
+  const edited = value.edited.flatMap((mark: unknown) => {
+    if (!isRecord(mark) || typeof mark.pointer !== "string") return [];
+    const parts = mark.pointer.split("/");
+    const pointer = parts[0] !== "dig_paths" ? mark.pointer : (() => {
+      const place = placeOf.get(Number.parseInt(parts[1] ?? "", 10));
+      return place === undefined ? null : ["dig_paths", String(place), ...parts.slice(2)].join("/");
+    })();
+    const parsed = PublicDigTextEditSchema.safeParse({ pointer, by: mark.by });
+    return parsed.success ? [parsed.data] : [];
+  }).slice(0, DIG_CHECK_LIMITS.textsMax);
+  return edited.length === 0 ? {} : { edited: Object.freeze(edited) };
 }
 
 /** A sealed main-answer version as it goes on the page: its segments and what moved. Null: it holds no segments the page can show. */
@@ -867,7 +913,7 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
   const log = (event: string, detail: Record<string, unknown>): void => { try { deps.log?.(event, detail); } catch { /* A failing log sink costs nothing. */ } };
   const refused = (result: PublicationCheckResult): boolean => result.outcome === "BLOCK" || result.outcome === "UNSURE";
   let settled = 0, copied = 0, reports = 0, skipped = 0;
-  // 1. The AI check passed: the publication check decides, on the very strings that would go public.
+  // 1. Passed by the check before 0250 (its mark): the publication check decides, on the very strings that would go public. The one check settles its own.
   for (const passed of await deps.page.readChecksPassed().catch(() => [])) {
     try {
       const opened = await openUnder(deps.pool, passed.dig_run_id, "identity.path_update", passed.update_id, passed.content);
@@ -888,7 +934,11 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
     }
   }
   // 2. What allowed contributions wrote goes on the page, oldest first, each under the publication's key.
-  for (const owed of await deps.page.readPageOwed().catch(() => [] as readonly PublicPageOwed[])) {
+  const owedRows = await deps.page.readPageOwed().catch(() => [] as readonly PublicPageOwed[]);
+  // 0250: a dig with nothing new to check goes public with no check, and so does what it changed above itself. Unread: all are checked.
+  const nothingNew = deps.digChecks === undefined || owedRows.length === 0 ? new Set<string>()
+    : await deps.digChecks.readNothingNew(owedRows.map((owed) => owed.dig_run_id)).catch(() => new Set<string>());
+  for (const owed of owedRows) {
     try {
       let opened: unknown;
       try {
@@ -913,7 +963,10 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       }
       // A dig's own rewrite was checked before it was allowed; what the climb and the main answer wrote since has not been.
       // The record names the dig's run; the sweeps' turn is this update's own, so a failing update of a dig holds back no later one of it.
-      if (!(owed.kind === "PATH" && owed.step === 0)) {
+      // 0250: a dig allowed with nothing new to check has its texts above it copied with no check, each recorded as such first.
+      const unchecked = !(owed.kind === "PATH" && owed.step === 0) && nothingNew.has(owed.dig_run_id.toLowerCase())
+        && await deps.digChecks!.recordPageUnchecked(owed.source_id, owed.dig_run_id, owed.kind) !== "NOT_NOTHING_NEW";
+      if (!(owed.kind === "PATH" && owed.step === 0) && !unchecked) {
         const result = await deps.contentCheck.check({ runId: owed.dig_run_id, turnKey: `${PAGE_UPDATE_TURN_PREFIX}${owed.source_id}`, snapshot: owed.kind === "PATH"
           ? checkedPathSnapshot(content as PublicPathCopy, owed.position_ref ?? owed.source_id)
           : checkedAnswerSnapshot((content as PublicAnswerCopy).segments, (content as PublicAnswerCopy).moved) });

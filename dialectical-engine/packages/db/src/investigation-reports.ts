@@ -17,6 +17,8 @@ export * from "./path-suggestions.js";
 export * from "./public-debate-upvote.js";
 // 0198: the report by email.
 export * from "./report-mail-wish.js";
+// 0250: the one check on a dig of a public debate, and its rounds.
+export * from "./dig-check.js";
 import type { InvestigationRead } from "./investigations.js";
 import type { PieceSettingsVersion, WebSealed } from "./web-evidence.js";
 

@@ -15,7 +15,7 @@ import { readFramedMaterial, wirePacket } from "./framed-packet.js";
 import type { StubLanguage } from "./preview-gate-stubs.js";
 
 export type LaterGateKind = "STORY_CHARTS" | "SUGGESTIONS" | "PATH_REWRITE_WRITER" | "PATH_REWRITE_CHECKER" | "REPORT_ANSWER" | "REPORT_ANSWER_CHECK"
-  | "REPORT_STORY" | "REPORT_STORY_CHECK" | "CONTRIBUTION_CHECK" | "PUBLIC_REPORT_CHECK" | "ASK_CLARIFY" | "DIG_BRIEF" | "WEB_PLAN" | "WEB_DIG_PLAN" | "WEB_READ_ALL"
+  | "REPORT_STORY" | "REPORT_STORY_CHECK" | "CONTRIBUTION_CHECK" | "DIG_CHECK" | "PUBLIC_REPORT_CHECK" | "ASK_CLARIFY" | "DIG_BRIEF" | "WEB_PLAN" | "WEB_DIG_PLAN" | "WEB_READ_ALL"
   | "WEB_PICK" | "WEB_READ_TOP" | "WEB_PREPICK" | "QUESTION_CHECK" | "START_LIST" | "START_MERGE" | "START_MERGE_LATE" | "START_COMBINE" | "START_FIT"
   // V4 start step (Task 52): the path steps after Start: the gap round, each path's answer so far and its check, and story v5 and its check.
   | "PATH_GAP" | "PATH_OUTCOME_WRITER" | "PATH_OUTCOME_CHECKER" | "STORY_PATHS" | "STORY_PATHS_CHECK";
@@ -47,6 +47,8 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "answer-update.later.follow-ups.v1": "REPORT_ANSWER", "answer-update-check.v1": "REPORT_ANSWER_CHECK",
   "report.story.v3": "REPORT_STORY", "report.story-check.v3": "REPORT_STORY_CHECK",
   "public.contribution-check.v1": "CONTRIBUTION_CHECK", "public.report-check.v1": "PUBLIC_REPORT_CHECK",
+  // The one check on a dig of a public debate: allowed, nothing named, nothing proposed.
+  "public.dig-check.v1": "DIG_CHECK",
   "ask.clarify.v1": "ASK_CLARIFY",
   "question.start-check.v2": "QUESTION_CHECK",
   "question.start-check.v2.public-text": "QUESTION_CHECK",
@@ -183,6 +185,9 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
     case "REPORT_STORY": return JSON.stringify({ short_answer: prose.answer, what_would_change: prose.change, how_it_went: [], still_open: [] });
     case "REPORT_STORY_CHECK": return JSON.stringify({ ...satisfied, misleading: false });
     case "CONTRIBUTION_CHECK": return JSON.stringify({ verdict: "ALLOW", reason: null });
+    // The one check's answer form: the call's own marker back, as the runner takes only an answer bound to its call.
+    case "DIG_CHECK": return JSON.stringify({ call: /[0-9a-f]{32}/u.exec(readPromptFrame(wirePacket(chat) as unknown as PromptPacket).fence)?.[0] ?? "",
+      verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null, possibly_illegal: false });
     case "PUBLIC_REPORT_CHECK": return JSON.stringify({ verdict: "NOT_FOUND", reason: null, quote: null });
     case "ASK_CLARIFY": return JSON.stringify({ questions: [], purpose: { text: prose.clarifyPurpose, answers: prose.clarifyAnswers } });
     case "DIG_BRIEF": return JSON.stringify({ goal_question: prose.question, candidates: [prose.line, prose.summary], done_when: prose.why,

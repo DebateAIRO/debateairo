@@ -1259,6 +1259,114 @@ export const AnswerContributionSchema = z.object({
 export type AnswerContribution = z.infer<typeof AnswerContributionSchema>;
 
 /**
+ * Migration 0250: THE ONE CHECK ON A DIG OF A PUBLIC DEBATE, AND ITS ROUNDS, for the person who dug it alone. When the check does not
+ * allow the dig's texts it names which ones cannot be public and, unless the dig is off topic, offers a version of exactly those: a text
+ * rewritten, a text taken out where the page can do without it, or a web source dropped whole (a source's quote is never changed). The
+ * person may send a version: each named text as offered, in their own words, or taken out where that is allowed; the same check judges it
+ * again, fresh. Three versions with their own words may be refused; after that only the offer as it was may be sent. Pointers name the
+ * dig's texts as `PUBLIC_DIG_TEXT_POINTER` does, and a source as `dig_paths/<i>/sources/<k>`.
+ */
+export const DIG_CHECK_POINTER = /^(?:line|summary|settled|still_open\/(?:text|would_settle)|what_changed\/\d{1,3}|dig_paths\/\d{1,3}\/(?:line|points\/\d{1,3}|sources\/\d{1,3}))$/u;
+/**
+ * `textsMax`: the most texts one version sends; `namedMax`: the most texts and sources one refusal names; `editedMax`: the most marks of who changed a text one row keeps;
+ * `textMaxChars`: the longest text at any pointer (each pointer's own limit is the page's, held by the server); `requestTextChars`: the
+ * most characters of the person's own words one version carries, so every version the contract takes fits `requestMaxBytes`, the route's
+ * body limit, at four bytes a character.
+ */
+export const DIG_CHECK_LIMITS = Object.freeze({ textsMax: 64, namedMax: 400, editedMax: 400, textMaxChars: 4000, requestTextChars: 12_000, requestMaxBytes: 65_536,
+  roundMax: 9999, ownEditsMax: 3 });
+const DigCheckPointerSchema = z.string().regex(DIG_CHECK_POINTER);
+export const DigCheckReasonSchema = z.enum(["CONTENT", "PERSONAL", "OFF_TOPIC", "UNSURE"]);
+/**
+ * One round: the version it judged was ALLOWED, REFUSED (with its reason), went public with NOTHING_NEW to check, or was the check's own
+ * offer of the round before sent as it was on a path that had not moved, allowed by the small check that reads only what it changed
+ * (OFFER_CHECKED).
+ */
+export const DigCheckRoundSchema = z.object({
+  round: z.number().int().min(1).max(DIG_CHECK_LIMITS.roundMax),
+  verdict: z.enum(["ALLOWED", "REFUSED", "NOTHING_NEW", "OFFER_CHECKED"]),
+  reason: DigCheckReasonSchema.nullable(),
+  recorded_at: z.iso.datetime()
+}).strict().refine((round) => (round.verdict === "REFUSED") === (round.reason !== null), { message: "a refusal, and only one, has a reason" });
+/**
+ * The newest refusal's offer. `texts`: each named text as the dig had it (`before`), the check's version of it (`after`, null when the check
+ * offered none: the person writes it), whether the check offers to take it out (`remove_offered`), and whether the page can do without it
+ * (`removable`) and how long it may be (`max_chars`). `drop_sources`: each named source, dropped whole (named by its page, never quoted).
+ */
+export const DigCheckProposalSchema = z.object({
+  texts: z.array(z.object({
+    pointer: DigCheckPointerSchema,
+    before: z.string().max(DIG_CHECK_LIMITS.textMaxChars),
+    after: z.string().min(1).max(DIG_CHECK_LIMITS.textMaxChars).nullable(),
+    remove_offered: z.boolean(),
+    removable: z.boolean(),
+    max_chars: z.number().int().min(1).max(DIG_CHECK_LIMITS.textMaxChars)
+  }).strict()).max(DIG_CHECK_LIMITS.namedMax),
+  drop_sources: z.array(z.object({
+    pointer: DigCheckPointerSchema,
+    title: z.string().nullable(),
+    site: z.string()
+  }).strict()).max(DIG_CHECK_LIMITS.namedMax)
+}).strict().refine((proposal) => proposal.texts.length + proposal.drop_sources.length > 0, { message: "a refusal names something" })
+  .refine((proposal) => proposal.texts.every((text) => !text.remove_offered || (text.removable && text.after === null)), { message: "only a removable text is offered out" });
+/**
+ * GET /v1/runs/{id}/dig-check, on the person's own dig of a public debate. `state`: CHECKING (a round is being written or judged),
+ * ON_THE_PAGE, KEPT_PRIVATE (refused: private, the path free for others), UNAVAILABLE (the check could not run: private), WAITING_FOR_ROOM
+ * (a version was sent and waits for room in the person's month before its re-check), or CANNOT_SEND (a version was sent and waits, but
+ * the dig can no longer take it: the debate is no longer public, or the dig was taken out). `proposal`: the newest refusal's offer, only
+ * while a version may be sent for it (`may_send`); null for an off-topic refusal. `own_edits_left`: how many more versions with the person's
+ * own words may be sent (0: only the offer as it was). `recheck_month_basis_points`: what one re-check of a version with the person's own
+ * words is expected to take of the person's month (320 is 3.2%), from what this dig's own checks took, and more when the path moved
+ * (`recheck_rewrites`); `offer_check_month_basis_points`: what the offer as it was is expected to take, read by the small check alone (as many
+ * calls as it makes for this offer: one for each kind of text the offer rewrote, a kind something was taken out of or a source dropped
+ * from read whole, or the full check's calls when the offer cannot be placed; each at what one call of this dig's checks took on
+ * average) while the path has not moved (with the path moved it is a re-check like
+ * any other); absent when the server cannot say. Never an amount of money.
+ */
+export const OwnDigCheckSchema = z.object({
+  state: z.enum(["CHECKING", "ON_THE_PAGE", "KEPT_PRIVATE", "UNAVAILABLE", "WAITING_FOR_ROOM", "CANNOT_SEND"]),
+  round: z.number().int().min(1).max(DIG_CHECK_LIMITS.roundMax),
+  rounds: z.array(DigCheckRoundSchema).max(DIG_CHECK_LIMITS.roundMax),
+  proposal: DigCheckProposalSchema.nullable(),
+  may_send: z.boolean(),
+  own_edits_left: z.number().int().min(0).max(DIG_CHECK_LIMITS.ownEditsMax),
+  recheck_month_basis_points: z.number().int().min(0).max(100_000_000).optional(),
+  recheck_rewrites: z.boolean().optional(),
+  offer_check_month_basis_points: z.number().int().min(0).max(100_000_000).optional()
+}).strict().refine((read) => read.proposal === null || read.may_send, { message: "a proposal is offered only while a version may be sent" });
+export type OwnDigCheck = z.infer<typeof OwnDigCheckSchema>;
+/**
+ * POST /v1/runs/{id}/dig-check: the person's version for the round after the newest refusal: for each named text, their own words
+ * (`texts`), or taken out (`remove`, where the page can do without it); a named text in neither is the offer's. Anything else, a text in
+ * neither with no offer, or own words when none are left, is refused (400 DIG_CHECK_VERSION_INVALID, 409 DIG_CHECK_NO_OWN_EDITS_LEFT).
+ */
+export const DigCheckVersionRequestSchema = z.object({
+  round: z.number().int().min(2).max(DIG_CHECK_LIMITS.roundMax),
+  texts: z.array(z.object({ pointer: DigCheckPointerSchema, text: z.string().max(DIG_CHECK_LIMITS.textMaxChars) }).strict()).max(DIG_CHECK_LIMITS.textsMax),
+  remove: z.array(DigCheckPointerSchema).max(DIG_CHECK_LIMITS.textsMax).optional()
+}).strict().refine((request) => request.texts.reduce((sum, entry) => sum + entry.text.length, 0) <= DIG_CHECK_LIMITS.requestTextChars,
+  { message: "a version carries at most requestTextChars of the person's own words" });
+export type DigCheckVersionRequest = z.infer<typeof DigCheckVersionRequestSchema>;
+/**
+ * The 400 of POST /v1/runs/{id}/dig-check when a text of the person's own does not pass code's guards: which text (`pointer`) and which
+ * guard (`guard`), so the page can say it beside that text. TOO_LONG: longer than the page takes there; HIDDEN_CHARACTERS: a character no
+ * reader sees; NEW_DETAIL: a number, a link or an email the text it replaces did not have; EMPTY_TEXT; ALREADY_REFUSED: a text the check
+ * already refused at that place.
+ */
+export const DigCheckVersionRefusedSchema = z.object({
+  error: z.literal("DIG_CHECK_VERSION_INVALID"), message: z.string().max(200),
+  pointer: DigCheckPointerSchema.optional(),
+  guard: z.enum(["TOO_LONG", "HIDDEN_CHARACTERS", "NEW_DETAIL", "EMPTY_TEXT", "ALREADY_REFUSED"]).optional()
+}).strict();
+export type DigCheckVersionRefused = z.infer<typeof DigCheckVersionRefusedSchema>;
+/** The 202 of POST /v1/runs/{id}/dig-check: the re-check starts (CHECKING) or waits for room in the person's month (WAITING_FOR_ROOM). */
+export const DigCheckVersionAcceptedSchema = z.object({
+  state: z.enum(["CHECKING", "WAITING_FOR_ROOM"]),
+  round: z.number().int().min(2).max(DIG_CHECK_LIMITS.roundMax)
+}).strict();
+export type DigCheckVersionAccepted = z.infer<typeof DigCheckVersionAcceptedSchema>;
+
+/**
  * One source under a public dig's path: a checked extract of the dig's, exactly as a first debate's point shows it (`WebSourceSchema`; `extract_id`
  * is the code the points write, "S1-22"), and `cited_by`, the places (from 1) of the path's points that cite it, so a later dig and the report
  * know which point rests on it.
@@ -1275,6 +1383,20 @@ export const PublicDigCheckedPointSchema = z.object({
   extract_id: z.string().regex(WEB_EXTRACT_ID_PATTERN)
 }).strict();
 export type PublicDigCheckedPoint = z.infer<typeof PublicDigCheckedPointSchema>;
+
+/**
+ * One text of a dig on a public debate that is not the AIs' word for word (migration 0250): the check refused the dig's first version and
+ * proposed one, and its owner sent that version, as it was (`CHECK`: the check's proposed wording) or with their own words (`AUTHOR`:
+ * edited by the person who dug it). `pointer` names the text in the contribution: `line`, `summary`, `settled`, `still_open/text`,
+ * `still_open/would_settle`, `what_changed/<i>`, and on the dig's own path `<i>` (as `dig_paths` lists them) its `line` or its point
+ * `<j>` (`dig_paths/<i>/line`, `dig_paths/<i>/points/<j>`), each counted from 0.
+ */
+export const PUBLIC_DIG_TEXT_POINTER = /^(?:line|summary|settled|still_open\/(?:text|would_settle)|what_changed\/\d{1,3}|dig_paths\/\d{1,3}\/(?:line|points\/\d{1,3}))$/u;
+export const PublicDigTextEditSchema = z.object({
+  pointer: z.string().regex(PUBLIC_DIG_TEXT_POINTER),
+  by: z.enum(["AUTHOR", "CHECK"])
+}).strict();
+export type PublicDigTextEdit = z.infer<typeof PublicDigTextEditSchema>;
 
 /**
  * A contribution as the public page shows it, on its path, with the date. `contributor` is a pseudonym, or null once the name went (the page
@@ -1307,6 +1429,9 @@ export const PublicContributionSchema = z.object({
     // (`publicDigCheckedPoints`). Absent: none, or a dig stored before marks were kept.
     checked: z.array(PublicDigCheckedPointSchema).min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax).optional()
   }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax).optional(),
+  // The texts of this dig that are not the AIs' word for word (`PublicDigTextEditSchema`), on a dig's own rewrite that went public after
+  // its owner sent a version the check passed. Absent: every text is as the AIs wrote it.
+  edited: z.array(PublicDigTextEditSchema).min(1).max(DIG_CHECK_LIMITS.editedMax).optional(),
   // This contribution added its path to the page: a dig on a card under the main question, the first on that card (its reference names
   // the card, PUBLIC_ADDED_PATH_PREFIX). Later contributions on the same path change it as on any other. Absent: an existing path.
   added_path: z.literal(true).optional(),

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  ASK_CLARIFY_SEALED_CONTRACTS, DIG_BRIEF_SEALED_CONTRACTS, DIG_BRIEF_V2_SEALED_CONTRACTS, PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, COMPARING_JUDGE_PROMPT_CONTRACT, COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT, POINT_INVESTIGATION_PROMPT_CONTRACT, WEB_STEP_PROMPT_CONTRACTS,
+  ASK_CLARIFY_SEALED_CONTRACTS, DIG_BRIEF_SEALED_CONTRACTS, DIG_BRIEF_V2_SEALED_CONTRACTS, PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_DIG_CHECK_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, COMPARING_JUDGE_PROMPT_CONTRACT, COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT, POINT_INVESTIGATION_PROMPT_CONTRACT, WEB_STEP_PROMPT_CONTRACTS,
   WEB_DIG_METHOD_SEALED_CONTRACTS, WEB_DIG_SEALED_CONTRACTS, WEB_ON_SUBJECT_SEALED_CONTRACTS, WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS, WEB_PREPICK_SEALED_CONTRACTS, WEB_R22_SEALED_CONTRACTS, WEB_WORDING_V2_SEALED_CONTRACTS, judgeAssignedRootV2PromptContract,
   judgeSourcesSealedContracts, PANEL_PATH_SEALED_CONTRACTS, PATH_ROOT_V2_SEALED_CONTRACTS
 } from "@debateai/judgement";
@@ -142,7 +142,10 @@ export function engineSealedContracts(): readonly PromptContract[] {
     // source in another language translated): a path's answer so far v2, a dig's own rewrite v5 and the climb's writer v1, each with
     // the instruction of the version it replaces, word for word. Those versions stay sealed, unused.
     ...PATH_OUTCOME_V2_SEALED_CONTRACTS,
-    ...PATH_REWRITE_V5_SEALED_CONTRACTS
+    ...PATH_REWRITE_V5_SEALED_CONTRACTS,
+    // The one check on a dig of a public debate, which names the texts that cannot be public and proposes a version of them. It
+    // replaces, for a dig, public.contribution-check.v1 and the publication check on the dig's own texts; that version stays sealed, unused.
+    ...PUBLIC_DIG_CHECK_SEALED_CONTRACTS
   ]);
 }
 

@@ -1,5 +1,5 @@
 import type { AnswerContribution, PublicRefusalGround, PublicRefusalReason } from "@debateai/contract";
-import type { OwnDigRefusal, PublicContributionRefusalReason, RefusalRecord } from "@debateai/db";
+import type { OwnDigCheckRounds, OwnDigRefusal, PublicContributionRefusalReason, RefusalRecord } from "@debateai/db";
 import { exhaustive } from "@debateai/kernel";
 
 /*

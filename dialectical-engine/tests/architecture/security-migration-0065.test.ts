@@ -31,7 +31,7 @@ import { auditMigrationReplaySafety } from "../../tools/orphan-audit/src/index.j
 // compared with this list, so a new schema fails the test rather than silently
 // escaping every rule below.
 const APPLICATION_SCHEMAS = [
-  "billing", "core", "erasure_dig_rule", "erasure_digs", "erasure_reconcile", "evaluator", "evidence", "identity", "ledger", "legal", "memory",
+  "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_reconcile", "evaluator", "evidence", "identity", "ledger", "legal", "memory",
   "obs", "observation", "register", "rls", "scorecard", "serve", "staff", "support"
 ] as const;
 

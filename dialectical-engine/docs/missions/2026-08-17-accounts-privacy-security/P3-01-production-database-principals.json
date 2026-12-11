@@ -526,6 +526,7 @@
         "audit_crypto_internal",
         "billing",
         "core",
+        "dig_check",
         "erasure_dig_rule",
         "erasure_digs",
         "erasure_reconcile",
@@ -4218,6 +4219,30 @@
       "grants": [
         "EXECUTE ON FUNCTION serve.read_public_listing_languages()",
         "EXECUTE ON FUNCTION serve.read_public_listing_in(text[],integer,integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0250_one_check_with_a_proposed_version.sql",
+      "grants": [
+        "USAGE ON SCHEMA dig_check",
+        "EXECUTE ON FUNCTION dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)",
+        "EXECUTE ON FUNCTION dig_check.read_rounds(uuid)",
+        "EXECUTE ON FUNCTION dig_check.take_round_turn(uuid,uuid,smallint,smallint)",
+        "EXECUTE ON FUNCTION dig_check.read_nothing_new(uuid[])",
+        "EXECUTE ON FUNCTION dig_check.record_page_unchecked(uuid,uuid,text)",
+        "EXECUTE ON FUNCTION dig_check.record_part_answer(uuid,smallint,text,jsonb,bytea)",
+        "EXECUTE ON FUNCTION dig_check.read_part_answers(uuid,smallint)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0250_one_check_with_a_proposed_version.sql",
+      "grants": [
+        "USAGE ON SCHEMA dig_check",
+        "EXECUTE ON FUNCTION dig_check.read_own_rounds(uuid,uuid)",
+        "EXECUTE ON FUNCTION dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)",
+        "EXECUTE ON FUNCTION dig_check.open_own_waiting(uuid,uuid)"
       ]
     }
   ],

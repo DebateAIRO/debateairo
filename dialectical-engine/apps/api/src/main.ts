@@ -37,6 +37,7 @@ import {SendmailConsumerAccountSender} from "./mail-channel.js";
 import { ConsumerSecurityService } from "./consumer-security.js";
 import { PostgresConsumerSecurityRepository } from "@debateai/db";
 import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, PostgresWebResearchedRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationRepository } from "@debateai/db";
+import { PostgresDigCheckRunnerRepository } from "@debateai/db";
 import { PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRoomRepository, PostgresLateWorkStaffRepository, PostgresPublishWaitRepository } from "@debateai/db";
 import { publishWaitsOf, sweepPublishWaits } from "./publish-wait.js";
 import { investigationReportContentOpener } from "./investigation-report.js";
@@ -185,7 +186,7 @@ import { CountryGate, countryPolicyInForce } from "./country-gate.js";
 import { composeGeoLookup } from "./italy-approval.js";
 import { AskRoom, everyWholeMinute } from "./ask-room.js";
 import type { AskBilling } from "./ask-billing.js";
-import { PersonUsageReader, runOwnWorkShareOf, runQuotaShareOf } from "./billing/usage.js";
+import { PersonUsageReader, digRecheckShareOf, runOwnWorkShareOf, runQuotaShareOf } from "./billing/usage.js";
 import type { BillingRouteOptions } from "./billing/index.js";
 import { consoleBillingAudit } from "./billing/audit.js";
 import { NetopiaNoticeIntake } from "./billing/netopia-intake.js";
@@ -2554,6 +2555,9 @@ const api = buildApi({
   // Migration 0237: a Publish whose check could not run waits for its checks (./publish-wait.ts), on the request login inside the
   // owner's own request; only where publishing is served.
   ...(publications === undefined ? {} : { publishWaits: publishWaitsOf(new PostgresPublishWaitRepository(pool)) }),
+  // Migration 0250: the one check on a person's own dig of a public debate, on the request pool, with what one re-check takes of their month.
+  ...(publications === undefined ? {} : { digCheck: { pool, ...(askRoomReadiness === undefined || askRoomReadiness.billingPlans === null ? {}
+    : { recheckShare: digRecheckShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }) } }),
   synthesisAnswerAccess,
   allowedOrigin: environment.PUBLIC_APP_URL,
   ...(evaluatorDevMenu === undefined ? {} : {
@@ -2754,6 +2758,7 @@ if (publications !== undefined) {
   const publishWaitRepository = new PostgresPublishWaitRepository(pool);
   const triggerPublicPage = createSingleFlightErasureReconciler(() => inTurn.pass(async () => {
     await sweepPublicPage({ pool, page: publicPage, contributions: publicContributions, tree: publicTreeRepository, contentCheck: sweepContentCheck, reportContentCheck: sweepReportCheck,
+      digChecks: new PostgresDigCheckRunnerRepository(pool),
       withPublicationKey: (publicationRef, use) => publications.withPublicationKey(publicationRef, use),
       // Each page copy keeps its dig's counts and the published debate's, read here outside any request (the system login).
       pageCounts: async ({ publicationRef, digRunId }) => {

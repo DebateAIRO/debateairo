@@ -12,7 +12,7 @@ import { z } from "zod";
 import { AnswerSchema, DigBriefCandidatePathSchema, DigBriefResponseSchema, DigBriefSchema, type Answer, type StoryBody } from "@debateai/contract";
 import type { AskClarifyChargeEntry } from "@debateai/budget";
 import {
-  DIG_BRIEF_CONTRACT_ID, DIG_BRIEF_PER_CANDIDATE_SENTENCE, DIG_BRIEF_PROMPT_CONTRACT, DIG_BRIEF_V1_PROMPT_CONTRACT, framedDigBrief, type DigBriefMaterial
+  DIG_BRIEF_CONTRACT_ID, DIG_BRIEF_PER_CANDIDATE_SENTENCE, DIG_BRIEF_PROMPT_CONTRACT, DIG_BRIEF_V1_PROMPT_CONTRACT, PUBLIC_DIG_CHECK_SEALED_CONTRACTS, framedDigBrief, type DigBriefMaterial
 } from "@debateai/judgement";
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { ASK_CLARIFY_SPEND_REF } from "../../apps/api/src/ask-clarify.js";
@@ -72,9 +72,9 @@ function gateway(...replies: readonly (string | Error)[]) {
 describe("the sealed contract", () => {
   it("version 1 is sealed right before what a dig gives back (the dig's own rewrite v4, the update's writers and check, the story v3); version 2, asked, after them", () => {
     const sealed = engineSealedContracts();
-    // Then, last, the writers whose form says the rules code holds their reply to.
+    // Then the writers whose form says the rules code holds their reply to, and, last, the one check on a dig of a public debate.
     const after = [...PATH_REWRITE_V4_SEALED_CONTRACTS, ...DIG_RESULT_REPORT_SEALED_CONTRACTS, DIG_BRIEF_PROMPT_CONTRACT,
-      ...PATH_OUTCOME_V2_SEALED_CONTRACTS, ...PATH_REWRITE_V5_SEALED_CONTRACTS];
+      ...PATH_OUTCOME_V2_SEALED_CONTRACTS, ...PATH_REWRITE_V5_SEALED_CONTRACTS, ...PUBLIC_DIG_CHECK_SEALED_CONTRACTS];
     expect(sealed.at(-after.length - 1)).toBe(DIG_BRIEF_V1_PROMPT_CONTRACT);
     expect(sealed.slice(-after.length)).toEqual(after);
     expect(sealed.filter((contract) => contract.contractId === DIG_BRIEF_CONTRACT_ID)).toHaveLength(1);

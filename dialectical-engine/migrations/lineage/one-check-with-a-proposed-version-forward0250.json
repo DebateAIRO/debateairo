@@ -1,0 +1,77 @@
+{
+  "version": "one-check-with-a-proposed-version-forward0250-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0249_public_listing_languages.sql",
+    "manifestSha256": "6e7c0e7b2d69a514bcbad9d91adec008697e3d9f6a72e853ee8d00102a16646c",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0250_one_check_with_a_proposed_version.sql",
+    "sha256": "1e61837b3b0adb67f5cbf01270ba17e69e4d4873675328ec37eee28605ae4ee2"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": [
+    {
+      "step": "0137_public_debates.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.guard_public_debate_record()"
+      ],
+      "relations": [
+        "identity.public_contribution"
+      ]
+    },
+    {
+      "step": "0138_tree_updates.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.path_line_entries(uuid,text)"
+      ],
+      "relations": [
+        "identity.path_update_turn"
+      ],
+      "constraints": [
+        "path_update_turn_attempt_check"
+      ]
+    },
+    {
+      "step": "0147_public_tree.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.read_public_page_owed(integer)"
+      ]
+    },
+    {
+      "step": "0196_dig_step_attempts.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.guard_public_debate_record()",
+        "identity.path_line_entries(uuid,text)"
+      ],
+      "relations": [
+        "identity.path_update_turn"
+      ],
+      "constraints": [
+        "path_update_turn_attempt_check"
+      ]
+    },
+    {
+      "step": "0197_private_dig_rewrite_attempts.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.path_line_entries(uuid,text)"
+      ]
+    },
+    {
+      "step": "0206_refusal_reasons_and_report_reservation.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.read_own_dig_refusals(uuid,uuid)"
+      ]
+    }
+  ]
+}

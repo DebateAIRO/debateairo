@@ -38,7 +38,9 @@ import { pressPublicFlag, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
 import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
 import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
+import { readOwnDigCheck, sendDigVersion, type DigCheckRoutePorts } from "./dig-check.js";
 import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
+import { DIG_CHECK_LIMITS } from "@debateai/contract";
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
 import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./question-check/ask-gate.js";
@@ -1693,6 +1695,9 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/runs/{id}/publish", auth: "user", resource: "run-owner", action: "publish" },
   // Migration 0237: the person stops a Publish that waits for its checks, owner-scoped in the database.
   { route: "POST /v1/runs/{id}/publish-wait/cancel", auth: "user", resource: "run-owner", action: "cancel-publish-wait" },
+  // Migration 0250: the one check on the person's own dig of a public debate, owner-scoped in the database.
+  { route: "GET /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "read-dig-check" },
+  { route: "POST /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "send-dig-version" },
   { route: "POST /v1/runs/{id}/publication-review", auth: "user", resource: "run-owner", action: "request-review" },
   { route: "GET /v1/runs/{id}/publication-review", auth: "user", resource: "run-owner", action: "read-review" },
   // V4 account memory (N7, N11, migration 0131): a debate's last visit and its dig links, owner-scoped in the database.
@@ -2160,6 +2165,12 @@ export interface ApiOptions {
    * Absent, a check that could not run answers 503 PUBLICATION_CHECK_UNAVAILABLE as before, and POST /v1/runs/{id}/publish-wait/cancel 404.
    */
   readonly publishWaits?: PublishWaits;
+  /**
+   * Migration 0250: the one check on a person's own dig of a public debate: its rounds, its proposal and the person's version for a re-check.
+   * `pool`: the request pool (the person's own request reaches only their own dig). `recheckShare`: what one re-check is expected to take
+   * of the person's month, from what that dig's checks took. Absent: GET and POST /v1/runs/{id}/dig-check answer 404.
+   */
+  readonly digCheck?: Readonly<{ pool: Pool; recheckShare?: (ownerRef: string, runId: string, checkedRounds: number) => Promise<Readonly<{ check: number; withRewrite: number; oneCall: number }> | null> }>;
   readonly synthesisAnswerAccess?: SynthesisAnswerAccess;
   /**
    * Verdict story (spec 2026-09-26 §10). Optional like `publications`: the
@@ -6425,6 +6436,34 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       return reply.header("Cache-Control", "no-store").send(PublishWaitCancelledSchema.parse({ state: cancelled }));
     }
   );
+  // Migration 0250: the one check on the person's own dig of a public debate. Its read, with the newest refusal's proposal while a version
+  // may be sent, and the person's version for a re-check, which starts when their month has room, as a new dig does, and waits otherwise.
+  const digCheckPorts = (request: AskerOfRequest & Readonly<{ authenticatedSession?: { ownerRef: string } }>, runId: string): DigCheckRoutePorts | null => {
+    const ownerRef = request.authenticatedSession?.ownerRef;
+    const digCheck = options.digCheck;
+    if (ownerRef === undefined || digCheck === undefined) return null;
+    const recheckShare = digCheck.recheckShare;
+    return Object.freeze({ pool: digCheck.pool, ownerRef, runId, hasRoom: async () => !(await roomOfPerson(request, ownerRef)).waitsForReset,
+      ...(recheckShare === undefined ? {} : { recheckShare: (checkedRounds: number) => recheckShare(ownerRef, runId, checkedRounds) }) });
+  };
+  api.get<{ Params: { id: string } }>("/v1/runs/:id/dig-check", routePolicy("GET /v1/runs/{id}/dig-check"), async (request, reply) => {
+    const parsedRunId = ResourceIdSchema.safeParse(request.params.id);
+    const ports = parsedRunId.success ? digCheckPorts(request, parsedRunId.data) : null;
+    const read = ports === null ? null : await readOwnDigCheck(ports);
+    if (read === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    return reply.header("Cache-Control", "no-store").send(read);
+  });
+  // A version's body may carry up to DIG_CHECK_LIMITS.requestTextChars of the person's own words: the contract and this limit agree.
+  api.post<{ Params: { id: string } }>("/v1/runs/:id/dig-check", { ...credentialRoutePolicy("POST /v1/runs/{id}/dig-check"), bodyLimit: DIG_CHECK_LIMITS.requestMaxBytes }, async (request, reply) => {
+    const parsedRunId = ResourceIdSchema.safeParse(request.params.id);
+    const ports = parsedRunId.success ? digCheckPorts(request, parsedRunId.data) : null;
+    if (ports === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    if (!admitOrRefuse(reply, "asks", "POST /v1/runs/{id}/dig-check", ports.ownerRef)) return reply;
+    const sent = await sendDigVersion(ports, request.body);
+    if (sent.kind === "REFUSED") return reply.status(sent.status).send({ error: sent.error, message: sent.error,
+      ...(sent.pointer === undefined ? {} : { pointer: sent.pointer }), ...(sent.guard === undefined ? {} : { guard: sent.guard }) });
+    return reply.status(202).header("Cache-Control", "no-store").send(sent.body);
+  });
   const publicationReviewOwner = options.publicationReviews === undefined ? null : createPublicationReviewOwnerRoutes({
     repository: options.publicationReviews.repository,
     publications: options.publications,

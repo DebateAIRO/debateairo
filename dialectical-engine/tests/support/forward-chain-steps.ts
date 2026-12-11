@@ -151,7 +151,8 @@ const STEPS: ReadonlyArray<readonly [name: string, n1: ForwardStepN1]> = [
   ["0246_call_prompt_run_recorded.sql", "expand, outside transaction"],
   ["0247_delete_takes_the_digs.sql", "expand"],
   ["0248_dig_deleted_alone_rule.sql", "expand"],
-  ["0249_public_listing_languages.sql", "expand"]
+  ["0249_public_listing_languages.sql", "expand"],
+  ["0250_one_check_with_a_proposed_version.sql", "drained"]
 ];
 
 /** Every step's file name, in chain order. */

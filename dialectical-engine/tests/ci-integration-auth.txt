@@ -266,6 +266,11 @@ tests/integration/dig-deleted-alone-rule-0248.test.ts
 # The list of public debates by language (0249): each language's count and a page in some languages equal what the list holds,
 # by the language saved with each debate; held debates left out; who may call the reads; the step applied twice.
 tests/integration/public-listing-languages-0249.test.ts
+# One check for a dig, with a proposed version (0250): a refusal frees the path and keeps its reason; only the owner's version re-opens
+# a refused dig (not the sweep, a retry, the team's attempt or another account), on a new turn at the end of the line; three rounds, each
+# refusal readable; a dig landed meanwhile is the next round's base; only the newest round's row is owed to the page; a version waits for
+# room; nothing new goes public unchecked and is recorded so; who may call what; the step applied twice.
+tests/integration/one-check-0250.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

@@ -2497,7 +2497,12 @@ export const CONTENT_CARRIERS = Object.freeze([
   "core.path_gap_round",
   // 0242: a late story's own material, as the debate handed it to its writer, sealed under the debate's own key and bound to the
   // story's answer id, so a later try writes the same story from the same words; it goes once the story is written.
-  "identity.late_work"
+  "identity.late_work",
+  // 0250: the one check on a dig of a public debate: each round's proposal and each version the dig's owner sent, sealed under the
+  // DIG's run key and bound to the dig and the round.
+  "dig_check.verdict",
+  "dig_check.submission",
+  "dig_check.part_answer"
 ] as const);
 
 export type ContentCarrier = typeof CONTENT_CARRIERS[number];

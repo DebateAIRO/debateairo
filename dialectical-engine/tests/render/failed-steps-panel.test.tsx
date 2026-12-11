@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FailedStepsPanel } from "../../apps/ui/components/staff/FailedStepsPanel.js";
 import { createFailedStepsClient } from "../../apps/ui/lib/failedStepsApi.js";
 import english from "../../apps/ui/messages/en/staff.json";
+import { levelLine } from "../../apps/ui/components/staff/failedStepWords.js";
 import { CSRF_COOKIE, holdReadableCookies, STAFF_CSRF_COOKIE } from "../support/sessionCookie.js";
 
 beforeEach(() => holdReadableCookies(CSRF_COOKIE, STAFF_CSRF_COOKIE).drop);
@@ -49,6 +50,12 @@ const mount = async (api: ReturnType<typeof server>) => { await act(async () => 
 const button = (label: string) => [...host.querySelectorAll("button")].find((item) => item.textContent?.trim() === label);
 
 describe("the Owner's failed steps", () => {
+  it("names a turn of a version the dig's owner sent by its round and its try", () => {
+    const level = { update_id: "d4000000-0000-5000-8000-000000000006", step: 0, attempt: 2, round: 3, taken_at: "2026-12-11T10:00:00.000Z", outcome: "FAILED",
+      failure_code: "DIG_ROUND_UNWRITTEN", recorded_at: null, rounds: 0, writer: null, checker: null };
+    expect(levelLine(level, english, (ref) => ref ?? "none")).toBe("The dig's own write-back, version 3 its owner sent, attempt 2: FAILED, code DIG_ROUND_UNWRITTEN. Writer none, checker none.");
+  });
+
   it("renders nothing for anyone the server refuses", async () => {
     await mount(server(null));
     expect(host.innerHTML).toBe("");

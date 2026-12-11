@@ -379,7 +379,7 @@ describe("P3-01 production database-principal manifest", () => {
           effectiveMemberships: [],
           ownsDatabases: ["debateai"],
           ownsSchemas: [
-            "audit_crypto_internal", "billing", "core", "erasure_dig_rule", "erasure_digs", "erasure_reconcile", "evidence", "identity",
+            "audit_crypto_internal", "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_reconcile", "evidence", "identity",
             "ledger", "legal", "memory", "obs", "observation", "register", "rls", "scorecard", "serve", "support"
           ]
         });
@@ -2227,6 +2227,18 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0249_public_listing_languages.sql",
   "grants": ["EXECUTE ON FUNCTION serve.read_public_listing_languages()", "EXECUTE ON FUNCTION serve.read_public_listing_in(text[],integer,integer)"]
+},
+// 0250: the one check on a dig of a public debate. Its own schema, which the release before does not count, and in it the runner's and
+// the API sweep's functions on the cross-account marker and the owner's three on the API's billing role; the helpers are no login's.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0250_one_check_with_a_proposed_version.sql",
+  "grants": ["USAGE ON SCHEMA dig_check", "EXECUTE ON FUNCTION dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)", "EXECUTE ON FUNCTION dig_check.read_rounds(uuid)", "EXECUTE ON FUNCTION dig_check.take_round_turn(uuid,uuid,smallint,smallint)", "EXECUTE ON FUNCTION dig_check.read_nothing_new(uuid[])", "EXECUTE ON FUNCTION dig_check.record_page_unchecked(uuid,uuid,text)", "EXECUTE ON FUNCTION dig_check.record_part_answer(uuid,smallint,text,jsonb,bytea)", "EXECUTE ON FUNCTION dig_check.read_part_answers(uuid,smallint)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0250_one_check_with_a_proposed_version.sql",
+  "grants": ["USAGE ON SCHEMA dig_check", "EXECUTE ON FUNCTION dig_check.read_own_rounds(uuid,uuid)", "EXECUTE ON FUNCTION dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)", "EXECUTE ON FUNCTION dig_check.open_own_waiting(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3714,6 +3726,27 @@ it("discloses exactly 0249's grants: the public list's two reads by language, to
   ]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
   expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0250's grants: its schema and the runner's and sweep's functions to the cross-account marker, the owner's three to the billing role, the helpers to no login", async () => {
+  const SOURCE = "migrations/0250_one_check_with_a_proposed_version.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // The schema's USAGE twice and ten functions, no table; no erasure, replay or export login; the helpers are nobody's.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(12);
+  expect(sql).not.toMatch(/GRANT[^;]*(?:current_round|may_take_version|round_turn_id|open_round|open_waiting|own_edits_left|other_round_open|forget_owner|close_unwritten_round)[^;]*TO debateai_/u);
+  expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
+  expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_data_export_worker|debateai_runtime);$/mu);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

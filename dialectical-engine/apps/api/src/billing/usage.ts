@@ -108,3 +108,28 @@ export class PersonUsageReader implements BillingUsageReader {
       ...(borrowed.length === 0 ? {} : { borrowed: Object.freeze(borrowed) }) });
   }
 }
+
+/**
+ * 0250: what one more check of a dig's public texts is expected to take of its owner's month: what that dig's checks took so far, over
+ * the rounds they judged, as a share of the monthly quota of the plan it ran on, in basis points. Null as `runQuotaShareOf` reads it.
+ */
+export function digRecheckShareOf(
+  store: Readonly<{ readOwnerRunCheckCharge(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number; rewriteMicros: number; checkCalls?: number }> | null> }>,
+  plans: BillingPlans
+): (ownerRef: string, runId: string, checkedRounds: number) => Promise<Readonly<{ check: number; withRewrite: number; oneCall: number }> | null> {
+  return async (ownerRef, runId, checkedRounds) => {
+    const charge = await store.readOwnerRunCheckCharge(ownerRef, runId);
+    if (charge === null || !Number.isSafeInteger(checkedRounds) || checkedRounds < 1) return null;
+    const plan = plans.plans.find((candidate) => candidate.planId === charge.planId);
+    if (plan === undefined || plan.monthlyCreditMicros < 1) return null;
+    const check = Math.round(charge.chargeMicros / checkedRounds);
+    // A path that moved is written again before its check: at most what every rewrite of this dig took so far, which a single rewrite
+    // never passes.
+    const share = runQuotaShareBasisPoints(check, plan.monthlyCreditMicros);
+    const withRewrite = runQuotaShareBasisPoints(check + charge.rewriteMicros, plan.monthlyCreditMicros);
+    // The small check of the offer as it was is one call: what one call of this dig's checks took on average.
+    const oneCall = runQuotaShareBasisPoints(charge.checkCalls === undefined || charge.checkCalls < 1 ? check : Math.round(charge.chargeMicros / charge.checkCalls),
+      plan.monthlyCreditMicros);
+    return share === null || withRewrite === null || oneCall === null ? null : Object.freeze({ check: share, withRewrite, oneCall });
+  };
+}
