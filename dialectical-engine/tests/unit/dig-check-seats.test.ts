@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { PREVIEW_MODEL_ROWS, previewThinkingLevelFor, previewThinkingStepOf } from "@debateai/providers";
 import { PublicDigCheckReplySchema, digCheckCallKindOf, framedPublicDigCheck, parseStructuredArtifact, replyIsThisCalls, digCheckCallValue } from "@debateai/judgement";
 import { CONTENT_CHECK_GATE_MODEL } from "../../apps/api/src/publication-check/gate-transport.js";
-import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, digCheckMakerOrder, digCheckReaderFirst } from "../../apps/runner/src/public-contribution.js";
+import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, digCheckMakerOrder, digCheckReaderFirst, digOfferWritersOf } from "../../apps/runner/src/public-contribution.js";
 import { PATH_REWRITE_CHECKER_MODEL } from "../../apps/runner/src/path-rewrite-composition.js";
 
 /**
  * Who the one check on a dig asks, and at what level (the owner's choices after a trial): the general public check's first AI for the
  * dig's own paths, points and web sources; an AI of another company for the rewritten path, which the first one's model wrote; the other
- * way round when a round reads an offer taken as it was; each the other's backup, then the rewrite's checker and its backups; both at
+ * one that did not write it when a round reads an offer taken as it was; each the other's backup, then the rewrite's checker and its backups; both at
  * "high". Refs are made up.
  */
 const maker = (providerRef: string) => Object.freeze({ providerRef });
@@ -24,16 +24,32 @@ describe("the one check's first AIs", () => {
     expect(DIG_CHECK_MODEL).not.toBe(PATH_REWRITE_CHECKER_MODEL);
   });
 
-  it("the reader goes first for the rewritten path, the check's own AI for the dig's own texts; an offer round turns each kind round", () => {
-    const first = (kind: "REWRITTEN_PATH" | "DIG_PATHS" | "WEB_SOURCES", offerRound: boolean) => digCheckReaderFirst({ kind, offerRound }) ? "reader" : "checker";
-    expect([first("REWRITTEN_PATH", false), first("DIG_PATHS", false), first("WEB_SOURCES", false)]).toEqual(["reader", "checker", "checker"]);
-    // The offer for a kind was written by the AI that read that kind first: the other one reads it.
-    expect([first("REWRITTEN_PATH", true), first("DIG_PATHS", true), first("WEB_SOURCES", true)]).toEqual(["checker", "reader", "reader"]);
+  it("the reader goes first for the rewritten path, the check's own AI for the dig's own texts; an offer taken as it was is read first by the one that did not write it", () => {
+    type By = Parameters<typeof digCheckReaderFirst>[0]["offerBy"];
+    const first = (kind: "REWRITTEN_PATH" | "DIG_PATHS" | "WEB_SOURCES", offerBy: By) => digCheckReaderFirst({ kind, offerBy }) ? "reader" : "checker";
+    const kinds = ["REWRITTEN_PATH", "DIG_PATHS", "WEB_SOURCES"] as const;
+    // No offer is read: the usual order.
+    expect(kinds.map((kind) => first(kind, null))).toEqual(["reader", "checker", "checker"]);
+    // An offer one of the two wrote: the other reads it first, whatever the kind.
+    expect(kinds.map((kind) => first(kind, "CHECKER"))).toEqual(["reader", "reader", "reader"]);
+    expect(kinds.map((kind) => first(kind, "READER"))).toEqual(["checker", "checker", "checker"]);
+    // An offer another AI wrote (both of the two were down): the usual order. One whose writer is not kept: the usual first is taken to have written it.
+    expect(kinds.map((kind) => first(kind, "OTHER"))).toEqual(["reader", "checker", "checker"]);
+    expect(kinds.map((kind) => first(kind, "UNKNOWN"))).toEqual(["checker", "reader", "reader"]);
     // The kind of a call: its own part; for the small call on an offer, the kind of the texts the offer changed.
     const text = (pointer: string) => ({ pointer, text: "A line." });
     expect(digCheckCallKindOf({ part: "DIG_PATHS", texts: [text("dig_paths/0/line")], sources: [] })).toBe("DIG_PATHS");
     expect(digCheckCallKindOf({ part: "OFFER", texts: [text("summary")], sources: [] })).toBe("REWRITTEN_PATH");
     expect(digCheckCallKindOf({ part: "OFFER", texts: [text("dig_paths/1/points/0")], sources: [] })).toBe("DIG_PATHS");
+  });
+
+  it("who wrote an offer is read back by kind from beside the sealed offer; anything else is not kept", () => {
+    expect(digOfferWritersOf({ texts: [], remove_texts: [], drop_sources: [], written_by: { REWRITTEN_PATH: "ref-luna", DIG_PATHS: "ref-haiku", ELSE: "x", WEB_SOURCES: 3 } }))
+      .toEqual({ REWRITTEN_PATH: "ref-luna", DIG_PATHS: "ref-haiku" });
+    // An offer sealed before writers were kept, or something that is no offer.
+    expect(digOfferWritersOf({ texts: [], remove_texts: [], drop_sources: [] })).toEqual({});
+    expect(digOfferWritersOf(null)).toEqual({});
+    expect(digOfferWritersOf({ written_by: "ref-luna" })).toEqual({});
   });
 
   it("with the check's own AI first: then the reader, then the rewrite's checker and its backups, each once", () => {

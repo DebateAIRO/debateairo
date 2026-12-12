@@ -5147,15 +5147,38 @@ describe("the one check proposes a version, and its owner's version is checked a
     const backed = await dig(dan, debate, second);
     expect(await contributionOf(backed)).toMatchObject({ outcome: "REFUSED" });
     expect(orderOf(second.checkedBy, "REWRITTEN_PATH")).toEqual(["luna", "haiku"]);
-    // Its offer taken as it was, with the check's own AI unable to answer: the other company's is asked next.
+    // Its offer, which the check's own AI wrote as the backup, taken as it was: the other company's AI reads it first, and the check's own
+    // is asked next when that one cannot answer.
     down.clear();
-    down.add("haiku");
+    down.add("luna");
     expect(await (await digCheckOf(dan, backed)).send({ round: 2, texts: [] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 2 } });
     round = 2;
     const mark = second.checkedBy.length;
     await sweep(second);
     expect(await contributionOf(backed)).toMatchObject({ outcome: "ALLOWED" });
-    expect(orderOf(second.checkedBy.slice(mark), "OFFER")).toEqual(["haiku", "luna"]);
+    expect(orderOf(second.checkedBy.slice(mark), "OFFER")).toEqual(["luna", "haiku"]);
+    // An offer after an offer: the small check itself refuses and proposes again; that offer, written by the check's own AI, is read by the other.
+    round = 1;
+    down.clear();
+    let refusing = true;
+    const twice = vendors({ offerReader: true, refuseWhen: () => refusing, refuseReason: "PERSONAL", failCheckBy: (name) => down.has(name),
+      propose: () => round === 1 ? { problem: ["line"], texts: [{ pointer: "line", text: PROPOSED_LINE }] } : { problem: ["line"], texts: [{ pointer: "line", text: "Partly: the pier and the town." }] } });
+    const fay = await account();
+    const again = await dig(fay, debate, twice);
+    const hers = await digCheckOf(fay, again);
+    expect(await hers.send({ round: 2, texts: [] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 2 } });
+    round = 2;
+    let at = twice.checkedBy.length;
+    await sweep(twice);
+    expect(await contributionOf(again)).toMatchObject({ outcome: "REFUSED" });
+    expect(twice.checkedBy.slice(at)).toEqual([{ by: "haiku", part: "OFFER" }]);
+    expect(await hers.send({ round: 3, texts: [] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 3 } });
+    round = 3;
+    refusing = false;
+    at = twice.checkedBy.length;
+    await sweep(twice);
+    expect(await contributionOf(again)).toMatchObject({ outcome: "ALLOWED" });
+    expect(twice.checkedBy.slice(at)).toEqual([{ by: "luna", part: "OFFER" }]);
     // A world with no address for the other company's AI: the check's own AI reads everything, its own offer too, and a check is still made.
     round = 1;
     down.clear();
