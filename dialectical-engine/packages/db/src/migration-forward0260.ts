@@ -27,7 +27,8 @@ const FUNCTIONS: readonly string[] = [
   "identity.record_public_path_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
   "identity.path_rewrite_entry_json(identity.path_rewrite_turn)",
   "identity.read_report_checks(uuid,uuid)",
-  "identity.read_public_debate_report_outcomes_v3(uuid)"
+  "identity.read_public_debate_report_outcomes_v3(uuid)",
+  "dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)"
 ];
 /** The mark's four columns and the seven CHECKs it adds or swaps, by table. */
 const COLUMNS: readonly (readonly [string, string])[] = [["identity.investigation_report", "answer_not_checked"], ["identity.path_rewrite", "not_checked"],
@@ -37,6 +38,7 @@ const CONSTRAINTS: readonly (readonly [string, string])[] = [["identity.investig
   ["identity.path_rewrite", "path_rewrite_outcome_shape"], ["identity.path_update", "path_update_not_checked_check"],
   ["identity.path_update", "path_update_outcome_shape"], ["identity.public_report", "public_report_answer_not_checked_check"]];
 const ENTRY = "identity.path_rewrite_entry_json(identity.path_rewrite_turn)";
+const VERDICT = "dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)";
 const REWRITE = Object.freeze({ relations: Object.freeze(["identity.path_rewrite"]), columns: Object.freeze(["not_checked"]),
   constraints: Object.freeze(["path_rewrite_not_checked_check", "path_rewrite_outcome_shape"]) });
 /** The earlier steps whose digests this step changes. The manifest carries the same list. */
@@ -51,7 +53,9 @@ const AMENDS: readonly PostconditionAmendment[] = Object.freeze([
   Object.freeze({ step: "0147_public_tree.sql", field: "function_definition" as const, functions: Object.freeze([]),
     relations: Object.freeze(["identity.public_report"]), columns: Object.freeze(["answer_not_checked"]),
     constraints: Object.freeze(["public_report_answer_not_checked_check"]) }),
-  Object.freeze({ step: "0197_private_dig_rewrite_attempts.sql", field: "function_definition" as const, functions: Object.freeze([ENTRY]), ...REWRITE })
+  Object.freeze({ step: "0197_private_dig_rewrite_attempts.sql", field: "function_definition" as const, functions: Object.freeze([ENTRY]), ...REWRITE }),
+  Object.freeze({ step: "0250_one_check_with_a_proposed_version.sql", field: "function_definition" as const, functions: Object.freeze([VERDICT]) }),
+  Object.freeze({ step: "0255_nothing_typed_at_start.sql", field: "function_definition" as const, functions: Object.freeze([VERDICT]) })
 ]);
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0260_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");

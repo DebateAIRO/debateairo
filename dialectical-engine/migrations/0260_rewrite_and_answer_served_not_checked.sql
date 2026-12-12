@@ -9,8 +9,9 @@
 -- rules: a written row may name no checker when, and only when, the row itself is marked not checked, and a marked row may never name a
 -- checker. Everything else in the three rules stays as it was. A report on a public debate (0147's identity.public_report) never
 -- required a checker; it gets the same mark, which also may never stand beside a checker. On a public debate the publication check still
--- runs on what would go public, marked or not: a refused or unsettled check keeps it off the page, as before; only the second AI's
--- check of the text is what the mark says did not happen.
+-- runs on what would go public, marked or not, and a marked dig never takes 0250's nothing-new shortcut (0255's record_verdict, restated
+-- here): a refused or unsettled check keeps it off the page, as before; only the second AI's check of the text is what the mark says did
+-- not happen.
 --   identity.path_rewrite.not_checked                       the code that kept the rewrite's checker from ever being asked, or NULL.
 --   identity.investigation_report.answer_not_checked        the same for a private report's answer.
 --   identity.public_report.answer_not_checked               the same for the answer of a report on a public debate.
@@ -33,6 +34,8 @@
 --                                                           its investigation whose story or answer was served not checked.
 --   identity.read_public_debate_report_outcomes_v3(uuid)   0206's reader of the reports one public page shows, with the outcome and
 --                                                           whether each story and each answer was served not checked.
+--   dig_check.record_verdict                               0255's, word for word, but a dig whose own rewrite carries the mark never
+--                                                           takes NOTHING_NEW (allowed with no AI reading it): the one check must run.
 -- Codes and booleans only: no question, answer, story or page text is read or written here.
 --
 -- n1 (side-by-side spec §5, the database rule):
@@ -40,8 +43,8 @@
 -- n1: keeps-verifier
 --   drained         it swaps 0134's CHECK on identity.path_rewrite, 0136's on identity.investigation_report and 0138's on
 --                   identity.path_update for looser ones, adds a column with its CHECK to those three tables and to 0147's
---                   identity.public_report, and restates 0197's shape of a rewrite in place; the postconditions of the steps that digest
---                   them change (amendsPostconditionsOf), so a release that does not know this step refuses the database
+--                   identity.public_report, and restates 0197's shape of a rewrite and 0255's record_verdict in place; the postconditions of
+--                   the steps that digest them change (amendsPostconditionsOf), so a release that does not know this step refuses the database
 --                   (AMENDMENT_BINDING_DRIFT) and never runs beside it. The release before writes no mark, and every row it wrote or could
 --                   write still satisfies the three rules. It comes after 0259, which stays additive.
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
@@ -399,6 +402,66 @@ BEGIN
 END;
 $$;
 
+-- 0255's record of the one check's verdict, word for word, but a dig whose own rewrite was served not checked never takes NOTHING_NEW:
+-- no AI read that text, so the one check must (NOT_NOTHING_NEW, and the runner runs the check). It keeps 0250's owner, settings and grants.
+CREATE OR REPLACE FUNCTION dig_check.record_verdict(p_run_id uuid, p_round smallint, p_verdict text, p_reason text, p_check_ref uuid,
+  p_judged_update_id uuid, p_problem text[], p_proposal jsonb, p_attestation bytea, p_possibly_illegal boolean, p_settings_version bigint) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_dig identity.public_contribution%ROWTYPE;
+  v_row identity.path_update%ROWTYPE;
+  v_settled text;
+BEGIN
+  IF p_run_id IS NULL OR p_round IS NULL OR p_verdict IS NULL OR p_verdict NOT IN ('ALLOWED','REFUSED','NOTHING_NEW','OFFER_CHECKED') OR p_check_ref IS NULL
+    OR (p_verdict = 'REFUSED') <> (p_reason IS NOT NULL) OR (p_verdict = 'NOTHING_NEW' AND p_round <> 1)
+    OR (p_verdict = 'OFFER_CHECKED' AND p_round < 2)
+    OR (p_verdict <> 'NOTHING_NEW' AND p_judged_update_id IS NULL) OR (p_proposal IS NULL) <> (p_attestation IS NULL)
+    OR (p_verdict <> 'REFUSED' AND (p_proposal IS NOT NULL OR pg_catalog.cardinality(COALESCE(p_problem, '{}'::text[])) > 0))
+    OR (p_reason = 'OFF_TOPIC' AND p_proposal IS NOT NULL) OR p_possibly_illegal IS NULL OR (p_possibly_illegal AND p_reason IS DISTINCT FROM 'CONTENT') THEN
+    RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='DIG_CHECK_INVALID';
+  END IF;
+  SELECT * INTO v_dig FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id = p_run_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'NOT_FOUND'; END IF;
+  IF EXISTS (SELECT 1 FROM dig_check.verdict AS judged WHERE judged.dig_run_id = p_run_id AND judged.round = p_round) OR v_dig.outcome IS NOT NULL THEN
+    RETURN 'ALREADY';
+  END IF;
+  IF dig_check.current_round(p_run_id) <> p_round THEN RETURN 'NOT_CURRENT'; END IF;
+  IF p_verdict = 'NOTHING_NEW' AND (NOT EXISTS (SELECT 1 FROM identity.dig_pick_set AS picked WHERE picked.run_id = p_run_id AND picked.nothing_typed)
+      OR EXISTS (SELECT 1 FROM identity.dig_pick AS pick WHERE pick.run_id = p_run_id AND pick.author <> 'AI_SUGGESTION')
+      OR EXISTS (SELECT 1 FROM identity.web_search AS searched WHERE searched.run_id = p_run_id)
+      OR EXISTS (SELECT 1 FROM identity.web_page AS page WHERE page.run_id = p_run_id)
+      OR EXISTS (SELECT 1 FROM identity.web_extract AS extract WHERE extract.run_id = p_run_id)
+      OR EXISTS (SELECT 1 FROM identity.path_update AS marked JOIN identity.path_update_turn AS turn ON turn.update_id = marked.update_id
+        WHERE marked.run_id = p_run_id AND turn.kind = 'PUBLIC_DIG' AND marked.not_checked IS NOT NULL)) THEN
+    RETURN 'NOT_NOTHING_NEW';
+  END IF;
+  IF p_judged_update_id IS NOT NULL THEN
+    SELECT judged.* INTO v_row FROM identity.path_update AS judged JOIN identity.path_update_turn AS turn ON turn.update_id = judged.update_id
+    WHERE judged.update_id = p_judged_update_id AND judged.run_id = p_run_id AND turn.kind = 'PUBLIC_DIG' AND judged.outcome <> 'FAILED'
+      AND NOT EXISTS (SELECT 1 FROM identity.path_update_turn AS later WHERE later.run_id = turn.run_id AND later.climb_step = 0
+        AND later.attempt > turn.attempt);
+    IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='DIG_CHECK_INVALID'; END IF;
+  END IF;
+  IF p_verdict = 'OFFER_CHECKED' AND NOT EXISTS (SELECT 1 FROM dig_check.verdict AS refused
+      JOIN dig_check.submission AS sent ON sent.dig_run_id = refused.dig_run_id AND sent.round = p_round
+      WHERE refused.dig_run_id = p_run_id AND refused.round = p_round - 1 AND refused.verdict = 'REFUSED' AND refused.proposal_ciphertext IS NOT NULL
+        AND pg_catalog.cardinality(sent.edited_pointers) = 0 AND sent.opened_at IS NOT NULL
+        AND v_row.based_on_kind IS NOT DISTINCT FROM refused.judged_base_kind AND v_row.based_on_id IS NOT DISTINCT FROM refused.judged_base_id) THEN
+    RETURN 'NOT_AS_OFFERED';
+  END IF;
+  INSERT INTO dig_check.verdict (dig_run_id, round, verdict, reason, check_ref, judged_update_id, judged_base_kind, judged_base_id,
+    problem_pointers, proposal_ciphertext, proposal_attestation, possibly_illegal, taken_from_round, settings_version)
+  VALUES (p_run_id, p_round, p_verdict, p_reason, p_check_ref, p_judged_update_id, v_row.based_on_kind, v_row.based_on_id, COALESCE(p_problem, '{}'::text[]),
+    p_proposal, p_attestation, p_possibly_illegal, CASE WHEN p_verdict = 'OFFER_CHECKED' THEN p_round - 1 END, p_settings_version);
+  v_settled := identity.settle_public_contribution(p_run_id, CASE WHEN p_verdict = 'REFUSED' THEN 'REFUSED' ELSE 'ALLOWED' END, p_check_ref);
+  IF v_settled <> 'RECORDED' THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DIG_CHECK_NOT_SETTLED'; END IF;
+  IF p_verdict = 'REFUSED' AND NOT EXISTS (SELECT 1 FROM identity.public_contribution_refusal AS refusal WHERE refusal.dig_run_id = p_run_id) THEN
+    INSERT INTO identity.public_contribution_refusal (dig_run_id, reason) VALUES (p_run_id, p_reason);
+  END IF;
+  RETURN 'RECORDED';
+END;
+$$;
+
 -- 4. The readers -------------------------------------------------------------------------------------------------------------------
 -- 0197's shape of a turn and its row (private), restated in place with `not_checked`: whether the row is marked (false for a turn with no
 -- row yet). Its readers (0197's identity.path_rewrites_json and the export's reader) carry it as one more member.
@@ -537,6 +600,14 @@ BEGIN
     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS k WHERE k.conrelid = 'identity.path_update'::regclass AND k.conname = 'path_update_outcome_shape'
       AND k.convalidated AND pg_catalog.pg_get_constraintdef(k.oid) LIKE '%not_checked IS NOT NULL%') THEN
     RAISE EXCEPTION 'REWRITE_AND_ANSWER_NOT_CHECKED_CONTRACT rules';
+  END IF;
+  -- 0255's verdict, restated: still a definer on 0250's path, the cross-account marker's alone, and the mark keeps a dig from NOTHING_NEW.
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p
+      WHERE p.oid = 'dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)'::regprocedure AND p.prosecdef
+        AND p.proconfig = '{"search_path=pg_catalog, pg_temp"}'::text[] AND pg_catalog.pg_get_functiondef(p.oid) LIKE '%marked.not_checked IS NOT NULL%')
+    OR pg_catalog.has_function_privilege('debateai_runtime', 'dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)', 'EXECUTE')
+    OR NOT pg_catalog.has_function_privilege('debateai_rls_all_accounts', 'dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'REWRITE_AND_ANSWER_NOT_CHECKED_CONTRACT verdict';
   END IF;
   FOREACH v_name IN ARRAY ARRAY[
     'identity.record_investigation_report_with_checks(uuid,integer,uuid,text,text,text,uuid,timestamptz,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text,text)',

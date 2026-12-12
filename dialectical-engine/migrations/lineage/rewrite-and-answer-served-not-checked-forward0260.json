@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0260_rewrite_and_answer_served_not_checked.sql",
-    "sha256": "d3ac87f53718cb642a424757387d14742c90128bc6712e770aad43bc9248d97d"
+    "sha256": "ec398aa41a1dbc81a39cc756d35d66423c8582119cf16dc971c25bcbc1cc05ff"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",
@@ -91,6 +91,20 @@
       "constraints": [
         "path_rewrite_not_checked_check",
         "path_rewrite_outcome_shape"
+      ]
+    },
+    {
+      "step": "0250_one_check_with_a_proposed_version.sql",
+      "field": "function_definition",
+      "functions": [
+        "dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)"
+      ]
+    },
+    {
+      "step": "0255_nothing_typed_at_start.sql",
+      "field": "function_definition",
+      "functions": [
+        "dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)"
       ]
     }
   ]

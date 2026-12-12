@@ -4258,13 +4258,14 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
-  it("chains a dig's rewrite and a report's answer served not checked 0260 after 0259 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
+  it("chains a dig's rewrite and a report's answer served not checked 0260 after 0259 as a drained step that keeps 0130's verifier, declares its seven amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     const at = names.indexOf("0260_rewrite_and_answer_served_not_checked.sql");
     expect(names.slice(at - 1, at + 1)).toEqual(["0259_report_story_served_not_checked.sql", "0260_rewrite_and_answer_served_not_checked.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     const entry = "identity.path_rewrite_entry_json(identity.path_rewrite_turn)";
+    const verdict = "dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)";
     const rewrite = { relations: ["identity.path_rewrite"], columns: ["not_checked"], constraints: ["path_rewrite_not_checked_check", "path_rewrite_outcome_shape"] };
     const amendments = [
       { step: "0134_dig_model_and_month_pause.sql", field: "function_definition", functions: [entry], ...rewrite },
@@ -4274,7 +4275,10 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
         constraints: ["path_update_not_checked_check", "path_update_outcome_shape"] },
       { step: "0147_public_tree.sql", field: "function_definition", functions: [], relations: ["identity.public_report"], columns: ["answer_not_checked"],
         constraints: ["public_report_answer_not_checked_check"] },
-      { step: "0197_private_dig_rewrite_attempts.sql", field: "function_definition", functions: [entry], ...rewrite }
+      { step: "0197_private_dig_rewrite_attempts.sql", field: "function_definition", functions: [entry], ...rewrite },
+      // 0255's record_verdict, restated so a marked dig never takes NOTHING_NEW: 0250's postcondition and 0255's both digest it.
+      { step: "0250_one_check_with_a_proposed_version.sql", field: "function_definition", functions: [verdict] },
+      { step: "0255_nothing_typed_at_start.sql", field: "function_definition", functions: [verdict] }
     ];
     expect(JSON.parse((await bytesOf("lineage/rewrite-and-answer-served-not-checked-forward0260.json")).toString("utf8"))).toEqual({
       version: "rewrite-and-answer-served-not-checked-forward0260-v1",
@@ -4309,6 +4313,15 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "identity.record_path_rewrite_in_line_with_check", "identity.record_path_rewrite_attempt_with_check", "identity.record_public_path_update_with_check",
       "identity.path_rewrite_entry_json",
       "identity.read_report_checks", "identity.read_public_debate_report_outcomes_v3"]);
+    // The one earlier function outside identity it restates: 0255's verdict, word for word but for the mark's one clause.
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION (dig_check\.[a-z_0-9]+)\(/gmu)].map((match) => match[1])).toEqual(["dig_check.record_verdict"]);
+    const restated = step.sql.slice(step.sql.indexOf("CREATE OR REPLACE FUNCTION dig_check.record_verdict("));
+    const before = (await bytesOf("0255_nothing_typed_at_start.sql")).toString("utf8");
+    const original = before.slice(before.indexOf("CREATE OR REPLACE FUNCTION dig_check.record_verdict("));
+    const body = (text: string) => text.slice(0, text.indexOf("$$;") + 3);
+    expect(body(restated).replace(`
+      OR EXISTS (SELECT 1 FROM identity.path_update AS marked JOIN identity.path_update_turn AS turn ON turn.update_id = marked.update_id
+        WHERE marked.run_id = p_run_id AND turn.kind = 'PUBLIC_DIG' AND marked.not_checked IS NOT NULL)) THEN`, ") THEN")).toBe(body(original));
     expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
       "GRANT EXECUTE ON FUNCTION identity.record_investigation_report_with_checks(uuid,integer,uuid,text,text,text,uuid,timestamptz,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text,text) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.record_public_report_with_checks(uuid,text,text,text,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text,text) TO debateai_rls_all_accounts;",
@@ -4329,6 +4342,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "packages/db/src/migration-forward0260.ts", "MIGRATION_FORWARD0260_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier", "-- n1: reviewed",
       "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf",
       "A drained upgrade", "AMENDMENT_BINDING_DRIFT", "backup", "path_rewrite_outcome_shape", "investigation_report_shape", "path_update_outcome_shape",
+      "dig_check.record_verdict", "NOTHING_NEW",
       "identity.record_public_path_update_with_check",
       "tests/integration/rewrite-and-answer-not-checked-0260.test.ts"
     ]) expect(section, needle).toContain(needle);

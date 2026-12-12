@@ -4539,8 +4539,13 @@ nothing else in them.
     (`DIG_KEEP_COLUMNS`), as it leaves out 0259's mark.
   - The readers: `identity.read_report_checks(uuid,uuid)` on the API's billing role (0136's owner rule: each report whose story or answer
     was served not checked) and `identity.read_public_debate_report_outcomes_v3(uuid)` on the runtime role (0206's rows with both marks).
+  - `dig_check.record_verdict`, 0255's, word for word (NOTHING_NEW still needs 0255's `identity.dig_pick_set.nothing_typed` for the dig,
+    beside the pick-author and web-row checks), with one more clause: a dig whose own rewrite carries the mark never takes NOTHING_NEW
+    (`NOT_NOTHING_NEW`), so the one check reads a text no AI read. The runner skips that shortcut for such a row too (`nothingNewCameIn`).
+    0255's `record_page_unchecked` is left as 0255 restated it.
 - A public dig's own rewrite served not checked still goes through the publication check (0250's one check of a dig's own texts) before
-  anything reaches the page: a refused or unsettled check keeps it off the page, as before; the contribution's own check and the public
+  anything reaches the page, never the nothing-new shortcut: a refused or unsettled check keeps it off the page, as before; a version its
+  owner sends after a refusal with an offer is written from the marked row and keeps the mark; the contribution's own check and the public
   report's page check are not loosened. Its sealed text carries `not_checked`, which the page's copy keeps (a path copy is read member by
   member, so the release before reads it as before), so the public page and the digger's own page say "A second AI could not check this
   answer." A climb's level is never served unchecked. Codes and booleans only in plain columns. Its behaviour on real rows:
@@ -4548,9 +4553,10 @@ nothing else in them.
 
 Its header declares `-- n1: drained` and `-- n1: keeps-verifier`: it swaps 0134's, 0136's and 0138's CHECKs, adds the mark's column and
 CHECK to those three tables and to 0147's `identity.public_report`, and restates 0197's rewrite shape in place, all pinned by those steps'
-postconditions, so it amends 0134's, 0136's, 0138's, 0147's and 0197's (`amendsPostconditionsOf`, `function_definition` with the
-relations, columns and constraints it changes). It keeps 0130's verifier (`verify-effective-capabilities-130.sql`, as both
-`previous.verifierSha256` and its own) and has no `replayVerifierSql`: its check is its postcondition digest (its nine functions whole; the
+postconditions, and restates 0255's `dig_check.record_verdict`, which 0250's and 0255's postconditions digest, so it amends 0134's,
+0136's, 0138's, 0147's, 0197's, 0250's and 0255's (`amendsPostconditionsOf`, `function_definition` with the relations, columns and
+constraints it changes). It keeps 0130's verifier (`verify-effective-capabilities-130.sql`, as both
+`previous.verifierSha256` and its own) and has no `replayVerifierSql`: its check is its postcondition digest (its ten functions whole; the
 four columns; the seven CHECKs with whether each is validated). Its one `-- n1: reviewed <reason>` line stands before the block that gives each new function the
 owner of the function it twins or stands beside and refuses to apply (`REWRITE_AND_ANSWER_NOT_CHECKED_OWNER_UNABLE`) where an owner could
 not run what it calls, write or read 0259's marks, or (a report writer's owner) read the report's row, as 0259's guard does on its behalf;
