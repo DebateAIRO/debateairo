@@ -307,7 +307,7 @@ import {
 } from "./run-seats.js";
 import type { Hatchet, TaskWorkflowDeclaration } from "@hatchet-dev/typescript-sdk";
 import { askedFirstThenCheapest, cheapestFirst } from "./cheapest-first.js";
-import { CONTENT_REFUSED_HALT_REASON, buildStoryRunSnapshot, storyAlsoRaisedFrom, storyAnswersNoteFrom, storyBackupCandidatesFrom, storyBackupMakersFrom, storyPathsInputOf, storyPathsPointsOfRun, storyRotationRoleMakers, storySeatRoleMaker } from "./story-snapshot.js";
+import { CONTENT_REFUSED_HALT_REASON, OWN_ERROR_HALT_REASON, buildStoryRunSnapshot, storyAlsoRaisedFrom, storyAnswersNoteFrom, storyBackupCandidatesFrom, storyBackupMakersFrom, storyPathsInputOf, storyPathsPointsOfRun, storyRotationRoleMakers, storySeatRoleMaker } from "./story-snapshot.js";
 import { runDigPathRewrite, suggestAndUpdateAfterStory, type PathRewriteRunnerSettings } from "./path-rewrite.js";
 import { pokeInvestigationClosing, type InvestigationCloseSettings } from "./investigation-close.js";
 import {
@@ -359,6 +359,7 @@ import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-reti
 import { EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, waiveCallsMadeAgain, waiveRedoneCalls, type ReplayBook } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
+import { alarmOwnErrorSkip, createOwnErrorSkipBook, ownErrorSkipsOneAi } from "./own-error-skip.js";
 import type { RunInFlight } from "./run-in-flight.js";
 import {
   ANSWER_UPDATE_CALL_SITE_PREFIX, CONTRIBUTION_CHECK_CALL_SITE_PREFIX, PATH_CLIMB_CALL_SITE_PREFIX, PATH_REWRITE_CALL_SITE_PREFIX, PUBLIC_REPORT_CALL_SITE_PREFIX,
@@ -1619,14 +1620,24 @@ export interface HaltedExpansionRecord {
    * R22 (owner ruling 2026-10-29): present when the leg was given up because its author's reply was refused after the
    * gateway's repairs (`JudgeContentRefusedError`), not because its transport died; the outcome is then the refused
    * attempt's FAILED row. Absent on every transport halt, whose record is today's to the byte.
+   *
+   * OWN_ERROR (own-error-skip.ts): the leg's author turn was given up because our own code failed in it, as an AI that could
+   * not answer is. Its outcome is FAILED; no ledger row need exist for it (`OWN_ERROR_LEDGER_ENTRY_REF`).
    */
-  readonly haltedBy?: "CONTENT_REFUSED";
+  readonly haltedBy?: "CONTENT_REFUSED" | "OWN_ERROR";
 }
+
+/**
+ * The ledger reference a halt for an error of ours carries: the error may come before any call was recorded, and nothing reads
+ * a halted record's ledger reference back (its answer mark and its progress row name no ledger row).
+ */
+export const OWN_ERROR_LEDGER_ENTRY_REF = "OWN_ERROR_NOT_ON_LEDGER" as const;
 
 /**
  * The answer's class-N record for one halted leg: the branch under `parentNodeId` was never authored. A transport halt
  * keeps today's reason; a leg given up for its refused content (R22) never claims a transport failure, and carries the
- * coded reason the story is never handed (`CONTENT_REFUSED_HALT_REASON`) until the owner approves its words.
+ * coded reason the story is never handed (`CONTENT_REFUSED_HALT_REASON`) until the owner approves its words; nor does a
+ * leg given up for an error of ours (`OWN_ERROR_HALT_REASON`). The mark, its lift path and what the page says are the same.
  */
 export function haltedExpansionConditionRecord(record: HaltedExpansionRecord): ConditionMarkRecord {
   return Object.freeze({
@@ -1635,7 +1646,9 @@ export function haltedExpansionConditionRecord(record: HaltedExpansionRecord): C
     subjectRef: record.parentNodeId!,
     reason: record.haltedBy === "CONTENT_REFUSED"
       ? CONTENT_REFUSED_HALT_REASON
-      : "Expansion halted after transport exhaustion; no node was authored to hide or reveal",
+      : record.haltedBy === "OWN_ERROR"
+        ? OWN_ERROR_HALT_REASON
+        : "Expansion halted after transport exhaustion; no node was authored to hide or reveal",
     liftPath: "Retry the halted authoring call in a new run",
     servedRootRule: null,
     affectedNodeIds: Object.freeze([record.parentNodeId!]),
@@ -1699,6 +1712,13 @@ export async function withCooldownRetry<T>(input: {
    * with a parent); absent (a root, a review, every direct caller), a refusal travels unchanged, as today.
    */
   readonly haltsOnContentRefusal?: boolean;
+  /**
+   * An error of our own in this AI's turn (own-error-skip.ts): told every failure that is neither a refusal this site halts
+   * on nor a vendor's failure, it answers whether the turn is skipped, and then alarms the team itself. A skipped turn HALTS
+   * at once, as an AI that could not answer: no hold, no final retry, its record FAILED with `haltedBy` OWN_ERROR. Absent
+   * (root 0, a root the debate cannot do without, every direct caller), every such failure travels unchanged, as today.
+   */
+  readonly skipsOnOwnError?: (error: unknown) => boolean;
 }): Promise<
   | { readonly kind: "AUTHORED"; readonly value: T }
   | { readonly kind: "HALTED"; readonly record: HaltedExpansionRecord }
@@ -1712,8 +1732,15 @@ export async function withCooldownRetry<T>(input: {
   const refusedAs = (error: JudgeContentRefusedError) => Object.freeze({
     lastOutcome: "FAILED" as const, lastLedgerEntryRef: error.refusal.lastLedgerEntryRef, haltedBy: "CONTENT_REFUSED" as const
   });
+  /** Whether this failure is an error of ours that skips this AI's turn (never a vendor's failure, which keeps its path). */
+  const ownErrorSkipped = (error: unknown): boolean =>
+    input.skipsOnOwnError !== undefined && !(error instanceof ProviderCallFailedError) && input.skipsOnOwnError(error);
+  /** A turn skipped for an error of ours ends FAILED, with no ledger row to name. */
+  const ownErrorAs = Object.freeze({
+    lastOutcome: "FAILED" as const, lastLedgerEntryRef: OWN_ERROR_LEDGER_ENTRY_REF, haltedBy: "OWN_ERROR" as const
+  });
   const halted = async (error: Readonly<{
-    lastOutcome: "TIMED_OUT" | "FAILED"; lastLedgerEntryRef: string; haltedBy?: "CONTENT_REFUSED";
+    lastOutcome: "TIMED_OUT" | "FAILED"; lastLedgerEntryRef: string; haltedBy?: "CONTENT_REFUSED" | "OWN_ERROR";
   }>, attemptsSpent: number) => {
     const record: HaltedExpansionRecord = Object.freeze({
       callSiteKey: input.callSiteKey,
@@ -1748,6 +1775,7 @@ export async function withCooldownRetry<T>(input: {
     } catch (retryError) {
       const refused = contentRefusal(retryError);
       if (refused !== null) return halted(refusedAs(refused), error.attempts + refused.refusal.attempts);
+      if (ownErrorSkipped(retryError)) return halted(ownErrorAs, error.attempts);
       if (!(retryError instanceof ProviderCallFailedError)) throw retryError;
       return halted(retryError, error.attempts + retryError.attempts);
     }
@@ -1757,6 +1785,7 @@ export async function withCooldownRetry<T>(input: {
   } catch (error) {
     const refused = contentRefusal(error);
     if (refused !== null) return halted(refusedAs(refused), refused.refusal.attempts);
+    if (ownErrorSkipped(error)) return halted(ownErrorAs, 0);
     if (!(error instanceof ProviderCallFailedError)) throw error;
     if (input.haltsAtOnce?.(error) === true) return halted(error, error.attempts);
     if (input.finalRetryPermitted !== undefined && !(await input.finalRetryPermitted())) {
@@ -1931,9 +1960,11 @@ export type ReviewCatchUpRefusal =
  * when it stands on its judged arguments), by why it never landed. A reviewer that could not be reached: the transport words, as
  * always. Every reviewer able to take the point answered with a reply refused after every repair (`haltedBy` CONTENT_REFUSED, the
  * runner's `reviewGivenUp`): the same disclosure, which never claims the reviewers could not be reached. Stored English, as every
- * review disclosure is; the page shows the reason as stored inside its own translated sentence.
+ * review disclosure is; the page shows the reason as stored inside its own translated sentence. A review given up for an error of
+ * our own in the reviewer's turn (`haltedBy` OWN_ERROR, own-error-skip.ts) is treated as a reviewer that could not answer and keeps
+ * these words as they are: no other wording for it has been approved.
  */
-export function unreviewedPointWords(haltedBy: "CONTENT_REFUSED" | undefined): Readonly<{
+export function unreviewedPointWords(haltedBy: HaltedExpansionRecord["haltedBy"]): Readonly<{
   hiddenReason: string;
   derivedReason: string;
   liftPath: string;
@@ -6123,6 +6154,11 @@ export class WalkingSkeletonRunner {
     const runHoldRecorder = settings.holdRecorder === undefined
       ? undefined
       : reservingHoldRecorder(settings.holdRecorder);
+    /**
+     * The turns of the main steps skipped for an error of ours (own-error-skip.ts), read once the arguing is over: a step that had
+     * one skipped and none answered ends the debate as it always did.
+     */
+    const ownErrorSkips = createOwnErrorSkipBook();
     /** An assigned site's attempts: both of its seat keys, counted off the ledger. */
     const seatSiteAttemptsOffLedger = async (siteKey: string): Promise<number> => {
       let total = 0;
@@ -6158,6 +6194,11 @@ export class WalkingSkeletonRunner {
       readonly retrySeatMember?: () => SeatMember | null;
       /** R22: a reply's or a cross-exchange's refused content halts the leg (`withCooldownRetry`), never the debate. */
       readonly haltsOnContentRefusal?: boolean;
+      /**
+       * An error of ours in this AI's turn skips the AI for this step (own-error-skip.ts): the seat the turn was asked of, and
+       * the member it asked last, for the team's alarm. Absent (root 0, a root the debate cannot do without), it travels as today.
+       */
+      readonly ownErrorSkip?: Readonly<{ seat: RunSeat; asked: () => SeatMember | null }>;
     }): Promise<
       | { readonly kind: "AUTHORED"; readonly value: T }
       | { readonly kind: "HALTED"; readonly record: HaltedExpansionRecord }
@@ -6226,6 +6267,20 @@ export class WalkingSkeletonRunner {
         hold: laterParent === null ? hold : laterParentHold(hold, laterParent),
         attempt: input.attempt,
         ...(input.haltsOnContentRefusal === true ? { haltsOnContentRefusal: true } : {}),
+        // An error of ours in this AI's turn: the turn is skipped as an AI that could not answer, the team alarmed once, and
+        // the skip kept for the step's end (`ownErrorSkips`).
+        ...(input.ownErrorSkip === undefined ? {} : {
+          skipsOnOwnError: (error: unknown): boolean => {
+            if (!ownErrorSkipsOneAi(error)) return false;
+            const skip = input.ownErrorSkip!;
+            alarmOwnErrorSkip(error, {
+              runId: run.runId, step: input.failureScope, callSiteKey: siteKey,
+              providerRef: skip.asked()?.providerRef ?? null, role: skip.seat.role, seatIndex: skip.seat.pinnedSeatIndex
+            });
+            ownErrorSkips.note(input.failureScope, chainStageScope.getStore()?.rank ?? [], error);
+            return true;
+          }
+        }),
         ...(siteAttemptsSpent === undefined ? {} : { siteAttemptsSpent }),
         // Run resilience (spec 2026-10-12, ruling R-a): on the preview a busy member, an unavailable gate or a member
         // that already sits out halts the site at once — no ten-minute hold for a model that will not be asked again.
@@ -9124,12 +9179,19 @@ export class WalkingSkeletonRunner {
         input.seat.role === "POSITION" ? positionSeatRule(input.seat, input.makerBar) : input.makerBar
       );
       if (input.makerBar !== undefined) movedCallBars.set(seatBaseCallSiteKey(input.callSiteKey), input.makerBar);
+      /** The seat member asked last, named by the team's alarm when an error of ours skips its turn. */
+      const asked: { member: SeatMember | null } = { member: null };
       const childAttempt = await cooldownAttempt({
         callSiteKey: input.callSiteKey,
         parentNodeId: input.parentNodeId,
         plannedLegCount: input.plannedLegCount,
         failureScope: input.parentNodeId === null ? "MAKER_POSITION" : "EXPANSION",
         haltsOnContentRefusal: input.parentNodeId !== null,
+        // An error of ours in this AI's turn skips it as an AI that could not answer (own-error-skip.ts): a reply or a
+        // cross-exchange halts its leg; a path debate's later root drops its path, as a root whose AI was not reached does.
+        // Any other run's root ends the debate when it cannot be answered, so its error travels as it is, as today.
+        ...(input.parentNodeId !== null || pathsRunPaths !== null
+          ? { ownErrorSkip: { seat: input.seat, asked: () => asked.member } } : {}),
         seatMember: childPlan.seatMember,
         retrySeatMember: childPlan.retryMember,
         attempt: (maxAttempts) => seatCaller.callSeat({
@@ -9138,7 +9200,7 @@ export class WalkingSkeletonRunner {
           ...childPlan.options,
           // R22: a root's refused answer goes to its seat's backup; a reply's or a cross-exchange's halts its leg.
           ...(input.parentNodeId === null && input.seat.role === "POSITION" ? { contentRefusalBackup: positionBackup } : {}),
-          call: (member, callSiteKey) => member.judge.judge({
+          call: (member, callSiteKey) => (asked.member = member).judge.judge({
             runId: run.runId,
             subjectItemId: claimed.workItemId,
             callSiteKey,
@@ -9590,6 +9652,9 @@ export class WalkingSkeletonRunner {
           failureScope: "REVIEW",
           seatMember: reviewer.plan.seatMember,
           retrySeatMember: reviewer.plan.retryMember,
+          // An error of ours in the reviewer's turn gives this point's review up as a reviewer that could not answer does
+          // (own-error-skip.ts): the point is disclosed as unreviewed and the debate goes on.
+          ownErrorSkip: { seat: reviewer.seat, asked: () => asked.member },
           attempt: (maxAttempts) => seatCaller.callSeat({
             seat: reviewer.seat,
             callSiteKey,
@@ -9644,6 +9709,8 @@ export class WalkingSkeletonRunner {
         throw reviewUnavailable(authoredNode);
       }
     };
+    /** How many reviews landed and were recorded: the review step's answered turns, read with its skips (`ownErrorSkips`). */
+    let reviewsLanded = 0;
     /** Records one node's landed review (or its hidden one); called in review order. */
     const recordReviewOutcome = async (
       authoredNode: AuthoredDebateNode,
@@ -9676,6 +9743,7 @@ export class WalkingSkeletonRunner {
           `No valid cross-maker review was recorded for node ${authoredNode.nodeId}`
         );
       }
+      reviewsLanded += 1;
       // V4 start step, Task 53 (item wait-d1): a path's point is CHECKED once its review is recorded.
       const pointPath = pointPathIds.get(authoredNode.nodeId);
       if (pointPath !== undefined) pathMarks.point(pointPath, authoredNode.nodeId, "CHECKED");
@@ -11435,6 +11503,14 @@ export class WalkingSkeletonRunner {
     }
     // Debate shape: the arguing is over — a scrutiny it never reached chose nothing (first settle wins).
     scrutinyChosen.resolve([]);
+    // An error of ours skipped every turn of a step that had nothing answered (own-error-skip.ts): nothing of that step is left
+    // to go on with, so the debate ends on the first of those errors, as it always did. A step with one answer goes on.
+    const ownErrorStop = ownErrorSkips.stopWhenNoneAnswered({
+      MAKER_POSITION: [...authoredNodes.keys()].filter((position) => position < rootCount).length,
+      EXPANSION: [...authoredNodes.keys()].filter((position) => position >= rootCount).length,
+      REVIEW: reviewsLanded
+    });
+    if (ownErrorStop !== null) throw ownErrorStop.error;
     // Root 0's chain ran its panel or failed, and a failure was thrown just above.
     const selection = rootZeroPanel.selection;
     if (selection === null) {

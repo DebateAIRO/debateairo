@@ -68,6 +68,14 @@ const STORY_OMITTED_MARKS: ReadonlySet<string> = new Set(DEBATE_SHAPE_MARKS);
  * story reads a record's reason), so it waits for the owner's approval.
  */
 export const CONTENT_REFUSED_HALT_REASON = "EXPANSION_HALTED_CONTENT_REFUSED" as const;
+/**
+ * The coded reason of a halted-branch record whose leg was given up because our own code failed in its author's turn
+ * (own-error-skip.ts). Kept from the story like the refused one: no wording for it has been approved, and a branch that
+ * "halted after transport exhaustion" would be untrue. The answer still carries the mark, which the story sees by name.
+ */
+export const OWN_ERROR_HALT_REASON = "EXPANSION_HALTED_OWN_ERROR" as const;
+/** The halted-branch reasons that are codes, never handed to the story. */
+const STORY_OMITTED_HALT_REASONS: ReadonlySet<string> = new Set([CONTENT_REFUSED_HALT_REASON, OWN_ERROR_HALT_REASON]);
 /** Free text with every node-id-shaped run replaced: the safety net under every field below. */
 const withoutNodeIds = withoutStoryNodeIds;
 
@@ -443,7 +451,7 @@ export function buildStoryRunSnapshot(source: StorySnapshotSource): StoryWriteIn
   const baseById = new Map(source.baseStrengths.map((row) => [row.nodeId, row.baseStrength] as const));
   const finalById = new Map(source.finalStrengths.map((row) => [row.nodeId, row.strength] as const));
   const nodeScoped = source.conditionMarkRecords.filter((record) => record.scope === "node" && !STORY_OMITTED_MARKS.has(record.mark)
-    && record.reason !== CONTENT_REFUSED_HALT_REASON);
+    && !STORY_OMITTED_HALT_REASONS.has(record.reason));
   const excludedReasonOf = (nodeId: string): string | null => {
     const record = nodeScoped.find((candidate) =>
       (EXCLUDING_MARKS.has(candidate.mark) || SET_ASIDE_MARKS.has(candidate.mark))
