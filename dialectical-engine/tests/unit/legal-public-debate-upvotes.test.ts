@@ -37,8 +37,9 @@ describe("upvotes on public debates, in the Privacy Policy and the Terms of Serv
   it("English says it in the approved words, at the approved places", () => {
     const collect = rows("PRIVACY", "en", 2);
     // Privacy 1.5: the reports by email row follows the upvotes row, in section 2 and in section 7.
-    // Section 2 gains the row on emails when a debate finishes, after the reports by email row.
-    expect(collect).toHaveLength(21);
+    // Section 2 gains the row on emails when a debate finishes, after the reports by email row, and the row on debates
+    // we could not continue, after that one.
+    expect(collect).toHaveLength(22);
     expect([AT.collect - 1, AT.collect + 1].map((index) => cells(collect[index]!)[0])).toEqual(["**Support**", "**Reports by email**"]);
     // Privacy 1.6: the row on emailing the report follows the upvotes row in section 4; section 7 gains two rows on
     // signing in, after "Session records".
