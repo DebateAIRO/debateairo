@@ -290,6 +290,10 @@ describe("0258 a report's answer served not checked", () => {
       [randomUUID(), randomUUID(), randomUUID(), outcome, checker ? JSON.stringify(LINEAGE) : null, JSON.stringify(ENVELOPE), Buffer.alloc(32, 1), mark]]]);
     expect(await sqlError(() => rawPublic("READY_WITH_RESERVATION", true, REPORT_LINE))).toMatchObject({ code: "23514", constraint: "public_report_answer_not_checked_check" });
     expect(await sqlError(() => rawPublic("READY", false, REPORT_LINE))).toMatchObject({ code: "23514", constraint: "public_report_answer_not_checked_check" });
+    // A row still being written (its outcome NULL) carries no mark.
+    expect(await sqlError(() => seeded([[`INSERT INTO identity.public_report (report_id,publication_ref,report_version,carrier_run_id,free,answer_not_checked)
+        VALUES ($1,$2,1,$3,false,$4)`, [randomUUID(), randomUUID(), randomUUID(), REPORT_LINE]]])))
+      .toMatchObject({ code: "23514", constraint: "public_report_answer_not_checked_check" });
     await rawPublic("READY_WITH_RESERVATION", false, REPORT_LINE);
     expect(await new PostgresPublicPageRepository(runtimeOnly).readReportOutcomes(randomUUID())).toEqual([]);
   });

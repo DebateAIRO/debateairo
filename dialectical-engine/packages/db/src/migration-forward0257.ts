@@ -5,25 +5,18 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 
 /**
  * 0257, a report's story served not checked (expand; migrations/lineage/README.md "A report's story served not checked (0257)"): two
- * tables (a private report's and a public report's mark that its story was served with no check, each going with its report), their
- * guard, the runner's two writers (0169's writers called as they are, and the mark in the same transaction) on the cross-account marker,
- * the owner's reader on the API's billing role and the public page's reader on the runtime role. No CHECK, function, table or grant of an
- * earlier step changes, so it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared
- * on every later migrate().
+ * tables (a private report's and a public report's mark that its story was served with no check, each going with its report) and their
+ * guard (a mark only for a written report whose story is kept with a reservation, never changed, gone only with its report). Its writers
+ * and readers are 0258's. No CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and
+ * has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
 const NAME = "0257_report_story_served_not_checked.sql";
 const VERSION = "report-story-served-not-checked-forward0257-v1";
 const MANIFEST_PATH = "lineage/report-story-served-not-checked-forward0257.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0254_failure_says_what_and_where.sql";
-/** The five functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
-const FUNCTIONS: readonly string[] = [
-  "identity.guard_report_story_not_checked()",
-  "identity.record_investigation_report_with_story_check(uuid,integer,uuid,text,text,text,uuid,timestamptz,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text)",
-  "identity.record_public_report_with_story_check(uuid,text,text,text,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text)",
-  "identity.read_report_story_not_checked(uuid,uuid)",
-  "identity.read_public_debate_report_outcomes_v2(uuid)"
-];
+/** The one function the step creates, the tables' guard, digested whole (owner, definer, settings, volatility, body and ACL). */
+const FUNCTIONS: readonly string[] = ["identity.guard_report_story_not_checked()"];
 /** The tables the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
 const TABLES: readonly string[] = ["identity.public_report_story_not_checked", "identity.report_story_not_checked"];
 const AMENDS: readonly never[] = [];
@@ -34,7 +27,7 @@ const exactKeys = (value: unknown, keys: readonly string[]): value is Record<str
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The functions and the tables, each whole: a changed body, owner, grant, column, constraint, index or trigger moves the digest. */
+/** The guard and the tables, each whole: a changed body, owner, grant, column, constraint, index or trigger moves the digest. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,

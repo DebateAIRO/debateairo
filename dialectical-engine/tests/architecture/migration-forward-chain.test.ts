@@ -3907,7 +3907,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
-  it("chains a report's story served not checked 0257 after 0254 as an expand step that adds two tables and five functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains a report's story served not checked 0257 after 0254 as an expand step that adds two tables and their guard, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
@@ -3935,29 +3935,25 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     // No amendment: a release already out refuses an amendment made by a step it does not know. So no column, CHECK, function or grant of
     // 0136's or 0147's reports changes: the marks are rows of their own beside them.
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    const FUNCTIONS = ["identity.guard_report_story_not_checked()",
-      "identity.record_investigation_report_with_story_check(uuid,integer,uuid,text,text,text,uuid,timestamptz,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text)",
-      "identity.record_public_report_with_story_check(uuid,text,text,text,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text)",
-      "identity.read_report_story_not_checked(uuid,uuid)", "identity.read_public_debate_report_outcomes_v2(uuid)"];
+    // Its one function is the tables' guard: the writers and readers of its marks are 0258's, so nothing it adds stands unused.
+    const FUNCTIONS = ["identity.guard_report_story_not_checked()"];
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
     expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1]))
       .toEqual(["identity.report_story_not_checked", "identity.public_report_story_not_checked"]);
-    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
-      "GRANT EXECUTE ON FUNCTION identity.record_investigation_report_with_story_check(uuid,integer,uuid,text,text,text,uuid,timestamptz,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text) TO debateai_rls_all_accounts;",
-      "GRANT EXECUTE ON FUNCTION identity.record_public_report_with_story_check(uuid,text,text,text,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text) TO debateai_rls_all_accounts;",
-      "GRANT EXECUTE ON FUNCTION identity.read_report_story_not_checked(uuid,uuid) TO debateai_billing_runtime;",
-      "GRANT EXECUTE ON FUNCTION identity.read_public_debate_report_outcomes_v2(uuid) TO debateai_runtime;"]);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)]).toEqual([]);
+    // The guard runs on every write of a mark: only a written report whose story is kept with a reservation.
+    expect(step.sql).toContain("BEFORE INSERT OR UPDATE OR DELETE ON identity.report_story_not_checked");
+    expect(step.sql).toContain("BEFORE INSERT OR UPDATE OR DELETE ON identity.public_report_story_not_checked");
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect(statements).not.toMatch(/\bbilling\.|\bDROP (?!TRIGGER IF EXISTS guard_report_story_not_checked ON identity\.(?:public_)?report_story_not_checked;)/u);
-    // Its only ALTERs give its own two tables and five functions their owners, under one reviewed line, and the same block refuses to apply
-    // where an owner could not do its work: each over one of the step's own objects by name, so an ALTER of an earlier object fails.
+    // Its only ALTERs give its own two tables and its guard their owners, under one reviewed line: each over one of the step's own objects
+    // by name, so an ALTER of an earlier object fails.
     const alters = [...statements.matchAll(/'ALTER (TABLE|FUNCTION) ([a-z_.0-9]+(?:\([^)]*\))?) OWNER TO %I'/gu)].map((match) => [match[1], match[2]]);
     expect(alters).toEqual([["TABLE", "identity.report_story_not_checked"], ["TABLE", "identity.public_report_story_not_checked"],
       ...FUNCTIONS.map((signature) => ["FUNCTION", signature])]);
-    expect([...statements.matchAll(/\bALTER\b[^\n]*/giu)]).toHaveLength(7);
+    expect([...statements.matchAll(/\bALTER\b[^\n]*/giu)]).toHaveLength(3);
     expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
-    expect(statements).toContain("REPORT_STORY_NOT_CHECKED_OWNER_UNABLE");
     expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
     // The guard reads no setting (0171's F4a); a mark goes with its report by the report's own cascade.
     expect(step.sql).not.toContain("current_setting");
@@ -3972,7 +3968,8 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     for (const needle of ["0254", "0257_report_story_served_not_checked.sql", "report-story-served-not-checked-forward0257.json",
       "packages/db/src/migration-forward0257.ts", "MIGRATION_FORWARD0257_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
       "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
-      "debateai_rls_all_accounts", "tests/integration/report-story-not-checked-0257.test.ts", "REPORT_STORY_MARK_APPEND_ONLY", "ON DELETE CASCADE",
+      "tests/integration/report-story-not-checked-0257.test.ts", "REPORT_STORY_MARK_APPEND_ONLY", "REPORT_STORY_MARK_INVALID", "ON DELETE CASCADE",
+      "identity.record_investigation_report_with_checks", "identity.read_report_checks", "identity.read_public_debate_report_outcomes_v3",
       ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");

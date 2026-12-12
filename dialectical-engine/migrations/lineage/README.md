@@ -4236,56 +4236,49 @@ then before it.
 The one hundred and forty-third chain step, after a failure says what and where (0254). A report is written in two checked steps, its
 answer and then its story. When the second AI that checks the story could never be asked, because our own 100,000-token line on the
 checker's packet refused the call before anything was sent (`StoryCheckNeverAsked`, packages/story `path-final.ts`), the story the
-person had paid for was thrown away and the version kept its answer alone. From this step that story is served, and the report says
-that a second AI could not check it, as a debate's own story does with its reservation code `NOT_CHECKED`. A story a checker answered
-(accepted, or found fault with) is stored exactly as before. The report's own row cannot say "not checked" apart from a story a checker
-objected to, and the columns and CHECKs of 0136's and 0147's tables are pinned by those steps' postconditions (and 0169's amendments),
-so the mark is a row of its own beside the report.
+person had paid for was thrown away and the version kept its answer alone. From the release that carries this step and 0258 that story
+is served, and the report says that a second AI could not check it, as a debate's own story does with its reservation code
+`NOT_CHECKED`. A story a checker answered (accepted, or found fault with) is stored exactly as before. The report's own row cannot say
+"not checked" apart from a story a checker objected to, and the columns and CHECKs of 0136's and 0147's tables are pinned by those
+steps' postconditions (and 0169's amendments), so the mark is a row of its own beside the report.
 
 - `0257_report_story_served_not_checked.sql`, `report-story-served-not-checked-forward0257.json`,
-  `packages/db/src/migration-forward0257.ts` (`loadForward0257`, appended last to `STEPS`, `MIGRATION_FORWARD0257_` refusals): two
-  tables and five functions.
+  `packages/db/src/migration-forward0257.ts` (`loadForward0257`, appended to `STEPS`, `MIGRATION_FORWARD0257_` refusals): two tables
+  and their guard.
   - `identity.report_story_not_checked` and `identity.public_report_story_not_checked`: one row per private report (0136's
     `identity.investigation_report`) or report on a public debate (0147's `identity.public_report`) whose story was served not checked,
     keyed by the report's id with a foreign key to it ON DELETE CASCADE, with the code that kept the checker from being asked and when.
-    `identity.guard_report_story_not_checked()` refuses an UPDATE and any DELETE but the cascade's (`REPORT_STORY_MARK_APPEND_ONLY`), so
-    a mark goes only with its report, whatever deletes the report (its closing, its account, its debate). No new erasure function is
-    needed. No login has any right on them. They are not in the person's data export: a mark is a code about how the site served a
-    report, which the person reads on the report itself.
-  - The runner's writers, on `debateai_rls_all_accounts`: `identity.record_investigation_report_with_story_check` and
-    `identity.record_public_report_with_story_check`, 0169's two writers called as they are with one more argument, the code, and, when
-    that writer records the row, the mark in the same transaction. A mark on anything but a written report whose story is kept with a
-    reservation is refused before anything is written (`INVESTIGATION_REPORT_RECORD_INVALID`, `PUBLIC_REPORT_INVALID`).
-  - The readers: `identity.read_report_story_not_checked(uuid,uuid)` on the API's billing role, under 0136's own rule for the person's
-    reports, the ids of the reports of the debate's investigation whose story was served not checked; and
-    `identity.read_public_debate_report_outcomes_v2(uuid)` on the runtime role, 0206's reader of the reports a public page shows, each
-    with its outcome and whether its story was served not checked.
-- A report written before this step, or by the release before it, has no mark: every reader says nothing of it, and it reads as before.
-  The release before reads a report this step's release wrote as an ordinary written report with its story (0136's and 0206's readers do
-  not read the marks). Ids, codes and times only in plain columns. Its behaviour on real rows:
+    No new erasure function is needed. No login has any right on them. They are not in the person's data export: a mark is a code about
+    how the site served a report, which the person reads on the report itself.
+  - `identity.guard_report_story_not_checked()`, on both: a mark only for a written report (READY or READY_WITH_RESERVATION) whose story
+    is kept with a reservation, whoever writes it (`REPORT_STORY_MARK_INVALID`; the report's row is written first in the same
+    transaction); an UPDATE and any DELETE but the cascade's refused (`REPORT_STORY_MARK_APPEND_ONLY`), so a mark goes only with its
+    report, whatever deletes the report (its closing, its account, its debate).
+- Its writers and readers are 0258's (`identity.record_investigation_report_with_checks`, `identity.record_public_report_with_checks`,
+  `identity.read_report_checks`, `identity.read_public_debate_report_outcomes_v3`), which carry the report's answer's mark too: the step
+  creates no function but the guard, so nothing it adds stands unused once 0258 is applied. A report written before this step, or by the
+  release before it, has no mark and reads as before. Ids, codes and times only in plain columns. Its behaviour on real rows:
   `tests/integration/report-story-not-checked-0257.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: two new tables and five new functions the release before never reads,
-writes or calls; no earlier table, column, CHECK, function or grant changes (0169's writers, 0131's `identity.page_memory_run_owned` and
-0150's `identity.public_review_report_off` are called, not changed; the two foreign keys add only the database's internal triggers to
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: two new tables and their guard, which the release before never reads or
+writes; no earlier table, column, CHECK, function or grant changes (the two foreign keys add only the database's internal triggers to
 0136's and 0147's tables, which their digests leave out); no billing relation or function is added, so its manifest names 0130's verifier
 (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. Its one `-- n1: reviewed <reason>` line stands
-before the block that gives each table the owner of the report table its key names, each writer the owner of the writer it calls, the
-owner's reader the owner of 0136's reader of the person's reports and the page's reader the owner of 0206's, and refuses to apply
-(`REPORT_STORY_NOT_CHECKED_OWNER_UNABLE`) where one of them could not read a table its functions read, write its mark or run a function
-it calls; the contract block after it checks that the cross-account marker, and no other login, may run each writer, and who may run
-each reader. It amends no earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the functions' owner,
-definer flag, settings, volatility, body and ACL; the tables' owner, ACL, columns, constraints, indexes and triggers), which every later
-`migrate()` compares. It is replay-safe in the repository's form, and its integration test applies it a second time.
+before the block that gives each table the owner of the report table its key names and the guard the private mark's owner; the guard
+runs as whoever writes a mark, and 0258 refuses to apply where its writers' owners could not read the report's row or write the mark. The
+contract block checks the tables' guards and foreign keys and that no login may touch the tables or run the guard. It amends no earlier
+step and has no `replayVerifierSql`: its check is its postcondition digest (the guard's owner, settings, volatility, body and ACL; the
+tables' owner, ACL, columns, constraints, indexes and triggers), which every later `migrate()` compares. It is replay-safe in the
+repository's form, and its integration test applies it a second time.
 
-The database step may go first, beside the serving release: the release that writes the marks calls functions only this step creates,
-and the release before never calls them, so the step can stay applied if the site goes back.
+The step is additive: the release before never reads or writes its tables, so it could go first beside that release. It is uploaded with
+0258, which comes right after it in the same drained upload (0258's section).
 
 Its `previous` is 0254, so its `previous.manifestSha256` is the SHA-256 of `failure-says-what-and-where-forward0254.json`.
 Until the step is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the
-one-liner of 0184's section, with this step's manifest). When another step reaches `origin/dev` before it, set this step's
-`previous` to that step; when another branch takes 0257 first, renumber this step as 0193's section says and set `previous` to the step
-then before it.
+one-liner of 0184's section, with this step's manifest) and then 0258's `previous.manifestSha256`. When another step reaches `origin/dev`
+before it, set this step's `previous` to that step; when another branch takes 0257 first, renumber this step as 0193's section says and
+set `previous` to the step then before it.
 
 ## A dig's rewrite and a report's answer served not checked (0258)
 
@@ -4304,18 +4297,18 @@ This step loosens exactly those two rules by a mark on the row itself, and nothi
     names its checker or is marked, never both (`(checker_lineage IS NULL) = (… IS NOT NULL)`), and only a row kept with a reservation
     (READY_WITH_RESERVATION) is marked. "No checker" is impossible without the mark, the mark impossible with a checker. Validated: every
     stored row names its checker and none is marked. A report on a public debate never had to name its checker;
-    `public_report_answer_not_checked_check` lets its mark stand only with a reservation and no checker.
+    `public_report_answer_not_checked_check` lets its mark stand only with a reservation and no checker (`outcome IS NOT DISTINCT FROM`,
+    so a row still being written, its outcome NULL, carries none). The other two tables' outcomes are never NULL.
   - Five writers on `debateai_rls_all_accounts`, each the writer it twins word for word with the mark:
     `identity.record_investigation_report_with_checks` and `identity.record_public_report_with_checks` (0169's, with 0257's story mark
-    kept in the same transaction, so 0257's two writers are no longer called by this release), `identity.record_path_rewrite_with_check`,
+    kept in 0257's table in the same transaction), `identity.record_path_rewrite_with_check`,
     `identity.record_path_rewrite_in_line_with_check` (0169's) and `identity.record_path_rewrite_attempt_with_check` (0197's). A mark the
     rules refuse is refused before anything is written (`INVESTIGATION_REPORT_RECORD_INVALID`, `PUBLIC_REPORT_INVALID`, `PATH_REWRITE_INVALID`).
   - `identity.path_rewrite_entry_json`, 0197's shape of a turn and its row, restated in place with `not_checked` (whether the row is
     marked), so a dig's page and its map carry it; the data export's reader returns it too, and the archive leaves it out
     (`DIG_KEEP_COLUMNS`), as it leaves out 0257's mark.
   - The readers: `identity.read_report_checks(uuid,uuid)` on the API's billing role (0136's owner rule: each report whose story or answer
-    was served not checked, superseding 0257's owner reader) and `identity.read_public_debate_report_outcomes_v3(uuid)` on the runtime
-    role (0206's rows with both marks, superseding 0257's v2).
+    was served not checked) and `identity.read_public_debate_report_outcomes_v3(uuid)` on the runtime role (0206's rows with both marks).
 - A public dig's own rewrite is written into 0138's and 0147's line tables and goes through the contribution's check: nothing here
   touches it, and it is never served unchecked. Codes and booleans only in plain columns. Its behaviour on real rows:
   `tests/integration/rewrite-and-answer-not-checked-0258.test.ts`.
@@ -4327,7 +4320,8 @@ columns and constraints it changes). It keeps 0130's verifier (`verify-effective
 and its own) and has no `replayVerifierSql`: its check is its postcondition digest (its eight functions whole; the three columns; the five
 CHECKs with whether each is validated). Its one `-- n1: reviewed <reason>` line stands before the block that gives each new function the
 owner of the function it twins or stands beside and refuses to apply (`REWRITE_AND_ANSWER_NOT_CHECKED_OWNER_UNABLE`) where an owner could
-not run what it calls or write or read 0257's marks; the contract block after it checks both rules and who may run each function. It is
+not run what it calls, write or read 0257's marks, or (a report writer's owner) read the report's row, as 0257's guard does on its behalf;
+the contract block after it checks the three rules and who may run each function. It is
 replay-safe in the repository's form, and its integration test applies it a second time.
 
 The upload. It is uploaded the drained way (`deploy/vps/README.md`, "A drained upgrade"): every debate finished and the older release

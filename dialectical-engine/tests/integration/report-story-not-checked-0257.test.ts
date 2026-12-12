@@ -18,11 +18,12 @@ import { asRequestOf, seedLiveSession } from "../support/rls-logins.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 /**
- * 0257 on real PostgreSQL: a report's story served not checked. The runner writes a private report and a report on a public debate
- * through 0257's writers, which call 0169's as they are and, when the story's checker could never be asked, keep the mark beside the
- * report in the same transaction; the owner reads which of their reports carry it; the release before still writes and reads reports
- * through 0169's writer and 0136's reader, and reads a marked report as an ordinary written one; a mark goes only with its report; no
- * login reads or writes the marks directly. The step's SQL applied a second time changes nothing. Data is made up.
+ * 0257 on real PostgreSQL: a report's story served not checked. 0257 holds the marks' two tables and their guard; the runner writes a
+ * private report and a report on a public debate through 0258's writers, which keep the mark beside the report in the same transaction
+ * when the story's checker could never be asked, and the owner reads which of their reports carry it through 0258's reader. The guard
+ * takes a mark only for a written report whose story is kept with a reservation, whoever writes it; the release before still writes and
+ * reads reports through 0169's writer and 0136's reader, and reads a marked report as an ordinary written one; a mark goes only with its
+ * report; no login reads or writes the marks directly. The step's SQL applied a second time changes nothing. Data is made up.
  */
 let database: TestDatabase;
 let api: Pool;
@@ -106,9 +107,14 @@ const written = async (id: string, root: string, storyNotChecked: string | null)
     writerLineage: LINEAGE, checkerLineage: { ...LINEAGE, maker: "maker-b" }, artifactRefs: [randomUUID()], spentMicros: 90_000,
     content: await sealed(root, "identity.investigation_report", reportId), settingsVersion: 31, storyNotChecked };
 };
-/** 0257's own reader of the owner's marked reports, asked inside the person's request (the release that carries 0258 asks 0258's). */
-const storyMarks = async (person: Account, runId: string): Promise<string[] | null> =>
-  (await asking(person).query<{ reports: string[] | null }>("SELECT identity.read_report_story_not_checked($1,$2) AS reports", [person.ownerRef, runId])).rows[0]!.reports;
+/** The ids of the owner's reports whose story carries the mark, by 0258's reader inside the person's request; null where it reads null. */
+const storyMarks = async (person: Account, runId: string): Promise<string[] | null> => {
+  const read = await new PostgresInvestigationReportRepository(asking(person)).readNotChecked(person.ownerRef, runId);
+  return read === null ? null : read.filter((row) => row.story_not_checked).map((row) => row.report_id);
+};
+/** A mark written straight into its table by the superuser with triggers on: only the table's guard judges it. */
+const rawMark = (table: (typeof MARKS)[number], reportId: string) =>
+  database.pool.query(`INSERT INTO ${table} (report_id,cause) VALUES ($1,$2)`, [reportId, LINE]);
 const marks = async (table: (typeof MARKS)[number], reportId: string) => (await database.pool.query<{ cause: string }>(
   `SELECT cause FROM ${table} WHERE report_id=$1`, [reportId])).rows;
 
@@ -217,6 +223,28 @@ describe("0257 a private report's story served not checked", () => {
     expect(await marks("identity.report_story_not_checked", kept.reportId)).toEqual([]);
   });
 
+  it("N6 the guard, whoever writes: a mark only for a written report whose story is kept with a reservation", async () => {
+    const person = await account();
+    const reports = new PostgresInvestigationReportRunnerRepository(runner);
+    // A FAILED report, and one whose story was checked (READY): each written by 0169's writer, then a mark asked of the table itself.
+    const failed = await investigation(person);
+    const failedId = randomUUID();
+    await runner.query(`SELECT identity.record_investigation_report_version_with_settings($1,1,$2,'FAILED',NULL,'INVESTIGATION_REPORT_CHECK_UNAVAILABLE',
+        NULL,NULL,$3,1::smallint,0,1::smallint,0::smallint,NULL,NULL,'[]'::jsonb,0,NULL,NULL,31)`, [failed.id, failedId, "d".repeat(64)]);
+    const checked = await investigation(person);
+    const checkedRecord = await written(checked.id, checked.root, null);
+    expect(await reports.record({ ...checkedRecord, storyOutcome: "READY" })).toBe("RECORDED");
+    for (const reportId of [failedId, checkedRecord.reportId, randomUUID()]) {
+      expect(await sqlError(() => rawMark("identity.report_story_not_checked", reportId))).toMatchObject({ code: "23514", message: "REPORT_STORY_MARK_INVALID" });
+    }
+    // What it lets through: a written report whose story is kept with a reservation.
+    const reserved = await investigation(person);
+    const reservedRecord = await written(reserved.id, reserved.root, null);
+    expect(await reports.record(reservedRecord)).toBe("RECORDED");
+    await rawMark("identity.report_story_not_checked", reservedRecord.reportId);
+    expect(await marks("identity.report_story_not_checked", reservedRecord.reportId)).toEqual([{ cause: LINE }]);
+  });
+
   it("N5 no login reads or writes the marks directly; the writers are the cross-account marker's alone", async () => {
     for (const pool of [api, runner, runtimeOnly, erasure]) {
       for (const table of MARKS) {
@@ -266,6 +294,17 @@ describe("0257 a public report's story served not checked", () => {
     expect(await marks("identity.public_report_story_not_checked", plain.reportId)).toEqual([]);
     expect(await sqlError(() => database.pool.query("DELETE FROM identity.public_report_story_not_checked WHERE report_id=$1", [marked.reportId])))
       .toMatchObject({ code: "55000", message: "REPORT_STORY_MARK_APPEND_ONLY" });
+  });
+
+  it("P3 the guard on a public report: no mark while the report is still being written, or once its story was checked", async () => {
+    const writer = await account();
+    const pending = await openPublicReport(writer);
+    expect(await sqlError(() => rawMark("identity.public_report_story_not_checked", pending.reportId)))
+      .toMatchObject({ code: "23514", message: "REPORT_STORY_MARK_INVALID" });
+    const checked = await openPublicReport(writer);
+    expect(await new PostgresPublicTreeRunnerRepository(runner).recordReport({ ...(await publicRecord(checked, null)), storyOutcome: "READY" })).toBe("RECORDED");
+    expect(await sqlError(() => rawMark("identity.public_report_story_not_checked", checked.reportId)))
+      .toMatchObject({ code: "23514", message: "REPORT_STORY_MARK_INVALID" });
   });
 
   it("P2 the public page's reader answers what 0206's answers for a page that shows nothing, on the runtime role", async () => {

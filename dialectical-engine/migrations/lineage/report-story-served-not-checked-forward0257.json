@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0257_report_story_served_not_checked.sql",
-    "sha256": "40ad987b6700c2c65c90d211a983700fb0a54edac07a7678b39c774a8e1c6d8b"
+    "sha256": "0efc4e2ab65e90480e68cc2cc025ae174ced914b7cf9b82a9602b98799682529"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

@@ -331,7 +331,7 @@ describe(`the release that must stay a way back (${WAY_BACK_RELEASE}) reads ever
     expect(read([{ report_version: 4, outcome: "READY_WITH_RESERVATION" }])).not.toHaveProperty("state");
   });
 
-  // Migration 0257: a report's story served not checked is read beside its copy (identity.read_public_debate_report_outcomes_v2), never written
+  // Migrations 0257 and 0258: a report's story served not checked is read beside its copy (identity.read_public_debate_report_outcomes_v3), never written
   // into it, so the copy the way-back release parses is the same bytes as before.
   it("a report's story served not checked is read beside its copy, never stored in it: only this code's page read says it, and only with a story", async () => {
     const copy = publicReportCopyOf({ ...sealedReport, story_not_checked: true })!;

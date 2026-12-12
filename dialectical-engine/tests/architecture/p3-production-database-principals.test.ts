@@ -2285,25 +2285,6 @@ describe("P3-01 production database-principal manifest", () => {
     "EXECUTE ON FUNCTION identity.read_refused_prompt_room(uuid)", "EXECUTE ON FUNCTION identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)",
     "EXECUTE ON FUNCTION identity.read_debates_holding_refused_prompts(integer)", "EXECUTE ON FUNCTION identity.wipe_refused_prompts(uuid)"]
 },
-// 0257: a report's story served not checked. The runner's two writers (a report and its mark in one transaction) on the cross-account marker;
-// the owner's reader of which of their reports carry the mark on the API's billing role, as 0136's reader of their reports; the public page's
-// reader of its reports' outcomes and marks on the runtime role, as 0206's; the guard is no login's.
-{
-  "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0257_report_story_served_not_checked.sql",
-  "grants": ["EXECUTE ON FUNCTION identity.record_investigation_report_with_story_check(uuid,integer,uuid,text,text,text,uuid,timestamptz,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text)",
-    "EXECUTE ON FUNCTION identity.record_public_report_with_story_check(uuid,text,text,text,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text)"]
-},
-{
-  "roleName": "debateai_billing_runtime",
-  "source": "migrations/0257_report_story_served_not_checked.sql",
-  "grants": ["EXECUTE ON FUNCTION identity.read_report_story_not_checked(uuid,uuid)"]
-},
-{
-  "roleName": "debateai_runtime",
-  "source": "migrations/0257_report_story_served_not_checked.sql",
-  "grants": ["EXECUTE ON FUNCTION identity.read_public_debate_report_outcomes_v2(uuid)"]
-},
 // 0258: a dig's rewrite and a report's answer served not checked. The runner's five writers (twins of 0169's and 0197's with the mark) on the
 // cross-account marker; the owner's reader of the marked reports on the API's billing role; the page's reader on the runtime role.
 {
@@ -3856,24 +3837,13 @@ it("discloses exactly 0258's grants: the runner's five writers to the cross-acco
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0257's grants: the runner's two writers to the cross-account marker, the owner's reader to the billing role, the page's reader to the runtime role, the guard to no login", async () => {
+it("discloses exactly 0257's grants: none, its two tables and their guard to no login (its writers and readers are 0258's)", async () => {
   const SOURCE = "migrations/0257_report_story_served_not_checked.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
-  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
-    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
-      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
-  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
-    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
-  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
-    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
-  expect(actual).toEqual(declared);
-  // Four functions, no table; no erasure grant (a mark goes with its report by the report's cascade); the guard is nobody's.
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(4);
-  expect(sql).not.toMatch(/GRANT[^;]*guard_report_story_not_checked[^;]*TO debateai_/u);
-  expect(sql).not.toMatch(/GRANT [^;]* ON (?:TABLE )?identity\.(?:public_)?report_story_not_checked /u);
-  expect(sql).not.toMatch(/TO debateai_erasure_runtime/u);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toEqual([]);
+  expect(sql).not.toMatch(/^CREATE OR REPLACE FUNCTION (?!identity\.guard_report_story_not_checked\(\))/mu);
+  expect(manifest.privilegeDisclosures.filter((entry) => entry.source === SOURCE)).toEqual([]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

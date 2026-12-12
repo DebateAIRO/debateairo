@@ -1,8 +1,8 @@
 -- 0258 · A dig's rewrite and a report's answer served not checked (migrations/lineage/README.md "A dig's rewrite and a report's answer
 -- served not checked (0258)").
 --
--- Plain words. 0257 serves a report's story, written and paid for, when the second AI that checks it could never be asked (our own
--- 100,000-token line refused the checker's call before anything was sent), and marks it so. A dig's rewritten answer of a path and a
+-- Plain words. A report's story, written and paid for, is served when the second AI that checks it could never be asked (our own
+-- 100,000-token line refused the checker's call before anything was sent), its mark kept in 0257's tables. A dig's rewritten answer of a path and a
 -- report's own answer are checked the same way, but their rows could not be stored without a checker: 0134's identity.path_rewrite and
 -- 0136's identity.investigation_report require every written row to name the checker that passed it. This step loosens exactly those two
 -- rules: a written row may name no checker when, and only when, the row itself is marked not checked, and a marked row may never name a
@@ -54,8 +54,9 @@ ALTER TABLE identity.investigation_report ADD CONSTRAINT investigation_report_an
 -- A public report never had to name its checker; a marked one may not, and is kept with a reservation.
 ALTER TABLE identity.public_report ADD COLUMN IF NOT EXISTS answer_not_checked text NULL;
 ALTER TABLE identity.public_report DROP CONSTRAINT IF EXISTS public_report_answer_not_checked_check;
+-- Its outcome is NULL while the row is still being written, so the rule asks IS NOT DISTINCT FROM: a NULL outcome never carries a mark.
 ALTER TABLE identity.public_report ADD CONSTRAINT public_report_answer_not_checked_check CHECK (answer_not_checked IS NULL
-  OR (answer_not_checked ~ '^[A-Z][A-Z0-9_]{0,95}$' AND outcome = 'READY_WITH_RESERVATION' AND checker_lineage IS NULL));
+  OR (answer_not_checked ~ '^[A-Z][A-Z0-9_]{0,95}$' AND outcome IS NOT DISTINCT FROM 'READY_WITH_RESERVATION' AND checker_lineage IS NULL));
 
 -- 2. The two rules, loosened by the mark alone -----------------------------------------------------------------------------------------
 -- 0134's rule, same name, every clause as it was but the checker's: a written row names its checker or is marked, never both, and only a
@@ -395,7 +396,8 @@ $$;
 -- 5. Owners ------------------------------------------------------------------------------------------------------------------------
 -- Each new writer takes the owner of the writer it twins (so it may write that writer's table, as its definer), the owner's reader the
 -- owner of 0136's reader of the person's reports, and the page's reader the owner of 0206's; the restated shape keeps its owner. The step
--- refuses to apply where an owner could not write or read what its function writes or reads, or run what it calls.
+-- refuses to apply where an owner could not write or read what its function writes or reads, or run what it calls; a report writer's
+-- owner also reads the report's row, as 0257's guard does on its behalf when the story's mark is written.
 -- n1: reviewed gives only the seven new functions the owners of the functions they twin or stand beside and checks what each may use; the restated shape keeps its owner
 DO $rewrite_and_answer_not_checked_owner$
 DECLARE
@@ -421,6 +423,10 @@ BEGIN
     OR NOT pg_catalog.has_table_privilege((SELECT pg_catalog.pg_get_userbyid(p.proowner) FROM pg_catalog.pg_proc AS p
         WHERE p.oid = 'identity.record_public_report_with_checks(uuid,text,text,text,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text,text)'::regprocedure), 'identity.public_report_story_not_checked', 'INSERT')
     OR NOT pg_catalog.has_table_privilege((SELECT pg_catalog.pg_get_userbyid(p.proowner) FROM pg_catalog.pg_proc AS p
+        WHERE p.oid = 'identity.record_investigation_report_with_checks(uuid,integer,uuid,text,text,text,uuid,timestamptz,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text,text)'::regprocedure), 'identity.investigation_report', 'SELECT')
+    OR NOT pg_catalog.has_table_privilege((SELECT pg_catalog.pg_get_userbyid(p.proowner) FROM pg_catalog.pg_proc AS p
+        WHERE p.oid = 'identity.record_public_report_with_checks(uuid,text,text,text,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text,text)'::regprocedure), 'identity.public_report', 'SELECT')
+    OR NOT pg_catalog.has_table_privilege((SELECT pg_catalog.pg_get_userbyid(p.proowner) FROM pg_catalog.pg_proc AS p
         WHERE p.oid = 'identity.read_report_checks(uuid,uuid)'::regprocedure), 'identity.report_story_not_checked', 'SELECT')
     OR NOT pg_catalog.has_table_privilege((SELECT pg_catalog.pg_get_userbyid(p.proowner) FROM pg_catalog.pg_proc AS p
         WHERE p.oid = 'identity.read_public_debate_report_outcomes_v3(uuid)'::regprocedure), 'identity.public_report_story_not_checked', 'SELECT') THEN
@@ -430,8 +436,9 @@ END
 $rewrite_and_answer_not_checked_owner$;
 
 -- 6. Grants ------------------------------------------------------------------------------------------------------------------------
--- Only the new functions. The five writers to the cross-account marker (the runner's login, as 0197's attempt writer and 0257's); the
--- owner's reader to the API's billing role and the page's reader to the runtime role, as 0257's. The restated shape keeps its grants (none).
+-- Only the new functions. The five writers to the cross-account marker (the runner's login, as 0197's attempt writer and 0206's writers);
+-- the owner's reader to the API's billing role, as 0136's reader of the person's reports, and the page's reader to the runtime role, as
+-- 0206's. The restated shape keeps its grants (none).
 REVOKE ALL ON FUNCTION identity.record_investigation_report_with_checks(uuid,integer,uuid,text,text,text,uuid,timestamptz,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text,text),
   identity.record_public_report_with_checks(uuid,text,text,text,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text,text),
   identity.record_path_rewrite_with_check(uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text),
@@ -456,7 +463,10 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS k WHERE k.conrelid = 'identity.path_rewrite'::regclass AND k.conname = 'path_rewrite_outcome_shape'
       AND k.convalidated AND pg_catalog.pg_get_constraintdef(k.oid) LIKE '%not_checked IS NOT NULL%')
     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS k WHERE k.conrelid = 'identity.investigation_report'::regclass
-      AND k.conname = 'investigation_report_shape' AND k.convalidated AND pg_catalog.pg_get_constraintdef(k.oid) LIKE '%answer_not_checked IS NOT NULL%') THEN
+      AND k.conname = 'investigation_report_shape' AND k.convalidated AND pg_catalog.pg_get_constraintdef(k.oid) LIKE '%answer_not_checked IS NOT NULL%')
+    OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS k WHERE k.conrelid = 'identity.public_report'::regclass
+      AND k.conname = 'public_report_answer_not_checked_check' AND k.convalidated
+      AND pg_catalog.pg_get_constraintdef(k.oid) LIKE '%(outcome IS DISTINCT FROM %') THEN
     RAISE EXCEPTION 'REWRITE_AND_ANSWER_NOT_CHECKED_CONTRACT rules';
   END IF;
   FOREACH v_name IN ARRAY ARRAY[
