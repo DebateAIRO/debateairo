@@ -218,6 +218,11 @@ export type PathRewriteContent = Readonly<{
   basis?: DigResultBasis;
   settled?: string;
   still_open?: DigStillOpen;
+  /**
+   * Migration 0258: on a public dig's own rewrite served with no check (its checker could never be asked), as its row's mark says; the page's
+   * copy carries it so the public page says so. Absent: checked. Read member by member, so a release that does not know it reads the row as before.
+   */
+  not_checked?: true;
 }>;
 
 /** What W4-3's hook is handed once the row is stored. */

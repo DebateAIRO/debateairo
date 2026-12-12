@@ -51,6 +51,23 @@ describe("the page's copy of a dig's own rewrite", () => {
   });
 });
 
+describe("0258: a dig's own rewrite served not checked, on the page", () => {
+  const written = "2026-12-01T10:00:00.000Z";
+  it("the page's copy carries the mark of a dig's own rewrite whose sealed text says so; a climb's row never", () => {
+    const marked = { ...row("A line."), not_checked: true };
+    expect(pathCopyOf(marked, { ownRewrite: true, writtenAt: written, onRef: null, positionRef: "p-fares" })).toMatchObject({ not_checked: true });
+    expect(pathCopyOf(marked, { ownRewrite: false, writtenAt: written, onRef: null, positionRef: "p-fares" })).not.toHaveProperty("not_checked");
+    expect(pathCopyOf(row("A line."), { ownRewrite: true, writtenAt: written, onRef: null, positionRef: "p-fares" })).not.toHaveProperty("not_checked");
+  });
+
+  it("the public read carries it on that dig's own contribution only, and the page's contract parses it", () => {
+    const page = read([update(1, ADDED, copy("A new path.", { added_path: true, not_checked: true })), update(2, ADDED, copy("Dug again.")),
+      update(3, ADDED, copy("A climb's row.", { own_rewrite: false, not_checked: true }))]);
+    expect(page.contributions!.map((one) => one.not_checked ?? null)).toEqual([true, null, null]);
+    expect(PublicDebateSchema.parse(page)).toEqual(page);
+  });
+});
+
 describe("the public read of an added path", () => {
   it("carries the mark on the first contribution on that reference only; a later dig on the path is an ordinary change to it", () => {
     const page = read([update(1, ADDED, copy("A new path.", { added_path: true })), update(2, ADDED, copy("The new path, dug again.", { added_path: true }))]);

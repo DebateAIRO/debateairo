@@ -63,6 +63,12 @@ export type PublicPathCopy = Readonly<{
    * release that does not know it reads the copy as before.
    */
   edited?: readonly PublicDigTextEdit[];
+  /**
+   * Migration 0258: on a dig's own rewrite whose sealed text says it was served with no check (its second AI never asked). Kept in the copy
+   * itself, unlike a report's marks, because the page reads a path copy member by member: a release that does not know it reads the copy as
+   * before. Absent: checked, or a copy written before the mark.
+   */
+  not_checked?: true;
 }>;
 /** A main-answer version as the page keeps it; `moved`, what moved in the answer because of the dig (absent on one written before). */
 export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: StoredPageCounts; first_searches?: number; moved?: string }>;
@@ -218,7 +224,9 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
       // What the dig gave back, on its own rewrite's copy when the copy carries it.
       ...(opened.own_rewrite === true ? digResultOfValue(opened) : {}),
       // 0250: which of its texts are not the AIs' word for word.
-      ...(opened.own_rewrite === true ? editedOfCopy(opened) : {}) });
+      ...(opened.own_rewrite === true ? editedOfCopy(opened) : {}),
+      // 0258: a dig's own rewrite served with no check, as its copy says.
+      ...(opened.own_rewrite === true && opened.not_checked === true ? { not_checked: true } : {}) });
     if (parsed.success) {
       contributions.push(parsed.data);
       contributionCounts.push({ seq: update.update_seq, counts: pageCountsIn(opened) });
@@ -676,7 +684,9 @@ export async function ownDigRewriteOf(pool: Pool, digRunId: string, parentRunId:
     const copy = pathCopyOf(opened, { ownRewrite: false, writtenAt: new Date(0).toISOString(), onRef: null });
     // The digger sees what their dig gave back on their own line, whatever the check said.
     return copy === null ? null : Object.freeze({ line: copy.line, summary: copy.summary, fate: copy.fate, what_changed: [...copy.what_changed],
-      ...(isRecord(opened) ? digResultOfValue(opened) : {}) });
+      ...(isRecord(opened) ? digResultOfValue(opened) : {}),
+      // 0258: served with no check, its second AI never asked, as the row's sealed text says.
+      ...(isRecord(opened) && opened.not_checked === true ? { not_checked: true as const } : {}) });
   } catch {
     return null;
   }
@@ -868,7 +878,9 @@ export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean
     // What the dig gave back, on its own rewrite: what the sealed text carries of it.
     ...result,
     // 0250: the texts its owner's version changed, named as the copy places them.
-    ...(input.ownRewrite ? editedOfRow(value, placeOf) : {}) });
+    ...(input.ownRewrite ? editedOfRow(value, placeOf) : {}),
+    // 0258: a dig's own rewrite served with no check says so on the page; a climb's row never carries the mark.
+    ...(input.ownRewrite && value.not_checked === true ? { not_checked: true as const } : {}) });
 }
 
 /**

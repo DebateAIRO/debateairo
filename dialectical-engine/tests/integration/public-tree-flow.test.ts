@@ -24,7 +24,8 @@ import { renderMail } from "@debateai/mail-templates";
 import { MemoryTemplatedMailSender } from "../../apps/api/src/mail-channel.js";
 import { ModerationStatementReconciler, PublicFlagAnswerReconciler } from "../../apps/api/src/moderation-statements.js";
 import { createPostgresProviderGateway } from "@debateai/runner";
-import { createPreviewGuardedFetch, previewModelRow, readPromptFrame, type PreviewBudgetExecution, type PromptPacket } from "@debateai/providers";
+import { createPreviewGuardedFetch, previewModelRow, readPromptFrame, type PreviewBudgetExecution, type PromptPacket, type ProviderGateway } from "@debateai/providers";
+import { TypedDomainError } from "@debateai/kernel";
 import { StoryRepository, type StoryWriteInput } from "@debateai/story";
 import { buildApi, contributionStateOf, type ApiOptions } from "../../apps/api/src/index.js";
 import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
@@ -35,7 +36,7 @@ import { createPartJudgeStub } from "../support/hs-s02-judge-stub.js";
 import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
-import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
+import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
 import { GraphRepository } from "@debateai/graph";
 import { LedgerRepository } from "@debateai/ledger";
@@ -52,7 +53,7 @@ import { pathUpdateIdOf, roundUpdateIdOf } from "../../apps/runner/src/path-clim
 import { runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
 import { postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
 import { DIG_CHECK_OFFER_READER_MODEL, composePublicReport, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
-import { DIG_NODES, SATISFIED, digSnapshot, fieldsOf, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
+import { DIG_NODES, OBJECTION, SATISFIED, digSnapshot, fieldsOf, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { inAccountRequest, provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
 import { canonicalPublicFlagBinding, pressPublicFlag, sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
@@ -220,7 +221,14 @@ type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failChe
   /** The world also has an address for the AI that reads an offer taken as it was (a third member, of another company). */
   offerReader?: boolean;
   /** While it says so for a member (by its name here: haiku, luna, glm), that member's reply to a dig check call has no form. */
-  failCheckBy?: (name: string) => boolean }>;
+  failCheckBy?: (name: string) => boolean;
+  /**
+   * While it says so, the 100K line refuses every call to a dig's own rewrite's checker (path-rewrite.checker.v4) before anything is sent, as
+   * the rewrite's guard does on a packet over the line: that checker is never asked (migration 0258).
+   */
+  rewriteCheckOverLine?: () => boolean;
+  /** While it says so, the rewrite's checker objects every round: the rewrite is kept with a checker's reservation. */
+  rewriteCheckObjects?: () => boolean }>;
 const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
 /** The plain line the one check proposes by default in place of a refused dig's line: shorter, no number, nothing new. */
 const PROPOSED_LINE = "Partly: what the pier does for the town.";
@@ -269,6 +277,7 @@ function vendors(script: Script = {}) {
         : contract.startsWith("report.answer-check") && script.reportAnswerObjects?.() === true
           ? JSON.stringify({ satisfied: false, problem: "It calls the winter fall settled, but the dig left it disputed.", part: "segments" })
         : isChecker(packet) && script.rewriteCheckUnusable?.() === true ? "not json"
+        : isChecker(packet) && script.rewriteCheckObjects?.() === true ? OBJECTION
         : /^(?:report\.answer-check|answer-update-check)/u.test(contract) && script.answerCheckUnusable?.() === true ? "not json"
         : contract.includes("check") || isChecker(packet) ? SATISFIED
         : contract.startsWith("report.") ? JSON.stringify({ segments: [{ text: `The whole debate now points to version ${String(++texts)}.`, rests_on: [] }] })
@@ -280,8 +289,15 @@ function vendors(script: Script = {}) {
       return new Response(JSON.stringify({ id: `${name}-${String(sent.length)}`, model, choices: [{ message: { content }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 20 } }));
     }
   });
+  // The line on a dig's own rewrite's checker, before the gateway: nothing is sent, nothing is charged.
+  const overLine = (inner: ProviderGateway): ProviderGateway => ({ call: async (request) => {
+    if (script.rewriteCheckOverLine?.() === true && contractOf(request.packet) === "path-rewrite.checker.v4") {
+      throw new TypedDomainError("PATH_REWRITE_INPUT_OVER_LIMIT", "A path-rewrite call stays under 100,000 tokens");
+    }
+    return inner.call(request);
+  } });
   const members = [{ provider: gateway("haiku", PATH_REWRITE_WRITER_MODEL, "Anthropic"), providerRef: "ref-haiku", maker: "Anthropic" },
-    { provider: gateway("glm", PATH_REWRITE_CHECKER_MODEL, "Z.AI"), providerRef: "ref-glm", maker: "Z.AI" },
+    { provider: overLine(gateway("glm", PATH_REWRITE_CHECKER_MODEL, "Z.AI")), providerRef: "ref-glm", maker: "Z.AI" },
     ...(script.offerReader === true ? [{ provider: gateway("luna", DIG_CHECK_OFFER_READER_MODEL, "OpenAI"), providerRef: "ref-luna", maker: "OpenAI" }] : [])];
   const targets = [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL },
     ...(script.offerReader === true ? [{ providerRef: "ref-luna", model: DIG_CHECK_OFFER_READER_MODEL }] : [])];
@@ -583,6 +599,47 @@ describe("a stranger's dig on a public debate", () => {
     expect(levels.every((version) => version === PIECE_VERSION)).toBe(true);
     expect(await versionsOf("SELECT settings_version FROM identity.main_answer_update WHERE trigger_run_id=$1", [run])).toEqual([PIECE_VERSION]);
     expect(JSON.stringify(shown)).not.toContain("settings_version");
+  });
+
+  it("0258: a dig's own rewrite whose checker could never be asked is served marked; the one check still reads it, and the page shows it with the line", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors({ rewriteCheckOverLine: () => true });
+    const run = await dig(dan, debate, world);
+    await settleAll(world);
+    const rows = async (dig: string) => (await database.pool.query<{ climb_step: number; outcome: string; not_checked: string | null; checker: boolean }>(
+      `SELECT turn.climb_step, row.outcome, row.not_checked, row.checker_lineage IS NOT NULL AS checker FROM identity.path_update AS row
+        JOIN identity.path_update_turn AS turn ON turn.update_id = row.update_id WHERE row.run_id = $1 ORDER BY turn.climb_step`, [dig])).rows;
+    const stored = await rows(run);
+    expect(stored[0]).toEqual({ climb_step: 0, outcome: "READY_WITH_RESERVATION", not_checked: "PATH_REWRITE_INPUT_OVER_LIMIT", checker: false });
+    // A climb's level above it is checked as always, and never marked.
+    for (const level of stored.slice(1)) expect(level).toMatchObject({ not_checked: null, checker: true });
+    // The one check still read the dig's own texts before the page took them, and allowed them.
+    expect(world.checkedBy.length).toBeGreaterThan(0);
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "ALLOWED" });
+    const shown = await page(debate.ref);
+    expect(shown.contributions).toHaveLength(1);
+    expect(shown.contributions![0]).toMatchObject({ own_rewrite: true, not_checked: true });
+    // The digger's own page says the same of their rewrite.
+    expect(await ownDigRewriteOf(api, run, debate.root)).toMatchObject({ not_checked: true });
+  });
+
+  it("0258: refused by the one check, a rewrite served not checked never reaches the page; a checker that objected gives today's reservation, unmarked", async () => {
+    const [ana, dan, eve] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const refusing = vendors({ rewriteCheckOverLine: () => true, refuseWhen: () => true });
+    const refused = await dig(dan, debate, refusing);
+    await settleAll(refusing);
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(refused)).toMatchObject({ outcome: "REFUSED" });
+    expect((await page(debate.ref)).contributions).toBeUndefined();
+    const objecting = vendors({ rewriteCheckObjects: () => true });
+    const objected = await dig(eve, debate, objecting);
+    await settleAll(objecting);
+    expect((await database.pool.query("SELECT outcome, not_checked, checker_lineage IS NOT NULL AS checker FROM identity.path_update WHERE run_id=$1 ORDER BY recorded_at LIMIT 1",
+      [objected])).rows).toEqual([{ outcome: "READY_WITH_RESERVATION", not_checked: null, checker: true }]);
+    const shown = await page(debate.ref);
+    expect(shown.contributions).toHaveLength(1);
+    expect(shown.contributions![0]).not.toHaveProperty("not_checked");
   });
 
   it("the totals line tells the first debate's own searches from its digs': the first debate's, never a dig's, are its own", async () => {

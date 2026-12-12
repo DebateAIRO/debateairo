@@ -4,12 +4,12 @@ import type {
   MainAnswerTriggerKind, MainAnswerUpdateRead, PathLineEntry, PathRewriteEntry, PathUpdateCauseKind, PathUpdateRecord, PathUpdateTurnRead,
   PostgresTreeUpdateRunnerRepository, WebSealed
 } from "@debateai/db";
-import { TypedDomainError, replyLanguageCheckFor } from "@debateai/kernel";
+import { TypedDomainError, replyLanguageCheckFor, teamAlarm } from "@debateai/kernel";
 import type { ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY, PATH_REWRITE_POLICY } from "@debateai/register";
 import {
   ANSWER_UPDATE_PROSE, PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_PROSE, PATH_REWRITE_V4_PROSE, REPORT_CHECKER_PROSE, answerUpdateCallSiteKey,
-  investigationReportFailureCode, pathRewriteFailureCode, servedAnswerUpdate, servedPathRewriteBody, writeOverallAnswer, writePathRewrite, type AnswerUpdateDraft, type PathRewriteWritten,
+  investigationReportFailureCode, pathRewriteFailureCode, servedAnswerUpdate, servedPathRewriteBody, storyCheckNeverAsked, writeOverallAnswer, writePathRewrite, type AnswerUpdateDraft, type PathRewriteWritten,
   type StoryRoleMaker
 } from "@debateai/story";
 import { engineContractHash } from "./engine-contracts.js";
@@ -755,12 +755,22 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       material: built.material, send, guard: pathRewriteGuard,
       writerLanguageCheck: replyLanguageCheckFor(question.line, question.language, own ? PATH_REWRITE_V4_PROSE : PATH_REWRITE_PROSE),
       checkerLanguageCheck: replyLanguageCheckFor(question.line, question.language, PATH_REWRITE_CHECKER_PROSE),
+      // A public dig's own rewrite whose checker the 100K line kept from ever being asked is served not checked (migration 0258 marks its
+      // row and its sealed text); the publication check still runs on it before anything reaches the page. A climb's level never is.
+      ...(own ? { notCheckedWhen: storyCheckNeverAsked } : {}),
       log: (event, detail) => log(event, { runId, step: level.step, ...detail })
     });
     const outcome = written.outcome;
     if (outcome.outcome === "FAILED") {
       log("PATH_CLIMB_LOOP_FAILED", { runId, step: level.step, failureCode: outcome.failureCode, cause: outcome.cause });
       return failed(pathRewriteFailureCode(outcome.failureCode), written);
+    }
+    // Served not checked: the row names no checker and carries the line's code, the sealed text says so for the page, and the team is
+    // alarmed. Nothing more is asked or charged, and the row is written, so it is never delayed or tried again for this.
+    const notChecked = own && outcome.notChecked === true ? notCheckedCause(outcome.laterFailure?.cause) : null;
+    if (notChecked !== null) {
+      log(PUBLIC_DIG_REWRITE_NOT_CHECKED, { runId, step: level.step, servedRound: outcome.servedRound, cause: notChecked });
+      teamAlarm(PUBLIC_DIG_REWRITE_NOT_CHECKED, { code: notChecked, runId, updateId, servedRound: outcome.servedRound });
     }
     const served = written.rounds.find((round) => round.round === outcome.servedRound)!;
     // A v4 part the checker's reservation names was passed by no checker: it is left out.
@@ -773,7 +783,8 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
         // A round of a re-opened dig keeps the points and sources of the version its owner sent (0250).
         public_points: level.round?.publicPoints ?? publicPointsOf(child.digPaths, await publicSourcesOf(ports, level.lease, level.below, child.digPaths,
           (event, detail) => log(event, { runId, step: level.step, ...detail })),
-        await publicCheckedOf(ports, level.lease, level.below, level.dig.free, child.digPaths, (event, detail) => log(event, { runId, step: level.step, ...detail }))) });
+        await publicCheckedOf(ports, level.lease, level.below, level.dig.free, child.digPaths, (event, detail) => log(event, { runId, step: level.step, ...detail }))),
+        ...(notChecked === null ? {} : { not_checked: true as const }) });
     const content = level.round?.finish(drafted) ?? drafted;
     const sealed = await ports.sealUpdate(runId, updateId, content);
     onWritten(Object.freeze({ step: level.step, workItemId: subject, free: level.dig.free, question, line: body.line, points: parent.points,
@@ -786,12 +797,21 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       checkerLineage: served.checker === null ? null : lineageRecord(served.checker.lineage),
       rounds: written.rounds.length,
       artifactRefs: Object.freeze(written.rounds.flatMap((round) => [round.writer.artifactRef, ...(round.checker === null ? [] : [round.checker.artifactRef])])),
-      content: sealed
+      content: sealed,
+      notChecked
     });
   } catch (error) {
     log("PATH_CLIMB_COMPOSE_FAILED", { runId, step: level.step, code: codeOf(error) });
     return failed("PATH_REWRITE_UNEXPECTED_ERROR");
   }
+}
+
+/** The log line and team alarm of a public dig's own rewrite served with no check, because the 100K line kept its checker from being asked. */
+export const PUBLIC_DIG_REWRITE_NOT_CHECKED = "PUBLIC_DIG_REWRITE_NOT_CHECKED" as const;
+
+/** The stored code of a rewrite served not checked: the line's own code, or UNKNOWN when the loop handed none of that shape. */
+function notCheckedCause(cause: string | undefined): string {
+  return cause !== undefined && /^[A-Z][A-Z0-9_]{0,95}$/u.test(cause) ? cause : "UNKNOWN";
 }
 
 /**

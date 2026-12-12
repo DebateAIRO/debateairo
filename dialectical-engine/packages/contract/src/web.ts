@@ -1246,7 +1246,9 @@ export const AnswerContributionSchema = z.object({
    * The digger's own rewrite of the path, for the digger only. Null: not written (yet), or closed by a review. Never a run id, and nothing of
    * the debate above it. With what the dig gave back when its rewrite stored it (./dig-result.ts).
    */
-  rewrite: z.object({ line: z.string(), summary: z.string(), fate: StoryFateSchema, what_changed: z.array(z.string()), ...DigResultFields }).strict().nullable().optional(),
+  rewrite: z.object({ line: z.string(), summary: z.string(), fate: StoryFateSchema, what_changed: z.array(z.string()), ...DigResultFields,
+    // Migration 0258: the rewrite was served with no check, its second AI never asked (as `PublicContributionSchema.not_checked`).
+    not_checked: z.literal(true).optional() }).strict().nullable().optional(),
   /**
    * Migration 0206, for the digger only: beside KEPT_PRIVATE, why the check kept it private (absent when its codes are not known, as for a
    * refusal recorded by a release that kept none).
@@ -1440,6 +1442,9 @@ export const PublicContributionSchema = z.object({
   // This contribution added its path to the page: a dig on a card under the main question, the first on that card (its reference names
   // the card, PUBLIC_ADDED_PATH_PREFIX). Later contributions on the same path change it as on any other. Absent: an existing path.
   added_path: z.literal(true).optional(),
+  // Migration 0258: a dig's own rewrite whose second AI could never be asked (our own size line kept the call from being sent), served
+  // with no check and then passed by the publication check: the page says "A second AI could not check this answer." Absent: checked.
+  not_checked: z.literal(true).optional(),
   // The AI calls of the dig this came from (./call-counts.ts), as the newest copy of that dig the page shows counted them: counts only.
   // Last and optional: a page read before it, and a dig whose copies kept no counts, parse without it.
   calls: PublicDigCallsSchema.optional(),

@@ -235,6 +235,16 @@ describe("machine-readable marks: AI text marked, the person's question never", 
     expect(marked(root.querySelector(".m4ContributionNote"))).toBe(false);
   });
 
+  it("0258: the digger's own rewrite served not checked says so in the site's words, not marked as AI text", () => {
+    const contribution = { public_ref: "f1000000-0000-4000-8000-000000000001", state: "ON_THE_PAGE",
+      rewrite: { line: "A rewritten line.", summary: "What the rewrite says.", fate: "PARTLY_HELD", what_changed: [], not_checked: true } };
+    const line = html(<V4ContributionNote contribution={contribution as never} catalog={v4English} />).querySelector("[data-rewrite-not-checked]");
+    expect(line?.textContent).toBe("A second AI could not check this answer.");
+    expect(marked(line)).toBe(false);
+    const checked = { ...contribution, rewrite: { ...contribution.rewrite, not_checked: undefined } };
+    expect(html(<V4ContributionNote contribution={checked as never} catalog={v4English} />).querySelector("[data-rewrite-not-checked]")).toBeNull();
+  });
+
   it("the sign-in-again card and the waiting card show the question and the one gone back to unmarked", () => {
     const signIn = html(<V4SignInAgain questionLine="Should we do the thing?" signInHref="/login" catalog={v4English} />);
     expect(signIn.textContent).toContain("Should we do the thing?");
