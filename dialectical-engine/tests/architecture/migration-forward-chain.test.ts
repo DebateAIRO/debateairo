@@ -3968,7 +3968,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
     // step-before pointer, below.
     const at = names.indexOf("0256_failed_tasks_list_and_reopen.sql");
-    expect(names.slice(at - 1, at + 1)).toEqual(["0254_failure_says_what_and_where.sql", "0256_failed_tasks_list_and_reopen.sql"]);
+    expect(names.slice(at - 1, at + 1)).toEqual(["0255_nothing_typed_at_start.sql", "0256_failed_tasks_list_and_reopen.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/failed-tasks-list-and-reopen-forward0256.json")).toString("utf8"))).toEqual({
       version: "failed-tasks-list-and-reopen-forward0256-v1",
