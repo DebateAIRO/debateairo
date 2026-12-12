@@ -1236,10 +1236,11 @@ export type PublicDigParent = z.infer<typeof PublicDigParentSchema>;
  * public instead. KEEP_PRIVATE_NEEDS_PAID_PLAN: keeping a dig private is for paid plans. KEEP_PRIVATE_PLACE_NEWER: the place changed on
  * the public page after the person's private copy was made, so it can be dug publicly but not on the copy. KEEP_PRIVATE_DEBATE_HIDDEN: the
  * public debate is hidden for a review, and its private copies are closed until the review ends. KEEP_PRIVATE_TOO_DEEP: the dig would go
- * past DIG_LEVEL_MAX.
+ * past DIG_LEVEL_MAX. KEEP_PRIVATE_NOT_OFFERED: the site does not offer private copies yet (its switch is off), or not yet for this
+ * place (a place a public dig found: it can be dug publicly).
  */
 export const PRIVATE_COPY_START_REFUSALS = ["KEEP_PRIVATE_NEEDS_PAID_PLAN", "KEEP_PRIVATE_PLACE_NEWER", "KEEP_PRIVATE_DEBATE_HIDDEN",
-  "KEEP_PRIVATE_TOO_DEEP"] as const;
+  "KEEP_PRIVATE_TOO_DEEP", "KEEP_PRIVATE_NOT_OFFERED"] as const;
 export const PrivateCopyStartRefusedSchema = z.object({
   error: z.enum(PRIVATE_COPY_START_REFUSALS),
   message: z.string()

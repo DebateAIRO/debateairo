@@ -207,6 +207,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // "Read this reply" (0235): one AI reply opened under its debate's own key inside withRunContentLease (X41), only after 0235's
       // door allowed the opening, wrote it down and handed the sealed reply back.
       "apps/api/src/main.ts",
+      // A dig kept on the person's private copy (0256): its material and picks sealed under the dig's own key, and the copy's own rows
+      // opened under the key of the dig that wrote each, each inside withRunContentLease, on the person's own request.
+      "apps/api/src/private-copy.ts",
       // The public tree (0147): the page's copy sealed under a live run's key for the runner, and the runner's text opened for the page, each inside withRunContentLease.
       "apps/api/src/public-tree.ts",
     "apps/api/src/purpose-lines.ts",

@@ -52,7 +52,10 @@ import {
 } from "./question-check/typed-texts.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
-import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
+import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
+import {
+  joinPrivateCopyAtStart, privateCopyHeldParentRefusal, privateCopyParentOf, privateCopyPlaceRefusal, privateCopyRefusedAnswer, type PrivateCopyDig, type PrivateCopyPorts
+} from "./private-copy.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
 import type { DigBriefPort } from "./dig-brief.js";
 import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, type DigBriefSource } from "./dig-brief-material.js";
@@ -2212,6 +2215,12 @@ export interface ApiOptions {
   readonly digPicks?: DigPicksPort;
   /** Decision 13: digs and reports on a public debate, by anyone with credit (./public-tree.ts); absent: only the first snapshot is readable. */
   readonly publicTree?: PublicTreeOptions;
+  /**
+   * A person's private copy of a public debate (0256, ./private-copy.ts): its switch, the person's doors and the reader of whether a run is
+   * a dig on a copy. Absent: a dig asked to be kept private is refused (KEEP_PRIVATE_NOT_OFFERED), and no run is asked about before a
+   * public join.
+   */
+  readonly privateCopy?: PrivateCopyPorts;
   readonly publicFlags?: PublicFlagPorts;
   /** Upvotes on public debates (0194): the vote store, on the request pool under the caller's session. Absent: the two writes answer 404 and the own-votes read answers an empty list. */
   readonly publicVotes?: PublicVotePorts;
@@ -4987,16 +4996,80 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // Decision 13: a dig on a public debate: named by the page it was started from, or by the author's own map once the debate is public. Every dig on a public debate is a contribution, whoever
     // digs, and joins the public tree on the person's own credit; a debate that is not public is the closed 404, whatever was guessed.
     const publicParentRef = await publicParentOf(ask);
+    // A dig kept on the person's private copy of the public debate (./private-copy.ts): asked so on a public page's place (`keep_private`),
+    // or dug under a place one of their own private digs found, which is always private whatever the page sends (the server's own rows say
+    // the parent is a dig on their copy). Each refusal comes before anything is charged, and none makes the dig public instead.
+    const keepPrivate = publicParentRef !== null && ask.public_parent?.keep_private === true;
+    let heldParent: PrivateCopyDig | null = null;
+    if (owner !== null && ask.parent !== undefined && options.privateCopy !== undefined) {
+      try {
+        heldParent = await privateCopyParentOf(options.privateCopy, owner.ownerRef, ask.parent.parent_run_id);
+      } catch {
+        // Unsure whether the parent is a dig on the person's copy: nothing starts, so nothing of the copy is dug as anything else.
+        return refusedWith({ status: 503, body: { error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" } });
+      }
+    }
+    let held: Readonly<{ publicationRef: string; parentRunId: string; parentUpdateId: string | null; positionRef: string }> | null = null;
+    let heldLevel: number | undefined;
+    if (keepPrivate || heldParent !== null) {
+      if (options.privateCopy === undefined || !options.privateCopy.offered) return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_NOT_OFFERED"));
+      if (owner === null) return refusedWith({ status: 404, body: { error: "RUN_NOT_FOUND" } });
+      // Paid only, as the server decides it: a site with no plans has no paid plan to read.
+      const decided = await decidedOnce(owner.ownerRef);
+      if (options.askBilling === undefined || decided.planId === null || decided.settings.plan_tier !== "premium") {
+        return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_NEEDS_PAID_PLAN"));
+      }
+    }
     let publicAdmission: Extract<PublicDigAdmission, { kind: "ADMIT" }> | null = null;
     if (publicParentRef !== null) {
+      if (keepPrivate && await options.privateCopy!.isUnderReview(publicParentRef.public_ref)) {
+        return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_DEBATE_HIDDEN"));
+      }
       const refused = await publicDigRefusal(request, publicParentRef, ask);
-      if ("refused" in refused) return refusedWith(refused.refused);
+      if ("refused" in refused) {
+        const tooDeep = keepPrivate && (refused.refused.body as Readonly<{ error?: unknown }>).error === DIG_TOO_DEEP;
+        return refusedWith(tooDeep ? privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP") : refused.refused);
+      }
       publicAdmission = refused.admission;
+      if (keepPrivate && owner !== null) {
+        const digRef = ask.public_parent?.dig_ref ?? null;
+        // A place a public dig found is not offered on the copy yet: the copy's join names that dig by its page row, and the page (and every
+        // reader the API has) knows only the row's public reference. Refused before anything is charged; the person may dig it publicly.
+        if (digRef !== null) return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_NOT_OFFERED"));
+        const place = await privateCopyPlaceRefusal(options.privateCopy!, { ownerRef: owner.ownerRef, publicationRef: publicAdmission.publicationRef,
+          positionRef: publicAdmission.positionRef, digRef });
+        if (place === "UNREAD") return refusedWith({ status: 404, body: { error: "RUN_NOT_FOUND" } });
+        if (place !== null) return refusedWith(privateCopyRefusedAnswer(place));
+        held = Object.freeze({ publicationRef: publicAdmission.publicationRef, parentRunId: publicAdmission.parentRunId, parentUpdateId: digRef,
+          positionRef: publicAdmission.positionRef });
+      }
     }
-    const digParent = options.digModel === undefined || publicAdmission !== null ? undefined : ask.parent;
+    if (heldParent !== null && ask.parent !== undefined && owner !== null) {
+      const closed = privateCopyHeldParentRefusal(heldParent);
+      if (closed === "GONE") return refusedWith({ status: 404, body: { error: "RUN_NOT_FOUND" } });
+      if (closed !== null) return refusedWith(privateCopyRefusedAnswer(closed));
+      // A spent pool starts no dig on a public debate's copy either, as on its page.
+      if ((await roomOfPerson(request, owner.ownerRef)).waitsForReset) {
+        return refusedWith({ status: 409, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DEBATE_WAITS_FOR_RESET", message: "PUBLIC_DEBATE_WAITS_FOR_RESET" }) });
+      }
+      // The place on the private dig's own map, as any dig of the person's own debate finds it; a dig of a copy lands on one of its paths.
+      const parent = ask.parent;
+      const anchored = await admitDig({ ownerRef: owner.ownerRef, parent, free: false }, {
+        readDigLevel: async () => heldParent.dig_level, readPathIndex: (_owner, runId) => digPathIndexFor(request, runId) });
+      if (anchored.kind === "MALFORMED") {
+        return refusedWith({ status: 400, body: DigPicksOnePathSchema.parse({ error: DIG_PICKS_ONE_PATH, message: DIG_PICKS_ONE_PATH }) });
+      }
+      if (anchored.kind !== "ADMIT") return refusedWith(anchored.kind === "TOO_DEEP" ? privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP") : { status: 404, body: { error: "RUN_NOT_FOUND" } });
+      if (anchored.positionRef === null) {
+        return refusedWith({ status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH", message: "PUBLIC_DIG_NEEDS_A_PATH" }) });
+      }
+      held = Object.freeze({ publicationRef: heldParent.publication_ref, parentRunId: parent.parent_run_id, parentUpdateId: null, positionRef: anchored.positionRef });
+      heldLevel = heldParent.dig_level + 1;
+    }
+    const digParent = options.digModel === undefined || publicAdmission !== null || heldParent !== null ? undefined : ask.parent;
     let digPositionRef: string | null = null;
     // The dig's level, as the room read counts it for its share: the own dig's admission reads it, a public dig's admission names it.
-    let digLevel: number | undefined = publicAdmission?.level;
+    let digLevel: number | undefined = publicAdmission?.level ?? heldLevel;
     if (digParent !== undefined) {
       const admitted = await digRefusal(request, digParent, {
         plan_tier: ask.plan_tier, composition_budget_tier: ask.composition_budget_tier, depth_params: ask.depth_params
@@ -5032,7 +5105,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // A public dig's parent is the run behind the page (admitPublicDig's, never one the page sends), and its picks are never passed off as
     // an AI's here: nothing of a stranger's debate is read to compare them with, so each is `digPickAuthorOf(pick, null)`. (The picks the
     // dig keeps for its check after the dig carry the decision below, typedTextsOfPublicDig's.)
-    const digOfStart = digParent !== undefined ? { parentRunId: digParent.parent_run_id, picks: digParent.picks ?? [], places: digParent.places, own: true }
+    // A dig under a place of the person's own private dig reads that dig's own suggestions, as a dig of their own debate does.
+    const ownParentOfStart = digParent ?? (heldParent !== null ? ask.parent : undefined);
+    const digOfStart = ownParentOfStart !== undefined ? { parentRunId: ownParentOfStart.parent_run_id, picks: ownParentOfStart.picks ?? [], places: ownParentOfStart.places, own: true }
       : publicAdmission === null ? null : { parentRunId: publicAdmission.parentRunId, picks: publicAdmission.picks, places: publicAdmission.places, own: false };
     let start: StartHandOverAtAsk | null = null;
     if (owner !== null && (ask.start_check !== undefined || ask.start_paths !== undefined || (digOfStart?.picks.length ?? 0) > 0)) {
@@ -5063,7 +5138,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // The plan is read only where it can matter (a new question sent with the notice on a site with public pages).
       freePlan: newQuestion && ask.free_public_notice === true && options.publicTree !== undefined
         && (await decidedOnce(owner.ownerRef)).settings.plan_tier === "free",
-      noticeShown: ask.free_public_notice === true, joinsPublicDebate: publicAdmission !== null,
+      // A dig kept on the person's private copy joins no public debate: its text is judged as a private dig's is.
+      noticeShown: ask.free_public_notice === true, joinsPublicDebate: publicAdmission !== null && held === null,
       serverCarryOn: extras.principal?.carryOn !== undefined });
     // Decision 5 of 31 Oct: place, time and purpose lines the question does not already say are checked with it. V4 start step,
     // Task 36 (read-d2, read-d3): with a hand-over, the one text Start's check reads (`startQuestionCheckText`): on the line as
@@ -5078,7 +5154,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // The judge names the typed texts it finds details in that could identify a person, and proposes a rewrite of each.
     const publicDig = textGoesPublic && !newQuestion && publicAdmission !== null;
     let questionRewritable = false;
-    const typed = !publicDig || publicAdmission === null || owner === null ? null : await (async () => {
+    // Start's decision of what was typed is made for a dig on a public page's place whether it joins the page or the person's private copy,
+    // and kept with it; only a dig that joins the page is judged text by text (`judgedTyped`).
+    const typed = !(publicDig || held !== null) || publicAdmission === null || owner === null ? null : await (async () => {
       const debate = await publicDebateTextsOf(publicAdmission.publicationRef);
       // A suggestion is compared with the one the server stored: on the person's own map, their debate's answer (which they may read); on
       // someone else's page, the suggestions that public page offers, word for word. A suggestion the server holds nowhere counts as typed.
@@ -5137,23 +5215,24 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       });
       return Object.freeze({ ...judged, decision });
     })();
+    const judgedTyped = held === null ? typed : null;
     // Nothing typed at all (a brief kept as it was, suggestions picked as they were): nothing of the person's to judge, so no call.
-    const checkedText = typed !== null ? (typed.forJudge.typed.length === 0 ? null : wholeLine)
+    const checkedText = judgedTyped !== null ? (judgedTyped.forJudge.typed.length === 0 ? null : wholeLine)
       : start === null ? wholeLine
       : startQuestionCheckText({ questionLine: ask.question_line, purposeLines: ask.purpose_lines, ownWords: start.verified?.ownWords ?? [],
         startCheckVerified: nextJudgedEnough, questionEdited: start.questionEdited });
     const outcome = checkedText === null ? null
-      : typed !== null ? await options.questionCheck.check(checkedText, { textGoesPublic: true, typed: typed.forJudge })
+      : judgedTyped !== null ? await options.questionCheck.check(checkedText, { textGoesPublic: true, typed: judgedTyped.forJudge })
       : textGoesPublic ? await options.questionCheck.check(checkedText, { textGoesPublic: true }) : await options.questionCheck.check(checkedText);
     // Each typed text the details were found in, by every place the person typed it, with its rewrite. A rewrite of the question goes
     // only where its first part is the person's: else there is no box it could go back in.
-    const typedTexts: QuestionCheckTypedText[] = outcome?.outcome !== "REFUSE" || typed === null ? []
-      : (outcome.found ?? []).flatMap((found) => typed.refsOf(found.id).map((ref) => ({ ref,
+    const typedTexts: QuestionCheckTypedText[] = outcome?.outcome !== "REFUSE" || judgedTyped === null ? []
+      : (outcome.found ?? []).flatMap((found) => judgedTyped.refsOf(found.id).map((ref) => ({ ref,
         ...(found.rewrite === undefined || (ref === "question" && !questionRewritable) ? {} : { rewrite: found.rewrite }) })));
     // The one wording a refusal may carry for a page that reads no typed texts: a new question's, of its question box when it was judged
     // from its first words; and on a public dig, the rewrite of its one own view, where the person wrote exactly one.
     const ownViewRefs = publicAdmission?.picks.flatMap((pick, at) => (pick.kind === "OWN_VIEW" ? [`pick:${String(at)}`] : [])) ?? [];
-    const oneViewRewrite = typed === null || new Set(publicAdmission?.picks.filter((pick) => pick.kind === "OWN_VIEW").map((pick) => pick.text.trim())).size !== 1
+    const oneViewRewrite = judgedTyped === null || new Set(publicAdmission?.picks.filter((pick) => pick.kind === "OWN_VIEW").map((pick) => pick.text.trim())).size !== 1
       ? undefined : typedTexts.find((one) => ownViewRefs.includes(one.ref))?.rewrite;
     const fitted = outcome === null || outcome.outcome !== "REFUSE" ? outcome
       : newQuestion && checkedText !== null && questionCheckFirstPart(checkedText) === questionCheckFirstPart(ask.question_line) ? outcome
@@ -5215,12 +5294,29 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           options.digPicks, digSuggestionText);
       }
     }
+    // A dig kept private joins the person's private copy of the public debate, never its tree: its picks are kept with Start's decision of
+    // what was typed (a dig under a private dig's place has no such decision: what it carries came from the copy), and its AIs read the page
+    // as the copy has it. A join that does not take leaves the run the person's own private debate.
+    if (held !== null && digOwner !== undefined && options.privateCopy !== undefined) {
+      const parentPicks = publicAdmission?.picks ?? ask.parent?.picks ?? [];
+      const decided = publicAdmission === null ? null : publicDigStartKept(publicAdmission.picks, typed === null ? null : typed.decision);
+      const kept = decided?.picks ?? await Promise.all(parentPicks.map(async (pick) => Object.freeze({ author: digPickAuthorOf(pick, pick.suggestion_id === null ? null
+        : await digSuggestionText(digOwner, held!.parentRunId, pick.suggestion_id).catch(() => null)), text: pick.text, suggestionId: pick.suggestion_id })));
+      const joined = await joinPrivateCopyAtStart(options.privateCopy, { ownerRef: digOwner, childRunId: accepted.run_ref, publicationRef: held.publicationRef,
+        parentRunId: held.parentRunId, parentUpdateId: held.parentUpdateId, positionRef: held.positionRef, picks: parentPicks, kept,
+        nothingTyped: decided?.nothingTyped ?? false, ...(publicAdmission?.card === undefined ? {} : { card: publicAdmission.card }), now: new Date() });
+      if (joined.outcome === "NOT_JOINED") return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, private_copy_not_joined: true } });
+      return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, on_private_copy: joined.copy } });
+    }
     // Decision 13: a public dig's own run joins the public tree, with its copy of the page and its picks.
     if (publicAdmission !== null && digOwner !== undefined && options.publicTree !== undefined) {
-      // What Start decided the person typed is kept with the dig, so the one check after it reads this decision (none: typed).
+      // What Start decided the person typed is kept with the dig, so the one check after it reads this decision (none: typed). A run that is a
+      // dig on anyone's private copy never joins (the database's public join does not look at the copies yet, so the API asks first).
+      const privateCopy = options.privateCopy;
       const joined = await joinPublicDigAtStart({ ownerRef: digOwner, childRunId: accepted.run_ref, admission: publicAdmission, now: new Date(), pool: options.publicTree.pool, tree: options.publicTree.tree,
         contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate,
-        startDecision: typed === null ? null : typed.decision });
+        startDecision: typed === null ? null : typed.decision,
+        ...(privateCopy === undefined ? {} : { onPrivateCopy: async (runId: string) => (await privateCopy.digOfRun(runId)) !== null }) });
       // A join admitted a moment ago is refused now only by a race (the page or its root made private meanwhile, a climb past level 10) or a store that failed in between, and that
       // can only be said plainly: the debate runs as the person's own, a dig all the same by its row above, and the page is left alone.
       if (joined !== "JOINED" && joined !== "ALREADY") return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, public_dig_not_joined: true } });
