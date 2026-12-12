@@ -260,12 +260,15 @@ const addedLinesOf = (question: string): readonly string[] => {
  * A brief's lines by the place a dig's question holds each in (start-step/signing.ts DigBriefSlotLines), as the page writes them
  * (askText.ts briefParts): its goal question, its notes for the debaters, and each question's offered answers as their sentences.
  */
-export function digBriefSlotLinesOf(brief: DigBrief): Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[] }> {
+export function digBriefSlotLinesOf(brief: DigBrief, reviewed: boolean): Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[];
+  candidates: readonly string[]; reviewed: boolean }> {
   const line = (text: string): string => oneLine(text).slice(0, WEB_CONTRACT_LIMITS.purposeLineMaxChars);
   return Object.freeze({
     goal: oneLine(brief.goal_question),
     notes: Object.freeze([oneLine(brief.note_for_debaters), ...(brief.note_per_candidate === undefined ? [] : [oneLine(brief.note_per_candidate)])]),
-    answers: Object.freeze(brief.questions.map((asked) => Object.freeze(asked.answers.map((answer) => purposeAnswerSentence({ question: line(asked.text), answer: line(answer) })))))
+    answers: Object.freeze(brief.questions.map((asked) => Object.freeze(asked.answers.map((answer) => purposeAnswerSentence({ question: line(asked.text), answer: line(answer) }))))),
+    candidates: Object.freeze([...brief.candidates]),
+    reviewed
   });
 }
 
@@ -319,8 +322,9 @@ export type PublicDigPickKept = Readonly<{ asOffered: boolean; text: string; sug
  *   suggestion's exactly (trimmed); its kept words are then the page's, never the bytes sent. Any other pick is the person's, kept in their
  *   words, and a suggestion id the server could not match is not kept as sent (`PUBLIC_DIG_UNMATCHED_SUGGESTION`).
  * - nothing was typed only when: every pick is the page's own (no own view); the question is exactly the one the server builds itself from a
- *   brief written from the public page (`isServersDigQuestion`); no purpose lines and no check of Next were sent; every chosen path holds no
- *   words but the page's own suggestions (`paths`; sent but unverified: typed); a card dug under the main question is one the public page shows
+ *   brief written from the public page (`isServersDigQuestion`); no purpose lines and no check of Next were sent; chosen paths only when they
+ *   are exactly the candidates of that same brief and hold no words of the person's (`startPathsOfBrief`, `paths`; any other: typed); a card
+ *   dug under the main question is one the public page shows
  *   (what would change the answer, an objection; never a path left out before Start, read from the owner's own list); the request members only
  *   the site's pages fill are at their values (`PAGE_ASK_DEFAULTS`); and the check before Start found no typed text (`judgeTyped`).
  */
@@ -331,6 +335,8 @@ export function publicDigStartDecision(input: Readonly<{
   purposeLinesSent: boolean;
   startCheckSent: boolean;
   startPathsSent: boolean;
+  /** The paths sent are exactly the candidates of the brief that vouches for the question (one path per candidate, as that brief signed them). */
+  startPathsOfBrief: boolean;
   paths: readonly TypedPath[] | null;
   cardPlace: string | null;
   members: Readonly<{ decisionScope: string; tierProvenanceRef: string; steeringPresets: readonly string[]; steeringAnnotations: readonly string[] }>;
@@ -342,7 +348,7 @@ export function publicDigStartDecision(input: Readonly<{
     return Object.freeze({ asOffered: false, text: pick.text, suggestionId: pick.suggestion_id === null ? null : PUBLIC_DIG_UNMATCHED_SUGGESTION });
   });
   const offeredWords = new Set(picks.filter((pick) => pick.asOffered).map((pick) => pick.text));
-  const pathsOwn = input.startPathsSent && (input.paths === null
+  const pathsOwn = input.startPathsSent && (!input.startPathsOfBrief || input.paths === null
     || input.paths.some((path) => path.ownWords.some((word) => word.trim().length > 0 && !offeredWords.has(word.trim()))));
   const card = input.cardPlace === null || input.cardPlace === "w" || input.cardPlace.startsWith("o:");
   const members = input.members.decisionScope === PAGE_ASK_DEFAULTS.decisionScope && PAGE_ASK_DEFAULTS.tierProvenanceRefs.includes(input.members.tierProvenanceRef)

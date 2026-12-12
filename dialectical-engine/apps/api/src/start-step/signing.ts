@@ -63,7 +63,7 @@ type CombinePayload = Readonly<{ v: 1; t: "COMBINE"; o: string; c: string; m: st
  * public page itself; absent on any other.
  */
 type BriefWordsPayload = Readonly<{ v: 1; t: "BRIEF_WORDS"; o: string; c: string; h: string; w: readonly string[]; a: number;
-  s?: Readonly<{ g: string; n: readonly string[]; q: readonly (readonly string[])[] }> }>;
+  s?: Readonly<{ g: string; n: readonly string[]; q: readonly (readonly string[])[]; c: string; r: boolean }> }>;
 type Payload = BoundPayload | CheckPayload | CombinePayload | BriefWordsPayload;
 
 type RefusalCode = typeof START_PATHS_INVALID | typeof START_PATHS_STALE;
@@ -370,17 +370,22 @@ export function signDigBriefWords(key: StartStepKey, b: BriefWordsBinding, lines
   const hashes = [...new Set(lines.map(briefLineHash))];
   const payload: BriefWordsPayload = { v: 1, t: "BRIEF_WORDS", o: ownerOf(b.ownerScope), c: briefWordsContext(b), h: sha(hashes.join(",")), w: hashes,
     a: now.getTime(), ...(slots === undefined ? {} : { s: { g: briefLineHash(slots.goal), n: slots.notes.map(briefLineHash),
-      q: slots.answers.map((offered) => offered.map(briefLineHash)) } }) };
+      q: slots.answers.map((offered) => offered.map(briefLineHash)), c: briefCandidatesHash(slots.candidates), r: slots.reviewed } }) };
   return seal(key, payload);
 }
 
 /**
  * A brief's lines by the place a dig's question holds each in, as the page writes them (apps/ui/lib/v4/askText.ts briefParts): its goal
- * question first; then at most one offered answer of each of its questions, in their order; then one of its notes for the debaters.
+ * question first; then at most one offered answer of each of its questions, in their order; then one of its notes for the debaters. Beside
+ * them, the brief's candidates (the only paths of one path per candidate that this brief vouches for) and whether the public page it was
+ * written from had been changed after a review (`changed_after_review`), so a brief written before a review never vouches after one.
  */
-export type DigBriefSlotLines = Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[] }>;
-/** The same, each line as its hash (`briefLineHash`): what a reference carries. */
-export type DigBriefSlots = DigBriefSlotLines;
+export type DigBriefSlotLines = Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[]; candidates: readonly string[];
+  reviewed: boolean }>;
+/** The same as a reference carries them: each line as its hash (`briefLineHash`), the candidates as one hash (`briefCandidatesHash`). */
+export type DigBriefSlots = Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[]; candidates: string; reviewed: boolean }>;
+/** A brief's whole list of candidates as one hash: each trimmed, in order. */
+export const briefCandidatesHash = (candidates: readonly string[]): string => briefLineHash(JSON.stringify(candidates.map((candidate) => candidate.trim())));
 
 /**
  * The slots a brief's reference carries, when it is this key's, of this person, debate, point and page, signed within its lifetime, and
@@ -390,8 +395,9 @@ export function digBriefSlotsOf(key: StartStepKey, b: BriefWordsBinding, ref: un
   if (digBriefLineHashes(key, b, ref, now) === null) return null;
   const slots = (payloadOf(key, ref) as BriefWordsPayload | null)?.s;
   if (!isRecord(slots) || !isText(slots.g) || !Array.isArray(slots.n) || !slots.n.every(isText) || !Array.isArray(slots.q)
-    || !slots.q.every((offered) => Array.isArray(offered) && offered.every(isText))) return null;
-  return Object.freeze({ goal: slots.g, notes: Object.freeze([...slots.n]), answers: Object.freeze(slots.q.map((offered) => Object.freeze([...offered]))) });
+    || !slots.q.every((offered) => Array.isArray(offered) && offered.every(isText)) || !isText(slots.c) || typeof slots.r !== "boolean") return null;
+  return Object.freeze({ goal: slots.g, notes: Object.freeze([...slots.n]), answers: Object.freeze(slots.q.map((offered) => Object.freeze([...offered]))),
+    candidates: slots.c, reviewed: slots.r });
 }
 
 /**

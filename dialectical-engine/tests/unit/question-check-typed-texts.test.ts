@@ -80,7 +80,7 @@ describe("Start's decision on what was typed, kept with the dig", () => {
   const BRIEF: DigBrief = { goal_question: "Would the winters fill it?", candidates: ["Yes", "No"], done_when: "When it is clear.", already_found: [],
     questions: [{ text: "Which winters?", answers: ["The last five", "Any"] }, { text: "Which boats?", answers: ["Small ones"] }],
     needs_facts: false, note_for_debaters: "Weigh both candidates." };
-  const slotLines = digBriefSlotLinesOf(BRIEF);
+  const slotLines = digBriefSlotLinesOf(BRIEF, false);
   const hashOf = (line: string): string => `h:${line}`;
   const slots = { goal: hashOf(slotLines.goal), notes: slotLines.notes.map(hashOf), answers: slotLines.answers.map((offered) => offered.map(hashOf)) };
   const winters = purposeAnswerSentence({ question: "Which winters?", answer: "The last five" });
@@ -89,7 +89,7 @@ describe("Start's decision on what was typed, kept with the dig", () => {
   const isServers = (questionLine: string, pageQuestion = PAGE_Q) => isServersDigQuestion({ questionLine, pageQuestion, slots, hashOf });
   const MEMBERS = { decisionScope: "personal", tierProvenanceRef: "machine:plan-tier-free", steeringPresets: [], steeringAnnotations: [] };
   const decide = (picks: readonly DigPick[], more: Partial<Parameters<typeof publicDigStartDecision>[0]> = {}) => publicDigStartDecision({ picks,
-    pageSuggestions: page, questionIsServers: true, purposeLinesSent: false, startCheckSent: false, startPathsSent: false, paths: null, cardPlace: null,
+    pageSuggestions: page, questionIsServers: true, purposeLinesSent: false, startCheckSent: false, startPathsSent: false, startPathsOfBrief: false, paths: null, cardPlace: null,
     members: MEMBERS, judgeTyped: 0, ...more });
 
   it("the question the server builds itself from the brief is not typed; answers and the note may be left out, never moved, repeated or added to", () => {
@@ -140,8 +140,10 @@ describe("Start's decision on what was typed, kept with the dig", () => {
     expect(decide([], { startCheckSent: true }).nothingTyped).toBe(false);
     expect(decide([], { startPathsSent: true, paths: null }).nothingTyped).toBe(false);
     expect(decide([], { startPathsSent: true, paths: [{ ownWords: ["My own path"] }] }).nothingTyped).toBe(false);
-    expect(decide([], { startPathsSent: true, paths: [{ ownWords: [] }] }).nothingTyped).toBe(true);
-    expect(decide([suggestion(OFFERED)], { startPathsSent: true, paths: [{ ownWords: [OFFERED] }] }).nothingTyped).toBe(true);
+    // Chosen paths only as the candidates of the brief that vouches for the question, with no words of the person's.
+    expect(decide([], { startPathsSent: true, startPathsOfBrief: true, paths: [{ ownWords: [] }] }).nothingTyped).toBe(true);
+    expect(decide([], { startPathsSent: true, startPathsOfBrief: false, paths: [{ ownWords: [] }] }).nothingTyped).toBe(false);
+    expect(decide([], { startPathsSent: true, startPathsOfBrief: true, paths: [{ ownWords: ["My own path"] }] }).nothingTyped).toBe(false);
     expect(decide([], { judgeTyped: 1 }).nothingTyped).toBe(false);
     // A card the public page shows (what would change the answer, an objection) is the page's; a path left out before Start is the owner's list.
     expect(decide([], { cardPlace: "w" }).nothingTyped).toBe(true);

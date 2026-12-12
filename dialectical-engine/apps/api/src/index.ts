@@ -405,7 +405,7 @@ import {
 // V4 start step, Task 30: the step behind the four calls before Start, its key and its stream writer.
 import { START_STEP_TIMING, type StartStepTiming } from "@debateai/map";
 import { detectArgumentLanguage } from "@debateai/kernel";
-import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
+import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
 import { startStepBindingOf, type StartCombineInput, type StartStepContext, type StartStepPort } from "./start-step/step.js";
 import { openStartStream, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
@@ -4938,12 +4938,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * which a dig's question and picks may carry from it and which no person typed for the dig. A page that cannot be read gives none.
    */
   const publicDebateTextsOf = async (publicationRef: string): Promise<Readonly<{ question: readonly string[]; texts: readonly string[];
-    suggestions: ReadonlySet<string>; suggestionsById: ReadonlyMap<string, string | null> }>> => {
+    suggestions: ReadonlySet<string>; suggestionsById: ReadonlyMap<string, string | null>; changedAfterReview: boolean }>> => {
     const debate = await options.publicTree?.readPublicDebate(publicationRef).catch(() => null);
     const question: unknown = debate?.question;
     return { question: typeof question === "string" && question.trim().length > 0 ? [question] : [], texts: debate === null || debate === undefined ? [] : stringsOf(debate),
       suggestions: debate === null || debate === undefined ? new Set<string>() : suggestionTextsOf(debate),
-      suggestionsById: debate === null || debate === undefined ? new Map<string, string | null>() : pageSuggestionsByIdOf(debate) };
+      suggestionsById: debate === null || debate === undefined ? new Map<string, string | null>() : pageSuggestionsByIdOf(debate),
+      changedAfterReview: debate?.changed_after_review === true };
   };
   /**
    * V4 start step, Task 56: POST /v1/asks after the body's checks, as one step the route and the carry-on share: the Free notice
@@ -5114,14 +5115,21 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // Start's decision for the one check after the dig, kept with it at the join: made apart from what the check before Start reads, and
       // stricter. The question counts as not typed only when it is exactly the one the server builds itself from a brief written from the
       // public page; a pick, only when it is a suggestion the public page offers now, by its id and in its words (publicDigStartDecision).
-      const slots = options.startStepKey === undefined || extras.digBriefRef === undefined ? null
+      // A brief written before the page was changed after a review no longer vouches once it was (the page names no later review apart).
+      const signedSlots = options.startStepKey === undefined || extras.digBriefRef === undefined ? null
         : places.map((place) => digBriefSlotsOf(options.startStepKey!, { ownerScope, parentRunId: publicAdmission.parentRunId, place,
           publicationRef: publicAdmission.publicationRef }, extras.digBriefRef, now)).find((found) => found !== null) ?? null;
+      const slots = signedSlots !== null && signedSlots.reviewed === debate.changedAfterReview ? signedSlots : null;
+      // One path per candidate goes untyped only when the paths are exactly the candidates of this same brief, which the server verified.
+      const chosenPaths = ask.start_paths?.paths ?? null;
+      const startPathsOfBrief = slots !== null && chosenPaths !== null && start?.verified !== null && start?.verified !== undefined
+        && chosenPaths.every((path) => path.members.length === 1 && "candidate_no" in path.members[0]!)
+        && briefCandidatesHash(chosenPaths.map((path) => path.question)) === slots.candidates;
       const decision = publicDigStartDecision({
         picks: publicAdmission.picks, pageSuggestions: debate.suggestionsById,
         questionIsServers: isServersDigQuestion({ questionLine: ask.question_line, pageQuestion: debate.question[0] ?? "", slots, hashOf: briefLineHash }),
         purposeLinesSent: ask.purpose_lines !== undefined, startCheckSent: ask.start_check !== undefined, startPathsSent: ask.start_paths !== undefined,
-        paths, cardPlace: publicAdmission.card?.place ?? null,
+        startPathsOfBrief, paths, cardPlace: publicAdmission.card?.place ?? null,
         members: { decisionScope: ask.decision_scope, tierProvenanceRef: ask.tier_provenance_ref, steeringPresets: ask.steering_presets,
           steeringAnnotations: ask.steering_annotations },
         judgeTyped: judged.forJudge.typed.length
@@ -5301,6 +5309,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     let publicationRef: string | null;
     // Whether the brief is written from the public page itself (someone's dig of a public page), not from the owner's own debate.
     const fromPublicPage = !("parent_run_id" in asked);
+    // Whether that public page had been changed after a review when the brief was written from it.
+    let publicChangedAfterReview = false;
     if ("parent_run_id" in asked) {
       const parent: AskParent = Object.freeze({ parent_run_id: asked.parent_run_id, places: [place], mode: "quick" });
       // The person's own debate goes public-side once it is public (publicParentOf): its cards keep the one-dig-per-card rule.
@@ -5330,6 +5340,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       publicationRef = refused.admission.publicationRef;
       const debate = await options.publicTree!.readPublicDebate(asked.public_ref);
       if (debate === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      publicChangedAfterReview = debate.changed_after_review === true;
       source = briefSourceOfPublic(debate, asked.dig_ref ?? null, new Date());
       language = languageNameOf(debate.language);
     }
@@ -5365,7 +5376,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         parentRunId: digsRunId, place, publicationRef }, digBriefLinesOf(read.brief), new Date(),
         // Its lines by their place in a dig's question, only for a brief written from the public page itself: a brief written from the owner's
         // own debate may hold what the public page does not show, so it never vouches that nothing was typed.
-        fromPublicPage ? digBriefSlotLinesOf(read.brief) : undefined) };
+        fromPublicPage ? digBriefSlotLinesOf(read.brief, publicChangedAfterReview) : undefined) };
     return reply.send(DigBriefResponseSchema.parse({ ...read, ...signed, ...words }));
   });
 

@@ -35,6 +35,8 @@ import { readQuestionSubjects, subjectsForAsk } from "../../apps/api/src/questio
 import { buildQuestionCheckPacket, type QuestionCheckPort } from "../../apps/api/src/question-check/transport.js";
 import { digBriefLinesOf, digBriefSlotLinesOf, type TypedTextsForCheck } from "../../apps/api/src/question-check/typed-texts.js";
 import { joinPublicDigAtStart, publicDigStartKept } from "../../apps/api/src/public-tree.js";
+import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
+import { candidateStartPaths } from "../../apps/ui/lib/v4/digBrief.js";
 import { newStartStepKey, signDigBriefWords, signStartCheck, signStartMenu } from "../../apps/api/src/start-step/signing.js";
 import { SUPPORT_RELAY_PROVIDER_REF } from "../../apps/api/src/support/model.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -889,7 +891,7 @@ describe("at the route: Start's decision on what was typed, as the dig keeps it"
     questions: [{ text: "Which winters?", answers: ["The last five", "Any"] }, { text: "Which boats?", answers: ["Small ones"] }], needs_facts: false,
     note_for_debaters: "Weigh both candidates." };
   const BINDING = { ownerScope: `owner:${OWNER}`, parentRunId: PUBLIC_ROOT, place: "path:pos-a", publicationRef: PUBLIC_REF };
-  const signed = signDigBriefWords(KEY, BINDING, digBriefLinesOf(BRIEF), new Date(), digBriefSlotLinesOf(BRIEF));
+  const signed = signDigBriefWords(KEY, BINDING, digBriefLinesOf(BRIEF), new Date(), digBriefSlotLinesOf(BRIEF, false));
   const choice = (answers: readonly PurposeAnswer[]): DigBriefChoice => ({ question: GOAL, answers: [...answers], note: BRIEF.note_for_debaters, ownWords: [],
     wordsRef: signed });
   const WINTERS = { question: "Which winters?", answer: "The last five" };
@@ -953,7 +955,7 @@ describe("at the route: Start's decision on what was typed, as the dig keeps it"
     const own = signDigBriefWords(KEY, BINDING, digBriefLinesOf(BRIEF), new Date());
     expect((await decided({ ...pageAsk([], choice([])), dig_brief_ref: own })).kept.nothingTyped).toBe(false);
     expect((await decided({ ...pageAsk([], choice([])), dig_brief_ref: signDigBriefWords(newStartStepKey(), BINDING, digBriefLinesOf(BRIEF), new Date(),
-      digBriefSlotLinesOf(BRIEF)) })).kept.nothingTyped).toBe(false);
+      digBriefSlotLinesOf(BRIEF, false)) })).kept.nothingTyped).toBe(false);
   });
 
   it("the owner's own map: a suggestion from their own debate the public page does not show, or one a review took off it, is the person's", async () => {
@@ -981,6 +983,26 @@ describe("at the route: Start's decision on what was typed, as the dig keeps it"
         picks: [{ kind: "UNDOCUMENTED", suggestion_id: "pub-1", place: "path:pos-a", text: inside }] } }));
       expect(two.kept, JSON.stringify(inside)).toEqual({ picks: [{ author: "PERSON_EDITED", text: inside, suggestionId: "not-offered" }], nothingTyped: false });
     }
+  });
+
+  it("one path per candidate goes untyped only with the candidates of the same public-page brief that vouches for the question", async () => {
+    const own = { ownerScope: BINDING.ownerScope, parentRunId: PUBLIC_ROOT, place: "path:pos-a" };
+    const page = pageAsk([], choice([]));
+    // The public brief's own candidates, as its route signs them beside its words: nothing typed.
+    const same = await decided({ ...page, start_paths: candidateStartPaths(signBriefCandidatePaths(KEY, own, BRIEF.candidates)) });
+    expect(same.kept.nothingTyped).toBe(true);
+    // Candidates of another brief (the owner's private one, signed for the same debate and point) beside the public brief's question: typed.
+    const privateOnes = ["The harbour master's own unpublished plan", "The figures the review took off the page"];
+    const mixed = await decided({ ...page, start_paths: candidateStartPaths(signBriefCandidatePaths(KEY, own, privateOnes)) });
+    expect(mixed.kept.nothingTyped).toBe(false);
+  });
+
+  it("a brief written before the page was changed after a review no longer vouches once it was", async () => {
+    const reviewed = { ...PAGE, changed_after_review: true };
+    expect((await decided(pageAsk([], choice([])), reviewed)).kept.nothingTyped).toBe(false);
+    // A brief written from the page as it is since the review still vouches.
+    const after = signDigBriefWords(KEY, BINDING, digBriefLinesOf(BRIEF), new Date(), digBriefSlotLinesOf(BRIEF, true));
+    expect((await decided({ ...pageAsk([], choice([])), dig_brief_ref: after }, reviewed)).kept.nothingTyped).toBe(true);
   });
 
   it("free-text members only the site's pages fill, and a suggestion id the server cannot match: typed, and the id is not kept as sent", async () => {

@@ -5241,7 +5241,7 @@ describe("the one check proposes a version, and its owner's version is checked a
     const offered = pageSuggestionsByIdOf({ dig_suggestions: [{ position_ref: debate.position, suggestions: [{ suggestion_id: "sg-1", text: OFFERED }] }] });
     const pickOf = (text: string): DigPick => ({ kind: "UNDOCUMENTED", suggestion_id: "sg-1", place: `path:${debate.position}`, text });
     const decisionOf = async (picks: readonly DigPick[]): Promise<PublicDigStartDecision> => publicDigStartDecision({ picks, pageSuggestions: offered,
-      questionIsServers: true, purposeLinesSent: false, startCheckSent: false, startPathsSent: false, paths: null, cardPlace: null,
+      questionIsServers: true, purposeLinesSent: false, startCheckSent: false, startPathsSent: false, startPathsOfBrief: false, paths: null, cardPlace: null,
       members: { decisionScope: "personal", tierProvenanceRef: "machine:plan-tier-free", steeringPresets: [], steeringAnnotations: [] }, judgeTyped: 0 });
     const verdictsOf = async (run: string): Promise<string[]> => (await database.pool.query<{ verdict: string }>(
       "SELECT verdict FROM dig_check.verdict WHERE dig_run_id=$1 ORDER BY round", [run])).rows.map((row) => row.verdict);
