@@ -1,11 +1,11 @@
-// tests/integration/private-copy-way-out-0257.test.ts
-// Migrations 0257 and 0258 on real PostgreSQL, on the product's own logins: a dig kept on a person's private copy is decided once, before
+// tests/integration/private-copy-way-out-0258.test.ts
+// Migrations 0258 and 0259 on real PostgreSQL, on the product's own logins: a dig kept on a person's private copy is decided once, before
 // its run is made (the reservation, under the copy's and the public tree's locks), and the join after the run is made takes the reservation
 // and is not refused for a change the person could not see; a place another person's public dig found is named by the page's public
 // reference; a copy gone meanwhile keeps the run as a stray of the page; each round of a dig's work on the copy ends with an outcome, which
 // its owner reads and may re-open twice; the round's give-up clock is the database's; whether a run is a dig of a copy is read from its own
 // row; the copy's one Delete marks every dig debate of it and every stray under one confirmation, through 0247's prepare, and waits while
-// a dig runs or a reservation is fresh; the public join refuses a dig of a copy (0258). Debates and digs are made up.
+// a dig runs or a reservation is fresh; the public join refuses a dig of a copy (0259). Debates and digs are made up.
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -162,7 +162,7 @@ afterAll(async () => {
   if (secretRoot !== undefined) await rm(secretRoot, { recursive: true, force: true });
 });
 
-/** 0257's reservation and its join, inside the person's own request, as Start makes them. */
+/** 0258's reservation and its join, inside the person's own request, as Start makes them. */
 const reserve = (who: StoryEncryptedOwner, debate: Debate, parentRunId = debate.root, positionRef = PATH, parentRef: string | null = null) =>
   asOwner(who, () => api().reserveDig({ ownerRef: who.ownerRef, publicationRef: debate.ref, parentRunId, parentRef, positionRef }));
 const joinReserved = (who: StoryEncryptedOwner, reservationId: string, run: string) => asOwner(who, () => api().joinReserved(who.ownerRef, reservationId, run));
@@ -200,7 +200,7 @@ const work = async (run: string, state: "READY" | "DONE"): Promise<string> => {
   return id;
 };
 
-describe("0257: a kept-private dig is decided before it is paid, and its join cannot be refused after", () => {
+describe("0258: a kept-private dig is decided before it is paid, and its join cannot be refused after", () => {
   it("the reservation decides once; a change of the page after it does not refuse the join, and the copy rests on the reserved moment", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -274,7 +274,7 @@ describe("0257: a kept-private dig is decided before it is paid, and its join ca
     expect((await joinReserved(bo, reserved.reservationId!, late)).outcome).toBe("STRAYED");
     const page = await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref));
     expect(page).toMatchObject({ copy: null, ends: [], strays: [{ run_id: late, reason: "COPY_GONE" }], reserved: false, delete_target: late });
-    // 0258: the public join refuses it, and writes nothing.
+    // 0259: the public join refuses it, and writes nothing.
     const tree = new PostgresPublicTreeRepository(request);
     expect(await asOwner(bo, () => tree.join({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, childRunId: late, positionRef: PATH })))
       .toMatchObject({ outcome: "CONFLICT" });
@@ -305,7 +305,7 @@ describe("0257: a kept-private dig is decided before it is paid, and its join ca
   }, 300_000);
 });
 
-describe("0257: a dig's round ends with an outcome its owner reads, and may be re-opened twice", () => {
+describe("0258: a dig's round ends with an outcome its owner reads, and may be re-opened twice", () => {
   it("UNWRITTEN with its code, re-opened, listed again for the runner, ended again; then no more", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -378,7 +378,7 @@ describe("0257: a dig's round ends with an outcome its owner reads, and may be r
   }, 300_000);
 });
 
-describe("0257: the copy's one Delete takes every dig debate of it under one confirmation", () => {
+describe("0258: the copy's one Delete takes every dig debate of it under one confirmation", () => {
   it("marks every dig debate and stray in one transaction through 0247's prepare; the copy's rows go at once; 0247's resume names the others", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -436,7 +436,7 @@ describe("0257: the copy's one Delete takes every dig debate of it under one con
   }, 300_000);
 });
 
-describe("0258: the public join refuses a dig of a copy", () => {
+describe("0259: the public join refuses a dig of a copy", () => {
   it("a dig on a copy, joined by its reservation, is refused by the public join; an ordinary dig still joins", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -453,14 +453,14 @@ describe("0258: the public join refuses a dig of a copy", () => {
   }, 300_000);
 });
 
-describe("0257 and 0258 applied again", () => {
+describe("0258 and 0259 applied again", () => {
   // As 0255's and 0256's suites do: migrate() again replays each applied step by its receipt and postcondition; the SQL never runs twice.
   it("changes nothing", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const { run, joined } = await reservedDig(bo, debate);
     await migrate(database.pool);
-    for (const name of ["0257_private_copy_way_out.sql", "0258_public_join_refuses_a_private_dig.sql"]) {
+    for (const name of ["0258_private_copy_way_out.sql", "0259_public_join_refuses_a_private_dig.sql"]) {
       expect((await database.pool.query("SELECT count(*)::int AS steps FROM public.debateai_schema_migration WHERE name=$1", [name])).rows).toEqual([{ steps: 1 }]);
     }
     expect((await store().readDig(run))?.copy_id).toBe(joined.copyId);

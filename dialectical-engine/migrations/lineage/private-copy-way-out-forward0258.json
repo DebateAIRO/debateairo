@@ -1,5 +1,5 @@
 {
-  "version": "private-copy-way-out-forward0257-v1",
+  "version": "private-copy-way-out-forward0258-v1",
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
     "name": "0256_private_copy.sql",
@@ -7,7 +7,7 @@
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
-    "name": "0257_private_copy_way_out.sql",
+    "name": "0258_private_copy_way_out.sql",
     "sha256": "cd3c53b162b026d06e17e03ce90515a2af9263193c4031d85ee1506344ccf453"
   },
   "verifier": {

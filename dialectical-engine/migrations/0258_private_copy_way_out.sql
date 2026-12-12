@@ -1,5 +1,5 @@
--- 0257 · A private copy's way out: a dig decided before it is paid for, a dig that ends with nothing on the copy tried again, and the
--- copy's Delete that takes its dig debates too (migrations/lineage/README.md "A private copy's way out (0257)").
+-- 0258 · A private copy's way out: a dig decided before it is paid for, a dig that ends with nothing on the copy tried again, and the
+-- copy's Delete that takes its dig debates too (migrations/lineage/README.md "A private copy's way out (0258)").
 --
 -- Plain words. 0256 joined a dig to the person's private copy only after its debate was made and charged, and re-checked the place then:
 -- a page that changed in between left a paid dig on no copy, which nobody could delete. From this step the place is decided once, before
@@ -812,33 +812,33 @@ BEGIN
     OR NOT has_table_privilege(v_executor, 'held_copy.dig', 'SELECT')
     OR NOT has_table_privilege(v_executor, 'held_copy.stray', 'SELECT')
     OR NOT has_table_privilege(v_executor, 'held_copy.reservation', 'SELECT,DELETE') THEN
-    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0257_DRIFT';
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0258_DRIFT';
   END IF;
   FOREACH v_signature IN ARRAY v_api || v_runner || v_helpers LOOP
     IF pg_catalog.to_regprocedure(v_signature) IS NULL OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS procedure
         WHERE procedure.oid = pg_catalog.to_regprocedure(v_signature) AND procedure.proowner = v_owner
           AND (procedure.prosecdef OR v_signature = 'held_copy.guard_reservation()')
           AND procedure.proconfig = ARRAY['search_path=pg_catalog, pg_temp']) THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0257_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0258_DRIFT';
     END IF;
     FOREACH v_role IN ARRAY ARRAY['public', 'debateai_runtime', 'debateai_authorization_runtime', 'debateai_erasure_runtime', 'debateai_replay'] LOOP
-      IF has_function_privilege(v_role, v_signature, 'EXECUTE') THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0257_DRIFT'; END IF;
+      IF has_function_privilege(v_role, v_signature, 'EXECUTE') THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0258_DRIFT'; END IF;
     END LOOP;
     IF has_function_privilege('debateai_billing_runtime', v_signature, 'EXECUTE') IS DISTINCT FROM (v_signature = ANY(v_api))
       OR has_function_privilege('debateai_rls_all_accounts', v_signature, 'EXECUTE') IS DISTINCT FROM (v_signature = ANY(v_runner))
       OR has_function_privilege('debateai_data_export_worker', v_signature, 'EXECUTE') THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0257_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0258_DRIFT';
     END IF;
   END LOOP;
   IF pg_catalog.to_regprocedure(v_entry) IS NULL OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS procedure
       WHERE procedure.oid = pg_catalog.to_regprocedure(v_entry) AND procedure.proowner = v_executor AND procedure.prosecdef
         AND procedure.proconfig = ARRAY['search_path=pg_catalog, pg_temp'])
     OR NOT has_function_privilege('debateai_erasure_runtime', v_entry, 'EXECUTE') THEN
-    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0257_DRIFT';
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0258_DRIFT';
   END IF;
   FOREACH v_role IN ARRAY ARRAY['public', 'debateai_runtime', 'debateai_authorization_runtime', 'debateai_publication_cleanup',
     'debateai_content_provision', 'debateai_replay', 'debateai_billing_runtime', 'debateai_rls_all_accounts', 'debateai_data_export_worker'] LOOP
-    IF has_function_privilege(v_role, v_entry, 'EXECUTE') THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0257_DRIFT'; END IF;
+    IF has_function_privilege(v_role, v_entry, 'EXECUTE') THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0258_DRIFT'; END IF;
   END LOOP;
   FOREACH v_signature IN ARRAY v_tables LOOP
     IF (SELECT c.relowner FROM pg_catalog.pg_class AS c WHERE c.oid = pg_catalog.to_regclass(v_signature)) <> v_owner
@@ -847,17 +847,17 @@ BEGIN
       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = pg_catalog.to_regclass(v_signature) AND t.tgname = 'guard_record'
         AND t.tgfoid = (CASE WHEN v_signature = 'held_copy.reservation' THEN 'held_copy.guard_reservation()' ELSE 'held_copy.guard_record()' END)::regprocedure
         AND NOT t.tgisinternal AND t.tgenabled = 'O') THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0257_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0258_DRIFT';
     END IF;
     FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime', 'debateai_erasure_runtime',
       'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts', 'debateai_staff_security_owner'] LOOP
       IF has_table_privilege(v_role, v_signature, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
-        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0257_DRIFT';
+        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0258_DRIFT';
       END IF;
     END LOOP;
   END LOOP;
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS k WHERE k.conrelid = 'held_copy.stray'::regclass AND k.contype = 'f'
       AND k.confrelid = 'core.run_content_attestation_secret'::regclass AND k.confdeltype = 'c') THEN
-    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0257_DRIFT';
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0258_DRIFT';
   END IF;
 END $private_copy_way_out_contract$;

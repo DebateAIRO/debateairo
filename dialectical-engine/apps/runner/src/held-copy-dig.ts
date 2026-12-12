@@ -123,7 +123,7 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
   /** The copy's whole line as it stands now (every dig's rows); null once the copy is deleted or its page taken down. */
   const copyLine = async (): Promise<readonly HeldCopyLineEntry[] | null> => held.readLine(digRunId);
   let roundRead: Promise<number> | null = null;
-  /** The dig's current round (0257): 0 its first, 1 or 2 after each of its owner's re-opens. */
+  /** The dig's current round (0258): 0 its first, 1 or 2 after each of its owner's re-opens. */
   const roundOf = (): Promise<number> => roundRead ??= held.readRound(digRunId).then((round) => round?.round ?? 0);
   const inputs = new Map<string, Promise<Readonly<{ digPaths: readonly PathRewriteDigPath[] }> | null>>();
   /** A dig's own paths (stored, else rebuilt from its result): this dig's, or an earlier dig's of the same copy (a place a private dig found). */
@@ -269,7 +269,7 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
         return Object.freeze({ outcome, answerSeq: stored.answerSeq });
       }
     }) satisfies TreeUpdatePorts["tree"],
-    // Each re-open of the dig's owner (0257) is one more attempt at the step that stopped it; steps already written are walked, free.
+    // Each re-open of the dig's owner (0258) is one more attempt at the step that stopped it; steps already written are walked, free.
     attemptOf: async () => Object.freeze({ attempt: 1 + Math.min(await roundOf(), DIG_STEP_ATTEMPTS.most - 1), writerRef: null, checkerRef: null }),
     digOf: async (runId: string): Promise<PathRewriteDig | null> => {
       if (!same(runId, digRunId)) return null;
@@ -364,8 +364,8 @@ function heldTreeSettingsOf(settings: PublicTreeRunnerSettings, digRunId: string
 
 /**
  * How far a dig of a copy went. NOT_HELD: the run is no dig of a copy. FINISHED: its round of work on the copy has ended, its end written
- * (0257: WRITTEN, or PARTLY when its rewrite is there and a step above it is not). ENDED_UNWRITTEN: it ended with nothing of it on the copy,
- * its end written with the code that stopped it and the team alarmed; its owner may try it again (0257's re-open). LEFT: a step waits or
+ * (0258: WRITTEN, or PARTLY when its rewrite is there and a step above it is not). ENDED_UNWRITTEN: it ended with nothing of it on the copy,
+ * its end written with the code that stopped it and the team alarmed; its owner may try it again (0258's re-open). LEFT: a step waits or
  * failed on our side; the held sweep goes on from there after its wait. CLOSED: the copy was deleted or its page taken down: nothing more
  * is written for it (on a page taken down, its end mark, which holds no text, is written).
  */
@@ -417,7 +417,7 @@ export async function advanceHeldDig(settings: PublicTreeRunnerSettings, digRunI
   try {
     const dig = await held.readDig(digRunId);
     if (dig === null) return "NOT_HELD";
-    // A round its owner re-opened (0257) goes on although the first round's end mark is there.
+    // A round its owner re-opened (0258) goes on although the first round's end mark is there.
     if (dig.finished && (await held.readRound(digRunId))?.open !== true) return "FINISHED";
     if (dig.deleted || dig.state === "TAKEN_DOWN") return await closedOf(settings, held, digRunId, dig.deleted);
     const tree = heldTreeSettingsOf(settings, digRunId);
@@ -454,7 +454,7 @@ export async function advanceHeldDig(settings: PublicTreeRunnerSettings, digRunI
 
 /**
  * A try that failed on our side: the growing wait the public lane uses before the next one, and past its give-up the dig ends unwritten,
- * so it never fills the sweep for ever. The give-up counts from the round's first failed try as the database keeps it (0257), so a runner
+ * so it never fills the sweep for ever. The give-up counts from the round's first failed try as the database keeps it (0258), so a runner
  * that restarts does not start the clock again.
  */
 async function delayed(settings: PublicTreeRunnerSettings, digRunId: string, now: number, code: string, dig: HeldCopyDigForRunner,
@@ -477,7 +477,7 @@ async function closedOf(settings: PublicTreeRunnerSettings, held: PostgresHeldCo
 }
 
 /**
- * The round's end (0257), unless its copy closed meanwhile: how it left the copy, read from the copy's rows, written with its code. `code`:
+ * The round's end (0258), unless its copy closed meanwhile: how it left the copy, read from the copy's rows, written with its code. `code`:
  * what stopped a dig that took no turn. A round that left nothing of the dig on the copy is never silent: the team is alarmed too.
  */
 async function endOf(settings: PublicTreeRunnerSettings, held: PostgresHeldCopyRunnerRepository, digRunId: string, dig: HeldCopyDigForRunner,
@@ -507,7 +507,7 @@ async function endUnwritten(settings: PublicTreeRunnerSettings, held: PostgresHe
 /**
  * Who reads whether a run is a dig of a copy, for one runner process: each read tried once more when it fails, and the answer kept for the
  * run (a few thousand at most), so a settled run's branches never read it twice. `isDig` throws when both reads failed. `byRow` reads only
- * the dig's own row (0257's held_copy.is_copy_dig), for when the fuller read of the dig fails: only a dig of a copy has that row.
+ * the dig's own row (0258's held_copy.is_copy_dig), for when the fuller read of the dig fails: only a dig of a copy has that row.
  */
 export type CopyDigReader = Readonly<{
   read: (runId: string) => Promise<HeldCopyDigForRunner | null>;
@@ -617,7 +617,7 @@ export const HELD_COPY_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, li
 
 /**
  * THE HELD SWEEP. A dig of a copy whose runner stopped goes on from the rows already there, as the public tree's sweep does for a public dig:
- * the digs with no end mark whose own debate has ended (0256's list), then the rounds their owners re-opened (0257's list), each only once
+ * the digs with no end mark whose own debate has ended (0256's list), then the rounds their owners re-opened (0258's list), each only once
  * nothing has worked on it for `staleMs` (no AI call of its run since), and each delayed one only once its wait has passed. A copy closed for good is remembered in `closed` and not read again by this
  * process. Never rejects.
  */
@@ -630,7 +630,7 @@ export async function sweepHeldCopies(settings: PublicTreeRunnerSettings & Reado
   let advanced = 0;
   try {
     const unfinished = await held.readUnfinished(before, HELD_COPY_SWEEP_DEFAULTS.listed);
-    // A round its owner re-opened (0257) is listed apart, while it has not ended; a dig closed for good in this process is never in it.
+    // A round its owner re-opened (0258) is listed apart, while it has not ended; a dig closed for good in this process is never in it.
     const reopened = (await held.readReopened(before, HELD_COPY_SWEEP_DEFAULTS.listed)).filter((runId) => !unfinished.some((other) => same(other, runId)));
     listed = [...unfinished, ...reopened];
     const most = settings.limit ?? HELD_COPY_SWEEP_DEFAULTS.limit;

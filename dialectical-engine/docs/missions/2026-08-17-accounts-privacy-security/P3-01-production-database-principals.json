@@ -4378,7 +4378,7 @@
     },
     {
       "roleName": "debateai_erasure_runtime",
-      "source": "migrations/0257_private_copy_way_out.sql",
+      "source": "migrations/0258_private_copy_way_out.sql",
       "grants": [
         "USAGE ON SCHEMA erasure_held_copy",
         "EXECUTE ON FUNCTION erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"
@@ -4386,7 +4386,7 @@
     },
     {
       "roleName": "debateai_billing_runtime",
-      "source": "migrations/0257_private_copy_way_out.sql",
+      "source": "migrations/0258_private_copy_way_out.sql",
       "grants": [
         "EXECUTE ON FUNCTION held_copy.reserve_dig(uuid,uuid,uuid,uuid,text)",
         "EXECUTE ON FUNCTION held_copy.join_reserved(uuid,uuid,uuid)",
@@ -4397,7 +4397,7 @@
     },
     {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0257_private_copy_way_out.sql",
+      "source": "migrations/0258_private_copy_way_out.sql",
       "grants": [
         "EXECUTE ON FUNCTION held_copy.record_end(uuid,text,text)",
         "EXECUTE ON FUNCTION held_copy.read_round(uuid)",

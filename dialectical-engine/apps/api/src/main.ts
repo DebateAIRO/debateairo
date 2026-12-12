@@ -2407,7 +2407,7 @@ const api = buildApi({
     readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),
     readPublicDebateAsOf: (publicationRef, asOf, added) => publications.readPublicDebateAsOf(publicationRef, asOf, added),
     isUnderReview: (publicationRef: string) => publications.isUnderReview(publicationRef),
-    // 0257: the copy's one Delete, on the erasure login: the private debate's own erasure with the copy's prepare in its place.
+    // 0258: the copy's one Delete, on the erasure login: the private debate's own erasure with the copy's prepare in its place.
     erase: privateCopyEraseOf({ erasurePool, auditContext: auditContextHasher, runKeys: runKeyStore, publications: publicationCipher }) }) }),
   ...(publications === undefined ? {} : { publicTree: {
     pool, tree: new PostgresPublicTreeRepository(pool), contributions: new PostgresPublicDebateRepository(pool),

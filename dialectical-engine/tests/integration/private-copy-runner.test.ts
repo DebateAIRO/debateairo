@@ -224,7 +224,7 @@ const lineRowsOf = (run: string) => rowsOf<{ update_id: string; parent_run_id: s
 const answersOf = (copyOf: string) => rowsOf<{ update_id: string; run_id: string; answer_seq: number; based_on_update_id: string | null; outcome: string }>(
   "SELECT update_id, run_id, answer_seq, based_on_update_id, outcome FROM held_copy.answer WHERE copy_id=(SELECT copy_id FROM held_copy.dig WHERE dig_run_id=$1) ORDER BY answer_seq", [copyOf]);
 const finishedMark = async (run: string): Promise<boolean> => (await rowsOf("SELECT 1 FROM held_copy.finished WHERE run_id=$1", [run])).length === 1;
-/** 0257: each round's end of a dig's work on the copy, oldest first. */
+/** 0258: each round's end of a dig's work on the copy, oldest first. */
 const endsOf = (run: string) => rowsOf<{ round: number; outcome: string; failure_code: string | null }>(
   "SELECT round, outcome, failure_code FROM held_copy.dig_end WHERE run_id=$1 ORDER BY round", [run]);
 
@@ -409,7 +409,7 @@ describe("a dig kept private lands on the person's own copy of the public debate
     // The path hangs from the debate itself: the copy's main answer is next, its first version on the page's answer.
     expect(await answersOf(run)).toEqual([expect.objectContaining({ run_id: run, answer_seq: 1, based_on_update_id: null, outcome: "READY" })]);
     expect(await finishedMark(run)).toBe(true);
-    // 0257: how its round ended, which its owner reads.
+    // 0258: how its round ended, which its owner reads.
     expect(await endsOf(run)).toEqual([{ round: 0, outcome: "WRITTEN", failure_code: null }]);
     // The writer read the page's path as the copy holds it.
     expect(world.sent.filter(isOwnWriter).map((packet) => JSON.stringify(packet.messages)).join("")).toContain(PATH_LINE);
@@ -568,8 +568,8 @@ describe("a dig kept private lands on the person's own copy of the public debate
     const debate = await publishedDebate(ana);
     const logged: Logged = [];
     const world = vendors({}, logged);
-    // 0256 refuses a copy for a run already public, and since 0258 the public join refuses a run on a copy: no door makes such a run now.
-    // One left from before 0258 is put in place by hand; the runner must still keep it off the public lane.
+    // 0256 refuses a copy for a run already public, and since 0259 the public join refuses a run on a copy: no door makes such a run now.
+    // One left from before 0259 is put in place by hand; the runner must still keep it off the public lane.
     const intoTheTree = (dig: string) => seeded([[`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref)
       VALUES ($1,$2,$3,$4,$4,$5)`, [dig, bo.ownerRef, debate.ref, debate.root, debate.position]]]);
     const run = await heldDig(bo, debate, world, {}, async (dig) => {
@@ -610,7 +610,7 @@ describe("a dig kept private lands on the person's own copy of the public debate
     const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
     const failing = vi.spyOn(PostgresHeldCopyRunnerRepository.prototype, "readDig").mockRejectedValue(Object.assign(new Error("down"), { code: "57P01" }));
     try {
-      // 0257: its own row says it is a dig of a copy (read apart from the failing read): the story's place is kept, and nothing is asked.
+      // 0258: its own row says it is a dig of a copy (read apart from the failing read): the story's place is kept, and nothing is asked.
       expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
       await runFirstDebateSuggestions(world.composed.settings, settledSnapshot(run, world, workItemId));
     } finally {
@@ -700,7 +700,7 @@ describe("a dig kept private lands on the person's own copy of the public debate
       expect(await sweepHeldCopies({ ...settings, staleMs: 0 })).toMatchObject({ advanced: 1 });
       expect(await finishedMark(healthy)).toBe(true);
       expect((await lineRowsOf(healthy)).map((row) => row.outcome)).toEqual(["READY"]);
-      // 0257: the give-up counts from each dig's first failed try as the database keeps it: a new runner process (nothing in its memory)
+      // 0258: the give-up counts from each dig's first failed try as the database keeps it: a new runner process (nothing in its memory)
       // inside the day tries again and does not end them; past the day it ends them, though it never saw their first try fail.
       const fresh = vendors().composed.publicTree;
       expect(await sweepHeldCopies({ ...fresh, staleMs: 0, now: () => new Date(Date.now() + 23 * 60 * 60_000), limit: 100 })).toMatchObject({ advanced: 51 });

@@ -2213,7 +2213,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // Delete; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.join_dig(uuid,uuid,uuid,uuid,uuid,text)", "held_copy.record_picks(uuid,uuid,jsonb,boolean)",
     "held_copy.record_material(uuid,uuid,uuid,jsonb,bytea)", "held_copy.read_own_copy(uuid,uuid)", "held_copy.delete_copy(uuid,uuid)",
-    // 0257: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
+    // 0258: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",
     "held_copy.reopen_dig(uuid,uuid,uuid)", "held_copy.read_own_page(uuid,uuid)",

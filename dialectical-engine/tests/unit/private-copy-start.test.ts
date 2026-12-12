@@ -1,7 +1,7 @@
 // tests/unit/private-copy-start.test.ts
 // Start for a dig kept on the person's private copy of a public debate (0256; apps/api/src/private-copy.ts), through POST /v1/asks with
 // its joins running: the server's switch (refused while off, never made public instead), a paid plan decided by the server, the debate
-// hidden for a review, a level over the limit, a place newer than the copy, each decided once by 0257's reservation before the run is made and
+// hidden for a review, a level over the limit, a place newer than the copy, each decided once by 0258's reservation before the run is made and
 // taken by the join after it (a place another person's public dig found included); a dig under a place the person's own private dig found is
 // private whatever the page sends; a page that sends no box digs publicly exactly as before; a run that is a dig on a copy never joins the
 // public tree; the before-Start check of a private dig is a private dig's, while Start's decision of what was typed is still made and kept;
@@ -72,7 +72,7 @@ type Setup = Readonly<{
   plan?: PlanId; offered?: boolean; wired?: false; hidden?: boolean; level?: number; copy?: Copy | null; now?: PublicDebate; then?: PublicDebate;
   join?: Readonly<{ outcome: string; digOrder?: number; holdsPrivateText?: boolean }>; digs?: Readonly<Record<string, PrivateCopyDig>>;
   digOfRunFails?: boolean; digModel?: Readonly<{ level: number | null }>; parentInPublicTree?: true; copyUnread?: true;
-  /** What 0257's reservation answers (RESERVED unless the copy is closed, or a place in `newer` is asked); "THROWS": its read fails. */
+  /** What 0258's reservation answers (RESERVED unless the copy is closed, or a place in `newer` is asked); "THROWS": its read fails. */
   reserve?: string; newer?: readonly string[]; joinThrowsOnce?: true; checkRefuses?: true;
 }>;
 const RESERVATION = "12121212-1212-4212-8212-121212121212";

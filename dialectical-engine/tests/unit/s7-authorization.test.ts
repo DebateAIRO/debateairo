@@ -505,7 +505,7 @@ describe("S7 deny-by-default authorization", () => {
     // The one check on a dig of a public debate (0250): its read and the person's version (GET and POST /v1/runs/{id}/dig-check): 260.
     // The help chat's saved conversations on the Team page (0252): the list (GET /v1/admin/help-chats), an opening (POST …/{id}/read)
     // and the Owner's three of who may read help chats (GET …/readers, POST and DELETE …/readers/{staffId}): 265.
-    // A private copy of a public debate (0257), for its owner: what they keep private on a debate, the copy as a debate, whether they may
+    // A private copy of a public debate (0258), for its owner: what they keep private on a debate, the copy as a debate, whether they may
     // keep a dig private, the copy's one Delete and a dig's "try again" (GET /v1/account/private-copies/{id}, GET …/debate,
     // GET /v1/account/private-copy-offer, DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry): 270.
     expect(contractInventory.routes).toHaveLength(270);

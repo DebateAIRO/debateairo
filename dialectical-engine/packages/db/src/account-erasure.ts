@@ -88,7 +88,7 @@ const ERASURE_FUNCTION_SIGNATURES = Object.freeze([
  * K02 (0178): erasure capabilities in the erasure_reconcile schema, which the N-1 release of 0178 (counting identity, core, serve) did
  * not attest, (0247) in the erasure_digs schema, which the release before 0247 (counting those and erasure_reconcile) does not
  * attest, (0248) in the erasure_dig_rule schema, which the release before 0248 (counting those and erasure_digs) does not attest, and
- * (0257) in the erasure_held_copy schema, which the release before 0257 (counting those and erasure_dig_rule) does not attest. Resolved
+ * (0258) in the erasure_held_copy schema, which the release before 0258 (counting those and erasure_dig_rule) does not attest. Resolved
  * by OID, never by text, on the attested pool; each entry lands with its step's section.
  */
 const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
@@ -106,7 +106,7 @@ const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
   // 0248: the person's Delete with the rule for a dig, in its own schema, erasure_dig_rule, which the release before (counting those
   // and erasure_digs) does not attest; this release counts and pins it with the others.
   "erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)",
-  // 0257: the one Delete of a person's private copy of a public debate, every dig debate of it under one confirmation, in its own schema,
+  // 0258: the one Delete of a person's private copy of a public debate, every dig debate of it under one confirmation, in its own schema,
   // erasure_held_copy, which the release before (counting those and erasure_dig_rule) does not attest; this release counts and pins it.
   "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"
 ] as const);
@@ -209,7 +209,7 @@ export type PrivateRunErasureOutcome =
   | "DIG_NOT_DELETABLE"
   /** 0248: the rule for a dig could not be read just now; nothing was deleted or spent, and the person may try again. */
   | "DIG_RULE_UNREAD"
-  /** 0257: a dig of the private copy being deleted still runs; nothing was deleted or spent, and the person may press again. */
+  /** 0258: a dig of the private copy being deleted still runs; nothing was deleted or spent, and the person may press again. */
   | "RUNNING";
 
 type PrivateRunErasureManifest = Readonly<{
