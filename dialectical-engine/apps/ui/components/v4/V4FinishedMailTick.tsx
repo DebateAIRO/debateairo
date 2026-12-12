@@ -5,7 +5,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { saveFinishedMail } from "@/lib/v4/finishedMail";
 
 /*
- * Migration 0255: where Continue is no longer offered after two failed Continues, the debate
+ * Migration 0256: where Continue is no longer offered after two failed Continues, the debate
  * or dig waits for our team, and its page offers one tick: "Email me when it has finished". Ticked and saved, it says "We'll email you
  * when it has finished."; a save that did not go through says "We couldn't save that just now. Please try again." and the box goes back
  * to what is saved. The email goes once, when the debate or dig has finished; nothing is sent if it fails again.

@@ -160,7 +160,7 @@ describe("P17 TemplatedMailSender over the dev sendmail capture", { concurrent: 
     // 24 October 2026: a lost charge-back ended the plan) + DATA_EXPORT (S04's THREAT_REPORT_WAITING went with the threat reports, 2026-11-19), and R22's team-limit, allowance, public review and report notices, and 0156's three moderation notices, and 0157's seven statements of reasons, and the daily mail limit's three alerts.
     // 0157: seven statements of reasons and five answers to people who report. 0172 (M5): the staff alert MODERATION_MAIL_FAILED. 0176: four ends of a re-publish. 0198: the report by email.
     // 0200 adds the emailed sign-in code (SIGN_IN_CODE): 60. 0201 the emailed code that confirms an everyday action (CONFIRM_CODE): 61.
-    // 0242 the team's notice of a story or a report still not written after a day of tries (LATE_WORK_STUCK): 62. 0255 the support
+    // 0242 the team's notice of a story or a report still not written after a day of tries (LATE_WORK_STUCK): 62. 0256 the support
     // notice of one failure (RUN_FAILURE_NOTICE) and the person's "it has finished" mail (RUN_FINISHED): 64.
     expect(MAIL_TEMPLATE_IDS).toHaveLength(64);
     expect(MAIL_TEMPLATE_IDS.filter((id) => !id.startsWith("MODERATION_STATEMENT_") && !id.startsWith("PUBLIC_FLAG_ANSWER_") && !["DATA_EXPORT", "TEAM_LIMIT_CHANGED", "TEAM_LIMIT_PARTNER_CHANGED", "TEAM_ALLOWANCE_CHANGED", "TEAM_ALLOWANCE_YOURS", "PUBLIC_REVIEW_CHANGED", "PUBLIC_FLAG_HIDDEN", "PUBLIC_FLAG_WAITING", "MODERATION_MAIL_FAILED", "LATE_WORK_STUCK",

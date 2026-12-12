@@ -11,7 +11,7 @@ import enV4 from "../../apps/ui/messages/en/v4.json";
 import { CSRF_COOKIE, holdReadableCookies, STAFF_CSRF_COOKIE } from "../support/sessionCookie.js";
 
 /*
- * Migration 0255 on the Team page and on the person's page: "Debates and digs that did not finish" (each line's state, its newest failure,
+ * Migration 0256 on the Team page and on the person's page: "Debates and digs that did not finish" (each line's state, its newest failure,
  * Reopen with its confirmation and its outcome, "Reopen all with this code"), and the "Email me when it has finished" tick. Ids and codes
  * only on the team's side.
  */

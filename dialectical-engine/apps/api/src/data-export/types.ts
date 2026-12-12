@@ -166,7 +166,7 @@ export type ExportSnapshot = Readonly<{
     help_us_improve: Row | null;
     /** 0241: each Publish that waited for its checks: the debate, when it was pressed, how it stands or ended, and a refusal's codes. */
     publish_waits: Row[];
-    /** 0255: each debate or dig the person asked to be emailed about once it has finished: which one, whether a dig, when, and how it ended. */
+    /** 0256: each debate or dig the person asked to be emailed about once it has finished: which one, whether a dig, when, and how it ended. */
     emails_when_finished: Row[] }>;
   /**
    * 0200: `email_codes`, the emailed sign-in codes' switch as last set (null: never changed); `sign_in_steps`, what signed each

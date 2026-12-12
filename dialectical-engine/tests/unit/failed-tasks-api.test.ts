@@ -1,13 +1,13 @@
-// Failed debates and digs, and Reopen (migration 0255), on the API's side: the states the Team page shows, the press (the API's rule on
+// Failed debates and digs, and Reopen (migration 0256), on the API's side: the states the Team page shows, the press (the API's rule on
 // the stop, the room for the debate's own person, the alert asked for only when a press would do something), the sweep of presses
 // waiting for room, the support email of each failure, and the person's "it has finished" mail. The database's half is
-// tests/integration/failed-tasks-0255.test.ts.
+// tests/integration/failed-tasks-0256.test.ts.
 import { describe, expect, it, vi } from "vitest";
 import type { FailedRunFactsWithOwner, FailedRunReopened, FailedTaskListed, RunFailureMailClaim, WaitingReopen } from "@debateai/db";
 import { renderMail as renderTemplatedMail } from "@debateai/mail-templates";
 import {
-  FinishedMailReconciler, drainRunFailureMail, drainWaitingReopens, failedTaskStateOf, failedTasksPageOf, finishedMailParams, reopenAllCandidates,
-  reopenFailedTask, runFailureMailParams, type FailedTaskRoom
+  FinishedMailReconciler, RUN_STOP_CODES_NOT_OURS, drainRunFailureMail, drainWaitingReopens, failedTaskStateOf, failedTasksPageOf, finishedMailParams,
+  reopenAllCandidates, reopenAllWithCode, reopenFailedTask, runFailureMailParams, type FailedTaskRoom
 } from "../../apps/api/src/failed-tasks.js";
 
 const RUN = "11111111-1111-4111-8111-111111111111";
@@ -38,7 +38,9 @@ describe("the list: where each debate or dig stands, and whether Reopen is offer
   it("names every state the Team page shows", () => {
     const state = (item: FailedTaskListed) => failedTaskStateOf(item, true);
     expect(state(listed())).toEqual({ state: "WAITING_FOR_REOPEN", why: null, mayReopen: true });
-    expect(state(listed({ failed_continues: 1 }))).toEqual({ state: "CAN_CONTINUE", why: null, mayReopen: true });
+    // While its person may still press Continue, no Reopen: a team Reopen that failed would use up one of theirs.
+    expect(state(listed({ failed_continues: 1 }))).toEqual({ state: "CAN_CONTINUE", why: null, mayReopen: false });
+    expect(state(listed({ failed_continues: 0, reopens: [press()] }))).toEqual({ state: "CAN_CONTINUE", why: null, mayReopen: false });
     expect(state(listed({ state: "OPEN", terminal_reason: null, failures: [failure(1, "PARKED", "2026-12-10T10:00:00.000Z")] })))
       .toMatchObject({ state: "RETRYING", mayReopen: false });
     expect(state(listed({ state: "OPEN", terminal_reason: null, reopens: [press()] }))).toMatchObject({ state: "RUNNING_AFTER_REOPEN" });
@@ -111,7 +113,9 @@ describe("Reopen: one press", () => {
       [facts({ erased: true }), { outcome: "NOT_CONTINUABLE", why: "GONE" }],
       [facts({ account: "CLOSED" }), { outcome: "NOT_CONTINUABLE", why: "ACCOUNT" }],
       [facts({ settled: true }), { outcome: "NOT_CONTINUABLE", why: "NOT_CONTINUABLE" }],
-      [facts({ team_presses: 5 }), { outcome: "USED_UP", why: null }]
+      [facts({ team_presses: 5 }), { outcome: "USED_UP", why: null }],
+      [facts({ failed_continues: 0 }), { outcome: "CAN_CONTINUE", why: null }],
+      [facts({ failed_continues: 1, reopens: [press()] }), { outcome: "CAN_CONTINUE", why: null }]
     ] as const) {
       const { reopen, ports } = reopenPorts(read);
       const alert = vi.fn(async () => ({ alert: true }));
@@ -142,7 +146,7 @@ describe("Reopen: one press", () => {
 
   it("the database's own answers are named; a wake that fails is only logged", async () => {
     for (const [pressed, outcome] of [["RUNNING", "ALREADY_RUNNING"], ["ALREADY", "ALREADY_RUNNING"], ["NOT_FAILED", "NOT_FAILED"], ["CHANGED", "CHANGED"],
-      ["USED_UP", "USED_UP"], ["SWITCHING", "SWITCHING"]] as const) {
+      ["USED_UP", "USED_UP"], ["SWITCHING", "SWITCHING"], ["CAN_CONTINUE", "CAN_CONTINUE"], ["BULK_FULL", "BULK_FULL"]] as const) {
       const { ports } = reopenPorts(facts(), { outcome: pressed, press_no: null, reopen_no: null, why: null });
       expect((await reopenFailedTask(pressInput(), ports)).outcome).toBe(outcome);
     }
@@ -151,6 +155,21 @@ describe("Reopen: one press", () => {
     const lines: string[] = [];
     expect((await reopenFailedTask(pressInput(), { ...ports, log: (line: string) => { lines.push(line); } })).outcome).toBe("STARTED");
     expect(lines.map((line) => JSON.parse(line))).toEqual([{ kind: "DEBATEAI_FAILED_RUN_REOPEN_WAKE", event: "WAKE_FAILED", code: "DISPATCH_DOWN" }]);
+  });
+});
+
+describe("Reopen all with this code", () => {
+  it("presses each waiting debate with the code as its own press, marked as one of the bulk's, and stops at the database's first BULK_FULL", async () => {
+    const runs = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003"];
+    const items = runs.map((run, index) => listed({ run_id: run, newest_failure_at: new Date(Date.UTC(2026, 11, 1, 0, 0, index)).toISOString() }));
+    const answers: FailedRunReopened[] = [{ outcome: "REOPENED", press_no: 1, reopen_no: 3, why: null }, { outcome: "BULK_FULL", press_no: null, reopen_no: null, why: null }];
+    const reopen = vi.fn(async (_input: Record<string, unknown>) => answers.shift() ?? answers[0]!);
+    const results = await reopenAllWithCode({ context: { staffId: STAFF, userId: STAFF } as never, tokenHash: "sha256:x", code: "PROVIDER_PAGE_TEXT_UNPLACED",
+      offered: true, now: new Date("2026-12-12T10:00:00Z"), alert: async () => ({ alert: true }) }, {
+      repository: { readList: async () => ({ items, may_press: true }), readReopenFacts: async (_c: unknown, _t: string, run: string) => facts({ run_id: run }), reopen } as never,
+      wake: { wake: async () => undefined } });
+    expect(results.map((result) => [result.run_id, result.outcome])).toEqual([[runs[0], "STARTED"], [runs[1], "BULK_FULL"]]);
+    expect(reopen.mock.calls.map(([input]) => input.bulk)).toEqual([true, true]);
   });
 });
 
@@ -203,13 +222,16 @@ describe("one support email per failure", () => {
   it("sends each claimed failure of ours once to the support mailbox, and never one that is not ours", async () => {
     const complete = vi.fn(async () => "RECORDED" as const);
     const sendTemplated = vi.fn(async () => undefined);
-    const claimed = [claim(), claim({ failure_no: 3, code: "INTERNAL_FUNDING_UNAVAILABLE" })];
+    // The one rule, stopIsOurs: a wall, a path list refused for good and a debate never queued are not ours.
+    const claimed = [claim(), claim({ failure_no: 3, code: "INTERNAL_FUNDING_UNAVAILABLE" }), claim({ failure_no: 4, code: "PATHS_SET_MISSING" }),
+      claim({ failure_no: 5, code: "RUN_SETUP_FAILED:WORK_QUEUE" })];
     const repository = { claim: vi.fn(async (_limit: number, _notOurs: readonly string[]) => claimed), complete };
     expect(await drainRunFailureMail({ repository, mail: { sendTemplated }, publicAppUrl: "https://dezbatere.ro", to: "support@dezbatere.ro" })).toBe(1);
-    expect(repository.claim.mock.calls[0]![1]).toContain("PERSON_ALLOWANCE_REACHED");
+    expect(repository.claim.mock.calls[0]![1]).toEqual(RUN_STOP_CODES_NOT_OURS);
+    expect(RUN_STOP_CODES_NOT_OURS).toEqual(expect.arrayContaining(["PERSON_ALLOWANCE_REACHED", "PATHS_SET_MISSING"]));
     expect(sendTemplated).toHaveBeenCalledTimes(1);
     expect(sendTemplated).toHaveBeenCalledWith(expect.objectContaining({ to: "support@dezbatere.ro", templateId: "RUN_FAILURE_NOTICE", locale: "en" }));
-    expect(complete.mock.calls.map((call) => (call as unknown[])[1])).toEqual(["SENT", "SKIPPED"]);
+    expect(complete.mock.calls.map((call) => (call as unknown[])[1])).toEqual(["SENT", "SKIPPED", "SKIPPED", "SKIPPED"]);
   });
 });
 

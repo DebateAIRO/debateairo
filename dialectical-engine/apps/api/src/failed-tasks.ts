@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { RUN_STOPS_NOT_OURS } from "@debateai/battery";
+import { RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS } from "@debateai/battery";
 import { exhaustive, type StaffContext } from "@debateai/kernel";
 import type { FailedTaskItem, FailedTaskReopenResponse, FailedTasksPage } from "@debateai/contract";
 import { decrypt, type CryptoEnvelope, type ReadableUserDekStore } from "@debateai/crypto";
@@ -10,14 +10,15 @@ import type {
 import { isSingleDeliverableRecipient, type TemplatedMailChannel } from "./mail-channel.js";
 import type { ContinuedRunWake, RunHandoverPort } from "./month-pause.js";
 import { gatedInterval, type ReleaseGate } from "./release-loops.js";
-import { failedRunContinuable, failedRunKeepsFailing, failedRunReopenable, stopIsOurs, stopIsSetAside, type RunContinueFacts } from "./run-continue.js";
+import { failedRunReopenable, stopIsOurs, stopIsSetAside, type RunContinueFacts } from "./run-continue.js";
 
 /**
- * FAILED DEBATES AND DIGS, AND REOPEN (migration 0255). The person's own Continue stays as it is (two tries, ./run-continue.ts). After that
- * a debate or a dig waits for the team: once the cause is fixed, the Owner or a member allowed to read AI work presses Reopen on the Team
- * page, and it goes on by itself exactly as if its person had pressed Continue (0168's own re-open, the same work item, the same wake);
- * every call already answered is replayed, never bought again, and only what never ran is its person's. The person's limit of two is
- * not asked; every other condition of Continue is: its stop is ours (`stopIsOurs`, the one rule) or an upload's set-aside that moves to
+ * FAILED DEBATES AND DIGS, AND REOPEN (migration 0256). The person's own Continue stays as it is (two tries, ./run-continue.ts). After that,
+ * and only after that, a debate or a dig waits for the team: once the cause is fixed, the Owner or a member allowed to read AI work presses
+ * Reopen on the Team page, and it goes on by itself exactly as if its person had pressed Continue (0168's own re-open, the same work item,
+ * the same wake); every call already answered is replayed, never bought again, and only what never ran is its person's. While the person
+ * may still press Continue, Reopen is refused (a team Reopen that failed would use up one of theirs). Past their two, every other
+ * condition of Continue is asked: its stop is ours (`stopIsOurs`, the one rule) or an upload's set-aside that moves to
  * this release, its content is live, its account is active and not closing, a step's tries are not used up, it is not paused at the
  * month wall, and the site's day has room. When its person's month has no room the press waits, and a sweep here re-opens it once the
  * same room check passes. A re-opened work item that fails again goes straight back to FAILED (its one automatic retry was used before):
@@ -28,7 +29,7 @@ import { failedRunContinuable, failedRunKeepsFailing, failedRunReopenable, stopI
  * Ids and codes only in every line, list and team email: never the person, their address or a word of the debate.
  */
 
-/** 0255's facts read as 0168's are, for the one rule of ./run-continue.ts. */
+/** 0256's facts read as 0168's are, for the one rule of ./run-continue.ts. */
 export function continueFactsOf(facts: FailedRunFacts): RunContinueFacts {
   return Object.freeze({ state: facts.state === "OPEN" ? "OPEN" : facts.state, terminal_reason: facts.terminal_reason, content_live: facts.content_live,
     waived: facts.waived, settled: facts.settled, paused: facts.paused, reopened: facts.reopened, failed_continues: facts.failed_continues });
@@ -66,11 +67,20 @@ export function failedTaskStateOf(item: FailedTaskListed, mayPress: boolean): Re
   if (reopen !== null && reopen.state === "WAITING") return Object.freeze({ state: "WAITING_FOR_ROOM", why: null, mayReopen: false });
   const why = reopenRefusalOf(item, stopIsSetAside(item.terminal_reason));
   if (why !== null) return Object.freeze({ state: why === "NOT_OURS" ? "NOT_OURS" : "NOT_CONTINUABLE", why, mayReopen: false });
+  // Reopen is only for a debate whose person's two Continues failed: while the person may still press Continue, a team Reopen that
+  // failed would use up one of theirs. The list shows such a debate with no button.
+  if (personMayContinue(item)) return Object.freeze({ state: "CAN_CONTINUE", why: null, mayReopen: false });
   const mayReopen = mayPress && item.team_presses < 5;
   if (failedSinceReopen) return Object.freeze({ state: "FAILED_AGAIN_AFTER_REOPEN", why: null, mayReopen });
-  const facts = continueFactsOf(item);
-  if (failedRunContinuable(facts) && !failedRunKeepsFailing(facts)) return Object.freeze({ state: "CAN_CONTINUE", why: null, mayReopen });
   return Object.freeze({ state: "WAITING_FOR_REOPEN", why: null, mayReopen });
+}
+
+/**
+ * Whether the person's own Continue is still offered: fewer than two of their Continues failed (0168 counts them; ./run-continue.ts stops
+ * Continue at two). The database's door asks the same of the same count.
+ */
+export function personMayContinue(facts: FailedRunFacts): boolean {
+  return facts.failed_continues < 2;
 }
 
 /** The states "Reopen all with this code" takes: failed on our side and waiting for the team (never one whose person can still press Continue). */
@@ -137,7 +147,7 @@ const answer = (outcome: FailedTaskReopenResponse["outcome"], why: FailedTaskReo
  * everything else under the debate's lock, re-opens it (or keeps it waiting for room) and writes the audit row in the same transaction.
  */
 export async function reopenFailedTask(input: Readonly<{ context: StaffContext; tokenHash: string; runId: string; operationId: string; offered: boolean;
-  now: Date; alert: () => Promise<unknown> }>, ports: FailedTaskReopenPorts): Promise<FailedTaskReopenResponse> {
+  now: Date; alert: () => Promise<unknown>; bulk?: boolean }>, ports: FailedTaskReopenPorts): Promise<FailedTaskReopenResponse> {
   const facts = await ports.repository.readReopenFacts(input.context, input.tokenHash, input.runId, input.offered);
   if (facts === null || facts.state === "DONE") return answer("NOT_FAILED");
   if (facts.state === "OPEN" || facts.reopens[0]?.state === "WAITING") return answer("ALREADY_RUNNING");
@@ -146,6 +156,7 @@ export async function reopenFailedTask(input: Readonly<{ context: StaffContext; 
   const moving = setAside && ports.handover !== undefined ? await ports.handover.destinationOf(input.runId) : null;
   const why = reopenRefusalOf(facts, moving !== null);
   if (why !== null) return answer("NOT_CONTINUABLE", why);
+  if (personMayContinue(facts)) return answer("CAN_CONTINUE");
   if (facts.team_presses >= 5) return answer("USED_UP");
   let wait = false;
   let roomExpectedAt: Date | null = null;
@@ -159,7 +170,7 @@ export async function reopenFailedTask(input: Readonly<{ context: StaffContext; 
   const destination = setAside ? moving : ports.handover === undefined ? null : await ports.handover.destinationOf(input.runId);
   const pressed = await ports.repository.reopen({ context: input.context, tokenHash: input.tokenHash, runId: input.runId,
     seenReason: facts.terminal_reason, operationId: input.operationId, alert: await input.alert(), offered: input.offered, wait,
-    roomExpectedAt, destination });
+    roomExpectedAt, destination, bulk: input.bulk === true });
   return await answered(pressed, input.runId, roomExpectedAt, ports);
 }
 
@@ -174,7 +185,9 @@ async function answered(pressed: FailedRunReopened, runId: string, roomExpectedA
     case "NOT_FAILED": return answer("NOT_FAILED");
     case "NOT_CONTINUABLE": return answer("NOT_CONTINUABLE", pressed.why ?? "NOT_CONTINUABLE");
     case "CHANGED": return answer("CHANGED");
+    case "CAN_CONTINUE": return answer("CAN_CONTINUE");
     case "USED_UP": return answer("USED_UP");
+    case "BULK_FULL": return answer("BULK_FULL");
     case "SWITCHING": return answer("SWITCHING");
     default: return exhaustive(pressed.outcome);
   }
@@ -194,7 +207,8 @@ async function wakeRun(runId: string, ports: Pick<FailedTaskReopenPorts, "wake" 
 /**
  * "Reopen all with this code": the list read again (the last 30 days, and every debate waiting for a Reopen), then each debate waiting
  * for the team whose newest failure has this code, oldest first, at most REOPEN_ALL_MAX: each its own press, with its own operation, alert
- * and audit row, and each bounded exactly as a single press.
+ * and audit row, and each bounded exactly as a single press. The database starts at most 20 of these presses in a minute under one lock,
+ * however many members press at once: the first refused one (BULK_FULL) ends the run of presses.
  */
 export async function reopenAllWithCode(input: Readonly<{ context: StaffContext; tokenHash: string; code: string; offered: boolean; now: Date;
   alert: (runId: string, operationId: string) => Promise<unknown> }>, ports: FailedTaskReopenPorts & Readonly<{ repository: Pick<PostgresFailedTasksStaffRepository, "readList"> }>)
@@ -204,8 +218,9 @@ export async function reopenAllWithCode(input: Readonly<{ context: StaffContext;
   for (const runId of reopenAllCandidates(page, input.code)) {
     const operationId = randomUUID();
     const pressed = await reopenFailedTask({ context: input.context, tokenHash: input.tokenHash, runId, operationId, offered: input.offered,
-      now: input.now, alert: () => input.alert(runId, operationId) }, ports);
+      now: input.now, alert: () => input.alert(runId, operationId), bulk: true }, ports);
     results.push(Object.freeze({ ...pressed, run_id: runId }));
+    if (pressed.outcome === "BULK_FULL") break;
   }
   return Object.freeze(results);
 }
@@ -272,19 +287,23 @@ export function runFailureMailParams(claim: RunFailureMailClaim, publicAppUrl: s
   });
 }
 
-/** Whether a failure's code is a stop that is not ours (the one list ./run-continue.ts reads), as recorded or as the runner's catch wraps it. */
-const notOurs = (code: string) => RUN_STOPS_NOT_OURS.has(code.replace(/^RUNNER_EXECUTION_FAILED:/u, ""));
+/**
+ * The codes the database's restatement of the API's rule (0256's core.run_stop_is_ours) reads as not ours: the walls and the path lists
+ * refused for good, the two lists ./run-continue.ts's stopIsOurs reads. A set-aside and a setup that did not finish it reads by their form.
+ */
+export const RUN_STOP_CODES_NOT_OURS: readonly string[] = Object.freeze([...RUN_STOPS_NOT_OURS, ...RUN_PATH_SET_REFUSALS]);
 
 /**
  * One pass of the support email: each failure of ours claimed (the claim counts as a try, at most 20 claims a UTC day), sent to the
- * team's support mailbox (LATE_WORK_NOTICE_TO) through the site's own mail program, in the late-work notices' class, and marked.
- * Never rejects for one mail. Returns how many went.
+ * team's support mailbox (LATE_WORK_NOTICE_TO) through the site's own mail program, in the late-work notices' class, and marked. The
+ * newest failure goes first; one that could not be sent waits 2, 4, 8 … minutes before its next try, and one still waiting after 7
+ * days is never sent. A stop that is not ours (stopIsOurs, the one rule) is never mailed. Never rejects for one mail. Returns how many went.
  */
 export async function drainRunFailureMail(input: Readonly<{ repository: Pick<PostgresRunFailureMailRepository, "claim" | "complete">;
   mail: Pick<TemplatedMailChannel, "sendTemplated">; publicAppUrl: string; to: string }>): Promise<number> {
   let sent = 0;
-  for (const claim of await input.repository.claim(20, [...RUN_STOPS_NOT_OURS])) {
-    if (notOurs(claim.code) || claim.outcome === "NOT_RECORDED") {
+  for (const claim of await input.repository.claim(20, RUN_STOP_CODES_NOT_OURS)) {
+    if (!stopIsOurs(claim.code) || claim.outcome === "NOT_RECORDED") {
       await input.repository.complete(claim, "SKIPPED").catch(() => undefined);
       continue;
     }
@@ -317,7 +336,7 @@ export type FinishedMailPorts = Readonly<{
 }>;
 
 /**
- * THE EMAIL WHEN IT HAS FINISHED (migration 0255), built as the report's (./report-mail.ts): each tick whose debate's or dig's newest
+ * THE EMAIL WHEN IT HAS FINISHED (migration 0256), built as the report's (./report-mail.ts): each tick whose debate's or dig's newest
  * work item is DONE is claimed, mailed once to the account's own sign-in address (an account that is not active gets nothing) in the
  * language of the page where it was ticked, and settled. A send that fails waits 2, 4, 8 … minutes and is given up after eight tries.
  * A debate that fails again sends nothing: the tick waits. No word of the debate is in the mail. Logs carry fixed codes only.

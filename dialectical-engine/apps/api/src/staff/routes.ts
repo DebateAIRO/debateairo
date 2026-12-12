@@ -112,7 +112,7 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     // database before anything is read; and "Try again", the Owner alone (TEAM_GRANT and the owner designation), asked before anything is read.
     { route: 'GET /v1/admin/late-work', auth: 'staff', resource: 'staff-team', action: 'late-work-read' },
     { route: 'POST /v1/admin/late-work/{kind}/{item}/retry', auth: 'staff', resource: 'staff-team', action: 'late-work-retry' },
-    // The debates and digs that did not finish (0255): the list and Reopen (one, or all with a code), for the Owner or a member who may
+    // The debates and digs that did not finish (0256): the list and Reopen (one, or all with a code), for the Owner or a member who may
     // read AI work (0235), asked inside the database before anything is read or done.
     { route: 'GET /v1/admin/failed-tasks', auth: 'staff', resource: 'staff-team', action: 'failed-tasks-read' },
     { route: 'POST /v1/admin/failed-tasks/{run}/reopen', auth: 'staff', resource: 'staff-team', action: 'failed-task-reopen' },
@@ -147,7 +147,7 @@ export interface StaffHttpApplication {
     aiProblems?: AiProblemsStaffService;
     /** Late, not lost (0242): the stories and reports that did not finish, and the Owner's "Try again"; absent, the routes answer 404. */
     lateWork?: LateWorkStaffService;
-    /** 0255: the debates and digs that did not finish, and Reopen; absent, the routes answer 404. */
+    /** 0256: the debates and digs that did not finish, and Reopen; absent, the routes answer 404. */
     failedTasks?: FailedTasksStaffService;
     /** Reading the AIs' work (0235): "Read this reply" and the Owner's list of who may read; absent, the routes answer 404. */
     aiWork?: AiWorkReadStaffService;

@@ -454,7 +454,7 @@ const TEMPLATED_MAIL_PURPOSE: Readonly<Record<MailTemplateId, MailPurpose>> = Ob
   PUBLIC_FLAG_ANSWER_AUTO_NOT_FOUND: "moderation-notice", PUBLIC_FLAG_ANSWER_NO_BREACH: "moderation-notice", PUBLIC_FLAG_ANSWER_ACTED: "moderation-notice",
   OUTBOUND_MAIL_SHARE: "owner-limit-alert", OUTBOUND_MAIL_SIGN_UP_STOPPED: "owner-limit-alert", OUTBOUND_MAIL_ALL_STOPPED: "owner-limit-alert",
   REPORT_READY: "report-mail",
-  // 0255: the person's "it has finished" mail, in the report mail's class; one failure's notice to support, in the late-work notices'.
+  // 0256: the person's "it has finished" mail, in the report mail's class; one failure's notice to support, in the late-work notices'.
   RUN_FINISHED: "report-mail",
   RUN_FAILURE_NOTICE: "late-work-notice",
   SIGN_IN_CODE: "sign-in-code",

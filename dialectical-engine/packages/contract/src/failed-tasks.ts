@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Failed debates and digs (migration 0255). The AI problems tab lists them under "Debates and digs that did not finish": one line per
+ * Failed debates and digs (migration 0256). The AI problems tab lists them under "Debates and digs that did not finish": one line per
  * debate or dig that stopped on our side, with its failures (when, code, step, path, call, the place in our program, the support email's
  * state), how many of its person's Continues failed, its state, until when its texts are kept, whether its person asked for an email, and
  * the team's Reopens. Ids, codes, positions, counts and times: never the account, the question, a page or a reply. Whoever may read the
@@ -31,7 +31,7 @@ export const FailedTaskFailureSchema = z.object({
   // The place in our program: at most eight frames of `file:line function`, one a line.
   place: z.string().max(2048),
   mail_state: z.enum(["QUEUED", "SENT", "FAILED", "SKIPPED"]).nullable(),
-  mail_skipped_reason: z.enum(["BEFORE_STEP", "SET_ASIDE", "NOT_OURS", "NOT_RECORDED"]).nullable()
+  mail_skipped_reason: z.enum(["BEFORE_STEP", "SET_ASIDE", "NOT_OURS", "NOT_RECORDED", "TOO_OLD"]).nullable()
 }).strict();
 export const FailedTaskReopenSchema = z.object({
   press_no: z.number().int().min(1).max(10_000), pressed_at: FailedTaskInstantSchema, staff_id: z.uuid(),
@@ -51,7 +51,8 @@ export const FailedTaskItemSchema = z.object({
   texts_kept_until: FailedTaskInstantSchema.nullable(),
   finished_mail: z.boolean(),
   reopens: z.array(FailedTaskReopenSchema).max(20),
-  // Reopen is offered (the list's reader may press, it is failed on our side, nothing runs or waits, and its five Reopens are not used).
+  // Reopen is offered: the list's reader may press, it is failed on our side, its person's two Continues failed, nothing runs or waits,
+  // and its five Reopens are not used.
   may_reopen: z.boolean()
 }).strict();
 export type FailedTaskItem = z.infer<typeof FailedTaskItemSchema>;
@@ -71,10 +72,12 @@ export const FailedTaskReopenRequestSchema = z.object({ operation_id: z.uuid() }
 /**
  * A press's outcome: STARTED (the runner takes it on its next pass), WAITING_FOR_ROOM (its person's month has no room: it starts by itself
  * when there is, `room_expected_at` when known), ALREADY_RUNNING, NOT_FAILED, NOT_CONTINUABLE (`why`), DAY_LIMIT (the site's daily
- * limit), SWITCHING (an update is switching over), USED_UP (its five Reopens), CHANGED (it changed since it was read: read again).
+ * limit), SWITCHING (an update is switching over), USED_UP (its five Reopens), CHANGED (it changed since it was read: read again),
+ * CAN_CONTINUE (its person may still press Continue: Reopen is only for a debate whose two Continues failed), BULK_FULL ("Reopen all":
+ * 20 were started in the last minute).
  */
 export const FailedTaskReopenOutcomeSchema = z.enum(["STARTED", "WAITING_FOR_ROOM", "ALREADY_RUNNING", "NOT_FAILED", "NOT_CONTINUABLE",
-  "DAY_LIMIT", "SWITCHING", "USED_UP", "CHANGED"]);
+  "DAY_LIMIT", "SWITCHING", "USED_UP", "CHANGED", "CAN_CONTINUE", "BULK_FULL"]);
 export const FailedTaskReopenResponseSchema = z.object({
   outcome: FailedTaskReopenOutcomeSchema, why: FailedTaskWhySchema.nullable(), room_expected_at: FailedTaskInstantSchema.nullable()
 }).strict();

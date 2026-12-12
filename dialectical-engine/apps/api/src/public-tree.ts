@@ -1,6 +1,6 @@
 import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
-  PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
+  PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type DigPick, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
   type OpenNow, DIG_CHECK_LIMITS, PublicDigTextEditSchema, type PublicDigTextEdit
@@ -13,7 +13,8 @@ import {
 } from "@debateai/db";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
 import type { PoolClient } from "pg";
-import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, digPickAuthorOf, type DigPathIndex } from "./dig-admission.js";
+import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, type DigPathIndex, type DigPickAuthor } from "./dig-admission.js";
+import { PUBLIC_DIG_UNMATCHED_SUGGESTION, type PublicDigPickKept } from "./question-check/typed-texts.js";
 import type { PublicationCheckRecorder, PublicationCheckResult, PublicationContentCheck } from "./publication-check/check.js";
 import { digCallsOf, pageCountsCopyOf, pageCountsIn, pageTotalsOf, type PageCounts, type StoredPageCounts } from "./public-page-counts.js";
 
@@ -529,12 +530,40 @@ const sealFor = (pool: Pool, runId: string, carrier: typeof PUBLIC_MATERIAL_CARR
   withRunContentLease(pool, [runId], () => encryptAttestedContentForRun(pool, runId, carrier, id, content));
 
 /**
+ * What Start decided about what the person typed in a dig on a public debate (question-check/typed-texts.ts `publicDigStartDecision`): for each
+ * pick in order, whether it is a suggestion the public page offers as it is and the words and suggestion id to keep for it; and whether nothing
+ * at all is the person's.
+ */
+export type PublicDigStartDecision = Readonly<{ picks: readonly PublicDigPickKept[]; nothingTyped: boolean }>;
+
+/** One pick as the dig keeps it: its author, its words and its suggestion id, each by Start's decision. */
+export type PublicDigPickStored = Readonly<{ author: DigPickAuthor; text: string; suggestionId: string | null }>;
+
+/**
+ * What a dig keeps of Start's decision, so the one check after it reads that decision and makes none of its own. A suggestion is the AI's only
+ * where Start found the public page offers it as it is, and then its words are the page's. A decision that is missing, or does not name every
+ * pick, makes every pick the person's and the dig typed (unsure is never nothing); its suggestion ids are then never kept as sent.
+ */
+export function publicDigStartKept(picks: readonly DigPick[], decision: PublicDigStartDecision | null | undefined):
+  Readonly<{ picks: readonly PublicDigPickStored[]; nothingTyped: boolean }> {
+  const whole = decision !== null && decision !== undefined && decision.picks.length === picks.length ? decision : null;
+  const kept = picks.map((pick, at): PublicDigPickStored => {
+    const decided = whole?.picks[at];
+    if (pick.kind === "OWN_VIEW") return Object.freeze({ author: "PERSON_OWN_VIEW", text: pick.text, suggestionId: null });
+    if (decided?.asOffered === true) return Object.freeze({ author: "AI_SUGGESTION", text: decided.text, suggestionId: decided.suggestionId ?? PUBLIC_DIG_UNMATCHED_SUGGESTION });
+    return Object.freeze({ author: "PERSON_EDITED", text: pick.text, suggestionId: PUBLIC_DIG_UNMATCHED_SUGGESTION });
+  });
+  return Object.freeze({ picks: Object.freeze(kept), nothingTyped: whole !== null && whole.nothingTyped && kept.every((pick) => pick.author === "AI_SUGGESTION") });
+}
+
+/**
  * At start: the dig joins the public tree, keeps its copy of the page, and its picks, each under its own run key. Never throws: a dig that cannot join stays what it is, the person's own
- * private debate, and leaves the page alone (one code line, never a text).
+ * private debate, and leaves the page alone (one code line, never a text). `startDecision`: what Start decided the person typed (`publicDigStartKept`);
+ * absent or null, the dig counts as typed.
  */
 export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; childRunId: string; admission: Extract<PublicDigAdmission, { kind: "ADMIT" }>; now: Date; pool: Pool;
   tree: Pick<PostgresPublicTreeRepository, "join" | "recordMaterial">; contributions: Pick<PostgresPublicDebateRepository, "recordPicks">;
-  readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>; log?: (line: string) => void }>): Promise<string> {
+  readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>; log?: (line: string) => void; startDecision?: PublicDigStartDecision | null }>): Promise<string> {
   const log = input.log ?? ((line: string) => console.error(line));
   const say = (code: string): string => { log(JSON.stringify({ kind: "DEBATEAI_PUBLIC_DIG", code })); return code; };
   const { admission } = input;
@@ -550,17 +579,22 @@ export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; c
       publicMaterialOf(debate, { now: input.now, ...(admission.card === undefined ? {} : { card: admission.card }) }));
     if (sealed === null) return say("PUBLIC_DIG_NOT_SEALED");
     await input.tree.recordMaterial(input.childRunId, input.childRunId, admission.publicationRef, "DIG", sealed);
+    // Each pick keeps its author, words and suggestion id by Start's decision, and the decision that nothing was typed is stored with them,
+    // in the same write (0255): the one fact the check after the dig reads, which the database requires for "nothing new".
+    const kept = publicDigStartKept(admission.picks, input.startDecision);
     const picks = await withRunContentLease(input.pool, [input.childRunId], async () => {
-      const kept = [];
+      const sealedPicks = [];
       for (const [at, pick] of admission.picks.entries()) {
-        const content = await encryptAttestedContentForRun(input.pool, input.childRunId, DIG_PICK_CARRIER, String(at + 1), { text: pick.text });
+        const stored = kept.picks[at]!;
+        const content = await encryptAttestedContentForRun(input.pool, input.childRunId, DIG_PICK_CARRIER, String(at + 1), { text: stored.text });
         if (content === null) return null;
-        kept.push({ kind: pick.kind, suggestion_id: pick.suggestion_id, place: pick.place, author: digPickAuthorOf(pick, null), content: content.envelope, attestation: content.attestation.toString("hex") });
+        sealedPicks.push({ kind: pick.kind, suggestion_id: stored.suggestionId, place: pick.place, author: stored.author, content: content.envelope,
+          attestation: content.attestation.toString("hex") });
       }
-      return kept;
+      return sealedPicks;
     });
     if (picks === null) return say("PUBLIC_DIG_NOT_SEALED");
-    await input.contributions.recordPicks(input.ownerRef, input.childRunId, picks);
+    await input.contributions.recordPicks(input.ownerRef, input.childRunId, picks, kept.nothingTyped);
     return joined.outcome;
   } catch {
     return say("PUBLIC_DIG_NOT_JOINED");

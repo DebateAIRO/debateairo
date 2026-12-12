@@ -22,7 +22,7 @@ const REFUSALS: Readonly<Record<string, string>> = Object.freeze({
 const WAITS_ON_TEAM: ReadonlySet<FailedTaskItem["state"]> = new Set(["WAITING_FOR_REOPEN", "FAILED_AGAIN_AFTER_REOPEN"]);
 
 /**
- * Failed debates and digs (migration 0255), in the AI problems tab above the stories and reports: "Debates and digs that did not finish".
+ * Failed debates and digs (migration 0256), in the AI problems tab above the stories and reports: "Debates and digs that did not finish".
  * One line per debate or dig that stopped on our side, newest failure first: which one (and the debate a dig belongs to), its newest
  * failure's code, step, path, call and place in our program, how many failures and how many of its person's Continues failed, its state,
  * until when its texts are kept, whether its person asked for an email, and the support email's state; its failures open underneath.

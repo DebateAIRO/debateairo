@@ -127,7 +127,7 @@ const SAMPLE: Readonly<Record<string, string>> = Object.freeze({
   whole: "true",
   doneCommand: HOST_REFUND_DONE,
   refundCount: "2",
-  // 0255: one failure's notice to support (ids and codes only), and the person's "it has finished" mail.
+  // 0256: one failure's notice to support (ids and codes only), and the person's "it has finished" mail.
   kind: "debate",
   workItemId: "55555555-5555-4555-8555-555555555555",
   failureNo: "2",

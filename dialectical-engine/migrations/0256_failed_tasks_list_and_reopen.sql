@@ -1,18 +1,23 @@
--- 0255 · Failed debates and digs on the Team page, and Reopen (migrations/lineage/README.md "Failed tasks and Reopen (0255)").
+-- 0256 · Failed debates and digs on the Team page, and Reopen (migrations/lineage/README.md "Failed tasks and Reopen (0256)").
 --
 -- Plain words. A debate or a dig that stopped on our side gets one automatic retry, then its person may press Continue twice. After
 -- that its page offered nothing and nobody, the team included, could start it again. From this step:
 --   - the Team page lists every debate and dig that stopped (0254's core.run_failure), with its newest work item, how many of its
 --     person's Continues failed, the team's Reopens, until when its texts are kept, whether its person asked for an email and the
 --     state of the support email of each failure. Ids, codes, counts and times only;
---   - the Owner, or a member the Owner allowed to read AI work while the server offers that reading (0242's rule), presses Reopen:
---     exactly what the person's Continue does (0168's core.continue_failed_run, asked with the debate's own owner), without the
---     person's limit of two, each press audited; at most five team Reopens per work item and none while one runs. When the person's
---     month has no room the press is kept as WAITING, and the API's sweep re-opens it once the same room check passes;
+--   - once a debate's person has used their two Continues and both failed, the Owner, or a member the Owner allowed to read AI work
+--     while the server offers that reading (0242's rule), presses Reopen: exactly what the person's Continue does (0168's
+--     core.continue_failed_run, asked with the debate's own owner), past the person's limit of two, each press audited; at most five team
+--     Reopens per work item, none while one runs, and none while the person may still press Continue (a team Reopen that failed would
+--     use up one of theirs). "Reopen all with this code" starts at most 20 in a minute, however many members press. When the person's
+--     month has no room the press is kept as WAITING, and the API's sweep, looking at every waiting press in turn, re-opens it once the
+--     same room check passes;
 --   - on the person's page, where Continue is no longer offered, a tick asks for one email when the debate or dig has finished;
---   - each failure of ours sends one email to the team's support mailbox (at most 20 claims a UTC day), the first one before the
---     automatic retry included; nothing for failures written before this step, an upload's set-aside or a stop that is not ours;
---   - failure rows, and the team's Reopens and support emails that hang on them, are kept 12 months, then deleted by a sweep.
+--   - each failure of ours sends one email to the team's support mailbox (at most 20 claims a UTC day, the newest failure first), the
+--     first one before the automatic retry included; nothing for failures written before this step, an upload's set-aside or a stop that
+--     is not ours (the API's own rule, stopIsOurs, restated here word for word); an email still waiting after 7 days is never sent;
+--   - failure rows, and the team's Reopens and support emails that hang on them, are kept 12 months, then deleted by a sweep: 0254's
+--     guard is restated so a row that old may go (every UPDATE and every younger DELETE is still refused).
 --
 --   core.team_reopen              one row per team press that did something: the run, its work item, the staff member, the audit
 --                                 operation, when; REOPENED (with the re-open's number and time), WAITING (the person's month had no
@@ -23,9 +28,10 @@
 --                                 sending time from the account's own sign-in address, as 0198's report mail does. It goes with the
 --                                 account (its cascade) and with the debate (its run's attestation secret, which every deletion of a
 --                                 debate removes, as 0254's refused prompt). In the person's data export.
---   core.run_failure_mail         the support email of one failure row: QUEUED, SENT, FAILED (its three claims used) or SKIPPED
---                                 (written before this step, an upload's set-aside, a stop that is not ours, or a failure recorded
---                                 nowhere); its claim and the claims of its UTC day (0242's columns). It goes with its failure row.
+--   core.run_failure_mail         the support email of one failure row: QUEUED, SENT, FAILED (its eight tries used) or SKIPPED
+--                                 (written before this step, an upload's set-aside, a stop that is not ours, a failure recorded
+--                                 nowhere, or waiting more than 7 days); its claim, its tries and when the next may start (2, 4, 8 …
+--                                 minutes, as 0198's), and the claims of its UTC day (0242's columns). It goes with its failure row.
 --
 -- The team (debateai_billing_runtime, through the staff doors, owned by debateai_staff_security_owner):
 --   staff.read_failed_tasks(context, token, days, offered)      the list; reads need no unlock.
@@ -38,7 +44,7 @@
 -- The API's sweeps (its system login outside any request: the cross-account marker):
 --   core.read_waiting_reopens(limit), core.take_waiting_reopen(...), core.drop_waiting_reopen(...)
 --   identity.claim_finished_mails(limit), identity.read_finished_mail(wish, claim), identity.complete_finished_mail(wish, claim, outcome)
---   core.claim_run_failure_mails(limit, not_ours), core.complete_run_failure_mail(run, failure, claim, sent)
+--   core.claim_run_failure_mails(limit, not_ours), core.complete_run_failure_mail(run, failure, claim, sent, skip)
 --   core.retire_run_failures(limit)   failure rows older than 12 months (with their emails), and team presses as old.
 -- The person (debateai_billing_runtime, the API's request login inside the person's own request):
 --   identity.wish_finished_mail(owner, run, locale, on), identity.read_finished_mail_wish(owner, run)
@@ -47,26 +53,37 @@
 -- Money. A Reopen is a Continue: the runner resumes from what was saved, every call already answered is replayed and never bought
 -- again (0119), a call bought again because of our failure is the site's (0165's call waiver), and what never ran is the person's.
 -- Nothing here changes charging. The person's limit of two (apps/api/src/run-continue.ts) and 0168's functions stay as they are; a
--- team Reopen adds a row to core.work_item_reopen as a Continue does, so if it fails again the person's count goes on counting.
+-- team Reopen adds a row to core.work_item_reopen as a Continue does, which is why it waits until the person's own two are used.
 -- A re-opened work item that fails again goes straight back to FAILED: its one automatic retry (core.work_item_retry, keyed by the
 -- work item) was used before. One press is one try.
 --
 -- n1 (side-by-side spec §5, the database rule):
--- n1: expand
---   expand          additive only: three new tables and twenty-one new functions, which the release before never reads, writes or
---                   calls. No earlier table, function, trigger, constraint or grant changes: 0168's core.continue_failed_run and
---                   core.read_run_continue, 0254's table and 0207's ledger.ai_cost_roots are called or read by their own owner, never
---                   changed or granted; the foreign keys to core.run, core.run_failure, identity."user" and the attestation secrets
---                   add only the database's own internal triggers. The retire sweep deletes only the failure rows 0254's own guard lets
---                   go (older than 12 months) and turns no trigger off.
+-- n1: drained
+--   drained         it restates 0254's core.reject_run_failure_change() in place (declared as an amendment of 0254's postcondition), so a
+--                   failure row older than 12 months may be deleted. The release before keeps working on it: it never deletes a failure
+--                   row, and every UPDATE and every younger DELETE is refused as before. Everything else is new: three tables and
+--                   twenty-two functions the release before never reads, writes or calls; 0168's core.continue_failed_run and
+--                   core.read_run_continue and 0207's ledger.ai_cost_roots are called by their own owner, never changed or granted; the
+--                   foreign keys to core.run, core.run_failure, identity."user" and the attestation secrets add only the database's own
+--                   internal triggers; the retire sweep turns no trigger off.
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
 --   row security    outside 0130's scope rule: no login has any right on the new tables; they are written and read only through the
 --                   definers below.
 --
--- Replay-safe in the repository's form: CREATE TABLE / INDEX IF NOT EXISTS, CREATE OR REPLACE FUNCTION of names no earlier migration
--- defines, DROP TRIGGER IF EXISTS before CREATE TRIGGER on its own tables, core.install_truncate_guard (idempotent, 0056), and the
--- backlog's INSERT … ON CONFLICT DO NOTHING.
+-- Replay-safe in the repository's form: CREATE TABLE / INDEX IF NOT EXISTS, CREATE OR REPLACE FUNCTION, DROP TRIGGER IF EXISTS before
+-- CREATE TRIGGER on its own tables, core.install_truncate_guard (idempotent, 0056), and the backlog's INSERT … ON CONFLICT DO NOTHING.
+
+-- 0. 0254's guard, restated ---------------------------------------------------------------------------------------------------------
+-- 0254's core.reject_run_failure_change(), with one rule added: a DELETE of a row older than 12 months passes (the retire sweep below; no
+-- login holds DELETE on the table, so only that definer ever asks). Every UPDATE and every younger DELETE is refused as before.
+CREATE OR REPLACE FUNCTION core.reject_run_failure_change() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND OLD.failed_at < pg_catalog.clock_timestamp() - interval '12 months' THEN RETURN OLD; END IF;
+  RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='RUN_FAILURE_APPEND_ONLY';
+END
+$$;
 
 -- 1. The team's Reopens ----------------------------------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS core.team_reopen (
@@ -80,8 +97,10 @@ CREATE TABLE IF NOT EXISTS core.team_reopen (
   -- The re-open it made (core.work_item_reopen's number) and when: at the press, or when the sweep took a waiting one.
   reopen_no integer CONSTRAINT team_reopen_reopen_no_check CHECK (reopen_no IS NULL OR reopen_no BETWEEN 1 AND 10000),
   reopened_at timestamptz,
-  -- A waiting press: when its person's month is expected to have room again, as the API read it (null: not known).
+  -- A waiting press: when its person's month is expected to have room again, as the API read it (null: not known), and when the
+  -- sweep last looked at it (it looks at the ones it saw longest ago first, so no press waits behind others that have no room).
   room_expected_at timestamptz,
+  looked_at timestamptz,
   dropped_at timestamptz,
   dropped_reason text CONSTRAINT team_reopen_dropped_reason_check
     CHECK (dropped_reason IS NULL OR dropped_reason IN ('GONE','ACCOUNT','NOT_FAILED','NOT_CONTINUABLE','NOT_OURS')),
@@ -94,6 +113,7 @@ CREATE TABLE IF NOT EXISTS core.team_reopen (
 CREATE UNIQUE INDEX IF NOT EXISTS team_reopen_one_waiting ON core.team_reopen (run_id) WHERE state = 'WAITING';
 CREATE INDEX IF NOT EXISTS team_reopen_work_item ON core.team_reopen (work_item_id);
 CREATE INDEX IF NOT EXISTS team_reopen_pressed_at ON core.team_reopen (pressed_at);
+CREATE INDEX IF NOT EXISTS team_reopen_waiting ON core.team_reopen (looked_at NULLS FIRST, pressed_at, run_id) WHERE state = 'WAITING';
 SELECT core.install_truncate_guard('core.team_reopen');
 
 -- What a press is never changes, a waiting press may only be re-opened or dropped once, and a row goes only when it is 12 months old
@@ -150,22 +170,24 @@ CREATE TABLE IF NOT EXISTS core.run_failure_mail (
   failure_no integer NOT NULL,
   state text NOT NULL CONSTRAINT run_failure_mail_state_check CHECK (state IN ('QUEUED','SENT','FAILED','SKIPPED')),
   skipped_reason text CONSTRAINT run_failure_mail_skipped_check
-    CHECK (skipped_reason IS NULL OR skipped_reason IN ('BEFORE_STEP','SET_ASIDE','NOT_OURS','NOT_RECORDED')),
+    CHECK (skipped_reason IS NULL OR skipped_reason IN ('BEFORE_STEP','SET_ASIDE','NOT_OURS','NOT_RECORDED','TOO_OLD')),
   queued_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   claim uuid,
   claimed_until timestamptz,
   claimed_at timestamptz,
   -- The UTC day of this row's claims and how many it had that day: the day's twenty count claims, not rows.
   claim_day date,
-  claims_that_day smallint NOT NULL DEFAULT 0 CONSTRAINT run_failure_mail_claims_check CHECK (claims_that_day BETWEEN 0 AND 3),
-  tries smallint NOT NULL DEFAULT 0 CONSTRAINT run_failure_mail_tries_check CHECK (tries BETWEEN 0 AND 3),
+  claims_that_day smallint NOT NULL DEFAULT 0 CONSTRAINT run_failure_mail_claims_check CHECK (claims_that_day BETWEEN 0 AND 8),
+  -- Each claim is a try; a send that failed waits 2, 4, 8 … minutes (at most 6 hours) before the next, and the eighth ends it FAILED.
+  tries smallint NOT NULL DEFAULT 0 CONSTRAINT run_failure_mail_tries_check CHECK (tries BETWEEN 0 AND 8),
+  next_try_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   sent_at timestamptz,
   CONSTRAINT run_failure_mail_pkey PRIMARY KEY (run_id, failure_no),
   CONSTRAINT run_failure_mail_failure_fk FOREIGN KEY (run_id, failure_no) REFERENCES core.run_failure(run_id, failure_no) ON DELETE CASCADE,
   CONSTRAINT run_failure_mail_shape CHECK ((state = 'SKIPPED') = (skipped_reason IS NOT NULL)
     AND (claim IS NULL) = (claimed_until IS NULL) AND (state = 'SENT') = (sent_at IS NOT NULL))
 );
-CREATE INDEX IF NOT EXISTS run_failure_mail_queued ON core.run_failure_mail (queued_at, run_id, failure_no) WHERE state = 'QUEUED';
+CREATE INDEX IF NOT EXISTS run_failure_mail_queued ON core.run_failure_mail (next_try_at, run_id, failure_no) WHERE state = 'QUEUED';
 CREATE INDEX IF NOT EXISTS run_failure_mail_claim_day ON core.run_failure_mail (claim_day) WHERE claim_day IS NOT NULL;
 SELECT core.install_truncate_guard('core.run_failure_mail');
 
@@ -307,17 +329,21 @@ $$;
 -- One team press of one debate, under the run's own lock. p_seen_reason: the terminal reason the API judged (the stop's kind is its
 -- rule); a debate whose newest work item now says otherwise is not re-opened (CHANGED: read again). p_wait: the person's month had no
 -- room, so the press waits (WAITING) and the API's sweep re-opens it later; else 0168's re-open, asked with the debate's own owner and
--- the API's hand-over destination. {outcome, press_no, reopen_no, why}:
+-- the API's hand-over destination. p_bulk: one of "Reopen all with this code"'s presses, which start at most 20 team Reopens in a minute
+-- however many members press (counted under one lock). {outcome, press_no, reopen_no, why}:
 --   REOPENED, WAITING             done, and recorded here under p_operation;
 --   ALREADY                       this operation was recorded already: nothing twice;
 --   RUNNING                       its newest work item runs (a Reopen, a Continue or its automatic retry), or a press waits for room;
 --   NOT_FAILED                    it finished, or there is nothing to re-open;
 --   NOT_CONTINUABLE (why)         GONE, ACCOUNT, NOT_CONTINUABLE (0168's other refusals);
 --   CHANGED                       its terminal reason is not the one the API judged;
+--   CAN_CONTINUE                  its person may still press Continue (fewer than two of theirs failed): a team Reopen that failed would
+--                                 use up one of theirs, so Reopen waits until both are used;
 --   USED_UP                       five team presses of this work item re-opened or wait already;
+--   BULK_FULL                     a press of "Reopen all": 20 team Reopens started in the last minute already;
 --   SWITCHING                     an upload is switching over (0168's NOT_CURRENT or VERSION_NOT_PASSED): nothing changed.
 CREATE OR REPLACE FUNCTION core.reopen_failed_run_internal(p_run_id uuid, p_seen_reason text, p_operation uuid, p_staff uuid,
-  p_wait boolean, p_room_expected_at timestamptz, p_to_release_key text, p_to_register_version bigint) RETURNS jsonb
+  p_wait boolean, p_room_expected_at timestamptz, p_to_release_key text, p_to_register_version bigint, p_bulk boolean) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_facts jsonb;
@@ -326,7 +352,7 @@ DECLARE
   v_outcome text;
   v_reopen integer;
 BEGIN
-  IF p_run_id IS NULL OR p_seen_reason IS NULL OR p_operation IS NULL OR p_staff IS NULL OR p_wait IS NULL
+  IF p_run_id IS NULL OR p_seen_reason IS NULL OR p_operation IS NULL OR p_staff IS NULL OR p_wait IS NULL OR p_bulk IS NULL
     OR (p_to_release_key IS NULL) <> (p_to_register_version IS NULL) THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='FAILED_RUN_REOPEN_INVALID';
   END IF;
@@ -346,8 +372,19 @@ BEGIN
   IF v_blocked IS NOT NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'NOT_CONTINUABLE', 'press_no', NULL, 'reopen_no', NULL, 'why', v_blocked);
   END IF;
+  IF (v_facts->>'failed_continues')::integer < 2 THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'CAN_CONTINUE', 'press_no', NULL, 'reopen_no', NULL, 'why', NULL);
+  END IF;
   IF (v_facts->>'team_presses')::integer >= 5 THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'USED_UP', 'press_no', NULL, 'reopen_no', NULL, 'why', NULL);
+  END IF;
+  IF p_bulk THEN
+    -- One lock for every "Reopen all" press, held to its commit: two members pressing at once start at most 20 together.
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('core:team-reopen-all', 0));
+    IF (SELECT pg_catalog.count(*) FROM core.team_reopen AS recent WHERE recent.state IN ('REOPENED','WAITING')
+        AND recent.pressed_at > pg_catalog.clock_timestamp() - interval '1 minute') >= 20 THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'BULK_FULL', 'press_no', NULL, 'reopen_no', NULL, 'why', NULL);
+    END IF;
   END IF;
   IF NOT p_wait THEN
     v_outcome := core.continue_failed_run((v_facts->>'owner_ref')::uuid, p_run_id, p_to_release_key, p_to_register_version);
@@ -405,17 +442,18 @@ END $$;
 -- reason SECURITY_RESPONSE, reference "failed-run-reopen:<run>", checked to stand before the press is answered; a refused press
 -- writes nothing.
 CREATE OR REPLACE FUNCTION staff.reopen_failed_run(p_context jsonb, p_token text, p_run_id uuid, p_seen_reason text, p_operation uuid,
-  p_alert jsonb, p_offered boolean, p_wait boolean, p_room_expected_at timestamptz, p_to_release_key text, p_to_register_version bigint)
+  p_alert jsonb, p_offered boolean, p_wait boolean, p_room_expected_at timestamptz, p_to_release_key text, p_to_register_version bigint,
+  p_bulk boolean)
 RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE v_staff uuid := (p_context->>'staffId')::uuid; v_user uuid := (p_context->>'userId')::uuid; v_access text; v_pressed jsonb;
 BEGIN
- IF p_run_id IS NULL OR p_seen_reason IS NULL OR p_operation IS NULL OR p_wait IS NULL THEN RAISE EXCEPTION 'FAILED_RUN_REOPEN_INVALID'; END IF;
+ IF p_run_id IS NULL OR p_seen_reason IS NULL OR p_operation IS NULL OR p_wait IS NULL OR p_bulk IS NULL THEN RAISE EXCEPTION 'FAILED_RUN_REOPEN_INVALID'; END IF;
  v_access := staff.ai_work_access_internal(p_context, p_token);
  IF v_access IS NULL OR (v_access = 'READER' AND p_offered IS DISTINCT FROM true) THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID'; END IF;
  IF p_alert IS NULL THEN RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='STAFF_ALERT_UNAVAILABLE'; END IF;
  v_pressed := core.reopen_failed_run_internal(p_run_id, p_seen_reason, p_operation, v_staff, p_wait, p_room_expected_at,
-   p_to_release_key, p_to_register_version);
+   p_to_release_key, p_to_register_version, p_bulk);
  IF v_pressed->>'outcome' IN ('REOPENED','WAITING') THEN
   PERFORM staff.record_mutation(p_operation, 'GRANT', v_staff, v_staff,
    jsonb_build_object('code', 'SECURITY_RESPONSE', 'ticketRef', 'failed-run-reopen:' || p_run_id::text), v_user, p_alert,
@@ -430,9 +468,11 @@ BEGIN
 END $$;
 
 -- 8. Waiting for room (the API's sweep, the cross-account marker) -----------------------------------------------------------------
--- The presses waiting for room, oldest first, at most p_limit (1 to 50), each with its debate's facts (the owner in them for the room
--- check). A waiting press whose debate was deleted, whose account closed or is closing, that is no longer FAILED, or that 0168's
--- re-open would refuse for good is dropped first, with why.
+-- The presses waiting for room, at most p_limit (1 to 50), each with its debate's facts (the owner in them for the room check): the
+-- ones the sweep looked at longest ago first (never looked at: first of all, oldest press first), each marked as looked at now, so a
+-- press whose person has room is never stuck behind others whose people have none: every waiting press is read within a few passes.
+-- A waiting press whose debate was deleted, whose account closed or is closing, that is no longer FAILED, or that 0168's re-open would
+-- refuse for good is dropped first, with why. At most 200 presses are looked at in one call.
 CREATE OR REPLACE FUNCTION core.read_waiting_reopens(p_limit integer) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -442,15 +482,17 @@ DECLARE
   v_listed jsonb := '[]'::jsonb;
 BEGIN
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 50 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='FAILED_RUN_REOPEN_INVALID'; END IF;
-  FOR v_row IN SELECT * FROM core.team_reopen AS waiting WHERE waiting.state = 'WAITING' ORDER BY waiting.pressed_at, waiting.run_id
-    FOR UPDATE SKIP LOCKED LOOP
+  FOR v_row IN SELECT * FROM core.team_reopen AS waiting WHERE waiting.state = 'WAITING'
+    ORDER BY waiting.looked_at NULLS FIRST, waiting.pressed_at, waiting.run_id LIMIT 200 FOR UPDATE SKIP LOCKED LOOP
+    EXIT WHEN pg_catalog.jsonb_array_length(v_listed) >= p_limit;
+    UPDATE core.team_reopen SET looked_at = pg_catalog.clock_timestamp() WHERE run_id = v_row.run_id AND press_no = v_row.press_no;
     v_facts := core.failed_run_facts_internal(v_row.run_id);
     v_why := CASE WHEN v_facts IS NULL OR v_facts->>'state' = 'DONE' OR (v_facts->>'work_item_id')::uuid <> v_row.work_item_id THEN 'NOT_FAILED'
       WHEN v_facts->>'state' = 'OPEN' THEN NULL ELSE core.failed_run_blocked_internal(v_facts) END;
     IF v_why IS NOT NULL THEN
       UPDATE core.team_reopen SET state = 'DROPPED', dropped_at = pg_catalog.clock_timestamp(), dropped_reason = v_why
       WHERE run_id = v_row.run_id AND press_no = v_row.press_no;
-    ELSIF v_facts->>'state' = 'FAILED' AND pg_catalog.jsonb_array_length(v_listed) < p_limit THEN
+    ELSIF v_facts->>'state' = 'FAILED' THEN
       v_listed := v_listed || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('run_id', v_row.run_id, 'press_no', v_row.press_no,
         'facts', v_facts));
     END IF;
@@ -488,6 +530,9 @@ BEGIN
   ELSIF v_facts->>'terminal_reason' IS DISTINCT FROM p_seen_reason THEN
     -- Its stop changed since the API judged it: the next pass reads it again.
     RETURN pg_catalog.jsonb_build_object('outcome', 'WAITING', 'why', NULL);
+  ELSIF (v_facts->>'failed_continues')::integer < 2 THEN
+    -- A team Reopen is only for a debate whose person's two Continues are used, as at the press.
+    v_why := 'NOT_CONTINUABLE';
   ELSE
     v_why := core.failed_run_blocked_internal(v_facts);
   END IF;
@@ -642,12 +687,26 @@ END
 $$;
 
 -- 11. The support email (the API's sweep, the cross-account marker) -----------------------------------------------------------------
--- Each failure written in the last 30 days that has no email row gets one: QUEUED, or SKIPPED when it is an upload's set-aside, a
--- setup that did not finish, a stop that is not ours (p_not_ours: the API's own list of such codes, so its rule stays the one rule), or
--- a failure recorded nowhere. Then the queued emails, and those whose claim lapsed, are claimed for five minutes, oldest first: each
--- claim counts as a try (a send that crashed before it was marked goes again at most twice more, then reads FAILED), and at most 20
--- claims in a UTC day across all of them. Each: the failure's ids, codes and place, its newest work item's state, its debate's facts
--- (the owner left out). Ids and codes only.
+-- Whether a recorded stop is ours: the API's own rule (apps/api/src/run-continue.ts stopIsOurs) word for word, so the email and Continue
+-- never disagree. Not ours: no reason; an upload's set-aside, as recorded or as the runner's catch wraps it; a debate never queued
+-- (RUN_SETUP_FAILED:…, as recorded); a code on p_not_ours, the API's own lists of the walls and the path lists refused for good
+-- (RUN_STOPS_NOT_OURS and RUN_PATH_SET_REFUSALS), read after the runner's prefix. Every other code is ours. Private.
+CREATE OR REPLACE FUNCTION core.run_stop_is_ours(p_reason text, p_not_ours text[]) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
+  SELECT CASE
+    WHEN p_reason IS NULL OR pg_catalog.btrim(p_reason, E' \t\n\r') = '' THEN false
+    WHEN pg_catalog.starts_with(stripped.code, 'RUN_SET_ASIDE:') OR pg_catalog.starts_with(p_reason, 'RUN_SETUP_FAILED:') THEN false
+    ELSE NOT COALESCE(stripped.code = ANY (p_not_ours), false) END
+  FROM (SELECT CASE WHEN pg_catalog.starts_with(p_reason, 'RUNNER_EXECUTION_FAILED:') THEN pg_catalog.substr(p_reason, 25)
+    ELSE p_reason END AS code) AS stripped
+$$;
+
+-- Each failure written in the last 7 days that has no email row gets one: QUEUED, or SKIPPED when it was recorded nowhere, is an
+-- upload's set-aside, or is a stop that is not ours (core.run_stop_is_ours, with the API's own lists as p_not_ours). An email still
+-- waiting 7 days after it was queued is SKIPPED (TOO_OLD) and never sent. Then the queued emails whose next try is due, and those whose
+-- claim lapsed, are claimed for five minutes, the newest failure first, so a new code never waits behind an old burst: each claim counts
+-- as a try (at most eight, then FAILED), and at most 20 claims in a UTC day across all of them. Each: the failure's ids, codes and
+-- place, its newest work item's state, its debate's facts (the owner left out). Ids and codes only.
 CREATE OR REPLACE FUNCTION core.claim_run_failure_mails(p_limit integer, p_not_ours text[]) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -663,29 +722,33 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='RUN_FAILURE_MAIL_INVALID';
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('core:run-failure-mail', 0));
-  INSERT INTO core.run_failure_mail (run_id, failure_no, state, skipped_reason)
+  INSERT INTO core.run_failure_mail (run_id, failure_no, state, skipped_reason, next_try_at)
   SELECT failure.run_id, failure.failure_no,
-    CASE WHEN kind.skip IS NULL THEN 'QUEUED' ELSE 'SKIPPED' END, kind.skip
+    CASE WHEN kind.skip IS NULL THEN 'QUEUED' ELSE 'SKIPPED' END, kind.skip, v_now
   FROM core.run_failure AS failure
     CROSS JOIN LATERAL (SELECT CASE
       WHEN failure.outcome = 'NOT_RECORDED' THEN 'NOT_RECORDED'
-      WHEN failure.code LIKE 'RUN_SET_ASIDE:%' OR failure.code LIKE 'RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:%' THEN 'SET_ASIDE'
-      WHEN failure.code LIKE 'RUN_SETUP_FAILED:%' THEN 'NOT_OURS'
-      WHEN pg_catalog.regexp_replace(failure.code, '^RUNNER_EXECUTION_FAILED:', '') = ANY (p_not_ours) THEN 'NOT_OURS' END AS skip) AS kind
-  WHERE failure.failed_at >= v_now - interval '30 days'
+      WHEN pg_catalog.starts_with(pg_catalog.regexp_replace(failure.code, '^RUNNER_EXECUTION_FAILED:', ''), 'RUN_SET_ASIDE:') THEN 'SET_ASIDE'
+      WHEN NOT core.run_stop_is_ours(failure.code, p_not_ours) THEN 'NOT_OURS' END AS skip) AS kind
+  WHERE failure.failed_at >= v_now - interval '7 days'
     AND NOT EXISTS (SELECT 1 FROM core.run_failure_mail AS mail WHERE mail.run_id = failure.run_id AND mail.failure_no = failure.failure_no)
   ORDER BY failure.failed_at, failure.run_id, failure.failure_no
   ON CONFLICT DO NOTHING;
+  UPDATE core.run_failure_mail SET state = 'SKIPPED', skipped_reason = 'TOO_OLD', claim = NULL, claimed_until = NULL
+  WHERE state = 'QUEUED' AND queued_at < v_now - interval '7 days' AND (claimed_until IS NULL OR claimed_until <= v_now);
   UPDATE core.run_failure_mail SET state = 'FAILED', claim = NULL, claimed_until = NULL
-  WHERE state = 'QUEUED' AND tries >= 3 AND claimed_until <= v_now;
+  WHERE state = 'QUEUED' AND tries >= 8 AND claimed_until <= v_now;
   v_room := 20 - (SELECT COALESCE(pg_catalog.sum(mail.claims_that_day), 0)::integer FROM core.run_failure_mail AS mail WHERE mail.claim_day = v_day);
   IF v_room <= 0 THEN RETURN v_claimed; END IF;
-  FOR v_row IN SELECT * FROM core.run_failure_mail AS mail
-    WHERE mail.state = 'QUEUED' AND mail.tries < 3 AND (mail.claimed_until IS NULL OR mail.claimed_until <= v_now)
-    ORDER BY mail.queued_at, mail.run_id, mail.failure_no LIMIT least(p_limit, v_room) FOR UPDATE SKIP LOCKED LOOP
+  FOR v_row IN SELECT mail.* FROM core.run_failure_mail AS mail
+      JOIN core.run_failure AS failure ON failure.run_id = mail.run_id AND failure.failure_no = mail.failure_no
+    WHERE mail.state = 'QUEUED' AND mail.tries < 8 AND mail.next_try_at <= v_now
+      AND (mail.claimed_until IS NULL OR mail.claimed_until <= v_now)
+    ORDER BY failure.failed_at DESC, mail.run_id, mail.failure_no DESC LIMIT least(p_limit, v_room) FOR UPDATE OF mail SKIP LOCKED LOOP
     v_claim := pg_catalog.gen_random_uuid();
     UPDATE core.run_failure_mail SET claim = v_claim, claimed_until = v_now + interval '5 minutes', claimed_at = v_now, tries = v_row.tries + 1,
-      claims_that_day = CASE WHEN claim_day = v_day THEN least(claims_that_day + 1, 3) ELSE 1 END, claim_day = v_day
+      next_try_at = v_now + interval '5 minutes',
+      claims_that_day = CASE WHEN claim_day = v_day THEN least(claims_that_day + 1, 8) ELSE 1 END, claim_day = v_day
     WHERE run_id = v_row.run_id AND failure_no = v_row.failure_no;
     SELECT * INTO v_failure FROM core.run_failure AS failure WHERE failure.run_id = v_row.run_id AND failure.failure_no = v_row.failure_no;
     v_claimed := v_claimed || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('run_id', v_row.run_id, 'failure_no', v_row.failure_no,
@@ -697,8 +760,9 @@ BEGIN
 END
 $$;
 
--- The claimed email went out (SENT) or did not (QUEUED again, FAILED once its three claims are used), or the API's rule found it is
--- not to be sent (p_skip: SKIPPED, not ours). RECORDED, or NOT_CLAIMED when the claim is no longer this one.
+-- The claimed email went out (SENT); or it did not, and waits 2, 4, 8 … minutes by its tries (at most 6 hours) before the next, FAILED
+-- once its eighth try is used, as 0198's report email does, so a short mail outage or the day's outbound limit loses nothing; or the
+-- API's rule found it is not to be sent (p_skip: SKIPPED, not ours). RECORDED, or NOT_CLAIMED when the claim is no longer this one.
 CREATE OR REPLACE FUNCTION core.complete_run_failure_mail(p_run_id uuid, p_failure_no integer, p_claim uuid, p_sent boolean, p_skip boolean)
 RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -707,9 +771,10 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='RUN_FAILURE_MAIL_INVALID';
   END IF;
   UPDATE core.run_failure_mail SET claim = NULL, claimed_until = NULL,
-    state = CASE WHEN p_skip THEN 'SKIPPED' WHEN p_sent THEN 'SENT' WHEN tries >= 3 THEN 'FAILED' ELSE 'QUEUED' END,
+    state = CASE WHEN p_skip THEN 'SKIPPED' WHEN p_sent THEN 'SENT' WHEN tries >= 8 THEN 'FAILED' ELSE 'QUEUED' END,
     skipped_reason = CASE WHEN p_skip THEN 'NOT_OURS' END,
-    sent_at = CASE WHEN p_sent THEN pg_catalog.clock_timestamp() END
+    sent_at = CASE WHEN p_sent THEN pg_catalog.clock_timestamp() END,
+    next_try_at = pg_catalog.clock_timestamp() + least(pg_catalog.make_interval(mins => (2 ^ least(tries, 8))::integer), interval '6 hours')
   WHERE run_id = p_run_id AND failure_no = p_failure_no AND claim = p_claim AND state = 'QUEUED';
   RETURN CASE WHEN FOUND THEN 'RECORDED' ELSE 'NOT_CLAIMED' END;
 END
@@ -717,7 +782,7 @@ $$;
 
 -- 12. Twelve months (the API's sweep, the cross-account marker) ---------------------------------------------------------------------
 -- At most p_limit (1 to 1000) failure rows older than 12 months go, oldest first, and their support emails with them (the cascade); 0254's
--- guard lets exactly those go and refuses any younger one. Then team presses as old (a waiting one is dropped first, as its debate failed
+-- guard as restated above lets exactly those go and refuses any younger one. Then team presses as old (a waiting one is dropped first, as its debate failed
 -- more than a year ago). How many rows went.
 CREATE OR REPLACE FUNCTION core.retire_run_failures(p_limit integer) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -743,11 +808,11 @@ $$;
 
 -- 13. One owner, and what it must be able to do --------------------------------------------------------------------------------
 -- The owner of 0254's failure rows (the owner of 0139's deletion, 0115's export owner) takes the three tables and every function here
--- but the three staff doors, so each definer runs as the role that owns the failure rows and may turn their guard off for the retire
--- sweep. The step refuses to apply where that owner could not read what the definers read or call what they call (0168's facts and
+-- but the three staff doors, so each definer runs as the role that owns the failure rows (and the retire sweep deletes as that owner, which
+-- 0254's restated guard lets go only for rows older than 12 months). The step refuses to apply where that owner could not read what the definers read or call what they call (0168's facts and
 -- re-open, 0207's roots, 0253's hold, 0171's request check, 0131's and 0132's owner reads, 0128's lease gate), or does not own 0254's
 -- table: a server with separate roles fails here, not at the first press.
--- n1: reviewed gives only the three new tables and eighteen new functions the owner of 0254's failure rows and checks what that owner may use; touches no earlier object
+-- n1: reviewed gives only the three new tables and nineteen new functions the owner of 0254's failure rows and checks what that owner may use; touches no earlier object
 DO $failed_tasks_owner$
 DECLARE
   v_owner name;
@@ -759,12 +824,12 @@ BEGIN
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['core.guard_team_reopen()', 'core.guard_run_failure_mail()', 'core.failed_run_facts_internal(uuid)',
     'core.failed_tasks_list_internal(integer)', 'core.failed_run_blocked_internal(jsonb)',
-    'core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint)',
+    'core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean)',
     'core.read_waiting_reopens(integer)', 'core.take_waiting_reopen(uuid,integer,text,text,bigint)', 'core.drop_waiting_reopen(uuid,integer)',
     'identity.wish_finished_mail(uuid,uuid,text,boolean)', 'identity.read_finished_mail_wish(uuid,uuid)', 'identity.claim_finished_mails(integer)',
     'identity.read_finished_mail(uuid,uuid)', 'identity.complete_finished_mail(uuid,uuid,text)',
     'identity.read_data_export_finished_mail_wishes(uuid,uuid)', 'core.claim_run_failure_mails(integer,text[])',
-    'core.complete_run_failure_mail(uuid,integer,uuid,boolean,boolean)', 'core.retire_run_failures(integer)'] LOOP
+    'core.complete_run_failure_mail(uuid,integer,uuid,boolean,boolean)', 'core.retire_run_failures(integer)', 'core.run_stop_is_ours(text,text[])'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
   IF NOT pg_catalog.has_function_privilege(v_owner, 'core.read_run_continue(uuid,uuid)', 'EXECUTE')
@@ -794,26 +859,26 @@ $failed_tasks_owner$;
 -- The three doors belong to the staff owner, as 0242's do; only the new objects get grants.
 ALTER FUNCTION staff.read_failed_tasks(jsonb,text,integer,boolean) OWNER TO debateai_staff_security_owner;
 ALTER FUNCTION staff.read_failed_run_reopen(jsonb,text,uuid,boolean) OWNER TO debateai_staff_security_owner;
-ALTER FUNCTION staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint) OWNER TO debateai_staff_security_owner;
+ALTER FUNCTION staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean) OWNER TO debateai_staff_security_owner;
 REVOKE ALL ON core.team_reopen, identity.finished_mail_wish, core.run_failure_mail
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION core.guard_team_reopen(), core.guard_run_failure_mail(), core.failed_run_facts_internal(uuid),
   core.failed_tasks_list_internal(integer), core.failed_run_blocked_internal(jsonb),
-  core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint),
+  core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean),
   core.read_waiting_reopens(integer), core.take_waiting_reopen(uuid,integer,text,text,bigint), core.drop_waiting_reopen(uuid,integer),
   identity.wish_finished_mail(uuid,uuid,text,boolean), identity.read_finished_mail_wish(uuid,uuid), identity.claim_finished_mails(integer),
   identity.read_finished_mail(uuid,uuid), identity.complete_finished_mail(uuid,uuid,text), identity.read_data_export_finished_mail_wishes(uuid,uuid),
   core.claim_run_failure_mails(integer,text[]), core.complete_run_failure_mail(uuid,integer,uuid,boolean,boolean), core.retire_run_failures(integer),
-  staff.read_failed_tasks(jsonb,text,integer,boolean), staff.read_failed_run_reopen(jsonb,text,uuid,boolean),
-  staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint)
+  core.run_stop_is_ours(text,text[]), staff.read_failed_tasks(jsonb,text,integer,boolean), staff.read_failed_run_reopen(jsonb,text,uuid,boolean),
+  staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts;
 -- The team's three doors, on the API's billing role; their bodies' own functions to the doors' owner.
 GRANT EXECUTE ON FUNCTION staff.read_failed_tasks(jsonb,text,integer,boolean) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION staff.read_failed_run_reopen(jsonb,text,uuid,boolean) TO debateai_billing_runtime;
-GRANT EXECUTE ON FUNCTION staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint) TO debateai_billing_runtime;
+GRANT EXECUTE ON FUNCTION staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION core.failed_tasks_list_internal(integer) TO debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION core.failed_run_facts_internal(uuid) TO debateai_staff_security_owner;
-GRANT EXECUTE ON FUNCTION core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint) TO debateai_staff_security_owner;
+GRANT EXECUTE ON FUNCTION core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean) TO debateai_staff_security_owner;
 -- The person's tick, on the API's request login inside the person's own request.
 GRANT EXECUTE ON FUNCTION identity.wish_finished_mail(uuid,uuid,text,boolean) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION identity.read_finished_mail_wish(uuid,uuid) TO debateai_billing_runtime;
@@ -863,18 +928,22 @@ BEGIN
     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = 'core.run_failure_mail'::regclass AND t.tgname = 'guard_run_failure_mail'
       AND NOT t.tgisinternal AND t.tgenabled = 'O')
     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = 'core.run_failure'::regclass AND t.tgname = 'reject_change'
-      AND NOT t.tgisinternal AND t.tgenabled = 'O') THEN
+      AND NOT t.tgisinternal AND t.tgenabled = 'O')
+    OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = 'core.reject_run_failure_change()'::regprocedure AND NOT p.prosecdef
+      AND p.proconfig = '{search_path=pg_catalog}'::text[] AND pg_catalog.pg_get_functiondef(p.oid) LIKE '%interval ''12 months''%'
+      AND pg_catalog.pg_get_functiondef(p.oid) LIKE '%RUN_FAILURE_APPEND_ONLY%')
+    OR pg_catalog.has_function_privilege('debateai_rls_all_accounts', 'core.run_stop_is_ours(text,text[])', 'EXECUTE') THEN
     RAISE EXCEPTION 'FAILED_TASKS_CONTRACT keys and guards';
   END IF;
   FOREACH v_name IN ARRAY ARRAY[
     'core.guard_team_reopen()', 'core.guard_run_failure_mail()', 'core.failed_run_facts_internal(uuid)', 'core.failed_tasks_list_internal(integer)',
-    'core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint)',
+    'core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean)',
     'core.read_waiting_reopens(integer)', 'core.take_waiting_reopen(uuid,integer,text,text,bigint)', 'core.drop_waiting_reopen(uuid,integer)',
     'identity.wish_finished_mail(uuid,uuid,text,boolean)', 'identity.read_finished_mail_wish(uuid,uuid)', 'identity.claim_finished_mails(integer)',
     'identity.read_finished_mail(uuid,uuid)', 'identity.complete_finished_mail(uuid,uuid,text)', 'identity.read_data_export_finished_mail_wishes(uuid,uuid)',
     'core.claim_run_failure_mails(integer,text[])', 'core.complete_run_failure_mail(uuid,integer,uuid,boolean,boolean)', 'core.retire_run_failures(integer)',
     'staff.read_failed_tasks(jsonb,text,integer,boolean)', 'staff.read_failed_run_reopen(jsonb,text,uuid,boolean)',
-    'staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint)'
+    'staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean)'
   ] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name)
         AND p.prosecdef AND p.proconfig = '{search_path=pg_catalog}'::text[]
@@ -888,7 +957,7 @@ BEGIN
       IF pg_catalog.has_function_privilege(v_role, v_name, 'EXECUTE') IS DISTINCT FROM (v_role = CASE v_name
           WHEN 'staff.read_failed_tasks(jsonb,text,integer,boolean)' THEN 'debateai_billing_runtime'
           WHEN 'staff.read_failed_run_reopen(jsonb,text,uuid,boolean)' THEN 'debateai_billing_runtime'
-          WHEN 'staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint)' THEN 'debateai_billing_runtime'
+          WHEN 'staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean)' THEN 'debateai_billing_runtime'
           WHEN 'identity.wish_finished_mail(uuid,uuid,text,boolean)' THEN 'debateai_billing_runtime'
           WHEN 'identity.read_finished_mail_wish(uuid,uuid)' THEN 'debateai_billing_runtime'
           WHEN 'core.read_waiting_reopens(integer)' THEN 'debateai_rls_all_accounts'
@@ -909,7 +978,7 @@ BEGIN
   IF NOT pg_catalog.has_function_privilege('debateai_staff_security_owner', 'core.failed_tasks_list_internal(integer)', 'EXECUTE')
     OR NOT pg_catalog.has_function_privilege('debateai_staff_security_owner', 'core.failed_run_facts_internal(uuid)', 'EXECUTE')
     OR NOT pg_catalog.has_function_privilege('debateai_staff_security_owner',
-      'core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint)', 'EXECUTE') THEN
+      'core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean)', 'EXECUTE') THEN
     RAISE EXCEPTION 'FAILED_TASKS_CONTRACT door bodies';
   END IF;
 END

@@ -1,5 +1,5 @@
-// tests/integration/failed-tasks-0255.test.ts
-// Migration 0255 on real PostgreSQL: the Team page's list of debates and digs that stopped on our side, the team's Reopen (one press is
+// tests/integration/failed-tasks-0256.test.ts
+// Migration 0256 on real PostgreSQL: the Team page's list of debates and digs that stopped on our side, the team's Reopen (one press is
 // one try, through 0168's own re-open, audited; a press that waits for room and its sweep), the person's "email me when it has finished"
 // tick and its mail sweep, one support email per failure, and failure rows kept 12 months. Work items and failures are written by the
 // code that writes them in the product (packages/battery's park and FAILED write on the runner's login), the person's Continue by 0168's
@@ -14,7 +14,7 @@ import {
   PostgresFailedTasksStaffRepository, PostgresFinishedMailSweepRepository, PostgresFinishedMailWishRepository, PostgresRunFailureMailRepository,
   PostgresWaitingReopenRepository, configureContentEncryption, contentCipherFor, createPool, migrate, type Pool
 } from "@debateai/db";
-import { RUN_STOPS_NOT_OURS, WorkItemRepository } from "@debateai/battery";
+import { RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS, WorkItemRepository } from "@debateai/battery";
 import { packetWithPageTexts } from "@debateai/providers";
 import { seatBaseCallSiteKey } from "@debateai/serve";
 import { declareHatchetWalkingSkeletonTask } from "@debateai/runner";
@@ -24,6 +24,9 @@ import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncr
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { previewDebateHarness } from "../support/preview-debate-harness.js";
 import { admittedPathsRun, composedPathsRunner, type PathsDebateOptions } from "../support/paths-run-harness.js";
+import { RUN_STOP_CODES_NOT_OURS, drainWaitingReopens, failedTasksPageOf, reopenAllCandidates, reopenAllWithCode, reopenFailedTask }
+  from "../../apps/api/src/failed-tasks.js";
+import { stopIsOurs } from "../../apps/api/src/run-continue.js";
 
 /** The passage record's swap, forced to refuse at a debate's first arguing call (root 0's, call site JUDGE): today's fault. */
 const forced = vi.hoisted(() => ({ runId: null as string | null }));
@@ -43,18 +46,18 @@ vi.mock(import("../../apps/runner/src/passage-record.js"), async (importOriginal
 
 const FUNCTIONS = ["core.guard_team_reopen()", "core.guard_run_failure_mail()", "core.failed_run_facts_internal(uuid)",
   "core.failed_tasks_list_internal(integer)", "core.failed_run_blocked_internal(jsonb)",
-  "core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint)",
+  "core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean)",
   "staff.read_failed_tasks(jsonb,text,integer,boolean)", "staff.read_failed_run_reopen(jsonb,text,uuid,boolean)",
-  "staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint)",
+  "staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean)",
   "core.read_waiting_reopens(integer)", "core.take_waiting_reopen(uuid,integer,text,text,bigint)", "core.drop_waiting_reopen(uuid,integer)",
   "identity.wish_finished_mail(uuid,uuid,text,boolean)", "identity.read_finished_mail_wish(uuid,uuid)", "identity.claim_finished_mails(integer)",
   "identity.read_finished_mail(uuid,uuid)", "identity.complete_finished_mail(uuid,uuid,text)", "identity.read_data_export_finished_mail_wishes(uuid,uuid)",
   "core.claim_run_failure_mails(integer,text[])", "core.complete_run_failure_mail(uuid,integer,uuid,boolean,boolean)",
-  "core.retire_run_failures(integer)"] as const;
+  "core.retire_run_failures(integer)", "core.run_stop_is_ours(text,text[])", "core.reject_run_failure_change()"] as const;
 const GRANTED: Readonly<Record<string, string>> = {
   "staff.read_failed_tasks(jsonb,text,integer,boolean)": "debateai_billing_runtime",
   "staff.read_failed_run_reopen(jsonb,text,uuid,boolean)": "debateai_billing_runtime",
-  "staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint)": "debateai_billing_runtime",
+  "staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean)": "debateai_billing_runtime",
   "identity.wish_finished_mail(uuid,uuid,text,boolean)": "debateai_billing_runtime",
   "identity.read_finished_mail_wish(uuid,uuid)": "debateai_billing_runtime",
   "core.read_waiting_reopens(integer)": "debateai_rls_all_accounts",
@@ -70,7 +73,7 @@ const GRANTED: Readonly<Record<string, string>> = {
 };
 const ROLES = ["debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay",
   "debateai_data_export_worker", "debateai_rls_all_accounts"] as const;
-const NOT_OURS = [...RUN_STOPS_NOT_OURS];
+const NOT_OURS = RUN_STOP_CODES_NOT_OURS;
 const WORKER = "runner:failed-tasks";
 const REASON = "RUNNER_EXECUTION_FAILED:PROVIDER_PAGE_TEXT_UNPLACED";
 
@@ -223,7 +226,7 @@ afterAll(async () => {
   if (owner !== undefined) await releaseStoryEncryptedOwner(owner);
 });
 
-describe("0255: who may call what", () => {
+describe("0256: who may call what", () => {
   it("no login reads the three tables; each function is callable by its one role; the staff doors are the staff owner's", async () => {
     for (const table of ["core.team_reopen", "identity.finished_mail_wish", "core.run_failure_mail"]) {
       for (const role of [...ROLES, "debateai_staff_security_owner"]) {
@@ -239,15 +242,15 @@ describe("0255: who may call what", () => {
     }
     expect((await database.pool.query<{ owner: string }>(`SELECT DISTINCT pg_get_userbyid(proowner) AS owner FROM pg_proc
       WHERE oid = ANY (ARRAY['staff.read_failed_tasks(jsonb,text,integer,boolean)','staff.read_failed_run_reopen(jsonb,text,uuid,boolean)',
-        'staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint)']::regprocedure[])`)).rows)
+        'staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean)']::regprocedure[])`)).rows)
       .toEqual([{ owner: "debateai_staff_security_owner" }]);
-    // 0254's reader is still nobody's: the list reads the failure rows through 0255's own reader, owned by the rows' owner.
+    // 0254's reader is still nobody's: the list reads the failure rows through 0256's own reader, owned by the rows' owner.
     expect((await database.pool.query<{ ok: boolean }>("SELECT has_function_privilege('debateai_staff_security_owner','core.read_run_failures(integer,integer)','EXECUTE') AS ok"))
       .rows[0]!.ok).toBe(false);
   });
 });
 
-describe("0255: the list and Reopen", () => {
+describe("0256: the list and Reopen", () => {
   it("a debate whose two Continues failed is listed with its failures; a gifted member's Reopen re-opens the same work item as a Continue does, audited as themselves", async () => {
     const debate = await failedDebate("listed");
     const listed = (await new PostgresFailedTasksStaffRepository(api).readList(gifted.context as never, hash(gifted.sessionId), 1, true))
@@ -345,7 +348,106 @@ describe("0255: the list and Reopen", () => {
   }, 120_000);
 });
 
-describe("0255: the person's tick", () => {
+describe("0256: Reopen waits for the person's own two Continues", () => {
+  it("while the person may still press Continue, the list offers no Reopen, \"Reopen all\" leaves it out, and the API and the database door both refuse it, writing nothing", async () => {
+    const code = "CAN_STILL_CONTINUE";
+    const reason = `RUNNER_EXECUTION_FAILED:${code}`;
+    for (const continues of [0, 1]) {
+      const runId = await createEncryptedStoryRun(database.pool, owner, `failed tasks can continue ${randomUUID()}`);
+      const workItemId = await claimedItem(runId);
+      expect(await work().parkForRetry({ runId, workItemId, failure: failure(code) })).toBe("PARKED");
+      expect(await work().recordTerminalFailure({ runId, workItemId, reason, failure: failure(code) })).toBe(true);
+      for (let pressed = 0; pressed < continues; pressed += 1) {
+        expect((await database.pool.query<{ outcome: string }>("SELECT core.continue_failed_run($1,$2,NULL,NULL) AS outcome", [owner.ownerRef, runId]))
+          .rows[0]!.outcome).toBe("RECORDED");
+        await taken(workItemId);
+        expect(await work().recordTerminalFailure({ runId, workItemId, reason, failure: failure(code) })).toBe(true);
+      }
+      const repository = new PostgresFailedTasksStaffRepository(api);
+      const page = failedTasksPageOf(await repository.readList(ownerStaff.context as never, hash(ownerStaff.sessionId), 30, false));
+      expect(page.items.find((entry) => entry.run_id === runId)).toMatchObject({ state: "CAN_CONTINUE", may_reopen: false, failed_continues: continues });
+      expect(reopenAllCandidates(page, code)).not.toContain(runId);
+      // The API's press: refused before any alert or room is asked.
+      let alerted = false;
+      expect(await reopenFailedTask({ context: ownerStaff.context as never, tokenHash: hash(ownerStaff.sessionId), runId, operationId: randomUUID(),
+        offered: false, now: new Date(), alert: async () => { alerted = true; return {}; } }, { repository }))
+        .toEqual({ outcome: "CAN_CONTINUE", why: null, room_expected_at: null });
+      expect(alerted).toBe(false);
+      // The database door called directly, with a good alert: refused by the door itself, nothing re-opened, nothing audited.
+      const direct = await press(ownerStaff, runId, { seen: reason });
+      expect(direct.pressed).toEqual({ outcome: "CAN_CONTINUE", press_no: null, reopen_no: null, why: null });
+      expect(await audited(direct.operationId)).toEqual([]);
+      expect(await item(workItemId)).toMatchObject({ state: "FAILED", reopens: continues });
+      expect((await database.pool.query<{ n: number }>("SELECT count(*)::int AS n FROM core.team_reopen WHERE run_id=$1", [runId])).rows[0]!.n).toBe(0);
+    }
+  }, 180_000);
+});
+
+describe("0256: a waiting press is never stuck behind others", () => {
+  it("21 presses waiting for room, none of whose people has room: in two passes the sweep has looked at every one, the newest included", async () => {
+    const runs: string[] = [];
+    for (let index = 0; index < 21; index += 1) {
+      const debate = await failedDebate(`rotation-${String(index)}`);
+      expect((await press(ownerStaff, debate.runId, { wait: true })).pressed.outcome).toBe("WAITING");
+      runs.push(debate.runId);
+    }
+    const repository = new PostgresWaitingReopenRepository(system);
+    const seen = new Set<string>();
+    const watched = {
+      readWaiting: async (limit: number) => { const rows = await repository.readWaiting(limit); for (const row of rows) seen.add(row.run_id); return rows; },
+      take: repository.take.bind(repository), drop: repository.drop.bind(repository)
+    };
+    const noRoom = { personHasRoom: async () => false, personRoomBackAt: async () => null, siteDayHasRoom: async () => true };
+    for (let pass = 0; pass < 2; pass += 1) expect(await drainWaitingReopens({ repository: watched, room: noRoom })).toBe(0);
+    expect(runs.filter((run) => !seen.has(run))).toEqual([]);
+    // Once its person has room, the newest is re-opened like the rest, within the passes it takes to reach it.
+    const withRoom = { ...noRoom, personHasRoom: async () => true };
+    let reopened = 0;
+    for (let pass = 0; pass < 3 && reopened < 21; pass += 1) reopened += await drainWaitingReopens({ repository: watched, room: withRoom });
+    expect((await database.pool.query<{ state: string }>("SELECT state FROM core.team_reopen WHERE run_id=$1", [runs[20]])).rows)
+      .toEqual([{ state: "REOPENED" }]);
+  }, 300_000);
+});
+
+describe("0256: \"Reopen all\" pressed by two members at once", () => {
+  it("starts at most 20 together; the press that finds 20 started in the last minute starts nothing more", async () => {
+    // Earlier presses of this file are moved out of the last minute, so the count is this test's own.
+    await asSuperuser("UPDATE core.team_reopen SET pressed_at = pressed_at - interval '2 minutes'", []);
+    const codes = ["BULK_ONE", "BULK_TWO"];
+    const made: Record<string, string[]> = { BULK_ONE: [], BULK_TWO: [] };
+    for (const code of codes) {
+      for (let index = 0; index < 12; index += 1) {
+        const reason = `RUNNER_EXECUTION_FAILED:${code}`;
+        const runId = await createEncryptedStoryRun(database.pool, owner, `failed tasks bulk ${randomUUID()}`);
+        const workItemId = await claimedItem(runId);
+        expect(await work().parkForRetry({ runId, workItemId, failure: failure(code) })).toBe("PARKED");
+        expect(await work().recordTerminalFailure({ runId, workItemId, reason, failure: failure(code) })).toBe(true);
+        for (let pressed = 0; pressed < 2; pressed += 1) {
+          expect((await database.pool.query<{ outcome: string }>("SELECT core.continue_failed_run($1,$2,NULL,NULL) AS outcome", [owner.ownerRef, runId]))
+            .rows[0]!.outcome).toBe("RECORDED");
+          await taken(workItemId);
+          expect(await work().recordTerminalFailure({ runId, workItemId, reason, failure: failure(code) })).toBe(true);
+        }
+        made[code]!.push(runId);
+      }
+    }
+    const repository = new PostgresFailedTasksStaffRepository(api);
+    const bulk = (code: string, actor: Actor) => reopenAllWithCode({ context: actor.context as never, tokenHash: hash(actor.sessionId), code, offered: true,
+      now: new Date(), alert: async (_runId: string, operationId: string) => {
+        await authorizeStaffAlertFixture(database.pool, operationId);
+        return { schema: "staff-alert-v1", event: "GRANT", operationId,
+          envelope: { v: 1, keyId: "fixture-key", nonce: "AAAAAAAAAAAAAAAA", tag: "AAAAAAAAAAAAAAAAAAAAAA==", ct: "YQ==" } };
+      } }, { repository });
+    const [one, two] = await Promise.all([bulk("BULK_ONE", ownerStaff), bulk("BULK_TWO", gifted)]);
+    const all = [...one, ...two];
+    expect(all.filter((result) => result.outcome === "STARTED")).toHaveLength(20);
+    expect(all.some((result) => result.outcome === "BULK_FULL")).toBe(true);
+    expect((await database.pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM core.team_reopen WHERE state = 'REOPENED'
+      AND pressed_at > clock_timestamp() - interval '1 minute'`)).rows[0]!.n).toBe(20);
+  }, 300_000);
+});
+
+describe("0256: the person's tick", () => {
   it("ticked inside their own request on a failed debate; read back; unticked; another account's connection may not; deleting the debate takes it", async () => {
     const debate = await failedDebate("tick");
     const wishes = new PostgresFinishedMailWishRepository(personal);
@@ -378,8 +480,8 @@ describe("0255: the person's tick", () => {
   }, 120_000);
 });
 
-describe("0255: one support email per failure", () => {
-  it("the first failure (parked for its retry) and the FAILED one are each queued once; a set-aside, a stop not ours and a failure older than 30 days are not; at most 20 claims a UTC day", async () => {
+describe("0256: one support email per failure", () => {
+  it("the first failure (parked for its retry) and the FAILED one are each queued once; a set-aside, a stop not ours and a failure older than 7 days are not; newest first, at most 20 claims a UTC day, spaced retries, never after 7 days", async () => {
     const mail = new PostgresRunFailureMailRepository(system);
     await drainMail();
 
@@ -391,7 +493,7 @@ describe("0255: one support email per failure", () => {
     expect(await work().recordTerminalFailure({ runId: notOurs, workItemId: notOursItem, reason: "INTERNAL_FUNDING_UNAVAILABLE",
       failure: failure("INTERNAL_FUNDING_UNAVAILABLE") })).toBe(true);
     const old = await failedDebate("old", 0);
-    await asSuperuser("UPDATE core.run_failure SET failed_at = clock_timestamp() - interval '31 days' WHERE run_id=$1", [old.runId]);
+    await asSuperuser("UPDATE core.run_failure SET failed_at = clock_timestamp() - interval '8 days' WHERE run_id=$1", [old.runId]);
 
     const claimed = await mail.claim(50, NOT_OURS);
     expect(claimed.map((claim) => [claim.run_id, claim.failure_no, claim.outcome]).filter(([run]) => run === debate.runId)
@@ -407,18 +509,56 @@ describe("0255: one support email per failure", () => {
     for (const claim of claimed) expect(await mail.complete(claim, "SENT")).toBe("RECORDED");
     expect(await states(debate.runId)).toEqual([{ state: "SENT", skipped_reason: null }, { state: "SENT", skipped_reason: null }]);
 
-    // Twenty claims a UTC day across all mails; the rest wait for the next day.
-    for (let count = 0; count < 12; count += 1) await failedDebate(`burst-${String(count)}`, 0);
+    // Twenty claims a UTC day across all mails, the newest failure first, so a new code never waits behind an old burst; the rest wait.
+    const bursts: string[] = [];
+    for (let count = 0; count < 12; count += 1) bursts.push((await failedDebate(`burst-${String(count)}`, 0)).runId);
     const burst = await mail.claim(50, NOT_OURS);
     expect(burst.length).toBe(20 - claimed.length);
+    expect(burst.map((claim) => claim.run_id)).toContain(bursts.at(-1));
+    expect(burst.map((claim) => claim.run_id)).not.toContain(bursts[0]);
+    // A send that failed waits 2 minutes before its second try (then 4, 8 …: 0198's spacing), so a short mail outage loses nothing.
     for (const claim of burst) await mail.complete(claim, "NOT_SENT");
+    const spaced = (await database.pool.query<{ tries: number; wait: number }>(`SELECT tries, extract(epoch FROM next_try_at - clock_timestamp())::int AS wait
+      FROM core.run_failure_mail WHERE run_id=$1 AND failure_no=2`, [bursts.at(-1)])).rows[0]!;
+    expect(spaced.tries).toBe(1);
+    expect(spaced.wait).toBeGreaterThan(100);
+    expect(spaced.wait).toBeLessThanOrEqual(120);
     expect(await mail.claim(50, NOT_OURS)).toEqual([]);
+    // The next UTC day: the ones the cap held back go, the ones that just failed wait for their second try.
     await database.pool.query("UPDATE core.run_failure_mail SET claim_day = claim_day - 1 WHERE claim_day IS NOT NULL");
-    expect((await mail.claim(50, NOT_OURS)).length).toBeGreaterThan(0);
+    const heldBack = await mail.claim(50, NOT_OURS);
+    expect(heldBack.map((claim) => claim.run_id).sort()).toEqual([bursts[0], bursts[0], bursts[1], bursts[1], bursts[2], bursts[2]].sort());
+    for (const claim of heldBack) await mail.complete(claim, "NOT_SENT");
+    await database.pool.query("UPDATE core.run_failure_mail SET next_try_at = clock_timestamp() WHERE state = 'QUEUED'");
+    const next = await mail.claim(50, NOT_OURS);
+    expect(next.length).toBeGreaterThan(0);
+    for (const claim of next) await mail.complete(claim, "NOT_SENT");
+    // An email still waiting 7 days after it was queued is never sent.
+    await asSuperuser("UPDATE core.run_failure_mail SET queued_at = queued_at - interval '8 days', next_try_at = clock_timestamp() WHERE run_id=$1",
+      [bursts[0]]);
+    await database.pool.query("UPDATE core.run_failure_mail SET claim_day = NULL, claims_that_day = 0");
+    expect((await mail.claim(50, NOT_OURS)).map((claim) => claim.run_id)).not.toContain(bursts[0]);
+    expect(await states(bursts[0]!)).toEqual([{ state: "SKIPPED", skipped_reason: "TOO_OLD" }, { state: "SKIPPED", skipped_reason: "TOO_OLD" }]);
   }, 180_000);
 });
 
-describe("0255: twelve months", () => {
+describe("0256: which stops are ours, for the email", () => {
+  it("the database's restatement agrees with the API's own rule, stopIsOurs, on every reason", async () => {
+    const reasons: (string | null)[] = [null, "", " ", "PROVIDER_PAGE_TEXT_UNPLACED", "RUNNER_EXECUTION_FAILED:PROVIDER_PAGE_TEXT_UNPLACED",
+      "UNRECOGNIZED_DOMAIN_ERROR", "RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR", "RUN_SET_ASIDE:BACKSTOP", "RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:BACKSTOP",
+      "RUN_SETUP_FAILED:WORK_QUEUE", "RUN_SETUP_FAILED:RELEASE_NOT_SERVED", "RUNNER_EXECUTION_FAILED:RUN_SETUP_FAILED:WORK_QUEUE",
+      ...[...RUN_STOPS_NOT_OURS, ...RUN_PATH_SET_REFUSALS].flatMap((code) => [code, `RUNNER_EXECUTION_FAILED:${code}`, `${code}:EXTRA`])];
+    const database_ = (await database.pool.query<{ reason: string | null; ours: boolean }>(
+      "SELECT reason, core.run_stop_is_ours(reason, $2::text[]) AS ours FROM unnest($1::text[]) WITH ORDINALITY AS listed(reason, at) ORDER BY at",
+      [reasons, [...RUN_STOP_CODES_NOT_OURS]])).rows;
+    expect(database_.map((row) => row.ours)).toEqual(reasons.map((reason) => stopIsOurs(reason)));
+    // A setup that did not finish is not ours by the one rule, so it is never mailed; a path list refused for good neither.
+    expect(stopIsOurs("RUN_SETUP_FAILED:WORK_QUEUE")).toBe(false);
+    expect(stopIsOurs("PATHS_SET_MISSING")).toBe(false);
+  });
+});
+
+describe("0256: twelve months", () => {
   it("the retire sweep deletes failure rows older than 12 months and their emails; 0254's guard still refuses a younger row", async () => {
     const debate = await failedDebate("retire", 0);
     const mail = new PostgresRunFailureMailRepository(system);
@@ -432,13 +572,14 @@ describe("0255: twelve months", () => {
     expect((await database.pool.query<{ enabled: string }>("SELECT tgenabled AS enabled FROM pg_trigger WHERE tgrelid='core.run_failure'::regclass AND tgname='reject_change'"))
       .rows).toEqual([{ enabled: "O" }]);
     await expect(database.pool.query("DELETE FROM core.run_failure WHERE run_id=$1", [debate.runId])).rejects.toThrow("RUN_FAILURE_APPEND_ONLY");
-    // The runner's login may not run it.
+    // The sweeps are the cross-account marker's: the runner's login holds it too and may run them, as 0242's and 0198's; the request
+    // login may not.
     await expect(runner.query("SELECT core.retire_run_failures(1)")).resolves.toBeDefined();
     await expect(api.query("SELECT core.retire_run_failures(1)")).rejects.toMatchObject({ code: "42501" });
   }, 120_000);
 });
 
-describe("0255: today's failure, reopened by the team", () => {
+describe("0256: today's failure, reopened by the team", () => {
   it("a path debate reopened while the fault is still there fails at once (no second automatic retry); reopened once fixed, it finishes, buys no call answered before, and its person's tick is mailed once", async () => {
     const options: PathsDebateOptions = { label: "failed-tasks-reopen", owner, web: { webPlan: "PLUS", planSearch: true } };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
@@ -471,13 +612,23 @@ describe("0255: today's failure, reopened by the team", () => {
     const answeredBefore = await answered();
     expect(answeredBefore.size).toBeGreaterThan(0);
 
+    // While its person may still press Continue, the team may not reopen it.
+    expect((await press(ownerStaff, debate.runId)).pressed.outcome).toBe("CAN_CONTINUE");
+    // The person's two Continues, each failing again on the same fault.
+    for (let pressed = 0; pressed < 2; pressed += 1) {
+      expect((await database.pool.query<{ outcome: string }>("SELECT core.continue_failed_run($1,$2,NULL,NULL) AS outcome", [owner.ownerRef, debate.runId]))
+        .rows[0]!.outcome).toBe("RECORDED");
+      await lapse();
+      expect(await dispatchOnce()).toEqual({ error: "PROVIDER_PAGE_TEXT_UNPLACED" });
+    }
+
     // Reopened while the fault is still there: one press is one try. The re-opened item fails again and goes straight back to FAILED.
     expect((await press(ownerStaff, debate.runId)).pressed.outcome).toBe("REOPENED");
     await lapse();
     expect(await dispatchOnce()).toEqual({ error: "PROVIDER_PAGE_TEXT_UNPLACED" });
-    expect(await item(debate.workItemId)).toMatchObject({ state: "FAILED", reopens: 1 });
+    expect(await item(debate.workItemId)).toMatchObject({ state: "FAILED", reopens: 3 });
     expect((await database.pool.query<{ outcome: string }>("SELECT outcome FROM core.run_failure WHERE run_id=$1 ORDER BY failure_no", [debate.runId]))
-      .rows.map((row) => row.outcome)).toEqual(["PARKED", "FAILED", "FAILED"]);
+      .rows.map((row) => row.outcome)).toEqual(["PARKED", "FAILED", "FAILED", "FAILED", "FAILED"]);
 
     // Its person asks for an email; the fix is in; the team reopens it again, and it goes on from where it stopped.
     expect(await new PostgresFinishedMailWishRepository(personal).wish({ ownerRef: owner.ownerRef, runId: debate.runId, mailLocale: "en", on: true }))

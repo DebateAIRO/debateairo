@@ -2,7 +2,7 @@ import type { ContractClient } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
 
 /**
- * Migration 0255: "Email me when it has finished", on a debate or dig whose page no longer offers Continue (its run read says
+ * Migration 0256: "Email me when it has finished", on a debate or dig whose page no longer offers Continue (its run read says
  * `keeps_failing`). POST /v1/runs/{id}/finished-mail through the typed client: the saved state (true: the email waits; false: none), or
  * null when it could not be saved (the page then says so and keeps the box as it was). Never throws.
  */

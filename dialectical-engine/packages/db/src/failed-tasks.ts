@@ -3,7 +3,7 @@ import type { StaffContext } from "@debateai/kernel";
 import { guardedAuthorityQuery } from "./staff-access.js";
 
 /**
- * Failed debates and digs on the Team page, and Reopen (migration 0255), through its definers only. Ids, codes, counts and times
+ * Failed debates and digs on the Team page, and Reopen (migration 0256), through its definers only. Ids, codes, counts and times
  * pass here; never a word of a debate, a page or a reply, and no address but sealed.
  *  - The team (the API's billing role, through the staff doors, each asking its door before and after): the list (`readList`), one
  *    debate's facts before a press (`readReopenFacts`) and the press (`reopen`).
@@ -15,7 +15,7 @@ export type FailedTaskFailure = Readonly<{
   failure_no: number; work_item_id: string; failed_at: string; outcome: "PARKED" | "FAILED" | "NOT_RECORDED"; code: string;
   step: string | null; path_ref: string | null; call_site_key: string | null; place: string;
   mail_state: "QUEUED" | "SENT" | "FAILED" | "SKIPPED" | null;
-  mail_skipped_reason: "BEFORE_STEP" | "SET_ASIDE" | "NOT_OURS" | "NOT_RECORDED" | null;
+  mail_skipped_reason: "BEFORE_STEP" | "SET_ASIDE" | "NOT_OURS" | "NOT_RECORDED" | "TOO_OLD" | null;
 }>;
 export type TeamReopenState = "REOPENED" | "WAITING" | "DROPPED";
 export type TeamReopenDropped = "GONE" | "ACCOUNT" | "NOT_FAILED" | "NOT_CONTINUABLE" | "NOT_OURS";
@@ -23,7 +23,7 @@ export type TeamReopenRow = Readonly<{
   press_no: number; work_item_id: string; pressed_at: string; staff_id: string; state: TeamReopenState; reopen_no: number | null;
   reopened_at: string | null; room_expected_at: string | null; dropped_reason: TeamReopenDropped | null;
 }>;
-/** Where one debate or dig stands for the team (0255's core.failed_run_facts_internal). `owner_ref` only where the API needs the room. */
+/** Where one debate or dig stands for the team (0256's core.failed_run_facts_internal). `owner_ref` only where the API needs the room. */
 export type FailedRunFacts = Readonly<{
   run_id: string; debate_run_id: string; dig: boolean; erased: boolean; account: "ACTIVE" | "CLOSING" | "CLOSED";
   work_item_id: string; state: "OPEN" | "DONE" | "FAILED"; terminal_reason: string | null; failed_at: string | null;
@@ -35,14 +35,14 @@ export type FailedTaskListed = FailedRunFacts & Readonly<{ newest_failure_at: st
 export type FailedTaskList = Readonly<{ items: readonly FailedTaskListed[]; may_press: boolean }>;
 
 export type FailedRunReopenOutcome = "REOPENED" | "WAITING" | "ALREADY" | "RUNNING" | "NOT_FAILED" | "NOT_CONTINUABLE" | "CHANGED"
-  | "USED_UP" | "SWITCHING";
+  | "CAN_CONTINUE" | "USED_UP" | "BULK_FULL" | "SWITCHING";
 export type FailedRunReopened = Readonly<{
   outcome: FailedRunReopenOutcome; press_no: number | null; reopen_no: number | null; why: "GONE" | "ACCOUNT" | "NOT_CONTINUABLE" | null;
 }>;
 /** The release a press moves an older release's debate to, as the person's Continue does (apps/api/src/month-pause.ts). */
 export type FailedRunDestination = Readonly<{ releaseKey: string; registerVersion: number }> | null;
 
-/** The team's (the API's billing role, through 0255's doors). */
+/** The team's (the API's billing role, through 0256's doors). */
 export class PostgresFailedTasksStaffRepository {
   constructor(private readonly pool: Pool) {}
 
@@ -60,14 +60,15 @@ export class PostgresFailedTasksStaffRepository {
 
   /**
    * The press: re-opened now (or waiting for room, `wait`), under `seenReason`, the terminal reason the API judged; its audit row,
-   * naming who pressed, is written in the same transaction.
+   * naming who pressed, is written in the same transaction. `bulk`: one of "Reopen all"'s presses, at most 20 in a minute together.
    */
   async reopen(input: Readonly<{ context: StaffContext; tokenHash: string; runId: string; seenReason: string; operationId: string; alert: unknown;
-    offered: boolean; wait: boolean; roomExpectedAt: Date | null; destination: FailedRunDestination }>): Promise<FailedRunReopened> {
+    offered: boolean; wait: boolean; roomExpectedAt: Date | null; destination: FailedRunDestination; bulk?: boolean }>): Promise<FailedRunReopened> {
     return (await this.pool.query<{ pressed: FailedRunReopened }>(
-      "SELECT staff.reopen_failed_run($1::jsonb,$2,$3::uuid,$4,$5::uuid,$6::jsonb,$7,$8,$9::timestamptz,$10,$11::bigint) AS pressed",
+      "SELECT staff.reopen_failed_run($1::jsonb,$2,$3::uuid,$4,$5::uuid,$6::jsonb,$7,$8,$9::timestamptz,$10,$11::bigint,$12) AS pressed",
       [input.context, input.tokenHash, input.runId, input.seenReason, input.operationId, input.alert === null ? null : JSON.stringify(input.alert),
-        input.offered, input.wait, input.roomExpectedAt, input.destination?.releaseKey ?? null, input.destination?.registerVersion ?? null]))
+        input.offered, input.wait, input.roomExpectedAt, input.destination?.releaseKey ?? null, input.destination?.registerVersion ?? null,
+        input.bulk === true]))
       .rows[0]!.pressed;
   }
 }
@@ -155,13 +156,13 @@ export type RunFailureMailClaim = Readonly<{
 export class PostgresRunFailureMailRepository {
   constructor(private readonly pool: Pick<Pool, "query">) {}
 
-  /** `notOurs`: the codes of stops that are not ours (the API's own list), so those are never mailed. */
+  /** `notOurs`: the codes of stops that are not ours (the API's own lists: the walls and the path lists refused for good), never mailed. */
   async claim(limit: number, notOurs: readonly string[]): Promise<readonly RunFailureMailClaim[]> {
     return (await this.pool.query<{ claimed: RunFailureMailClaim[] }>("SELECT core.claim_run_failure_mails($1,$2::text[]) AS claimed",
       [limit, [...notOurs]])).rows[0]!.claimed;
   }
 
-  /** Sent, not sent (tried again on a later tick, at most three claims), or skipped by the API's own rule. */
+  /** Sent, not sent (tried again after 2, 4, 8 … minutes, at most eight tries), or skipped by the API's own rule. */
   async complete(claim: Pick<RunFailureMailClaim, "run_id" | "failure_no" | "claim">, result: "SENT" | "NOT_SENT" | "SKIPPED"): Promise<"RECORDED" | "NOT_CLAIMED"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "NOT_CLAIMED" }>("SELECT core.complete_run_failure_mail($1::uuid,$2,$3::uuid,$4,$5) AS outcome",
       [claim.run_id, claim.failure_no, claim.claim, result === "SENT", result === "SKIPPED"])).rows[0]!.outcome;

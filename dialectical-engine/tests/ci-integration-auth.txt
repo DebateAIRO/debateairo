@@ -283,10 +283,16 @@ tests/integration/failed-debate-keeps-texts-0253.test.ts
 # the run's lock and capped, and swept with its texts; the failure that started this, replayed; every writer of FAILED writes its row;
 # a setup failure's row on the API's system login; a dig's deletion and the account's closure take the refused prompts.
 tests/integration/failure-says-what-and-where-0254.test.ts
-# Failed tasks and Reopen (0255): who may call what; the team's list and Reopen through 0168's own re-open, audited, one press one try,
-# five a work item; a press that waits for room and its sweep; the person's "email me" tick and its mail once DONE; one support email per
-# failure, 20 claims a day; failure rows retired after 12 months; a path debate reopened while still broken, then fixed, buys nothing twice.
-tests/integration/failed-tasks-0255.test.ts
+# Nothing typed at Start (0255): "nothing new" refused without the decision, with it false and for a dig from before the step; allowed with
+# it true; the decision written once by the API's join and never changed; a web row after the verdict sends the texts above to the check;
+# it goes with the dig and the account; who may call what; the step applied twice.
+tests/integration/nothing-typed-0255.test.ts
+# Failed tasks and Reopen (0256): who may call what; the team's list and Reopen through 0168's own re-open, only once the person's two
+# Continues failed, audited, one press one try, five a work item, "Reopen all" at most 20 under one lock; a press that waits for room and its
+# sweep, which looks past presses with no room; the person's "email me" tick and its mail once DONE; one support email per failure, newest
+# first, 20 a day, spaced retries, skipped after 7 days; failure rows retired after 12 months; a path debate reopened while still broken,
+# then fixed, buys nothing twice.
+tests/integration/failed-tasks-0256.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

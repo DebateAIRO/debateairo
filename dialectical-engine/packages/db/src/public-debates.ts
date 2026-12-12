@@ -68,10 +68,13 @@ export type FreeToPublish = Readonly<{ run_id: string; owner_ref: string; notice
 export class PostgresPublicDebateRepository {
   constructor(private readonly pool: Executor) {}
 
-  /** 0135's picks of a dig joined to the publication (0147's join), each sealed under the DIG's run key. */
-  async recordPicks(ownerRef: string, runId: string, picks: readonly PublicDigPick[]): Promise<"RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_OWNED"> {
+  /**
+   * 0135's picks of a dig joined to the publication (0147's join), each sealed under the DIG's run key, and Start's decision that nothing
+   * was typed in it (0255), stored once with them: the one fact the check after the dig reads. A second write changes nothing.
+   */
+  async recordPicks(ownerRef: string, runId: string, picks: readonly PublicDigPick[], nothingTyped: boolean): Promise<"RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_OWNED"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_OWNED" }>(
-      "SELECT identity.record_public_dig_picks($1,$2,$3::jsonb) AS outcome", [ownerRef, runId, JSON.stringify(picks)])).rows[0]!.outcome;
+      "SELECT identity.record_public_dig_picks($1,$2,$3::jsonb,$4) AS outcome", [ownerRef, runId, JSON.stringify(picks), nothingTyped])).rows[0]!.outcome;
   }
 
   /** The person's own contributions around a debate, refused ones too: they stay private to the person. */
