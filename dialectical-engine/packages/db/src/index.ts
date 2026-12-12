@@ -2185,7 +2185,7 @@ export interface StartRunInput {
   readonly digRun?: true;
   /**
    * The id the run is made with, when the caller chose it first (a dig kept on a private copy: its reservation names the run before the
-   * run exists, 0259). A well-formed UUID v4 the database has never seen as a run, else the start is refused before anything is written;
+   * run exists, 0261). A well-formed UUID v4 the database has never seen as a run, else the start is refused before anything is written;
    * absent, a fresh one.
    */
   readonly runId?: string;

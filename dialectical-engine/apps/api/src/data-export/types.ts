@@ -113,7 +113,7 @@ export type DigFacts = Readonly<{
    * and code) and its owner's re-opens (`reopens`).
    */
   private_copy?: Row;
-  /** A dig kept as a stray of a public debate (0259): it could not join its copy; the public debate, why, and when. */
+  /** A dig kept as a stray of a public debate (0261): it could not join its copy; the public debate, why, and when. */
   private_copy_stray?: Row;
 }>;
 

@@ -693,7 +693,7 @@ const NATIVE_ONCE_RECIPE_SHA256 = "3ad4ca844799fa0e498124250dba11683d0e305a2e357
 // Failed debates and digs, and Reopen (0257): the module exports their repositories. migrate() is byte-identical.
 // The failed task's door and the team alarms (0258): the module exports the door's repository and the alarm rows' writer. migrate() is
 // byte-identical.
-// A private copy's way out (0259): a run may be made with an id its caller chose first (a dig kept on a private copy, whose reservation
+// A private copy's way out (0261): a run may be made with an id its caller chose first (a dig kept on a private copy, whose reservation
 // names the run before it exists). migrate() is byte-identical.
 const NATIVE_MIGRATE_MODULE_SHA256 = "790fca374f6a00972a1b2e24d11744eb679d0d5a1ffe775efa9cd9535965a565";
 // Side-by-side releases A6 (2026-10-22, spec 2026-10-21 §5): the reviewed per-step transaction module, with its own

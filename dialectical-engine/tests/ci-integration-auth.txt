@@ -312,10 +312,10 @@ tests/integration/failed-tasks-0257.test.ts
 # "Help us improve" off, a task running, finished, too old or with another stop, another debate's item, a closed account, an erased
 # debate; team alarms capped per name and day, facts held to codes, a member's list without money, 90 days; the runner's sink.
 tests/integration/failed-task-door-and-team-alarms-0258.test.ts
-# A private copy's way out (0259) and the public join's refusal (0260): a kept-private dig decided before it is paid and its join not refused
+# A private copy's way out (0261) and the public join's refusal (0262): a kept-private dig decided before it is paid and its join not refused
 # after; a public dig's place by its public reference; a stray when the copy is gone; a round's end, the owner's re-open (twice) and the
 # give-up clock; the copy's one Delete of every dig debate under one confirmation, waiting while a dig runs; applied twice.
-tests/integration/private-copy-way-out-0259.test.ts
+tests/integration/private-copy-way-out-0261.test.ts
 # A private copy from Start to its one Delete through the API's routes: the owner's reads, a retry, the Delete leaving nothing of the copy
 # anywhere and nothing public changed; with the switch off every route answers as a site without private copies.
 tests/integration/private-copy-routes-e2e.test.ts

@@ -4,17 +4,17 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan, PostconditionAmendment } from "./migration-forward-chain.js";
 
 /**
- * 0260, the public join refuses a private dig (drained; migrations/lineage/README.md "The public join refuses a private dig (0260)"):
+ * 0262, the public join refuses a private dig (drained; migrations/lineage/README.md "The public join refuses a private dig (0262)"):
  * 0150's identity.join_public_tree restated word for word with one more refusal, a run that is a dig of a person's private copy or a stray
- * of a page (0256, 0259), answered CONFLICT with nothing written. Its own postcondition pins the function whole (owner, definer, settings,
+ * of a page (0256, 0261), answered CONFLICT with nothing written. Its own postcondition pins the function whole (owner, definer, settings,
  * volatility, body and ACL); 0147's and 0149's digests hold its body, so both are declared as amended. It keeps 0130's verifier and
  * carries no verifier of its own.
  */
-const NAME = "0260_public_join_refuses_a_private_dig.sql";
-const VERSION = "public-join-refuses-a-private-dig-forward0260-v1";
-const MANIFEST_PATH = "lineage/public-join-refuses-a-private-dig-forward0260.json";
+const NAME = "0262_public_join_refuses_a_private_dig.sql";
+const VERSION = "public-join-refuses-a-private-dig-forward0262-v1";
+const MANIFEST_PATH = "lineage/public-join-refuses-a-private-dig-forward0262.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0259_private_copy_way_out.sql";
+const PREVIOUS = "0261_private_copy_way_out.sql";
 /** The one function it restates, digested whole. */
 const FUNCTIONS: readonly string[] = ["identity.join_public_tree(uuid,uuid,uuid,uuid,text)"];
 /** The earlier steps whose digests this step changes. The manifest carries the same list. */
@@ -22,7 +22,7 @@ const AMENDS: readonly PostconditionAmendment[] = Object.freeze([
   Object.freeze({ step: "0147_public_tree.sql", field: "function_definition" as const, functions: Object.freeze(["identity.join_public_tree(uuid,uuid,uuid,uuid,text)"]) }),
   Object.freeze({ step: "0149_public_report_team_month.sql", field: "function_definition" as const, functions: Object.freeze(["identity.join_public_tree(uuid,uuid,uuid,uuid,text)"]) })
 ]);
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0260_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0262_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -40,7 +40,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
   return sha(JSON.stringify({ functions }));
 }
 
-export async function loadForward0260(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0262(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));

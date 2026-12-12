@@ -1,10 +1,10 @@
--- 0260 · The public tree's join refuses a dig of a private copy (migrations/lineage/README.md "The public join refuses a private dig
--- (0260)").
+-- 0262 · The public tree's join refuses a dig of a private copy (migrations/lineage/README.md "The public join refuses a private dig
+-- (0262)").
 --
 -- Plain words. A dig a person keeps on their private copy of a public debate must never also join that debate's public tree. 0256's
 -- join to the copy refuses a run already in the public tree, but the other way round was only the API's rule: 0147's
 -- identity.join_public_tree, as 0150 left it, did not look at the copies. From this step it does, under the same public tree lock both
--- joins take: a run that is a dig of a copy, or a dig kept as a stray of a page because its copy was gone (0259), is refused (CONFLICT,
+-- joins take: a run that is a dig of a copy, or a dig kept as a stray of a page because its copy was gone (0261), is refused (CONFLICT,
 -- the answer the join already gives for a run that is a dig elsewhere), and nothing is written.
 --
 --   identity.join_public_tree(uuid,uuid,uuid,uuid,text)   0150's, word for word, with one more refusal beside its CONFLICT for a run
@@ -102,12 +102,12 @@ BEGIN
     OR NOT has_schema_privilege(v_owner, pg_catalog.to_regnamespace('held_copy'), 'USAGE')
     OR NOT has_table_privilege(v_owner, 'held_copy.dig', 'SELECT')
     OR NOT has_table_privilege(v_owner, 'held_copy.stray', 'SELECT') THEN
-    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PUBLIC_JOIN_REFUSES_A_PRIVATE_DIG_0260_DRIFT';
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PUBLIC_JOIN_REFUSES_A_PRIVATE_DIG_0262_DRIFT';
   END IF;
   FOREACH v_role IN ARRAY ARRAY['public', 'debateai_runtime', 'debateai_authorization_runtime', 'debateai_erasure_runtime', 'debateai_replay',
     'debateai_data_export_worker'] LOOP
     IF has_function_privilege(v_role, v_join, 'EXECUTE') THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PUBLIC_JOIN_REFUSES_A_PRIVATE_DIG_0260_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PUBLIC_JOIN_REFUSES_A_PRIVATE_DIG_0262_DRIFT';
     END IF;
   END LOOP;
 END $public_join_refuses_a_private_dig$;

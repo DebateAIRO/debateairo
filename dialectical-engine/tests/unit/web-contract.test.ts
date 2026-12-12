@@ -380,7 +380,7 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // POST /v1/runs/{id}/finished-mail.
     // The failed task's door and the team alarms (0258): GET /v1/admin/failed-task-content/{run}, POST …/{run}/{kind}/{item}/open and
     // GET /v1/admin/team-alarms.
-    // A private copy of a public debate (0259): GET /v1/account/private-copies/{id}, GET …/debate, GET /v1/account/private-copy-offer,
+    // A private copy of a public debate (0261): GET /v1/account/private-copies/{id}, GET …/debate, GET /v1/account/private-copy-offer,
     // DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry.
     expect(contractInventory.routes).toHaveLength(277);
   });

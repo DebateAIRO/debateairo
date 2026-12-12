@@ -4606,7 +4606,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!answer.success) console.error(JSON.stringify({ event: "api.own_public_debate.kept_off_unsent" }));
     return reply.send(answer.success ? answer.data : OwnPublicDebateSchema.parse({ run_id: runId }));
   });
-  // A PRIVATE COPY OF A PUBLIC DEBATE, for its owner only (./private-copy.ts, 0256 and 0259). Every answer is the signed-in person's own,
+  // A PRIVATE COPY OF A PUBLIC DEBATE, for its owner only (./private-copy.ts, 0256 and 0261). Every answer is the signed-in person's own,
   // read inside their own request, never stored by a proxy, and says nothing of anyone else's copy: a debate the person keeps nothing
   // private on answers exactly as one nobody does. While the site does not offer private copies (PRIVATE_COPY_OFFERED off, or no copy ports)
   // the five routes are not there at all: each answers exactly as an unknown route does, to anyone, reading and charging nothing.
@@ -5215,7 +5215,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       ask = Object.freeze({ ...ask, depth_params: digDepthParamsAtParentLevel(ask.depth_params, parentAsk?.depthParams ?? pageLevel) });
     }
     // A dig kept private: its place on the person's copy is decided once, now, before the question check and before the run is made and
-    // charged, under the copy's and the public tree's locks (0259's reservation); the join after the run is made takes that decision. A
+    // charged, under the copy's and the public tree's locks (0261's reservation); the join after the run is made takes that decision. A
     // refusal here charges nothing and asks no check; a reservation that cannot be made starts nothing.
     // The run's id is chosen here, by the server, and named by the reservation before the run exists; the run is then made with it.
     const heldRunId = held !== null && copyOffered !== null && owner !== null ? randomUUID() : undefined;

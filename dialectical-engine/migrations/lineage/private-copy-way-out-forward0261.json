@@ -1,5 +1,5 @@
 {
-  "version": "private-copy-way-out-forward0259-v1",
+  "version": "private-copy-way-out-forward0261-v1",
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
     "name": "0258_failed_task_door_and_team_alarms.sql",
@@ -7,7 +7,7 @@
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
-    "name": "0259_private_copy_way_out.sql",
+    "name": "0261_private_copy_way_out.sql",
     "sha256": "b6fce8a56e0b19f849d48afa83dd6f395a4c941e7925b0fea184d8e6efd90f8f"
   },
   "verifier": {

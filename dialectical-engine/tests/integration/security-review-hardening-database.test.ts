@@ -2216,7 +2216,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0257: the person's "Email me when it has finished" tick on their own debate or dig, written and read; each answers only inside the
     // owner's own signed-in request (it asks identity.request_owner_matches).
     "identity.wish_finished_mail(uuid,uuid,text,boolean)", "identity.read_finished_mail_wish(uuid,uuid)",
-    // 0259: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
+    // 0261: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",
     "held_copy.reopen_dig(uuid,uuid,uuid)", "held_copy.read_own_page(uuid,uuid)",
