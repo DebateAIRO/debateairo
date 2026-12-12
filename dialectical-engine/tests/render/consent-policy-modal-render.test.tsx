@@ -218,8 +218,8 @@ describe("privacy policy modal — rendered", () => {
     // 106 since section 4 gained the row on saving help-chat conversations for 12 months.
     // 115: sections 2, 4 and 7 gain seven rows on failed work and on who on our team reads it, and section 7's rows on
     // the web-page texts and the search words count now that no blank line cuts its table.
-    // 116 since section 2 gained the row on debates we could not continue.
-    expect(expectedBullets).toBe(116);
+    // 116 since section 2 gained the row on debates we could not continue; 118 since sections 4 and 7 each gained its row.
+    expect(expectedBullets).toBe(118);
     expect(dialog.querySelectorAll(".lm-body .sec > div > p").length).toBe(expectedParagraphs);
     expect(dialog.querySelectorAll(".lm-body ul.list > li").length + dialog.querySelectorAll(".lm-body tbody tr").length).toBe(expectedBullets);
   });
