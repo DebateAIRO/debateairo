@@ -3,6 +3,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import * as contract from "@debateai/contract";
 import type { CryptoEnvelope } from "@debateai/crypto";
 import type { FailedTaskHoldings, FailedTaskItemKind, FailedTaskOpened, FailedTaskRefusal, PostgresFailedTaskDoorRepository } from "@debateai/db";
+import { exhaustive } from "@debateai/kernel";
 import { stopIsOurs } from "../run-continue.js";
 import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
 import type { StaffAlertIntentProducer } from "./alerts.js";
@@ -121,6 +122,8 @@ export function openedItemOf(opened: FailedTaskOpened, values: readonly unknown[
     case "REFUSED_PROMPT":
       // The packet the check was handed, as it was built: its form and its messages, shown as they are.
       return main !== null && typeof main === "object" ? { text: JSON.stringify(main, null, 2), detail: null, quotes } : null;
+    default:
+      return exhaustive(opened.kind);
   }
 }
 

@@ -17,7 +17,7 @@ import type { StaffContext, TeamAlarmFact, TeamAlarmSink } from "@debateai/kerne
 /** Which process wrote a row. */
 export type TeamAlarmSource = "RUNNER" | "API";
 /** How many lines may wait for their write: past it a line is dropped and counted. */
-export const TEAM_ALARM_QUEUE_LIMIT = 1000;
+const TEAM_ALARM_QUEUE_LIMIT = 1000;
 /** The most a row's facts may hold, as the database's own check. */
 const FACTS_MAX_BYTES = 2048;
 /** How often the dropped rows' counts may go to the journal. */
