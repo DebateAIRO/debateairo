@@ -456,6 +456,8 @@ const TEMPLATED_MAIL_PURPOSE: Readonly<Record<MailTemplateId, MailPurpose>> = Ob
   REPORT_READY: "report-mail",
   // 0257: the person's "it has finished" mail, in the report mail's class; one failure's notice to support, in the late-work notices'.
   RUN_FINISHED: "report-mail",
+  // 0261: the person's "it cannot be continued" mail, in the same class as the finished one.
+  RUN_ENDED: "report-mail",
   RUN_FAILURE_NOTICE: "late-work-notice",
   SIGN_IN_CODE: "sign-in-code",
   CONFIRM_CODE: "confirm-code"

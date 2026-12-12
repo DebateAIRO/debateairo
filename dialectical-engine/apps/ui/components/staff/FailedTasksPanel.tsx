@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ContractHttpError, type FailedTaskItem, type FailedTaskReopenResponse, type FailedTasksPage } from "@debateai/contract";
+import { ContractHttpError, FailedTaskEndReasonSchema, type FailedTaskEndReason, type FailedTaskEndResponse, type FailedTaskItem, type FailedTaskReopenResponse,
+  type FailedTasksPage } from "@debateai/contract";
 import { createFailedTasksClient, type FailedTasksClient } from "../../lib/failedTasksApi.js";
 import { holdsNoStaffSession } from "../../lib/contractClient.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
@@ -20,13 +21,20 @@ const REFUSALS: Readonly<Record<string, string>> = Object.freeze({
   STAFF_AUTHORITY_INVALID: `${K}.ownerOnly`,
   STAFF_INPUT_INVALID: `${K}.failed`
 });
+/** The refusals of an End press that name the press: the same codes, the End's own sentences. */
+const END_REFUSALS: Readonly<Record<string, string>> = Object.freeze({
+  STAFF_ALERT_UNAVAILABLE: `${K}.endLocked`,
+  STAFF_REQUEST_REFUSED: `${K}.endOwnerOnly`,
+  STAFF_AUTHORITY_INVALID: `${K}.endOwnerOnly`,
+  STAFF_INPUT_INVALID: `${K}.failed`
+});
 /**
  * The states whose work item may still be failed, so the door to what the task holds (migration 0258) may open. A debate that cannot be
  * continued is among them: one whose texts are still kept opens, and one whose texts, debate or account are gone answers its refusal.
  * Whether it opens (the stop ours, its 30 days, the person's "Help us improve") the door's own answer says.
  */
 const FAILED_NOW: ReadonlySet<FailedTaskItem["state"]> = new Set(["CAN_CONTINUE", "WAITING_FOR_REOPEN", "WAITING_FOR_ROOM", "FAILED_AGAIN_AFTER_REOPEN",
-  "NOT_CONTINUABLE"]);
+  "NOT_CONTINUABLE", "ENDED"]);
 /** The states that wait on a person of the team: failed and waiting for Reopen. */
 const WAITS_ON_TEAM: ReadonlySet<FailedTaskItem["state"]> = new Set(["WAITING_FOR_REOPEN", "FAILED_AGAIN_AFTER_REOPEN"]);
 
@@ -38,6 +46,10 @@ const WAITS_ON_TEAM: ReadonlySet<FailedTaskItem["state"]> = new Set(["WAITING_FO
  * Reopen (whoever may read the list, as `may_press` says) makes it go on from where it stopped, as its person's Continue would; "Reopen
  * all with this code" does that for every debate waiting with the code, at most 20 a press. Ids and codes only, never the person's words.
  * Each line that may still be failed also has "Open what it holds" (migration 0258, `FailedTaskDoor`), under the same rule of who may read.
+ * Migration 0261: on a line waiting for the team (a Reopen, or room), "End: cannot be continued", with one reason from the fixed list and
+ * a confirmation that says it cannot be undone; an ended line says so, by whom (or by itself), when and why, with no Reopen, and its door
+ * still opens within its 30 days. An ended line no longer counts as waiting. A line that failed before failure records were written says
+ * so, with its stored code; it has no door (the door needs a failure record).
  * The server is the only judge of who may read and press: any failed read renders nothing at all.
  */
 export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, locale = "en" }: {
@@ -49,6 +61,7 @@ export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, l
   const [pending, setPending] = useState<string | null>(null);
   const [message, setMessage] = useState<Readonly<{ key: string; text: string; good: boolean }> | null>(null);
   const [busy, setBusy] = useState(false);
+  const [endReason, setEndReason] = useState<FailedTaskEndReason | "">("");
   const reads = useRef(0);
   const daysNow = useRef(days);
   async function load(span = daysNow.current) {
@@ -82,9 +95,16 @@ export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, l
       default: return t(catalog, `${K}.outcome.${answer.outcome}`);
     }
   };
-  const refusal = (failure: unknown) => t(catalog, failure instanceof ContractHttpError && failure.serverCode !== null
-    ? REFUSALS[failure.serverCode] ?? `${K}.failed` : `${K}.failed`);
-  async function act(key: string, work: () => Promise<Readonly<{ text: string; good: boolean }>>) {
+  const endText = (answer: FailedTaskEndResponse) => {
+    switch (answer.outcome) {
+      case "NOT_CONTINUABLE": return t(catalog, `${K}.endOutcome.NOT_CONTINUABLE`, { why: whyWords(answer.why) });
+      case "CHANGED": return t(catalog, `${K}.failed`);
+      default: return t(catalog, `${K}.endOutcome.${answer.outcome}`);
+    }
+  };
+  const refusal = (failure: unknown, refusals: Readonly<Record<string, string>> = REFUSALS) => t(catalog,
+    failure instanceof ContractHttpError && failure.serverCode !== null ? refusals[failure.serverCode] ?? `${K}.failed` : `${K}.failed`);
+  async function act(key: string, work: () => Promise<Readonly<{ text: string; good: boolean }>>, refusals: Readonly<Record<string, string>> = REFUSALS) {
     if (busy) return;
     setBusy(true);
     setMessage(null);
@@ -95,7 +115,7 @@ export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, l
       await load();
     } catch (failure) {
       setPending(null);
-      setMessage({ key, text: refusal(failure), good: false });
+      setMessage({ key, text: refusal(failure, refusals), good: false });
     } finally {
       setBusy(false);
     }
@@ -104,6 +124,13 @@ export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, l
     const answer = await api.reopen(item.run_id);
     return { text: outcomeText(answer), good: answer.outcome === "STARTED" || answer.outcome === "WAITING_FOR_ROOM" || answer.outcome === "ALREADY_RUNNING" };
   });
+  const end = (item: FailedTaskItem, reason: FailedTaskEndReason) => act(item.run_id, async () => {
+    const answer = await api.end(item.run_id, reason);
+    return { text: endText(answer), good: answer.outcome === "ENDED" || answer.outcome === "ALREADY_ENDED" };
+  }, END_REFUSALS);
+  const endedLine = (item: FailedTaskItem) => item.end == null ? null : item.end.ended_by === "TEAM" && item.end.staff_id !== null
+    ? t(catalog, `${K}.endedByStaff`, { at: when(item.end.ended_at), staff: item.end.staff_id, reason: t(catalog, `${K}.endReason.${item.end.reason}`) })
+    : t(catalog, `${K}.endedByItself`, { at: when(item.end.ended_at), reason: t(catalog, `${K}.endReason.${item.end.reason}`) });
   const reopenAll = (code: string) => act(`code:${code}`, async () => {
     const { results } = await api.reopenAll(code);
     const started = results.filter((result) => result.outcome === "STARTED").length;
@@ -160,6 +187,9 @@ export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, l
               <dt>{t(catalog, `${K}.col.mail`)}</dt><dd>{mailWords(newest) ?? "-"}</dd>
             </dl>}
             {item.finished_mail ? <p className="sm t2" data-failed-task-email-asked>{t(catalog, `${K}.emailAsked`)}</p> : null}
+            {item.end != null ? <p className="sm t2" data-failed-task-ended-by={item.end.ended_by}>{endedLine(item)}</p> : null}
+            {item.failed_before_records === true ? <p className="sm t2" data-failed-task-before-records>{t(catalog, `${K}.failedBeforeRecords`)}
+              {item.stored_code == null ? null : <>{" · "}{t(catalog, `${K}.storedCode`)} <code className="sf-id">{item.stored_code}</code></>}</p> : null}
             {newestPress !== undefined ? <p className="sm t2" data-failed-task-pressed-by={newestPress.staff_id}>
               {t(catalog, `${K}.pressedBy`, { at: when(newestPress.pressed_at), staff: newestPress.staff_id })}</p> : null}
             {item.failures.length > 0 ? <details className="sm t2" data-failed-task-failures>
@@ -172,14 +202,27 @@ export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, l
                 </li>)}
               </ol>
             </details> : null}
-            {page.may_press && item.may_reopen ? <div className="row g8">
-              <Plain cls="sm" disabled={busy} onClick={() => { setMessage(null); setPending(item.run_id); }}>{t(catalog, `${K}.reopen`)}</Plain>
+            {page.may_press && (item.may_reopen || item.may_end === true) ? <div className="row g8">
+              {item.may_reopen ? <Plain cls="sm" disabled={busy} onClick={() => { setMessage(null); setPending(item.run_id); }}>{t(catalog, `${K}.reopen`)}</Plain> : null}
+              {item.may_end === true ? <Plain cls="out sm" disabled={busy} data-failed-task-end={item.run_id}
+                onClick={() => { setMessage(null); setEndReason(""); setPending(`end:${item.run_id}`); }}>{t(catalog, `${K}.end`)}</Plain> : null}
             </div> : null}
+            {pending === `end:${item.run_id}` ? <AskBox attrs={{ "data-failed-task-end-confirm": item.run_id }}
+              line={t(catalog, item.dig ? `${K}.endConfirmLineDig` : `${K}.endConfirmLine`)}
+              keyLine={[item.finished_mail ? t(catalog, `${K}.endMail`) : null, item.state === "WAITING_FOR_ROOM" ? t(catalog, `${K}.endWaiting`) : null]
+                .filter((line) => line !== null).join(" ")}
+              inner={<Select label={t(catalog, `${K}.endWhy`)} id={`failed-task-end-why-${item.run_id}`} value={endReason}
+                onChange={(event) => setEndReason(FailedTaskEndReasonSchema.safeParse(event.target.value).data ?? "")}>
+                <option value="" />
+                {FailedTaskEndReasonSchema.options.map((reason) => <option key={reason} value={reason}>{t(catalog, `${K}.endReason.${reason}`)}</option>)}
+              </Select>}
+              confirm={t(catalog, `${K}.endConfirm`)} cancel={t(catalog, `${K}.cancel`)} confirmDisabled={busy || endReason === ""}
+              onConfirm={() => { if (endReason !== "") void end(item, endReason); }} onCancel={() => setPending(null)}/> : null}
             {pending === item.run_id ? <AskBox attrs={{ "data-failed-task-confirm": item.run_id }} line={t(catalog, `${K}.confirmLine`)} keyLine={t(catalog, `${K}.charge`)}
               confirm={t(catalog, `${K}.reopen`)} cancel={t(catalog, `${K}.cancel`)} confirmDisabled={busy}
               onConfirm={() => { void reopen(item); }} onCancel={() => setPending(null)}/> : null}
             {message !== null && message.key === item.run_id ? <Outcome good={message.good} text={message.text}/> : null}
-            {FAILED_NOW.has(item.state) ? <FailedTaskDoor runId={item.run_id} client={doorClient} catalog={catalog} locale={locale}/> : null}
+            {FAILED_NOW.has(item.state) && item.failed_before_records !== true ? <FailedTaskDoor runId={item.run_id} client={doorClient} catalog={catalog} locale={locale}/> : null}
           </li>;
         })}
       </ul>}

@@ -253,3 +253,28 @@ describe("a failed dig that keeps failing after two continues (Task 57m)", () =>
     expect(harness.submit).not.toHaveBeenCalled();
   });
 });
+
+// Migration 0261: once the team ended the dig (its read says `ended`), the panel says the owner's sentence for a dig, offers no button and no
+// tick, and no separate quota line (the sentence says it); "Write my report" stays.
+const ENDED_DIG = "Unfortunately, this dig cannot continue due to a problem on our side, but don't worry, we're working on fixing it, and nothing has been taken from your quota. You can still write your report; it uses everything that finished.";
+
+describe("a failed dig the team ended (0261)", () => {
+  it("the owner's sentence alone (no reason line); no button, no tick, no separate quota line; 'Write my report' stays", async () => {
+    const runId = crypto.randomUUID();
+    recordDig(runId, crypto.randomUUID(), ["path:n-mix"], "thorough");
+    harness.digView = (link) => failedDig(link, { questionLine: pathDigQuestion(runId, "n-mix"), ended: true, quotaUntouched: true });
+    await mountMap(1600, runId);
+    await openDig(PATHS.mix);
+    const lines = [...panel().querySelectorAll(".m4DigFailed p")].map((line) => line.textContent).filter((line) => line !== "").join(" | ");
+    expect(lines).toBe(ENDED_DIG);
+    expect(panel().textContent).not.toContain(CATALOG["v4.finishedMail.tick"]);
+    expect(panel().textContent).not.toContain(CATALOG["v4.digFailed.nothingTaken"]);
+    expect(panel().textContent).not.toContain(KEEPS_FAILING_DIG);
+    expect(buttonsNamed(CATALOG["v4.digFailed.retry"]!, panel())).toEqual([]);
+    const report = [...page().querySelectorAll<HTMLAnchorElement>("a")]
+      .filter((link) => [CATALOG["v4.public.report.write"], CATALOG["v4.rail.writeReport"]].includes(link.textContent?.trim() ?? ""));
+    expect(report.length).toBeGreaterThan(0);
+    expect(stopped.press).not.toHaveBeenCalled();
+    expect(harness.submit).not.toHaveBeenCalled();
+  });
+});

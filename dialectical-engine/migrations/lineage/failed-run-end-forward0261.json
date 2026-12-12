@@ -1,0 +1,53 @@
+{
+  "version": "failed-run-end-forward0261-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0260_rewrite_and_answer_served_not_checked.sql",
+    "manifestSha256": "adccb60c864b3bb56df9d83a4cb4ec4ac6fb4a9eec6b62cecd5d21a19537dcce",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0261_failed_run_end.sql",
+    "sha256": "6678d862a80c4014f0837c68b2eff8b8ae5208835d550e8516efd7b53bd449cd"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": [
+    {
+      "step": "0123_side_by_side_releases.sql",
+      "relations": [
+        "ledger.model_spend_waiver"
+      ],
+      "constraints": [
+        "model_spend_waiver_reason_closed"
+      ],
+      "field": "constraint_definition"
+    },
+    {
+      "step": "0165_pre_start_release.sql",
+      "field": "function_definition",
+      "functions": [
+        "core.continue_failed_run(uuid,uuid,text,bigint)"
+      ]
+    },
+    {
+      "step": "0168_set_aside_continue.sql",
+      "field": "function_definition",
+      "functions": [
+        "ledger.spend_waived_until(uuid)",
+        "core.continue_failed_run(uuid,uuid,text,bigint)"
+      ]
+    },
+    {
+      "step": "0257_failed_tasks_list_and_reopen.sql",
+      "field": "function_definition",
+      "functions": [
+        "core.failed_run_facts_internal(uuid)",
+        "core.failed_tasks_list_internal(integer)",
+        "core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean)"
+      ]
+    }
+  ]
+}
