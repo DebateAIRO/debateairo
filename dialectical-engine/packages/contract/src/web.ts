@@ -1488,12 +1488,12 @@ export const PublicContributionSchema = z.object({
   // The texts of this dig that are not the AIs' word for word (`PublicDigTextEditSchema`), on a dig's own rewrite that went public after
   // its owner sent a version the check passed. Absent: every text is as the AIs wrote it.
   edited: z.array(PublicDigTextEditSchema).min(1).max(DIG_CHECK_LIMITS.editedMax).optional(),
-  // This contribution added its path to the page: a dig on a card under the main question, the first on that card (its reference names
-  // the card, PUBLIC_ADDED_PATH_PREFIX). Later contributions on the same path change it as on any other. Absent: an existing path.
-  added_path: z.literal(true).optional(),
   // Migration 0260: a dig's own rewrite whose second AI could never be asked (our own size line kept the call from being sent), served
   // with no check and then passed by the publication check: the page says "A second AI could not check this answer." Absent: checked.
   not_checked: z.literal(true).optional(),
+  // This contribution added its path to the page: a dig on a card under the main question, the first on that card (its reference names
+  // the card, PUBLIC_ADDED_PATH_PREFIX). Later contributions on the same path change it as on any other. Absent: an existing path.
+  added_path: z.literal(true).optional(),
   // The AI calls of the dig this came from (./call-counts.ts), as the newest copy of that dig the page shows counted them: counts only.
   // Last and optional: a page read before it, and a dig whose copies kept no counts, parse without it.
   calls: PublicDigCallsSchema.optional(),
