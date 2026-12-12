@@ -1,0 +1,253 @@
+// The owner's choice (an error of our own in one AI's turn): end to end, the REAL WalkingSkeletonRunner composed as main.ts
+// composes it on the preview (tests/support/preview-debate-harness.ts), against the scripted gates, on a migrated embedded
+// PostgreSQL. Our own error is raised inside one turn's call, before the vendor is asked, through the harness's `reword` seam
+// (the layer above every target's gateway), as a check of ours that refuses a prompt does. Integration suites are skipped by
+// the CI gate: run this file by hand, alone.
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { migrate } from "@debateai/db";
+import { TEAM_ALARM_KIND, TypedDomainError } from "@debateai/kernel";
+import { PREVIEW_PROVIDER_REF_MODELS, type ProviderCallRequest } from "@debateai/providers";
+import {
+  DEEPSEEK, HAIKU, OWNER_CALL_CONCURRENCY, PANEL_REFS, previewDebateHarness, type AdmittedRun
+} from "../support/preview-debate-harness.js";
+import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js";
+import { scriptedAnswers } from "../support/scripted-answers.js";
+import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { refusedPathsRun, runPathsDebate } from "../support/paths-run-harness.js";
+import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
+import { seatBaseCallSiteKey } from "@debateai/serve";
+import { ONE_AI_SKIPPED_OWN_ERROR } from "../../apps/runner/src/own-error-skip.js";
+import { OWN_ERROR_HALT_REASON } from "../../apps/runner/src/story-snapshot.js";
+
+let database: TestDatabase;
+/** A path debate's owner (its content is sealed): path debates are argued only for an encrypted owner. */
+let owner: StoryEncryptedOwner | undefined;
+const stubClosers: (() => Promise<void>)[] = [];
+const harness = previewDebateHarness({ pool: () => database.pool, database: () => database, stubClosers });
+
+beforeAll(async () => {
+  database = await startTestDatabase();
+  await migrate(database.pool);
+  owner = await provisionStoryEncryptedOwner(database.pool);
+}, 600_000);
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await Promise.all(stubClosers.splice(0).map((close) => close()));
+});
+afterAll(async () => {
+  if (owner !== undefined) await releaseStoryEncryptedOwner(owner);
+  await database?.stop();
+});
+
+/** Depth 2, two makers: two roots, two replies each in round 1, their replies in round 2, two cross-exchanges. */
+const TWO_MAKERS = [
+  PANEL_REFS.find((ref) => PREVIEW_PROVIDER_REF_MODELS[ref] === DEEPSEEK)!,
+  PANEL_REFS.find((ref) => PREVIEW_PROVIDER_REF_MODELS[ref] === HAIKU)!
+];
+/** Root 0's support reply in round 1. */
+const REPLY_SITE = "JUDGE:defender:root0:r1:p0";
+const REPLY_SITES = /^JUDGE:(defender|critic|cross-root):/u;
+const OWN_CODE = "PROMPT_FRAME_MATERIAL_MALFORMED";
+
+/**
+ * Our own error in every turn whose call site `match` accepts, raised before the call reaches the vendor; every such turn is
+ * listed in `met`, once per time it was met.
+ */
+function ownErrorAt(match: (callSiteKey: string) => boolean, met: string[], code = OWN_CODE) {
+  return (request: ProviderCallRequest): ProviderCallRequest => {
+    if (!match(request.callSiteKey)) return request;
+    met.push(request.callSiteKey);
+    throw new TypedDomainError(code, "test-layer: a check of ours refused this turn's prompt");
+  };
+}
+
+/** The team's alarm lines of this kind written while the test ran (console.warn is the journal's way out). */
+function alarmsOf(warn: { mock: { calls: readonly (readonly unknown[])[] } }) {
+  return warn.mock.calls.flatMap(([line]) => {
+    try {
+      const parsed = JSON.parse(String(line)) as Record<string, unknown>;
+      return parsed.kind === TEAM_ALARM_KIND && parsed.alarm === ONE_AI_SKIPPED_OWN_ERROR ? [parsed] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+const quietWarn = () => vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+const rows = <T extends Record<string, unknown>>(sql: string, values: readonly unknown[]) =>
+  database.pool.query<T>(sql, [...values]).then((result) => result.rows);
+const liveNodes = async (runId: string) =>
+  (await rows<{ n: number }>(`SELECT count(*)::int AS n FROM core.node WHERE run_id=$1 AND generation_status <> 'stale'`, [runId]))[0]!.n;
+/** The run's model-call rows at the sites `match` accepts (the vendor asked, answered or not). */
+const callsAt = async (runId: string, match: (key: string) => boolean) =>
+  (await harness.modelCalls(runId)).filter((call) => match(call.call_site_key));
+/** Runs the work item to its end: the code of the failure it threw, or its result's kind. */
+const ended = (composed: Awaited<ReturnType<typeof harness.previewRunner>>, debate: AdmittedRun): Promise<string> =>
+  composed.runner.executeWorkItem(debate.workItemId)
+    .then((result) => result.kind, (error: unknown) => String((error as { code?: unknown }).code));
+
+describe("an error of ours in one AI's reply skips that reply; the debate goes on and the team is alarmed", () => {
+  it.each([
+    ["one call at a time", undefined],
+    ["calls together", OWNER_CALL_CONCURRENCY]
+  ] as const)("%s: the reply halts its branch at once, the answer is served, one alarm line", async (label, row) => {
+    const debate = await harness.admittedRun(`own-error-reply-${label.replaceAll(" ", "-")}`, { panelRefs: TWO_MAKERS, depth: 2 });
+    const gates = await harness.startGates({}, undefined, scriptedAnswers(debate.question));
+    const met: string[] = [];
+    const warn = quietWarn();
+    const composed = await harness.previewRunner(gates, "resend", {
+      ...(row === undefined ? {} : { callConcurrency: row }), reword: ownErrorAt((key) => key === REPLY_SITE, met)
+    });
+    const result = await harness.completedRun(composed, debate, gates);
+    // Asked once and never again: no hold, no final retry, no backup.
+    expect(met).toEqual([REPLY_SITE]);
+    expect(composed.holdWaits).toEqual([]);
+    expect(composed.holdRecords.filter((record) => record.callSiteKey === REPLY_SITE)).toEqual([
+      expect.objectContaining({ kind: "ledger.could_not_do", state: "EXPANSION_HALTED", transportOutcome: "FAILED", holdUntil: null })
+    ]);
+    // The vendor was never asked for it, and nothing beneath it was asked.
+    expect(await callsAt(debate.runId, (key) => key === REPLY_SITE || /^JUDGE:(defender|critic):root0:r2:p2(:|$)/u.test(key))).toEqual([]);
+    // 2 roots, root 0's attack reply and its 2 replies (its support branch halted), root 1's 2 + 4, 2 cross-exchanges.
+    expect(await liveNodes(debate.runId)).toBe(2 + 3 + 6 + 2);
+    // The answer discloses the halted branch as it discloses an AI that could not answer, with the coded reason.
+    const { answer } = await harness.servedAnswer(debate, result.answerId);
+    expect(answer!.condition_mark_records.filter((record) => record.mark === "UNAUTHORED-BRANCH-HALTED")
+      .map((record) => [record.call_site_key, record.reason, record.terminal_transport_outcome]))
+      .toEqual([[REPLY_SITE, OWN_ERROR_HALT_REASON, "FAILED"]]);
+    // One alarm line: the code, the step, the run, the site, the AI asked; never the error's words.
+    const alarms = alarmsOf(warn);
+    expect(alarms).toEqual([expect.objectContaining({
+      code: OWN_CODE, step: "EXPANSION", runId: debate.runId, callSiteKey: REPLY_SITE, providerRef: expect.stringMatching(/^preview:/u)
+    })]);
+    expect(JSON.stringify(alarms)).not.toContain("test-layer");
+  }, 600_000);
+
+  it("a reviewer's turn: that point's review is given up as a reviewer that could not answer, and the answer is served", async () => {
+    const debate = await harness.admittedRun("own-error-review", { panelRefs: TWO_MAKERS, depth: 2 });
+    const gates = await harness.startGates({}, undefined, scriptedAnswers(debate.question));
+    const reviewSites: string[] = [];
+    const met: string[] = [];
+    const warn = quietWarn();
+    // The third point reviewed (a round-1 reply; the two roots are reviewed first): its reviewer's turn meets our error.
+    const thirdReview = (key: string): boolean => {
+      if (!key.startsWith("JUDGE:review:")) return false;
+      if (!reviewSites.includes(key)) reviewSites.push(key);
+      return reviewSites.indexOf(key) === 2;
+    };
+    const composed = await harness.previewRunner(gates, "resend", { reword: ownErrorAt(thirdReview, met) });
+    const result = await harness.completedRun(composed, debate, gates);
+    const site = reviewSites[2]!;
+    expect(met).toEqual([site]);
+    expect(composed.holdRecords.filter((record) => record.callSiteKey === site)).toEqual([
+      expect.objectContaining({ state: "REVIEW_HALTED", transportOutcome: "FAILED" })
+    ]);
+    expect(await callsAt(debate.runId, (key) => key === site)).toEqual([]);
+    const { answer } = await harness.servedAnswer(debate, result.answerId);
+    expect(answer!.condition_mark_records.filter((record) => record.call_site_key === site)
+      .map((record) => [record.mark === "HIDDEN-UNJUDGEABLE" || record.mark === "DERIVED-STANDING-UNREVIEWED", record.terminal_transport_outcome]))
+      .toEqual([[true, "FAILED"]]);
+    expect(alarmsOf(warn)).toEqual([expect.objectContaining({ code: OWN_CODE, step: "REVIEW", callSiteKey: site })]);
+  }, 600_000);
+});
+
+describe("what still ends the debate exactly as before", () => {
+  it("every reply meets our error: nothing of the step is left, so the debate ends on the first one, and no reply was bought", async () => {
+    const debate = await harness.admittedRun("own-error-every-reply", { panelRefs: TWO_MAKERS, depth: 2 });
+    const gates = await harness.startGates({}, undefined, scriptedAnswers(debate.question));
+    const met: string[] = [];
+    const warn = quietWarn();
+    const composed = await harness.previewRunner(gates, "resend", { reword: ownErrorAt((key) => REPLY_SITES.test(key), met) });
+    expect(await ended(composed, debate)).toBe(OWN_CODE);
+    // Each reply turn was met once (round 1's four, the two cross-exchanges; nothing deeper exists to ask), never again.
+    expect(new Set(met).size).toBe(met.length);
+    expect(met.length).toBeGreaterThanOrEqual(4);
+    expect(await callsAt(debate.runId, (key) => REPLY_SITES.test(key))).toEqual([]);
+    expect(alarmsOf(warn).map((line) => line.callSiteKey)).toEqual(met);
+  }, 600_000);
+
+  it("a database failure in a reply's turn still ends the debate with its own code: no skip, no halt, no alarm", async () => {
+    const debate = await harness.admittedRun("own-error-database", { panelRefs: TWO_MAKERS, depth: 2 });
+    const gates = await harness.startGates({}, undefined, scriptedAnswers(debate.question));
+    const met: string[] = [];
+    const warn = quietWarn();
+    const composed = await harness.previewRunner(gates, "resend", {
+      reword: ownErrorAt((key) => key === REPLY_SITE, met, "DATABASE_POOL_FAILED")
+    });
+    expect(await ended(composed, debate)).toBe("DATABASE_POOL_FAILED");
+    expect(met).toEqual([REPLY_SITE]);
+    expect(composed.holdRecords.filter((record) => record.callSiteKey === REPLY_SITE)).toEqual([]);
+    expect(alarmsOf(warn)).toEqual([]);
+  }, 600_000);
+});
+
+describe("a resumed copy meets the same skip and buys nothing twice", () => {
+  it("the first copy is lost after the skip; the next copy skips the same turn again, replays what was paid, and serves", async () => {
+    const debate = await harness.admittedRun("own-error-resumed", { panelRefs: TWO_MAKERS, depth: 2 });
+    const scripted = scriptedAnswers(debate.question);
+    const firstMet: string[] = [];
+    const abort = new AbortController();
+    // The first copy is lost at the vendor's first answer after the skip (the keep-alive refuses its next call).
+    const gates = await harness.startGates({}, undefined, (request: GateRequest, chat: string): GateOverride | null => {
+      if (request.kind !== "PROBE" && firstMet.length > 0 && !abort.signal.aborted) abort.abort();
+      return scripted(request, chat);
+    });
+    const warn = quietWarn();
+    const first = await harness.previewRunner(gates, "resend", { reword: ownErrorAt((key) => key === REPLY_SITE, firstMet) });
+    await expect(first.runner.executeWorkItem(debate.workItemId, { executionLimitMs: 3_600_000, signal: abort.signal }))
+      .rejects.toMatchObject({ code: "RUNNER_TIME_LIMIT_REACHED" });
+    expect(firstMet).toEqual([REPLY_SITE]);
+    expect(first.holdRecords.filter((record) => record.callSiteKey === REPLY_SITE).map((record) => record.state)).toEqual(["EXPANSION_HALTED"]);
+    const lostAt = Number((await rows<{ s: string }>(
+      `SELECT coalesce(max(sequence), 0)::text AS s FROM ledger.ledger_entry WHERE run_id=$1`, [debate.runId]))[0]!.s);
+    const paidBefore = await rows<{ key: string; actor: string }>(`SELECT call_site_key AS key, actor_ref AS actor FROM ledger.ledger_entry
+      WHERE run_id=$1 AND action_kind='MODEL_CALL' AND outcome='OK'`, [debate.runId]);
+    expect(paidBefore.length).toBeGreaterThan(0);
+    // The claim lapses (a lost copy renews it no more); the next copy claims the work item again and finishes it.
+    await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`,
+      [debate.workItemId]);
+    const secondMet: string[] = [];
+    const second = await harness.previewRunner(gates, "resend", { reword: ownErrorAt((key) => key === REPLY_SITE, secondMet) });
+    const result = await harness.completedRun(second, debate, gates);
+    // The same turn met the same error again and was skipped again, the same way, with its own alarm.
+    expect(secondMet).toEqual([REPLY_SITE]);
+    expect(second.holdRecords.filter((record) => record.callSiteKey === REPLY_SITE).map((record) => record.state)).toEqual(["EXPANSION_HALTED"]);
+    expect(alarmsOf(warn).map((line) => [line.callSiteKey, line.code])).toEqual([[REPLY_SITE, OWN_CODE], [REPLY_SITE, OWN_CODE]]);
+    // Nothing the first copy was answered was bought again, and the skipped turn was never bought at all.
+    const paidAfter = await rows<{ key: string; actor: string }>(`SELECT call_site_key AS key, actor_ref AS actor FROM ledger.ledger_entry
+      WHERE run_id=$1 AND action_kind='MODEL_CALL' AND outcome='OK' AND sequence > $2`, [debate.runId, lostAt]);
+    const before = new Set(paidBefore.map((row) => `${row.key} ${row.actor}`));
+    expect(paidAfter.filter((row) => before.has(`${row.key} ${row.actor}`))).toEqual([]);
+    expect(await callsAt(debate.runId, (key) => key === REPLY_SITE)).toEqual([]);
+    const { answer } = await harness.servedAnswer(debate, result.answerId);
+    expect(answer!.condition_mark_records.filter((record) => record.mark === "UNAUTHORED-BRANCH-HALTED")
+      .map((record) => [record.call_site_key, record.reason])).toEqual([[REPLY_SITE, OWN_ERROR_HALT_REASON]]);
+  }, 900_000);
+});
+
+describe("a path debate: a later path's first answer is skipped and its path drops; the first path's still ends the debate", () => {
+  it("path b2's root meets our error: b2 drops as a path whose AI could not be reached drops, b1 and b3 are argued and served", async () => {
+    const met: string[] = [];
+    const warn = quietWarn();
+    const run = await runPathsDebate(harness, database.pool, { label: "own-error-path-root", owner: owner!,
+      reword: ownErrorAt((key) => seatBaseCallSiteKey(key) === "JUDGE:root:secondary", met) });
+    expect(met.map(seatBaseCallSiteKey)).toEqual(["JUDGE:root:secondary"]);
+    expect(run.holdRecords.filter((record) => record.callSiteKey === "JUDGE:root:secondary")).toEqual([
+      expect.objectContaining({ state: "MAKER_POSITION_HALTED", transportOutcome: "FAILED" })
+    ]);
+    const roots = await rows<{ path_id: string }>(`SELECT path_id FROM core.path_root WHERE run_id=$1 ORDER BY root_index`, [run.debate.runId]);
+    expect(roots.map((row) => row.path_id)).toEqual(["b1", "b3"]);
+    expect(run.calls.filter((call) => seatBaseCallSiteKey(call.call_site_key) === "JUDGE:root:secondary")).toEqual([]);
+    expect(alarmsOf(warn)).toEqual([expect.objectContaining({ code: OWN_CODE, step: "MAKER_POSITION", callSiteKey: "JUDGE:root:secondary",
+      role: "POSITION" })]);
+  }, 600_000);
+
+  it("path b1's root (root 0, which the debate cannot do without) meets our error: the debate ends on it, as today, with no alarm", async () => {
+    const met: string[] = [];
+    const warn = quietWarn();
+    const refused = await refusedPathsRun(harness, database.pool, { label: "own-error-path-first", owner: owner!,
+      reword: ownErrorAt((key) => seatBaseCallSiteKey(key) === "JUDGE", met) });
+    expect(refused.code).toBe(OWN_CODE);
+    expect(met.map(seatBaseCallSiteKey)).toEqual(["JUDGE"]);
+    expect(alarmsOf(warn)).toEqual([]);
+  }, 600_000);
+});

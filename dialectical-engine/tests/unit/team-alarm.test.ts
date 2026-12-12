@@ -14,6 +14,8 @@ describe("teamAlarmLine", () => {
     });
     expect(line).toEqual({ kind: TEAM_ALARM_KIND, alarm: "PASSAGE_TEXT_KEPT_ON_RECORD", runId: "11111111-1111-4111-8111-111111111111",
       callSiteKey: "STORY:CHECKER:1", textsLeftIn: 1, model: "zai-org/GLM-5.3-Flash", repair: false, none: null });
+    // A cross-exchange's call-site key names its two roots with an arrow.
+    expect(teamAlarmLine("X_Y", { callSiteKey: "JUDGE:cross-root:0->1" }).callSiteKey).toBe("JUDGE:cross-root:0->1");
   });
 
   it("never writes words: a value with a space, a line break or a quotation mark, or a broken number, is UNSHOWN", () => {

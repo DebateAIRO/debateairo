@@ -24,6 +24,8 @@
  *    An untyped error (a database driver's, a TypeError, a crash) never qualifies either: it is not a check of ours;
  *  - a setting that could not be read, sealed or configured: it is the same for every AI of the step by construction;
  *  - any error that carries one of the above as its cause.
+ * Any other typed error of ours qualifies, including one written after this list: a new stop, money refusal or run-wide failure
+ * must be added below by name, or it would skip one AI's turn instead of stopping the debate.
  *
  * WHEN EVERY AI OF A STEP IS SKIPPED. Nothing in the step is left to go on with, so the debate stops as it always did, on
  * the first of those errors in the order the serial debate would have met them (`createOwnErrorSkipBook`). No turn is ever
