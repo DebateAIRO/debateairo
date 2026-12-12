@@ -6,6 +6,9 @@ import { RunNotContinuedSchema, type RunNotContinued } from "./web.js";
 // Upvotes on public debates (spec 2026-11-26): the press's request and answer, and the own-votes read.
 import { OwnPublicDebateSchema, OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, type OwnPublicDebate, type OwnPublicVotes, type PublicVoteAnswer } from "./web.js";
 import { OwnerPublicChangesSchema, type OwnerPublicChanges } from "./web.js";
+// Migration 0250: the one check on the person's own dig of a public debate, and their version for a re-check.
+import { DigCheckVersionAcceptedSchema, DigCheckVersionRefusedSchema, DigCheckVersionRequestSchema, OwnDigCheckSchema, type DigCheckVersionAccepted,
+  type DigCheckVersionRefused, type DigCheckVersionRequest, type OwnDigCheck } from "./web.js";
 import { ModerationStatementsSchema, type ModerationStatements, InvestigationCloseRequestSchema, PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicFlagAnswerSchema, PublicFlagRequestSchema, type PublicFlagAnswer, type PublicFlagRequest, PublicReportRequestSchema, ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, type PublicDebateRefused, type PublicReportAccepted, type ResearchedAddRequest, type ResearchedAdded, type ResearchedRefused } from "./web.js";
 import {
   InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
@@ -535,6 +538,13 @@ export interface ContractClient {
   readRunVisibility(runId: string): Promise<RunVisibility>;
   /** For the owner of a public debate: the paths digs added from its cards and whether its report is older, as the page shows them. */
   readOwnerPublicChanges(runId: string): Promise<OwnerPublicChanges>;
+  /** Migration 0250: the check on the person's own dig of a public debate, its rounds and the newest refusal's offer; 404 for any other run. */
+  readOwnDigCheck(runId: string): Promise<OwnDigCheck>;
+  /**
+   * Migration 0250: the person's version for a re-check (202). A text of their own that code refuses (400 DIG_CHECK_VERSION_INVALID) comes back
+   * as data, with the text and the reason when the server names them; every other refusal throws, with the server's code.
+   */
+  sendDigCheckVersion(runId: string, version: DigCheckVersionRequest): Promise<DigCheckVersionAccepted | DigCheckVersionRefused>;
   /**
    * Published (201: the two visibility fields), or kept as a wait because a check could not run (202, migration 0237: it goes public by
    * itself when its checks pass; a second press while it waits answers the same).
@@ -1002,6 +1012,16 @@ export function createContractClient(
       RunVisibilitySchema
     ),
     readOwnerPublicChanges: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/public-changes`, OwnerPublicChangesSchema),
+    readOwnDigCheck: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/dig-check`, OwnDigCheckSchema),
+    sendDigCheckVersion: (runId: string, version: DigCheckVersionRequest) => requestJson<DigCheckVersionAccepted | DigCheckVersionRefused>(
+      root.href, fetchImplementation, `/v1/runs/${encodeURIComponent(runId)}/dig-check`, DigCheckVersionAcceptedSchema,
+      { method: "POST", body: JSON.stringify(DigCheckVersionRequestSchema.parse(version)) }, auth, 202,
+      (status, body) => {
+        if (status !== 400) return null;
+        const refused = DigCheckVersionRefusedSchema.safeParse(body);
+        return refused.success ? refused.data : null;
+      }
+    ),
     publishRun: (runId: string, stepUpGrant: string) => request(
       `/v1/runs/${encodeURIComponent(runId)}/publish`,
       PublishRunResponseSchema,

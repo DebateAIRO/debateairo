@@ -34,7 +34,41 @@ export function publicAddedFromOf(ref: string): PublicAddedFrom | null {
  * Who added to a path and when; `contributor` null once the name went: the page says "a contributor". `from`: this addition added the path
  * itself, dug from that kind of card under the main question; absent on every other addition.
  */
-export type PublicAddition = Readonly<{ contributor: string | null; on: string; whatChanged: readonly string[]; from?: PublicAddedFrom }>;
+export type PublicAddition = Readonly<{ contributor: string | null; on: string; whatChanged: readonly string[]; from?: PublicAddedFrom;
+  /** The places (from 0) of `whatChanged` the contribution's author edited (`authorEdits`); absent when none. */
+  whatChangedEdited?: readonly number[] }>;
+
+/**
+ * Which of a path's texts on the page its author edited (`authorEdits`): its line and summary (from the newest contribution on it), what
+ * that contribution settled and the point it left open (with its newest result), and, on a dig's own path, its line and the places (from
+ * 0) of its points. Absent when none: the page marks nothing.
+ */
+export type PublicPathEdits = Readonly<{ line?: true; summary?: true; settled?: true; stillOpen?: true; points?: readonly number[] }>;
+
+/**
+ * The texts of a contribution its author edited, by the pointer the contribution names them with: those its owner sent in their own
+ * words after the check refused the dig and the check then allowed (`PublicContribution.edited`, by AUTHOR). A text the check's own
+ * proposed version gave (by CHECK) is not the author's and is not marked.
+ */
+export function authorEdits(contribution: Pick<PublicContribution, "edited">): ReadonlySet<string> {
+  return new Set((contribution.edited ?? []).filter((mark) => mark.by === "AUTHOR").map((mark) => mark.pointer));
+}
+
+/** A path's edits from a set of pointers, under `prefix` (the contribution's own texts: "", a dig path's: "dig_paths/<i>/"); null when none. */
+function pathEditsOf(edits: ReadonlySet<string>, prefix: string, withResult: boolean): PublicPathEdits | null {
+  const points = [...edits].flatMap((pointer) => {
+    const place = pointer.startsWith(`${prefix}points/`) ? Number.parseInt(pointer.slice(prefix.length + "points/".length), 10) : Number.NaN;
+    return Number.isInteger(place) ? [place] : [];
+  }).sort((a, b) => a - b);
+  const found: PublicPathEdits = {
+    ...(edits.has(`${prefix}line`) ? { line: true as const } : {}),
+    ...(prefix === "" && edits.has("summary") ? { summary: true as const } : {}),
+    ...(withResult && edits.has("settled") ? { settled: true as const } : {}),
+    ...(withResult && (edits.has("still_open/text") || edits.has("still_open/would_settle")) ? { stillOpen: true as const } : {}),
+    ...(points.length === 0 ? {} : { points })
+  };
+  return Object.keys(found).length === 0 ? null : found;
+}
 
 export type PublicPathView = {
   ref: string;
@@ -78,6 +112,8 @@ export type PublicPathView = {
     pathLine: string }>;
   /** What the newest dig that rewrote or added this path gave back (its own rewrite's result); absent when none carries one. */
   result?: V4DigResultView;
+  /** Which of the texts above its author edited; absent when none (`PublicPathEdits`). */
+  edited?: PublicPathEdits;
 };
 
 /**
@@ -133,11 +169,12 @@ export function digSourceTargets(path: Pick<PublicPathView, "digRef" | "ref" | "
 /** A dig on the page: its reference, its own paths, and its own AI calls as the page's newest copy of it counted them (null: none kept). */
 export type PublicDigView = { ref: string | null; paths: PublicPathView[]; calls: PublicDigCalls | null };
 
-function digPathView(path: NonNullable<PublicContribution["dig_paths"]>[number], digRef: string | null, basis: PublicContribution["basis"]): PublicPathView {
+function digPathView(path: NonNullable<PublicContribution["dig_paths"]>[number], digRef: string | null, basis: PublicContribution["basis"],
+  edited: PublicPathEdits | null = null): PublicPathView {
   // A contribution whose result rests on reasoning alone marks none of its points, whatever its paths say.
   const checked = publicDigCheckedPoints(path, basis);
   return { ref: path.position_ref, digRef, canDig: digRef !== null, line: path.line, fate: path.fate, title: null, ownWords: [], summary: null, points: path.points,
-    sources: path.sources ?? [], ...(checked.length === 0 ? {} : { checked }), additions: [], digs: [] };
+    sources: path.sources ?? [], ...(checked.length === 0 ? {} : { checked }), additions: [], digs: [], ...(edited === null ? {} : { edited }) };
 }
 
 /** Task 63: a chosen path's title and the person's own words in it; none for a story path that is no chosen path. */
@@ -172,9 +209,12 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     // A dig's own rewrite opens a dig, under the dig it was made on; a row that only moves a higher path's text opens none.
     const path = digs.find((dig) => dig.ref === contribution.on_ref)?.paths.find((own) => own.ref === contribution.position_ref) ?? pathOf(contribution.position_ref);
     if (path === null) continue;
+    // The texts this contribution's author edited, marked where the page draws them.
+    const edits = authorEdits(contribution);
     if (contribution.own_rewrite === true || (contribution.dig_paths?.length ?? 0) > 0) {
       const ref = contribution.update_ref ?? null;
-      const dig: PublicDigView = { ref, paths: (contribution.dig_paths ?? []).map((own) => digPathView(own, ref, contribution.basis)), calls: contribution.calls ?? null };
+      const dig: PublicDigView = { ref, paths: (contribution.dig_paths ?? []).map((own, at) => digPathView(own, ref, contribution.basis, pathEditsOf(edits, `dig_paths/${String(at)}/`, false))),
+        calls: contribution.calls ?? null };
       digs.push(dig);
       path.digs.push(dig);
     }
@@ -183,8 +223,16 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     path.summary = contribution.summary;
     // A dig's own rewrite that kept its result gives the path its newer word; a row that only climbed from below keeps the one it had.
     const result = contribution.own_rewrite === true ? digResultViewOf(contribution) : null;
+    // The line and summary are this contribution's; what was settled and left open go with the result the path shows.
+    const kept = { ...(result === null && path.edited?.settled === true ? { settled: true as const } : {}),
+      ...(result === null && path.edited?.stillOpen === true ? { stillOpen: true as const } : {}) };
+    const edited = { ...kept, ...(pathEditsOf(edits, "", result !== null) ?? {}) };
+    if (Object.keys(edited).length > 0) path.edited = edited;
+    else delete path.edited;
     if (result !== null) path.result = result;
-    path.additions.unshift({ contributor: contribution.contributor, on: contribution.contributed_on, whatChanged: contribution.what_changed, ...(from === null ? {} : { from }) });
+    const whatChangedEdited = contribution.what_changed.flatMap((_, at) => (edits.has(`what_changed/${String(at)}`) ? [at] : []));
+    path.additions.unshift({ contributor: contribution.contributor, on: contribution.contributed_on, whatChanged: contribution.what_changed, ...(from === null ? {} : { from }),
+      ...(whatChangedEdited.length === 0 ? {} : { whatChangedEdited }) });
   }
   return paths;
 }

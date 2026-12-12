@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { WEB_CONTRACT_LIMITS, type DigSuggestion, type OwnPublicDebate, type PublicDebate, type PublicRefusalReason } from "@debateai/contract";
 import { V4RefusalFacts } from "@/components/v4/V4RefusalFacts";
 import { refusalWhyKey } from "@/lib/v4/refusalWords";
@@ -204,6 +204,14 @@ function useDayWords(locale: string): (day: string) => string {
   // A contribution's day is a calendar date: said as written, whatever the reader's clock. r2-17 writes it without the year
   // ("added to this on 2 November"), and the owner's answer to question 4 (5 Nov 2026, A) keeps that shorter form.
   return (day) => formatDate(locale, `${day}T00:00:00.000Z`, { timeZone: "UTC", day: "numeric", month: "long" });
+}
+
+/**
+ * The mark under a text of a dig on the public page that its author edited: they sent it in their own words after the check refused the
+ * dig, and the check then allowed it (`PublicContribution.edited`). A text the check's own proposed version gave is not marked.
+ */
+export function V4EditedByAuthor({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
+  return <p className="sm mut" data-edited-by-author="">{t(catalog, "v4.public.editedByAuthor")}</p>;
 }
 
 /** r2-17: "Quiet Heron added to this on 2 November", a whole sentence; a name that went starts it as "A contributor". */
@@ -593,6 +601,8 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
   const makers = useContext(DigMakersContext);
   const newest = path.additions[0];
   const changed = newest === undefined ? [] : newest.whatChanged;
+  const changedEdited = new Set(newest?.whatChangedEdited ?? []);
+  const pointsEdited = new Set(path.edited?.points ?? []);
   const digs = path.digs.filter((dig) => dig.paths.length > 0);
   const digBox = depth > 0 && actions && path.canDig;
   const anchor = { id: publicPathAnchor(path), tabIndex: -1 };
@@ -607,16 +617,27 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
   return (
     <div className="pd-note" {...anchor} data-public-path-note>
       {path.summary === null ? null : <p dir="auto" data-ai-generated="true">{path.summary}</p>}
-      {changed.map((line, at) => <p key={at} className="sm t2" dir="auto" data-ai-generated="true">{line}</p>)}
+      {path.summary !== null && path.edited?.summary === true ? <V4EditedByAuthor catalog={catalog} /> : null}
+      {changed.map((line, at) => (
+        <Fragment key={at}>
+          <p className="sm t2" dir="auto" data-ai-generated="true">{line}</p>
+          {changedEdited.has(at) ? <V4EditedByAuthor catalog={catalog} /> : null}
+        </Fragment>
+      ))}
       {path.additions.map((addition, at) => <Addition key={at} addition={addition} catalog={catalog} locale={locale} />)}
       {/* A dig path's arguments as the AIs wrote them, unedited (they may carry source codes and quotes in other languages): folded,
           under the path's own line, which says what they came to. A code whose source is listed links to it. */}
       {path.points.length === 0 ? null : (
         <Fold className="pd-mini pd-miniS" head={t(catalog, "v4.public.digPoints")} defaultOpen={marked.size > 0}>
           <div className="stack g4" data-public-dig-points>
-            {path.points.map((point, at) => (marked.has(at + 1)
-              ? <PublicDigCheckedPoint key={`p${at}`} text={point} extractId={marked.get(at + 1)!} path={path} targets={cited} level={level} catalog={catalog} locale={locale} />
-              : <p key={`p${at}`} className="sm t2" dir="auto" data-ai-generated="true"><CitedText text={point} targets={cited} /></p>))}
+            {path.points.map((point, at) => (
+              <Fragment key={`p${at}`}>
+                {marked.has(at + 1)
+                  ? <PublicDigCheckedPoint text={point} extractId={marked.get(at + 1)!} path={path} targets={cited} level={level} catalog={catalog} locale={locale} />
+                  : <p className="sm t2" dir="auto" data-ai-generated="true"><CitedText text={point} targets={cited} /></p>}
+                {pointsEdited.has(at) ? <V4EditedByAuthor catalog={catalog} /> : null}
+              </Fragment>
+            ))}
           </div>
         </Fold>
       )}
@@ -636,6 +657,7 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
           ) : (
             <div key={own.ref} className="stack g4">
               <p dir="auto" data-ai-generated="true" data-public-dig-path-line>{own.line}</p>
+              {own.edited?.line === true ? <V4EditedByAuthor catalog={catalog} /> : null}
               <p className="sm mut" data-public-dig-from>{digFromWords(makers, dig.ref, catalog)}</p>
               <V4PublicPathNote path={own} catalog={catalog} locale={locale} actions={actions} depth={depth + 1} level={level} />
             </div>
