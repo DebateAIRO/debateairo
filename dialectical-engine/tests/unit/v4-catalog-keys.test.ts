@@ -1194,7 +1194,7 @@ describe("the owner's questions 42 A and 43 A (7 Nov): the stopped page's reason
 });
 
 /**
- * After two continues that fail, with the lines the owner approved as written for migration 0256: the dig and the debate wait for the team's Reopen and
+ * After two continues that fail, with the lines the owner approved as written for migration 0257: the dig and the debate wait for the team's Reopen and
  * continue by themselves once fixed; the page offers "Email me when it has finished". Word for word; no longer drafts.
  */
 const KEEPS_FAILING_LINES: Readonly<Record<string, string>> = Object.freeze({
@@ -1206,7 +1206,7 @@ const KEEPS_FAILING_LINES: Readonly<Record<string, string>> = Object.freeze({
   "v4.finishedMail.failed": "We couldn't save that just now. Please try again."
 });
 
-describe("migration 0256: after two continues that fail, the dig's and the debate's lines and the tick", () => {
+describe("migration 0257: after two continues that fail, the dig's and the debate's lines and the tick", () => {
   it("are the owner's approved lines, pinned here, on no drafted list; today's 'keeps failing' line of a dig tried twice is unchanged", () => {
     expect(Object.fromEntries(Object.keys(KEEPS_FAILING_LINES).map((key) => [key, catalog[key]]))).toEqual(KEEPS_FAILING_LINES);
     for (const key of Object.keys(KEEPS_FAILING_LINES)) expect(DRAFTED_UNTIL_CLICK_TEST, key).not.toContain(key);

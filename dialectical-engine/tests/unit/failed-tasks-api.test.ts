@@ -1,7 +1,7 @@
-// Failed debates and digs, and Reopen (migration 0256), on the API's side: the states the Team page shows, the press (the API's rule on
+// Failed debates and digs, and Reopen (migration 0257), on the API's side: the states the Team page shows, the press (the API's rule on
 // the stop, the room for the debate's own person, the alert asked for only when a press would do something), the sweep of presses
 // waiting for room, the support email of each failure, and the person's "it has finished" mail. The database's half is
-// tests/integration/failed-tasks-0256.test.ts.
+// tests/integration/failed-tasks-0257.test.ts.
 import { describe, expect, it, vi } from "vitest";
 import type { FailedRunFactsWithOwner, FailedRunReopened, FailedTaskListed, RunFailureMailClaim, WaitingReopen } from "@debateai/db";
 import { renderMail as renderTemplatedMail } from "@debateai/mail-templates";

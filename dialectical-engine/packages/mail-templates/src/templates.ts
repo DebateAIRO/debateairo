@@ -540,7 +540,7 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     ],
     params: { reportUrl: "url", pdfLanguage: "flag", pdfTooLarge: "flag" }
   }),
-  // 0256: the person ticked "Email me when it has finished" on a debate or dig that no longer offered Continue; once it has finished,
+  // 0257: the person ticked "Email me when it has finished" on a debate or dig that no longer offered Continue; once it has finished,
   // one mail to the account's sign-in address, with the button to the debate's page (a dig's leads to its debate). No words of the debate.
   RUN_FINISHED: define({
     catalogue: "mail", subject: when("dig", "mail.runFinished.subjectDig", "mail.runFinished.subject"),
@@ -671,7 +671,7 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     params: { step: "text", itemId: "text", runId: "text", round: "count", tries: "count", failureCode: "text", failureStep: "text", teamUrl: "url" },
     optional: { story: "flag", report: "flag", dayOver: "flag", sameTwice: "flag", moneyStop: "flag" }
   }),
-  // 0256: one failure of a debate's or dig's work on our side, to the team's support address, once per failure row: the first one
+  // 0257: one failure of a debate's or dig's work on our side, to the team's support address, once per failure row: the first one
   // (parked for its automatic retry) says it is being tried again; a FAILED one whether its person can still press Continue, and until
   // when its texts are kept. Ids, codes, the place in our program and the team page's link: never a word of the debate, never the person.
   RUN_FAILURE_NOTICE: define({

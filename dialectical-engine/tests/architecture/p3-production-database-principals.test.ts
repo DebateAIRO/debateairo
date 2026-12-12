@@ -379,7 +379,7 @@ describe("P3-01 production database-principal manifest", () => {
           effectiveMemberships: [],
           ownsDatabases: ["debateai"],
           ownsSchemas: [
-            "audit_crypto_internal", "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_reconcile", "evidence", "identity",
+            "audit_crypto_internal", "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_reconcile", "evidence", "held_copy", "identity",
             "ledger", "legal", "memory", "obs", "observation", "register", "rls", "scorecard", "serve", "support", "support_chat"
           ]
         });
@@ -2297,12 +2297,30 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0255_nothing_typed_at_start.sql",
   "grants": ["EXECUTE ON FUNCTION dig_check.read_nothing_typed(uuid)"]
 },
-// 0256: failed debates and digs on the Team page, and Reopen: the team's three doors and the person's tick on the API's billing role, the
+// 0256: a person's private copy of a public debate. Its own schema, which the release before does not count, and in it the API's five doors
+// on the billing role (each only inside the person's own request), the runner's thirteen and the take-down's one on the cross-account
+// marker, and the export's reader on the worker; the helpers are no login's.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0256_private_copy.sql",
+  "grants": ["USAGE ON SCHEMA held_copy", "EXECUTE ON FUNCTION held_copy.join_dig(uuid,uuid,uuid,uuid,uuid,text)", "EXECUTE ON FUNCTION held_copy.record_picks(uuid,uuid,jsonb,boolean)", "EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea)", "EXECUTE ON FUNCTION held_copy.read_own_copy(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.delete_copy(uuid,uuid)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0256_private_copy.sql",
+  "grants": ["USAGE ON SCHEMA held_copy", "EXECUTE ON FUNCTION held_copy.read_dig(uuid)", "EXECUTE ON FUNCTION held_copy.read_material(uuid)", "EXECUTE ON FUNCTION held_copy.record_input(uuid,text,jsonb,bytea)", "EXECUTE ON FUNCTION held_copy.read_input(uuid)", "EXECUTE ON FUNCTION held_copy.read_line(uuid)", "EXECUTE ON FUNCTION held_copy.read_answers(uuid)", "EXECUTE ON FUNCTION held_copy.read_climb_next(uuid)", "EXECUTE ON FUNCTION held_copy.take_turn(uuid,uuid,uuid,text,text,smallint,text,uuid,smallint)", "EXECUTE ON FUNCTION held_copy.read_turn(uuid)", "EXECUTE ON FUNCTION held_copy.record_update(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea)", "EXECUTE ON FUNCTION held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)", "EXECUTE ON FUNCTION held_copy.mark_finished(uuid)", "EXECUTE ON FUNCTION held_copy.read_unfinished(timestamptz,integer)", "EXECUTE ON FUNCTION held_copy.take_down(uuid)"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0256_private_copy.sql",
+  "grants": ["USAGE ON SCHEMA held_copy", "EXECUTE ON FUNCTION held_copy.read_data_export(uuid,uuid)"]
+},
+// 0257: failed debates and digs on the Team page, and Reopen: the team's three doors and the person's tick on the API's billing role, the
 // doors' bodies to the doors' owner, the API's sweeps on the cross-account marker, the export's reader to the worker; the guards, the
 // rules a press and an email read and the waiting press's facts are no login's.
 {
   "roleName": "debateai_billing_runtime",
-  "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+  "source": "migrations/0257_failed_tasks_list_and_reopen.sql",
   "grants": ["EXECUTE ON FUNCTION staff.read_failed_tasks(jsonb,text,integer,boolean)",
     "EXECUTE ON FUNCTION staff.read_failed_run_reopen(jsonb,text,uuid,boolean)",
     "EXECUTE ON FUNCTION staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean)",
@@ -2311,14 +2329,14 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_staff_security_owner",
-  "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+  "source": "migrations/0257_failed_tasks_list_and_reopen.sql",
   "grants": ["EXECUTE ON FUNCTION core.failed_tasks_list_internal(integer)",
     "EXECUTE ON FUNCTION core.failed_run_facts_internal(uuid)",
     "EXECUTE ON FUNCTION core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean)"]
 },
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+  "source": "migrations/0257_failed_tasks_list_and_reopen.sql",
   "grants": ["EXECUTE ON FUNCTION core.read_waiting_reopens(integer)",
     "EXECUTE ON FUNCTION core.take_waiting_reopen(uuid,integer,text,text,bigint)",
     "EXECUTE ON FUNCTION core.drop_waiting_reopen(uuid,integer)",
@@ -2331,7 +2349,7 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_data_export_worker",
-  "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+  "source": "migrations/0257_failed_tasks_list_and_reopen.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_data_export_finished_mail_wishes(uuid,uuid)"]
 }
 ]);
@@ -3823,8 +3841,8 @@ it("discloses exactly 0249's grants: the public list's two reads by language, to
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0256's grants: the doors and the tick to the billing role, the doors' bodies to the staff owner, the sweeps to the cross-account marker, the export reader to the worker", async () => {
-  const SOURCE = "migrations/0256_failed_tasks_list_and_reopen.sql";
+it("discloses exactly 0257's grants: the doors and the tick to the billing role, the doors' bodies to the staff owner, the sweeps to the cross-account marker, the export reader to the worker", async () => {
+  const SOURCE = "migrations/0257_failed_tasks_list_and_reopen.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
@@ -3946,6 +3964,24 @@ it("discloses exactly 0255's grants: the new picks writer to the billing role, t
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
   expect(sql).not.toMatch(/GRANT [^;]* ON (?:TABLE )?identity\.dig_pick_set/u);
   expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_data_export_worker|debateai_runtime|debateai_authorization_runtime);$/mu);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0256's grants: its schema and the API's five doors to the billing role, the runner's and the take-down's to the cross-account marker, the export's reader to the worker, the helpers to no login", async () => {
+  const SOURCE = "migrations/0256_private_copy.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // The schema's USAGE three times and twenty functions, no table; no erasure, replay or request-only login; the helpers are nobody's.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(23);
+  expect(sql).not.toMatch(/GRANT[^;]*(?:guard_record|page_state|line_front|line_json|answers_json|digs_json|copy_running|mark_deleted)[^;]*TO debateai_/u);
+  expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
+  expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_runtime|debateai_authorization_runtime);$/mu);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

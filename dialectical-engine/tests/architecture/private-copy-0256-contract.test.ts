@@ -1,0 +1,94 @@
+// tests/architecture/private-copy-0256-contract.test.ts
+// Migration 0256's guard, read from the source: a person's private copy of a public debate is reached only through its own schema's
+// doors. Nothing else names the schema: no other migration (so no function the public page's readers, the page sweep, card states,
+// counts, reports, another person's dig or the person's own later public dig call), and no module of the API, the runner, the website
+// or the packages but the copy's own repository, its step's loader and the list of sealed carriers. The step's grants are exactly its
+// own doors', and it gives the erasure login nothing: the rows go by cascade.
+import { readdir, readFile } from "node:fs/promises";
+import { join, relative } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const ROOT = new URL("../../", import.meta.url);
+const STEP = "0256_private_copy.sql";
+const NAMES = /held_copy|held-copy|HeldCopy/u;
+/** The only files outside the migration and the tests that may name the copy. */
+const ALLOWED = new Set([
+  "packages/db/src/held-copy.ts",
+  "packages/db/src/migration-forward0256.ts",
+  "packages/db/src/migration-forward-chain.ts",
+  "packages/crypto/src/index.ts"
+]);
+
+async function sourceFiles(directory: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name === "generated" || entry.name === ".next" || entry.name === "dist") continue;
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) found.push(...await sourceFiles(path));
+    else if (/\.(?:ts|tsx|mjs|js|sql)$/u.test(entry.name)) found.push(path);
+  }
+  return found;
+}
+
+describe("0256: nothing outside the private copy's own doors reaches it", () => {
+  it("no other migration names the schema, so no function of the public tree, its sweep, its counts or its reports can read it", async () => {
+    const migrations = new URL("migrations/", ROOT);
+    const naming: string[] = [];
+    for (const name of (await readdir(migrations)).filter((file) => file.endsWith(".sql") && file !== STEP)) {
+      if (NAMES.test(await readFile(new URL(name, migrations), "utf8"))) naming.push(name);
+    }
+    expect(naming).toEqual([]);
+  });
+
+  it("no module of the API, the runner, the website or the packages names it but its repository, its loader and the carrier list", async () => {
+    const root = new URL(".", ROOT).pathname;
+    const naming: string[] = [];
+    for (const top of ["apps", "packages", "tools"]) {
+      for (const file of await sourceFiles(join(root, top))) {
+        const path = relative(root, file);
+        if (!ALLOWED.has(path) && NAMES.test(await readFile(file, "utf8"))) naming.push(path);
+      }
+    }
+    expect(naming).toEqual([]);
+    // The public tree's own repositories and modules are among those that do not.
+    for (const path of ["apps/api/src/public-tree.ts", "apps/runner/src/public-contribution.ts", "apps/runner/src/path-climb.ts",
+      "packages/db/src/public-tree.ts", "packages/db/src/public-debates.ts", "packages/db/src/dig-check.ts"]) {
+      expect(NAMES.test(await readFile(new URL(path, ROOT), "utf8")), path).toBe(false);
+    }
+  });
+
+  it("its grants are its own doors' only, none to the erasure login, and its guard reads no setting", async () => {
+    const sql = await readFile(new URL(`migrations/${STEP}`, ROOT), "utf8");
+    const statements = sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    const grants = [...statements.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement);
+    expect(grants.filter((grant) => grant.startsWith("GRANT USAGE"))).toEqual([
+      "GRANT USAGE ON SCHEMA held_copy TO debateai_billing_runtime;",
+      "GRANT USAGE ON SCHEMA held_copy TO debateai_rls_all_accounts;",
+      "GRANT USAGE ON SCHEMA held_copy TO debateai_data_export_worker;"]);
+    const executes = grants.filter((grant) => grant.startsWith("GRANT EXECUTE")).map((grant) => /FUNCTION (held_copy\.[a-z_]+)\(.* TO ([a-z_]+);$/u.exec(grant)!.slice(1));
+    expect(executes.filter(([, role]) => role === "debateai_billing_runtime").map(([name]) => name)).toEqual([
+      "held_copy.join_dig", "held_copy.record_picks", "held_copy.record_material", "held_copy.read_own_copy", "held_copy.delete_copy"]);
+    expect(executes.filter(([, role]) => role === "debateai_data_export_worker").map(([name]) => name)).toEqual(["held_copy.read_data_export"]);
+    expect(executes.filter(([, role]) => role === "debateai_rls_all_accounts")).toHaveLength(14);
+    expect(executes.every(([, role]) => ["debateai_billing_runtime", "debateai_data_export_worker", "debateai_rls_all_accounts"].includes(role!))).toBe(true);
+    expect(statements).not.toMatch(/^GRANT[^;]*debateai_erasure_runtime/mu);
+    expect(statements).not.toContain("current_setting");
+    // Every API door asks for the person's own request first; every reader of it answers null outside one.
+    for (const name of ["join_dig", "record_picks", "record_material", "read_own_copy", "delete_copy"]) {
+      const body = sql.slice(sql.indexOf(`CREATE OR REPLACE FUNCTION held_copy.${name}(`));
+      expect(body.slice(0, body.indexOf("$$;")), name).toContain("rls.context_owner_ref() = p_owner_ref");
+    }
+    // join_dig takes the public tree's own lock (0147's join takes it too) before its own, so a public join of the same run waits and finds it.
+    const join = sql.slice(sql.indexOf("CREATE OR REPLACE FUNCTION held_copy.join_dig("));
+    const joinBody = join.slice(0, join.indexOf("$$;"));
+    expect(joinBody).toContain("pg_catalog.hashtextextended('identity:public-tree:' || p_publication_ref::text, 0)");
+    expect(joinBody.indexOf("'identity:public-tree:'")).toBeLessThan(joinBody.indexOf("'held_copy:page:'"));
+    expect(await readFile(new URL("migrations/0147_public_tree.sql", ROOT), "utf8"))
+      .toContain("pg_catalog.hashtextextended('identity:public-tree:' || p_publication_ref::text, 0)");
+    // Only new objects: every function and table it creates is in its own schema, and it alters nothing but its own objects' owners.
+    expect([...sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gmu)].every((match) => match[1]!.startsWith("held_copy."))).toBe(true);
+    expect([...sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["held_copy.copy", "held_copy.dig",
+      "held_copy.turn", "held_copy.line_update", "held_copy.answer", "held_copy.input", "held_copy.material", "held_copy.finished"]);
+    expect([...statements.matchAll(/^\s*ALTER\b[^\n]*/gimu)]).toEqual([]);
+  });
+});

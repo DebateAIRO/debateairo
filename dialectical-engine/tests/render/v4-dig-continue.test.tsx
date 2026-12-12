@@ -208,7 +208,7 @@ describe("a failed dig that cannot continue: today's fresh 'Try this dig again',
  * should let him Write the report if he wants"; "Use these drafts"): after two continues of the dig that failed again, its read says
  * `keeps_failing`. The panel then offers no button at all (no Continue, no fresh dig), says the drafted line, and "Write my report" stays.
  */
-// The owner's approved line (migration 0256), in place of the earlier draft.
+// The owner's approved line (migration 0257), in place of the earlier draft.
 const KEEPS_FAILING_DIG =
   "Our team is looking into it. Once it is fixed, this dig continues from where it stopped, by itself. You can still write your report now; it uses everything that finished.";
 
@@ -225,7 +225,7 @@ describe("a failed dig that keeps failing after two continues (Task 57m)", () =>
     await openDig(PATHS.mix);
     const lines = [...panel().querySelectorAll(".m4DigFailed p")].map((line) => line.textContent).filter((line) => line !== "").join(" | ");
     expect(lines).toBe(`${CATALOG["v4.digFailed.reason.STOPPED"]!} | ${KEEPS_FAILING_DIG}`);
-    // Migration 0256: the one tick for an email once the dig has finished.
+    // Migration 0257: the one tick for an email once the dig has finished.
     expect(panel().textContent).toContain(CATALOG["v4.finishedMail.tick"]);
     expect(buttonsNamed(CATALOG["v4.digFailed.retry"]!, panel())).toEqual([]);
     expect(panel().textContent).not.toContain(CATALOG["v4.digFailed.keepsFailing"]);

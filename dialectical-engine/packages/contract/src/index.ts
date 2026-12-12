@@ -56,7 +56,7 @@ import {
   DigLinkRecordSchema, DigLinksSchema, DigLinkRecordRequestSchema, DigLinkRecordedSchema, DigLinkModeSchema
 } from "./account-memory.js";
 export * from "./account-memory.js";
-import { PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicReportRequestSchema, AnswerContributionSchema, AnswerMainAnswerSchema, MainAnswerVersionSchema, PublicContributionSchema, PublicDigParentSchema, PublicMainAnswerSchema, PurposeLinesSchema, AskClarifyRequestSchema, AskClarifyResponseSchema, AnswerWebSchema, AskParentSchema, DebateInvestigationSchema, DigSharePercentSchema, TypicalShareSchema, RunQuotaExpectedSchema, DigSuggestionSchema, InvestigationCloseRequestSchema,
+import { PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicReportRequestSchema, AnswerContributionSchema, AnswerMainAnswerSchema, MainAnswerVersionSchema, PublicContributionSchema, PublicDigParentSchema, PublicMainAnswerSchema, PurposeLinesSchema, AskClarifyRequestSchema, AskClarifyResponseSchema, AnswerWebSchema, AskParentSchema, DebateInvestigationSchema, DigSharePercentSchema, TypicalShareSchema, RunQuotaExpectedSchema, DigSuggestionSchema, InvestigationCloseRequestSchema,
   ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, RoomReserveSchema, WebOtherPageSchema, WebPathSchema, WebSourceSchema,
   WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
@@ -1160,7 +1160,7 @@ export const RunProjectionSchema = z.object({
   // continuable but two continues of it already failed again, so Continue is no longer offered and the page says it keeps failing. Never
   // beside `continuable`; absent for any other reason it cannot continue.
   keeps_failing: z.literal(true).optional(),
-  // Migration 0256, last: with `keeps_failing` only, true when its person ticked "Email me when it has finished" and the email waits.
+  // Migration 0257, last: with `keeps_failing` only, true when its person ticked "Email me when it has finished" and the email waits.
   finished_mail: z.literal(true).optional(),
   // A finished debate or dig, read by its owner, last: what it took from their quota as a share of their plan's month, in basis points
   // (320 is 3.2%). Never an amount of money. Absent while it runs, when nothing was taken, on an internal grant's run, and to anyone else.
@@ -2643,7 +2643,7 @@ export const contractInventory = Object.freeze({
     "GET /v1/runs/{id}/calls",
     // R22 W3-8 (the money rule): Continue on a debate paused at the month wall, once the month has reset.
     "POST /v1/runs/{id}/continue",
-    // Migration 0256: the person's "Email me when it has finished" on a debate or dig that no longer offers Continue.
+    // Migration 0257: the person's "Email me when it has finished" on a debate or dig that no longer offers Continue.
     "POST /v1/runs/{id}/finished-mail",
     // R22 W5-1: the final report over an investigation: its versions, "Write my report" and "Keep digging".
     "GET /v1/runs/{id}/investigation",
@@ -2726,6 +2726,9 @@ export const contractInventory = Object.freeze({
     PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema,
     // Whether a public debate is the signed-in person's own.
     OwnPublicDebateSchema,
+    // A private copy of a public debate (./web.ts): Start's refusals for a dig asked to be kept private, the copy's state for its owner,
+    // and the copy's one Delete; no route yet.
+    PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema,
     // Decision 29: dynamic step 2.
     AskClarifyRequestSchema, AskClarifyResponseSchema,
     // The dig brief (./dig-brief.ts).

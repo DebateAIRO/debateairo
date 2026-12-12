@@ -3,7 +3,7 @@ import type { StaffContext } from "@debateai/kernel";
 import { guardedAuthorityQuery } from "./staff-access.js";
 
 /**
- * Failed debates and digs on the Team page, and Reopen (migration 0256), through its definers only. Ids, codes, counts and times
+ * Failed debates and digs on the Team page, and Reopen (migration 0257), through its definers only. Ids, codes, counts and times
  * pass here; never a word of a debate, a page or a reply, and no address but sealed.
  *  - The team (the API's billing role, through the staff doors, each asking its door before and after): the list (`readList`), one
  *    debate's facts before a press (`readReopenFacts`) and the press (`reopen`).
@@ -23,7 +23,7 @@ export type TeamReopenRow = Readonly<{
   press_no: number; work_item_id: string; pressed_at: string; staff_id: string; state: TeamReopenState; reopen_no: number | null;
   reopened_at: string | null; room_expected_at: string | null; dropped_reason: TeamReopenDropped | null;
 }>;
-/** Where one debate or dig stands for the team (0256's core.failed_run_facts_internal). `owner_ref` only where the API needs the room. */
+/** Where one debate or dig stands for the team (0257's core.failed_run_facts_internal). `owner_ref` only where the API needs the room. */
 export type FailedRunFacts = Readonly<{
   run_id: string; debate_run_id: string; dig: boolean; erased: boolean; account: "ACTIVE" | "CLOSING" | "CLOSED";
   work_item_id: string; state: "OPEN" | "DONE" | "FAILED"; terminal_reason: string | null; failed_at: string | null;
@@ -67,7 +67,7 @@ function listedOf(item: FailedTaskListed): FailedTaskListed {
     failures: (item.failures ?? []).map((failure) => ({ ...failure, failed_at: instant(failure.failed_at) })) };
 }
 
-/** The team's (the API's billing role, through 0256's doors). */
+/** The team's (the API's billing role, through 0257's doors). */
 export class PostgresFailedTasksStaffRepository {
   constructor(private readonly pool: Pool) {}
 

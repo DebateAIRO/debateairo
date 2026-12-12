@@ -71,7 +71,7 @@ export * from "./help-chat-reading.js";
 export * from "./publish-wait.js";
 // Late, not lost (0242): a story or a report whose writers all failed on our side, tried again, the team told, and "Try again".
 export * from "./late-work.js";
-// Failed debates and digs on the Team page, and Reopen (0256): the list, the press, the waiting press, the tick and the support email.
+// Failed debates and digs on the Team page, and Reopen (0257): the list, the press, the waiting press, the tick and the support email.
 export * from "./failed-tasks.js";
 // The Owner's re-open of a halted spending gate: the door that uses the key proof and writes the audit row (0209).
 export * from "./gate-reopen.js";

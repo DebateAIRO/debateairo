@@ -62,7 +62,7 @@ export const RAW_SECTIONS = [
   // Publishing waits for its checks (0241, identity.read_data_export_publish_waits): each time the account pressed Publish and it
   // waited for its checks. Never the session that pressed, the digest of the copy pressed on, or the tries.
   "publish_waits",
-  // The person's "Email me when it has finished" on a debate or dig that kept failing (0256, identity.read_data_export_finished_mail_wishes):
+  // The person's "Email me when it has finished" on a debate or dig that kept failing (0257, identity.read_data_export_finished_mail_wishes):
   // which one, whether a dig, when it was ticked and how it ended. No address.
   "finished_mail_wishes",
 ] as const;
@@ -211,7 +211,7 @@ export const KEEP_COLUMNS = {
   // 0241's two readers: the "Help us improve" setting (one row), and per wait of a Publish.
   improve_setting: ["applies_to_a_debate_now", "state", "turned_off_at", "changed_at"],
   publish_waits: ["run_id", "asked_at", "state", "ended_at", "refusal"],
-  // 0256's reader, per tick. No address is kept with a tick.
+  // 0257's reader, per tick. No address is kept with a tick.
   finished_mail_wishes: ["run_id", "dig", "requested_at", "outcome", "settled_at"],
   ...DIG_KEEP_COLUMNS,
 } as const;
@@ -744,7 +744,7 @@ export async function collectSnapshot(input: {
         // debate, when they pressed, WAITING or how it ended, when, and a refusal's statement of reasons (codes only).
         publish_waits: simple("publish_waits").map(({ run_id, asked_at, state, ended_at, refusal }) => ({
           debate_reference: string(run_id), pressed_at: asked_at, state, ended_at, refusal })),
-        // 0256: each debate or dig the person asked to be emailed about once it has finished, oldest first: which one, whether a dig,
+        // 0257: each debate or dig the person asked to be emailed about once it has finished, oldest first: which one, whether a dig,
         // when they ticked it, and how it ended (null: waiting; SENT, DROPPED or GAVE_UP).
         emails_when_finished: simple("finished_mail_wishes").map(({ run_id, dig, requested_at, outcome, settled_at }) => ({
           debate_reference: string(run_id), dig: dig === true, ticked_at: requested_at, outcome, settled_at })),

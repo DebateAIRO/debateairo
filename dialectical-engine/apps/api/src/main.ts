@@ -1358,7 +1358,7 @@ const recoveryPermitStaff = recoveryPermit === undefined ? undefined : {
 // again before it shows anything.
 const openProblemReply = ({ runId, artifactId, sealed }: Readonly<{ runId: string; artifactId: string; sealed: CryptoEnvelope }>) => crossAccount("X41", () =>
   withRunContentLease(pool, [runId], async () => openedReplyOf(await decryptContentForRun<unknown>(pool, runId, "ledger.raw_artifact", artifactId, sealed, null))));
-// 0256: what the team's Reopen needs of a debate's own person and of its runner, exactly as the person's own Continue reads them (the
+// 0257: what the team's Reopen needs of a debate's own person and of its runner, exactly as the person's own Continue reads them (the
 // ask room's pool and the site's day, the hand-over and the wake below): read across accounts (X43), since a staff member's request
 // carries the staff member's account, and the debate is another person's. The ids it reads are never shown.
 const failedTaskAcross = <T,>(read: () => Promise<T>): Promise<T> => crossAccount("X43", read);
@@ -1412,7 +1412,7 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
     siteShare: (context: StaffContext, tokenHash: string, runIds: readonly string[]) => new PostgresLateWorkStaffRepository(pool).readSiteShare(context, tokenHash, runIds) },
   // Late, not lost (0242): the stories and reports that did not finish, behind the same door rule, and the Owner's "Try again".
   lateWork: { repository: new PostgresLateWorkStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
-  // 0256: the debates and digs that did not finish, behind the same door rule, and Reopen with the reads above.
+  // 0257: the debates and digs that did not finish, behind the same door rule, and Reopen with the reads above.
   failedTasks: { repository: new PostgresFailedTasksStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true",
     reopen: failedTaskReopen },
   // Reading the AIs' work (0235): its doors on the API's billing role, as the AI problems read; the seal opened by openProblemReply.
@@ -2487,7 +2487,7 @@ const api = buildApi({
       // 0243: what the person was shown before their debate started, read inside their own request, and its own work's share beside it.
       runQuotaExpected: (ownerRef: string, runId: string) => new PostgresModelSpendStore(pool).readOwnRunExpected(ownerRef, runId),
       runQuotaOwnWork: runOwnWorkShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }),
-  // 0256: the person's "Email me when it has finished" tick, on this pool inside the person's own request.
+  // 0257: the person's "Email me when it has finished" tick, on this pool inside the person's own request.
   finishedMail: { read: (ownerRef: string, runId: string) => new PostgresFinishedMailWishRepository(pool).read(ownerRef, runId),
     wish: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wish(input) },
   failedRunContinue: {
@@ -2646,7 +2646,7 @@ const reportMail = new ReportMailReconciler({
 const reportMailTimer = gatedInterval(releaseWatcher, createSingleFlightErasureReconciler(async () => { await reportMail.reconcile(); },
   () => console.error("[REPORT_MAIL_PENDING]")), 60_000);
 api.addHook("onClose", async () => clearInterval(reportMailTimer));
-// 0256, every minute while this release is current, on the pool outside any request (the system login): the team's Reopens waiting
+// 0257, every minute while this release is current, on the pool outside any request (the system login): the team's Reopens waiting
 // for room, the person's "it has finished" mail, one support email per failure of ours (to LATE_WORK_NOTICE_TO; none set, none sent)
 // and, once an hour, the failure rows older than 12 months.
 const failedTaskMail = new TemplatedMailSender({

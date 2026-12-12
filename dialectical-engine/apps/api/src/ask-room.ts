@@ -1885,7 +1885,7 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
   }
 
   /**
-   * Migration 0256: when the person's pool, as `readPersonPool` reads it, has room again: the latest end among the windows that are full
+   * Migration 0257: when the person's pool, as `readPersonPool` reads it, has room again: the latest end among the windows that are full
    * now. Null when it is not full, or when a team's month holds it (when that month ends is not known here).
    */
   async readPersonRoomBackAt(ownerRef: string, now: Date): Promise<Date | null> {

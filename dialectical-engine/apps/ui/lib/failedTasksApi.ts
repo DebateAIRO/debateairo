@@ -5,7 +5,7 @@ import { privateAdminRequester } from "./teamLimitApi.js";
 export type FailedTasksClient = ReturnType<typeof createFailedTasksClient>;
 
 /**
- * Failed debates and digs (migration 0256) on the Team page: every debate and dig that stopped on our side in the last days, and every one
+ * Failed debates and digs (migration 0257) on the Team page: every debate and dig that stopped on our side in the last days, and every one
  * still waiting for a Reopen or for room, with its failures and state; Reopen, one at a time or every one waiting with a code. Ids and
  * codes only.
  */

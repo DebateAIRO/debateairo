@@ -450,7 +450,7 @@ describe("S7 deny-by-default authorization", () => {
     // finish, and the Owner's "Try again"), 0245's two (the team tools' lock and the hour asked by a key touch), and 0252's five (the
     // help chats' list and an opening, and the Owner's list of who may read help chats, a gift and a taking back); the four
     // threat-report routes went with the threat reports) + the two internal-allowance routes + decision 32's three (the Owner's
-    // allowance for a member), and 0256's three (the debates and digs that did not finish, Reopen, and "Reopen all with this code").
+    // allowance for a member), and 0257's three (the debates and digs that did not finish, Reopen, and "Reopen all with this code").
     expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(70);
     expect(staffContractInventory.routes).toHaveLength(65);
     // The merged closed inventory adds the twenty-one external recovery routes to the current ordinary inventory and 20 staff/internal
@@ -503,7 +503,7 @@ describe("S7 deny-by-default authorization", () => {
     // The one check on a dig of a public debate (0250): its read and the person's version (GET and POST /v1/runs/{id}/dig-check): 260.
     // The help chat's saved conversations on the Team page (0252): the list (GET /v1/admin/help-chats), an opening (POST …/{id}/read)
     // and the Owner's three of who may read help chats (GET …/readers, POST and DELETE …/readers/{staffId}): 265.
-    // Failed debates and digs, and Reopen (0256): the team's list (GET /v1/admin/failed-tasks), Reopen (POST …/{run}/reopen) and
+    // Failed debates and digs, and Reopen (0257): the team's list (GET /v1/admin/failed-tasks), Reopen (POST …/{run}/reopen) and
     // "Reopen all with this code" (POST …/reopen-code), and the person's "Email me when it has finished" (POST /v1/runs/{id}/finished-mail): 269.
     expect(contractInventory.routes).toHaveLength(269);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);

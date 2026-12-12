@@ -531,6 +531,7 @@
         "erasure_digs",
         "erasure_reconcile",
         "evidence",
+        "held_copy",
         "identity",
         "ledger",
         "legal",
@@ -4335,7 +4336,48 @@
     },
     {
       "roleName": "debateai_billing_runtime",
-      "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+      "source": "migrations/0256_private_copy.sql",
+      "grants": [
+        "USAGE ON SCHEMA held_copy",
+        "EXECUTE ON FUNCTION held_copy.join_dig(uuid,uuid,uuid,uuid,uuid,text)",
+        "EXECUTE ON FUNCTION held_copy.record_picks(uuid,uuid,jsonb,boolean)",
+        "EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea)",
+        "EXECUTE ON FUNCTION held_copy.read_own_copy(uuid,uuid)",
+        "EXECUTE ON FUNCTION held_copy.delete_copy(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0256_private_copy.sql",
+      "grants": [
+        "USAGE ON SCHEMA held_copy",
+        "EXECUTE ON FUNCTION held_copy.read_dig(uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_material(uuid)",
+        "EXECUTE ON FUNCTION held_copy.record_input(uuid,text,jsonb,bytea)",
+        "EXECUTE ON FUNCTION held_copy.read_input(uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_line(uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_answers(uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_climb_next(uuid)",
+        "EXECUTE ON FUNCTION held_copy.take_turn(uuid,uuid,uuid,text,text,smallint,text,uuid,smallint)",
+        "EXECUTE ON FUNCTION held_copy.read_turn(uuid)",
+        "EXECUTE ON FUNCTION held_copy.record_update(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea)",
+        "EXECUTE ON FUNCTION held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)",
+        "EXECUTE ON FUNCTION held_copy.mark_finished(uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_unfinished(timestamptz,integer)",
+        "EXECUTE ON FUNCTION held_copy.take_down(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_data_export_worker",
+      "source": "migrations/0256_private_copy.sql",
+      "grants": [
+        "USAGE ON SCHEMA held_copy",
+        "EXECUTE ON FUNCTION held_copy.read_data_export(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0257_failed_tasks_list_and_reopen.sql",
       "grants": [
         "EXECUTE ON FUNCTION staff.read_failed_tasks(jsonb,text,integer,boolean)",
         "EXECUTE ON FUNCTION staff.read_failed_run_reopen(jsonb,text,uuid,boolean)",
@@ -4346,7 +4388,7 @@
     },
     {
       "roleName": "debateai_staff_security_owner",
-      "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+      "source": "migrations/0257_failed_tasks_list_and_reopen.sql",
       "grants": [
         "EXECUTE ON FUNCTION core.failed_tasks_list_internal(integer)",
         "EXECUTE ON FUNCTION core.failed_run_facts_internal(uuid)",
@@ -4355,7 +4397,7 @@
     },
     {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+      "source": "migrations/0257_failed_tasks_list_and_reopen.sql",
       "grants": [
         "EXECUTE ON FUNCTION core.read_waiting_reopens(integer)",
         "EXECUTE ON FUNCTION core.take_waiting_reopen(uuid,integer,text,text,bigint)",
@@ -4370,7 +4412,7 @@
     },
     {
       "roleName": "debateai_data_export_worker",
-      "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+      "source": "migrations/0257_failed_tasks_list_and_reopen.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.read_data_export_finished_mail_wishes(uuid,uuid)"
       ]
