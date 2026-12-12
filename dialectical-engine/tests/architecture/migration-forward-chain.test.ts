@@ -4354,7 +4354,134 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
-  it("chains a private copy's way out 0262 after 0260 as an expand step in 0256's schema and its own erasure schema, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains the end of a debate that cannot continue 0261 after 0260 as a drained step that adds two tables and seven functions, gives a run back through 0123's waiver, restates five earlier functions as declared amendments, keeps 0130's verifier, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0261_failed_run_end.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0260_rewrite_and_answer_served_not_checked.sql", "0261_failed_run_end.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const bound = "ledger.spend_waived_until(uuid)";
+    const reopen = "core.continue_failed_run(uuid,uuid,text,bigint)";
+    const press = "core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean)";
+    const amendments = [
+      { step: "0123_side_by_side_releases.sql", relations: ["ledger.model_spend_waiver"], constraints: ["model_spend_waiver_reason_closed"],
+        field: "constraint_definition" },
+      { step: "0165_pre_start_release.sql", field: "function_definition", functions: [reopen] },
+      { step: "0168_set_aside_continue.sql", field: "function_definition", functions: [bound, reopen] },
+      { step: "0257_failed_tasks_list_and_reopen.sql", field: "function_definition", functions: ["core.failed_run_facts_internal(uuid)",
+        "core.failed_tasks_list_internal(integer)", press] }
+    ];
+    expect(JSON.parse((await bytesOf("lineage/failed-run-end-forward0261.json")).toString("utf8"))).toEqual({
+      version: "failed-run-end-forward0261-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0260_rewrite_and_answer_served_not_checked.sql",
+        manifestSha256: sha256(await bytesOf("lineage/rewrite-and-answer-served-not-checked-forward0260.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0261_failed_run_end.sql", sha256: sha256(await bytesOf("0261_failed_run_end.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: amendments
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/failed-run-end-forward0261.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: false, drained: true, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf).toEqual(amendments);
+    const FUNCTIONS = ["core.guard_run_end()", bound, reopen, "core.failed_run_facts_internal(uuid)", "core.failed_tasks_list_internal(integer)", press,
+      "core.end_failed_run_internal(uuid,text,text[],text,text,uuid,uuid)", "staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean)",
+      "core.end_waiting_runs(integer,text[])", "identity.claim_ended_mails(integer)", "core.read_failed_run_end(uuid,uuid)",
+      "identity.read_data_export_run_ends(uuid,uuid)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["core.run_end", "ledger.run_end_waiver"]);
+    // Each restated function is the earlier step's own, word for word, but for the clauses that read the ends (the list's: an ended debate
+    // no longer waits, and a waiting debate with no failure row is listed, dated by its newest re-open).
+    const body = (text: string, head: string) => { const from = text.indexOf(head); return text.slice(from, text.indexOf("$$;", from) + 3); };
+    const noFailureRow = `
+        UNION
+        SELECT bare.run_id FROM (SELECT DISTINCT ON (item.run_id) item.run_id, item.state, item.work_item_id FROM core.work_item AS item
+            WHERE item.run_id IN (SELECT reopen.run_id FROM core.work_item_reopen AS reopen GROUP BY reopen.run_id, reopen.work_item_id
+              HAVING pg_catalog.count(*) >= 2)
+            ORDER BY item.run_id, item.created_at_seq DESC) AS bare
+        WHERE bare.state = 'FAILED'
+          AND NOT EXISTS (SELECT 1 FROM core.run_failure AS recorded WHERE recorded.run_id = bare.run_id)
+          AND NOT EXISTS (SELECT 1 FROM core.run_end AS ended WHERE ended.run_id = bare.run_id)
+          AND (SELECT pg_catalog.count(*) FROM core.work_item_reopen AS reopen WHERE reopen.work_item_id = bare.work_item_id) >= 2`;
+    const dated = `COALESCE(pg_catalog.max(failure.failed_at),
+          (SELECT pg_catalog.max(reopen.reopened_at) FROM core.work_item_reopen AS reopen WHERE reopen.run_id = candidate.run_id))`;
+    const restated: ReadonlyArray<readonly [string, string, ReadonlyArray<readonly [string, string]>]> = [
+      ["0168_set_aside_continue.sql", "CREATE OR REPLACE FUNCTION ledger.spend_waived_until(",
+        [["\n    WHEN EXISTS (SELECT 1 FROM ledger.run_end_waiver AS ended WHERE ended.run_id = p_run_id) THEN 'infinity'::timestamptz", ""]]],
+      ["0168_set_aside_continue.sql", "CREATE OR REPLACE FUNCTION core.continue_failed_run(",
+        [["\n    OR EXISTS (SELECT 1 FROM core.run_end AS ended WHERE ended.run_id = p_run_id) THEN", " THEN"]]],
+      ["0257_failed_tasks_list_and_reopen.sql", "CREATE OR REPLACE FUNCTION core.failed_run_facts_internal(", [[`,
+    'end', (SELECT pg_catalog.jsonb_build_object('ended_at', ended.ended_at, 'ended_by', ended.ended_by, 'staff_id', ended.staff_id,
+        'reason', ended.reason) FROM core.run_end AS ended WHERE ended.run_id = p_run_id))`, ")"]]],
+      ["0257_failed_tasks_list_and_reopen.sql", "CREATE OR REPLACE FUNCTION core.failed_tasks_list_internal(", [
+        ["\n          AND NOT EXISTS (SELECT 1 FROM core.run_end AS ended WHERE ended.run_id = kept.run_id)", ""],
+        [noFailureRow, ""],
+        [`${dated} AS newest`, "pg_catalog.max(failure.failed_at) AS newest"],
+        [`        LEFT JOIN core.run_failure AS failure ON failure.run_id = candidate.run_id`, `        JOIN core.run_failure AS failure ON failure.run_id = candidate.run_id`],
+        [`\n      HAVING ${dated} IS NOT NULL\n      ORDER BY newest DESC, candidate.run_id`, "\n      ORDER BY pg_catalog.max(failure.failed_at) DESC, candidate.run_id"]]],
+      ["0257_failed_tasks_list_and_reopen.sql", "CREATE OR REPLACE FUNCTION core.reopen_failed_run_internal(", [[`
+  IF EXISTS (SELECT 1 FROM core.run_end AS ended WHERE ended.run_id = p_run_id) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'ENDED', 'press_no', NULL, 'reopen_no', NULL, 'why', NULL);
+  END IF;`, ""]]]
+    ];
+    for (const [source, head, undo] of restated) {
+      let mine = body(step.sql, head);
+      for (const [clause, instead] of undo) {
+        expect(mine.split(clause), `${head} ${clause.slice(0, 60)}`).toHaveLength(2);
+        mine = mine.replace(clause, instead);
+      }
+      expect(mine, head).toBe(body((await bytesOf(source)).toString("utf8"), head));
+    }
+    // 0123's CHECK, restated with RUN_ENDED beside its four reasons.
+    expect(step.sql).toContain(`ALTER TABLE ledger.model_spend_waiver ADD CONSTRAINT model_spend_waiver_reason_closed CHECK (
+    reason IN ('BACKSTOP', 'OWNER_STOPPED', 'SETTINGS_VERSION_UNSUPPORTED', 'RELEASE_NOT_SERVED', 'RUN_ENDED'));`);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    // Only its own triggers and the one CHECK are dropped and made again; no billing relation; no grant to the erasure login; nothing
+    // turns a trigger off; End no longer writes 0165's call waiver (the run's waiver covers every charge).
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP (?!TRIGGER IF EXISTS guard_run_end ON core\.run_end;|TRIGGER IF EXISTS reject_mutation ON ledger\.run_end_waiver;|CONSTRAINT IF EXISTS model_spend_waiver_reason_closed;)/u);
+    expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
+    expect(statements).not.toMatch(/\b(?:DISABLE|ENABLE)\s+TRIGGER\b|session_replication_role/u);
+    expect(statements).not.toContain("model_spend_call_waiver");
+    expect(statements).toContain("INSERT INTO ledger.model_spend_waiver (run_id, reason) VALUES (p_run_id, 'RUN_ENDED') ON CONFLICT (run_id) DO NOTHING;");
+    expect(statements).toContain("PERFORM core.record_team_alarm('FAILED_RUN_ENDED_BY_ITSELF'");
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION core.end_failed_run_internal(uuid,text,text[],text,text,uuid,uuid) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION core.read_failed_run_end(uuid,uuid) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION core.end_waiting_runs(integer,text[]) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.claim_ended_mails(integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.read_data_export_run_ends(uuid,uuid) TO debateai_data_export_worker;"]);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    expect(statements).toContain("FAILED_RUN_END_OWNER_UNABLE");
+    expect(statements).toContain("REFERENCES core.run_content_attestation_secret(run_id) ON DELETE CASCADE");
+    expect(step.sql).not.toContain("current_setting");
+    const loader = await readFile(new URL("migration-forward0261.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0260_rewrite_and_answer_served_not_checked.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## The end of a debate that cannot continue (0261)"));
+    expect(section.startsWith("## The end of a debate that cannot continue (0261)")).toBe(true);
+    for (const needle of ["0260", "0123", "0165", "0168", "0257", "0261_failed_run_end.sql", "failed-run-end-forward0261.json", "packages/db/src/migration-forward0261.ts",
+      "MIGRATION_FORWARD0261_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier", "-- n1: reviewed", "amendsPostconditionsOf", "function_definition",
+      "constraint_definition", "model_spend_waiver_reason_closed", "RUN_ENDED", "ledger.run_end_waiver", "ledger.model_spend_waiver",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "A drained upgrade",
+      "AMENDMENT_BINDING_DRIFT", "backup", "RUN_END_FINAL", "failed-run-end:<run>", "FAILED_RUN_END_NOT_AUDITED", "FAILED_RUN_ENDED_BY_ITSELF",
+      "debateai_rls_all_accounts", "tests/integration/failed-run-end-0261.test.ts",
+      ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and the end of a debate that cannot continue \(0261, below\) the one hundred and forty-ninth[.,]/u);
+    if (names.at(-1) === "0261_failed_run_end.sql") {
+      expect(flat).toContain("(0261, below) the one hundred and forty-ninth. A step is added");
+      for (const needle of ["(after 0261: 0261, `failed-run-end-forward0261.json`, and", "0131 to 0261 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
+  it("chains a private copy's way out 0262 after 0261 as an expand step in 0256's schema and its own erasure schema, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // Found by name, so a later step (or a re-chaining at merge) leaves the step's own checks as they are.
@@ -4397,13 +4524,13 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
     const section = readme.slice(readme.indexOf("## A private copy's way out (0262)"));
     expect(section.startsWith("## A private copy's way out (0262)")).toBe(true);
-    for (const needle of ["0260", "0262_private_copy_way_out.sql", "private-copy-way-out-forward0262.json", "packages/db/src/migration-forward0262.ts",
+    for (const needle of ["0261", "0262_private_copy_way_out.sql", "private-copy-way-out-forward0262.json", "packages/db/src/migration-forward0262.ts",
       "MIGRATION_FORWARD0262_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
       "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "PRIVATE_COPY_WAY_OUT_0262_DRIFT", "erasure_held_copy",
       "tests/integration/private-copy-way-out-0262.test.ts"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and a private copy's way out \(0262, below\) the one hundred and forty-ninth[.,]/u);
+    expect(flat).toMatch(/and a private copy's way out \(0262, below\) the one hundred and fiftieth[.,]/u);
   });
 
   it("chains the public join refusing a private dig 0263 after 0262 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
@@ -4459,9 +4586,9 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "PUBLIC_JOIN_REFUSES_A_PRIVATE_DIG_0263_DRIFT", "tests/integration/private-copy-way-out-0262.test.ts"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and the public join refuses a private dig \(0263, below\) the one hundred and fiftieth[.,]/u);
+    expect(flat).toMatch(/and the public join refuses a private dig \(0263, below\) the one hundred and fifty-first[.,]/u);
     if (names.at(-1) === "0263_public_join_refuses_a_private_dig.sql") {
-      expect(flat).toContain("(0263, below) the one hundred and fiftieth. A step is added");
+      expect(flat).toContain("(0263, below) the one hundred and fifty-first. A step is added");
       for (const needle of ["(after 0263: 0263, `public-join-refuses-a-private-dig-forward0263.json`, and", "0131 to 0263 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });

@@ -144,6 +144,51 @@ describe("where the page draws Delete", () => {
   }
 });
 
+// Migration 0261: a failed debate the team ended can never go on, so its person may delete it from its stopped page, with the same dialog.
+describe("a failed debate the team ended", () => {
+  const failed = (extra: Record<string, unknown>) => RunProjectionSchema.parse({ run_ref: "r", question_line: "A question that stopped?", state: "FAILED",
+    terminal_reason: "RUNNER_EXECUTION_FAILED:PROVIDER_CALL_FAILED", hold_until: null, ...extra });
+  const anywhere = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-delete-private-open]");
+
+  it("offers Delete on its page; a failed debate that may still go on, or keeps failing, never", async () => {
+    harness.run = failed({ ended: true });
+    await mountMap(1600);
+    expect(anywhere()?.textContent).toBe(CATALOG["v4.deletePrivate.open"]);
+    await unmountMap();
+    for (const extra of [{ keeps_failing: true }, { continuable: true }, {}]) {
+      resetHarness();
+      harness.run = failed(extra);
+      await mountMap(1600);
+      expect(anywhere(), JSON.stringify(extra)).toBeNull();
+      await unmountMap();
+    }
+  });
+
+  it("a dig the team ended is never deleted from its own page: it belongs to its debate", async () => {
+    const runId = crypto.randomUUID();
+    harness.records = { parent: { parent_run_id: crypto.randomUUID(), child_run_id: runId, places: ["path:n-mix"], mode: "quick",
+      created_at: "2026-10-29T10:05:00.000Z" }, children: [] };
+    harness.run = failed({ ended: true });
+    await mountMap(1600, runId);
+    expect(anywhere()).toBeNull();
+  });
+
+  it("deleted: the stopped page is not drawn again, and the page replaces itself with the list", async () => {
+    harness.run = failed({ ended: true });
+    const leavePage = vi.fn();
+    const runId = await mountMap(1600, crypto.randomUUID(), null, "background", null, leavePage);
+    await press(anywhere()!);
+    await act(async () => document.querySelector<HTMLInputElement>("[data-delete-private-ack]")!.click());
+    await press(named(publicEnglish["public.publication.permanentlyDelete"]));
+    await press(named("Confirm it is you"));
+    await settle(5000);
+    expect(scene.deletes[0]).toEqual([runId, GRANT]);
+    expect(page().querySelector("[data-deleted-here=\"DONE\"]")?.textContent).toBe(CATALOG["v4.deletePrivate.deleted"]);
+    expect(page().querySelector(".m4DebFailed")).toBeNull();
+    expect(leavePage).toHaveBeenCalledWith("/debates?maps=all&deleted=1");
+  });
+});
+
 describe("after a delete", () => {
   it.each([["CLEANED", "DONE", "/debates?maps=all&deleted=1", "v4.deletePrivate.deleted"],
     ["PENDING", "PENDING", "/debates?maps=all&deleted=pending", "v4.deletePrivate.pending"]] as const)(

@@ -3,7 +3,7 @@ import * as contract from "@debateai/contract";
 import type { PostgresFailedTasksStaffRepository } from "@debateai/db";
 import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
 import type { StaffAlertIntentProducer } from "./alerts.js";
-import { failedTasksPageOf, reopenAllWithCode, reopenFailedTask, type FailedTaskReopenPorts } from "../failed-tasks.js";
+import { endFailedTask, failedTasksPageOf, reopenAllWithCode, reopenFailedTask, type FailedTaskReopenPorts } from "../failed-tasks.js";
 
 /**
  * FAILED DEBATES AND DIGS, over HTTP (migration 0257). The AI problems tab's group "Debates and digs that did not finish": every debate
@@ -15,12 +15,14 @@ import { failedTasksPageOf, reopenAllWithCode, reopenFailedTask, type FailedTask
  * team tools as every press does: each press that re-opened a debate or left it waiting for room is in the staff audit trail (0085's
  * change event, GRANT, whose actor is the staff member who pressed, reason SECURITY_RESPONSE, reference "failed-run-reopen:<run>"),
  * with the independent alert. "Reopen all with this code" presses each debate waiting with that code, at most 20, each its own press.
+ * Migration 0261: "End: cannot be continued", by the same people with the same unlock, one reason from a fixed list; each press that
+ * ended a debate is in the staff audit trail the same way, with the reference "failed-run-end:<run>".
  */
 export class FailedTasksHttpError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
 }
 export interface FailedTasksStaffService {
-  repository: Pick<PostgresFailedTasksStaffRepository, "readList" | "readReopenFacts" | "reopen">;
+  repository: Pick<PostgresFailedTasksStaffRepository, "readList" | "readReopenFacts" | "reopen" | "end">;
   /** The server's setting IMPROVE_READING_OFFERED. */
   readingOffered: boolean;
   /** The room, the hand-over and the wake a press uses, as the person's Continue does. */
@@ -43,9 +45,9 @@ export function registerFailedTaskRoutes(route: Route, service: () => FailedTask
     return value;
   };
   /** The independent alert of one press, naming the staff member who pressed: never the Owner in a member's place. */
-  const alertOf = (authentication: StaffAuthentication, runId: string, operationId: string) => intents().mutation({ event: "GRANT", operationId,
-    keyUserId: authentication.context.userId, actorStaffId: authentication.context.staffId, subjectStaffId: authentication.context.staffId,
-    reason: { code: "SECURITY_RESPONSE", ticketRef: `failed-run-reopen:${runId.toLowerCase()}` } });
+  const alertOf = (authentication: StaffAuthentication, runId: string, operationId: string, press: "reopen" | "end" = "reopen") => intents().mutation({
+    event: "GRANT", operationId, keyUserId: authentication.context.userId, actorStaffId: authentication.context.staffId,
+    subjectStaffId: authentication.context.staffId, reason: { code: "SECURITY_RESPONSE", ticketRef: `failed-run-${press}:${runId.toLowerCase()}` } });
   route("GET", "/v1/admin/failed-tasks", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const query = parsed(contract.FailedTasksQuerySchema, request.query ?? {});
@@ -89,5 +91,19 @@ export function registerFailedTaskRoutes(route: Route, service: () => FailedTask
       offered: value.readingOffered, now: new Date(), alert: (runId, operationId) => alertOf(authentication, runId, operationId) },
     { repository: value.repository, ...value.reopen });
     return contract.FailedTaskReopenCodeResponseSchema.parse({ results });
+  });
+  route("POST", "/v1/admin/failed-tasks/:run/end", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const { run } = parsed(contract.FailedTaskReopenParamsSchema, request.params);
+    const input = parsed(contract.FailedTaskEndRequestSchema, request.body);
+    const authentication = auth(request);
+    await access().assertCurrent(authentication);
+    const value = present();
+    if (!await unlocked()) throw new FailedTasksHttpError(503, "STAFF_ALERT_UNAVAILABLE");
+    const done = await endFailedTask({ context: authentication.context, tokenHash: authentication.baseSession.tokenHash, runId: run,
+      operationId: input.operation_id, offered: value.readingOffered, reason: input.reason,
+      alert: () => alertOf(authentication, run, input.operation_id, "end") },
+    { repository: value.repository });
+    return contract.FailedTaskEndResponseSchema.parse(done);
   });
 }

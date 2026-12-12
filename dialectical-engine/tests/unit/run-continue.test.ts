@@ -262,6 +262,27 @@ describe("Task 57m: after two continues that fail, Continue is no longer offered
     expect(await over({ ...STOPPED, failed_continues: 2, reopened: true, content_live: false })).toBeNull();
     expect(await over(null)).toBeNull();
   });
+
+  it("migration 0261: ENDED once the team ended it, whatever else holds; a closing account never reads KEEPS_FAILING", async () => {
+    const readEnd = vi.fn(async () => ({ ended: false, account_closing: false }));
+    const over = (facts: RunContinueFacts | null, end: { ended: boolean; account_closing: boolean } | null) => {
+      readEnd.mockImplementation(async () => end as never);
+      return readFailedRunMark({ ownerRef: OWNER.authenticated.ownerRef, runId: RUN },
+        { store: { readContinue: async () => facts, readEnd, reopen: async () => "NOT_FAILED" as const } });
+    };
+    const keepsFailing = { ...STOPPED, failed_continues: 2, reopened: true };
+    expect(await over(keepsFailing, { ended: true, account_closing: false })).toBe("ENDED");
+    expect(await over({ ...keepsFailing, failed_continues: 7 }, { ended: true, account_closing: true })).toBe("ENDED");
+    expect(await over(keepsFailing, { ended: false, account_closing: false })).toBe("KEEPS_FAILING");
+    // A closing account: the team's Reopen is refused for it, so no promise that it continues by itself; the plain failed page.
+    expect(await over(keepsFailing, { ended: false, account_closing: true })).toBeNull();
+    // Its own Continue is its own act: still offered while the account is open to it.
+    expect(await over(STOPPED, { ended: false, account_closing: true })).toBe("CONTINUABLE");
+    // Not read at all for a debate that is not failed; a store without the read reads as before.
+    readEnd.mockClear();
+    expect(await over({ ...STOPPED, state: "OPEN", terminal_reason: null, reopened: true }, { ended: true, account_closing: false })).toBeNull();
+    expect(readEnd).not.toHaveBeenCalled();
+  });
 });
 
 /** A store over one debate: FAILED until re-opened once, then open (CONTINUING); `owner` reads it, anyone else reads nothing. */
@@ -680,8 +701,8 @@ describe("the contract", () => {
 
   it("`continuable` (renamed from 57e's `reusable`) rides a FAILED run only, last and optional", () => {
     // Task 57m: `keeps_failing` follows it, and (0257) the email tick beside it; then a finished run's share of the month, and (0243) what
-    // the debate was expected to take and what a running one used so far.
-    expect(Object.keys(RunProjectionSchema.shape).slice(-8)).toEqual(["quota_used", "continuable", "keeps_failing", "finished_mail",
+    // the debate was expected to take and what a running one used so far. 0261: `ended`, which stands in their place once the team ended it.
+    expect(Object.keys(RunProjectionSchema.shape).slice(-9)).toEqual(["quota_used", "continuable", "keeps_failing", "finished_mail", "ended",
       "quota_share_basis_points", "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points"]);
     expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: true }).success).toBe(true);
     expect(RunProjectionSchema.safeParse(FAILED).success).toBe(true);
@@ -702,6 +723,16 @@ describe("the contract", () => {
     expect(RunProjectionSchema.safeParse({ ...FAILED, finished_mail: true }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: true, finished_mail: true }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...FAILED, keeps_failing: true, finished_mail: false }).success).toBe(false);
+  });
+
+  it("0261: `ended` rides a FAILED run only, never beside `continuable`, `keeps_failing` or `finished_mail`", () => {
+    expect(RunProjectionSchema.safeParse({ ...FAILED, ended: true }).success).toBe(true);
+    expect(RunProjectionSchema.safeParse({ ...FAILED, ended: true, quota_used: "NONE" }).success).toBe(true);
+    expect(RunProjectionSchema.safeParse({ ...FAILED, ended: false }).success).toBe(false);
+    expect(RunProjectionSchema.safeParse({ ...FAILED, state: "RUNNING", terminal_reason: null, ended: true }).success).toBe(false);
+    for (const other of [{ continuable: true }, { keeps_failing: true }, { keeps_failing: true, finished_mail: true }]) {
+      expect(RunProjectionSchema.safeParse({ ...FAILED, ended: true, ...other }).success, JSON.stringify(other)).toBe(false);
+    }
   });
 
   it("57e's `again_of` is gone from the ask: an ask that sends it is refused like any unknown member", () => {

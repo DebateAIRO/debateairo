@@ -20,7 +20,7 @@ const NAME = "0262_private_copy_way_out.sql";
 const VERSION = "private-copy-way-out-forward0262-v1";
 const MANIFEST_PATH = "lineage/private-copy-way-out-forward0262.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0260_rewrite_and_answer_served_not_checked.sql";
+const PREVIOUS = "0261_failed_run_end.sql";
 /** The nineteen functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "held_copy.guard_reservation()",

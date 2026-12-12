@@ -2218,6 +2218,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0257: the person's "Email me when it has finished" tick on their own debate or dig, written and read; each answers only inside the
     // owner's own signed-in request (it asks identity.request_owner_matches).
     "identity.wish_finished_mail(uuid,uuid,text,boolean)", "identity.read_finished_mail_wish(uuid,uuid)",
+    // 0261: whether the person's own debate or dig was ended and whether their account is closing; it answers only inside the owner's own
+    // signed-in request (it asks identity.request_owner_matches).
+    "core.read_failed_run_end(uuid,uuid)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",
@@ -2385,6 +2388,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // "may read AI work"; each gated as 0235's doors are, through staff.ai_work_access_internal.
     "staff.list_failed_task_content(jsonb,text,uuid,boolean)", "staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[])",
     "staff.confirm_failed_task(jsonb,text,uuid,boolean,text[])", "staff.read_team_alarms(jsonb,text,integer,boolean)",
+    // 0261: "End: cannot be continued", for the Owner or a member given "may read AI work"; gated as 0257's Reopen is, through
+    // staff.ai_work_access_internal.
+    "staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean)",
     // 0245: a team member's note asking for the hour of unlocked team tools, and what the page shows, gated by the staff context and
     // session token they are handed through 0087's staff.read_current_context, as staff.require_http_authority is.
     "staff.request_tools_unlock(jsonb,text)", "staff.read_tools_unlock(jsonb,text)",

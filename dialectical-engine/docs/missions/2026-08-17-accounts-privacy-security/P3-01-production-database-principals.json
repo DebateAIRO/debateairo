@@ -4475,6 +4475,36 @@
       ]
     },
     {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0261_failed_run_end.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean)",
+        "EXECUTE ON FUNCTION core.read_failed_run_end(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0261_failed_run_end.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.end_failed_run_internal(uuid,text,text[],text,text,uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0261_failed_run_end.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.end_waiting_runs(integer,text[])",
+        "EXECUTE ON FUNCTION identity.claim_ended_mails(integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_data_export_worker",
+      "source": "migrations/0261_failed_run_end.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_data_export_run_ends(uuid,uuid)"
+      ]
+    },
+    {
       "roleName": "debateai_erasure_runtime",
       "source": "migrations/0262_private_copy_way_out.sql",
       "grants": [

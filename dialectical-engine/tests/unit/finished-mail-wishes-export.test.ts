@@ -51,7 +51,8 @@ describe("the \"Email me when it has finished\" ticks, in account.json", () => {
   it("hold which debate or dig, when it was ticked and how it ended, and nothing else; last in account.json", async () => {
     const snapshot = await collect(rawRows(WISHES));
     expect(snapshot.account.emails_when_finished).toEqual(WISHES_OUT);
-    expect(Object.keys(snapshot.account).at(-1)).toBe("emails_when_finished");
+    // 0261: the ends of the person's debates follow it.
+    expect(Object.keys(snapshot.account).at(-2)).toBe("emails_when_finished");
     expect(JSON.stringify(snapshot.account.emails_when_finished)).not.toMatch(/secret|"ro"|attempts/u);
     // A reader that answers nothing fails the export.
     const missing = rawRows(WISHES);
@@ -73,9 +74,9 @@ describe("the worker reads 0257's reader", () => {
       worker_member: name === "worker", request_count: name === "request" ? 4 : 0, worker_count: workerCount, privileged: false });
     const pool = (name: string, workerCount: number) => ({ query: async (_sql: string, params: unknown[]) => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 37) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 38) as never)).resolves.toBeUndefined();
     const listed = seen[1]?.[1] as string[];
-    expect(listed).toHaveLength(37);
+    expect(listed).toHaveLength(38);
     expect(listed.indexOf(READER)).toBe(listed.indexOf("identity.read_data_export_help_chats(uuid,uuid)") + 1);
     expect(seen[1]?.[0]).not.toContain(READER);
     await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 34) as never))
@@ -92,7 +93,53 @@ describe("the worker reads 0257's reader", () => {
     expect(sql).toHaveLength(1);
     expect(sql[0]).toContain("identity.read_data_export_finished_mail_wishes($1,$2) finished_mail_wishes");
     expect(raw.finished_mail_wishes).toEqual(WISHES);
-    expect(RAW_SECTIONS.at(-1)).toBe("finished_mail_wishes");
+    expect(RAW_SECTIONS.at(-2)).toBe("finished_mail_wishes");
     expect(KEEP_COLUMNS.finished_mail_wishes).toEqual(["run_id", "dig", "requested_at", "outcome", "settled_at"]);
+  });
+});
+
+// Migration 0261: the ends of the person's debates and digs our team could not continue, last in account.json, never the staff member.
+describe("the ends of the person's debates, in account.json", () => {
+  const ENDS = [
+    { run_id: DEBATE, ended_at: "2026-12-14T09:00:00+00:00", ended_by: "TEAM", reason: "NO_FIX", staff_id: "0257a000-0000-4000-8000-0000000000ff",
+      operation_id: "0257a000-0000-4000-8000-0000000000fe" },
+    { run_id: DIG, ended_at: "2026-12-15T09:00:00+00:00", ended_by: "FIFTH_REOPEN", reason: "FIFTH_REOPEN_FAILED" }
+  ];
+  it("hold which one, when, by the team or by itself, and why; never who pressed, and no count; last in account.json", async () => {
+    const raw = rawRows(WISHES);
+    raw.run_ends = ENDS;
+    const snapshot = await collect(raw);
+    expect(snapshot.account.debates_ended).toEqual([
+      { debate_reference: DEBATE, ended_at: "2026-12-14T09:00:00.000Z", ended_by: "TEAM", reason: "NO_FIX" },
+      { debate_reference: DIG, ended_at: "2026-12-15T09:00:00.000Z", ended_by: "FIFTH_REOPEN", reason: "FIFTH_REOPEN_FAILED" }]);
+    expect(Object.keys(snapshot.account).at(-1)).toBe("debates_ended");
+    expect(JSON.stringify(snapshot.account.debates_ended)).not.toContain("0257a000-0000-4000-8000-0000000000f");
+    const missing = rawRows(WISHES);
+    delete missing.run_ends;
+    await expect(collect(missing)).rejects.toThrow();
+  });
+
+  it("the README says so on account.json's line, and the worker reads 0261's reader right after 0257's, in readRaw's one statement", async () => {
+    const lines = renderReadme().split("\n").filter((line) => line.includes("that we ended because it could not continue"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.startsWith("account.json — ")).toBe(true);
+    const seen: unknown[][] = [];
+    const principal = (name: string, workerCount: number) => ({ principal: name, authorization_member: name === "request",
+      worker_member: name === "worker", request_count: name === "request" ? 4 : 0, worker_count: workerCount, privileged: false });
+    const pool = (name: string, workerCount: number) => ({ query: async (_sql: string, params: unknown[]) => {
+      seen.push(params); return { rows: [principal(name, workerCount)] }; } });
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 36) as never)).resolves.toBeUndefined();
+    const listed = seen[1]?.[1] as string[];
+    expect(listed.indexOf("identity.read_data_export_run_ends(uuid,uuid)")).toBe(listed.indexOf(READER) + 1);
+    const sql: string[] = [];
+    const reader = { query: async (text: string) => {
+      sql.push(text);
+      return { rows: [{ snapshot: { user: {} }, threat_reports: [], page_memory: null, run_ends: ENDS }] };
+    } };
+    const read = await new PostgresDataExportSource(reader as never).readRaw("export", "worker");
+    expect(sql[0]).toContain("identity.read_data_export_run_ends($1,$2) run_ends");
+    expect(read.run_ends).toEqual(ENDS);
+    expect(RAW_SECTIONS.at(-1)).toBe("run_ends");
+    expect(KEEP_COLUMNS.run_ends).toEqual(["run_id", "ended_at", "ended_by", "reason"]);
   });
 });

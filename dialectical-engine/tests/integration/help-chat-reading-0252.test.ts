@@ -156,8 +156,9 @@ describe("0252 on the Team page: the list", () => {
     expect(page.conversations[1]).toMatchObject({ id: await idOf(a.reference), language: "en", signed_in: true, turns: 4 });
     expect(page.conversations[0]).toMatchObject({ signed_in: false, turns: 2 });
     expect(JSON.stringify(page)).not.toMatch(/Listed|question/u);
-    // The cursor is the database's own instant, microseconds and all, so the next page starts exactly after the last row shown.
-    expect(page.next_before).toMatch(/\.\d{6}[+-]\d{2}:\d{2}$/u);
+    // The cursor is the database's own instant, microseconds and all, so the next page starts exactly after the last row shown. The
+    // database writes it in its own form and leaves out trailing zeros of the fraction, so the fraction has up to six digits or none.
+    expect(page.next_before).toMatch(/:\d{2}(?:\.\d{1,6})?[+-]\d{2}:\d{2}$/u);
     const next = await routes(owner).list({ limit: "2", before: page.next_before! });
     expect(next.conversations.map(({ reference }) => reference)).not.toContain(a.reference);
     expect(next.conversations.map(({ reference }) => reference)).not.toContain(b.reference);

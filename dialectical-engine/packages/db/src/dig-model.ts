@@ -108,6 +108,8 @@ export type RunContinueRead = Readonly<{
   /** Task 57j (0168): how many re-opens of its newest work item ended FAILED again on their own (Task 57m-fix: never an update's set-aside). */
   failed_continues: number;
 }>;
+/** 0261: whether the person's own debate was ended, and whether their account is closing (core.read_failed_run_end). */
+export type RunEndRead = Readonly<{ ended: boolean; account_closing: boolean }>;
 /** Task 57f (0165): what core.continue_failed_run did. */
 export type RunReopenRead = "RECORDED" | "CONTINUING" | "NOT_FAILED" | "NOT_CONTINUABLE" | "NOT_OWNED" | "NOT_CURRENT" | "VERSION_NOT_PASSED";
 
@@ -142,6 +144,15 @@ export class PostgresDigModelRepository {
    */
   async readRunContinue(ownerRef: string, runId: string): Promise<RunContinueRead | null> {
     return (await this.pool.query<{ facts: RunContinueRead | null }>("SELECT core.read_run_continue($1,$2) AS facts", [ownerRef, runId]))
+      .rows[0]?.facts ?? null;
+  }
+
+  /**
+   * 0261's core.read_failed_run_end, inside the person's own request: whether their own debate or dig was ended, and whether their account
+   * is closing; null when it is not this account's (or the connection is not theirs).
+   */
+  async readRunEnd(ownerRef: string, runId: string): Promise<RunEndRead | null> {
+    return (await this.pool.query<{ facts: RunEndRead | null }>("SELECT core.read_failed_run_end($1,$2) AS facts", [ownerRef, runId]))
       .rows[0]?.facts ?? null;
   }
 

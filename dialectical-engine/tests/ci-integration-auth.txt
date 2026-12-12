@@ -320,6 +320,11 @@ tests/integration/report-story-not-checked-0259.test.ts
 # old cases still refused (a written row with neither a checker nor the mark, a marked row naming a checker); the runner's twins store a
 # marked row, the release before's writers a checked one; the rewrite's shape and the owner's reader say which; the step applied twice.
 tests/integration/rewrite-and-answer-not-checked-0260.test.ts
+# The end of a debate that cannot continue (0261, drained): the team's End, audited, one reason from a fixed list, a waiting press dropped;
+# End final for the person's Continue, the team's Reopen and the waiting sweep; the person's month before and after End (this month and an
+# earlier one, the kept path list included, nothing taken over twice); the person's read, a closing account, the one email to a person who
+# ticked; the ends by themselves at the fifth failed Reopen and at twelve months; an end goes with its debate; the step applied twice.
+tests/integration/failed-run-end-0261.test.ts
 # A private copy's way out (0262) and the public join's refusal (0263): a kept-private dig decided before it is paid and its join not refused
 # after; a public dig's place by its public reference; a stray when the copy is gone; a round's end, the owner's re-open (twice) and the
 # give-up clock; the copy's one Delete of every dig debate under one confirmation, waiting while a dig runs; applied twice.

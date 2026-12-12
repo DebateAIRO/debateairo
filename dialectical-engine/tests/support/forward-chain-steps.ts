@@ -163,6 +163,7 @@ const STEPS: ReadonlyArray<readonly [name: string, n1: ForwardStepN1]> = [
   ["0258_failed_task_door_and_team_alarms.sql", "expand"],
   ["0259_report_story_served_not_checked.sql", "expand"],
   ["0260_rewrite_and_answer_served_not_checked.sql", "drained"],
+  ["0261_failed_run_end.sql", "drained"],
   ["0262_private_copy_way_out.sql", "expand"],
   ["0263_public_join_refuses_a_private_dig.sql", "drained"]
 ];

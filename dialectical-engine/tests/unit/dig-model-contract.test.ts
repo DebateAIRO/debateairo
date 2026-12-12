@@ -379,8 +379,9 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // POST /v1/runs/{id}/finished-mail.
     // The failed task's door and the team alarms (0258): GET /v1/admin/failed-task-content/{run}, POST …/{run}/{kind}/{item}/open and
     // GET /v1/admin/team-alarms.
+    // The end of a debate that cannot continue (0261): POST /v1/admin/failed-tasks/{run}/end.
     // A private copy of a public debate (0262): GET /v1/account/private-copies/{id}, GET …/debate, GET /v1/account/private-copy-offer,
     // DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry.
-    expect(contractInventory.routes).toHaveLength(277);
+    expect(contractInventory.routes).toHaveLength(278);
   });
 });

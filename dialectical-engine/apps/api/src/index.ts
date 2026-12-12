@@ -6453,7 +6453,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const continueOwner = request.authenticatedSession?.ownerRef;
       const continueStore = options.failedRunContinue?.store;
       // Task 57j: a debate an update set aside, only where Continue would move it to this release (the route's hand-over).
-      // Task 57m: or `keeps_failing`, when only its two continues that failed again stand in the way.
+      // Task 57m: or `keeps_failing`, when only its two continues that failed again stand in the way. 0261: or `ended`, when the team
+      // ended it (or it ended by itself): it never goes on, and neither Continue nor the tick is offered.
       const mark = continueOwner === undefined || continueStore === undefined ? null
         : await Promise.resolve().then(() => readFailedRunMark({ ownerRef: continueOwner, runId }, {
           store: continueStore, ...(options.runHandover === undefined ? {} : { handover: options.runHandover }) })).catch(() => null);
@@ -6463,7 +6464,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const failed = quotaUsed === null && mark === null ? run
         : RunProjectionSchema.parse({ ...run, ...(quotaUsed === null ? {} : { quota_used: quotaUsed }),
           ...(mark === "CONTINUABLE" ? { continuable: true } : {}), ...(mark === "KEEPS_FAILING" ? { keeps_failing: true } : {}),
-          ...(finishedMail ? { finished_mail: true } : {}) });
+          ...(finishedMail ? { finished_mail: true } : {}), ...(mark === "ENDED" ? { ended: true } : {}) });
       // Decision 12: a debate an update set aside keeps what the AIs found readable on its page.
       if (failed.terminal_reason?.includes("RUN_SET_ASIDE:") === true && options.application.readRunFound !== undefined) {
         const found = await options.application.readRunFound(runId);
