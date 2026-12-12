@@ -110,6 +110,8 @@
   "legal.cookies.recipient.browser": "브라우저에만 남음",
   "legal.cookies.refuse": "이를 거부하려면 브라우저 설정에서 이 사이트의 쿠키와 사이트 데이터를 차단하거나 삭제하세요.",
   "legal.cookies.refuseEffect": "그러면 작동하지 않게 되는 것: 로그인, 그리고 언어 및 화면 표시 선택의 기억입니다. 쿠키 안내도 다시 표시됩니다.",
+  "legal.cookies.botCheckTitle": "The bot check, run by Cloudflare",
+  "legal.cookies.botCheck": "When you create an account, sign in, reset your password, recover your account or ask for a new verification email, Cloudflare Turnstile checks in your browser that you are not an automated program. It is the only code on our pages that comes from another company. To run the check, Cloudflare sees your IP address and reads details of your browser. It sets no cookie on this site. Cloudflare states that it uses what it reads only to detect and block bots and to improve that detection, not to identify or profile anyone. The check protects accounts from automated sign-ups and break-ins, so it is not optional. Section 2 of the Privacy Policy says what we receive from it.",
   "legal.cookies.change": "저장하는 항목",
   "legal.providers.eyebrow": "재수탁처리자",
   "legal.providers.title": "모델 제공업체",

@@ -29,7 +29,7 @@ const consentCss = (): string =>
 // PLAN §3 copy drafts, adopted by DONE.md as the copy of record (artboard S01-04).
 const TITLE = "Cookies and browser storage";
 const LEDE =
-  "22 items, each needed for the service to work. Nothing here is optional, and nothing is shared with anyone else.";
+  "22 items, each needed for the service to work. Nothing here is optional, and none of these items is shared with anyone else.";
 const FOOTER = ["Privacy notice", "Cookie policy", "Close"];
 
 /** PLAN §2 Key map, en, EXACT (SPEC-v2 R09): kind and lifetime per INV item, in INV order. */

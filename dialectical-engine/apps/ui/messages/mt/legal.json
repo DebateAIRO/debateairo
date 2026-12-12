@@ -110,6 +110,8 @@
   "legal.cookies.recipient.browser": "jibqa’ fil-browser tiegħek",
   "legal.cookies.refuse": "Biex tirrifjutahom, imblokka jew ħassar il-cookies u d-data tas-sit għal dan is-sit fl-issettjar tal-browser tiegħek.",
   "legal.cookies.refuseEffect": "X’jieqaf jaħdem imbagħad: id-dħul fil-kont, u t-tfakkir tal-għażliet tiegħek tal-lingwa u tal-wiri; l-avviż dwar il-cookies jerġa’ jidher ukoll.",
+  "legal.cookies.botCheckTitle": "The bot check, run by Cloudflare",
+  "legal.cookies.botCheck": "When you create an account, sign in, reset your password, recover your account or ask for a new verification email, Cloudflare Turnstile checks in your browser that you are not an automated program. It is the only code on our pages that comes from another company. To run the check, Cloudflare sees your IP address and reads details of your browser. It sets no cookie on this site. Cloudflare states that it uses what it reads only to detect and block bots and to improve that detection, not to identify or profile anyone. The check protects accounts from automated sign-ups and break-ins, so it is not optional. Section 2 of the Privacy Policy says what we receive from it.",
   "legal.cookies.change": "X’naħżnu",
   "legal.providers.eyebrow": "Sub-proċessuri",
   "legal.providers.title": "Fornituri tal-mudelli",
