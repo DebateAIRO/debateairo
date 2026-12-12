@@ -1475,6 +1475,7 @@ packages/db/src/email-mfa-recovery.ts
 packages/db/src/email-sign-in-code.ts
 packages/db/src/erasure-page-memory.ts
 packages/db/src/gate-reopen.ts
+packages/db/src/held-copy.ts
 packages/db/src/help-chat.ts
 packages/db/src/help-chat-reading.ts
 packages/db/src/identity.ts
