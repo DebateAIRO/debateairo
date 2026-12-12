@@ -26,6 +26,9 @@ const ALLOWED = new Set([
   "packages/db/src/migration-forward-chain.ts",
   // The erasure login's witness, which counts and pins the copy's one Delete (erasure_held_copy, 0258) with 0247's and 0248's.
   "packages/db/src/account-erasure.ts",
+  // The data export: the worker's reader of the person's own copies, and where the archive lists them, under the debate they belong to.
+  "packages/db/src/data-export.ts",
+  "apps/api/src/data-export/digs.ts",
   "packages/crypto/src/index.ts",
   // The runner's branch for a dig of a copy, which writes it through the runner's doors, and the composition that hands it its settings.
   "apps/runner/src/held-copy-dig.ts",
