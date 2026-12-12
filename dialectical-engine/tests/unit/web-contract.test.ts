@@ -380,7 +380,8 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // POST /v1/runs/{id}/finished-mail.
     // The failed task's door and the team alarms (0258): GET /v1/admin/failed-task-content/{run}, POST …/{run}/{kind}/{item}/open and
     // GET /v1/admin/team-alarms.
-    expect(contractInventory.routes).toHaveLength(272);
+    // The end of a debate that cannot continue (0261): POST /v1/admin/failed-tasks/{run}/end.
+    expect(contractInventory.routes).toHaveLength(273);
   });
 });
 

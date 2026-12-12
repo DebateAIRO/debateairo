@@ -119,6 +119,7 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'GET /v1/admin/failed-tasks', auth: 'staff', resource: 'staff-team', action: 'failed-tasks-read' },
     { route: 'POST /v1/admin/failed-tasks/{run}/reopen', auth: 'staff', resource: 'staff-team', action: 'failed-task-reopen' },
     { route: 'POST /v1/admin/failed-tasks/reopen-code', auth: 'staff', resource: 'staff-team', action: 'failed-tasks-reopen-code' },
+    { route: 'POST /v1/admin/failed-tasks/{run}/end', auth: 'staff', resource: 'staff-team', action: 'failed-task-end' },
     // The team tools' lock (0245): any active member with a current staff session reads it, and asks for the hour with a fresh key
     // touch; the database decides who may ask, inside the request.
     { route: 'GET /v1/admin/tools-unlock', auth: 'staff', resource: 'staff-self', action: 'tools-unlock-read' },

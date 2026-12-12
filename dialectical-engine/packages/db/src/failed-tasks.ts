@@ -10,6 +10,8 @@ import { guardedAuthorityQuery } from "./staff-access.js";
  *  - The person (the request login inside the person's own request): the "email me when it has finished" tick (`wish`, `read`).
  *  - The API's sweeps (the cross-account marker, outside any request): the presses waiting for room, the tick's mail, the support
  *    email of each failure and the twelve months' retire.
+ * Migration 0261: the team's End of a debate or a dig that cannot be continued (`end`), the ends by themselves (`endWaiting`) and the
+ * email that it cannot be continued (`claimEnded`); each debate's facts carry its end.
  */
 export type FailedTaskFailure = Readonly<{
   failure_no: number; work_item_id: string; failed_at: string; outcome: "PARKED" | "FAILED" | "NOT_RECORDED"; code: string;
@@ -23,22 +25,38 @@ export type TeamReopenRow = Readonly<{
   press_no: number; work_item_id: string; pressed_at: string; staff_id: string; state: TeamReopenState; reopen_no: number | null;
   reopened_at: string | null; room_expected_at: string | null; dropped_reason: TeamReopenDropped | null;
 }>;
+/** 0261: why a debate or dig was ended: one of the team's five reasons, or the site's own two. */
+export type FailedRunEndReason = "NO_FIX" | "RECORD_BROKEN" | "MODEL_GONE" | "SETTINGS_GONE" | "TEAM_DECISION" | "FIFTH_REOPEN_FAILED" | "WAITED_A_YEAR";
+/** 0261: a debate's end: when, by whom (a member of the team, or by itself with no member), its reason, the charged attempts taken over. */
+export type FailedRunEnd = Readonly<{
+  ended_at: string; ended_by: "TEAM" | "FIFTH_REOPEN" | "YEAR"; staff_id: string | null; reason: FailedRunEndReason; waived_calls: number;
+}>;
 /** Where one debate or dig stands for the team (0257's core.failed_run_facts_internal). `owner_ref` only where the API needs the room. */
 export type FailedRunFacts = Readonly<{
   run_id: string; debate_run_id: string; dig: boolean; erased: boolean; account: "ACTIVE" | "CLOSING" | "CLOSED";
   work_item_id: string; state: "OPEN" | "DONE" | "FAILED"; terminal_reason: string | null; failed_at: string | null;
   texts_kept_until: string | null; content_live: boolean; waived: boolean; settled: boolean; paused: boolean; reopened: boolean;
   failed_continues: number; team_presses: number; reopens: readonly TeamReopenRow[]; finished_mail: boolean;
+  /** 0261: its end (null: not ended; absent: read by a database before 0261). */
+  end?: FailedRunEnd | null;
 }>;
 export type FailedRunFactsWithOwner = FailedRunFacts & Readonly<{ owner_ref: string | null }>;
 export type FailedTaskListed = FailedRunFacts & Readonly<{ newest_failure_at: string; failures: readonly FailedTaskFailure[] }>;
 export type FailedTaskList = Readonly<{ items: readonly FailedTaskListed[]; may_press: boolean }>;
 
 export type FailedRunReopenOutcome = "REOPENED" | "WAITING" | "ALREADY" | "RUNNING" | "NOT_FAILED" | "NOT_CONTINUABLE" | "CHANGED"
-  | "CAN_CONTINUE" | "USED_UP" | "BULK_FULL" | "SWITCHING";
+  | "CAN_CONTINUE" | "USED_UP" | "BULK_FULL" | "SWITCHING" | "ENDED";
 export type FailedRunReopened = Readonly<{
   outcome: FailedRunReopenOutcome; press_no: number | null; reopen_no: number | null; why: "GONE" | "ACCOUNT" | "NOT_CONTINUABLE" | null;
 }>;
+/** 0261's core.end_failed_run_internal: what one End did (`waived_calls`: how many charged attempts the site took over now). */
+export type FailedRunEndOutcome = "ENDED" | "ALREADY" | "ALREADY_ENDED" | "RUNNING" | "NOT_FAILED" | "CHANGED" | "NOT_CONTINUABLE" | "CAN_CONTINUE";
+export type FailedRunEnded = Readonly<{
+  outcome: FailedRunEndOutcome; why: "NOT_OURS" | "GONE" | "ACCOUNT" | "NOT_CONTINUABLE" | null; waived_calls: number | null;
+}>;
+/** 0261: one debate or dig the sweep ended by itself. */
+export type FailedRunEndedByItself = Readonly<{ run_id: string; ended_by: "FIFTH_REOPEN" | "YEAR"; reason: "FIFTH_REOPEN_FAILED" | "WAITED_A_YEAR";
+  waived_calls: number }>;
 /** The release a press moves an older release's debate to, as the person's Continue does (apps/api/src/month-pause.ts). */
 export type FailedRunDestination = Readonly<{ releaseKey: string; registerVersion: number }> | null;
 
@@ -58,7 +76,7 @@ function reopenRowOf(row: TeamReopenRow): TeamReopenRow {
 /** One debate's facts with every time in the ISO form. */
 function factsOf<T extends FailedRunFacts>(facts: T): T {
   return { ...facts, failed_at: instantOrNull(facts.failed_at), texts_kept_until: instantOrNull(facts.texts_kept_until),
-    reopens: (facts.reopens ?? []).map(reopenRowOf) };
+    reopens: (facts.reopens ?? []).map(reopenRowOf), end: facts.end == null ? null : { ...facts.end, ended_at: instant(facts.end.ended_at) } };
 }
 
 /** One listed debate with every time in the ISO form; one whose failures are all past twelve months lists none. */
@@ -98,6 +116,19 @@ export class PostgresFailedTasksStaffRepository {
         input.bulk === true]))
       .rows[0]!.pressed;
   }
+
+  /**
+   * 0261: "End: cannot be continued", under `seenReason`, the terminal reason the API judged, with the API's lists of stops that are not
+   * ours, and one of the team's five reasons. The end, the charged attempts the site takes over and its audit row naming who pressed are
+   * written in the same transaction.
+   */
+  async end(input: Readonly<{ context: StaffContext; tokenHash: string; runId: string; seenReason: string; notOurs: readonly string[]; reason: string;
+    operationId: string; alert: unknown; offered: boolean }>): Promise<FailedRunEnded> {
+    return (await this.pool.query<{ ended: FailedRunEnded }>(
+      "SELECT staff.end_failed_run($1::jsonb,$2,$3::uuid,$4,$5::text[],$6,$7::uuid,$8::jsonb,$9) AS ended",
+      [input.context, input.tokenHash, input.runId, input.seenReason, [...input.notOurs], input.reason, input.operationId,
+        input.alert === null ? null : JSON.stringify(input.alert), input.offered])).rows[0]!.ended;
+  }
 }
 
 /** One press waiting for room, with its debate's facts (its owner in them, for the room check only). */
@@ -124,6 +155,15 @@ export class PostgresWaitingReopenRepository {
   async drop(runId: string, pressNo: number): Promise<"DROPPED" | "NOT_WAITING"> {
     return (await this.pool.query<{ outcome: "DROPPED" | "NOT_WAITING" }>("SELECT core.drop_waiting_reopen($1::uuid,$2) AS outcome",
       [runId, pressNo])).rows[0]!.outcome;
+  }
+
+  /**
+   * 0261: the waits that end by themselves (a fifth team Reopen that failed; failure records 12 months old while it still waits), at most
+   * `limit` (1 to 100), each ended exactly as a press would with no member; `notOurs`: the API's lists of stops that are not ours.
+   */
+  async endWaiting(limit: number, notOurs: readonly string[]): Promise<readonly FailedRunEndedByItself[]> {
+    return (await this.pool.query<{ ended: FailedRunEndedByItself[] }>("SELECT core.end_waiting_runs($1,$2::text[]) AS ended",
+      [limit, [...notOurs]])).rows[0]!.ended;
   }
 }
 
@@ -160,6 +200,13 @@ export class PostgresFinishedMailSweepRepository {
   async claim(limit: number): Promise<readonly FinishedMailClaim[]> {
     const rows = (await this.pool.query<{ wish_id: string; claim_token: string; attempts: number }>(
       "SELECT wish_id::text, claim_token::text, attempts FROM identity.claim_finished_mails($1)", [limit])).rows;
+    return Object.freeze(rows.map((row) => Object.freeze({ wishId: row.wish_id, claimToken: row.claim_token, attempts: row.attempts })));
+  }
+
+  /** 0261: the ticks of debates and digs that were ended, claimed the same way; read and settled by `read` and `complete`. */
+  async claimEnded(limit: number): Promise<readonly FinishedMailClaim[]> {
+    const rows = (await this.pool.query<{ wish_id: string; claim_token: string; attempts: number }>(
+      "SELECT wish_id::text, claim_token::text, attempts FROM identity.claim_ended_mails($1)", [limit])).rows;
     return Object.freeze(rows.map((row) => Object.freeze({ wishId: row.wish_id, claimToken: row.claim_token, attempts: row.attempts })));
   }
 

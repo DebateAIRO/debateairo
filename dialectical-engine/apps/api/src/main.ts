@@ -2526,6 +2526,8 @@ const api = buildApi({
   failedRunContinue: {
     store: {
       readContinue: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunContinue(ownerRef, runId),
+      // 0261: whether the team ended it, and whether the person's account is closing, inside the person's own request.
+      readEnd: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunEnd(ownerRef, runId),
       reopen: (ownerRef, runId, destination) => new PostgresDigModelRepository(pool)
         .continueFailedRun(ownerRef, runId, destination?.releaseKey ?? null, destination?.registerVersion ?? null)
     },
@@ -2692,6 +2694,10 @@ const failedTaskSweepTimer = startFailedTaskSweeps({
   waiting: { repository: new PostgresWaitingReopenRepository(pool), ...failedTaskReopen },
   finished: new FinishedMailReconciler({ repository: new PostgresFinishedMailSweepRepository(pool), users: dekStore, channel: failedTaskMail,
     appUrl: environment.PUBLIC_APP_URL }),
+  // 0261: the waits that end by themselves (a fifth failed Reopen, failure records 12 months old), and the email that it cannot be continued.
+  ends: { repository: new PostgresWaitingReopenRepository(pool) },
+  endedMail: new FinishedMailReconciler({ repository: new PostgresFinishedMailSweepRepository(pool), users: dekStore, channel: failedTaskMail,
+    appUrl: environment.PUBLIC_APP_URL }, "ENDED"),
   ...(environment.LATE_WORK_NOTICE_TO === undefined ? {} : { support: { repository: new PostgresRunFailureMailRepository(pool), mail: failedTaskMail,
     publicAppUrl: environment.PUBLIC_APP_URL, to: environment.LATE_WORK_NOTICE_TO } }),
   retire: new PostgresRunFailureMailRepository(pool)
