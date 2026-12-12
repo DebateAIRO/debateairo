@@ -175,6 +175,8 @@ const WORKER_FUNCTIONS = [
   "identity.read_data_export_publish_waits(uuid,uuid)",
   // The help chat's saved conversations (0252): wired, into support.json, each opened with its own key; signed-in ones only.
   "identity.read_data_export_help_chats(uuid,uuid)",
+  // The person's "Email me when it has finished" ticks (0257): wired, into account.json, which debate or dig, when, and how it ended.
+  "identity.read_data_export_finished_mail_wishes(uuid,uuid)",
   "identity.complete_data_export(uuid,uuid,text,text,bigint,timestamp with time zone)",
   "identity.fail_data_export(uuid,uuid,text)",
   "identity.sweep_data_exports()",
@@ -201,7 +203,7 @@ export async function assertDataExportDatabaseRoles(requestPool: Pool, workerPoo
     const [request, worker] = await Promise.all([roleWitness(requestPool), roleWitness(workerPool)]);
     if (request === undefined || worker === undefined || request.principal === worker.principal
       || !request.authorization_member || request.worker_member || request.request_count !== 4 || request.worker_count !== 0
-      || !worker.worker_member || worker.authorization_member || worker.request_count !== 0 || worker.worker_count !== 34
+      || !worker.worker_member || worker.authorization_member || worker.request_count !== 0 || worker.worker_count !== 35
       || request.privileged || worker.privileged) {
       throw new TypeError("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
     }
@@ -230,7 +232,7 @@ export class PostgresDataExportSource implements DataExportSourcePort {
 
   async readRaw(exportId: string, workerId: string): Promise<RawExportRows> {
     const row = (await this.pool.query<{ snapshot: RawExportRows; threat_reports: unknown; page_memory: Record<string, unknown> | null;
-      web_evidence: unknown; investigations: Record<string, unknown> | null; passage_retention: Readonly<{ web_shown_quotes?: unknown }> | null; ask_clarify_calls: unknown; pre_start_calls: unknown; public_flags: unknown; moderation: unknown; saved_questions: unknown; public_debate_upvotes: unknown; dig_attempts: unknown; report_mail_wishes: unknown; email_sign_in: Readonly<{ email_code_setting?: unknown; sign_in_steps?: unknown }> | null; new_passkeys: unknown; remembered_devices: unknown; improve_setting: unknown; publish_waits: unknown; help_chats: unknown;
+      web_evidence: unknown; investigations: Record<string, unknown> | null; passage_retention: Readonly<{ web_shown_quotes?: unknown }> | null; ask_clarify_calls: unknown; pre_start_calls: unknown; public_flags: unknown; moderation: unknown; saved_questions: unknown; public_debate_upvotes: unknown; dig_attempts: unknown; report_mail_wishes: unknown; email_sign_in: Readonly<{ email_code_setting?: unknown; sign_in_steps?: unknown }> | null; new_passkeys: unknown; remembered_devices: unknown; improve_setting: unknown; publish_waits: unknown; help_chats: unknown; finished_mail_wishes: unknown;
       dig_model: unknown; dig_picks: unknown; public_debates: unknown; public_tree: unknown; tree_updates: unknown }>(
       "SELECT identity.read_data_export_snapshot_v2($1,$2) snapshot, identity.read_data_export_threat_reports($1,$2) threat_reports, "
         + "identity.read_data_export_page_memory($1,$2) page_memory, identity.read_data_export_web_evidence($1,$2) web_evidence, "
@@ -241,6 +243,7 @@ export class PostgresDataExportSource implements DataExportSourcePort {
         + "identity.read_data_export_email_sign_in($1,$2) email_sign_in, identity.read_data_export_new_passkeys($1,$2) new_passkeys, "
         + "identity.read_data_export_remembered_devices($1,$2) remembered_devices, identity.read_data_export_improve_setting($1,$2) improve_setting, "
         + "identity.read_data_export_publish_waits($1,$2) publish_waits, identity.read_data_export_help_chats($1,$2) help_chats, "
+        + "identity.read_data_export_finished_mail_wishes($1,$2) finished_mail_wishes, "
         + "identity.read_data_export_dig_model($1,$2) dig_model, identity.read_data_export_dig_picks($1,$2) dig_picks, "
         + "identity.read_data_export_public_debates($1,$2) public_debates, identity.read_data_export_public_tree($1,$2) public_tree, "
         + "identity.read_data_export_tree_updates($1,$2) tree_updates",
@@ -255,7 +258,7 @@ export class PostgresDataExportSource implements DataExportSourcePort {
       ...row.snapshot, threat_reports: row.threat_reports, ask_clarify_calls: row.ask_clarify_calls, pre_start_calls: row.pre_start_calls, public_flags: row.public_flags, moderation: row.moderation,
       saved_questions: row.saved_questions, public_debate_upvotes: row.public_debate_upvotes, dig_attempts: row.dig_attempts, report_mail_wishes: row.report_mail_wishes,
       new_passkeys: row.new_passkeys, remembered_devices: row.remembered_devices, improve_setting: row.improve_setting, publish_waits: row.publish_waits,
-      help_chats: row.help_chats,
+      help_chats: row.help_chats, finished_mail_wishes: row.finished_mail_wishes,
       // A dig's records: each reader's whole object, its members checked where the archive arranges them (digs.ts).
       dig_model: row.dig_model, dig_picks: row.dig_picks, public_debates: row.public_debates, public_tree: row.public_tree, tree_updates: row.tree_updates,
       // 0200's reader answers {email_code_setting, sign_in_steps}; a missing member stays missing, so the export is refused.

@@ -53,12 +53,12 @@ describe("the reports a person asked to get by email, in account.json", () => {
   it("holds each wish as the debate, the version, when, and how it ended, oldest first, and nothing else; before 0241's two sections", async () => {
     const snapshot = await collect(rawRows(TWO));
     expect(snapshot.account.reports_by_email).toEqual(TWO_OUT);
-    expect(Object.keys(snapshot.account).at(-3)).toBe("reports_by_email");
+    expect(Object.keys(snapshot.account).at(-4)).toBe("reports_by_email");
     const files = readZip(buildArchive(snapshot, loadArchiveCatalog("en")).zip);
     const text = files.find((entry) => entry.name === "account.json")!.bytes.toString("utf8");
     const account = JSON.parse(text) as Record<string, unknown>;
     expect(account.reports_by_email).toEqual(TWO_OUT);
-    expect(Object.keys(account).at(-3)).toBe("reports_by_email");
+    expect(Object.keys(account).at(-4)).toBe("reports_by_email");
     for (const absent of ["secret-owner", "owner_ref"]) expect(text, absent).not.toContain(absent);
   });
 
@@ -89,9 +89,9 @@ describe("the worker reads 0198's reader", () => {
       worker_member: name === "worker", request_count: name === "request" ? 4 : 0, worker_count: workerCount, privileged: false });
     const pool = (name: string, workerCount: number) => ({ query: async (_sql: string, params: unknown[]) => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 34) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 35) as never)).resolves.toBeUndefined();
     const listed = seen[1]?.[1] as string[];
-    expect(listed).toHaveLength(34);
+    expect(listed).toHaveLength(35);
     expect(listed.indexOf(READER)).toBe(listed.indexOf("identity.read_data_export_dig_attempts(uuid,uuid)") + 1);
     expect(seen[1]?.[0]).not.toContain(READER);
     await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 32) as never))
@@ -109,7 +109,7 @@ describe("the worker reads 0198's reader", () => {
     expect(sql[0]).toContain("identity.read_data_export_report_mail_wishes($1,$2) report_mail_wishes");
     expect(raw.report_mail_wishes).toEqual(TWO);
     // 0200's two sections, 0201's one, 0208's one and 0241's two follow it.
-    expect(RAW_SECTIONS.at(-7)).toBe("report_mail_wishes");
+    expect(RAW_SECTIONS.at(-8)).toBe("report_mail_wishes");
     expect(KEEP_COLUMNS.report_mail_wishes).toEqual(["run_id", "public", "report_version", "requested_at", "outcome", "settled_at"]);
   });
 });

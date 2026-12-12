@@ -188,6 +188,8 @@ import {
   DigFreePicksMaxSchema,
   FREE_DIG_PICKS_MAX,
   RunContinueRequestSchema,
+  FinishedMailRequestSchema,
+  FinishedMailResponseSchema,
   RunContinuedSchema,
   InvestigationCloseRequestSchema,
   InvestigationReopenRequestSchema,
@@ -1714,6 +1716,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "GET /v1/runs/{id}/calls", auth: "user", resource: "run-owner", action: "read-calls" },
   // R22 W3-8 (the money rule): Continue on a month-paused debate, owner-scoped in the database (0134's resume_paused_run).
   { route: "POST /v1/runs/{id}/continue", auth: "user", resource: "run-owner", action: "continue-run" },
+  // Migration 0257: "Email me when it has finished" on a debate or dig that no longer offers Continue, owner-scoped in the database.
+  { route: "POST /v1/runs/{id}/finished-mail", auth: "user", resource: "run-owner", action: "finished-mail" },
   // R22 W5-1: the final report over an investigation (0133's closings, 0136's report versions), owner-scoped in the database.
   { route: "GET /v1/runs/{id}/investigation", auth: "user", resource: "run-owner", action: "read-investigation" },
   { route: "POST /v1/runs/{id}/report", auth: "user", resource: "run-owner", action: "write-report" },
@@ -2261,6 +2265,14 @@ export interface ApiOptions {
    * rest), and the FAILED read's `continuable`. Absent: Continue is the month wall's alone, and no read says `continuable`.
    */
   readonly failedRunContinue?: FailedRunContinueOptions;
+  /**
+   * Migration 0257: the person's "Email me when it has finished" tick, read and written inside their own request (identity's own
+   * definers check whose connection it is). Absent: the FAILED read never says `finished_mail`, and the route answers 404.
+   */
+  readonly finishedMail?: Readonly<{
+    read(ownerRef: string, runId: string): Promise<boolean>;
+    wish(input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>): Promise<"ON" | "OFF" | "NOT_FAILED" | "NOT_OWNED">;
+  }>;
   /**
    * R22 W5-1: the final report over an investigation (./investigation-report.ts): 0136's reports read, 0133's open, close
    * and reopen, the ownership check and the opener of what the runner sealed under the ROOT's run key. Absent: the three
@@ -6324,9 +6336,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const mark = continueOwner === undefined || continueStore === undefined ? null
         : await Promise.resolve().then(() => readFailedRunMark({ ownerRef: continueOwner, runId }, {
           store: continueStore, ...(options.runHandover === undefined ? {} : { handover: options.runHandover }) })).catch(() => null);
+      // 0257: where Continue is no longer offered, whether its person ticked "Email me when it has finished"; nothing when it cannot be read.
+      const finishedMail = mark !== "KEEPS_FAILING" || continueOwner === undefined || options.finishedMail === undefined ? false
+        : await options.finishedMail.read(continueOwner, runId).catch(() => false);
       const failed = quotaUsed === null && mark === null ? run
         : RunProjectionSchema.parse({ ...run, ...(quotaUsed === null ? {} : { quota_used: quotaUsed }),
-          ...(mark === "CONTINUABLE" ? { continuable: true } : {}), ...(mark === "KEEPS_FAILING" ? { keeps_failing: true } : {}) });
+          ...(mark === "CONTINUABLE" ? { continuable: true } : {}), ...(mark === "KEEPS_FAILING" ? { keeps_failing: true } : {}),
+          ...(finishedMail ? { finished_mail: true } : {}) });
       // Decision 12: a debate an update set aside keeps what the AIs found readable on its page.
       if (failed.terminal_reason?.includes("RUN_SET_ASIDE:") === true && options.application.readRunFound !== undefined) {
         const found = await options.application.readRunFound(runId);
@@ -6715,6 +6731,32 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       case "NOT_OWNED": return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       case "CONFLICT": return reply.status(409).send({ error: "DIG_LINK_CONFLICT", message: "DIG_LINK_CONFLICT" });
       default: return exhaustive(outcome);
+    }
+  });
+  // Migration 0257: "Email me when it has finished", offered only where Continue no longer is (the FAILED read's `keeps_failing`, the
+  // rule ./run-continue.ts shares), ticked or unticked inside the person's own request in the language of the page. Another account's
+  // debate is the closed 404; a debate that is not keeping failing now is 409 FINISHED_MAIL_NOT_OFFERED (nothing written); an untick
+  // is always allowed.
+  api.post<{ Params: { id: string } }>("/v1/runs/:id/finished-mail", credentialRoutePolicy("POST /v1/runs/{id}/finished-mail"), async (request, reply) => {
+    const target = memoryRunOf(request);
+    if (target === null || options.finishedMail === undefined || options.failedRunContinue === undefined) {
+      return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    }
+    const body = FinishedMailRequestSchema.safeParse(request.body ?? {});
+    if (!body.success) return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    if (body.data.on) {
+      const mark = await readFailedRunMark(target, { store: options.failedRunContinue.store,
+        ...(options.runHandover === undefined ? {} : { handover: options.runHandover }) });
+      if (mark !== "KEEPS_FAILING") return reply.status(409).send({ error: "FINISHED_MAIL_NOT_OFFERED", message: "FINISHED_MAIL_NOT_OFFERED" });
+    }
+    const wished = await options.finishedMail.wish({ ownerRef: target.ownerRef, runId: target.runId,
+      mailLocale: catalogLocaleOf(sourceFor(request).mailLocale), on: body.data.on });
+    switch (wished) {
+      case "ON": return reply.send(FinishedMailResponseSchema.parse({ on: true }));
+      case "OFF": return reply.send(FinishedMailResponseSchema.parse({ on: false }));
+      case "NOT_OWNED": return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      case "NOT_FAILED": return reply.status(409).send({ error: "FINISHED_MAIL_NOT_OFFERED", message: "FINISHED_MAIL_NOT_OFFERED" });
+      default: return exhaustive(wished);
     }
   });
   // R22 W3-8 (the money rule): Continue on a debate paused at the month wall (./month-pause.ts): another account's debate

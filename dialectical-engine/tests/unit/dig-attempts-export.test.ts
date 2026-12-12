@@ -63,7 +63,7 @@ describe("the later attempts of the person's digs in account.json", () => {
   it("holds each attempt as its dig, step, number, who opened it as a word and the times in UTC, and nothing else", async () => {
     const snapshot = await collect(rawRows(TWO));
     expect(snapshot.account.dig_attempts).toEqual(TWO_OUT);
-    expect(Object.keys(snapshot.account).slice(-5, -3)).toEqual(["debates_you_upvoted", "dig_attempts"]);
+    expect(Object.keys(snapshot.account).slice(-6, -4)).toEqual(["debates_you_upvoted", "dig_attempts"]);
     expect((await collect(rawRows([]))).account.dig_attempts).toEqual([]);
   });
 
@@ -81,7 +81,7 @@ describe("the later attempts of the person's digs in account.json", () => {
     const { text, account, records } = await accountJson(TWO);
     expect(account.dig_attempts).toEqual(TWO_OUT);
     // The reports asked for by email (0198) and 0241's two sections come after it.
-    expect(Object.keys(account).at(-4)).toBe("dig_attempts");
+    expect(Object.keys(account).at(-5)).toBe("dig_attempts");
     for (const absent of ["secret-staff", "secret-model", "r2-fix-0001", "actor_staff_id", "release_key", "writer_ref", "dig_run_id"]) expect(text, absent).not.toContain(absent);
     expect(records - (await accountJson([])).records).toBe(2);
   });
@@ -103,9 +103,9 @@ describe("the worker reads 0196's reader", () => {
       worker_member: name === "worker", request_count: name === "request" ? 4 : 0, worker_count: workerCount, privileged: false });
     const pool = (name: string, workerCount: number) => ({ query: async (_sql: string, params: unknown[]) => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 34) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 35) as never)).resolves.toBeUndefined();
     const listed = seen[1]?.[1] as string[];
-    expect(listed).toHaveLength(34);
+    expect(listed).toHaveLength(35);
     expect(listed.indexOf(READER)).toBe(listed.indexOf(UPVOTES_READER) + 1);
     expect(seen[1]?.[0]).not.toContain(READER);
     await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 32) as never))
@@ -123,7 +123,7 @@ describe("the worker reads 0196's reader", () => {
     expect(sql[0]).toContain("identity.read_data_export_dig_attempts($1,$2) dig_attempts");
     expect(raw.dig_attempts).toEqual(TWO);
     // 0198's section, then 0200's two, 0201's one, 0208's one and 0241's two, follow it.
-    expect(RAW_SECTIONS.at(-8)).toBe("dig_attempts");
+    expect(RAW_SECTIONS.at(-9)).toBe("dig_attempts");
     expect(KEEP_COLUMNS.dig_attempts).toEqual(["dig_run_id", "step", "attempt", "opened_by", "opened_at", "ended_at", "outcome"]);
   });
 });

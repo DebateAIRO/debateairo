@@ -59,7 +59,7 @@ describe("S04 data export", () => {
     // 0131 (the V4 account memory) adds a tenth worker function, its page-memory reader; 0132 and 0133 (the web evidence
     // store and the investigations) an eleventh and a twelfth; 0134 (the dig model) a thirteenth; 0135 (the dig picks) a
     // fourteenth; 0136 (the investigation reports) a fifteenth; 0137 to 0139 (the public debates, the tree updates and the passage retention) the sixteenth to the eighteenth; 0141 (the path suggestions) a nineteenth; 0144 (the small AI's charges) a twentieth; 0147 (the public tree) a twenty-first; 0152 (a reporter's own reports) a twenty-second; 0157 (the moderation notices and the answers to reports) a twenty-third; 0158 (the small AIs before Start) a twenty-fourth; 0162 (the questions not started yet, Task 39e) a twenty-fifth; 0194 (the public debates the person upvoted) a twenty-sixth; 0196 (the later attempts of the person's digs) a twenty-seventh; 0198 (the reports asked for by email) a twenty-eighth; 0200 (the emailed sign-in codes' switch and what signed each session in) a twenty-ninth; 0201 (the passkeys born new) a thirtieth; 0208 (the remembered devices) a thirty-first; 0241 (the "Help us improve" setting and the publish waits) a thirty-second and a thirty-third; 0252 (the help chat's saved conversations) a thirty-fourth.
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 34) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 35) as never)).resolves.toBeUndefined();
     expect(seen[1]?.[1]).toContain("identity.read_data_export_threat_reports(uuid,uuid)");
     expect(seen[1]?.[1]).toContain("identity.read_data_export_web_evidence(uuid,uuid)");
     expect(seen[1]?.[1]).toContain("identity.read_data_export_investigations(uuid,uuid)");
@@ -80,6 +80,6 @@ describe("S04 data export", () => {
     expect(seen[1]?.[1]).toContain("identity.read_data_export_publish_waits(uuid,uuid)");
     expect(seen[1]?.[1]).toContain("identity.read_data_export_help_chats(uuid,uuid)");
     await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 32) as never)).rejects.toThrow("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
-    await expect(assertDataExportDatabaseRoles(pool("request", 1) as never, pool("worker", 34) as never)).rejects.toThrow("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
+    await expect(assertDataExportDatabaseRoles(pool("request", 1) as never, pool("worker", 35) as never)).rejects.toThrow("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
   });
 });

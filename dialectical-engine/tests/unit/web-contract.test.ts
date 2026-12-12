@@ -376,7 +376,9 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // The one check on a dig of a public debate (0250): GET and POST /v1/runs/{id}/dig-check.
     // The help chat's saved conversations on the Team page (0252): GET /v1/admin/help-chats, POST …/{id}/read, and the Owner's
     // GET …/readers, POST and DELETE …/readers/{staffId}.
-    expect(contractInventory.routes).toHaveLength(265);
+    // Failed debates and digs, and Reopen (0257): GET /v1/admin/failed-tasks, POST …/{run}/reopen, POST …/reopen-code, and the person's
+    // POST /v1/runs/{id}/finished-mail.
+    expect(contractInventory.routes).toHaveLength(269);
   });
 });
 

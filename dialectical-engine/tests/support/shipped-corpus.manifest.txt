@@ -138,6 +138,7 @@ apps/api/src/email-sign-in-mail.ts
 apps/api/src/engine-ask.ts
 apps/api/src/erasure-reconcile-chain.ts
 apps/api/src/expected-room.ts
+apps/api/src/failed-tasks.ts
 apps/api/src/graceful-shutdown.ts
 apps/api/src/index.ts
 apps/api/src/investigation-report.ts
@@ -245,6 +246,7 @@ apps/api/src/staff/ai-cost.ts
 apps/api/src/staff/ai-problems.ts
 apps/api/src/staff/alerts.ts
 apps/api/src/staff/failed-steps.ts
+apps/api/src/staff/failed-tasks.ts
 apps/api/src/staff/gates.ts
 apps/api/src/staff/internal-allowances.ts
 apps/api/src/staff/late-work.ts
@@ -819,6 +821,7 @@ apps/ui/components/staff/AiCostPanel.tsx
 apps/ui/components/staff/AiProblemsPanel.tsx
 apps/ui/components/staff/AiWorkReadersPanel.tsx
 apps/ui/components/staff/FailedStepsPanel.tsx
+apps/ui/components/staff/FailedTasksPanel.tsx
 apps/ui/components/staff/GatesPanel.tsx
 apps/ui/components/staff/HelpChatReadersPanel.tsx
 apps/ui/components/staff/HelpChatsPanel.tsx
@@ -878,6 +881,7 @@ apps/ui/components/v4/V4DigSuggest.tsx
 apps/ui/components/v4/V4DigTray.tsx
 apps/ui/components/v4/V4DigUndo.tsx
 apps/ui/components/v4/V4FailedScreen.tsx
+apps/ui/components/v4/V4FinishedMailTick.tsx
 apps/ui/components/v4/V4Header.tsx
 apps/ui/components/v4/V4LeaveQuestion.tsx
 apps/ui/components/v4/V4LevelTabs.tsx
@@ -997,6 +1001,7 @@ apps/ui/lib/edgeUpgrade.test.mjs
 apps/ui/lib/emailShape.ts
 apps/ui/lib/endSession.ts
 apps/ui/lib/failedStepsApi.ts
+apps/ui/lib/failedTasksApi.ts
 apps/ui/lib/focusGuard.ts
 apps/ui/lib/format.ts
 apps/ui/lib/gatesApi.ts
@@ -1234,6 +1239,7 @@ apps/ui/lib/v4/digRetry.ts
 apps/ui/lib/v4/digUndo.ts
 apps/ui/lib/v4/digsBelow.ts
 apps/ui/lib/v4/failedRun.ts
+apps/ui/lib/v4/finishedMail.ts
 apps/ui/lib/v4/foldMove.ts
 apps/ui/lib/v4/highlight.ts
 apps/ui/lib/v4/homeList.ts
@@ -1417,6 +1423,7 @@ packages/contract/src/crisis.ts
 packages/contract/src/dig-brief.ts
 packages/contract/src/dig-result.ts
 packages/contract/src/disclosure.ts
+packages/contract/src/failed-tasks.ts
 packages/contract/src/generate.ts
 packages/contract/src/harm-helpline.ts
 packages/contract/src/http-error.ts
@@ -1476,6 +1483,7 @@ packages/db/src/email-change.ts
 packages/db/src/email-mfa-recovery.ts
 packages/db/src/email-sign-in-code.ts
 packages/db/src/erasure-page-memory.ts
+packages/db/src/failed-tasks.ts
 packages/db/src/gate-reopen.ts
 packages/db/src/held-copy.ts
 packages/db/src/help-chat.ts
@@ -1615,6 +1623,7 @@ packages/db/src/migration-forward0253.ts
 packages/db/src/migration-forward0254.ts
 packages/db/src/migration-forward0255.ts
 packages/db/src/migration-forward0256.ts
+packages/db/src/migration-forward0257.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
