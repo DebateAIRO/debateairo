@@ -596,6 +596,7 @@
   "v4.panel.sentHeading": "Kaj smo vprašali modele UI",
   "v4.story.reservation": "Delov tega povzetka ni bilo mogoče v celoti dodatno preveriti.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Razprava je ugotovila, da ta odgovor ni vzdržal.",
   "v4.report.sentHeading": "Kaj smo vprašali modele UI",
   "v4.report.storyRetrying": "Napisanega odgovora zdaj nismo mogli prebrati. Poskušamo znova …",

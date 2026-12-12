@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Goed om te weten",
   "public.story.reservation": "Delen van deze samenvatting konden niet volledig worden nagecontroleerd.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Hield stand",
   "public.story.fate.partlyHeld": "Hield deels stand",
   "public.story.fate.fell": "Hield geen stand",

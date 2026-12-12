@@ -157,7 +157,18 @@ function finishedVersion<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
     /** The tree of paths as it stood (decision 17); a version written before R22 has none. */
     paths: z.array(InvestigationReportPathSchema).max(INVESTIGATION_REPORT_LIMITS.pathsMax).optional(),
     /** The dossier was shortened (ladder steps 2-5): the approved F13 line is shown. */
-    shortened: z.boolean()
+    shortened: z.boolean(),
+    /**
+     * Migration 0259: the story was served with no check, because the second AI that checks it could never be asked (our own size line
+     * kept the call from being sent): the page and the PDF say "A second AI could not check this summary." Only with a story. Absent: the
+     * story was checked, or there is none, or the server is older than it.
+     */
+    story_not_checked: z.literal(true).optional(),
+    /**
+     * Migration 0260: the answer was served with no check, its checker never asked (then the state is READY_WITH_RESERVATION): the page and
+     * the PDF say "A second AI could not check this answer." in place of the reservation line. Absent: checked, or an older server.
+     */
+    answer_not_checked: z.literal(true).optional()
   }).strict();
 }
 
@@ -277,6 +288,14 @@ export const PublicReportVersionSchema = z.object({
    * last: the page's stored copy never carries it, and the API works it out from the report's sources when it reads the copy; a reader
    * given a report without it works it out from the page's own counts.
    */
-  web_checked: z.boolean().optional()
+  web_checked: z.boolean().optional(),
+  /**
+   * Migration 0259: the report's story was served with no check (its checker could never be asked). Optional and last, as `state`: the
+   * page's stored copy never carries it, since the release before parses that copy strictly; the API reads it beside the copy, from the
+   * runner's row, when it reads the page. Only with a story.
+   */
+  story_not_checked: z.literal(true).optional(),
+  /** Migration 0260: the report's answer was served with no check, read beside the copy as `story_not_checked`. */
+  answer_not_checked: z.literal(true).optional()
 }).strict();
 export type PublicReportVersion = z.infer<typeof PublicReportVersionSchema>;

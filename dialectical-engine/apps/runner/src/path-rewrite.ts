@@ -4,11 +4,11 @@ import {
 } from "@debateai/contract";
 import { webExtractTextRef, type PathLineBaseKind, type PathLineEntry, type PathRewriteRecord, type PostgresDigModelRunnerRepository,
   type PostgresTreeUpdateRunnerRepository, type RewriteTurnRead, type WebSealed } from "@debateai/db";
-import { TypedDomainError, replyLanguageCheckFor } from "@debateai/kernel";
+import { TypedDomainError, replyLanguageCheckFor, teamAlarm } from "@debateai/kernel";
 import type { ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import {
-  PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_V4_PROSE, pathRewriteFailureCode, servedPathRewriteBody, writePathRewrite, type PathRewriteDraft,
+  PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_V4_PROSE, notCheckedCodeOf, pathRewriteFailureCode, servedPathRewriteBody, storyCheckNeverAsked, writePathRewrite, type PathRewriteDraft,
   type PathRewriteWritten, type StoryBackupCandidate, type StoryNodeEnrichment, type StoryRoleMaker, type StoryWriteInput
 } from "@debateai/story";
 import {
@@ -218,6 +218,13 @@ export type PathRewriteContent = Readonly<{
   basis?: DigResultBasis;
   settled?: string;
   still_open?: DigStillOpen;
+  /**
+   * Migration 0260: on a public dig's own rewrite served with no check (its checker could never be asked), as its row's mark says; the page's
+   * copy carries it so the public page says so. Absent: checked. Read member by member, so a release that does not know it reads the row as before.
+   */
+  not_checked?: true;
+  /** Beside `not_checked`: the row's mark, its code, so a round written from this text (0250's re-opened dig) keeps the same mark. */
+  not_checked_code?: string;
 }>;
 
 /** What W4-3's hook is handed once the row is stored. */
@@ -693,9 +700,14 @@ function failedRecord(input: Readonly<{ rewriteId: string; digRunId: string; par
     checkerLineage: last?.checker === null || last === undefined ? null : lineageRecord(last.checker.lineage),
     rounds: rounds.length,
     artifactRefs: Object.freeze(rounds.flatMap((round) => [round.writer.artifactRef, ...(round.checker === null ? [] : [round.checker.artifactRef])])),
-    content: null
+    content: null,
+    notChecked: null
   });
 }
+
+/** The log line and team alarm of a dig's rewrite served with no check, because the 100K line kept its checker from being asked. */
+export const PATH_REWRITE_NOT_CHECKED = "PATH_REWRITE_NOT_CHECKED" as const;
+
 
 export function lineageRecord(lineage: MakerLineage): Readonly<Record<string, unknown>> {
   return Object.freeze({ ...lineage });
@@ -740,12 +752,22 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     guard: pathRewriteGuard,
     writerLanguageCheck: replyLanguageCheckFor(questionLine, dig.question.language, PATH_REWRITE_V4_PROSE),
     checkerLanguageCheck: replyLanguageCheckFor(questionLine, dig.question.language, PATH_REWRITE_CHECKER_PROSE),
+    // A dig's own rewrite on a private debate whose checker the 100K line kept from ever being asked is served not checked rather than
+    // lost (migration 0260 marks its row); a checker that answered, or one a vendor's failure kept away, ends as before.
+    notCheckedWhen: storyCheckNeverAsked,
     log: (event, detail) => log(event, { runId: digRunId, ...detail })
   });
   const outcome = written.outcome;
   if (outcome.outcome === "FAILED") {
     log("PATH_REWRITE_LOOP_FAILED", { runId: digRunId, failureCode: outcome.failureCode, cause: outcome.cause, rounds: written.rounds.length });
     return failed(pathRewriteFailureCode(outcome.failureCode), written);
+  }
+  // Served not checked: the row names no checker and carries the line's code; the team is alarmed. Nothing more is asked or charged, and
+  // the rewrite is written, so it is never delayed or tried again for this.
+  const notChecked = outcome.notChecked === true ? notCheckedCodeOf(outcome.laterFailure?.cause) : null;
+  if (notChecked !== null) {
+    log(PATH_REWRITE_NOT_CHECKED, { runId: digRunId, servedRound: outcome.servedRound, cause: notChecked });
+    teamAlarm(PATH_REWRITE_NOT_CHECKED, { code: notChecked, runId: digRunId, rewriteId, servedRound: outcome.servedRound });
   }
   const served = written.rounds.find((round) => round.round === outcome.servedRound)!;
   // A v4 part the checker's reservation names was passed by no checker: it is left out.
@@ -790,7 +812,8 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     rounds: written.rounds.length,
     artifactRefs: Object.freeze(written.rounds.flatMap((round) => [round.writer.artifactRef,
       ...(round.checker === null ? [] : [round.checker.artifactRef])])),
-    content: sealed
+    content: sealed,
+    notChecked
   });
 }
 

@@ -56,3 +56,18 @@ describe("Edited by its author, on the public page", () => {
     expect(marked(await note(page))).toEqual([]);
   });
 });
+
+describe("0260: a dig's own rewrite served not checked, on the public page", () => {
+  const notChecked = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>("[data-rewrite-not-checked]")];
+
+  it("the path's note says a second AI could not check it, right under the summary, in our own words; a later checked text says nothing", async () => {
+    const host = await note(PublicDebateSchema.parse({ ...page, contributions: [{ ...contribution, not_checked: true }] }));
+    const lines = notChecked(host);
+    expect(lines.map((line) => line.textContent)).toEqual(["A second AI could not check this answer."]);
+    expect(lines[0]!.previousElementSibling!.textContent).toBe(contribution.summary);
+    expect(lines[0]!.getAttribute("data-ai-generated")).toBeNull();
+    const later = { ...contribution, update_ref: "f2000000-0000-4000-8000-0000000000c9", summary: "A later, checked summary.", own_rewrite: false, dig_paths: [] };
+    expect(notChecked(await note(PublicDebateSchema.parse({ ...page, contributions: [{ ...contribution, not_checked: true }, later] })))).toEqual([]);
+    expect(notChecked(await note(page))).toEqual([]);
+  });
+});

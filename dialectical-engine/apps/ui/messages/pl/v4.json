@@ -596,6 +596,7 @@
   "v4.panel.sentHeading": "O co zapytaliśmy modele AI",
   "v4.story.reservation": "Części tego podsumowania nie udało się w pełni sprawdzić.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Debata uznała, że ta odpowiedź się nie broni.",
   "v4.report.sentHeading": "O co zapytaliśmy modele AI",
   "v4.report.storyRetrying": "W tej chwili nie udało nam się odczytać tekstu odpowiedzi. Próbujemy ponownie…",

@@ -170,13 +170,21 @@ export function V4WhatChanged(props: Readonly<{ sentences: readonly string[]; ca
 }
 
 /** Each text the path had before a dig changed it, oldest first: "Before the dig on {date}:" and the line then. */
-function earlierTexts(path: V4Path): ReadonlyArray<Readonly<{ key: string; date: string; line: string }>> {
+/**
+ * The path's earlier texts, each the one a later rewrite replaced. `notChecked`: that text was written by a rewrite served with no check
+ * (migration 0260), so it says so where it is shown; the story's own line never is.
+ */
+function earlierTexts(path: V4Path): ReadonlyArray<Readonly<{ key: string; date: string; line: string; notChecked: boolean }>> {
   const original = path.rewrites?.original.line ?? "";
   let before = original;
-  const out: Array<{ key: string; date: string; line: string }> = [];
+  let beforeNotChecked = false;
+  const out: Array<{ key: string; date: string; line: string; notChecked: boolean }> = [];
   for (const rewrite of finishedOf(path)) {
-    if (rewrite.changed && before.trim().length > 0) out.push({ key: rewrite.rewrite_id, date: rewrite.dig_finished_at, line: before });
+    if (rewrite.changed && before.trim().length > 0) {
+      out.push({ key: rewrite.rewrite_id, date: rewrite.dig_finished_at, line: before, notChecked: beforeNotChecked });
+    }
     before = rewrite.text.line;
+    beforeNotChecked = rewrite.not_checked === true;
   }
   return out;
 }
@@ -322,6 +330,8 @@ export function V4PathRewrite(props: Readonly<{
       {stateKey === undefined ? null : <p className="b m4RewriteState" role="status">{t(catalog, stateKey)}</p>}
       {rewritten === null ? null : <p className="sm mut m4RewriteWhen">{rewritten}</p>}
       {summary.length > 0 ? <p className="m4PanelText" data-ai-generated="true">{summary}</p> : null}
+      {/* Migration 0260: the newest rewrite was served with no check, its checker never asked; our own words, so not marked as AI text. */}
+      {latest?.not_checked === true ? <p className="sm t2 m4PanelHint" data-rewrite-not-checked="">{t(catalog, "v4.answer.notChecked")}</p> : null}
       {latest !== null ? <V4WhatChanged sentences={latest.what_changed} catalog={catalog} below={latest.cause === "CHILD_PATH"} /> : null}
       {latest !== null && latest.view !== null ? <V4PointOfView view={latest.view} catalog={catalog} /> : null}
       {earlier.length > 0 || earlierResults.length > 0 ? (
@@ -335,6 +345,8 @@ export function V4PathRewrite(props: Readonly<{
                 <li key={text.key}>
                   <span className="sm b m4PanelSmallHead">{t(catalog, "v4.rewrite.before", { date: day(locale, text.date) })}</span>{" "}
                   <span className="t2" data-ai-generated="true">{text.line}</span>
+                  {/* Migration 0260: this earlier text was served with no check; our own words, so not marked as AI text. */}
+                  {text.notChecked ? <>{" "}<span className="sm t2" data-rewrite-not-checked="">{t(catalog, "v4.answer.notChecked")}</span></> : null}
                 </li>
               ))}
             </ol>

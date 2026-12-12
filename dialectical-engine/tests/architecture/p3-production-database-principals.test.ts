@@ -2371,6 +2371,28 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0258_failed_task_door_and_team_alarms.sql",
   "grants": ["EXECUTE ON FUNCTION staff.list_failed_task_content(jsonb,text,uuid,boolean)", "EXECUTE ON FUNCTION staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[])",
     "EXECUTE ON FUNCTION staff.confirm_failed_task(jsonb,text,uuid,boolean,text[])", "EXECUTE ON FUNCTION staff.read_team_alarms(jsonb,text,integer,boolean)"]
+},
+// 0260: a dig's rewrite and a report's answer served not checked. The runner's six writers (twins of 0169's and 0197's with the mark) on the
+// cross-account marker; the owner's reader of the marked reports on the API's billing role; the page's reader on the runtime role.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0260_rewrite_and_answer_served_not_checked.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.record_investigation_report_with_checks(uuid,integer,uuid,text,text,text,uuid,timestamptz,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text,text)",
+    "EXECUTE ON FUNCTION identity.record_public_report_with_checks(uuid,text,text,text,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text,text)",
+    "EXECUTE ON FUNCTION identity.record_path_rewrite_with_check(uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
+    "EXECUTE ON FUNCTION identity.record_path_rewrite_in_line_with_check(text,uuid,uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
+    "EXECUTE ON FUNCTION identity.record_path_rewrite_attempt_with_check(smallint,text,uuid,uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
+    "EXECUTE ON FUNCTION identity.record_public_path_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0260_rewrite_and_answer_served_not_checked.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_report_checks(uuid,uuid)"]
+},
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0260_rewrite_and_answer_served_not_checked.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_public_debate_report_outcomes_v3(uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3922,6 +3944,37 @@ it("discloses exactly 0254's grants: the runner's two writers and the sweep's wi
   expect(sql).not.toMatch(/GRANT[^;]*(?:reject_run_failure_change|guard_refused_prompt|read_run_failures)[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON (?:TABLE )?(?:core\.run_failure|identity\.refused_prompt) /u);
   expect(sql).not.toMatch(/TO debateai_erasure_runtime/u);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0260's grants: the runner's six writers to the cross-account marker, the owner's reader to the billing role, the page's reader to the runtime role", async () => {
+  const SOURCE = "migrations/0260_rewrite_and_answer_served_not_checked.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Eight functions, no table; no erasure grant; the restated rewrite shape keeps its grants (none).
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(8);
+  expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
+  expect(sql).not.toMatch(/GRANT[^;]*path_rewrite_entry_json[^;]*TO debateai_/u);
+  expect(sql).not.toMatch(/TO debateai_erasure_runtime/u);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0259's grants: none, its two tables and their guard to no login (its writers and readers are 0260's)", async () => {
+  const SOURCE = "migrations/0259_report_story_served_not_checked.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toEqual([]);
+  expect(sql).not.toMatch(/^CREATE OR REPLACE FUNCTION (?!identity\.guard_report_story_not_checked\(\))/mu);
+  expect(manifest.privilegeDisclosures.filter((entry) => entry.source === SOURCE)).toEqual([]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

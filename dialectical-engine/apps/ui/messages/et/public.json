@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Hea teada",
   "public.story.reservation": "Mõnda selle kokkuvõtte osa ei õnnestunud täielikult üle kontrollida.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Pidas vastu",
   "public.story.fate.partlyHeld": "Pidas osaliselt vastu",
   "public.story.fate.fell": "Ei pidanud vastu",

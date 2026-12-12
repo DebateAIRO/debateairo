@@ -7,7 +7,8 @@
 // stored. A report's closing is kept late the same way. The database's clock (spacing, the day, the email, the stored state as the
 // truth) is tested on real rows in tests/integration/late-work-0242.test.ts; here its spacing is pinned equal to a dig step's.
 import { readFile } from "node:fs/promises";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { TypedDomainError } from "@debateai/kernel";
 import type { LateStoryDue, LateWorkEndReason, LateWorkKind, LateWorkTry, Pool } from "@debateai/db";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import {
@@ -25,7 +26,7 @@ import {
   type LateStoryPorts, type LateStorySettings
 } from "../../apps/runner/src/late-work.js";
 import { createReplayBook, recordedCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
-import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
+import { closingOf, contractOf, fittingAnswer, fittingStory, memoryReports, satisfiedCheck, settingsOver, team } from "../support/investigation-close-world.js";
 
 const PACK = loadStoryPack(resolveStoryPackDir({ env: {}, moduleUrl: import.meta.url }));
 const ROOT = "11111111-1111-4111-8111-111111111111";
@@ -341,7 +342,6 @@ describe("late, not lost: a debate's story", () => {
         { provider: vendor(checker).provider, providerRef: "provider:checker", maker: "maker-b" }]);
     expect(await retryLateStory(settingsWith(() => down()), dueOf())).toBe("RETRYING");
     // The story's own money ceiling (or a wall) is the envelope speaking: never tried around.
-    const { TypedDomainError } = await import("@debateai/kernel");
     expect(await retryLateStory(settingsWith(() => new TypedDomainError("STORY_COST_ENVELOPE_REACHED", "test")), dueOf())).toBe("GIVEN_UP");
     expect(late.failures.map(({ code, final, repeatEnds }) => [code, final, repeatEnds]))
       .toEqual([["STORY_TRANSPORT_DEATH", false, false], ["STORY_ENVELOPE_EXHAUSTED", true, false]]);
@@ -526,6 +526,74 @@ describe("late, not lost: a report's closing", () => {
     expect(await closeInvestigation(withShare, closingOf())).toBe("DELAYED");
     expect(await closeInvestigation(withShare, closingOf())).toBe("DELAYED");
     expect([handed, marking.calls.filter((call) => call.startsWith("marked:"))]).toEqual([[`investigation-report:${reportId}`], [`marked:${TAKEN_AT}`]]);
+  });
+
+  it("0260: an answer whose checker the 100K line keeps from being asked is written at once, marked, never kept late; one late for that before the release is written on its next try", async () => {
+    const lineRefused: NonNullable<NonNullable<Parameters<typeof team>[0]>["glm"]> = (packet, call) => {
+      if (contractOf(packet).startsWith("report.answer-check.")) throw new TypedDomainError("INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "A report call stays under 100,000 tokens");
+      return satisfiedCheck(packet, call);
+    };
+    // A first closing: no late item is opened, the version is written READY_WITH_RESERVATION with its answer's mark and no checker.
+    const store = memoryReports();
+    const late = lateReports();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await closeInvestigation({ ...settingsOver({ store, vendors: team({ glm: lineRefused }) }), lateWork: late.ports }, closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "READY_WITH_RESERVATION", answerNotChecked: "INVESTIGATION_REPORT_INPUT_OVER_LIMIT", checkerLineage: null,
+      failureCode: null });
+    expect(late.calls).toEqual([]);
+    // A version the release before kept late for that same reason (it stored the line's refusal of the answer's check as its own unexpected
+    // failure, and would have stored it FAILED when the next try met it again at the same step): its next due try (which, where the replay
+    // book is wired, replays the paid answer free) meets the line again and is written with the mark; the item ends, never stored FAILED.
+    const before = memoryReports();
+    const held = lateReports();
+    held.rows.set(reportId, { state: "RETRYING", code: "INVESTIGATION_REPORT_UNEXPECTED_ERROR", step: "answer:1.story:0.ladder:1" });
+    expect(await closeInvestigation({ ...settingsOver({ store: before, vendors: team({ glm: lineRefused }) }), lateWork: held.ports }, closingOf())).toBe("RECORDED");
+    vi.restoreAllMocks();
+    expect(before.records.map((record) => [record.outcome, record.answerNotChecked, record.failureCode])).toEqual([
+      ["READY_WITH_RESERVATION", "INVESTIGATION_REPORT_INPUT_OVER_LIMIT", null]]);
+    expect(held.calls).toEqual(["end:FINISHED:WRITTEN"]);
+    expect(held.rows.get(reportId)?.state).toBe("FINISHED");
+  });
+
+  it("0260: a report kept late after its paid answer, whose next try meets the line on the answer's check: the answer replayed, no writer call made again, served marked", async () => {
+    // The first try, as the release before ended one whose answer's check the line refused: the answer is written and paid, its check
+    // fails on our side (INVESTIGATION_REPORT_UNEXPECTED_ERROR), and the version is kept late with nothing stored.
+    const store = memoryReports();
+    const late = lateReports();
+    const answers: string[] = [];
+    let line = false;
+    const vendors = team({
+      haiku: (packet) => {
+        const content = contractOf(packet).startsWith("report.story") ? fittingStory(packet) : fittingAnswer();
+        answers.push(content);
+        return content;
+      },
+      glm: (packet, call) => {
+        if (!contractOf(packet).startsWith("report.answer-check.")) return satisfiedCheck(packet, call);
+        if (line) throw new TypedDomainError("INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "A report call stays under 100,000 tokens");
+        throw new Error("our own handling failed");
+      }
+    });
+    // The replay book the runner reads (investigation-close-sources.ts): every call an earlier try was answered, the writer's here.
+    const replayBookOf = async () => createReplayBook({ earlierNodes: [],
+      calls: recordedCalls(recordedOf(vendors.haiku.requests.map((request, at) => ({ request, content: answers[at]! })))) });
+    const settings = { ...settingsOver({ store, vendors }), lateWork: late.ports, replayBookOf };
+    expect(await closeInvestigation(settings, closingOf())).toBe("DELAYED");
+    expect(late.rows.get(reportId)).toMatchObject({ state: "RETRYING", code: "INVESTIGATION_REPORT_UNEXPECTED_ERROR" });
+    expect(vendors.haiku.requests.map((request) => request.callSiteKey)).toEqual(["INVESTIGATION_REPORT:ANSWER:1"]);
+    expect(store.records).toEqual([]);
+    // The next due try, under the new release: the paid answer comes from the book (no writer call for it), the answer's check meets the
+    // line and is never asked, the answer is served with its mark, and the story is written (a new call: it was never bought).
+    line = true;
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await closeInvestigation(settings, closingOf())).toBe("RECORDED");
+    vi.restoreAllMocks();
+    expect(vendors.haiku.requests.map((request) => request.callSiteKey)).toEqual(["INVESTIGATION_REPORT:ANSWER:1", "INVESTIGATION_REPORT:STORY:1"]);
+    expect(vendors.haiku.requests.at(-1)!.subjectItemId).toBe(`investigation-report:${reportId}:try-2`);
+    expect(store.records.map((record) => [record.outcome, record.answerNotChecked, record.checkerLineage, record.failureCode])).toEqual([
+      ["READY_WITH_RESERVATION", "INVESTIGATION_REPORT_INPUT_OVER_LIMIT", null, null]]);
+    expect(late.rows.get(reportId)?.state).toBe("FINISHED");
+    expect(late.calls.filter((call) => call.startsWith("end:"))).toEqual(["end:FINISHED:WRITTEN"]);
   });
 
   it("once its day is over the version is stored FAILED as before (its person may write it again) without asking any AI, and stays with the team", async () => {

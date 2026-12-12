@@ -37,7 +37,7 @@ import {
 import { runStoryLoop, storyLoopLastRound, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 import { restatesTheDugPoint, sentencesOf } from "./dig-result-text.js";
 import { DIG_RESULT_FIRMNESS_SENTENCE } from "./path-rewrite.js";
-import { storyCheckerWatch } from "./path-final.js";
+import { storyCheckNeverAsked, storyCheckerWatch } from "./path-final.js";
 import { WRITER_ADDRESS_SENTENCE, WRITER_PLACE_SENTENCE } from "./plain-words.js";
 import type { StoryRoleMaker } from "./writer.js";
 
@@ -1174,9 +1174,10 @@ type StepCall<D> = Readonly<{
   partsLanguageCheck?: ReportLanguageCheck | undefined;
   /**
    * A draft whose checker could never be asked because of the 100K line is served not checked rather than lost (`runStoryLoop`'s
-   * `notCheckedWhen`). No step passes it today: the answer step's row must name the checker that passed the answer, and the story
-   * step's row cannot yet mark a story as not checked. A step that passes it must also hand its checker's watch each try of the call
-   * (`storyCheckerWatch().tried`, as the path story's sender does), which the report's sender does not do yet.
+   * `notCheckedWhen`). The report passes it for both its steps: its story's mark is kept beside the version (migration 0259), its answer's on
+   * the version's row (0260). A main-answer update and a first debate's main answer, which share the answer step, do not: their rows must
+   * name the checker that passed them. A step's checker is sent one try per call (the closing's sender has no cost fallback), so the call's
+   * own failure is the only try its watch needs to read.
    */
   notCheckedWhen?: (error: unknown) => boolean;
 }>;
@@ -1309,8 +1310,8 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
   };
   /** The check, by `maker`; a backup checker's (`backup`) at the backup call site. */
   const checkWith = (maker: StoryRoleMaker, backup: boolean): StoryLoopDependencies<D>["checkStory"] => async ({ round, candidate }) => {
-    // Whether a checker replied in this call: only a call the line refused before any reply can be "never asked". The report's sender
-    // does not hand the watch its tries, and no step here passes `notCheckedWhen`, so nothing here serves a draft unchecked.
+    // Whether a checker replied in this call: only a call the line refused before any reply can be "never asked" (`notCheckedWhen`, the
+    // story step's). The call is this maker's one try, so its own failure is all the watch has to read.
     const watch = storyCheckerWatch();
     const reading = rememberingAcceptedReply(watch.classify((content: string, reply?: ModelReplyFacts) =>
       decide(content, reply, step.rules.checker, () => [], call.checkerLanguageCheck).classification));
@@ -1370,7 +1371,9 @@ export type OverallAnswerCall = Omit<ReportRunCall, "free" | "storyLanguageCheck
  * every main-answer update and the report all pass it.
  * Never throws for a provider or a refused call: it keeps its last checked draft or ends FAILED, as the story loop does.
  */
-export async function writeOverallAnswer(call: OverallAnswerCall): Promise<OverallAnswerWritten> {
+export async function writeOverallAnswer(call: OverallAnswerCall,
+  /** The report's own answer only: a draft whose checker could never be asked is served not checked (`StepCall.notCheckedWhen`). */
+  notCheckedWhen?: (error: unknown) => boolean): Promise<OverallAnswerWritten> {
   let material = call.material;
   let askArtifactRef: string | null = null;
   const written = await writeStep<ReportAnswerDraft>(call, {
@@ -1392,7 +1395,8 @@ export async function writeOverallAnswer(call: OverallAnswerCall): Promise<Overa
       },
       ...(call.update === true ? { update: true as const } : {})
     },
-    writerBound: INVESTIGATION_REPORT_POLICY.answerBound, writerLanguageCheck: call.answerLanguageCheck
+    writerBound: INVESTIGATION_REPORT_POLICY.answerBound, writerLanguageCheck: call.answerLanguageCheck,
+    ...(notCheckedWhen === undefined ? {} : { notCheckedWhen })
   });
   return Object.freeze({ ...written, material, askArtifactRef });
 }
@@ -1407,7 +1411,8 @@ export async function writeInvestigationReport(call: ReportRunCall): Promise<Rep
   if (!Number.isInteger(call.maxRounds) || call.maxRounds < 1 || 2 * call.maxRounds > lastRound) {
     throw new TypedDomainError("INVESTIGATION_REPORT_ROUNDS_INVALID", "A report step runs 1 or 2 rounds, and the backup's after them");
   }
-  const answer = await writeOverallAnswer(call);
+  // The report's answer, too, is served not checked when its checker could never be asked: the closing marks its row (migration 0260).
+  const answer = await writeOverallAnswer(call, storyCheckNeverAsked);
   if (answer.outcome.outcome === "FAILED") return Object.freeze({ answer, story: null });
   const served = answer.outcome.body;
   // Decision 26: the storyteller and the story checker read the material the writer ended with.
@@ -1420,10 +1425,10 @@ export async function writeInvestigationReport(call: ReportRunCall): Promise<Rep
     rules: Object.freeze({ ...STORY_RULES, issues: (draft: ReportStoryDraft, index: ReportIndex) => reportStoryIssues(draft, index, served) }),
     writerMaterial: () => material.storyWriterOf(served), checkerMaterialOf: (candidate) => material.storyCheckerOf(served, candidate), index: () => material.index,
     writerBound: call.free ? INVESTIGATION_REPORT_POLICY.freeStoryBound : INVESTIGATION_REPORT_POLICY.storyBound,
-    writerLanguageCheck: call.storyLanguageCheck
-    // No `notCheckedWhen` yet: a report's story served not checked must carry the mark on the report page and the PDF, and the report's
-    // row has no place to say "not checked" apart from a story the checker objected to (a database step). Until then such a story
-    // fails as it always did, and the version keeps the answer alone.
+    writerLanguageCheck: call.storyLanguageCheck,
+    // A story whose checker the 100K line kept from ever being asked is served not checked rather than lost: the closing stores the
+    // version with its mark (migration 0259), and the report's page and PDF say so. A checker that answered is read as always.
+    notCheckedWhen: storyCheckNeverAsked
   });
   return Object.freeze({ answer, story });
 }

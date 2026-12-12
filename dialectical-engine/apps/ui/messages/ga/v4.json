@@ -605,6 +605,7 @@
   "v4.panel.sentHeading": "Cad a d’iarramar ar na samhlacha IS",
   "v4.story.reservation": "Níorbh fhéidir codanna den achoimre seo a athsheiceáil go hiomlán.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Fuair an díospóireacht nár sheas an freagra seo.",
   "v4.report.sentHeading": "Cad a d’iarramar ar na samhlacha IS",
   "v4.report.storyRetrying": "Níorbh fhéidir linn an freagra scríofa a léamh díreach anois. Ag iarraidh arís…",

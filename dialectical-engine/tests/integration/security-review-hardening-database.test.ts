@@ -2203,6 +2203,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0206: the record that kept a Free debate of the owner's private, asked as 0189's read is asked.
     "identity.read_free_debate_refusal(uuid,uuid)",
     "identity.read_investigation_of_run(uuid)", "identity.read_investigation_reports(uuid,uuid)", "identity.read_investigation_reports_of_run(uuid)",
+    // 0260: which of the owner's reports had their story (0259's mark) or answer served not checked, under 0136's own rule for the person's reports.
+    "identity.read_report_checks(uuid,uuid)",
     "identity.read_main_answer_updates_of_run(uuid)", "identity.read_own_public_contributions(uuid,uuid)", "identity.read_page_reading_level(uuid)",
     // 0206: why the owner's own contributions, and what they changed above themselves, and the owner's own reports were kept off a public page.
     "identity.read_own_dig_refusals(uuid,uuid)", "identity.read_own_public_report_refusals(uuid,uuid)",
@@ -2437,6 +2439,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_public_debate_reports(uuid)", "identity.read_public_debate_updates(uuid)", "identity.read_public_dig_parent(uuid,uuid)",
     // 0206: the outcome of each report a public page shows (its reservation), no text and no person.
     "identity.read_public_debate_report_outcomes(uuid)",
+    // 0260: 0206's reader with whether each story and each answer was served not checked, no text and no person.
+    "identity.read_public_debate_report_outcomes_v3(uuid)",
     "identity.read_public_flag_target(uuid)", "identity.read_public_review_overlay(uuid)", "identity.read_public_tree_of_run(uuid)",
     // 0202: whether a card under a public debate's main question is free, being dug or dug; no run, account or text.
     "identity.read_public_card_state(uuid,text)",

@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Điều nên biết",
   "public.story.reservation": "Một số phần của bản tóm tắt này chưa thể được kiểm tra lại đầy đủ.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Đứng vững",
   "public.story.fate.partlyHeld": "Đứng vững một phần",
   "public.story.fate.fell": "Bị bác bỏ",

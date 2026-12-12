@@ -114,6 +114,8 @@ export type PublicPathView = {
   result?: V4DigResultView;
   /** Which of the texts above its author edited; absent when none (`PublicPathEdits`). */
   edited?: PublicPathEdits;
+  /** Migration 0260: the text the path shows now is a dig's own rewrite served with no check; absent when it was checked. */
+  notChecked?: true;
 };
 
 /**
@@ -221,6 +223,9 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     path.line = contribution.line;
     path.fate = contribution.fate;
     path.summary = contribution.summary;
+    // The newest text the path shows says whether a second AI could not check it; a later contribution's text says for itself.
+    if (contribution.not_checked === true) path.notChecked = true;
+    else delete path.notChecked;
     // A dig's own rewrite that kept its result gives the path its newer word; a row that only climbed from below keeps the one it had.
     const result = contribution.own_rewrite === true ? digResultViewOf(contribution) : null;
     // The line and summary are this contribution's; what was settled and left open go with the result the path shows.

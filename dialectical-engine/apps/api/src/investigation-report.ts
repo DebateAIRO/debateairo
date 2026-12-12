@@ -10,7 +10,7 @@ import {
   type PublicRefusalReason,
   type PublicReportVersion
 } from "@debateai/contract";
-import type { LateWorkOwnItem, OwnReportRefusal } from "@debateai/db";
+import type { LateWorkOwnItem, OwnReportRefusal, ReportNotCheckedRead } from "@debateai/db";
 import { reasonOfRecord } from "./refusal-reasons.js";
 import {
   decryptLeasedContentForRun,
@@ -56,8 +56,14 @@ export type InvestigationReportContent = z.infer<typeof InvestigationReportConte
 export type ReportContentItem = Readonly<{ carrier: typeof INVESTIGATION_REPORT_CARRIER; primaryKey: string; envelope: unknown }>;
 
 export interface InvestigationReportPorts {
-  /** 0136's read_investigation_reports (`PostgresInvestigationReportRepository.read`). */
-  readonly reports: Readonly<{ read(ownerRef: string, runId: string): Promise<InvestigationReportsOwnerRead | null> }>;
+  /**
+   * 0136's read_investigation_reports (`PostgresInvestigationReportRepository.read`); and 0260's reader of the reports whose story or answer
+   * was served not checked (`readNotChecked`), absent where it is not wired: no version then says so.
+   */
+  readonly reports: Readonly<{
+    read(ownerRef: string, runId: string): Promise<InvestigationReportsOwnerRead | null>;
+    readNotChecked?(ownerRef: string, runId: string): Promise<readonly ReportNotCheckedRead[] | null>;
+  }>;
   /** 0133's open, close and reopen (`PostgresInvestigationRepository`). */
   readonly investigations: Readonly<{
     open(ownerRef: string, runId: string): Promise<string | null>;
@@ -100,11 +106,24 @@ async function lateVersionsOf(ports: InvestigationReportPorts, ownerRef: string 
     && item.investigation_id?.toLowerCase() === investigationId.toLowerCase()).map((item) => [item.report_version!, item.state] as const));
 }
 
+/**
+ * Migrations 0259 and 0260: by report id (lower-case), whether its story and its answer were served not checked. A read that fails, or none
+ * wired, says none: the versions then read as before, with no line.
+ */
+async function notCheckedOf(ports: InvestigationReportPorts, target: Target | null)
+  : Promise<ReadonlyMap<string, Readonly<{ story: boolean; answer: boolean }>>> {
+  if (ports.reports.readNotChecked === undefined || target === null) return new Map();
+  const rows = await ports.reports.readNotChecked(target.ownerRef, target.runId).catch(() => null);
+  return new Map((rows ?? []).map((row) => [row.report_id.toLowerCase(), { story: row.story_not_checked === true, answer: row.answer_not_checked === true }]));
+}
+
 /** The read as the contract serves it: every closing a version, the written ones opened. */
-async function shapeReports(read: InvestigationReportsOwnerRead, ports: InvestigationReportPorts, ownerRef: string | null = null): Promise<InvestigationReports> {
+async function shapeReports(read: InvestigationReportsOwnerRead, ports: InvestigationReportPorts, ownerRef: string | null = null,
+  target: Target | null = null): Promise<InvestigationReports> {
   const { investigation } = read;
   const rootRunId = investigation.root_run_id;
   const late = await lateVersionsOf(ports, ownerRef, investigation.investigation_id, rootRunId);
+  const notChecked = await notCheckedOf(ports, target);
   const closings = [...investigation.closings].sort((a, b) => a.report_version - b.report_version);
   const reportOf = new Map(read.reports.map((report) => [report.report_version, report]));
   const written = closings.flatMap((closing) => {
@@ -136,8 +155,14 @@ async function shapeReports(read: InvestigationReportsOwnerRead, ports: Investig
       return { ...base, state: "FAILED", written_at: iso(report.recorded_at),
         ...(report.outcome === "FAILED" && late.get(closing.report_version) === "GIVEN_UP" ? { late: "WITH_THE_TEAM" as const } : {}) };
     }
+    // 0259, 0260: a story or an answer served with no check (its checker could never be asked) says so on the page and the PDF; an answer
+    // so served is READY_WITH_RESERVATION.
+    const marks = notChecked.get(report.report_id.toLowerCase());
+    const storyNotChecked = content.story !== null && marks?.story === true ? { story_not_checked: true as const } : {};
+    const answerNotChecked = report.outcome === "READY_WITH_RESERVATION" && marks?.answer === true ? { answer_not_checked: true as const } : {};
     return { ...base, state: report.outcome, written_at: iso(report.recorded_at), answer: content.answer, story: content.story,
-      sources: content.sources, ...(content.paths === undefined ? {} : { paths: content.paths }), shortened: content.shortened };
+      sources: content.sources, ...(content.paths === undefined ? {} : { paths: content.paths }), shortened: content.shortened, ...storyNotChecked,
+      ...answerNotChecked };
   });
   const { versions: served, current } = servedVersions(versions);
   const digs = investigation.members.filter((member) => member.run_id.toLowerCase() !== rootRunId.toLowerCase()).length;
@@ -234,7 +259,10 @@ export function withPublicReports(read: InvestigationReports, input: Readonly<{
         // A report that says its last check left a reservation is served so, as the owner's own report is. The page's stored copy keeps
         // no such word (public-tree.ts publicReportCopyOf), so a report read from it says nothing of a reservation.
         return { ...base, state: report.state ?? "READY", written_at: report.written_at, answer: report.answer, story: report.story, sources: report.sources,
-          ...(report.paths === undefined ? {} : { paths: report.paths }), shortened: report.shortened };
+          ...(report.paths === undefined ? {} : { paths: report.paths }), shortened: report.shortened,
+          // 0259, 0260: a story or an answer served not checked, as the page read it beside the report's copy.
+          ...(report.story_not_checked === true && report.story !== null ? { story_not_checked: true as const } : {}),
+          ...(report.answer_not_checked === true && report.state === "READY_WITH_RESERVATION" ? { answer_not_checked: true as const } : {}) };
       }
       default: return exhaustive(entry);
     }
@@ -253,7 +281,7 @@ export function withPublicReports(read: InvestigationReports, input: Readonly<{
 /** GET /v1/runs/{id}/investigation; null: not this account's debate (the closed 404). */
 export async function readInvestigationReports(target: Target, ports: InvestigationReportPorts): Promise<InvestigationReports | null> {
   const read = await ports.reports.read(target.ownerRef, target.runId);
-  if (read !== null) return shapeReports(read, ports, target.ownerRef);
+  if (read !== null) return shapeReports(read, ports, target.ownerRef, target);
   if (!(await ports.owns(target.ownerRef, target.runId))) return null;
   // In no investigation yet: open, with nothing written (the debate is its own root until a dig or a report opens one).
   return InvestigationReportsSchema.parse({ investigation_id: null, root_run_id: target.runId, state: "OPEN", digs: 0, versions: [],

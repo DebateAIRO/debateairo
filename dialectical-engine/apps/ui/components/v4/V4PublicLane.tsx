@@ -618,6 +618,8 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
     <div className="pd-note" {...anchor} data-public-path-note>
       {path.summary === null ? null : <p dir="auto" data-ai-generated="true">{path.summary}</p>}
       {path.summary !== null && path.edited?.summary === true ? <V4EditedByAuthor catalog={catalog} /> : null}
+      {/* Migration 0260: the path's text is a dig's own rewrite served with no check; our own words, so not marked as AI text. */}
+      {path.summary !== null && path.notChecked === true ? <p className="sm t2" data-rewrite-not-checked="">{t(catalog, "v4.answer.notChecked")}</p> : null}
       {changed.map((line, at) => (
         <Fragment key={at}>
           <p className="sm t2" dir="auto" data-ai-generated="true">{line}</p>

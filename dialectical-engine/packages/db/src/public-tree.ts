@@ -54,8 +54,13 @@ export type PublicReportState = Readonly<{
 
 /** 0206: one of the person's own reports the page's check refused, with that check's codes (null when its record is not there). */
 export type OwnReportRefusal = RefusalRecord & Readonly<{ report_version: number }>;
-/** 0206: the outcome the runner recorded for a report the public page shows: whether its last check left a reservation. */
-export type PublicReportOutcomeRead = Readonly<{ report_version: number; outcome: "READY" | "READY_WITH_RESERVATION" }>;
+/**
+ * 0206: the outcome the runner recorded for a report the public page shows: whether its last check left a reservation. Migration 0259's
+ * reader also says whether its story was served not checked (`story_not_checked`); absent from 0206's.
+ */
+export type PublicReportOutcomeRead = Readonly<{ report_version: number; outcome: "READY" | "READY_WITH_RESERVATION"; story_not_checked?: boolean;
+  /** Migration 0260's reader: whether its answer was served not checked; absent from 0206's and 0259's. */
+  answer_not_checked?: boolean }>;
 
 /** The API's pool (debateai_billing_runtime). */
 export class PostgresPublicTreeRepository {
@@ -149,6 +154,10 @@ export type PublicReportRecord = Readonly<{
   writerLineage: Readonly<Record<string, unknown>> | null; checkerLineage: Readonly<Record<string, unknown>> | null; artifactRefs: readonly string[]; spentMicros: number;
   /** Under the CARRIER's run key, bound to the report id; null on a FAILED one. */
   content: WebSealed | null;
+  /** Migration 0259: the code that kept the story's checker from ever being asked, when the story is served not checked; else null or absent. */
+  storyNotChecked?: string | null;
+  /** Migration 0260: the same for the answer (then the row names no checker); else null or absent. */
+  answerNotChecked?: string | null;
 }>;
 const lineage = (value: Readonly<Record<string, unknown>> | null): string | null => value === null ? null : JSON.stringify(value);
 
@@ -193,14 +202,17 @@ export class PostgresPublicTreeRunnerRepository {
     return (await this.pool.query<{ turn: PathUpdateTurnRead | null }>("SELECT identity.read_path_update_turn($1) AS turn", [updateId])).rows[0]?.turn ?? null;
   }
 
-  /** Task 57p: 0169's writer, the update's settings version last. */
+  /**
+   * Task 57p: 0169's writer, the update's settings version after the content; migration 0260's twin of it, the mark of a public dig's own
+   * rewrite served not checked last.
+   */
   async record(record: PathUpdateRecord & PieceSettingsVersion): Promise<"RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED" }>(
-      "SELECT identity.record_public_path_update_with_settings($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12::jsonb,$13::jsonb,$14,$15) AS outcome",
+      "SELECT identity.record_public_path_update_with_check($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12::jsonb,$13::jsonb,$14,$15,$16) AS outcome",
       [record.updateId, record.basedOn?.kind ?? null, record.basedOn?.id ?? null, record.outcome, record.failureCode, record.changed,
         record.fateBefore, record.fateAfter, lineage(record.writerLineage), lineage(record.checkerLineage), record.rounds,
         JSON.stringify(record.artifactRefs), record.content === null ? null : JSON.stringify(record.content.envelope),
-        record.content?.attestation ?? null, record.settingsVersion])).rows[0]!.outcome;
+        record.content?.attestation ?? null, record.settingsVersion, record.notChecked ?? null])).rows[0]!.outcome;
   }
 
   /**
@@ -261,13 +273,18 @@ export class PostgresPublicTreeRunnerRepository {
     return (await this.pool.query<{ waiting: PublicReportUnwritten[] }>("SELECT identity.read_public_reports_unwritten_v2($1) AS waiting", [limit])).rows[0]!.waiting;
   }
 
-  /** Task 57p: 0169's writer, the report's settings version (its carrier's, whose run its calls were charged to) last. */
+  /**
+   * Task 57p: 0169's writer, the report's settings version (its carrier's, whose run its calls were charged to) after the content. Migrations
+   * 0259 and 0260: through 0260's writer, 0169's word for word with the code of a story served not checked (its mark kept in 0259's table in
+   * the same transaction) and the code of an answer served not checked (on the row).
+   */
   async recordReport(record: PublicReportRecord & PieceSettingsVersion): Promise<"RECORDED" | "ALREADY" | "NOT_FOUND"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_FOUND" }>(
-      "SELECT identity.record_public_report_with_settings($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13,$14::jsonb,$15,$16) AS outcome",
+      "SELECT identity.record_public_report_with_checks($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13,$14::jsonb,$15,$16,$17,$18) AS outcome",
       [record.reportId, record.outcome, record.storyOutcome, record.failureCode, record.fingerprint, record.ladderStep, record.leftOut, record.answerRounds, record.storyRounds,
         lineage(record.writerLineage), lineage(record.checkerLineage), JSON.stringify(record.artifactRefs), record.spentMicros,
-        record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion])).rows[0]!.outcome;
+        record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion,
+        record.storyNotChecked ?? null, record.answerNotChecked ?? null])).rows[0]!.outcome;
   }
 }
 
@@ -309,9 +326,12 @@ export class PostgresPublicPageRepository {
     return (await this.pool.query<{ reports: PublicReportCopyRead[] }>("SELECT identity.read_public_debate_reports($1) AS reports", [publicationRef])).rows[0]!.reports;
   }
 
-  /** 0206: the outcome of each report the public page shows (`readReports`' rows), so a report read from its copy keeps its reservation line. */
+  /**
+   * 0206: the outcome of each report the public page shows (`readReports`' rows), so a report read from its copy keeps its reservation line.
+   * Migration 0260's reader: the same rows, each also saying whether its story and its answer were served not checked.
+   */
   async readReportOutcomes(publicationRef: string): Promise<readonly PublicReportOutcomeRead[]> {
-    return (await this.pool.query<{ outcomes: PublicReportOutcomeRead[] }>("SELECT identity.read_public_debate_report_outcomes($1) AS outcomes", [publicationRef])).rows[0]!.outcomes;
+    return (await this.pool.query<{ outcomes: PublicReportOutcomeRead[] }>("SELECT identity.read_public_debate_report_outcomes_v3($1) AS outcomes", [publicationRef])).rows[0]!.outcomes;
   }
 
   async recordSkip(sourceId: string, publicationRef: string, kind: "PATH" | "MAIN_ANSWER" | "REPORT", code: string): Promise<"RECORDED" | "ALREADY"> {

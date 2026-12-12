@@ -146,6 +146,24 @@ describe("a rewritten path (desktop)", () => {
     expect(rewrite.textContent).not.toMatch(/\b(?:score|strength|threshold|P\d+|READY|HELPED|MAIN_QUESTION)\b/u);
   });
 
+  it("0260: a rewrite served not checked says so in the panel, in our own words; a checked one says nothing", async () => {
+    const runId = crypto.randomUUID();
+    const marked: AnswerPathRewrites = { ...ROOT, paths: ROOT.paths.map((path) => path.position_ref !== "n-mix" ? path
+      : { ...path, history: path.history.map((rewrite, at) => at === path.history.length - 1 ? { ...rewrite, not_checked: true as const } : rewrite) }) };
+    harness.answer = answerWith(runId, marked);
+    await mountMap(1600, runId);
+    await openPath(PATHS.mix);
+    const line = panel().querySelector<HTMLElement>(".m4Rewrite [data-rewrite-not-checked]");
+    expect(line?.textContent).toBe(CATALOG["v4.answer.notChecked"]);
+    expect(CATALOG["v4.answer.notChecked"]).toBe("A second AI could not check this answer.");
+    expect(line!.getAttribute("data-ai-generated")).toBeNull();
+    await unmountMap();
+    harness.answer = answerWith(crypto.randomUUID(), ROOT);
+    await mountMap(1600, runId);
+    await openPath(PATHS.mix);
+    expect(panel().querySelector("[data-rewrite-not-checked]")).toBeNull();
+  });
+
   it("a rewrite made of an AI suggestion chosen as it was carries no verdict", async () => {
     const runId = crypto.randomUUID();
     harness.answer = answerWith(runId, ROOT);
@@ -177,6 +195,23 @@ describe("a rewritten path (desktop)", () => {
     expect(panel().querySelector(".m4RewriteChanged")!.textContent).toContain((SECOND as Extract<PathRewrite, { state: "READY" }>).what_changed[0]);
     await click(buttonNamed(CATALOG["v4.rewrite.hideEarlier"]!, panel()));
     expect(panel().querySelector(".m4RewriteEarlierList")).toBeNull();
+  });
+
+  it("0260: an earlier text written by a rewrite served not checked says so under \"Show earlier text\"; the story's line and a checked one do not", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerWith(runId, {
+      paths: [{ position_ref: "n-mix", current: SECOND.state === "READY" ? SECOND.text : null,
+        history: [{ ...OWN_VIEW, state: "READY_WITH_RESERVATION", not_checked: true }, SECOND] }],
+      changed_since: { count: 1, since_report_version: null }
+    });
+    await mountMap(1600, runId);
+    await openPath(PATHS.mix);
+    // The newest rewrite was checked: no line beside it.
+    expect(panel().querySelector(".m4Rewrite > [data-rewrite-not-checked]")).toBeNull();
+    await click(buttonNamed(CATALOG["v4.rewrite.showEarlier"]!, panel()));
+    const items = [...panel().querySelectorAll<HTMLElement>(".m4RewriteEarlierList li")];
+    expect(items.map((item) => item.querySelector("[data-rewrite-not-checked]")?.textContent ?? null)).toEqual([null, CATALOG["v4.answer.notChecked"]]);
+    expect(items[1]!.querySelector("[data-ai-generated='true']")!.textContent).toBe(OWN_VIEW.text.line);
   });
 
   it("shows the dig's points and sources under the path, and opens the dig's map", async () => {
