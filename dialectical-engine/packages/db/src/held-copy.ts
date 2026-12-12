@@ -100,11 +100,14 @@ export class PostgresHeldCopyRepository {
 
   /**
    * 0258: the dig's place on the person's copy, decided once before anything is paid for. `parentRef`: the page's public reference of the
-   * dig the place belongs to (null for the debate itself or a dig of the copy).
+   * dig the place belongs to (null for the debate itself or a dig of the copy). `runId`: the id the dig's run will be made with, chosen by
+   * the server before the run exists, so the reservation names its run from the start.
    */
-  async reserveDig(input: Readonly<{ ownerRef: string; publicationRef: string; parentRunId: string; parentRef: string | null; positionRef: string }>): Promise<HeldCopyReservation> {
+  async reserveDig(input: Readonly<{ ownerRef: string; publicationRef: string; parentRunId: string; parentRef: string | null; positionRef: string;
+    runId: string }>): Promise<HeldCopyReservation> {
     const row = (await this.pool.query<{ outcome: HeldCopyReservation["outcome"]; reservation_id: string | null; dig_level: number | null }>(
-      "SELECT * FROM held_copy.reserve_dig($1,$2,$3,$4,$5)", [input.ownerRef, input.publicationRef, input.parentRunId, input.parentRef, input.positionRef])).rows[0]!;
+      "SELECT * FROM held_copy.reserve_dig($1,$2,$3,$4,$5,$6)", [input.ownerRef, input.publicationRef, input.parentRunId, input.parentRef, input.positionRef,
+        input.runId])).rows[0]!;
     return { outcome: row.outcome, reservationId: row.reservation_id, digLevel: row.dig_level };
   }
 
@@ -116,8 +119,8 @@ export class PostgresHeldCopyRepository {
   }
 
   /** 0258: a reservation its Start did not use, gone at once so the copy's Delete does not wait for it. */
-  async releaseReservation(ownerRef: string, reservationId: string): Promise<"RELEASED" | "NOT_FOUND"> {
-    return (await this.pool.query<{ outcome: "RELEASED" | "NOT_FOUND" }>("SELECT held_copy.release_reservation($1,$2) AS outcome", [ownerRef, reservationId])).rows[0]!.outcome;
+  async releaseReservation(ownerRef: string, reservationId: string): Promise<"RELEASED" | "NOT_FOUND" | "RUN_MADE"> {
+    return (await this.pool.query<{ outcome: "RELEASED" | "NOT_FOUND" | "RUN_MADE" }>("SELECT held_copy.release_reservation($1,$2) AS outcome", [ownerRef, reservationId])).rows[0]!.outcome;
   }
 
   /** 0258: the owner's "try again" for a dig of their copy whose work on it ended with something missing. */
@@ -135,15 +138,19 @@ export class PostgresHeldCopyRepository {
 export type HeldCopyReservation = Readonly<{ outcome: "RESERVED" | "NOT_PUBLIC" | "HIDDEN" | "PARENT_UNKNOWN" | "NEWER_THAN_COPY" | "TOO_DEEP" | "BUSY";
   reservationId: string | null; digLevel: number | null }>;
 /** 0258's join of a reserved dig. */
-export type HeldCopyReservedJoin = Readonly<{ outcome: "JOINED" | "ALREADY" | "STRAYED" | "NOT_RESERVED" | "NOT_OWNED" | "CONFLICT" | "NOT_A_DIG" | "NOT_FRESH" | "NOT_LIVE";
+export type HeldCopyReservedJoin = Readonly<{ outcome: "JOINED" | "ALREADY" | "STRAYED" | "NOT_RESERVED" | "NOT_YET" | "GONE" | "NOT_OWNED";
   copyId: string | null; digOrder: number | null; digLevel: number | null; holdsPrivateText: boolean | null }>;
 export type HeldCopyReopen = "REOPENED" | "NOT_FOUND" | "HIDDEN" | "NOT_ENDED" | "WRITTEN" | "NOT_REOPENABLE" | "NO_MORE" | "RUNNING";
+/** Why a dig is kept as a stray of its page (0258). */
+export type HeldCopyStrayReason = "COPY_GONE" | "PAGE_TAKEN_DOWN" | "NOT_JOINABLE" | "READMITTED";
+/** The runner's join of a run owed a place on a copy (0258); NONE: the run belongs to no copy. */
+export type HeldCopyBoundJoin = "JOINED" | "ALREADY" | "STRAYED" | "NOT_RESERVED" | "NOT_YET" | "GONE" | "NOT_OWNED" | "NONE";
 /** How a dig's current round on the copy ended (0258); `ended` false while it runs. */
 export type HeldCopyDigEnd = Readonly<{ run_id: string; round: number; ended: boolean; outcome: "WRITTEN" | "PARTLY" | "UNWRITTEN" | null;
   failure_code: string | null; reopenable: boolean }>;
 /** The person's private things on one public debate (0258): the copy as 0256 reads it, each dig's end, the strays, the Delete's target. */
 export type OwnHeldPage = Readonly<{
-  copy: OwnHeldCopy | null; ends: readonly HeldCopyDigEnd[]; strays: readonly Readonly<{ run_id: string; reason: "COPY_GONE"; recorded_at: string }>[];
+  copy: OwnHeldCopy | null; ends: readonly HeldCopyDigEnd[]; strays: readonly Readonly<{ run_id: string; reason: HeldCopyStrayReason; recorded_at: string }>[];
   reserved: boolean; delete_target: string | null;
 }>;
 
@@ -272,9 +279,24 @@ export class PostgresHeldCopyRunnerRepository {
     return at === null ? null : new Date(at);
   }
 
-  /** 0258: whether a run is a dig of a copy, from the dig's own row only. */
+  /** 0258: whether a run belongs to a copy (a dig of one, a reserved run, a re-admitted run of either), from those rows only. */
   async isCopyDig(runId: string): Promise<boolean> {
     return (await this.pool.query<{ held: boolean }>("SELECT held_copy.is_copy_dig($1) AS held", [runId])).rows[0]!.held;
+  }
+
+  /** 0258: a run owed a place on a copy joins it, or is kept as a stray of its page. */
+  async joinBound(runId: string): Promise<HeldCopyBoundJoin> {
+    return (await this.pool.query<{ outcome: HeldCopyBoundJoin }>("SELECT held_copy.join_bound($1) AS outcome", [runId])).rows[0]!.outcome;
+  }
+
+  /** 0258: the runs still owed a place on a copy, oldest first. */
+  async readBound(before: Date, limit: number): Promise<readonly string[]> {
+    return (await this.pool.query<{ runs: string[] }>("SELECT held_copy.read_bound($1,$2) AS runs", [before, limit])).rows[0]!.runs;
+  }
+
+  /** 0258: the round made progress, so its give-up clock starts again at its next failed try. */
+  async clearTrouble(runId: string): Promise<boolean> {
+    return (await this.pool.query<{ cleared: boolean }>("SELECT held_copy.clear_trouble($1) AS cleared", [runId])).rows[0]!.cleared;
   }
 
   /** Every copy of a page no longer public marked and its texts taken; the copies and dig runs still owed their deletion. */

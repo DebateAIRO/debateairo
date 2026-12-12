@@ -162,17 +162,34 @@ afterAll(async () => {
   if (secretRoot !== undefined) await rm(secretRoot, { recursive: true, force: true });
 });
 
-/** 0258's reservation and its join, inside the person's own request, as Start makes them. */
-const reserve = (who: StoryEncryptedOwner, debate: Debate, parentRunId = debate.root, positionRef = PATH, parentRef: string | null = null) =>
-  asOwner(who, () => api().reserveDig({ ownerRef: who.ownerRef, publicationRef: debate.ref, parentRunId, parentRef, positionRef }));
+/** 0258's reservation and its join, inside the person's own request, as Start makes them: the run's id chosen first, then reserved. */
+const reserve = async (who: StoryEncryptedOwner, debate: Debate, parentRunId = debate.root, positionRef = PATH, parentRef: string | null = null) => {
+  const runId = randomUUID();
+  return { ...await asOwner(who, () => api().reserveDig({ ownerRef: who.ownerRef, publicationRef: debate.ref, parentRunId, parentRef, positionRef, runId })), runId };
+};
 const joinReserved = (who: StoryEncryptedOwner, reservationId: string, run: string) => asOwner(who, () => api().joinReserved(who.ownerRef, reservationId, run));
+/** The run a reservation was made for, made as Start's submit makes it (marked a dig in the statement that creates it). */
+const madeRun = (who: StoryEncryptedOwner, runId: string, mark: Readonly<{ digRun?: true }> = { digRun: true }) =>
+  createEncryptedStoryRun(database.pool, who, "Would winter ridership fill it?", undefined, { ...mark, runId });
 /** The run made for a reservation, then joined by it. */
 async function reservedDig(who: StoryEncryptedOwner, debate: Debate, parentRunId = debate.root, positionRef = PATH, parentRef: string | null = null) {
   const reserved = await reserve(who, debate, parentRunId, positionRef, parentRef);
   expect(reserved.outcome).toBe("RESERVED");
-  const run = await digRun(who);
+  const run = await madeRun(who, reserved.runId);
   return { run, joined: await joinReserved(who, reserved.reservationId!, run) };
 }
+/** Every row the copy's tables and 0258's hold of a person, and every run's attestation secret: what a Delete leaves. */
+async function leftOf(who: StoryEncryptedOwner, runs: readonly string[]): Promise<Record<string, number>> {
+  const left: Record<string, number> = {};
+  for (const table of ["held_copy.copy", "held_copy.dig", "held_copy.turn", "held_copy.line_update", "held_copy.answer", "held_copy.reservation",
+    "held_copy.stray", "held_copy.dig_end", "held_copy.reopen", "held_copy.trouble"]) {
+    left[table] = await count(table, "owner_ref=$1", [who.ownerRef]);
+  }
+  left.secrets = await count("core.run_content_attestation_secret", "run_id = ANY($1::uuid[])", [runs]);
+  return left;
+}
+const NOTHING_LEFT = { "held_copy.copy": 0, "held_copy.dig": 0, "held_copy.turn": 0, "held_copy.line_update": 0, "held_copy.answer": 0,
+  "held_copy.reservation": 0, "held_copy.stray": 0, "held_copy.dig_end": 0, "held_copy.reopen": 0, "held_copy.trouble": 0, secrets: 0 };
 /** A later change of the page on `position` of the debate itself, by someone else's dig. */
 async function pageChange(debate: Debate, position: string): Promise<void> {
   const turn = randomUUID();
@@ -209,7 +226,7 @@ describe("0258: a kept-private dig is decided before it is paid, and its join ca
     // The page rewrites the very path after the reservation, before the run is made: 0256's join would now refuse the first dig's own
     // place on a copy resting on this moment; the reservation's join does not.
     await pageChange(debate, PATH);
-    const run = await digRun(bo);
+    const run = await madeRun(bo, reserved.runId);
     expect(await joinReserved(bo, reserved.reservationId!, run)).toEqual({ outcome: "JOINED", copyId: expect.any(String), digOrder: 1, digLevel: 1, holdsPrivateText: false });
     expect(await store().readDig(run)).toMatchObject({ rests_on_seq: 0, dig_order: 1, parent_kind: "PUBLIC" });
     // The reservation is gone: a second join with it answers ALREADY for the same run, NOT_RESERVED for another.
@@ -233,7 +250,7 @@ describe("0258: a kept-private dig is decided before it is paid, and its join ca
     await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,actor_staff_id,operation_id,request_sha256)
       VALUES ($1,1,'HIDE',$2,$3,$4)`, [debate.ref, randomUUID(), randomUUID(), "a".repeat(64)]]]);
     expect((await reserve(bo, debate)).outcome).toBe("HIDDEN");
-    expect((await joinReserved(bo, reserved.reservationId!, await digRun(bo))).outcome).toBe("JOINED");
+    expect((await joinReserved(bo, reserved.reservationId!, await madeRun(bo, reserved.runId))).outcome).toBe("JOINED");
     // A page no longer public.
     const other = await publishedDebate(ana);
     await seeded([[`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
@@ -270,7 +287,7 @@ describe("0258: a kept-private dig is decided before it is paid, and its join ca
     const reserved = await reserve(bo, debate, debate.root, "c2");
     // The copy erased meanwhile (its first dig's run deleted, taking the copy with it).
     await database.pool.query("DELETE FROM core.run_content_attestation_secret WHERE run_id=$1", [first]);
-    const late = await digRun(bo);
+    const late = await madeRun(bo, reserved.runId);
     expect((await joinReserved(bo, reserved.reservationId!, late)).outcome).toBe("STRAYED");
     const page = await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref));
     expect(page).toMatchObject({ copy: null, ends: [], strays: [{ run_id: late, reason: "COPY_GONE" }], reserved: false, delete_target: late });
@@ -295,6 +312,11 @@ describe("0258: a kept-private dig is decided before it is paid, and its join ca
     expect(await asOwner(bo, () => api().releaseReservation(bo.ownerRef, unused.reservationId!))).toBe("RELEASED");
     expect(await asOwner(bo, () => api().releaseReservation(bo.ownerRef, unused.reservationId!))).toBe("NOT_FOUND");
     expect((await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref)))?.reserved).toBe(false);
+    // Once its run exists the reservation is never given back (the run would be on no copy): the runner's sweep places it.
+    const made = await reserve(bo, debate, debate.root, "c5");
+    const madeRunId = await madeRun(bo, made.runId);
+    expect(await asOwner(bo, () => api().releaseReservation(bo.ownerRef, made.reservationId!))).toBe("RUN_MADE");
+    expect(await store().joinBound(madeRunId)).toBe("JOINED");
     // A reservation older than an hour no longer holds the Delete back.
     const stale = await reserve(bo, debate, debate.root, "c3");
     await database.pool.query("ALTER TABLE held_copy.reservation DISABLE TRIGGER guard_record");
@@ -447,9 +469,13 @@ describe("0259: the public join refuses a dig of a copy", () => {
     const open = await digRun(bo);
     expect(await asOwner(bo, () => tree.join({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, childRunId: open, positionRef: PATH })))
       .toMatchObject({ outcome: "JOINED" });
-    // And the copy refuses a run already public, as before.
+    // And a reserved run that joined the public tree first is never put on a copy: it is kept as a stray, which its owner deletes.
     const reserved = await reserve(bo, debate, debate.root, "c2");
-    expect((await joinReserved(bo, reserved.reservationId!, open)).outcome).toBe("CONFLICT");
+    const already = await madeRun(bo, reserved.runId);
+    expect(await asOwner(bo, () => tree.join({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, childRunId: already, positionRef: "c2" })))
+      .toMatchObject({ outcome: "JOINED" });
+    expect((await joinReserved(bo, reserved.reservationId!, already)).outcome).toBe("STRAYED");
+    expect((await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref)))?.strays).toContainEqual(expect.objectContaining({ run_id: already, reason: "NOT_JOINABLE" }));
   }, 300_000);
 });
 

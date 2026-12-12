@@ -48,7 +48,7 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: five new tables and twelve new functions in 0256's schema, and one new schema with one function,
+--   expand          additive only: five new tables and eighteen new functions in 0256's schema, and one new schema with one function,
 --                   which the release before never reads, writes or calls. No earlier table, function, trigger, CHECK or grant changes:
 --                   0256's guard_record, page_state, copy_running, read_own_copy and mark_finished, 0247's prepare and lock helper, and
 --                   0132's and 0056's guards are called, not changed; the foreign keys to identity."user", serve.publication_snapshot,
@@ -68,9 +68,11 @@ GRANT USAGE ON SCHEMA erasure_held_copy TO debateai_erasure_runtime;
 -- copy_id: the person's live copy the place was decided on; null when there was none, and the join then makes the copy resting on
 -- rests_on_* (the newest page change when the first such reservation was made). parent_kind PUBLIC: the debate (parent_update_id null)
 -- or an allowed dig on its page (parent_update_id: that dig's page row, resolved from the page's public reference); HELD: an earlier dig
--- of the copy.
+-- of the copy. run_id: the run the API made this reservation for, chosen by the server before the run is made and given to the run's
+-- creation, so from the moment the run exists the reservation names it, and nothing can leave the run on no copy and no stray.
 CREATE TABLE IF NOT EXISTS held_copy.reservation (
   reservation_id uuid PRIMARY KEY,
+  run_id uuid NOT NULL CONSTRAINT reservation_run_once UNIQUE,
   owner_ref uuid NOT NULL REFERENCES identity."user"(owner_ref) ON DELETE CASCADE,
   publication_ref uuid NOT NULL REFERENCES serve.publication_snapshot(publication_ref),
   copy_id uuid,
@@ -89,12 +91,14 @@ CREATE TABLE IF NOT EXISTS held_copy.reservation (
 CREATE INDEX IF NOT EXISTS reservation_page ON held_copy.reservation (owner_ref, publication_ref, reserved_at);
 SELECT core.install_truncate_guard('held_copy.reservation');
 
--- 2. A dig that could not join because its copy was gone ----------------------------------------------------------------------------
+-- 2. A dig that could not join its copy -------------------------------------------------------------------------------------------
+-- COPY_GONE: the copy it was decided on was erased or deleted meanwhile; PAGE_TAKEN_DOWN: the public debate was taken down; NOT_JOINABLE:
+-- the run cannot be a dig of a copy (it is in another tree, or carries no dig mark); READMITTED: a re-admitted run of a dig of the copy.
 CREATE TABLE IF NOT EXISTS held_copy.stray (
   run_id uuid PRIMARY KEY CONSTRAINT stray_run_fk REFERENCES core.run_content_attestation_secret(run_id) ON DELETE CASCADE,
   owner_ref uuid NOT NULL REFERENCES identity."user"(owner_ref) ON DELETE CASCADE,
   publication_ref uuid NOT NULL REFERENCES serve.publication_snapshot(publication_ref),
-  reason text NOT NULL CONSTRAINT stray_reason_check CHECK (reason = 'COPY_GONE'),
+  reason text NOT NULL CONSTRAINT stray_reason_check CHECK (reason IN ('COPY_GONE','PAGE_TAKEN_DOWN','NOT_JOINABLE','READMITTED')),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX IF NOT EXISTS stray_page ON held_copy.stray (owner_ref, publication_ref);
@@ -142,9 +146,9 @@ CREATE INDEX IF NOT EXISTS trouble_owner ON held_copy.trouble (owner_ref);
 SELECT core.install_truncate_guard('held_copy.trouble');
 
 -- 4. The guards --------------------------------------------------------------------------------------------------------------------
--- The ends, re-opens, troubles and strays are insert only, under 0256's guard as it is (a row goes only with another row's deletion, or
--- with its copy's Delete mark). A reservation is never changed; only the definers below delete one (its join, the person's later
--- reservation once it is old, the copy's Delete), and the cascades.
+-- The ends, re-opens and strays are insert only, under 0256's guard as it is (a row goes only with another row's deletion, or with its
+-- copy's Delete mark). A reservation and a round's trouble clock are never changed; only the definers below delete one (a reservation:
+-- its join, the person's later reservation once it is old, the copy's Delete; a clock: the round's progress), and the cascades.
 CREATE OR REPLACE FUNCTION held_copy.guard_reservation() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
@@ -163,7 +167,7 @@ CREATE TRIGGER guard_record BEFORE UPDATE OR DELETE ON held_copy.dig_end FOR EAC
 DROP TRIGGER IF EXISTS guard_record ON held_copy.reopen;
 CREATE TRIGGER guard_record BEFORE UPDATE OR DELETE ON held_copy.reopen FOR EACH ROW EXECUTE FUNCTION held_copy.guard_record();
 DROP TRIGGER IF EXISTS guard_record ON held_copy.trouble;
-CREATE TRIGGER guard_record BEFORE UPDATE OR DELETE ON held_copy.trouble FOR EACH ROW EXECUTE FUNCTION held_copy.guard_record();
+CREATE TRIGGER guard_record BEFORE UPDATE OR DELETE ON held_copy.trouble FOR EACH ROW EXECUTE FUNCTION held_copy.guard_reservation();
 
 -- Whether a round that ended so may be re-opened: it ended PARTLY or UNWRITTEN, it was not the last round, and its code is one a later
 -- try can get past. Material of another shape and a card whose text is not in the material stay so; a main-answer version is written
@@ -171,7 +175,7 @@ CREATE TRIGGER guard_record BEFORE UPDATE OR DELETE ON held_copy.trouble FOR EAC
 CREATE OR REPLACE FUNCTION held_copy.end_reopenable(p_outcome text, p_failure_code text, p_round smallint) RETURNS boolean
 LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT COALESCE(p_outcome IN ('PARTLY','UNWRITTEN') AND p_round < 2
-    AND p_failure_code NOT IN ('HELD_COPY_MATERIAL_MALFORMED','HELD_COPY_CARD_UNREAD') AND p_failure_code !~ '^MAIN_ANSWER_', false)
+    AND p_failure_code NOT IN ('HELD_COPY_MATERIAL_MALFORMED','HELD_COPY_CARD_UNREAD','HELD_COPY_DIG_READMITTED') AND p_failure_code !~ '^MAIN_ANSWER_', false)
 $$;
 
 -- 5. The API's, on the billing role, inside the person's own signed-in request ------------------------------------------------------
@@ -181,7 +185,9 @@ $$;
 -- copy); NEWER_THAN_COPY (the place changed on the page after the copy's moment); TOO_DEEP (past level ten); BUSY (sixteen reservations of
 -- the person's on the page are still waiting for their join). p_parent_ref: the page's public reference of the dig the place belongs to
 -- (identity.public_update_ref, as the page and 0150's read_public_dig_parent name it); null for the debate itself or a dig of the copy.
-CREATE OR REPLACE FUNCTION held_copy.reserve_dig(p_owner_ref uuid, p_publication_ref uuid, p_parent_run_id uuid, p_parent_ref uuid, p_position_ref text)
+-- p_run_id: the id of the run the API makes next for this dig, chosen by the server (never by the page) and given to the run's creation.
+CREATE OR REPLACE FUNCTION held_copy.reserve_dig(p_owner_ref uuid, p_publication_ref uuid, p_parent_run_id uuid, p_parent_ref uuid, p_position_ref text,
+  p_run_id uuid)
 RETURNS TABLE (outcome text, reservation_id uuid, dig_level integer)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
@@ -198,14 +204,20 @@ DECLARE
   v_seq integer;
   v_seq_update uuid;
   v_at timestamptz;
+  v_reused boolean := false;
   v_id uuid := gen_random_uuid();
 BEGIN
-  IF p_owner_ref IS NULL OR p_publication_ref IS NULL OR p_parent_run_id IS NULL
+  IF p_owner_ref IS NULL OR p_publication_ref IS NULL OR p_parent_run_id IS NULL OR p_run_id IS NULL
     OR p_position_ref IS NULL OR p_position_ref !~ '^[\x21\x23-\x5b\x5d-\x7e]{1,150}$' THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID';
   END IF;
   IF NOT COALESCE(rls.context_owner_ref() = p_owner_ref, false) THEN
     RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='REQUEST_OWNER_MISMATCH';
+  END IF;
+  -- The run is to be made after this reservation: an id a run or a reservation already has is no new run's.
+  IF EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id = p_run_id)
+    OR EXISTS (SELECT 1 FROM held_copy.reservation AS taken WHERE taken.run_id = p_run_id) THEN
+    RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID';
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:public-tree:' || p_publication_ref::text, 0));
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('held_copy:page:' || p_owner_ref::text || ':' || p_publication_ref::text, 0));
@@ -213,9 +225,11 @@ BEGIN
   IF v_state = 'TAKEN_DOWN' THEN RETURN QUERY SELECT 'NOT_PUBLIC'::text, NULL::uuid, NULL::integer; RETURN; END IF;
   IF v_state = 'UNDER_REVIEW' THEN RETURN QUERY SELECT 'HIDDEN'::text, NULL::uuid, NULL::integer; RETURN; END IF;
   v_root := core.run_of_publication(p_publication_ref);
-  -- A reservation never joined is the person's own: removed once it is a week old, so the table never grows past what Start leaves.
+  -- A reservation whose run was never made is the person's own: removed once it is a week old, so the table never grows past what Start
+  -- leaves. One whose run exists stays until the runner's sweep places the run.
   DELETE FROM held_copy.reservation AS old WHERE old.owner_ref = p_owner_ref AND old.publication_ref = p_publication_ref
-    AND old.reserved_at < pg_catalog.clock_timestamp() - interval '7 days';
+    AND old.reserved_at < pg_catalog.clock_timestamp() - interval '7 days'
+    AND NOT EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id = old.run_id);
   IF (SELECT pg_catalog.count(*) FROM held_copy.reservation AS waiting WHERE waiting.owner_ref = p_owner_ref
       AND waiting.publication_ref = p_publication_ref AND waiting.reserved_at > pg_catalog.clock_timestamp() - interval '1 hour') >= 16 THEN
     RETURN QUERY SELECT 'BUSY'::text, NULL::uuid, NULL::integer; RETURN;
@@ -250,45 +264,47 @@ BEGIN
     v_level := v_parent.dig_level + 1;
   END IF;
   IF v_level > 10 THEN RETURN QUERY SELECT 'TOO_DEEP'::text, NULL::uuid, NULL::integer; RETURN; END IF;
-  -- 0256's rule: a public place that changed on the page after the copy's moment (the dig it names reached the page later, or a row of
-  -- the page rewrote this path later).
-  IF v_copy.copy_id IS NOT NULL AND v_kind = 'PUBLIC' AND EXISTS (SELECT 1 FROM identity.public_debate_update AS update_row
-      LEFT JOIN identity.path_update_turn AS turn ON turn.update_id = update_row.update_id
-    WHERE update_row.publication_ref = p_publication_ref AND update_row.kind = 'PATH' AND update_row.update_seq > v_copy.rests_on_seq
-      AND ((p_parent_run_id <> v_root AND update_row.dig_run_id = p_parent_run_id)
-        OR (turn.parent_run_id = p_parent_run_id AND turn.position_ref = p_position_ref))) THEN
-    RETURN QUERY SELECT 'NEWER_THAN_COPY'::text, NULL::uuid, NULL::integer; RETURN;
-  END IF;
+  -- The moment the dig is decided on: the copy's, or, with no copy yet, the one every reservation of the page still waiting shares (so
+  -- whichever joins first makes the copy on the moment the others were decided on), else the newest page change now.
   IF v_copy.copy_id IS NOT NULL THEN
-    v_seq := v_copy.rests_on_seq; v_seq_update := v_copy.rests_on_update_id; v_at := v_copy.rests_on_at;
+    v_seq := v_copy.rests_on_seq; v_seq_update := v_copy.rests_on_update_id; v_at := v_copy.rests_on_at; v_reused := true;
   ELSE
-    -- No copy yet: the moment the copy will rest on, shared by every reservation of the page still waiting, so whichever joins first
-    -- makes the copy on the moment the others were decided on.
     SELECT waiting.rests_on_seq, waiting.rests_on_update_id, waiting.rests_on_at INTO v_seq, v_seq_update, v_at FROM held_copy.reservation AS waiting
     WHERE waiting.owner_ref = p_owner_ref AND waiting.publication_ref = p_publication_ref AND waiting.copy_id IS NULL
       AND waiting.reserved_at > pg_catalog.clock_timestamp() - interval '1 hour'
     ORDER BY waiting.reserved_at LIMIT 1;
-    IF NOT FOUND THEN
+    v_reused := FOUND;
+    IF NOT v_reused THEN
       SELECT update_row.update_seq, update_row.update_id INTO v_seq, v_seq_update FROM identity.public_debate_update AS update_row
       WHERE update_row.publication_ref = p_publication_ref ORDER BY update_row.update_seq DESC LIMIT 1;
       v_seq := COALESCE(v_seq, 0);
       v_at := pg_catalog.clock_timestamp();
     END IF;
   END IF;
-  INSERT INTO held_copy.reservation (reservation_id, owner_ref, publication_ref, copy_id, rests_on_seq, rests_on_update_id, rests_on_at,
+  -- 0256's rule, against that moment whenever it is an earlier one (the copy's, or a waiting reservation's): a public place that changed
+  -- on the page after it (the dig it names reached the page later, or a row of the page rewrote this path later).
+  IF v_reused AND v_kind = 'PUBLIC' AND EXISTS (SELECT 1 FROM identity.public_debate_update AS update_row
+      LEFT JOIN identity.path_update_turn AS turn ON turn.update_id = update_row.update_id
+    WHERE update_row.publication_ref = p_publication_ref AND update_row.kind = 'PATH' AND update_row.update_seq > v_seq
+      AND ((p_parent_run_id <> v_root AND update_row.dig_run_id = p_parent_run_id)
+        OR (turn.parent_run_id = p_parent_run_id AND turn.position_ref = p_position_ref))) THEN
+    RETURN QUERY SELECT 'NEWER_THAN_COPY'::text, NULL::uuid, NULL::integer; RETURN;
+  END IF;
+  INSERT INTO held_copy.reservation (reservation_id, run_id, owner_ref, publication_ref, copy_id, rests_on_seq, rests_on_update_id, rests_on_at,
     parent_kind, parent_run_id, parent_update_id, position_ref, dig_level)
-  VALUES (v_id, p_owner_ref, p_publication_ref, v_copy.copy_id, v_seq, v_seq_update, v_at, v_kind, p_parent_run_id, v_update, p_position_ref, v_level);
+  VALUES (v_id, p_run_id, p_owner_ref, p_publication_ref, v_copy.copy_id, v_seq, v_seq_update, v_at, v_kind, p_parent_run_id, v_update, p_position_ref, v_level);
   RETURN QUERY SELECT 'RESERVED'::text, v_id, v_level;
 END;
 $$;
 
--- After the dig's debate is made: it joins the copy its reservation was decided on (made now when there was none), and the reservation
--- goes. Nothing the person could not see before paying refuses it: not the page's state, not a change of the place. JOINED with the
--- copy, the dig's order and level and whether it holds private text; ALREADY (this run joined already, with the same answers); STRAYED
--- (the copy the reservation was decided on is gone: the run is kept as a stray of the page, which its owner reads and deletes);
--- NOT_RESERVED (no such reservation of the person's); and, for a run that is not the one a Start just made, 0256's NOT_OWNED, CONFLICT,
--- NOT_A_DIG, NOT_FRESH and NOT_LIVE, which leave the reservation where it is.
-CREATE OR REPLACE FUNCTION held_copy.join_reserved(p_owner_ref uuid, p_reservation_id uuid, p_dig_run_id uuid)
+-- A reservation's run, once it exists, joins the copy the reservation was decided on (made now when there was none), or is kept as a
+-- stray of the page when it cannot: never neither. Nothing the person could not see before paying refuses the join: not the page's
+-- state, not a change of the place, not the run's own work having started or ended. Under the public tree's lock, the person's lock on
+-- the page and the copy's. JOINED with the copy, the dig's order and level and whether it holds private text; ALREADY (the run is on the
+-- copy already); STRAYED with the reason (the copy erased or deleted meanwhile, the page taken down, or the run in another tree or not
+-- made as a dig); NOT_YET (the run is not made yet: the reservation waits); GONE (the run was erased: nothing left to place); NOT_OWNED
+-- (the run is not the reservation's person's: the reservation goes, nothing of theirs is left). A helper no login runs.
+CREATE OR REPLACE FUNCTION held_copy.settle_reservation(p_reservation_id uuid)
 RETURNS TABLE (outcome text, copy_id uuid, dig_order integer, dig_level integer, holds_private_text boolean)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
@@ -298,6 +314,86 @@ DECLARE
   v_copy held_copy.copy%ROWTYPE;
   v_root uuid;
   v_order integer;
+  v_stray text;
+BEGIN
+  SELECT * INTO v_reservation FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id;
+  IF NOT FOUND THEN RETURN QUERY SELECT 'NOT_RESERVED'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN; END IF;
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:public-tree:' || v_reservation.publication_ref::text, 0));
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('held_copy:page:' || v_reservation.owner_ref::text || ':'
+    || v_reservation.publication_ref::text, 0));
+  SELECT * INTO v_reservation FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id;
+  IF NOT FOUND THEN RETURN QUERY SELECT 'NOT_RESERVED'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM core.run_content_attestation_secret AS secret WHERE secret.run_id = v_reservation.run_id) THEN
+    IF EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id = v_reservation.run_id) THEN
+      DELETE FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id;
+      RETURN QUERY SELECT 'GONE'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
+    END IF;
+    RETURN QUERY SELECT 'NOT_YET'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
+  END IF;
+  SELECT * INTO v_found FROM held_copy.dig AS dig WHERE dig.dig_run_id = v_reservation.run_id;
+  IF FOUND THEN
+    DELETE FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id;
+    RETURN QUERY SELECT 'ALREADY'::text, v_found.copy_id, v_found.dig_order, v_found.dig_level::integer, v_found.holds_private_text; RETURN;
+  END IF;
+  IF EXISTS (SELECT 1 FROM held_copy.stray AS stray WHERE stray.run_id = v_reservation.run_id) THEN
+    DELETE FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id;
+    RETURN QUERY SELECT 'STRAYED'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
+  END IF;
+  IF NOT identity.page_memory_run_owned(v_reservation.owner_ref, v_reservation.run_id)
+    OR identity.web_evidence_run_owner(v_reservation.run_id) IS DISTINCT FROM v_reservation.owner_ref THEN
+    DELETE FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id;
+    RETURN QUERY SELECT 'NOT_OWNED'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
+  END IF;
+  v_root := core.run_of_publication(v_reservation.publication_ref);
+  -- Where it goes: a run that is in another tree or carries no dig mark is no dig of a copy; a page taken down makes no copy; a copy
+  -- the reservation was decided on that is erased, deleted or made anew takes nothing more.
+  IF v_reservation.run_id = v_root OR NOT identity.run_is_dig(v_reservation.run_id)
+    OR EXISTS (SELECT 1 FROM identity.investigation_member AS member WHERE member.run_id = v_reservation.run_id)
+    OR EXISTS (SELECT 1 FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id = v_reservation.run_id) THEN
+    v_stray := 'NOT_JOINABLE';
+  ELSIF EXISTS (SELECT 1 FROM core.run_supersession AS superseded WHERE superseded.old_run_id = v_reservation.run_id) THEN
+    v_stray := 'READMITTED';
+  ELSIF held_copy.page_state(v_reservation.publication_ref) = 'TAKEN_DOWN' THEN
+    v_stray := 'PAGE_TAKEN_DOWN';
+  ELSIF v_reservation.copy_id IS NOT NULL THEN
+    SELECT * INTO v_copy FROM held_copy.copy AS copy WHERE copy.copy_id = v_reservation.copy_id AND copy.deleted_at IS NULL;
+    IF NOT FOUND THEN v_stray := 'COPY_GONE'; END IF;
+  ELSE
+    SELECT * INTO v_copy FROM held_copy.copy AS copy WHERE copy.owner_ref = v_reservation.owner_ref
+      AND copy.publication_ref = v_reservation.publication_ref AND copy.deleted_at IS NULL;
+    IF NOT FOUND THEN
+      INSERT INTO held_copy.copy (copy_id, owner_ref, publication_ref, root_run_id, first_run_id, rests_on_seq, rests_on_update_id, rests_on_at)
+      VALUES (gen_random_uuid(), v_reservation.owner_ref, v_reservation.publication_ref, v_root, v_reservation.run_id, v_reservation.rests_on_seq,
+        v_reservation.rests_on_update_id, v_reservation.rests_on_at)
+      RETURNING * INTO v_copy;
+    END IF;
+  END IF;
+  IF v_stray IS NOT NULL THEN
+    INSERT INTO held_copy.stray (run_id, owner_ref, publication_ref, reason)
+    VALUES (v_reservation.run_id, v_reservation.owner_ref, v_reservation.publication_ref, v_stray);
+    DELETE FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id;
+    RETURN QUERY SELECT 'STRAYED'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
+  END IF;
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('held_copy:copy:' || v_copy.copy_id::text, 0));
+  SELECT COALESCE(pg_catalog.max(dig.dig_order), 0) + 1 INTO v_order FROM held_copy.dig AS dig WHERE dig.copy_id = v_copy.copy_id;
+  INSERT INTO held_copy.dig (dig_run_id, copy_id, owner_ref, dig_order, parent_kind, parent_run_id, parent_update_id, held_parent_run_id,
+    position_ref, dig_level, holds_private_text, copy_version)
+  VALUES (v_reservation.run_id, v_copy.copy_id, v_reservation.owner_ref, v_order, v_reservation.parent_kind, v_reservation.parent_run_id,
+    v_reservation.parent_update_id, CASE WHEN v_reservation.parent_kind = 'HELD' THEN v_reservation.parent_run_id END, v_reservation.position_ref,
+    v_reservation.dig_level, v_order > 1, v_copy.version);
+  DELETE FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id;
+  RETURN QUERY SELECT 'JOINED'::text, v_copy.copy_id, v_order, v_reservation.dig_level::integer, v_order > 1;
+END;
+$$;
+
+-- After the dig's debate is made, in the person's own request: its reservation's run joins the copy or is kept as a stray
+-- (held_copy.settle_reservation). NOT_RESERVED: no such reservation of the person's for this run (nothing changes).
+CREATE OR REPLACE FUNCTION held_copy.join_reserved(p_owner_ref uuid, p_reservation_id uuid, p_dig_run_id uuid)
+RETURNS TABLE (outcome text, copy_id uuid, dig_order integer, dig_level integer, holds_private_text boolean)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_column
+DECLARE
+  v_found held_copy.dig%ROWTYPE;
 BEGIN
   IF p_owner_ref IS NULL OR p_reservation_id IS NULL OR p_dig_run_id IS NULL THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID';
@@ -305,77 +401,35 @@ BEGIN
   IF NOT COALESCE(rls.context_owner_ref() = p_owner_ref, false) THEN
     RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='REQUEST_OWNER_MISMATCH';
   END IF;
-  SELECT * INTO v_found FROM held_copy.dig AS dig WHERE dig.dig_run_id = p_dig_run_id AND dig.owner_ref = p_owner_ref;
-  IF FOUND AND NOT EXISTS (SELECT 1 FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id) THEN
-    RETURN QUERY SELECT 'ALREADY'::text, v_found.copy_id, v_found.dig_order, v_found.dig_level::integer, v_found.holds_private_text; RETURN;
-  END IF;
-  SELECT * INTO v_reservation FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id
-    AND reservation.owner_ref = p_owner_ref;
-  IF NOT FOUND THEN RETURN QUERY SELECT 'NOT_RESERVED'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN; END IF;
-  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:public-tree:' || v_reservation.publication_ref::text, 0));
-  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('held_copy:page:' || p_owner_ref::text || ':' || v_reservation.publication_ref::text, 0));
-  SELECT * INTO v_reservation FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id
-    AND reservation.owner_ref = p_owner_ref;
-  IF NOT FOUND THEN RETURN QUERY SELECT 'NOT_RESERVED'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN; END IF;
-  -- The run itself, as 0256's join checks it: the person's live debate, made as a dig, fresh, in no tree.
-  IF NOT identity.page_memory_run_owned(p_owner_ref, p_dig_run_id) OR identity.web_evidence_run_owner(p_dig_run_id) IS DISTINCT FROM p_owner_ref THEN
-    RETURN QUERY SELECT 'NOT_OWNED'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
-  END IF;
-  v_root := core.run_of_publication(v_reservation.publication_ref);
-  IF p_dig_run_id = v_root OR EXISTS (SELECT 1 FROM held_copy.dig AS dig WHERE dig.dig_run_id = p_dig_run_id)
-    OR EXISTS (SELECT 1 FROM identity.investigation_member AS member WHERE member.run_id = p_dig_run_id)
-    OR EXISTS (SELECT 1 FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id = p_dig_run_id) THEN
-    RETURN QUERY SELECT 'CONFLICT'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
-  END IF;
-  IF NOT identity.run_is_dig(p_dig_run_id) THEN
-    RETURN QUERY SELECT 'NOT_A_DIG'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
-  END IF;
-  IF EXISTS (SELECT 1 FROM identity.dig_pick_set AS picked WHERE picked.run_id = p_dig_run_id)
-    OR EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id = p_dig_run_id AND work.state IN ('DONE','FAILED')) THEN
-    RETURN QUERY SELECT 'NOT_FRESH'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM core.run_content_attestation_secret AS secret WHERE secret.run_id = p_dig_run_id)
-    OR NOT COALESCE(core.run_private_content_is_live(p_dig_run_id), false) THEN
-    RETURN QUERY SELECT 'NOT_LIVE'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
-  END IF;
-  -- The copy it was decided on. A copy taken down meanwhile still takes it (its page's sweep deletes every dig of it); a copy erased, or
-  -- one deleted and made anew, does not: the run is kept as a stray of the page.
-  IF v_reservation.copy_id IS NOT NULL THEN
-    SELECT * INTO v_copy FROM held_copy.copy AS copy WHERE copy.copy_id = v_reservation.copy_id;
-    IF NOT FOUND OR (v_copy.deleted_at IS NOT NULL AND held_copy.page_state(v_reservation.publication_ref) <> 'TAKEN_DOWN') THEN
-      INSERT INTO held_copy.stray (run_id, owner_ref, publication_ref, reason) VALUES (p_dig_run_id, p_owner_ref, v_reservation.publication_ref, 'COPY_GONE');
-      DELETE FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id;
+  IF NOT EXISTS (SELECT 1 FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id
+      AND reservation.owner_ref = p_owner_ref AND reservation.run_id = p_dig_run_id) THEN
+    -- Joined already (by this request's first ask, or by the runner's sweep): the same answer again.
+    SELECT * INTO v_found FROM held_copy.dig AS dig WHERE dig.dig_run_id = p_dig_run_id AND dig.owner_ref = p_owner_ref;
+    IF FOUND THEN
+      RETURN QUERY SELECT 'ALREADY'::text, v_found.copy_id, v_found.dig_order, v_found.dig_level::integer, v_found.holds_private_text; RETURN;
+    END IF;
+    IF EXISTS (SELECT 1 FROM held_copy.stray AS stray WHERE stray.run_id = p_dig_run_id AND stray.owner_ref = p_owner_ref) THEN
       RETURN QUERY SELECT 'STRAYED'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
     END IF;
-  ELSE
-    SELECT * INTO v_copy FROM held_copy.copy AS copy WHERE copy.owner_ref = p_owner_ref AND copy.publication_ref = v_reservation.publication_ref
-      AND copy.deleted_at IS NULL;
-    IF NOT FOUND THEN
-      INSERT INTO held_copy.copy (copy_id, owner_ref, publication_ref, root_run_id, first_run_id, rests_on_seq, rests_on_update_id, rests_on_at)
-      VALUES (gen_random_uuid(), p_owner_ref, v_reservation.publication_ref, v_root, p_dig_run_id, v_reservation.rests_on_seq,
-        v_reservation.rests_on_update_id, v_reservation.rests_on_at)
-      RETURNING * INTO v_copy;
-    END IF;
+    RETURN QUERY SELECT 'NOT_RESERVED'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
   END IF;
-  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('held_copy:copy:' || v_copy.copy_id::text, 0));
-  SELECT COALESCE(pg_catalog.max(dig.dig_order), 0) + 1 INTO v_order FROM held_copy.dig AS dig WHERE dig.copy_id = v_copy.copy_id;
-  INSERT INTO held_copy.dig (dig_run_id, copy_id, owner_ref, dig_order, parent_kind, parent_run_id, parent_update_id, held_parent_run_id,
-    position_ref, dig_level, holds_private_text, copy_version)
-  VALUES (p_dig_run_id, v_copy.copy_id, p_owner_ref, v_order, v_reservation.parent_kind, v_reservation.parent_run_id, v_reservation.parent_update_id,
-    CASE WHEN v_reservation.parent_kind = 'HELD' THEN v_reservation.parent_run_id END, v_reservation.position_ref, v_reservation.dig_level,
-    v_order > 1, v_copy.version);
-  DELETE FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id;
-  RETURN QUERY SELECT 'JOINED'::text, v_copy.copy_id, v_order, v_reservation.dig_level::integer, v_order > 1;
+  RETURN QUERY SELECT settled.outcome, settled.copy_id, settled.dig_order, settled.dig_level, settled.holds_private_text
+    FROM held_copy.settle_reservation(p_reservation_id) AS settled;
 END;
 $$;
 
 -- A reservation its Start did not use (the question check refused the dig, or nothing was started): gone at once, so the copy's Delete does
--- not wait for it. RELEASED, or NOT_FOUND (none of the person's, or already joined).
+-- not wait for it. RELEASED; NOT_FOUND (none of the person's, or already joined); RUN_MADE (its run exists after all: the reservation
+-- stays, and the runner's sweep places the run).
 CREATE OR REPLACE FUNCTION held_copy.release_reservation(p_owner_ref uuid, p_reservation_id uuid) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF p_owner_ref IS NULL OR p_reservation_id IS NULL THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID'; END IF;
   IF NOT COALESCE(rls.context_owner_ref() = p_owner_ref, false) THEN RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='REQUEST_OWNER_MISMATCH'; END IF;
+  IF EXISTS (SELECT 1 FROM held_copy.reservation AS reservation JOIN core.run AS run ON run.run_id = reservation.run_id
+      WHERE reservation.reservation_id = p_reservation_id AND reservation.owner_ref = p_owner_ref) THEN
+    RETURN 'RUN_MADE';
+  END IF;
   DELETE FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id AND reservation.owner_ref = p_owner_ref;
   RETURN CASE WHEN FOUND THEN 'RELEASED' ELSE 'NOT_FOUND' END;
 END;
@@ -415,21 +469,32 @@ $$;
 
 -- What the page needs of the person's private things on one public debate, for its owner only: {copy (0256's read_own_copy, null when
 -- none), ends: [{run_id, round, ended, outcome, failure_code, reopenable}] (each dig of the copy, its current round), strays: [{run_id,
--- reason, recorded_at}], reserved (a reservation of the page is waiting for its join), delete_target (the dig debate the Delete's one
--- confirmation names: the copy's first dig, else the oldest stray)}. Null outside the person's own request, and when they have nothing
--- of the page.
+-- reason, recorded_at}], reserved (a reservation of the page is waiting for its join), delete_target (the debate the Delete's one
+-- confirmation names: the first of the debates the Delete would take that still exists: a dig of any copy of theirs on the page, live or
+-- marked deleted, then a stray, then a run made for a reservation)}. The copy is there with its state, TAKEN_DOWN too, so a person can
+-- always delete what they keep. Null outside the person's own request, and when they have nothing of the page.
 CREATE OR REPLACE FUNCTION held_copy.read_own_page(p_owner_ref uuid, p_publication_ref uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   v_copy jsonb;
   v_copy_id uuid;
-  v_first uuid;
   v_ends jsonb;
   v_strays jsonb;
+  v_target uuid;
 BEGIN
   IF p_owner_ref IS NULL OR p_publication_ref IS NULL OR NOT COALESCE(rls.context_owner_ref() = p_owner_ref, false) THEN RETURN NULL; END IF;
   v_copy := held_copy.read_own_copy(p_owner_ref, p_publication_ref);
-  SELECT copy.copy_id, copy.first_run_id INTO v_copy_id, v_first FROM held_copy.copy AS copy WHERE copy.owner_ref = p_owner_ref
+  SELECT listed.run_id INTO v_target FROM (
+      SELECT dig.dig_run_id AS run_id, 0 AS rank, copy.made_at AS at, dig.dig_order AS position FROM held_copy.dig AS dig
+        JOIN held_copy.copy AS copy ON copy.copy_id = dig.copy_id
+      WHERE copy.owner_ref = p_owner_ref AND copy.publication_ref = p_publication_ref
+      UNION ALL SELECT stray.run_id, 1, stray.recorded_at, 0 FROM held_copy.stray AS stray
+      WHERE stray.owner_ref = p_owner_ref AND stray.publication_ref = p_publication_ref
+      UNION ALL SELECT reservation.run_id, 2, reservation.reserved_at, 0 FROM held_copy.reservation AS reservation
+      WHERE reservation.owner_ref = p_owner_ref AND reservation.publication_ref = p_publication_ref) AS listed
+  WHERE EXISTS (SELECT 1 FROM core.run_content_attestation_secret AS secret WHERE secret.run_id = listed.run_id)
+  ORDER BY listed.rank, listed.at, listed.position, listed.run_id LIMIT 1;
+  SELECT copy.copy_id INTO v_copy_id FROM held_copy.copy AS copy WHERE copy.owner_ref = p_owner_ref
     AND copy.publication_ref = p_publication_ref AND copy.deleted_at IS NULL;
   SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', current.dig_run_id, 'round', current.round,
       'ended', ended.run_id IS NOT NULL, 'outcome', ended.outcome, 'failure_code', ended.failure_code,
@@ -442,12 +507,11 @@ BEGIN
   SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', stray.run_id, 'reason', stray.reason, 'recorded_at', stray.recorded_at)
       ORDER BY stray.recorded_at, stray.run_id), '[]'::jsonb) INTO v_strays
   FROM held_copy.stray AS stray WHERE stray.owner_ref = p_owner_ref AND stray.publication_ref = p_publication_ref;
-  IF v_copy IS NULL AND v_strays = '[]'::jsonb THEN RETURN NULL; END IF;
+  IF v_copy IS NULL AND v_target IS NULL THEN RETURN NULL; END IF;
   RETURN pg_catalog.jsonb_build_object('copy', v_copy, 'ends', v_ends, 'strays', v_strays,
     'reserved', EXISTS (SELECT 1 FROM held_copy.reservation AS waiting WHERE waiting.owner_ref = p_owner_ref
       AND waiting.publication_ref = p_publication_ref AND waiting.reserved_at > pg_catalog.clock_timestamp() - interval '1 hour'),
-    'delete_target', COALESCE(v_first, (SELECT stray.run_id FROM held_copy.stray AS stray WHERE stray.owner_ref = p_owner_ref
-      AND stray.publication_ref = p_publication_ref ORDER BY stray.recorded_at, stray.run_id LIMIT 1)));
+    'delete_target', v_target);
 END;
 $$;
 
@@ -535,18 +599,162 @@ BEGIN
 END;
 $$;
 
--- Whether a run is a dig of a copy, from the dig's own row alone (no page, no copy, no other schema read).
+-- The runs a run was re-admitted from (0123's core.run_supersession, newest first, at most seventeen): a re-admitted run is the same dig.
+CREATE OR REPLACE FUNCTION held_copy.readmitted_from(p_run_id uuid) RETURNS uuid[]
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_found uuid[] := ARRAY[]::uuid[];
+  v_step uuid := p_run_id;
+BEGIN
+  FOR v_hop IN 1..17 LOOP
+    SELECT superseded.old_run_id INTO v_step FROM core.run_supersession AS superseded WHERE superseded.new_run_id = v_step;
+    EXIT WHEN NOT FOUND OR v_step = ANY(v_found);
+    v_found := v_found || v_step;
+  END LOOP;
+  RETURN v_found;
+END;
+$$;
+
+-- Whether a run belongs to a copy: a dig of one, the run a reservation was made for, or a re-admitted run of a dig, a stray or a reserved
+-- run that is not kept as a stray itself yet. Read from those rows alone (no page, no copy state), for the runner when its fuller read of
+-- the dig fails: such a run's story is not bought, and the held sweep places it (held_copy.read_bound lists it).
 CREATE OR REPLACE FUNCTION held_copy.is_copy_dig(p_run_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT 1 FROM held_copy.dig AS dig WHERE dig.dig_run_id = p_run_id)
+    OR EXISTS (SELECT 1 FROM held_copy.reservation AS reservation WHERE reservation.run_id = p_run_id)
+    OR (NOT EXISTS (SELECT 1 FROM held_copy.stray AS stray WHERE stray.run_id = p_run_id)
+      AND EXISTS (SELECT 1 FROM pg_catalog.unnest(held_copy.readmitted_from(p_run_id)) AS chain(run_id)
+        WHERE EXISTS (SELECT 1 FROM held_copy.dig AS dig WHERE dig.dig_run_id = chain.run_id)
+          OR EXISTS (SELECT 1 FROM held_copy.stray AS stray WHERE stray.run_id = chain.run_id)
+          OR EXISTS (SELECT 1 FROM held_copy.reservation AS reservation WHERE reservation.run_id = chain.run_id)))
+$$;
+
+-- The runner's half of the join, for a run its Start did not join (the API stopped between making the run and joining it, or its join
+-- failed): the reservation made for this run is settled as the API would settle it (held_copy.settle_reservation: JOINED, ALREADY, STRAYED,
+-- NOT_YET, GONE, NOT_OWNED). A re-admitted run of a dig of a copy, of a stray or of a reserved run is kept as a stray of the same page
+-- (READMITTED: its work cannot land under the run the copy names), and the dig it was re-admitted from ends UNWRITTEN
+-- (HELD_COPY_DIG_READMITTED), so neither is left unreachable. NONE: the run belongs to no copy.
+CREATE OR REPLACE FUNCTION held_copy.join_bound(p_run_id uuid) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_reservation uuid;
+  v_outcome text;
+  v_from uuid;
+  v_dig held_copy.dig%ROWTYPE;
+  v_owner uuid;
+  v_page uuid;
+  v_round smallint;
+BEGIN
+  IF p_run_id IS NULL THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID'; END IF;
+  SELECT reservation.reservation_id INTO v_reservation FROM held_copy.reservation AS reservation WHERE reservation.run_id = p_run_id;
+  IF FOUND THEN
+    SELECT settled.outcome INTO v_outcome FROM held_copy.settle_reservation(v_reservation) AS settled;
+    RETURN v_outcome;
+  END IF;
+  IF EXISTS (SELECT 1 FROM held_copy.dig AS dig WHERE dig.dig_run_id = p_run_id) THEN RETURN 'ALREADY'; END IF;
+  IF EXISTS (SELECT 1 FROM held_copy.stray AS stray WHERE stray.run_id = p_run_id) THEN RETURN 'STRAYED'; END IF;
+  FOREACH v_from IN ARRAY held_copy.readmitted_from(p_run_id) LOOP
+    v_owner := NULL; v_page := NULL; v_reservation := NULL; v_dig := NULL;
+    SELECT * INTO v_dig FROM held_copy.dig AS dig WHERE dig.dig_run_id = v_from;
+    IF FOUND THEN
+      v_owner := v_dig.owner_ref;
+      SELECT copy.publication_ref INTO v_page FROM held_copy.copy AS copy WHERE copy.copy_id = v_dig.copy_id;
+    ELSE
+      SELECT stray.owner_ref, stray.publication_ref INTO v_owner, v_page FROM held_copy.stray AS stray WHERE stray.run_id = v_from;
+      IF NOT FOUND THEN
+        SELECT reservation.owner_ref, reservation.publication_ref, reservation.reservation_id INTO v_owner, v_page, v_reservation
+        FROM held_copy.reservation AS reservation WHERE reservation.run_id = v_from;
+      END IF;
+    END IF;
+    CONTINUE WHEN v_owner IS NULL;
+    IF NOT EXISTS (SELECT 1 FROM core.run_content_attestation_secret AS secret WHERE secret.run_id = p_run_id) THEN RETURN 'GONE'; END IF;
+    IF identity.web_evidence_run_owner(p_run_id) IS DISTINCT FROM v_owner THEN RETURN 'NOT_OWNED'; END IF;
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('held_copy:page:' || v_owner::text || ':' || v_page::text, 0));
+    INSERT INTO held_copy.stray (run_id, owner_ref, publication_ref, reason) VALUES (p_run_id, v_owner, v_page, 'READMITTED')
+    ON CONFLICT (run_id) DO NOTHING;
+    IF v_dig.dig_run_id IS NOT NULL THEN
+      SELECT COALESCE(pg_catalog.max(reopen.round), 0)::smallint INTO v_round FROM held_copy.reopen AS reopen WHERE reopen.run_id = v_dig.dig_run_id;
+      IF NOT EXISTS (SELECT 1 FROM held_copy.copy AS copy WHERE copy.copy_id = v_dig.copy_id AND copy.deleted_at IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM held_copy.dig_end AS ended WHERE ended.run_id = v_dig.dig_run_id AND ended.round = v_round) THEN
+        INSERT INTO held_copy.dig_end (run_id, round, copy_id, owner_ref, outcome, failure_code)
+        VALUES (v_dig.dig_run_id, v_round, v_dig.copy_id, v_dig.owner_ref, 'UNWRITTEN', 'HELD_COPY_DIG_READMITTED');
+        PERFORM held_copy.mark_finished(v_dig.dig_run_id);
+      END IF;
+    ELSIF v_reservation IS NOT NULL THEN
+      PERFORM held_copy.settle_reservation(v_reservation);
+    END IF;
+    RETURN 'STRAYED';
+  END LOOP;
+  RETURN 'NONE';
+END;
+$$;
+
+-- The runs owed a place, made before p_before, oldest first, at most p_limit (1 to 500): those whose reservation still waits for its join
+-- and that exist now (their Start stopped before the join, or its join failed), and the re-admitted runs of a dig, a stray or a reserved
+-- run that are not placed yet. A JSON array of run ids, for the runner's sweep to settle with held_copy.join_bound.
+CREATE OR REPLACE FUNCTION held_copy.read_bound(p_before timestamptz, p_limit integer) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF p_before IS NULL OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID'; END IF;
+  RETURN COALESCE((SELECT pg_catalog.jsonb_agg(owed.run_id ORDER BY owed.at, owed.run_id) FROM (
+      SELECT listed.run_id, listed.at FROM (
+        SELECT reservation.run_id, reservation.reserved_at AS at FROM held_copy.reservation AS reservation
+        WHERE reservation.reserved_at < p_before AND EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id = reservation.run_id)
+        UNION ALL
+        SELECT superseded.new_run_id, superseded.recorded_at FROM core.run_supersession AS superseded
+        WHERE superseded.recorded_at < p_before
+          AND (EXISTS (SELECT 1 FROM held_copy.dig AS dig WHERE dig.dig_run_id = superseded.old_run_id)
+            OR EXISTS (SELECT 1 FROM held_copy.stray AS stray WHERE stray.run_id = superseded.old_run_id)
+            OR EXISTS (SELECT 1 FROM held_copy.reservation AS reservation WHERE reservation.run_id = superseded.old_run_id))
+          AND NOT EXISTS (SELECT 1 FROM held_copy.stray AS stray WHERE stray.run_id = superseded.new_run_id)
+          AND NOT EXISTS (SELECT 1 FROM held_copy.dig AS dig WHERE dig.dig_run_id = superseded.new_run_id)
+          AND EXISTS (SELECT 1 FROM core.run_content_attestation_secret AS secret WHERE secret.run_id = superseded.new_run_id)) AS listed
+      ORDER BY listed.at, listed.run_id LIMIT p_limit) AS owed), '[]'::jsonb);
+END;
+$$;
+
+-- The current round made progress (a row written): its give-up clock starts again at the next failed try. True when a clock was cleared.
+CREATE OR REPLACE FUNCTION held_copy.clear_trouble(p_run_id uuid) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF p_run_id IS NULL THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID'; END IF;
+  DELETE FROM held_copy.trouble AS trouble WHERE trouble.run_id = p_run_id
+    AND trouble.round = (SELECT COALESCE(pg_catalog.max(reopen.round), 0) FROM held_copy.reopen AS reopen WHERE reopen.run_id = p_run_id);
+  RETURN FOUND;
+END;
+$$;
+
+-- The leased export's account (0128's gate): how each round of its copies' digs ended, its re-opens, and its strays, as codes and times
+-- (beside 0256's read_data_export). A reservation is left out: it holds no text, and within moments of its Start it is a dig of a copy
+-- or a stray, which are listed.
+CREATE OR REPLACE FUNCTION held_copy.read_data_export_way_out(p_export_id uuid, p_worker uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_user uuid;
+  v_owner_ref uuid;
+BEGIN
+  v_user := identity.data_export_lease_user(p_export_id, p_worker);
+  SELECT identity_user.owner_ref INTO v_owner_ref FROM identity."user" AS identity_user WHERE identity_user.user_id = v_user;
+  RETURN pg_catalog.jsonb_build_object(
+    'ends', COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', ended.run_id, 'round', ended.round, 'outcome', ended.outcome,
+        'failure_code', ended.failure_code, 'recorded_at', ended.recorded_at) ORDER BY ended.recorded_at, ended.run_id, ended.round)
+      FROM held_copy.dig_end AS ended WHERE ended.owner_ref = v_owner_ref), '[]'::jsonb),
+    'reopens', COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', reopen.run_id, 'round', reopen.round,
+        'reopened_at', reopen.reopened_at) ORDER BY reopen.reopened_at, reopen.run_id, reopen.round)
+      FROM held_copy.reopen AS reopen WHERE reopen.owner_ref = v_owner_ref), '[]'::jsonb),
+    'strays', COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', stray.run_id, 'publication_ref', stray.publication_ref,
+        'reason', stray.reason, 'recorded_at', stray.recorded_at) ORDER BY stray.recorded_at, stray.run_id)
+      FROM held_copy.stray AS stray WHERE stray.owner_ref = v_owner_ref), '[]'::jsonb));
+END;
 $$;
 
 -- 7. The copy's Delete, on the erasure login ----------------------------------------------------------------------------------------
--- The person's one Delete of everything they keep private on one public debate: every dig debate of every copy of theirs on it and every
--- stray of the page, under one confirmation (a step-up grant DELETE_PRIVATE_DEBATE for one of those debates, p_run_id). 0178's opaque
--- preauthorization first, as 0248 repeats it (nothing locked before it answers); then the person's lock on the page and each copy's;
--- RUNNING (nothing marked, the confirmation unused) while a dig of a live copy runs (0256's copy_running: a dig paused at the month wall
--- does not count, and is deleted with the rest) or a reservation of the page is less than an hour old. Then, in one subtransaction: 0247's
+-- The person's one Delete of everything they keep private on one public debate: every dig debate of every copy of theirs on it, every
+-- stray of the page and every run made for a reservation of theirs on it, each with its re-admission chain and the digs made from it, under
+-- one confirmation (a step-up grant DELETE_PRIVATE_DEBATE for one of those debates, p_run_id). 0178's opaque preauthorization first, as
+-- 0248 repeats it (nothing locked before it answers); then the person's lock on the page and each copy's; RUNNING (nothing marked, the
+-- confirmation unused) while any of those runs works (a run paused at the month wall does not count, and is deleted with the rest) or a
+-- reservation of the page is less than an hour old. Then, in one subtransaction: 0247's
 -- prepare for p_run_id, unchanged, which consumes the confirmation and marks that debate; then every other debate of the list locked by
 -- 0247's lock helper and marked as 0247 marks a debate's digs (four refs in the tombstone registry, the audit binding under the same grant
 -- and session and at the same instant, the cleanup intent, the attestation secret deleted), so 0247's resume and finalize finish each one.
@@ -563,6 +771,7 @@ AS $$
 DECLARE
   v_now timestamptz := clock_timestamp();
   v_chain uuid[];
+  v_base uuid[];
   v_runs uuid[];
   v_copy uuid;
   v_outcome text;
@@ -624,8 +833,10 @@ BEGIN
       ORDER BY copy.copy_id LOOP
     PERFORM pg_advisory_xact_lock(hashtextextended('held_copy:copy:'||v_copy::text,0));
   END LOOP;
-  -- Every dig debate of every copy of the person's on the page (live, or marked and still waiting for its runs), in order, then the strays.
-  v_runs := ARRAY(
+  -- Every debate that hangs on the person's copies of the page: each dig of every copy of theirs on it (live, or marked and still waiting
+  -- for its runs), each stray, each run made for a reservation of theirs on it; then, as 0247 would take them for each, its re-admission
+  -- chain and every dig made from any of them (an ordinary or carry-on dig made under a copy's dig too), at every level.
+  v_base := ARRAY(
     SELECT listed.run_id FROM (
       SELECT dig.dig_run_id AS run_id, copy.made_at AS at, dig.dig_order AS position FROM held_copy.dig AS dig
         JOIN held_copy.copy AS copy ON copy.copy_id=dig.copy_id
@@ -633,12 +844,29 @@ BEGIN
       UNION ALL
       SELECT stray.run_id, stray.recorded_at, 0 FROM held_copy.stray AS stray
       WHERE stray.owner_ref=p_owner_ref AND stray.publication_ref=p_publication_ref
+      UNION ALL
+      SELECT reservation.run_id, reservation.reserved_at, 0 FROM held_copy.reservation AS reservation
+      WHERE reservation.owner_ref=p_owner_ref AND reservation.publication_ref=p_publication_ref
+        AND EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id=reservation.run_id)
     ) AS listed ORDER BY listed.at, listed.position, listed.run_id);
-  IF NOT EXISTS (SELECT 1 FROM unnest(v_chain) AS chain(run_id) WHERE chain.run_id=ANY(v_runs)) THEN
+  IF NOT EXISTS (SELECT 1 FROM unnest(v_chain) AS chain(run_id) WHERE chain.run_id=ANY(v_base)) THEN
     RETURN QUERY SELECT 'NOT_FOUND'::text,NULL::uuid,NULL::text; RETURN;
   END IF;
-  IF EXISTS (SELECT 1 FROM held_copy.copy AS copy WHERE copy.owner_ref=p_owner_ref AND copy.publication_ref=p_publication_ref
-      AND copy.deleted_at IS NULL AND held_copy.copy_running(copy.copy_id))
+  v_runs := ARRAY(SELECT DISTINCT expanded.run_id FROM (
+      SELECT base.run_id FROM unnest(v_base) AS base(run_id)
+      UNION SELECT chained.run_id FROM unnest(v_base) AS base(run_id) CROSS JOIN LATERAL unnest(core.private_erasure_run_chain(base.run_id)) AS chained(run_id)
+    ) AS expanded ORDER BY expanded.run_id);
+  v_runs := ARRAY(SELECT DISTINCT expanded.run_id FROM unnest(v_runs || erasure_digs.private_erasure_dig_runs(v_runs,p_owner_ref)) AS expanded(run_id)
+    ORDER BY expanded.run_id);
+  -- RUNNING, and nothing marked: a run of any of them still working (its work not ended, not paused at the month wall, not superseded by
+  -- a re-admission), a turn of the copy's line with no row yet, or a reservation of the page less than an hour old.
+  IF EXISTS (SELECT 1 FROM unnest(v_runs) AS listed(run_id)
+      WHERE (EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id=listed.run_id AND work.state NOT IN ('DONE','FAILED'))
+          AND NOT COALESCE((SELECT pause.kind='PAUSED' FROM identity.run_pause_event AS pause WHERE pause.run_id=listed.run_id
+            ORDER BY pause.event_no DESC LIMIT 1), false)
+          AND NOT EXISTS (SELECT 1 FROM core.run_supersession AS superseded WHERE superseded.old_run_id=listed.run_id))
+        OR EXISTS (SELECT 1 FROM held_copy.turn AS turn WHERE turn.run_id=listed.run_id
+          AND NOT EXISTS (SELECT 1 FROM held_copy.line_update AS written WHERE written.update_id=turn.update_id)))
     OR EXISTS (SELECT 1 FROM held_copy.reservation AS waiting WHERE waiting.owner_ref=p_owner_ref AND waiting.publication_ref=p_publication_ref
       AND waiting.reserved_at>clock_timestamp()-interval '1 hour') THEN
     RETURN QUERY SELECT 'RUNNING'::text,NULL::uuid,NULL::text; RETURN;
@@ -732,7 +960,7 @@ $$;
 -- 8. One owner, then the grants ---------------------------------------------------------------------------------------------------
 -- The new tables and held_copy functions are the owner's of 0256's (the owner of 0137's contributions). The erasure schema and its
 -- function stay the migration executor's, as 0248's are, which owns 0247's prepare and lock helper and reads the copy's rows it deletes.
--- n1: reviewed gives only this step's five new tables and twelve new held_copy functions the owner of 0256's objects; touches no earlier object
+-- n1: reviewed gives only this step's five new tables and eighteen new held_copy functions the owner of 0256's objects; touches no earlier object
 DO $private_copy_way_out_owner$
 DECLARE
   v_owner name;
@@ -743,9 +971,11 @@ BEGIN
     EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['held_copy.guard_reservation()', 'held_copy.end_reopenable(text,text,smallint)',
-    'held_copy.reserve_dig(uuid,uuid,uuid,uuid,text)', 'held_copy.join_reserved(uuid,uuid,uuid)', 'held_copy.release_reservation(uuid,uuid)',
-    'held_copy.reopen_dig(uuid,uuid,uuid)', 'held_copy.read_own_page(uuid,uuid)', 'held_copy.record_end(uuid,text,text)', 'held_copy.read_round(uuid)',
-    'held_copy.read_reopened(timestamptz,integer)', 'held_copy.note_trouble(uuid)', 'held_copy.is_copy_dig(uuid)'] LOOP
+    'held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)', 'held_copy.settle_reservation(uuid)', 'held_copy.join_reserved(uuid,uuid,uuid)',
+    'held_copy.release_reservation(uuid,uuid)', 'held_copy.reopen_dig(uuid,uuid,uuid)', 'held_copy.read_own_page(uuid,uuid)',
+    'held_copy.record_end(uuid,text,text)', 'held_copy.read_round(uuid)', 'held_copy.read_reopened(timestamptz,integer)', 'held_copy.note_trouble(uuid)',
+    'held_copy.readmitted_from(uuid)', 'held_copy.is_copy_dig(uuid)', 'held_copy.join_bound(uuid)', 'held_copy.read_bound(timestamptz,integer)',
+    'held_copy.clear_trouble(uuid)', 'held_copy.read_data_export_way_out(uuid,uuid)'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
 END
@@ -753,13 +983,14 @@ $private_copy_way_out_owner$;
 
 REVOKE ALL ON held_copy.reservation, held_copy.stray, held_copy.dig_end, held_copy.reopen, held_copy.trouble
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
-REVOKE ALL ON FUNCTION held_copy.guard_reservation(), held_copy.end_reopenable(text,text,smallint), held_copy.reserve_dig(uuid,uuid,uuid,uuid,text),
-  held_copy.join_reserved(uuid,uuid,uuid), held_copy.release_reservation(uuid,uuid), held_copy.reopen_dig(uuid,uuid,uuid), held_copy.read_own_page(uuid,uuid),
-  held_copy.record_end(uuid,text,text), held_copy.read_round(uuid), held_copy.read_reopened(timestamptz,integer), held_copy.note_trouble(uuid),
-  held_copy.is_copy_dig(uuid)
+REVOKE ALL ON FUNCTION held_copy.guard_reservation(), held_copy.end_reopenable(text,text,smallint), held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid),
+  held_copy.settle_reservation(uuid), held_copy.join_reserved(uuid,uuid,uuid), held_copy.release_reservation(uuid,uuid), held_copy.reopen_dig(uuid,uuid,uuid),
+  held_copy.read_own_page(uuid,uuid), held_copy.record_end(uuid,text,text), held_copy.read_round(uuid), held_copy.read_reopened(timestamptz,integer),
+  held_copy.note_trouble(uuid), held_copy.readmitted_from(uuid), held_copy.is_copy_dig(uuid), held_copy.join_bound(uuid),
+  held_copy.read_bound(timestamptz,integer), held_copy.clear_trouble(uuid), held_copy.read_data_export_way_out(uuid,uuid)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION held_copy.reserve_dig(uuid,uuid,uuid,uuid,text) TO debateai_billing_runtime;
+GRANT EXECUTE ON FUNCTION held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION held_copy.join_reserved(uuid,uuid,uuid) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION held_copy.release_reservation(uuid,uuid) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION held_copy.reopen_dig(uuid,uuid,uuid) TO debateai_billing_runtime;
@@ -769,11 +1000,16 @@ GRANT EXECUTE ON FUNCTION held_copy.read_round(uuid) TO debateai_rls_all_account
 GRANT EXECUTE ON FUNCTION held_copy.read_reopened(timestamptz,integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION held_copy.note_trouble(uuid) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION held_copy.is_copy_dig(uuid) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION held_copy.join_bound(uuid) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION held_copy.read_bound(timestamptz,integer) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION held_copy.clear_trouble(uuid) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION held_copy.read_data_export_way_out(uuid,uuid) TO debateai_data_export_worker;
 GRANT EXECUTE ON FUNCTION erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text) TO debateai_erasure_runtime;
 
 -- 9. What this step promises, checked when it applies ------------------------------------------------------------------------------
 -- The new tables and held_copy functions share 0256's owner, who may do their work; each definer has the pinned path. The billing role
--- may run the API's five, the cross-account marker the runner's five, the erasure login the copy's Delete; no other login any of them,
+-- may run the API's five, the cross-account marker the runner's eight, the export worker its reader, the erasure login the copy's Delete; no
+-- other login any of them,
 -- and no login a helper or any right on a table. Each table carries its truncate guard and its insert-only guard; the ends, re-opens and
 -- troubles go with their dig, a stray with its run. The erasure schema and its one function are the migration executor's, which may run
 -- 0247's prepare and lock helper and read and delete the copy's rows; the schema holds no table.
@@ -781,22 +1017,28 @@ DO $private_copy_way_out_contract$
 DECLARE
   v_owner oid := (SELECT c.relowner FROM pg_catalog.pg_class AS c WHERE c.oid = 'held_copy.copy'::regclass);
   v_executor oid := (SELECT role.oid FROM pg_catalog.pg_roles AS role WHERE role.rolname = current_user);
-  v_api text[] := ARRAY['held_copy.reserve_dig(uuid,uuid,uuid,uuid,text)', 'held_copy.join_reserved(uuid,uuid,uuid)', 'held_copy.release_reservation(uuid,uuid)',
+  v_api text[] := ARRAY['held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)', 'held_copy.join_reserved(uuid,uuid,uuid)', 'held_copy.release_reservation(uuid,uuid)',
     'held_copy.reopen_dig(uuid,uuid,uuid)', 'held_copy.read_own_page(uuid,uuid)'];
   v_runner text[] := ARRAY['held_copy.record_end(uuid,text,text)', 'held_copy.read_round(uuid)', 'held_copy.read_reopened(timestamptz,integer)',
-    'held_copy.note_trouble(uuid)', 'held_copy.is_copy_dig(uuid)'];
-  v_helpers text[] := ARRAY['held_copy.guard_reservation()', 'held_copy.end_reopenable(text,text,smallint)'];
+    'held_copy.note_trouble(uuid)', 'held_copy.is_copy_dig(uuid)', 'held_copy.join_bound(uuid)', 'held_copy.read_bound(timestamptz,integer)',
+    'held_copy.clear_trouble(uuid)'];
+  v_export text[] := ARRAY['held_copy.read_data_export_way_out(uuid,uuid)'];
+  v_helpers text[] := ARRAY['held_copy.guard_reservation()', 'held_copy.end_reopenable(text,text,smallint)', 'held_copy.settle_reservation(uuid)',
+    'held_copy.readmitted_from(uuid)'];
   v_tables text[] := ARRAY['held_copy.reservation', 'held_copy.stray', 'held_copy.dig_end', 'held_copy.reopen', 'held_copy.trouble'];
   v_entry text := 'erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)';
   v_signature text;
   v_role text;
 BEGIN
   IF (SELECT pg_catalog.count(*) FROM pg_catalog.pg_class AS c WHERE c.relnamespace = pg_catalog.to_regnamespace('held_copy') AND c.relkind = 'r') <> 13
-    OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = pg_catalog.to_regnamespace('held_copy')) <> 40
+    OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = pg_catalog.to_regnamespace('held_copy')) <> 46
     OR NOT has_function_privilege(v_owner, 'held_copy.mark_finished(uuid)', 'EXECUTE')
     OR NOT has_function_privilege(v_owner, 'held_copy.read_own_copy(uuid,uuid)', 'EXECUTE')
     OR NOT has_function_privilege(v_owner, 'held_copy.page_state(uuid)', 'EXECUTE')
     OR NOT has_table_privilege(v_owner, 'identity.public_update_ref', 'SELECT')
+    OR NOT has_table_privilege(v_owner, 'core.run_supersession', 'SELECT')
+    OR NOT has_table_privilege(v_owner, 'core.run', 'SELECT')
+    OR NOT has_function_privilege(v_owner, 'identity.data_export_lease_user(uuid,uuid)', 'EXECUTE')
     OR pg_catalog.to_regnamespace('erasure_held_copy') IS NULL
     OR (SELECT namespace.nspowner FROM pg_catalog.pg_namespace AS namespace WHERE namespace.oid = pg_catalog.to_regnamespace('erasure_held_copy')) <> v_executor
     OR NOT has_schema_privilege('debateai_erasure_runtime', pg_catalog.to_regnamespace('erasure_held_copy'), 'USAGE')
@@ -805,16 +1047,22 @@ BEGIN
     OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc AS procedure WHERE procedure.pronamespace = pg_catalog.to_regnamespace('erasure_held_copy')) <> 1
     OR NOT has_function_privilege(v_executor, 'erasure_digs.prepare_private_run_erasure_with_digs(uuid,uuid,uuid,uuid,text)', 'EXECUTE')
     OR NOT has_function_privilege(v_executor, 'erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)', 'EXECUTE')
+    OR NOT has_function_privilege(v_executor, 'erasure_digs.private_erasure_dig_runs(uuid[],uuid)', 'EXECUTE')
     OR NOT has_function_privilege(v_executor, 'core.private_erasure_run_chain(uuid)', 'EXECUTE')
-    OR NOT has_function_privilege(v_executor, 'held_copy.copy_running(uuid)', 'EXECUTE')
     OR NOT has_schema_privilege(v_executor, pg_catalog.to_regnamespace('held_copy'), 'USAGE')
     OR NOT has_table_privilege(v_executor, 'held_copy.copy', 'SELECT')
     OR NOT has_table_privilege(v_executor, 'held_copy.dig', 'SELECT')
     OR NOT has_table_privilege(v_executor, 'held_copy.stray', 'SELECT')
-    OR NOT has_table_privilege(v_executor, 'held_copy.reservation', 'SELECT,DELETE') THEN
+    OR NOT has_table_privilege(v_executor, 'held_copy.turn', 'SELECT')
+    OR NOT has_table_privilege(v_executor, 'held_copy.line_update', 'SELECT')
+    OR NOT has_table_privilege(v_executor, 'held_copy.reservation', 'SELECT')
+    OR NOT has_table_privilege(v_executor, 'held_copy.reservation', 'DELETE')
+    OR NOT has_table_privilege(v_executor, 'core.run_supersession', 'SELECT')
+    OR NOT has_table_privilege(v_executor, 'identity.run_pause_event', 'SELECT')
+    OR NOT has_column_privilege(v_executor, 'core.work_item', 'state', 'SELECT') THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0258_DRIFT';
   END IF;
-  FOREACH v_signature IN ARRAY v_api || v_runner || v_helpers LOOP
+  FOREACH v_signature IN ARRAY v_api || v_runner || v_export || v_helpers LOOP
     IF pg_catalog.to_regprocedure(v_signature) IS NULL OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS procedure
         WHERE procedure.oid = pg_catalog.to_regprocedure(v_signature) AND procedure.proowner = v_owner
           AND (procedure.prosecdef OR v_signature = 'held_copy.guard_reservation()')
@@ -826,7 +1074,7 @@ BEGIN
     END LOOP;
     IF has_function_privilege('debateai_billing_runtime', v_signature, 'EXECUTE') IS DISTINCT FROM (v_signature = ANY(v_api))
       OR has_function_privilege('debateai_rls_all_accounts', v_signature, 'EXECUTE') IS DISTINCT FROM (v_signature = ANY(v_runner))
-      OR has_function_privilege('debateai_data_export_worker', v_signature, 'EXECUTE') THEN
+      OR has_function_privilege('debateai_data_export_worker', v_signature, 'EXECUTE') IS DISTINCT FROM (v_signature = ANY(v_export)) THEN
       RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0258_DRIFT';
     END IF;
   END LOOP;
@@ -845,7 +1093,8 @@ BEGIN
       OR (SELECT c.relrowsecurity FROM pg_catalog.pg_class AS c WHERE c.oid = pg_catalog.to_regclass(v_signature))
       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = pg_catalog.to_regclass(v_signature) AND t.tgname = 'reject_truncate' AND NOT t.tgisinternal)
       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = pg_catalog.to_regclass(v_signature) AND t.tgname = 'guard_record'
-        AND t.tgfoid = (CASE WHEN v_signature = 'held_copy.reservation' THEN 'held_copy.guard_reservation()' ELSE 'held_copy.guard_record()' END)::regprocedure
+        AND t.tgfoid = (CASE WHEN v_signature IN ('held_copy.reservation', 'held_copy.trouble') THEN 'held_copy.guard_reservation()'
+          ELSE 'held_copy.guard_record()' END)::regprocedure
         AND NOT t.tgisinternal AND t.tgenabled = 'O') THEN
       RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0258_DRIFT';
     END IF;

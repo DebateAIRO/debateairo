@@ -6,10 +6,12 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 /**
  * 0258, a private copy's way out (expand; migrations/lineage/README.md "A private copy's way out (0258)"): five new tables in 0256's
  * held_copy schema (a dig's place reserved before it is paid for, a dig kept as a stray of its page when its copy was gone, how each
- * round of a dig's work on the copy ended, the owner's re-opens and when a round's first failed try happened) and twelve functions there:
- * the API's five on the billing role inside the person's own request (the reservation, the join that takes it, its release when unused,
- * the re-open, the owner's read of the page's private things), the runner's five on the cross-account marker (the round's end, the round read, the re-opened
- * digs, the round's trouble clock, whether a run is a dig of a copy from its own row) and two helpers no login runs; and the copy's one
+ * round of a dig's work on the copy ended, the owner's re-opens and when a round's first failed try happened) and eighteen functions there:
+ * the API's five on the billing role inside the person's own request (the reservation bound to the run it is for, the join that takes it,
+ * its release when unused, the re-open, the owner's read of the page's private things), the runner's eight on the cross-account marker
+ * (the round's end, the round read, the re-opened digs, the round's trouble clock and its clearing, whether a run belongs to a copy from
+ * its own rows, the runs still owed a place and the join that places them), the export worker's reader of ends, re-opens and strays, and
+ * four helpers no login runs; and the copy's one
  * Delete on the erasure login, in a schema of its own, erasure_held_copy, which calls 0247's prepare and lock helper unchanged. No CHECK,
  * function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check
  * is its postcondition, compared on every later migrate().
@@ -19,11 +21,12 @@ const VERSION = "private-copy-way-out-forward0258-v1";
 const MANIFEST_PATH = "lineage/private-copy-way-out-forward0258.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0257_failed_tasks_list_and_reopen.sql";
-/** The thirteen functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The nineteen functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "held_copy.guard_reservation()",
   "held_copy.end_reopenable(text,text,smallint)",
-  "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text)",
+  "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)",
+  "held_copy.settle_reservation(uuid)",
   "held_copy.join_reserved(uuid,uuid,uuid)",
   "held_copy.release_reservation(uuid,uuid)",
   "held_copy.reopen_dig(uuid,uuid,uuid)",
@@ -32,7 +35,12 @@ const FUNCTIONS: readonly string[] = [
   "held_copy.read_round(uuid)",
   "held_copy.read_reopened(timestamp with time zone,integer)",
   "held_copy.note_trouble(uuid)",
+  "held_copy.readmitted_from(uuid)",
   "held_copy.is_copy_dig(uuid)",
+  "held_copy.join_bound(uuid)",
+  "held_copy.read_bound(timestamp with time zone,integer)",
+  "held_copy.clear_trouble(uuid)",
+  "held_copy.read_data_export_way_out(uuid,uuid)",
   "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"
 ];
 /** The five tables the step creates, each digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
