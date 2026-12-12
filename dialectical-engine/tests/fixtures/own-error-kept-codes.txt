@@ -2,11 +2,11 @@
 # with one of these codes, met in one AI's turn of a main step, ends, pauses or stops the debate exactly as before; it never
 # skips that AI. Every other code on the runtime list (apps/runner/src/recorded-codes.ts) skips the AI's turn.
 #
-# tests/unit/own-error-skip-codes.test.ts compares this list with what the rule decides for every code on the runtime list.
-# A new code, or a code whose class changed, fails that test until someone places it on purpose:
+# tests/unit/own-error-skip-codes.test.ts requires every code on the runtime list to stand in exactly one of this file and
+# tests/fixtures/own-error-skipping-codes.txt, as the rule decides it. A new code fails that test until someone places it on purpose:
 #  - a stop, a money or quota refusal, a lease, database or release failure, or a setting that is the same for every AI must
 #    stay on its path: add it to the rule's lists in own-error-skip.ts, then add it here;
-#  - any other error of ours in one turn skips that AI: leave it off this list.
+#  - any other error of ours in one turn skips that AI: add it to own-error-skipping-codes.txt.
 # One code per line, sorted (LC_ALL=C).
 ABUSE_LIMITS_UNRESOLVED
 ADAPTIVE_STOPPING_CONTROLS_PROVENANCE_MISSING

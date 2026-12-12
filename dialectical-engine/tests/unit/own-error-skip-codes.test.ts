@@ -6,35 +6,45 @@ import { RECORDED_CODES } from "../../apps/runner/src/recorded-codes.js";
 import { ownErrorSkipsOneAi } from "../../apps/runner/src/own-error-skip.js";
 
 const KEPT_LIST = "tests/fixtures/own-error-kept-codes.txt";
+const SKIPPING_LIST = "tests/fixtures/own-error-skipping-codes.txt";
 
-/** The checked-in list: one code per line, comments and blank lines left out. */
-async function keptList(): Promise<readonly string[]> {
-  const text = await readFile(new URL(`../../${KEPT_LIST}`, import.meta.url), "utf8");
+/** A checked-in list: one code per line, comments and blank lines left out. */
+async function listOf(file: string): Promise<readonly string[]> {
+  const text = await readFile(new URL(`../../${file}`, import.meta.url), "utf8");
   return text.split("\n").map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("#"));
 }
 
 /** Code-unit order, as `LC_ALL=C sort` writes it. */
 const sorted = (codes: Iterable<string>): string[] => [...codes].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
 
+const WHAT_TO_DO = [
+  `Every code on the runtime list (apps/runner/src/recorded-codes.ts) must stand in exactly one of ${KEPT_LIST} and ${SKIPPING_LIST},`,
+  `as the own-error rule (apps/runner/src/own-error-skip.ts) decides it. Place each code named here on purpose: a stop, a money or`,
+  `quota refusal, a lease, database or release failure, or a setting that is the same for every AI must keep its path: add it to`,
+  `the rule's lists and to ${KEPT_LIST}. Any other error of ours in one AI's turn skips that AI: add it to ${SKIPPING_LIST}.`,
+  `A code no longer on the runtime list leaves both files.`
+].join(" ");
+
 describe("the own-error rule places every code on the runtime list (apps/runner/src/own-error-skip.ts)", () => {
-  it(`keeps on its own path exactly the codes ${KEPT_LIST} names; every other code skips one AI`, async () => {
-    const listed = await keptList();
-    const kept = sorted([...RECORDED_CODES].filter((code) => !ownErrorSkipsOneAi(new TypedDomainError(code, "test-layer"))));
-    const listedSet = new Set(listed);
-    const keptSet = new Set(kept);
-    const newlyKept = kept.filter((code) => !listedSet.has(code));
-    const newlySkipping = listed.filter((code) => !keptSet.has(code));
-    expect({ newlyKept, newlySkipping }, [
-      `A code's place under the own-error rule changed, or a new code was added to apps/runner/src/recorded-codes.ts.`,
-      `Decide each one: a stop, a money or quota refusal, a lease, database or release failure, or a setting that is the`,
-      `same for every AI must keep its path: add it to the lists in apps/runner/src/own-error-skip.ts and to ${KEPT_LIST}.`,
-      `Any other error of ours in one AI's turn skips that AI: leave it out of ${KEPT_LIST} (remove it if it is listed).`
-    ].join(" ")).toEqual({ newlyKept: [], newlySkipping: [] });
+  it("every code stands in exactly one of the two lists, the one the rule decides; no list names a code the runtime list lacks", async () => {
+    const kept = new Set(await listOf(KEPT_LIST));
+    const skipping = new Set(await listOf(SKIPPING_LIST));
+    const codes = sorted(RECORDED_CODES);
+    const inNeither = codes.filter((code) => !kept.has(code) && !skipping.has(code));
+    const inBoth = codes.filter((code) => kept.has(code) && skipping.has(code));
+    const notOnTheRuntimeList = sorted([...kept, ...skipping].filter((code) => !RECORDED_CODES.has(code)));
+    const listedKeptButSkips = codes.filter((code) => kept.has(code) && !skipping.has(code)
+      && ownErrorSkipsOneAi(new TypedDomainError(code, "test-layer")));
+    const listedSkippingButKept = codes.filter((code) => skipping.has(code) && !kept.has(code)
+      && !ownErrorSkipsOneAi(new TypedDomainError(code, "test-layer")));
+    expect({ inNeither, inBoth, notOnTheRuntimeList, listedKeptButSkips, listedSkippingButKept }, WHAT_TO_DO)
+      .toEqual({ inNeither: [], inBoth: [], notOnTheRuntimeList: [], listedKeptButSkips: [], listedSkippingButKept: [] });
   });
 
-  it("the list is sorted, without repeats, and names only codes on the runtime list", async () => {
-    const listed = await keptList();
-    expect(listed).toEqual(sorted(new Set(listed)));
-    expect(listed.filter((code) => !RECORDED_CODES.has(code))).toEqual([]);
+  it("each list is sorted, without repeats", async () => {
+    for (const file of [KEPT_LIST, SKIPPING_LIST]) {
+      const listed = await listOf(file);
+      expect(listed, file).toEqual(sorted(new Set(listed)));
+    }
   });
 });
