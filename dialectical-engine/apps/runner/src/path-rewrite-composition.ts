@@ -111,10 +111,10 @@ export function composePathRewrite(input: Readonly<{
     // A contribution, on its own pipeline; then, while the private copy is offered, a dig a person keeps on their copy (held-copy-dig.ts),
     // whose work goes only onto the copy.
     publicDig: heldDig === undefined ? publicDig : async (input, lease) => await publicDig(input, lease) || await heldDig(input, lease),
-    // Neither buys a first debate's suggestions: both are digs with no path on their pick set. When the copy cannot be read, a pick set with
-    // no path says it is a dig; a first debate has none.
+    // Neither buys a first debate's suggestions. When the copy's dig cannot be read, the dig's own row alone says whether it is one (only a
+    // dig of a copy has it); when that cannot be read either, the run is taken for what it otherwise is, so a debate keeps its suggestions.
     isPublicDig: async (runId: string) => (await new PostgresPublicDebateRunnerRepository(pool).readContribution(runId)) !== null
-      || (copies !== undefined && await copies.isDig(runId).catch(() => copies.pathlessDig(runId))),
+      || (copies !== undefined && await copies.isDig(runId).catch(() => copies.byRow(runId).catch(() => false))),
     sources: postgresPathRewriteSources(pool),
     turns: new PostgresDigModelRunnerRepository(pool),
     seal: (digRunId: string, rewriteId: string, content: unknown) => withRunContentLease(pool, [digRunId], async () => {
