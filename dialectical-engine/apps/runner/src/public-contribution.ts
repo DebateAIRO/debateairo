@@ -6,7 +6,7 @@ import {
   encryptAttestedContentForRun, withRunContentLease, type InvestigationReportRecord, type PublicContributionRefusalReason, type PathLineEntry, type PieceSettingsVersion, type Pool, type PublicContributionRead, type PublicReportUnwritten, type UnreportedClosing, type WebSealed
 } from "@debateai/db";
 import {
-  DIG_TEXT_POINTER, PublicDigCheckReplySchema, applyDigVersion, digSubmissionOf, digVersionOf, refusedTextsOf, classifyStructuredArtifact, combineDigCheckCalls, digCheckCallsOf, digPublicTextsOf,
+  DIG_TEXT_POINTER, PublicDigCheckReplySchema, applyDigVersion, digSubmissionOf, digVersionOf, refusedTextsOf, classifyStructuredArtifact, combineDigCheckCalls, digCheckCallKindOf, digCheckCallsOf, digPublicTextsOf,
   digTextEditsOf, framedPublicDigCheck, parseStructuredArtifact, offerCheckCallsOf, proposalProblem, publicDigCheckFields, PUBLIC_DIG_CHECK_CONTRACT_ID, replyIsThisCalls, submittedVersionOf, type DigCheckCall, type DigCheckCallResult,
   type DigCheckVerdict, type DigPublicTexts, type DigSubmission, type DigVersion, type PublicDigCheckInput, type PublicDigCheckReply
 } from "@debateai/judgement";
@@ -61,22 +61,31 @@ import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
 const CHECK_SITE = (round: number): string => `CONTRIBUTION_CHECK:CHECKER:${String(round)}`;
 
 /**
- * Who the one check asks first, by the owner's choice after a trial: the AI the general public check asks first (the API's
- * publication-check gate model) for a dig's full calls, and an AI of another company for the small check of an offer taken as it was,
- * so that an offer is never read only by the company whose AI wrote it. Each is the other's backup. Both think at "high" (the thinking
- * table's `dig_check` step, packages/providers preview-thinking.ts).
+ * Who the one check asks first, by the owner's choices after a trial. Two AIs of two companies: the check's own (the AI the general
+ * public check asks first, the API's publication-check gate model) and the reader (the AI seated through another company's gate). Each
+ * is the other's backup; both think at "high" (the thinking table's `dig_check` step, packages/providers preview-thinking.ts).
+ *  - A dig's own paths, points and web sources are read first by the check's own AI.
+ *  - The rewritten path is written by the check's own AI's model (the rewrite's writer), so the reader reads it first: a text is not
+ *    judged first by the company whose AI wrote it.
+ *  - A round that reads an offer taken as it was turns each kind round: the offer for a kind was written by the AI that read that kind
+ *    first, so the other one reads the offer first.
  */
 export const DIG_CHECK_MODEL = "claude-haiku-5-5" as const;
 export const DIG_CHECK_OFFER_READER_MODEL = "openai/gpt-6-luna" as const;
 
+/** Whether the reader, not the check's own AI, is asked first for a call of this kind (`digCheckCallKindOf`) in this kind of round. */
+export function digCheckReaderFirst(input: Readonly<{ kind: "REWRITTEN_PATH" | "DIG_PATHS" | "WEB_SOURCES"; offerRound: boolean }>): boolean {
+  return (input.kind === "REWRITTEN_PATH") !== input.offerRound;
+}
+
 /**
- * The makers one call of the check asks, in order: for a full call the check's own AI, then the offer reader; for the small check of an
- * offer (part OFFER) the other way round; then the rewrite's checker and its backups as before, each ref once. A first AI the runner
- * has no address for is left out, so a check is always asked of someone when anyone is configured: never no check.
+ * The makers one call of the check asks, in order: the check's own AI then the reader, or the other way round when the reader goes first
+ * (`digCheckReaderFirst`); then the rewrite's checker and its backups as before, each ref once. A first AI the runner has no address for
+ * is left out, so a check is always asked of someone when anyone is configured: never no check.
  */
-export function digCheckMakerOrder<M extends Readonly<{ providerRef: string }>>(input: Readonly<{ offer: boolean; checker: M | null; offerReader: M | null;
+export function digCheckMakerOrder<M extends Readonly<{ providerRef: string }>>(input: Readonly<{ readerFirst: boolean; checker: M | null; offerReader: M | null;
   primary: M | null; backups: readonly M[] }>): readonly M[] {
-  const firsts = input.offer ? [input.offerReader, input.checker] : [input.checker, input.offerReader];
+  const firsts = input.readerFirst ? [input.offerReader, input.checker] : [input.checker, input.offerReader];
   const order: M[] = [];
   for (const maker of [...firsts, input.primary, ...input.backups]) {
     if (maker !== null && !order.some((seen) => seen.providerRef === maker.providerRef)) order.push(maker);
@@ -169,12 +178,12 @@ export const digCheckSubjectOf = (digRunId: string, round: number): string => ro
  * call's texts is no answer either: the next maker is asked.
  */
 async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, digRunId: string, round: number, part: number,
-  input: PublicDigCheckInput, lease: StepLease): Promise<DigCheckCallResult> {
+  input: PublicDigCheckInput, offerRound: boolean, lease: StepLease): Promise<DigCheckCallResult> {
   const framed = framedPublicDigCheck(input);
   const resolve = (ref: string | null | undefined): StoryRoleMaker | null => ref === null || ref === undefined ? null : settings.roles.resolveProvider?.(ref) ?? null;
   const backups = backupCandidatesOfRun(settings.roles, digRunId, dig.free).filter((candidate) => candidate.providerRef !== settings.checkerRoleRef)
     .map((backup): StoryRoleMaker => ({ provider: backup.provider, providerRef: backup.providerRef }));
-  const makers: readonly StoryRoleMaker[] = digCheckMakerOrder({ offer: input.call.part === "OFFER", checker: resolve(settings.checkSeats?.checker),
+  const makers: readonly StoryRoleMaker[] = digCheckMakerOrder({ readerFirst: digCheckReaderFirst({ kind: digCheckCallKindOf(input.call), offerRound }), checker: resolve(settings.checkSeats?.checker),
     offerReader: resolve(settings.checkSeats?.offerReader), primary: resolve(settings.checkerRoleRef), backups });
   const unavailable = Object.freeze({ kind: "UNAVAILABLE" as const, call: input.call });
   if (makers.length === 0) return unavailable;
@@ -236,7 +245,7 @@ async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
  */
 async function runCheck(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, digRunId: string, round: number,
   context: Readonly<{ question: string; pathBefore: string; personWrote: readonly string[] }>, calls: readonly DigCheckCall[],
-  refused: ReadonlyMap<string, ReadonlySet<string>>, lease: StepLease): Promise<DigCheckVerdict> {
+  refused: ReadonlyMap<string, ReadonlySet<string>>, offerRound: boolean, lease: StepLease): Promise<DigCheckVerdict> {
   const checks = new PostgresDigCheckRunnerRepository(settings.pool);
   const pool = settings.pool;
   // A part already answered in this round keeps its answer: a later try asks again only the parts that did not answer.
@@ -256,7 +265,7 @@ async function runCheck(settings: PublicTreeRunnerSettings, dig: PathRewriteDig,
       results.push(Object.freeze({ kind: "ANSWERED" as const, call, reply: answered }));
       continue;
     }
-    const result = await runCall(settings, dig, digRunId, round, part, input, lease);
+    const result = await runCall(settings, dig, digRunId, round, part, input, offerRound, lease);
     if (result.kind === "ANSWERED") {
       const sealed = await withRunContentLease(pool, [digRunId], () => encryptAttestedContentForRun(pool, digRunId, DIG_CHECK_PART_ANSWER_CARRIER,
         digCheckPartSealIdOf(digRunId, round, key), result.reply)).catch(() => null);
@@ -487,7 +496,8 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
   const small = offerCalls !== null;
   if (smallCheck && !small) settings.log("PUBLIC_CONTRIBUTION_OFFER_UNPLACED", { runId: digRunId, round });
   const outcome = await runCheck(settings, dig, digRunId, round, { question: dig.question.line, pathBefore, personWrote: small ? [] : personWrote },
-    offerCalls ?? digCheckCallsOf(texts), refused, lease);
+    // An offer taken as it was is an offer round even when the full calls read it (what it rewrote could not be placed).
+    offerCalls ?? digCheckCallsOf(texts), refused, smallCheck, lease);
   if (small) settings.log("PUBLIC_CONTRIBUTION_OFFER_CHECKED", { runId: digRunId, round, outcome: outcome.kind });
   const checkRef = digCheckIdOf(digRunId, round);
   if (outcome.kind === "UNAVAILABLE") {
