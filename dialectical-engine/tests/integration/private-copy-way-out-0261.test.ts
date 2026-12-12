@@ -452,9 +452,13 @@ describe("0261: no run made for a kept-private dig is ever on neither its copy n
     await seeded([["INSERT INTO identity.dig_link (child_run_id,owner_ref,parent_run_id,places,mode) VALUES ($1,$2,$3,'{}','quick')", [onPage, bo.ownerRef, first]],
       [`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,check_ref,checked_at)
         VALUES ($1,$2,$3,$4,$4,'c9','ALLOWED',$5,clock_timestamp())`, [onPage, bo.ownerRef, debate.ref, debate.root, randomUUID()]]]);
+    // And should a run the copy names ever be on the public page (here the re-admitted stray, made public by hand), the Delete leaves it
+    // too: only what 0247 would erase as a dig is erased.
+    await seeded([[`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,check_ref,checked_at)
+      VALUES ($1,$2,$3,$4,$4,'c8','ALLOWED',$5,clock_timestamp())`, [later, bo.ownerRef, debate.ref, debate.root, randomUUID()]]]);
     expect((await deleteAll(bo, debate)).outcome).toBe("PREPARED");
-    expect(await leftOf(bo, [first, second, later, child, grandchild])).toEqual(NOTHING_LEFT);
-    expect(await count("core.run_content_attestation_secret", "run_id=$1", [onPage])).toBe(1);
+    expect(await leftOf(bo, [first, second, child, grandchild])).toEqual({ ...NOTHING_LEFT, "held_copy.stray": 1 });
+    expect(await count("core.run_content_attestation_secret", "run_id = ANY($1::uuid[])", [[onPage, later]])).toBe(2);
   }, 300_000);
 
   it("RUNNING while a stray runs, or a dig of a copy already marked deleted: nothing marked; a stray made a moment ago is never erased mid-run", async () => {
