@@ -1236,10 +1236,12 @@ export type PublicDigParent = z.infer<typeof PublicDigParentSchema>;
  * public instead. KEEP_PRIVATE_NEEDS_PAID_PLAN: keeping a dig private is for paid plans. KEEP_PRIVATE_PLACE_NEWER: the place changed on
  * the public page after the person's private copy was made, so it can be dug publicly but not on the copy. KEEP_PRIVATE_DEBATE_HIDDEN: the
  * public debate is hidden for a review, and its private copies are closed until the review ends. KEEP_PRIVATE_TOO_DEEP: the dig would go
- * past DIG_LEVEL_MAX.
+ * past DIG_LEVEL_MAX. KEEP_PRIVATE_NOT_OFFERED: the site does not offer private copies yet (its switch is off), or not yet for this
+ * place (a place a public dig found: it can be dug publicly). PRIVATE_COPY_UNAVAILABLE (503): whether the dig's parent is a dig on the
+ * person's private copy could not be read in time, so nothing started; the page may try again.
  */
 export const PRIVATE_COPY_START_REFUSALS = ["KEEP_PRIVATE_NEEDS_PAID_PLAN", "KEEP_PRIVATE_PLACE_NEWER", "KEEP_PRIVATE_DEBATE_HIDDEN",
-  "KEEP_PRIVATE_TOO_DEEP"] as const;
+  "KEEP_PRIVATE_TOO_DEEP", "KEEP_PRIVATE_NOT_OFFERED", "PRIVATE_COPY_UNAVAILABLE"] as const;
 export const PrivateCopyStartRefusedSchema = z.object({
   error: z.enum(PRIVATE_COPY_START_REFUSALS),
   message: z.string()
@@ -1249,14 +1251,15 @@ export type PrivateCopyStartRefused = z.infer<typeof PrivateCopyStartRefusedSche
 /**
  * For its owner only: this debate is their private copy of a public debate, as the public page was at `as_of`, with their own digs on it.
  * `state` OPEN, or UNDER_REVIEW while the public debate is hidden for a review (the copy is closed: no new dig, nothing shown).
- * `dig_count`: the digs made on the copy. Never a run id, and nothing of another person.
+ * `dig_count`: the digs made on the copy. Never a run id, and nothing of another person. `as_of`, `state` and `dig_count` are only what the
+ * copy's own read said: absent when it could not be read (Start's answer still says the dig is on the copy), never made up.
  */
 export const OwnPrivateCopySchema = z.object({
   private_copy: z.literal(true),
   public_ref: z.uuid(),
-  as_of: z.iso.datetime(),
-  state: z.enum(["OPEN", "UNDER_REVIEW"]),
-  dig_count: z.number().int().min(1).max(100000)
+  as_of: z.iso.datetime().optional(),
+  state: z.enum(["OPEN", "UNDER_REVIEW"]).optional(),
+  dig_count: z.number().int().min(1).max(100000).optional()
 }).strict();
 export type OwnPrivateCopy = z.infer<typeof OwnPrivateCopySchema>;
 
