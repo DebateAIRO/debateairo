@@ -18,6 +18,8 @@ import { previewModelRow, type PreviewEffort, type PreviewModelRow } from "./pre
 export const PREVIEW_THINKING_STEPS = Object.freeze(["opening", "pros_cons", "cross_exchange", "judge_panel", "reviewer",
   "answer_writer", "answer_checker", "story_writer", "story_checker", "slip_fix",
   "web_planner", "web_reader", "web_pick", "web_reader_top", "path_rewrite_writer", "path_rewrite_checker",
+  // The one check on a dig of a public debate (CONTRIBUTION_CHECK:CHECKER:*): its AIs think at "high" unless the owner's table names the step.
+  "dig_check",
   // V4 start step (Task 23): the step before Start's calls (START:*), at each AI's lowest level unless the owner's table names the step.
   "start_step"] as const);
 /** Spec 2026-10-12 §4.3: one step name (see PREVIEW_THINKING_STEPS). */
@@ -114,6 +116,8 @@ function thinkingStepOfKey(callSiteKey: string, lane: string | undefined): Previ
   // R22 decision 3: the automatic main-answer update is the report's answer step, at the same two steps.
   const updateSite = /^ANSWER_UPDATE:(ANSWER|ANSWER_ASKED|ANSWER_CHECK):[1-4]$/u.exec(request.callSiteKey);
   if (request.lane === "story" && updateSite !== null) return updateSite[1] === "ANSWER" || updateSite[1] === "ANSWER_ASKED" ? "answer_writer" : "answer_checker";
+  // The one check on a dig of a public debate, on the story lane (apps/runner public-contribution.ts CHECK_SITE), its first AI and its backups.
+  if (request.lane === "story" && /^CONTRIBUTION_CHECK:CHECKER:[1-4]$/u.test(request.callSiteKey)) return "dig_check";
   // V4 start step (Task 23): every call of the step before Start (packages/map START_CALL_SITE_PREFIX: the angle planner, the list
   // writers, the merges, the combine and the fit) is one step of its own.
   if (/^START:/u.test(request.callSiteKey)) return "start_step";
@@ -163,9 +167,11 @@ export function previewThinkingLevelFor(levels: PreviewThinkingLevels | undefine
  * - The final steps of a dig think low (packages/register PATH_REWRITE_THINKING, the owner's rule).
  * - Reader 1 and its pick think low (apps/runner web-reader-all.ts WEB_READER_ONE_THINKING). Without this the AI's usual
  *   level in the table applied to them: Claude Haiku's "medium", whose thinking alone filled a reader call's output room.
+ * - The one check on a dig of a public debate thinks high (the owner's choice after a trial at three levels: at "low" some answers
+ *   did not copy the call's one-time value).
  */
 export const PREVIEW_CODE_STEP_LEVELS: Readonly<Partial<Record<PreviewThinkingStep, PreviewEffort>>> = Object.freeze({
-  path_rewrite_writer: "low", path_rewrite_checker: "low", web_reader: "low", web_pick: "low"
+  path_rewrite_writer: "low", path_rewrite_checker: "low", web_reader: "low", web_pick: "low", dig_check: "high"
 });
 function codeStepLevel(row: PreviewModelRow, step: PreviewThinkingStep | null): PreviewEffort | undefined {
   // V4 start step (Task 23): the step before Start runs at the AI's lowest level, the last of its strength order (every row has one).

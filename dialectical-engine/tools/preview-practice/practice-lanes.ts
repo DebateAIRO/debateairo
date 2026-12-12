@@ -20,7 +20,7 @@ import {
   JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT,
   JUDGE_ARTIFACT_READING,
   POINT_INVESTIGATION_READING,
-  PublicContributionCheckReplySchema,
+  PublicContributionCheckReplySchema, PublicDigCheckReplySchema,
   classifyStructuredArtifact,
   comparingJudgeReplySchema,
   judgeArtifactSchema,
@@ -635,7 +635,8 @@ function practiceLaterReplySchema(key: string): z.ZodType | null {
     return report[1] === "ANSWER_CHECK" ? answerCheck : report[1] === "STORY" ? ReportStoryReplySchema
       : report[1] === "STORY_CHECK" ? ReportStoryCheckReplySchema : writer;
   }
-  if (site.startsWith("CONTRIBUTION_CHECK:")) return PublicContributionCheckReplySchema;
+  // The one check on a dig (public.dig-check.v1); a call stored before it, the contribution check's form.
+  if (site.startsWith("CONTRIBUTION_CHECK:")) return z.union([PublicDigCheckReplySchema, PublicContributionCheckReplySchema]);
   if (site === "WEB:plan") return webPlannerV2ReplySchema;
   if (site.startsWith("WEB:plan:")) return webDigPlannerV2ReplySchema;
   if (site.startsWith("WEB:read1:") || site.startsWith("WEB_RESEARCHED:read1")) return practiceReadAllReplySchema;

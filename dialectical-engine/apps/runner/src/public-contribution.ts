@@ -59,6 +59,30 @@ import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
  */
 
 const CHECK_SITE = (round: number): string => `CONTRIBUTION_CHECK:CHECKER:${String(round)}`;
+
+/**
+ * Who the one check asks first, by the owner's choice after a trial: the AI the general public check asks first (the API's
+ * publication-check gate model) for a dig's full calls, and an AI of another company for the small check of an offer taken as it was,
+ * so that an offer is never read only by the company whose AI wrote it. Each is the other's backup. Both think at "high" (the thinking
+ * table's `dig_check` step, packages/providers preview-thinking.ts).
+ */
+export const DIG_CHECK_MODEL = "claude-haiku-5-5" as const;
+export const DIG_CHECK_OFFER_READER_MODEL = "openai/gpt-6-luna" as const;
+
+/**
+ * The makers one call of the check asks, in order: for a full call the check's own AI, then the offer reader; for the small check of an
+ * offer (part OFFER) the other way round; then the rewrite's checker and its backups as before, each ref once. A first AI the runner
+ * has no address for is left out, so a check is always asked of someone when anyone is configured: never no check.
+ */
+export function digCheckMakerOrder<M extends Readonly<{ providerRef: string }>>(input: Readonly<{ offer: boolean; checker: M | null; offerReader: M | null;
+  primary: M | null; backups: readonly M[] }>): readonly M[] {
+  const firsts = input.offer ? [input.offerReader, input.checker] : [input.checker, input.offerReader];
+  const order: M[] = [];
+  for (const maker of [...firsts, input.primary, ...input.backups]) {
+    if (maker !== null && !order.some((seen) => seen.providerRef === maker.providerRef)) order.push(maker);
+  }
+  return Object.freeze(order);
+}
 const uuidOf = (seed: string): string => {
   const hex = createHash("sha256").update(seed, "utf8").digest("hex");
   const variant = ((Number.parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16);
@@ -110,6 +134,11 @@ export type PublicTreeRunnerSettings = Readonly<{
   now?: () => Date;
   /** 0196: this release's key: the release sweep opens one more attempt per dig under it, once. Absent: no attempt is opened automatically. */
   releaseKey?: string;
+  /**
+   * The one check's first AIs (`digCheckMakerOrder`): the refs of DIG_CHECK_MODEL and DIG_CHECK_OFFER_READER_MODEL among the runner's
+   * configured targets, null where the runner has no address for one. Absent: the rewrite's checker asks first, as before.
+   */
+  checkSeats?: Readonly<{ checker: string | null; offerReader: string | null }>;
 }>;
 
 function treeSettingsOf(settings: PublicTreeRunnerSettings, digRunId: string): TreeUpdateSettings {
@@ -142,9 +171,11 @@ export const digCheckSubjectOf = (digRunId: string, round: number): string => ro
 async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, digRunId: string, round: number, part: number,
   input: PublicDigCheckInput, lease: StepLease): Promise<DigCheckCallResult> {
   const framed = framedPublicDigCheck(input);
-  const primary = settings.roles.resolveProvider?.(settings.checkerRoleRef) ?? null;
-  const backups = backupCandidatesOfRun(settings.roles, digRunId, dig.free).filter((candidate) => candidate.providerRef !== settings.checkerRoleRef);
-  const makers: readonly StoryRoleMaker[] = [...(primary === null ? [] : [primary]), ...backups.map((backup) => ({ provider: backup.provider, providerRef: backup.providerRef }))];
+  const resolve = (ref: string | null | undefined): StoryRoleMaker | null => ref === null || ref === undefined ? null : settings.roles.resolveProvider?.(ref) ?? null;
+  const backups = backupCandidatesOfRun(settings.roles, digRunId, dig.free).filter((candidate) => candidate.providerRef !== settings.checkerRoleRef)
+    .map((backup): StoryRoleMaker => ({ provider: backup.provider, providerRef: backup.providerRef }));
+  const makers: readonly StoryRoleMaker[] = digCheckMakerOrder({ offer: input.call.part === "OFFER", checker: resolve(settings.checkSeats?.checker),
+    offerReader: resolve(settings.checkSeats?.offerReader), primary: resolve(settings.checkerRoleRef), backups });
   const unavailable = Object.freeze({ kind: "UNAVAILABLE" as const, call: input.call });
   if (makers.length === 0) return unavailable;
   const ports = publicTreePortsOf(settings.pool, digRunId);
@@ -188,8 +219,9 @@ async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
         settings.log("PUBLIC_CONTRIBUTION_CHECK_NAMED_NOTHING", { runId: digRunId, round, part, maker: at + 1 });
         continue;
       }
+      // `maker` is the place in the order of the AI that answered: 1 is the call's first AI, a higher number a backup.
       settings.log("PUBLIC_CONTRIBUTION_CHECKED", { runId: digRunId, verdict: reply.verdict, reason: reply.reason, level: dig.level, round, part,
-        named: reply.problem_texts.length });
+        named: reply.problem_texts.length, kind: input.call.part, maker: at + 1 });
       return Object.freeze({ kind: "ANSWERED" as const, call: input.call, reply });
     } catch (error) {
       settings.log("PUBLIC_CONTRIBUTION_CHECK_CALL_FAILED", { runId: digRunId, round: at + 1, part, code: codeOf(error) });
