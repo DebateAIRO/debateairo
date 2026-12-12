@@ -114,7 +114,7 @@ describe("Reopen: one press", () => {
       [facts({ team_presses: 5 }), { outcome: "USED_UP", why: null }]
     ] as const) {
       const { reopen, ports } = reopenPorts(read);
-      const alert = vi.fn(async () => ({}));
+      const alert = vi.fn(async () => ({ alert: true }));
       expect(await reopenFailedTask(pressInput(alert), ports), JSON.stringify(read)).toMatchObject(outcome);
       expect(reopen).not.toHaveBeenCalled();
       expect(alert).not.toHaveBeenCalled();
@@ -204,7 +204,7 @@ describe("one support email per failure", () => {
     const complete = vi.fn(async () => "RECORDED" as const);
     const sendTemplated = vi.fn(async () => undefined);
     const claimed = [claim(), claim({ failure_no: 3, code: "INTERNAL_FUNDING_UNAVAILABLE" })];
-    const repository = { claim: vi.fn(async () => claimed), complete };
+    const repository = { claim: vi.fn(async (_limit: number, _notOurs: readonly string[]) => claimed), complete };
     expect(await drainRunFailureMail({ repository, mail: { sendTemplated }, publicAppUrl: "https://dezbatere.ro", to: "support@dezbatere.ro" })).toBe(1);
     expect(repository.claim.mock.calls[0]![1]).toContain("PERSON_ALLOWANCE_REACHED");
     expect(sendTemplated).toHaveBeenCalledTimes(1);

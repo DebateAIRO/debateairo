@@ -20,7 +20,7 @@ const sections: Record<string, string[]> = {
     // 0198: the reports the person asked to get by email.
     "reports_by_email",
     // 0241: the "Help us improve" setting, and the Publish presses that waited for their checks.
-    "help_us_improve", "publish_waits"],
+    "help_us_improve", "publish_waits", "emails_when_finished"],
   "security.json": ["mfa_factors", "passkeys", "recovery_codes", "sessions", "social_identities", "email_changes", "recovery_email_changes", "recovery_requests", "email_codes", "sign_in_steps", "new_passkeys", "remembered_devices"],
   "consents.json": ["legal_acceptances", "sensitive_data_consents"],
   // Each dig under its debate; the digs with no debate of the person's to sit under in two named groups; and the public reports.
