@@ -11,13 +11,21 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = new URL("../../", import.meta.url);
 const STEP = "0256_private_copy.sql";
+/**
+ * The later steps that may name the schema, each for its own reason: 0257 adds to it (the reservation, the round's end, the re-open, the
+ * stray) and gives the erasure login the copy's one Delete; 0258's public join only refuses a run that is a dig of a copy or a stray.
+ */
+const LATER_STEPS = new Set(["0257_private_copy_way_out.sql", "0258_public_join_refuses_a_private_dig.sql"]);
 const NAMES = /held_copy|held-copy|HeldCopy/u;
 /** The only files outside the migration and the tests that may name the copy: since Start keeps a dig on it, the API's own module of it too. */
 const ALLOWED = new Set([
   "packages/db/src/held-copy.ts",
   "apps/api/src/private-copy.ts",
   "packages/db/src/migration-forward0256.ts",
+  "packages/db/src/migration-forward0257.ts",
   "packages/db/src/migration-forward-chain.ts",
+  // The erasure login's witness, which counts and pins the copy's one Delete (erasure_held_copy, 0257) with 0247's and 0248's.
+  "packages/db/src/account-erasure.ts",
   "packages/crypto/src/index.ts",
   // The runner's branch for a dig of a copy, which writes it through the runner's doors, and the composition that hands it its settings.
   "apps/runner/src/held-copy-dig.ts",
@@ -39,10 +47,46 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
   it("no other migration names the schema, so no function of the public tree, its sweep, its counts or its reports can read it", async () => {
     const migrations = new URL("migrations/", ROOT);
     const naming: string[] = [];
-    for (const name of (await readdir(migrations)).filter((file) => file.endsWith(".sql") && file !== STEP)) {
+    for (const name of (await readdir(migrations)).filter((file) => file.endsWith(".sql") && file !== STEP && !LATER_STEPS.has(file))) {
       if (NAMES.test(await readFile(new URL(name, migrations), "utf8"))) naming.push(name);
     }
     expect(naming).toEqual([]);
+    // 0258 names it only to refuse: its one function reads no column of a copy but the dig's and the stray's run.
+    const refusal = await readFile(new URL("0258_public_join_refuses_a_private_dig.sql", migrations), "utf8");
+    const code = refusal.split("\n").filter((line) => !line.trimStart().startsWith("--")).join("\n");
+    expect([...code.matchAll(/held_copy\.[a-z_]+(?: AS [a-z_]+ WHERE [a-z_]+\.[a-z_]+)?/gu)].map(([match]) => match)).toEqual([
+      "held_copy.dig AS held WHERE held.dig_run_id", "held_copy.stray AS stray WHERE stray.run_id", "held_copy.dig", "held_copy.stray"]);
+  });
+
+  it("0257's grants are its own doors' only: the API's five to the billing role, the runner's five to the marker, the Delete to the erasure login", async () => {
+    const sql = await readFile(new URL("migrations/0257_private_copy_way_out.sql", ROOT), "utf8");
+    const statements = sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    const grants = [...statements.matchAll(/^GRANT EXECUTE ON FUNCTION ([a-z_.]+)\(.* TO ([a-z_]+);$/gmu)].map((match) => [match[1], match[2]]);
+    expect(grants.filter(([, role]) => role === "debateai_billing_runtime").map(([name]) => name)).toEqual(["held_copy.reserve_dig", "held_copy.join_reserved",
+      "held_copy.release_reservation", "held_copy.reopen_dig", "held_copy.read_own_page"]);
+    expect(grants.filter(([, role]) => role === "debateai_rls_all_accounts").map(([name]) => name)).toEqual(["held_copy.record_end", "held_copy.read_round",
+      "held_copy.read_reopened", "held_copy.note_trouble", "held_copy.is_copy_dig"]);
+    expect(grants.filter(([, role]) => role === "debateai_erasure_runtime").map(([name]) => name)).toEqual(["erasure_held_copy.prepare_copy_erasure"]);
+    expect(grants).toHaveLength(11);
+    expect([...statements.matchAll(/^GRANT USAGE[^\n]*$/gmu)].map(([line]) => line)).toEqual(["GRANT USAGE ON SCHEMA erasure_held_copy TO debateai_erasure_runtime;"]);
+    expect(statements).not.toContain("current_setting");
+    // Every API door asks for the person's own request first; the reservation and its join take the public tree's lock before the person's.
+    for (const name of ["reserve_dig", "join_reserved", "release_reservation", "reopen_dig", "read_own_page"]) {
+      const body = sql.slice(sql.indexOf(`CREATE OR REPLACE FUNCTION held_copy.${name}(`));
+      expect(body.slice(0, body.indexOf("$$;")), name).toContain("rls.context_owner_ref() = p_owner_ref");
+    }
+    for (const name of ["reserve_dig", "join_reserved"]) {
+      const body = sql.slice(sql.indexOf(`CREATE OR REPLACE FUNCTION held_copy.${name}(`));
+      const text = body.slice(0, body.indexOf("$$;"));
+      expect(text.indexOf("'identity:public-tree:'"), name).toBeGreaterThan(0);
+      expect(text.indexOf("'identity:public-tree:'"), name).toBeLessThan(text.indexOf("'held_copy:page:'"));
+    }
+    // The Delete calls 0247's prepare and lock helper, unchanged, and writes no erasure of its own beyond 0247's marks of a debate's digs.
+    const erase = sql.slice(sql.indexOf("CREATE OR REPLACE FUNCTION erasure_held_copy.prepare_copy_erasure("));
+    const eraseBody = erase.slice(0, erase.indexOf("$$;"));
+    expect(eraseBody).toContain("FROM erasure_digs.prepare_private_run_erasure_with_digs(p_run_id,p_user_id,p_owner_ref,p_session_id,p_grant_token_hash)");
+    expect(eraseBody).toContain("erasure_digs.private_erasure_lock_digs(v_chain,v_digs,p_owner_ref)");
+    expect(eraseBody).not.toMatch(/core\.(?:prepare|finalize|resume)_private_run_erasure|serve\.private_run_erasure_tombstone/u);
   });
 
   it("no module of the API, the runner, the website or the packages names it but its repository, its loader, the carrier list and the runner's own branch", async () => {

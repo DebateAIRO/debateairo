@@ -106,6 +106,12 @@ export type DigFacts = Readonly<{
   public_material_given: Row[];
   /** On a public debate: the main answer's new versions this dig wrote. */
   public_answer_updates: Row[];
+  /**
+   * Present only for a dig kept on the person's private copy of a public debate (0256): the copy (which public debate, the moment it rests
+   * on, when it was made and deleted), the dig's place on it, what the dig wrote on the copy (its rows and the copy's main-answer versions,
+   * each opened under the dig's own key) and its own paths as its run gave them.
+   */
+  private_copy?: Row;
 }>;
 
 /** Digs made on someone else's public debate, one group per public debate. */

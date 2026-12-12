@@ -529,6 +529,7 @@
         "dig_check",
         "erasure_dig_rule",
         "erasure_digs",
+        "erasure_held_copy",
         "erasure_reconcile",
         "evidence",
         "held_copy",
@@ -4373,6 +4374,36 @@
       "grants": [
         "USAGE ON SCHEMA held_copy",
         "EXECUTE ON FUNCTION held_copy.read_data_export(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_erasure_runtime",
+      "source": "migrations/0257_private_copy_way_out.sql",
+      "grants": [
+        "USAGE ON SCHEMA erasure_held_copy",
+        "EXECUTE ON FUNCTION erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0257_private_copy_way_out.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION held_copy.reserve_dig(uuid,uuid,uuid,uuid,text)",
+        "EXECUTE ON FUNCTION held_copy.join_reserved(uuid,uuid,uuid)",
+        "EXECUTE ON FUNCTION held_copy.release_reservation(uuid,uuid)",
+        "EXECUTE ON FUNCTION held_copy.reopen_dig(uuid,uuid,uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_own_page(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0257_private_copy_way_out.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION held_copy.record_end(uuid,text,text)",
+        "EXECUTE ON FUNCTION held_copy.read_round(uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_reopened(timestamptz,integer)",
+        "EXECUTE ON FUNCTION held_copy.note_trouble(uuid)",
+        "EXECUTE ON FUNCTION held_copy.is_copy_dig(uuid)"
       ]
     }
   ],
