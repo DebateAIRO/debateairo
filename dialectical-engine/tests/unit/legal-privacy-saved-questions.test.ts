@@ -15,7 +15,8 @@ import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine }
 /**
  * What the Privacy Policy says happens when you press Next, and about the questions not started yet: several AIs from
  * several companies read the question to suggest what to look into, even if you never start, and those calls count in
- * the allowance; the account keeps a question not started yet, up to 20 of them, each under a key of its own, until
+ * the allowance (the calls that suggested a debate's paths are taken back out when it stops on our side and cannot be
+ * continued); the account keeps a question not started yet, up to 20 of them, each under a key of its own, until
  * Start, Delete or the account's closing; and the browser tab keeps the question's words only. Section 2 has a row for
  * it and a paragraph on Next, and section 7 has a row that names section 2's. English is pinned word for word; the
  * translations are checked by their structure, and the Register gives the two jobs before a debate starts to the
@@ -24,9 +25,9 @@ import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine }
 
 const root = process.cwd();
 
-/** Section 2's paragraph on Next, its first three sentences, in English. */
+/** Section 2's paragraph on Next, its first four sentences, in English. */
 const NEXT_SENTENCE =
-  "When you press Next, several AIs from several companies read your question to suggest what to look into, even if you never start. These calls count in your allowance. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds the AIs' reading in memory for 10 minutes, so that pressing Next again with the same words asks no AI again.";
+  "When you press Next, several AIs from several companies read your question to suggest what to look into, even if you never start. These calls count in your allowance. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls that suggested its paths back out, together with the debate's own calls; a call that only asked you a clarifying question stays counted. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds the AIs' reading in memory for 10 minutes, so that pressing Next again with the same words asks no AI again.";
 
 /** The paragraph's last sentence: the tab keeps the words only. */
 const TAB_SENTENCE = "Your question's words are also kept in this browser tab until you close it; we cannot read them there.";
@@ -245,16 +246,17 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
     expect(said, `${code}: the paragraph's sentences`).toHaveLength(sentencesOf(`${NEXT_SENTENCE} ${TAB_SENTENCE}`).length);
     expect(said.join(gap), `${code}: one gap between the sentences`).toBe(nextParagraph(next, code));
     expect(sha256Of(`${said[0]!}${gap}${said[1]!}`), `${code}: the first two sentences, unchanged`).toBe(FIRST_TWO_SENTENCES[code]);
-    // The third sentence names the 10 minutes and section 2's row; the tab sentence is last.
-    expect(said[2], `${code}: the third sentence names the 10 minutes`).toMatch(/(^|\D)10(\D|$)/u);
-    expect(said[2], `${code}: the third sentence names section 2's row`).toContain(category[0]!.slice(2, -2));
-    expect(said[3], `${code}: the last sentence is the tab's, not the account's`).not.toContain(category[0]!.slice(2, -2));
+    // The third sentence is on a debate we could not continue; the fourth names the 10 minutes and section 2's row; the
+    // tab sentence is last.
+    expect(said[3], `${code}: the fourth sentence names the 10 minutes`).toMatch(/(^|\D)10(\D|$)/u);
+    expect(said[3], `${code}: the fourth sentence names section 2's row`).toContain(category[0]!.slice(2, -2));
+    expect(said[4], `${code}: the last sentence is the tab's, not the account's`).not.toContain(category[0]!.slice(2, -2));
     expect(text, `${code}: no line says "after a site update"`).not.toContain(SITE_UPDATE_CLAUSE[code]!);
 
     if (code !== "en") {
       expect(row, `${code}: section 2's row is translated`).not.toBe(SAVED_ROW);
       expect(kept, `${code}: section 7's row is translated`).not.toBe(SAVED_RETENTION_ROW);
-      expect(said.slice(2).join(gap), `${code}: the last two sentences are translated`).not.toBe(sentencesOf(`${NEXT_SENTENCE} ${TAB_SENTENCE}`).slice(2).join(" "));
+      expect(said.slice(2).join(gap), `${code}: the sentences after the first two are translated`).not.toBe(sentencesOf(`${NEXT_SENTENCE} ${TAB_SENTENCE}`).slice(2).join(" "));
     }
   });
 });
