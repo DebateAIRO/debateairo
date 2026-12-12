@@ -3,14 +3,16 @@
  * runs unit and architecture tests only): once `submit` has created a run,
  * whichever later step throws is named in the FAILED record, and the asker's
  * error is rethrown untouched. What the record does in the database is proven
- * by the integration file.
+ * by the integration file. 0254: the job the record closed gets its failure
+ * row after it, on the application's pool (its system login in production);
+ * a row the database refuses is one line of ids and codes.
  */
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PostgresAskApplication, type RunCreationSettings } from "@debateai/api";
 import { WorkItemRepository } from "@debateai/battery";
 import { PLAN_TIER_ROSTERS, type AskRequest, type Session } from "@debateai/contract";
-import { RunRepository } from "@debateai/db";
+import { RUN_FAILURE_INSERT, RunRepository } from "@debateai/db";
 import { LivenessRepository } from "@debateai/liveness";
 import { ServeRepository } from "@debateai/serve";
 import type { Pool, PoolClient, QueryResult } from "pg";
@@ -20,12 +22,12 @@ const RUN_ID = "11111111-1111-4111-8111-111111111111";
 const WORK_ITEM_ID = "22222222-2222-4222-8222-222222222222";
 const OWNER_REF = "44444444-4444-4444-8444-444444444444";
 
-/** `unlocked: false` makes the admission lease's release throw after the run was created. */
-function stubPool(unlocked = true): Pool {
-  const query = vi.fn(async () => ({
-    rows: [{ locked: true, unlocked }],
-    rowCount: 1
-  } as unknown as QueryResult));
+/** `unlocked: false` makes the admission lease's release throw after the run was created; `refusesRow` refuses a failure row (42501). */
+function stubPool(unlocked = true, refusesRow = false): Pool {
+  const query = vi.fn(async (sql: unknown) => {
+    if (refusesRow && sql === RUN_FAILURE_INSERT) throw Object.assign(new Error("permission denied for function record_run_failure"), { code: "42501" });
+    return { rows: [{ locked: true, unlocked }], rowCount: 1 } as unknown as QueryResult;
+  });
   const client = Object.assign(new EventEmitter(), { query, release: vi.fn() }) as unknown as PoolClient;
   return { connect: vi.fn(async () => client), query } as unknown as Pool;
 }
@@ -75,7 +77,7 @@ const session: Session = {
 
 type Step = "startRun" | "recordMemoryQuestion" | "enqueue" | "dispatch" | "release";
 
-function arrange(input: { readonly failAt?: Step; readonly recordFails?: boolean } = {}) {
+function arrange(input: { readonly failAt?: Step; readonly recordFails?: boolean; readonly rowRefused?: boolean } = {}) {
   const failure = new Error(`test: ${input.failAt ?? "nothing"} failed`);
   const order: string[] = [];
   const recorded: unknown[] = [];
@@ -99,11 +101,12 @@ function arrange(input: { readonly failAt?: Step; readonly recordFails?: boolean
     order.push("recordSetupFailure");
     recorded.push(record);
     if (input.recordFails === true) throw new Error("test: the record failed too");
-    return true;
+    return "closed-setup-job";
   });
   const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const main = stubPool(true, input.rowRefused === true);
   const application = new PostgresAskApplication(
-    stubPool(),
+    main,
     { dispatch: vi.fn(async () => { failIf("dispatch"); }) },
     settings,
     { read: async () => [] },
@@ -113,7 +116,8 @@ function arrange(input: { readonly failAt?: Step; readonly recordFails?: boolean
   const submit = () => application.submit(ask, session, {
     kind: "server", userId: "run-setup-failure-user", ownerRef: OWNER_REF
   });
-  return { application, submit, failure, order, recorded, logged };
+  const rows = () => vi.mocked(main.query).mock.calls.filter(([sql]) => sql === RUN_FAILURE_INSERT).map(([, values]) => values);
+  return { application, submit, failure, order, recorded, logged, rows };
 }
 
 const recordFor = (reason: string) => ({
@@ -130,11 +134,25 @@ describe("submit records a run FAILED when a step after its creation throws", ()
     ["enqueue", "RUN_SETUP_FAILED:WORK_QUEUE", ["startRun", "recordMemoryQuestion", "enqueue"]],
     ["dispatch", "RUN_SETUP_FAILED:DISPATCH", ["startRun", "recordMemoryQuestion", "enqueue", "dispatch"]]
   ] as const)("names %s and rethrows the asker's error unchanged", async (step, reason, before) => {
-    const { submit, failure, order, recorded, logged } = arrange({ failAt: step });
+    const { submit, failure, order, recorded, logged, rows } = arrange({ failAt: step });
     await expect(submit()).rejects.toBe(failure);
     expect(order).toEqual([...before, "recordSetupFailure"]);
     expect(recorded).toEqual([recordFor(reason)]);
+    // The closed job's failure row: the reason as its code, no step, call or place.
+    expect(rows()).toEqual([[RUN_ID, "closed-setup-job", "FAILED", reason, null, null, null, "", null]]);
     expect(logged).not.toHaveBeenCalled();
+  });
+
+  it("a failure row the database refuses leaves the record as it is: one line of ids and the database's code, the asker's error rethrown", async () => {
+    const { submit, failure, recorded, logged } = arrange({ failAt: "enqueue", rowRefused: true });
+    await expect(submit()).rejects.toBe(failure);
+    expect(recorded).toEqual([recordFor("RUN_SETUP_FAILED:WORK_QUEUE")]);
+    const lines = logged.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
+    expect(lines).toEqual([{
+      event: "api.run.setup_failure_row_unwritten", runId: RUN_ID, workItemId: "closed-setup-job", reason: "RUN_SETUP_FAILED:WORK_QUEUE",
+      sqlstate: "42501"
+    }]);
+    expect(JSON.stringify(lines)).not.toContain("permission denied");
   });
 
   it("names the admission lease when it cannot be released after startRun committed the run", async () => {
@@ -145,10 +163,11 @@ describe("submit records a run FAILED when a step after its creation throws", ()
   });
 
   it("records nothing when startRun itself throws: this call created no run", async () => {
-    const { submit, failure, order, recorded } = arrange({ failAt: "startRun" });
+    const { submit, failure, order, recorded, rows } = arrange({ failAt: "startRun" });
     await expect(submit()).rejects.toBe(failure);
     expect(order).toEqual(["startRun"]);
     expect(recorded).toEqual([]);
+    expect(rows()).toEqual([]);
   });
 
   it("records nothing when every step succeeds", async () => {

@@ -312,7 +312,7 @@ function arrangeWaker(input: Waker = {}) {
   vi.spyOn(WorkItemRepository.prototype, "enqueueOn").mockImplementation(async (_client, job) => `job:${job.runId ?? ""}`);
   vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockImplementation(async (record) => {
     recorded.push((record as { runId: string; reason: string }));
-    return true;
+    return "closed-setup-job";
   });
   const startPaths: StartPathsStore = {
     recordStartPaths: async () => { throw new Error("test: a re-admission seals by copy only"); },

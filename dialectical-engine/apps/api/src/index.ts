@@ -207,7 +207,7 @@ import {
 } from "@debateai/contract";
 import type { Pool, PoolClient, QueryResultRow, QueryResult } from "pg";
 import { assertPreviewBudgetAdmits, PreviewGateUnavailableRefusal, previewStructureRepairShut, type PreviewAdmissionLock, type PreviewBudgetGateSettings } from "./preview-budget-estimate.js";
-import { createInitialBatteryRows, SplitLifecycleProjection, WorkItemRepository } from "@debateai/battery";
+import { createInitialBatteryRows, recordReasonFailure, SplitLifecycleProjection, WorkItemRepository } from "@debateai/battery";
 import type { AdmissionHold, SpendScope, WaitsFor } from "@debateai/budget";
 import { linkPreStartTry, NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, readRunQuotaUsed, type RunQuotaUsed } from "@debateai/budget";
 import {
@@ -215,6 +215,7 @@ import {
   RELEASE_LIFECYCLE_STATES,
   RunCostSubstitutionRepository,
   RunRepository,
+  crossAccountPool,
   decryptLeasedContentForRun,
   insertRunRoleAssignment,
   insertRunRoleRotation,
@@ -7019,6 +7020,23 @@ export function createReleaseNotServedAlert(options: Readonly<{
 /** The failure reason a refused send closes the run's first job with (plain failure sentences read it NOT_STARTED). */
 const RELEASE_NOT_SERVED_SETUP_FAILURE = "RUN_SETUP_FAILED:RELEASE_NOT_SERVED";
 
+/** A setup failure whose job `recordSetupFailure` closed: the run, the closed job and the reason written. */
+export type SetupFailureRow = Readonly<{ runId: string; workItemId: string; reason: string }>;
+
+/**
+ * 0254 — A SETUP FAILURE'S ROW. Inside a request `recordSetupFailure` runs on the API's request login, which may not run
+ * core.record_run_failure (no request may add a failure row to any run), so the row is written once the FAILED write has committed,
+ * on the API's system login (X42), as the runner's team gate writes its own. A row refused or failed there leaves the FAILED as it is
+ * and writes one journal line: the database's code and the ids, never content.
+ */
+export async function recordSetupFailureRow(pool: Pool, failure: SetupFailureRow): Promise<void> {
+  await recordReasonFailure(crossAccountPool(pool, "X42"), failure.runId, failure.workItemId, failure.reason, (sqlstate) => {
+    console.error(JSON.stringify(Object.freeze({
+      event: "api.run.setup_failure_row_unwritten", runId: failure.runId, workItemId: failure.workItemId, reason: failure.reason, sqlstate
+    })));
+  });
+}
+
 /**
  * Side-by-side spec §2, §3, §4 (plan C task C4) — EVERY SEND IS ROUTED BY THE RUN'S OWN RELEASE. Two releases live at
  * once never share a Hatchet task, so each send reads the run's `release_key` and that release's state and sends to
@@ -7027,7 +7045,8 @@ const RELEASE_NOT_SERVED_SETUP_FAILURE = "RUN_SETUP_FAILED:RELEASE_NOT_SERVED";
  * is refused loudly and harmlessly: the never-claimed first job is closed FAILED as RUN_SETUP_FAILED:RELEASE_NOT_SERVED
  * (`recordSetupFailure` closes a READY job only, and is not fenced by release, so the API's legacy-fenced repository
  * closes another release's job without widening any claim fence), the run's waiver is written when that closed it
- * (spec §9: never the person's quota), one content-free journal line, the owner alert, and ReleaseNotServedError. A run
+ * (spec §9: never the person's quota), and its failure row (`failureRow`, 0254), one content-free journal line, the owner
+ * alert, and ReleaseNotServedError. A run
  * that does not exist is RUN_NOT_FOUND, and nothing is sent or closed. This is the API's only sender (the unrouted
  * dispatcher it replaces is deleted), so no path bypasses the routing.
  */
@@ -7037,12 +7056,15 @@ export class ReleaseRoutedDispatcher implements Dispatcher {
   readonly #hosted: boolean;
   readonly #lookup: RunReleaseLookup;
   readonly #work: Pick<WorkItemRepository, "recordSetupFailure">;
+  readonly #failureRow: (failure: SetupFailureRow) => Promise<void>;
   readonly #waive: (runId: string) => Promise<void>;
   readonly #alert: ReturnType<typeof createReleaseNotServedAlert>;
 
   constructor(options: Readonly<{
     client: Pick<Hatchet, "runNoWait">; workflowName: string; hosted: boolean;
     lookup: RunReleaseLookup; work: Pick<WorkItemRepository, "recordSetupFailure">;
+    /** 0254: the closed job's failure row, after the close committed (main.ts: `recordSetupFailureRow` on the request pool). */
+    failureRow: (failure: SetupFailureRow) => Promise<void>;
     waive: (runId: string) => Promise<void>; alert: ReturnType<typeof createReleaseNotServedAlert>;
   }>) {
     if (options.workflowName.trim().length === 0) throw new TypeError("Hatchet workflow name must be a register value");
@@ -7051,6 +7073,7 @@ export class ReleaseRoutedDispatcher implements Dispatcher {
     this.#hosted = options.hosted;
     this.#lookup = options.lookup;
     this.#work = options.work;
+    this.#failureRow = options.failureRow;
     this.#waive = options.waive;
     this.#alert = options.alert;
   }
@@ -7071,10 +7094,11 @@ export class ReleaseRoutedDispatcher implements Dispatcher {
       });
       return;
     }
-    const closed = await this.#work.recordSetupFailure({
+    const closedJob = await this.#work.recordSetupFailure({
       runId: input.runId, ...firstRunJob(input.runId), reason: RELEASE_NOT_SERVED_SETUP_FAILURE
     });
-    if (closed) {
+    const closed = closedJob !== null;
+    if (closedJob !== null) {
       // C4 ruling: the job is closed and never claimed, so it holds no spend and a missing waiver costs the person
       // nothing; a failed waiver write must not escape untyped. One content-free line lets the owner see it, the
       // alert and the typed refusal below still follow.
@@ -7087,6 +7111,8 @@ export class ReleaseRoutedDispatcher implements Dispatcher {
           sqlstate: typeof code === "string" ? code : null
         })));
       }
+      // 0254: the closed job's failure row, after the close committed; it never throws.
+      await this.#failureRow({ runId: input.runId, workItemId: closedJob, reason: RELEASE_NOT_SERVED_SETUP_FAILURE });
     }
     const state = release.state?.state ?? null;
     console.error(JSON.stringify(Object.freeze({
@@ -8442,7 +8468,9 @@ export class PostgresAskApplication implements AskApplication {
   ): Promise<void> {
     const reason = `RUN_SETUP_FAILED:${step}`;
     try {
-      await this.#work.recordSetupFailure({ runId, ...firstRunJob(runId), reason });
+      const closed = await this.#work.recordSetupFailure({ runId, ...firstRunJob(runId), reason });
+      // 0254: its failure row, once the FAILED write has committed (never throws).
+      if (closed !== null) await recordSetupFailureRow(this.pool, { runId, workItemId: closed, reason });
     } catch (recordError) {
       console.error(JSON.stringify(Object.freeze({
         event: "api.run.setup_failure_unrecorded",

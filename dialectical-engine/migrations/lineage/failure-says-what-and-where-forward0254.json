@@ -1,0 +1,18 @@
+{
+  "version": "failure-says-what-and-where-forward0254-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0253_failed_debate_keeps_its_texts.sql",
+    "manifestSha256": "92424fe918c3568a8f74b66d8b3d375922c2ab3f307876f5798e3d543ca1b9c4",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0254_failure_says_what_and_where.sql",
+    "sha256": "163b1bee895280771f611d536e3a1ff8d2f76a554cf351ac48c9fe8312d10f4c"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

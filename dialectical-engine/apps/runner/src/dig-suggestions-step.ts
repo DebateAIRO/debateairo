@@ -19,6 +19,7 @@ import { pathRewriteSuggestCallSiteKey, type StoryRoleMaker } from "@debateai/st
 import { engineContractHash } from "./engine-contracts.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { readAlreadyInvestigated } from "./investigation-digest.js";
+import { logCodeOf } from "./failure-site.js";
 import type { PathRewriteDigPath, PathRewriteQuestion } from "./path-rewrite-material.js";
 
 /**
@@ -320,7 +321,7 @@ export const ownPathSuggestionsSetIdOf = (digRunId: string, positionRef: string)
 export async function writeOwnPathSuggestions(job: DigSuggestionsJob, store: PathSuggestionsStore, alreadyInvestigated: () => Promise<string>,
   contractHash: string = engineContractHash(), now: () => number = job.now ?? Date.now): Promise<OwedSuggestions> {
   if (job.free || job.level >= DIG_LEVEL_MAX || job.digPaths.length === 0) return NOTHING_OWED;
-  const codeOf = (error: unknown): string => (error instanceof TypedDomainError ? error.code : "UNTYPED");
+  const codeOf = logCodeOf;
   const setsOn = async (): Promise<ReadonlySet<string>> =>
     new Set([...await store.positionsOf(job.digRunId)].map((positionRef) => positionRef.toLowerCase()));
   const failedOn = async (): Promise<ReadonlyMap<string, FailedPathSuggestions>> => await store.failedOf?.(job.digRunId) ?? new Map();

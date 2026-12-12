@@ -50,7 +50,7 @@ function arrange(input: Readonly<{
   vi.spyOn(WorkItemRepository.prototype, "listStalledStarts").mockImplementation(async () =>
     input.stalled.map((runId) => Object.freeze({ runId, workItemId: `job:${runId}` })));
   vi.spyOn(WorkItemRepository.prototype, "enqueueOn").mockImplementation(async (_client, job) => `job:${job.runId ?? ""}`);
-  vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockImplementation(async (record) => { recorded.push(record); return true; });
+  vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockImplementation(async (record) => { recorded.push(record); return "closed-setup-job"; });
   const waitingLine: AskWaitingLinePort = {
     wakeCandidates: async ({ after }) => (after === null ? input.line : []),
     startWaiting: async <T,>(run: WaitingRun, enqueue: (tx: PoolClient, runId: string) => Promise<T>): Promise<WaitingStart<T>> => {

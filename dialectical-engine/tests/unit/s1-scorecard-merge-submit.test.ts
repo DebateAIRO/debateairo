@@ -187,7 +187,7 @@ function arrange(decision: RoomDecision | null = null) {
   vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockImplementation(async (record) => {
     order.push("recordSetupFailure");
     recorded.push(record);
-    return true;
+    return "closed-setup-job";
   });
   const application = new PostgresAskApplication(
     stubPool(),

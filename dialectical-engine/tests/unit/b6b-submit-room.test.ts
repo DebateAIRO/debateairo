@@ -114,7 +114,7 @@ function arrange(input: {
   vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockImplementation(async (record) => {
     order.push("recordSetupFailure");
     recorded.push(record);
-    return true;
+    return "closed-setup-job";
   });
   const holds: unknown[] = [];
   const room: AskRoomPort = {

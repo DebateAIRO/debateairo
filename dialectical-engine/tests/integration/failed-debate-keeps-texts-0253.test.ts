@@ -166,7 +166,7 @@ describe("0253: when a work item failed", () => {
     // The setup failure (the API's write, not fenced by release) and the set-aside date it too.
     const setupRun = await run(ana);
     expect(await new WorkItemRepository(runner).recordSetupFailure({ runId: setupRun, batteryRowId: "Q1" as never, commandKey: `S00:${setupRun}:Q1`,
-      reason: "RUN_SETUP_FAILED:FIXTURE" })).toBe(true);
+      reason: "RUN_SETUP_FAILED:FIXTURE" })).toMatch(/^[0-9a-f-]{36}$/u);
     expect((await database.pool.query<{ dated: boolean }>("SELECT failed_at IS NOT NULL AS dated FROM core.work_item WHERE run_id=$1", [setupRun])).rows)
       .toEqual([{ dated: true }]);
     const asideRun = await run(ana);
