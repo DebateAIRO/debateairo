@@ -48,7 +48,8 @@ const WAITS_ON_TEAM: ReadonlySet<FailedTaskItem["state"]> = new Set(["WAITING_FO
  * Each line that may still be failed also has "Open what it holds" (migration 0258, `FailedTaskDoor`), under the same rule of who may read.
  * Migration 0261: on a line waiting for the team (a Reopen, or room), "End: cannot be continued", with one reason from the fixed list and
  * a confirmation that says it cannot be undone; an ended line says so, by whom (or by itself), when and why, with no Reopen, and its door
- * still opens within its 30 days. An ended line no longer counts as waiting.
+ * still opens within its 30 days. An ended line no longer counts as waiting. A line that failed before failure records were written says
+ * so, with its stored code; it has no door (the door needs a failure record).
  * The server is the only judge of who may read and press: any failed read renders nothing at all.
  */
 export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, locale = "en" }: {
@@ -96,7 +97,6 @@ export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, l
   };
   const endText = (answer: FailedTaskEndResponse) => {
     switch (answer.outcome) {
-      case "ENDED": return t(catalog, `${K}.endOutcome.ENDED`, { calls: answer.waived_calls ?? 0 });
       case "NOT_CONTINUABLE": return t(catalog, `${K}.endOutcome.NOT_CONTINUABLE`, { why: whyWords(answer.why) });
       case "CHANGED": return t(catalog, `${K}.failed`);
       default: return t(catalog, `${K}.endOutcome.${answer.outcome}`);
@@ -188,6 +188,8 @@ export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, l
             </dl>}
             {item.finished_mail ? <p className="sm t2" data-failed-task-email-asked>{t(catalog, `${K}.emailAsked`)}</p> : null}
             {item.end != null ? <p className="sm t2" data-failed-task-ended-by={item.end.ended_by}>{endedLine(item)}</p> : null}
+            {item.failed_before_records === true ? <p className="sm t2" data-failed-task-before-records>{t(catalog, `${K}.failedBeforeRecords`)}
+              {item.stored_code == null ? null : <>{" · "}{t(catalog, `${K}.storedCode`)} <code className="sf-id">{item.stored_code}</code></>}</p> : null}
             {newestPress !== undefined ? <p className="sm t2" data-failed-task-pressed-by={newestPress.staff_id}>
               {t(catalog, `${K}.pressedBy`, { at: when(newestPress.pressed_at), staff: newestPress.staff_id })}</p> : null}
             {item.failures.length > 0 ? <details className="sm t2" data-failed-task-failures>
@@ -220,7 +222,7 @@ export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, l
               confirm={t(catalog, `${K}.reopen`)} cancel={t(catalog, `${K}.cancel`)} confirmDisabled={busy}
               onConfirm={() => { void reopen(item); }} onCancel={() => setPending(null)}/> : null}
             {message !== null && message.key === item.run_id ? <Outcome good={message.good} text={message.text}/> : null}
-            {FAILED_NOW.has(item.state) ? <FailedTaskDoor runId={item.run_id} client={doorClient} catalog={catalog} locale={locale}/> : null}
+            {FAILED_NOW.has(item.state) && item.failed_before_records !== true ? <FailedTaskDoor runId={item.run_id} client={doorClient} catalog={catalog} locale={locale}/> : null}
           </li>;
         })}
       </ul>}

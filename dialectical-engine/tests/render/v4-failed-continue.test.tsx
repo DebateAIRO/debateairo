@@ -484,13 +484,14 @@ describe("a question or a dig the team ended (0261)", () => {
     expect(CATALOG["v4.digFailed.ended"]).toBe(ENDED_DIG);
   });
 
-  it("the cut reason, then the owner's sentence; no Continue, no tick, no continuing line, no quota line; 'Ask this again' is the main button", async () => {
+  it("the owner's sentence alone under the title (no reason line); no Continue, no tick, no continuing line, no quota line; 'Ask this again' is the main button", async () => {
     const runId = crypto.randomUUID();
     harness.run = failedRun(runId, { quota_used: "NONE", ended: true });
     await mountMap(1600, runId);
     expect(buttonsNamed(CONTINUE)).toHaveLength(0);
     const lines = [...page().querySelectorAll(".m4DebFailed .saysT > p")].map((line) => line.textContent);
-    expect(lines.indexOf(ENDED_DEBATE)).toBe(lines.indexOf(CATALOG["v4.failed.continueReason.STOPPED"]!) + 1);
+    expect(lines).toEqual([ENDED_DEBATE]);
+    expect(text()).not.toContain(CATALOG["v4.failed.continueReason.STOPPED"]);
     expect(text()).not.toContain(KEEPS_FAILING_DEBATE);
     expect(text()).not.toContain(HOME["runFailure.STOPPED"]);
     expect(text()).not.toContain(CATALOG["v4.finishedMail.tick"]);
@@ -509,6 +510,11 @@ describe("a question or a dig the team ended (0261)", () => {
       catalog={CATALOG} homeCatalog={HOME} />);
     expect(html).toContain(ENDED_DEBATE);
     expect(html).not.toContain(CATALOG["v4.debate.failedSomeTaken"]);
+    // A models-unavailable reason would say it "could not start", untrue for a debate that ran: no reason line on an ended page.
+    const unavailable = failedRun("7b000000-0000-4000-8000-000000000015", { ended: true }, "RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM");
+    const quiet = await draw(<V4FailedScreen run={unavailable} askAgainHref="/debates?again=x" askHref="/debates" dig={null} catalog={CATALOG} homeCatalog={HOME} />);
+    expect(quiet).not.toContain(HOME["runFailure.MODELS_UNAVAILABLE"]);
+    expect(quiet).not.toContain(CATALOG["v4.failed.keepsFailingReason.MODELS_UNAVAILABLE"]);
     expect(html).not.toContain(LINE);
   });
 
@@ -531,8 +537,7 @@ describe("a question or a dig the team ended (0261)", () => {
     await mountMap(1600, runId);
     expect(buttonsNamed(CONTINUE)).toHaveLength(0);
     const lines = [...page().querySelectorAll(".m4DebFailed .saysT > p")].map((line) => line.textContent);
-    expect(lines).toContain(ENDED_DIG);
-    expect(lines).not.toContain(ENDED_DEBATE);
+    expect(lines).toEqual([ENDED_DIG]);
     expect(lines).not.toContain(CATALOG["v4.digFailed.keepsFailingContinues"]);
     expect(text()).not.toContain(CATALOG["v4.finishedMail.tick"]);
     expect(text()).not.toContain(CATALOG["v4.debate.digFailedBackNote"]);

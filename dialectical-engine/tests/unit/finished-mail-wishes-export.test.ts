@@ -101,17 +101,17 @@ describe("the worker reads 0257's reader", () => {
 // Migration 0261: the ends of the person's debates and digs our team could not continue, last in account.json, never the staff member.
 describe("the ends of the person's debates, in account.json", () => {
   const ENDS = [
-    { run_id: DEBATE, ended_at: "2026-12-14T09:00:00+00:00", ended_by: "TEAM", reason: "NO_FIX", waived_calls: 3, staff_id: "0257a000-0000-4000-8000-0000000000ff",
+    { run_id: DEBATE, ended_at: "2026-12-14T09:00:00+00:00", ended_by: "TEAM", reason: "NO_FIX", staff_id: "0257a000-0000-4000-8000-0000000000ff",
       operation_id: "0257a000-0000-4000-8000-0000000000fe" },
-    { run_id: DIG, ended_at: "2026-12-15T09:00:00+00:00", ended_by: "FIFTH_REOPEN", reason: "FIFTH_REOPEN_FAILED", waived_calls: 0 }
+    { run_id: DIG, ended_at: "2026-12-15T09:00:00+00:00", ended_by: "FIFTH_REOPEN", reason: "FIFTH_REOPEN_FAILED" }
   ];
-  it("hold which one, when, by the team or by itself, why and the calls taken out of the quota; never who pressed; last in account.json", async () => {
+  it("hold which one, when, by the team or by itself, and why; never who pressed, and no count; last in account.json", async () => {
     const raw = rawRows(WISHES);
     raw.run_ends = ENDS;
     const snapshot = await collect(raw);
     expect(snapshot.account.debates_ended).toEqual([
-      { debate_reference: DEBATE, ended_at: "2026-12-14T09:00:00.000Z", ended_by: "TEAM", reason: "NO_FIX", ai_calls_taken_out_of_quota: 3 },
-      { debate_reference: DIG, ended_at: "2026-12-15T09:00:00.000Z", ended_by: "FIFTH_REOPEN", reason: "FIFTH_REOPEN_FAILED", ai_calls_taken_out_of_quota: 0 }]);
+      { debate_reference: DEBATE, ended_at: "2026-12-14T09:00:00.000Z", ended_by: "TEAM", reason: "NO_FIX" },
+      { debate_reference: DIG, ended_at: "2026-12-15T09:00:00.000Z", ended_by: "FIFTH_REOPEN", reason: "FIFTH_REOPEN_FAILED" }]);
     expect(Object.keys(snapshot.account).at(-1)).toBe("debates_ended");
     expect(JSON.stringify(snapshot.account.debates_ended)).not.toContain("0257a000-0000-4000-8000-0000000000f");
     const missing = rawRows(WISHES);
@@ -140,6 +140,6 @@ describe("the ends of the person's debates, in account.json", () => {
     expect(sql[0]).toContain("identity.read_data_export_run_ends($1,$2) run_ends");
     expect(read.run_ends).toEqual(ENDS);
     expect(RAW_SECTIONS.at(-1)).toBe("run_ends");
-    expect(KEEP_COLUMNS.run_ends).toEqual(["run_id", "ended_at", "ended_by", "reason", "waived_calls"]);
+    expect(KEEP_COLUMNS.run_ends).toEqual(["run_id", "ended_at", "ended_by", "reason"]);
   });
 });

@@ -48,13 +48,11 @@ export const FailedTaskEndReasonSchema = z.enum(["NO_FIX", "RECORD_BROKEN", "MOD
 export type FailedTaskEndReason = z.infer<typeof FailedTaskEndReasonSchema>;
 /**
  * Migration 0261: an ended debate's or dig's end: when, by whom (TEAM: a member, `staff_id`; or by itself, with no member: FIFTH_REOPEN when
- * its fifth Reopen failed, YEAR when it still waited once its failure records were 12 months old), its reason, and how many of its charged
- * AI calls the site took over.
+ * its fifth Reopen failed, YEAR when it still waited once its failure records were 12 months old), and its reason.
  */
 export const FailedTaskEndSchema = z.object({
   ended_at: FailedTaskInstantSchema, ended_by: z.enum(["TEAM", "FIFTH_REOPEN", "YEAR"]), staff_id: z.uuid().nullable(),
-  reason: z.enum([...FailedTaskEndReasonSchema.options, "FIFTH_REOPEN_FAILED", "WAITED_A_YEAR"]),
-  waived_calls: z.number().int().min(0).max(1_000_000)
+  reason: z.enum([...FailedTaskEndReasonSchema.options, "FIFTH_REOPEN_FAILED", "WAITED_A_YEAR"])
 }).strict();
 export const FailedTaskItemSchema = z.object({
   run_id: z.uuid(),
@@ -74,7 +72,11 @@ export const FailedTaskItemSchema = z.object({
   // Migration 0261, last: its end (null: not ended), and whether "End: cannot be continued" is offered: the list's reader may press, it is
   // failed on our side, its person's two Continues failed, nothing runs, and it is not ended (a press that waits for room is dropped by it).
   end: FailedTaskEndSchema.nullable().optional(),
-  may_end: z.boolean().optional()
+  may_end: z.boolean().optional(),
+  // Migration 0261: true when it has no failure record because it failed before they were written (0254), so its failures are empty;
+  // `stored_code` is then its work item's stored reason when that is a code (after the runner's prefix), else null.
+  failed_before_records: z.literal(true).optional(),
+  stored_code: RunCodeSchema.nullable().optional()
 }).strict();
 export type FailedTaskItem = z.infer<typeof FailedTaskItemSchema>;
 export const FailedTasksPageSchema = z.object({
@@ -111,14 +113,13 @@ export type FailedTaskReopenCodeResponse = z.infer<typeof FailedTaskReopenCodeRe
 /** Migration 0261: one press of "End: cannot be continued", with its one reason. */
 export const FailedTaskEndRequestSchema = z.object({ operation_id: z.uuid(), reason: FailedTaskEndReasonSchema }).strict();
 /**
- * A press's outcome: ENDED (its page now says it cannot continue, and `waived_calls` of its charged AI calls were taken out of its person's
- * month), ALREADY_ENDED, ALREADY_RUNNING, NOT_FAILED, NOT_CONTINUABLE (`why`: its page never promised to go on), CHANGED (read again),
- * CAN_CONTINUE (its person may still press Continue).
+ * A press's outcome: ENDED (its page now says it cannot continue, and its AI calls were taken out of its person's month), ALREADY_ENDED,
+ * ALREADY_RUNNING, NOT_FAILED, NOT_CONTINUABLE (`why`: its page never promised to go on), CHANGED (read again), CAN_CONTINUE (its person
+ * may still press Continue), SET_ASIDE (an update set it aside: End does not apply; Reopen moves it to this release where it can).
  */
-export const FailedTaskEndOutcomeSchema = z.enum(["ENDED", "ALREADY_ENDED", "ALREADY_RUNNING", "NOT_FAILED", "NOT_CONTINUABLE", "CHANGED", "CAN_CONTINUE"]);
-export const FailedTaskEndResponseSchema = z.object({
-  outcome: FailedTaskEndOutcomeSchema, why: FailedTaskWhySchema.nullable(), waived_calls: z.number().int().min(0).max(1_000_000).nullable()
-}).strict();
+export const FailedTaskEndOutcomeSchema = z.enum(["ENDED", "ALREADY_ENDED", "ALREADY_RUNNING", "NOT_FAILED", "NOT_CONTINUABLE", "CHANGED", "CAN_CONTINUE",
+  "SET_ASIDE"]);
+export const FailedTaskEndResponseSchema = z.object({ outcome: FailedTaskEndOutcomeSchema, why: FailedTaskWhySchema.nullable() }).strict();
 export type FailedTaskEndResponse = z.infer<typeof FailedTaskEndResponseSchema>;
 
 /** The person's "Email me when it has finished" tick, on a debate or dig whose page no longer offers Continue. */

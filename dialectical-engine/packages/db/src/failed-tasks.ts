@@ -27,9 +27,9 @@ export type TeamReopenRow = Readonly<{
 }>;
 /** 0261: why a debate or dig was ended: one of the team's five reasons, or the site's own two. */
 export type FailedRunEndReason = "NO_FIX" | "RECORD_BROKEN" | "MODEL_GONE" | "SETTINGS_GONE" | "TEAM_DECISION" | "FIFTH_REOPEN_FAILED" | "WAITED_A_YEAR";
-/** 0261: a debate's end: when, by whom (a member of the team, or by itself with no member), its reason, the charged attempts taken over. */
+/** 0261: a debate's end: when, by whom (a member of the team, or by itself with no member), and its reason. */
 export type FailedRunEnd = Readonly<{
-  ended_at: string; ended_by: "TEAM" | "FIFTH_REOPEN" | "YEAR"; staff_id: string | null; reason: FailedRunEndReason; waived_calls: number;
+  ended_at: string; ended_by: "TEAM" | "FIFTH_REOPEN" | "YEAR"; staff_id: string | null; reason: FailedRunEndReason;
 }>;
 /** Where one debate or dig stands for the team (0257's core.failed_run_facts_internal). `owner_ref` only where the API needs the room. */
 export type FailedRunFacts = Readonly<{
@@ -49,14 +49,11 @@ export type FailedRunReopenOutcome = "REOPENED" | "WAITING" | "ALREADY" | "RUNNI
 export type FailedRunReopened = Readonly<{
   outcome: FailedRunReopenOutcome; press_no: number | null; reopen_no: number | null; why: "GONE" | "ACCOUNT" | "NOT_CONTINUABLE" | null;
 }>;
-/** 0261's core.end_failed_run_internal: what one End did (`waived_calls`: how many charged attempts the site took over now). */
+/** 0261's core.end_failed_run_internal: what one End did. */
 export type FailedRunEndOutcome = "ENDED" | "ALREADY" | "ALREADY_ENDED" | "RUNNING" | "NOT_FAILED" | "CHANGED" | "NOT_CONTINUABLE" | "CAN_CONTINUE";
-export type FailedRunEnded = Readonly<{
-  outcome: FailedRunEndOutcome; why: "NOT_OURS" | "GONE" | "ACCOUNT" | "NOT_CONTINUABLE" | null; waived_calls: number | null;
-}>;
-/** 0261: one debate or dig the sweep ended by itself. */
-export type FailedRunEndedByItself = Readonly<{ run_id: string; ended_by: "FIFTH_REOPEN" | "YEAR"; reason: "FIFTH_REOPEN_FAILED" | "WAITED_A_YEAR";
-  waived_calls: number }>;
+export type FailedRunEnded = Readonly<{ outcome: FailedRunEndOutcome; why: "NOT_OURS" | "GONE" | "ACCOUNT" | "NOT_CONTINUABLE" | null }>;
+/** 0261: one debate or dig the sweep ended by itself (its team alarm row was written with it). */
+export type FailedRunEndedByItself = Readonly<{ run_id: string; ended_by: "FIFTH_REOPEN" | "YEAR"; reason: "FIFTH_REOPEN_FAILED" | "WAITED_A_YEAR" }>;
 /** The release a press moves an older release's debate to, as the person's Continue does (apps/api/src/month-pause.ts). */
 export type FailedRunDestination = Readonly<{ releaseKey: string; registerVersion: number }> | null;
 
@@ -119,7 +116,7 @@ export class PostgresFailedTasksStaffRepository {
 
   /**
    * 0261: "End: cannot be continued", under `seenReason`, the terminal reason the API judged, with the API's lists of stops that are not
-   * ours, and one of the team's five reasons. The end, the charged attempts the site takes over and its audit row naming who pressed are
+   * ours, and one of the team's five reasons. The end, the run's give-back (0123's waiver) and its audit row naming who pressed are
    * written in the same transaction.
    */
   async end(input: Readonly<{ context: StaffContext; tokenHash: string; runId: string; seenReason: string; notOurs: readonly string[]; reason: string;
@@ -159,7 +156,8 @@ export class PostgresWaitingReopenRepository {
 
   /**
    * 0261: the waits that end by themselves (a fifth team Reopen that failed; failure records 12 months old while it still waits), at most
-   * `limit` (1 to 100), each ended exactly as a press would with no member; `notOurs`: the API's lists of stops that are not ours.
+   * `limit` (1 to 100), each ended exactly as a press would with no member, its team alarm row written with it; `notOurs`: the API's lists
+   * of stops that are not ours.
    */
   async endWaiting(limit: number, notOurs: readonly string[]): Promise<readonly FailedRunEndedByItself[]> {
     return (await this.pool.query<{ ended: FailedRunEndedByItself[] }>("SELECT core.end_waiting_runs($1,$2::text[]) AS ended",

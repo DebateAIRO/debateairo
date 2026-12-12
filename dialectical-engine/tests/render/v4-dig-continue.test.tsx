@@ -259,14 +259,14 @@ describe("a failed dig that keeps failing after two continues (Task 57m)", () =>
 const ENDED_DIG = "Unfortunately, this dig cannot continue due to a problem on our side, but don't worry, we're working on fixing it, and nothing has been taken from your quota. You can still write your report; it uses everything that finished.";
 
 describe("a failed dig the team ended (0261)", () => {
-  it("the reason, then the owner's sentence; no button, no tick, no separate quota line; 'Write my report' stays", async () => {
+  it("the owner's sentence alone (no reason line); no button, no tick, no separate quota line; 'Write my report' stays", async () => {
     const runId = crypto.randomUUID();
     recordDig(runId, crypto.randomUUID(), ["path:n-mix"], "thorough");
     harness.digView = (link) => failedDig(link, { questionLine: pathDigQuestion(runId, "n-mix"), ended: true, quotaUntouched: true });
     await mountMap(1600, runId);
     await openDig(PATHS.mix);
     const lines = [...panel().querySelectorAll(".m4DigFailed p")].map((line) => line.textContent).filter((line) => line !== "").join(" | ");
-    expect(lines).toBe(`${CATALOG["v4.digFailed.reason.STOPPED"]!} | ${ENDED_DIG}`);
+    expect(lines).toBe(ENDED_DIG);
     expect(panel().textContent).not.toContain(CATALOG["v4.finishedMail.tick"]);
     expect(panel().textContent).not.toContain(CATALOG["v4.digFailed.nothingTaken"]);
     expect(panel().textContent).not.toContain(KEEPS_FAILING_DIG);

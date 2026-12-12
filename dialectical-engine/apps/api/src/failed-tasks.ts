@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS } from "@debateai/battery";
-import { exhaustive, teamAlarm, type StaffContext } from "@debateai/kernel";
+import { exhaustive, teamAlarmLine, type StaffContext } from "@debateai/kernel";
 import type { FailedTaskEndReason, FailedTaskEndResponse, FailedTaskItem, FailedTaskReopenResponse, FailedTasksPage } from "@debateai/contract";
 import { decrypt, type CryptoEnvelope, type ReadableUserDekStore } from "@debateai/crypto";
 import type {
@@ -30,9 +30,10 @@ import { failedRunReopenable, stopIsOurs, stopIsSetAside, type RunContinueFacts 
  *
  * THE END OF A DEBATE THAT CANNOT CONTINUE (migration 0261). On a debate or dig waiting for the team, the same people press "End: cannot
  * be continued" with one reason from a fixed list: it is final (nothing re-opens it, the database refuses), its person's page says it
- * cannot continue, and every AI call it was charged for is taken out of its person's month (the site takes them over). It ends by itself
- * too, with no member, once its fifth Reopen failed or once it has waited with its failure records 12 months old; each such end is a team
- * alarm. A person who ticked "Email me when it has finished" gets one email that it cannot be continued.
+ * cannot continue, and everything it was charged for is taken out of its person's month (the site takes the whole run over, as an upload's
+ * set-aside). It ends by itself too, with no member, once its fifth Reopen failed or once it has waited with its failure records 12 months
+ * old; the database writes each such end's team alarm row with it. A person who ticked "Email me when it has finished" gets one email that
+ * it cannot be continued. A debate that failed before failure records were written is listed too, with no failures and its stored code.
  */
 
 /** 0257's facts read as 0168's are, for the one rule of ./run-continue.ts. */
@@ -93,7 +94,8 @@ export function personMayContinue(facts: FailedRunFacts): boolean {
 
 /**
  * 0261: the states "End: cannot be continued" is offered on: failed on our side, its person's two Continues failed, and waiting for the team
- * (a Reopen, or room in its person's month: End drops that waiting press). The database's door asks everything again.
+ * (a Reopen, or room in its person's month: End drops that waiting press); never an upload's set-aside, which Reopen moves to this release.
+ * The database's door asks everything again.
  */
 const END_STATES: ReadonlySet<FailedTaskItem["state"]> = new Set(["WAITING_FOR_REOPEN", "FAILED_AGAIN_AFTER_REOPEN", "WAITING_FOR_ROOM"]);
 
@@ -117,9 +119,10 @@ export function failedTasksPageOf(list: Readonly<{ items: readonly FailedTaskLis
       reopens: item.reopens.map((press) => ({ press_no: press.press_no, pressed_at: press.pressed_at, staff_id: press.staff_id, state: press.state,
         reopened_at: press.reopened_at, room_expected_at: press.room_expected_at, dropped_reason: press.dropped_reason })),
       may_reopen: stood.mayReopen,
-      end: item.end == null ? null : { ended_at: item.end.ended_at, ended_by: item.end.ended_by, staff_id: item.end.staff_id, reason: item.end.reason,
-        waived_calls: item.end.waived_calls },
-      may_end: list.may_press && END_STATES.has(stood.state)
+      end: item.end == null ? null : { ended_at: item.end.ended_at, ended_by: item.end.ended_by, staff_id: item.end.staff_id, reason: item.end.reason },
+      may_end: list.may_press && END_STATES.has(stood.state) && !stopIsSetAside(item.terminal_reason),
+      // A debate that failed before failure records were written: no failures, and the code its work item stored, when it is one.
+      ...(item.failures.length === 0 ? { failed_before_records: true as const, stored_code: storedCodeOf(item.terminal_reason) } : {})
     };
   });
   const counts = new Map<string, number>();
@@ -128,6 +131,14 @@ export function failedTasksPageOf(list: Readonly<{ items: readonly FailedTaskLis
     if (code !== undefined && item.may_reopen && BULK_STATES.has(item.state)) counts.set(code, (counts.get(code) ?? 0) + 1);
   }
   return { items, may_press: list.may_press, codes: [...counts].map(([code, count]) => ({ code, count })).sort((a, b) => b.count - a.count || (a.code < b.code ? -1 : 1)) };
+}
+
+/** A stored terminal reason as a code (after the runner's prefix), or null when it is not one. */
+const RUN_CODE = /^[0-9A-Z_]{1,64}(:[0-9A-Z_]{1,64}){0,2}$/u;
+export function storedCodeOf(terminalReason: string | null): string | null {
+  if (terminalReason === null) return null;
+  const code = terminalReason.startsWith("RUNNER_EXECUTION_FAILED:") ? terminalReason.slice("RUNNER_EXECUTION_FAILED:".length) : terminalReason;
+  return RUN_CODE.test(code) ? code : null;
 }
 
 /** The runs "Reopen all with this code" presses, oldest newest-failure first, at most REOPEN_ALL_MAX. */
@@ -213,20 +224,17 @@ async function answered(pressed: FailedRunReopened, runId: string, roomExpectedA
   }
 }
 
-export type FailedTaskEndPorts = Readonly<{
-  repository: Pick<PostgresFailedTasksStaffRepository, "readReopenFacts" | "end">;
-  /** The hand-over, to read an upload's set-aside as the press reads it (absent: it never moves). */
-  handover?: RunHandoverPort;
-}>;
+export type FailedTaskEndPorts = Readonly<{ repository: Pick<PostgresFailedTasksStaffRepository, "readReopenFacts" | "end"> }>;
 
-const ended = (outcome: FailedTaskEndResponse["outcome"], why: FailedTaskEndResponse["why"] = null, waivedCalls: number | null = null)
-  : FailedTaskEndResponse => Object.freeze({ outcome, why, waived_calls: waivedCalls });
+const ended = (outcome: FailedTaskEndResponse["outcome"], why: FailedTaskEndResponse["why"] = null): FailedTaskEndResponse =>
+  Object.freeze({ outcome, why });
 
 /**
  * 0261: one press of "End: cannot be continued", with its one reason. The debate's facts are read behind the list's own door; the API's
  * rule judges its stop exactly as for a Reopen (only a debate whose page promised to go on, its person's two Continues failed, is ended);
  * the alert is asked for only once the press would do something; then the database's door re-checks everything under the debate's locks,
- * drops a press waiting for room, takes over every charged AI call of it and writes the end and its audit row in one transaction.
+ * drops a press waiting for room, gives the whole run back and writes the end and its audit row in one transaction. An upload's set-aside
+ * is never ended (SET_ASIDE): Reopen moves it to this release, where it can go on, and the database would refuse it as a stop not ours.
  */
 export async function endFailedTask(input: Readonly<{ context: StaffContext; tokenHash: string; runId: string; operationId: string; offered: boolean;
   reason: FailedTaskEndReason; alert: () => Promise<unknown> }>, ports: FailedTaskEndPorts): Promise<FailedTaskEndResponse> {
@@ -235,8 +243,8 @@ export async function endFailedTask(input: Readonly<{ context: StaffContext; tok
   if (facts.end != null) return ended("ALREADY_ENDED");
   if (facts.state === "OPEN") return ended("ALREADY_RUNNING");
   if (facts.terminal_reason === null) return ended("NOT_CONTINUABLE", "NOT_CONTINUABLE");
-  const moving = stopIsSetAside(facts.terminal_reason) && ports.handover !== undefined ? await ports.handover.destinationOf(input.runId) : null;
-  const why = reopenRefusalOf(facts, moving !== null);
+  if (stopIsSetAside(facts.terminal_reason)) return ended("SET_ASIDE");
+  const why = reopenRefusalOf(facts, false);
   if (why !== null) return ended("NOT_CONTINUABLE", why);
   if (personMayContinue(facts)) return ended("CAN_CONTINUE");
   const done = await ports.repository.end({ context: input.context, tokenHash: input.tokenHash, runId: input.runId, seenReason: facts.terminal_reason,
@@ -246,7 +254,7 @@ export async function endFailedTask(input: Readonly<{ context: StaffContext; tok
 
 function endAnswered(done: FailedRunEnded): FailedTaskEndResponse {
   switch (done.outcome) {
-    case "ENDED": return ended("ENDED", null, done.waived_calls ?? 0);
+    case "ENDED": return ended("ENDED");
     case "ALREADY":
     case "ALREADY_ENDED": return ended("ALREADY_ENDED");
     case "RUNNING": return ended("ALREADY_RUNNING");
@@ -263,14 +271,15 @@ export const FAILED_RUN_ENDED_BY_ITSELF = "FAILED_RUN_ENDED_BY_ITSELF" as const;
 
 /**
  * 0261: the waits that end by themselves, each ended by the database exactly as a press would with no member (its fifth Reopen failed, or it
- * still waits with its failure records 12 months old), at most 50 a pass; each is a team alarm, which the Team page lists, since no member
- * pressed. Returns how many ended.
+ * still waits with its failure records 12 months old), at most 50 a pass. The database writes each end's team alarm row in the same
+ * transaction, so none is lost; here each is also the alarm's journal line (never handed to the sink, which would write the row twice).
+ * Returns how many ended.
  */
-export async function endWaitingRuns(ports: Readonly<{ repository: Pick<PostgresWaitingReopenRepository, "endWaiting"> }>): Promise<number> {
+export async function endWaitingRuns(ports: Readonly<{ repository: Pick<PostgresWaitingReopenRepository, "endWaiting">; log?: (line: string) => void }>)
+  : Promise<number> {
   const done = await ports.repository.endWaiting(50, RUN_STOP_CODES_NOT_OURS);
-  for (const one of done) {
-    teamAlarm(FAILED_RUN_ENDED_BY_ITSELF, { runId: one.run_id, endedBy: one.ended_by, reason: one.reason, waivedCalls: one.waived_calls });
-  }
+  const log = ports.log ?? ((line: string) => console.warn(line));
+  for (const one of done) log(JSON.stringify(teamAlarmLine(FAILED_RUN_ENDED_BY_ITSELF, { runId: one.run_id, endedBy: one.ended_by, reason: one.reason })));
   return done.length;
 }
 

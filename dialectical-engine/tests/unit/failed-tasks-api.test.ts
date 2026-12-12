@@ -9,7 +9,7 @@ import { setTeamAlarmSink, type TeamAlarmFact } from "@debateai/kernel";
 import {
   FAILED_RUN_ENDED_BY_ITSELF, FinishedMailReconciler, RUN_STOP_CODES_NOT_OURS, drainRunFailureMail, drainWaitingReopens, endFailedTask, endWaitingRuns,
   failedTaskStateOf, failedTasksPageOf, finishedMailParams, reopenAllCandidates, reopenAllWithCode, reopenFailedTask, runFailureMailParams,
-  runFailureStandsNow, sweepFailedTasksOnce, type FailedTaskRoom
+  runFailureStandsNow, storedCodeOf, sweepFailedTasksOnce, type FailedTaskRoom
 } from "../../apps/api/src/failed-tasks.js";
 
 const RUN = "11111111-1111-4111-8111-111111111111";
@@ -288,19 +288,19 @@ describe("the person's \"it has finished\" mail", () => {
 });
 
 // Migration 0261: the end of a debate that cannot continue, on the API's side. The database's half is tests/integration/failed-run-end-0261.test.ts.
-const ENDED = { ended_at: "2026-12-12T09:00:00.000Z", ended_by: "TEAM" as const, staff_id: STAFF, reason: "NO_FIX" as const, waived_calls: 3 };
+const ENDED = { ended_at: "2026-12-12T09:00:00.000Z", ended_by: "TEAM" as const, staff_id: STAFF, reason: "NO_FIX" as const };
 
 describe("0261: an ended debate on the Team page's list", () => {
   it("reads ENDED with its end, never offers Reopen or End again, and no longer counts for \"Reopen all\"", () => {
     expect(failedTaskStateOf(listed({ end: ENDED }), true)).toEqual({ state: "ENDED", why: null, mayReopen: false });
     const page = failedTasksPageOf({ items: [listed({ end: ENDED }), listed({ run_id: "77777777-7777-4777-8777-777777777777" })], may_press: true });
-    expect(page.items[0]).toMatchObject({ state: "ENDED", may_reopen: false, may_end: false, end: { ended_by: "TEAM", staff_id: STAFF, reason: "NO_FIX",
-      waived_calls: 3, ended_at: "2026-12-12T09:00:00.000Z" } });
+    expect(page.items[0]).toMatchObject({ state: "ENDED", may_reopen: false, may_end: false, end: ENDED });
     expect(page.items[1]).toMatchObject({ state: "WAITING_FOR_REOPEN", may_reopen: true, may_end: true, end: null });
+    expect(page.items[1]!.failed_before_records).toBeUndefined();
     expect(page.codes).toEqual([{ code: "PROVIDER_PAGE_TEXT_UNPLACED", count: 1 }]);
   });
 
-  it("offers End only where a debate waits for the team (for a Reopen or for room) and the reader may press", () => {
+  it("offers End only where a debate waits for the team (for a Reopen or for room) and the reader may press; never an upload's set-aside", () => {
     const mayEnd = (item: FailedTaskListed, mayPress = true) => failedTasksPageOf({ items: [item], may_press: mayPress }).items[0]!.may_end;
     expect(mayEnd(listed())).toBe(true);
     expect(mayEnd(listed({ reopens: [press()], newest_failure_at: "2026-12-12T10:00:00.000Z" }))).toBe(true);
@@ -308,13 +308,28 @@ describe("0261: an ended debate on the Team page's list", () => {
     // Its five Reopens used: no Reopen, but End.
     expect(mayEnd(listed({ team_presses: 5 }))).toBe(true);
     for (const item of [listed({ failed_continues: 1 }), listed({ state: "OPEN", terminal_reason: null }), listed({ terminal_reason: "PERSON_ALLOWANCE_REACHED" }),
-      listed({ account: "CLOSING" }), listed({ erased: true }), listed({ state: "DONE", terminal_reason: null })]) expect(mayEnd(item), item.state).toBe(false);
+      listed({ account: "CLOSING" }), listed({ erased: true }), listed({ state: "DONE", terminal_reason: null }),
+      listed({ terminal_reason: "RUN_SET_ASIDE:BACKSTOP", reopens: [press({ state: "WAITING", reopen_no: null, reopened_at: null })] })]) {
+      expect(mayEnd(item), `${item.state} ${item.terminal_reason}`).toBe(false);
+    }
     expect(mayEnd(listed(), false)).toBe(false);
+  });
+
+  it("a debate that failed before failure records were written: no failures, its stored code when it is one, and Reopen and End as any other", () => {
+    const page = failedTasksPageOf({ items: [listed({ failures: [] }), listed({ run_id: "88888888-8888-4888-8888-888888888888", failures: [],
+      terminal_reason: "something said in words" })], may_press: true });
+    expect(page.items[0]).toMatchObject({ state: "WAITING_FOR_REOPEN", failures: [], failed_before_records: true, stored_code: "PROVIDER_PAGE_TEXT_UNPLACED",
+      may_reopen: true, may_end: true });
+    expect(page.items[1]).toMatchObject({ failed_before_records: true, stored_code: null });
+    // It has no failure's code, so "Reopen all with this code" never takes it.
+    expect(page.codes).toEqual([]);
+    expect(storedCodeOf("RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR")).toBe("UNRECOGNIZED_DOMAIN_ERROR");
+    expect(storedCodeOf(null)).toBeNull();
   });
 });
 
 describe("0261: End, one press", () => {
-  const endPorts = (read: FailedRunFactsWithOwner | null, done: Record<string, unknown> = { outcome: "ENDED", why: null, waived_calls: 4 }) => {
+  const endPorts = (read: FailedRunFactsWithOwner | null, done: Record<string, unknown> = { outcome: "ENDED", why: null }) => {
     const end = vi.fn(async (_input: Record<string, unknown>) => done);
     return { end, ports: { repository: { readReopenFacts: async () => read, end } as never } };
   };
@@ -324,23 +339,26 @@ describe("0261: End, one press", () => {
   it("ends under the reason the API judged, with its lists of stops that are not ours and the team's reason; the alert is asked for once", async () => {
     const { end, ports } = endPorts(facts({ reopens: [press({ state: "WAITING", reopen_no: null, reopened_at: null })] }));
     const alert = vi.fn(async () => ({ alert: true }));
-    expect(await endFailedTask(endInput(alert), ports)).toEqual({ outcome: "ENDED", why: null, waived_calls: 4 });
+    expect(await endFailedTask(endInput(alert), ports)).toEqual({ outcome: "ENDED", why: null });
     expect(end).toHaveBeenCalledWith(expect.objectContaining({ runId: RUN, seenReason: REASON, notOurs: RUN_STOP_CODES_NOT_OURS, reason: "TEAM_DECISION",
       alert: { alert: true }, offered: true }));
     expect(alert).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses, asking no alert and ending nothing, what its page never promised to go on, what runs, and what its person may still continue", async () => {
+  it("refuses, asking no alert and ending nothing, what its page never promised to go on, what runs, what its person may still continue, and a set-aside", async () => {
     const cases: ReadonlyArray<readonly [FailedRunFactsWithOwner | null, Record<string, unknown>]> = [
-      [null, { outcome: "NOT_FAILED", why: null, waived_calls: null }],
-      [facts({ state: "DONE", terminal_reason: null }), { outcome: "NOT_FAILED", why: null, waived_calls: null }],
-      [facts({ end: ENDED }), { outcome: "ALREADY_ENDED", why: null, waived_calls: null }],
-      [facts({ state: "OPEN", terminal_reason: null }), { outcome: "ALREADY_RUNNING", why: null, waived_calls: null }],
-      [facts({ terminal_reason: null }), { outcome: "NOT_CONTINUABLE", why: "NOT_CONTINUABLE", waived_calls: null }],
-      [facts({ terminal_reason: "PERSON_ALLOWANCE_REACHED" }), { outcome: "NOT_CONTINUABLE", why: "NOT_OURS", waived_calls: null }],
-      [facts({ account: "CLOSING" }), { outcome: "NOT_CONTINUABLE", why: "ACCOUNT", waived_calls: null }],
-      [facts({ erased: true }), { outcome: "NOT_CONTINUABLE", why: "GONE", waived_calls: null }],
-      [facts({ failed_continues: 1 }), { outcome: "CAN_CONTINUE", why: null, waived_calls: null }]
+      [null, { outcome: "NOT_FAILED", why: null }],
+      [facts({ state: "DONE", terminal_reason: null }), { outcome: "NOT_FAILED", why: null }],
+      [facts({ end: ENDED }), { outcome: "ALREADY_ENDED", why: null }],
+      [facts({ state: "OPEN", terminal_reason: null }), { outcome: "ALREADY_RUNNING", why: null }],
+      [facts({ terminal_reason: null }), { outcome: "NOT_CONTINUABLE", why: "NOT_CONTINUABLE" }],
+      [facts({ terminal_reason: "PERSON_ALLOWANCE_REACHED" }), { outcome: "NOT_CONTINUABLE", why: "NOT_OURS" }],
+      [facts({ account: "CLOSING" }), { outcome: "NOT_CONTINUABLE", why: "ACCOUNT" }],
+      [facts({ erased: true }), { outcome: "NOT_CONTINUABLE", why: "GONE" }],
+      [facts({ failed_continues: 1 }), { outcome: "CAN_CONTINUE", why: null }],
+      // An upload's set-aside, moving or not: End does not apply to it (never "its page already says so").
+      [facts({ terminal_reason: "RUN_SET_ASIDE:BACKSTOP", waived: true }), { outcome: "SET_ASIDE", why: null }],
+      [facts({ terminal_reason: "RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:RELEASE_NOT_SERVED" }), { outcome: "SET_ASIDE", why: null }]
     ];
     for (const [read, expected] of cases) {
       const { end, ports } = endPorts(read);
@@ -353,12 +371,12 @@ describe("0261: End, one press", () => {
 
   it("names the database's own answers", async () => {
     const answered = async (done: Record<string, unknown>) => endFailedTask(endInput(), endPorts(facts(), done).ports);
-    expect(await answered({ outcome: "ALREADY", why: null, waived_calls: null })).toEqual({ outcome: "ALREADY_ENDED", why: null, waived_calls: null });
-    expect(await answered({ outcome: "ALREADY_ENDED", why: null, waived_calls: null })).toMatchObject({ outcome: "ALREADY_ENDED" });
-    expect(await answered({ outcome: "RUNNING", why: null, waived_calls: null })).toMatchObject({ outcome: "ALREADY_RUNNING" });
-    expect(await answered({ outcome: "CHANGED", why: null, waived_calls: null })).toMatchObject({ outcome: "CHANGED" });
-    expect(await answered({ outcome: "NOT_CONTINUABLE", why: "NOT_OURS", waived_calls: null })).toEqual({ outcome: "NOT_CONTINUABLE", why: "NOT_OURS", waived_calls: null });
-    expect(await answered({ outcome: "ENDED", why: null, waived_calls: 0 })).toEqual({ outcome: "ENDED", why: null, waived_calls: 0 });
+    expect(await answered({ outcome: "ALREADY", why: null })).toEqual({ outcome: "ALREADY_ENDED", why: null });
+    expect(await answered({ outcome: "ALREADY_ENDED", why: null })).toMatchObject({ outcome: "ALREADY_ENDED" });
+    expect(await answered({ outcome: "RUNNING", why: null })).toMatchObject({ outcome: "ALREADY_RUNNING" });
+    expect(await answered({ outcome: "CHANGED", why: null })).toMatchObject({ outcome: "CHANGED" });
+    expect(await answered({ outcome: "NOT_CONTINUABLE", why: "NOT_OURS" })).toEqual({ outcome: "NOT_CONTINUABLE", why: "NOT_OURS" });
+    expect(await answered({ outcome: "ENDED", why: null })).toEqual({ outcome: "ENDED", why: null });
   });
 
   it("a Reopen of an ended debate is refused before the database is asked", async () => {
@@ -374,16 +392,17 @@ describe("0261: End, one press", () => {
 });
 
 describe("0261: the waits that end by themselves", () => {
-  it("each end is a team alarm, ids and codes only; the sweep runs before the mails and the retire, and the ended email after the ends", async () => {
-    const lines: Readonly<Record<string, TeamAlarmFact>>[] = [];
-    setTeamAlarmSink((line) => { lines.push(line); });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  it("each end's alarm row is the database's; here only its journal line, never the sink (no second row); the sweep's order", async () => {
+    const sunk: Readonly<Record<string, TeamAlarmFact>>[] = [];
+    setTeamAlarmSink((line) => { sunk.push(line); });
     try {
-      const endWaiting = vi.fn(async () => [{ run_id: RUN, ended_by: "FIFTH_REOPEN" as const, reason: "FIFTH_REOPEN_FAILED" as const, waived_calls: 2 }]);
-      expect(await endWaitingRuns({ repository: { endWaiting } })).toBe(1);
+      const lines: string[] = [];
+      const endWaiting = vi.fn(async () => [{ run_id: RUN, ended_by: "FIFTH_REOPEN" as const, reason: "FIFTH_REOPEN_FAILED" as const }]);
+      expect(await endWaitingRuns({ repository: { endWaiting }, log: (line) => lines.push(line) })).toBe(1);
       expect(endWaiting).toHaveBeenCalledWith(50, RUN_STOP_CODES_NOT_OURS);
-      expect(lines).toEqual([{ kind: "DEBATEAI_TEAM_ALARM", alarm: FAILED_RUN_ENDED_BY_ITSELF, runId: RUN, endedBy: "FIFTH_REOPEN",
-        reason: "FIFTH_REOPEN_FAILED", waivedCalls: 2 }]);
+      expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([{ kind: "DEBATEAI_TEAM_ALARM", alarm: FAILED_RUN_ENDED_BY_ITSELF, runId: RUN,
+        endedBy: "FIFTH_REOPEN", reason: "FIFTH_REOPEN_FAILED" }]);
+      expect(sunk).toEqual([]);
 
       const order: string[] = [];
       const mail = (name: string) => ({ reconcile: async () => { order.push(name); return 0; } }) as unknown as FinishedMailReconciler;
@@ -396,7 +415,6 @@ describe("0261: the waits that end by themselves", () => {
       expect(order).toEqual(["waiting", "ends", "finished", "ended mail", "retire"]);
     } finally {
       setTeamAlarmSink(null);
-      warn.mockRestore();
     }
   });
 });

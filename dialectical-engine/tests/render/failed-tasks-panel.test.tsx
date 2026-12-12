@@ -128,7 +128,7 @@ describe("End: cannot be continued", () => {
 
   it("asks for one reason first, says it cannot be undone and what else it does, then says what happened", async () => {
     const api = ended({ state: "WAITING_FOR_ROOM", may_reopen: false });
-    const end = vi.fn(async () => ({ outcome: "ENDED" as const, why: null, waived_calls: 4 }));
+    const end = vi.fn(async () => ({ outcome: "ENDED" as const, why: null }));
     Object.assign(api, { end });
     const host = await mount(createElement(FailedTasksPanel, { client: api }));
     await click(button(host, "End: cannot be continued"));
@@ -146,7 +146,7 @@ describe("End: cannot be continued", () => {
     expect(endConfirm(host).disabled).toBe(false);
     await click(endConfirm(host));
     expect(end).toHaveBeenCalledWith(RUN, "RECORD_BROKEN");
-    expect(host.textContent).toContain("Ended. Its page now says it cannot continue. 4 of its AI calls were taken out of its person's month.");
+    expect(host.textContent).toContain("Ended. Its page now says it cannot continue. Its AI calls were taken out of its person's month.");
   });
 
   it("a dig's confirmation names the dig; a refusal of locked tools says so in End's own words", async () => {
@@ -164,9 +164,9 @@ describe("End: cannot be continued", () => {
   it("an ended line says it, by whom or by itself, when and why; no Reopen and no End; its door still opens; it no longer waits", async () => {
     const page: FailedTasksPage = { may_press: true, codes: [], items: [
       item({ state: "ENDED", may_reopen: false, may_end: false, end: { ended_at: "2026-12-11T09:30:00.000Z", ended_by: "TEAM", staff_id: ITEM,
-        reason: "MODEL_GONE", waived_calls: 2 } }),
+        reason: "MODEL_GONE" } }),
       item({ run_id: DIG, dig: true, state: "ENDED", may_reopen: false, may_end: false, end: { ended_at: "2026-12-11T10:00:00.000Z", ended_by: "FIFTH_REOPEN",
-        staff_id: null, reason: "FIFTH_REOPEN_FAILED", waived_calls: 0 } })] };
+        staff_id: null, reason: "FIFTH_REOPEN_FAILED" } })] };
     const host = await mount(createElement(FailedTasksPanel, { client: client(page) }));
     expect(host.textContent).toContain("Ended: it cannot be continued");
     expect(host.textContent).toContain(`by staff member ${ITEM}. Why: An AI it was set to use is no longer offered.`);
@@ -175,6 +175,25 @@ describe("End: cannot be continued", () => {
     expect([...host.querySelectorAll("[data-failed-task] button")].map((candidate) => candidate.textContent))
       .toEqual([S["staff.failedTaskDoor.button"], S["staff.failedTaskDoor.button"]]);
     expect(host.querySelector("[data-failed-tasks-panel]")?.textContent).not.toMatch(/Reopen all/u);
+  });
+});
+
+describe("End and the rows that failed before failure records were written (0261)", () => {
+  it("a set-aside pressed anyway is answered truthfully; an old row says it failed before failures were recorded, with its code, and has no door", async () => {
+    const api = client({ may_press: true, codes: [], items: [item({ may_end: true }), item({ run_id: DIG, failures: [], failed_before_records: true,
+      stored_code: "UNRECOGNIZED_DOMAIN_ERROR", may_end: true, finished_mail: false })] });
+    Object.assign(api, { end: vi.fn(async () => ({ outcome: "SET_ASIDE" as const, why: null })) });
+    const host = await mount(createElement(FailedTasksPanel, { client: api }));
+    const old = host.querySelector(`[data-failed-task="${DIG}"]`)!;
+    expect(old.textContent).toContain("Failed before failures were recorded");
+    expect(old.textContent).toContain("UNRECOGNIZED_DOMAIN_ERROR");
+    expect([...old.querySelectorAll("button")].map((candidate) => candidate.textContent)).toEqual(["Reopen", "End: cannot be continued"]);
+    await click(button(host, "End: cannot be continued"));
+    const select = host.querySelector<HTMLSelectElement>("[data-failed-task-end-confirm] select")!;
+    await act(async () => { select.value = "NO_FIX"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await click([...host.querySelectorAll("[data-failed-task-end-confirm] button")].find((candidate) => candidate.textContent === "End it")!);
+    expect(host.textContent).toContain("An update set it aside, so End does not apply to it. Reopen it if it can move to this release.");
+    expect(host.textContent).not.toContain("Its page already says so");
   });
 });
 

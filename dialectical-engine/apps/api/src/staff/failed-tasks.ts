@@ -103,7 +103,7 @@ export function registerFailedTaskRoutes(route: Route, service: () => FailedTask
     const done = await endFailedTask({ context: authentication.context, tokenHash: authentication.baseSession.tokenHash, runId: run,
       operationId: input.operation_id, offered: value.readingOffered, reason: input.reason,
       alert: () => alertOf(authentication, run, input.operation_id, "end") },
-    { repository: value.repository, ...(value.reopen.handover === undefined ? {} : { handover: value.reopen.handover }) });
+    { repository: value.repository });
     return contract.FailedTaskEndResponseSchema.parse(done);
   });
 }

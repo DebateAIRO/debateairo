@@ -53,10 +53,11 @@ import { V4FinishedMailTick } from "./V4FinishedMailTick";
  * Migration 0257: that line now says the team is looking into it and that the debate (or dig)
  * continues from where it stopped by itself once it is fixed; a question also says "What already ran is kept. Continuing pays only for
  * what has not run yet."; and, given the page's `runId`, both offer the one tick "Email me when it has finished" (V4FinishedMailTick).
- * Migration 0261: once the team ended it (the read's `ended`; it can never go on), that line is the owner's own sentence instead: it cannot
- * continue because of a problem on our side, we are working on it, and nothing was taken from the quota (a dig's adds that the report can
- * still be written). No tick, no line about what continuing pays, and no quota line beside it (the sentence says it); a question's way on
- * is "Ask this again" again, as on a plain failed page, and, given `deleteDebate`, its person may delete the debate there.
+ * Migration 0261: once the team ended it (the read's `ended`; it can never go on), the owner's own sentence stands alone under the title, in
+ * place of the reason and the team line: it cannot continue because of a problem on our side, we are working on it, and nothing was taken
+ * from the quota (a dig's adds that the report can still be written). No tick, no line about what continuing pays, and no quota line (the
+ * sentence says it); a question's way on is "Ask this again" again, as on a plain failed page, and, given `deleteDebate`, its person may
+ * delete the debate there.
  */
 
 export function V4FailedScreen({
@@ -151,7 +152,7 @@ export function V4FailedScreen({
         <Spot icon="warn" kind="bad" />
         <div className="saysT">
           <h1 className="h-page m4DebStatusTitle">{t(catalog, dig === null ? "v4.debate.failedTitle" : "v4.debate.digFailedTitle")}</h1>
-          <p className="t2">{reason}</p>
+          {questionEnded || digEnded ? null : <p className="t2">{reason}</p>}
           {questionKeepsFailing ? <p className="t2">{t(catalog, "v4.failed.keepsFailing")}</p> : null}
           {digKeepsFailing ? <p className="t2">{t(catalog, "v4.digFailed.keepsFailingContinues")}</p> : null}
           {questionEnded ? <p className="t2" data-run-ended="">{t(catalog, "v4.failed.ended")}</p> : null}

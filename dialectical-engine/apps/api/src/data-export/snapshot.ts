@@ -66,7 +66,7 @@ export const RAW_SECTIONS = [
   // which one, whether a dig, when it was ticked and how it ended. No address.
   "finished_mail_wishes",
   // The ends of the person's debates and digs our team could not continue (0261, identity.read_data_export_run_ends): which one, when,
-  // by the team or by itself, the reason's code and how many of its AI calls were taken out of the quota. Never the staff member.
+  // by the team or by itself, and the reason's code. Never the staff member.
   "run_ends",
 ] as const;
 export type RawSection = typeof RAW_SECTIONS[number];
@@ -217,7 +217,7 @@ export const KEEP_COLUMNS = {
   // 0257's reader, per tick. No address is kept with a tick.
   finished_mail_wishes: ["run_id", "dig", "requested_at", "outcome", "settled_at"],
   // 0261's reader, per ended debate or dig. No staff member is kept here.
-  run_ends: ["run_id", "ended_at", "ended_by", "reason", "waived_calls"],
+  run_ends: ["run_id", "ended_at", "ended_by", "reason"],
   ...DIG_KEEP_COLUMNS,
 } as const;
 
@@ -754,9 +754,9 @@ export async function collectSnapshot(input: {
         emails_when_finished: simple("finished_mail_wishes").map(({ run_id, dig, requested_at, outcome, settled_at }) => ({
           debate_reference: string(run_id), dig: dig === true, ticked_at: requested_at, outcome, settled_at })),
         // 0261: each debate or dig of the person's that our team ended because it could not continue, oldest first: which one, when, by
-        // the team (TEAM) or by itself (FIFTH_REOPEN, YEAR), the reason's code, and how many of its AI calls were taken out of the quota.
-        debates_ended: simple("run_ends").map(({ run_id, ended_at, ended_by, reason, waived_calls }) => ({
-          debate_reference: string(run_id), ended_at, ended_by, reason, ai_calls_taken_out_of_quota: waived_calls })),
+        // the team (TEAM) or by itself (FIFTH_REOPEN, YEAR), and the reason's code. Its AI calls were all taken out of the quota.
+        debates_ended: simple("run_ends").map(({ run_id, ended_at, ended_by, reason }) => ({
+          debate_reference: string(run_id), ended_at, ended_by, reason })),
       },
       security: {
         mfa_factors: simple("mfa_factors"), passkeys: simple("passkey_credentials"),
