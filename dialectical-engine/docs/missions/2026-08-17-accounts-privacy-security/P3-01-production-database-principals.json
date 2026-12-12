@@ -1343,6 +1343,14 @@
           "condition": "package script ops:past-refusal-reasons"
         },
         {
+          "component": "apps/runner:collided-quotes-cli",
+          "sourceFile": "apps/runner/src/collided-quotes-cli.ts",
+          "environmentKey": "DATABASE_URL",
+          "purpose": "COLLIDED_QUOTES_OPERATOR_REPORT",
+          "binding": "WIRED",
+          "condition": "package script ops:collided-quotes"
+        },
+        {
           "component": "apps/runner:settings-check-cli",
           "sourceFile": "apps/runner/src/settings-check-cli.ts",
           "environmentKey": "DATABASE_URL",
