@@ -3,7 +3,7 @@ import type { CryptoEnvelope } from "@debateai/crypto";
 import type { StaffContext } from "@debateai/kernel";
 
 /**
- * The door to a failed task's content (migration 0257), through its definers only, on the API's billing role. The Owner, or a member
+ * The door to a failed task's content (migration 0258), through its definers only, on the API's billing role. The Owner, or a member
  * the Owner allowed to read AI work while the server offers the reading, first reads what a failed debate or dig holds (ids and kinds,
  * not audited), then opens one item at a time: the database checks, writes the opening's row and the staff audit row with its alert,
  * and only then hands back the sealed item, which it cannot open; the API opens it under the debate's own key and asks the database
@@ -18,7 +18,7 @@ export type FailedTaskState = "OPEN" | "TURNED_OFF" | "NOT_FAILED" | "GONE";
 export type FailedTaskItemKind = "PROMPT" | "REPLY" | "PAGE" | "REFUSED_PROMPT";
 export const FAILED_TASK_ITEM_KINDS: readonly FailedTaskItemKind[] = Object.freeze(["PROMPT", "REPLY", "PAGE", "REFUSED_PROMPT"]);
 /** Why an opening was refused; nothing was opened and nothing written (EXPIRED only at the confirmation). NOT_OURS: the database
- * judged the stop not ours (0256's core.run_stop_is_ours, the API's rule restated). */
+ * judged the stop not ours (0257's core.run_stop_is_ours, the API's rule restated). */
 export type FailedTaskRefusal = "NOT_OFFERED" | "GONE" | "NOT_FAILED" | "NOT_OURS" | "NOT_FOUND" | "TURNED_OFF" | "EXPIRED";
 
 export type FailedTaskCall = Readonly<{ attemptId: string; at: string | null; site: string | null; model: string | null; outcome: string | null;

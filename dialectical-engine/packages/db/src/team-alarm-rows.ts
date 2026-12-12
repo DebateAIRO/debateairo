@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import type { StaffContext, TeamAlarmFact, TeamAlarmSink } from "@debateai/kernel";
 
 /**
- * Team alarms as rows (migration 0257). packages/kernel `teamAlarm` writes each alarm line to the journal and then hands the same line
+ * Team alarms as rows (migration 0258). packages/kernel `teamAlarm` writes each alarm line to the journal and then hands the same line
  * to the process's sink. The sink here keeps it as a row of core.team_alarm, so the Team page can list it:
  *  - `createTeamAlarmRowWriter` is that sink, one per process (the runner on its own login, the API on its system login, both the
  *    cross-account marker that may run core.record_team_alarm). The sink only puts the line in a bounded queue and returns; one write
@@ -11,7 +11,7 @@ import type { StaffContext, TeamAlarmFact, TeamAlarmSink } from "@debateai/kerne
  *    that raised the alarm, and the journal line was written before the sink was handed anything. When the process stops, `close` stops
  *    taking lines and writes what waits, for a short while at most, before the pool is closed.
  *  - `startTeamAlarmRetirement` deletes the rows older than 90 days, once an hour, on the runner.
- *  - `PostgresTeamAlarmsStaffRepository` is the Team page's read, through 0257's door on the API's billing role.
+ *  - `PostgresTeamAlarmsStaffRepository` is the Team page's read, through 0258's door on the API's billing role.
  * The facts are the journal line's own, which `teamAlarmLine` already holds to codes, ids, whole numbers and yes or no.
  */
 
@@ -216,7 +216,7 @@ export function teamAlarmsPageOf(value: unknown): TeamAlarmsPage {
 export class PostgresTeamAlarmsStaffRepository {
   constructor(private readonly pool: Pick<Pool, "query">) {}
 
-  /** The alarms of the last `days` UTC days, through 0257's door: the Owner always; a member allowed to read AI work while offered. */
+  /** The alarms of the last `days` UTC days, through 0258's door: the Owner always; a member allowed to read AI work while offered. */
   async read(context: StaffContext, tokenHash: string, days: number, offered: boolean): Promise<TeamAlarmsPage> {
     const value = (await this.pool.query<{ page: unknown }>("SELECT staff.read_team_alarms($1::jsonb, $2, $3, $4) AS page",
       [context, tokenHash, days, offered])).rows[0]?.page;

@@ -107,7 +107,7 @@ export function failedRunContinuable(facts: RunContinueFacts | null, moves = fal
 }
 
 /**
- * The team's Reopen (migration 0256): every condition of the rule above but the person's limit of continues that failed. The person's own
+ * The team's Reopen (migration 0257): every condition of the rule above but the person's limit of continues that failed. The person's own
  * Continue keeps the limit; a team Reopen is that Continue without it.
  */
 export function failedRunReopenable(facts: RunContinueFacts | null, moves = false): boolean {

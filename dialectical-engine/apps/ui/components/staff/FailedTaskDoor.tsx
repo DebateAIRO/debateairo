@@ -37,7 +37,7 @@ function stateWords(catalog: MessageCatalog, content: FailedTaskContent): string
 }
 
 /**
- * The door to a failed task's content (migration 0257), on each line of the list of failed tasks (FailedTasksPanel): give it the id of
+ * The door to a failed task's content (migration 0258), on each line of the list of failed tasks (FailedTasksPanel): give it the id of
  * the debate or dig (`runId`, the run that failed) and the page's staff words, and it draws the button "Open what it holds"; pressed,
  * the panel below it. `client` is for tests; `startOpen` draws the panel at once.
  *

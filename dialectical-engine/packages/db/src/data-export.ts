@@ -175,7 +175,7 @@ const WORKER_FUNCTIONS = [
   "identity.read_data_export_publish_waits(uuid,uuid)",
   // The help chat's saved conversations (0252): wired, into support.json, each opened with its own key; signed-in ones only.
   "identity.read_data_export_help_chats(uuid,uuid)",
-  // The person's "Email me when it has finished" ticks (0256): wired, into account.json, which debate or dig, when, and how it ended.
+  // The person's "Email me when it has finished" ticks (0257): wired, into account.json, which debate or dig, when, and how it ended.
   "identity.read_data_export_finished_mail_wishes(uuid,uuid)",
   "identity.complete_data_export(uuid,uuid,text,text,bigint,timestamp with time zone)",
   "identity.fail_data_export(uuid,uuid,text)",

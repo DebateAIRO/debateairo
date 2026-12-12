@@ -3,7 +3,7 @@ import type { StaffContext } from "@debateai/kernel";
 import { guardedAuthorityQuery } from "./staff-access.js";
 
 /**
- * Failed debates and digs on the Team page, and Reopen (migration 0256), through its definers only. Ids, codes, counts and times
+ * Failed debates and digs on the Team page, and Reopen (migration 0257), through its definers only. Ids, codes, counts and times
  * pass here; never a word of a debate, a page or a reply, and no address but sealed.
  *  - The team (the API's billing role, through the staff doors, each asking its door before and after): the list (`readList`), one
  *    debate's facts before a press (`readReopenFacts`) and the press (`reopen`).
@@ -23,7 +23,7 @@ export type TeamReopenRow = Readonly<{
   press_no: number; work_item_id: string; pressed_at: string; staff_id: string; state: TeamReopenState; reopen_no: number | null;
   reopened_at: string | null; room_expected_at: string | null; dropped_reason: TeamReopenDropped | null;
 }>;
-/** Where one debate or dig stands for the team (0256's core.failed_run_facts_internal). `owner_ref` only where the API needs the room. */
+/** Where one debate or dig stands for the team (0257's core.failed_run_facts_internal). `owner_ref` only where the API needs the room. */
 export type FailedRunFacts = Readonly<{
   run_id: string; debate_run_id: string; dig: boolean; erased: boolean; account: "ACTIVE" | "CLOSING" | "CLOSED";
   work_item_id: string; state: "OPEN" | "DONE" | "FAILED"; terminal_reason: string | null; failed_at: string | null;
@@ -42,20 +42,47 @@ export type FailedRunReopened = Readonly<{
 /** The release a press moves an older release's debate to, as the person's Continue does (apps/api/src/month-pause.ts). */
 export type FailedRunDestination = Readonly<{ releaseKey: string; registerVersion: number }> | null;
 
-/** The team's (the API's billing role, through 0256's doors). */
+/**
+ * A time as the database's jsonb writes it ("2027-01-11T10:20:50.799561+00:00") in the one form every reader takes, the ISO instant in
+ * UTC ("2027-01-11T10:20:50.799Z"): the emails' date fields accept no other, and the page and the API read it the same way.
+ */
+function instant(value: string): string {
+  return new Date(value).toISOString();
+}
+const instantOrNull = (value: string | null): string | null => value == null ? value : instant(value);
+
+function reopenRowOf(row: TeamReopenRow): TeamReopenRow {
+  return { ...row, pressed_at: instant(row.pressed_at), reopened_at: instantOrNull(row.reopened_at), room_expected_at: instantOrNull(row.room_expected_at) };
+}
+
+/** One debate's facts with every time in the ISO form. */
+function factsOf<T extends FailedRunFacts>(facts: T): T {
+  return { ...facts, failed_at: instantOrNull(facts.failed_at), texts_kept_until: instantOrNull(facts.texts_kept_until),
+    reopens: (facts.reopens ?? []).map(reopenRowOf) };
+}
+
+/** One listed debate with every time in the ISO form; one whose failures are all past twelve months lists none. */
+function listedOf(item: FailedTaskListed): FailedTaskListed {
+  return { ...factsOf(item), newest_failure_at: instant(item.newest_failure_at),
+    failures: (item.failures ?? []).map((failure) => ({ ...failure, failed_at: instant(failure.failed_at) })) };
+}
+
+/** The team's (the API's billing role, through 0257's doors). */
 export class PostgresFailedTasksStaffRepository {
   constructor(private readonly pool: Pool) {}
 
   /** The last `days` UTC days (1 to 30), and every debate waiting for a Reopen or for room. `offered`: IMPROVE_READING_OFFERED. */
   async readList(context: StaffContext, tokenHash: string, days: number, offered: boolean): Promise<FailedTaskList> {
-    return (await guardedAuthorityQuery<{ list: FailedTaskList }>(this.pool, "SELECT staff.read_failed_tasks($1::jsonb,$2,$3,$4) AS list",
+    const list = (await guardedAuthorityQuery<{ list: FailedTaskList }>(this.pool, "SELECT staff.read_failed_tasks($1::jsonb,$2,$3,$4) AS list",
       [context, tokenHash, days, offered])).rows[0]!.list;
+    return { ...list, items: list.items.map(listedOf) };
   }
 
   /** One debate's facts before a press, with its owner for the room check (never shown); null for a run with no work item. */
   async readReopenFacts(context: StaffContext, tokenHash: string, runId: string, offered: boolean): Promise<FailedRunFactsWithOwner | null> {
-    return (await guardedAuthorityQuery<{ facts: FailedRunFactsWithOwner | null }>(this.pool,
+    const facts = (await guardedAuthorityQuery<{ facts: FailedRunFactsWithOwner | null }>(this.pool,
       "SELECT staff.read_failed_run_reopen($1::jsonb,$2,$3::uuid,$4) AS facts", [context, tokenHash, runId, offered])).rows[0]?.facts ?? null;
+    return facts === null ? null : factsOf(facts);
   }
 
   /**
@@ -83,7 +110,8 @@ export class PostgresWaitingReopenRepository {
 
   /** The presses waiting, oldest first (1 to 50); a waiting press whose debate can no longer be re-opened is dropped first. */
   async readWaiting(limit: number): Promise<readonly WaitingReopen[]> {
-    return (await this.pool.query<{ waiting: WaitingReopen[] }>("SELECT core.read_waiting_reopens($1) AS waiting", [limit])).rows[0]!.waiting;
+    return (await this.pool.query<{ waiting: WaitingReopen[] }>("SELECT core.read_waiting_reopens($1) AS waiting", [limit])).rows[0]!.waiting
+      .map((waiting) => ({ ...waiting, facts: factsOf(waiting.facts) }));
   }
 
   /** Room was found: the re-open, with the same checks as the press. */
@@ -159,7 +187,8 @@ export class PostgresRunFailureMailRepository {
   /** `notOurs`: the codes of stops that are not ours (the API's own lists: the walls and the path lists refused for good), never mailed. */
   async claim(limit: number, notOurs: readonly string[]): Promise<readonly RunFailureMailClaim[]> {
     return (await this.pool.query<{ claimed: RunFailureMailClaim[] }>("SELECT core.claim_run_failure_mails($1,$2::text[]) AS claimed",
-      [limit, [...notOurs]])).rows[0]!.claimed;
+      [limit, [...notOurs]])).rows[0]!.claimed
+      .map((claim) => ({ ...claim, failed_at: instant(claim.failed_at), facts: claim.facts === null ? null : factsOf(claim.facts) }));
   }
 
   /** Sent, not sent (tried again after 2, 4, 8 … minutes, at most eight tries), or skipped by the API's own rule. */

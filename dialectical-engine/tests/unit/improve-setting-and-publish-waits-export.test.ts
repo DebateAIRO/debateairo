@@ -106,7 +106,7 @@ describe("the \"Help us improve\" setting and the publish waits, in account.json
     const lines = renderReadme().split("\n").filter((line) => line.includes("Help us improve"));
     expect(lines).toHaveLength(1);
     expect(lines[0]!.startsWith("account.json — ")).toBe(true);
-    // 0256's sentence follows it on the same line.
+    // 0257's sentence follows it on the same line.
     expect(lines[0]!).toContain("It also holds your \"Help us improve\" choice (on or off, and since when it is off), when you last changed it, and "
       + "whether you have a debate it applies to now. It also holds the times you pressed Publish and it waited for its checks, with how each ended.");
     // It names what the database knows, never what Settings draws.

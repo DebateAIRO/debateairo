@@ -1713,7 +1713,7 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "GET /v1/runs/{id}/calls", auth: "user", resource: "run-owner", action: "read-calls" },
   // R22 W3-8 (the money rule): Continue on a month-paused debate, owner-scoped in the database (0134's resume_paused_run).
   { route: "POST /v1/runs/{id}/continue", auth: "user", resource: "run-owner", action: "continue-run" },
-  // Migration 0256: "Email me when it has finished" on a debate or dig that no longer offers Continue, owner-scoped in the database.
+  // Migration 0257: "Email me when it has finished" on a debate or dig that no longer offers Continue, owner-scoped in the database.
   { route: "POST /v1/runs/{id}/finished-mail", auth: "user", resource: "run-owner", action: "finished-mail" },
   // R22 W5-1: the final report over an investigation (0133's closings, 0136's report versions), owner-scoped in the database.
   { route: "GET /v1/runs/{id}/investigation", auth: "user", resource: "run-owner", action: "read-investigation" },
@@ -2257,7 +2257,7 @@ export interface ApiOptions {
    */
   readonly failedRunContinue?: FailedRunContinueOptions;
   /**
-   * Migration 0256: the person's "Email me when it has finished" tick, read and written inside their own request (identity's own
+   * Migration 0257: the person's "Email me when it has finished" tick, read and written inside their own request (identity's own
    * definers check whose connection it is). Absent: the FAILED read never says `finished_mail`, and the route answers 404.
    */
   readonly finishedMail?: Readonly<{
@@ -6230,7 +6230,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const mark = continueOwner === undefined || continueStore === undefined ? null
         : await Promise.resolve().then(() => readFailedRunMark({ ownerRef: continueOwner, runId }, {
           store: continueStore, ...(options.runHandover === undefined ? {} : { handover: options.runHandover }) })).catch(() => null);
-      // 0256: where Continue is no longer offered, whether its person ticked "Email me when it has finished"; nothing when it cannot be read.
+      // 0257: where Continue is no longer offered, whether its person ticked "Email me when it has finished"; nothing when it cannot be read.
       const finishedMail = mark !== "KEEPS_FAILING" || continueOwner === undefined || options.finishedMail === undefined ? false
         : await options.finishedMail.read(continueOwner, runId).catch(() => false);
       const failed = quotaUsed === null && mark === null ? run
@@ -6627,7 +6627,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       default: return exhaustive(outcome);
     }
   });
-  // Migration 0256: "Email me when it has finished", offered only where Continue no longer is (the FAILED read's `keeps_failing`, the
+  // Migration 0257: "Email me when it has finished", offered only where Continue no longer is (the FAILED read's `keeps_failing`, the
   // rule ./run-continue.ts shares), ticked or unticked inside the person's own request in the language of the page. Another account's
   // debate is the closed 404; a debate that is not keeping failing now is 409 FINISHED_MAIL_NOT_OFFERED (nothing written); an untick
   // is always allowed.

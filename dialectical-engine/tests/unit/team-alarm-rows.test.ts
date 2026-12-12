@@ -1,5 +1,5 @@
 // tests/unit/team-alarm-rows.test.ts
-// The team alarm rows' writer (0257), on a fake pool: the sink returns at once and never writes on the caller's turn; one write at a time
+// The team alarm rows' writer (0258), on a fake pool: the sink returns at once and never writes on the caller's turn; one write at a time
 // drains the queue in the background, the line's alarm, run and facts as the journal line had them; a full queue, a line over 2 KiB and a
 // write the database refuses each drop the row and are counted, and the counts go to the journal at most once a minute; a stopped writer
 // takes nothing more. The Team page's read is held to its shape. Data are made up.

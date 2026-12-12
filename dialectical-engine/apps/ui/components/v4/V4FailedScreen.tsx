@@ -50,7 +50,7 @@ import { V4FinishedMailTick } from "./V4FinishedMailTick";
  * Task 57n (owner 8 Nov: "Drop it, like digs" and "Yes, same line"): that question's reason promises no other try (AIs unavailable drops
  * "Please try again in a while.", lib/v4/failedRun.ts keepsFailingReason). A dig's own page whose read says `keeps_failing` says its
  * reason in the dig's keeps-failing form, then the panel's line ("…You can still write your report…"), and drops the try-again note.
- * Migration 0256: that line now says the team is looking into it and that the debate (or dig)
+ * Migration 0257: that line now says the team is looking into it and that the debate (or dig)
  * continues from where it stopped by itself once it is fixed; a question also says "What already ran is kept. Continuing pays only for
  * what has not run yet."; and, given the page's `runId`, both offer the one tick "Email me when it has finished" (V4FinishedMailTick).
  */
@@ -112,7 +112,7 @@ export function V4FailedScreen({
   const facts: FactItem[] = [];
   if (quotaKey !== null) facts.push({ key: "quota", icon: "tick", text: t(catalog, quotaKey) });
   if (dig === null) {
-    // 0256: a question that waits for our team says what already ran is kept and what continuing pays, always.
+    // 0257: a question that waits for our team says what already ran is kept and what continuing pays, always.
     if ((continuing && quotaSomeUsed(run)) || questionKeepsFailing) {
       facts.push({ key: "continue", icon: "refresh", text: <span className="m4DebFailedNote">{t(catalog, "v4.failed.continueLine")}</span> });
     }

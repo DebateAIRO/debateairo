@@ -66,9 +66,9 @@ const EXPECTED_SITES: Readonly<Record<string, readonly string[]>> = Object.freez
  * into an account: each asking account's address opened to be shown shortened, and whether it ever paid, one site both use; and since
  * 0235, X41 the team's "Read this reply": one AI reply's seal opened under its debate's own content lease and key; and since 0254,
  * X42 a setup failure's row (core.record_run_failure is the marker's alone), written once the FAILED write has committed; and since
- * 0256, X43 the team's Reopen of another person's failed debate: that person's room (their pool, as their own Continue reads it), the
+ * 0257, X43 the team's Reopen of another person's failed debate: that person's room (their pool, as their own Continue reads it), the
  * debate's hand-over and its wake, one site all three use; and since
- * 0257, X44 the door to a failed task's content: one item's sealed values opened under its debate's own content lease and key.
+ * 0258, X44 the door to a failed task's content: one item's sealed values opened under its debate's own content lease and key.
  * The file-level map alone cannot see a site added under an id already mapped to that file.
  */
 const EXPECTED_SITE_COUNTS: Readonly<Record<string, number>> = Object.freeze({ X10: 1, X11: 3, X14: 4, X18h: 1, X21: 2, X27: 1, X28: 3, X29: 1, X30: 2,
@@ -294,12 +294,12 @@ describe("row-level security S01 C4: the apps/api cross-account sites and the T1
   });
 
   /**
-   * 0257: the door to a failed task's content opens one item of another account's debate (a prompt, a reply, a page's text and its
+   * 0258: the door to a failed task's content opens one item of another account's debate (a prompt, a reply, a page's text and its
    * quotes, a refused prompt), so its sealed values are opened on the request pool's system target: the debate's own content lease and
-   * its key, and nothing else. 0257's doors (the list, the checks, the opening's row, the audit row, the confirmation) and the team
-   * alarms' list stay on the request pool, whose billing role holds 0257's grants; the alarm rows are written on the system login itself.
+   * its key, and nothing else. 0258's doors (the list, the checks, the opening's row, the audit row, the confirmation) and the team
+   * alarms' list stay on the request pool, whose billing role holds 0258's grants; the alarm rows are written on the system login itself.
    */
-  it("S4.3 (0257) X44 is the failed task door's one opening: the debate's content lease and its values' decryption, and the doors stay on the request pool", async () => {
+  it("S4.3 (0258) X44 is the failed task door's one opening: the debate's content lease and its values' decryption, and the doors stay on the request pool", async () => {
     const main = await parse(MAIN);
     const declared = (name: string): string[] => descendants(main).filter((node): node is ts.VariableDeclaration => ts.isVariableDeclaration(node) && node.name.getText() === name)
       .map((declaration) => declaration.initializer?.getText().replace(/\s+/gu, " ") ?? "");
@@ -315,10 +315,10 @@ describe("row-level security S01 C4: the apps/api cross-account sites and the T1
   });
 
   /**
-   * 0256: a staff member's request carries the staff member's account, and a team Reopen reads another person's room, the debate's
+   * 0257: a staff member's request carries the staff member's account, and a team Reopen reads another person's room, the debate's
    * hand-over and its wake: one frame, around exactly what a person's own Continue reads, and the team's doors stay on the request pool.
    */
-  it("S4.3 (0256) X43 is the team's Reopen of another person's failed debate: one frame around the room, the hand-over and the wake", async () => {
+  it("S4.3 (0257) X43 is the team's Reopen of another person's failed debate: one frame around the room, the hand-over and the wake", async () => {
     const main = await parse(MAIN);
     const declared = (name: string): string[] => descendants(main).filter((node): node is ts.VariableDeclaration => ts.isVariableDeclaration(node) && node.name.getText() === name)
       .map((declaration) => declaration.initializer?.getText().replace(/\s+/gu, " ") ?? "");

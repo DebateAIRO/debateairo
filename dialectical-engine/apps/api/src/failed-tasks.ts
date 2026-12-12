@@ -13,7 +13,7 @@ import { gatedInterval, type ReleaseGate } from "./release-loops.js";
 import { failedRunReopenable, stopIsOurs, stopIsSetAside, type RunContinueFacts } from "./run-continue.js";
 
 /**
- * FAILED DEBATES AND DIGS, AND REOPEN (migration 0256). The person's own Continue stays as it is (two tries, ./run-continue.ts). After that,
+ * FAILED DEBATES AND DIGS, AND REOPEN (migration 0257). The person's own Continue stays as it is (two tries, ./run-continue.ts). After that,
  * and only after that, a debate or a dig waits for the team: once the cause is fixed, the Owner or a member allowed to read AI work presses
  * Reopen on the Team page, and it goes on by itself exactly as if its person had pressed Continue (0168's own re-open, the same work item,
  * the same wake); every call already answered is replayed, never bought again, and only what never ran is its person's. While the person
@@ -29,7 +29,7 @@ import { failedRunReopenable, stopIsOurs, stopIsSetAside, type RunContinueFacts 
  * Ids and codes only in every line, list and team email: never the person, their address or a word of the debate.
  */
 
-/** 0256's facts read as 0168's are, for the one rule of ./run-continue.ts. */
+/** 0257's facts read as 0168's are, for the one rule of ./run-continue.ts. */
 export function continueFactsOf(facts: FailedRunFacts): RunContinueFacts {
   return Object.freeze({ state: facts.state === "OPEN" ? "OPEN" : facts.state, terminal_reason: facts.terminal_reason, content_live: facts.content_live,
     waived: facts.waived, settled: facts.settled, paused: facts.paused, reopened: facts.reopened, failed_continues: facts.failed_continues });
@@ -258,16 +258,34 @@ const firstFrame = (place: string) => place.split("\n")[0]?.trim() || "-";
 const orDash = (value: string | null) => value === null || value.trim() === "" ? "-" : value;
 
 /**
+ * Where a claimed failure's debate or dig stands when its email is written: still failed; on its first failure's own automatic retry
+ * (its work item never re-opened since); running again (after its person's Continue or a team Reopen); finished; or deleted (gone, or
+ * its texts being erased: what the team's list reads as GONE).
+ */
+export type RunFailureStandsNow = "FAILED" | "RETRYING" | "RUNNING" | "FINISHED" | "DELETED";
+
+export function runFailureStandsNow(claim: RunFailureMailClaim): RunFailureStandsNow {
+  const facts = claim.facts;
+  if (facts === null || facts.erased || !facts.content_live) return "DELETED";
+  if (facts.state === "DONE") return "FINISHED";
+  if (facts.state === "FAILED") return "FAILED";
+  return claim.outcome === "PARKED" && claim.work_item_id === facts.work_item_id && !facts.reopened ? "RETRYING" : "RUNNING";
+}
+
+/**
  * The support email's params for one claimed failure: ids, codes, the place's first frame and the team page's link; never the person.
- * A first failure (parked for its automatic retry) says it is being tried again; a FAILED one says whether its person can still press
- * Continue and until when its texts are kept.
+ * The ids and codes are the failure's own; every other line says what is true when the email is written. Only while the debate or dig
+ * is failed now: "marked failed", whether its person can still press Continue, and until when its texts are kept. Otherwise one plain
+ * line: it is being tried again by itself, it is running again, it has since finished, or it has since been deleted.
  */
 export function runFailureMailParams(claim: RunFailureMailClaim, publicAppUrl: string): Readonly<Record<string, string>> {
   const team = new URL("/admin/team", publicAppUrl);
   team.searchParams.set("tab", "problems");
-  const parked = claim.outcome === "PARKED";
+  const now = runFailureStandsNow(claim);
+  const failedNow = now === "FAILED";
   const used = Math.min(Math.max(claim.facts?.failed_continues ?? 0, 0), 2);
-  const kept = !parked && claim.facts?.texts_kept_until != null ? claim.facts.texts_kept_until : null;
+  const kept = failedNow && claim.facts?.texts_kept_until != null ? claim.facts.texts_kept_until : null;
+  const flag = (on: boolean) => on ? "true" : "false";
   return Object.freeze({
     kind: claim.facts?.dig === true ? "dig" : "debate",
     code: claim.code,
@@ -280,15 +298,19 @@ export function runFailureMailParams(claim: RunFailureMailClaim, publicAppUrl: s
     firstFrame: firstFrame(claim.place),
     used: String(used),
     teamUrl: team.toString(),
-    parked: parked ? "true" : "false",
-    canContinue: !parked && used < 2 ? "true" : "false",
-    waitsForReopen: !parked && used >= 2 ? "true" : "false",
+    failedNow: flag(failedNow),
+    retrying: flag(now === "RETRYING"),
+    runningAgain: flag(now === "RUNNING"),
+    sinceFinished: flag(now === "FINISHED"),
+    sinceDeleted: flag(now === "DELETED"),
+    canContinue: flag(failedNow && used < 2),
+    waitsForReopen: flag(failedNow && used >= 2),
     ...(kept === null ? {} : { keptUntil: kept })
   });
 }
 
 /**
- * The codes the database's restatement of the API's rule (0256's core.run_stop_is_ours) reads as not ours: the walls and the path lists
+ * The codes the database's restatement of the API's rule (0257's core.run_stop_is_ours) reads as not ours: the walls and the path lists
  * refused for good, the two lists ./run-continue.ts's stopIsOurs reads. A set-aside and a setup that did not finish it reads by their form.
  */
 export const RUN_STOP_CODES_NOT_OURS: readonly string[] = Object.freeze([...RUN_STOPS_NOT_OURS, ...RUN_PATH_SET_REFUSALS]);
@@ -336,7 +358,7 @@ export type FinishedMailPorts = Readonly<{
 }>;
 
 /**
- * THE EMAIL WHEN IT HAS FINISHED (migration 0256), built as the report's (./report-mail.ts): each tick whose debate's or dig's newest
+ * THE EMAIL WHEN IT HAS FINISHED (migration 0257), built as the report's (./report-mail.ts): each tick whose debate's or dig's newest
  * work item is DONE is claimed, mailed once to the account's own sign-in address (an account that is not active gets nothing) in the
  * language of the page where it was ticked, and settled. A send that fails waits 2, 4, 8 … minutes and is given up after eight tries.
  * A debate that fails again sends nothing: the tick waits. No word of the debate is in the mail. Logs carry fixed codes only.

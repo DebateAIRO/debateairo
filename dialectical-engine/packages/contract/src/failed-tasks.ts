@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Failed debates and digs (migration 0256). The AI problems tab lists them under "Debates and digs that did not finish": one line per
+ * Failed debates and digs (migration 0257). The AI problems tab lists them under "Debates and digs that did not finish": one line per
  * debate or dig that stopped on our side, with its failures (when, code, step, path, call, the place in our program, the support email's
  * state), how many of its person's Continues failed, its state, until when its texts are kept, whether its person asked for an email, and
  * the team's Reopens. Ids, codes, positions, counts and times: never the account, the question, a page or a reply. Whoever may read the

@@ -21,7 +21,7 @@ const REFUSALS: Readonly<Record<string, string>> = Object.freeze({
   STAFF_INPUT_INVALID: `${K}.failed`
 });
 /**
- * The states whose work item is failed now, so the door to what the task holds (migration 0257) may open; whether it does (the stop
+ * The states whose work item is failed now, so the door to what the task holds (migration 0258) may open; whether it does (the stop
  * ours, its 30 days, the person's "Help us improve") the door's own answer says.
  */
 const FAILED_NOW: ReadonlySet<FailedTaskItem["state"]> = new Set(["CAN_CONTINUE", "WAITING_FOR_REOPEN", "WAITING_FOR_ROOM", "FAILED_AGAIN_AFTER_REOPEN"]);
@@ -29,13 +29,13 @@ const FAILED_NOW: ReadonlySet<FailedTaskItem["state"]> = new Set(["CAN_CONTINUE"
 const WAITS_ON_TEAM: ReadonlySet<FailedTaskItem["state"]> = new Set(["WAITING_FOR_REOPEN", "FAILED_AGAIN_AFTER_REOPEN"]);
 
 /**
- * Failed debates and digs (migration 0256), in the AI problems tab above the stories and reports: "Debates and digs that did not finish".
+ * Failed debates and digs (migration 0257), in the AI problems tab above the stories and reports: "Debates and digs that did not finish".
  * One line per debate or dig that stopped on our side, newest failure first: which one (and the debate a dig belongs to), its newest
  * failure's code, step, path, call and place in our program, how many failures and how many of its person's Continues failed, its state,
  * until when its texts are kept, whether its person asked for an email, and the support email's state; its failures open underneath.
  * Reopen (whoever may read the list, as `may_press` says) makes it go on from where it stopped, as its person's Continue would; "Reopen
  * all with this code" does that for every debate waiting with the code, at most 20 a press. Ids and codes only, never the person's words.
- * Each line failed now also has "Open what it holds" (migration 0257, `FailedTaskDoor`), under the same rule of who may read.
+ * Each line failed now also has "Open what it holds" (migration 0258, `FailedTaskDoor`), under the same rule of who may read.
  * The server is the only judge of who may read and press: any failed read renders nothing at all.
  */
 export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, locale = "en" }: {

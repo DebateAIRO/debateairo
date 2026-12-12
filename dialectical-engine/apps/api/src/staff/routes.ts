@@ -114,7 +114,7 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     // database before anything is read; and "Try again", the Owner alone (TEAM_GRANT and the owner designation), asked before anything is read.
     { route: 'GET /v1/admin/late-work', auth: 'staff', resource: 'staff-team', action: 'late-work-read' },
     { route: 'POST /v1/admin/late-work/{kind}/{item}/retry', auth: 'staff', resource: 'staff-team', action: 'late-work-retry' },
-    // The debates and digs that did not finish (0256): the list and Reopen (one, or all with a code), for the Owner or a member who may
+    // The debates and digs that did not finish (0257): the list and Reopen (one, or all with a code), for the Owner or a member who may
     // read AI work (0235), asked inside the database before anything is read or done.
     { route: 'GET /v1/admin/failed-tasks', auth: 'staff', resource: 'staff-team', action: 'failed-tasks-read' },
     { route: 'POST /v1/admin/failed-tasks/{run}/reopen', auth: 'staff', resource: 'staff-team', action: 'failed-task-reopen' },
@@ -123,7 +123,7 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     // touch; the database decides who may ask, inside the request.
     { route: 'GET /v1/admin/tools-unlock', auth: 'staff', resource: 'staff-self', action: 'tools-unlock-read' },
     { route: 'POST /v1/admin/tools-unlock', auth: 'staff', resource: 'staff-self', action: 'tools-unlock-request' },
-    // The door to a failed task's content (0257): what it holds and one opening, for the Owner or a member who may read AI work while
+    // The door to a failed task's content (0258): what it holds and one opening, for the Owner or a member who may read AI work while
     // it is offered, asked inside the database before anything is read; and the team alarms' list, under the late-work list's rule.
     { route: 'GET /v1/admin/failed-task-content/{run}', auth: 'staff', resource: 'staff-team', action: 'failed-task-content-read' },
     { route: 'POST /v1/admin/failed-task-content/{run}/{kind}/{item}/open', auth: 'staff', resource: 'staff-team', action: 'failed-task-content-open' },
@@ -154,15 +154,15 @@ export interface StaffHttpApplication {
     aiProblems?: AiProblemsStaffService;
     /** Late, not lost (0242): the stories and reports that did not finish, and the Owner's "Try again"; absent, the routes answer 404. */
     lateWork?: LateWorkStaffService;
-    /** 0256: the debates and digs that did not finish, and Reopen; absent, the routes answer 404. */
+    /** 0257: the debates and digs that did not finish, and Reopen; absent, the routes answer 404. */
     failedTasks?: FailedTasksStaffService;
     /** Reading the AIs' work (0235): "Read this reply" and the Owner's list of who may read; absent, the routes answer 404. */
     aiWork?: AiWorkReadStaffService;
     /** Reading the help chat's saved conversations (0252): the list, an opening and the Owner's list of who may read; absent, the routes answer 404. */
     helpChats?: HelpChatReadStaffService;
-    /** The door to a failed task's content (0257): what it holds and one opening; absent, the routes answer 404. */
+    /** The door to a failed task's content (0258): what it holds and one opening; absent, the routes answer 404. */
     failedTaskDoor?: FailedTaskDoorStaffService;
-    /** The team alarms kept as rows (0257); absent, the route answers 404. */
+    /** The team alarms kept as rows (0258); absent, the route answers 404. */
     teamAlarms?: TeamAlarmsStaffService;
     /** The Owner's spending gates (one port per gate socket of the preview's settings); absent off the preview, where the routes answer 404. */
     gates?: GatesStaffService;

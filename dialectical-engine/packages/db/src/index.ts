@@ -71,15 +71,15 @@ export * from "./help-chat-reading.js";
 export * from "./publish-wait.js";
 // Late, not lost (0242): a story or a report whose writers all failed on our side, tried again, the team told, and "Try again".
 export * from "./late-work.js";
-// Failed debates and digs on the Team page, and Reopen (0256): the list, the press, the waiting press, the tick and the support email.
+// Failed debates and digs on the Team page, and Reopen (0257): the list, the press, the waiting press, the tick and the support email.
 export * from "./failed-tasks.js";
 // The Owner's re-open of a halted spending gate: the door that uses the key proof and writes the audit row (0209).
 export * from "./gate-reopen.js";
 // The key touch unlocks the team tools (0245): the member's note and read, and the audit row once the hour has started.
 export * from "./tools-unlock.js";
-// The door to a failed task's content (0257): what it holds, one opening and its confirmation.
+// The door to a failed task's content (0258): what it holds, one opening and its confirmation.
 export * from "./failed-task-door.js";
-// Team alarms as rows (0257): the background writer each process installs, the 90 days' retirement and the Team page's read.
+// Team alarms as rows (0258): the background writer each process installs, the 90 days' retirement and the Team page's read.
 export * from "./team-alarm-rows.js";
 export { recordRunSupersession, resolveRunRef } from "./run-supersession.js";
 export { SPEND_WAIVER_REASONS, recordSpendWaiver, type SpendWaiverReason } from "./spend-waiver.js";

@@ -1,41 +1,54 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { PoolClient } from "pg";
-import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
+import type { ForwardStepAnchor, ForwardStepPlan, PostconditionAmendment } from "./migration-forward-chain.js";
 
 /**
- * 0257, the failed task's door and the team alarms (expand; migrations/lineage/README.md "The failed task's door and the team alarms
- * (0257)"): three tables (the openings of a failed task's items while they are made, the team alarms appended and kept 90 days, and each
- * UTC day's listed and counted alarms per name), the alarms' guard, the door's inner functions and its four doors on the API's billing
- * role (what a failed task holds, one opening, its confirmation, and the team alarms' list), and the alarms' writer and retirement on
- * the cross-account marker. No CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier
- * and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
+ * 0257, failed debates and digs on the Team page, and Reopen (drained; migrations/lineage/README.md "Failed tasks and Reopen (0257)"): three
+ * tables (the team's Reopens, the person's "email me when it has finished" tick, the support email of each failure), the list's and the
+ * press's staff doors, the waiting press's sweep, the tick's writer, reader and mail sweep, the support email's sweep with the API's rule
+ * for "is the stop ours" restated, the twelve months' retire sweep and the export's reader; and 0254's guard of the failure rows restated so
+ * a row older than 12 months may go, which changes 0254's digest and is declared as an amendment. Its own postcondition pins its tables and
+ * its functions, the restated guard among them. It keeps 0130's verifier and has no replayVerifierSql.
  */
-const NAME = "0257_failed_task_door_and_team_alarms.sql";
-const VERSION = "failed-task-door-and-team-alarms-forward0257-v1";
-const MANIFEST_PATH = "lineage/failed-task-door-and-team-alarms-forward0257.json";
+const NAME = "0257_failed_tasks_list_and_reopen.sql";
+const VERSION = "failed-tasks-list-and-reopen-forward0257-v1";
+const MANIFEST_PATH = "lineage/failed-tasks-list-and-reopen-forward0257.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0256_failed_tasks_list_and_reopen.sql";
-/** The fourteen functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+const PREVIOUS = "0256_private_copy.sql";
+/** The twenty-three functions the step creates or restates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
-  "core.team_alarm_keep()",
-  "core.guard_team_alarm()",
-  "identity.failed_task_state_internal(uuid)",
-  "identity.failed_task_items_internal(uuid)",
-  "identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean,text[])",
-  "identity.failed_task_sealed_internal(uuid,uuid)",
-  "identity.failed_task_confirm_internal(uuid,uuid,boolean,text[])",
-  "core.record_team_alarm(text,uuid,jsonb,text)",
-  "core.retire_team_alarms(integer)",
-  "core.team_alarm_list_internal(integer,boolean)",
-  "staff.list_failed_task_content(jsonb,text,uuid,boolean)",
-  "staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[])",
-  "staff.confirm_failed_task(jsonb,text,uuid,boolean,text[])",
-  "staff.read_team_alarms(jsonb,text,integer,boolean)"
+  "core.reject_run_failure_change()",
+  "core.guard_team_reopen()",
+  "core.guard_run_failure_mail()",
+  "core.failed_run_facts_internal(uuid)",
+  "core.failed_tasks_list_internal(integer)",
+  "core.failed_run_blocked_internal(jsonb)",
+  "core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean)",
+  "staff.read_failed_tasks(jsonb,text,integer,boolean)",
+  "staff.read_failed_run_reopen(jsonb,text,uuid,boolean)",
+  "staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean)",
+  "core.read_waiting_reopens(integer)",
+  "core.take_waiting_reopen(uuid,integer,text,text,bigint)",
+  "core.drop_waiting_reopen(uuid,integer)",
+  "identity.wish_finished_mail(uuid,uuid,text,boolean)",
+  "identity.read_finished_mail_wish(uuid,uuid)",
+  "identity.claim_finished_mails(integer)",
+  "identity.read_finished_mail(uuid,uuid)",
+  "identity.complete_finished_mail(uuid,uuid,text)",
+  "identity.read_data_export_finished_mail_wishes(uuid,uuid)",
+  "core.run_stop_is_ours(text,text[])",
+  "core.claim_run_failure_mails(integer,text[])",
+  "core.complete_run_failure_mail(uuid,integer,uuid,boolean,boolean)",
+  "core.retire_run_failures(integer)"
 ];
 /** The tables the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
-const TABLES: readonly string[] = ["identity.failed_task_opening", "core.team_alarm", "core.team_alarm_day"];
-const AMENDS: readonly never[] = [];
+const TABLES: readonly string[] = ["core.team_reopen", "identity.finished_mail_wish", "core.run_failure_mail"];
+/** The earlier step whose digest this step changes: 0254's guard, restated. The manifest carries the same list. */
+const AMENDS: readonly PostconditionAmendment[] = Object.freeze([
+  Object.freeze({ step: "0254_failure_says_what_and_where.sql", field: "function_definition" as const,
+    functions: Object.freeze(["core.reject_run_failure_change()"]) })
+]);
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0257_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>

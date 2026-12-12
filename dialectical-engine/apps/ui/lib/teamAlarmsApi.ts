@@ -5,7 +5,7 @@ import { privateAdminRequester } from "./teamLimitApi.js";
 export type TeamAlarmsClient = ReturnType<typeof createTeamAlarmsClient>;
 
 /**
- * Team alarms (migration 0257) on the Team page: each time one of our own checks let paid work go on in a softer way, for today or the
+ * Team alarms (migration 0258) on the Team page: each time one of our own checks let paid work go on in a softer way, for today or the
  * last 7, 30 or 90 days, and the alarms past a day's cap, counted. Codes and ids only.
  */
 export function createTeamAlarmsClient({ fetchImplementation = fetch, apiBase = API_BASE }: { fetchImplementation?: typeof fetch; apiBase?: string } = {}) {

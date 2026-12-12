@@ -1,54 +1,58 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { PoolClient } from "pg";
-import type { ForwardStepAnchor, ForwardStepPlan, PostconditionAmendment } from "./migration-forward-chain.js";
+import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0256, failed debates and digs on the Team page, and Reopen (drained; migrations/lineage/README.md "Failed tasks and Reopen (0256)"): three
- * tables (the team's Reopens, the person's "email me when it has finished" tick, the support email of each failure), the list's and the
- * press's staff doors, the waiting press's sweep, the tick's writer, reader and mail sweep, the support email's sweep with the API's rule
- * for "is the stop ours" restated, the twelve months' retire sweep and the export's reader; and 0254's guard of the failure rows restated so
- * a row older than 12 months may go, which changes 0254's digest and is declared as an amendment. Its own postcondition pins its tables and
- * its functions, the restated guard among them. It keeps 0130's verifier and has no replayVerifierSql.
+ * 0256, a private copy of a public debate (expand; migrations/lineage/README.md "A private copy of a public debate (0256)"): a new
+ * schema, held_copy, with eight tables (the copy per person and public debate, each dig on it, the copy's own line of turns and rows,
+ * its main-answer versions, each dig's stored input and AI material, and the end of each dig's work) and twenty-eight functions: the
+ * API's five on the billing role inside the person's own request (the dig joined, the copy made or reused; the picks with Start's
+ * "nothing typed", refused for a dig that holds private text; the material; the owner's read of the copy; the Delete of the whole copy),
+ * the runner's thirteen and the take-down's one on the cross-account marker, the export's reader, and eight helpers no login runs. No
+ * CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no replayVerifierSql:
+ * its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0256_failed_tasks_list_and_reopen.sql";
-const VERSION = "failed-tasks-list-and-reopen-forward0256-v1";
-const MANIFEST_PATH = "lineage/failed-tasks-list-and-reopen-forward0256.json";
+const NAME = "0256_private_copy.sql";
+const VERSION = "private-copy-forward0256-v1";
+const MANIFEST_PATH = "lineage/private-copy-forward0256.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0255_nothing_typed_at_start.sql";
-/** The twenty-three functions the step creates or restates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The twenty-eight functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
-  "core.reject_run_failure_change()",
-  "core.guard_team_reopen()",
-  "core.guard_run_failure_mail()",
-  "core.failed_run_facts_internal(uuid)",
-  "core.failed_tasks_list_internal(integer)",
-  "core.failed_run_blocked_internal(jsonb)",
-  "core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean)",
-  "staff.read_failed_tasks(jsonb,text,integer,boolean)",
-  "staff.read_failed_run_reopen(jsonb,text,uuid,boolean)",
-  "staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean)",
-  "core.read_waiting_reopens(integer)",
-  "core.take_waiting_reopen(uuid,integer,text,text,bigint)",
-  "core.drop_waiting_reopen(uuid,integer)",
-  "identity.wish_finished_mail(uuid,uuid,text,boolean)",
-  "identity.read_finished_mail_wish(uuid,uuid)",
-  "identity.claim_finished_mails(integer)",
-  "identity.read_finished_mail(uuid,uuid)",
-  "identity.complete_finished_mail(uuid,uuid,text)",
-  "identity.read_data_export_finished_mail_wishes(uuid,uuid)",
-  "core.run_stop_is_ours(text,text[])",
-  "core.claim_run_failure_mails(integer,text[])",
-  "core.complete_run_failure_mail(uuid,integer,uuid,boolean,boolean)",
-  "core.retire_run_failures(integer)"
+  "held_copy.guard_record()",
+  "held_copy.page_state(uuid)",
+  "held_copy.line_front(uuid,uuid,text,timestamp with time zone)",
+  "held_copy.line_json(uuid)",
+  "held_copy.answers_json(uuid)",
+  "held_copy.digs_json(uuid)",
+  "held_copy.copy_running(uuid)",
+  "held_copy.mark_deleted(uuid)",
+  "held_copy.join_dig(uuid,uuid,uuid,uuid,uuid,text)",
+  "held_copy.record_picks(uuid,uuid,jsonb,boolean)",
+  "held_copy.record_material(uuid,uuid,uuid,jsonb,bytea)",
+  "held_copy.read_own_copy(uuid,uuid)",
+  "held_copy.delete_copy(uuid,uuid)",
+  "held_copy.read_dig(uuid)",
+  "held_copy.read_material(uuid)",
+  "held_copy.record_input(uuid,text,jsonb,bytea)",
+  "held_copy.read_input(uuid)",
+  "held_copy.read_line(uuid)",
+  "held_copy.read_answers(uuid)",
+  "held_copy.read_climb_next(uuid)",
+  "held_copy.take_turn(uuid,uuid,uuid,text,text,smallint,text,uuid,smallint)",
+  "held_copy.read_turn(uuid)",
+  "held_copy.record_update(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea)",
+  "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)",
+  "held_copy.mark_finished(uuid)",
+  "held_copy.read_unfinished(timestamp with time zone,integer)",
+  "held_copy.take_down(uuid)",
+  "held_copy.read_data_export(uuid,uuid)"
 ];
-/** The tables the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
-const TABLES: readonly string[] = ["core.team_reopen", "identity.finished_mail_wish", "core.run_failure_mail"];
-/** The earlier step whose digest this step changes: 0254's guard, restated. The manifest carries the same list. */
-const AMENDS: readonly PostconditionAmendment[] = Object.freeze([
-  Object.freeze({ step: "0254_failure_says_what_and_where.sql", field: "function_definition" as const,
-    functions: Object.freeze(["core.reject_run_failure_change()"]) })
-]);
+/** The eight tables the step creates, each digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
+const TABLES: readonly string[] = ["held_copy.copy", "held_copy.dig", "held_copy.turn", "held_copy.line_update", "held_copy.answer", "held_copy.input",
+  "held_copy.material", "held_copy.finished"];
+const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0256_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
@@ -56,8 +60,16 @@ const exactKeys = (value: unknown, keys: readonly string[]): value is Record<str
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The functions and the tables, each whole: a changed body, owner, grant, column, constraint, index or trigger moves the digest. */
+/**
+ * The schema (owner and ACL), the functions and the tables, each whole: a changed body, owner, grant, column, constraint, index or
+ * trigger moves the digest.
+ */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
+  const schema = (await client.query(`
+    SELECT pg_get_userbyid(n.nspowner) owner,
+      (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT coalesce(pg_get_userbyid(nullif(a.grantee,0)),'PUBLIC')||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(n.nspacl,acldefault('n',n.nspowner))) a) g) acl
+    FROM pg_namespace n WHERE n.nspname='held_copy'`)).rows;
+  if (schema.length !== 1) return fail("POSTCONDITION_OBJECTS");
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,
       encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') definition,
@@ -74,7 +86,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
       (SELECT jsonb_agg(pg_get_ruledef(r.oid) ORDER BY r.rulename) FROM pg_rewrite r WHERE r.ev_class=c.oid) rules
     FROM unnest($1::text[]) relation JOIN pg_class c ON c.oid=to_regclass(relation) AND c.relkind='r' ORDER BY relation`, [TABLES])).rows;
   if (tables.length !== TABLES.length) return fail("POSTCONDITION_OBJECTS");
-  return sha(JSON.stringify({ functions, tables }));
+  return sha(JSON.stringify({ schema, functions, tables }));
 }
 
 export async function loadForward0256(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {

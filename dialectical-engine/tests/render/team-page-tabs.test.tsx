@@ -261,8 +261,8 @@ describe("the Team page's own list of tabs", () => {
 
   it("adds the AI problems as their own tab right after Failed steps, named by its catalogue title, with the stories and reports that did not finish, the team alarms, the failed task's door and the Owner's list of who may read AI work", () => {
     const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/admin/team/page.tsx"), "utf8");
-    // 0242: the stories and reports that did not finish sit in the same tab, between the problems and the readers; 0256: the debates and
-    // digs that did not finish right above them, each with the door to what it holds (0257); 0257: the team alarms under that list.
+    // 0242: the stories and reports that did not finish sit in the same tab, between the problems and the readers; 0257: the debates and
+    // digs that did not finish right above them, each with the door to what it holds (0258); 0258: the team alarms under that list.
     expect(source).toContain('<TeamTab id="problems" label={t(catalog, "staff.aiProblems.tab")}><AiProblemsPanel locale={locale} catalog={catalog}/>'
       + '<FailedTasksPanel locale={locale} catalog={catalog}/><TeamAlarmsPanel locale={locale} catalog={catalog}/><LateWorkPanel locale={locale} catalog={catalog}/>'
       + '<AiWorkReadersPanel locale={locale} catalog={catalog}/></TeamTab>');

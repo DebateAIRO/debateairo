@@ -470,7 +470,7 @@ const releaseWatchPool = boot.hold(createPool(environment.DATABASE_URL, API_DATA
 setCrossAccountTarget(pool, systemPool);
 setCrossAccountTarget(legacyAskAdmissionPool, systemPool);
 setCrossAccountTarget(authorizationPool, authorizationSystemPool);
-// Team alarms as rows (0257): each team alarm line this process writes is also kept as a row the Team page lists, by a background
+// Team alarms as rows (0258): each team alarm line this process writes is also kept as a row the Team page lists, by a background
 // queue on the system login (the cross-account marker that may run core.record_team_alarm). It never slows or fails the work that
 // raised the alarm: a full queue or a refused write drops the row and counts it in one journal line.
 const teamAlarmRows = createTeamAlarmRowWriter({ pool: systemPool, source: "API" });
@@ -1365,9 +1365,9 @@ const recoveryPermitStaff = recoveryPermit === undefined ? undefined : {
 // again before it shows anything.
 const openProblemReply = ({ runId, artifactId, sealed }: Readonly<{ runId: string; artifactId: string; sealed: CryptoEnvelope }>) => crossAccount("X41", () =>
   withRunContentLease(pool, [runId], async () => openedReplyOf(await decryptContentForRun<unknown>(pool, runId, "ledger.raw_artifact", artifactId, sealed, null))));
-// The door to a failed task's content (0257): the task's debate is another account's, so its sealed values (a prompt, a reply, a page's
+// The door to a failed task's content (0258): the task's debate is another account's, so its sealed values (a prompt, a reply, a page's
 // text and its quotes, a refused prompt) are opened on the request pool's system target (X44), under the debate's own content lease and
-// key, and nothing else. The route calls it only after 0257's door allowed the opening, wrote it down and handed the sealed values
+// key, and nothing else. The route calls it only after 0258's door allowed the opening, wrote it down and handed the sealed values
 // back, and asks the door again before it shows anything.
 const openFailedTaskItem = ({ runId, values }: Readonly<{ runId: string; values: readonly FailedTaskSealedValue[] }>) => crossAccount("X44", () =>
   withRunContentLease(pool, [runId], async () => {
@@ -1378,7 +1378,7 @@ const openFailedTaskItem = ({ runId, values }: Readonly<{ runId: string; values:
       await leased.close();
     }
   }));
-// 0256: what the team's Reopen needs of a debate's own person and of its runner, exactly as the person's own Continue reads them (the
+// 0257: what the team's Reopen needs of a debate's own person and of its runner, exactly as the person's own Continue reads them (the
 // ask room's pool and the site's day, the hand-over and the wake below): read across accounts (X43), since a staff member's request
 // carries the staff member's account, and the debate is another person's. The ids it reads are never shown.
 const failedTaskAcross = <T,>(read: () => Promise<T>): Promise<T> => crossAccount("X43", read);
@@ -1432,15 +1432,15 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
     siteShare: (context: StaffContext, tokenHash: string, runIds: readonly string[]) => new PostgresLateWorkStaffRepository(pool).readSiteShare(context, tokenHash, runIds) },
   // Late, not lost (0242): the stories and reports that did not finish, behind the same door rule, and the Owner's "Try again".
   lateWork: { repository: new PostgresLateWorkStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
-  // 0256: the debates and digs that did not finish, behind the same door rule, and Reopen with the reads above.
+  // 0257: the debates and digs that did not finish, behind the same door rule, and Reopen with the reads above.
   failedTasks: { repository: new PostgresFailedTasksStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true",
     reopen: failedTaskReopen },
   // Reading the AIs' work (0235): its doors on the API's billing role, as the AI problems read; the seal opened by openProblemReply.
   aiWork: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresAiWorkReadRepository(pool), openSealed: openProblemReply },
   // The help chat's saved conversations (0252): its doors on the API's billing role, as the AI work's; the turns opened under the
   // support master key (composed further down, before any request is served) only after the database wrote the opening down.
-  // The door to a failed task's content (0257): its doors on the API's billing role, as the AI work's; the seal opened by
-  // openFailedTaskItem. The team alarms' list (0257), under the late-work list's rule.
+  // The door to a failed task's content (0258): its doors on the API's billing role, as the AI work's; the seal opened by
+  // openFailedTaskItem. The team alarms' list (0258), under the late-work list's rule.
   failedTaskDoor: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresFailedTaskDoorRepository(pool), openSealed: openFailedTaskItem },
   teamAlarms: { repository: new PostgresTeamAlarmsStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
   helpChats: { repository: new PostgresHelpChatReadRepository(pool),
@@ -2511,7 +2511,7 @@ const api = buildApi({
       // 0243: what the person was shown before their debate started, read inside their own request, and its own work's share beside it.
       runQuotaExpected: (ownerRef: string, runId: string) => new PostgresModelSpendStore(pool).readOwnRunExpected(ownerRef, runId),
       runQuotaOwnWork: runOwnWorkShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }),
-  // 0256: the person's "Email me when it has finished" tick, on this pool inside the person's own request.
+  // 0257: the person's "Email me when it has finished" tick, on this pool inside the person's own request.
   finishedMail: { read: (ownerRef: string, runId: string) => new PostgresFinishedMailWishRepository(pool).read(ownerRef, runId),
     wish: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wish(input) },
   failedRunContinue: {
@@ -2670,7 +2670,7 @@ const reportMail = new ReportMailReconciler({
 const reportMailTimer = gatedInterval(releaseWatcher, createSingleFlightErasureReconciler(async () => { await reportMail.reconcile(); },
   () => console.error("[REPORT_MAIL_PENDING]")), 60_000);
 api.addHook("onClose", async () => clearInterval(reportMailTimer));
-// 0256, every minute while this release is current, on the pool outside any request (the system login): the team's Reopens waiting
+// 0257, every minute while this release is current, on the pool outside any request (the system login): the team's Reopens waiting
 // for room, the person's "it has finished" mail, one support email per failure of ours (to LATE_WORK_NOTICE_TO; none set, none sent)
 // and, once an hour, the failure rows older than 12 months.
 const failedTaskMail = new TemplatedMailSender({

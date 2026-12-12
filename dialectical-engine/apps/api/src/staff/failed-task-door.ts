@@ -11,14 +11,14 @@ import type { StaffAlertIntentProducer } from "./alerts.js";
 import { sealedReplyGone } from "./ai-work-read.js";
 
 /**
- * THE DOOR TO A FAILED TASK'S CONTENT, over HTTP (migration 0257). It extends 0235's "Read this reply" to what a debate or a dig that
+ * THE DOOR TO A FAILED TASK'S CONTENT, over HTTP (migration 0258). It extends 0235's "Read this reply" to what a debate or a dig that
  * stopped on our side holds: the message sent to an AI, an AI's reply, a page's text with its quotes, and the message our own check
  * stopped. The Owner, or a team member the Owner gave "may read AI work", while the server offers the reading (IMPROVE_READING_OFFERED).
  *
  * First the list of what the task holds, ids and kinds only, not audited. Then one opening per item, in 0235's order: a current staff
  * session; the server's setting; the team tools (the independent alert, carrying the opening's reference); the task's state read and
  * its stop judged by the one rule of whose stop it is (`stopIsOurs`); then one database transaction asks who may read again, checks the
- * task is still failed with that same stop, judges the stop again by the database's word-for-word copy of the rule (0256's
+ * task is still failed with that same stop, judges the stop again by the database's word-for-word copy of the rule (0257's
  * core.run_stop_is_ours, handed the same lists), that the item is the task's own and that its person's "Help us improve" is not off, writes
  * the opening's row and the staff audit row (GRANT, reason SECURITY_RESPONSE, reference `failed-task-read:<run>:<kind>:<item>`), and only then
  * hands back the sealed item. Only after that is the seal opened, under the debate's own key and its content lease (`openSealed`), and the
@@ -65,7 +65,7 @@ function parsed<T>(schema: { safeParse(value: unknown): { success: true; data: T
 }
 
 /**
- * The staff audit row's reference for one opening, which 0257's door writes and the independent alert carries: the debate (or dig)
+ * The staff audit row's reference for one opening, which 0258's door writes and the independent alert carries: the debate (or dig)
  * read, the kind and the item, so the audit trail names whose task was read even after its item is swept. At most 105 characters.
  */
 export const failedTaskReadReference = (runId: string, kind: FailedTaskItemKind, itemId: string): string =>

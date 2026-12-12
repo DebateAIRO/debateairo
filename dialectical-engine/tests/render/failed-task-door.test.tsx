@@ -15,7 +15,7 @@ beforeEach(() => holdReadableCookies(CSRF_COOKIE, STAFF_CSRF_COOKIE).drop);
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 
 /**
- * The door to a failed task's content and the team alarms (migration 0257), through the real clients over a fake server. The door's
+ * The door to a failed task's content and the team alarms (migration 0258), through the real clients over a fake server. The door's
  * entry point draws one button; pressed, the list of what the task holds, ids and kinds, with one button per item named for its kind;
  * one press opens that item (nothing is asked before), shows its text, a page's quotes and when it was opened; each refusal in plain
  * words. A task whose person turned "Help us improve" off shows only the sentence that says so. The list of failed tasks draws the door

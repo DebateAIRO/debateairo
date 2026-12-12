@@ -11,7 +11,7 @@ import enV4 from "../../apps/ui/messages/en/v4.json";
 import { CSRF_COOKIE, holdReadableCookies, STAFF_CSRF_COOKIE } from "../support/sessionCookie.js";
 
 /*
- * Migration 0256 on the Team page and on the person's page: "Debates and digs that did not finish" (each line's state, its newest failure,
+ * Migration 0257 on the Team page and on the person's page: "Debates and digs that did not finish" (each line's state, its newest failure,
  * Reopen with its confirmation and its outcome, "Reopen all with this code"), and the "Email me when it has finished" tick. Ids and codes
  * only on the team's side.
  */
@@ -68,7 +68,7 @@ describe("Debates and digs that did not finish", () => {
     expect(host.textContent).toContain("Its person asked for an email when it finishes.");
     expect(host.textContent).toContain("email to support sent");
     expect(host.textContent).toContain("Reopen all with this code (1)");
-    // Reopen is offered only where the server says so; the line failed now also has the door to what it holds (0257).
+    // Reopen is offered only where the server says so; the line failed now also has the door to what it holds (0258).
     expect([...host.querySelectorAll("[data-failed-task] button")].map((candidate) => candidate.textContent)).toEqual(["Reopen", S["staff.failedTaskDoor.button"]]);
   });
 

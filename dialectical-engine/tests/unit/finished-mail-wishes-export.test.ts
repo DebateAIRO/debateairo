@@ -1,5 +1,5 @@
 /**
- * The person's "Email me when it has finished" ticks (migration 0256) IN THE DATA EXPORT. account.json gains its last section,
+ * The person's "Email me when it has finished" ticks (migration 0257) IN THE DATA EXPORT. account.json gains its last section,
  * `emails_when_finished`: each debate or dig the person asked to be emailed about once it has finished, which one, whether a dig, when
  * they ticked it and how it ended (null: waiting; SENT, DROPPED or GAVE_UP). Never an address, a claim, a try or the mail's language. The
  * worker reaches the reader: its function count is one more (thirty-five). Every reference here is made up.
@@ -10,10 +10,10 @@ import { renderReadme } from "../../apps/api/src/data-export/readme.js";
 import type { ExportSnapshot } from "../../apps/api/src/data-export/types.js";
 import { assertDataExportDatabaseRoles, PostgresDataExportSource } from "../../packages/db/src/data-export.js";
 
-const DEBATE = "0256a000-0000-4000-8000-000000000001";
-const DIG = "0256a000-0000-4000-8000-000000000002";
+const DEBATE = "0257a000-0000-4000-8000-000000000001";
+const DIG = "0257a000-0000-4000-8000-000000000002";
 const READER = "identity.read_data_export_finished_mail_wishes(uuid,uuid)";
-// As 0256's reader answers (the times in UTC). The stray keys stand for anything the reader must never pass on.
+// As 0257's reader answers (the times in UTC). The stray keys stand for anything the reader must never pass on.
 const WISHES = [
   { run_id: DEBATE, dig: false, requested_at: "2026-12-12T09:00:00+00:00", outcome: "SENT", settled_at: "2026-12-13T09:00:00+00:00",
     claim_token: "secret-claim", mail_locale: "ro", attempts: 1 },
@@ -66,7 +66,7 @@ describe("the \"Email me when it has finished\" ticks, in account.json", () => {
   });
 });
 
-describe("the worker reads 0256's reader", () => {
+describe("the worker reads 0257's reader", () => {
   it("as the thirty-fifth function of its role witness, right after 0252's reader, never the request role's", async () => {
     const seen: unknown[][] = [];
     const principal = (name: string, workerCount: number) => ({ principal: name, authorization_member: name === "request",

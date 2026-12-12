@@ -18,7 +18,7 @@ import { V4FinishedMailTick } from "./V4FinishedMailTick";
  * later try (the owner's third round, 5 Nov: the AIs-unavailable line drops "You can try it again in a while.").
  * V4 start step, Task 57m (owner 8 Nov, "Use these drafts"): a dig whose two continues failed again offers no button and says "This keeps
  * failing. We're looking into it, and a future fix will solve it. You can still write your report; it uses everything that finished."
- * Migration 0256: that line says the team is looking into it and the dig continues from where
+ * Migration 0257: that line says the team is looking into it and the dig continues from where
  * it stopped by itself once fixed, and the panel offers the one tick "Email me when it has finished" for this dig.
  */
 

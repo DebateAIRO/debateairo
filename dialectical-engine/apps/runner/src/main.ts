@@ -105,7 +105,7 @@ const pool = createPool(environment.DATABASE_URL, RUNNER_DATABASE_POOLS.runtime)
 // Parallel AI calls (spec 2026-10-12 §3.6): claim renewals only, on their own two connections, so a burst of a
 // debate's writes on the pool above never keeps a renewal waiting and never costs a debate its claim.
 const keepAlivePool = createPool(environment.DATABASE_URL, RUNNER_DATABASE_POOLS.keepAlive);
-// Team alarms as rows (0257): each team alarm line the runner writes is also kept as a row the Team page lists, by a background queue
+// Team alarms as rows (0258): each team alarm line the runner writes is also kept as a row the Team page lists, by a background queue
 // on the runner's login (the cross-account marker that may run core.record_team_alarm), installed before any work can raise one. It
 // never slows or fails the work that raised the alarm: a full queue or a refused write drops the row and counts it in one journal
 // line. The rows older than 90 days go once an hour.

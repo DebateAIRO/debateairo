@@ -6,7 +6,7 @@ import type { StaffAlertIntentProducer } from "./alerts.js";
 import { failedTasksPageOf, reopenAllWithCode, reopenFailedTask, type FailedTaskReopenPorts } from "../failed-tasks.js";
 
 /**
- * FAILED DEBATES AND DIGS, over HTTP (migration 0256). The AI problems tab's group "Debates and digs that did not finish": every debate
+ * FAILED DEBATES AND DIGS, over HTTP (migration 0257). The AI problems tab's group "Debates and digs that did not finish": every debate
  * and dig that stopped on our side in the last 1, 7 or 30 days, and every one still waiting for a Reopen or for room, with its failures,
  * its state and the support email's; ids, codes, positions and times only, never the account, the question, a page or a reply.
  *

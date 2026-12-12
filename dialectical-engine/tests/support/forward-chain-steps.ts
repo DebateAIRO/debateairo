@@ -158,8 +158,9 @@ const STEPS: ReadonlyArray<readonly [name: string, n1: ForwardStepN1]> = [
   ["0253_failed_debate_keeps_its_texts.sql", "expand"],
   ["0254_failure_says_what_and_where.sql", "expand"],
   ["0255_nothing_typed_at_start.sql", "drained"],
-  ["0256_failed_tasks_list_and_reopen.sql", "drained"],
-  ["0257_failed_task_door_and_team_alarms.sql", "expand"]
+  ["0256_private_copy.sql", "expand"],
+  ["0257_failed_tasks_list_and_reopen.sql", "drained"],
+  ["0258_failed_task_door_and_team_alarms.sql", "expand"]
 ];
 
 /** Every step's file name, in chain order. */
