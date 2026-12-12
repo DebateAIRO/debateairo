@@ -83,11 +83,16 @@
 .de .replayMap+.strip{margin-top:18px}
 @media(max-width:759px){
   .de .replayIntro,.de .replayLayout{grid-template-columns:minmax(0,1fr);gap:22px}
-  .de .replayIntro{padding:12px 0 36px;max-width:520px;margin:auto;text-align:center}
+  .de .replayIntro{padding:0 0 36px;max-width:520px;margin:auto;text-align:center;gap:14px}
   .de .replayPitch h1{font-size:clamp(1.85rem,8vw,2.6rem);text-align:center}
-  .de .hero .replayPitch .row{align-items:center;gap:12px;margin-top:12px}
+  .de .hero .replayPitch .row{align-items:center;gap:12px;margin-top:8px}
   .de .replayPitch .lede{text-align:center;font-size:1rem}
-  .de .replayPitch .actions{justify-content:center;margin-top:14px;gap:2px 18px}
+  .de .replayPitch .actions{justify-content:center;margin-top:10px;gap:2px 18px}
+  .de .replayTerms{margin-top:4px}
+  .de .replayBody{padding:14px 16px}
+  .de .replayLine{margin-bottom:8px}
+  .de .replayBody p{margin-top:6px}
+  .de .replayBody .replayChoices{margin-top:12px}
   .de .replayGame{text-align:start}
   .de .replayWalk{padding:16px 12px}
   .de .replayCalc,.de .replayContext{padding:14px}
@@ -96,9 +101,6 @@
   .de .replaySteps{margin-inline:-6px}
   .de .replayControls{gap:8px}
   .de .replayControls button{font-size:.9375rem}
-}
-@media(max-width:470px){
-  .de:has(.replayIntro) .links a.navCta{display:none}
 }
 @media(prefers-reduced-motion:reduce){
   .de .transitScene g:is(.sceneBus,.sceneRail),.de .replayChoices>*,.de .replayGo{transition:none}
@@ -118,4 +120,49 @@
 @media(max-width:380px){
   .de .replaySteps button{font-size:.75rem;padding-inline:0}
   .de .replaySteps{margin-inline:-10px}
+}
+
+/* Signed-out mobile navigation. Reserve space for the final footer links and for keyboard focus. */
+.de .landingDock{display:none}
+@media screen and (max-width:759px){
+  html:has(.landingDock){
+    --dock-room:calc(5rem + env(safe-area-inset-bottom,0px));
+    scroll-padding-block-end:max(var(--dock-room),var(--consent-bar-room,0px));
+  }
+  /* The notice measures its distance from the bottom, including the dock below it. */
+  .appShell:has(.landingDock)>.consentBar.cc-bar{
+    bottom:var(--dock-room);max-height:calc(100dvh - var(--dock-room) - 12px)
+  }
+  .appShell:not(:has(>.consentBar)) .de[data-de-root]{padding-bottom:var(--dock-room)}
+  .de :is(#example,#replay-walk,#map,.cFree#pricing){scroll-margin-top:78px}
+  .de .landingDock{
+    position:fixed;inset-inline:0;bottom:0;z-index:29;
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;
+    padding:6px max(4px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-left,0px));
+    background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -6px 20px rgb(10 18 32 / .07)
+  }
+  .de .landingDock a{
+    display:flex;flex-direction:column;align-items:center;gap:3px;min-height:48px;padding:1px 2px;
+    color:var(--text-2);font-size:.8125rem;font-weight:600;line-height:1.2;text-align:center;
+    text-decoration:none;overflow-wrap:anywhere;hyphens:auto;border-radius:12px
+  }
+  .de .landingDock a>span{
+    display:flex;align-items:center;justify-content:center;min-width:44px;height:28px;padding-inline:8px;
+    border-radius:20px;transition:background .18s var(--ease),transform .18s var(--ease)
+  }
+  .de .landingDock .ic{width:20px;height:20px;stroke-width:1.4}
+  .de .landingDock small:not(:empty){font-size:.75rem;font-variant-numeric:tabular-nums;margin-inline-start:4px;direction:ltr}
+  .de .landingDock a:is([aria-current],:hover,:focus-visible){color:var(--con-text)}
+  .de .landingDock a[aria-current]>span{background:var(--con-bg)}
+  .de .landingDock a:active>span{transform:scale(.94)}
+  .de .landingDock a:focus-visible{outline:2px solid var(--con-text);outline-offset:-2px}
+  .de[data-de-root] .links a.navCta{display:none}
+}
+@media(max-width:370px){
+  .de .landingDock{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.15fr)}
+  .de .landingDock a{font-size:.75rem}
+}
+@media(prefers-reduced-motion:reduce){
+  .de .landingDock a>span{transition:none}
+  .de .landingDock a:active>span{transform:none}
 }

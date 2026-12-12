@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import type { PublicDebateSummary } from "@debateai/contract";
-import { LandingChrome } from "./LandingChrome";
+import { LandingChrome, LandingDock } from "./LandingChrome";
 import { LandingHero, LandingNotice } from "./LandingHero";
 import { LandingMethod } from "./LandingMethod";
 import { LandingMotion } from "./LandingMotion";
@@ -48,6 +48,7 @@ export function LandingPage({
       {/* "Pricing" leads to the pricing page, or while billing is off (and the pricing page is "not found") to the
           closing's "Start free" line, which then carries the id. */}
       <LandingChrome catalog={catalog} pricingHref={billingOn ? "/pricing" : `#${PLANS_ID}`} />
+      <LandingDock catalog={catalog} locale={locale} plansHref={`#${PLANS_ID}`} />
       <LandingHero catalog={catalog} locale={locale} plansHref={billingOn ? `#${PLANS_ID}` : undefined} />
       <LandingNotice catalog={catalog} />
       <LandingMethod catalog={catalog} />

@@ -102,7 +102,7 @@ describe("T9-C1 route split & chrome", () => {
     const hero = document.querySelector('[data-landing-section="hero"]');
 
     // The benefit and signup precede both the playable example and the full map.
-    expect(Array.from(hero!.querySelectorAll("#cta, .replayGame, #map"), el => el.id || el.className)).toEqual(["cta", "replayGame", "map"]);
+    expect(Array.from(hero!.querySelectorAll("#cta, .replayGame, #map"), el => el.id)).toEqual(["cta", "example", "map"]);
     expect(hero?.querySelector("h1 .sr")?.textContent).toBe("Make a decision you can defend.");
     expect(document.querySelector('.lb-page .tabs[aria-label="Debate library"]')).toBeNull();
   });
@@ -117,6 +117,7 @@ describe("T9-C1 route split & chrome", () => {
       "signed-in library discriminator"
     ).not.toBeNull();
     expect(document.body.textContent).not.toContain("Make a decision you can defend.");
+    expect(document.querySelector(".landingDock")).toBeNull();
   });
 
   it("renders an accessibly named mode control on the anonymous document", async () => {
@@ -305,11 +306,21 @@ describe("T9-C2 chrome labels & CTAs", () => {
         .find((candidate) => candidate.textContent?.trim() === "Pricing");
     const on = await renderRoute(null);
     expect(pricingLink(on)?.getAttribute("href")).toBe("/pricing");
+    // On mobile the visitor can return to the same demo without a page load.
+    const dock = on.querySelector(".landingDock")!;
+    expect([...dock.querySelectorAll("a")].map(link => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["Demo", "#example"], ["Method", "#method"], ["Pricing", "#pricing"], ["Log in", "/login"]
+    ]);
+    expect(dock.querySelector('a[href="/login"]')?.hasAttribute("data-passkey-first")).toBe(true);
+    for (const link of dock.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
+      expect(on.querySelectorAll(link.hash)).toHaveLength(1);
+    }
     // The plans still stand on the landing, under their own id, for the closing's links.
     expect(on.querySelector("#pricing")?.getAttribute("data-landing-section")).toBe("pricing");
     expect(on.querySelectorAll("#pricing")).toHaveLength(1);
     const off = await renderRoute(null);
     expect(pricingLink(off)?.getAttribute("href")).toBe("#pricing");
+    expect(off.querySelector('.landingDock a[href="#pricing"]')).not.toBeNull();
     expect(off.querySelector("#pricing")?.closest("[data-landing-section]")?.getAttribute("data-landing-section")).toBe("closing");
     expect(off.querySelector("#pricing")?.textContent).toBe("Start free. No card needed.");
   });

@@ -409,10 +409,11 @@ describe("P18 /pricing", () => {
     const document = await renderPricing();
     expect(document.querySelector("h1")?.textContent).not.toBe("Choose how much you debate");
     expect(document.body.textContent).toContain(billingRomanian["billing.pricing.currencyNote"]);
-    // Romanian puts the currency last, and the tax follows our whole price: "100 RON (+21 VAT)".
-    expect(price(tile(document, "PLUS"))).toBe(`${formatPlanMoney("ro", "100.00", "RON")} ${formatTaxAdded("ro", "21.00", "VAT")} pe lună`);
+    // Both lines use the Romanian abbreviation for VAT, without changing the amount.
+    expect(price(tile(document, "PLUS"))).toBe(`${formatPlanMoney("ro", "100.00", "RON")} (+21 RON TVA) pe lună`);
+    expect(price(tile(document, "PRO"))).toContain("(+52,50 RON TVA)");
     expect(price(tile(document, "PLUS"))?.startsWith("100")).toBe(true);
-    expect(taxLine(document, "PLUS")?.textContent).toBe(`${formatPlanMoney("ro", "121.00", "RON")} în total, cu VAT inclus`);
+    expect(taxLine(document, "PLUS")?.textContent).toBe(`${formatPlanMoney("ro", "121.00", "RON")} în total, TVA inclus`);
     expect(document.body.textContent).toContain(billingRomanian["billing.pricing.faqTaxAnswerIncluded"]);
     expect(document.querySelector('label[for="pricing-region-trigger"]')?.textContent).toBe(billingRomanian["billing.checkout.country"]);
   });

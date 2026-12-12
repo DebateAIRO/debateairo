@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LandingHero } from "../../apps/ui/components/landing/LandingHero";
+import { startNav } from "../../apps/ui/components/landing/motion.mjs";
 import en from "../../apps/ui/messages/en/billing.json" with { type: "json" };
 import ro from "../../apps/ui/messages/ro/billing.json" with { type: "json" };
 import { TWICE } from "../../apps/ui/components/landing/twice";
@@ -41,6 +42,31 @@ function adjust(value: string) {
   act(() => { setter.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); });
 }
 const walk = () => host.querySelector<HTMLElement>("#replay-walk")!;
+it("returns from the mobile dock to the selected round, then to the live walkthrough step", async () => {
+  render("en");
+  host.insertAdjacentHTML("afterbegin", '<header class="navBar"></header><nav class="landingDock"><a href="#example"><small></small></a></nav>');
+  const demo = host.querySelector<HTMLAnchorElement>(".landingDock a")!;
+  const stop = startNav(host);
+  try {
+    expect(demo.textContent).toBe("");
+    await press("Bus lanes");
+    expect(demo.textContent).toBe("2/3");
+    await press("Reveal the verdict");
+    expect(demo.textContent).toBe("3/3");
+    await press("See how the debate");
+    expect(demo.hash).toBe("#replay-walk");
+    expect(demo.textContent).toBe("1/4");
+    await press("First answer");
+    expect(demo.textContent).toBe("2/4");
+    await press("Play again");
+    expect(demo.hash).toBe("#example");
+    expect(demo.textContent).toBe("");
+  } finally {
+    stop();
+    host.querySelector(".navBar")?.remove();
+    host.querySelector(".landingDock")?.remove();
+  }
+});
 it("challenges either side, carries the choice into the walkthrough and lets a visitor test train waits", async () => {
   render("en-GB");
   await press("Bus lanes");
