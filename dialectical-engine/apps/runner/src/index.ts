@@ -21,6 +21,8 @@ import {
   type ServeDisclosureRecord,
   type PathProgressStore,
   type PathResultsStore,
+  type RunFailureFacts,
+  type RunFailureOutcome,
   type StartPathsStore,
   type StoredStartPathSet
 } from "@debateai/db";
@@ -29,6 +31,7 @@ import {
   RUN_STOPS_NOT_OURS,
   WorkItemRepository,
   assertClaimCoversCall,
+  type RunFailureRow,
   type TerminalCompletionDeclaration
 } from "@debateai/battery";
 import { GraphRepository, recordEdgeMeasurementsOnClient } from "@debateai/graph";
@@ -132,6 +135,7 @@ import {
   type FramedPrompt,
   type PromptContract,
   OpenAICompatibleProviderGateway,
+  PROMPT_CHECK_REFUSALS,
   PROVIDER_USAGE_CAP,
   ProviderCallFailedError,
   ProviderContentUnacceptedError,
@@ -341,6 +345,10 @@ import {
   PATHS_RUN_CODES, carryOnToReportOf, gapAlreadyRaised, resolvePathsRunSet, runBuiltListSeats, runBuiltMenu, runBuiltStartPathSet
 } from "./paths-run.js";
 import { pathProgressMarksOf, type PathProgressMarks } from "./path-progress.js";
+import {
+  failurePlaceOf, failureSiteOf, markFailureCall, markFailureStep, markRefusedPrompt, runFailureSteps, trackingPathMarks, typedFailureCodeOf
+} from "./failure-site.js";
+import { refusedPromptNotes, refusedPromptRecordOf, type RefusedPromptNotes } from "./refused-prompt.js";
 import {
   pathConsiderationsOf, pathPlanFitsReceipt, pathRootLegMaterial, pathRootSeats, pathsRunPathsOf, shapePositionsFromPaths, shapeViewOfV2,
   type PathsRunPath
@@ -5967,6 +5975,8 @@ export class WalkingSkeletonRunner {
     if (claimed === null) return { kind: "NO_WORK" };
     if (claimed.runId === null) throw new TypedDomainError("WORK_ITEM_WITHOUT_RUN", claimed.workItemId);
     const claimedRunId = claimed.runId;
+    /** 0254: the steps this debate's paths reach and which path each root argues, for a failure's step (failure-site.ts). */
+    const failureSteps = runFailureSteps();
     /**
      * Final fix wave S12: with a version resolver, a run this copy now holds runs on its own stamped version or not at
      * all. A resolution of nothing (the peek found no run of this release, then the claim succeeded: a race) would run
@@ -8332,8 +8342,8 @@ export class WalkingSkeletonRunner {
      * (paid plans, read first). The web planners read the question with the stored lines (Task 48); every judge call (one claim frame)
      * and the gap round read it with the lines the question line does not already say, the answers counted as said (read-d3).
      */
-    const pathMarks: PathProgressMarks = pathProgressMarksOf(pathsShape === null ? undefined : settings.pathProgress, run.runId,
-      (line) => { console.warn(line); });
+    const pathMarks: PathProgressMarks = trackingPathMarks(pathProgressMarksOf(pathsShape === null ? undefined : settings.pathProgress,
+      run.runId, (line) => { console.warn(line); }), failureSteps);
     /**
      * The question line every judge call and the gap round read: on a path debate, the question with the step-2 lines it does not
      * already say; on every other run, the run's question line, byte for byte.
@@ -8495,6 +8505,7 @@ export class WalkingSkeletonRunner {
       if (webSettled.status === "rejected") throw webSettled.reason;
       if (gapSettled.status === "rejected") throw gapSettled.reason;
       pathsRunPaths = pathsRunPathsOf(set, gapSettled.value);
+      failureSteps.rootPaths(pathsRunPaths.map((path) => path.pathId));
       pathsGapRound = gapSettled.value;
       const stepped = webSettled.value;
       // W4-1 (Task 48): every path reads every path's pack, each under its path's title (`pathsPackShares`), when any kept one.
@@ -13812,6 +13823,8 @@ export class WalkingSkeletonRunner {
     return executed;
     });
     } catch (error) {
+      // 0254: the step the debate was in when it failed, and its path, read from the call the failure names (failure-site.ts).
+      markFailureStep(error, failureSteps.at(failureSiteOf(error).callSiteKey));
       if (error instanceof TypedDomainError && error.code === RUN_HANDOVER_IMPOSSIBLE) {
         /**
          * Decision 12 — THE ONE THING THAT CANNOT HAND OVER: a recorded answer this release cannot read, in a step whose other
@@ -13888,13 +13901,17 @@ export interface RunnerFailureRecorder {
     readonly runId: string;
     readonly workItemId: string;
     readonly reason: string;
+    /** 0254: the failure's row, written on the same transaction as the FAILED write (packages/battery `RunFailureRow`). */
+    readonly failure?: RunFailureRow;
   }): Promise<boolean>;
   /**
    * V4 start step, Task 57e: the one automatic retry (packages/battery WorkItemRepository.parkForRetry, main.ts's recorder): this copy's
    * claim kept until a few minutes from now and the work item's one retry recorded (PARKED), or nothing written (RETRIED: it had its retry;
    * NOT_HELD: not this copy's claim). Absent (fixtures, an older wiring): no retry, today's FAILED at once.
    */
-  parkForRetry?(input: Readonly<{ runId: string; workItemId: string }>): Promise<"PARKED" | "RETRIED" | "NOT_HELD">;
+  parkForRetry?(input: Readonly<{ runId: string; workItemId: string; failure?: RunFailureRow }>): Promise<"PARKED" | "RETRIED" | "NOT_HELD">;
+  /** 0254: a failure neither parked nor recorded FAILED: its row alone. Absent (fixtures, an older wiring): no row. */
+  recordUnsettledFailure?(input: Readonly<{ runId: string; workItemId: string; failure: RunFailureRow }>): Promise<void>;
 }
 
 // ─── BEGIN OPERATIONAL DIAGNOSTIC ALPHABET ─────────────────────────────────────
@@ -14933,9 +14950,72 @@ function operationalDiagnosticOf(error: unknown): string {
 }
 // ─── END OPERATIONAL DIAGNOSTIC ALPHABET ───────────────────────────────────────
 
+/**
+ * The code a failure of a run's work is recorded under: a typed error's own code when it is on the runtime list (recorded-codes.ts:
+ * every code the tree can throw, the alphabet above included), else the bounded diagnostic, which never reads a message, and for a
+ * typed code off the list UNRECOGNIZED_DOMAIN_ERROR, as before. A code built from data is never on the list, so never stored.
+ */
+export function runnerFailureCodeOf(error: unknown): string {
+  return typedFailureCodeOf(error) ?? operationalDiagnosticOf(error);
+}
+
+/**
+ * A typed error whose code is not on the runtime list: one loud line (DEBATEAI_UNLISTED_CODE) that says a code is missing from the
+ * list, with the code's length and where it was thrown (the step, the path, the call and the place, as the failure's
+ * DEBATEAI_RUN_FAILURE line gives them), enough to find the throw in the source. Never the code, nor anything computed from it: a
+ * code off the list may be built from data, and a short one could be found back from a digest by trying. Null for any other failure.
+ */
+export function unlistedCodeLineOf(error: unknown, dispatch: Readonly<{ runId: string; workItemId: string }>,
+  facts: RunFailureFacts): Readonly<Record<string, unknown>> | null {
+  if (!(error instanceof TypedDomainError) || typedFailureCodeOf(error) !== null) return null;
+  return Object.freeze({
+    kind: "DEBATEAI_UNLISTED_CODE", runId: dispatch.runId, workItemId: dispatch.workItemId, length: String(error.code).length,
+    step: facts.step, pathRef: facts.pathRef, callSiteKey: facts.callSiteKey, place: facts.place
+  });
+}
+
 /** The `reason` recorded by recordTerminalFailure, and persisted with the run. */
 export function runnerTerminalFailureReason(error: unknown): string {
-  return `RUNNER_EXECUTION_FAILED:${operationalDiagnosticOf(error)}`;
+  return `RUNNER_EXECUTION_FAILED:${runnerFailureCodeOf(error)}`;
+}
+
+/**
+ * 0254 — WHAT AND WHERE: one failure's facts as its row and its journal line keep them: the code (`runnerFailureCodeOf`), the step and
+ * the path, the call-site key, the place in our program (failure-site.ts) and the refused prompt kept for it. Ids, codes, keys and
+ * positions only: never the error's message.
+ */
+export function runFailureFactsOf(error: unknown): RunFailureFacts {
+  const site = failureSiteOf(error);
+  return Object.freeze({
+    code: runnerFailureCodeOf(error), step: site.step, pathRef: site.pathRef, callSiteKey: site.callSiteKey,
+    place: failurePlaceOf(error), refusedPromptId: site.refusedPromptId
+  });
+}
+
+/** One content-free journal line per failure of a run's work: what happened next and the failure's facts. */
+function logRunFailure(event: RunFailureOutcome, dispatch: Readonly<{ runId: string; workItemId: string }>, facts: RunFailureFacts,
+  attempt: number): void {
+  try {
+    console.warn(JSON.stringify({
+      kind: "DEBATEAI_RUN_FAILURE", event, runId: dispatch.runId, workItemId: dispatch.workItemId, attempt, code: facts.code,
+      step: facts.step, pathRef: facts.pathRef, callSiteKey: facts.callSiteKey, place: facts.place, refusedPromptId: facts.refusedPromptId,
+      // The alarm a FAILED write that did not take raises, beside the capture envelope (which has no emitter installed today).
+      ...(event === "NOT_RECORDED" ? { alarm: "RUNNER_FAILURE_STATE_NOT_RECORDED" } : {})
+    }));
+  } catch {
+    // The line never changes the task's outcome.
+  }
+}
+
+/** The row of a failure, with a line for a row the database would not take (its state only). */
+function runFailureRowOf(dispatch: Readonly<{ runId: string; workItemId: string }>, facts: RunFailureFacts): RunFailureRow {
+  return Object.freeze({
+    ...facts,
+    notWritten: (state: string) => {
+      console.warn(JSON.stringify({ kind: "DEBATEAI_RUN_FAILURE", event: "ROW_NOT_WRITTEN", runId: dispatch.runId,
+        workItemId: dispatch.workItemId, code: facts.code, state }));
+    }
+  });
 }
 
 /**
@@ -15058,7 +15138,7 @@ export function runFailureRetriesOnce(error: unknown): boolean {
  * Review of Task 57h: a path debate's claim-time refusal that its stored set makes final (packages/battery RUN_PATH_SET_REFUSALS) is recorded
  * FAILED by the run itself, with its plain code, before it throws (refusedForGood), and the task's catch below re-writes an already FAILED
  * item's reason (WorkItemRepository.recordTerminalFailure, D2). So the catch writes that same code, one of the set's three literals, never the
- * wrapped diagnostic: the codes are outside the alphabet (UNRECOGNIZED_DOMAIN_ERROR), and Continue and 0165 read the plain code. Null otherwise.
+ * wrapped form RUNNER_EXECUTION_FAILED:<code>: Continue and 0165 read the plain code. Null otherwise.
  */
 function pathSetRefusalOf(error: unknown): string | null {
   return error instanceof TypedDomainError && RUN_PATH_SET_REFUSALS.has(error.code) ? error.code : null;
@@ -15066,14 +15146,15 @@ function pathSetRefusalOf(error: unknown): string | null {
 
 /**
  * Task 57e: parks a debate that stopped on our side for its one retry; true when parked. A park that does not take (it had its retry, the
- * claim is not this copy's) or that fails leaves today's path: the caller records FAILED. Its line names ids and an outcome only.
+ * claim is not this copy's) or that fails leaves today's path: the caller records FAILED. Its line names ids and an outcome only. 0254: a
+ * park that takes writes the failure's row on its own transaction (`failure`), so the first failure says what and where too.
  */
 async function parkedForRetry(failures: RunnerFailureRecorder, dispatch: Readonly<{ runId: string; workItemId: string }>,
-  error: unknown): Promise<boolean> {
+  error: unknown, failure: RunFailureRow): Promise<boolean> {
   if (failures.parkForRetry === undefined || !runFailureRetriesOnce(error)) return false;
   let parked: "PARKED" | "RETRIED" | "NOT_HELD" | "FAILED";
   try {
-    parked = await failures.parkForRetry({ runId: dispatch.runId, workItemId: dispatch.workItemId });
+    parked = await failures.parkForRetry({ runId: dispatch.runId, workItemId: dispatch.workItemId, failure });
   } catch {
     parked = "FAILED";
   }
@@ -15196,16 +15277,39 @@ export function declareHatchetWalkingSkeletonTask(input: {
             if (error instanceof TypedDomainError && LEAVES_WORK_ITEM_ALONE.has(error.code)) {
               throw scrubbedTaskFailure(error);
             }
+            // 0254: what failed and where, for the row written with the park or the FAILED write and for one journal line, the first
+            // failure included. The error's own place stays here: the error that leaves the task is scrubbed below as before.
+            const facts = runFailureFactsOf(error);
+            const failure = runFailureRowOf(dispatch, facts);
+            // A typed code off the runtime list is recorded as the catch-all: this line says one is missing, by its length and its throw.
+            const unlisted = unlistedCodeLineOf(error, dispatch, facts);
+            if (unlisted !== null) console.error(JSON.stringify(unlisted));
             // V4 start step, Task 57e: a stop on our side is not FAILED the first time. The copy keeps its claim a few minutes and the
             // retry is recorded; the lapsed re-send then hands the debate to a runner again, which resumes it from what it saved. The task
             // ends without a failure (no Hatchet retry: an early one would find the claim still held). A second stop is FAILED as today.
-            if (await parkedForRetry(input.failures, dispatch, error)) return { kind: "RETRY_PARKED" };
-            const recorded = await input.failures.recordTerminalFailure({
-              runId: dispatch.runId,
-              workItemId: dispatch.workItemId,
-              reason: pathSetRefusalOf(error) ?? runnerTerminalFailureReason(error)
-            });
+            if (await parkedForRetry(input.failures, dispatch, error, failure)) {
+              logRunFailure("PARKED", dispatch, facts, attemptIndex);
+              return { kind: "RETRY_PARKED" };
+            }
+            let recorded: boolean;
+            try {
+              recorded = await input.failures.recordTerminalFailure({
+                runId: dispatch.runId,
+                workItemId: dispatch.workItemId,
+                reason: pathSetRefusalOf(error) ?? runnerTerminalFailureReason(error),
+                failure
+              });
+            } catch (writeError) {
+              logRunFailure("NOT_RECORDED", dispatch, facts, attemptIndex);
+              throw writeError;
+            }
+            logRunFailure(recorded ? "FAILED" : "NOT_RECORDED", dispatch, facts, attemptIndex);
             if (!recorded) {
+              try {
+                await input.failures.recordUnsettledFailure?.({ runId: dispatch.runId, workItemId: dispatch.workItemId, failure });
+              } catch (rowError) {
+                failure.notWritten?.(databaseStateOf(rowError) ?? "UNKNOWN");
+              }
               // OBS-R064: a handler that cannot record the failure must still
               // propagate the ORIGINAL error. The unrecorded state is an alarm
               // alongside it, never a replacement for it.
@@ -15497,10 +15601,18 @@ export function createPostgresProviderGateway(
       promptFingerprint: canonicalPromptFingerprint(prompt.messages)
     })
   });
-  return {
-    async call(incoming: ProviderCallRequest): Promise<ProviderCallResult> {
+  const callRecorded = async (incoming: ProviderCallRequest, refused: RefusedPromptNotes): Promise<ProviderCallResult> => {
       // R22: whatever built this prompt, a passage goes on record only by its name (passage-record.ts).
-      const request = passageRecordedRequest(incoming);
+      let request: ProviderCallRequest;
+      try {
+        request = passageRecordedRequest(incoming);
+      } catch (error) {
+        // 0254: a prompt a prompt check refused here is kept sealed with the debate, as it was built (refused-prompt.ts). The passage
+        // record's own swap no longer refuses (a text it cannot swap exactly stays on record and the team is alarmed), so this is kept for
+        // any check that still throws on the way in.
+        if (error instanceof TypedDomainError && PROMPT_CHECK_REFUSALS.has(error.code)) await refused.keep(error.code, incoming.packet, null);
+        throw error;
+      }
       if (request.runId === null) {
         throw new TypedDomainError(
           "PROVIDER_RUN_REQUIRED",
@@ -15661,7 +15773,9 @@ export function createPostgresProviderGateway(
           ...(runCeilingBinds ? {
             assertAttemptAllowed: () => budget.assertModelAttemptAllowed(leasedRunId, costEnvelopePhase, otherAttemptsInFlight())
           } : {}),
-          ...(costEnvelope === undefined ? {} : { costEnvelope })
+          ...(costEnvelope === undefined ? {} : { costEnvelope }),
+          // 0254: a prompt the gateway's own checks refuse before it is sent is kept sealed with the debate (refused-prompt.ts).
+          refusedPromptRecord: refusedPromptRecordOf(refused, incoming.packet)
         });
       } catch (error) {
         // Final review M-2: a routed call that ends for the structure repair (ProviderStructureUnrepairedError) is not
@@ -15690,6 +15804,19 @@ export function createPostgresProviderGateway(
         ...ambient,
         run_ref: Object.freeze({ kind: "run", value: leasedRunId })
       }), execute);
+  };
+  return {
+    async call(incoming: ProviderCallRequest): Promise<ProviderCallResult> {
+      const refused = refusedPromptNotes(pool, incoming);
+      try {
+        return await callRecorded(incoming, refused);
+      } catch (error) {
+        // 0254: a failure while this call was built or made names its call-site key, and the refused prompt it kept (failure-site.ts).
+        markFailureCall(error, incoming.callSiteKey);
+        const kept = refused.kept();
+        if (kept !== null) markRefusedPrompt(error, kept);
+        throw error;
+      }
     }
   };
 }

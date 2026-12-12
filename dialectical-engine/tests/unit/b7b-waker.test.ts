@@ -149,7 +149,7 @@ function arrange(input: {
   });
   vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockImplementation(async (record) => {
     recorded.push(record);
-    return true;
+    return "closed-setup-job";
   });
   const waitingLine: AskWaitingLinePort = {
     wakeCandidates: async ({ after, everyPerson }) => {

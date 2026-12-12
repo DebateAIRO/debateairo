@@ -254,10 +254,10 @@ test("maps only codes their writers still produce", () => {
   const api = readFileSync(join(appRoot, "..", "api", "src", "index.ts"), "utf8");
   const battery = readFileSync(join(appRoot, "..", "..", "packages", "battery", "src", "index.ts"), "utf8");
   const retirement = readFileSync(join(appRoot, "..", "runner", "src", "runner-retirement.ts"), "utf8");
-  assert.ok(runner.includes("return `RUNNER_EXECUTION_FAILED:${operationalDiagnosticOf(error)}`;"), "runner wrapper");
+  assert.ok(runner.includes("return `RUNNER_EXECUTION_FAILED:${runnerFailureCodeOf(error)}`;"), "runner wrapper");
   // The Hatchet catch stores a thrown code as RUNNER_EXECUTION_FAILED:<code>
-  // only when it is in the runner's operational alphabet; any other typed code
-  // is stored as UNRECOGNIZED_DOMAIN_ERROR.
+  // only when it is on the runtime list, which holds the runner's operational
+  // alphabet; any other typed code is stored as UNRECOGNIZED_DOMAIN_ERROR.
   const alphabetStart = runner.indexOf("const KNOWN_DOMAIN_CODES");
   assert.notEqual(alphabetStart, -1, "runner alphabet");
   const alphabet = runner.slice(alphabetStart, runner.indexOf("\n]);", alphabetStart));

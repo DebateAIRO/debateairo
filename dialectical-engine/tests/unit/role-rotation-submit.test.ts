@@ -236,7 +236,7 @@ function arrange(input: Readonly<{ decision?: RoomDecision | null; rotation?: bo
   vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockImplementation(async (record) => {
     order.push("recordSetupFailure");
     recorded.push(record);
-    return true;
+    return "closed-setup-job";
   });
   const base = settingsWith({ rotation: input.rotation ?? true, picker: input.picker ?? ABSENT });
   const decision = input.decision ?? null;

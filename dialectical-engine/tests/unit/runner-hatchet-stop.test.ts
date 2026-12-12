@@ -152,7 +152,9 @@ describe("the task's catch tells the two stops apart", () => {
     expect(recorded).toEqual([{
       runId: RUN_ID,
       workItemId: WORK_ITEM_ID,
-      reason: "RUNNER_EXECUTION_FAILED:RUNNER_TIME_LIMIT_REACHED"
+      reason: "RUNNER_EXECUTION_FAILED:RUNNER_TIME_LIMIT_REACHED",
+      // 0254: the failure's row goes on the FAILED write's own transaction, with the same code.
+      failure: expect.objectContaining({ code: "RUNNER_TIME_LIMIT_REACHED" })
     }]);
   });
 });

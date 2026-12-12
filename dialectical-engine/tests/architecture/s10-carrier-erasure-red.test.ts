@@ -244,6 +244,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // prepareLeasedContentEncryptionForRun, closed once the list is made, to list beside its paths' points on the page.
       "apps/runner/src/public-dig-sources.ts",
       "apps/runner/src/public-tree-sources.ts",
+      // 0254: a prompt our own check refused, sealed under its debate's own key in a short lease of its own
+      // (prepareLeasedContentEncryptionForRun), never opened by the runner.
+      "apps/runner/src/refused-prompt.ts",
       // Reclaim resume (spec 2026-10-14): the replay book reads the run's recorded prompts and replies through
       // prepareLeasedContentEncryptionForRun, which borrows the lease the runner already holds when it is read.
       "apps/runner/src/run-replay.ts",

@@ -177,6 +177,7 @@ import {
   installPublicationJudgeSwitchSignal,
   PostgresAskApplication,
   PostgresRunReleaseLookup,
+  recordSetupFailureRow,
   ReleaseRoutedDispatcher
 } from "./index.js";
 import { InProcessAuthRateLimiter, RegistrationService } from "./registration.js";
@@ -607,12 +608,14 @@ const hatchet = new Hatchet({
 // Side-by-side spec §2, §4 (plan C task C4): every send goes to the run's OWN release's task, read per send; a release
 // that no longer serves the run is never sent to (its never-claimed job closed FAILED, its waiver written, one owner
 // line per key per half hour). recordSetupFailure is not fenced by release, so the default repository can close it.
+// 0254: the closed job's failure row on the request pool's system login (X42), as every setup failure's.
 const dispatcher = new ReleaseRoutedDispatcher({
   client: hatchet,
   workflowName: environment.HATCHET_WORKFLOW_NAME,
   hosted: environment.DEPLOYMENT_MODE === "hosted",
   lookup: new PostgresRunReleaseLookup(pool),
   work: new WorkItemRepository(pool),
+  failureRow: (failure) => recordSetupFailureRow(pool, failure),
   waive: async (runId) => { await recordSpendWaiver(pool, runId, "RELEASE_NOT_SERVED"); },
   alert: createReleaseNotServedAlert()
 });

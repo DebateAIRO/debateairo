@@ -174,7 +174,7 @@ function arrange(billing: AskBilling | undefined, room?: AskRoomPort, panel?: re
   // (`enqueueOn(tx, …)`, last). Unstubbed, a START would reach the real
   // `allocateSequence` on ROOM_TX, whose `query` answers nothing, and throw.
   const enqueuedOnRoom = vi.spyOn(WorkItemRepository.prototype, "enqueueOn").mockResolvedValue(WORK_ITEM_ID);
-  const setupFailures = vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockResolvedValue(true);
+  const setupFailures = vi.spyOn(WorkItemRepository.prototype, "recordSetupFailure").mockResolvedValue("closed-setup-job");
   const substitutions = vi.spyOn(RunCostSubstitutionRepository.prototype, "record").mockResolvedValue("substitution:b8");
   const application = new PostgresAskApplication(
     stubPool(), { dispatch: vi.fn(async () => undefined) }, settingsWith(billing, room, panel, profile),

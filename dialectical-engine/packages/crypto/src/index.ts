@@ -2503,7 +2503,10 @@ export const CONTENT_CARRIERS = Object.freeze([
   // DIG's run key and bound to the dig and the round.
   "dig_check.verdict",
   "dig_check.submission",
-  "dig_check.part_answer"
+  "dig_check.part_answer",
+  // 0254: a prompt our own check refused before it was sent, as it was built, sealed under the debate's own key and bound to its
+  // prompt id; it goes with the debate's page texts and with the debate.
+  "identity.refused_prompt"
 ] as const);
 
 export type ContentCarrier = typeof CONTENT_CARRIERS[number];

@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { withWriteTransaction } from "@debateai/db";
+import { recordReasonFailure } from "@debateai/battery";
 import { PREVIEW_ACCOUNT_RUNS_SQL, PREVIEW_TEAM_ONLY, PREVIEW_TEAM_RUNS_SQL } from "@debateai/providers";
 
 /**
@@ -133,6 +134,8 @@ export function postgresRunnerPreviewTeamGateStore(
              AND identity.run_release_now($2) = $4`,
           [failure.workItemId, failure.runId, failure.reason, releaseKey]
         ));
+        // 0254: the failure's row, on its own statement right after (it never changes the FAILED).
+        if (result.rowCount === 1) await recordReasonFailure(pool, failure.runId, failure.workItemId, failure.reason);
         return result.rowCount === 1;
       }
     }),

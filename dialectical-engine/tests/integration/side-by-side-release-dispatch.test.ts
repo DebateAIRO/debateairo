@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Pool } from "pg";
-import { PostgresRunReleaseLookup, ReleaseNotServedError, ReleaseRoutedDispatcher, createReleaseNotServedAlert } from "@debateai/api";
+import { PostgresRunReleaseLookup, ReleaseNotServedError, ReleaseRoutedDispatcher, createReleaseNotServedAlert, recordSetupFailureRow } from "@debateai/api";
 import { WorkItemRepository } from "@debateai/battery";
 import { PostgresModelSpendStore, costEnvelopeDay } from "@debateai/budget";
 import { RunRepository, createPool, migrate, recordReleaseEvent, recordReleaseSwitch, recordSpendWaiver } from "@debateai/db";
@@ -17,8 +17,9 @@ import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js
  * debateai_billing_runtime), as main.ts builds it on the runtime pool — and, since row-level security S01, with that
  * pool's cross-account target, the API's system login (the same roles and the marker role debateai_rls_all_accounts,
  * main.ts's setCrossAccountTarget(pool, systemPool)), which runs every statement made outside a request. The same
- * login with no target sends no account context and sees no run (the last case). The superuser pool only arranges
- * rows (the release events, the runs, their holds). Only the job system is a stand-in. CI skips this directory; run it alone.
+ * login with no target sends no account context and sees no run (the last case). The closed job's failure row (0254) goes
+ * on the same system target. The superuser pool only arranges rows (the release events, the runs, their holds) and reads
+ * them back. Only the job system is a stand-in. CI skips this directory; run it alone.
  */
 const R16 = ["r16", "0123456789ab"].join("-");
 const R17 = ["r17", "0123456789ab"].join("-");
@@ -89,6 +90,12 @@ async function jobRow(workItemId: string) {
   )).rows[0];
 }
 
+async function failureRows(runId: string) {
+  return (await database.pool.query<{ work_item_id: string; outcome: string; code: string }>(
+    "SELECT work_item_id::text, outcome, code FROM core.run_failure WHERE run_id = $1 ORDER BY failure_no", [runId]
+  )).rows;
+}
+
 async function waivers(runId: string) {
   return (await database.pool.query<{ run_id: string; reason: string }>(
     "SELECT run_id, reason FROM ledger.model_spend_waiver WHERE run_id = $1", [runId]
@@ -104,6 +111,7 @@ function routedDispatcher() {
     hosted: true,
     lookup: new PostgresRunReleaseLookup(api),
     work: new WorkItemRepository(api),
+    failureRow: (failure) => recordSetupFailureRow(api, failure),
     waive: async (runId) => { await recordSpendWaiver(api, runId, "RELEASE_NOT_SERVED"); },
     alert: createReleaseNotServedAlert({ write: (line) => alerts.push(line) })
   });
@@ -141,6 +149,7 @@ describe("every send is routed by the run's own release (side-by-side C4)", () =
     expect(sent).toEqual([]);
     expect(await jobRow(r16.workItemId)).toEqual({ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:RELEASE_NOT_SERVED" });
     expect(await waivers(r16.runId)).toEqual([{ run_id: r16.runId, reason: "RELEASE_NOT_SERVED" }]);
+    expect(await failureRows(r16.runId)).toEqual([{ work_item_id: r16.workItemId, outcome: "FAILED", code: "RUN_SETUP_FAILED:RELEASE_NOT_SERVED" }]);
     expect(await store.readSiteCountedHoldsMicros(today)).toBe(before);
     expect(alerts).toEqual([`DEBATEAI_RELEASE_NOT_SERVED {"releaseKey":"${R16}","state":"RETIRED"}`]);
     expect(logged.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([{
@@ -151,6 +160,7 @@ describe("every send is routed by the run's own release (side-by-side C4)", () =
     const again = await dispatcher.dispatch(r16).then(() => null, (error: unknown) => error);
     expect(again).toMatchObject({ code: "RELEASE_NOT_SERVED", closed: false });
     expect(await waivers(r16.runId)).toHaveLength(1);
+    expect(await failureRows(r16.runId)).toHaveLength(1);
   });
 
   it("sends the current release's run to its own task name, and its job stays READY", async () => {

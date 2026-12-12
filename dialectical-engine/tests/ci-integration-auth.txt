@@ -278,6 +278,11 @@ tests/integration/one-check-0250.test.ts
 # A failed debate keeps its texts (0253): every writer of FAILED dates it; a failed debate's page texts, quotes, packs and saved replies are
 # held for 30 days from then and swept after; a continued, paused or deleted debate and an undated failure behave as before; who may call it.
 tests/integration/failed-debate-keeps-texts-0253.test.ts
+# A failure says what and where (0254): the park and the FAILED write each write the failure's row with its code, step, call and place,
+# and a row the database refuses never undoes the park; a prompt our own check refused is kept sealed with the debate, numbered under
+# the run's lock and capped, and swept with its texts; the failure that started this, replayed; every writer of FAILED writes its row;
+# a setup failure's row on the API's system login; a dig's deletion and the account's closure take the refused prompts.
+tests/integration/failure-says-what-and-where-0254.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts
