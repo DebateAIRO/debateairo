@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import { RUN_TOTALS_LIMITS, RunTotalsSchema, type RunTotals } from "@debateai/contract";
 import { PostgresInvestigationRunnerRepository, PostgresWebEvidenceRepository } from "@debateai/db";
 import { previewModelRowForRef } from "@debateai/providers";
-import { siteTakenAttemptsSql } from "./run-call-rows.js";
+import { SITE_TAKEN_ATTEMPTS_OF_RUNS_SQL } from "./run-call-rows.js";
 
 /**
  * What went into a debate and the digs made on it, as one line (contract ./run-calls.ts `RunTotals`): how many different
@@ -132,12 +132,12 @@ type RunWebRows = Readonly<{ searches: readonly string[]; readings: readonly Rea
 
 /**
  * Every try of a model call in these runs, in one query: each try once (its newest row), as ./run-call-rows.ts counts them, a try the
- * site took over left out (`siteTakenAttemptsSql`).
+ * site took over left out (`SITE_TAKEN_ATTEMPTS_OF_RUNS_SQL`).
  */
 async function readLedgerTries(executor: Executor, runIds: readonly string[]): Promise<readonly LedgerTry[]> {
   if (runIds.length === 0) return [];
   const rows = (await executor.query<{ run_id: string; attempt_id: string; actor_ref: string; maker: string | null }>(
-    `WITH ${siteTakenAttemptsSql("ANY($1::uuid[])")}
+    `WITH ${SITE_TAKEN_ATTEMPTS_OF_RUNS_SQL}
      SELECT DISTINCT ON (entry.attempt_id) entry.run_id::text AS run_id, entry.attempt_id::text AS attempt_id, entry.actor_ref, artifact.maker
        FROM ledger.ledger_entry AS entry
        LEFT JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = entry.raw_artifact_ref
