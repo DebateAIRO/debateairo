@@ -14,7 +14,7 @@ import {
 import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js";
 import { scriptedAnswers } from "../support/scripted-answers.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
-import { refusedPathsRun, runPathsDebate } from "../support/paths-run-harness.js";
+import { admittedPathsRun, composedPathsRunner, refusedPathsRun, runPathsDebate } from "../support/paths-run-harness.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { seatBaseCallSiteKey } from "@debateai/serve";
 import { ONE_AI_SKIPPED_OWN_ERROR } from "../../apps/runner/src/own-error-skip.js";
@@ -421,6 +421,39 @@ describe("a path debate: a later path's first answer is skipped and its path dro
     expect(seen.filter((key) => !REPLY_SITES.test(key)).length).toBeLessThanOrEqual(PATH_EVERY_REPLY_TOTAL_AT_MOST);
     expect(after.filter((key) => !key.startsWith("PANEL:JUDGE:root:") && !key.startsWith("JUDGE:review:"))).toEqual([]);
   }, 600_000);
+});
+
+describe("a path debate whose arguing failed is argued again with every path, once the fault is gone", () => {
+  const pathStates = async (runId: string) => (await rows<{ path_id: string; state: string }>(
+    `SELECT path_id, state FROM core.path_outcome WHERE run_id=$1 ORDER BY path_id`, [runId])).map((row) => `${row.path_id}=${row.state}`);
+  /**
+   * A copy whose arguing fails stores no path's answer so far: a path whose root's save was stopped by the failure would read as
+   * having no root and be stored FAILED, and the next copy reads a stored answer back instead of writing it. The next copy, with
+   * the fault gone, works every path again from the record, so every path is answered, and a call answered OK before is replayed,
+   * never bought again. Our own error met by every reply (the step's stop), and a failure that ends a debate the old way.
+   */
+  it.each([[OWN_CODE], ["DATABASE_POOL_FAILED"]])("first copy ends on %s; the next copy answers every path and buys nothing twice", async (code) => {
+    quietWarn();
+    const options = { label: `own-error-path-again-${code.toLowerCase()}`, owner: owner! };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const broken = await composedPathsRunner(harness, debate, { ...options, reword: ownErrorAt((key) => REPLY_SITES.test(key), [], code) });
+    expect(await ended(broken.composed, debate)).toBe(code);
+    expect((await pathStates(debate.runId)).filter((state) => state.endsWith("=FAILED"))).toEqual([]);
+    const lostAt = Number((await rows<{ s: string }>(
+      `SELECT coalesce(max(sequence), 0)::text AS s FROM ledger.ledger_entry WHERE run_id=$1`, [debate.runId]))[0]!.s);
+    const paidBefore = await rows<{ key: string; actor: string }>(`SELECT call_site_key AS key, actor_ref AS actor FROM ledger.ledger_entry
+      WHERE run_id=$1 AND action_kind='MODEL_CALL' AND outcome='OK'`, [debate.runId]);
+    await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`,
+      [debate.workItemId]);
+    const fixed = await composedPathsRunner(harness, debate, options);
+    expect(await ended(fixed.composed, debate)).toBe("COMPLETED");
+    expect(await pathStates(debate.runId)).toEqual(["b1=READY", "b2=READY", "b3=READY"]);
+    const paidAfter = await rows<{ key: string; actor: string }>(`SELECT call_site_key AS key, actor_ref AS actor FROM ledger.ledger_entry
+      WHERE run_id=$1 AND action_kind='MODEL_CALL' AND outcome='OK' AND sequence > $2`, [debate.runId, lostAt]);
+    const before = new Set(paidBefore.map((row) => `${row.key} ${row.actor}`));
+    expect(paidBefore.length).toBeGreaterThan(0);
+    expect(paidAfter.filter((row) => before.has(`${row.key} ${row.actor}`))).toEqual([]);
+  }, 900_000);
 });
 
 describe("an error of ours after the vendor answered and the reply was billed", () => {

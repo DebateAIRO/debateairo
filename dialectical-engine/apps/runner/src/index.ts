@@ -11212,6 +11212,25 @@ export class WalkingSkeletonRunner {
      */
     let pathsArguingFailed = false;
     const PATHS_ARGUING_ENDED = "PATHS_ARGUING_ENDED";
+    /**
+     * Whether this copy's arguing has failed (a chain failed, or the step stop for an error of ours, own-error-skip.ts): every save
+     * then stops, so a path whose root, points or reviews were not saved would read as having none.
+     */
+    const arguingHasFailed = (): boolean => bodyFailed || pathsArguingFailed;
+    /**
+     * The paths' answers so far are stored once, and a copy that claims the run again reads them back instead of writing them. So a
+     * copy whose arguing has failed stores none: what it would store is not that path's own outcome but what was cut off with the
+     * arguing (a path whose root's save was stopped reads as having no root, FAILED with no call). The write is refused with the
+     * arguing's end (PATHS_ARGUING_ENDED, which ends a path's chain without a row), and the next copy works the path again from the
+     * record: every call an earlier copy got answered is replayed, so nothing is bought twice. A FAILED a path earns on its own,
+     * while the arguing is sound, is stored as before.
+     */
+    const pathsOutcomeStore: PathOutcomesJob["store"] = Object.freeze({
+      readPathOutcomes: (runId: string) => settings.pathResults!.readPathOutcomes(runId),
+      recordPathOutcome: (input: Parameters<PathOutcomesJob["store"]["recordPathOutcome"]>[0]) => arguingHasFailed()
+        ? Promise.reject(new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no path's answer so far is stored"))
+        : settings.pathResults!.recordPathOutcome(input)
+    });
     /** Each path's investigations (its rows and the facts they settled), for the debate's record after the serve decision. */
     const pathInvestigations = new Map<PathId, Awaited<ReturnType<typeof investigatePointsIn>>>();
     /** Each path as its answer so far read it (its points with their trust words, its pages), for the main answer. */
@@ -11244,7 +11263,7 @@ export class WalkingSkeletonRunner {
           ? Promise.reject(new TypedDomainError("PATHS_FINAL_SEAT_UNRESOLVED", "A path's final call names a member the run does not hold"))
           : member.provider.call(request);
       }
-    }), settings.pathResults!, (error) => endsThisCopy(error) || keepAliveStop(error));
+    }), pathsOutcomeStore, (error) => endsThisCopy(error) || keepAliveStop(error));
     const pathsGateway: ProviderGateway = pathsStops.gateway;
     /**
      * Who may check in GLM's place when its check of an answer so far or of the main answer cannot be completed, and who may write the
@@ -11367,7 +11386,7 @@ export class WalkingSkeletonRunner {
       return Object.freeze({
         checksOver: async () => {
           await pathChecksOver(pathId);
-          if (pathsArguingFailed) throw new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no path goes on");
+          if (arguingHasFailed()) throw new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no path goes on");
         },
         stored: async () => (await settings.pathResults!.readPathOutcomes(run.runId)).get(pathId) ?? null,
         investigate: async () => {
