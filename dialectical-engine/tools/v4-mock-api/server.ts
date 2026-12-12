@@ -45,6 +45,7 @@ import {
 } from "./public-seed.js";
 import { KEPT_OFF_MODES, ON_OFF, REFUSAL_MODES, reasonOfMode, withMockRefusals, type KeptOffMode, type OnOff, type RefusalMode } from "./refusal-reasons.js";
 import { createDigCheckMock, DIG_CHECK_SCENES, DIG_CHECK_SENDS, digCheckSamples } from "./dig-check-seed.js";
+import { COPY_RUNS, createPrivateCopyMock, PRIVATE_COPY_SCENES, PRIVATE_COPY_STARTS, privateCopySamples } from "./private-copy-seed.js";
 import { digProgressAt, DraftDigProgressSchema, LIVE_MODES, type LiveMode } from "./live-seed.js";
 import { climbAt, CLIMB_MODES, CLIMB_STEP_MS, type ClimbParts } from "./climb-seed.js";
 import { FAILED_DIGS, FAILED_DIGS_PARENT, mockContinueStep, RUN_FAILED_KEEPS_FAILING, RUN_FAILED_SET_ASIDE, RUN_FAILED_SOME } from "./failed-seed.js";
@@ -638,6 +639,11 @@ function continueStoppedRun(run: MockRun, now = Date.now()): void {
 // Decision 13: the public debates, and a digger's three digs on one, each in one state of its check (seeded under the first public debate's path).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const publicDebates = new Map<string, any>([...seedPublicDebates(), ...seedLanguagePages()].map((debate) => [debate.public_ref as string, structuredClone(debate)]));
+/**
+ * The person's private copy of the first public page (private-copy-seed.ts): the scene (`privatecopy=`, OFF by default: the routes are not
+ * there, as on a site without private copies) and what a kept-private Start gets (`privatecopystart=`).
+ */
+const privateCopyMock = createPrivateCopyMock({ runSeconds: RUN_SECONDS, publicPage: () => publicDebates.get(PUBLIC_REF) });
 /** Task 75d: the level a public page was asked at, as its public read says (none: a page published without one). */
 const publicLevelOf = (publicRef: string): string | undefined => publicDebates.get(publicRef)?.reading_level;
 /** Upvotes (public-votes.ts): public right now, as the list and the vote routes mean it: a seeded page that is not hidden under review. */
@@ -1409,6 +1415,7 @@ function startupCheck(): number {
   };
   check("GET /v1/session", C.SessionSchema, SESSION);
   for (const sample of digCheckSamples()) check(sample.label, sample.schema, sample.body);
+  for (const sample of privateCopySamples(publicDebates.get(PUBLIC_REF))) check(sample.label, sample.schema, sample.body);
   check("GET /v1/account/email", C.AccountEmailSchema, ACCOUNT_EMAIL);
   check("GET /v1/auth/age-confirmation", C.AgeConfirmationStatusSchema, { status: "confirmed" });
   const passkeyAfterSignIn = passkeyAfterSignInSamples();
@@ -1881,6 +1888,28 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   const parent: DraftAskParent | null = parentParsed === null ? null : parentParsed.data as DraftAskParent;
   // Decision 13: a dig named by a public page, refused as POST /v1/asks refuses it, before anything starts.
   const publicParent = parsed.data.public_parent;
+  // A dig kept private (private-copy-seed.ts): the box ticked on the public page, or a dig under a place one of the copy's digs found. It is
+  // refused as the API's Start refuses it, or runs as the person's own dig, on their copy and never on the public page.
+  {
+    const runRef = randomUUID();
+    const copyStart = privateCopyMock.startOf({ ...(publicParent === undefined ? {} : { publicParent }),
+      ...(parent === null ? {} : { parentRunId: parent.parent_run_id, parentPlaces: parent.places, ...(parent.picks === undefined ? {} : { parentPicks: parent.picks }) }) }, runRef);
+    if (copyStart !== null) {
+      if (copyStart.kind === "REFUSED") {
+        log(`REFUSED_PRIVATE_COPY`, null);
+        sendJson(req, res, copyStart.answer.status, copyStart.answer.body, copyStart.answer.schema === undefined ? undefined : C[copyStart.answer.schema]);
+        return;
+      }
+      const now = Date.now();
+      const places = publicParent?.places ?? parent?.places ?? [];
+      const run = settledRun({ runRef, answerId: randomUUID(), question: parsed.data.question_line.trim(), seq: nextSeq++, askedAt: now,
+        settleAt: now + RUN_SECONDS * 1000, storyReadyAt: now + (RUN_SECONDS + POSTED_STORY_SECONDS) * 1000, web: parsed.data.plan_tier === "free" ? "FREE" : "PAID",
+        dig: digPartOf({ parent_run_id: RUN_SETTLED, places, mode: publicParent?.mode ?? parent?.mode ?? "quick", picks: publicParent?.picks ?? parent?.picks } as DraftAskParent, 1) });
+      log("QUEUED_PRIVATE_DIG", runRef);
+      sendJson(req, res, 202, { ...askAccepted(run, false), ...copyStart.extra }, C.AskAcceptedSchema);
+      return;
+    }
+  }
   if (publicParent !== undefined) {
     const refusal = publicDigRefusal(publicParent, parsed.data.plan_tier);
     if (refusal !== null) {
@@ -2022,6 +2051,13 @@ function sendProgress(req: IncomingMessage, res: ServerResponse, run: MockRun, n
   return sendJson(req, res, 200, body, DraftDigProgressSchema);
 }
 
+// The private copy's seeded digs, each its own finished dig debate the person can open (private-copy-seed.ts).
+for (const [at, runRef] of [COPY_RUNS.first, COPY_RUNS.under, COPY_RUNS.third, COPY_RUNS.stray].entries()) {
+  settledRun({ runRef, answerId: randomUUID(), seq: 60 + at, question: "Should cities make public transport free? Dig: night buses.",
+    askedAt: Date.parse("2026-12-04T08:00:00.000Z"), settleAt: Date.parse("2026-12-04T08:20:00.000Z"), storyReadyAt: 0, web: "PAID",
+    dig: digPartOf({ parent_run_id: RUN_SETTLED, places: ["path:p-service"], mode: "quick" } as DraftAskParent, 1) });
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Router
 // ---------------------------------------------------------------------------------------------------------------
@@ -2058,6 +2094,7 @@ function mockState() {
     // Upvotes (public-votes.ts): the casts, withdrawals and own-vote reads so far, and how many pages the mock's person upvotes now.
     public_votes: publicVoteCounters(),
     dig_check: digCheckMock.state(),
+    private_copy: privateCopyMock.state(),
     edited: editedMode,
     ask_effective: effectiveAskMode(),
     now: iso(now),
@@ -2192,6 +2229,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (digCheckSetting !== null) digCheckMock.setScene(choice("digcheck", digCheckSetting, DIG_CHECK_SCENES, "REFUSED"));
         const digCheckSendSetting = url.searchParams.get("digchecksend");
         if (digCheckSendSetting !== null) digCheckMock.setSend(choice("digchecksend", digCheckSendSetting, DIG_CHECK_SENDS, "ACCEPT"));
+        // The private copy's scene (set again, it starts afresh) and what a kept-private Start gets.
+        const privateCopySetting = url.searchParams.get("privatecopy");
+        if (privateCopySetting !== null) privateCopyMock.setScene(choice("privatecopy", privateCopySetting, PRIVATE_COPY_SCENES, "OFF"));
+        const privateCopyStartSetting = url.searchParams.get("privatecopystart");
+        if (privateCopyStartSetting !== null) privateCopyMock.setStart(choice("privatecopystart", privateCopyStartSetting, PRIVATE_COPY_STARTS, "ACCEPT"));
         const editedSetting = url.searchParams.get("edited");
         if (editedSetting !== null) editedMode = choice("edited", editedSetting, ON_OFF, editedMode);
         if (publishSetting === "RESET") {
@@ -2227,7 +2269,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2238,7 +2280,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2309,6 +2351,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // Upvotes (public-votes.ts): which of the asked public debates the mock's person upvotes. A stranger's 401 is the account guard's, above.
   if (path === "/v1/account/public-debate-votes" && isGet) {
     if (await routePublicVotes(req, res, path, "GET", { isPublic: isPublicNow, refs: url.searchParams.getAll("refs") })) return;
+  }
+  // The person's private copy (private-copy-seed.ts): the offer, their copy's page and debate, its Delete (a DELETE_PRIVATE_DEBATE grant for
+  // the copy's `delete_target`) and a dig's Try again. A stranger's 401 is the account guard's, above, for a read, and here for a press.
+  if (parts[1] === "account" && (parts[2] === "private-copies" || parts[2] === "private-copy-offer")) {
+    if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
+    const body = method === "DELETE" ? await readJsonBody(req).catch(() => null) : null;
+    const answer = privateCopyMock.route(method, parts.slice(2), body, (token, target) => takeGrant(token, "DELETE_PRIVATE_DEBATE", target));
+    if (answer !== null) return sendJson(req, res, answer.status, answer.body, answer.schema === undefined ? undefined : C[answer.schema]);
   }
   // Whether a public page is the mock's person's own: with `/__mock/set?publicstate=PUBLISHED` (and `publicpage` FIRST, the default) the first
   // public page is theirs, published from RUN_PUBLIC_OWN; every other page (another person's, one that does not exist, a malformed

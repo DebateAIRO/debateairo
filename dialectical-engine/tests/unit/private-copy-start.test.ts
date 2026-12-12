@@ -653,11 +653,11 @@ describe("the owner's read says where each dig sits on the open copy, by ids and
   const UNDER_RUN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const WAITING_RUN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const digRow = (runId: string, extra: Record<string, unknown>) => ({ dig_run_id: runId, dig_order: 1, parent_kind: "PUBLIC", parent_run_id: PUBLIC_ROOT,
-    parent_update_id: null, position_ref: "pos-a", dig_level: 1, holds_private_text: false, copy_version: 1, joined_at: MADE_AT, finished: true, ...extra });
+    parent_update_id: null, position_ref: "pos-a", dig_level: 1, holds_private_text: false, copy_version: 1, joined_at: MADE_AT, finished: true, ...extra }) as unknown as Copy["digs"][number];
   const lineRow = (runId: string, updateId: string, state: string) => ({ update_id: updateId, run_id: runId, parent_run_id: PUBLIC_ROOT, position_ref: "pos-a",
     kind: "DIG", climb_step: 0, attempt: 1, cause_kind: "DIG_SETTLED", cause_id: null, copy_version: 1, taken_at: MADE_AT, state, changed: true,
     based_on_kind: "PAGE", based_on_id: null, fate_before: null, fate_after: null, failure_code: null, writer_lineage: null, checker_lineage: null,
-    rounds: 1, artifact_refs: [], recorded_at: MADE_AT, content: null });
+    rounds: 1, artifact_refs: [], recorded_at: MADE_AT, content: null }) as unknown as Copy["line"][number];
   const end = (runId: string, ended: boolean) => ({ run_id: runId, round: 0, ended, outcome: ended ? "WRITTEN" : null, failure_code: null, reopenable: false });
   const portsOf = (state: "OPEN" | "UNDER_REVIEW") => ({ copies: { readOwnPage: async () => ({ page_state: state,
     copy: copyOf({ state, digs: [digRow(RUN_ID, { parent_update_id: PAGE_ROW }), digRow(UNDER_RUN, { dig_order: 2, parent_kind: "HELD", parent_run_id: RUN_ID,

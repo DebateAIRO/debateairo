@@ -1,0 +1,124 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { PrivateCopyDebateSchema, PrivateCopyPageSchema } from "../../packages/contract/src/index.js";
+import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import {
+  COPY_DIG_REFS, COPY_RUNS, createPrivateCopyMock, PRIVATE_COPY_SCENES, PRIVATE_COPY_STARTS, privateCopySamples
+} from "../../tools/v4-mock-api/private-copy-seed.js";
+
+/*
+ * The stand-in's private copy of its first public page (tools/v4-mock-api/private-copy-seed.ts): every scene's bodies pass the contract, the
+ * switch off answers every route as an unknown route, a kept-private Start is refused or lands on the copy where it was dug, Try again and
+ * the Delete answer as the API's. server.ts listens when it is imported, so its wiring is read as source.
+ */
+
+const NOW = Date.parse("2026-12-13T10:00:00.000Z");
+const page = seedPublicDebates().find((debate) => debate.public_ref === PUBLIC_REF)!;
+const mockIn = (scene: (typeof PRIVATE_COPY_SCENES)[number]) => {
+  const mock = createPrivateCopyMock({ runSeconds: 10, publicPage: () => page });
+  mock.setScene(scene);
+  return mock;
+};
+const yes = () => true;
+const get = (mock: ReturnType<typeof mockIn>, ...rest: string[]) => mock.route("GET", ["private-copies", PUBLIC_REF, ...rest], null, yes, NOW);
+
+describe("the private copy in the mock", () => {
+  it("passes the contract in every scene and every answer", () => {
+    const samples = privateCopySamples(page);
+    for (const sample of samples) expect(sample.schema.safeParse(sample.body).success, sample.label).toBe(true);
+    expect(samples.filter((sample) => sample.label.startsWith("POST /v1/asks")).length).toBe(PRIVATE_COPY_STARTS.length);
+  });
+
+  it("with the switch off, every route is an unknown route; Free is not offered and has no copy", () => {
+    const off = mockIn("OFF");
+    expect(off.route("GET", ["private-copy-offer"], null, yes)).toMatchObject({ status: 404, body: { error: "NOT_FOUND" } });
+    expect(get(off)).toMatchObject({ status: 404 });
+    expect(get(off, "debate")).toMatchObject({ status: 404 });
+    const free = mockIn("FREE");
+    expect(free.route("GET", ["private-copy-offer"], null, yes)).toMatchObject({ status: 200, body: { offered: false } });
+    expect(get(free)).toMatchObject({ status: 404 });
+    expect(mockIn("OFFERED").route("GET", ["private-copy-offer"], null, yes)).toMatchObject({ status: 200, body: { offered: true } });
+  });
+
+  it("seeds a dig under a private finding, its place named by the first dig's rewrite, and the copy's debate holds both", () => {
+    const mock = mockIn("UNDER_FINDING");
+    const read = PrivateCopyPageSchema.parse(get(mock)!.body);
+    expect(read.digs.map((dig) => [dig.run_ref, dig.state, dig.position_ref, dig.under_ref, dig.dig_ref])).toEqual([
+      [COPY_RUNS.first, "WRITTEN", "p-service", null, COPY_DIG_REFS.first],
+      [COPY_RUNS.under, "WRITTEN", "p-night", COPY_DIG_REFS.first, COPY_DIG_REFS.under]
+    ]);
+    const debate = PrivateCopyDebateSchema.parse(get(mock, "debate")!.body);
+    expect(debate.debate.contributions!.filter((one) => one.contributor === null).map((one) => one.update_ref)).toEqual([COPY_DIG_REFS.first, COPY_DIG_REFS.under]);
+  });
+
+  it("closes the copy under review (409 on its debate) and shows no text once taken down, keeping the Delete's target", () => {
+    const review = mockIn("UNDER_REVIEW");
+    expect(get(review, "debate")).toMatchObject({ status: 409, body: { error: "PRIVATE_COPY_UNDER_REVIEW" } });
+    const down = PrivateCopyPageSchema.parse(get(mockIn("TAKEN_DOWN"))!.body);
+    expect([down.page_state, down.copy, down.delete_target]).toEqual(["TAKEN_DOWN", null, COPY_RUNS.first]);
+    expect(down.digs[0]!.position_ref).toBeUndefined();
+    expect(get(mockIn("TAKEN_DOWN"), "debate")).toMatchObject({ status: 404 });
+  });
+
+  it("a kept-private Start: refused by the scene first, then by the switch; accepted, it runs where it was dug, then is written", () => {
+    const ask = { publicParent: { public_ref: PUBLIC_REF, places: ["path:p-targeted"], keep_private: true, picks: [{ text: "Students first." }] } };
+    expect(mockIn("FREE").startOf(ask, COPY_RUNS.third)).toMatchObject({ kind: "REFUSED", answer: { status: 403, body: { error: "KEEP_PRIVATE_NEEDS_PAID_PLAN" } } });
+    expect(mockIn("OFF").startOf(ask, COPY_RUNS.third)).toMatchObject({ kind: "REFUSED", answer: { status: 409, body: { error: "KEEP_PRIVATE_NOT_OFFERED" } } });
+    expect(mockIn("UNDER_REVIEW").startOf(ask, COPY_RUNS.third)).toMatchObject({ kind: "REFUSED", answer: { body: { error: "KEEP_PRIVATE_DEBATE_HIDDEN" } } });
+    const refusing = mockIn("OFFERED");
+    refusing.setStart("UNAVAILABLE");
+    expect(refusing.startOf(ask, COPY_RUNS.third)).toMatchObject({ kind: "REFUSED", answer: { status: 503, body: { error: "PRIVATE_COPY_UNAVAILABLE" } } });
+    // A public dig is not the copy's: the mock leaves it to the public flow.
+    expect(mockIn("OFFERED").startOf({ publicParent: { public_ref: PUBLIC_REF, places: ["path:p-targeted"] } }, COPY_RUNS.third)).toBeNull();
+    const mock = mockIn("OFFERED");
+    const started = mock.startOf(ask, COPY_RUNS.third, NOW);
+    expect(started).toMatchObject({ kind: "ACCEPTED", extra: { on_private_copy: { private_copy: true, public_ref: PUBLIC_REF } } });
+    const running = PrivateCopyPageSchema.parse(mock.route("GET", ["private-copies", PUBLIC_REF], null, yes, NOW + 1_000)!.body);
+    expect(running.digs).toEqual([{ run_ref: COPY_RUNS.third, state: "RUNNING", can_retry: false, position_ref: "p-targeted", under_ref: null }]);
+    const after = PrivateCopyPageSchema.parse(mock.route("GET", ["private-copies", PUBLIC_REF], null, yes, NOW + 11_000)!.body);
+    expect(after.digs[0]!.state).toBe("WRITTEN");
+    const debate = PrivateCopyDebateSchema.parse(mock.route("GET", ["private-copies", PUBLIC_REF, "debate"], null, yes, NOW + 11_000)!.body);
+    expect(debate.debate.contributions!.at(-1)).toMatchObject({ position_ref: "p-targeted", update_ref: after.digs[0]!.dig_ref, contributor: null });
+  });
+
+  it("a Start under a place a copy dig found is the copy's, placed under that dig's rewrite", () => {
+    const mock = mockIn("ONE_DIG");
+    expect(mock.startOf({ parentRunId: COPY_RUNS.first, parentPlaces: ["path:p-night"] }, COPY_RUNS.under, NOW)).toMatchObject({ kind: "ACCEPTED" });
+    const read = PrivateCopyPageSchema.parse(mock.route("GET", ["private-copies", PUBLIC_REF], null, yes, NOW)!.body);
+    expect(read.digs.at(-1)).toMatchObject({ run_ref: COPY_RUNS.under, state: "RUNNING", position_ref: "p-night", under_ref: COPY_DIG_REFS.first });
+    expect(mock.startOf({ parentRunId: "f6100000-0000-4000-8000-0000000000ff", parentPlaces: ["path:x"] }, COPY_RUNS.stray)).toBeNull();
+  });
+
+  it("Try again re-opens a dig that can be tried again, and answers why not otherwise", () => {
+    const mock = mockIn("NOT_FINISHED");
+    const retry = (at: number) => mock.route("POST", ["private-copies", PUBLIC_REF, "digs", COPY_RUNS.third, "retry"], null, yes, at);
+    expect(retry(NOW)).toMatchObject({ status: 202, body: { state: "REOPENED" } });
+    expect(PrivateCopyPageSchema.parse(mock.route("GET", ["private-copies", PUBLIC_REF], null, yes, NOW + 1_000)!.body).digs[1]!.state).toBe("RUNNING");
+    expect(retry(NOW + 1_000)).toMatchObject({ status: 409, body: { state: "NOT_ENDED" } });
+    expect(mockIn("CANNOT_RETRY").route("POST", ["private-copies", PUBLIC_REF, "digs", COPY_RUNS.third, "retry"], null, yes, NOW))
+      .toMatchObject({ status: 409, body: { state: "NOT_REOPENABLE" } });
+  });
+
+  it("the Delete takes a grant for the copy's target, waits while a dig runs, and leaves no copy", () => {
+    expect(mockIn("DELETE_WAITS").route("DELETE", ["private-copies", PUBLIC_REF], { step_up_grant: "g" }, yes, NOW))
+      .toMatchObject({ status: 409, body: { state: "WAIT_RUNNING" } });
+    expect(mockIn("RUNNING").route("DELETE", ["private-copies", PUBLIC_REF], { step_up_grant: "g" }, yes, NOW)).toMatchObject({ body: { state: "WAIT_RUNNING" } });
+    const mock = mockIn("STRAY");
+    const targets: string[] = [];
+    expect(mock.route("DELETE", ["private-copies", PUBLIC_REF], { step_up_grant: "g" }, (_token, target) => { targets.push(target); return false; }, NOW))
+      .toMatchObject({ status: 409, body: { state: "NOT_CONFIRMED" } });
+    expect(targets).toEqual([COPY_RUNS.first]);
+    expect(mock.route("DELETE", ["private-copies", PUBLIC_REF], { step_up_grant: "g" }, yes, NOW)).toMatchObject({ status: 200, body: { state: "DELETED", dig_count: 2 } });
+    expect(get(mock)).toMatchObject({ status: 404 });
+  });
+
+  it("is wired into the server, its switches checked at the start and named in the README", () => {
+    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(server).toContain("for (const sample of privateCopySamples(publicDebates.get(PUBLIC_REF))) check(sample.label, sample.schema, sample.body);");
+    expect(server).toContain("privateCopyMock.startOf(");
+    expect(server).toContain("parts[2] === \"private-copies\"");
+    const readme = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/README.md"), "utf8");
+    for (const word of ["privatecopy=", "privatecopystart=", "private-copy-seed.ts"]) expect(readme).toContain(word);
+  });
+});
