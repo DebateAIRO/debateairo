@@ -217,6 +217,7 @@ import { createStaffRuntime } from "./staff/runtime.js";
 import { PostgresPublicationApplication, buildPublicDebateBody, type FreeEndCheck } from "./publications.js";
 import { PUBLIC_REVIEW_PURGE_EVERY_MS, sweepPublicReviewPurge } from "./public-flag.js";
 import { FREE_PUBLICATION_STORY_WAIT_MS, PUBLIC_PAGE_SWEEP_DEFAULTS, backedOffContentCheck, checksInTurn, freeSweepCursor, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage } from "./public-tree.js";
+import { privateCopyPortsOf } from "./private-copy.js";
 import { createPublicationReviewStaffService } from "./publication-review/staff.js";
 import { createPublicationContentCheck } from "./publication-check/check.js";
 import { composeQuestionCheck } from "./question-check/compose.js";
@@ -2398,6 +2399,14 @@ const api = buildApi({
   ...(publications === undefined ? {} : { moderationStatements: { repository: moderationStatementRepository,
     withKey: <T,>(publicationRef: string, runId: string, use: (cipher: PreparedPublicationCipher) => T): Promise<T> => publications.withReviewKey(publicationRef, runId, use) } }),
   ...(publications === undefined ? {} : { publicVotes: { repository: publicDebateUpvoteRepository } }),
+  // 0256: a person's private copy of a public debate. Its doors run on the request pool inside the person's own request; whether a run is a
+  // dig on a copy (ids only) is the cross-account marker's read, on the pool's system target (X43). While PRIVATE_COPY_OFFERED is off (the
+  // default) Start reads nothing of the copy: no dig may be kept, and no run can be on a copy, since nothing joins one.
+  ...(publications === undefined ? {} : { privateCopy: privateCopyPortsOf({ offered: environment.PRIVATE_COPY_OFFERED === "true", pool,
+    systemTarget: crossAccountPool(pool, "X43"),
+    readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),
+    readPublicDebateAsOf: (publicationRef, asOf, added) => publications.readPublicDebateAsOf(publicationRef, asOf, added),
+    isUnderReview: (publicationRef: string) => publications.isUnderReview(publicationRef) }) }),
   ...(publications === undefined ? {} : { publicTree: {
     pool, tree: new PostgresPublicTreeRepository(pool), contributions: new PostgresPublicDebateRepository(pool),
     readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),

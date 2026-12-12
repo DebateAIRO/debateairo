@@ -296,6 +296,11 @@ tests/integration/private-copy-0256.test.ts
 # the shared lines unchanged; a stopped runner resumes free; hidden lets a running dig finish; taken down writes nothing; the public lane
 # writes nothing for a run on a copy.
 tests/integration/private-copy-runner.test.ts
+# Start keeps a dig on the person's private copy (0256), through POST /v1/asks: paid with the box joins the copy and nothing public; Free,
+# the switch off, a hidden debate and a place newer than the copy refused before anything starts; no box is today's public join; a
+# second dig reads the first one's rows; a dig under a private finding is private; a run on a copy never joins the public tree, and a
+# later public dig reads the page only; "nothing typed" kept only for a copy's first dig.
+tests/integration/private-copy-start.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

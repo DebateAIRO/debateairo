@@ -12,9 +12,10 @@ import { describe, expect, it } from "vitest";
 const ROOT = new URL("../../", import.meta.url);
 const STEP = "0256_private_copy.sql";
 const NAMES = /held_copy|held-copy|HeldCopy/u;
-/** The only files outside the migration and the tests that may name the copy. */
+/** The only files outside the migration and the tests that may name the copy: since Start keeps a dig on it, the API's own module of it too. */
 const ALLOWED = new Set([
   "packages/db/src/held-copy.ts",
+  "apps/api/src/private-copy.ts",
   "packages/db/src/migration-forward0256.ts",
   "packages/db/src/migration-forward-chain.ts",
   "packages/crypto/src/index.ts",
