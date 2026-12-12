@@ -11,22 +11,28 @@
 --   - End is final: an ended debate or dig is never re-opened. 0168's core.continue_failed_run, which the person's Continue, the team's
 --     Reopen and the waiting press's sweep all call, refuses it (NOT_CONTINUABLE), and 0257's press refuses it before anything else
 --     (ENDED), a press that would wait for room included;
---   - at End the site takes over the debate's AI calls: every charged attempt of the run goes into 0165's call waiver, in the same
---     transaction as the End row, so the person's windows, a funded person's grant and the team's pot leave them out (the site's day still
---     counts them: the money was spent); and its charges before Start, which 0165's core.run_pre_start_kept kept for a debate that kept the
---     paths its person picked from the list, are given back too: restated, an ended debate keeps nothing for its person. Step 2's
---     clarifying questions have no link to a debate and stay counted. An attempt the runner's own waiver took over already is not taken twice;
+--   - at End the site takes over the whole debate, as an upload's set-aside does: in the same transaction as the End row, 0123's waiver of the
+--     run (a new reason, RUN_ENDED) and a row of its own in ledger.run_end_waiver, which 0168's bound reads as "everything this run spent".
+--     Every reader of a person's windows, of a funded person's grant, of the team's pot and of the failed page's quota line already leaves a
+--     waived run's charges out up to that bound: every charge of the run whatever its kind, a web search with no attempt id included, and its
+--     charges before Start (the paths its person picked from the list among them). The site's day still counts them: the money was spent.
+--     Neither row goes with the debate's deletion (ids and times only), so deleting an ended debate gives nothing back to the month. Step 2's
+--     clarifying questions have no link to a debate and stay counted;
 --   - the person's page reads whether their own debate or dig was ended, and whether their account is closing, so a closing account
 --     never reads "continues by itself";
 --   - a person who ticked "Email me when it has finished" (0257) gets one email that it cannot be continued, claimed here and then read
 --     and settled by 0257's own functions, never for a debate deleted (its tick goes with it) or an account that is not active;
---   - the wait ends by itself, exactly as a press would but with its own reason and no member: when the fifth team Reopen of a work item
---     failed (FIFTH_REOPEN_FAILED), and when it still waits once its failure rows are past 12 months, the age at which 0257's retire sweep
---     deletes them (WAITED_A_YEAR), so no page promises for ever. Nothing ends only because time passed.
+--   - the wait ends by itself, exactly as a press would but with its own reason and no member, and with a team alarm row written in the
+--     same transaction (0258's core.record_team_alarm): when the fifth team Reopen of a work item failed (FIFTH_REOPEN_FAILED), and when
+--     it still waits once all its failure rows are past 12 months, the age at which 0257's retire sweep deletes them (WAITED_A_YEAR), so no
+--     page promises for ever. Nothing ends only because time passed: a debate with no failure row is never ended by the year;
+--   - the team's list also shows a debate or dig that failed before failure rows were written (0254) and waits for the team, so it can
+--     be reopened or ended like any other.
 --
 --   core.run_end   one row per ended debate or dig: its newest work item, when, by whom (TEAM with the staff member and the audit operation,
---                  or the site: FIFTH_REOPEN, YEAR), one reason code, and how many charged attempts the site took over. Never changed;
---                  it goes with the debate (its run's attestation secret, which every deletion of a debate removes, as 0257's tick).
+--                  or the site: FIFTH_REOPEN, YEAR) and one reason code. Never changed; it goes with the debate (its run's attestation
+--                  secret, which every deletion of a debate removes, as 0257's tick).
+--   ledger.run_end_waiver   one row per ended run, its id and when: the give-back that stays after the debate's deletion, as 0123's waiver.
 --
 -- The team (debateai_billing_runtime, through the staff door, owned by debateai_staff_security_owner):
 --   staff.end_failed_run(context, token, run, seen_reason, not_ours, reason, operation, alert, offered)   the press.
@@ -38,16 +44,17 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: drained
---   drained         it restates five earlier functions in place, each word for word with one clause added, declared as amendments of the
---                   postconditions that digest them: 0165's core.run_pre_start_kept (an ended debate keeps nothing for its person),
---                   0168's core.continue_failed_run (it refuses an ended debate; 0165's and 0168's digests both pin it), and 0257's
---                   core.failed_run_facts_internal (its end), core.failed_tasks_list_internal (an ended debate no longer waits) and
---                   core.reopen_failed_run_internal (ENDED, first). The release before would re-open an ended debate and keep its
---                   charges before Start, so the step is applied only in a stopped upload, never beside it. Everything else is new: one
---                   table and seven functions the release before never reads, writes or calls.
+--   drained         it changes earlier objects in place, each declared as an amendment of the postconditions that digest it: 0123's CHECK
+--                   on ledger.model_spend_waiver's reason (RUN_ENDED added), 0168's core.continue_failed_run (it refuses an ended debate;
+--                   0165's and 0168's digests both pin it) and ledger.spend_waived_until (an ended run's bound is everything), each word
+--                   for word with one clause, and 0257's core.failed_run_facts_internal (its end), core.failed_tasks_list_internal (an
+--                   ended debate no longer waits; a waiting debate with no failure row is listed) and core.reopen_failed_run_internal
+--                   (ENDED, first). The release before would re-open an ended debate, so the step is applied only in a stopped upload,
+--                   never beside it. Everything else is new: two tables and seven functions the release before never reads, writes or
+--                   calls.
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
---   row security    outside 0130's scope rule: no login has any right on the new table; it is written and read only through the definers below.
+--   row security    outside 0130's scope rule: no login has any right on the new tables; they are written and read only through the definers below.
 --
 -- Replay-safe in the repository's form: CREATE TABLE / INDEX IF NOT EXISTS, CREATE OR REPLACE FUNCTION, DROP TRIGGER IF EXISTS before
 -- CREATE TRIGGER on its own table, and core.install_truncate_guard (idempotent, 0056).
@@ -63,8 +70,6 @@ CREATE TABLE IF NOT EXISTS core.run_end (
   operation_id uuid,
   reason text NOT NULL CONSTRAINT run_end_reason_check
     CHECK (reason IN ('NO_FIX','RECORD_BROKEN','MODEL_GONE','SETTINGS_GONE','TEAM_DECISION','FIFTH_REOPEN_FAILED','WAITED_A_YEAR')),
-  -- How many charged attempts of the run the site took over at the end (an attempt taken over before is not counted again).
-  waived_calls integer NOT NULL CONSTRAINT run_end_waived_calls_check CHECK (waived_calls BETWEEN 0 AND 1000000),
   CONSTRAINT run_end_pkey PRIMARY KEY (run_id),
   CONSTRAINT run_end_operation_once UNIQUE (operation_id),
   CONSTRAINT run_end_shape CHECK ((ended_by = 'TEAM') = (staff_id IS NOT NULL) AND (staff_id IS NULL) = (operation_id IS NULL)
@@ -87,21 +92,48 @@ DROP TRIGGER IF EXISTS guard_run_end ON core.run_end;
 CREATE TRIGGER guard_run_end BEFORE UPDATE OR DELETE ON core.run_end
 FOR EACH ROW EXECUTE FUNCTION core.guard_run_end();
 
--- 2. 0165's core.run_pre_start_kept, restated --------------------------------------------------------------------------------------
--- 0165's, with one clause added: an ended debate keeps nothing its calls before Start bought for its person, so the readers give their
--- charges back as for any failed debate that keeps nothing (it is FAILED for good). Same signature, language, owner, definer, path and grants.
-CREATE OR REPLACE FUNCTION core.run_pre_start_kept(p_run_id uuid) RETURNS boolean
+-- 1a. What End gave back, kept beside 0123's waiver ----------------------------------------------------------------------------------
+-- One row per ended run: its id and when. 0168's bound (restated below) reads it as "everything this run spent is the site's", so every
+-- person reader leaves the run's charges out through 0123's waiver, whatever the run did before (an upload's set-aside and its Continue
+-- included). Ids and times only; insert-only, as 0123's waiver; no foreign key, so the debate's deletion leaves it, as it leaves the
+-- waivers: deleting an ended debate puts nothing back into the person's month.
+CREATE TABLE IF NOT EXISTS ledger.run_end_waiver (
+  run_id uuid NOT NULL,
+  recorded_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
+  CONSTRAINT run_end_waiver_pkey PRIMARY KEY (run_id)
+);
+SELECT core.install_truncate_guard('ledger.run_end_waiver');
+DROP TRIGGER IF EXISTS reject_mutation ON ledger.run_end_waiver;
+CREATE TRIGGER reject_mutation BEFORE UPDATE OR DELETE ON ledger.run_end_waiver
+FOR EACH STATEMENT EXECUTE FUNCTION core.reject_mutation();
+
+-- 1b. 0123's waiver, with End's reason -------------------------------------------------------------------------------------------------
+-- 0123's closed list of reasons, with RUN_ENDED added: a debate the team ended (or that ended by itself) is the site's, as a set-aside is.
+-- Every stored row keeps its reason; the other four are unchanged.
+ALTER TABLE ledger.model_spend_waiver DROP CONSTRAINT IF EXISTS model_spend_waiver_reason_closed;
+ALTER TABLE ledger.model_spend_waiver ADD CONSTRAINT model_spend_waiver_reason_closed CHECK (
+    reason IN ('BACKSTOP', 'OWNER_STOPPED', 'SETTINGS_VERSION_UNSUPPORTED', 'RELEASE_NOT_SERVED', 'RUN_ENDED'));
+
+-- 2. 0168's bound, restated ----------------------------------------------------------------------------------------------------
+-- 0168's, with one clause added: a run that was ended (its row in ledger.run_end_waiver) has everything it spent before 'infinity' given
+-- back, whatever it did before (a set-aside's Continue included). Every person reader asks it beside 0123's waiver, which End writes too.
+-- Same signature, language, owner, definer, path and grants.
+CREATE OR REPLACE FUNCTION ledger.spend_waived_until(p_run_id uuid) RETURNS timestamptz
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path=pg_catalog
 AS $$
-  SELECT EXISTS (SELECT 1 FROM core.start_path_set AS path_set WHERE path_set.run_id = p_run_id AND path_set.source = 'MENU')
-    AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = p_run_id)
-    AND NOT EXISTS (SELECT 1 FROM core.work_item AS item WHERE item.run_id = p_run_id AND item.state = 'FAILED'
-      AND (item.terminal_reason LIKE 'RUN_SETUP_FAILED:%'
-        OR item.terminal_reason IN ('PATHS_SET_MISSING', 'START_MENU_INVALID', 'PATHS_OVER_RECEIPT')))
-    AND NOT EXISTS (SELECT 1 FROM core.run_end AS ended WHERE ended.run_id = p_run_id)
+  SELECT CASE
+    WHEN NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = p_run_id) THEN '-infinity'::timestamptz
+    WHEN EXISTS (SELECT 1 FROM ledger.run_end_waiver AS ended WHERE ended.run_id = p_run_id) THEN 'infinity'::timestamptz
+    WHEN NOT EXISTS (SELECT 1 FROM ledger.set_aside_continue AS continued WHERE continued.run_id = p_run_id) THEN 'infinity'::timestamptz
+    WHEN EXISTS (SELECT 1 FROM (SELECT item.state, item.terminal_reason FROM core.work_item AS item WHERE item.run_id = p_run_id
+        ORDER BY item.created_at_seq DESC LIMIT 1) AS newest
+      WHERE newest.state = 'FAILED'
+        AND (newest.terminal_reason LIKE 'RUN_SET_ASIDE:%' OR newest.terminal_reason LIKE 'RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:%')) THEN 'infinity'::timestamptz
+    ELSE (SELECT max(continued.continued_at) FROM ledger.set_aside_continue AS continued WHERE continued.run_id = p_run_id)
+  END
 $$;
 
 -- 3. 0168's core.continue_failed_run, restated -------------------------------------------------------------------------------------
@@ -173,8 +205,8 @@ END;
 $$;
 
 -- 4. 0257's facts, list and press, restated ---------------------------------------------------------------------------------------
--- 0257's facts, with one key added: the debate's end (when, by whom, the staff member of a press, its reason and how many charged attempts
--- the site took over), or null. Ids, codes, counts and times only.
+-- 0257's facts, with one key added: the debate's end (when, by whom, the staff member of a press, and its reason), or null. Ids, codes
+-- and times only.
 CREATE OR REPLACE FUNCTION core.failed_run_facts_internal(p_run_id uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -222,11 +254,13 @@ BEGIN
       FROM (SELECT * FROM core.team_reopen AS newest WHERE newest.run_id = p_run_id ORDER BY newest.press_no DESC LIMIT 20) AS press), '[]'::jsonb),
     'finished_mail', EXISTS (SELECT 1 FROM identity.finished_mail_wish AS wish WHERE wish.run_id = p_run_id AND wish.outcome IS NULL),
     'end', (SELECT pg_catalog.jsonb_build_object('ended_at', ended.ended_at, 'ended_by', ended.ended_by, 'staff_id', ended.staff_id,
-        'reason', ended.reason, 'waived_calls', ended.waived_calls) FROM core.run_end AS ended WHERE ended.run_id = p_run_id));
+        'reason', ended.reason) FROM core.run_end AS ended WHERE ended.run_id = p_run_id));
 END
 $$;
 
--- 0257's list, with one clause added: an ended debate no longer waits, so it is listed only by its failures in the chosen days.
+-- 0257's list, with two clauses added: an ended debate no longer waits, so it is listed only by its failures in the chosen days; and a
+-- debate or dig that waits for the team (its newest work item FAILED, its person's two Continues used) but has no failure row, because it
+-- failed before 0254 wrote them, is listed too, whatever the days, dated by its newest re-open (failure rows are joined, not required).
 CREATE OR REPLACE FUNCTION core.failed_tasks_list_internal(p_days integer) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -248,7 +282,8 @@ BEGIN
             LEFT JOIN core.run_failure_mail AS mail ON mail.run_id = failure.run_id AND mail.failure_no = failure.failure_no))
       ORDER BY listed.newest DESC, listed.run_id)
     FROM (
-      SELECT candidate.run_id, pg_catalog.max(failure.failed_at) AS newest
+      SELECT candidate.run_id, COALESCE(pg_catalog.max(failure.failed_at),
+          (SELECT pg_catalog.max(reopen.reopened_at) FROM core.work_item_reopen AS reopen WHERE reopen.run_id = candidate.run_id)) AS newest
       FROM (
         SELECT recent.run_id FROM core.run_failure AS recent WHERE recent.failed_at >= v_from
         UNION
@@ -261,10 +296,21 @@ BEGIN
               ORDER BY item.created_at_seq DESC LIMIT 1) AS newest
             WHERE newest.state = 'FAILED'
               AND (SELECT pg_catalog.count(*) FROM core.work_item_reopen AS reopen WHERE reopen.work_item_id = newest.work_item_id) >= 2)
+        UNION
+        SELECT bare.run_id FROM (SELECT DISTINCT ON (item.run_id) item.run_id, item.state, item.work_item_id FROM core.work_item AS item
+            WHERE item.run_id IN (SELECT reopen.run_id FROM core.work_item_reopen AS reopen GROUP BY reopen.run_id, reopen.work_item_id
+              HAVING pg_catalog.count(*) >= 2)
+            ORDER BY item.run_id, item.created_at_seq DESC) AS bare
+        WHERE bare.state = 'FAILED'
+          AND NOT EXISTS (SELECT 1 FROM core.run_failure AS recorded WHERE recorded.run_id = bare.run_id)
+          AND NOT EXISTS (SELECT 1 FROM core.run_end AS ended WHERE ended.run_id = bare.run_id)
+          AND (SELECT pg_catalog.count(*) FROM core.work_item_reopen AS reopen WHERE reopen.work_item_id = bare.work_item_id) >= 2
       ) AS candidate
-        JOIN core.run_failure AS failure ON failure.run_id = candidate.run_id
+        LEFT JOIN core.run_failure AS failure ON failure.run_id = candidate.run_id
       GROUP BY candidate.run_id
-      ORDER BY pg_catalog.max(failure.failed_at) DESC, candidate.run_id
+      HAVING COALESCE(pg_catalog.max(failure.failed_at),
+          (SELECT pg_catalog.max(reopen.reopened_at) FROM core.work_item_reopen AS reopen WHERE reopen.run_id = candidate.run_id)) IS NOT NULL
+      ORDER BY newest DESC, candidate.run_id
       LIMIT 200) AS listed), '[]'::jsonb);
 END
 $$;
@@ -345,9 +391,10 @@ $$;
 -- failed, under 0257's lock and 0134's lock (the order 0257's press takes them), its newest work item held as 0168's re-open holds it, so
 -- a Continue or a Reopen waiting on either reads the end. p_seen_reason: the terminal reason the caller judged. p_ended_by TEAM with the
 -- staff member and the operation and one of the team's five reasons; FIFTH_REOPEN with FIFTH_REOPEN_FAILED, YEAR with WAITED_A_YEAR, no
--- member. A waiting press is dropped; every charged attempt of the run goes into 0165's call waiver (one row per attempt, never twice);
--- the end is written. {outcome, why, waived_calls}:
---   ENDED                       done, and how many attempts the site took over now;
+-- member. A waiting press is dropped; the run is given back (0123's waiver with the reason RUN_ENDED, kept as it is when an upload's
+-- set-aside wrote one first, and ledger.run_end_waiver, which makes 0168's bound everything the run spent); the end is written.
+-- {outcome, why}:
+--   ENDED                       done;
 --   ALREADY                     this operation was recorded already: nothing twice;
 --   ALREADY_ENDED               it was ended before;
 --   RUNNING                     its newest work item runs;
@@ -363,7 +410,6 @@ DECLARE
   v_facts jsonb;
   v_blocked text;
   v_item uuid;
-  v_waived integer;
 BEGIN
   IF p_run_id IS NULL OR p_seen_reason IS NULL OR p_not_ours IS NULL OR p_reason IS NULL OR p_ended_by IS NULL
     OR p_ended_by NOT IN ('TEAM','FIFTH_REOPEN','YEAR') OR (p_ended_by = 'TEAM') <> (p_staff IS NOT NULL) OR (p_staff IS NULL) <> (p_operation IS NULL)
@@ -374,43 +420,42 @@ BEGIN
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('core:team-reopen:' || p_run_id::text, 0));
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:dig-model:' || p_run_id::text, 0));
   IF p_operation IS NOT NULL AND EXISTS (SELECT 1 FROM core.run_end AS ended WHERE ended.operation_id = p_operation) THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'ALREADY', 'why', NULL, 'waived_calls', NULL);
+    RETURN pg_catalog.jsonb_build_object('outcome', 'ALREADY', 'why', NULL);
   END IF;
   IF EXISTS (SELECT 1 FROM core.run_end AS ended WHERE ended.run_id = p_run_id) THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'ALREADY_ENDED', 'why', NULL, 'waived_calls', NULL);
+    RETURN pg_catalog.jsonb_build_object('outcome', 'ALREADY_ENDED', 'why', NULL);
   END IF;
   SELECT item.work_item_id INTO v_item FROM core.work_item AS item WHERE item.run_id = p_run_id ORDER BY item.created_at_seq DESC LIMIT 1 FOR UPDATE;
   v_facts := core.failed_run_facts_internal(p_run_id);
-  IF v_facts IS NULL THEN RETURN pg_catalog.jsonb_build_object('outcome', 'NOT_FAILED', 'why', NULL, 'waived_calls', NULL); END IF;
-  IF v_facts->>'state' = 'OPEN' THEN RETURN pg_catalog.jsonb_build_object('outcome', 'RUNNING', 'why', NULL, 'waived_calls', NULL); END IF;
-  IF v_facts->>'state' <> 'FAILED' THEN RETURN pg_catalog.jsonb_build_object('outcome', 'NOT_FAILED', 'why', NULL, 'waived_calls', NULL); END IF;
+  IF v_facts IS NULL THEN RETURN pg_catalog.jsonb_build_object('outcome', 'NOT_FAILED', 'why', NULL); END IF;
+  IF v_facts->>'state' = 'OPEN' THEN RETURN pg_catalog.jsonb_build_object('outcome', 'RUNNING', 'why', NULL); END IF;
+  IF v_facts->>'state' <> 'FAILED' THEN RETURN pg_catalog.jsonb_build_object('outcome', 'NOT_FAILED', 'why', NULL); END IF;
   IF v_facts->>'terminal_reason' IS DISTINCT FROM p_seen_reason THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'CHANGED', 'why', NULL, 'waived_calls', NULL);
+    RETURN pg_catalog.jsonb_build_object('outcome', 'CHANGED', 'why', NULL);
   END IF;
   IF NOT core.run_stop_is_ours(v_facts->>'terminal_reason', p_not_ours) THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'NOT_CONTINUABLE', 'why', 'NOT_OURS', 'waived_calls', NULL);
+    RETURN pg_catalog.jsonb_build_object('outcome', 'NOT_CONTINUABLE', 'why', 'NOT_OURS');
   END IF;
   v_blocked := core.failed_run_blocked_internal(v_facts);
   IF v_blocked IS NULL AND NOT EXISTS (SELECT 1 FROM core.run_content_attestation_secret AS secret WHERE secret.run_id = p_run_id) THEN
     v_blocked := 'GONE';
   END IF;
   IF v_blocked IS NOT NULL THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'NOT_CONTINUABLE', 'why', v_blocked, 'waived_calls', NULL);
+    RETURN pg_catalog.jsonb_build_object('outcome', 'NOT_CONTINUABLE', 'why', v_blocked);
   END IF;
   IF (v_facts->>'failed_continues')::integer < 2 THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'CAN_CONTINUE', 'why', NULL, 'waived_calls', NULL);
+    RETURN pg_catalog.jsonb_build_object('outcome', 'CAN_CONTINUE', 'why', NULL);
   END IF;
   UPDATE core.team_reopen SET state = 'DROPPED', dropped_at = pg_catalog.clock_timestamp(), dropped_reason = 'NOT_CONTINUABLE'
   WHERE run_id = p_run_id AND state = 'WAITING';
-  -- 0165's call waiver, as its runner's writer inserts it: each charged attempt of this run, once; one already taken over is left as it is.
-  INSERT INTO ledger.model_spend_call_waiver (attempt_id, run_id)
-  SELECT DISTINCT spend.attempt_id, p_run_id FROM ledger.model_spend AS spend
-  WHERE spend.run_id = p_run_id AND spend.attempt_id IS NOT NULL AND spend.charge_micros > 0
-  ON CONFLICT DO NOTHING;
-  GET DIAGNOSTICS v_waived = ROW_COUNT;
-  INSERT INTO core.run_end (run_id, work_item_id, ended_by, staff_id, operation_id, reason, waived_calls)
-  VALUES (p_run_id, v_item, p_ended_by, p_staff, p_operation, p_reason, v_waived);
-  RETURN pg_catalog.jsonb_build_object('outcome', 'ENDED', 'why', NULL, 'waived_calls', v_waived);
+  -- The whole run is the site's, as an upload's set-aside is: 0123's waiver (a set-aside's own reason stays when it came first) and the
+  -- row that makes 0168's bound everything the run spent. Every person reader leaves its charges out, of every kind, with or without an
+  -- attempt id, and its charges before Start; neither row goes with the debate.
+  INSERT INTO ledger.model_spend_waiver (run_id, reason) VALUES (p_run_id, 'RUN_ENDED') ON CONFLICT (run_id) DO NOTHING;
+  INSERT INTO ledger.run_end_waiver (run_id) VALUES (p_run_id) ON CONFLICT (run_id) DO NOTHING;
+  INSERT INTO core.run_end (run_id, work_item_id, ended_by, staff_id, operation_id, reason)
+  VALUES (p_run_id, v_item, p_ended_by, p_staff, p_operation, p_reason);
+  RETURN pg_catalog.jsonb_build_object('outcome', 'ENDED', 'why', NULL);
 END
 $$;
 
@@ -436,7 +481,7 @@ BEGIN
  IF v_ended->>'outcome' = 'ENDED' THEN
   PERFORM staff.record_mutation(p_operation, 'GRANT', v_staff, v_staff,
    jsonb_build_object('code', 'SECURITY_RESPONSE', 'ticketRef', 'failed-run-end:' || p_run_id::text), v_user, p_alert,
-   jsonb_build_array(v_staff, p_run_id, p_operation, 'ENDED', p_reason, v_ended->'waived_calls'));
+   jsonb_build_array(v_staff, p_run_id, p_operation, 'ENDED', p_reason));
   IF NOT EXISTS (SELECT 1 FROM staff.audit_event AS audit WHERE audit.operation_id = p_operation AND audit.actor_staff_id = v_staff
     AND audit.ticket_ref = 'failed-run-end:' || p_run_id::text) THEN
    RAISE EXCEPTION 'FAILED_RUN_END_NOT_AUDITED';
@@ -451,8 +496,10 @@ END $$;
 -- lists as p_not_ours, 0257's rule finds nothing else in the way, its person's two Continues failed, not ended) and either whose fifth
 -- team Reopen of that work item failed (five presses REOPENED it and it failed after the last: FIFTH_REOPEN), or whose work item failed
 -- more than 12 months ago with no failure row younger, the rows 0257's retire sweep deletes (YEAR): at most p_limit (1 to 100), each
--- ended exactly as a press would, with no member. The API calls it before each retire, so no debate loses its rows still waiting.
--- [{run_id, ended_by, reason, waived_calls}] of those ended now. Ids, codes and counts only.
+-- ended exactly as a press would, with no member, and its team alarm row (0258's core.record_team_alarm, FAILED_RUN_ENDED_BY_ITSELF,
+-- source API) written in the same transaction, so the alarm is never lost. The API calls it before each retire, so no debate loses its
+-- rows still waiting. A debate with no failure row is never ended by the year. [{run_id, ended_by, reason}] of those ended now. Ids and
+-- codes only.
 CREATE OR REPLACE FUNCTION core.end_waiting_runs(p_limit integer, p_not_ours text[]) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -472,7 +519,7 @@ BEGIN
             AND press.state = 'REOPENED') >= 5
           AND newest.failed_at > (SELECT pg_catalog.max(press.reopened_at) FROM core.team_reopen AS press
             WHERE press.work_item_id = newest.work_item_id AND press.state = 'REOPENED') THEN 'FIFTH_REOPEN'
-        WHEN newest.failed_at < pg_catalog.clock_timestamp() - interval '12 months'
+        WHEN EXISTS (SELECT 1 FROM core.run_failure AS failure WHERE failure.run_id = newest.run_id)
           AND NOT EXISTS (SELECT 1 FROM core.run_failure AS failure WHERE failure.run_id = newest.run_id
             AND failure.failed_at >= pg_catalog.clock_timestamp() - interval '12 months') THEN 'YEAR' END AS ended_by
       FROM (
@@ -497,8 +544,10 @@ BEGIN
     v_reason := CASE v_candidate.ended_by WHEN 'FIFTH_REOPEN' THEN 'FIFTH_REOPEN_FAILED' ELSE 'WAITED_A_YEAR' END;
     v_ended := core.end_failed_run_internal(v_candidate.run_id, v_candidate.seen_reason, p_not_ours, v_reason, v_candidate.ended_by, NULL, NULL);
     IF v_ended->>'outcome' = 'ENDED' THEN
+      PERFORM core.record_team_alarm('FAILED_RUN_ENDED_BY_ITSELF', v_candidate.run_id, pg_catalog.jsonb_build_object('runId',
+        v_candidate.run_id::text, 'endedBy', v_candidate.ended_by, 'reason', v_reason), 'API');
       v_listed := v_listed || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('run_id', v_candidate.run_id,
-        'ended_by', v_candidate.ended_by, 'reason', v_reason, 'waived_calls', (v_ended->>'waived_calls')::integer));
+        'ended_by', v_candidate.ended_by, 'reason', v_reason));
     END IF;
   END LOOP;
   RETURN v_listed;
@@ -544,8 +593,8 @@ $$;
 
 -- 9a. The person's data export (the export worker, behind 0128's lease gate) ------------------------------------------------------
 -- The leased export's account (0128's gate refuses a wrong worker or lease): each end of a debate or dig of the account (its latest
--- owner), oldest first, and an empty list when there is none. Which one, when, by the team or by itself, the reason's code, and how many
--- of its charged AI calls the site took over. Never the staff member or the audit operation.
+-- owner), oldest first, and an empty list when there is none. Which one, when, by the team or by itself, and the reason's code. Never the
+-- staff member or the audit operation.
 CREATE OR REPLACE FUNCTION identity.read_data_export_run_ends(p_export_id uuid, p_worker uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -555,7 +604,7 @@ BEGIN
   v_user := identity.data_export_lease_user(p_export_id, p_worker);
   SELECT identity_user.owner_ref INTO v_owner_ref FROM identity."user" AS identity_user WHERE identity_user.user_id = v_user;
   RETURN COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', ended.run_id, 'ended_at', ended.ended_at,
-      'ended_by', ended.ended_by, 'reason', ended.reason, 'waived_calls', ended.waived_calls) ORDER BY ended.ended_at, ended.run_id)
+      'ended_by', ended.ended_by, 'reason', ended.reason) ORDER BY ended.ended_at, ended.run_id)
     FROM core.run_end AS ended
     WHERE (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = ended.run_id ORDER BY event.at_seq DESC LIMIT 1)
       = v_owner_ref), '[]'::jsonb);
@@ -563,12 +612,13 @@ END
 $$;
 
 -- 10. One owner, and what it must be able to do ----------------------------------------------------------------------------------
--- The owner of 0254's failure rows, which owns 0257's tables and inner functions, takes the new table and every new function but the
--- staff door, so the end runs as the role that owns the presses, the ticks and 0257's facts. The step refuses to apply
--- (FAILED_RUN_END_OWNER_UNABLE) where that owner could not do what the end does (write 0165's call waiver, read the charges, hold the work
--- item, read the secrets, the accounts and the presses, call the rules it calls), or where the owners of the two restated 0165/0168
--- functions could not read the ends: a server with separate roles fails here, not at the first press.
--- n1: reviewed gives only the new table and its seven new functions the owner of 0254's failure rows and checks what that owner and the restated functions' owners may use; touches no earlier object
+-- The owner of 0254's failure rows, which owns 0257's tables and inner functions, takes core.run_end and every new function but the staff
+-- door, so the end runs as the role that owns the presses, the ticks and 0257's facts; ledger.run_end_waiver takes the owner of 0123's
+-- waiver, beside which it is read. The step refuses to apply (FAILED_RUN_END_OWNER_UNABLE, naming each missing right) where that owner
+-- could not do what the end does (write 0123's waiver and the give-back row, hold the work item, read the secrets, the accounts and the
+-- presses, call the rules it calls, write 0258's alarm), or where the owners of the restated 0168 functions could not read what they read
+-- now: a server with separate roles fails here, not at the first press.
+-- n1: reviewed gives only the two new tables and the seven new functions their owners and checks what those owners and the restated functions' owners may use; touches no earlier object
 DO $failed_run_end_owner$
 DECLARE
   v_owner name;
@@ -577,6 +627,8 @@ DECLARE
 BEGIN
   SELECT pg_catalog.pg_get_userbyid(c.relowner) INTO STRICT v_owner FROM pg_catalog.pg_class AS c WHERE c.oid = 'core.run_failure'::regclass;
   EXECUTE pg_catalog.format('ALTER TABLE core.run_end OWNER TO %I', v_owner);
+  EXECUTE pg_catalog.format('ALTER TABLE ledger.run_end_waiver OWNER TO %I',
+    (SELECT pg_catalog.pg_get_userbyid(c.relowner) FROM pg_catalog.pg_class AS c WHERE c.oid = 'ledger.model_spend_waiver'::regclass));
   FOREACH v_name IN ARRAY ARRAY['core.guard_run_end()',
     'core.end_failed_run_internal(uuid,text,text[],text,text,uuid,uuid)', 'core.end_waiting_runs(integer,text[])',
     'identity.claim_ended_mails(integer)', 'core.read_failed_run_end(uuid,uuid)', 'identity.read_data_export_run_ends(uuid,uuid)'] LOOP
@@ -584,8 +636,9 @@ BEGIN
   END LOOP;
   -- Each right that is missing is named in the refusal's detail, so the upload says what to fix.
   SELECT pg_catalog.array_agg(need.what ORDER BY need.what) INTO v_missing FROM (VALUES
-    ('INSERT ledger.model_spend_call_waiver', pg_catalog.has_table_privilege(v_owner, 'ledger.model_spend_call_waiver', 'INSERT')),
-    ('SELECT ledger.model_spend', pg_catalog.has_table_privilege(v_owner, 'ledger.model_spend', 'SELECT')),
+    ('INSERT ledger.model_spend_waiver', pg_catalog.has_table_privilege(v_owner, 'ledger.model_spend_waiver', 'INSERT')),
+    ('INSERT ledger.run_end_waiver', pg_catalog.has_table_privilege(v_owner, 'ledger.run_end_waiver', 'INSERT')),
+    ('EXECUTE core.record_team_alarm', pg_catalog.has_function_privilege(v_owner, 'core.record_team_alarm(text,uuid,jsonb,text)', 'EXECUTE')),
     ('SELECT,UPDATE core.work_item', pg_catalog.has_table_privilege(v_owner, 'core.work_item', 'SELECT,UPDATE')),
     ('SELECT core.work_item_reopen', pg_catalog.has_table_privilege(v_owner, 'core.work_item_reopen', 'SELECT')),
     ('SELECT,UPDATE core.team_reopen', pg_catalog.has_table_privilege(v_owner, 'core.team_reopen', 'SELECT,UPDATE')),
@@ -603,8 +656,8 @@ BEGIN
     ('EXECUTE identity.data_export_lease_user', pg_catalog.has_function_privilege(v_owner, 'identity.data_export_lease_user(uuid,uuid)', 'EXECUTE')),
     ('SELECT core.run_end by core.continue_failed_run', pg_catalog.has_table_privilege((SELECT pg_catalog.pg_get_userbyid(p.proowner)
       FROM pg_catalog.pg_proc AS p WHERE p.oid = 'core.continue_failed_run(uuid,uuid,text,bigint)'::regprocedure), 'core.run_end', 'SELECT')),
-    ('SELECT core.run_end by core.run_pre_start_kept', pg_catalog.has_table_privilege((SELECT pg_catalog.pg_get_userbyid(p.proowner)
-      FROM pg_catalog.pg_proc AS p WHERE p.oid = 'core.run_pre_start_kept(uuid)'::regprocedure), 'core.run_end', 'SELECT')),
+    ('SELECT ledger.run_end_waiver by ledger.spend_waived_until', pg_catalog.has_table_privilege((SELECT pg_catalog.pg_get_userbyid(p.proowner)
+      FROM pg_catalog.pg_proc AS p WHERE p.oid = 'ledger.spend_waived_until(uuid)'::regprocedure), 'ledger.run_end_waiver', 'SELECT')),
     ('USAGE core by debateai_runtime', pg_catalog.has_schema_privilege('debateai_runtime', 'core', 'USAGE')),
     ('USAGE core by debateai_billing_runtime', pg_catalog.has_schema_privilege('debateai_billing_runtime', 'core', 'USAGE'))
   ) AS need(what, held) WHERE NOT need.held;
@@ -617,7 +670,7 @@ $failed_run_end_owner$;
 -- 11. Owners and grants --------------------------------------------------------------------------------------------------------
 -- The door belongs to the staff owner, as 0257's do; only the new objects get grants. The restated functions keep theirs.
 ALTER FUNCTION staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean) OWNER TO debateai_staff_security_owner;
-REVOKE ALL ON core.run_end
+REVOKE ALL ON core.run_end, ledger.run_end_waiver
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION core.guard_run_end(), core.end_failed_run_internal(uuid,text,text[],text,text,uuid,uuid), core.end_waiting_runs(integer,text[]),
   identity.claim_ended_mails(integer), core.read_failed_run_end(uuid,uuid), identity.read_data_export_run_ends(uuid,uuid),
@@ -651,17 +704,32 @@ BEGIN
       AND k.confrelid = 'core.run_content_attestation_secret'::regclass AND k.confdeltype = 'c') THEN
     RAISE EXCEPTION 'FAILED_RUN_END_CONTRACT table';
   END IF;
+  IF pg_catalog.to_regclass('ledger.run_end_waiver') IS NULL
+    OR (SELECT c.relrowsecurity FROM pg_catalog.pg_class AS c WHERE c.oid = 'ledger.run_end_waiver'::regclass)
+    OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = 'ledger.run_end_waiver'::regclass AND t.tgname = 'reject_truncate' AND NOT t.tgisinternal)
+    OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = 'ledger.run_end_waiver'::regclass AND t.tgname = 'reject_mutation'
+      AND NOT t.tgisinternal AND t.tgenabled = 'O')
+    OR EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS k WHERE k.conrelid = 'ledger.run_end_waiver'::regclass AND k.contype = 'f')
+    OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS k WHERE k.conrelid = 'ledger.model_spend_waiver'::regclass
+      AND k.conname = 'model_spend_waiver_reason_closed' AND k.convalidated AND pg_catalog.pg_get_constraintdef(k.oid) LIKE '%RUN_ENDED%'
+      AND pg_catalog.pg_get_constraintdef(k.oid) LIKE '%RELEASE_NOT_SERVED%') THEN
+    RAISE EXCEPTION 'FAILED_RUN_END_CONTRACT give-back';
+  END IF;
   FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
     'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts', 'debateai_staff_security_owner'] LOOP
-    IF pg_catalog.has_table_privilege(v_role, 'core.run_end', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
+    IF pg_catalog.has_table_privilege(v_role, 'core.run_end', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+      OR pg_catalog.has_table_privilege(v_role, 'ledger.run_end_waiver', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
       RAISE EXCEPTION 'FAILED_RUN_END_CONTRACT table privilege %', v_role;
     END IF;
   END LOOP;
-  -- Each restated function reads the ends.
-  FOREACH v_name IN ARRAY ARRAY['core.run_pre_start_kept(uuid)', 'core.continue_failed_run(uuid,uuid,text,bigint)', 'core.failed_run_facts_internal(uuid)',
-    'core.failed_tasks_list_internal(integer)', 'core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean)'] LOOP
+  -- Each restated function reads what it reads now: the ends, or (the bound) the give-back row.
+  FOREACH v_name IN ARRAY ARRAY['core.continue_failed_run(uuid,uuid,text,bigint)', 'core.failed_run_facts_internal(uuid)',
+    'core.failed_tasks_list_internal(integer)', 'core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean)',
+    'ledger.spend_waived_until(uuid)'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name) AND p.prosecdef
-        AND p.proconfig = '{search_path=pg_catalog}'::text[] AND pg_catalog.pg_get_functiondef(p.oid) LIKE '%FROM core.run_end AS ended WHERE ended.run_id%') THEN
+        AND p.proconfig = '{search_path=pg_catalog}'::text[] AND pg_catalog.pg_get_functiondef(p.oid)
+          LIKE CASE WHEN v_name LIKE 'ledger.%' THEN '%FROM ledger.run_end_waiver AS ended WHERE ended.run_id%'
+            ELSE '%FROM core.run_end AS ended WHERE ended.run_id%' END) THEN
       RAISE EXCEPTION 'FAILED_RUN_END_CONTRACT restated %', v_name;
     END IF;
   END LOOP;

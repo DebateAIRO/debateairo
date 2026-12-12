@@ -5,18 +5,19 @@ import type { ForwardStepAnchor, ForwardStepPlan, PostconditionAmendment } from 
 
 /**
  * 0261, the end of a debate that cannot continue (drained; migrations/lineage/README.md "The end of a debate that cannot continue
- * (0261)"): one table (the ends), the team's End door and its body, the ends by themselves and the email's claim for the API's sweep, the
- * person's read and the export's reader; and five earlier functions restated, each word for word with one clause: 0165's core.run_pre_start_kept (an ended
- * debate keeps nothing for its person), 0168's core.continue_failed_run (it refuses an ended debate), and 0257's facts, list and press.
- * Each restatement changes the digest of every step that pins it, declared as amendments. Its own postcondition pins its table and its
- * functions, the restated ones among them. It keeps 0130's verifier and has no replayVerifierSql.
+ * (0261)"): two tables (the ends, and the give-back kept beside 0123's waiver), the team's End door and its body, the ends by themselves
+ * and the email's claim for the API's sweep, the person's read and the export's reader; and earlier objects changed in place: 0123's CHECK
+ * of the waiver's reason (RUN_ENDED), 0168's core.continue_failed_run (it refuses an ended debate) and ledger.spend_waived_until (an ended
+ * run's bound is everything), and 0257's facts, list and press. Each change moves the digest of every step that pins it, declared as
+ * amendments. Its own postcondition pins its tables and its functions, the restated ones among them. It keeps 0130's verifier and has no
+ * replayVerifierSql.
  */
 const NAME = "0261_failed_run_end.sql";
 const VERSION = "failed-run-end-forward0261-v1";
 const MANIFEST_PATH = "lineage/failed-run-end-forward0261.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0260_rewrite_and_answer_served_not_checked.sql";
-const KEPT = "core.run_pre_start_kept(uuid)";
+const BOUND = "ledger.spend_waived_until(uuid)";
 const REOPEN = "core.continue_failed_run(uuid,uuid,text,bigint)";
 const FACTS = "core.failed_run_facts_internal(uuid)";
 const LIST = "core.failed_tasks_list_internal(integer)";
@@ -24,7 +25,7 @@ const PRESS = "core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,times
 /** The twelve functions the step creates or restates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "core.guard_run_end()",
-  KEPT,
+  BOUND,
   REOPEN,
   FACTS,
   LIST,
@@ -36,12 +37,17 @@ const FUNCTIONS: readonly string[] = [
   "core.read_failed_run_end(uuid,uuid)",
   "identity.read_data_export_run_ends(uuid,uuid)"
 ];
-/** The table the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
-const TABLES: readonly string[] = ["core.run_end"];
-/** The earlier steps whose digests this step changes: the functions it restates, by every step that pins them. The manifest carries the same list. */
+/** The tables the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
+const TABLES: readonly string[] = ["core.run_end", "ledger.run_end_waiver"];
+/**
+ * The earlier steps whose digests this step changes: 0123's CHECK on its waiver's reason, and the functions it restates, by every step that
+ * pins them. The manifest carries the same list.
+ */
 const AMENDS: readonly PostconditionAmendment[] = Object.freeze([
-  Object.freeze({ step: "0165_pre_start_release.sql", field: "function_definition" as const, functions: Object.freeze([KEPT, REOPEN]) }),
-  Object.freeze({ step: "0168_set_aside_continue.sql", field: "function_definition" as const, functions: Object.freeze([REOPEN]) }),
+  Object.freeze({ step: "0123_side_by_side_releases.sql", relations: Object.freeze(["ledger.model_spend_waiver"]),
+    constraints: Object.freeze(["model_spend_waiver_reason_closed"]), field: "constraint_definition" as const }),
+  Object.freeze({ step: "0165_pre_start_release.sql", field: "function_definition" as const, functions: Object.freeze([REOPEN]) }),
+  Object.freeze({ step: "0168_set_aside_continue.sql", field: "function_definition" as const, functions: Object.freeze([BOUND, REOPEN]) }),
   Object.freeze({ step: "0257_failed_tasks_list_and_reopen.sql", field: "function_definition" as const, functions: Object.freeze([FACTS, LIST, PRESS]) })
 ]);
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0261_${detail}`); };

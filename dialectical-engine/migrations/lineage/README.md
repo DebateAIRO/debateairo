@@ -4589,64 +4589,76 @@ The one hundred and forty-ninth chain step, after a dig's rewrite and a report's
 stopped on our side waits for the team's Reopen once its person's two Continues failed (0257), and its page says it goes on by itself
 once fixed. Some never will. Until this step nothing ended the wait: the page promised for ever, the "Email me when it has finished" tick
 waited for ever, and the person's month kept what the failed work was charged. From this step the team ends such a debate or dig, End is
-final, the site takes over its AI calls, and the wait also ends by itself at the fifth failed Reopen and at twelve months.
+final, the site takes the whole run over, and the wait also ends by itself at the fifth failed Reopen and at twelve months.
 
 - `0261_failed_run_end.sql`, `failed-run-end-forward0261.json`, `packages/db/src/migration-forward0261.ts` (`loadForward0261`, appended
-  last to `STEPS`, `MIGRATION_FORWARD0261_` refusals): one table, seven new functions and five restated.
+  last to `STEPS`, `MIGRATION_FORWARD0261_` refusals): two tables, seven new functions, five restated and one CHECK changed.
   - `core.run_end`: one row per ended debate or dig (its newest work item, when, `ended_by` TEAM with the staff member and the audit
     operation, or the site, FIFTH_REOPEN or YEAR, with no member; one reason code: NO_FIX, RECORD_BROKEN, MODEL_GONE, SETTINGS_GONE,
-    TEAM_DECISION for a press, FIFTH_REOPEN_FAILED and WAITED_A_YEAR for the site; and how many charged attempts the site took over).
-    `core.guard_run_end()` refuses every UPDATE and every DELETE but the cascade's (`RUN_END_FINAL`): the foreign key to the run's
-    attestation secret ON DELETE CASCADE takes the end with every deletion of the debate, as 0257's tick goes.
+    TEAM_DECISION for a press, FIFTH_REOPEN_FAILED and WAITED_A_YEAR for the site). `core.guard_run_end()` refuses every UPDATE and every
+    DELETE but the cascade's (`RUN_END_FINAL`): the foreign key to the run's attestation secret ON DELETE CASCADE takes the end with every
+    deletion of the debate, as 0257's tick goes.
+  - The give-back. At End the whole run becomes the site's, as an upload's set-aside does: 0123's `ledger.model_spend_waiver` gets a row
+    with a new reason, RUN_ENDED (0123's CHECK `model_spend_waiver_reason_closed` restated with it; a set-aside's own row stays as it is
+    when it came first), and `ledger.run_end_waiver` (run id and time, insert-only, no foreign key) gets one too; 0168's
+    `ledger.spend_waived_until`, restated, reads that row as "everything the run spent". Every person reader already leaves a waived run's
+    charges out up to that bound: the subscription windows and the month wall (packages/budget `readOwnerSpentMicros`,
+    `readOwnerSpentInRangesMicros`, `readOwnerChargesMicros`, `readWithdrawalSpend`), a funded person's grant
+    (`billing.read_internal_grant_spent`), the team's pot (`staff.read_team_internal_spent`), the failed page's quota line
+    (`identity.read_run_quota_used`) and the charges before Start (`identity.read_pre_start_spent`): every charge of the run whatever its
+    kind, a web search with no attempt id included, and its path list. The site's day still counts it. Neither row goes with the debate's
+    deletion, so deleting an ended debate puts nothing back.
   - `core.end_failed_run_internal`: the end of one debate, under 0257's lock and 0134's lock in the order 0257's press takes them, its
     newest work item held as 0168's re-open holds it. Only a debate whose stop is ours (0257's `core.run_stop_is_ours` with the API's lists),
     which 0257's `core.failed_run_blocked_internal` finds nothing else in the way of, and whose person's two Continues failed (CAN_CONTINUE
-    otherwise). It drops a press waiting for room, puts every charged attempt of the run into 0165's `ledger.model_spend_call_waiver`
-    (ON CONFLICT DO NOTHING: an attempt the runner's writer took over before is not taken twice) and writes the end, in one transaction.
-    ENDED, ALREADY, ALREADY_ENDED, RUNNING, NOT_FAILED, CHANGED, NOT_CONTINUABLE (NOT_OURS, GONE, ACCOUNT, NOT_CONTINUABLE), CAN_CONTINUE.
+    otherwise). It drops a press waiting for room, writes the give-back and the end, in one transaction. ENDED, ALREADY, ALREADY_ENDED,
+    RUNNING, NOT_FAILED, CHANGED, NOT_CONTINUABLE (NOT_OURS, GONE, ACCOUNT, NOT_CONTINUABLE), CAN_CONTINUE.
   - `staff.end_failed_run`: the team's door, on `debateai_billing_runtime`, owned by `debateai_staff_security_owner`, under 0242's who-may
     rule as 0257's press (the Owner, or a member given "may read AI work" while the server offers the reading), with the independent
     alert; one of the team's five reasons; the audit row GRANT, reason SECURITY_RESPONSE, reference `failed-run-end:<run>`, written and
     checked before the answer (`FAILED_RUN_END_NOT_AUDITED`); a refused press writes nothing.
   - `core.end_waiting_runs` (the API's sweep, on `debateai_rls_all_accounts`): every debate still waiting whose fifth team Reopen of its
-    work item failed (FIFTH_REOPEN) or whose work item failed more than 12 months ago with no failure row younger, the rows 0257's
-    `core.retire_run_failures` deletes (YEAR), ended exactly as a press would with no member. The API calls it before each retire; each end
-    is also a team alarm row (`FAILED_RUN_ENDED_BY_ITSELF`, 0258), since the staff audit trail takes no row without the alert.
+    work item failed (FIFTH_REOPEN) or whose failure rows are all older than 12 months, the rows 0257's `core.retire_run_failures` deletes
+    (YEAR; never a debate with no failure row), ended exactly as a press would with no member. Each end's team alarm row
+    (`FAILED_RUN_ENDED_BY_ITSELF`, 0258's `core.record_team_alarm`, source API) is written in the same transaction, so it is never lost;
+    the staff audit trail takes no row without the independent alert. The API calls it before each retire.
   - `identity.claim_ended_mails` (the API's sweep, on `debateai_rls_all_accounts`): the ticks of ended debates, claimed as 0257's claim
     does; 0257's `identity.read_finished_mail` and `identity.complete_finished_mail` read and settle them, so each is sent once
     (`RUN_ENDED`), never for an account that is not active; a deleted debate's tick went with it.
   - `core.read_failed_run_end` (on `debateai_billing_runtime`, inside the person's own request; it asks `identity.request_owner_matches`):
     whether the person's own debate was ended, and whether their account is closing.
   - `identity.read_data_export_run_ends` (on `debateai_data_export_worker`, behind 0128's lease gate): each end of the account's debates
-    and digs in the person's data export (which one, when, by the team or by itself, the reason's code, the calls taken over), never the
-    staff member or the audit operation.
-  - Restated, each word for word with one clause: 0165's `core.run_pre_start_kept` (an ended debate keeps nothing its calls before Start
-    bought, so its charges before Start are given back), 0168's `core.continue_failed_run` (an ended debate is NOT_CONTINUABLE: the
-    person's Continue, the team's Reopen and the waiting press's sweep all re-open through it), and 0257's
-    `core.failed_run_facts_internal` (its `end`), `core.failed_tasks_list_internal` (an ended debate no longer waits) and
-    `core.reopen_failed_run_internal` (ENDED, before a press could wait).
-- Ids, codes, counts and times only. Its behaviour on real rows: `tests/integration/failed-run-end-0261.test.ts`.
+    and digs in the person's data export (which one, when, by the team or by itself, the reason's code), never the staff member or the
+    audit operation.
+  - Restated: 0168's `core.continue_failed_run` (an ended debate is NOT_CONTINUABLE: the person's Continue, the team's Reopen and the
+    waiting press's sweep all re-open through it) and `ledger.spend_waived_until` (above), each word for word with one clause; 0257's
+    `core.failed_run_facts_internal` (its `end`), `core.reopen_failed_run_internal` (ENDED, before a press could wait) and
+    `core.failed_tasks_list_internal` (an ended debate no longer waits; and a debate or dig waiting for the team with no failure row,
+    because it failed before 0254 wrote them, is listed, dated by its newest re-open, so it can be reopened or ended like any other).
+- Ids, codes and times only. Its behaviour on real rows: `tests/integration/failed-run-end-0261.test.ts`.
 
-Its header declares `-- n1: drained` and `-- n1: keeps-verifier`: it restates five earlier functions in place, so its
-`amendsPostconditionsOf` names 0165 (`function_definition`, `core.run_pre_start_kept(uuid)` and `core.continue_failed_run(uuid,uuid,text,bigint)`),
-0168 (`core.continue_failed_run`) and 0257 (`core.failed_run_facts_internal`, `core.failed_tasks_list_internal`, `core.reopen_failed_run_internal`).
-No billing relation or function is added, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
-`previous.verifierSha256` and its own. Its one `-- n1: reviewed <reason>` line stands before the block that gives its table and seven new
-functions the owner of 0254's failure rows and refuses to apply (`FAILED_RUN_END_OWNER_UNABLE`) where that owner could not write 0165's
-call waiver, read the charges, hold the work item or read what the end reads, or where the owners of the two restated 0165 and 0168
-functions could not read the ends. It has no `replayVerifierSql`: its check is its postcondition digest (its table, and its twelve
-functions with the five restated), which every later `migrate()` compares. It is replay-safe in the repository's form, and its
-integration test applies it a second time.
+Its header declares `-- n1: drained` and `-- n1: keeps-verifier`: it changes earlier objects in place, so its `amendsPostconditionsOf`
+names 0123 (`constraint_definition`, `ledger.model_spend_waiver` and `model_spend_waiver_reason_closed`), 0165
+(`function_definition`, `core.continue_failed_run(uuid,uuid,text,bigint)`), 0168 (`ledger.spend_waived_until` and
+`core.continue_failed_run`) and 0257 (`core.failed_run_facts_internal`, `core.failed_tasks_list_internal`,
+`core.reopen_failed_run_internal`). No billing relation or function is added (both new tables are core's and ledger's), so its manifest
+names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. Its one
+`-- n1: reviewed <reason>` line stands before the block that gives its two tables and seven new functions their owners and refuses to
+apply (`FAILED_RUN_END_OWNER_UNABLE`, naming each missing right) where that owner could not write 0123's waiver, the give-back row or
+0258's alarm, hold the work item or read what the end reads, or where the owners of the restated 0168 functions could not read what they
+read now. It has no `replayVerifierSql`: its check is its postcondition digest (its two tables, and its twelve functions with the five
+restated), which every later `migrate()` compares. It is replay-safe in the repository's form, and its integration test applies it a
+second time.
 
 The upload. It is uploaded the drained way (`deploy/vps/README.md`, "A drained upgrade"): every debate finished and the older release
 stopped, the backup, then this step, then the new release, with no overlap of the two releases. The release before would re-open an ended
-debate and count its charges before Start again. Nothing needs a setting: the API's sweeps of the release that carries it end the waits
-on their own, and the ended email goes through the finished email's class (no LATE_WORK_NOTICE_TO needed for it).
+debate. Nothing needs a setting: the API's sweeps of the release that carries it end the waits on their own, and the ended email goes
+through the finished email's class (no LATE_WORK_NOTICE_TO needed for it).
 
 Going back. Once this step is applied, the release before cannot run on the database: its own `migrate()` refuses a database on which a
 step it does not know amended earlier steps' objects (`MIGRATION_FORWARD_CHAIN_AMENDMENT_BINDING_DRIFT`). The only way back is the
 database as it was: the online backup taken just before the step, restored, then that guide's "After any restore" before any API starts;
-what was written since the backup goes with it, the ends and the calls the site took over included.
+what was written since the backup goes with it, the ends and the runs given back included.
 
 Its `previous` is 0260, so its `previous.manifestSha256` is the SHA-256 of `rewrite-and-answer-served-not-checked-forward0260.json`.
 Until the step is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the one-liner

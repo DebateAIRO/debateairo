@@ -7,9 +7,8 @@
 // written by the code that writes them in the product (packages/battery's park and FAILED write on the runner's login), the team's door on
 // the API's login, the sweeps on its system login, the person's reads inside the person's own request. Data is made up.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { encrypt, generateDek, hashToken } from "@debateai/crypto";
-import { setTeamAlarmSink, type TeamAlarmFact } from "@debateai/kernel";
 import {
   PostgresDigModelRepository, PostgresFailedTasksStaffRepository, PostgresFinishedMailSweepRepository, PostgresFinishedMailWishRepository,
   PostgresRunFailureMailRepository, PostgresWaitingReopenRepository, configureContentEncryption, contentCipherFor, createPool, migrate, type Pool
@@ -54,7 +53,6 @@ type Actor = Readonly<{ userId: string; sessionId: string; staffId: string; cont
 let ownerStaff: Actor;
 let member: Actor;
 let gifted: Actor;
-const alarms: Readonly<Record<string, TeamAlarmFact>>[] = [];
 
 /** A staff member as the staff ceremony leaves one, with its privilege session (0235's own fixture); the Owner holds TEAM_GRANT and the designation. */
 async function staffActor(designated: boolean): Promise<Actor> {
@@ -145,8 +143,8 @@ async function reopen(actor: Actor, runId: string, wait = false) {
 const audited = async (operationId: string) => (await database.pool.query<{ actor: string; ticket: string; event: string; reason: string }>(
   "SELECT actor_staff_id::text AS actor, ticket_ref AS ticket, event_type AS event, reason_code AS reason FROM staff.audit_event WHERE operation_id=$1",
   [operationId])).rows;
-const endRow = async (runId: string) => (await database.pool.query<{ ended_by: string; staff_id: string | null; reason: string; waived_calls: number;
-  work_item_id: string }>("SELECT ended_by, staff_id::text, reason, waived_calls, work_item_id::text FROM core.run_end WHERE run_id=$1", [runId])).rows;
+const endRow = async (runId: string) => (await database.pool.query<{ ended_by: string; staff_id: string | null; reason: string;
+  work_item_id: string }>("SELECT ended_by, staff_id::text, reason, work_item_id::text FROM core.run_end WHERE run_id=$1", [runId])).rows;
 const item = async (workItemId: string) => (await database.pool.query<{ state: string; reopens: number }>(
   `SELECT item.state, (SELECT count(*)::int FROM core.work_item_reopen AS reopen WHERE reopen.work_item_id = item.work_item_id) AS reopens
    FROM core.work_item AS item WHERE item.work_item_id=$1`, [workItemId])).rows[0]!;
@@ -189,11 +187,8 @@ beforeAll(async () => {
   // The Owner's gift of "may read AI work" (0235), as its own door writes it.
   await database.pool.query(`INSERT INTO staff.ai_work_reader (staff_id, granted_by_staff_id, granted_designation_id, granted_operation_id)
     VALUES ($1,$2,(SELECT designation_id FROM staff.owner_designation WHERE active),$3)`, [gifted.staffId, ownerStaff.staffId, randomUUID()]);
-  setTeamAlarmSink((line) => { alarms.push(line); });
 }, 600_000);
-afterEach(() => { alarms.splice(0); });
 afterAll(async () => {
-  setTeamAlarmSink(null);
   for (const pool of [runner, api, system, personal]) await pool?.end().catch(() => undefined);
   await logins?.end();
   await database?.stop();
@@ -203,9 +198,13 @@ afterAll(async () => {
 describe("0261: who may call what", () => {
   it("no login reads the ends; each new function is callable by its one role; the door is the staff owner's; the restated ones keep their grants", async () => {
     for (const role of [...ROLES, "debateai_staff_security_owner"]) {
-      expect((await database.pool.query<{ ok: boolean }>("SELECT has_table_privilege($1,'core.run_end','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS ok",
-        [role])).rows[0]!.ok, role).toBe(false);
+      for (const table of ["core.run_end", "ledger.run_end_waiver"]) {
+        expect((await database.pool.query<{ ok: boolean }>("SELECT has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS ok",
+          [role, table])).rows[0]!.ok, `${role} ${table}`).toBe(false);
+      }
     }
+    // The give-back is insert-only, as 0123's waiver.
+    await expect(database.pool.query("DELETE FROM ledger.run_end_waiver")).rejects.toBeDefined();
     for (const signature of FUNCTIONS) {
       for (const role of ROLES) {
         expect((await database.pool.query<{ ok: boolean }>("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [role, signature])).rows[0]!.ok,
@@ -238,14 +237,14 @@ describe("0261: the team's End", () => {
     await expect(end(gifted, debate.runId, { reason: "because" })).rejects.toThrow("FAILED_RUN_END_INVALID");
     // Judged on a reason that is not the debate's: nothing done, nothing audited.
     const stale = await end(gifted, debate.runId, { seen: "RUNNER_EXECUTION_FAILED:SOMETHING_ELSE" });
-    expect(stale.ended).toEqual({ outcome: "CHANGED", why: null, waived_calls: null });
+    expect(stale.ended).toEqual({ outcome: "CHANGED", why: null });
     expect(await audited(stale.operationId)).toEqual([]);
     expect(await endRow(debate.runId)).toEqual([]);
 
     const done = await end(gifted, debate.runId, { reason: "RECORD_BROKEN" });
-    expect(done.ended).toEqual({ outcome: "ENDED", why: null, waived_calls: 0 });
+    expect(done.ended).toEqual({ outcome: "ENDED", why: null });
     expect(await audited(done.operationId)).toEqual([{ actor: gifted.staffId, ticket: `failed-run-end:${debate.runId}`, event: "GRANT", reason: "SECURITY_RESPONSE" }]);
-    expect(await endRow(debate.runId)).toEqual([{ ended_by: "TEAM", staff_id: gifted.staffId, reason: "RECORD_BROKEN", waived_calls: 0,
+    expect(await endRow(debate.runId)).toEqual([{ ended_by: "TEAM", staff_id: gifted.staffId, reason: "RECORD_BROKEN",
       work_item_id: debate.workItemId }]);
     expect((await end(gifted, debate.runId, { operationId: done.operationId })).ended.outcome).toBe("ALREADY");
     const again = await end(ownerStaff, debate.runId);
@@ -256,7 +255,7 @@ describe("0261: the team's End", () => {
     const page = failedTasksPageOf(await new PostgresFailedTasksStaffRepository(api).readList(ownerStaff.context as never, hash(ownerStaff.sessionId), 1, false));
     const listed = page.items.find((entry) => entry.run_id === debate.runId)!;
     expect(listed).toMatchObject({ state: "ENDED", may_reopen: false, may_end: false,
-      end: { ended_by: "TEAM", staff_id: gifted.staffId, reason: "RECORD_BROKEN", waived_calls: 0 } });
+      end: { ended_by: "TEAM", staff_id: gifted.staffId, reason: "RECORD_BROKEN" } });
     await asSuperuser("UPDATE core.run_failure SET failed_at = clock_timestamp() - interval '3 days' WHERE run_id=$1", [debate.runId]);
     const today = await new PostgresFailedTasksStaffRepository(api).readList(ownerStaff.context as never, hash(ownerStaff.sessionId), 1, false);
     expect(today.items.map((entry) => entry.run_id)).not.toContain(debate.runId);
@@ -297,11 +296,11 @@ describe("0261: the team's End", () => {
   it("refuses what its page never promised to go on, and what still runs or may still be continued by its person; nothing written", async () => {
     const canContinue = await failedDebate("can-continue", 1);
     const refused = await end(ownerStaff, canContinue.runId);
-    expect(refused.ended).toEqual({ outcome: "CAN_CONTINUE", why: null, waived_calls: null });
+    expect(refused.ended).toEqual({ outcome: "CAN_CONTINUE", why: null });
     expect(await audited(refused.operationId)).toEqual([]);
     const notOurs = await failedDebate("not-ours", 2, "RUNNER_EXECUTION_FAILED:PERSON_ALLOWANCE_REACHED");
     expect((await end(ownerStaff, notOurs.runId, { seen: "RUNNER_EXECUTION_FAILED:PERSON_ALLOWANCE_REACHED" })).ended)
-      .toEqual({ outcome: "NOT_CONTINUABLE", why: "NOT_OURS", waived_calls: null });
+      .toEqual({ outcome: "NOT_CONTINUABLE", why: "NOT_OURS" });
     const running = await failedDebate("running");
     expect(await reopen(ownerStaff, running.runId)).toBe("REOPENED");
     expect((await end(ownerStaff, running.runId)).ended.outcome).toBe("RUNNING");
@@ -313,71 +312,165 @@ describe("0261: the team's End", () => {
     let asked = 0;
     expect(await endFailedTask({ context: ownerStaff.context as never, tokenHash: hash(ownerStaff.sessionId), runId: canContinue.runId,
       operationId: randomUUID(), offered: false, reason: "NO_FIX", alert: async () => { asked += 1; return null; } },
-    { repository: new PostgresFailedTasksStaffRepository(api) })).toEqual({ outcome: "CAN_CONTINUE", why: null, waived_calls: null });
+    { repository: new PostgresFailedTasksStaffRepository(api) })).toEqual({ outcome: "CAN_CONTINUE", why: null });
     expect(asked).toBe(0);
   }, 120_000);
 });
 
 describe("0261: the person's month before and after End", () => {
   const monthStart = (shift: number) => { const now = new Date(); return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + shift, 1)); };
-  const spend = async (runId: string, micros: number, recordedAt: Date | null = null): Promise<string> => {
-    const attemptId = randomUUID();
-    if (recordedAt === null) {
-      await database.pool.query(`INSERT INTO ledger.model_spend (spend_id,spend_source,spend_phase,run_id,provider_ref,charged_on,charge_micros,input_tokens,output_tokens,attempt_id)
-        VALUES (gen_random_uuid(),'RUN','BODY',$1,'fake-provider',(clock_timestamp() AT TIME ZONE 'UTC')::date,$2,1,1,$3)`, [runId, micros, attemptId]);
+  /** A charge of the run as the runner writes it: a call with its attempt id, or (attempt null) a web search, written with none. */
+  const spend = async (runId: string, micros: number, options: Readonly<{ source?: string; attempt?: string | null; at?: Date }> = {}): Promise<string | null> => {
+    const attemptId = options.attempt === undefined ? randomUUID() : options.attempt;
+    const source = options.source ?? "RUN";
+    const columns = "spend_id,spend_source,spend_phase,run_id,provider_ref,charged_on,charge_micros,input_tokens,output_tokens,attempt_id";
+    if (options.at === undefined) {
+      await database.pool.query(`INSERT INTO ledger.model_spend (${columns})
+        VALUES (gen_random_uuid(),$4,$5,$1,'fake-provider',(clock_timestamp() AT TIME ZONE 'UTC')::date,$2,1,1,$3)`,
+      [runId, micros, attemptId, source, source === "RUN" ? "BODY" : null]);
     } else {
-      await asSuperuser(`INSERT INTO ledger.model_spend (spend_id,spend_source,spend_phase,run_id,provider_ref,charged_on,charge_micros,input_tokens,output_tokens,attempt_id,recorded_at)
-        VALUES (gen_random_uuid(),'RUN','BODY',$1,'fake-provider',($4::timestamptz AT TIME ZONE 'UTC')::date,$2,1,1,$3,$4)`, [runId, micros, attemptId, recordedAt]);
+      await asSuperuser(`INSERT INTO ledger.model_spend (${columns},recorded_at)
+        VALUES (gen_random_uuid(),$4,$5,$1,'fake-provider',($6::timestamptz AT TIME ZONE 'UTC')::date,$2,1,1,$3,$6)`,
+      [runId, micros, attemptId, source, source === "RUN" ? "BODY" : null, options.at]);
     }
     return attemptId;
   };
   const scope = (runId: string, admittedAt: Date) => database.pool.query(`INSERT INTO billing.run_charge_scope (run_id,owner_ref,admitted_at,funding_kind,plan_id,entitlement_event_id)
     VALUES ($1,$2,$3,'SUBSCRIPTION','PLUS',gen_random_uuid())`, [runId, owner.ownerRef, admittedAt]);
-  const month = (shift: number) => new PostgresModelSpendStore(runner).readOwnerSpentMicros(owner.ownerRef, monthStart(shift), monthStart(shift + 1));
+  const store = () => new PostgresModelSpendStore(runner);
+  const window = (shift: number) => [monthStart(shift), monthStart(shift + 1)] as const;
+  /** Every reader of the person's month, quota line and month wall, for one window, and the run's own quota line. */
+  async function readers(runId: string, shift = 0) {
+    const [from, to] = window(shift);
+    const charges = await store().readOwnerChargesMicros(owner.ownerRef, from, to);
+    return {
+      month: await store().readOwnerSpentMicros(owner.ownerRef, from, to),
+      ranges: (await store().readOwnerSpentInRangesMicros(owner.ownerRef, [{ from, to }]))[0],
+      runCharges: charges.filter((charge) => charge.runId === runId).reduce((sum, charge) => sum + charge.chargeMicros, 0),
+      withdrawal: (await store().readWithdrawalSpend(owner.ownerRef, from, to)).spentMicros,
+      preStart: Number((await database.pool.query<{ total: string }>("SELECT identity.read_pre_start_spent($1,$2,$3)::text AS total", [owner.ownerRef, from, to]))
+        .rows[0]!.total),
+      quota: await readRunQuotaUsed(runner, { ownerRef: owner.ownerRef, runId })
+    };
+  }
   const day = () => new PostgresModelSpendStore(database.pool).readDaySpentMicros(new Date().toISOString().slice(0, 10));
-  const quota = (runId: string) => readRunQuotaUsed(runner, { ownerRef: owner.ownerRef, runId });
-  const waivedOf = async (attempts: readonly string[]) => (await database.pool.query<{ attempt_id: string }>(
-    "SELECT attempt_id::text FROM ledger.model_spend_call_waiver WHERE attempt_id = ANY($1::uuid[]) ORDER BY attempt_id", [attempts])).rows.map((row) => row.attempt_id);
-
-  it("a debate of this month: every charged call and its kept path list come out of the month at End, once; the site's day keeps them", async () => {
-    const debate = await failedDebate("month-now");
-    await scope(debate.runId, new Date(Date.now() - 60_000));
-    const [first, redone, free] = [await spend(debate.runId, 7), await spend(debate.runId, 5), await spend(debate.runId, 0)];
-    // A call the runner bought again because of our failure was the site's already (0165's call waiver, the runner's writer).
-    expect(await waiveRedoneCalls(runner, debate.runId, [redone])).toBe(1);
-    // The path list the person picked from, kept by the debate (0159's MENU set), and its charge before Start.
+  async function keptPathList(runId: string, micros: number): Promise<void> {
     const tryRef = createHash("sha256").update(`try:${randomUUID()}`).digest("hex");
     await recordPreStartCharge(runner, { spendId: randomUUID(), ownerRef: owner.ownerRef, grant: null, kind: "LIST",
-      providerRef: preStartSpendRef("LIST", "deepinfra", "zai-org/GLM-5.3-Flash"), chargedOn: new Date().toISOString().slice(0, 10), chargeMicros: 4,
+      providerRef: preStartSpendRef("LIST", "deepinfra", "zai-org/GLM-5.3-Flash"), chargedOn: new Date().toISOString().slice(0, 10), chargeMicros: micros,
       inputTokens: 700, outputTokens: 90, tryRef });
-    expect(await linkPreStartTry(runner, { ownerRef: owner.ownerRef, tryRef, runId: debate.runId })).toBe(1);
+    expect(await linkPreStartTry(runner, { ownerRef: owner.ownerRef, tryRef, runId })).toBe(1);
     await asSuperuser(`INSERT INTO core.start_path_set (run_id,source,width,path_count,chosen_by,carry_on_to_report,content_ciphertext,content_attestation)
-      VALUES ($1,'MENU',3,3,'PERSON',false,'{}'::jsonb,'\\x00'::bytea)`, [debate.runId]);
-    const [before, earlierBefore, dayBefore] = [await month(0), await month(-1), await day()];
-    expect(await quota(debate.runId)).toBe("SOME");
+      VALUES ($1,'MENU',3,3,'PERSON',false,'{}'::jsonb,'\\x00'::bytea)`, [runId]);
+  }
 
-    const done = await end(ownerStaff, debate.runId, { reason: "MODEL_GONE" });
-    // Only the one charged call not taken over before: the free one has no charge, the redone one is not taken twice.
-    expect(done.ended).toEqual({ outcome: "ENDED", why: null, waived_calls: 1 });
-    expect(await waivedOf([first, redone, free])).toEqual([first, redone].sort());
-    expect(await month(0)).toBe(before - 7 - 4);
-    expect(await month(-1)).toBe(earlierBefore);
+  it("this month: a call with an id, a web search with none, a redone call and the kept path list all come out of every reader at End, once; Delete gives nothing back", async () => {
+    const debate = await failedDebate("month-now");
+    await scope(debate.runId, new Date(Date.now() - 60_000));
+    await spend(debate.runId, 7);
+    // A web search, as the runner writes it: a RUN charge with no attempt id (apps/runner/src/web-step.ts).
+    await spend(debate.runId, 3, { attempt: null });
+    // A call the runner bought again because of our failure was the site's already (0165's call waiver).
+    const redone = await spend(debate.runId, 5);
+    expect(await waiveRedoneCalls(runner, debate.runId, [redone!])).toBe(1);
+    // A call that never counted in the person's month (an unanswered try), and one with no charge.
+    await spend(debate.runId, 2, { source: "RUN_UNANSWERED" });
+    await spend(debate.runId, 0);
+    await keptPathList(debate.runId, 4);
+    const before = await readers(debate.runId);
+    const dayBefore = await day();
+    expect(before.quota).toBe("SOME");
+    expect(before.runCharges).toBe(10);
+
+    expect((await end(ownerStaff, debate.runId, { reason: "MODEL_GONE" })).ended).toEqual({ outcome: "ENDED", why: null });
+    const after = await readers(debate.runId);
+    // 7 + 3 + 4 out of the month; the redone call (already the site's) and the unanswered try (never counted) change nothing.
+    expect(after).toEqual({ month: before.month - 14, ranges: before.ranges! - 14, runCharges: 0, withdrawal: before.withdrawal - 14,
+      preStart: before.preStart - 4, quota: "NONE" });
     expect(await day()).toBe(dayBefore);
-    expect(await quota(debate.runId)).toBe("NONE");
+    // Given back through 0123's waiver of the run (RUN_ENDED) and the give-back row, never through new call waivers.
+    expect((await database.pool.query("SELECT reason FROM ledger.model_spend_waiver WHERE run_id=$1", [debate.runId])).rows).toEqual([{ reason: "RUN_ENDED" }]);
+    expect((await database.pool.query("SELECT count(*)::int AS n FROM ledger.run_end_waiver WHERE run_id=$1", [debate.runId])).rows).toEqual([{ n: 1 }]);
+    expect((await database.pool.query("SELECT count(*)::int AS n FROM ledger.model_spend_call_waiver WHERE run_id=$1", [debate.runId])).rows).toEqual([{ n: 1 }]);
+
+    // The person deletes it from its page: the month stays where End left it; the end goes with the debate, the give-back does not.
+    expect(await deleteDebate(debate.runId)).toBe("PREPARED");
+    const deleted = await readers(debate.runId);
+    expect({ month: deleted.month, ranges: deleted.ranges, withdrawal: deleted.withdrawal, preStart: deleted.preStart })
+      .toEqual({ month: after.month, ranges: after.ranges, withdrawal: after.withdrawal, preStart: after.preStart });
+    expect(await endRow(debate.runId)).toEqual([]);
+    expect((await database.pool.query("SELECT count(*)::int AS n FROM ledger.run_end_waiver WHERE run_id=$1", [debate.runId])).rows).toEqual([{ n: 1 }]);
+    // The team's list reads it as gone (its texts or the debate are gone), with no end and nothing to press; the export (it reads
+    // core.run_end) has no end for it.
+    const listed = failedTasksPageOf(await new PostgresFailedTasksStaffRepository(api).readList(ownerStaff.context as never, hash(ownerStaff.sessionId), 1, false))
+      .items.find((entry) => entry.run_id === debate.runId)!;
+    expect(listed).toMatchObject({ why: "GONE", end: null, may_reopen: false, may_end: false });
+    expect(["DELETED", "NOT_CONTINUABLE"]).toContain(listed.state);
   }, 120_000);
 
-  it("a debate of an earlier month: its charges come out of that month only; this month reads as before", async () => {
+  it("an earlier month: its charges, the search with no id among them, come out of that month only; this month reads as before", async () => {
     const debate = await failedDebate("month-earlier");
     const earlier = new Date(monthStart(0).getTime() - 5 * 86_400_000);
     await scope(debate.runId, new Date(earlier.getTime() - 3_600_000));
-    const old = await spend(debate.runId, 11, earlier);
-    const [now, earlierBefore] = [await month(0), await month(-1)];
-    expect(await quota(debate.runId)).toBe("SOME");
-    expect((await end(gifted, debate.runId, { reason: "SETTINGS_GONE" })).ended).toEqual({ outcome: "ENDED", why: null, waived_calls: 1 });
-    expect(await waivedOf([old])).toEqual([old]);
-    expect(await month(-1)).toBe(earlierBefore - 11);
-    expect(await month(0)).toBe(now);
-    expect(await quota(debate.runId)).toBe("NONE");
+    await spend(debate.runId, 11, { at: earlier });
+    await spend(debate.runId, 6, { attempt: null, at: earlier });
+    const [now, past] = [await readers(debate.runId), await readers(debate.runId, -1)];
+    expect(past.quota).toBe("SOME");
+    expect((await end(gifted, debate.runId, { reason: "SETTINGS_GONE" })).ended).toEqual({ outcome: "ENDED", why: null });
+    expect((await readers(debate.runId, -1)).month).toBe(past.month - 17);
+    expect((await readers(debate.runId)).month).toBe(now.month);
+    expect((await readers(debate.runId)).quota).toBe("NONE");
+  }, 120_000);
+
+  it("a call that never counted in the person's month (an unanswered try) stays out of it: End changes nothing there", async () => {
+    const debate = await failedDebate("month-unanswered");
+    await scope(debate.runId, new Date(Date.now() - 60_000));
+    await spend(debate.runId, 5, { source: "RUN_UNANSWERED" });
+    const before = await readers(debate.runId);
+    expect((await end(ownerStaff, debate.runId)).ended).toEqual({ outcome: "ENDED", why: null });
+    expect((await readers(debate.runId)).month).toBe(before.month);
+  }, 120_000);
+
+  it("a team-funded debate: its call with an id and its search with none come out of the member's grant and the team's pot", async () => {
+    const debate = await failedDebate("month-funded");
+    const [grant, event] = [randomUUID(), randomUUID()];
+    // Written past the register's foreign key, as the database's own fixtures write a grant (tests/integration/run-continue.test.ts).
+    await asSuperuser(`INSERT INTO billing.internal_grant (grant_id,owner_ref,configured_event_id,revision,amount_micros,day_micros,week_micros,starts_at,expires_at,funding_approval_ref,policy_register_version)
+      VALUES ($1,$2,$3,1,1000000,1000000,1000000,now()-interval '1 day',now()+interval '1 day','fixture',1)`, [grant, owner.ownerRef, event]);
+    await asSuperuser(`INSERT INTO billing.run_charge_scope (run_id,owner_ref,admitted_at,funding_kind,internal_grant_id,internal_grant_event_id)
+      VALUES ($1,$2,now(),'INTERNAL',$3,$4)`, [debate.runId, owner.ownerRef, grant, event]);
+    await spend(debate.runId, 40);
+    await spend(debate.runId, 2, { attempt: null });
+    const [from, to] = window(0);
+    const granted = async () => Number((await database.pool.query<{ total: string }>("SELECT billing.read_internal_grant_spent($1,$2,$3,$4,$5,false)::text AS total",
+      [owner.ownerRef, grant, event, from, to])).rows[0]!.total);
+    const grantTotal = async () => Number((await database.pool.query<{ total: string }>("SELECT billing.read_internal_grant_spent($1,$2,$3,$4,$5,true)::text AS total",
+      [owner.ownerRef, grant, event, from, to])).rows[0]!.total);
+    const team = async () => Number((await database.pool.query<{ total: string }>("SELECT staff.read_team_internal_spent($1,$2)::text AS total", [from, to])).rows[0]!.total);
+    const funded = () => store().readOwnerSpentMicros(owner.ownerRef, from, to, { kind: "INTERNAL", grantId: grant, grantEventId: event } as never);
+    const [grantBefore, totalBefore, teamBefore, fundedBefore] = [await granted(), await grantTotal(), await team(), await funded()];
+    expect([grantBefore, totalBefore]).toEqual([42, 42]);
+    expect(await readRunQuotaUsed(runner, { ownerRef: owner.ownerRef, runId: debate.runId })).toBe("SOME");
+    expect((await end(ownerStaff, debate.runId)).ended).toEqual({ outcome: "ENDED", why: null });
+    expect([await granted(), await grantTotal(), await team(), await funded()]).toEqual([0, 0, teamBefore - 42, fundedBefore - 42]);
+    expect(await readRunQuotaUsed(runner, { ownerRef: owner.ownerRef, runId: debate.runId })).toBe("NONE");
+  }, 120_000);
+
+  it("a debate an upload set aside and continued, then ended: everything it spent comes out, after the Continue too", async () => {
+    const debate = await failedDebate("month-set-aside");
+    await scope(debate.runId, new Date(Date.now() - 60_000));
+    await spend(debate.runId, 9);
+    // As 0168 leaves a set-aside debate that was continued: its waiver (the first reason stays) and its Continue, then charges after it.
+    await asSuperuser("INSERT INTO ledger.model_spend_waiver (run_id, reason) VALUES ($1,'BACKSTOP')", [debate.runId]);
+    await asSuperuser("INSERT INTO ledger.set_aside_continue (work_item_id, reopen_no, run_id, continued_at) VALUES ($1, 1, $2, clock_timestamp())",
+      [debate.workItemId, debate.runId]);
+    await spend(debate.runId, 8);
+    await spend(debate.runId, 1, { attempt: null });
+    const before = await readers(debate.runId);
+    expect(before.runCharges).toBe(9);
+    expect((await end(ownerStaff, debate.runId)).ended).toEqual({ outcome: "ENDED", why: null });
+    expect((await readers(debate.runId)).month).toBe(before.month - 9);
+    expect((await database.pool.query("SELECT reason FROM ledger.model_spend_waiver WHERE run_id=$1", [debate.runId])).rows).toEqual([{ reason: "BACKSTOP" }]);
   }, 120_000);
 });
 
@@ -437,6 +530,44 @@ describe("0261: the person's read and email", () => {
   }, 120_000);
 });
 
+describe("0261: a debate that failed before failure rows were written", () => {
+  /** A waiting debate as one that failed before 0254 and 0253 stands: no failure row, no time of failure on its work item. */
+  async function oldFailedDebate(label: string): Promise<Readonly<{ runId: string; workItemId: string }>> {
+    const debate = await failedDebate(label);
+    await asSuperuser("DELETE FROM core.run_failure_mail WHERE run_id=$1", [debate.runId]);
+    await asSuperuser("DELETE FROM core.run_failure WHERE run_id=$1", [debate.runId]);
+    await asSuperuser("UPDATE core.work_item SET failed_at=NULL WHERE work_item_id=$1", [debate.workItemId]);
+    return debate;
+  }
+  const listedOf = async (runId: string) => failedTasksPageOf(await new PostgresFailedTasksStaffRepository(api).readList(ownerStaff.context as never,
+    hash(ownerStaff.sessionId), 1, false)).items.find((entry) => entry.run_id === runId);
+
+  it("is listed whatever the days, with no failures and its stored code, and may be reopened like any other", async () => {
+    const debate = await oldFailedDebate("old-reopen");
+    expect(await listedOf(debate.runId)).toMatchObject({ state: "WAITING_FOR_REOPEN", failures: [], failed_before_records: true,
+      stored_code: "PROVIDER_PAGE_TEXT_UNPLACED", may_reopen: true, may_end: true, failed_continues: 2, end: null });
+    expect(await mark(debate.runId)).toBe("KEEPS_FAILING");
+    expect(await reopen(ownerStaff, debate.runId)).toBe("REOPENED");
+    expect(await item(debate.workItemId)).toEqual({ state: "CLAIMED", reopens: 3 });
+    // It fails again: from now on it has failure rows, and is listed as any other.
+    await taken(debate.workItemId);
+    expect(await work().recordTerminalFailure({ runId: debate.runId, workItemId: debate.workItemId, reason: REASON, failure: failure() })).toBe(true);
+    const again = (await listedOf(debate.runId))!;
+    expect(again).toMatchObject({ state: "FAILED_AGAIN_AFTER_REOPEN", may_reopen: true });
+    expect(again.failed_before_records).toBeUndefined();
+    expect(again.failures).toHaveLength(1);
+  }, 120_000);
+
+  it("may be ended like any other; the year never ends it by itself, since it has no failure row to retire", async () => {
+    const [ended, waiting] = [await oldFailedDebate("old-end"), await oldFailedDebate("old-waiting")];
+    expect((await end(gifted, ended.runId)).ended).toEqual({ outcome: "ENDED", why: null });
+    expect(await mark(ended.runId)).toBe("ENDED");
+    expect(await listedOf(ended.runId)).toBeUndefined();
+    expect((await new PostgresWaitingReopenRepository(system).endWaiting(100, NOT_OURS)).map((one) => one.run_id)).not.toContain(waiting.runId);
+    expect(await endRow(waiting.runId)).toEqual([]);
+  }, 120_000);
+});
+
 describe("0261: the wait ends by itself", () => {
   it("when the fifth team Reopen failed: ended exactly as a press would, with no member, and a team alarm; four are not enough", async () => {
     const [fifth, fourth] = [await failedDebate("fifth"), await failedDebate("fourth")];
@@ -447,12 +578,13 @@ describe("0261: the wait ends by itself", () => {
         expect(await work().recordTerminalFailure({ runId: debate.runId, workItemId: debate.workItemId, reason: REASON, failure: failure() })).toBe(true);
       }
     }
-    expect(await endWaitingRuns({ repository: new PostgresWaitingReopenRepository(system) })).toBeGreaterThanOrEqual(1);
-    expect(await endRow(fifth.runId)).toEqual([{ ended_by: "FIFTH_REOPEN", staff_id: null, reason: "FIFTH_REOPEN_FAILED", waived_calls: 0,
+    expect(await endWaitingRuns({ repository: new PostgresWaitingReopenRepository(system), log: () => undefined })).toBeGreaterThanOrEqual(1);
+    expect(await endRow(fifth.runId)).toEqual([{ ended_by: "FIFTH_REOPEN", staff_id: null, reason: "FIFTH_REOPEN_FAILED",
       work_item_id: fifth.workItemId }]);
     expect(await endRow(fourth.runId)).toEqual([]);
-    expect(alarms).toContainEqual(expect.objectContaining({ alarm: FAILED_RUN_ENDED_BY_ITSELF, runId: fifth.runId, endedBy: "FIFTH_REOPEN",
-      reason: "FIFTH_REOPEN_FAILED", waivedCalls: 0 }));
+    // Its team alarm row was written by the database in the same transaction as the end, so it cannot be lost.
+    expect((await database.pool.query("SELECT alarm, source, facts FROM core.team_alarm WHERE run_id=$1", [fifth.runId])).rows).toEqual([
+      { alarm: FAILED_RUN_ENDED_BY_ITSELF, source: "API", facts: { runId: fifth.runId, endedBy: "FIFTH_REOPEN", reason: "FIFTH_REOPEN_FAILED" } }]);
     expect(await mark(fifth.runId)).toBe("ENDED");
     // Nothing is ended twice, and the request login may not run the sweep.
     expect((await new PostgresWaitingReopenRepository(system).endWaiting(100, NOT_OURS)).map((one) => one.run_id)).not.toContain(fifth.runId);
@@ -467,7 +599,7 @@ describe("0261: the wait ends by itself", () => {
       await asSuperuser("UPDATE core.run_failure SET failed_at = clock_timestamp() - interval '13 months' WHERE run_id=$1", [debate.runId]);
     }
     const ended = await new PostgresWaitingReopenRepository(system).endWaiting(100, NOT_OURS);
-    expect(ended).toContainEqual({ run_id: waited.runId, ended_by: "YEAR", reason: "WAITED_A_YEAR", waived_calls: 0 });
+    expect(ended).toContainEqual({ run_id: waited.runId, ended_by: "YEAR", reason: "WAITED_A_YEAR" });
     expect(ended.map((one) => one.run_id)).not.toContain(notOurs.runId);
     expect(ended.map((one) => one.run_id)).not.toContain(young.runId);
     expect(await endRow(waited.runId)).toMatchObject([{ ended_by: "YEAR", staff_id: null, reason: "WAITED_A_YEAR" }]);

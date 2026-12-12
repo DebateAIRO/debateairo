@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0261_failed_run_end.sql",
-    "sha256": "05e91d6b2eb066c192870db97ee58998d9435930fb4e779345d6ead5e7496f2e"
+    "sha256": "6678d862a80c4014f0837c68b2eff8b8ae5208835d550e8516efd7b53bd449cd"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",
@@ -16,10 +16,19 @@
   },
   "amendsPostconditionsOf": [
     {
+      "step": "0123_side_by_side_releases.sql",
+      "relations": [
+        "ledger.model_spend_waiver"
+      ],
+      "constraints": [
+        "model_spend_waiver_reason_closed"
+      ],
+      "field": "constraint_definition"
+    },
+    {
       "step": "0165_pre_start_release.sql",
       "field": "function_definition",
       "functions": [
-        "core.run_pre_start_kept(uuid)",
         "core.continue_failed_run(uuid,uuid,text,bigint)"
       ]
     },
@@ -27,6 +36,7 @@
       "step": "0168_set_aside_continue.sql",
       "field": "function_definition",
       "functions": [
+        "ledger.spend_waived_until(uuid)",
         "core.continue_failed_run(uuid,uuid,text,bigint)"
       ]
     },
