@@ -1336,6 +1336,9 @@ async function repairStructure(request: ProviderCallRequest, unrepaired: Provide
       ...(request.keepRoomMicros === undefined ? {} : { keepRoomMicros: request.keepRoomMicros }),
       // The caller's own check of each send (a closing's reserve) covers the repair model's send too.
       ...(request.admitAttempt === undefined ? {} : { admitAttempt: request.admitAttempt }),
+      // The repair of a call the site pays for is the site's too: admitted as the call is, and waived with it (run-replay.ts).
+      ...(request.sitePaid === true ? { sitePaid: true as const,
+        ...(request.earlierCopyAttemptIds === undefined ? {} : { earlierCopyAttemptIds: request.earlierCopyAttemptIds }) } : {}),
       ...(brokenText === null ? {} : { replyRecord: record!, vendorPacketOf: (recorded: PromptPacket) => packetWithPageTexts(recorded, brokenText) }),
       classifyContent: structureCopyCheck(classify, broken, answerForm, structureRepairTextsKeptAt(request.callSiteKey, request.lane))
     });

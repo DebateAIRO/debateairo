@@ -4,22 +4,43 @@ import type { Pool, PoolClient } from "pg";
  * What the count of a debate's AI calls reads (./run-calls.ts): each model-call try's call site, oldest
  * first, and each node's root place. Ids and call sites only: no content, no price, no model. The caller has checked
  * that the run is the reader's (`core.run_is_owned_by`). A try is one ledger attempt of a model call; an entry the
- * evaluator keeps for itself is not the debate's. A node's place is that of the root above it, through the map's roots
- * and the roots they moved to (0119).
+ * evaluator keeps for itself is not the debate's, and neither is a try the site took over (`SITE_TAKEN_ATTEMPTS_OF_RUN_SQL`). A
+ * node's place is that of the root above it, through the map's roots and the roots they moved to (0119).
  */
 export type RunCallRows = Readonly<{
   tries: readonly Readonly<{ callSiteKey: string }>[];
   rootPlaceOf: ReadonlyMap<string, number>;
 }>;
 
+/**
+ * The tries the site took over (0165's call waiver: an earlier copy's call bought again, or a call made again because our passage
+ * sweep took its answer), as a materialized `taken (attempt_id)` for a query whose first parameter names one run. The counts a person
+ * and the public see leave them out, so the call the person paid for counts once and the site's repeats are no retries; the Owner's
+ * AI cost page reads its own rows and still counts them. Read through 0165's reader that every request login may run, once per owner
+ * of the runs (their charge scope, as the reader asks): a run with no charge scope has nothing taken over. Ids only. Each form is
+ * written whole, with its own run parameter, so the text itself shows which runs it reads.
+ */
+export const SITE_TAKEN_ATTEMPTS_OF_RUN_SQL = `taken AS MATERIALIZED (
+      SELECT DISTINCT taken.attempt_id
+        FROM (SELECT DISTINCT scope.owner_ref FROM billing.run_charge_scope AS scope WHERE scope.run_id = $1) AS owner
+        CROSS JOIN LATERAL pg_catalog.unnest(ledger.call_waived_attempts(owner.owner_ref)) AS taken(attempt_id))`;
+
+/** The same, for a query whose first parameter is a list of runs. */
+export const SITE_TAKEN_ATTEMPTS_OF_RUNS_SQL = `taken AS MATERIALIZED (
+      SELECT DISTINCT taken.attempt_id
+        FROM (SELECT DISTINCT scope.owner_ref FROM billing.run_charge_scope AS scope WHERE scope.run_id = ANY($1::uuid[])) AS owner
+        CROSS JOIN LATERAL pg_catalog.unnest(ledger.call_waived_attempts(owner.owner_ref)) AS taken(attempt_id))`;
+
 export async function readRunCallRows(executor: Pick<Pool, "query"> | PoolClient, runId: string): Promise<RunCallRows> {
   const [tries, places] = await Promise.all([
     executor.query<{ call_site_key: string; first_sequence: number | string }>(
-      `SELECT DISTINCT ON (entry.attempt_id) entry.call_site_key, min(entry.sequence) OVER (PARTITION BY entry.attempt_id) AS first_sequence
+      `WITH ${SITE_TAKEN_ATTEMPTS_OF_RUN_SQL}
+       SELECT DISTINCT ON (entry.attempt_id) entry.call_site_key, min(entry.sequence) OVER (PARTITION BY entry.attempt_id) AS first_sequence
          FROM ledger.ledger_entry AS entry
         WHERE entry.run_id = $1 AND entry.action_kind = 'MODEL_CALL' AND entry.attempt_id IS NOT NULL
           AND entry.call_site_key IS NOT NULL
           AND NOT evaluator.ledger_entry_is_authenticated_scope(entry.ledger_entry_id)
+          AND NOT EXISTS (SELECT 1 FROM taken WHERE taken.attempt_id = entry.attempt_id)
         ORDER BY entry.attempt_id, entry.sequence DESC`, [runId]),
     executor.query<{ node_id: string; root_index: number | string }>(
       `WITH RECURSIVE up AS (

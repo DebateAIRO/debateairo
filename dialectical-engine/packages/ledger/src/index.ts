@@ -823,6 +823,9 @@ export class LedgerRepository {
    * Run resilience (spec 2026-10-12, fix (b)): with `actorRef`, only that maker's rows are counted, so a step's
    * allowance on the preview is each maker's own and a fallback hop never spends the next maker's. Absent (hosted and
    * local), the query is today's, byte for byte. The run-wide ceiling (`countRunModelAttempts`) is untouched.
+   *
+   * With `leaveOut` (a call the site pays for, made again because our passage sweep took an earlier copy's answer), those
+   * attempts, an earlier copy's, are not counted: only this copy's tries at the site spend its allowance.
    */
   async countModelAttempts(input: {
     readonly runId: string | null;
@@ -830,15 +833,18 @@ export class LedgerRepository {
     readonly contractHash: string;
     readonly callSiteKey: string;
     readonly actorRef?: string;
+    readonly leaveOut?: readonly string[];
   }): Promise<number> {
     if (input.runId === null) return 0;
+    const leaveOut = input.leaveOut === undefined || input.leaveOut.length === 0 ? null : [...input.leaveOut];
     if (input.actorRef !== undefined) {
       const mine = await this.pool.query<{ count: string }>(
         `SELECT count(*)::text AS count FROM ledger.ledger_entry
          WHERE run_id = $1 AND subject_item_id = $2
            AND action_kind = 'MODEL_CALL' AND contract_hash = $3 AND call_site_key = $4
-           AND outcome <> 'REFUSED' AND actor_ref = $5`,
-        [input.runId, input.workItemId, input.contractHash, input.callSiteKey, input.actorRef]
+           AND outcome <> 'REFUSED' AND actor_ref = $5${leaveOut === null ? "" : `
+           AND (attempt_id IS NULL OR NOT (attempt_id = ANY ($6::uuid[])))`}`,
+        [input.runId, input.workItemId, input.contractHash, input.callSiteKey, input.actorRef, ...(leaveOut === null ? [] : [leaveOut])]
       );
       return Number(mine.rows[0]?.count ?? 0);
     }
@@ -846,8 +852,9 @@ export class LedgerRepository {
       `SELECT count(*)::text AS count FROM ledger.ledger_entry
        WHERE run_id = $1 AND subject_item_id = $2
          AND action_kind = 'MODEL_CALL' AND contract_hash = $3 AND call_site_key = $4
-         AND outcome <> 'REFUSED'`,
-      [input.runId, input.workItemId, input.contractHash, input.callSiteKey]
+         AND outcome <> 'REFUSED'${leaveOut === null ? "" : `
+         AND (attempt_id IS NULL OR NOT (attempt_id = ANY ($5::uuid[])))`}`,
+      [input.runId, input.workItemId, input.contractHash, input.callSiteKey, ...(leaveOut === null ? [] : [leaveOut])]
     );
     return Number(result.rows[0]?.count ?? 0);
   }

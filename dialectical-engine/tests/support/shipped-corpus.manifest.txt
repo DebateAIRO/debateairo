@@ -1602,6 +1602,7 @@ packages/db/src/migration-forward0249.ts
 packages/db/src/migration-forward0250.ts
 packages/db/src/migration-forward0251.ts
 packages/db/src/migration-forward0252.ts
+packages/db/src/migration-forward0253.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts

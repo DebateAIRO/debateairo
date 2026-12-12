@@ -555,8 +555,8 @@ describe("M1 the review catch-up measures what is left against the BODY ceiling"
 describe("M1 the runner's hosted composition passes the phase to the guard", () => {
   it("builds the per-call run seam from the run id, the phase and the wall (B9)", async () => {
     const source = await readFile(new URL("../../apps/runner/src/main.ts", import.meta.url), "utf8");
-    expect(source).toContain("buildCostEnvelopeSeam: (runId: string, phase: CostEnvelopePhase, sharedWall: SharedWallApplication) =>");
+    expect(source).toContain("buildCostEnvelopeSeam: (runId: string, phase: CostEnvelopePhase, sharedWall: SharedWallApplication, options?: Readonly<{ sitePaid?: boolean }>) =>");
     // Side-by-side spec §13 (S6): on the run's own version's guard.
-    expect(source).toMatch(/runCostEnvelopeGuard\(runId\)\.providerSeam\(\{\s*runId, price, requireReportedUsage: true, phase, sharedWall\s*\}\)/u);
+    expect(source).toMatch(/runCostEnvelopeGuard\(runId\)\.providerSeam\(\{\s*runId, price, requireReportedUsage: true, phase, sharedWall, \.\.\.\(options\?\.sitePaid === true \? \{ sitePaid: true \} : \{\}\)\s*\}\)/u);
   });
 });

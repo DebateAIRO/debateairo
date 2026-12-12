@@ -74,7 +74,7 @@ describe("the rescues that read it", () => {
     expect(runner).toContain("const askedHere = replayBook.answeredBy((key) => seatBaseCallSiteKey(key) === siteKey);");
     expect(runner).toContain("candidates: () => askedFirstThenCheapest(storyBackupCandidatesFrom({");
     expect(runner).toContain("(member) => panelModelIds.get(member.providerRef), askedHere),");
-    expect(runner).toContain("const provider = replayingGateway(replayBook, maker.provider, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);");
+    expect(runner).toContain("const provider = replayingGateway(replayBook, maker.provider, () => keepAlive.assertMayCall(), structureReplay, waiveCalls, waiveMadeAgain);");
     // The stored panel: the models frozen with the run at Start.
     expect(runner).toContain("const storedModelOf = (ref: string): string | undefined => run.discoveredPanel.find((member) => member.provider_ref === ref)?.model_id;");
     // A path debate's main-answer backup writers and backup checkers, each by its own sites in its own record.
