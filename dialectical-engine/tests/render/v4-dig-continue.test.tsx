@@ -208,7 +208,7 @@ describe("a failed dig that cannot continue: today's fresh 'Try this dig again',
  * should let him Write the report if he wants"; "Use these drafts"): after two continues of the dig that failed again, its read says
  * `keeps_failing`. The panel then offers no button at all (no Continue, no fresh dig), says the drafted line, and "Write my report" stays.
  */
-// The owner's approved line of 12 Dec 2026 (migration 0255), in place of Task 57m's draft.
+// The owner's approved line (migration 0255), in place of the earlier draft.
 const KEEPS_FAILING_DIG =
   "Our team is looking into it. Once it is fixed, this dig continues from where it stopped, by itself. You can still write your report now; it uses everything that finished.";
 
