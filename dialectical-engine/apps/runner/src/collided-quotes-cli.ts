@@ -6,8 +6,8 @@
  *   pnpm ops:collided-quotes <run id> --show-texts    the same, with each candidate's texts, each cut to 120 characters
  *
  * Plain words: it opens the debate's kept web texts (each label's passage while stored, else its short quote; the pages' link,
- * site, title and date; the readers' notes; the search words) in memory under the debate's own key, and looks among them for the
- * three shapes that made the passage swap refuse a prompt before it took only whole texts (apps/runner/src/collided-quotes.ts).
+ * site, title and date; the readers' notes; the search words) and the debate's own texts (the question, the points, the saved
+ * replies' values, the start paths' words) in memory under the debate's own key, and looks among them for the three shapes that made the passage swap refuse a prompt before it took only whole texts (apps/runner/src/collided-quotes.ts).
  * It prints counts first, then each candidate's labels, page ids, lengths and the place of the quotation mark, whether it is sure
  * or only possible, and what the real check says of it. Words of a text only with `--show-texts`. It writes nothing anywhere.
  *

@@ -8,6 +8,7 @@ import {
   checkBeforeTheFix,
   checkToday,
   compareLabels,
+  debateTextsOf,
   findQuoteCollisions,
   holdingOfShownQuote,
   keptWebTextsOf,
@@ -16,6 +17,7 @@ import {
   quoteAfterMark,
   renderCollidedQuotes,
   type CollidedQuotesRead,
+  type DebateRows,
   type HeldQuote,
   type KeptWebTexts,
   type OtherText
@@ -38,7 +40,8 @@ const nextId = (): string => `11111111-1111-4111-8111-${String(++ids).padStart(1
 function quote(label: string, text: string, holding: HeldQuote["holding"] = holdingOfShownQuote(text), pageId = PAGE_A): HeldQuote {
   return Object.freeze({ label, extractId: nextId(), pageId, text, holding });
 }
-const note = (text: string, ownerId = PAGE_B): OtherText => Object.freeze({ name: "reader1.note", ownerId, text });
+const note = (text: string, ownerId = PAGE_B): OtherText =>
+  Object.freeze({ kind: "WEB", name: "reader1.note", ownerId, text, about: `the reader1.note of ${ownerId}` });
 const kept = (quotes: readonly HeldQuote[], others: readonly OtherText[] = []): KeptWebTexts =>
   Object.freeze({ quotes: [...quotes].sort((one, other) => compareLabels(one.label, other.label)), others, pagesStored: 2 });
 
@@ -184,6 +187,73 @@ describe("the kept texts", () => {
   });
 });
 
+describe("the debate's own texts", () => {
+  const ENVELOPE = Object.freeze({ v: 1 as const, keyId: "fixture-key", nonce: "AAAA", ct: "YQ==", tag: "AAAA" });
+  const ROOT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc", POINT_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const OWN = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", READER = "ffffffff-ffff-4fff-8fff-ffffffffffff", SWEPT = "abababab-abab-4bab-8bab-abababababab";
+  const LONG_POINT = `${"Analiza arată că populația scade de la an la an în toate regiunile țării. ".repeat(3)}Sursa spune "${POINT}`;
+  const rows: DebateRows = {
+    question: { question_line: null, content_ciphertext: ENVELOPE },
+    nodes: [
+      { node_id: ROOT, claim_text: null, content_ciphertext: ENVELOPE, parent_node_id: null, child_kind: null, generation_status: "complete", maker: "maker-a" },
+      { node_id: POINT_ID, claim_text: null, content_ciphertext: ENVELOPE, parent_node_id: ROOT, child_kind: "support", generation_status: "complete", maker: "maker-b" }
+    ],
+    replies: [
+      { raw_artifact_id: OWN, raw_text: null, content_ciphertext: ENVELOPE, maker: "maker-b" },
+      { raw_artifact_id: READER, raw_text: null, content_ciphertext: ENVELOPE, maker: "maker-c" },
+      { raw_artifact_id: SWEPT, raw_text: null, content_ciphertext: ENVELOPE, maker: "maker-c" }
+    ],
+    webReplies: [{ artifact_id: READER, content: ENVELOPE as never }],
+    paths: [{ path_id: "b1", content: ENVELOPE as never }]
+  };
+  const opened = new Map<string, unknown>([
+    [`core.run/${RUN}`, { questionLine: "Câți locuitori are România?", askContract: {} }],
+    [`core.node/${ROOT}`, { claimText: "România are mai puțini locuitori." }],
+    [`core.node/${POINT_ID}`, { claimText: LONG_POINT }],
+    [`ledger.raw_artifact/${OWN}`, { rawText: "```json\n" + JSON.stringify({ points: [{ text: LONG_POINT }] }) + "\n```", parseErrorDetail: null }],
+    [`ledger.raw_artifact/${READER}`, { rawText: `web-reply-text:${READER}`, parseErrorDetail: null }],
+    [`ledger.raw_artifact/${SWEPT}`, { rawText: `web-reply-text:${SWEPT}`, parseErrorDetail: null }],
+    [`identity.web_reply_text/${READER}`, JSON.stringify({ extracts: [{ quote: "Plain reader words." }] })],
+    [`core.start_path/b1`, { title: "Populația", question: "Scade populația?", viewpoints: [{ title: null, question: "De ce?" }], ownWords: [] }]
+  ]);
+  const read = debateTextsOf(RUN, rows, (carrier, id) => opened.get(`${carrier}/${id}`));
+
+  it("reads the question, the points with their position and AI, each saved reply's values, the start paths, and counts what was not there", () => {
+    expect(read.counts).toEqual({ question: 1, positions: 1, points: 1, replies: 2, repliesGone: 1, repliesUnread: 0, paths: 1 });
+    expect(read.texts.map((text) => [text.kind, text.about])).toEqual([
+      ["QUESTION", "the question"],
+      ["POINT", `the position ${ROOT} (a root, by maker-a)`],
+      ["POINT", `the point ${POINT_ID} (support of ${ROOT}, under the position ${ROOT}, by maker-b)`],
+      ["REPLY", `the reply ${OWN} (maker-b), its value reply.points.1.text`],
+      ["REPLY", `the reply ${READER} (maker-c), its value reply.extracts.1.quote`],
+      ["PATH", "the path b1, its title"], ["PATH", "the path b1, its question"], ["PATH", "the path b1, its viewpoints.1.question"]]);
+  });
+
+  it("a point and a saved reply ending with a quotation mark and a whole quote are sure kind 1 candidates; the words show only as a cut around the mark", () => {
+    const point = quote("S1-1", POINT);
+    const texts = { quotes: [point], others: read.texts, pagesStored: 1, debate: read.counts };
+    const search = findQuoteCollisions(texts);
+    expect(search.collisions.map((one) => [one.kind, one.sure, one.ends !== null && "other" in one.ends ? one.ends.other.kind : null, one.check?.quoteFirst]))
+      .toEqual([[1, true, "POINT", PROVIDER_PAGE_TEXT_UNPLACED], [1, true, "REPLY", PROVIDER_PAGE_TEXT_UNPLACED]]);
+    const quiet = renderCollidedQuotes({ runId: RUN, showTexts: false, dryRun: false }, texts, search);
+    expect(quiet.split("\n")[2]).toBe("The debate's own texts: the question | 1 position and 1 point | 2 saved replies read (2 values), "
+      + "1 web readers' replies not there (taken by the passage sweep), 0 with no text | 1 start path (3 texts) | not read: the map's chosen words and the reviews' reasons");
+    const mark = Array.from(LONG_POINT).length - Array.from(POINT).length;
+    expect(quiet).toContain(`1. Kind 1, sure: the point ${POINT_ID} (support of ${ROOT}, under the position ${ROOT}, by maker-b) ends with a straight quotation mark and S1-1.`);
+    expect(quiet).toContain(`   the point's words: ${String(Array.from(LONG_POINT).length)} characters; the quotation mark at character ${String(mark)}`);
+    for (const word of ["Analiza", "Sursa", "Câți", "Populația"]) expect(quiet, word).not.toContain(word);
+    const shown = renderCollidedQuotes({ runId: RUN, showTexts: true, dryRun: false }, texts, search);
+    const total = Array.from(LONG_POINT).length;
+    expect(shown).toContain(`   the point's words reads ${JSON.stringify(Array.from(LONG_POINT).slice(total - 120).join(""))} (a cut: characters ${String(total - 119)} to ${String(total)} of ${String(total)}, around the quotation mark)`);
+  });
+
+  it("with only the start of the quote kept, the same point is a possible candidate, never put to the check", () => {
+    const cut = quote("S1-1", "Romania are 19 milioane…");
+    const search = findQuoteCollisions({ quotes: [cut], others: read.texts, pagesStored: 1, debate: read.counts });
+    expect(search.collisions.map((one) => [one.kind, one.sure, one.check])).toEqual([[1, false, null], [1, false, null]]);
+  });
+});
+
 describe("the report", () => {
   const short = quote("S1-1", SHORT), quoting = quote("S1-2", QUOTING, "PASSAGE"), long = quote("S2-1", `${"Lung ".repeat(40)}sfârșit`, "PASSAGE");
   const texts = kept([short, quoting, long], [note("A plain note.")]);
@@ -192,9 +262,10 @@ describe("the report", () => {
   it("puts counts first, then each candidate by labels, page ids and positions, and no word of a text", () => {
     const out = renderCollidedQuotes({ runId: RUN, showTexts: false, dryRun: false }, texts, search);
     const lines = out.split("\n");
-    expect(lines[1]).toBe(`Kept: 3 quotes under 3 labels, from 1 page (2 pages stored) | 2 whole passages still stored, 1 short quote that is its whole passage, 0 short quotes that are only their start, 0 empty | 1 other text (page titles, sites, links and dates, the readers' notes and leads, search words)`);
-    expect(lines[2]).toContain("kind 1 (a kept text ends with a straight quotation mark and a whole quote): 0 | kind 2 (a quote ends with a straight quotation mark and another quote): 1 | kind 3 (a one-word quote breaks the prompt's envelope): 0 | 1 sure, 0 possible");
-    expect(lines[3]).toBe("All 3 whole quotes and 1 other text in one prompt, held in label order: the swap before the fix refused (PROVIDER_PAGE_TEXT_UNPLACED); today's swap passed.");
+    expect(lines[1]).toBe(`Kept: 3 quotes under 3 labels, from 1 page (2 pages stored) | 2 whole passages still stored, 1 short quote that is its whole passage, 0 short quotes that are only their start, 0 empty | 1 other text of the web step (page titles, sites, links and dates, the readers' notes and leads, search words)`);
+    expect(lines[2]).toBe("The debate's own texts: not read.");
+    expect(lines[3]).toContain("kind 1 (a kept text ends with a straight quotation mark and a whole quote): 0 | kind 2 (a quote ends with a straight quotation mark and another quote): 1 | kind 3 (a one-word quote breaks the prompt's envelope): 0 | 1 sure, 0 possible");
+    expect(lines[4]).toBe("All 3 whole quotes and 1 other text in one prompt, held in label order: the swap before the fix refused (PROVIDER_PAGE_TEXT_UNPLACED); today's swap passed.");
     expect(out).toContain("1. Kind 2, sure: S1-2 ends with a straight quotation mark and S1-1.");
     expect(out).toContain(`   S1-2: page ${PAGE_A}, 39 characters, the whole passage, still stored; the quotation mark at character 19`);
     expect(out).toContain(`   S1-1: page ${PAGE_A}, 20 characters, a short quote that is its whole passage`);
@@ -281,6 +352,6 @@ describe("how it is started", () => {
     expect(section).toContain("pnpm ops:collided-quotes \"$RUN_ID\"");
     expect(section).toContain("--property=EnvironmentFile=/etc/debateai/runner.env");
     expect(section).toContain("--property=SupplementaryGroups=debateai-custody");
-    expect(section).toContain("A person's quotes are printed only with `--show-texts`.");
+    expect(section.replace(/\s+/gu, " ")).toContain("A person's quotes and texts are printed only with `--show-texts`");
   });
 });

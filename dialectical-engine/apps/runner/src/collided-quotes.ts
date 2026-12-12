@@ -8,15 +8,18 @@
  * 3. a one-word passage equal to a word of the prompt's own envelope (`content`, `fields`, a field's name such as `sources`).
  * A debate's passages and page texts go once nothing runs on it; what stays is each passage's shown quote (its first 120
  * characters, spaces made single, cut at a word with "…"), the pages' link, site, title and date, the readers' notes, and the
- * search words. This file opens those under the debate's own key, in memory only, and looks for the three shapes in them.
+ * search words. Beside them it reads the debate's own texts that later prompts are built from: the question, every point's
+ * words (the positions the replies argue, the points the reviewer and the path answers read), the values of each saved reply,
+ * and the start paths' words. This file opens those under the debate's own key, in memory only, and looks for the three shapes
+ * in them.
  *
  * What it can and cannot tell. A collision happened between whole passages; a shown quote that ends with "…" is only the start
  * of one. When both texts are whole (a passage still stored, or a shown quote that was not cut), the shape is checked exactly, up
  * to spacing, and then confirmed by building the smallest prompt that carries the two texts (the real frame builder), recording
  * it with the swap as it was before the fix, and asking the real check (`packetWithPageTexts`, and the frame's door): such a
  * candidate is "sure". When one of the two is only a start, the kept part can fit the shape while the lost part decides it: such
- * a candidate is "possible", and it is never put to the check. The AI's own points, replies and the question are not read here,
- * so a shape-1 collision with them cannot be found. Finding none does not show that none happened.
+ * a candidate is "possible", and it is never put to the check. A web reader's saved reply the sweep took, the map's chosen
+ * words and the reviews' reasons are not read. Finding none does not show that none happened.
  *
  * It reads in one read-only transaction and writes nothing. Texts reach the terminal only when the operator asks
  * (`--show-texts`), each cut to 120 characters; otherwise only labels, ids, lengths, positions and codes. Every decision lives
@@ -95,13 +98,34 @@ export function parseCollidedQuotesArgs(args: readonly string[]): CollidedQuotes
 /** How much of its passage a held quote is: the passage itself (still stored), a shown quote that is all of it, or only its start. */
 export type QuoteHolding = "PASSAGE" | "WHOLE" | "START";
 export type HeldQuote = Readonly<{ label: string; extractId: string; pageId: string; text: string; holding: QuoteHolding }>;
-/** Another kept text of the web step: a page's title, site, link or date, a reader's note or leads, a search's words. */
-export type OtherText = Readonly<{ name: string; ownerId: string; text: string }>;
+/**
+ * Another kept text that a prompt may carry: one of the web step (a page's title, site, link or date, a reader's note or leads,
+ * a search's words), or one of the debate's own (its question, a point's words, a value of an AI's saved reply, a path's
+ * title, question, viewpoint or own words). `about` names it without its words: what it is, its id, and for a point the
+ * position it argues and the AI that wrote it.
+ */
+export type OtherTextKind = "WEB" | "QUESTION" | "POINT" | "REPLY" | "PATH";
+export type OtherText = Readonly<{ kind: OtherTextKind; name: string; ownerId: string; text: string; about: string }>;
+/** How many of the debate's own texts were read, and what was not there. */
+export type DebateTextCounts = Readonly<{
+  question: number;
+  positions: number;
+  points: number;
+  /** Saved replies opened: the AIs' own, and the web readers' still in their store. */
+  replies: number;
+  /** Web readers' replies whose text the passage sweep took: only their reference is left. */
+  repliesGone: number;
+  /** Saved replies that hold no text to read (none kept, or not a text). */
+  repliesUnread: number;
+  paths: number;
+}>;
 export type KeptWebTexts = Readonly<{
   quotes: readonly HeldQuote[];
   others: readonly OtherText[];
   /** How many pages the step stored, quoted or not. */
   pagesStored: number;
+  /** The debate's own texts read beside the web step's; null when they were not read. */
+  debate?: DebateTextCounts | null;
 }>;
 
 /** A shown quote ending with the cut mark may be only the start of its passage; any other is all of it, spaces made single. */
@@ -126,13 +150,15 @@ export function compareLabels(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-/** Every text an opened value holds, each named by its place (`title`, `leads.2`), at most three levels down. */
-function textsOf(value: unknown, name: string, depth = 0): readonly Readonly<{ name: string; text: string }>[] {
+/** Every text an opened value holds, each named by its place (`title`, `leads.2`), at most `deepest` levels down. */
+function textsOf(value: unknown, name: string, depth = 0, deepest = 3): readonly Readonly<{ name: string; text: string }>[] {
   if (typeof value === "string") return [{ name, text: value }];
-  if (depth >= 3 || typeof value !== "object" || value === null) return [];
+  if (depth >= deepest || typeof value !== "object" || value === null) return [];
   const entries = Array.isArray(value) ? value.map((item, at) => [String(at + 1), item] as const) : Object.entries(value);
-  return entries.flatMap(([key, item]) => textsOf(item, `${name}.${key}`, depth + 1));
+  return entries.flatMap(([key, item]) => textsOf(item, `${name}.${key}`, depth + 1, deepest));
 }
+const webText = (text: Readonly<{ name: string; text: string }>, ownerId: string): OtherText =>
+  Object.freeze({ kind: "WEB", name: text.name, ownerId, text: text.text, about: `the ${text.name} of ${ownerId}` });
 
 const quoteOf = (opened: unknown): string | null => {
   const quote = typeof opened === "object" && opened !== null ? (opened as { quote?: unknown }).quote : undefined;
@@ -165,18 +191,138 @@ export function keptWebTextsOf(evidence: WebEvidenceRead, shown: readonly WebSho
   }
   const others: OtherText[] = [
     ...evidence.pages.flatMap((page) => textsOf(open(WEB_EVIDENCE_CARRIERS.page, page.page_id, page.content), "page")
-      .map((text) => ({ ...text, ownerId: page.page_id }))),
+      .map((text) => webText(text, page.page_id))),
     ...evidence.readings.flatMap((reading) => reading.content === null ? []
       : textsOf(open(WEB_EVIDENCE_CARRIERS.reading, reading.reading_id, reading.content), `reader${String(reading.reader)}`)
-        .map((text) => ({ ...text, ownerId: reading.page_id }))),
+        .map((text) => webText(text, reading.page_id))),
     ...evidence.searches.flatMap((search) => search.content === null ? []
       : textsOf(open(WEB_EVIDENCE_CARRIERS.search, search.search_id, search.content), "search")
-        .map((text) => ({ ...text, ownerId: search.search_id })))
+        .map((text) => webText(text, search.search_id)))
   ];
   return Object.freeze({
     quotes: Object.freeze([...quotes.values()].sort((one, other) => compareLabels(one.label, other.label))),
-    others: Object.freeze(others.filter((other) => other.text !== "").map((other) => Object.freeze(other))),
+    others: Object.freeze(others.filter((other) => other.text !== "")),
     pagesStored: evidence.pages.length
+  });
+}
+
+/* ----------------------------------------------------------------- the debate's own texts */
+
+/** One point of the debate as core.node keeps it, with the AI that wrote it (its reply's maker). */
+export type DebateNodeRow = Readonly<{
+  node_id: string; claim_text: string | null; content_ciphertext: CryptoEnvelope | null; parent_node_id: string | null;
+  child_kind: string | null; generation_status: string; maker: string | null;
+}>;
+/** One saved reply of the debate as ledger.raw_artifact keeps it. */
+export type DebateReplyRow = Readonly<{ raw_artifact_id: string; raw_text: string | null; content_ciphertext: CryptoEnvelope | null; maker: string | null }>;
+/** One path of the debate's start set (0159's reader), its words sealed. */
+export type DebatePathRow = Readonly<{ path_id: string; content: CryptoEnvelope }>;
+/** The debate's own sealed rows a later prompt is built from, read in the clear before anything is opened. */
+export type DebateRows = Readonly<{
+  question: Readonly<{ question_line: string | null; content_ciphertext: CryptoEnvelope | null }> | null;
+  nodes: readonly DebateNodeRow[];
+  replies: readonly DebateReplyRow[];
+  /** The web readers' saved replies still in their store (0139), by the reply's artifact id. */
+  webReplies: readonly Readonly<{ artifact_id: string; content: CryptoEnvelope }>[];
+  paths: readonly DebatePathRow[];
+}>;
+
+const WEB_REPLY_REF = /^web-reply-text:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/u;
+/** The deepest a reply's value is read: an answer's list of points, each with its fields, and a little more. */
+const REPLY_DEPTH = 6;
+
+/** A reply's text as values: its JSON's texts when it reads as JSON (whole, or between its first `{` and last `}`), else all of it. */
+function replyValues(raw: string): readonly Readonly<{ name: string; text: string }>[] {
+  for (const candidate of [raw, raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)]) {
+    if (candidate === "") continue;
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (typeof parsed === "object" && parsed !== null) return textsOf(parsed, "reply", 0, REPLY_DEPTH);
+    } catch {
+      // Not JSON as it stands: the next candidate, or the whole text.
+    }
+  }
+  return [{ name: "reply", text: raw }];
+}
+
+/**
+ * The debate's own texts that later prompts are built from, opened with `open`: the question (core.run), every point's words
+ * (core.node: the positions the replies argue, the points the reviewer reads, the points raised a path answer reads), the
+ * values of every saved reply (ledger.raw_artifact; a web reader's reply from its own store while the sweep has not taken it),
+ * and each start path's title, question, viewpoints and own words (0159). Each is named by what it is, never by its words.
+ */
+export function debateTextsOf(runId: string, rows: DebateRows, open: OpenSealed):
+  Readonly<{ texts: readonly OtherText[]; counts: DebateTextCounts }> {
+  const texts: OtherText[] = [];
+  let question = 0, replies = 0, repliesGone = 0, repliesUnread = 0;
+  if (rows.question !== null) {
+    const opened = open("core.run", runId, rows.question.content_ciphertext) ?? { questionLine: rows.question.question_line };
+    const line = typeof opened === "object" && opened !== null ? (opened as { questionLine?: unknown }).questionLine : undefined;
+    if (typeof line === "string") {
+      question = 1;
+      texts.push(Object.freeze({ kind: "QUESTION", name: "question", ownerId: runId, text: line, about: "the question" }));
+    }
+  }
+  const nodes = new Map(rows.nodes.map((node) => [node.node_id, node] as const));
+  const rootOf = (node: DebateNodeRow): string => {
+    let at = node;
+    for (let step = 0; step < 64 && at.parent_node_id !== null; step += 1) {
+      const parent = nodes.get(at.parent_node_id);
+      if (parent === undefined) break;
+      at = parent;
+    }
+    return at.node_id;
+  };
+  let positions = 0, points = 0;
+  for (const node of rows.nodes) {
+    const opened = node.content_ciphertext === null ? { claimText: node.claim_text } : open("core.node", node.node_id, node.content_ciphertext);
+    const words = typeof opened === "object" && opened !== null ? (opened as { claimText?: unknown }).claimText : undefined;
+    if (typeof words !== "string") continue;
+    const by = node.maker === null ? "" : `, by ${node.maker}`;
+    const stale = node.generation_status === "stale" ? ", stale" : "";
+    if (node.parent_node_id === null) {
+      positions += 1;
+      texts.push(Object.freeze({ kind: "POINT", name: "position", ownerId: node.node_id, text: words,
+        about: `the position ${node.node_id} (a root${by}${stale})` }));
+    } else {
+      points += 1;
+      texts.push(Object.freeze({ kind: "POINT", name: "point", ownerId: node.node_id, text: words,
+        about: `the point ${node.node_id} (${node.child_kind ?? "a point"} of ${node.parent_node_id}, under the position ${rootOf(node)}${by}${stale})` }));
+    }
+  }
+  const stored = new Map(rows.webReplies.map((reply) => [reply.artifact_id, reply] as const));
+  for (const reply of rows.replies) {
+    const opened = reply.content_ciphertext === null ? { rawText: reply.raw_text } : open("ledger.raw_artifact", reply.raw_artifact_id, reply.content_ciphertext);
+    let raw = typeof opened === "object" && opened !== null ? (opened as { rawText?: unknown }).rawText : undefined;
+    const ref = typeof raw === "string" ? WEB_REPLY_REF.exec(raw) : null;
+    if (ref !== null) {
+      const kept = stored.get(ref[1]!);
+      if (kept === undefined) {
+        repliesGone += 1;
+        continue;
+      }
+      raw = open("identity.web_reply_text", kept.artifact_id, kept.content);
+    }
+    if (typeof raw !== "string" || raw === "") {
+      repliesUnread += 1;
+      continue;
+    }
+    replies += 1;
+    const by = reply.maker === null ? "" : ` (${reply.maker})`;
+    for (const value of replyValues(raw)) {
+      texts.push(Object.freeze({ kind: "REPLY", name: value.name, ownerId: reply.raw_artifact_id, text: value.text,
+        about: `the reply ${reply.raw_artifact_id}${by}, its value ${value.name}` }));
+    }
+  }
+  for (const path of rows.paths) {
+    for (const value of textsOf(open("core.start_path", path.path_id, path.content), "path", 0, 4)) {
+      texts.push(Object.freeze({ kind: "PATH", name: value.name, ownerId: path.path_id, text: value.text,
+        about: `the path ${path.path_id}, its ${value.name.replace(/^path\./u, "")}` }));
+    }
+  }
+  return Object.freeze({
+    texts: Object.freeze(texts.filter((text) => text.text !== "")),
+    counts: Object.freeze({ question, positions, points, replies, repliesGone, repliesUnread, paths: rows.paths.length })
   });
 }
 
@@ -403,6 +549,21 @@ const shownText = (text: string): string => {
   const all = Array.from(text);
   return `${JSON.stringify(all.slice(0, COLLIDED_QUOTES_SHOWN_CHARS).join(""))}${all.length > COLLIDED_QUOTES_SHOWN_CHARS ? " (cut here)" : ""}`;
 };
+/**
+ * A long text of the debate with `--show-texts`: at most 120 of its characters around the quotation mark at UTF-16 index `at`
+ * (from up to 40 before it, so the quote after it shows), said plainly to be a cut when it is one.
+ */
+const shownAround = (text: string, at: number): string => {
+  const all = Array.from(text);
+  if (all.length <= COLLIDED_QUOTES_SHOWN_CHARS) return JSON.stringify(text);
+  const mark = Array.from(text.slice(0, at)).length;
+  const start = Math.max(0, Math.min(mark - 40, all.length - COLLIDED_QUOTES_SHOWN_CHARS));
+  const end = Math.min(all.length, start + COLLIDED_QUOTES_SHOWN_CHARS);
+  return `${JSON.stringify(all.slice(start, end).join(""))} (a cut: characters ${String(start + 1)} to ${String(end)} of ${String(all.length)}, around the quotation mark)`;
+};
+const KIND_OF_TEXT: Readonly<Record<OtherTextKind, string>> = Object.freeze({
+  WEB: "the web step's text", QUESTION: "the question", POINT: "the point's words", REPLY: "the reply's value", PATH: "the path's words"
+});
 const HOLDING_WORDS: Readonly<Record<QuoteHolding, string>> = Object.freeze({
   PASSAGE: "the whole passage, still stored",
   WHOLE: "a short quote that is its whole passage",
@@ -440,12 +601,13 @@ function candidateLines(collision: QuoteCollision, number: number, showTexts: bo
     texts.push(`   ${ends.quote.label} reads ${shownText(ends.quote.text)}`, `   ${quote.label} reads ${shownText(quote.text)}`);
   } else if (ends !== null) {
     const other = ends.other;
-    out.push(`${String(number)}. Kind 1, ${certainty}: the ${other.name} of ${other.ownerId} ends with a straight quotation mark and ${quote.label}.`,
-      `   ${other.name} of ${other.ownerId}: ${plural(characters(other.text), "character", "characters")}; the quotation mark at character ${String(characters(other.text.slice(0, at!)) + 1)}`,
+    out.push(`${String(number)}. Kind 1, ${certainty}: ${other.about} ends with a straight quotation mark and ${quote.label}.`,
+      `   ${KIND_OF_TEXT[other.kind]}: ${plural(characters(other.text), "character", "characters")}; the quotation mark at character ${String(characters(other.text.slice(0, at!)) + 1)}`,
       `   ${quoteLine(quote, null)}`,
       check === null ? `   Not put to the check: ${quote.label} is only the start of its passage.`
         : `   The swap before the fix: ${checkWords(check.quoteFirst)}. Today's swap: ${checkWords(check.today)}.`);
-    texts.push(`   ${other.name} reads ${shownText(other.text)}`, `   ${quote.label} reads ${shownText(quote.text)}`);
+    texts.push(`   ${other.kind === "WEB" ? `${other.name} reads ${shownText(other.text)}` : `${KIND_OF_TEXT[other.kind]} reads ${shownAround(other.text, at!)}`}`,
+      `   ${quote.label} reads ${shownText(quote.text)}`);
   } else {
     out.push(collision.sure
       ? `${String(number)}. Kind 3, sure: ${quote.label} alone breaks the prompt it stands in.`
@@ -458,6 +620,18 @@ function candidateLines(collision: QuoteCollision, number: number, showTexts: bo
 }
 
 const OTHER_WORDS = "page titles, sites, links and dates, the readers' notes and leads, search words";
+
+/** The line of counts for the debate's own texts, or what was not read. */
+function debateCountsLine(kept: KeptWebTexts): string {
+  const counts = kept.debate;
+  if (counts === undefined || counts === null) return "The debate's own texts: not read.";
+  const of = (kind: OtherTextKind): number => kept.others.filter((other) => other.kind === kind).length;
+  return `The debate's own texts: ${counts.question === 1 ? "the question" : "no question"} | `
+    + `${plural(counts.positions, "position", "positions")} and ${plural(counts.points, "point", "points")} | `
+    + `${plural(counts.replies, "saved reply", "saved replies")} read (${plural(of("REPLY"), "value", "values")}), `
+    + `${String(counts.repliesGone)} web readers' replies not there (taken by the passage sweep), ${String(counts.repliesUnread)} with no text | `
+    + `${plural(counts.paths, "start path", "start paths")} (${plural(of("PATH"), "text", "texts")}) | not read: the map's chosen words and the reviews' reasons`;
+}
 
 /**
  * The report of a real run: counts first (quotes, labels, pages, how much of each passage is known, other texts, candidates by
@@ -477,7 +651,8 @@ export function renderCollidedQuotes(request: CollidedQuotesRequest, kept: KeptW
       + `(${plural(kept.pagesStored, "page", "pages")} stored) | ${plural(by("PASSAGE"), "whole passage", "whole passages")} still stored, `
       + `${plural(by("WHOLE"), "short quote that is its whole passage", "short quotes that are their whole passage")}, `
       + `${plural(by("START"), "short quote that is only its start", "short quotes that are only their start")}, `
-      + `${String(empty)} empty | ${plural(kept.others.length, "other text", "other texts")} (${OTHER_WORDS})`,
+      + `${String(empty)} empty | ${plural(kept.others.filter((other) => other.kind === "WEB").length, "other text", "other texts")} of the web step (${OTHER_WORDS})`,
+    debateCountsLine(kept),
     `Candidates: kind 1 (${KIND_WORDS[1]}): ${String(ofKind(1))} | kind 2 (${KIND_WORDS[2]}): ${String(ofKind(2))} | `
       + `kind 3 (${KIND_WORDS[3]}): ${String(ofKind(3))} | ${String(sure)} sure, ${String(search.collisions.length - sure)} possible`
   ];
@@ -493,8 +668,11 @@ export function renderCollidedQuotes(request: CollidedQuotesRequest, kept: KeptW
     : `Found: ${plural(search.collisions.length, "candidate", "candidates")}, ${String(sure)} sure and ${String(search.collisions.length - sure)} possible. `
       + "A sure candidate is two kept texts that trip the swap before the fix; nothing kept can show that it was the pair that stopped this debate. "
       + "A possible one fits only as far as the kept start of a text goes.",
-  "Not kept, so not searched: a passage past its 120-character quote, the AI's own points and replies, and the question; a kind 1 "
-    + "collision with them cannot be found here. Texts compare with their spaces made single, as the short quotes keep them.");
+  kept.debate === undefined || kept.debate === null
+    ? "Not kept, so not searched: a passage past its 120-character quote, the AI's own points and replies, and the question; a kind 1 "
+      + "collision with them cannot be found here. Texts compare with their spaces made single, as the short quotes keep them."
+    : "Not kept, so not searched: a passage past its 120-character quote, the web readers' replies the sweep took, the map's chosen "
+      + "words and the reviews' reasons. Texts compare with their spaces made single, as the short quotes keep them.");
   if (!request.showTexts) out.push("Texts are not shown; add --show-texts to print each, cut to 120 characters.");
   return `${out.join("\n")}\n`;
 }
@@ -509,6 +687,9 @@ export function renderCollidedQuotesDryRun(request: CollidedQuotesRequest, read:
       + `from ${plural(pages, "page", "pages")} | ${plural(read.evidence.extracts.length, "passage", "passages")} still stored | `
       + `${plural(read.evidence.pages.length, "page", "pages")}, ${plural(read.evidence.readings.length, "reading", "readings")}, `
       + `${plural(read.evidence.searches.length, "search", "searches")} stored`,
+    ...(read.debate === undefined || read.debate === null ? [] : [`The debate's own rows: ${read.debate.question === null ? "no question" : "the question"} | `
+      + `${plural(read.debate.nodes.length, "point", "points")} (positions included) | ${plural(read.debate.replies.length, "saved reply", "saved replies")}, `
+      + `${String(read.debate.webReplies.length)} web readers' replies still in their store | ${plural(read.debate.paths.length, "start path", "start paths")}`]),
     ""
   ].join("\n");
 }
@@ -529,7 +710,12 @@ export function goneCodeOf(error: unknown): string | null {
 /* ----------------------------------------------------------------- the database */
 
 /** What the read found in the clear, before anything is opened: null rows when the debate is not live. */
-export type CollidedQuotesRead = Readonly<{ evidence: WebEvidenceRead | null; shown: readonly WebShownQuoteRead[] | null }>;
+export type CollidedQuotesRead = Readonly<{
+  evidence: WebEvidenceRead | null;
+  shown: readonly WebShownQuoteRead[] | null;
+  /** The debate's own rows, read in the same transaction when the debate is live; absent when not read. */
+  debate?: DebateRows | null;
+}>;
 
 export interface CollidedQuotesSource {
   read(runId: string): Promise<CollidedQuotesRead>;
@@ -563,8 +749,9 @@ export class PostgresCollidedQuotesSource implements CollidedQuotesSource {
       try {
         const evidence = await new PostgresWebEvidenceRepository(client).read(runId);
         const shown = await new PostgresPassageRetentionRepository(client).readShownQuotes(runId);
+        const debate = evidence === null || shown === null ? null : await readDebateRows(client, runId);
         await client.query("COMMIT");
-        return Object.freeze({ evidence, shown });
+        return Object.freeze({ evidence, shown, debate });
       } catch (error) {
         await client.query("ROLLBACK").catch(() => undefined);
         throw error;
@@ -573,6 +760,32 @@ export class PostgresCollidedQuotesSource implements CollidedQuotesSource {
       client.release();
     }
   }
+}
+
+/**
+ * The debate's own rows on the command's transaction, as the runner's readers read them: the run's sealed question
+ * (RunRepository's read of core.run), every point's sealed words with its reply's maker (core.node, as the path rewrite's
+ * `pointsOf` reads it, joined to ledger.raw_artifact as the graph's snapshot is), every saved reply (ledger.raw_artifact, as the
+ * ledger's own reader reads it), the web readers' replies still stored (0139's `read_web_reply_texts`, the replay book's reader)
+ * and the start paths (0159's `core.read_start_paths`, PostgresStartPathsStore's reader). Nothing is opened here.
+ */
+export async function readDebateRows(client: Pick<PoolClient, "query">, runId: string): Promise<DebateRows> {
+  const question = (await client.query<{ question_line: string | null; content_ciphertext: CryptoEnvelope | null }>(
+    "SELECT question_line, content_ciphertext FROM core.run WHERE run_id = $1", [runId])).rows[0] ?? null;
+  const nodes = (await client.query<DebateNodeRow>(
+    `SELECT node.node_id::text AS node_id, node.claim_text, node.content_ciphertext, node.parent_node_id::text AS parent_node_id,
+            node.child_kind, node.generation_status, artifact.maker
+       FROM core.node AS node
+       LEFT JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = node.provenance_ref
+      WHERE node.run_id = $1 ORDER BY node.created_at_seq`, [runId])).rows;
+  const replies = (await client.query<DebateReplyRow>(
+    `SELECT artifact.raw_artifact_id::text AS raw_artifact_id, artifact.raw_text, artifact.content_ciphertext, artifact.maker
+       FROM ledger.raw_artifact AS artifact WHERE artifact.run_id = $1 ORDER BY artifact.at_seq`, [runId])).rows;
+  const webReplies = replies.length === 0 ? [] : (await new PostgresPassageRetentionRepository(client)
+    .readReplyTexts(runId, replies.map((reply) => reply.raw_artifact_id))) ?? [];
+  const set = (await client.query<{ paths: { paths?: DebatePathRow[] } | null }>("SELECT core.read_start_paths($1) AS paths", [runId])).rows[0]?.paths ?? null;
+  return Object.freeze({ question, nodes: Object.freeze(nodes), replies: Object.freeze(replies), webReplies: Object.freeze([...webReplies]),
+    paths: Object.freeze([...(set?.paths ?? [])]) });
 }
 
 /**
@@ -592,10 +805,12 @@ export function openKeptWebTextsOn(pool: Pool): OpenKeptWebTexts {
       clearTimeout(timer);
     }
     try {
-      const kept = keptWebTextsOf(read.evidence, read.shown, (carrier, primaryKey, envelope) =>
-        decryptLeasedContentForRun<unknown>(leased, carrier, primaryKey, envelope, null));
+      const open: OpenSealed = (carrier, primaryKey, envelope) => decryptLeasedContentForRun<unknown>(leased, carrier, primaryKey, envelope, null);
+      const web = keptWebTextsOf(read.evidence, read.shown, open);
+      const debate = read.debate === undefined || read.debate === null ? null : debateTextsOf(runId, read.debate, open);
       await leased.assertLive();
-      return kept;
+      return debate === null ? web
+        : Object.freeze({ ...web, others: Object.freeze([...web.others, ...debate.texts]), debate: debate.counts });
     } finally {
       await leased.close();
     }
