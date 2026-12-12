@@ -95,8 +95,8 @@ const SAME_AS_ENGLISH = {
   // A story served not checked (its checker could never be asked): English in every language but Romanian until the release's translation.
   "public.story.notChecked": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"],
   "public.report.storyIntroNotChecked": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"],
-  // An answer served not checked (its checker could never be asked): English in every language, Romanian too, until the owner approves it.
-  "public.answer.notChecked": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"]
+  // An answer served not checked (its checker could never be asked): English in every language but Romanian until the release's translation.
+  "public.answer.notChecked": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"]
 };
 
 test("no home or public value is left in English outside the measured allow-list (review N8)", () => {

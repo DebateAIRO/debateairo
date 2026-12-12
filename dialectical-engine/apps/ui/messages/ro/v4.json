@@ -584,7 +584,7 @@
   "v4.panel.sentHeading": "Ce le-am cerut modelelor IA",
   "v4.story.reservation": "Unele părți ale acestui rezumat nu au putut fi verificate pe deplin.",
   "v4.story.notChecked": "Un al doilea model IA nu a putut verifica acest rezumat.",
-  "v4.answer.notChecked": "A second AI could not check this answer.",
+  "v4.answer.notChecked": "Un al doilea model IA nu a putut verifica acest răspuns.",
   "v4.basis.FELL": "Dezbaterea a constatat că acest răspuns nu a rezistat.",
   "v4.report.sentHeading": "Ce le-am cerut modelelor IA",
   "v4.report.storyRetrying": "Nu am putut citi acum răspunsul scris. Încercăm din nou…",

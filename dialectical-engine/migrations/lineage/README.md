@@ -4311,7 +4311,8 @@ This step loosens exactly those two rules by a mark on the row itself, and nothi
     `identity.record_path_rewrite_in_line_with_check` (0169's) and `identity.record_path_rewrite_attempt_with_check` (0197's). A mark the
     rules refuse is refused before anything is written (`INVESTIGATION_REPORT_RECORD_INVALID`, `PUBLIC_REPORT_INVALID`, `PATH_REWRITE_INVALID`).
   - `identity.path_rewrite_entry_json`, 0197's shape of a turn and its row, restated in place with `not_checked` (whether the row is
-    marked), so a dig's page, its map and the export's reader carry it.
+    marked), so a dig's page and its map carry it; the data export's reader returns it too, and the archive leaves it out
+    (`DIG_KEEP_COLUMNS`), as it leaves out 0257's mark.
   - The readers: `identity.read_report_checks(uuid,uuid)` on the API's billing role (0136's owner rule: each report whose story or answer
     was served not checked, superseding 0257's owner reader) and `identity.read_public_debate_report_outcomes_v3(uuid)` on the runtime
     role (0206's rows with both marks, superseding 0257's v2).

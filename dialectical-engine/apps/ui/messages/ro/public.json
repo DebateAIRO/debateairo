@@ -57,7 +57,7 @@
   "public.story.noteTitle": "De reținut",
   "public.story.reservation": "Unele părți ale acestui rezumat nu au putut fi verificate pe deplin.",
   "public.story.notChecked": "Un al doilea model AI nu a putut verifica acest rezumat.",
-  "public.answer.notChecked": "A second AI could not check this answer.",
+  "public.answer.notChecked": "Un al doilea model AI nu a putut verifica acest răspuns.",
   "public.story.fate.heldUp": "A rezistat",
   "public.story.fate.partlyHeld": "A rezistat parțial",
   "public.story.fate.fell": "Nu a rezistat",
