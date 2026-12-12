@@ -189,11 +189,17 @@ async function roleWitness(pool: Pool) {
   const row = (await pool.query<{
     principal: string; authorization_member: boolean; worker_member: boolean;
     request_count: number; worker_count: number; privileged: boolean;
-  }>(`SELECT current_user principal,
+  }>(`WITH listed AS (
+      -- Found through the catalog, never as text: a login without USAGE on a reader's schema (0256's held_copy is the worker's only)
+      -- could not even resolve its name, and a name that is not there is no right.
+      SELECT procedure.oid, namespace.nspname||'.'||procedure.proname||'('||replace(pg_catalog.oidvectortypes(procedure.proargtypes),', ',',')||')' AS signature
+      FROM pg_catalog.pg_proc AS procedure JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
+      WHERE namespace.nspname IN ('identity','held_copy'))
+    SELECT current_user principal,
       pg_has_role(current_user,'debateai_authorization_runtime','MEMBER') authorization_member,
       pg_has_role(current_user,'debateai_data_export_worker','MEMBER') worker_member,
-      (SELECT count(*)::int FROM unnest($1::text[]) signature WHERE has_function_privilege(current_user,signature,'EXECUTE')) request_count,
-      (SELECT count(*)::int FROM unnest($2::text[]) signature WHERE has_function_privilege(current_user,signature,'EXECUTE')) worker_count,
+      (SELECT count(*)::int FROM listed WHERE listed.signature=ANY($1::text[]) AND has_function_privilege(current_user,listed.oid,'EXECUTE')) request_count,
+      (SELECT count(*)::int FROM listed WHERE listed.signature=ANY($2::text[]) AND has_function_privilege(current_user,listed.oid,'EXECUTE')) worker_count,
       (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) privileged
     FROM pg_roles WHERE rolname=current_user`, [REQUEST_FUNCTIONS, WORKER_FUNCTIONS])).rows[0];
   return row;
