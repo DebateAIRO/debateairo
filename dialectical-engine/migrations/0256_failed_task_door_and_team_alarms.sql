@@ -336,8 +336,9 @@ BEGIN
   IF o.operation_id IS NULL THEN RETURN 'GONE'; END IF;
   IF o.opened_at <= pg_catalog.clock_timestamp() - interval '2 minutes' THEN RETURN 'EXPIRED'; END IF;
   v_state := identity.failed_task_state_internal(o.run_id);
-  IF v_state->>'state' = 'GONE' OR (v_state->>'userId')::uuid IS DISTINCT FROM o.user_id THEN RETURN 'GONE'; END IF;
+  IF v_state->>'state' = 'GONE' THEN RETURN 'GONE'; END IF;
   IF v_state->>'state' = 'NOT_FAILED' OR (v_state->>'workItemId')::uuid IS DISTINCT FROM o.work_item_id THEN RETURN 'NOT_FAILED'; END IF;
+  IF (v_state->>'userId')::uuid IS DISTINCT FROM o.user_id THEN RETURN 'GONE'; END IF;
   IF EXISTS (SELECT 1 FROM identity.improve_setting AS setting WHERE setting.user_id = o.user_id
       AND (NOT setting.enabled OR setting.off_at >= o.opened_at)) THEN
     RETURN 'TURNED_OFF';
