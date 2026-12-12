@@ -4249,10 +4249,11 @@ tab: a door to the content of a debate or a dig that stopped on our side, and th
     tasks only: the run's newest work item is FAILED, written FAILED less than 0253's 30 days ago, with a 0254 failure row for that work
     item; the API judges whether the stop was ours (`stopIsOurs`) and hands the reason it judged in, and the opening refuses when the
     work item no longer carries it. Off means off: a person who turned "Help us improve" off (0235's `identity.improve_setting`) has
-    nothing opened (`TURNED_OFF`), at the opening and at the confirmation; the list of what the task holds, ids and kinds only, may still
-    be read. A debate erased, its key gone, its account closed or closing, or in other hands is one refusal, `GONE`.
-    - `identity.failed_task_opening`: one row per opening while it is made (the operation, the account, the run, its work item, the kind
-      and id of the item, the staff member, when); immutable, gone after an hour or with its account. 0235's `identity.ai_work_opening`
+    nothing opened (`TURNED_OFF`), at the opening and at the confirmation, and nothing of what the task holds listed: only its stop's
+    codes and times. A debate erased, its key gone, its account closed or closing, or in other hands is one refusal, `GONE`. The
+    confirmation also refuses (`NOT_FAILED`) when the work item failed again, was continued or changed its stop since the opening.
+    - `identity.failed_task_opening`: one row per opening while it is made (the operation, the account, the run, its work item with
+      when it failed and its stop, the kind and id of the item, the staff member, when); immutable, gone after an hour or with its account. 0235's `identity.ai_work_opening`
       could not take these kinds without widening its CHECK, which an expand step does not do.
     - `identity.failed_task_state_internal(uuid)`, `identity.failed_task_items_internal(uuid)`, `identity.failed_task_open_internal`,
       `identity.failed_task_sealed_internal`, `identity.failed_task_confirm_internal`: the inner functions, the staff owner's to call.
