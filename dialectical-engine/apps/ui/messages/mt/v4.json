@@ -605,6 +605,7 @@
   "v4.panel.sentHeading": "X’staqsejna lill-mudelli tal-IA",
   "v4.story.reservation": "Partijiet minn dan is-sommarju ma setgħux jerġgħu jiġu ċċekkjati għalkollox.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Id-dibattitu sab li din it-tweġiba ma reġgħetx.",
   "v4.report.sentHeading": "X’staqsejna lill-mudelli tal-IA",
   "v4.report.storyRetrying": "Bħalissa ma stajniex naqraw it-tweġiba miktuba. Qed nerġgħu nippruvaw…",

@@ -153,7 +153,10 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "public_flag", "public_flag_answer", "public_flag_event", "public_flag_mail", "public_flag_mail_since", "public_flag_quote",
       "public_material", "public_page_skip", "public_report", "public_report_charge",
       // 0149: a report's publication-check record and the public reference of each update on the page.
-      "public_report_check", "public_report_writer",
+      "public_report_check",
+      // 0259: a public report whose story was served not checked, a code; it goes with its report.
+      "public_report_story_not_checked",
+      "public_report_writer",
       // 0150: a public debate under review: its log, its corrections, the digs detached when it was hidden, what each reviewer read.
       "public_review_correction", "public_review_detached", "public_review_event", "public_review_purged", "public_review_read", "public_update_ref",
       "publication_event_binding",
@@ -169,6 +172,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "remembered_device", "remembered_device_session",
       // 0198 the report by email: one row per account per report version, only when the person ticked the box; it leaves with the account.
       "report_mail_wish",
+      // 0259: a private report whose story was served not checked, a code; it goes with its report.
+      "report_story_not_checked",
       "restore_fence", "run_execution_binding",
       // 0143 the hand-over of a paused debate: which release and settings version it moved from and to.
       "run_handover",

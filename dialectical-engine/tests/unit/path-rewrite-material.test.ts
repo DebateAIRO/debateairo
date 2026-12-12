@@ -6,7 +6,7 @@ import { purposeLinesMaterial } from "@debateai/contract";
 import { describe, expect, it } from "vitest";
 import { buildFramedPrompt, type PromptPacket } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
-import { PATH_REWRITE_REPLY_ISSUES, PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, pathRewriteReplyIssues, type PathRewriteDraft } from "@debateai/story";
+import { PATH_REWRITE_REPLY_ISSUES, PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, STORY_LINE_REFUSAL_CODES, pathRewriteReplyIssues, type PathRewriteDraft } from "@debateai/story";
 import {
   PATH_REWRITE_BODY_MAX_BYTES, PATH_REWRITE_BODY_OTHER_MEMBERS_BYTES, PATH_REWRITE_INPUT_OVER_LIMIT, buildPathRewriteMaterial,
   pathRewriteBodyBytes, pathRewriteBodyFits, pathRewriteDigPathsOf, pathRewriteGuard, type PathRewriteDigPath,
@@ -74,6 +74,9 @@ describe("W3-5 the rewrite's material", () => {
     expect(await pathRewriteGuard(packetOf(195_905), async () => 99_999)).toEqual(packetOf(195_905));
     await expect(pathRewriteGuard(packetOf(195_905), async () => 100_000)).rejects.toMatchObject({ code: PATH_REWRITE_INPUT_OVER_LIMIT });
     await expect(pathRewriteGuard(packetOf(195_905), async () => null)).rejects.toMatchObject({ code: PATH_REWRITE_INPUT_OVER_LIMIT });
+    // The story package's list of the line's refusals names this guard's code, so a dig's own rewrite whose checker it refused is served
+    // not checked (migration 0260).
+    expect(STORY_LINE_REFUSAL_CODES).toContain(PATH_REWRITE_INPUT_OVER_LIMIT);
   });
 
   it("the ladder: a big dig keeps fewer WHOLE points, disputed first, with only their extracts; no text is ever cut", () => {

@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Is fiú a thabhairt faoi deara",
   "public.story.reservation": "Níorbh fhéidir codanna den achoimre seo a athsheiceáil go hiomlán.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Tháinig slán",
   "public.story.fate.partlyHeld": "Tháinig slán go páirteach",
   "public.story.fate.fell": "Theip air",

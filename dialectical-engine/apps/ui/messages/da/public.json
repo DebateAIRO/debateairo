@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Værd at vide",
   "public.story.reservation": "Dele af dette resumé kunne ikke dobbelttjekkes helt.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Holdt stand",
   "public.story.fate.partlyHeld": "Holdt delvist stand",
   "public.story.fate.fell": "Faldt",

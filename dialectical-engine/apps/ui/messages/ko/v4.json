@@ -569,6 +569,7 @@
   "v4.panel.sentHeading": "AI들에게 요청한 내용",
   "v4.story.reservation": "이 요약의 일부는 충분히 재확인하지 못했습니다.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "토론 결과 이 답변은 성립하지 않았습니다.",
   "v4.report.sentHeading": "AI들에게 요청한 내용",
   "v4.report.storyRetrying": "지금은 답변 글을 읽지 못했습니다. 다시 시도하는 중…",

@@ -64,6 +64,12 @@ export type PublicPathCopy = Readonly<{
    * release that does not know it reads the copy as before.
    */
   edited?: readonly PublicDigTextEdit[];
+  /**
+   * Migration 0260: on a dig's own rewrite whose sealed text says it was served with no check (its second AI never asked). Kept in the copy
+   * itself, unlike a report's marks, because the page reads a path copy member by member: a release that does not know it reads the copy as
+   * before. Absent: checked, or a copy written before the mark.
+   */
+  not_checked?: true;
 }>;
 /** A main-answer version as the page keeps it; `moved`, what moved in the answer because of the dig (absent on one written before). */
 export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: StoredPageCounts; first_searches?: number; moved?: string }>;
@@ -177,6 +183,8 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
    * Migration 0206: the outcome the runner recorded for each report the page shows. A report's stored copy keeps no reservation (its shape is
    * the one the release before reads strictly), so its `state` comes from here, at read time: READY_WITH_RESERVATION draws the reservation line
    * on the report page and its PDF. A report with none here reads as the copy says (no line). Nothing of it is written into a copy.
+   * Migrations 0259 and 0260: the same row also says whether the report's story and its answer were served not checked
+   * (`story_not_checked`, `answer_not_checked`), which the page and its PDF then say; a row without them says nothing of them.
    */
   reportOutcomes?: readonly PublicReportOutcomeRead[];
 }>): PublicDebate {
@@ -228,7 +236,9 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
       // What the dig gave back, on its own rewrite's copy when the copy carries it.
       ...(opened.own_rewrite === true ? digResultOfValue(opened) : {}),
       // 0250: which of its texts are not the AIs' word for word.
-      ...(opened.own_rewrite === true ? editedOfCopy(opened) : {}) });
+      ...(opened.own_rewrite === true ? editedOfCopy(opened) : {}),
+      // 0260: a dig's own rewrite served with no check, as its copy says.
+      ...(opened.own_rewrite === true && opened.not_checked === true ? { not_checked: true } : {}) });
     if (parsed.success) {
       contributions.push(parsed.data);
       contributionCounts.push({ seq: update.update_seq, counts: pageCountsIn(opened) });
@@ -254,9 +264,14 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
     try { opened = correctedPiece(input.open(report.content), correctionsOf("REPORT", String(report.report_version))); } catch { continue; }
     const parsed = PublicReportVersionSchema.safeParse({ ...(isRecord(opened) ? opened : {}), report_version: report.report_version, written_at: new Date(report.recorded_at).toISOString(), writer: report.writer });
     if (parsed.success) {
-      const outcome = input.reportOutcomes?.find((row) => row.report_version === report.report_version)?.outcome;
+      const row = input.reportOutcomes?.find((entry) => entry.report_version === report.report_version);
+      const outcome = row?.outcome;
       const state = parsed.data.state ?? (outcome === "READY" || outcome === "READY_WITH_RESERVATION" ? outcome : undefined);
-      reports.push(withWebChecked(state === undefined ? parsed.data : { ...parsed.data, state }));
+      // A story served not checked says so, read beside the copy (the copy itself never carries it); only a report with its story.
+      const notChecked = row?.story_not_checked === true && parsed.data.story !== null ? { story_not_checked: true as const } : {};
+      // An answer served not checked is READY_WITH_RESERVATION: only such a report says so.
+      const answerNotChecked = row?.answer_not_checked === true && state === "READY_WITH_RESERVATION" ? { answer_not_checked: true as const } : {};
+      reports.push(withWebChecked({ ...(state === undefined ? parsed.data : { ...parsed.data, state }), ...notChecked, ...answerNotChecked }));
       if (newestReport === null || report.report_version > newestReport.report_version) newestReport = report;
     }
   }
@@ -721,7 +736,9 @@ export async function ownDigRewriteOf(pool: Pool, digRunId: string, parentRunId:
     const copy = pathCopyOf(opened, { ownRewrite: false, writtenAt: new Date(0).toISOString(), onRef: null });
     // The digger sees what their dig gave back on their own line, whatever the check said.
     return copy === null ? null : Object.freeze({ line: copy.line, summary: copy.summary, fate: copy.fate, what_changed: [...copy.what_changed],
-      ...(isRecord(opened) ? digResultOfValue(opened) : {}) });
+      ...(isRecord(opened) ? digResultOfValue(opened) : {}),
+      // 0260: served with no check, its second AI never asked, as the row's sealed text says.
+      ...(isRecord(opened) && opened.not_checked === true ? { not_checked: true as const } : {}) });
   } catch {
     return null;
   }
@@ -756,7 +773,7 @@ export async function ownDigStandingOf(pool: Pool, digRunId: string, parentRunId
 }
 
 /** What the page stores of a public report: the members the release before reads, and nothing else. */
-export type PublicReportCopy = Omit<PublicReportVersion, "report_version" | "written_at" | "writer" | "state" | "web_checked">;
+export type PublicReportCopy = Omit<PublicReportVersion, "report_version" | "written_at" | "writer" | "state" | "web_checked" | "story_not_checked" | "answer_not_checked">;
 
 /**
  * The page's copy of a public report, from what the runner sealed: its texts, its sources, its paths and whether it was shortened. The
@@ -913,7 +930,9 @@ export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean
     // What the dig gave back, on its own rewrite: what the sealed text carries of it.
     ...result,
     // 0250: the texts its owner's version changed, named as the copy places them.
-    ...(input.ownRewrite ? editedOfRow(value, placeOf) : {}) });
+    ...(input.ownRewrite ? editedOfRow(value, placeOf) : {}),
+    // 0260: a dig's own rewrite served with no check says so on the page; a climb's row never carries the mark.
+    ...(input.ownRewrite && value.not_checked === true ? { not_checked: true as const } : {}) });
 }
 
 /**

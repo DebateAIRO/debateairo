@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Полезно знать",
   "public.story.reservation": "Некоторые части этого изложения не удалось полностью перепроверить.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Устояла",
   "public.story.fate.partlyHeld": "Устояла частично",
   "public.story.fate.fell": "Не устояла",

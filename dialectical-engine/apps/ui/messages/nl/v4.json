@@ -578,6 +578,7 @@
   "v4.panel.sentHeading": "Wat we aan de AI’s hebben gevraagd",
   "v4.story.reservation": "Delen van deze samenvatting konden niet volledig worden dubbelgecontroleerd.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Het debat heeft vastgesteld dat dit antwoord geen stand hield.",
   "v4.report.sentHeading": "Wat we aan de AI’s hebben gevraagd",
   "v4.report.storyRetrying": "We konden het geschreven antwoord nu niet lezen. We proberen het opnieuw…",

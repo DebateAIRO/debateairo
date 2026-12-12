@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Buono a sapersi",
   "public.story.reservation": "Non è stato possibile ricontrollare del tutto alcune parti di questo riepilogo.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Ha retto",
   "public.story.fate.partlyHeld": "Ha retto in parte",
   "public.story.fate.fell": "Non ha retto",

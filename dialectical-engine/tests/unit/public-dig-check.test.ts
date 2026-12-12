@@ -456,6 +456,11 @@ describe("nothing new came in: the decision Start made and kept, never one of it
     expect(at([], { web: { ...quiet, extracts: [{}] } })).toBe(false);
     expect(at([], { web: null })).toBe(false);
   });
+  it("0260: a dig's own rewrite served not checked is never nothing new, whatever was typed: no AI read it, so the one check must", () => {
+    expect(at([{ by: "AI_SUGGESTION" }], { rewriteNotChecked: true })).toBe(false);
+    expect(at([], { rewriteNotChecked: true })).toBe(false);
+    expect(at([], { rewriteNotChecked: false })).toBe(true);
+  });
 });
 
 describe("what a dig keeps of Start's decision", () => {

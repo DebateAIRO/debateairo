@@ -240,6 +240,7 @@ export function InvestigationReportDocument({ model }: { model: InvestigationRep
 
         <Heading look={look} title={model.pointsTo.title} />
         {model.pointsTo.lead === null ? null : <Words look={look} style={styles.lead} text={model.pointsTo.lead} />}
+        {model.pointsTo.storyNotChecked === null ? null : <Words look={look} style={styles.note} text={model.pointsTo.storyNotChecked} />}
         {model.totals === null ? null : <Words look={look} style={styles.note} text={model.totals} />}
         {model.pointsTo.paragraphs.map((paragraph, at) => <Words key={at} look={look} style={styles.paragraph} text={paragraph} />)}
         {model.pointsTo.reservation === null ? null : <Words look={look} style={styles.note} text={model.pointsTo.reservation} />}

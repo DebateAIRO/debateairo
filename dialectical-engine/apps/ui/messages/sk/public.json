@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Dobré vedieť",
   "public.story.reservation": "Niektoré časti tohto zhrnutia sa nepodarilo úplne overiť.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Obstálo",
   "public.story.fate.partlyHeld": "Čiastočne obstálo",
   "public.story.fate.fell": "Neobstálo",

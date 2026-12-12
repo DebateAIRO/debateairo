@@ -57,6 +57,7 @@
   "public.story.noteTitle": "כדאי לדעת",
   "public.story.reservation": "לא ניתן היה לאמת עד הסוף חלקים מהסיכום הזה.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "החזיקה מעמד",
   "public.story.fate.partlyHeld": "החזיקה מעמד חלקית",
   "public.story.fate.fell": "נפלה",

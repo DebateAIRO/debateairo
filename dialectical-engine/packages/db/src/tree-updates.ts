@@ -50,6 +50,11 @@ export type PathUpdateRecord = Readonly<{
   rounds: number; artifactRefs: readonly string[];
   /** Under the DIG's run key (`run_id` of the turn); null on a FAILED one. */
   content: WebSealed | null;
+  /**
+   * Migration 0260: on a public dig's own rewrite only, the code that kept its checker from ever being asked, when it is served not checked
+   * (then READY_WITH_RESERVATION, naming no checker); null or absent otherwise. Only the public lane's writer stores it.
+   */
+  notChecked?: string | null;
 }>;
 /** One turn of a path, either table's: `source` says which (a PATH_REWRITE's codes are in 0134's reader); open it under `run_id`. */
 export type PathLineEntry = Readonly<{
@@ -111,26 +116,28 @@ export class PostgresTreeUpdateRunnerRepository {
         record.content?.attestation ?? null, record.settingsVersion])).rows[0]!.outcome;
   }
 
-  /** 0134's writer, held to the whole line (Task 57p: 0169's, the rewrite's settings version last). */
+  /** 0134's writer, held to the whole line (Task 57p: 0169's, the rewrite's settings version after the content; 0260's twin, the mark last). */
   async recordRewriteInLine(lineBase: Readonly<{ kind: PathLineBaseKind; id: string }> | null, record: PathRewriteRecord & PieceSettingsVersion):
     Promise<"RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED" }>(
-      "SELECT identity.record_path_rewrite_in_line_with_settings($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,$16::jsonb,$17::jsonb,$18,$19) AS outcome",
+      "SELECT identity.record_path_rewrite_in_line_with_check($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,$16::jsonb,$17::jsonb,$18,$19,$20) AS outcome",
       [lineBase?.kind ?? null, lineBase?.id ?? null, record.rewriteId, record.digRunId, record.parentAnswerVersion, record.basedOnRewriteId,
         record.outcome, record.failureCode, record.fateBefore, record.fateAfter, record.verdict?.outcome ?? null, record.verdict?.scope ?? null,
         lineage(record.writerLineage), lineage(record.checkerLineage), record.rounds, JSON.stringify(record.artifactRefs),
-        record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion])).rows[0]!.outcome;
+        record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion,
+        record.notChecked ?? null])).rows[0]!.outcome;
   }
 
-  /** 0197: a private dig's later attempt's row, on that attempt's turn, held to the whole line as the first attempt's. */
+  /** 0197: a private dig's later attempt's row, on that attempt's turn, held to the whole line as the first attempt's (0260's twin, the mark last). */
   async recordRewriteAttempt(attempt: number, lineBase: Readonly<{ kind: PathLineBaseKind; id: string }> | null, record: PathRewriteRecord & PieceSettingsVersion):
     Promise<"RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED" }>(
-      "SELECT identity.record_path_rewrite_attempt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17::jsonb,$18::jsonb,$19,$20) AS outcome",
+      "SELECT identity.record_path_rewrite_attempt_with_check($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17::jsonb,$18::jsonb,$19,$20,$21) AS outcome",
       [attempt, lineBase?.kind ?? null, lineBase?.id ?? null, record.rewriteId, record.digRunId, record.parentAnswerVersion, record.basedOnRewriteId,
         record.outcome, record.failureCode, record.fateBefore, record.fateAfter, record.verdict?.outcome ?? null, record.verdict?.scope ?? null,
         lineage(record.writerLineage), lineage(record.checkerLineage), record.rounds, JSON.stringify(record.artifactRefs),
-        record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion])).rows[0]!.outcome;
+        record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion,
+        record.notChecked ?? null])).rows[0]!.outcome;
   }
 
   /** A live debate's paths, every turn in order, a public dig the check has not allowed marked; null when not live or, in a request, not the connection's own (0171). */

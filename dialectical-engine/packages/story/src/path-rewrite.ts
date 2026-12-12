@@ -38,6 +38,7 @@ import {
 } from "./backup.js";
 import { restatesTheDugPoint, sentencesOf } from "./dig-result-text.js";
 import { runStoryLoop, storyLoopLastRound, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
+import { storyCheckerWatch } from "./path-final.js";
 import type { StoryRoleMaker } from "./writer.js";
 
 /**
@@ -735,6 +736,13 @@ export type PathRewriteRunCall = Readonly<{
   guard: (packet: PromptPacket, count?: SentPacketCount) => Promise<PromptPacket>;
   writerLanguageCheck?: PathRewriteLanguageCheck;
   checkerLanguageCheck?: PathRewriteLanguageCheck;
+  /**
+   * A draft whose checker could never be asked because of the 100K line (`storyCheckNeverAsked`) is served not checked rather than lost
+   * (`runStoryLoop`'s `notCheckedWhen`). Only a dig's own rewrite on a private debate passes it: its row carries the mark (migration 0260).
+   * A climb's rewrite and a public dig's own rewrite do not (a public dig is a contribution, checked before it changes the page). The
+   * caller's sender makes one try per call, so the call's own failure is the only try the checker's watch needs to read.
+   */
+  notCheckedWhen?: (error: unknown) => boolean;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>;
 
@@ -841,12 +849,19 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
     };
   /** The check, by `maker`; a backup checker's (`backup`) at the backup call site. */
   const checkWith = (maker: StoryRoleMaker, backup: boolean): StoryLoopDependencies<PathRewriteDraft>["checkStory"] => async ({ round, candidate }) => {
-    const reading = rememberingAcceptedReply((content, reply) =>
-      classifyPathRewriteCheckerContent(content, reply, call.checkerLanguageCheck, version));
+    // Whether a checker replied in this call: only a call the line refused before any reply can be "never asked" (`notCheckedWhen`).
+    const watch = storyCheckerWatch();
+    const reading = rememberingAcceptedReply(watch.classify((content: string, reply?: ModelReplyFacts) =>
+      classifyPathRewriteCheckerContent(content, reply, call.checkerLanguageCheck, version)));
     const request = rewriteRequest(call, { site: "CHECKER", round, providerRef: maker.providerRef,
       contract: checkerContract, material: call.material.checkerOf(candidate),
       classifyContent: reading.classifyContent, revision: null, backup });
-    const result = await call.send(maker, request);
+    let result: ProviderCallResult;
+    try {
+      result = await call.send(maker, request);
+    } catch (error) {
+      throw watch.refusalOf(error);
+    }
     const accepted = reading.acceptedAs(result.content);
     return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, maker.providerRef),
       verdict: parsePathRewriteVerdict(result.content, accepted.reply, version) };
@@ -858,12 +873,13 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
     candidates: backups.candidates, makers: backups.makers, checkerRef: call.checker.providerRef, avoidRefs, step: call.family ?? "PATH_REWRITE",
     checkWith: (maker) => checkWith(maker, true), log: call.log
   });
-  const first = await runStoryLoop<PathRewriteDraft>({ maxRounds: call.maxRounds, v4: true },
+  const notChecked = call.notCheckedWhen === undefined ? {} : { notCheckedWhen: call.notCheckedWhen };
+  const first = await runStoryLoop<PathRewriteDraft>({ maxRounds: call.maxRounds, v4: true, ...notChecked },
     { writeStory: writeWith(call.writer), checkStory: checkRewrite, backupChecker: backupChecker([]) });
   // Each backup writer in turn, each loop on the rounds after the first loop's (a loop that failed at its first write used none).
   return runWithBackupWriters<PathRewriteDraft>({ first, firstWrite, candidates: call.backupCandidates, makers: call.backupMakers,
     writerRef: call.writer.providerRef, checkerRef: call.checker.providerRef, step: "PATH_REWRITE", log: call.log,
-    loop: (teller, avoidRefs, loopWrite) => runStoryLoop<PathRewriteDraft>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1 },
+    loop: (teller, avoidRefs, loopWrite) => runStoryLoop<PathRewriteDraft>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1, ...notChecked },
       { writeStory: writeWith(teller, loopWrite, call.maxRounds + 1), checkStory: checkRewrite, backupChecker: backupChecker(avoidRefs) }) });
 }
 

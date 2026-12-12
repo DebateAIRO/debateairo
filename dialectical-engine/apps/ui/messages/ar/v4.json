@@ -614,6 +614,7 @@
   "v4.panel.sentHeading": "ما طلبناه من نماذج الذكاء الاصطناعي",
   "v4.story.reservation": "تعذّر التحقق مرة ثانية بشكل كامل من بعض أجزاء هذا الملخص.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "وجدت المناظرة أن هذه الإجابة لم تصمد.",
   "v4.report.sentHeading": "ما طلبناه من نماذج الذكاء الاصطناعي",
   "v4.report.storyRetrying": "تعذّرت علينا قراءة الإجابة المكتوبة الآن. جارٍ المحاولة مجددًا…",

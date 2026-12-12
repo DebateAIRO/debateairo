@@ -3,12 +3,12 @@
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
     "name": "0261_private_copy_way_out.sql",
-    "manifestSha256": "ceb85767b99d8fc1322ee68d1c187107d254d6386fbb0fa3665e87271c11b21b",
+    "manifestSha256": "53dc8797d077f6ed62b38fb19249c6b18dccbcc6de013633cfb3341265474501",
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
     "name": "0262_public_join_refuses_a_private_dig.sql",
-    "sha256": "75230d667bba7c1a28ddf94a4c0e7ccbade1d9760f86e47dc759ca0636143b1a"
+    "sha256": "be68840e1c0be6088dea3ff9c3fef22d387ca7b482d7bdb3b781d5d0cc814b60"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

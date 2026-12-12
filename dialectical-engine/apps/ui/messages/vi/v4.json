@@ -569,6 +569,7 @@
   "v4.panel.sentHeading": "Những gì chúng tôi đã hỏi các AI",
   "v4.story.reservation": "Một số phần của bản tóm tắt này chưa thể được kiểm tra lại đầy đủ.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Cuộc tranh luận thấy câu trả lời này không đứng vững.",
   "v4.report.sentHeading": "Những gì chúng tôi đã hỏi các AI",
   "v4.report.storyRetrying": "Hiện chúng tôi chưa đọc được câu trả lời bằng văn bản. Đang thử lại…",

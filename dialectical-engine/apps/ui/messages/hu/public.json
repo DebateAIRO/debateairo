@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Érdemes tudni",
   "public.story.reservation": "Az összefoglaló egyes részeit nem sikerült teljes körűen ellenőrizni.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Megállta a helyét",
   "public.story.fate.partlyHeld": "Részben megállta a helyét",
   "public.story.fate.fell": "Nem állta meg a helyét",

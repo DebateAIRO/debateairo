@@ -59,6 +59,7 @@
   "public.story.noteTitle": "Worth knowing",
   "public.story.reservation": "Parts of this summary could not be fully double-checked.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Held up",
   "public.story.fate.partlyHeld": "Partly held",
   "public.story.fate.fell": "Fell",

@@ -569,6 +569,7 @@
   "v4.panel.sentHeading": "AIに依頼した内容",
   "v4.story.reservation": "この要約の一部は、十分に再確認できませんでした。",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "ディベートの結果、この回答は持ちこたえませんでした。",
   "v4.report.sentHeading": "AIに依頼した内容",
   "v4.report.storyRetrying": "現在、回答の文章を読み込めませんでした。再試行しています…",

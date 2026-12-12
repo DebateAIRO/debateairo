@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Vērts zināt",
   "public.story.reservation": "Dažas šī kopsavilkuma daļas nevarēja pilnībā pārbaudīt atkārtoti.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Noturējās",
   "public.story.fate.partlyHeld": "Daļēji noturējās",
   "public.story.fate.fell": "Neizturēja",

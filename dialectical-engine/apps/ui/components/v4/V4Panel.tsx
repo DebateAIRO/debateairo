@@ -1504,6 +1504,8 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
       {boxed ? (
         <>
           {gave === null ? <V4DigResult dig={dig} path={props.resolved.home.path} catalog={panel.catalog} /> : <V4DigGaveBack view={gave} catalog={panel.catalog} />}
+          {/* Migration 0260: a rewrite served with no check, its checker never asked; our own words, so not marked as AI text. */}
+          {finished?.not_checked === true ? <p className="sm t2 m4PanelHint" data-rewrite-not-checked="">{t(panel.catalog, "v4.answer.notChecked")}</p> : null}
           {moved === null ? null : (
             <p className="m4PanelText" data-dig-result-moved="">
               <span className="b">{t(panel.catalog, "v4.digResult.moved")}</span>{" "}<span data-ai-generated="true">{moved}</span>

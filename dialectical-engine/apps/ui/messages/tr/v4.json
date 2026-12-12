@@ -578,6 +578,7 @@
   "v4.panel.sentHeading": "Yapay zekâ modellerine ne sorduk",
   "v4.story.reservation": "Bu özetin bazı bölümleri tam olarak kontrol edilemedi.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Tartışma bu yanıtın ayakta kalamadığını gördü.",
   "v4.report.sentHeading": "Yapay zekâ modellerine ne sorduk",
   "v4.report.storyRetrying": "Yazılı yanıtı şu anda okuyamadık. Yeniden deneniyor…",

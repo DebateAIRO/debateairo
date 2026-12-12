@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Vrijedi znati",
   "public.story.reservation": "Neke dijelove ovog sažetka nije bilo moguće u potpunosti provjeriti.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Održalo se",
   "public.story.fate.partlyHeld": "Djelomično se održalo",
   "public.story.fate.fell": "Nije se održalo",

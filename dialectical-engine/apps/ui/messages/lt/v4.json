@@ -596,6 +596,7 @@
   "v4.panel.sentHeading": "Ko paklausėme DI modelių",
   "v4.story.reservation": "Kai kurių šios santraukos dalių nepavyko iki galo dar kartą patikrinti.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Debatuose paaiškėjo, kad šis atsakymas neatlaiko.",
   "v4.report.sentHeading": "Ko paklausėme DI modelių",
   "v4.report.storyRetrying": "Šiuo metu nepavyko perskaityti rašytinio atsakymo. Bandoma dar kartą…",

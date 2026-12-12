@@ -1,0 +1,18 @@
+{
+  "version": "report-story-served-not-checked-forward0259-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0258_failed_task_door_and_team_alarms.sql",
+    "manifestSha256": "eb677c383e5d6c615da9a75d911b1c99312067b9dcd227b4ecd4245645a27f77",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0259_report_story_served_not_checked.sql",
+    "sha256": "b24fc0a357adf01b4ed667772df5b4344523739de3620bf3552aec95979b249d"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

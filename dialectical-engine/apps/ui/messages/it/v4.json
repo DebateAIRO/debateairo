@@ -587,6 +587,7 @@
   "v4.panel.sentHeading": "Cosa abbiamo chiesto ai modelli di IA",
   "v4.story.reservation": "Non è stato possibile ricontrollare del tutto alcune parti di questo riepilogo.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Il dibattito ha stabilito che questa risposta non regge.",
   "v4.report.sentHeading": "Cosa abbiamo chiesto ai modelli di IA",
   "v4.report.storyRetrying": "Al momento non siamo riusciti a leggere la risposta scritta. Nuovo tentativo…",

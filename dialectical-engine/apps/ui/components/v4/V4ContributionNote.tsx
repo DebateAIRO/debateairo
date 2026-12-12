@@ -55,6 +55,8 @@ export function V4ContributionNote({ contribution, catalog }: Readonly<{ contrib
             {/* EU AI Act Art. 50(2): the rewrite is the AIs' (marked as in V4PathRewrite); the heading above is the site's. */}
             <p data-ai-generated="true"><strong className="b">{rewrite.line}</strong></p>
             <p className="t2" data-ai-generated="true">{rewrite.summary}</p>
+            {/* Migration 0260: served with no check, its second AI never asked; our own words, so not marked as AI text. */}
+            {rewrite.not_checked === true ? <p className="sm t2" data-rewrite-not-checked="">{t(catalog, "v4.answer.notChecked")}</p> : null}
             {rewrite.what_changed.length === 0 ? null : <ul className="mp-pList sm t2" data-ai-generated="true">{rewrite.what_changed.map((sentence) => <li key={sentence}>{sentence}</li>)}</ul>}
           </section>
         )}

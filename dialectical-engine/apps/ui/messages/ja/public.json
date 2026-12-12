@@ -57,6 +57,7 @@
   "public.story.noteTitle": "知っておきたいこと",
   "public.story.reservation": "この要約の一部は、十分に再確認できませんでした。",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "持ちこたえた",
   "public.story.fate.partlyHeld": "一部持ちこたえた",
   "public.story.fate.fell": "崩れた",

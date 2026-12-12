@@ -57,6 +57,7 @@
   "public.story.noteTitle": "जानने योग्य बात",
   "public.story.reservation": "इस सारांश के कुछ हिस्सों की पूरी तरह दोबारा जाँच नहीं हो सकी।",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "टिका रहा",
   "public.story.fate.partlyHeld": "आंशिक रूप से टिका",
   "public.story.fate.fell": "टिक नहीं पाया",

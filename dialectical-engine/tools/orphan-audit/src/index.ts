@@ -695,7 +695,7 @@ const NATIVE_ONCE_RECIPE_SHA256 = "3ad4ca844799fa0e498124250dba11683d0e305a2e357
 // byte-identical.
 // A private copy's way out (0261): a run may be made with an id its caller chose first (a dig kept on a private copy, whose reservation
 // names the run before it exists). migrate() is byte-identical.
-const NATIVE_MIGRATE_MODULE_SHA256 = "790fca374f6a00972a1b2e24d11744eb679d0d5a1ffe775efa9cd9535965a565";
+const NATIVE_MIGRATE_MODULE_SHA256 = "9a4d97707e7a88ad4dc09ea4a38f3ba0e9b087affb975f8fd7fc912c99eba44e";
 // Side-by-side releases A6 (2026-10-22, spec 2026-10-21 §5): the reviewed per-step transaction module, with its own
 // ordered controls (BEGIN, the step's 2 s lock wait, COMMIT, ROLLBACK and the rethrow after it, then the one retried
 // SQLSTATE). A6 review (2026-10-22): its doc gained one sentence (a step holds its locks until COMMIT; 2 s bounds each

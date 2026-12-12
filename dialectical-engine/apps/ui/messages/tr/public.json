@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Bilmekte fayda var",
   "public.story.reservation": "Bu özetin bazı bölümleri tam olarak doğrulanamadı.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Ayakta kaldı",
   "public.story.fate.partlyHeld": "Kısmen ayakta kaldı",
   "public.story.fate.fell": "Ayakta kalamadı",
