@@ -246,6 +246,7 @@ apps/api/src/staff/ai-cost.ts
 apps/api/src/staff/ai-problems.ts
 apps/api/src/staff/alerts.ts
 apps/api/src/staff/failed-steps.ts
+apps/api/src/staff/failed-task-door.ts
 apps/api/src/staff/failed-tasks.ts
 apps/api/src/staff/gates.ts
 apps/api/src/staff/internal-allowances.ts
@@ -257,6 +258,7 @@ apps/api/src/staff/ai-work-read.ts
 apps/api/src/staff/help-chat-read.ts
 apps/api/src/staff/routes.ts
 apps/api/src/staff/runtime.ts
+apps/api/src/staff/team-alarms.ts
 apps/api/src/staff/team-allowances.ts
 apps/api/src/staff/team-limit.ts
 apps/api/src/staff/threat-report-closure.ts
@@ -821,6 +823,7 @@ apps/ui/components/staff/AiCostPanel.tsx
 apps/ui/components/staff/AiProblemsPanel.tsx
 apps/ui/components/staff/AiWorkReadersPanel.tsx
 apps/ui/components/staff/FailedStepsPanel.tsx
+apps/ui/components/staff/FailedTaskDoor.tsx
 apps/ui/components/staff/FailedTasksPanel.tsx
 apps/ui/components/staff/GatesPanel.tsx
 apps/ui/components/staff/HelpChatReadersPanel.tsx
@@ -829,6 +832,7 @@ apps/ui/components/staff/LateWorkPanel.tsx
 apps/ui/components/staff/ReadReplyPanel.tsx
 apps/ui/components/staff/StaffParts.tsx
 apps/ui/components/staff/StepName.tsx
+apps/ui/components/staff/TeamAlarmsPanel.tsx
 apps/ui/components/staff/TeamNav.tsx
 apps/ui/components/staff/ToolsUnlockLine.tsx
 apps/ui/components/staff/aiCostWords.ts
@@ -1001,6 +1005,7 @@ apps/ui/lib/edgeUpgrade.test.mjs
 apps/ui/lib/emailShape.ts
 apps/ui/lib/endSession.ts
 apps/ui/lib/failedStepsApi.ts
+apps/ui/lib/failedTaskDoorApi.ts
 apps/ui/lib/failedTasksApi.ts
 apps/ui/lib/focusGuard.ts
 apps/ui/lib/format.ts
@@ -1181,6 +1186,7 @@ apps/ui/lib/sixDigitCode.ts
 apps/ui/lib/socialStepUpHandoff.ts
 apps/ui/lib/staffApi.ts
 apps/ui/lib/staffWebAuthn.ts
+apps/ui/lib/teamAlarmsApi.ts
 apps/ui/lib/teamAllowanceApi.ts
 apps/ui/lib/teamLimitApi.ts
 apps/ui/lib/termsOfService.ts
@@ -1423,6 +1429,7 @@ packages/contract/src/crisis.ts
 packages/contract/src/dig-brief.ts
 packages/contract/src/dig-result.ts
 packages/contract/src/disclosure.ts
+packages/contract/src/failed-task-door.ts
 packages/contract/src/failed-tasks.ts
 packages/contract/src/generate.ts
 packages/contract/src/harm-helpline.ts
@@ -1483,6 +1490,7 @@ packages/db/src/email-change.ts
 packages/db/src/email-mfa-recovery.ts
 packages/db/src/email-sign-in-code.ts
 packages/db/src/erasure-page-memory.ts
+packages/db/src/failed-task-door.ts
 packages/db/src/failed-tasks.ts
 packages/db/src/gate-reopen.ts
 packages/db/src/held-copy.ts
@@ -1624,6 +1632,7 @@ packages/db/src/migration-forward0254.ts
 packages/db/src/migration-forward0255.ts
 packages/db/src/migration-forward0256.ts
 packages/db/src/migration-forward0257.ts
+packages/db/src/migration-forward0258.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
@@ -1676,6 +1685,7 @@ packages/db/src/staff-access.ts
 packages/db/src/start-paths.ts
 packages/db/src/support.ts
 packages/db/src/synthesis-check-erasure.ts
+packages/db/src/team-alarm-rows.ts
 packages/db/src/team-limit.ts
 packages/db/src/threat-reports.ts
 packages/db/src/tools-unlock.ts

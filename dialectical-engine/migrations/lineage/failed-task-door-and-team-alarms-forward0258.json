@@ -1,0 +1,18 @@
+{
+  "version": "failed-task-door-and-team-alarms-forward0258-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0257_failed_tasks_list_and_reopen.sql",
+    "manifestSha256": "6e920d26a198652f61f2f5be575305306c25234bb65f9ce64d8522aa7d55889e",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0258_failed_task_door_and_team_alarms.sql",
+    "sha256": "221f9ce8ea2ba26b36bda5c9587bb053c27fffcc31743c1a9e30d0439cb905df"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

@@ -377,6 +377,8 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // GET …/readers, POST and DELETE …/readers/{staffId}.
     // Failed debates and digs, and Reopen (0257): GET /v1/admin/failed-tasks, POST …/{run}/reopen, POST …/reopen-code, and the person's
     // POST /v1/runs/{id}/finished-mail.
-    expect(contractInventory.routes).toHaveLength(269);
+    // The failed task's door and the team alarms (0258): GET /v1/admin/failed-task-content/{run}, POST …/{run}/{kind}/{item}/open and
+    // GET /v1/admin/team-alarms.
+    expect(contractInventory.routes).toHaveLength(272);
   });
 });

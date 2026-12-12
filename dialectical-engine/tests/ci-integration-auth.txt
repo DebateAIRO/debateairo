@@ -307,6 +307,11 @@ tests/integration/private-copy-start.test.ts
 # first, 20 a day, spaced retries, skipped after 7 days; failure rows retired after 12 months; a path debate reopened while still broken,
 # then fixed, buys nothing twice.
 tests/integration/failed-tasks-0257.test.ts
+# The failed task's door and the team alarms (0258): what a failed task holds, by ids and kinds, writing nothing; one item opened at a
+# time, its audit row before the sealed value, which opens under the debate's key; refused for a member not allowed, the setting off,
+# "Help us improve" off, a task running, finished, too old or with another stop, another debate's item, a closed account, an erased
+# debate; team alarms capped per name and day, facts held to codes, a member's list without money, 90 days; the runner's sink.
+tests/integration/failed-task-door-and-team-alarms-0258.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

@@ -486,7 +486,7 @@ describe("the replaying gateway hands the earlier charge to the site when it buy
         async () => { throw Object.assign(new Error("db down"), { code: "57P01" }); }).call(request("PANEL", "q"));
       expect(answered.rawArtifactRef).toBe("fresh");
       // The person would pay both: a team alarm of its own kind, with codes and ids only.
-      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", code: "CALL_WAIVER_NOT_WRITTEN", reason: "57P01", runId: RUN,
+      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", alarm: "CALL_WAIVER_NOT_WRITTEN", code: "57P01", runId: RUN,
         subjectItemId: "item", callSiteKey: "PANEL", attempts: 1 }));
     } finally {
       warn.mockRestore();
@@ -654,7 +654,7 @@ describe("a call whose saved reply our passage sweep took is made again at the s
       const answered = await replayingGateway(book, vendor().inner, () => undefined, false, async () => undefined,
         async () => { throw Object.assign(new Error("db down"), { code: "57P01" }); }).call(request("WEB:read1:0:0", "pages"));
       expect(answered.rawArtifactRef).toBe("fresh");
-      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", code: "MADE_AGAIN_WAIVER_NOT_WRITTEN", reason: "57P01", runId: RUN,
+      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", alarm: "MADE_AGAIN_WAIVER_NOT_WRITTEN", code: "57P01", runId: RUN,
         subjectItemId: "item", callSiteKey: "WEB:read1:0:0" }));
     } finally {
       warn.mockRestore();

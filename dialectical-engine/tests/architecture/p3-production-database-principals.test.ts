@@ -2351,6 +2351,26 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_data_export_worker",
   "source": "migrations/0257_failed_tasks_list_and_reopen.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_data_export_finished_mail_wishes(uuid,uuid)"]
+},
+// 0258: the failed task's door and the team alarms. The alarms' writer and retirement on the cross-account marker (the runner's login
+// and the API's system login); the door's inner functions and the alarms' list to the staff owner its doors run as; the four doors to
+// the API's billing role; the tables, the alarms' guard and the 90 days are no login's.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0258_failed_task_door_and_team_alarms.sql",
+  "grants": ["EXECUTE ON FUNCTION core.record_team_alarm(text,uuid,jsonb,text)", "EXECUTE ON FUNCTION core.retire_team_alarms(integer)"]
+},
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0258_failed_task_door_and_team_alarms.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.failed_task_state_internal(uuid)", "EXECUTE ON FUNCTION identity.failed_task_items_internal(uuid)", "EXECUTE ON FUNCTION identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean,text[])",
+    "EXECUTE ON FUNCTION identity.failed_task_sealed_internal(uuid,uuid)", "EXECUTE ON FUNCTION identity.failed_task_confirm_internal(uuid,uuid,boolean,text[])", "EXECUTE ON FUNCTION core.team_alarm_list_internal(integer,boolean)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0258_failed_task_door_and_team_alarms.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.list_failed_task_content(jsonb,text,uuid,boolean)", "EXECUTE ON FUNCTION staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[])",
+    "EXECUTE ON FUNCTION staff.confirm_failed_task(jsonb,text,uuid,boolean,text[])", "EXECUTE ON FUNCTION staff.read_team_alarms(jsonb,text,integer,boolean)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3838,6 +3858,27 @@ it("discloses exactly 0249's grants: the public list's two reads by language, to
   ]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
   expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0258's grants: the alarms' writer and retirement to the cross-account marker, the inner functions to the staff owner, the four doors to the billing role, the guard and the tables to no login", async () => {
+  const SOURCE = "migrations/0258_failed_task_door_and_team_alarms.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Twelve functions, no table; no erasure, replay, export or request login; the guard and the 90 days are nobody's.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(12);
+  expect(sql).not.toMatch(/GRANT[^;]*(?:guard_team_alarm|team_alarm_keep)[^;]*TO debateai_/u);
+  expect(sql).not.toMatch(/GRANT [^;]* ON (?:TABLE )?(?:identity\.failed_task_opening|core\.team_alarm|core\.team_alarm_day) /u);
+  expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_data_export_worker|debateai_runtime|debateai_authorization_runtime);$/mu);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

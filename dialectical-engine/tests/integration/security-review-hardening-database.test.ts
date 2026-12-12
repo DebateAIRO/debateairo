@@ -2375,6 +2375,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // given "may read AI work"; each gated as 0235's read of the AI problems is, through staff.ai_work_access_internal.
     "staff.read_failed_tasks(jsonb,text,integer,boolean)", "staff.read_failed_run_reopen(jsonb,text,uuid,boolean)",
     "staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean)",
+    // 0258: what a failed task holds, one opening of an item and its confirmation, and the team alarms, for the Owner or a member given
+    // "may read AI work"; each gated as 0235's doors are, through staff.ai_work_access_internal.
+    "staff.list_failed_task_content(jsonb,text,uuid,boolean)", "staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[])",
+    "staff.confirm_failed_task(jsonb,text,uuid,boolean,text[])", "staff.read_team_alarms(jsonb,text,integer,boolean)",
     // 0245: a team member's note asking for the hour of unlocked team tools, and what the page shows, gated by the staff context and
     // session token they are handed through 0087's staff.read_current_context, as staff.require_http_authority is.
     "staff.request_tools_unlock(jsonb,text)", "staff.read_tools_unlock(jsonb,text)",

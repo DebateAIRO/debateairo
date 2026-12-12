@@ -106,6 +106,7 @@ import {
 import type { PreparedPublicationCipher } from "@debateai/crypto";
 import type { CryptoEnvelope } from "@debateai/crypto";
 import { decryptContentForRun, PostgresAiWorkReadRepository, PostgresImproveSettingRepository, withRunContentLease } from "@debateai/db";
+import { createTeamAlarmRowWriter, decryptLeasedContentForRun, PostgresFailedTaskDoorRepository, PostgresTeamAlarmsStaffRepository, prepareLeasedContentEncryptionForRun } from "@debateai/db";
 import { PostgresAiCostRepository, PostgresAiProblemsRepository, PostgresGateReopenRepository, PostgresToolsUnlockRepository, PostgresFailedDigStepsRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
 import { recordSpendWaiver } from "@debateai/db";
 import { crossAccount, crossAccountPool, outsideRequestScope, setCrossAccountTarget } from "@debateai/db";
@@ -117,7 +118,7 @@ import { PostgresReportMailSweepRepository, PostgresReportMailWishRepository } f
 // by tools/orphan-audit; the module's state is process-global, so this instance routes the same pools).
 import { assertAccountContextLogins, attestEveryRoute, onOwnConnections } from "../../../packages/db/src/account-context.js";
 import { WorkItemRepository } from "@debateai/battery";
-import { TypedDomainError, type StaffContext } from "@debateai/kernel";
+import { setTeamAlarmSink, TypedDomainError, type StaffContext } from "@debateai/kernel";
 import { readDeploymentMakerCapability } from "@debateai/critique";
 import {
   assertBillingReady,
@@ -234,6 +235,7 @@ import { accountEmailReader } from "./staff/account-email.js";
 import { gateStatePortsOf } from "./staff/gates.js";
 import { createToolsUnlockSocketPoke } from "./staff/tools-unlock.js";
 import { openedReplyOf } from "./staff/ai-work-read.js";
+import type { FailedTaskSealedValue } from "./staff/failed-task-door.js";
 import { PublicationReviewRefusal, PublicationReviewRepository, SynthesisCheckRepository, originVersionOf, readSynthesisTexts, synthesisCheckWindowMs, synthesisTextOf, verdictOfRecord } from "@debateai/serve";
 import { ownerSession, readOwnerAnswer } from "./owner-read.js";
 import { SynthesisCheckWorker } from "./synthesis-check/worker.js";
@@ -469,6 +471,11 @@ const releaseWatchPool = boot.hold(createPool(environment.DATABASE_URL, API_DATA
 setCrossAccountTarget(pool, systemPool);
 setCrossAccountTarget(legacyAskAdmissionPool, systemPool);
 setCrossAccountTarget(authorizationPool, authorizationSystemPool);
+// Team alarms as rows (0258): each team alarm line this process writes is also kept as a row the Team page lists, by a background
+// queue on the system login (the cross-account marker that may run core.record_team_alarm). It never slows or fails the work that
+// raised the alarm: a full queue or a refused write drops the row and counts it in one journal line.
+const teamAlarmRows = createTeamAlarmRowWriter({ pool: systemPool, source: "API" });
+setTeamAlarmSink(teamAlarmRows.sink);
 const releaseWatcher = new ReleaseWatcher({
   releaseKey: environment.RELEASE_KEY,
   hosted: environment.DEPLOYMENT_MODE === "hosted",
@@ -1359,6 +1366,19 @@ const recoveryPermitStaff = recoveryPermit === undefined ? undefined : {
 // again before it shows anything.
 const openProblemReply = ({ runId, artifactId, sealed }: Readonly<{ runId: string; artifactId: string; sealed: CryptoEnvelope }>) => crossAccount("X41", () =>
   withRunContentLease(pool, [runId], async () => openedReplyOf(await decryptContentForRun<unknown>(pool, runId, "ledger.raw_artifact", artifactId, sealed, null))));
+// The door to a failed task's content (0258): the task's debate is another account's, so its sealed values (a prompt, a reply, a page's
+// text and its quotes, a refused prompt) are opened on the request pool's system target (X45), under the debate's own content lease and
+// key, and nothing else. The route calls it only after 0258's door allowed the opening, wrote it down and handed the sealed values
+// back, and asks the door again before it shows anything.
+const openFailedTaskItem = ({ runId, values }: Readonly<{ runId: string; values: readonly FailedTaskSealedValue[] }>) => crossAccount("X45", () =>
+  withRunContentLease(pool, [runId], async () => {
+    const leased = await prepareLeasedContentEncryptionForRun(pool, runId);
+    try {
+      return values.map((value) => decryptLeasedContentForRun<unknown>(leased, value.carrier, value.key, value.sealed, null));
+    } finally {
+      await leased.close();
+    }
+  }));
 // 0257: what the team's Reopen needs of a debate's own person and of its runner, exactly as the person's own Continue reads them (the
 // ask room's pool and the site's day, the hand-over and the wake below): read across accounts (X44), since a staff member's request
 // carries the staff member's account, and the debate is another person's. The ids it reads are never shown.
@@ -1420,6 +1440,10 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   aiWork: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresAiWorkReadRepository(pool), openSealed: openProblemReply },
   // The help chat's saved conversations (0252): its doors on the API's billing role, as the AI work's; the turns opened under the
   // support master key (composed further down, before any request is served) only after the database wrote the opening down.
+  // The door to a failed task's content (0258): its doors on the API's billing role, as the AI work's; the seal opened by
+  // openFailedTaskItem. The team alarms' list (0258), under the late-work list's rule.
+  failedTaskDoor: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresFailedTaskDoorRepository(pool), openSealed: openFailedTaskItem },
+  teamAlarms: { repository: new PostgresTeamAlarmsStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
   helpChats: { repository: new PostgresHelpChatReadRepository(pool),
     openTurns: (conversationId: string, wrappedKey: string, turns: Parameters<typeof openHelpChatTurns>[3]) => openHelpChatTurns(supportKeys, conversationId, wrappedKey, turns) },
   // The Owner's spending gates, on the preview only: each gate's socket in the gate settings, and 0209's door (the key proof
@@ -2698,6 +2722,9 @@ api.addHook("onClose",async () => clearInterval(publicReviewNoticesTimer));
 api.addHook("onClose",async () => clearInterval(publicFlagNoticesTimer));
 api.addHook("onClose",async () => { if (lateWorkMailTimer !== undefined) clearInterval(lateWorkMailTimer); });
 api.addHook("onClose",async () => clearInterval(lateWorkRoomTimer));
+// Before the pools close (they close after the server, in the startup owner's order): no more alarm rows taken, and those still waiting
+// written for two seconds at most.
+api.addHook("onClose",async () => { setTeamAlarmSink(null); await teamAlarmRows.close(2_000); });
 api.addHook("onClose",async () => clearInterval(moderationNoticesTimer));
 api.addHook("onClose",async () => clearInterval(allowanceNoticesTimer));
 api.addHook("onClose",async () => clearInterval(threatReportErasureTimer));

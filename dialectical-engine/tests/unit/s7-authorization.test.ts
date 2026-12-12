@@ -292,6 +292,11 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   // The team tools' lock (0245): any active member with a current staff session reads it and asks for the hour; the database decides.
   { route: "GET /v1/admin/tools-unlock", auth: "staff", resource: "staff-self", action: "tools-unlock-read" },
   { route: "POST /v1/admin/tools-unlock", auth: "staff", resource: "staff-self", action: "tools-unlock-request" },
+  // The door to a failed task's content (0256): what it holds and one opening, for the Owner or a member who may read AI work, asked
+  // inside the database; and the team alarms' list, under the late-work list's rule.
+  { route: "GET /v1/admin/failed-task-content/{run}", auth: "staff", resource: "staff-team", action: "failed-task-content-read" },
+  { route: "POST /v1/admin/failed-task-content/{run}/{kind}/{item}/open", auth: "staff", resource: "staff-team", action: "failed-task-content-open" },
+  { route: "GET /v1/admin/team-alarms", auth: "staff", resource: "staff-team", action: "team-alarms-read" },
   // R22 decision 32 (0146): the Owner's allowance for a member.
   { route: "GET /v1/admin/team-allowances", auth: "staff", staffCapability: "ALLOWANCE_WRITE", resource: "staff-team", action: "allowance-read" },
   { route: "POST /v1/admin/team-allowances/{staffId}", auth: "staff", staffCapability: "ALLOWANCE_WRITE", resource: "staff-team", action: "allowance-give" },
@@ -443,16 +448,17 @@ describe("S7 deny-by-default authorization", () => {
     // The WHOLE inventory, staff rows included, row for row (no route family is filtered out).
     const order=(a:{route:string},b:{route:string})=>a.route<b.route?-1:a.route>b.route?1:0;
     expect([...authorizationPolicyInventory].sort(order)).toEqual([...EXPECTED_AUTHORIZATION_MATRIX].sort(order));
-    // 62 staff contract routes (five of them the team limit's, four decision 33's public review, two decision 35's report queue, four
+    // 68 staff contract routes (five of them the team limit's, four decision 33's public review, two decision 35's report queue, four
     // 0186's approved buyers of the preview, three 0188's asks to get back into an account, two 0196's failed steps, three of the Owner's
     // AI cost (0243's expected figures among them), the AI problems, 0236's every AI call of one debate, 0235's four (its "Read this reply" and the Owner's list of who may
     // read AI work, a gift and a taking back), two of the Owner's spending gates, and 0242's two (the stories and reports that did not
     // finish, and the Owner's "Try again"), 0245's two (the team tools' lock and the hour asked by a key touch), and 0252's five (the
     // help chats' list and an opening, and the Owner's list of who may read help chats, a gift and a taking back); the four
     // threat-report routes went with the threat reports) + the two internal-allowance routes + decision 32's three (the Owner's
-    // allowance for a member), and 0257's three (the debates and digs that did not finish, Reopen, and "Reopen all with this code").
-    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(70);
-    expect(staffContractInventory.routes).toHaveLength(65);
+    // allowance for a member), 0257's three (the debates and digs that did not finish, Reopen, and "Reopen all with this code"), and 0258's
+    // three (what a failed task holds, one opening, and the team alarms).
+    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(73);
+    expect(staffContractInventory.routes).toHaveLength(68);
     // The merged closed inventory adds the twenty-one external recovery routes to the current ordinary inventory and 20 staff/internal
     // allowance routes; set equality and Fastify mounting above check each one. NETOPIA's card page (N13) adds
     // GET /v1/billing/subscription/card, the auth DB batch's four MFA-recovery wait routes, beside dev's 158, and
@@ -505,7 +511,9 @@ describe("S7 deny-by-default authorization", () => {
     // and the Owner's three of who may read help chats (GET …/readers, POST and DELETE …/readers/{staffId}): 265.
     // Failed debates and digs, and Reopen (0257): the team's list (GET /v1/admin/failed-tasks), Reopen (POST …/{run}/reopen) and
     // "Reopen all with this code" (POST …/reopen-code), and the person's "Email me when it has finished" (POST /v1/runs/{id}/finished-mail): 269.
-    expect(contractInventory.routes).toHaveLength(269);
+    // The failed task's door (0258): what it holds (GET /v1/admin/failed-task-content/{run}) and one opening (POST …/{kind}/{item}/open),
+    // and the team alarms (GET /v1/admin/team-alarms): 272.
+    expect(contractInventory.routes).toHaveLength(272);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

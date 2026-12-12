@@ -12,6 +12,7 @@ import {
   configureContentEncryption, createPool, PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository,
   PostgresStartPathsStore, RUNNER_CAPACITY, RUNNER_DATABASE_POOLS, RunRepository
 } from "@debateai/db";
+import { createTeamAlarmRowWriter, startTeamAlarmRetirement } from "@debateai/db";
 import { MemoryRepository } from "@debateai/memory";
 import { MonthPause, monthPaused } from "./month-pause.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
@@ -28,7 +29,7 @@ import { composePublicReport, startPublicTreeSweep } from "./public-contribution
 import { startPassageSweep, wipeInvestigationPassages } from "./passage-sweep.js";
 import { composeWebResearched, startWebResearchedSweep } from "./web-researched.js";
 import { createTerminalActivationEvaluator, WorkItemRepository } from "@debateai/battery";
-import { releaseTaskName, teamAlarm, TypedDomainError } from "@debateai/kernel";
+import { releaseTaskName, setTeamAlarmSink, teamAlarm, TypedDomainError } from "@debateai/kernel";
 import {
   assertHostedCostEnvelopesSealed,
   closingReservesOf,
@@ -104,6 +105,24 @@ const pool = createPool(environment.DATABASE_URL, RUNNER_DATABASE_POOLS.runtime)
 // Parallel AI calls (spec 2026-10-12 §3.6): claim renewals only, on their own two connections, so a burst of a
 // debate's writes on the pool above never keeps a renewal waiting and never costs a debate its claim.
 const keepAlivePool = createPool(environment.DATABASE_URL, RUNNER_DATABASE_POOLS.keepAlive);
+// Team alarms as rows (0258): each team alarm line the runner writes is also kept as a row the Team page lists, by a background queue
+// on the runner's login (the cross-account marker that may run core.record_team_alarm), installed before any work can raise one. It
+// never slows or fails the work that raised the alarm: a full queue or a refused write drops the row and counts it in one journal
+// line. The rows older than 90 days go once an hour.
+const teamAlarmRows = createTeamAlarmRowWriter({ pool, source: "RUNNER" });
+setTeamAlarmSink(teamAlarmRows.sink);
+const teamAlarmRetirement = startTeamAlarmRetirement(pool);
+/**
+ * On a retirement, once the work has stopped and before the pools close: no more rows taken, and those still waiting written for two
+ * seconds at most, so a retirement never waits on the database for them. A stop that leaves the exit to the worker keeps the writer to
+ * the end, as it keeps the pools, so the alarms of tasks still finishing are kept too.
+ */
+let teamAlarmRowsClosed: Promise<void> | undefined;
+const closeTeamAlarmRows = (): Promise<void> => teamAlarmRowsClosed ??= (async () => {
+  teamAlarmRetirement.stop();
+  setTeamAlarmSink(null);
+  await teamAlarmRows.close(2_000);
+})();
 if (environment.CONTENT_ENCRYPTION_ENABLED === "true") {
   const users = new FileUserDekStore(environment.USER_DEK_STORE_PATH!, kek);
   configureContentEncryption(pool, new ContentCipher(
@@ -847,6 +866,7 @@ const retirement = startRunnerRetirement({
     passageSweep?.stop();
     webResearchedSweep?.stop();
     await worker.stop();
+    await closeTeamAlarmRows();
     await Promise.allSettled([pool.end(), keepAlivePool.end()]);
   },
   log: (line) => console.warn(JSON.stringify(line)),
