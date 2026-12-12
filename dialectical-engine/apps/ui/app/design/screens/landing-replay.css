@@ -1,0 +1,121 @@
+/* Signed-out home. Keep the existing map and its motion independent of the replay. */
+.de .replayIntro,.de .replayLayout{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;
+  gap:clamp(28px,6vw,88px);text-align:start;overflow-wrap:anywhere;
+}
+.de .replayIntro{padding:clamp(32px,5vw,76px) 2%}
+.de .replayPitch h1{font-size:clamp(2.4rem,4.7vw,3.8rem);max-width:100%;margin:0;text-align:start;line-height:1.04}
+.de .replayPitch .hv>.w:last-child{color:var(--con-text);font-style:italic}
+.de .hero .replayPitch .row{align-items:flex-start;gap:22px}
+.de .replayPitch .lede{text-align:start;color:var(--ink);max-width:42ch}
+.de .replayPitch .actions{margin-top:20px;justify-content:start;gap:8px 22px}
+.de .replayTerms,.de .replayNote,.de .replayLine{color:var(--text-2);font-size:.875rem}
+.de .replayTerms{margin:10px 0 0;color:var(--ink)}
+.de .replayGame,.de .replayWalk{
+  background:var(--surface);border:1px solid var(--line-strong);border-radius:22px;box-shadow:var(--depth);
+}
+.de .replayGame{overflow:hidden}
+.de .transitScene{display:block;width:100%;height:auto}
+.de .transitScene g:is(.sceneBus,.sceneRail){transition:transform .65s var(--ease)}
+.de .transitScene[data-choice="0"] .sceneRail{transform:translateX(65px)}
+.de .transitScene[data-choice="1"] .sceneBus{transform:translateX(-118px)}
+.de .replayBody{padding:clamp(18px,2.1vw,28px)}
+.de .replayLine,.de .replaySum,.de .replayControls{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.de .replayLine{margin-bottom:14px}
+.de .replayLine span{color:var(--con-text);font-weight:600;white-space:nowrap}
+.de .replayGame h2,.de .replayMap h2{font-size:clamp(1.5rem,2.35vw,2rem);line-height:1.14;text-wrap:pretty}
+.de .replayBody p,.de .replayMap p{margin:10px 0 0;color:var(--text-2)}
+.de .replayBody strong,.de .replayLayout strong{display:block;margin-top:12px;color:var(--con-text);font-weight:600}
+.de .replayControls,.de .replayChoices{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.de .replayControls{justify-content:space-between}
+.de .replayChoices>*,.de .replayGo,.de .replayText{
+  display:inline-flex;align-items:center;justify-content:center;text-align:center;min-height:44px;
+  max-width:100%;padding:10px 16px;cursor:pointer;border:1px solid var(--line-strong);
+  border-radius:14px;background:var(--surface);color:var(--ink);font-weight:600;line-height:1.3;text-decoration:none;
+  transition:background .16s,transform .16s;
+}
+.de .replayChoices>*{flex:1 1 8rem}
+.de .replayGame .replayChoices button:first-child,.de .replayChoices button[aria-pressed=true]{color:var(--pro);background:var(--pro-bg);border-color:var(--pro)}
+.de .replayGame .replayChoices button:last-child:not(.replayGo){color:var(--con-text);background:var(--con-bg);border-color:var(--con-text)}
+.de .replayChoices>*:hover,.de .replayGo:hover{transform:translateY(-2px);border-color:var(--ink)}
+.de .replayGo,.de .replayChoices .replayGo{color:var(--on-cta);background:var(--cta);border-color:transparent;border-radius:28px;font-weight:600}
+.de .replayBody>.replayGo{width:100%;margin-top:18px}
+.de .replayText{background:transparent;border:0;text-decoration:underline;text-underline-offset:4px;padding-inline:0}
+.de .replayText:hover{text-decoration-thickness:2px}
+.de .replayWalk{padding:clamp(18px,3vw,42px);text-align:start;margin:0 auto 36px;max-width:1120px}
+.de .replayWalk h2{font-size:clamp(1.75rem,3.5vw,2.6rem)}
+.de .replayWalk h2,.de .replaySteps,.de #twice{scroll-margin-block-start:84px}
+.de .replayWalk>.replayChoices{max-width:520px}
+.de .replaySteps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:28px 0 20px}
+.de .replaySteps button{
+  position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;background:none;border:0;
+  cursor:pointer;color:var(--text-2);font-size:.9375rem;line-height:1.25;font-weight:500;overflow-wrap:anywhere;padding:0 3px;
+}
+.de .replaySteps button:not(:first-child)::before{
+  content:"";position:absolute;inset-inline-end:50%;top:13px;width:100%;height:3px;background:var(--line-strong);
+}
+.de .replaySteps button.reached::before{background:var(--cta)}
+.de .replaySteps span{
+  width:29px;height:29px;border:2px solid var(--line-strong);border-radius:50%;display:grid;place-items:center;
+  background:var(--surface);z-index:1;font-size:.875rem;
+}
+.de .replaySteps .reached span{border-color:var(--cta)}
+.de .replaySteps button[aria-current=step]{color:var(--con-text)}
+.de .replaySteps button[aria-current=step] span{background:var(--cta);color:var(--on-cta)}
+.de .replaySteps button:hover span{border-color:var(--ink)}
+.de .replayLayout{grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:4%;align-items:start}
+.de .replayLayout h3{font:600 clamp(1.25rem,2vw,1.55rem)/1.2 var(--f-head);text-wrap:pretty;margin:0}
+.de .replayContext,.de .replayCalc{padding:20px;border-radius:16px;background:var(--raised)}
+.de .replayLayout p,.de .replayLayout p+h3{margin:10px 0 14px}
+.de .replayPage>strong:first-child{margin-top:0;color:var(--pro)}
+.de .replayPage a:not(.replayGo){color:var(--pro);text-decoration:underline;text-underline-offset:3px}
+.de .replayFacts{list-style:none;padding:0;margin:16px 0}
+.de .replayFacts li{margin-bottom:10px}
+.de .replayPage blockquote{margin:14px 0;padding-inline-start:15px;border-inline-start:3px solid var(--pro)}
+.de .replayCalc{margin:16px 0}
+.de .replayCalc label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px}
+.de .replayCalc input{grid-column:1/-1;width:100%;min-width:0;height:44px;margin:0;accent-color:var(--pro);cursor:pointer}
+.de .replaySum{flex-wrap:wrap;border-top:1px solid var(--line-strong);padding:10px 0}
+.de .replaySum strong{margin:0;font:600 1.5rem/1.1 var(--f-head)}
+.de .replayCalc output{display:block;font-weight:600}
+.de .replayCalc .replayNote{margin-bottom:0}
+.de .replayMap{background:var(--bg);padding:12px;border-radius:14px;max-width:680px;margin:auto}
+.de .replayMap+.strip{margin-top:18px}
+@media(max-width:759px){
+  .de .replayIntro,.de .replayLayout{grid-template-columns:minmax(0,1fr);gap:22px}
+  .de .replayIntro{padding:12px 0 36px;max-width:520px;margin:auto;text-align:center}
+  .de .replayPitch h1{font-size:clamp(1.85rem,8vw,2.6rem);text-align:center}
+  .de .hero .replayPitch .row{align-items:center;gap:12px;margin-top:12px}
+  .de .replayPitch .lede{text-align:center;font-size:1rem}
+  .de .replayPitch .actions{justify-content:center;margin-top:14px;gap:2px 18px}
+  .de .replayGame{text-align:start}
+  .de .replayWalk{padding:16px 12px}
+  .de .replayCalc,.de .replayContext{padding:14px}
+  .de .replaySteps button{font-size:.8125rem}
+  .de .replayChoices>*{padding:10px 8px;flex-basis:7rem}
+  .de .replaySteps{margin-inline:-6px}
+  .de .replayControls{gap:8px}
+  .de .replayControls button{font-size:.9375rem}
+}
+@media(max-width:470px){
+  .de:has(.replayIntro) .links a.navCta{display:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .de .transitScene g:is(.sceneBus,.sceneRail),.de .replayChoices>*,.de .replayGo{transition:none}
+  .de .replayChoices>*:hover,.de .replayGo:hover{transform:none}
+}
+.de .replayCalc{padding:0}
+.de .replayCalc summary{cursor:pointer;color:var(--text-2);font-size:.875rem;padding:8px 0}
+.de .replayFeedback{border-inline-start:3px solid var(--pro);padding-inline-start:14px;margin-bottom:18px}
+.de .replayFeedback strong{color:var(--pro);margin-top:0}
+.de .replayContext .replayText{font-size:.9375rem}
+.de .replaySum b,.de .replayCalc label b,.de .replaySum strong{font-variant-numeric:tabular-nums}
+@media(min-width:760px) and (max-width:849px){
+  .de:has(.replayIntro) .links .navCta .hideS{display:none}
+  .de:has(.replayIntro) .links .navCta .showS{display:inline}
+  .de:has(.replayIntro) .links{gap:12px}
+}
+@media(max-width:380px){
+  .de .replaySteps button{font-size:.75rem;padding-inline:0}
+  .de .replaySteps{margin-inline:-10px}
+}

@@ -1,5 +1,7 @@
 import type { JSX } from "react";
 import { BAND, COUNTS, LEAVES, ORDER, PATHS, POINTS, TRUST_CLASS, TRUST_KEY, countStrips, markPool, pathPoints, type Trust } from "./cards";
+import { LandingReplay } from "./LandingReplay";
+import { replayCopy } from "./replayCopy";
 import { LandingCta } from "./LandingCta";
 import { ReportProblemLink } from "@/components/BetaNotice";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -61,8 +63,9 @@ function splitAt(sentence: string): [string, string] {
   return at < 0 ? [sentence, ""] : [sentence.slice(0, at), sentence.slice(at + 1)];
 }
 
-export function LandingHero({ catalog, locale = "en" }: { catalog: MessageCatalog; locale?: string }): JSX.Element {
-  const headline = t(catalog, "home.closingTitle");
+export function LandingHero({ catalog, locale = "en", plansHref }: { catalog: MessageCatalog; locale?: string; plansHref?: string }): JSX.Element {
+  const copy = replayCopy(locale);
+  const headline = copy?.title ?? t(catalog, "home.closingTitle");
   const words = headlineWords(headline, locale);
   const word = (trust: Trust): string => t(catalog, TRUST_KEY[trust]);
   const answer = t(catalog, "home.landing.answer");
@@ -71,6 +74,22 @@ export function LandingHero({ catalog, locale = "en" }: { catalog: MessageCatalo
     .map((key) => t(catalog, key));
   const { pool } = markPool();
   const stance = (side: "pro" | "con"): string => t(catalog, side === "pro" ? "v4.public.side.for" : "v4.public.side.against");
+  const pitch = (
+    <>
+      <h1 id="headline">
+        <span className="sr">{headline}</span>
+        <Headline words={words} />
+        <span className="shine gone" aria-hidden="true"><span className="sb"><span className="sCopy"><Headline words={words} /></span></span></span>
+      </h1>
+      <div className="row">
+        <p className="lede">{copy?.intro ?? t(catalog, "home.heroLede")}</p>
+        {!copy && <div className="actions">
+          <LandingCta id="cta" catalog={catalog} />
+          <a className="how" href="#method">{t(catalog, "chrome.howItWorks")}</a>
+        </div>}
+      </div>
+    </>
+  );
   return (
     <section
       className="hero"
@@ -82,11 +101,14 @@ export function LandingHero({ catalog, locale = "en" }: { catalog: MessageCatalo
       <canvas id="flow" aria-hidden="true" />
       <div className="fband">
         <div className="wrap top">
-          <h1 id="headline">
-            <span className="sr">{headline}</span>
-            <Headline words={words} />
-            <span className="shine gone" aria-hidden="true"><span className="sb"><span className="sCopy"><Headline words={words} /></span></span></span>
-          </h1>
+          {copy ? <>
+            <LandingReplay signup={<LandingCta id="cta" catalog={catalog} label={copy.signup} />} copy={copy} locale={locale} plansHref={plansHref ?? ""} practice={plansHref ? {
+              question: t(catalog, "billing.twice.question"), free: t(catalog, "billing.twice.free.answer"),
+              objection: t(catalog, "billing.twice.free.point"), paid: t(catalog, "billing.twice.paid.answer"),
+              point: t(catalog, "billing.twice.paid.point"), paidLabel: t(catalog, "billing.twice.paid.name")
+            } : null}>{pitch}</LandingReplay>
+            <div className="replayMap"><h2>{copy.map}</h2><p>{copy.mapNote}</p></div>
+          </> : pitch}
           <div className="strip" id="map" data-landing-example data-steps={JSON.stringify(steps)}>
             <div className="sTop">
               <span className="mapT">{t(catalog, "home.method3Title")}</span>
@@ -206,13 +228,6 @@ export function LandingHero({ catalog, locale = "en" }: { catalog: MessageCatalo
               </p>
             </div>
           </section>
-          <div className="row">
-            <p className="lede">{t(catalog, "home.heroLede")}</p>
-            <div className="actions">
-              <LandingCta id="cta" catalog={catalog} />
-              <a className="how" href="#method">{t(catalog, "chrome.howItWorks")}</a>
-            </div>
-          </div>
         </div>
       </div>
     </section>
