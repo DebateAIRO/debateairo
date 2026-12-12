@@ -1,0 +1,18 @@
+{
+  "version": "private-copy-way-out-forward0257-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0256_private_copy.sql",
+    "manifestSha256": "05d566b434cc19a2cf013a2d76046911752387bf4e65ab3bc28f83f42330beb3",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0257_private_copy_way_out.sql",
+    "sha256": "9c88f2899a9f68ea7e273a3fe2d48eed8c9dbb948c21d66c42b0b18dbc6f54a4"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

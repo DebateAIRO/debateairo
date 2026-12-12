@@ -6,8 +6,9 @@ import type { CryptoEnvelope } from "@debateai/crypto";
  * every dig the person kept to themselves there; on the copy each dig rewrites its path, climbs and writes a new main answer, on the copy
  * only. `PostgresHeldCopyRepository` runs on the API's request login and answers only inside the person's own signed-in request;
  * `PostgresHeldCopyRunnerRepository` on a login that holds the cross-account marker (the runner's, and the API's system pool for the
- * take-down sweep); `PostgresHeldCopyExportRepository` on the export worker's login. No caller uses them yet, and the package's index
- * does not export them yet (its bytes are pinned by the migration audit): a caller imports this module directly.
+ * take-down sweep); `PostgresHeldCopyExportRepository` on the export worker's login; `PostgresHeldCopyErasureRepository` (0257) on the
+ * erasure login, for the copy's one Delete. The package's index does not export them (its bytes are pinned by the migration audit): a
+ * caller imports this module directly.
  */
 type Executor = Pick<Pool, "query"> | PoolClient;
 type Sealed = Readonly<{ envelope: CryptoEnvelope; attestation: Buffer }>;
@@ -95,7 +96,50 @@ export class PostgresHeldCopyRepository {
       "SELECT held_copy.delete_copy($1,$2) AS answer", [ownerRef, publicationRef])).rows[0]!.answer;
     return { outcome: answer.outcome, digs: answer.digs };
   }
+
+  /**
+   * 0257: the dig's place on the person's copy, decided once before anything is paid for. `parentRef`: the page's public reference of the
+   * dig the place belongs to (null for the debate itself or a dig of the copy).
+   */
+  async reserveDig(input: Readonly<{ ownerRef: string; publicationRef: string; parentRunId: string; parentRef: string | null; positionRef: string }>): Promise<HeldCopyReservation> {
+    const row = (await this.pool.query<{ outcome: HeldCopyReservation["outcome"]; reservation_id: string | null; dig_level: number | null }>(
+      "SELECT * FROM held_copy.reserve_dig($1,$2,$3,$4,$5)", [input.ownerRef, input.publicationRef, input.parentRunId, input.parentRef, input.positionRef])).rows[0]!;
+    return { outcome: row.outcome, reservationId: row.reservation_id, digLevel: row.dig_level };
+  }
+
+  /** 0257: after the dig's debate is made, it joins the copy its reservation was decided on (or is kept as a stray of the page). */
+  async joinReserved(ownerRef: string, reservationId: string, digRunId: string): Promise<HeldCopyReservedJoin> {
+    const row = (await this.pool.query<{ outcome: HeldCopyReservedJoin["outcome"]; copy_id: string | null; dig_order: number | null; dig_level: number | null;
+      holds_private_text: boolean | null }>("SELECT * FROM held_copy.join_reserved($1,$2,$3)", [ownerRef, reservationId, digRunId])).rows[0]!;
+    return { outcome: row.outcome, copyId: row.copy_id, digOrder: row.dig_order, digLevel: row.dig_level, holdsPrivateText: row.holds_private_text };
+  }
+
+  /** 0257: the owner's "try again" for a dig of their copy whose work on it ended with something missing. */
+  async reopenDig(ownerRef: string, publicationRef: string, runId: string): Promise<HeldCopyReopen> {
+    return (await this.pool.query<{ outcome: HeldCopyReopen }>("SELECT held_copy.reopen_dig($1,$2,$3) AS outcome", [ownerRef, publicationRef, runId])).rows[0]!.outcome;
+  }
+
+  /** 0257: everything the person keeps private on one public debate, for them only; null when nothing, and outside their own request. */
+  async readOwnPage(ownerRef: string, publicationRef: string): Promise<OwnHeldPage | null> {
+    return (await this.pool.query<{ page: OwnHeldPage | null }>("SELECT held_copy.read_own_page($1,$2) AS page", [ownerRef, publicationRef])).rows[0]?.page ?? null;
+  }
 }
+
+/** 0257's reservation: RESERVED, or why the place cannot be kept on the copy (nothing is paid for then). */
+export type HeldCopyReservation = Readonly<{ outcome: "RESERVED" | "NOT_PUBLIC" | "HIDDEN" | "PARENT_UNKNOWN" | "NEWER_THAN_COPY" | "TOO_DEEP" | "BUSY";
+  reservationId: string | null; digLevel: number | null }>;
+/** 0257's join of a reserved dig. */
+export type HeldCopyReservedJoin = Readonly<{ outcome: "JOINED" | "ALREADY" | "STRAYED" | "NOT_RESERVED" | "NOT_OWNED" | "CONFLICT" | "NOT_A_DIG" | "NOT_FRESH" | "NOT_LIVE";
+  copyId: string | null; digOrder: number | null; digLevel: number | null; holdsPrivateText: boolean | null }>;
+export type HeldCopyReopen = "REOPENED" | "NOT_FOUND" | "HIDDEN" | "NOT_ENDED" | "WRITTEN" | "NOT_REOPENABLE" | "NO_MORE" | "RUNNING";
+/** How a dig's current round on the copy ended (0257); `ended` false while it runs. */
+export type HeldCopyDigEnd = Readonly<{ run_id: string; round: number; ended: boolean; outcome: "WRITTEN" | "PARTLY" | "UNWRITTEN" | null;
+  failure_code: string | null; reopenable: boolean }>;
+/** The person's private things on one public debate (0257): the copy as 0256 reads it, each dig's end, the strays, the Delete's target. */
+export type OwnHeldPage = Readonly<{
+  copy: OwnHeldCopy | null; ends: readonly HeldCopyDigEnd[]; strays: readonly Readonly<{ run_id: string; reason: "COPY_GONE"; recorded_at: string }>[];
+  reserved: boolean; delete_target: string | null;
+}>;
 
 export type HeldCopyDigForRunner = Readonly<{
   copy_id: string; publication_ref: string; root_run_id: string; owner_ref: string; dig_order: number; parent_kind: "PUBLIC" | "HELD";
@@ -120,6 +164,9 @@ export type HeldCopyAnswerRecord = Readonly<{
   failureCode: string | null; writerLineage: Record<string, unknown> | null; checkerLineage: Record<string, unknown> | null; rounds: number;
   artifactRefs: readonly unknown[]; spentMicros: number; content: Sealed | null;
 }>;
+/** 0257: a dig's current round: 0 its first, 1 or 2 after a re-open; `open` while it has not ended. */
+export type HeldCopyRound = Readonly<{ round: number; open: boolean; reopened_at: string | null; first_failed_at: string | null;
+  outcome: "WRITTEN" | "PARTLY" | "UNWRITTEN" | null; failure_code: string | null }>;
 export type HeldCopyTakeDown = Readonly<{ outcome: "TAKEN_DOWN" | "NOT_TAKEN_DOWN"; copies: readonly Readonly<{ copy_id: string; owner_ref: string; digs: readonly string[] }>[] }>;
 
 /** The runner's, and the take-down sweep's: on the cross-account marker. */
@@ -197,6 +244,33 @@ export class PostgresHeldCopyRunnerRepository {
     return (await this.pool.query<{ runs: string[] }>("SELECT held_copy.read_unfinished($1,$2) AS runs", [before, limit])).rows[0]!.runs;
   }
 
+  /** 0257: how the dig's current round ended, with 0256's end mark. */
+  async recordEnd(runId: string, outcome: "WRITTEN" | "PARTLY" | "UNWRITTEN", failureCode: string | null): Promise<"RECORDED" | "ALREADY" | "NOT_A_DIG" | "DELETED"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_A_DIG" | "DELETED" }>("SELECT held_copy.record_end($1,$2,$3) AS outcome",
+      [runId, outcome, failureCode])).rows[0]!.outcome;
+  }
+
+  /** 0257: where a dig stands in its rounds; null when it is no dig of a copy. */
+  async readRound(runId: string): Promise<HeldCopyRound | null> {
+    return (await this.pool.query<{ round: HeldCopyRound | null }>("SELECT held_copy.read_round($1) AS round", [runId])).rows[0]?.round ?? null;
+  }
+
+  /** 0257: the re-opened digs whose round a runner still owes, oldest first. */
+  async readReopened(before: Date, limit: number): Promise<readonly string[]> {
+    return (await this.pool.query<{ runs: string[] }>("SELECT held_copy.read_reopened($1,$2) AS runs", [before, limit])).rows[0]!.runs;
+  }
+
+  /** 0257: when the current round's first failed try happened (written now when none was); null when it is no dig of a live copy. */
+  async noteTrouble(runId: string): Promise<Date | null> {
+    const at = (await this.pool.query<{ at: Date | null }>("SELECT held_copy.note_trouble($1) AS at", [runId])).rows[0]?.at ?? null;
+    return at === null ? null : new Date(at);
+  }
+
+  /** 0257: whether a run is a dig of a copy, from the dig's own row only. */
+  async isCopyDig(runId: string): Promise<boolean> {
+    return (await this.pool.query<{ held: boolean }>("SELECT held_copy.is_copy_dig($1) AS held", [runId])).rows[0]!.held;
+  }
+
   /** Every copy of a page no longer public marked and its texts taken; the copies and dig runs still owed their deletion. */
   async takeDown(publicationRef: string): Promise<HeldCopyTakeDown> {
     return (await this.pool.query<{ answer: HeldCopyTakeDown }>("SELECT held_copy.take_down($1) AS answer", [publicationRef])).rows[0]!.answer;
@@ -218,5 +292,23 @@ export class PostgresHeldCopyExportRepository {
 
   async read(exportId: string, workerId: string): Promise<HeldCopyExport> {
     return (await this.pool.query<{ held: HeldCopyExport }>("SELECT held_copy.read_data_export($1,$2) AS held", [exportId, workerId])).rows[0]!.held;
+  }
+}
+
+/**
+ * 0257: the copy's one Delete, on the erasure login: every dig debate of the person's copies of one public debate and every stray of it,
+ * marked for deletion under one confirmation (the step-up grant for `runId`, one of those debates), with 0247's prepare for that debate.
+ * 0247's resume and finalize then finish each one, as for a debate's digs.
+ */
+export class PostgresHeldCopyErasureRepository {
+  constructor(private readonly pool: Executor) {}
+
+  async prepare(input: Readonly<{ publicationRef: string; runId: string; userId: string; ownerRef: string; sessionId: string; grantTokenHash: string }>):
+    Promise<Readonly<{ outcome: string; erasureId: string | null; failureCode?: string }>> {
+    const row = (await this.pool.query<{ outcome: string; erasure_id: string | null; failure_code: string | null }>(
+      "SELECT * FROM erasure_held_copy.prepare_copy_erasure($1,$2,$3,$4,$5,$6)",
+      [input.publicationRef, input.runId, input.userId, input.ownerRef, input.sessionId, input.grantTokenHash])).rows[0];
+    return Object.freeze({ outcome: row?.outcome ?? "NOT_FOUND", erasureId: row?.erasure_id ?? null,
+      ...(row?.failure_code == null ? {} : { failureCode: row.failure_code }) });
   }
 }

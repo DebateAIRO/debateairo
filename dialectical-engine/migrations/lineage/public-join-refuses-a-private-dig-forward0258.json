@@ -1,0 +1,33 @@
+{
+  "version": "public-join-refuses-a-private-dig-forward0258-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0257_private_copy_way_out.sql",
+    "manifestSha256": "f2d063311a339546966b5c37ebc6c649311b0c55567c37f54cbd3603264ac759",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0258_public_join_refuses_a_private_dig.sql",
+    "sha256": "38b77b3f97a15b74cce9481dd8ac4f431b057fd93bb013f0dc0354647eea14fd"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": [
+    {
+      "step": "0147_public_tree.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.join_public_tree(uuid,uuid,uuid,uuid,text)"
+      ]
+    },
+    {
+      "step": "0149_public_report_team_month.sql",
+      "field": "function_definition",
+      "functions": [
+        "identity.join_public_tree(uuid,uuid,uuid,uuid,text)"
+      ]
+    }
+  ]
+}
