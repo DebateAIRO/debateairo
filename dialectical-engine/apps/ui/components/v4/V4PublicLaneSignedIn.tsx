@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { publicAddedPathRefOf, type PublicDebate } from "@debateai/contract";
 import {
@@ -21,6 +22,7 @@ import type { DigMode, PendingDig } from "@/lib/v4/types";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { usePublicDigRooms } from "@/lib/v4/useDigQuota";
 import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
+import { copyDigParent, keptPrivate, privateCopyHref, usePrivateCopyLane, usePrivateCopyOffered } from "@/lib/v4/privateCopy";
 
 /*
  * Phone loading (6 Dec 2026). This part was in V4PublicLane.tsx. It is the only part of a public debate's page that asks
@@ -40,6 +42,15 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
   debate: PublicDebate; lane: V4PublicLaneConfig; returnPath: LaneActions["returnPath"]; onActions: (actions: LaneActions | null) => void;
 }>) {
   const { catalog, locale } = lane;
+  const router = useRouter();
+  // On the person's private copy every dig started here is private; on the public page, the box decides, for a person it is offered to.
+  const copy = usePrivateCopyLane();
+  const copyRef = useRef(copy);
+  useEffect(() => {
+    copyRef.current = copy;
+  });
+  // The offer is read once for this page, only on the public page (inside the copy there is no box), and never kept.
+  const privateCopyOffered = usePrivateCopyOffered(copy === null);
   // The owner's level ruling (5 Nov, question 15 and the second round: a public page shows each debate at the level it was
   // asked at): a dig asked here is asked, and its share read, at the debate's own level (its `reading_level`; none reads as
   // Plain words, lib/v4/debateLevel.ts), never the visitor's own, so "up to N%" agrees with what the dig is charged.
@@ -150,6 +161,11 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     const sent = publicDigAsk({ publicRef, question, path, views: press.views, chips: press.chips, mode, catalog, locale, language,
       ...(press.brief === undefined ? {} : { brief: press.brief }), ...(press.whole === true ? { whole: true } : {}) });
     if (sent === null) return failed;
+    // What goes to the server: inside the copy always private (a dig of the person's own private dig under a place it found, else the
+    // page's dig asked to be kept private); on the public page, kept private when the box was ticked; else the public dig, as before.
+    const inCopy = copyRef.current;
+    const parent = inCopy !== null ? copyDigParent(sent.parent, inCopy.runOfDigRef) : press.keepPrivate === true ? keptPrivate(sent.parent) : sent.parent;
+    const goesPrivate = inCopy !== null || press.keepPrivate === true;
     // A dig on a still-argued point rewrites the point's whole path: its outcome is read against that path's line.
     const before = path.point?.pathLine ?? path.line;
     const first = digTargetQuestions(sent.target)[0] ?? "";
@@ -180,8 +196,8 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
         // The brief's signed lines go with it, so the check can tell the ones the person kept from the ones they wrote.
         const briefRef = press.brief?.wordsRef;
         outcome = await (sent.startPaths === undefined && briefRef === undefined
-          ? submitRef.current(sent.questionLine, dig.mode, "dig", sent.parent, undefined, about)
-          : submitRef.current(sent.questionLine, dig.mode, "dig", sent.parent, undefined, about,
+          ? submitRef.current(sent.questionLine, dig.mode, "dig", parent, undefined, about)
+          : submitRef.current(sent.questionLine, dig.mode, "dig", parent, undefined, about,
             { questionLine: sent.questionLine, ...(sent.startPaths === undefined ? {} : { startPaths: sent.startPaths }), ownWords: [],
               ...(briefRef === undefined ? {} : { digBriefRef: briefRef }) }));
       } catch {
@@ -192,6 +208,13 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       // the note says the dig did not start and how to start it again (never a silent loss).
       if (outcome.kind !== "STARTED") return mounted.current ? { kind: "STOPPED" } : { kind: "REFUSED", message: t(catalog, "v4.public.dig.notStartedAway") };
       const startedAt = new Date().toISOString();
+      // A dig kept private is never remembered as a public dig of this page. Inside the copy the page reads the copy again, and the dig
+      // shows as running where it was dug; from the public page the person is taken to their copy, where it shows.
+      if (goesPrivate) {
+        if (inCopy !== null) inCopy.onStarted();
+        else if (outcome.onPrivateCopy === true && mounted.current) router.push(privateCopyHref(publicRef));
+        return { kind: "STARTED", childRunId: outcome.runId, startedAt };
+      }
       // public-d2 A: the person stays on the page; the card under the path is kept for this visit (memory only).
       // A card's dig adds a path of its own: its result is shown there, not on the card.
       const addsPath = path.card === undefined ? null : publicAddedPathRefOf(path.card.place);
@@ -221,7 +244,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       unconfirmedLine: t(catalog, "v4.public.dig.unconfirmed"),
       alive: () => mounted.current
     });
-  }, [publicRef, question, language, catalog, locale, planTier, share, room, clickCheck, shareFor, digRooms]);
+  }, [publicRef, question, language, catalog, locale, planTier, share, room, clickCheck, shareFor, digRooms, router]);
   const writeReport = useCallback(() => pressPublicReport(debate.public_ref, { catalog, room, locale }), [debate.public_ref, catalog, room, locale]);
   const suggestionsFor = useCallback((path: PublicPathView) => publicSuggestionsFor(debate, path), [debate]);
   // Task 56c (public-f25): a further report waits for the reset once a report already shows; the button then says when.
@@ -231,9 +254,9 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
   }, [room, debate, locale, catalog]);
   const actions = useMemo<LaneActions>(() => ({
     signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide,
-    shareFor, startDig, writeReport, reportWait, alternative, typedNotes
+    shareFor, startDig, writeReport, reportWait, alternative, typedNotes, privateCopyOffered
   }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide, shareFor, startDig,
-    writeReport, reportWait, alternative, typedNotes]);
+    writeReport, reportWait, alternative, typedNotes, privateCopyOffered]);
   useEffect(() => {
     onActions(actions);
   }, [actions, onActions]);

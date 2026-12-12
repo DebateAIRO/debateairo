@@ -318,6 +318,25 @@ export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Rea
 /* ------------------------------------------------------------------------------------------------ the owner's reads and presses */
 
 /** The copy's own state as its owner reads it: its moment, OPEN or UNDER_REVIEW and how many digs; none once its page is taken down. */
+/**
+ * Where each dig sits on the copy's debate, by its run, while the copy is open (ids and places only, never text): the place it was dug on,
+ * the reference of the dig whose path that is (a public dig's page row, or a private dig's own rewrite; null on the debate's own paths; left
+ * out while a private parent's rewrite is not written), and its own rewrite's reference once written. Nothing while the copy is closed or gone.
+ */
+function digPlacesOf(copy: OwnHeldCopy | null): (runId: string) => Readonly<{ position_ref?: string; under_ref?: string | null; dig_ref?: string }> {
+  if (copy === null || copy.state !== "OPEN") return () => ({});
+  const ownRow = new Map<string, string>();
+  for (const entry of copy.line) if (entry.kind === "DIG" && written(entry.state)) ownRow.set(entry.run_id.toLowerCase(), entry.update_id);
+  const digs = new Map(copy.digs.map((dig) => [dig.dig_run_id.toLowerCase(), dig]));
+  return (runId) => {
+    const dig = digs.get(runId.toLowerCase());
+    const own = ownRow.get(runId.toLowerCase());
+    if (dig === undefined) return own === undefined ? {} : { dig_ref: own };
+    const under = dig.parent_kind === "PUBLIC" ? dig.parent_update_id : ownRow.get(dig.parent_run_id.toLowerCase());
+    return { position_ref: dig.position_ref, ...(under === undefined ? {} : { under_ref: under }), ...(own === undefined ? {} : { dig_ref: own }) };
+  };
+}
+
 function ownPrivateCopyOf(copy: OwnHeldCopy | null): OwnPrivateCopy | null {
   if (copy === null || copy.state === "TAKEN_DOWN") return null;
   return OwnPrivateCopySchema.parse({ private_copy: true, public_ref: copy.publication_ref, as_of: new Date(copy.rests_on_at).toISOString(), state: copy.state,
@@ -337,9 +356,11 @@ export async function privateCopyPageOf(ports: PrivateCopyPorts, ownerRef: strin
   if (page.copy === null && page.strays.length === 0 && page.delete_target === null) return null;
   const stateOf = (outcome: string | null): PrivateCopyPage["digs"][number]["state"] =>
     outcome === "WRITTEN" ? "WRITTEN" : outcome === "PARTLY" ? "PARTLY" : "NOT_WRITTEN";
+  const placeOf = digPlacesOf(page.copy);
   return PrivateCopyPageSchema.parse({ page_state: page.page_state, copy,
     digs: page.copy === null ? [] : page.ends.map((end) => ({ run_ref: end.run_id, state: end.ended ? stateOf(end.outcome) : "RUNNING",
-      ...(end.ended && end.failure_code !== null ? { code: end.failure_code } : {}), can_retry: end.reopenable && copy?.state === "OPEN" })),
+      ...(end.ended && end.failure_code !== null ? { code: end.failure_code } : {}), can_retry: end.reopenable && copy?.state === "OPEN",
+      ...placeOf(end.run_id) })),
     strays: page.strays.map((stray) => ({ run_ref: stray.run_id })), waiting: page.reserved, delete_target: page.delete_target });
 }
 

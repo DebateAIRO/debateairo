@@ -37,6 +37,8 @@ import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { V4PublicDigCalls } from "./V4Calls";
 import { SignedInActions } from "@/components/v4/V4PublicLaneSignedInLazy";
+import { V4PrivateCopyDigState } from "@/components/v4/V4PrivateCopyDigState";
+import { digIsAt, digNeedsAWord, usePrivateCopyLane } from "@/lib/v4/privateCopy";
 
 /*
  * Decisions 13, 16 and 22 of 31 Oct on a public page. Under each path: who added to it and when, the digs on it with their own paths, and "Dig into this";
@@ -94,7 +96,9 @@ export type DigRefused = Readonly<{ kind: "REFUSED"; message: string }>;
 /** `brief`: a card's dig started from its brief (components/v4/V4DigBrief.tsx), whose question it asks. */
 export type DigPress = Readonly<{ chips: readonly DigSuggestion[]; views: readonly string[]; mode: DigMode; brief?: DigBriefChoice;
   /** Started from a path's brief: with nothing picked, the whole path is dug. */
-  whole?: boolean }>;
+  whole?: boolean;
+  /** The box "Keep this dig private" was ticked on the public page: the dig goes on the person's private copy, never on the page. */
+  keepPrivate?: true }>;
 
 export type LaneActions = Readonly<{
   /** null while the session read has not answered: the places are held, nothing is offered yet. */
@@ -114,6 +118,11 @@ export type LaneActions = Readonly<{
   typicalLine?: string | null;
   /** public-d2: the path's own suggestions, when the public read carries them. */
   suggestionsFor(path: PublicPathView): readonly PublicDigSuggestion[];
+  /**
+   * Whether the server offers this person to keep a dig private (the offer read: the site offers it and their plan is paid). Only true
+   * draws the box "Keep this dig private"; absent, null (not read yet) and false draw nothing of it.
+   */
+  privateCopyOffered?: boolean | null;
   /**
    * How wide in the brief: one path for each candidate beside one path, with the usual share of that many paths. `picks`: the box holds the
    * person's own view or a chosen suggestion, so the dig argues one path. Absent: one path only.
@@ -287,6 +296,13 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   const [pendingId, setPendingId] = useState<number | null>(null);
   // dig-f9: the click's checks (the crisis help, the one-time consent) are open: Start waits for them.
   const [checking, setChecking] = useState(false);
+  // The box "Keep this dig private": unticked every time the dig box opens, never remembered.
+  const [keepPrivate, setKeepPrivate] = useState(false);
+  useEffect(() => {
+    if (!open) setKeepPrivate(false);
+  }, [open]);
+  // On the person's private copy: its digs' states where they show, and every dig started here private.
+  const copy = usePrivateCopyLane();
   const box = useRef<HTMLDivElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const firstChip = useRef<HTMLButtonElement | null>(null);
@@ -404,10 +420,22 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   if (actions === null) return null;
   if (actions.signedIn === null) return <HeldPlace label={t(catalog, "v4.public.dig.open")} />;
   if (!actions.signedIn) return <SignInChoice lead="v4.public.signedOut.dig" returnPath={actions.returnPath(path)} catalog={catalog} />;
-  const cards = startedDigs.map((dig) => (
-    <PublicDigCard key={dig.childRunId} dig={dig} catalog={catalog} locale={locale}
-      openHref={levelHref(`/debates/${encodeURIComponent(dig.childRunId)}`, actions.level)} />
-  ));
+  // On the copy, a dig of it still running or not finished says so here, where it was dug; the cards of public digs started on the public
+  // page are that page's, never the copy's.
+  const cards = copy !== null
+    ? copy.digs.filter((dig) => digNeedsAWord(dig) && digIsAt(dig, path)).map((dig) => (
+      <V4PrivateCopyDigState key={dig.run_ref} dig={dig} catalog={catalog} onRetry={copy.retry}
+        openHref={levelHref(`/debates/${encodeURIComponent(dig.run_ref)}`, actions.level)} />
+    ))
+    : startedDigs.map((dig) => (
+      <PublicDigCard key={dig.childRunId} dig={dig} catalog={catalog} locale={locale}
+        openHref={levelHref(`/debates/${encodeURIComponent(dig.childRunId)}`, actions.level)} />
+    ));
+  // A copy closed for a review starts nothing.
+  if (copy !== null && !copy.open) return <>{cards}</>;
+  // The dig goes on the person's private copy: inside the copy always, on the public page when the box is ticked.
+  const offersBox = copy === null && actions.privateCopyOffered === true;
+  const goesPrivate = copy !== null || (offersBox && keepPrivate);
   if (!open) {
     return (
       <>
@@ -443,7 +471,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
     setQuestionNote(null);
     setChecking(true);
     void actions.startDig(path, { chips: chosen, views: showViews ? views.map((view) => view.text) : [], mode, ...(brief === undefined ? {} : { brief }),
-      whole: path.card === undefined && path.point === undefined })
+      whole: path.card === undefined && path.point === undefined, ...(offersBox && keepPrivate ? { keepPrivate: true as const } : {}) })
       .catch((): DigRefused => ({ kind: "REFUSED", message: t(catalog, "v4.dig.failed") }))
       .then((outcome) => {
         setChecking(false);
@@ -520,8 +548,10 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
                   </div>
                 );
               })}
-              {/* journey-f20: before anything the person typed becomes public, one grey line. */}
-              <p className="help" id={`${ids}-public`} data-public-will-be>{t(catalog, "v4.publicMark.willBePublic")}</p>
+              {/* journey-f20: before anything the person typed becomes public, one grey line; a dig kept private says who sees it instead. */}
+              {goesPrivate
+                ? <p className="help" id={`${ids}-public`} data-private-copy-only-you>{t(catalog, "v4.privateCopy.dig.onlyYou")}</p>
+                : <p className="help" id={`${ids}-public`} data-public-will-be>{t(catalog, "v4.publicMark.willBePublic")}</p>}
               {!full && !locked ? (
                 <p><button type="button" className="btn quiet sm" data-public-add-view onClick={add}><I.plus />{t(catalog, "v4.public.dig.addView")}</button></p>
               ) : null}
@@ -540,11 +570,30 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
         <div className="pd-digH">
           <Tile icon="search" size="sm" />
           <div className="grow stack g8">
-            <p className="sm t2" data-public-dig-terms="">{t(catalog, "v4.public.dig.terms")}</p>
-            {path.card === undefined ? null : <p className="sm t2" data-public-card-adds>{t(catalog, "v4.public.card.addsPath")}</p>}
-            <Fold className="pd-mini pd-miniS pd-how" head={t(catalog, "v4.public.dig.howItWorks")}>
-              <p className="sm t2">{t(catalog, "v4.public.dig.termsMore")}</p>
-            </Fold>
+            {goesPrivate ? (
+              <>
+                <p className="sm t2" data-private-copy-dig-terms="">{t(catalog, "v4.privateCopy.dig.terms")}</p>
+                {path.card === undefined ? null : <p className="sm t2" data-private-copy-card-adds>{t(catalog, "v4.privateCopy.dig.cardAddsPath")}</p>}
+              </>
+            ) : (
+              <>
+                <p className="sm t2" data-public-dig-terms="">{t(catalog, "v4.public.dig.terms")}</p>
+                {path.card === undefined ? null : <p className="sm t2" data-public-card-adds>{t(catalog, "v4.public.card.addsPath")}</p>}
+                <Fold className="pd-mini pd-miniS pd-how" head={t(catalog, "v4.public.dig.howItWorks")}>
+                  <p className="sm t2">{t(catalog, "v4.public.dig.termsMore")}</p>
+                </Fold>
+              </>
+            )}
+            {/* Inside the copy every dig is private (the server decides it): said, with no box. On the public page, the box for a
+                person the server offers it to, unticked each time the dig box opens. */}
+            {copy !== null ? <p className="sm t2" data-private-copy-always>{t(catalog, "v4.privateCopy.dig.alwaysPrivate")}</p> : null}
+            {offersBox ? (
+              <label className="row g8 sm" htmlFor={`${ids}-keep`} data-private-copy-box="">
+                <input id={`${ids}-keep`} type="checkbox" checked={keepPrivate} disabled={locked || checking}
+                  onChange={(event) => setKeepPrivate(event.target.checked)} data-private-copy-keep="" />
+                <span>{t(catalog, "v4.privateCopy.dig.keepPrivate")}</span>
+              </label>
+            ) : null}
           </div>
         </div>
         {chips.length === 0 ? null : (

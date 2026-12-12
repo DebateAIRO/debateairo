@@ -15,6 +15,8 @@ import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { usePublicOwnRead } from "@/lib/v4/publicOwner";
+import { privateCopyHref, useHasPrivateCopy } from "@/lib/v4/privateCopy";
+import Link from "next/link";
 import chromeEnglish from "@/messages/en/chrome.json";
 import v4English from "@/messages/en/v4.json";
 import { focusIsLost } from "@/lib/focusGuard";
@@ -103,7 +105,10 @@ function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCat
   }, []);
   // The owner of this page, signed in, sees their own controls on it; the public read says nothing of who owns it, so their own read does.
   // One read of the person's own: whether this page is theirs, and their reports its check kept off it (the report bar's line).
-  const ownRead = usePublicOwnRead(debate.public_ref, usePublicSignedIn());
+  const signedIn = usePublicSignedIn();
+  const ownRead = usePublicOwnRead(debate.public_ref, signedIn);
+  // A signed-in person who keeps a private copy of this debate: one quiet line to it, from their own read (nothing for anyone else).
+  const hasCopy = useHasPrivateCopy(debate.public_ref, signedIn);
   const ownRunId = ownRead.runId;
   // One lane for the head's report button and the body's presses (PublicDebateOverview's own provider then adds nothing).
   return (
@@ -130,6 +135,12 @@ function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCat
               homeCatalog={homeCatalog}
               locale={locale}
             />
+            {hasCopy ? (
+              <p className="sm t2 row g8" data-private-copy-line="">
+                <span>{t(v4Catalog, "v4.privateCopy.publicLine")}</span>
+                <Link className="link" href={privateCopyHref(debate.public_ref)} data-private-copy-open="">{t(v4Catalog, "v4.privateCopy.openCopy")}</Link>
+              </p>
+            ) : null}
             <AiNotice catalog={{ ...homeCatalog, ...chromeCatalog }} />
           </div>
           <PublicDebateOverview

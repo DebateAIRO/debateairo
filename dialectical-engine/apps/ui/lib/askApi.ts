@@ -15,7 +15,9 @@ import {
   StartPathsSchema,
   DepthParamsSchema,
   PLAN_TIERS,
+  type AskAccepted,
   type AskParent,
+  type OwnPrivateCopy,
   type PublicDigParent,
   type PurposeLines,
   type AskRequest,
@@ -144,7 +146,7 @@ export async function createDebate(
    */
   startLane?: Readonly<{ startCheck?: StartCheck; startPaths?: StartPaths; carryOnToReport?: true; savedQuestionId?: string; digBriefRef?: string;
     digOnPublic?: true }>
-): Promise<{ id: string; public_dig_not_joined?: boolean; quota_expected?: RunQuotaExpected }> {
+): Promise<AskStarted> {
   const riskTier = requiredString(config, "risk_tier");
   if (!RISK_TIERS.has(riskTier)) throw new Error("ASK_FIELD_REQUIRED: risk_tier must be casual, standard, or high-stakes.");
   const planTier = requiredString(config, "plan_tier");
@@ -214,12 +216,24 @@ export async function createDebate(
   };
   if (language === undefined) {                                   // today's call, unchanged
     const accepted = await send((sent) => client.submitAsk(sent));
-    return { id: accepted.run_ref, ...(accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}),
-      ...(accepted.quota_expected === undefined ? {} : { quota_expected: accepted.quota_expected }) };
+    return askStartedOf(accepted);
   }
   const outcome = await send((sent) => client.submitAskOrLanguageChoice(sent));
   if (outcome.kind === "LANGUAGE_CHOICE_NEEDED") throw new QuestionLanguageChoiceNeededError(outcome.offer);
   // The figure stored with the debate at Start (`quota_expected`): from now on the page shows it, never a fresh room read.
-  return { id: outcome.accepted.run_ref, ...(outcome.accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}),
-    ...(outcome.accepted.quota_expected === undefined ? {} : { quota_expected: outcome.accepted.quota_expected }) };
+  return askStartedOf(outcome.accepted);
+}
+
+/**
+ * What a started ask tells the page: its run, whether a public dig could not join the page, and for a dig kept private, that it is on the
+ * person's private copy (`on_private_copy`) or, never public instead, that it could not join the copy and runs as their own debate.
+ */
+export type AskStarted = { id: string; public_dig_not_joined?: boolean; quota_expected?: RunQuotaExpected; on_private_copy?: OwnPrivateCopy;
+  private_copy_not_joined?: boolean };
+
+function askStartedOf(accepted: AskAccepted): AskStarted {
+  return { id: accepted.run_ref, ...(accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}),
+    ...(accepted.quota_expected === undefined ? {} : { quota_expected: accepted.quota_expected }),
+    ...(accepted.on_private_copy === undefined ? {} : { on_private_copy: accepted.on_private_copy }),
+    ...(accepted.private_copy_not_joined === true ? { private_copy_not_joined: true } : {}) };
 }

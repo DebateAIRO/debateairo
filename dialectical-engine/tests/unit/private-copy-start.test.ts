@@ -647,3 +647,35 @@ describe("the owner's read of a page taken down", () => {
       digs: [{ run_ref: RUN_ID, state: "NOT_WRITTEN", code: "HELD_COPY_DIG_GAVE_UP", can_retry: false }], strays: [], waiting: false, delete_target: RUN_ID });
   });
 });
+
+describe("the owner's read says where each dig sits on the open copy, by ids and places only", () => {
+  const LINE_ROW = "99999999-9999-4999-8999-999999999999";
+  const UNDER_RUN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const WAITING_RUN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const digRow = (runId: string, extra: Record<string, unknown>) => ({ dig_run_id: runId, dig_order: 1, parent_kind: "PUBLIC", parent_run_id: PUBLIC_ROOT,
+    parent_update_id: null, position_ref: "pos-a", dig_level: 1, holds_private_text: false, copy_version: 1, joined_at: MADE_AT, finished: true, ...extra });
+  const lineRow = (runId: string, updateId: string, state: string) => ({ update_id: updateId, run_id: runId, parent_run_id: PUBLIC_ROOT, position_ref: "pos-a",
+    kind: "DIG", climb_step: 0, attempt: 1, cause_kind: "DIG_SETTLED", cause_id: null, copy_version: 1, taken_at: MADE_AT, state, changed: true,
+    based_on_kind: "PAGE", based_on_id: null, fate_before: null, fate_after: null, failure_code: null, writer_lineage: null, checker_lineage: null,
+    rounds: 1, artifact_refs: [], recorded_at: MADE_AT, content: null });
+  const end = (runId: string, ended: boolean) => ({ run_id: runId, round: 0, ended, outcome: ended ? "WRITTEN" : null, failure_code: null, reopenable: false });
+  const portsOf = (state: "OPEN" | "UNDER_REVIEW") => ({ copies: { readOwnPage: async () => ({ page_state: state,
+    copy: copyOf({ state, digs: [digRow(RUN_ID, { parent_update_id: PAGE_ROW }), digRow(UNDER_RUN, { dig_order: 2, parent_kind: "HELD", parent_run_id: RUN_ID,
+      position_ref: "x1", dig_level: 2 }), digRow(WAITING_RUN, { dig_order: 3, parent_kind: "HELD", parent_run_id: UNDER_RUN, position_ref: "y1", dig_level: 3 })],
+    line: state === "OPEN" ? [lineRow(RUN_ID, LINE_ROW, "READY"), lineRow(UNDER_RUN, LATER_ROW, "WRITING")] : [] }),
+    ends: [end(RUN_ID, true), end(UNDER_RUN, false), end(WAITING_RUN, false)], strays: [], reserved: false, delete_target: RUN_ID }) } }) as unknown as PrivateCopyPorts;
+
+  it("a public parent names its page row, a private parent its written rewrite, one not written yet nothing; a written dig its own rewrite", async () => {
+    const page = await privateCopyPageOf(portsOf("OPEN"), OWNER, PUBLIC_REF);
+    expect(page!.digs).toEqual([
+      { run_ref: RUN_ID, state: "WRITTEN", can_retry: false, position_ref: "pos-a", under_ref: PAGE_ROW, dig_ref: LINE_ROW },
+      { run_ref: UNDER_RUN, state: "RUNNING", can_retry: false, position_ref: "x1", under_ref: LINE_ROW },
+      { run_ref: WAITING_RUN, state: "RUNNING", can_retry: false, position_ref: "y1" }
+    ]);
+  });
+
+  it("a copy closed for a review says no places", async () => {
+    const page = await privateCopyPageOf(portsOf("UNDER_REVIEW"), OWNER, PUBLIC_REF);
+    for (const dig of page!.digs) expect(Object.keys(dig).sort()).toEqual(["can_retry", "run_ref", "state"]);
+  });
+});

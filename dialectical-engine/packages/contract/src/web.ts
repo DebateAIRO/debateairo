@@ -1294,12 +1294,19 @@ export type PrivateCopyDeleteAnswer = z.infer<typeof PrivateCopyDeleteAnswerSche
  * work on the copy stands. RUNNING: still being written. WRITTEN: its rewrite and everything above it are on the copy. PARTLY: its rewrite
  * is there and a step above it is not. NOT_WRITTEN: nothing of it is on the copy. `code`: what stopped it (PARTLY, NOT_WRITTEN). `can_retry`:
  * the person may try it again (POST .../retry), which goes on from what is already written and paid for.
+ * Where the dig sits on the copy's debate, only while the copy is open, so the page can show its state where the dig shows and dig on under
+ * a place it found: `position_ref`, the path or card it was dug on; `under_ref`, the reference (`PublicContribution.update_ref`) of the dig
+ * whose path that is, a public dig's or one of the person's private digs', null on the debate's own paths, absent when it cannot be told yet;
+ * `dig_ref`, its own rewrite's reference on the copy's debate, once written (a dig under a place it found names it as its parent).
  */
 export const PrivateCopyDigStateSchema = z.object({
   run_ref: z.uuid(),
   state: z.enum(["RUNNING", "WRITTEN", "PARTLY", "NOT_WRITTEN"]),
   code: z.string().regex(/^[A-Z][A-Z0-9_]{0,95}$/u).optional(),
-  can_retry: z.boolean()
+  can_retry: z.boolean(),
+  position_ref: PositionRefSchema.optional(),
+  under_ref: z.uuid().nullable().optional(),
+  dig_ref: z.uuid().optional()
 }).strict();
 export type PrivateCopyDigState = z.infer<typeof PrivateCopyDigStateSchema>;
 
