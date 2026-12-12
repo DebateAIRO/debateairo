@@ -54,7 +54,7 @@ import {
   DigLinkRecordSchema, DigLinksSchema, DigLinkRecordRequestSchema, DigLinkRecordedSchema, DigLinkModeSchema
 } from "./account-memory.js";
 export * from "./account-memory.js";
-import { PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicReportRequestSchema, AnswerContributionSchema, AnswerMainAnswerSchema, MainAnswerVersionSchema, PublicContributionSchema, PublicDigParentSchema, PublicMainAnswerSchema, PurposeLinesSchema, AskClarifyRequestSchema, AskClarifyResponseSchema, AnswerWebSchema, AskParentSchema, DebateInvestigationSchema, DigSharePercentSchema, TypicalShareSchema, RunQuotaExpectedSchema, DigSuggestionSchema, InvestigationCloseRequestSchema,
+import { PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyPageSchema, PrivateCopyOfferSchema, PrivateCopyRetryAnswerSchema, PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicReportRequestSchema, AnswerContributionSchema, AnswerMainAnswerSchema, MainAnswerVersionSchema, PublicContributionSchema, PublicDigParentSchema, PublicMainAnswerSchema, PurposeLinesSchema, AskClarifyRequestSchema, AskClarifyResponseSchema, AnswerWebSchema, AskParentSchema, DebateInvestigationSchema, DigSharePercentSchema, TypicalShareSchema, RunQuotaExpectedSchema, DigSuggestionSchema, InvestigationCloseRequestSchema,
   ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, RoomReserveSchema, WebOtherPageSchema, WebPathSchema, WebSourceSchema,
   WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
@@ -2592,6 +2592,13 @@ export const contractInventory = Object.freeze({
     "GET /v1/account/public-debate-votes",
     // Whether a public debate is the signed-in person's own (its public page then shows them their owner's controls).
     "GET /v1/account/own-public-debates/{id}",
+    // A private copy of a public debate, for its owner only: what they keep private on it, the copy as a debate, whether they may keep a
+    // dig private, the copy's one Delete and a dig's "try again".
+    "GET /v1/account/private-copies/{id}",
+    "GET /v1/account/private-copies/{id}/debate",
+    "GET /v1/account/private-copy-offer",
+    "DELETE /v1/account/private-copies/{id}",
+    "POST /v1/account/private-copies/{id}/digs/{run_id}/retry",
     "GET /v1/geo/availability",
     "POST /v1/support/messages",
     "GET /v1/support/status",
@@ -2727,8 +2734,9 @@ export const contractInventory = Object.freeze({
     // Whether a public debate is the signed-in person's own.
     OwnPublicDebateSchema,
     // A private copy of a public debate (./web.ts): Start's refusals for a dig asked to be kept private, the copy's state for its owner,
-    // and the copy's one Delete; no route yet.
-    PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema,
+    // what the person keeps private on a public debate, whether they may, the copy's one Delete and a dig's "try again".
+    PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyPageSchema,
+    PrivateCopyOfferSchema, PrivateCopyRetryAnswerSchema,
     // Decision 29: dynamic step 2.
     AskClarifyRequestSchema, AskClarifyResponseSchema,
     // The dig brief (./dig-brief.ts).

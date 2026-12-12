@@ -15,6 +15,7 @@ import { contractInventory, staffContractInventory, fundedStaffContractInventory
   StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema,
   SavedQuestionCreateSchema, SavedQuestionSaveSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionWrittenSchema,
   PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema, OwnPublicDebateSchema,
+  PrivateCopyPageSchema, PrivateCopyOfferSchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyRetryAnswerSchema, PublicDebateSchema,
   GATE_NAMES, GatesPageSchema, GateStateSchema, GateReopenRequestSchema, ToolsUnlockStateSchema, ToolsUnlockRequestSchema } from "./index.js";
 
 const endpointSchemas = {
@@ -42,6 +43,9 @@ const endpointSchemas = {
   PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema,
   // Whether a public debate is the signed-in person's own.
   OwnPublicDebateSchema,
+  // A private copy of a public debate, for its owner: what they keep private on it, the copy as a debate, whether they may, its Delete and a
+  // dig's "try again".
+  PrivateCopyPageSchema, PrivateCopyOfferSchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyRetryAnswerSchema, PublicDebateSchema,
   // The Owner's Gates tab: every gate's state, and a re-open of one.
   GatesPageSchema, GateStateSchema, GateReopenRequestSchema,
   // The team tools' lock on the Team page: its state, and the hour asked for by a fresh key touch.
@@ -67,6 +71,16 @@ const staffEndpointContracts: Record<string, Record<string, unknown>> = {
   // A page that does not exist, one not public now and one someone else owns all answer 200 with a null run_id.
   "GET /v1/account/own-public-debates/{id}": { ...response(reference("OwnPublicDebateSchema")),
     parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },
+  "GET /v1/account/private-copies/{id}": { ...response(reference("PrivateCopyPageSchema")),
+    parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },
+  "GET /v1/account/private-copies/{id}/debate": { ...response(reference("PublicDebateSchema")),
+    parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },
+  "GET /v1/account/private-copy-offer": { ...response(reference("PrivateCopyOfferSchema")) },
+  "DELETE /v1/account/private-copies/{id}": { ...request(reference("PrivateCopyDeleteRequestSchema")), ...response(reference("PrivateCopyDeleteAnswerSchema")),
+    parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },
+  "POST /v1/account/private-copies/{id}/digs/{run_id}/retry": { ...response(reference("PrivateCopyRetryAnswerSchema")),
+    parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+      { name: "run_id", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },
   "POST /v1/auth/social/login/status": {...request(reference("SocialLoginStatusRequestSchema")),...response(reference("SocialLoginStatusResponseSchema"))},
   "POST /v1/auth/recovery/prove": {...request(reference("ConsumerRecoveryProveRequestSchema")),...response(reference("ConsumerRecoveryProofResponseSchema"))},
   "POST /v1/auth/recovery/enrollment/options": {...request(reference("RecoveryEnrollmentBeginRequestSchema")),...response(reference("RecoveryEnrollmentOptionsResponseSchema"))},

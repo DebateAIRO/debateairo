@@ -1,7 +1,8 @@
 // tests/unit/private-copy-start.test.ts
 // Start for a dig kept on the person's private copy of a public debate (0256; apps/api/src/private-copy.ts), through POST /v1/asks with
 // its joins running: the server's switch (refused while off, never made public instead), a paid plan decided by the server, the debate
-// hidden for a review, a level over the limit, a place newer than the copy; a dig under a place the person's own private dig found is
+// hidden for a review, a level over the limit, a place newer than the copy, each decided once by 0257's reservation before the run is made and
+// taken by the join after it (a place another person's public dig found included); a dig under a place the person's own private dig found is
 // private whatever the page sends; a page that sends no box digs publicly exactly as before; a run that is a dig on a copy never joins the
 // public tree; the before-Start check of a private dig is a private dig's, while Start's decision of what was typed is still made and kept;
 // and a later dig on a copy is never kept as "nothing typed". The stores and the judge are stand-ins; sealing is a stand-in too.
@@ -71,14 +72,20 @@ type Setup = Readonly<{
   plan?: PlanId; offered?: boolean; wired?: false; hidden?: boolean; level?: number; copy?: Copy | null; now?: PublicDebate; then?: PublicDebate;
   join?: Readonly<{ outcome: string; digOrder?: number; holdsPrivateText?: boolean }>; digs?: Readonly<Record<string, PrivateCopyDig>>;
   digOfRunFails?: boolean; digModel?: Readonly<{ level: number | null }>; parentInPublicTree?: true; copyUnread?: true;
+  /** What 0257's reservation answers (RESERVED unless the copy is closed, or a place in `newer` is asked); "THROWS": its read fails. */
+  reserve?: string; newer?: readonly string[]; joinThrowsOnce?: true; checkRefuses?: true;
 }>;
+const RESERVATION = "12121212-1212-4212-8212-121212121212";
 
 function apiOver(setup: Setup = {}) {
   const calls: unknown[][] = [];
   const submitted: unknown[][] = [];
   const stored: Array<readonly [string, ...unknown[]]> = [];
   const questionCheck: AskQuestionCheck = {
-    async check(...args: Parameters<AskQuestionCheck["check"]>): Promise<QuestionCheckOutcome> { calls.push(args); return { outcome: "PASS" }; }
+    async check(...args: Parameters<AskQuestionCheck["check"]>): Promise<QuestionCheckOutcome> {
+      calls.push(args);
+      return setup.checkRefuses === true ? { outcome: "REFUSE", kind: "made-up-subject", screen: "REFUSE", emergencyNumber: false } : { outcome: "PASS" };
+    }
   };
   const application = {
     submit: async (...args: unknown[]) => { submitted.push(args); return { run_ref: RUN_ID, status: "QUEUED" as const }; },
@@ -87,14 +94,18 @@ function apiOver(setup: Setup = {}) {
   const billing: AskBilling = Object.freeze({ plans: PLANS, coarseFit: {} as never, clock: () => new Date("2026-12-12T10:00:00.000Z"),
     entitlements: { current: async () => ({ planId: setup.plan ?? "PLUS", eventId: "3c1d5e7f-9a2b-4c6d-8e0f-1a3b5c7d9e2f" }) } });
   let copy: Copy | null = setup.copy ?? null;
+  let reserved: Parameters<PrivateCopyPorts["copies"]["reserveDig"]>[0] | null = null;
   // Every call the copy's ports get, by name: with the switch off there must be none.
   const touched: string[] = [];
   const watched = (ports: PrivateCopyPorts): PrivateCopyPorts => {
     const watch = <F extends (...args: never[]) => unknown>(name: string, use: F): F => ((...args: Parameters<F>) => { touched.push(name); return use(...args); }) as F;
     return { ...ports, digOfRun: watch("digOfRun", ports.digOfRun), readPublicDebate: watch("readPublicDebate", ports.readPublicDebate),
       readPublicDebateAsOf: watch("readPublicDebateAsOf", ports.readPublicDebateAsOf), isUnderReview: watch("isUnderReview", ports.isUnderReview),
-      copies: { joinDig: watch("joinDig", ports.copies.joinDig), recordPicks: watch("recordPicks", ports.copies.recordPicks),
-        recordMaterial: watch("recordMaterial", ports.copies.recordMaterial), readOwnCopy: watch("readOwnCopy", ports.copies.readOwnCopy) } };
+      copies: { reserveDig: watch("reserveDig", ports.copies.reserveDig), joinReserved: watch("joinReserved", ports.copies.joinReserved),
+        releaseReservation: watch("releaseReservation", ports.copies.releaseReservation),
+        recordPicks: watch("recordPicks", ports.copies.recordPicks), recordMaterial: watch("recordMaterial", ports.copies.recordMaterial),
+        readOwnCopy: watch("readOwnCopy", ports.copies.readOwnCopy), readOwnPage: watch("readOwnPage", ports.copies.readOwnPage),
+        reopenDig: watch("reopenDig", ports.copies.reopenDig) } };
   };
   const ports: PrivateCopyPorts = {
     offered: setup.offered ?? true, pool: {} as never,
@@ -104,17 +115,28 @@ function apiOver(setup: Setup = {}) {
       return setup.digs?.[runId] ?? null;
     },
     copies: {
-      joinDig: async (input) => {
-        stored.push(["joinDig", input]);
+      reserveDig: async (input) => {
+        stored.push(["reserveDig", input]);
+        if (setup.reserve === "THROWS") throw new Error("DOWN");
+        const outcome = setup.reserve ?? (copy !== null && copy.state !== "OPEN" ? "HIDDEN" : (setup.newer ?? []).includes(input.positionRef) ? "NEWER_THAN_COPY" : "RESERVED");
+        reserved = input;
+        return { outcome: outcome as never, reservationId: outcome === "RESERVED" ? RESERVATION : null, digLevel: outcome === "RESERVED" ? 1 : null };
+      },
+      joinReserved: async (owner, reservationId, digRunId) => {
+        stored.push(["joinReserved", owner, reservationId, digRunId]);
+        if (setup.joinThrowsOnce === true && named("joinReserved").length === 1) throw new Error("DOWN");
         const join = setup.join ?? { outcome: "JOINED", digOrder: copy === null ? 1 : copy.digs.length + 1 };
         const order = join.digOrder ?? 1;
         if (join.outcome === "JOINED" && copy === null) copy = copyOf({ rests_on_at: "2026-12-12T10:00:00.000Z" });
-        if (join.outcome === "JOINED" && copy !== null) copy = { ...copy, digs: [...copy.digs, { dig_run_id: input.digRunId, dig_order: order, parent_kind: "PUBLIC",
-          parent_run_id: input.parentRunId, parent_update_id: input.parentUpdateId, position_ref: input.positionRef, dig_level: 1, holds_private_text: order > 1,
+        if (join.outcome === "JOINED" && copy !== null && reserved !== null) copy = { ...copy, digs: [...copy.digs, { dig_run_id: digRunId, dig_order: order, parent_kind: "PUBLIC",
+          parent_run_id: reserved.parentRunId, parent_update_id: null, position_ref: reserved.positionRef, dig_level: 1, holds_private_text: order > 1,
           copy_version: 1, joined_at: MADE_AT, finished: false }] };
         return { outcome: join.outcome as never, copyId: join.outcome === "JOINED" ? COPY_ID : null, digOrder: join.outcome === "JOINED" ? order : null,
           digLevel: 1, holdsPrivateText: join.outcome === "JOINED" ? (join.holdsPrivateText ?? order > 1) : null };
       },
+      releaseReservation: async (owner, reservationId) => { stored.push(["releaseReservation", owner, reservationId]); return "RELEASED"; },
+      readOwnPage: async () => null,
+      reopenDig: async () => "NOT_FOUND",
       recordPicks: async (owner, runId, picks, nothingTyped) => { stored.push(["recordPicks", runId, picks, nothingTyped]); return "RECORDED"; },
       recordMaterial: async (owner, materialId, runId, material) => { stored.push(["recordMaterial", runId, material]); return "RECORDED"; },
       readOwnCopy: async () => setup.copyUnread === true ? null : copy
@@ -155,7 +177,7 @@ async function expectRefused(h: ReturnType<typeof apiOver>, payload: AskRequest,
   // Nothing was started, charged, judged or joined, and nothing went public instead.
   expect(h.submitted).toEqual([]);
   expect(h.calls).toEqual([]);
-  expect([h.named("joinDig"), h.named("publicJoin"), h.named("publicPicks"), h.named("recordPicks")]).toEqual([[], [], [], []]);
+  expect([h.named("joinReserved"), h.named("publicJoin"), h.named("publicPicks"), h.named("recordPicks")]).toEqual([[], [], [], []]);
 }
 
 describe("a dig asked to be kept private on a public debate (keep_private)", () => {
@@ -167,7 +189,9 @@ describe("a dig asked to be kept private on a public debate (keep_private)", () 
     expect(body).toEqual({ run_ref: RUN_ID, status: "QUEUED", on_private_copy: { private_copy: true, public_ref: PUBLIC_REF, as_of: "2026-12-12T10:00:00.000Z",
       state: "OPEN", dig_count: 1 } });
     expect(JSON.stringify(body)).not.toContain("public_dig");
-    expect(h.named("joinDig")).toEqual([[{ ownerRef: OWNER, publicationRef: PUBLIC_REF, digRunId: RUN_ID, parentRunId: PUBLIC_ROOT, parentUpdateId: null, positionRef: "pos-a" }]]);
+    // Its place on the copy was reserved before the run was made, and the join took that reservation.
+    expect(h.named("reserveDig")).toEqual([[{ ownerRef: OWNER, publicationRef: PUBLIC_REF, parentRunId: PUBLIC_ROOT, parentRef: null, positionRef: "pos-a" }]]);
+    expect(h.named("joinReserved")).toEqual([[OWNER, RESERVATION, RUN_ID]]);
     expect([h.named("publicJoin"), h.named("publicMaterial"), h.named("publicPicks")]).toEqual([[], [], []]);
     // The copy's first dig reads the public page as it is now, sealed under its own key in the copy's material.
     const [[runId, material]] = h.named("recordMaterial") as [[string, { envelope: { sealed: { runId: string; carrier: string; id: string; content: { publication_ref: string } } } }]];
@@ -234,22 +258,38 @@ describe("a dig asked to be kept private on a public debate (keep_private)", () 
     await h.api.close();
   });
 
-  it("the place changed on the page after the copy's moment: refused; another place still may be dug on the copy", async () => {
-    const copy = copyOf({ digs: [] });
-    const h = apiOver({ copy, then: pageWith([shown("b1", PAGE_ROW)]), now: pageWith([shown("b1", PAGE_ROW), shown("pos-a", LATER_ROW)]) });
+  it("the place changed on the page after the copy's moment (the reservation says so): refused before the run is made; another place still may", async () => {
+    const h = apiOver({ copy: copyOf({ digs: [] }), newer: ["pos-a"] });
     await expectRefused(h, keepPrivate(), 409, "KEEP_PRIVATE_PLACE_NEWER");
-    expect(h.named("readPublicDebateAsOf")).toEqual([[PUBLIC_REF, { seq: 1, at: MADE_AT }, []]]);
+    // The database decides, once: the API's own reading of the page then and now is not asked.
+    expect(h.named("readPublicDebateAsOf")).toEqual([]);
     const elsewhere = keepPrivate({}, { places: ["path:b1"], picks: [view("Ice on the ramp.", "path:b1")] });
     expect((await h.post(elsewhere)).statusCode).toBe(202);
     await h.api.close();
   });
 
-  it("a place a public dig found: not offered on the copy yet (0256's join names that dig by a page row no reader gives), refused before any charge", async () => {
+  it("a place another person's public dig found: kept on the copy, the reservation naming that dig by the page's public reference", async () => {
     const h = apiOver({ now: pageWith([shown("b1", LATER_ROW)]) });
-    await expectRefused(h, keepPrivate({}, { dig_ref: LATER_ROW, places: ["path:x1"], picks: [view("x", "path:x1")] }), 409, "KEEP_PRIVATE_NOT_OFFERED");
-    // Without the box the same place is dug publicly, as before.
-    expect((await h.post(askOf({ public_parent: publicParent({ dig_ref: LATER_ROW, places: ["path:x1"], picks: [view("x", "path:x1")] }) }))).statusCode).toBe(202);
-    expect(h.named("publicJoin")).toHaveLength(1);
+    const response = await h.post(keepPrivate({}, { dig_ref: LATER_ROW, places: ["path:x1"], picks: [view("x", "path:x1")] }));
+    expect(response.statusCode, response.body).toBe(202);
+    expect(response.json()).toMatchObject({ on_private_copy: { public_ref: PUBLIC_REF } });
+    expect(h.named("reserveDig")).toEqual([[{ ownerRef: OWNER, publicationRef: PUBLIC_REF, parentRunId: PUBLIC_ROOT, parentRef: LATER_ROW, positionRef: "x1" }]]);
+    expect([h.named("publicJoin"), h.named("publicPicks")]).toEqual([[], []]);
+    await h.api.close();
+  });
+
+  it.each([
+    ["the page closed meanwhile", "NOT_PUBLIC", 404, { error: "RUN_NOT_FOUND" }],
+    ["the parent is not known", "PARENT_UNKNOWN", 404, { error: "RUN_NOT_FOUND" }],
+    ["the debate hidden for a review", "HIDDEN", 409, { error: "KEEP_PRIVATE_DEBATE_HIDDEN", message: "KEEP_PRIVATE_DEBATE_HIDDEN" }],
+    ["the level over the limit", "TOO_DEEP", 409, { error: "KEEP_PRIVATE_TOO_DEEP", message: "KEEP_PRIVATE_TOO_DEEP" }],
+    ["too many digs waiting to join", "BUSY", 503, { error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" }],
+    ["the reservation's read failing", "THROWS", 503, { error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" }]
+  ] as const)("the reservation refuses (%s): answered before the run is made, nothing charged, nothing public", async (_name, reserve, status, body) => {
+    const h = apiOver({ reserve });
+    const response = await h.post(keepPrivate());
+    expect([response.statusCode, response.json()]).toEqual([status, body]);
+    expect([h.submitted, h.named("joinReserved"), h.named("publicJoin"), h.named("recordPicks")]).toEqual([[], [], [], []]);
     await h.api.close();
   });
 
@@ -262,12 +302,31 @@ describe("a dig asked to be kept private on a public debate (keep_private)", () 
       digRef: null })).toBe("UNREAD");
   });
 
-  it("a join refused after the run started (the page changed in between): the run is the person's own private debate, never public", async () => {
-    const h = apiOver({ join: { outcome: "NEWER_THAN_COPY" } });
+  it("the copy gone between the reservation and the join: the run is kept as a stray of the page (its owner reads and deletes it), never public", async () => {
+    const h = apiOver({ join: { outcome: "STRAYED" } });
     const response = await h.post(keepPrivate());
     expect(response.statusCode).toBe(202);
     expect(AskAcceptedSchema.parse(response.json())).toEqual({ run_ref: RUN_ID, status: "QUEUED", private_copy_not_joined: true });
     expect([h.named("publicJoin"), h.named("recordPicks"), h.named("recordMaterial")]).toEqual([[], [], []]);
+    await h.api.close();
+  });
+
+  it("a Start refused after its reservation (the question check refused the dig): the reservation is given back at once, nothing started", async () => {
+    const h = apiOver({ checkRefuses: true });
+    const response = await h.post(keepPrivate());
+    expect(response.statusCode).not.toBe(202);
+    expect(h.named("reserveDig")).toHaveLength(1);
+    expect(h.named("releaseReservation")).toEqual([[OWNER, RESERVATION]]);
+    expect([h.submitted, h.named("joinReserved"), h.named("publicJoin")]).toEqual([[], [], []]);
+    await h.api.close();
+  });
+
+  it("a join whose first ask fails is asked once more, with the same reservation", async () => {
+    const h = apiOver({ joinThrowsOnce: true });
+    const response = await h.post(keepPrivate());
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toMatchObject({ on_private_copy: { private_copy: true } });
+    expect(h.named("joinReserved")).toEqual([[OWNER, RESERVATION, RUN_ID], [OWNER, RESERVATION, RUN_ID]]);
     await h.api.close();
   });
 
@@ -302,7 +361,7 @@ describe("a page that sends no box: the dig is public, exactly as before", () =>
     expect(response.statusCode, response.body).toBe(202);
     expect(response.json()).toEqual({ run_ref: RUN_ID, status: "QUEUED" });
     expect(h.named("publicJoin")).toHaveLength(1);
-    expect([h.named("joinDig"), h.named("recordPicks"), h.named("recordMaterial"), h.named("readPublicDebateAsOf")]).toEqual([[], [], [], []]);
+    expect([h.named("reserveDig"), h.named("joinReserved"), h.named("recordPicks"), h.named("recordMaterial"), h.named("readPublicDebateAsOf")]).toEqual([[], [], [], [], []]);
     // Judged as public text, as before.
     expect(h.calls[0]![1]).toMatchObject({ textGoesPublic: true });
     // The run was asked about before it joined: a dig on a copy never joins the public tree.
@@ -375,7 +434,8 @@ describe("a dig under a place the person's own private dig found: private whatev
     const response = await h.post(underHeld());
     expect(response.statusCode, response.body).toBe(202);
     expect(response.json()).toMatchObject({ on_private_copy: { public_ref: PUBLIC_REF } });
-    expect(h.named("joinDig")).toEqual([[{ ownerRef: OWNER, publicationRef: PUBLIC_REF, digRunId: RUN_ID, parentRunId: HELD_RUN, parentUpdateId: null, positionRef: "x1" }]]);
+    expect(h.named("reserveDig")).toEqual([[{ ownerRef: OWNER, publicationRef: PUBLIC_REF, parentRunId: HELD_RUN, parentRef: null, positionRef: "x1" }]]);
+    expect(h.named("joinReserved")).toEqual([[OWNER, RESERVATION, RUN_ID]]);
     expect(h.named("publicJoin")).toEqual([]);
     expect(h.calls).toEqual([[Q]]);
     // Submitted at its level on the copy.
@@ -394,7 +454,7 @@ describe("a dig under a place the person's own private dig found: private whatev
     const h = apiOver({ digModel: { level }, digs: { [HELD_RUN]: { ...held, ...change } } });
     const response = await h.post(underHeld());
     expect([response.statusCode, response.json()]).toEqual([404, { error: "RUN_NOT_FOUND" }]);
-    expect([h.submitted, h.calls, h.named("joinDig"), h.named("publicJoin")]).toEqual([[], [], [], []]);
+    expect([h.submitted, h.calls, h.named("reserveDig"), h.named("publicJoin")]).toEqual([[], [], [], []]);
     await h.api.close();
   });
 
@@ -431,10 +491,11 @@ describe("the join after Start: \"nothing typed\" is never kept for a dig that h
   const ports = (recordPicks: PrivateCopyPorts["copies"]["recordPicks"], join: Readonly<{ digOrder: number; holdsPrivateText: boolean }>): PrivateCopyPorts => ({
     offered: true, pool: {} as never, digOfRun: async () => null, isUnderReview: async () => false,
     readPublicDebate: async () => pageWith(), readPublicDebateAsOf: async () => pageWith(),
-    copies: { joinDig: async () => ({ outcome: "JOINED", copyId: COPY_ID, digOrder: join.digOrder, digLevel: 1, holdsPrivateText: join.holdsPrivateText }),
-      recordPicks, recordMaterial: async () => "RECORDED", readOwnCopy: async () => copyOf() }
+    copies: { reserveDig: async () => ({ outcome: "RESERVED", reservationId: RESERVATION, digLevel: 1 }),
+      joinReserved: async () => ({ outcome: "JOINED", copyId: COPY_ID, digOrder: join.digOrder, digLevel: 1, holdsPrivateText: join.holdsPrivateText }),
+      releaseReservation: async () => "RELEASED", recordPicks, recordMaterial: async () => "RECORDED", readOwnCopy: async () => copyOf(), readOwnPage: async () => null, reopenDig: async () => "NOT_FOUND" }
   });
-  const input = { ownerRef: OWNER, childRunId: RUN_ID, publicationRef: PUBLIC_REF, parentRunId: PUBLIC_ROOT, parentUpdateId: null, positionRef: "pos-a",
+  const input = { ownerRef: OWNER, childRunId: RUN_ID, publicationRef: PUBLIC_REF, reservationId: RESERVATION,
     picks: [], kept: [], nothingTyped: true, now: new Date("2026-12-12T10:00:00.000Z"), log: () => undefined };
 
   it("the copy's first dig keeps Start's decision; a later one is kept as typed", async () => {

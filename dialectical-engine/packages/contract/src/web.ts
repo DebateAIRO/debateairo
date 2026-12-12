@@ -1236,9 +1236,9 @@ export type PublicDigParent = z.infer<typeof PublicDigParentSchema>;
  * public instead. KEEP_PRIVATE_NEEDS_PAID_PLAN: keeping a dig private is for paid plans. KEEP_PRIVATE_PLACE_NEWER: the place changed on
  * the public page after the person's private copy was made, so it can be dug publicly but not on the copy. KEEP_PRIVATE_DEBATE_HIDDEN: the
  * public debate is hidden for a review, and its private copies are closed until the review ends. KEEP_PRIVATE_TOO_DEEP: the dig would go
- * past DIG_LEVEL_MAX. KEEP_PRIVATE_NOT_OFFERED: the site does not offer private copies yet (its switch is off), or not yet for this
- * place (a place a public dig found: it can be dug publicly). PRIVATE_COPY_UNAVAILABLE (503): whether the dig's parent is a dig on the
- * person's private copy could not be read in time, so nothing started; the page may try again.
+ * past DIG_LEVEL_MAX. KEEP_PRIVATE_NOT_OFFERED: the site does not offer private copies yet (its switch is off). PRIVATE_COPY_UNAVAILABLE
+ * (503): whether the dig's parent is a dig on the person's private copy, or the dig's place on the copy, could not be decided just now, so
+ * nothing started; the page may try again.
  */
 export const PRIVATE_COPY_START_REFUSALS = ["KEEP_PRIVATE_NEEDS_PAID_PLAN", "KEEP_PRIVATE_PLACE_NEWER", "KEEP_PRIVATE_DEBATE_HIDDEN",
   "KEEP_PRIVATE_TOO_DEEP", "KEEP_PRIVATE_NOT_OFFERED", "PRIVATE_COPY_UNAVAILABLE"] as const;
@@ -1263,17 +1263,70 @@ export const OwnPrivateCopySchema = z.object({
 }).strict();
 export type OwnPrivateCopy = z.infer<typeof OwnPrivateCopySchema>;
 
-/** The one Delete of a private copy: the whole copy with every dig on it. Nothing but the press; the owner is the session's. */
-export const PrivateCopyDeleteRequestSchema = z.object({}).strict();
 /**
- * DELETED: the copy and every dig on it are gone (`dig_count` of them). WAIT_RUNNING: a dig on the copy is still running; nothing was
- * deleted, and the person may press again once it ends. NOT_FOUND: no private copy of this debate is theirs.
+ * The one Delete of a private copy: the whole copy with every dig on it, the dig debates too, under one confirmation. The owner is the
+ * session's; `step_up_grant` is the confirmation for deleting a private debate (DELETE_PRIVATE_DEBATE) given for the debate
+ * `PrivateCopyPageSchema.delete_target` names.
+ */
+export const PrivateCopyDeleteRequestSchema = z.object({
+  step_up_grant: z.string().regex(/^[A-Za-z0-9_-]{43}$/u)
+}).strict();
+/**
+ * DELETED: the copy and every dig debate on it are gone. DELETING: they are all marked and some are still being finished; nothing of them can
+ * be read any more, and the deletion ends by itself. WAIT_RUNNING: a dig on the copy is still running (or one is just starting); nothing was
+ * deleted and the confirmation was not used, and the person may press again once it ends. NOT_CONFIRMED: the deletion could not be confirmed
+ * just now; nothing was deleted, and the person may try again. NOT_FOUND: nothing of this debate is kept private for them. `dig_count`: the
+ * dig debates deleted (0 when nothing was).
  */
 export const PrivateCopyDeleteAnswerSchema = z.object({
-  state: z.enum(["DELETED", "WAIT_RUNNING", "NOT_FOUND"]),
+  state: z.enum(["DELETED", "DELETING", "WAIT_RUNNING", "NOT_CONFIRMED", "NOT_FOUND"]),
   dig_count: z.number().int().min(0).max(100000)
 }).strict();
 export type PrivateCopyDeleteAnswer = z.infer<typeof PrivateCopyDeleteAnswerSchema>;
+
+/**
+ * One dig of the person's private copy, for its owner only: its own debate (`run_ref`, one of theirs, listed in My questions) and how its
+ * work on the copy stands. RUNNING: still being written. WRITTEN: its rewrite and everything above it are on the copy. PARTLY: its rewrite
+ * is there and a step above it is not. NOT_WRITTEN: nothing of it is on the copy. `code`: what stopped it (PARTLY, NOT_WRITTEN). `can_retry`:
+ * the person may try it again (POST .../retry), which goes on from what is already written and paid for.
+ */
+export const PrivateCopyDigStateSchema = z.object({
+  run_ref: z.uuid(),
+  state: z.enum(["RUNNING", "WRITTEN", "PARTLY", "NOT_WRITTEN"]),
+  code: z.string().regex(/^[A-Z][A-Z0-9_]{0,95}$/u).optional(),
+  can_retry: z.boolean()
+}).strict();
+export type PrivateCopyDigState = z.infer<typeof PrivateCopyDigStateSchema>;
+
+/**
+ * Everything the signed-in person keeps private on one public debate, for them only (GET /v1/account/private-copies/{id}): their copy
+ * (`copy`, null when they have none but a stray), each dig on it in order, the digs that could not join because the copy was gone meanwhile
+ * (`strays`, their own debates, deleted with the copy's Delete), whether a dig is just starting (`waiting`), and the debate the Delete's one
+ * confirmation names (`delete_target`). Nothing of anyone else, and nothing that says whether anyone else keeps a copy.
+ */
+export const PrivateCopyPageSchema = z.object({
+  copy: OwnPrivateCopySchema.nullable(),
+  digs: z.array(PrivateCopyDigStateSchema).max(100000),
+  strays: z.array(z.object({ run_ref: z.uuid() }).strict()).max(100000),
+  waiting: z.boolean(),
+  delete_target: z.uuid().nullable()
+}).strict();
+export type PrivateCopyPage = z.infer<typeof PrivateCopyPageSchema>;
+
+/** Whether the signed-in person may keep a dig on a public debate private: the site offers it and their plan is paid, as the server decides. */
+export const PrivateCopyOfferSchema = z.object({ offered: z.boolean() }).strict();
+export type PrivateCopyOffer = z.infer<typeof PrivateCopyOfferSchema>;
+
+/**
+ * The person's "try again" for a dig of their copy (POST .../digs/{run_id}/retry). REOPENED: it is taken up again from what is already
+ * written and paid for. NOT_ENDED: it is still being written. WRITTEN: nothing is missing. NOT_REOPENABLE: a later try cannot get past what
+ * stopped it. NO_MORE: it was tried again twice already. RUNNING: its own debate is running again; try once it ends. HIDDEN: the public
+ * debate is under review and the copy is closed until the review ends.
+ */
+export const PrivateCopyRetryAnswerSchema = z.object({
+  state: z.enum(["REOPENED", "NOT_ENDED", "WRITTEN", "NOT_REOPENABLE", "NO_MORE", "RUNNING", "HIDDEN"])
+}).strict();
+export type PrivateCopyRetryAnswer = z.infer<typeof PrivateCopyRetryAnswerSchema>;
 
 /**
  * `Answer.contribution`, on a dig made on a public debate, for the digger: CHECKING (the AI check on it is running), ON_THE_PAGE (it changed

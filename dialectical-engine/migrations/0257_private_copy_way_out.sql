@@ -10,9 +10,10 @@
 --
 --   held_copy.reservation  one row per Start that kept a dig private and has not joined yet: the copy it was decided on (none: the join
 --                          makes the copy, resting on the moment kept here), the parent, the place and the level. No text. The join
---                          takes it away. One that is never taken (Start failed after it) holds the copy's Delete back for an hour at
---                          most, and is removed by the person's next reservation on the page once it is seven days old, by the copy's
---                          Delete, and with the account.
+--                          takes it away, and so does Start when it ends without making the run (the question check refused it).
+--                          One that is never taken (Start failed after it) holds the copy's Delete back for an hour at most, and is
+--                          removed by the person's next reservation on the page once it is seven days old, by the copy's Delete, and
+--                          with the account.
 --   held_copy.stray        a dig whose reservation was taken after its copy was gone (deleted after the hour, or erased with its page):
 --                          its run, the page and the reason. No text. Its owner reads it beside the copy and deletes it with the same
 --                          Delete; it goes with its run.
@@ -25,7 +26,8 @@
 --                          runner process's.
 --
 -- Who may call what. No login has a right on a table. The API's billing role, inside the person's own signed-in request only (0130's
--- context): held_copy.reserve_dig, held_copy.join_reserved, held_copy.reopen_dig and held_copy.read_own_page (the copy as 0256 reads it,
+-- context): held_copy.reserve_dig, held_copy.join_reserved, held_copy.release_reservation (one its Start did not use),
+-- held_copy.reopen_dig and held_copy.read_own_page (the copy as 0256 reads it,
 -- with each dig's end, its re-opens, the strays and whether a reservation is pending). The runner's cross-account marker:
 -- held_copy.record_end (the round's end, which also writes 0256's end mark), held_copy.read_round, held_copy.read_reopened,
 -- held_copy.note_trouble and held_copy.is_copy_dig (whether a run is a dig of a copy, read from the dig's own row only, for the runner
@@ -46,7 +48,7 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: five new tables and eleven new functions in 0256's schema, and one new schema with one function,
+--   expand          additive only: five new tables and twelve new functions in 0256's schema, and one new schema with one function,
 --                   which the release before never reads, writes or calls. No earlier table, function, trigger, CHECK or grant changes:
 --                   0256's guard_record, page_state, copy_running, read_own_copy and mark_finished, 0247's prepare and lock helper, and
 --                   0132's and 0056's guards are called, not changed; the foreign keys to identity."user", serve.publication_snapshot,
@@ -364,6 +366,18 @@ BEGIN
     v_order > 1, v_copy.version);
   DELETE FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id;
   RETURN QUERY SELECT 'JOINED'::text, v_copy.copy_id, v_order, v_reservation.dig_level::integer, v_order > 1;
+END;
+$$;
+
+-- A reservation its Start did not use (the question check refused the dig, or nothing was started): gone at once, so the copy's Delete does
+-- not wait for it. RELEASED, or NOT_FOUND (none of the person's, or already joined).
+CREATE OR REPLACE FUNCTION held_copy.release_reservation(p_owner_ref uuid, p_reservation_id uuid) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF p_owner_ref IS NULL OR p_reservation_id IS NULL THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID'; END IF;
+  IF NOT COALESCE(rls.context_owner_ref() = p_owner_ref, false) THEN RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='REQUEST_OWNER_MISMATCH'; END IF;
+  DELETE FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id AND reservation.owner_ref = p_owner_ref;
+  RETURN CASE WHEN FOUND THEN 'RELEASED' ELSE 'NOT_FOUND' END;
 END;
 $$;
 
@@ -718,7 +732,7 @@ $$;
 -- 8. One owner, then the grants ---------------------------------------------------------------------------------------------------
 -- The new tables and held_copy functions are the owner's of 0256's (the owner of 0137's contributions). The erasure schema and its
 -- function stay the migration executor's, as 0248's are, which owns 0247's prepare and lock helper and reads the copy's rows it deletes.
--- n1: reviewed gives only this step's five new tables and eleven new held_copy functions the owner of 0256's objects; touches no earlier object
+-- n1: reviewed gives only this step's five new tables and twelve new held_copy functions the owner of 0256's objects; touches no earlier object
 DO $private_copy_way_out_owner$
 DECLARE
   v_owner name;
@@ -729,8 +743,8 @@ BEGIN
     EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['held_copy.guard_reservation()', 'held_copy.end_reopenable(text,text,smallint)',
-    'held_copy.reserve_dig(uuid,uuid,uuid,uuid,text)', 'held_copy.join_reserved(uuid,uuid,uuid)', 'held_copy.reopen_dig(uuid,uuid,uuid)',
-    'held_copy.read_own_page(uuid,uuid)', 'held_copy.record_end(uuid,text,text)', 'held_copy.read_round(uuid)',
+    'held_copy.reserve_dig(uuid,uuid,uuid,uuid,text)', 'held_copy.join_reserved(uuid,uuid,uuid)', 'held_copy.release_reservation(uuid,uuid)',
+    'held_copy.reopen_dig(uuid,uuid,uuid)', 'held_copy.read_own_page(uuid,uuid)', 'held_copy.record_end(uuid,text,text)', 'held_copy.read_round(uuid)',
     'held_copy.read_reopened(timestamptz,integer)', 'held_copy.note_trouble(uuid)', 'held_copy.is_copy_dig(uuid)'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
@@ -740,13 +754,14 @@ $private_copy_way_out_owner$;
 REVOKE ALL ON held_copy.reservation, held_copy.stray, held_copy.dig_end, held_copy.reopen, held_copy.trouble
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION held_copy.guard_reservation(), held_copy.end_reopenable(text,text,smallint), held_copy.reserve_dig(uuid,uuid,uuid,uuid,text),
-  held_copy.join_reserved(uuid,uuid,uuid), held_copy.reopen_dig(uuid,uuid,uuid), held_copy.read_own_page(uuid,uuid),
+  held_copy.join_reserved(uuid,uuid,uuid), held_copy.release_reservation(uuid,uuid), held_copy.reopen_dig(uuid,uuid,uuid), held_copy.read_own_page(uuid,uuid),
   held_copy.record_end(uuid,text,text), held_copy.read_round(uuid), held_copy.read_reopened(timestamptz,integer), held_copy.note_trouble(uuid),
   held_copy.is_copy_dig(uuid)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION held_copy.reserve_dig(uuid,uuid,uuid,uuid,text) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION held_copy.join_reserved(uuid,uuid,uuid) TO debateai_billing_runtime;
+GRANT EXECUTE ON FUNCTION held_copy.release_reservation(uuid,uuid) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION held_copy.reopen_dig(uuid,uuid,uuid) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION held_copy.read_own_page(uuid,uuid) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION held_copy.record_end(uuid,text,text) TO debateai_rls_all_accounts;
@@ -758,7 +773,7 @@ GRANT EXECUTE ON FUNCTION erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,
 
 -- 9. What this step promises, checked when it applies ------------------------------------------------------------------------------
 -- The new tables and held_copy functions share 0256's owner, who may do their work; each definer has the pinned path. The billing role
--- may run the API's four, the cross-account marker the runner's five, the erasure login the copy's Delete; no other login any of them,
+-- may run the API's five, the cross-account marker the runner's five, the erasure login the copy's Delete; no other login any of them,
 -- and no login a helper or any right on a table. Each table carries its truncate guard and its insert-only guard; the ends, re-opens and
 -- troubles go with their dig, a stray with its run. The erasure schema and its one function are the migration executor's, which may run
 -- 0247's prepare and lock helper and read and delete the copy's rows; the schema holds no table.
@@ -766,8 +781,8 @@ DO $private_copy_way_out_contract$
 DECLARE
   v_owner oid := (SELECT c.relowner FROM pg_catalog.pg_class AS c WHERE c.oid = 'held_copy.copy'::regclass);
   v_executor oid := (SELECT role.oid FROM pg_catalog.pg_roles AS role WHERE role.rolname = current_user);
-  v_api text[] := ARRAY['held_copy.reserve_dig(uuid,uuid,uuid,uuid,text)', 'held_copy.join_reserved(uuid,uuid,uuid)', 'held_copy.reopen_dig(uuid,uuid,uuid)',
-    'held_copy.read_own_page(uuid,uuid)'];
+  v_api text[] := ARRAY['held_copy.reserve_dig(uuid,uuid,uuid,uuid,text)', 'held_copy.join_reserved(uuid,uuid,uuid)', 'held_copy.release_reservation(uuid,uuid)',
+    'held_copy.reopen_dig(uuid,uuid,uuid)', 'held_copy.read_own_page(uuid,uuid)'];
   v_runner text[] := ARRAY['held_copy.record_end(uuid,text,text)', 'held_copy.read_round(uuid)', 'held_copy.read_reopened(timestamptz,integer)',
     'held_copy.note_trouble(uuid)', 'held_copy.is_copy_dig(uuid)'];
   v_helpers text[] := ARRAY['held_copy.guard_reservation()', 'held_copy.end_reopenable(text,text,smallint)'];
@@ -777,7 +792,7 @@ DECLARE
   v_role text;
 BEGIN
   IF (SELECT pg_catalog.count(*) FROM pg_catalog.pg_class AS c WHERE c.relnamespace = pg_catalog.to_regnamespace('held_copy') AND c.relkind = 'r') <> 13
-    OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = pg_catalog.to_regnamespace('held_copy')) <> 39
+    OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = pg_catalog.to_regnamespace('held_copy')) <> 40
     OR NOT has_function_privilege(v_owner, 'held_copy.mark_finished(uuid)', 'EXECUTE')
     OR NOT has_function_privilege(v_owner, 'held_copy.read_own_copy(uuid,uuid)', 'EXECUTE')
     OR NOT has_function_privilege(v_owner, 'held_copy.page_state(uuid)', 'EXECUTE')

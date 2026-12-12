@@ -6,9 +6,9 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 /**
  * 0257, a private copy's way out (expand; migrations/lineage/README.md "A private copy's way out (0257)"): five new tables in 0256's
  * held_copy schema (a dig's place reserved before it is paid for, a dig kept as a stray of its page when its copy was gone, how each
- * round of a dig's work on the copy ended, the owner's re-opens and when a round's first failed try happened) and eleven functions there:
- * the API's four on the billing role inside the person's own request (the reservation, the join that takes it, the re-open, the owner's
- * read of the page's private things), the runner's five on the cross-account marker (the round's end, the round read, the re-opened
+ * round of a dig's work on the copy ended, the owner's re-opens and when a round's first failed try happened) and twelve functions there:
+ * the API's five on the billing role inside the person's own request (the reservation, the join that takes it, its release when unused,
+ * the re-open, the owner's read of the page's private things), the runner's five on the cross-account marker (the round's end, the round read, the re-opened
  * digs, the round's trouble clock, whether a run is a dig of a copy from its own row) and two helpers no login runs; and the copy's one
  * Delete on the erasure login, in a schema of its own, erasure_held_copy, which calls 0247's prepare and lock helper unchanged. No CHECK,
  * function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check
@@ -19,12 +19,13 @@ const VERSION = "private-copy-way-out-forward0257-v1";
 const MANIFEST_PATH = "lineage/private-copy-way-out-forward0257.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0256_private_copy.sql";
-/** The twelve functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The thirteen functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "held_copy.guard_reservation()",
   "held_copy.end_reopenable(text,text,smallint)",
   "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text)",
   "held_copy.join_reserved(uuid,uuid,uuid)",
+  "held_copy.release_reservation(uuid,uuid)",
   "held_copy.reopen_dig(uuid,uuid,uuid)",
   "held_copy.read_own_page(uuid,uuid)",
   "held_copy.record_end(uuid,text,text)",

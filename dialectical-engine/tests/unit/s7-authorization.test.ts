@@ -138,6 +138,12 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "DELETE /v1/public/debates/{id}/vote", auth: "user", resource: "public-debate", action: "withdraw-vote" },
   { route: "GET /v1/account/public-debate-votes", auth: "user", resource: "public-debate", action: "read-own-votes" },
   { route: "GET /v1/account/own-public-debates/{id}", auth: "user", resource: "public-debate", action: "read-own-debate" },
+  // A private copy of a public debate, for its owner only (./private-copy.ts).
+  { route: "GET /v1/account/private-copies/{id}", auth: "user", resource: "public-debate", action: "read-private-copy" },
+  { route: "GET /v1/account/private-copies/{id}/debate", auth: "user", resource: "public-debate", action: "read-private-copy" },
+  { route: "GET /v1/account/private-copy-offer", auth: "user", resource: "public-debate", action: "read-private-copy-offer" },
+  { route: "DELETE /v1/account/private-copies/{id}", auth: "user", resource: "run-owner", action: "erase-private-copy" },
+  { route: "POST /v1/account/private-copies/{id}/digs/{run_id}/retry", auth: "user", resource: "run-owner", action: "retry-private-copy-dig" },
   { route: "GET /v1/geo/availability", auth: "public", resource: "geo", action: "read-availability" },
   // One stateless message door. The removed session and case doors have no policy.
   { route: "POST /v1/support/messages", auth: "public", origin: "trusted", session: "optional", resource: "support-message", action: "create" },
@@ -499,7 +505,10 @@ describe("S7 deny-by-default authorization", () => {
     // The one check on a dig of a public debate (0250): its read and the person's version (GET and POST /v1/runs/{id}/dig-check): 260.
     // The help chat's saved conversations on the Team page (0252): the list (GET /v1/admin/help-chats), an opening (POST …/{id}/read)
     // and the Owner's three of who may read help chats (GET …/readers, POST and DELETE …/readers/{staffId}): 265.
-    expect(contractInventory.routes).toHaveLength(265);
+    // A private copy of a public debate (0257), for its owner: what they keep private on a debate, the copy as a debate, whether they may
+    // keep a dig private, the copy's one Delete and a dig's "try again" (GET /v1/account/private-copies/{id}, GET …/debate,
+    // GET /v1/account/private-copy-offer, DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry): 270.
+    expect(contractInventory.routes).toHaveLength(270);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

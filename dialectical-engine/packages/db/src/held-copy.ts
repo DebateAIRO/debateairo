@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
-import type { CryptoEnvelope } from "@debateai/crypto";
+import type { AuditContextHasher, CryptoEnvelope } from "@debateai/crypto";
+import { PostgresPrivateRunErasureRepository, type PrivateRunErasureOutcome } from "./account-erasure.js";
 
 /**
  * A person's private copy of a public debate (migration 0256), through 0256's definers only. One copy per person and public debate holds
@@ -112,6 +113,11 @@ export class PostgresHeldCopyRepository {
     const row = (await this.pool.query<{ outcome: HeldCopyReservedJoin["outcome"]; copy_id: string | null; dig_order: number | null; dig_level: number | null;
       holds_private_text: boolean | null }>("SELECT * FROM held_copy.join_reserved($1,$2,$3)", [ownerRef, reservationId, digRunId])).rows[0]!;
     return { outcome: row.outcome, copyId: row.copy_id, digOrder: row.dig_order, digLevel: row.dig_level, holdsPrivateText: row.holds_private_text };
+  }
+
+  /** 0257: a reservation its Start did not use, gone at once so the copy's Delete does not wait for it. */
+  async releaseReservation(ownerRef: string, reservationId: string): Promise<"RELEASED" | "NOT_FOUND"> {
+    return (await this.pool.query<{ outcome: "RELEASED" | "NOT_FOUND" }>("SELECT held_copy.release_reservation($1,$2) AS outcome", [ownerRef, reservationId])).rows[0]!.outcome;
   }
 
   /** 0257: the owner's "try again" for a dig of their copy whose work on it ended with something missing. */
@@ -298,16 +304,20 @@ export class PostgresHeldCopyExportRepository {
 /**
  * 0257: the copy's one Delete, on the erasure login: every dig debate of the person's copies of one public debate and every stray of it,
  * marked for deletion under one confirmation (the step-up grant for `runId`, one of those debates), with 0247's prepare for that debate.
- * 0247's resume and finalize then finish each one, as for a debate's digs.
+ * Everything else is the private debate's own erasure, unchanged: 0247's resume names each other dig debate marked under the same
+ * confirmation, and its finalize finishes each one (its key destroyed, its records forgotten), so `PrivateRunErasureCoordinator` runs it
+ * with this repository in place of the debate's. RUNNING: a dig of the copy still runs, and nothing was marked or spent.
  */
-export class PostgresHeldCopyErasureRepository {
-  constructor(private readonly pool: Executor) {}
+export class PostgresHeldCopyErasureRepository extends PostgresPrivateRunErasureRepository {
+  constructor(private readonly erasurePool: Pool, auditContext: AuditContextHasher, private readonly publicationRef: string) {
+    super(erasurePool, auditContext);
+  }
 
-  async prepare(input: Readonly<{ publicationRef: string; runId: string; userId: string; ownerRef: string; sessionId: string; grantTokenHash: string }>):
-    Promise<Readonly<{ outcome: string; erasureId: string | null; failureCode?: string }>> {
-    const row = (await this.pool.query<{ outcome: string; erasure_id: string | null; failure_code: string | null }>(
+  override async prepare(input: Readonly<{ runId: string; userId: string; ownerRef: string; sessionId: string; grantTokenHash: string }>):
+    Promise<Readonly<{ outcome: PrivateRunErasureOutcome; erasureId: string | null; failureCode?: string }>> {
+    const row = (await this.erasurePool.query<{ outcome: PrivateRunErasureOutcome; erasure_id: string | null; failure_code: string | null }>(
       "SELECT * FROM erasure_held_copy.prepare_copy_erasure($1,$2,$3,$4,$5,$6)",
-      [input.publicationRef, input.runId, input.userId, input.ownerRef, input.sessionId, input.grantTokenHash])).rows[0];
+      [this.publicationRef, input.runId, input.userId, input.ownerRef, input.sessionId, input.grantTokenHash])).rows[0];
     return Object.freeze({ outcome: row?.outcome ?? "NOT_FOUND", erasureId: row?.erasure_id ?? null,
       ...(row?.failure_code == null ? {} : { failureCode: row.failure_code }) });
   }

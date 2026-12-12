@@ -401,8 +401,13 @@ describe("\"nothing typed\" is kept only for a copy's first dig", () => {
     const ports = privateCopyPortsOf({ offered: true, pool: request, systemTarget: crossAccountPool(request, "X43"),
       readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicDebateAsOf: (ref, asOf, added) => reads.readPublicDebateAsOf(ref, asOf, added),
       isUnderReview: (ref) => reads.isUnderReview(ref) });
-    const join = (run: string, position: string) => inAccountRequest(bo.token, () => joinPrivateCopyAtStart(ports, { ownerRef: bo.owner.ownerRef, childRunId: run,
-      publicationRef: debate.ref, parentRunId: debate.root, parentUpdateId: null, positionRef: position, picks: [], kept: [], nothingTyped: true, now: new Date() }));
+    // As Start does: the place reserved before the run is made, then the join by that reservation.
+    const join = (run: string, position: string) => inAccountRequest(bo.token, async () => {
+      const reserved = await ports.copies.reserveDig({ ownerRef: bo.owner.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, parentRef: null, positionRef: position });
+      expect(reserved.outcome).toBe("RESERVED");
+      return joinPrivateCopyAtStart(ports, { ownerRef: bo.owner.ownerRef, childRunId: run, publicationRef: debate.ref, reservationId: reserved.reservationId!,
+        picks: [], kept: [], nothingTyped: true, now: new Date() });
+    });
     expect((await join(first, "b1")).outcome).toBe("JOINED");
     expect((await join(later, "c2")).outcome).toBe("JOINED");
     expect((await database.pool.query("SELECT run_id, nothing_typed FROM identity.dig_pick_set WHERE run_id = ANY($1) ORDER BY nothing_typed DESC", [[first, later]])).rows)
