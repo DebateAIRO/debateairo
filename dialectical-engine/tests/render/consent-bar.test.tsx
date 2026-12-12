@@ -93,7 +93,7 @@ function expectDeclarations(css: string, selector: string, declarations: string[
 const EYEBROW = "YOUR DATA, ON THE RECORD";
 const TITLE = "We store only what keeps the bench running.";
 const BODY =
-  "14 cookies and 8 items in your browser's storage, each needed for Dialectical Engine to work. Nothing optional, nothing shared with anyone else.";
+  "14 cookies and 8 items in your browser's storage, each needed for Dialectical Engine to work. Nothing optional, and none of them is shared with anyone else.";
 const LABEL = "Cookie notice";
 /**
  * The three controls in DOM order. DONE.md default (2) and its step 3 fix the order
