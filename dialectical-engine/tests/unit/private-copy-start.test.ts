@@ -14,7 +14,7 @@ import { buildApi, type AskApplication } from "@debateai/api";
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
 import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
-import { PRIVATE_COPY_READ_LIMIT_MS, joinPrivateCopyAtStart, privateCopyPortsOf, privateCopyRowsOf, type PrivateCopyDig, type PrivateCopyPorts } from "../../apps/api/src/private-copy.js";
+import { PRIVATE_COPY_READ_LIMIT_MS, joinPrivateCopyAtStart, privateCopyPortsOf, privateCopyRetry, privateCopyRowsOf, type PrivateCopyDig, type PrivateCopyPorts } from "../../apps/api/src/private-copy.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 // Sealing and opening under a run's key are stand-ins: what is sealed is kept as it is, so what each store is handed can be read.
@@ -607,5 +607,33 @@ describe("the run reader's time limit", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("a dig's \"try again\" keeps missing material only once its re-open is granted", () => {
+  const unread = { run_id: RUN_ID, round: 0, ended: true, outcome: "UNWRITTEN" as const, failure_code: "HELD_COPY_MATERIAL_UNREAD", reopenable: true };
+  const portsAnswering = (reopen: string, order: string[]) => ({
+    pool: {} as never,
+    copies: { readOwnPage: async () => ({ page_state: "OPEN", copy: copyOf({ digs: [{ dig_run_id: RUN_ID, dig_order: 1, parent_kind: "PUBLIC", parent_run_id: PUBLIC_ROOT,
+        parent_update_id: null, position_ref: "pos-a", dig_level: 1, holds_private_text: false, copy_version: 1, joined_at: MADE_AT, finished: true }] }),
+        ends: [unread], strays: [], reserved: false, delete_target: RUN_ID }),
+      reopenDig: async () => { order.push("reopenDig"); return reopen; },
+      recordMaterial: async () => { order.push("recordMaterial"); return "RECORDED"; } },
+    readPublicDebateAsOf: async () => { order.push("readPublicDebateAsOf"); return pageWith(); }
+  }) as unknown as PrivateCopyPorts;
+
+  it.each(["RUNNING", "NO_MORE", "HIDDEN", "NOT_REOPENABLE"])("a re-open refused (%s): nothing is read or kept", async (refused) => {
+    const order: string[] = [];
+    expect(await privateCopyRetry(portsAnswering(refused, order), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() }))
+      .toEqual({ state: refused });
+    expect(order).toEqual(["reopenDig"]);
+  });
+
+  it("a re-open granted: the re-open first, then the page read for the material", async () => {
+    const order: string[] = [];
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await privateCopyRetry(portsAnswering("REOPENED", order), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() }))
+      .toEqual({ state: "REOPENED" });
+    expect(order.slice(0, 2)).toEqual(["reopenDig", "readPublicDebateAsOf"]);
   });
 });

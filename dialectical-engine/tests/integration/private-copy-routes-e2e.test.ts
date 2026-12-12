@@ -295,6 +295,7 @@ describe("a private copy from Start to its one Delete", () => {
     // A dig that ended with nothing on the copy is tried again; one written is not.
     const reopened = await retry(debate.ref, second);
     expect([reopened.statusCode, reopened.json()]).toEqual([202, { state: "REOPENED" }]);
+    expect(reopened.headers["cache-control"]).toBe("no-store");
     const twice = await retry(debate.ref, second);
     expect([twice.statusCode, twice.json()]).toEqual([409, { state: "NOT_ENDED" }]);
     expect(await store().readReopened(new Date(Date.now() + 60_000), 500)).toContain(second);
@@ -304,6 +305,7 @@ describe("a private copy from Start to its one Delete", () => {
     const grant = await deletionGrant(bo, first);
     const deleted = await remove(debate.ref, grant);
     expect([deleted.statusCode, deleted.json()]).toEqual([200, { state: "DELETED", dig_count: 3 }]);
+    expect(deleted.headers["cache-control"]).toBe("no-store");
     const runs = [first, second, under];
     for (const table of ["held_copy.copy", "held_copy.dig", "held_copy.turn", "held_copy.line_update", "held_copy.answer", "held_copy.input", "held_copy.material",
       "held_copy.finished", "held_copy.reservation", "held_copy.stray", "held_copy.dig_end", "held_copy.reopen", "held_copy.trouble"]) {
