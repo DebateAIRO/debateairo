@@ -174,3 +174,63 @@ describe("production provider discovery", () => {
     expect(store.record).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * A vendor that answers for the pinned model under its own stamped name (`model-1-20261201` for `model-1`) is the same model by the
+ * gateway's one rule (`sameModelAsPinned`): the probe is HEALTHY and its record keeps the vendor's name, the member is seated as the
+ * pinned model, and the record counts as fresh at the next ask. Another model is still left out.
+ */
+describe("discovery when a vendor answers under a stamped name", () => {
+  const NOW = new Date("2026-12-11T12:00:00.000Z");
+  const answering = (model: string) => vi.fn(async () => new Response(JSON.stringify({
+    id: "probe", model, choices: [{ message: { role: "assistant", content: "OK" }, finish_reason: "stop" }]
+  }), { status: 200, headers: { "content-type": "application/json" } }));
+  const resolverOver = (fetchImplementation: typeof fetch, store: ProviderDiscoveryProbeStore, preview: boolean) => createProviderDiscoveryResolver({
+    configuredProviders: configured(1),
+    targets: parseProviderDiscoveryTargets(targets(1), configured(1)),
+    probes: store, probeFreshnessMs: 600_000, probeTimeoutMs: 1_000, fetchImplementation, clock: () => NOW,
+    ...(preview ? { previewRound: true as const } : {})
+  });
+  const quiet = () => vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+  for (const preview of [false, true]) {
+    it(`${preview ? "the preview's round" : "hosted and local"}: the probe is HEALTHY, recorded under the vendor's name, seated as the pinned model`, async () => {
+      const warn = quiet();
+      const recorded: Parameters<ProviderDiscoveryProbeStore["record"]>[0][] = [];
+      const store: ProviderDiscoveryProbeStore = { readLatest: vi.fn(async () => []), record: vi.fn(async (row) => { recorded.push(row); }) };
+      const panel = await resolverOver(answering("model-1-20261201") as typeof fetch, store, preview)();
+      warn.mockRestore();
+      expect(recorded.map((row) => [row.state, row.modelId, row.failureCode])).toEqual([["HEALTHY", "model-1-20261201", null]]);
+      expect(panel).toEqual([{ provider_ref: "provider-1", maker: "maker-1", model_id: "model-1", probe_evidence_ref: recorded[0]!.probeEvidenceRef,
+        probed_at: NOW.toISOString() }]);
+    });
+  }
+
+  it("another model at the probe stays a mismatch: recorded ABSENT, never seated", async () => {
+    const warn = quiet();
+    const recorded: Parameters<ProviderDiscoveryProbeStore["record"]>[0][] = [];
+    const store: ProviderDiscoveryProbeStore = { readLatest: vi.fn(async () => []), record: vi.fn(async (row) => { recorded.push(row); }) };
+    const panel = await resolverOver(answering("other-model") as typeof fetch, store, false)();
+    warn.mockRestore();
+    expect(recorded.map((row) => [row.state, row.modelId, row.failureCode])).toEqual([["ABSENT", null, "PROVIDER_PROBE_MODEL_MISMATCH"]]);
+    expect(panel).toEqual([]);
+  });
+
+  it("a fresh HEALTHY record under the stamped name is fresh: nothing is sent, and the member is seated as the pinned model", async () => {
+    const fresh = (modelId: string) => Object.freeze({ probeEvidenceRef: "00000000-0000-4000-8000-000000000002", providerRef: "provider-1",
+      maker: "maker-1", state: "HEALTHY" as const, modelId, failureCode: null, probedAt: new Date(NOW.getTime() - 1_000) });
+    for (const preview of [false, true]) {
+      const sent = answering("model-1");
+      const store: ProviderDiscoveryProbeStore = { readLatest: vi.fn(async () => [fresh("model-1-20261201")]), record: vi.fn(async () => undefined) };
+      await expect(resolverOver(sent as typeof fetch, store, preview)()).resolves.toEqual([{ provider_ref: "provider-1", maker: "maker-1",
+        model_id: "model-1", probe_evidence_ref: "00000000-0000-4000-8000-000000000002", probed_at: new Date(NOW.getTime() - 1_000).toISOString() }]);
+      expect(sent).not.toHaveBeenCalled();
+      expect(store.record).not.toHaveBeenCalled();
+    }
+    // A record naming another model is no fresh record of this target: the target is probed again.
+    const sent = answering("model-1");
+    const store: ProviderDiscoveryProbeStore = { readLatest: vi.fn(async () => [fresh("other-model")]), record: vi.fn(async () => undefined) };
+    await expect(resolverOver(sent as typeof fetch, store, false)()).resolves.toMatchObject([{ model_id: "model-1" }]);
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+});

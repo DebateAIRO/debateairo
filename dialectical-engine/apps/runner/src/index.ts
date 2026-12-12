@@ -139,6 +139,7 @@ import {
   lengthRetryTokenCeiling,
   providerTargetPrice,
   rememberingAcceptedReply,
+  sameModelAsPinned,
   type CallBound,
   type ContentClassification,
   type ModelJsonRepair,
@@ -347,7 +348,7 @@ import {
 import { purposeLinesOf } from "./path-rewrite-sources.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
-import { EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, waiveRedoneCalls, type ReplayBook } from "./run-replay.js";
+import { EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, waiveCallsMadeAgain, waiveRedoneCalls, type ReplayBook } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
 import type { RunInFlight } from "./run-in-flight.js";
@@ -3064,6 +3065,12 @@ export interface WalkingSkeletonSettings {
    * `targetCallSubjects` elsewhere). Read only with `callScheduler`; absent, each ref is its own model behind no gate.
    */
   readonly callSubjects?: CallSubjectResolver;
+  /**
+   * The provider refs whose gateway has the vendor's own count of a packet (main.ts: `targetCountsTokens`, a target on Anthropic's
+   * wire). A path story's checker that the 100K line kept from its draft asks a backup checker among these before the draft is served
+   * not checked. Absent: none.
+   */
+  readonly countedProviderRefs?: readonly string[];
   /**
    * Ruling R31 (preview only): awaited by every lane call BEFORE it asks for a slot (`laneGateway`'s `beforeSlot`).
    * main.ts sets it to the runner-wide busy coordinator's `admit(subject.model)`, so a call to a busy model waits
@@ -6397,9 +6404,13 @@ export class WalkingSkeletonRunner {
     // V4 start step, Task 57f (the owner's 7 Nov answers: "Only if we can't re-use, then we need to pay for this ourselves"): a call an earlier
     // copy paid for that this copy must buy again (no answer, or one that no longer answers it) is the site's: its earlier charge is waived.
     const waiveCalls = (runId: string, attemptIds: readonly string[]) => waiveRedoneCalls(this.pool, runId, attemptIds).then(() => undefined);
+    // A web reader's call made again only because our passage sweep took its saved reply (a debate that failed before 0253's hold, or
+    // after its 30 days): this copy's attempts at it are the site's, and the earlier answer stays the person's one purchase.
+    const waiveMadeAgain = (runId: string, subjectItemId: string, callSiteKey: string, held: readonly string[]) =>
+      waiveCallsMadeAgain(this.pool, runId, subjectItemId, callSiteKey, held).then(() => undefined);
     const replayedMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
       if (replayBook.pending === 0 && (replayBook.redoCredits ?? 0) === 0) return maker;
-      const provider = replayingGateway(replayBook, maker.provider, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
+      const provider = replayingGateway(replayBook, maker.provider, () => keepAlive.assertMayCall(), structureReplay, waiveCalls, waiveMadeAgain);
       return Object.freeze({ ...maker, provider, judge: new Judge(provider) });
     };
     const configuredByProviderRef = new Map(this.#configuredMakers.map((maker) => [maker.providerRef, replayedMaker(maker)] as const));
@@ -6421,7 +6432,8 @@ export class WalkingSkeletonRunner {
           state = probe.state;
           modelId = probe.modelId;
           failureCode = probe.failureCode;
-          if (state === "HEALTHY" && modelId !== member.model_id) {
+          // The pinned model under a stamped name keeps its seat; any other model does not (`sameModelAsPinned`, the gateway's rule).
+          if (state === "HEALTHY" && !sameModelAsPinned(modelId, member.model_id)) {
             state = "ABSENT";
             modelId = null;
             failureCode = "CLAIM_MODEL_IDENTITY_CHANGED";
@@ -6616,7 +6628,7 @@ export class WalkingSkeletonRunner {
             failureCode: error instanceof TypedDomainError ? error.code : "CLAIM_PROVIDER_PROBE_FAILED"
           };
         }
-        const failureCode = observation.state === "HEALTHY" && observation.modelId === candidate.modelId
+        const failureCode = observation.state === "HEALTHY" && sameModelAsPinned(observation.modelId, candidate.modelId)
           ? null
           : observation.state === "HEALTHY"
             ? "CLAIM_MODEL_IDENTITY_CHANGED"
@@ -8312,8 +8324,8 @@ export class WalkingSkeletonRunner {
     /**
      * V4 start step, Task 53 (spec 2026-11-03 §4.2-§4.3; plan Task 53) — A PATH DEBATE'S PATHS, BEFORE ROOT 0. The run's own stored
      * step-2 lines are read once (null: it has none). Its set is read (a menu's or a dig's missing refuses the run, PATHS_SET_MISSING);
-     * a run that builds its own list writes its lists and their merge first (the START: calls; a menu the contract refuses refuses the
-     * run, START_MENU_INVALID), both before any root and both TERMINAL: a new copy would meet the same. More paths than the receipt
+     * a run that builds its own list writes its lists and their merge first (the START: calls; a menu the contract refuses gives way to
+     * one path, the question itself, and alarms the team), before any root and TERMINAL: a new copy would meet the same. More paths than the receipt
      * priced, or more than 3 on Free, is refused PATHS_OVER_RECEIPT. Its roots are then seated by path (`pathRootSeats`: paths may
      * outnumber companies), and beside each other run its web step (every v2 run whose runner has web settings: Free, no gate or the web
      * off record NOT_ON_PLAN or SWITCHED_OFF per path and make no call; it searches only on paid plans with a gate) and its gap round
@@ -13634,6 +13646,9 @@ export class WalkingSkeletonRunner {
                   backupMakers: storyBackupMakersFrom(synthesisMakers)
                 }
                 : {}),
+              // Beside the backups: the refs whose vendor counts a packet itself, so a checker the 100K line kept from the draft can be
+              // followed by one that counts it.
+              ...(engine.engine === 2 && settings.countedProviderRefs !== undefined ? { countedRefs: settings.countedProviderRefs } : {}),
               compositionBudgetTier: run.compositionBudgetTier,
               verdict: { label: verdictLabel.label, rung: verdictLabel.rung, trigger: verdictLabel.trigger },
               servedRootNodeId: servedRoot.nodeId,
@@ -15321,6 +15336,18 @@ export const FIRST_POSITION_CALL_SITE_KEY = "JUDGE" as const;
  * every answer-writing call (the seam never walls SERVE either), the story's
  * calls and the evaluator add-on's, none of which is the debate's arguing.
  */
+/**
+ * Which of the run's own rules bind one call. A story's and the authenticated evaluator's calls are bound by their own seams, never the
+ * run's attempt ceiling. A call the site pays for (`sitePaid`: made again because our passage sweep took its earlier answer,
+ * run-replay.ts) is not counted against the run's attempt ceiling, in flight or after (its attempts are waived), and its money seam is
+ * built site-paid: no run money ceiling, no shared wall, no month pause. The call site's own allowance still binds every call.
+ */
+export function providerCallRunRules(request: Pick<ProviderCallRequest, "sitePaid">,
+  scopes: Readonly<{ authenticatedEvaluatorScope: boolean; storyScope: boolean }>): Readonly<{ sitePaid: boolean; runCeilingBinds: boolean }> {
+  const sitePaid = request.sitePaid === true && !scopes.authenticatedEvaluatorScope && !scopes.storyScope;
+  return Object.freeze({ sitePaid, runCeilingBinds: !scopes.authenticatedEvaluatorScope && !scopes.storyScope && !sitePaid });
+}
+
 export function providerCallSharedWall(
   request: Pick<ProviderCallRequest, "role" | "lane" | "callSiteKey">
 ): SharedWallApplication {
@@ -15414,7 +15441,9 @@ export function createPostgresProviderGateway(
       readonly buildCostEnvelopeSeam?: (
         runId: string,
         phase: CostEnvelopePhase,
-        sharedWall: SharedWallApplication
+        sharedWall: SharedWallApplication,
+        /** A call the site pays for (`ProviderCallRequest.sitePaid`): its seam admits it outside the run's ceiling and every wall. */
+        options?: Readonly<{ sitePaid?: boolean }>
       ) => InFlightReleasingSeam;
       /**
        * Verdict story (spec §8): the STORY's own money bound, built per call
@@ -15559,7 +15588,7 @@ export function createPostgresProviderGateway(
       // is bounded by its sealed call bound (the per-site count below), and the
       // rounds by `storyLoopMaxRounds`; the RUN's ceiling is never consulted,
       // so a debate that used every attempt still gets its story.
-      const runCeilingBinds = !authenticatedEvaluatorScope && !storyScope;
+      const { sitePaid, runCeilingBinds } = providerCallRunRules(request, { authenticatedEvaluatorScope, storyScope });
       // Parallel AI calls (spec 2026-10-12 §3.5): a call the run's ceiling binds
       // counts itself in flight FIRST, synchronously, and every ceiling check
       // then adds the run's OTHER calls in flight, counted before the ledger is
@@ -15580,7 +15609,9 @@ export function createPostgresProviderGateway(
         callSiteKey: request.callSiteKey,
         // Run resilience (spec 2026-10-12, fix (b)): the preview's call policy asks for the step's allowance per
         // maker; the incident's fourth fallback hop was refused here on rows three OTHER makers had written.
-        ...(request.attemptScope === "actor" ? { actorRef: request.providerRef } : {})
+        ...(request.attemptScope === "actor" ? { actorRef: request.providerRef } : {}),
+        // A call the site pays for counts only this copy's tries here: an earlier copy's, whose answer our sweep took, are left out.
+        ...(sitePaid && request.earlierCopyAttemptIds !== undefined ? { leaveOut: request.earlierCopyAttemptIds } : {})
       });
       const remaining = remainingProviderAttempts(request.bound.maxAttempts, consumed);
       if (remaining <= 0) {
@@ -15612,6 +15643,7 @@ export function createPostgresProviderGateway(
        */
       costEnvelope = storyScope
         ? storyLaneSeam?.(leasedRunId)
+        : sitePaid ? buildCostEnvelopeSeam?.(leasedRunId, costEnvelopePhase, "EXEMPT", { sitePaid: true })
         : buildCostEnvelopeSeam?.(leasedRunId, costEnvelopePhase, providerCallSharedWall(request));
       // NV-50: a sent attempt's charge that could not be written leaves a journal line before the call stops.
       costEnvelope = withUnansweredWriteJournal(costEnvelope, leasedRunId, request.callSiteKey);

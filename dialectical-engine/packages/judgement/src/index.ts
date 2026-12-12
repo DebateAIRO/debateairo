@@ -23,7 +23,8 @@ import {
   type QuestionLanguage,
   type ReadingLevel,
   type ReviewOutcome,
-  type WayOfKnowing
+  type WayOfKnowing,
+  wellFormedDeep
 } from "@debateai/kernel";
 import {
   ProviderCallFailedError,
@@ -1620,10 +1621,12 @@ export class JudgementRepository {
           reducedJudgementId, input.runId, input.nodeId, input.rawArtifactRef, input.tau,
           input.numberKind, input.rawArtifactRef, input.producer, `judgement:${reducedJudgementId}`,
           input.wayOfKnowing, await allocateSequence(client), input.uncertaintyLadderPosition,
-          JSON.stringify(input.uncertaintyDrivers), JSON.stringify(input.scoreCaps), JSON.stringify(input.holes),
+          // jsonb refuses the null character and a lone half of a two-part character; a judge's own words may hold one.
+          JSON.stringify(wellFormedDeep(input.uncertaintyDrivers)), JSON.stringify(wellFormedDeep(input.scoreCaps)),
+          JSON.stringify(wellFormedDeep(input.holes)),
           input.branchIdentifier, input.reducerVersion, input.judgeWeightVersion,
-          input.selectedJudgementRef, input.dispersion, JSON.stringify(input.panelContractHashes),
-          JSON.stringify(input.disagreement)
+          input.selectedJudgementRef, input.dispersion, JSON.stringify(wellFormedDeep(input.panelContractHashes)),
+          JSON.stringify(wellFormedDeep(input.disagreement))
         ]
       );
       return result.rows[0]!.reduced_judgement_id;

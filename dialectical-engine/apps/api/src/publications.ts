@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   AnswerFloorSchema,
+  PUBLIC_STORY_NOT_CHECKED_BADGE,
   PublicDebateSchema,
   PublicStoryShortSchema,
   ReadingLevelSchema,
@@ -143,6 +144,15 @@ export interface PublicationStoryReader {
     answerVersion: number;
     ownerRef: string;
   }>): Promise<PublicStoryShort | null>;
+  /**
+   * Whether that story was served not checked (its checker could never be asked): the snapshot then marks it among its answer's
+   * badges (`PUBLIC_STORY_NOT_CHECKED_BADGE`), so the public page says so in place of the reservation line. Absent: never.
+   */
+  readStoryNotChecked?(input: Readonly<{
+    answerId: string;
+    answerVersion: number;
+    ownerRef: string;
+  }>): Promise<boolean>;
 }
 
 const NO_PUBLICATION_STORIES: PublicationStoryReader = Object.freeze({
@@ -201,6 +211,27 @@ async function readPublishableStory(
   if (parsed.success) return parsed.data;
   logStoryNotPublished(input.source.requestId, "STORY_PUBLIC_SHORT_REFUSED");
   return null;
+}
+
+/**
+ * Whether the published story was served not checked, read only for a story published as not fully double-checked. A read that fails
+ * marks nothing: the public page then shows the reservation line, as for any story a checker objected to.
+ */
+async function readPublishableNotChecked(
+  stories: PublicationStoryReader,
+  story: PublicStoryShort | null,
+  input: Readonly<{ answer: Answer; owner: { userId: string; ownerRef: string } }>
+): Promise<boolean> {
+  if (story?.double_checked !== false || stories.readStoryNotChecked === undefined) return false;
+  try {
+    return await stories.readStoryNotChecked({
+      answerId: input.answer.answer_id,
+      answerVersion: input.answer.answer_version,
+      ownerRef: input.owner.ownerRef
+    }) === true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -409,6 +440,7 @@ export async function buildPublicDebateBody(input: Readonly<{
   source: AuthSourceContext;
 }>): Promise<PublicDebateBody> {
   const storyShort = await readPublishableStory(input.readers.stories, input);
+  const storyNotChecked = await readPublishableNotChecked(input.readers.stories, storyShort, input);
   const language = await readPublishableLanguage(input.readers.repository, input);
   const floor = await readPublishableFloor(input.readers.repository, input);
   const mapView = await readPublishableMapView(input.readers.mapViews, input);
@@ -422,7 +454,9 @@ export async function buildPublicDebateBody(input: Readonly<{
       verdict_available: input.answer.verdict_state !== null,
       confidence_band: input.answer.confidence_band,
       summary_segments: input.answer.composed_text.map((segment) => ({ text: segment.text })),
-      badges: input.answer.badges,
+      // A story served not checked is marked here, beside its `double_checked: false` (`PUBLIC_STORY_NOT_CHECKED_BADGE`).
+      badges: storyNotChecked && !input.answer.badges.includes(PUBLIC_STORY_NOT_CHECKED_BADGE)
+        ? [...input.answer.badges, PUBLIC_STORY_NOT_CHECKED_BADGE] : input.answer.badges,
       residual_objections: input.answer.residual_objections,
       reversal_point: input.answer.reversal_point,
       as_of: input.answer.as_of,

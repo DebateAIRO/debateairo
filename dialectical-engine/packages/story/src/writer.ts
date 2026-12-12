@@ -2,7 +2,7 @@ import { STORY_COST_ENVELOPE_REACHED } from "@debateai/budget";
 import { StoryLanguageTagSchema, type MakerLineage, type StoryBody, type StoryChart, type StoryTable } from "@debateai/contract";
 import type { Pool } from "@debateai/db";
 import {
-  TypedDomainError, backupCheckerCallSiteKey, questionLanguageFromRun, replyLanguageCheckFor, withQuestionLanguageField, withReaderField,
+  TypedDomainError, backupCheckerCallSiteKey, questionLanguageFromRun, replyLanguageCheckFor, teamAlarm, withQuestionLanguageField, withReaderField,
   type EngineQuestionKind, type QuestionLanguage, type ReadingLevel
 } from "@debateai/kernel";
 import {
@@ -23,6 +23,7 @@ import {
   type ProviderCallResult,
   type ProviderGateway,
   type RejectedProviderContent,
+  type SentPacketCount,
   type TypedRole
 } from "@debateai/providers";
 import type { EngineSettings, LengthGuidance, StoryPolicy } from "@debateai/register";
@@ -89,6 +90,8 @@ import {
   STORY_PATHS_V6_PROMPT_CONTRACT,
   storyPathsBlocksView,
   storyPathsChartsFields,
+  storyCheckNeverAsked,
+  storyCheckerWatch,
   storyPathsGuard,
   storyPathsMaterial,
   storyPathsPointsOf,
@@ -106,6 +109,9 @@ import {
   parseStoryBody,
   parseStoryPathsCheckVerdict
 } from "./validate.js";
+
+/** The log line and team alarm of a story served with no check, because the 100K line kept its checker from being asked. */
+export const STORY_SERVED_NOT_CHECKED = "STORY_SERVED_NOT_CHECKED" as const;
 
 /**
  * THE VERDICT STORY WRITER (spec §3, §3.1). The runner calls it once, after the
@@ -288,6 +294,12 @@ export type StoryWriteInput = StoryRunSnapshot & {
    * Read only under v4. Absent: the makers are read from the candidates alone.
    */
   readonly backupMakers?: readonly StoryBackupMaker[];
+  /**
+   * The provider refs whose vendor counts a packet itself (the gateway's `countInputTokens`: a target on Anthropic's wire), set by the
+   * runner beside the backup candidates. When the 100K line kept a path story's checker from its draft on an estimate, a backup checker
+   * among these is asked before the draft is served not checked. Absent: none.
+   */
+  readonly countedRefs?: readonly string[];
   /**
    * V4 start step, Task 51 (story v5): a path run's paths, main answer and gap points, set by the runner only on a path run.
    * With it the story is a path story (story.paths.v6 and its check, path-final.ts; v5 is no longer asked): one `short.paths`
@@ -475,7 +487,7 @@ function storyCallRequest(input: {
    * (`sentInputTokensBelow`, R22 decision 28), as the report's and the path rewrite's calls carry. Absent on every other story:
    * today's request.
    */
-  readonly sentLine?: (packet: PromptPacket) => PromptPacket;
+  readonly sentLine?: (packet: PromptPacket, count?: SentPacketCount) => Promise<PromptPacket>;
   /** A backup checker's call: the checker's request, sent at the checker's call site with the backup suffix. */
   readonly backup?: true;
 }): ProviderCallRequest {
@@ -564,12 +576,21 @@ type StoryRoleCall = (
    * maker. They never go through the cost fallback, which could move them to the first storyteller's or the checker's
    * maker; a money refusal there is today's money stop (the loop's STORY_ENVELOPE_EXHAUSTED), never a silent move.
    */
-  keepMaker?: boolean
+  keepMaker?: boolean,
+  /** Hears each try that failed, the planned maker's and each cheaper maker's (a checker's watch, `storyCheckerWatch`); absent, none. */
+  tried?: (error: unknown) => void
 ) => Promise<Readonly<{ result: ProviderCallResult; servedBy: StoryRoleMaker }>>;
 
 function storyRoleCaller(input: StoryWriteInput, stepLease: StoryStepLease): StoryRoleCall {
-  return async (planned, request, preferNot, keepMaker = false) => {
-    const send = (maker: StoryRoleMaker, sent: ProviderCallRequest) => stepLease(() => maker.provider.call(sent));
+  return async (planned, request, preferNot, keepMaker = false, tried) => {
+    const send = async (maker: StoryRoleMaker, sent: ProviderCallRequest) => {
+      try {
+        return await stepLease(() => maker.provider.call(sent));
+      } catch (error) {
+        tried?.(error);
+        throw error;
+      }
+    };
     const costFallback = input.costFallback;
     if (costFallback === undefined || keepMaker) return { result: await send(planned, request), servedBy: planned };
     return costFallback({ planned, preferNot, request, refusedForMoney: isStoryMoneyRefusal, call: send });
@@ -1236,13 +1257,23 @@ export class StoryWriter {
       };
     /** The check, by `maker`; a backup checker's (`backup`) at the backup call site, straight to its maker (v4's rule above). */
     const checkWith = (maker: StoryRoleMaker, backup: boolean): StoryLoopDependencies["checkStory"] => async ({ round, candidate }) => {
-      const reading = rememberingAcceptedReply((content, reply) => classifyStoryPathsCheckContent(content, reply, checkerInQuestionLanguage));
+      // Whether a checker replied in this call, or a try of it failed for anything but the 100K line: only a call the line refused with
+      // neither is "never asked" (the loop then asks that no other checker of the round was reached either).
+      const watch = storyCheckerWatch();
+      const reading = rememberingAcceptedReply(watch.classify((content: string, reply?: ModelReplyFacts) =>
+        classifyStoryPathsCheckContent(content, reply, checkerInQuestionLanguage)));
       const request = storyCallRequest({
         story: input, site: "CHECKER", round, providerRef: maker.providerRef, bound: checkerBound, contract: checkerContract,
         contractHash: checkerHash, material: built.checkerOf(candidate), classifyContent: reading.classifyContent, ...checkerWords, ...framing,
         ...(backup ? { backup: true as const } : {})
       });
-      const { result, servedBy } = await callStoryRole(maker, request, draftWriterByRound.get(round) ?? null, backup);
+      let called: Awaited<ReturnType<typeof callStoryRole>>;
+      try {
+        called = await callStoryRole(maker, request, draftWriterByRound.get(round) ?? null, backup, watch.tried);
+      } catch (error) {
+        throw watch.refusalOf(error);
+      }
+      const { result, servedBy } = called;
       const accepted = reading.acceptedAs(result.content);
       const verdict = parseStoryPathsCheckVerdict(result.content, accepted.reply);
       this.#logRepair("CHECKER", round, accepted.repairs, input);
@@ -1256,13 +1287,16 @@ export class StoryWriter {
     const checkStory = checkWith(checker, false);
     const backupChecker = (avoidRefs: readonly string[]) =>
       this.#backupCheckerFor(input, { checker, avoidRefs, checkWith: (maker) => checkWith(maker, true) });
-    const outcome = await runStoryLoop({ maxRounds: policy.loopMaxRounds, v4: true },
+    // The checker reads the story draft, so it is the call the 100K line can refuse. When the line kept every checker of the round from
+    // the draft (none replied, none failed otherwise, and no backup checker with the vendor's own count could take it), the paid draft
+    // is served not checked.
+    const outcome = await runStoryLoop({ maxRounds: policy.loopMaxRounds, v4: true, notCheckedWhen: storyCheckNeverAsked },
       { writeStory: writeStoryWith(storyteller, false), checkStory, backupChecker: backupChecker([]) });
     this.#logLoopOutcome(outcome, input);
     // v4's backup storytellers, each in turn, their rounds after the first loop's, under the story's one fence and line.
     const { served, backup } = await this.#withBackup(input, {
       first: outcome, firstWrite, storyteller, checker, policy,
-      loop: (teller, firstRound, avoidRefs, loopWrite) => runStoryLoop({ maxRounds: policy.loopMaxRounds, v4: true, firstRound },
+      loop: (teller, firstRound, avoidRefs, loopWrite) => runStoryLoop({ maxRounds: policy.loopMaxRounds, v4: true, firstRound, notCheckedWhen: storyCheckNeverAsked },
         { writeStory: writeStoryWith(teller, true, loopWrite, firstRound), checkStory, backupChecker: backupChecker(avoidRefs) })
     });
     for (const round of served.rounds) {
@@ -1345,8 +1379,8 @@ export class StoryWriter {
 
   /**
    * The loop's backup checker for one story: the run's members as candidates (the same lists as the backup storyteller's), the
-   * planned checker's company excluded, and `avoidRefs` (the first storyteller, in the backup storyteller's loop) avoided too.
-   * Logged by codes and refs only, beside the answer it is for.
+   * planned checker's company excluded, and `avoidRefs` (the first storyteller, in the backup storyteller's loop) avoided too; after
+   * the 100K line, only those that count a packet themselves (`countedRefs`). Logged by codes and refs only, beside the answer it is for.
    */
   #backupCheckerFor(input: StoryWriteInput, args: Readonly<{
     checker: StoryRoleMaker;
@@ -1355,6 +1389,7 @@ export class StoryWriter {
   }>): NonNullable<StoryLoopDependencies["backupChecker"]> {
     return storyBackupCheckerOf({
       candidates: input.backupCandidates ?? [], makers: input.backupMakers, checkerRef: args.checker.providerRef, avoidRefs: args.avoidRefs,
+      ...(input.countedRefs === undefined ? {} : { counted: (providerRef: string) => input.countedRefs!.includes(providerRef) }),
       step: STORY_BACKUP_STEP, checkWith: args.checkWith,
       log: (event, detail) => this.#log(event, () => ({ answerId: input.answerId, answerVersion: input.answerVersion, ...detail }))
     });
@@ -1384,7 +1419,7 @@ export class StoryWriter {
     lock: QuestionLanguage | null;
     call: (planned: StoryRoleMaker, request: ProviderCallRequest) => Promise<Readonly<{ result: ProviderCallResult }>>;
     /** Task 54c: a path story's line on every packet of the call (`storyPathsGuard`); absent on v4's, today's request. */
-    sentLine?: (packet: PromptPacket) => PromptPacket;
+    sentLine?: (packet: PromptPacket, count?: SentPacketCount) => Promise<PromptPacket>;
   }>): Promise<StoryBlocks> {
     const needs = storyBlockNeeds(args.view);
     let planned: Readonly<{ form: StoryQuestionForm | null; charts: readonly StoryChart[]; tables: readonly StoryTable[] }> =
@@ -1440,9 +1475,17 @@ export class StoryWriter {
     return Object.freeze({ charts: planned.charts, tables: Object.freeze([...tables]) });
   }
 
-  /** Why a story failed, or why an earlier draft is the one served: codes only (today's two logs, one loop at a time). */
+  /**
+   * Why a story failed, why an earlier draft is the one served, or that a draft is served not checked (which also alarms the team):
+   * codes only, one loop at a time.
+   */
   #logLoopOutcome(outcome: StoryLoopOutcome, input: StoryWriteInput): void {
-    if (outcome.outcome === "FAILED") {
+    if (outcome.outcome !== "FAILED" && outcome.notChecked === true) {
+      const cause = outcome.laterFailure?.cause ?? "UNKNOWN";
+      this.#log(STORY_SERVED_NOT_CHECKED, () => ({ answerId: input.answerId, answerVersion: input.answerVersion, servedRound: outcome.servedRound, cause }));
+      teamAlarm(STORY_SERVED_NOT_CHECKED, { code: cause, runId: input.runId, answerId: input.answerId, answerVersion: input.answerVersion,
+        servedRound: outcome.servedRound });
+    } else if (outcome.outcome === "FAILED") {
       this.#log("STORY_LOOP_FAILED", () => ({
         answerId: input.answerId,
         answerVersion: input.answerVersion,

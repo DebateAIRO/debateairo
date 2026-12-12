@@ -29,7 +29,7 @@
  * The page text is returned to the web step only, which stores it in 0132's own encrypted page-text store before any
  * reader call and never in the AI call records (W1-3's notes, owner answer Q4).
  */
-import { TypedDomainError, findPersonalData } from "@debateai/kernel";
+import { TypedDomainError, cutOnWholeCharacters, findPersonalData } from "@debateai/kernel";
 import {
   PreviewChargeBookedMax, PreviewGateUnavailable, PreviewGateUnsent, PreviewModelNotServed, PreviewUnbilledRefusal,
   PreviewVendorRefusedUnbilled
@@ -314,9 +314,10 @@ function webLink(url: string): boolean {
     return false;
   }
 }
+// Cut on whole characters: half an emoji in a prompt can make a vendor refuse the request.
 const shortText = (value: string | null, max: number): string | null => {
   const trimmed = value?.trim() ?? "";
-  return trimmed === "" ? null : trimmed.slice(0, max);
+  return trimmed === "" ? null : cutOnWholeCharacters(trimmed, max);
 };
 
 /** The answer's results as pages, with the pages no reader could use dropped (no web address, no text). */
@@ -329,7 +330,7 @@ function pagesOf(results: readonly ReadResult[], maxTokensPerPage: number): Read
     if (!webLink(item.url)) { dropped.push(Object.freeze({ rank, url: item.url, reason: "INVALID_ADDRESS" })); return; }
     if (!hasWords(item.snippet)) { dropped.push(Object.freeze({ rank, url: item.url, reason: "NO_TEXT" })); return; }
     const cut = item.snippet.length > textLimit;
-    const text = cut ? item.snippet.slice(0, textLimit) : item.snippet;
+    const text = cut ? cutOnWholeCharacters(item.snippet, textLimit) : item.snippet;
     pages.push(Object.freeze({
       rank, url: item.url, title: shortText(item.title, TITLE_MAX_CHARS), date: shortText(item.date, DATE_MAX_CHARS),
       lastUpdated: shortText(item.last_updated, DATE_MAX_CHARS), text, textChars: text.length,

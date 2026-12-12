@@ -178,3 +178,5 @@ ae2c1ca462cefc2942621966c1015f361347c07f:.gitleaksignore:generic-api-key:168
 ce0a887d101e7278ffdc88fbfcdda4f99942b19e:dialectical-engine/tests/unit/preview-lifecycle-runner-after-restart.test.ts:generic-api-key:66
 # The same made-up release key, in the same test's start-line case.
 ce0a887d101e7278ffdc88fbfcdda4f99942b19e:dialectical-engine/tests/unit/preview-lifecycle-runner-after-restart.test.ts:generic-api-key:246
+# A dated model name passed to a test reply beside the stop reason for a cut-off answer (not a secret: model names are public).
+6f4b816a28a79a8f5a83aabc1f2b0c6f6b4051bb:dialectical-engine/tests/unit/provider-probe-failure-reason.test.ts:generic-api-key:174

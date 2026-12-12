@@ -1,4 +1,4 @@
-import { cutQuoteAtWordEdge, publicAddedPathPlaceOf, publicFellPositions, publicTrustCounts, type PublicDebate, type StoryFate } from "@debateai/contract";
+import { PUBLIC_STORY_NOT_CHECKED_BADGE, cutQuoteAtWordEdge, publicAddedPathPlaceOf, publicFellPositions, publicTrustCounts, type PublicDebate, type StoryFate } from "@debateai/contract";
 import { buildPublicDebatePresentation } from "../publicDebatePresentation.js";
 import type { MessageCatalog } from "../i18n/translate.js";
 import { dugCardPlaces, stillOpenItems } from "./digResult.js";
@@ -218,6 +218,8 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     storyState: story === undefined ? "UNAVAILABLE" : "READY",
     fallbackText: story === undefined && composed.length > 0 ? composed : null,
     reservation: story?.double_checked === false,
+    // A story nobody could check: the snapshot marks it among its answer's badges, beside `double_checked: false`.
+    ...(story?.double_checked === false && debate.answer.badges.includes(PUBLIC_STORY_NOT_CHECKED_BADGE) ? { notChecked: true as const } : {}),
     webNote: null,
     digLevel: null,
     changedSince: null,

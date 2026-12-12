@@ -270,6 +270,8 @@ export type V4Map = Readonly<{
   fallbackText: string | null;
   /** RULES-1: the story is READY_WITH_RESERVATION with a body (parts of the summary could not be double-checked). */
   reservation: boolean;
+  /** Only on such a story served not checked: its checker could never be asked. The page says so in place of the reservation line. */
+  notChecked?: true;
   /** W2-6: the debate's web note (above); null or absent when there is none (it searched, or an answer from before R22). */
   webNote?: V4WebNote | null;
   /**

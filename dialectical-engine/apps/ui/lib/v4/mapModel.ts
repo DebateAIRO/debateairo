@@ -17,6 +17,7 @@ import {
   type StartPathAuthor,
   type StoryFate
 } from "@debateai/contract";
+import { STORY_NOT_CHECKED_RESERVATION } from "@debateai/contract";
 import { digResultViewOf, digRunOfPathRef, dugCardPlaces, newestRewriteResult, stillOpenId, stillOpenItems, type V4CardResult } from "./digResult.js";
 import { pathSuggestionsFailed, pathSuggestionsOf } from "./suggestions.js";
 import { countTrust, emptyCounts, pointsOf, servedRewriteCounts, servedRewriteWords } from "./trust.js";
@@ -680,6 +681,7 @@ export function buildV4Map(input: Readonly<{
     ...(isDig || body !== null ? {} : storyLateOf(story)),
     fallbackText: body === null ? composedText(answer) : null,
     reservation: body !== null && story?.status === "READY_WITH_RESERVATION",
+    ...(body !== null && story?.status === "READY_WITH_RESERVATION" && story.reservation === STORY_NOT_CHECKED_RESERVATION ? { notChecked: true as const } : {}),
     webNote: webNoteOf(answer),
     digLevel: digLevelOf(answer),
     changedSince: answer.path_rewrites?.changed_since ?? null,

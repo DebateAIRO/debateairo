@@ -133,6 +133,39 @@ describe("the gateway, on every attempt as it leaves", () => {
     await gateway.call(request(close));
     expect(bodies).toHaveLength(1);
   });
+
+  /**
+   * The owner's rule (a check of ours must not end paid work it need not end): over the line by the estimate is not over it. A packet
+   * of 230,000 bytes is 115,000 tokens by the estimate (bytes / 2), while Latin text runs nearer 4 bytes a token: the vendor's own
+   * count of about 57,500 lets it go. Over by the real count, or with no count to be had, it is refused as before.
+   */
+  const over = big(230_000);
+  it("over the line by the estimate and under it by the vendor's own count: it goes, and the count is asked once", async () => {
+    expect(estimateWindowTokens(over.messages)).toBeGreaterThanOrEqual(115_000);
+    let counted = 0;
+    const { gateway, bodies } = harness(async ({ packet }) => { counted += 1; return Math.ceil(Buffer.byteLength(JSON.stringify(packet.messages), "utf8") / 4); });
+    await gateway.call(request(over));
+    expect(bodies).toHaveLength(1);
+    expect(counted).toBe(1);
+  });
+
+  it("over the line by the estimate and by the vendor's own count, or with no count: refused, nothing sent", async () => {
+    for (const count of [async () => 100_000, async () => null]) {
+      const { gateway, bodies } = harness(count);
+      await expect(gateway.call(request(over))).rejects.toMatchObject({ code: PROVIDER_SENT_INPUT_OVER_LIMIT });
+      expect(bodies).toEqual([]);
+    }
+  });
+
+  it("a caller's own guard gets the same count through vendorPacketOf, and the gateway does not ask twice for one packet", async () => {
+    let counted = 0;
+    const seen: (number | null)[] = [];
+    const { gateway, bodies } = harness(async () => { counted += 1; return 60_000; });
+    await gateway.call({ ...request(over), vendorPacketOf: async (recorded, count) => { seen.push(await count!(recorded)); return recorded; } });
+    expect(seen).toEqual([60_000]);
+    expect(counted).toBe(1);
+    expect(bodies).toHaveLength(1);
+  });
 });
 
 describe("where the material is fitted", () => {

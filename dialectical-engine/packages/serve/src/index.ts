@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 // UNION of both lanes: S06 needs the served-root rule vocabularies and the
 // retired-rule predicate; T6 needs PoolClient for its writer-resolved FK path.
 import type { DebateShapeMark, EngineMark, ServedRootRule, ServedRootRuleHistory, WayOfKnowing } from "@debateai/kernel";
-import { isRetiredServedRootRule, TypedDomainError } from "@debateai/kernel";
+import { isRetiredServedRootRule, TypedDomainError, wellFormedText } from "@debateai/kernel";
 import type { Pool, PoolClient } from "pg";
 import {
   CONTENT_CIPHERTEXT_SENTINEL,
@@ -2460,7 +2460,8 @@ export class ServeRepository {
             source_ref: input.result.bandCeiling.sourceRef,
             lift_path: input.result.bandCeiling.liftPath
           }),
-          input.result.projections.reversalPoint,
+          // A plain text column: the null character is refused there, and an AI's summary may hold one.
+          wellFormedText(input.result.projections.reversalPoint),
           JSON.stringify({
             value: input.result.projections.buildsOnPrevious.value,
             answer_ref: input.result.projections.buildsOnPrevious.answerRef

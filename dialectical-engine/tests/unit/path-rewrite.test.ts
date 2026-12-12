@@ -624,7 +624,7 @@ describe("the rewrite's checker cannot be reached", () => {
       runId: "run", subjectItemId: "path-climb:x", contractHash: "hash", maxRounds: 2, family: "PATH_CLIMB",
       writer: members[0]!, checker: members[1]!, backupCandidates: members, material,
       send: async (picked, request) => { sent.push(request); return answer(picked, request); },
-      guard: (packet) => packet, log: () => undefined
+      guard: async (packet) => packet, log: () => undefined
     });
     expect(written.outcome).toMatchObject({ outcome: "READY" });
     expect(sent.map((request) => [request.callSiteKey, request.providerRef])).toEqual([
@@ -655,7 +655,7 @@ describe("the rewrite's checker cannot be reached", () => {
         return { rawArtifactRef: `raw:${request.callSiteKey}`, ledgerEntryRef: `ledger:${request.callSiteKey}`, provider: "openai-compatible-http",
           content: request.role === "SYNTHESIZER" ? draft : SATISFIED, model: "m", maker: "x", modelVersion: "m" };
       },
-      guard: (packet) => packet, log: (event, detail) => { logged.push({ event, detail }); }
+      guard: async (packet) => packet, log: (event, detail) => { logged.push({ event, detail }); }
     });
     return { written, sent: sent.map((request) => [request.callSiteKey, request.providerRef]), logged };
   }

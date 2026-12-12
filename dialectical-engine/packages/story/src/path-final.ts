@@ -5,7 +5,10 @@ import {
   START_PATH_AUTHORS, TypedDomainError, withQuestionLanguageField, withReaderField, type EngineCitedExtract, type PathId, type QuestionLanguage,
   type ReadingLevel
 } from "@debateai/kernel";
-import { PREVIEW_FINAL_WRITER_LIMITS, buildFramedPrompt, type FramedMaterialField, type PromptContract, type PromptPacket } from "@debateai/providers";
+import {
+  PREVIEW_FINAL_WRITER_LIMITS, PROVIDER_SENT_INPUT_OVER_LIMIT, buildFramedPrompt, underLineByCount, type FramedMaterialField, type PromptContract,
+  type PromptPacket, type SentPacketCount
+} from "@debateai/providers";
 import { storyFiguresField } from "./blocks.js";
 import { WRITER_PLACE_SENTENCE } from "./plain-words.js";
 import { STORY_QUOTE_SENTENCE, STORY_REVISION_FOLLOW_UP } from "./contracts.js";
@@ -255,14 +258,75 @@ export const STORY_PATHS_INPUT_OVER_LIMIT = "STORY_PATHS_INPUT_OVER_LIMIT" as co
  * Review of Task 51 (plan Global: every end-of-debate body at or under 195,904 bytes): the line on EVERY packet of a v5 story
  * as it leaves (the writer hands it to the gateway as `vendorPacketOf`, so the first attempt, each repair and each round-2
  * revision pass it), as the report's and the path rewrite's guards are on theirs. The material keeps room for one draft; a
- * draft longer than that room (the check's candidate, or round 2's own draft) is refused here, before anything is sent,
- * never sent past the line the start of the debate priced. Measured as the material is (`storyPathsBodyBytes`).
+ * draft longer than that room (the check's candidate, or round 2's own draft) puts the packet over the estimate
+ * (`storyPathsBodyBytes`). Then the vendor's own count is asked (`count`, the gateway's), and the packet is refused, before
+ * anything is sent, only when that count is over 100,000 tokens or none can be had (`underLineByCount`): bytes / 2 is a cautious
+ * estimate, and the line the start of the debate priced is in tokens.
  */
-export function storyPathsGuard(packet: PromptPacket): PromptPacket {
-  if (storyPathsBodyBytes(packet) > STORY_PATHS_LIMITS.bodyMaxBytes) {
-    throw new TypedDomainError(STORY_PATHS_INPUT_OVER_LIMIT, "A story call stays under 100,000 tokens");
+export async function storyPathsGuard(packet: PromptPacket, count?: SentPacketCount): Promise<PromptPacket> {
+  const over = storyPathsBodyBytes(packet) > STORY_PATHS_LIMITS.bodyMaxBytes;
+  if (await underLineByCount(over, packet, count, PREVIEW_FINAL_WRITER_LIMITS.inputTokensLine)) return packet;
+  throw new TypedDomainError(STORY_PATHS_INPUT_OVER_LIMIT, "A story call stays under 100,000 tokens");
+}
+
+/**
+ * The refusals of the 100K line on a story's or a report's packet: this file's guard, the report's guard (apps/runner
+ * investigation-dossier.ts, `investigationReportGuard`; a test holds the two names together) and the gateway's own line on the same
+ * 100,000 tokens. Each means a call that could not be sent because of a check of ours, never a vendor's or a checker's answer.
+ */
+export const STORY_LINE_REFUSAL_CODES: readonly string[] = Object.freeze([
+  STORY_PATHS_INPUT_OVER_LIMIT, "INVESTIGATION_REPORT_INPUT_OVER_LIMIT", PROVIDER_SENT_INPUT_OVER_LIMIT
+]);
+
+/** Whether a call was refused by the 100K line on its packet (`STORY_LINE_REFUSAL_CODES`). */
+export function storyLineRefused(error: unknown): boolean {
+  return error instanceof TypedDomainError && STORY_LINE_REFUSAL_CODES.includes(error.code);
+}
+
+/**
+ * A checker's call the 100K line refused before any checker wrote a reply in it, with no try of the call failing for anything else:
+ * the checker could never be asked. Only such calls can serve a paid draft not checked (`runStoryLoop`'s `notCheckedWhen`,
+ * `storyCheckNeverAsked`; the loop also asks that no other checker call of the round failed otherwise). It keeps the line's own code,
+ * so the stored cause reads as before. A refusal after a reply (a re-ask over the line), or after a try refused for money or for a
+ * member that sits out, is never this.
+ */
+export class StoryCheckNeverAsked extends TypedDomainError {
+  constructor(readonly refusal: TypedDomainError) {
+    super(refusal.code, "The checker could not be asked: its packet is over the 100K line");
+    this.name = "StoryCheckNeverAsked";
   }
-  return packet;
+}
+
+/** Whether a checker's failed call is StoryCheckNeverAsked. */
+export function storyCheckNeverAsked(error: unknown): boolean {
+  return error instanceof StoryCheckNeverAsked;
+}
+
+/**
+ * Watches one checker's call, every maker it tries included (a cheaper maker the cost fallback moves it to): `classify` wraps the
+ * call's content classifier, which the gateway asks for every reply it gets, so any reply for this draft is known; `tried` hears each
+ * try that failed (the caller's sender passes them on), so a try refused for money, a member that sits out or anything but the line is
+ * known; `refusalOf` turns the call's failure into StoryCheckNeverAsked only when the line refused it, no reply was ever read and no try
+ * failed otherwise, and gives back any other failure as it was.
+ */
+export function storyCheckerWatch(): Readonly<{
+  classify: <A extends unknown[], R>(classify: (...args: A) => R) => (...args: A) => R;
+  tried: (error: unknown) => void;
+  refusalOf: (error: unknown) => unknown;
+}> {
+  let replied = false;
+  let failedOtherwise = false;
+  return Object.freeze({
+    classify: <A extends unknown[], R>(classify: (...args: A) => R) => (...args: A): R => {
+      replied = true;
+      return classify(...args);
+    },
+    tried: (error: unknown): void => {
+      if (!storyLineRefused(error)) failedOtherwise = true;
+    },
+    refusalOf: (error: unknown): unknown => (!replied && !failedOtherwise && storyLineRefused(error)
+      ? new StoryCheckNeverAsked(error as TypedDomainError) : error)
+  });
 }
 
 /** Task 54c: a cited extract as v4's material writes it (`storyExtractOf`, material.ts), member for member: none is added or dropped. */

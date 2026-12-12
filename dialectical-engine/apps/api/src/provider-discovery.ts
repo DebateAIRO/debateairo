@@ -11,6 +11,7 @@ import {
   previewProbeRoundBusy,
   probeTarget,
   providerTargetPrice,
+  sameModelAsPinned,
   type ProviderDiscoveryTarget,
   type ProviderProbeObservation
 } from "@debateai/providers";
@@ -71,6 +72,10 @@ export type ProviderDiscoveryProbeStore = Readonly<{
   record(observation: ProviderProbeRecord): Promise<void>;
 }>;
 
+/**
+ * A fresh HEALTHY record of this target. Its model is the target's by the gateway's one rule (`sameModelAsPinned`): a record holds the
+ * name the vendor answered under, which may be the pinned model's stamped name.
+ */
 function isFreshMatchingRecord(
   record: ProviderProbeRecord | undefined,
   target: ProviderDiscoveryTarget,
@@ -84,18 +89,22 @@ function isFreshMatchingRecord(
   const ageMs = now.getTime() - record.probedAt.getTime();
   if (ageMs < 0 || ageMs > freshnessMs) return false;
   return record.state === "HEALTHY"
-    && record.modelId === target.model
+    && record.modelId !== null
+    && sameModelAsPinned(record.modelId, target.model)
     && record.failureCode === null;
 }
 
-/** The healthy members of one round's records, in target order. */
-function panelOf(records: readonly ProviderProbeObservation[]): DiscoveredPanelMember[] {
-  return records.flatMap((record) => (
-    record.state === "HEALTHY" && record.modelId !== null
+/**
+ * The healthy members of one round's records, in target order, each seated as its target's pinned model: the record keeps the name the
+ * vendor answered under, and every reader of the panel (line-ups, seats, prices) knows the model by the pinned name.
+ */
+function panelOf(entries: readonly Readonly<{ record: ProviderProbeObservation; target: ProviderDiscoveryTarget }>[]): DiscoveredPanelMember[] {
+  return entries.flatMap(({ record, target }) => (
+    record.state === "HEALTHY" && record.modelId !== null && sameModelAsPinned(record.modelId, target.model)
       ? [Object.freeze({
           provider_ref: record.providerRef,
           maker: record.maker,
-          model_id: record.modelId,
+          model_id: target.model,
           probe_evidence_ref: record.probeEvidenceRef,
           probed_at: record.probedAt.toISOString()
         })]
@@ -230,8 +239,8 @@ export function createProviderDiscoveryResolver(input: Readonly<{
       // moment, probed the same model for its other ref alone.)
       const records = usable.flatMap((target) => {
         const probed = round.byRef.get(target.providerRef);
-        if (probed !== undefined) return [probed];
-        return fresh(target) ? [latestByRef.get(target.providerRef)!] : [];
+        if (probed !== undefined) return [{ record: probed, target }];
+        return fresh(target) ? [{ record: latestByRef.get(target.providerRef)!, target }] : [];
       });
       // §3a: busy is per MODEL. A ref of a busy model whose own record is fresh and HEALTHY (freshness is
       // per ref) was not probed this round, but the model's probe this round was refused: it sits out too,
@@ -276,7 +285,7 @@ export function createProviderDiscoveryResolver(input: Readonly<{
             clock
           });
     }));
-    return Object.freeze(panelOf(observations));
+    return Object.freeze(panelOf(observations.map((record, index) => ({ record, target: input.targets[index]! }))));
   };
   // One round in flight per set of models asked for, shared by every ask that asks for the same set while it runs.
   // Hosted and local probe every target whatever the set, so all their asks share one round, as before.

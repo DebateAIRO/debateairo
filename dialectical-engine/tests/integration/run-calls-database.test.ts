@@ -290,3 +290,62 @@ describe("the totals of a debate and its digs", () => {
       .toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3, first_searches: 2 });
   });
 });
+
+/* ----------------------------------------------------------------- tries the site took over */
+
+describe("a try the site took over is no call the person or the public sees", () => {
+  let carol: RlsTestAccount;
+  let runtime: Pool;
+  let runId: string;
+
+  beforeAll(async () => {
+    runtime = (await provisionRlsLogins(database)).apiPools().runtime;
+    carol = await seedSessionAccount(database.pool, "taken-carol");
+    runId = carol.runId;
+    // Her debate's charge scope, as the runner admits it (0165's reader finds the site's takeovers through it).
+    const entitlementEventId = randomUUID();
+    await query(`INSERT INTO billing.entitlement_event (event_id,owner_ref,plan_id,effective_at,period_anchor_at,cause,subscription_id,month_credit_override_micros,paid_through)
+      VALUES ($1,$2,'FREE',now(),now(),'SIGNED_UP_FREE',NULL,NULL,NULL)`, [entitlementEventId, carol.ownerRef]);
+    await query("INSERT INTO billing.run_charge_scope (run_id,owner_ref,plan_id,entitlement_event_id,admitted_at) VALUES ($1,$2,'FREE',$3,now())",
+      [runId, carol.ownerRef, entitlementEventId]);
+    const waived: string[] = [];
+    // A reader's answer she paid for, then, after our sweep took its saved reply, the same call made again by the site: a try that
+    // failed and one that was answered, both taken over.
+    await tryOf(runId, "WEB:read-top:0:2", "preview:deepseek-v4-1-flash", "DeepSeek");
+    waived.push(await tryOf(runId, "WEB:read-top:0:2", "preview:deepseek-v4-1-flash", null));
+    waived.push(await tryOf(runId, "WEB:read-top:0:2", "preview:deepseek-v4-1-flash", "DeepSeek"));
+    // A call an earlier copy paid for and could not hand back, bought again: the earlier try is the site's, the new one hers.
+    waived.push(await tryOf(runId, "JUDGE", "preview:claude-haiku-5-5", "Anthropic"));
+    await tryOf(runId, "JUDGE", "preview:claude-haiku-5-5", "Anthropic");
+    await tryOf(runId, "PANEL:root", "provider:hosted-x", "Maker X");
+    for (const attemptId of waived) await query("INSERT INTO ledger.model_spend_call_waiver (attempt_id, run_id) VALUES ($1,$2)", [attemptId, runId]);
+  }, 600_000);
+
+  const noRetries = (calls: Readonly<{ paths: readonly Readonly<{ counts: readonly Readonly<{ calls: number; retries: number }>[] }>[];
+    whole: readonly Readonly<{ calls: number; retries: number }>[] }>) => {
+    const counts = [...calls.paths.flatMap((path) => path.counts), ...calls.whole];
+    return { calls: counts.reduce((sum, one) => sum + one.calls, 0), retries: counts.reduce((sum, one) => sum + one.retries, 0) };
+  };
+
+  it("leaves them out of the path counts and the totals line, on her own request, outside any request, and on her list", async () => {
+    const expected = { ais: 3, calls: 3, searches: 0, pages: 0, digs: 0, first_searches: 0 };
+    // On the system login outside any request (the public page's sweep and the report mail read it there).
+    expect((await readRunCallRows(runtime, runId)).tries.map((one) => one.callSiteKey)).toEqual(["WEB:read-top:0:2", "JUDGE", "PANEL:root"]);
+    expect(await readRunTotals(runtime, runId)).toEqual(expected);
+    // Her own request on the request login: the page's counts, its totals line, and her list's line, all alike.
+    const page = await inAccountRequest(carol.token, () => new ServeRepository(runtime).readRunCallsProjection(runId, { ownerRef: carol.ownerRef, legacyAskerId: null }));
+    expect(page?.totals).toEqual(expected);
+    expect(noRetries(page!)).toEqual({ calls: 3, retries: 0 });
+    const list = await inAccountRequest(carol.token, () => new ServeRepository(runtime).readOwnRunListFactsProjection([runId], { ownerRef: carol.ownerRef, legacyAskerId: null }));
+    expect(list.get(runId.toLowerCase())?.totals).toEqual(expected);
+  });
+
+  it("still counts every try where nothing was taken over: the same tries on a debate with no waiver are calls and retries as before", async () => {
+    const plain = await ownRun(carol);
+    await tryOf(plain, "WEB:read-top:0:2", "preview:deepseek-v4-1-flash", "DeepSeek");
+    await tryOf(plain, "WEB:read-top:0:2", "preview:deepseek-v4-1-flash", "DeepSeek");
+    const page = await inAccountRequest(carol.token, () => new ServeRepository(runtime).readRunCallsProjection(plain, { ownerRef: carol.ownerRef, legacyAskerId: null }));
+    expect(noRetries(page!)).toEqual({ calls: 1, retries: 1 });
+    expect(page?.totals?.calls).toBe(2);
+  });
+});

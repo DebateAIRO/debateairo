@@ -7,6 +7,7 @@
 // after the next rewrite. The wipe on close is 0133's, in the same transaction as the close (the integration test).
 // V4 start step, Task 50c: a report whose root question states what the person cares about says how that goal fares (the drafts).
 import { describe, expect, it } from "vitest";
+import { TypedDomainError } from "@debateai/kernel";
 import { InvestigationReportStorySchema } from "@debateai/contract";
 import type { PathRewriteEntry } from "@debateai/db";
 import {
@@ -16,7 +17,7 @@ import {
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, closingReservesOf } from "@debateai/register";
 import { engineContractHash, ENGINE_SEALED_CONTRACT_IDS } from "../../apps/runner/src/engine-contracts.js";
 import {
-  closeInvestigation, closingRandomBytes, investigationReportIdOf, type InvestigationCloseSettings, type InvestigationReportContent,
+  INVESTIGATION_REPORT_STORY_NOT_CHECKED, closeInvestigation, closingRandomBytes, investigationReportIdOf, type InvestigationCloseSettings, type InvestigationReportContent,
   type InvestigationReportSettled
 } from "../../apps/runner/src/investigation-close.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
@@ -255,6 +256,36 @@ describe("W5-1 Write my report: the closing", () => {
     closingOf());
     expect(noStory.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "FAILED" });
     expect((noStory.contents.get(noStory.records[0]!.reportId) as InvestigationReportContent).story).toBeNull();
+  });
+
+  it("a story whose checker the 100K line keeps from being asked is not served unmarked: the version keeps the answer alone, as before", async () => {
+    // A report's row cannot yet say "not checked" apart from a story a checker objected to, so the report's story is never served
+    // without that mark: it fails as it always did.
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const vendors = team({ glm: (packet, call) => {
+      if (contractOf(packet).startsWith("report.story-check.")) throw new TypedDomainError("INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "A report call stays under 100,000 tokens");
+      return satisfiedCheck(packet, call);
+    } });
+    expect(await closeInvestigation(settingsOver({ store, vendors, logged }), closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "FAILED" });
+    expect((store.contents.get(store.records[0]!.reportId) as InvestigationReportContent).story).toBeNull();
+    expect(logged.find((line) => line.event === INVESTIGATION_REPORT_STORY_NOT_CHECKED)).toBeUndefined();
+  });
+
+  it("a story checker that answered, whose re-ask the line then refused, is never \"not checked\": the version keeps the answer alone", async () => {
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    let storyChecks = 0;
+    const vendors = team({ glm: (packet, call) => {
+      if (!contractOf(packet).startsWith("report.story-check.")) return satisfiedCheck(packet, call);
+      storyChecks += 1;
+      if (storyChecks === 1) return "not json at all";
+      throw new TypedDomainError("INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "A report call stays under 100,000 tokens");
+    } });
+    expect(await closeInvestigation(settingsOver({ store, vendors, logged }), closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "FAILED" });
+    expect(logged.find((line) => line.event === INVESTIGATION_REPORT_STORY_NOT_CHECKED)).toBeUndefined();
   });
 
   it("an answer resting on a ref the dossier does not give is refused and asked again (code's check)", async () => {

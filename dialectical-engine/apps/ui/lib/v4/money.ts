@@ -436,6 +436,17 @@ export function runShareLine(basisPoints: number | null | undefined, dig: boolea
   return { key: dig ? "v4.share.digUsed" : "v4.share.debateUsed", values: { percent: basisPointsText(basisPoints, locale) } };
 }
 
+/**
+ * Before the person sends a version of their dig for the check again: what the press is expected to take of their month (the dig check's
+ * read: 320 basis points is 3.2%), in the finished line's form, one decimal, "less than 0.1%" below it. Null when the server cannot say,
+ * so the page says that it cannot. Never an amount.
+ */
+export function digCheckShareLine(basisPoints: number | null | undefined, locale: string): MoneyLine | null {
+  if (!isBasisPoints(basisPoints)) return null;
+  if (basisPoints < 10) return { key: "v4.digCheck.shareTiny", values: {} };
+  return { key: "v4.digCheck.share", values: { percent: basisPointsText(basisPoints, locale) } };
+}
+
 function isBasisPoints(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }

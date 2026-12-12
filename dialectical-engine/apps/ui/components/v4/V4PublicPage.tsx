@@ -204,7 +204,12 @@ function AnswerWords({ debate, map, catalog, storyCatalog, storyLocale, place }:
       {words}
       {/* A kept label that rests on less than usual says so under the story too (spec §14.4.4), in the question's words. */}
       {thinBasis === null ? null : <p className="sm t2" lang={floorView!.locale} dir={floorView!.direction}>{thinBasis}</p>}
-      {map.reservation ? <p className="sm mut" lang={storyLocale} data-public-reservation>{t(storyCatalog, "public.story.reservation")}</p> : null}
+      {/* A story nobody could check says so in place of the reservation line, which would suggest a part of it was checked. */}
+      {map.reservation ? (
+        <p className="sm mut" lang={storyLocale} data-public-reservation>
+          {t(storyCatalog, map.notChecked === true ? "public.story.notChecked" : "public.story.reservation")}
+        </p>
+      ) : null}
       {note.length > 0 ? (
         <p className="sm t2" data-public-note>
           <span className="b" lang={storyLocale}>{t(storyCatalog, "public.story.noteTitle")}</span>{" "}
