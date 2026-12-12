@@ -4106,8 +4106,7 @@ step; when another branch takes 0252 first, renumber this step as 0193's section
 
 ## Nothing typed at Start (0255)
 
-The one hundred and forty-first chain step, after the help chat's saved conversations (0252). Numbered 0255 because two open branches
-hold 0253 and 0254; it is chained after 0252 for now. A dig on a public debate goes public with no check only when the person typed
+The one hundred and forty-first chain step, after the help chat's saved conversations (0252). A dig on a public debate goes public with no check only when the person typed
 nothing in it and it read no web page (0250's NOTHING_NEW). Whether the person typed anything is decided once, at Start, by the API,
 from what the server holds; until this step that decision lived only in the runner's sealed copy of the page, which the database
 cannot read. This step makes it one fact of the database, and 0250's verdict requires it.
@@ -4140,7 +4139,7 @@ is its postcondition digest (the column, the set's guard trigger and the four fu
 
 Its `previous` is 0252, so its `previous.manifestSha256` is the SHA-256 of `help-chat-conversations-forward0252.json`. Until the step is
 applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the one-liner of 0184's
-section, with this step's manifest). When another step reaches `origin/dev` before it (0253 and 0254 are claimed), set this step's
+section, with this step's manifest). When another step reaches `origin/dev` before it, set this step's
 `previous` to that step and recompute `previous.manifestSha256`; to renumber it, do as 0193's section says (the file name, the manifest's
 name and `version`, the loader's `NAME`, `VERSION`, `MANIFEST_PATH`, `PREVIOUS` and refusal prefix, `STEPS`, this section, the ordinal
 above, and the tests that name the file).
