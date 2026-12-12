@@ -1891,9 +1891,9 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   // A dig kept private (private-copy-seed.ts): the box ticked on the public page, or a dig under a place one of the copy's digs found. It is
   // refused as the API's Start refuses it, or runs as the person's own dig, on their copy and never on the public page.
   {
-    const runRef = randomUUID();
+    const heldRunRef = randomUUID();
     const copyStart = privateCopyMock.startOf({ ...(publicParent === undefined ? {} : { publicParent }),
-      ...(parent === null ? {} : { parentRunId: parent.parent_run_id, parentPlaces: parent.places, ...(parent.picks === undefined ? {} : { parentPicks: parent.picks }) }) }, runRef);
+      ...(parent === null ? {} : { parentRunId: parent.parent_run_id, parentPlaces: parent.places, ...(parent.picks === undefined ? {} : { parentPicks: parent.picks }) }) }, heldRunRef);
     if (copyStart !== null) {
       if (copyStart.kind === "REFUSED") {
         log(`REFUSED_PRIVATE_COPY`, null);
@@ -1902,10 +1902,10 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
       }
       const now = Date.now();
       const places = publicParent?.places ?? parent?.places ?? [];
-      const run = settledRun({ runRef, answerId: randomUUID(), question: parsed.data.question_line.trim(), seq: nextSeq++, askedAt: now,
+      const run = settledRun({ runRef: heldRunRef, answerId: randomUUID(), question: parsed.data.question_line.trim(), seq: nextSeq++, askedAt: now,
         settleAt: now + RUN_SECONDS * 1000, storyReadyAt: now + (RUN_SECONDS + POSTED_STORY_SECONDS) * 1000, web: parsed.data.plan_tier === "free" ? "FREE" : "PAID",
         dig: digPartOf({ parent_run_id: RUN_SETTLED, places, mode: publicParent?.mode ?? parent?.mode ?? "quick", picks: publicParent?.picks ?? parent?.picks } as DraftAskParent, 1) });
-      log("QUEUED_PRIVATE_DIG", runRef);
+      log("QUEUED_PRIVATE_DIG", heldRunRef);
       sendJson(req, res, 202, { ...askAccepted(run, false), ...copyStart.extra }, C.AskAcceptedSchema);
       return;
     }
