@@ -21,8 +21,12 @@ import {
  * slots were full (CONCURRENCY_LIMIT_REACHED), or the vendor was never reached (PROVIDER_NOT_REACHED) — say nothing
  * about the model: they never make it sit out, and the cooldown keeps its hold and final retry for them. A gate
  * that answers it is unavailable (fix (c), PROVIDER_GATE_UNAVAILABLE) makes every
- * member behind that gate sit out. A member that sits out is never asked again: its gateway refuses before anything
- * is sent and no ledger row is written (`MAKER_SAT_OUT`).
+ * member behind that gate sit out. A reply that named another model than the seat's (the gateway's
+ * PROVIDER_MODEL_IDENTITY_CHANGED: a gate that routed the request elsewhere) makes that MODEL sit out on every ref that
+ * serves it, as a busy model does: every later call of it would pay for the wrong model's reply and then for the backup's,
+ * so the backup is asked directly, and the team is alarmed once (the gateway's alarm on the one call that met it). A
+ * member that sits out is never asked again: its gateway refuses before anything is sent and no ledger row is written
+ * (`MAKER_SAT_OUT`).
  *
  * The book is built once per claim, beside the run's other per-run gateways (`bodyGatewayFor`), and lives in memory
  * only: a re-claimed pass starts with every member back in. It never decides WHAT the run does about a member that
@@ -35,8 +39,16 @@ import {
 /** The code a member that sits out is refused with, as the CAUSE of a `ProviderCallFailedError` (see below). */
 export const MAKER_SAT_OUT = "MAKER_SAT_OUT" as const;
 
+/** The gateway's code for a reply that named another model than the seat's, the cause of the vendor failure it ends as. */
+const PROVIDER_MODEL_IDENTITY_CHANGED = "PROVIDER_MODEL_IDENTITY_CHANGED" as const;
+
 /** Why a member sits out, as the answer's disclosure names it (`RUN_PANEL_REVISED:<ref>=<reason>`). */
-export type RunSitOutReason = "PROVIDER_BUSY" | "PROVIDER_GATE_UNAVAILABLE";
+export type RunSitOutReason = "PROVIDER_BUSY" | "PROVIDER_GATE_UNAVAILABLE" | typeof PROVIDER_MODEL_IDENTITY_CHANGED;
+
+/** Whether a call ended because the reply named another model than the seat's (never used; the seat's backup is asked). */
+function otherModelAnswered(error: ProviderCallFailedError): boolean {
+  return error.cause instanceof TypedDomainError && error.cause.code === PROVIDER_MODEL_IDENTITY_CHANGED;
+}
 
 /**
  * The preview's facts the book needs about a provider ref, handed in by the composition root (main.ts builds them
@@ -84,7 +96,7 @@ interface SitOutMark {
 /** The kinds of failure that make a member sit out (or show it already does): the type half of `haltsAtOnce`. */
 function sitOutFailureKind(error: unknown): boolean {
   if (!(error instanceof ProviderCallFailedError)) return false;
-  if (providerCallEndedVendorRefusedUnbilled(error) || providerCallGateUnavailable(error)) return true;
+  if (providerCallEndedVendorRefusedUnbilled(error) || providerCallGateUnavailable(error) || otherModelAnswered(error)) return true;
   return error.cause instanceof TypedDomainError && error.cause.code === MAKER_SAT_OUT;
 }
 
@@ -102,7 +114,7 @@ export function runPanelRevisedReason(book: RunSitOutBook | null, providerRefs: 
 }
 
 export function createRunSitOutBook(settings: RunResilienceSettings): RunSitOutBook {
-  const busyModels = new Map<string, SitOutMark>();
+  const modelMarks = new Map<string, SitOutMark>();
   const closedGates = new Map<string, SitOutMark>();
   // Finding 4: the failures this book's gateways raised or passed on for a member that sits out because of them (or
   // already did) — the only ones `haltsAtOnce` may halt at once.
@@ -112,11 +124,11 @@ export function createRunSitOutBook(settings: RunResilienceSettings): RunSitOutB
   const modelKey = (providerRef: string): string => settings.modelOf(providerRef) ?? `ref:${providerRef}`;
   const markOf = (providerRef: string): SitOutMark | undefined => {
     const gate = settings.gateOf(providerRef);
-    const candidates = [busyModels.get(modelKey(providerRef)), gate === undefined ? undefined : closedGates.get(gate)]
+    const candidates = [modelMarks.get(modelKey(providerRef)), gate === undefined ? undefined : closedGates.get(gate)]
       .filter((mark): mark is SitOutMark => mark !== undefined);
     return candidates.sort((left, right) => left.order - right.order)[0];
   };
-  /** The two failures that make members sit out; anything else leaves the book as it was. */
+  /** The three failures that make members sit out; anything else leaves the book as it was. */
   const note = (providerRef: string, error: unknown): void => {
     // Only a failure the gateway recorded can be cited by a halt made on the member's behalf later.
     if (!(error instanceof ProviderCallFailedError)) return;
@@ -126,14 +138,21 @@ export function createRunSitOutBook(settings: RunResilienceSettings): RunSitOutB
         closedGates.set(gate, Object.freeze({ reason: "PROVIDER_GATE_UNAVAILABLE", ledgerEntryRef: error.lastLedgerEntryRef, order: marks++ }));
       }
       // A gate this composition cannot name still loses this member.
-      if (gate === undefined && !busyModels.has(modelKey(providerRef))) {
-        busyModels.set(modelKey(providerRef), Object.freeze({ reason: "PROVIDER_GATE_UNAVAILABLE", ledgerEntryRef: error.lastLedgerEntryRef, order: marks++ }));
+      if (gate === undefined && !modelMarks.has(modelKey(providerRef))) {
+        modelMarks.set(modelKey(providerRef), Object.freeze({ reason: "PROVIDER_GATE_UNAVAILABLE", ledgerEntryRef: error.lastLedgerEntryRef, order: marks++ }));
+      }
+      return;
+    }
+    // Another model answered for this one: the model sits out on every ref that serves it, the backup asked directly from now on.
+    if (otherModelAnswered(error)) {
+      if (!modelMarks.has(modelKey(providerRef))) {
+        modelMarks.set(modelKey(providerRef), Object.freeze({ reason: PROVIDER_MODEL_IDENTITY_CHANGED, ledgerEntryRef: error.lastLedgerEntryRef, order: marks++ }));
       }
       return;
     }
     // R-d: only the vendor's unbilled refusal says the model is busy; the gate's own unbilled refusals leave the book.
-    if (providerCallEndedVendorRefusedUnbilled(error) && !busyModels.has(modelKey(providerRef))) {
-      busyModels.set(modelKey(providerRef), Object.freeze({ reason: "PROVIDER_BUSY", ledgerEntryRef: error.lastLedgerEntryRef, order: marks++ }));
+    if (providerCallEndedVendorRefusedUnbilled(error) && !modelMarks.has(modelKey(providerRef))) {
+      modelMarks.set(modelKey(providerRef), Object.freeze({ reason: "PROVIDER_BUSY", ledgerEntryRef: error.lastLedgerEntryRef, order: marks++ }));
     }
   };
   const book: RunSitOutBook = Object.freeze({

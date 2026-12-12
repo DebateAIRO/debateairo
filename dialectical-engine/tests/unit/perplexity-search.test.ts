@@ -295,6 +295,16 @@ describe("which pages are kept: the W1-2 page rules, then the adapter's own", ()
       [1, "INVALID_ADDRESS"], [2, "INVALID_ADDRESS"], [3, "INVALID_ADDRESS"], [4, "NO_TEXT"]]);
   });
 
+  it("cuts a title and a date on whole characters: half an emoji never reaches a prompt", async () => {
+    // 499 letters, then an emoji (two code units) standing on the 500-unit line: the cut leaves the whole emoji out.
+    const title = `${"t".repeat(499)}\u{1F600}more`;
+    const date = `${"d".repeat(63)}\u{1F600}`;
+    const outcome = found(await port(ok(reply([result("https://kept.example.org/page", { title, date })]))).search.search(START));
+    expect(outcome.pages[0]!.title).toBe("t".repeat(499));
+    expect(outcome.pages[0]!.date).toBe("d".repeat(63));
+    for (const text of [outcome.pages[0]!.title!, outcome.pages[0]!.date!]) expect(/[\uD800-\uDFFF]/u.test(text)).toBe(false);
+  });
+
   it("a search whose every page is dropped is EMPTY, still charged, with the dropped pages named", async () => {
     const outcome = await port(ok(reply([result("https://www.youtube.com/watch?v=1"), result("https://x.com/someone/status/1")])))
       .search.search(START);

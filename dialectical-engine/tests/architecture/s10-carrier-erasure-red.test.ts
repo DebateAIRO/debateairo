@@ -211,6 +211,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       "apps/api/src/public-tree.ts",
     "apps/api/src/purpose-lines.ts",
       "apps/evaluator-worker/src/index.ts",
+      // The owner's collided quotes (`pnpm ops:collided-quotes`): one debate's kept web texts opened under its own key in a short
+      // lease of its own (prepareLeasedContentEncryptionForRun), in memory only; a debate erased opens nothing.
+      "apps/runner/src/collided-quotes.ts",
       // The path rewrite switched on (dig-model revision W3-7): the composition seals each rewrite's text under the dig's
       // run key inside withRunContentLease; the sources open the parent's story, its nodes, the base rewrite and the
       // extracts each under its own run's key, inside withRunContentLease or through prepareLeasedContentEncryptionForRun.
@@ -241,6 +244,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // prepareLeasedContentEncryptionForRun, closed once the list is made, to list beside its paths' points on the page.
       "apps/runner/src/public-dig-sources.ts",
       "apps/runner/src/public-tree-sources.ts",
+      // 0254: a prompt our own check refused, sealed under its debate's own key in a short lease of its own
+      // (prepareLeasedContentEncryptionForRun), never opened by the runner.
+      "apps/runner/src/refused-prompt.ts",
       // Reclaim resume (spec 2026-10-14): the replay book reads the run's recorded prompts and replies through
       // prepareLeasedContentEncryptionForRun, which borrows the lease the runner already holds when it is read.
       "apps/runner/src/run-replay.ts",

@@ -30,7 +30,7 @@
 import { z } from "zod";
 import type { Pool } from "pg";
 import { WEB_EVIDENCE_CARRIERS, webExtractTextRef } from "@debateai/db";
-import { TypedDomainError, type EngineCitedExtract, type EngineMaterialSource } from "@debateai/kernel";
+import { TypedDomainError, cutOnWholeCharacters, type EngineCitedExtract, type EngineMaterialSource } from "@debateai/kernel";
 import type { JudgeLeg } from "@debateai/judgement";
 import { postgresWebStepPorts, webStepRowId, type WebStepPorts } from "./web-step.js";
 
@@ -227,7 +227,8 @@ export function webSourcesText(packs: DebateWebPacks | null,
       if (digShown) return [];
       digShown = true;
       const each = webDigPackBytes(reads.length);
-      return reads.map((read) => Object.freeze({ for: digFors.join(", "), chosen: read.chosen.slice(0, WEB_DIG_CHOSEN_MAX_CHARS), ...webPackShown(read.pack, each) }));
+      // A pick's words are cut on whole characters: half an emoji in a prompt can make a vendor refuse the request.
+      return reads.map((read) => Object.freeze({ for: digFors.join(", "), chosen: cutOnWholeCharacters(read.chosen, WEB_DIG_CHOSEN_MAX_CHARS), ...webPackShown(read.pack, each) }));
     }
     const pack = packs.packOf(entry.pathRef);
     return pack === undefined ? [] : [Object.freeze({ for: entry.for, ...webPackShown(pack) })];

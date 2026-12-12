@@ -7,6 +7,7 @@
 // after the next rewrite. The wipe on close is 0133's, in the same transaction as the close (the integration test).
 // V4 start step, Task 50c: a report whose root question states what the person cares about says how that goal fares (the drafts).
 import { describe, expect, it } from "vitest";
+import { TypedDomainError } from "@debateai/kernel";
 import { InvestigationReportStorySchema } from "@debateai/contract";
 import type { PathRewriteEntry } from "@debateai/db";
 import {
@@ -16,7 +17,7 @@ import {
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, closingReservesOf } from "@debateai/register";
 import { engineContractHash, ENGINE_SEALED_CONTRACT_IDS } from "../../apps/runner/src/engine-contracts.js";
 import {
-  closeInvestigation, closingRandomBytes, investigationReportIdOf, type InvestigationCloseSettings, type InvestigationReportContent,
+  INVESTIGATION_REPORT_STORY_NOT_CHECKED, closeInvestigation, closingRandomBytes, investigationReportIdOf, type InvestigationCloseSettings, type InvestigationReportContent,
   type InvestigationReportSettled
 } from "../../apps/runner/src/investigation-close.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
@@ -255,6 +256,36 @@ describe("W5-1 Write my report: the closing", () => {
     closingOf());
     expect(noStory.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "FAILED" });
     expect((noStory.contents.get(noStory.records[0]!.reportId) as InvestigationReportContent).story).toBeNull();
+  });
+
+  it("a story whose checker the 100K line keeps from being asked is not served unmarked: the version keeps the answer alone, as before", async () => {
+    // A report's row cannot yet say "not checked" apart from a story a checker objected to, so the report's story is never served
+    // without that mark: it fails as it always did.
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const vendors = team({ glm: (packet, call) => {
+      if (contractOf(packet).startsWith("report.story-check.")) throw new TypedDomainError("INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "A report call stays under 100,000 tokens");
+      return satisfiedCheck(packet, call);
+    } });
+    expect(await closeInvestigation(settingsOver({ store, vendors, logged }), closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "FAILED" });
+    expect((store.contents.get(store.records[0]!.reportId) as InvestigationReportContent).story).toBeNull();
+    expect(logged.find((line) => line.event === INVESTIGATION_REPORT_STORY_NOT_CHECKED)).toBeUndefined();
+  });
+
+  it("a story checker that answered, whose re-ask the line then refused, is never \"not checked\": the version keeps the answer alone", async () => {
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    let storyChecks = 0;
+    const vendors = team({ glm: (packet, call) => {
+      if (!contractOf(packet).startsWith("report.story-check.")) return satisfiedCheck(packet, call);
+      storyChecks += 1;
+      if (storyChecks === 1) return "not json at all";
+      throw new TypedDomainError("INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "A report call stays under 100,000 tokens");
+    } });
+    expect(await closeInvestigation(settingsOver({ store, vendors, logged }), closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "FAILED" });
+    expect(logged.find((line) => line.event === INVESTIGATION_REPORT_STORY_NOT_CHECKED)).toBeUndefined();
   });
 
   it("an answer resting on a ref the dossier does not give is refused and asked again (code's check)", async () => {
@@ -655,21 +686,25 @@ describe("the report's checker cannot be reached", () => {
     });
   });
 
-  it("the closing's reserve admits the backup as any other call: one that does not fit is refused before it is sent", async () => {
-    // A first closing that fits, to read what each call projects.
+  it("the closing's reserve admits the backup as any other call: by the real-spend rule, refused before it is sent once the reserve is spent", async () => {
+    // A first closing that fits, to read what each call projects (the world charges each call at its projection).
     const measured = team({ glm: unreachable, qwen: satisfiedCheck });
     await closeInvestigation(settingsOver({ store: memoryReports(), vendors: measured }), closingOf());
     const before = projectedMicrosOf(measured.haiku.requests[0]!) + projectedMicrosOf(measured.glm.requests[0]!);
-    const backupCost = projectedMicrosOf(measured.qwen!.requests[0]!);
+    // One micro-unit of reserve left: the backup is admitted although its own worst case is far larger.
+    const roomy = team({ glm: unreachable, qwen: satisfiedCheck });
+    await closeInvestigation(settingsOver({ store: memoryReports(), vendors: roomy, reserveMicros: { paid: before + 1, free: before + 1 } }), closingOf());
+    expect(roomy.qwen!.requests).toHaveLength(1);
+    // The reserve really spent: the backup is refused.
     const store = memoryReports();
     const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
     const vendors = team({ glm: unreachable, qwen: satisfiedCheck });
-    const reserve = before + backupCost - 1;
+    const reserve = before;
     await closeInvestigation(settingsOver({ store, vendors, logged, reserveMicros: { paid: reserve, free: reserve } }), closingOf());
     expect(vendors.qwen!.requests).toEqual([]);
     expect(store.records[0]).toMatchObject({ outcome: "FAILED", failureCode: "INVESTIGATION_REPORT_ENVELOPE_EXHAUSTED" });
     expect(logged.find((entry) => entry.event === "INVESTIGATION_REPORT_CEILING")?.detail)
-      .toMatchObject({ callSiteKey: "INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP" });
+      .toMatchObject({ callSiteKey: "INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP", reason: "REAL_SPEND_REACHED" });
   });
 
   it("with only two companies there is no backup: the answer fails as today", async () => {

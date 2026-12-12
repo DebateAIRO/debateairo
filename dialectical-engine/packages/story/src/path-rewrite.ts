@@ -23,7 +23,8 @@ import {
   type PromptPacket,
   type ProviderCallRequest,
   type ProviderCallResult,
-  type RejectedProviderContent
+  type RejectedProviderContent,
+  type SentPacketCount
 } from "@debateai/providers";
 import { PATH_REWRITE_POLICY, PATH_REWRITE_THINKING } from "@debateai/register";
 import {
@@ -727,8 +728,11 @@ export type PathRewriteRunCall = Readonly<{
   material: PathRewriteCallMaterial;
   /** One call through the run's lease, the replay book and the maker's gateway. */
   send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
-  /** The 100K guard on every packet sent (the first, each repair, each revision); throws to refuse before sending. */
-  guard: (packet: PromptPacket) => PromptPacket;
+  /**
+   * The 100K guard on every packet sent (the first, each repair, each revision), as the gateway's `vendorPacketOf` with its count;
+   * rejects to refuse before sending.
+   */
+  guard: (packet: PromptPacket, count?: SentPacketCount) => Promise<PromptPacket>;
   writerLanguageCheck?: PathRewriteLanguageCheck;
   checkerLanguageCheck?: PathRewriteLanguageCheck;
   log: (event: string, detail: Record<string, unknown>) => void;
@@ -774,16 +778,16 @@ function rewriteRequest(call: PathRewriteRunCall, input: Readonly<{
     bound: { maxAttempts: bound.maxAttempts, tokenCeiling: bound.tokenCeiling, deadlineMs: bound.deadlineMs },
     contractHash: call.contractHash,
     providerRef: input.providerRef,
-    packet: call.guard(packet),
+    packet,
     // Decision 28: near the line the gateway asks the vendor's own count too, for each attempt as sent.
     sentInputTokensBelow: ANTHROPIC_TOKEN_COUNT.line,
     classifyContent: input.classifyContent,
     // The recovery order: code's salvage runs in the classifier; a refused reply gets this follow-up, then the full re-ask.
-    buildRepairPacket: (rejected: RejectedProviderContent): PromptPacket => call.guard(revision === null
+    buildRepairPacket: (rejected: RejectedProviderContent): PromptPacket => revision === null
       ? buildFramedRepairPrompt(framed, schemaFailureLocator(rejected))
-      : buildFramedRevisionPrompt(framed.packet, revision.ownDraft, revision.problems, schemaFailureLocator(rejected))),
+      : buildFramedRevisionPrompt(framed.packet, revision.ownDraft, revision.problems, schemaFailureLocator(rejected)),
     // Every attempt's sent packet passes the guard again (a length retry included), before anything is sent.
-    vendorPacketOf: (recorded: PromptPacket) => call.guard(recorded)
+    vendorPacketOf: (recorded: PromptPacket, count?: SentPacketCount) => call.guard(recorded, count)
   });
 }
 

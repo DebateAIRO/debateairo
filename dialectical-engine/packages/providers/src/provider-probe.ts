@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { TypedDomainError } from "@debateai/kernel";
-import { THINKING_LEVEL_TOKEN } from "./index.js";
+import { TypedDomainError, teamAlarm } from "@debateai/kernel";
+import { PROVIDER_MODEL_NAME_DIFFERS, PROVIDER_MODEL_OTHER_ANSWERED, THINKING_LEVEL_TOKEN, sameModelAsPinned } from "./index.js";
 import { PREVIEW_MAX_OUTPUT_BOUND, previewModelRow, previewOutputTokensMember, previewSamplingMembers } from "./preview-models.js";
 import type { ProviderDiscoveryTarget } from "./index.js";
 import { PROVIDER_GATE_UNAVAILABLE, PreviewUnbilledRefusal, waitBeforePreviewUnbilledResend } from "./preview-test.js";
@@ -28,7 +28,7 @@ const PROBE_DEFAULT_TOKEN_CEILING = 512;
  * temperature 1.0 (its setting then) after thinking: a test of the exact bytes "OK" marked it ABSENT for a working answer such as "OK."
  * or "\n\nOK", and with GLM busy the premium plan was refused (ASK_PLAN_TIER_MODEL_UNAVAILABLE). Still refused:
  * an empty reply, an unfinished thinking block, and any other words ("Sure, OK", "OKAY", "NOT OK"). The echoed model
- * id is NOT part of this: it is still compared byte for byte.
+ * id is NOT part of this: it is read by the gateway's own rule for the same model (`probeModelIsTarget`).
  */
 const PROBE_FINISHED_THINKING = /^\s*<think>[\s\S]*?<\/think>/u;
 const PROBE_OK_ANSWER = /^[\s"'`*_“”„«»]*ok[\s"'`*_“”„«».!]*$/iu;
@@ -111,7 +111,7 @@ const PROBE_FAILURE = Object.freeze({
   REPLY_TOO_LARGE: "PROVIDER_PROBE_REPLY_TOO_LARGE",
   /** The reply was not a chat answer this wire can read. */
   REPLY_UNREADABLE: "PROVIDER_PROBE_REPLY_UNREADABLE",
-  /** The reply named another model, or none. */
+  /** The reply named another model, or none (the pinned model under the vendor's stamped name is the same model, `sameModelAsPinned`). */
   MODEL_MISMATCH: "PROVIDER_PROBE_MODEL_MISMATCH",
   /** Cut off at the length limit before a working answer: thinking spent the room. */
   ANSWER_CUT_OFF: "PROVIDER_PROBE_ANSWER_CUT_OFF",
@@ -191,28 +191,49 @@ function probeAnswerFailure(text: unknown, finishReason: unknown): string | null
   return words === "" ? PROBE_FAILURE.ANSWER_EMPTY : PROBE_FAILURE.ANSWER_NOT_OK;
 }
 
-/** The OpenAI-compatible reply's reason, or null: readable shape, then the exact model id, then the answer. */
-function chatCompletionProbeFailure(decoded: unknown, model: string): string | null {
+/** What a probe read off a reply: its reason (null for a working answer) and the model name the reply gave, as the vendor wrote it. */
+type ProbeReading = Readonly<{ failureCode: string | null; vendorModel: unknown }>;
+
+/**
+ * Whether the model a reply names is the target's, by the gateway's one rule (`sameModelAsPinned`): the pinned name, or the same model
+ * under the vendor's own stamped name. A name other than the pinned one alarms the team, as a debate call's does: the same model
+ * (PROVIDER_MODEL_NAME_DIFFERS), or another one, which the probe then records as a mismatch (PROVIDER_MODEL_OTHER_ANSWERED). Names
+ * and refs only.
+ */
+function probeModelIsTarget(vendorModel: unknown, target: ProviderDiscoveryTarget): boolean {
+  const same = sameModelAsPinned(vendorModel, target.model);
+  if (typeof vendorModel === "string" && vendorModel !== target.model) {
+    teamAlarm(same ? PROVIDER_MODEL_NAME_DIFFERS : PROVIDER_MODEL_OTHER_ANSWERED, {
+      code: same ? null : PROBE_FAILURE.MODEL_MISMATCH, step: "PROVIDER_PROBE", providerRef: target.providerRef,
+      pinnedModel: target.model, vendorModel
+    });
+  }
+  return same;
+}
+
+/** The OpenAI-compatible reply's reading: readable shape, then the model (`probeModelIsTarget`), then the answer. */
+function chatCompletionProbeReading(decoded: unknown, target: ProviderDiscoveryTarget): ProbeReading {
   const record = (value: unknown): Readonly<Record<string, unknown>> | undefined =>
     typeof value === "object" && value !== null && !Array.isArray(value) ? value as Readonly<Record<string, unknown>> : undefined;
   const reply = record(decoded);
   const first = Array.isArray(reply?.choices) ? record(reply.choices[0]) : undefined;
   const message = record(first?.message);
-  if (reply === undefined || first === undefined || message === undefined) return PROBE_FAILURE.REPLY_UNREADABLE;
+  if (reply === undefined || first === undefined || message === undefined) return { failureCode: PROBE_FAILURE.REPLY_UNREADABLE, vendorModel: null };
   const content = message.content;
-  if (content !== undefined && content !== null && typeof content !== "string") return PROBE_FAILURE.REPLY_UNREADABLE;
-  if (reply.model !== model) return PROBE_FAILURE.MODEL_MISMATCH;
-  return probeAnswerFailure(content, first.finish_reason);
+  if (content !== undefined && content !== null && typeof content !== "string") return { failureCode: PROBE_FAILURE.REPLY_UNREADABLE, vendorModel: null };
+  if (!probeModelIsTarget(reply.model, target)) return { failureCode: PROBE_FAILURE.MODEL_MISMATCH, vendorModel: reply.model };
+  return { failureCode: probeAnswerFailure(content, first.finish_reason), vendorModel: reply.model };
 }
 
-/** The Anthropic Messages reply's reason, or null. A reply cut off at max_tokens is refused even after an OK (the adapter's rule). */
-function messagesProbeFailure(decoded: unknown, model: string): string | null {
+/** The Anthropic Messages reply's reading. A reply cut off at max_tokens is refused even after an OK (the adapter's rule). */
+function messagesProbeReading(decoded: unknown, target: ProviderDiscoveryTarget): ProbeReading {
   const answer = anthropicMessagesProbeAnswer(decoded);
-  if (answer === null) return PROBE_FAILURE.REPLY_UNREADABLE;
-  if (answer.model !== model) return PROBE_FAILURE.MODEL_MISMATCH;
-  if (answer.refused) return PROBE_FAILURE.ANSWER_REFUSED;
-  if (answer.finishReason === "length") return PROBE_FAILURE.ANSWER_CUT_OFF;
-  return probeAnswerFailure(answer.text, answer.finishReason);
+  if (answer === null) return { failureCode: PROBE_FAILURE.REPLY_UNREADABLE, vendorModel: null };
+  const failure = (failureCode: string | null): ProbeReading => ({ failureCode, vendorModel: answer.model });
+  if (!probeModelIsTarget(answer.model, target)) return failure(PROBE_FAILURE.MODEL_MISMATCH);
+  if (answer.refused) return failure(PROBE_FAILURE.ANSWER_REFUSED);
+  if (answer.finishReason === "length") return failure(PROBE_FAILURE.ANSWER_CUT_OFF);
+  return failure(probeAnswerFailure(answer.text, answer.finishReason));
 }
 
 /**
@@ -243,6 +264,8 @@ export async function observeProviderTarget(input: Readonly<{
   const probeEvidenceRef = randomUUID();
   const probedAt = input.clock();
   let failureCode: string | null = null;
+  /** The model name a working answer gave, as the vendor wrote it: the observation records it, never the pinned name in its place. */
+  let answeredAs: string | null = null;
   try {
     if(input.tokenCeiling!==undefined&&(!Number.isSafeInteger(input.tokenCeiling)||input.tokenCeiling<1||input.tokenCeiling>(previewModelRow(input.target.model)?.outputBound??PREVIEW_MAX_OUTPUT_BOUND)))failProbe(PROBE_FAILURE.TOKEN_CEILING_INVALID);
     if(input.thinkingLevel!==undefined&&(!THINKING_LEVEL_TOKEN.test(input.thinkingLevel)||input.target.thinkingParameter===undefined||!input.target.thinkingLevels?.includes(input.thinkingLevel)))failProbe(PROBE_FAILURE.THINKING_INVALID);
@@ -285,9 +308,10 @@ export async function observeProviderTarget(input: Readonly<{
       };
     }
     const decoded = await sendProbe(request, input.timeoutMs, input.fetchImplementation);
-    failureCode = messagesWire
-      ? messagesProbeFailure(decoded, input.target.model)
-      : chatCompletionProbeFailure(decoded, input.target.model);
+    const reading = messagesWire ? messagesProbeReading(decoded, input.target) : chatCompletionProbeReading(decoded, input.target);
+    failureCode = reading.failureCode;
+    // A working answer named the target's model (`probeModelIsTarget`), so its name is a plain model name or the pinned one.
+    if (failureCode === null) answeredAs = typeof reading.vendorModel === "string" ? reading.vendorModel : input.target.model;
   } catch (error) {
     failureCode = error instanceof ProbeFailure ? error.code : PROBE_FAILURE.UNCLASSIFIED;
   }
@@ -296,7 +320,8 @@ export async function observeProviderTarget(input: Readonly<{
     providerRef: input.target.providerRef,
     maker: input.target.maker,
     state: failureCode === null ? "HEALTHY" as const : "ABSENT" as const,
-    modelId: failureCode === null ? input.target.model : null,
+    // The vendor's own name for the model it answered as: the pinned name, or the same model under its stamped name.
+    modelId: failureCode === null ? answeredAs : null,
     failureCode,
     probedAt
   });

@@ -15,7 +15,7 @@ const NAME = "0255_nothing_typed_at_start.sql";
 const VERSION = "nothing-typed-at-start-forward0255-v1";
 const MANIFEST_PATH = "lineage/nothing-typed-at-start-forward0255.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0252_help_chat_conversations.sql";
+const PREVIOUS = "0254_failure_says_what_and_where.sql";
 /** The writer and the reader it creates, and the two of 0250's it restates, each digested whole. */
 const FUNCTIONS: readonly string[] = [
   "identity.record_public_dig_picks(uuid,uuid,jsonb,boolean)",

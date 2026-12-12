@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { withWriteTransaction } from "@debateai/db";
+import { recordReasonFailure } from "@debateai/battery";
 import { PREVIEW_ACCOUNT_RUNS_SQL, PREVIEW_TEAM_ONLY, PREVIEW_TEAM_RUNS_SQL } from "@debateai/providers";
 
 /**
@@ -123,15 +124,18 @@ export function postgresRunnerPreviewTeamGateStore(
         })));
       },
       async failClaimable(failure: Readonly<{ runId: string; workItemId: string; reason: string }>): Promise<boolean> {
-        // `recordTerminalFailure`'s write, narrowed to exactly what `claimById` could still take, of this release only.
+        // `recordTerminalFailure`'s write, narrowed to exactly what `claimById` could still take, of this release only; dated as
+        // it dates a failure (0253's failed_at: the item is READY or CLAIMED here, so always now).
         const result = await withWriteTransaction(pool, (client) => client.query(
           `UPDATE core.work_item
-           SET state = 'FAILED', claimed_by = NULL, claim_deadline = NULL, terminal_reason = $3
+           SET state = 'FAILED', claimed_by = NULL, claim_deadline = NULL, terminal_reason = $3, failed_at = clock_timestamp()
            WHERE work_item_id = $1 AND run_id = $2 AND settled_attempt_id IS NULL
              AND (state = 'READY' OR (state = 'CLAIMED' AND claim_deadline <= clock_timestamp()))
              AND identity.run_release_now($2) = $4`,
           [failure.workItemId, failure.runId, failure.reason, releaseKey]
         ));
+        // 0254: the failure's row, on its own statement right after (it never changes the FAILED).
+        if (result.rowCount === 1) await recordReasonFailure(pool, failure.runId, failure.workItemId, failure.reason);
         return result.rowCount === 1;
       }
     }),

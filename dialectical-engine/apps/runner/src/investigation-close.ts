@@ -7,9 +7,10 @@ import type {
   InvestigationReportOutcome, InvestigationReportRecord, InvestigationReportsRead, PostgresInvestigationReportRunnerRepository,
   UnreportedClosing, WebSealed
 } from "@debateai/db";
-import { TypedDomainError, replyLanguageCheckFor } from "@debateai/kernel";
+import { TypedDomainError, replyLanguageCheckFor, teamAlarm } from "@debateai/kernel";
 import type { AttemptProjection, ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
+import { END_STEP_CEILING_REFUSED, decideRealSpendEnvelope } from "@debateai/budget";
 import {
   REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, REPORT_STORY_PROSE, investigationReportFailureCode, writeInvestigationReport,
   type ReportAnswerDraft, type ReportSite, type ReportStepWritten, type ReportStoryDraft, type StoryRoleMaker
@@ -115,6 +116,9 @@ export type InvestigationReportContent = Readonly<{
  * the paths themselves. Such a version says it was shortened.
  */
 export const INVESTIGATION_REPORT_CONTENT_MAX_BYTES = 700 * 1024;
+
+/** The log line and team alarm of a report whose story is served with no check, because the 100K line kept its checker from being asked. */
+export const INVESTIGATION_REPORT_STORY_NOT_CHECKED = "INVESTIGATION_REPORT_STORY_NOT_CHECKED" as const;
 
 export function fittedReportContent(content: InvestigationReportContent, maxBytes: number = INVESTIGATION_REPORT_CONTENT_MAX_BYTES): InvestigationReportContent {
   const fits = (candidate: InvestigationReportContent): boolean => Buffer.byteLength(JSON.stringify(candidate), "utf8") <= maxBytes;
@@ -460,10 +464,22 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   const book = settings.replayBookOf === undefined ? null
     : await settings.replayBookOf(root, earlier.length === 0 ? base : earlier).catch(() => null);
   const reserve = settings.reserveMicros[payer.free ? "free" : "paid"];
+  // The plan's reserve by the real-spend rule (`decideRealSpendEnvelope`): a call is admitted while what this closing has really
+  // spent is below the reserve, and that spend plus the projection of the one call it sends at a time may not pass twice the
+  // reserve (a call charged above its projection passes that by its own shortfall). A plans row with no reserve (0) admits
+  // nothing, as before. The closing's total holds its own answered charges only (INVESTIGATION_REPORT, or PUBLIC_REPORT for a
+  // public report): a report try that timed out is booked as the run's STORY_UNANSWERED and never reaches it, so there is no
+  // unanswered total to add here.
   const admitted = async (callSiteKey: string, projected: number): Promise<void> => {
     const spent = await spentOf(settings, root, log);
-    if (spent + projected > reserve) {
-      log("INVESTIGATION_REPORT_CEILING", { runId: root, callSiteKey, spentMicros: spent, projectedMicros: projected, reserve });
+    const decision = reserve < 1 ? null
+      : decideRealSpendEnvelope({ spentMicros: spent, unansweredMicros: 0, inFlightMicros: 0, projectedMicros: projected,
+        ceilingMicros: reserve });
+    if (decision === null || decision.kind === "WOULD_CROSS") {
+      const reason = decision === null ? "NO_RESERVE" : decision.reason;
+      log("INVESTIGATION_REPORT_CEILING", { runId: root, callSiteKey, spentMicros: spent, projectedMicros: projected, reserve, reason });
+      teamAlarm(END_STEP_CEILING_REFUSED, { code: INVESTIGATION_REPORT_CEILING_CODE, reason, ceiling: payer.free ? "FREE_RESERVE" : "PAID_RESERVE",
+        runId: root, reportId, callSiteKey, spentMicros: spent, projectedMicros: projected, ceilingMicros: reserve });
       throw new TypedDomainError(INVESTIGATION_REPORT_CEILING_CODE, "The closing keeps to its plan's reserve");
     }
   };
@@ -507,6 +523,12 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   if (storyOutcome !== null && storyOutcome.outcome === "FAILED") {
     // N14: a missing story is a defect to prevent; the backup ran already. The version keeps the answer alone.
     log("INVESTIGATION_REPORT_STORY_FAILED", { runId: root, failureCode: storyOutcome.failureCode, cause: storyOutcome.cause });
+  } else if (storyOutcome !== null && storyOutcome.notChecked === true) {
+    // The story's checker could not be asked because of the 100K line: the paid story is kept, marked with a reservation, and the
+    // team is alarmed (the owner's rule: a check of ours must not end work a person paid for).
+    const cause = storyOutcome.laterFailure?.cause ?? "UNKNOWN";
+    log(INVESTIGATION_REPORT_STORY_NOT_CHECKED, { runId: root, servedRound: storyOutcome.servedRound, cause });
+    teamAlarm(INVESTIGATION_REPORT_STORY_NOT_CHECKED, { code: cause, runId: root, reportId, servedRound: storyOutcome.servedRound });
   }
   // A source the contract refuses leaves the list, so a point's numbers follow the places that remain.
   const places = new Map<number, number>();

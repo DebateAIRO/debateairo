@@ -4,12 +4,12 @@ import {
   type TrustWord
 } from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField } from "@debateai/kernel";
-import { buildFramedPrompt, type FramedMaterialField, type PromptPacket } from "@debateai/providers";
+import { buildFramedPrompt, underLineByCount, type FramedMaterialField, type PromptPacket, type SentPacketCount } from "@debateai/providers";
 import {
   REPORT_STORY_V3_PROMPT_CONTRACT, reportOrdinaryRefWordsOf, type ReportAnswerDraft, type ReportCallMaterial, type ReportStoryDraft
 } from "@debateai/story";
 import {
-  pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewriteDigPath, type PathRewritePick, type PathRewritePoint,
+  PATH_REWRITE_TOKEN_LINE, pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewriteDigPath, type PathRewritePick, type PathRewritePoint,
   type PathRewriteQuestion
 } from "./path-rewrite-material.js";
 
@@ -98,12 +98,14 @@ function receiptAnswerLength(words: number): string {
   return `about ${String(words)} words`;
 }
 
-/** Every packet a report call sends passes here before it goes: one over the 100K line is refused, nothing sent. */
-export function investigationReportGuard(packet: PromptPacket): PromptPacket {
-  if (!pathRewriteBodyFits(pathRewriteBodyBytes(packet))) {
-    throw new TypedDomainError(INVESTIGATION_REPORT_INPUT_OVER_LIMIT, "A report call stays under 100,000 tokens");
-  }
-  return packet;
+/**
+ * Every packet a report call sends passes here before it goes (the gateway's `vendorPacketOf`). One the estimate puts over the 100K
+ * line is asked the vendor's own count (`count`, the gateway's), and refused, nothing sent, only when that count is over the line or
+ * none can be had (`underLineByCount`).
+ */
+export async function investigationReportGuard(packet: PromptPacket, count?: SentPacketCount): Promise<PromptPacket> {
+  if (await underLineByCount(!pathRewriteBodyFits(pathRewriteBodyBytes(packet)), packet, count, PATH_REWRITE_TOKEN_LINE)) return packet;
+  throw new TypedDomainError(INVESTIGATION_REPORT_INPUT_OVER_LIMIT, "A report call stays under 100,000 tokens");
 }
 
 /* ----------------------------------------------------------------- the input */

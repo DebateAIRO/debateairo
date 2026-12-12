@@ -6,7 +6,7 @@
 import { InvestigationReportPathSchema, purposeLinesMaterial } from "@debateai/contract";
 import { describe, expect, it } from "vitest";
 import { buildFramedPrompt } from "@debateai/providers";
-import { REPORT_STORY_PROMPT_CONTRACT } from "@debateai/story";
+import { REPORT_STORY_PROMPT_CONTRACT, STORY_LINE_REFUSAL_CODES } from "@debateai/story";
 import {
   buildInvestigationDossier, digsInTreeOrder, dossierFieldsOf, investigationReportGuard, INVESTIGATION_REPORT_INPUT_OVER_LIMIT,
   type Dossier, type DossierDig
@@ -123,11 +123,17 @@ describe("W5-1 the final report's dossier", () => {
     }
   });
 
-  it("the 100K guard: a body of 195,904 bytes passes, 195,905 is refused before anything is sent", () => {
+  it("the 100K guard: a body of 195,904 bytes passes, 195,905 is refused before anything is sent unless the vendor's count is under the line", async () => {
     expect(pathRewriteBodyFits(195_904)).toBe(true);
     expect(pathRewriteBodyFits(195_905)).toBe(false);
     const huge = buildFramedPrompt({ contract: REPORT_STORY_PROMPT_CONTRACT, material: [{ name: "question", content: "q".repeat(200_000) }] }).packet;
-    expect(() => investigationReportGuard(huge)).toThrow(expect.objectContaining({ code: INVESTIGATION_REPORT_INPUT_OVER_LIMIT }));
+    await expect(investigationReportGuard(huge)).rejects.toMatchObject({ code: INVESTIGATION_REPORT_INPUT_OVER_LIMIT });
+    // Over by the estimate (about 101,700 tokens at bytes / 2 and the room), the vendor's own count decides.
+    expect(await investigationReportGuard(huge, async () => 50_000)).toBe(huge);
+    await expect(investigationReportGuard(huge, async () => 100_000)).rejects.toMatchObject({ code: INVESTIGATION_REPORT_INPUT_OVER_LIMIT });
+    await expect(investigationReportGuard(huge, async () => null)).rejects.toMatchObject({ code: INVESTIGATION_REPORT_INPUT_OVER_LIMIT });
+    // The story package's list of the line's refusals names this guard's code, so a report's story checker refused by it is served not checked.
+    expect(STORY_LINE_REFUSAL_CODES).toContain(INVESTIGATION_REPORT_INPUT_OVER_LIMIT);
   });
 
   it("a level-10 tree fits the ladder: whole statements only, the shortening counted and disclosed", () => {

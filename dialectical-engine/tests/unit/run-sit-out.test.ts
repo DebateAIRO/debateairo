@@ -4,10 +4,12 @@
 // call ending in a VENDOR's gate-proven unbilled refusal makes the MODEL sit out on every ref, an unavailable gate
 // makes every member behind it sit out, a member that sits out is refused before anything is sent, and nothing else
 // changes the book — the gate's own unbilled refusals (its slots full, the vendor not reached) included (R-d).
-import { describe, expect, it } from "vitest";
-import { TypedDomainError } from "@debateai/kernel";
+import { describe, expect, it, vi } from "vitest";
+import { TEAM_ALARM_KIND, TypedDomainError } from "@debateai/kernel";
 import {
+  OpenAICompatibleProviderGateway,
   PROVIDER_GATE_UNAVAILABLE,
+  PROVIDER_MODEL_OTHER_ANSWERED,
   ProviderCallFailedError,
   PreviewUnbilledRefusal,
   PreviewVendorRefusedUnbilled,
@@ -205,6 +207,65 @@ const serveRequest = {
   contractHash: "contract:synthetic", providerRef: GLM_A, packet: framedFixturePacket("Synthetic question; no personal data.")
 } as unknown as ProviderCallRequest;
 const MIMO = "preview:mimo-v2-6-pro";
+
+/**
+ * A gate that routes a seat's requests to another model: the gateway never uses that reply, ends the call as the vendor's failure
+ * (cause PROVIDER_MODEL_IDENTITY_CHANGED) after charging it, and the seat's backup is asked. Every later call of that seat would pay
+ * for the wrong model's reply and then for the backup's, so after the first such reply the model sits out the rest of the debate, as a
+ * busy model does, and the team hears of it once.
+ */
+describe("another model answering for a seat", () => {
+  const otherModel = (ref = "ledger:other-model") => failed(new TypedDomainError("PROVIDER_MODEL_IDENTITY_CHANGED", "another model"), ref);
+
+  it("makes the MODEL sit out the rest of the run on every ref that serves it, and only that model", async () => {
+    const book = createRunSitOutBook(SETTINGS);
+    const glm = scripted([otherModel()]);
+    await expect(book.gateway(GLM_A, glm).call(request)).rejects.toBeInstanceOf(ProviderCallFailedError);
+    expect([book.sitsOut(GLM_A), book.sitsOut(GLM_B), book.sitsOut(QWEN), book.sitsOut(DEEPSEEK)]).toEqual([true, true, false, false]);
+    expect(book.reasonOf(GLM_B)).toBe("PROVIDER_MODEL_IDENTITY_CHANGED");
+    expect(runPanelRevisedReason(book, [GLM_A, QWEN])).toBe(`RUN_PANEL_REVISED:${GLM_A}=PROVIDER_MODEL_IDENTITY_CHANGED`);
+  });
+
+  it("the second call of that seat sends no request: it is refused before anything is sent, citing the first call's row", async () => {
+    const book = createRunSitOutBook(SETTINGS);
+    const glm = scripted([otherModel("ledger:wrong-model"), "OK"]);
+    const first: unknown = await book.gateway(GLM_A, glm).call(request).then(() => null, (error: unknown) => error);
+    expect(book.haltsAtOnce(first)).toBe(true);
+    const second: unknown = await book.gateway(GLM_A, glm).call(request).then(() => null, (error: unknown) => error);
+    expect(glm.calls).toBe(1);
+    expect(second).toMatchObject({ code: "PROVIDER_CALL_FAILED", attempts: 0, lastLedgerEntryRef: "ledger:wrong-model", cause: { code: MAKER_SAT_OUT } });
+    expect(book.haltsAtOnce(second)).toBe(true);
+  });
+
+  it("through the real gateway: one request goes to the changed seat in the whole run, and the team is alarmed once", async () => {
+    let requests = 0;
+    const gateway = new OpenAICompatibleProviderGateway({
+      endpoint: "http://127.0.0.1:1/v1", model: "zai-org/GLM-5.3-Flash", maker: "Z.ai",
+      assertNoOpenWriteTransaction: () => undefined, sleepImplementation: async () => {},
+      persistRawArtifact: async () => "artifact:wrong-model",
+      appendLedgerEntry: async () => "ledger:wrong-model",
+      fetchImplementation: async () => {
+        requests += 1;
+        return new Response(JSON.stringify({ id: "cmpl-1", model: "other-org/Cheaper-Model",
+          choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+    });
+    const call = { runId: null, subjectItemId: "node:seat", callSiteKey: "JUDGE", role: "JUDGE" as const, lane: "served" as const,
+      bound: { maxAttempts: 3, tokenCeiling: 64, deadlineMs: 5_000 }, contractHash: "contract:test", providerRef: GLM_A,
+      packet: framedFixturePacket("Should the proposal stand?") } as unknown as ProviderCallRequest;
+    const book = createRunSitOutBook(SETTINGS);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const first: unknown = await book.gateway(GLM_A, gateway).call(call).then(() => null, (error: unknown) => error);
+    const second: unknown = await book.gateway(GLM_A, gateway).call(call).then(() => null, (error: unknown) => error);
+    const third: unknown = await book.gateway(GLM_B, gateway).call({ ...call, providerRef: GLM_B }).then(() => null, (error: unknown) => error);
+    const alarms = warn.mock.calls.map((line) => JSON.parse(String(line[0])) as Record<string, unknown>).filter((line) => line.kind === TEAM_ALARM_KIND);
+    warn.mockRestore();
+    expect(first).toMatchObject({ code: "PROVIDER_CALL_FAILED", cause: { code: "PROVIDER_MODEL_IDENTITY_CHANGED" } });
+    for (const later of [second, third]) expect(later).toMatchObject({ attempts: 0, cause: { code: MAKER_SAT_OUT } });
+    expect(requests).toBe(1);
+    expect(alarms.map((line) => [line.alarm, line.vendorModel])).toEqual([[PROVIDER_MODEL_OTHER_ANSWERED, "other-org/Cheaper-Model"]]);
+  });
+});
 
 describe("the serve fallback with the sit-out book (fix (a))", () => {
   it("a planned member that sits out moves on (ROLE_UNAVAILABLE), skipping members that sit out, another gate first", async () => {

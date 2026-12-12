@@ -120,7 +120,7 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
           {headline.length > 0 ? (props.lead ? <h2 className="mp-ansH m4AnswerHeadline">{headline}</h2> : <p className="b m4AnswerText">{headline}</p>) : null}
           {summary.length > 0 ? <p className={props.lead ? "lead t2 m4AnswerText" : "t2 m4AnswerText"}>{summary}</p> : null}
         </div>
-        {map.reservation ? <p className="sm mut m4AnswerNote">{t(catalog, "v4.story.reservation")}</p> : null}
+        {map.reservation ? <p className="sm mut m4AnswerNote">{map.notChecked === true ? t(catalog, "v4.story.notChecked") : t(catalog, "v4.story.reservation")}</p> : null}
       </>
     )
     : fallback.length > 0 && writing

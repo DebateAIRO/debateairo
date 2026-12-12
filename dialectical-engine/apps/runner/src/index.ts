@@ -21,6 +21,8 @@ import {
   type ServeDisclosureRecord,
   type PathProgressStore,
   type PathResultsStore,
+  type RunFailureFacts,
+  type RunFailureOutcome,
   type StartPathsStore,
   type StoredStartPathSet
 } from "@debateai/db";
@@ -29,6 +31,7 @@ import {
   RUN_STOPS_NOT_OURS,
   WorkItemRepository,
   assertClaimCoversCall,
+  type RunFailureRow,
   type TerminalCompletionDeclaration
 } from "@debateai/battery";
 import { GraphRepository, recordEdgeMeasurementsOnClient } from "@debateai/graph";
@@ -132,6 +135,7 @@ import {
   type FramedPrompt,
   type PromptContract,
   OpenAICompatibleProviderGateway,
+  PROMPT_CHECK_REFUSALS,
   PROVIDER_USAGE_CAP,
   ProviderCallFailedError,
   ProviderContentUnacceptedError,
@@ -139,6 +143,7 @@ import {
   lengthRetryTokenCeiling,
   providerTargetPrice,
   rememberingAcceptedReply,
+  sameModelAsPinned,
   type CallBound,
   type ContentClassification,
   type ModelJsonRepair,
@@ -302,7 +307,7 @@ import {
 } from "./run-seats.js";
 import type { Hatchet, TaskWorkflowDeclaration } from "@hatchet-dev/typescript-sdk";
 import { askedFirstThenCheapest, cheapestFirst } from "./cheapest-first.js";
-import { CONTENT_REFUSED_HALT_REASON, buildStoryRunSnapshot, storyAlsoRaisedFrom, storyAnswersNoteFrom, storyBackupCandidatesFrom, storyBackupMakersFrom, storyPathsInputOf, storyPathsPointsOfRun, storyRotationRoleMakers, storySeatRoleMaker } from "./story-snapshot.js";
+import { CONTENT_REFUSED_HALT_REASON, OWN_ERROR_HALT_REASON, buildStoryRunSnapshot, storyAlsoRaisedFrom, storyAnswersNoteFrom, storyBackupCandidatesFrom, storyBackupMakersFrom, storyPathsInputOf, storyPathsPointsOfRun, storyRotationRoleMakers, storySeatRoleMaker } from "./story-snapshot.js";
 import { runDigPathRewrite, suggestAndUpdateAfterStory, type PathRewriteRunnerSettings } from "./path-rewrite.js";
 import { pokeInvestigationClosing, type InvestigationCloseSettings } from "./investigation-close.js";
 import {
@@ -341,15 +346,23 @@ import {
 } from "./paths-run.js";
 import { pathProgressMarksOf, type PathProgressMarks } from "./path-progress.js";
 import {
+  failurePlaceOf, failureSiteOf, markFailureCall, markFailureStep, markRefusedPrompt, runFailureSteps, trackingPathMarks, typedFailureCodeOf
+} from "./failure-site.js";
+import { refusedPromptNotes, refusedPromptRecordOf, type RefusedPromptNotes } from "./refused-prompt.js";
+import {
   pathConsiderationsOf, pathPlanFitsReceipt, pathRootLegMaterial, pathRootSeats, pathsRunPathsOf, shapePositionsFromPaths, shapeViewOfV2,
   type PathsRunPath
 } from "./path-plan.js";
 import { purposeLinesOf } from "./path-rewrite-sources.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
-import { EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, waiveRedoneCalls, type ReplayBook } from "./run-replay.js";
+import { EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, waiveCallsMadeAgain, waiveRedoneCalls, type ReplayBook } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
+import {
+  alarmOwnErrorSkip, createOwnErrorSkipBook, isOwnErrorStepStop, ownErrorSkipsOneAi, seatPlaceOf, type OwnErrorStepCover, type OwnErrorTurnRecord,
+  type OwnErrorTurnSkip
+} from "./own-error-skip.js";
 import type { RunInFlight } from "./run-in-flight.js";
 import {
   ANSWER_UPDATE_CALL_SITE_PREFIX, CONTRIBUTION_CHECK_CALL_SITE_PREFIX, PATH_CLIMB_CALL_SITE_PREFIX, PATH_REWRITE_CALL_SITE_PREFIX, PUBLIC_REPORT_CALL_SITE_PREFIX,
@@ -659,6 +672,9 @@ function keepAliveStop(error: unknown): boolean {
 }
 
 export function reviewFailureOutcome(error: unknown): ReviewFailureOutcome {
+  // The review step's stop for an error of ours met by every reviewer (own-error-skip.ts) leaves as it arrived: the debate ends
+  // under that error's own code, never as one unavailable review.
+  if (isOwnErrorStepStop(error)) return Object.freeze({ kind: "RETHROW" as const });
   const stop = expansionPhaseStop(error);
   if (stop !== null) return Object.freeze({ kind: "BUDGET_STOP" as const, stop });
   if (error instanceof TypedDomainError && REVIEW_RETHROWN_CODES.includes(error.code)) {
@@ -1610,14 +1626,26 @@ export interface HaltedExpansionRecord {
    * R22 (owner ruling 2026-10-29): present when the leg was given up because its author's reply was refused after the
    * gateway's repairs (`JudgeContentRefusedError`), not because its transport died; the outcome is then the refused
    * attempt's FAILED row. Absent on every transport halt, whose record is today's to the byte.
+   *
+   * OWN_ERROR (own-error-skip.ts): the leg's author turn was given up because our own code failed in it, as an AI that could
+   * not answer is. Its outcome is FAILED; no ledger row need exist for it (`OWN_ERROR_LEDGER_ENTRY_REF`).
    */
-  readonly haltedBy?: "CONTENT_REFUSED";
+  readonly haltedBy?: "CONTENT_REFUSED" | "OWN_ERROR";
 }
+
+/**
+ * The ledger reference a halt for an error of ours carries, in place of a row: the error may come before any call was recorded,
+ * and when it comes after one, the runner does not look that row up. Nothing reads a halted record's ledger reference back (its
+ * answer mark and its progress row name no ledger row); the site's attempts are counted off the ledger instead
+ * (`ownErrorAttemptsSpent`, `siteAttemptsSpent`).
+ */
+export const OWN_ERROR_LEDGER_ENTRY_REF = "OWN_ERROR_NOT_ON_LEDGER" as const;
 
 /**
  * The answer's class-N record for one halted leg: the branch under `parentNodeId` was never authored. A transport halt
  * keeps today's reason; a leg given up for its refused content (R22) never claims a transport failure, and carries the
- * coded reason the story is never handed (`CONTENT_REFUSED_HALT_REASON`) until the owner approves its words.
+ * coded reason the story is never handed (`CONTENT_REFUSED_HALT_REASON`) until the owner approves its words; nor does a
+ * leg given up for an error of ours (`OWN_ERROR_HALT_REASON`). The mark, its lift path and what the page says are the same.
  */
 export function haltedExpansionConditionRecord(record: HaltedExpansionRecord): ConditionMarkRecord {
   return Object.freeze({
@@ -1626,7 +1654,9 @@ export function haltedExpansionConditionRecord(record: HaltedExpansionRecord): C
     subjectRef: record.parentNodeId!,
     reason: record.haltedBy === "CONTENT_REFUSED"
       ? CONTENT_REFUSED_HALT_REASON
-      : "Expansion halted after transport exhaustion; no node was authored to hide or reveal",
+      : record.haltedBy === "OWN_ERROR"
+        ? OWN_ERROR_HALT_REASON
+        : "Expansion halted after transport exhaustion; no node was authored to hide or reveal",
     liftPath: "Retry the halted authoring call in a new run",
     servedRootRule: null,
     affectedNodeIds: Object.freeze([record.parentNodeId!]),
@@ -1690,6 +1720,19 @@ export async function withCooldownRetry<T>(input: {
    * with a parent); absent (a root, a review, every direct caller), a refusal travels unchanged, as today.
    */
   readonly haltsOnContentRefusal?: boolean;
+  /**
+   * An error of our own in this AI's turn (own-error-skip.ts): told every failure that is neither a refusal this site halts
+   * on nor a vendor's failure, it answers whether the turn is skipped, and then alarms the team itself. A skipped turn HALTS
+   * at once, as an AI that could not answer: no hold, no final retry, its record FAILED with `haltedBy` OWN_ERROR. Absent
+   * (root 0, a root the debate cannot do without, every direct caller), every such failure travels unchanged, as today.
+   */
+  readonly skipsOnOwnError?: (error: unknown) => boolean;
+  /**
+   * The site's attempts as the ledger holds them, for the halt of a turn skipped for an error of ours: the error carries no
+   * count, and the turn may have spent a billed attempt before it (an assigned site reads `siteAttemptsSpent` instead).
+   * Absent, the errors' own counts: none for an error of ours on the first sequence.
+   */
+  readonly ownErrorAttemptsSpent?: () => Promise<number>;
 }): Promise<
   | { readonly kind: "AUTHORED"; readonly value: T }
   | { readonly kind: "HALTED"; readonly record: HaltedExpansionRecord }
@@ -1703,8 +1746,15 @@ export async function withCooldownRetry<T>(input: {
   const refusedAs = (error: JudgeContentRefusedError) => Object.freeze({
     lastOutcome: "FAILED" as const, lastLedgerEntryRef: error.refusal.lastLedgerEntryRef, haltedBy: "CONTENT_REFUSED" as const
   });
+  /** Whether this failure is an error of ours that skips this AI's turn (never a vendor's failure, which keeps its path). */
+  const ownErrorSkipped = (error: unknown): boolean =>
+    input.skipsOnOwnError !== undefined && !(error instanceof ProviderCallFailedError) && input.skipsOnOwnError(error);
+  /** A turn skipped for an error of ours ends FAILED, with no ledger row to name. */
+  const ownErrorAs = Object.freeze({
+    lastOutcome: "FAILED" as const, lastLedgerEntryRef: OWN_ERROR_LEDGER_ENTRY_REF, haltedBy: "OWN_ERROR" as const
+  });
   const halted = async (error: Readonly<{
-    lastOutcome: "TIMED_OUT" | "FAILED"; lastLedgerEntryRef: string; haltedBy?: "CONTENT_REFUSED";
+    lastOutcome: "TIMED_OUT" | "FAILED"; lastLedgerEntryRef: string; haltedBy?: "CONTENT_REFUSED" | "OWN_ERROR";
   }>, attemptsSpent: number) => {
     const record: HaltedExpansionRecord = Object.freeze({
       callSiteKey: input.callSiteKey,
@@ -1739,6 +1789,9 @@ export async function withCooldownRetry<T>(input: {
     } catch (retryError) {
       const refused = contentRefusal(retryError);
       if (refused !== null) return halted(refusedAs(refused), error.attempts + refused.refusal.attempts);
+      if (ownErrorSkipped(retryError)) {
+        return halted(ownErrorAs, input.ownErrorAttemptsSpent === undefined ? error.attempts : await input.ownErrorAttemptsSpent());
+      }
       if (!(retryError instanceof ProviderCallFailedError)) throw retryError;
       return halted(retryError, error.attempts + retryError.attempts);
     }
@@ -1748,6 +1801,7 @@ export async function withCooldownRetry<T>(input: {
   } catch (error) {
     const refused = contentRefusal(error);
     if (refused !== null) return halted(refusedAs(refused), refused.refusal.attempts);
+    if (ownErrorSkipped(error)) return halted(ownErrorAs, input.ownErrorAttemptsSpent === undefined ? 0 : await input.ownErrorAttemptsSpent());
     if (!(error instanceof ProviderCallFailedError)) throw error;
     if (input.haltsAtOnce?.(error) === true) return halted(error, error.attempts);
     if (input.finalRetryPermitted !== undefined && !(await input.finalRetryPermitted())) {
@@ -1922,13 +1976,22 @@ export type ReviewCatchUpRefusal =
  * when it stands on its judged arguments), by why it never landed. A reviewer that could not be reached: the transport words, as
  * always. Every reviewer able to take the point answered with a reply refused after every repair (`haltedBy` CONTENT_REFUSED, the
  * runner's `reviewGivenUp`): the same disclosure, which never claims the reviewers could not be reached. Stored English, as every
- * review disclosure is; the page shows the reason as stored inside its own translated sentence.
+ * review disclosure is; the page never prints a stored reason (it reads only the codes a reason starts with, and says "Our team keeps
+ * the full details of this." for any other), but the story-writing AI reads these words. A review given up for an error of our own
+ * in the reviewer's turn (`haltedBy` OWN_ERROR, own-error-skip.ts): neutral words that claim neither a transport nor a refused reply.
  */
-export function unreviewedPointWords(haltedBy: "CONTENT_REFUSED" | undefined): Readonly<{
+export function unreviewedPointWords(haltedBy: HaltedExpansionRecord["haltedBy"]): Readonly<{
   hiddenReason: string;
   derivedReason: string;
   liftPath: string;
 }> {
+  if (haltedBy === "OWN_ERROR") {
+    return Object.freeze({
+      hiddenReason: "Cross-maker review could not be made; disclosed as unjudged and excluded from the served number",
+      derivedReason: "This node's own cross-house review could not be made; it serves on the authority of its judged arguments, not on its own unreviewed assertion",
+      liftPath: "Restore a valid cross-maker review"
+    });
+  }
   return haltedBy === "CONTENT_REFUSED"
     ? Object.freeze({
       hiddenReason: "The cross-maker reviewers' replies could not be used after every repair; disclosed as unjudged and excluded from the served number",
@@ -2625,11 +2688,11 @@ export function createPostgresReviewCatchUpDependencies(input: {
       const unjudgedDisclosure = (nodeId: string, kind: "hidden" | "derived") => {
         const fields = disclosureFields(nodeId);
         const unassessed = fields.reviewOutcome !== null;
-        // A review given up over its reviewers' refused replies keeps its own words (the stored record's), never the transport's.
-        const refusedWords = unreviewedPointWords("CONTENT_REFUSED");
+        // A review given up over its reviewers' refused replies, or for an error of ours, keeps its own words (the stored record's),
+        // never the transport's.
         const storedReason = oldReviewRecords.get(nodeId)?.reason;
-        const notLanded = storedReason === refusedWords.hiddenReason || storedReason === refusedWords.derivedReason
-          ? refusedWords : unreviewedPointWords(undefined);
+        const notLanded = [unreviewedPointWords("CONTENT_REFUSED"), unreviewedPointWords("OWN_ERROR")]
+          .find((words) => storedReason === words.hiddenReason || storedReason === words.derivedReason) ?? unreviewedPointWords(undefined);
         return {
           ...fields,
           reason: kind === "hidden"
@@ -3064,6 +3127,12 @@ export interface WalkingSkeletonSettings {
    * `targetCallSubjects` elsewhere). Read only with `callScheduler`; absent, each ref is its own model behind no gate.
    */
   readonly callSubjects?: CallSubjectResolver;
+  /**
+   * The provider refs whose gateway has the vendor's own count of a packet (main.ts: `targetCountsTokens`, a target on Anthropic's
+   * wire). A path story's checker that the 100K line kept from its draft asks a backup checker among these before the draft is served
+   * not checked. Absent: none.
+   */
+  readonly countedProviderRefs?: readonly string[];
   /**
    * Ruling R31 (preview only): awaited by every lane call BEFORE it asks for a slot (`laneGateway`'s `beforeSlot`).
    * main.ts sets it to the runner-wide busy coordinator's `admit(subject.model)`, so a call to a busy model waits
@@ -5960,6 +6029,8 @@ export class WalkingSkeletonRunner {
     if (claimed === null) return { kind: "NO_WORK" };
     if (claimed.runId === null) throw new TypedDomainError("WORK_ITEM_WITHOUT_RUN", claimed.workItemId);
     const claimedRunId = claimed.runId;
+    /** 0254: the steps this debate's paths reach and which path each root argues, for a failure's step (failure-site.ts). */
+    const failureSteps = runFailureSteps();
     /**
      * Final fix wave S12: with a version resolver, a run this copy now holds runs on its own stamped version or not at
      * all. A resolution of nothing (the peek found no run of this release, then the claim succeeded: a race) would run
@@ -6106,6 +6177,18 @@ export class WalkingSkeletonRunner {
     const runHoldRecorder = settings.holdRecorder === undefined
       ? undefined
       : reservingHoldRecorder(settings.holdRecorder);
+    /**
+     * The turns of the main steps skipped for an error of ours (own-error-skip.ts), read once the arguing is over: a step that had
+     * one skipped and none answered ends the debate as it always did.
+     */
+    const ownErrorSkips = createOwnErrorSkipBook();
+    /** A turn skipped for an error of ours, by its halt record: what the chain that holds its plan position keeps for it. */
+    const ownErrorSkipOf = new WeakMap<HaltedExpansionRecord, OwnErrorTurnSkip>();
+    /** When the arguing runs as chains: how each plan position's reply turn, and each node's review turn, ended (`ownErrorWatch`). */
+    const ownErrorReplyEnds = new Map<number, OwnErrorTurnRecord>();
+    const ownErrorReviewEnds = new Map<number, OwnErrorTurnRecord>();
+    /** What covers a step for its early stop (set once the plan is known, below); null while a stop has ended the arguing. */
+    let ownErrorCover: ((step: "EXPANSION" | "REVIEW") => OwnErrorStepCover | null) | null = null;
     /** An assigned site's attempts: both of its seat keys, counted off the ledger. */
     const seatSiteAttemptsOffLedger = async (siteKey: string): Promise<number> => {
       let total = 0;
@@ -6119,7 +6202,7 @@ export class WalkingSkeletonRunner {
       }
       return total;
     };
-    const cooldownAttempt = async <T>(input: {
+    const cooldownAttemptOnce = async <T>(input: {
       readonly callSiteKey: string;
       /** Parallel AI calls (§2.1): a reply's parent may be saved later (`LaterParentNode`); its records wait for it. */
       readonly parentNodeId: string | null | LaterParentNode;
@@ -6141,6 +6224,16 @@ export class WalkingSkeletonRunner {
       readonly retrySeatMember?: () => SeatMember | null;
       /** R22: a reply's or a cross-exchange's refused content halts the leg (`withCooldownRetry`), never the debate. */
       readonly haltsOnContentRefusal?: boolean;
+      /**
+       * An error of ours in this AI's turn skips the AI for this step (own-error-skip.ts): the seat the turn was asked of, and
+       * the member it asked last, for the team's alarm. Absent (root 0, a root the debate cannot do without), it travels as today.
+       */
+      readonly ownErrorSkip?: Readonly<{
+        seat: RunSeat;
+        asked: () => SeatMember | null;
+        /** Told the skip once the team is alarmed: its error, its seat's place and its chain's rank (set by `cooldownAttempt`). */
+        met?: (skip: OwnErrorTurnSkip) => void;
+      }>;
     }): Promise<
       | { readonly kind: "AUTHORED"; readonly value: T }
       | { readonly kind: "HALTED"; readonly record: HaltedExpansionRecord }
@@ -6209,7 +6302,27 @@ export class WalkingSkeletonRunner {
         hold: laterParent === null ? hold : laterParentHold(hold, laterParent),
         attempt: input.attempt,
         ...(input.haltsOnContentRefusal === true ? { haltsOnContentRefusal: true } : {}),
+        // An error of ours in this AI's turn: the turn is skipped as an AI that could not answer, the team alarmed once, and
+        // the skip kept for the step's end (`ownErrorSkips`).
+        ...(input.ownErrorSkip === undefined ? {} : {
+          skipsOnOwnError: (error: unknown): boolean => {
+            if (!ownErrorSkipsOneAi(error)) return false;
+            const skip = input.ownErrorSkip!;
+            alarmOwnErrorSkip(error, {
+              runId: run.runId, step: input.failureScope, callSiteKey: siteKey,
+              providerRef: skip.asked()?.providerRef ?? null, role: skip.seat.role, seatIndex: skip.seat.pinnedSeatIndex
+            });
+            skip.met?.(Object.freeze({ error, seat: seatPlaceOf(skip.seat), rank: Object.freeze([...(chainStageScope.getStore()?.rank ?? [])]) }));
+            return true;
+          }
+        }),
         ...(siteAttemptsSpent === undefined ? {} : { siteAttemptsSpent }),
+        // The legacy book's one bare key, counted off the ledger, for the halt of a turn skipped for an error of ours.
+        ...(input.ownErrorSkip === undefined || siteAttemptsSpent !== undefined ? {} : {
+          ownErrorAttemptsSpent: () => this.#ledger.countModelAttempts({
+            runId: run.runId, workItemId: claimed.workItemId, contractHash: settings.judgeContractHash, callSiteKey: siteKey
+          })
+        }),
         // Run resilience (spec 2026-10-12, ruling R-a): on the preview a busy member, an unavailable gate or a member
         // that already sits out halts the site at once — no ten-minute hold for a model that will not be asked again.
         // Finding 4 (review, 2026-10-12): the book judges it — a failure of the kind AND of a member that sat out through
@@ -6243,6 +6356,49 @@ export class WalkingSkeletonRunner {
         ? { kind: "HALTED", record: Object.freeze({ ...outcome.record, parentNodeId: await laterParent.saved }) }
         : outcome;
     };
+    /**
+     * Each turn of a main step, through `cooldownAttemptOnce`, kept in the skip book (own-error-skip.ts) IN THE SERIAL ORDER, so the
+     * step's stop is decided the same way however the calls finished, and the same on every copy that replays them:
+     *  - one call at a time (today's engine, `chainsRun` false), the turns end in that order: each is kept as it ends, and after a
+     *    skip the step's early stop is asked; met, it is thrown as the step's first error and the serial loop simply ends;
+     *  - when the arguing runs as chains, a turn only says how it ended (`ownErrorSkipOf` keeps a skip by its halt record); the
+     *    chain that holds its plan position keeps it for that position, and `ownErrorWatch` reads the positions in plan order.
+     */
+    const cooldownAttempt = async <T>(input: Parameters<typeof cooldownAttemptOnce<T>>[0]): ReturnType<typeof cooldownAttemptOnce<T>> => {
+      const skipped: { value: OwnErrorTurnSkip | null } = { value: null };
+      let outcome: Awaited<ReturnType<typeof cooldownAttemptOnce<T>>>;
+      try {
+        outcome = await cooldownAttemptOnce(input.ownErrorSkip === undefined ? input
+          : { ...input, ownErrorSkip: Object.freeze({ ...input.ownErrorSkip, met: (skip: OwnErrorTurnSkip) => { skipped.value = skip; } }) });
+      } catch (error) {
+        if (!chainsRun && !ownErrorSkips.isStop(error)) ownErrorSkips.ended(input.failureScope, "OTHER");
+        throw error;
+      }
+      const skip = skipped.value;
+      if (outcome.kind === "HALTED" && outcome.record.haltedBy === "OWN_ERROR" && skip !== null) ownErrorSkipOf.set(outcome.record, skip);
+      if (chainsRun) return outcome;
+      if (outcome.kind === "AUTHORED") ownErrorSkips.ended(input.failureScope, "ANSWERED");
+      else if (skip === null || outcome.record.haltedBy !== "OWN_ERROR") ownErrorSkips.ended(input.failureScope, "OTHER");
+      else {
+        ownErrorSkips.note(input.failureScope, skip.rank, skip.error, skip.seat);
+        if (input.failureScope !== "MAKER_POSITION") {
+          const cover = ownErrorCover?.(input.failureScope) ?? null;
+          const stop = cover === null ? null : ownErrorSkips.stopEarly(input.failureScope, cover);
+          if (stop !== null) throw stop.error;
+        }
+      }
+      return outcome;
+    };
+    /**
+     * How a turn that ran as a chain ended, for the skip book: answered (`AUTHORED`), skipped for an error of ours (its halt record
+     * kept in `ownErrorSkipOf`), or ended another way (a vendor's halt, a refused reply, a review given up or handed on).
+     */
+    const ownErrorTurnEndOf = (ended: Readonly<{ kind: "AUTHORED" } | { kind: "HALTED"; record: HaltedExpansionRecord }>): OwnErrorTurnRecord =>
+      ended.kind === "AUTHORED" ? Object.freeze({ kind: "ANSWERED" as const })
+        : (() => {
+          const skip = ownErrorSkipOf.get(ended.record);
+          return skip === undefined ? Object.freeze({ kind: "OTHER" as const }) : Object.freeze({ kind: "SKIPPED" as const, ...skip });
+        })();
     let envelopeBasis: ReturnType<typeof parseCostEnvelopeBasis>;
     try {
       envelopeBasis = parseCostEnvelopeBasis(run.envelopeBasis);
@@ -6397,9 +6553,13 @@ export class WalkingSkeletonRunner {
     // V4 start step, Task 57f (the owner's 7 Nov answers: "Only if we can't re-use, then we need to pay for this ourselves"): a call an earlier
     // copy paid for that this copy must buy again (no answer, or one that no longer answers it) is the site's: its earlier charge is waived.
     const waiveCalls = (runId: string, attemptIds: readonly string[]) => waiveRedoneCalls(this.pool, runId, attemptIds).then(() => undefined);
+    // A web reader's call made again only because our passage sweep took its saved reply (a debate that failed before 0253's hold, or
+    // after its 30 days): this copy's attempts at it are the site's, and the earlier answer stays the person's one purchase.
+    const waiveMadeAgain = (runId: string, subjectItemId: string, callSiteKey: string, held: readonly string[]) =>
+      waiveCallsMadeAgain(this.pool, runId, subjectItemId, callSiteKey, held).then(() => undefined);
     const replayedMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
       if (replayBook.pending === 0 && (replayBook.redoCredits ?? 0) === 0) return maker;
-      const provider = replayingGateway(replayBook, maker.provider, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
+      const provider = replayingGateway(replayBook, maker.provider, () => keepAlive.assertMayCall(), structureReplay, waiveCalls, waiveMadeAgain);
       return Object.freeze({ ...maker, provider, judge: new Judge(provider) });
     };
     const configuredByProviderRef = new Map(this.#configuredMakers.map((maker) => [maker.providerRef, replayedMaker(maker)] as const));
@@ -6421,7 +6581,8 @@ export class WalkingSkeletonRunner {
           state = probe.state;
           modelId = probe.modelId;
           failureCode = probe.failureCode;
-          if (state === "HEALTHY" && modelId !== member.model_id) {
+          // The pinned model under a stamped name keeps its seat; any other model does not (`sameModelAsPinned`, the gateway's rule).
+          if (state === "HEALTHY" && !sameModelAsPinned(modelId, member.model_id)) {
             state = "ABSENT";
             modelId = null;
             failureCode = "CLAIM_MODEL_IDENTITY_CHANGED";
@@ -6616,7 +6777,7 @@ export class WalkingSkeletonRunner {
             failureCode: error instanceof TypedDomainError ? error.code : "CLAIM_PROVIDER_PROBE_FAILED"
           };
         }
-        const failureCode = observation.state === "HEALTHY" && observation.modelId === candidate.modelId
+        const failureCode = observation.state === "HEALTHY" && sameModelAsPinned(observation.modelId, candidate.modelId)
           ? null
           : observation.state === "HEALTHY"
             ? "CLAIM_MODEL_IDENTITY_CHANGED"
@@ -8312,16 +8473,16 @@ export class WalkingSkeletonRunner {
     /**
      * V4 start step, Task 53 (spec 2026-11-03 §4.2-§4.3; plan Task 53) — A PATH DEBATE'S PATHS, BEFORE ROOT 0. The run's own stored
      * step-2 lines are read once (null: it has none). Its set is read (a menu's or a dig's missing refuses the run, PATHS_SET_MISSING);
-     * a run that builds its own list writes its lists and their merge first (the START: calls; a menu the contract refuses refuses the
-     * run, START_MENU_INVALID), both before any root and both TERMINAL: a new copy would meet the same. More paths than the receipt
+     * a run that builds its own list writes its lists and their merge first (the START: calls; a menu the contract refuses gives way to
+     * one path, the question itself, and alarms the team), before any root and TERMINAL: a new copy would meet the same. More paths than the receipt
      * priced, or more than 3 on Free, is refused PATHS_OVER_RECEIPT. Its roots are then seated by path (`pathRootSeats`: paths may
      * outnumber companies), and beside each other run its web step (every v2 run whose runner has web settings: Free, no gate or the web
      * off record NOT_ON_PLAN or SWITCHED_OFF per path and make no call; it searches only on paid plans with a gate) and its gap round
      * (paid plans, read first). The web planners read the question with the stored lines (Task 48); every judge call (one claim frame)
      * and the gap round read it with the lines the question line does not already say, the answers counted as said (read-d3).
      */
-    const pathMarks: PathProgressMarks = pathProgressMarksOf(pathsShape === null ? undefined : settings.pathProgress, run.runId,
-      (line) => { console.warn(line); });
+    const pathMarks: PathProgressMarks = trackingPathMarks(pathProgressMarksOf(pathsShape === null ? undefined : settings.pathProgress,
+      run.runId, (line) => { console.warn(line); }), failureSteps);
     /**
      * The question line every judge call and the gap round read: on a path debate, the question with the step-2 lines it does not
      * already say; on every other run, the run's question line, byte for byte.
@@ -8483,6 +8644,7 @@ export class WalkingSkeletonRunner {
       if (webSettled.status === "rejected") throw webSettled.reason;
       if (gapSettled.status === "rejected") throw gapSettled.reason;
       pathsRunPaths = pathsRunPathsOf(set, gapSettled.value);
+      failureSteps.rootPaths(pathsRunPaths.map((path) => path.pathId));
       pathsGapRound = gapSettled.value;
       const stepped = webSettled.value;
       // W4-1 (Task 48): every path reads every path's pack, each under its path's title (`pathsPackShares`), when any kept one.
@@ -8517,6 +8679,23 @@ export class WalkingSkeletonRunner {
     const expansionPlan: readonly MultiMakerExpansionLeg[] = shapePlan !== null ? shapePlan.legs
       : effectiveMakerCount > 1 ? buildMultiMakerExpansionPlan(expansionDepth, effectiveMakerCount) : [];
     const crossExchangePlan = shapePlan !== null ? [] : buildCrossRootExchangePlan(effectiveMakerCount);
+    /**
+     * The early stop's cover of a step (own-error-skip.ts `stopEarly`): every seat it asks, and its whole first round (the plan's
+     * round-1 replies; one review per first answer). Both are fixed when the run is claimed, so the cover never depends on the
+     * moment it is read: a seat that sits out and a first answer that dropped stay in it (they have no skip of ours, so such a step
+     * cannot stop early). The one thing read at that moment: a spend stop or too few members, which ended the arguing (the turns
+     * left unasked are theirs); read early, it only lets the debate go on.
+     */
+    const ownErrorSeats = Object.freeze({
+      EXPANSION: Object.freeze(seatBook.supportAttack.map(seatPlaceOf)),
+      REVIEW: Object.freeze(seatBook.reviewer.map(seatPlaceOf))
+    });
+    const ownErrorFirstRoundReplies = new Set(expansionPlan.filter((leg) => leg.round === 1).map((leg) => leg.childIndex));
+    ownErrorCover = (step) => {
+      if (runBodyBudgetStop !== null || tooFewLeftToArgue()) return null;
+      return Object.freeze({ seats: ownErrorSeats[step],
+        firstRoundTurns: step === "EXPANSION" ? ownErrorFirstRoundReplies.size : effectiveMakerCount <= 1 ? 0 : rootCount });
+    };
     const totalPlannedNodes = shapePlan?.totalPlannedNodes ?? effectiveMakerCount + expansionPlan.length + crossExchangePlan.length;
     /** The scrutiny legs, once scrutiny has chosen its nodes (Task 14); empty until then. */
     const scrutinyLegs = new Map<number, ShapeLeg>();
@@ -9101,12 +9280,19 @@ export class WalkingSkeletonRunner {
         input.seat.role === "POSITION" ? positionSeatRule(input.seat, input.makerBar) : input.makerBar
       );
       if (input.makerBar !== undefined) movedCallBars.set(seatBaseCallSiteKey(input.callSiteKey), input.makerBar);
+      /** The seat member asked last, named by the team's alarm when an error of ours skips its turn. */
+      const asked: { member: SeatMember | null } = { member: null };
       const childAttempt = await cooldownAttempt({
         callSiteKey: input.callSiteKey,
         parentNodeId: input.parentNodeId,
         plannedLegCount: input.plannedLegCount,
         failureScope: input.parentNodeId === null ? "MAKER_POSITION" : "EXPANSION",
         haltsOnContentRefusal: input.parentNodeId !== null,
+        // An error of ours in this AI's turn skips it as an AI that could not answer (own-error-skip.ts): a reply or a
+        // cross-exchange halts its leg; a path debate's later root drops its path, as a root whose AI was not reached does.
+        // Any other run's root ends the debate when it cannot be answered, so its error travels as it is, as today.
+        ...(input.parentNodeId !== null || pathsRunPaths !== null
+          ? { ownErrorSkip: { seat: input.seat, asked: () => asked.member } } : {}),
         seatMember: childPlan.seatMember,
         retrySeatMember: childPlan.retryMember,
         attempt: (maxAttempts) => seatCaller.callSeat({
@@ -9115,7 +9301,7 @@ export class WalkingSkeletonRunner {
           ...childPlan.options,
           // R22: a root's refused answer goes to its seat's backup; a reply's or a cross-exchange's halts its leg.
           ...(input.parentNodeId === null && input.seat.role === "POSITION" ? { contentRefusalBackup: positionBackup } : {}),
-          call: (member, callSiteKey) => member.judge.judge({
+          call: (member, callSiteKey) => (asked.member = member).judge.judge({
             runId: run.runId,
             subjectItemId: claimed.workItemId,
             callSiteKey,
@@ -9567,6 +9753,9 @@ export class WalkingSkeletonRunner {
           failureScope: "REVIEW",
           seatMember: reviewer.plan.seatMember,
           retrySeatMember: reviewer.plan.retryMember,
+          // An error of ours in the reviewer's turn gives this point's review up as a reviewer that could not answer does
+          // (own-error-skip.ts): the point is disclosed as unreviewed and the debate goes on.
+          ownErrorSkip: { seat: reviewer.seat, asked: () => asked.member },
           attempt: (maxAttempts) => seatCaller.callSeat({
             seat: reviewer.seat,
             callSiteKey,
@@ -9816,6 +10005,10 @@ export class WalkingSkeletonRunner {
         return;
       }
       const outcome = await callReview(authoredNode, reviewer);
+      // For the skip book, in review order (`ownErrorWatch`): a review handed on to another reviewer, or stopped, ended another way.
+      ownErrorReviewEnds.set(slot.position, outcome.kind === "REVIEWED" || outcome.kind === "HIDDEN"
+        ? ownErrorTurnEndOf(outcome.kind === "REVIEWED" ? { kind: "AUTHORED" } : { kind: "HALTED", record: outcome.record })
+        : Object.freeze({ kind: "OTHER" as const }));
       if (outcome.kind === "STOPPED") noteSpendStop(slot.rank);
       await slot.reviews.commit(slot.position, async () => {
         // Spec §2.3: once a failure ends the debate, nothing more is recorded.
@@ -10548,6 +10741,7 @@ export class WalkingSkeletonRunner {
               answeredMakers[position] = maker;
               statements[position]!.resolve(statement);
             });
+          ownErrorReplyEnds.set(position, ownErrorTurnEndOf(authored));
         } catch (error) {
           // C1, as today: a spend refusal on the author call or its panel stops the arguing; no node is minted.
           const stop = expansionPhaseStop(error);
@@ -10642,6 +10836,7 @@ export class WalkingSkeletonRunner {
               answeredMakers[position] = maker;
               statements[position]!.resolve(statement);
             });
+          ownErrorReplyEnds.set(position, ownErrorTurnEndOf(authored));
         } catch (error) {
           const stop = expansionPhaseStop(error);
           if (stop === null) throw error;
@@ -10703,6 +10898,7 @@ export class WalkingSkeletonRunner {
         let authored: Awaited<ReturnType<typeof authorAndPanel>>;
         try {
           authored = await authorAndPanel({ ...call, parentNodeId: laterParentAt(exchange.authorRootIndex), edges: [] });
+          ownErrorReplyEnds.set(position, ownErrorTurnEndOf(authored));
         } catch (error) {
           const stop = expansionPhaseStop(error);
           if (stop === null) throw error;
@@ -10807,12 +11003,46 @@ export class WalkingSkeletonRunner {
           }, authorRank(slot), releaseAt(slot)));
         }
       }
+      /**
+       * The skip book's view of the chains (own-error-skip.ts): each step's turns read in plan order, each position once it is
+       * written or given up, so the step's early stop is decided on the turns before it in the serial order, never on which call
+       * ended first. Met, the body fails as a chain's failure fails it (`runChain`): the lane is stopped at once, nothing more is
+       * sent, and once every chain has settled the step's first error is thrown under its own code.
+       */
+      const ownErrorWatch = async (step: "EXPANSION" | "REVIEW", recorder: PositionRecorder, from: number,
+        ends: ReadonlyMap<number, OwnErrorTurnRecord>): Promise<void> => {
+        for (let position = from; position < totalPlannedNodes; position += 1) {
+          await recorder.at(position);
+          if (bodyFailed) return;
+          const end = ends.get(position);
+          if (end === undefined) continue;
+          if (end.kind !== "SKIPPED") {
+            ownErrorSkips.ended(step, end.kind);
+            continue;
+          }
+          // A turn of the step's first round: a round-1 reply's position, or a first answer's review.
+          ownErrorSkips.note(step, end.rank, end.error, end.seat,
+            step === "EXPANSION" ? ownErrorFirstRoundReplies.has(position) : position < rootCount);
+          const cover = ownErrorCover?.(step) ?? null;
+          const stop = cover === null ? null : ownErrorSkips.stopEarly(step, cover);
+          if (stop === null) continue;
+          bodyFailed = true;
+          bodyFailures.push(Object.freeze({ rank: end.rank, error: stop.error }));
+          callLane?.stop();
+          return;
+        }
+      };
+      const ownErrorWatches = Promise.all([
+        ownErrorWatch("EXPANSION", nodeRecorder, rootCount, ownErrorReplyEnds),
+        ownErrorWatch("REVIEW", reviewRecorder, 0, ownErrorReviewEnds)
+      ]).catch(() => undefined);
       const allSettled = (async () => {
         await Promise.allSettled(chains);
         await Promise.allSettled([everyBoundaryDecided, earlierBatches]);
         await nodeRecorder.done();
         await reviewChoices.done();
         await reviewRecorder.done();
+        await ownErrorWatches;
       })();
       // Spec §2.3 — the keep-alive stop: the debate ends NOW, with today's code, and the calls in flight are never
       // awaited (their receipts still land; the lane was stopped, so nothing new is sent, and nothing more is saved:
@@ -10987,6 +11217,25 @@ export class WalkingSkeletonRunner {
      */
     let pathsArguingFailed = false;
     const PATHS_ARGUING_ENDED = "PATHS_ARGUING_ENDED";
+    /**
+     * Whether this copy's arguing has failed (a chain failed, or the step stop for an error of ours, own-error-skip.ts): every save
+     * then stops, so a path whose root, points or reviews were not saved would read as having none.
+     */
+    const arguingHasFailed = (): boolean => bodyFailed || pathsArguingFailed;
+    /**
+     * The paths' answers so far are stored once, and a copy that claims the run again reads them back instead of writing them. So a
+     * copy whose arguing has failed stores none: what it would store is not that path's own outcome but what was cut off with the
+     * arguing (a path whose root's save was stopped reads as having no root, FAILED with no call). The write is refused with the
+     * arguing's end (PATHS_ARGUING_ENDED, which ends a path's chain without a row), and the next copy works the path again from the
+     * record: every call an earlier copy got answered is replayed, so nothing is bought twice. A FAILED a path earns on its own,
+     * while the arguing is sound, is stored as before.
+     */
+    const pathsOutcomeStore: PathOutcomesJob["store"] = Object.freeze({
+      readPathOutcomes: (runId: string) => settings.pathResults!.readPathOutcomes(runId),
+      recordPathOutcome: (input: Parameters<PathOutcomesJob["store"]["recordPathOutcome"]>[0]) => arguingHasFailed()
+        ? Promise.reject(new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no path's answer so far is stored"))
+        : settings.pathResults!.recordPathOutcome(input)
+    });
     /** Each path's investigations (its rows and the facts they settled), for the debate's record after the serve decision. */
     const pathInvestigations = new Map<PathId, Awaited<ReturnType<typeof investigatePointsIn>>>();
     /** Each path as its answer so far read it (its points with their trust words, its pages), for the main answer. */
@@ -11019,7 +11268,7 @@ export class WalkingSkeletonRunner {
           ? Promise.reject(new TypedDomainError("PATHS_FINAL_SEAT_UNRESOLVED", "A path's final call names a member the run does not hold"))
           : member.provider.call(request);
       }
-    }), settings.pathResults!, (error) => endsThisCopy(error) || keepAliveStop(error));
+    }), pathsOutcomeStore, (error) => endsThisCopy(error) || keepAliveStop(error));
     const pathsGateway: ProviderGateway = pathsStops.gateway;
     /**
      * Who may check in GLM's place when its check of an answer so far or of the main answer cannot be completed, and who may write the
@@ -11142,7 +11391,7 @@ export class WalkingSkeletonRunner {
       return Object.freeze({
         checksOver: async () => {
           await pathChecksOver(pathId);
-          if (pathsArguingFailed) throw new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no path goes on");
+          if (arguingHasFailed()) throw new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no path goes on");
         },
         stored: async () => (await settings.pathResults!.readPathOutcomes(run.runId)).get(pathId) ?? null,
         investigate: async () => {
@@ -11412,6 +11661,11 @@ export class WalkingSkeletonRunner {
     }
     // Debate shape: the arguing is over — a scrutiny it never reached chose nothing (first settle wins).
     scrutinyChosen.resolve([]);
+    // An error of ours skipped every turn of a step that ended, and its skips never covered it (own-error-skip.ts): nothing of that
+    // step is left to go on with, so the debate ends on the first of those errors, as it always did. Never when a spend stop or too
+    // few members ended the arguing: the turns left unasked are theirs.
+    const ownErrorStop = runBodyBudgetStop !== null || tooFewLeftToArgue() ? null : ownErrorSkips.stopWhenEveryTurnSkipped();
+    if (ownErrorStop !== null) throw ownErrorStop.error;
     // Root 0's chain ran its panel or failed, and a failure was thrown just above.
     const selection = rootZeroPanel.selection;
     if (selection === null) {
@@ -13634,6 +13888,9 @@ export class WalkingSkeletonRunner {
                   backupMakers: storyBackupMakersFrom(synthesisMakers)
                 }
                 : {}),
+              // Beside the backups: the refs whose vendor counts a packet itself, so a checker the 100K line kept from the draft can be
+              // followed by one that counts it.
+              ...(engine.engine === 2 && settings.countedProviderRefs !== undefined ? { countedRefs: settings.countedProviderRefs } : {}),
               compositionBudgetTier: run.compositionBudgetTier,
               verdict: { label: verdictLabel.label, rung: verdictLabel.rung, trigger: verdictLabel.trigger },
               servedRootNodeId: servedRoot.nodeId,
@@ -13797,6 +14054,8 @@ export class WalkingSkeletonRunner {
     return executed;
     });
     } catch (error) {
+      // 0254: the step the debate was in when it failed, and its path, read from the call the failure names (failure-site.ts).
+      markFailureStep(error, failureSteps.at(failureSiteOf(error).callSiteKey));
       if (error instanceof TypedDomainError && error.code === RUN_HANDOVER_IMPOSSIBLE) {
         /**
          * Decision 12 — THE ONE THING THAT CANNOT HAND OVER: a recorded answer this release cannot read, in a step whose other
@@ -13873,13 +14132,17 @@ export interface RunnerFailureRecorder {
     readonly runId: string;
     readonly workItemId: string;
     readonly reason: string;
+    /** 0254: the failure's row, written on the same transaction as the FAILED write (packages/battery `RunFailureRow`). */
+    readonly failure?: RunFailureRow;
   }): Promise<boolean>;
   /**
    * V4 start step, Task 57e: the one automatic retry (packages/battery WorkItemRepository.parkForRetry, main.ts's recorder): this copy's
    * claim kept until a few minutes from now and the work item's one retry recorded (PARKED), or nothing written (RETRIED: it had its retry;
    * NOT_HELD: not this copy's claim). Absent (fixtures, an older wiring): no retry, today's FAILED at once.
    */
-  parkForRetry?(input: Readonly<{ runId: string; workItemId: string }>): Promise<"PARKED" | "RETRIED" | "NOT_HELD">;
+  parkForRetry?(input: Readonly<{ runId: string; workItemId: string; failure?: RunFailureRow }>): Promise<"PARKED" | "RETRIED" | "NOT_HELD">;
+  /** 0254: a failure neither parked nor recorded FAILED: its row alone. Absent (fixtures, an older wiring): no row. */
+  recordUnsettledFailure?(input: Readonly<{ runId: string; workItemId: string; failure: RunFailureRow }>): Promise<void>;
 }
 
 // ─── BEGIN OPERATIONAL DIAGNOSTIC ALPHABET ─────────────────────────────────────
@@ -14918,9 +15181,72 @@ function operationalDiagnosticOf(error: unknown): string {
 }
 // ─── END OPERATIONAL DIAGNOSTIC ALPHABET ───────────────────────────────────────
 
+/**
+ * The code a failure of a run's work is recorded under: a typed error's own code when it is on the runtime list (recorded-codes.ts:
+ * every code the tree can throw, the alphabet above included), else the bounded diagnostic, which never reads a message, and for a
+ * typed code off the list UNRECOGNIZED_DOMAIN_ERROR, as before. A code built from data is never on the list, so never stored.
+ */
+export function runnerFailureCodeOf(error: unknown): string {
+  return typedFailureCodeOf(error) ?? operationalDiagnosticOf(error);
+}
+
+/**
+ * A typed error whose code is not on the runtime list: one loud line (DEBATEAI_UNLISTED_CODE) that says a code is missing from the
+ * list, with the code's length and where it was thrown (the step, the path, the call and the place, as the failure's
+ * DEBATEAI_RUN_FAILURE line gives them), enough to find the throw in the source. Never the code, nor anything computed from it: a
+ * code off the list may be built from data, and a short one could be found back from a digest by trying. Null for any other failure.
+ */
+export function unlistedCodeLineOf(error: unknown, dispatch: Readonly<{ runId: string; workItemId: string }>,
+  facts: RunFailureFacts): Readonly<Record<string, unknown>> | null {
+  if (!(error instanceof TypedDomainError) || typedFailureCodeOf(error) !== null) return null;
+  return Object.freeze({
+    kind: "DEBATEAI_UNLISTED_CODE", runId: dispatch.runId, workItemId: dispatch.workItemId, length: String(error.code).length,
+    step: facts.step, pathRef: facts.pathRef, callSiteKey: facts.callSiteKey, place: facts.place
+  });
+}
+
 /** The `reason` recorded by recordTerminalFailure, and persisted with the run. */
 export function runnerTerminalFailureReason(error: unknown): string {
-  return `RUNNER_EXECUTION_FAILED:${operationalDiagnosticOf(error)}`;
+  return `RUNNER_EXECUTION_FAILED:${runnerFailureCodeOf(error)}`;
+}
+
+/**
+ * 0254 — WHAT AND WHERE: one failure's facts as its row and its journal line keep them: the code (`runnerFailureCodeOf`), the step and
+ * the path, the call-site key, the place in our program (failure-site.ts) and the refused prompt kept for it. Ids, codes, keys and
+ * positions only: never the error's message.
+ */
+export function runFailureFactsOf(error: unknown): RunFailureFacts {
+  const site = failureSiteOf(error);
+  return Object.freeze({
+    code: runnerFailureCodeOf(error), step: site.step, pathRef: site.pathRef, callSiteKey: site.callSiteKey,
+    place: failurePlaceOf(error), refusedPromptId: site.refusedPromptId
+  });
+}
+
+/** One content-free journal line per failure of a run's work: what happened next and the failure's facts. */
+function logRunFailure(event: RunFailureOutcome, dispatch: Readonly<{ runId: string; workItemId: string }>, facts: RunFailureFacts,
+  attempt: number): void {
+  try {
+    console.warn(JSON.stringify({
+      kind: "DEBATEAI_RUN_FAILURE", event, runId: dispatch.runId, workItemId: dispatch.workItemId, attempt, code: facts.code,
+      step: facts.step, pathRef: facts.pathRef, callSiteKey: facts.callSiteKey, place: facts.place, refusedPromptId: facts.refusedPromptId,
+      // The alarm a FAILED write that did not take raises, beside the capture envelope (which has no emitter installed today).
+      ...(event === "NOT_RECORDED" ? { alarm: "RUNNER_FAILURE_STATE_NOT_RECORDED" } : {})
+    }));
+  } catch {
+    // The line never changes the task's outcome.
+  }
+}
+
+/** The row of a failure, with a line for a row the database would not take (its state only). */
+function runFailureRowOf(dispatch: Readonly<{ runId: string; workItemId: string }>, facts: RunFailureFacts): RunFailureRow {
+  return Object.freeze({
+    ...facts,
+    notWritten: (state: string) => {
+      console.warn(JSON.stringify({ kind: "DEBATEAI_RUN_FAILURE", event: "ROW_NOT_WRITTEN", runId: dispatch.runId,
+        workItemId: dispatch.workItemId, code: facts.code, state }));
+    }
+  });
 }
 
 /**
@@ -15043,7 +15369,7 @@ export function runFailureRetriesOnce(error: unknown): boolean {
  * Review of Task 57h: a path debate's claim-time refusal that its stored set makes final (packages/battery RUN_PATH_SET_REFUSALS) is recorded
  * FAILED by the run itself, with its plain code, before it throws (refusedForGood), and the task's catch below re-writes an already FAILED
  * item's reason (WorkItemRepository.recordTerminalFailure, D2). So the catch writes that same code, one of the set's three literals, never the
- * wrapped diagnostic: the codes are outside the alphabet (UNRECOGNIZED_DOMAIN_ERROR), and Continue and 0165 read the plain code. Null otherwise.
+ * wrapped form RUNNER_EXECUTION_FAILED:<code>: Continue and 0165 read the plain code. Null otherwise.
  */
 function pathSetRefusalOf(error: unknown): string | null {
   return error instanceof TypedDomainError && RUN_PATH_SET_REFUSALS.has(error.code) ? error.code : null;
@@ -15051,14 +15377,15 @@ function pathSetRefusalOf(error: unknown): string | null {
 
 /**
  * Task 57e: parks a debate that stopped on our side for its one retry; true when parked. A park that does not take (it had its retry, the
- * claim is not this copy's) or that fails leaves today's path: the caller records FAILED. Its line names ids and an outcome only.
+ * claim is not this copy's) or that fails leaves today's path: the caller records FAILED. Its line names ids and an outcome only. 0254: a
+ * park that takes writes the failure's row on its own transaction (`failure`), so the first failure says what and where too.
  */
 async function parkedForRetry(failures: RunnerFailureRecorder, dispatch: Readonly<{ runId: string; workItemId: string }>,
-  error: unknown): Promise<boolean> {
+  error: unknown, failure: RunFailureRow): Promise<boolean> {
   if (failures.parkForRetry === undefined || !runFailureRetriesOnce(error)) return false;
   let parked: "PARKED" | "RETRIED" | "NOT_HELD" | "FAILED";
   try {
-    parked = await failures.parkForRetry({ runId: dispatch.runId, workItemId: dispatch.workItemId });
+    parked = await failures.parkForRetry({ runId: dispatch.runId, workItemId: dispatch.workItemId, failure });
   } catch {
     parked = "FAILED";
   }
@@ -15181,16 +15508,39 @@ export function declareHatchetWalkingSkeletonTask(input: {
             if (error instanceof TypedDomainError && LEAVES_WORK_ITEM_ALONE.has(error.code)) {
               throw scrubbedTaskFailure(error);
             }
+            // 0254: what failed and where, for the row written with the park or the FAILED write and for one journal line, the first
+            // failure included. The error's own place stays here: the error that leaves the task is scrubbed below as before.
+            const facts = runFailureFactsOf(error);
+            const failure = runFailureRowOf(dispatch, facts);
+            // A typed code off the runtime list is recorded as the catch-all: this line says one is missing, by its length and its throw.
+            const unlisted = unlistedCodeLineOf(error, dispatch, facts);
+            if (unlisted !== null) console.error(JSON.stringify(unlisted));
             // V4 start step, Task 57e: a stop on our side is not FAILED the first time. The copy keeps its claim a few minutes and the
             // retry is recorded; the lapsed re-send then hands the debate to a runner again, which resumes it from what it saved. The task
             // ends without a failure (no Hatchet retry: an early one would find the claim still held). A second stop is FAILED as today.
-            if (await parkedForRetry(input.failures, dispatch, error)) return { kind: "RETRY_PARKED" };
-            const recorded = await input.failures.recordTerminalFailure({
-              runId: dispatch.runId,
-              workItemId: dispatch.workItemId,
-              reason: pathSetRefusalOf(error) ?? runnerTerminalFailureReason(error)
-            });
+            if (await parkedForRetry(input.failures, dispatch, error, failure)) {
+              logRunFailure("PARKED", dispatch, facts, attemptIndex);
+              return { kind: "RETRY_PARKED" };
+            }
+            let recorded: boolean;
+            try {
+              recorded = await input.failures.recordTerminalFailure({
+                runId: dispatch.runId,
+                workItemId: dispatch.workItemId,
+                reason: pathSetRefusalOf(error) ?? runnerTerminalFailureReason(error),
+                failure
+              });
+            } catch (writeError) {
+              logRunFailure("NOT_RECORDED", dispatch, facts, attemptIndex);
+              throw writeError;
+            }
+            logRunFailure(recorded ? "FAILED" : "NOT_RECORDED", dispatch, facts, attemptIndex);
             if (!recorded) {
+              try {
+                await input.failures.recordUnsettledFailure?.({ runId: dispatch.runId, workItemId: dispatch.workItemId, failure });
+              } catch (rowError) {
+                failure.notWritten?.(databaseStateOf(rowError) ?? "UNKNOWN");
+              }
               // OBS-R064: a handler that cannot record the failure must still
               // propagate the ORIGINAL error. The unrecorded state is an alarm
               // alongside it, never a replacement for it.
@@ -15321,6 +15671,18 @@ export const FIRST_POSITION_CALL_SITE_KEY = "JUDGE" as const;
  * every answer-writing call (the seam never walls SERVE either), the story's
  * calls and the evaluator add-on's, none of which is the debate's arguing.
  */
+/**
+ * Which of the run's own rules bind one call. A story's and the authenticated evaluator's calls are bound by their own seams, never the
+ * run's attempt ceiling. A call the site pays for (`sitePaid`: made again because our passage sweep took its earlier answer,
+ * run-replay.ts) is not counted against the run's attempt ceiling, in flight or after (its attempts are waived), and its money seam is
+ * built site-paid: no run money ceiling, no shared wall, no month pause. The call site's own allowance still binds every call.
+ */
+export function providerCallRunRules(request: Pick<ProviderCallRequest, "sitePaid">,
+  scopes: Readonly<{ authenticatedEvaluatorScope: boolean; storyScope: boolean }>): Readonly<{ sitePaid: boolean; runCeilingBinds: boolean }> {
+  const sitePaid = request.sitePaid === true && !scopes.authenticatedEvaluatorScope && !scopes.storyScope;
+  return Object.freeze({ sitePaid, runCeilingBinds: !scopes.authenticatedEvaluatorScope && !scopes.storyScope && !sitePaid });
+}
+
 export function providerCallSharedWall(
   request: Pick<ProviderCallRequest, "role" | "lane" | "callSiteKey">
 ): SharedWallApplication {
@@ -15414,7 +15776,9 @@ export function createPostgresProviderGateway(
       readonly buildCostEnvelopeSeam?: (
         runId: string,
         phase: CostEnvelopePhase,
-        sharedWall: SharedWallApplication
+        sharedWall: SharedWallApplication,
+        /** A call the site pays for (`ProviderCallRequest.sitePaid`): its seam admits it outside the run's ceiling and every wall. */
+        options?: Readonly<{ sitePaid?: boolean }>
       ) => InFlightReleasingSeam;
       /**
        * Verdict story (spec §8): the STORY's own money bound, built per call
@@ -15468,10 +15832,18 @@ export function createPostgresProviderGateway(
       promptFingerprint: canonicalPromptFingerprint(prompt.messages)
     })
   });
-  return {
-    async call(incoming: ProviderCallRequest): Promise<ProviderCallResult> {
+  const callRecorded = async (incoming: ProviderCallRequest, refused: RefusedPromptNotes): Promise<ProviderCallResult> => {
       // R22: whatever built this prompt, a passage goes on record only by its name (passage-record.ts).
-      const request = passageRecordedRequest(incoming);
+      let request: ProviderCallRequest;
+      try {
+        request = passageRecordedRequest(incoming);
+      } catch (error) {
+        // 0254: a prompt a prompt check refused here is kept sealed with the debate, as it was built (refused-prompt.ts). The passage
+        // record's own swap no longer refuses (a text it cannot swap exactly stays on record and the team is alarmed), so this is kept for
+        // any check that still throws on the way in.
+        if (error instanceof TypedDomainError && PROMPT_CHECK_REFUSALS.has(error.code)) await refused.keep(error.code, incoming.packet, null);
+        throw error;
+      }
       if (request.runId === null) {
         throw new TypedDomainError(
           "PROVIDER_RUN_REQUIRED",
@@ -15559,7 +15931,7 @@ export function createPostgresProviderGateway(
       // is bounded by its sealed call bound (the per-site count below), and the
       // rounds by `storyLoopMaxRounds`; the RUN's ceiling is never consulted,
       // so a debate that used every attempt still gets its story.
-      const runCeilingBinds = !authenticatedEvaluatorScope && !storyScope;
+      const { sitePaid, runCeilingBinds } = providerCallRunRules(request, { authenticatedEvaluatorScope, storyScope });
       // Parallel AI calls (spec 2026-10-12 §3.5): a call the run's ceiling binds
       // counts itself in flight FIRST, synchronously, and every ceiling check
       // then adds the run's OTHER calls in flight, counted before the ledger is
@@ -15580,7 +15952,9 @@ export function createPostgresProviderGateway(
         callSiteKey: request.callSiteKey,
         // Run resilience (spec 2026-10-12, fix (b)): the preview's call policy asks for the step's allowance per
         // maker; the incident's fourth fallback hop was refused here on rows three OTHER makers had written.
-        ...(request.attemptScope === "actor" ? { actorRef: request.providerRef } : {})
+        ...(request.attemptScope === "actor" ? { actorRef: request.providerRef } : {}),
+        // A call the site pays for counts only this copy's tries here: an earlier copy's, whose answer our sweep took, are left out.
+        ...(sitePaid && request.earlierCopyAttemptIds !== undefined ? { leaveOut: request.earlierCopyAttemptIds } : {})
       });
       const remaining = remainingProviderAttempts(request.bound.maxAttempts, consumed);
       if (remaining <= 0) {
@@ -15612,6 +15986,7 @@ export function createPostgresProviderGateway(
        */
       costEnvelope = storyScope
         ? storyLaneSeam?.(leasedRunId)
+        : sitePaid ? buildCostEnvelopeSeam?.(leasedRunId, costEnvelopePhase, "EXEMPT", { sitePaid: true })
         : buildCostEnvelopeSeam?.(leasedRunId, costEnvelopePhase, providerCallSharedWall(request));
       // NV-50: a sent attempt's charge that could not be written leaves a journal line before the call stops.
       costEnvelope = withUnansweredWriteJournal(costEnvelope, leasedRunId, request.callSiteKey);
@@ -15629,7 +16004,9 @@ export function createPostgresProviderGateway(
           ...(runCeilingBinds ? {
             assertAttemptAllowed: () => budget.assertModelAttemptAllowed(leasedRunId, costEnvelopePhase, otherAttemptsInFlight())
           } : {}),
-          ...(costEnvelope === undefined ? {} : { costEnvelope })
+          ...(costEnvelope === undefined ? {} : { costEnvelope }),
+          // 0254: a prompt the gateway's own checks refuse before it is sent is kept sealed with the debate (refused-prompt.ts).
+          refusedPromptRecord: refusedPromptRecordOf(refused, incoming.packet)
         });
       } catch (error) {
         // Final review M-2: a routed call that ends for the structure repair (ProviderStructureUnrepairedError) is not
@@ -15658,6 +16035,19 @@ export function createPostgresProviderGateway(
         ...ambient,
         run_ref: Object.freeze({ kind: "run", value: leasedRunId })
       }), execute);
+  };
+  return {
+    async call(incoming: ProviderCallRequest): Promise<ProviderCallResult> {
+      const refused = refusedPromptNotes(pool, incoming);
+      try {
+        return await callRecorded(incoming, refused);
+      } catch (error) {
+        // 0254: a failure while this call was built or made names its call-site key, and the refused prompt it kept (failure-site.ts).
+        markFailureCall(error, incoming.callSiteKey);
+        const kept = refused.kept();
+        if (kept !== null) markRefusedPrompt(error, kept);
+        throw error;
+      }
     }
   };
 }

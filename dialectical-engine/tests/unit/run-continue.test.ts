@@ -57,13 +57,13 @@ describe("which stops are ours (the runner's one-retry rule, read from the recor
   });
 
   it("reads exactly as the runner decided the automatic retry, for every stop the runner records with its code", () => {
-    // INTERNAL_FUNDING_UNAVAILABLE (a team grant's funding the site could not read) is outside the runner's diagnostic alphabet: the runner
-    // records it as RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR, a fault of ours like any unknown code, so it reads as continuable.
-    const unrecorded = "INTERNAL_FUNDING_UNAVAILABLE";
-    expect(runnerTerminalFailureReason(new TypedDomainError(unrecorded, unrecorded))).toBe("RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR");
-    expect(stopIsOurs(runnerTerminalFailureReason(new TypedDomainError(unrecorded, unrecorded)))).toBe(true);
-    for (const code of [...RUN_STOPS_NOT_OURS, "PROVIDER_CALL_FAILED", "RUNNER_TIME_LIMIT_REACHED", "PROVIDER_CONTENT_UNACCEPTED"]) {
-      if (code === unrecorded) continue;
+    // 0254: INTERNAL_FUNDING_UNAVAILABLE (a team grant's funding the site could not read) is outside the runner's diagnostic alphabet, and
+    // was recorded as RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR, so it read as ours and continuable. A well-formed typed code is now
+    // recorded as it is, so this wall reads as not ours, as the retry already read it; every stop below reads as the retry decided.
+    expect(runnerTerminalFailureReason(new TypedDomainError("INTERNAL_FUNDING_UNAVAILABLE", "x"))).toBe("RUNNER_EXECUTION_FAILED:INTERNAL_FUNDING_UNAVAILABLE");
+    expect(stopIsOurs(runnerTerminalFailureReason(new TypedDomainError("INTERNAL_FUNDING_UNAVAILABLE", "x")))).toBe(false);
+    for (const code of [...RUN_STOPS_NOT_OURS, "PROVIDER_CALL_FAILED", "RUNNER_TIME_LIMIT_REACHED", "PROVIDER_CONTENT_UNACCEPTED",
+      "PROVIDER_PAGE_TEXT_UNPLACED"]) {
       const error = new TypedDomainError(code, code);
       expect(runnerTerminalFailureReason(error), code).toBe(`RUNNER_EXECUTION_FAILED:${code}`);
       expect(stopIsOurs(runnerTerminalFailureReason(error)), code).toBe(runFailureRetriesOnce(error));
@@ -485,7 +485,9 @@ describe("the replaying gateway hands the earlier charge to the site when it buy
       const answered = await replayingGateway(book, vendor().inner, () => undefined, false,
         async () => { throw Object.assign(new Error("db down"), { code: "57P01" }); }).call(request("PANEL", "q"));
       expect(answered.rawArtifactRef).toBe("fresh");
-      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_RUN_CALL_WAIVER", event: "NOT_WRITTEN", runId: RUN, calls: 1 }));
+      // The person would pay both: a team alarm of its own kind, with codes and ids only.
+      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", code: "CALL_WAIVER_NOT_WRITTEN", reason: "57P01", runId: RUN,
+        subjectItemId: "item", callSiteKey: "PANEL", attempts: 1 }));
     } finally {
       warn.mockRestore();
     }
@@ -534,6 +536,129 @@ describe("the replaying gateway hands the earlier charge to the site when it buy
     await replayingGateway(book, inner).call(request("PANEL", "q"));
     expect(sent).toEqual(["PANEL"]);
     expect(book.redoCredits).toBe(1);
+  });
+});
+
+// ── A web reader's call made again only because our passage sweep took its saved reply: the site's, not the person's ────────────────
+
+describe("a call whose saved reply our passage sweep took is made again at the site's cost (0253's Continue)", () => {
+  // The reader's answer is on record by its saved reply's name; the sweep took the reply, so the record cannot hand it back.
+  const wipedAnswer = (callSiteKey: string, attemptId: string, extra: Partial<RecordedAttempt> = {}) =>
+    attempt({ callSiteKey, outcome: "OK", promptFingerprint: fp("pages"), attemptId, artifact: null, replyWiped: true, ...extra });
+  type MadeAgain = readonly [string, string, string, readonly string[]];
+
+  it("the earlier answer stays the person's one purchase; this copy's own attempts at the call are the site's", async () => {
+    const book = createReplayBook({ calls: recordedCalls([wipedAnswer("WEB:read1:0:0", "r1")]), earlierNodes: [],
+      credits: callCreditsOf([wipedAnswer("WEB:read1:0:0", "r1")]), heldAttemptIds: ["r1", "other-held"] });
+    expect(book.redoCredits).toBe(1);
+    const { sent, inner } = vendor();
+    const waived: (readonly string[])[] = [];
+    const madeAgain: MadeAgain[] = [];
+    const gateway = replayingGateway(book, inner, () => undefined, false, async (_runId, ids) => { waived.push(ids); },
+      async (runId, subject, callSiteKey, held) => { madeAgain.push([runId, subject, callSiteKey, held]); });
+    expect((await gateway.call(request("WEB:read1:0:0", "pages"))).rawArtifactRef).toBe("fresh");
+    expect(sent).toEqual(["WEB:read1:0:0"]);
+    expect(waived).toEqual([]);
+    expect(madeAgain).toEqual([[RUN, "item", "WEB:read1:0:0", ["r1", "other-held"]]]);
+    expect(book.redoCredits).toBe(0);
+    // The same call asked again in this copy (an AI in the place of one that failed) is made again too: the site's as well.
+    await gateway.call(request("WEB:read1:0:0", "pages"));
+    expect(madeAgain).toHaveLength(2);
+  });
+
+  it("the same when another AI answers in the place of the one out now (the seat's runner-up), and when nothing of it was charged", async () => {
+    const earlier = [wipedAnswer("WEB:read-top:0:2", "t1", { charged: false })];
+    expect(callCreditsOf(earlier).map((credit) => [credit.callSiteKey, credit.wiped, credit.attemptIds])).toEqual([["WEB:read-top:0:2", true, []]]);
+    const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier), heldAttemptIds: ["t1"] });
+    const madeAgain: MadeAgain[] = [];
+    await replayingGateway(book, vendor().inner, () => undefined, false, async () => undefined,
+      async (runId, subject, callSiteKey, held) => { madeAgain.push([runId, subject, callSiteKey, held]); })
+      .call({ ...request("WEB:read-top:0:2:seat:runnerUp", "pages"), providerRef: "preview:backup" });
+    expect(madeAgain).toEqual([[RUN, "item", "WEB:read-top:0:2:seat:runnerUp", ["t1"]]]);
+  });
+
+  it("a call made again that fails still has its charged tries waived, and its next ask in this copy is the site's too; a call answered from the record is never touched", async () => {
+    const earlier = [wipedAnswer("WEB:pick:0", "p1"),
+      attempt({ callSiteKey: "WEB:plan", outcome: "OK", promptFingerprint: fp("plan"), attemptId: "plan1", artifact: artifact("{}") })];
+    const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier), heldAttemptIds: ["p1", "plan1"] });
+    const madeAgain: string[] = [];
+    const waiveMade = async (_runId: string, _subject: string, callSiteKey: string) => { madeAgain.push(callSiteKey); };
+    await expect(replayingGateway(book, vendor(true).inner, () => undefined, false, async () => undefined, waiveMade).call(request("WEB:pick:0", "pages")))
+      .rejects.toMatchObject({ code: "PROVIDER_CALL_FAILED" });
+    expect(madeAgain).toEqual(["WEB:pick:0"]);
+    const { sent, inner } = vendor();
+    const gateway = replayingGateway(book, inner, () => undefined, false, async () => undefined, waiveMade);
+    expect((await gateway.call(request("WEB:plan", "plan"))).rawArtifactRef).not.toBe("fresh");
+    await gateway.call(request("WEB:pick:0", "pages"));
+    expect(sent).toEqual(["WEB:pick:0"]);
+    expect(madeAgain).toEqual(["WEB:pick:0", "WEB:pick:0"]);
+  });
+
+  it("a reader-1 batch no earlier copy asked, in a path whose reading the sweep took, is part of reading it again: the site's; another path's is not", async () => {
+    const earlier = [wipedAnswer("WEB:read1:0:0", "r1")];
+    const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier) });
+    const madeAgain: string[] = [];
+    const marks: string[] = [];
+    const inner: ProviderGateway = { call: async (call) => { if (call.sitePaid === true) marks.push(call.callSiteKey);
+      return { rawArtifactRef: "fresh", ledgerEntryRef: "fresh", content: "{}", provider: "openai-compatible-http", model: "vendor/model-1",
+        maker: "vendor", modelVersion: "vendor/model-1" }; } };
+    const gateway = replayingGateway(book, inner, () => undefined, false, async () => undefined,
+      async (_runId, _subject, callSiteKey) => { madeAgain.push(callSiteKey); });
+    for (const key of ["WEB:read1:0:0", "WEB:read1:0:1", "WEB:read1:1:0", "WEB:pick:0"]) await gateway.call(request(key, `pages ${key}`));
+    expect(madeAgain).toEqual(["WEB:read1:0:0", "WEB:read1:0:1"]);
+    expect(marks).toEqual(["WEB:read1:0:0", "WEB:read1:0:1"]);
+  });
+
+  it("without the made-again port such a call is bought again as before: the earlier answer's charge goes to the site instead", async () => {
+    const earlier = [wipedAnswer("WEB:read1:0:0", "r1")];
+    const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier) });
+    const waived: (readonly string[])[] = [];
+    await replayingGateway(book, vendor().inner, () => undefined, false, async (_runId, ids) => { waived.push(ids); }).call(request("WEB:read1:0:0", "pages"));
+    expect(waived).toEqual([["r1"]]);
+  });
+
+  it("the call made again goes out marked as the site's, so the runner admits it outside the person's walls; every other call does not", async () => {
+    const earlier = [wipedAnswer("WEB:read1:0:0", "r1"),
+      attempt({ callSiteKey: "PANEL", outcome: "FAILED", promptFingerprint: "p", attemptId: "p1" })];
+    const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier) });
+    const marks: Array<readonly [string, boolean]> = [];
+    const inner: ProviderGateway = { call: async (call) => { marks.push([call.callSiteKey, call.sitePaid === true]);
+      return { rawArtifactRef: "fresh", ledgerEntryRef: "fresh", content: "{}", provider: "openai-compatible-http", model: "vendor/model-1",
+        maker: "vendor", modelVersion: "vendor/model-1" }; } };
+    const gateway = replayingGateway(book, inner, () => undefined, false, async () => undefined, async () => undefined);
+    await gateway.call(request("WEB:read1:0:0", "pages"));
+    await gateway.call(request("PANEL", "q"));
+    await gateway.call(request("JUDGE", "q"));
+    expect(marks).toEqual([["WEB:read1:0:0", true], ["PANEL", false], ["JUDGE", false]]);
+  });
+
+  it("the call made again carries the attempts the record held, so the runner leaves the earlier copies' tries out of its call site's allowance; no other call carries them", async () => {
+    const earlier = [wipedAnswer("WEB:read-top:0:2", "t1"), wipedAnswer("WEB:read-top:0:2", "t2"),
+      attempt({ callSiteKey: "PANEL", outcome: "FAILED", promptFingerprint: "p", attemptId: "p1" })];
+    const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier), heldAttemptIds: ["t1", "t2", "p1"] });
+    const seen: Array<readonly [string, readonly string[] | undefined]> = [];
+    const inner: ProviderGateway = { call: async (call) => { seen.push([call.callSiteKey, call.earlierCopyAttemptIds]);
+      return { rawArtifactRef: "fresh", ledgerEntryRef: "fresh", content: "{}", provider: "openai-compatible-http", model: "vendor/model-1",
+        maker: "vendor", modelVersion: "vendor/model-1" }; } };
+    const gateway = replayingGateway(book, inner, () => undefined, false, async () => undefined, async () => undefined);
+    await gateway.call(request("WEB:read-top:0:2", "pages"));
+    await gateway.call(request("PANEL", "q"));
+    expect(seen).toEqual([["WEB:read-top:0:2", ["t1", "t2", "p1"]], ["PANEL", undefined]]);
+  });
+
+  it("a made-again waiver that cannot be written never fails the call: one content-free line", async () => {
+    const earlier = [wipedAnswer("WEB:read1:0:0", "r1")];
+    const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier) });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const answered = await replayingGateway(book, vendor().inner, () => undefined, false, async () => undefined,
+        async () => { throw Object.assign(new Error("db down"), { code: "57P01" }); }).call(request("WEB:read1:0:0", "pages"));
+      expect(answered.rawArtifactRef).toBe("fresh");
+      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", code: "MADE_AGAIN_WAIVER_NOT_WRITTEN", reason: "57P01", runId: RUN,
+        subjectItemId: "item", callSiteKey: "WEB:read1:0:0" }));
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

@@ -427,6 +427,8 @@ apps/runner/src/answer-checker-sources.ts
 apps/runner/src/call-lane-gateway.ts
 apps/runner/src/call-scheduler.ts
 apps/runner/src/cheapest-first.ts
+apps/runner/src/collided-quotes-cli.ts
+apps/runner/src/collided-quotes.ts
 apps/runner/src/cost-readout-cli.ts
 apps/runner/src/debate-shape-boot.ts
 apps/runner/src/dev-api-environment-cli.ts
@@ -466,6 +468,7 @@ apps/runner/src/engine-links.ts
 apps/runner/src/engine-map-facts.ts
 apps/runner/src/engine-material-reader.ts
 apps/runner/src/engine-reduce.ts
+apps/runner/src/failure-site.ts
 apps/runner/src/final-step-backups.ts
 apps/runner/src/hosted-provider-set-publish-cli.ts
 apps/runner/src/hosted-provider-set.ts
@@ -483,6 +486,7 @@ apps/runner/src/map-stage.ts
 apps/runner/src/migrate-cli.ts
 apps/runner/src/month-pause.ts
 apps/runner/src/ordered-recorder.ts
+apps/runner/src/own-error-skip.ts
 apps/runner/src/owner-bootstrap-cli.ts
 apps/runner/src/owner-cli.ts
 apps/runner/src/owner-command.ts
@@ -515,6 +519,8 @@ apps/runner/src/provider-topology.ts
 apps/runner/src/public-contribution.ts
 apps/runner/src/public-dig-sources.ts
 apps/runner/src/public-tree-sources.ts
+apps/runner/src/recorded-codes.ts
+apps/runner/src/refused-prompt.ts
 apps/runner/src/rotate-kek-cli.ts
 apps/runner/src/rotate-kek.ts
 apps/runner/src/run-debate-members.ts
@@ -1602,6 +1608,8 @@ packages/db/src/migration-forward0249.ts
 packages/db/src/migration-forward0250.ts
 packages/db/src/migration-forward0251.ts
 packages/db/src/migration-forward0252.ts
+packages/db/src/migration-forward0253.ts
+packages/db/src/migration-forward0254.ts
 packages/db/src/migration-forward0255.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
@@ -1643,6 +1651,7 @@ packages/db/src/ai-work-reading.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
 packages/db/src/run-cost-substitution.ts
+packages/db/src/run-failures.ts
 packages/db/src/run-supersession.ts
 packages/db/src/run-wait.ts
 packages/db/src/schema.ts
@@ -1723,8 +1732,10 @@ packages/kernel/src/staff-access.ts
 packages/kernel/src/start-step-limits.ts
 packages/kernel/src/support-credentials.ts
 packages/kernel/src/support-text-views.ts
+packages/kernel/src/team-alarm.ts
 packages/kernel/src/typed-domain-error.ts
 packages/kernel/src/web-sentences.ts
+packages/kernel/src/whole-text.ts
 packages/ledger/src/index.ts
 packages/legal-manifest/src/index.ts
 packages/liveness/src/index.ts

@@ -73,7 +73,8 @@ const NOT_ANSWERED_BY_DEFAULT: Readonly<Record<string, string>> = Object.freeze(
   "support.chat-answer.v3": "the support chat is not part of a debate", "support.case-summary.v1": "the support chat is not part of a debate",
   "support.case-summary.v2": "the support chat is not part of a debate", "support.no-source-judgement.v1": "the support chat is not part of a debate",
   "evaluator.blind-judge-grade.v1": "the dormant evaluator lane's add-on", "evaluator.domain-tagger.v1": "the dormant evaluator lane's add-on",
-  "evaluator.consumer-aggregate.v1": "the dormant evaluator lane's add-on"
+  "evaluator.consumer-aggregate.v1": "the dormant evaluator lane's add-on",
+  "ops.collided-quotes.v1": "the operator's read-only report builds a prompt only to put it to our own checks; it is never sent"
   // V4 start step (Tasks 50b, 50c): the main answer's three goal versions (report.answer.v5, report.answer.later.v5,
   // report.answer-check.v4) were on this list while they were drafts. Sealed 17 Nov, the stand-in answers them as the versions before
   // them (REPORT_ANSWER and REPORT_ANSWER_CHECK in tests/support/gate-later-steps.ts).

@@ -197,6 +197,27 @@ describe("Task 58: a path debate's paths in the run read and the served answer",
     expect(answer).not.toHaveProperty("carry_on_part");
   });
 
+  it("plain columns: a node's locator and the answer's reversal point holding a null character and half an emoji are written cleaned", async () => {
+    const runId = await createEncryptedStoryRun(database.pool, owner, QUESTION);
+    const artifactId = randomUUID();
+    await new LedgerRepository(database.pool).appendRawArtifact({
+      artifactId, attemptId: randomUUID(), runId, providerRef: "provider:house-a", provider: "test-layer", model: "model:house-a",
+      maker: "house-a", modelVersion: "model:house-a", rawText: "{}", metadata: {}, parseStatus: "PARSED",
+      inputHash: "a".repeat(64), contractHash: "b".repeat(64), contentHash: "c".repeat(64)
+    });
+    const nodeId = await new GraphRepository(database.pool).withGraphWrite(runId, (writer) => writer.addNode({
+      runId, claimType: "unknown", generationStatus: "complete", pathStatus: "active", explorationDecision: "continue",
+      wayOfKnowing: "LOOKED_UP", locator: "S1-1\u0000 \ud83d", valueLaden: false, statementText: "A root", parentNodeId: null,
+      childKind: null, siblingOrdinal: 0, provenanceRef: artifactId
+    }));
+    const located = await database.pool.query<{ locator: string }>("SELECT locator FROM core.node WHERE node_id = $1", [nodeId]);
+    expect(located.rows[0]!.locator).toBe("S1-1 \uFFFD");
+    await persistTerminalRun({ pool: database.pool, runId, fixtureKey: `t58-${randomUUID()}`,
+      factBundle: { ...FACTS, reversalPoint: "The count\u0000 of riders \ud83d" } });
+    const point = await database.pool.query<{ reversal_point: string }>("SELECT reversal_point FROM serve.answer WHERE run_id = $1", [runId]);
+    expect(point.rows[0]!.reversal_point).toBe("The count of riders \uFFFD");
+  });
+
   it("a stranger reads none of another person's paths", async () => {
     const runId = await pathDebate();
     await recordPaths(runId);

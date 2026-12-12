@@ -5,7 +5,7 @@ import {
   type StartPaths
 } from "@debateai/contract";
 import type { StartPathsStore, StoredPathViewpoint, StoredStartMenu, StoredStartPath, StoredStartPathSet } from "@debateai/db";
-import { TypedDomainError, cutPathText, joinedPathWords } from "@debateai/kernel";
+import { TypedDomainError, cutOnWholeCharacters, cutPathText, joinedPathWords } from "@debateai/kernel";
 import {
   isShapeReceiptV2, type DebateShapePlanKey, type DebateShapePolicy, type DebateShapeWidths, type EngineVersionPolicy, type PlanId
 } from "@debateai/register";
@@ -173,9 +173,7 @@ export function digPathTitleOf(text: string): string {
   const line = (text.trim().split(/\r\n|\r|\n/u)[0] ?? "").trim();
   if (line.length <= max) return line;
   const space = line.lastIndexOf(" ", max - 1);
-  let kept = space > 0 ? line.slice(0, space).trimEnd() : line.slice(0, max - 1);
-  const last = kept.charCodeAt(kept.length - 1);
-  if (space <= 0 && last >= 0xd800 && last <= 0xdbff) kept = kept.slice(0, -1);
+  const kept = space > 0 ? line.slice(0, space).trimEnd() : cutOnWholeCharacters(line, max - 1);
   return `${kept}…`;
 }
 

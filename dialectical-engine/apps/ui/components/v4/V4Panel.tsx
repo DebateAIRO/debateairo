@@ -922,7 +922,7 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
               {headline.length > 0 ? <p className="q m4PanelHeadline">{headline}</p> : null}
               {summary.length > 0 ? <p className="m4PanelText">{summary}</p> : null}
             </div>
-            {map.reservation ? <p className="sm t2 m4PanelHint">{t(catalog, "v4.story.reservation")}</p> : null}
+            {map.reservation ? <p className="sm t2 m4PanelHint">{map.notChecked === true ? t(catalog, "v4.story.notChecked") : t(catalog, "v4.story.reservation")}</p> : null}
           </>
         )
         : fallback.length > 0 && writing

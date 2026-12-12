@@ -59,7 +59,7 @@ describe("W3-5 the rewrite's material", () => {
     expect(material.pointIds.get("P4")).toBe(DIG_NODES.bridge);
   });
 
-  it("the 100K guard: (bytes / 2) + 2,048 ≤ 100,000 passes 195,904 and refuses 195,905, on every packet sent", () => {
+  it("the 100K guard: (bytes / 2) + 2,048 ≤ 100,000 passes 195,904 and refuses 195,905, on every packet sent, unless the vendor's count is under", async () => {
     expect(PATH_REWRITE_BODY_MAX_BYTES).toBe(195_904);
     expect(pathRewriteBodyFits(195_904)).toBe(true);
     expect(pathRewriteBodyFits(195_905)).toBe(false);
@@ -68,8 +68,12 @@ describe("W3-5 the rewrite's material", () => {
       return { messages: [{ role: "user", content: "x".repeat(bodyBytes - empty) }] };
     };
     expect(pathRewriteBodyBytes(packetOf(195_904))).toBe(195_904);
-    expect(pathRewriteGuard(packetOf(195_904))).toEqual(packetOf(195_904));
-    expect(() => pathRewriteGuard(packetOf(195_905))).toThrow(expect.objectContaining({ code: PATH_REWRITE_INPUT_OVER_LIMIT }));
+    expect(await pathRewriteGuard(packetOf(195_904))).toEqual(packetOf(195_904));
+    await expect(pathRewriteGuard(packetOf(195_905))).rejects.toMatchObject({ code: PATH_REWRITE_INPUT_OVER_LIMIT });
+    // Over the estimate, the vendor's own count decides; a failed count leaves the estimate's answer.
+    expect(await pathRewriteGuard(packetOf(195_905), async () => 99_999)).toEqual(packetOf(195_905));
+    await expect(pathRewriteGuard(packetOf(195_905), async () => 100_000)).rejects.toMatchObject({ code: PATH_REWRITE_INPUT_OVER_LIMIT });
+    await expect(pathRewriteGuard(packetOf(195_905), async () => null)).rejects.toMatchObject({ code: PATH_REWRITE_INPUT_OVER_LIMIT });
   });
 
   it("the ladder: a big dig keeps fewer WHOLE points, disputed first, with only their extracts; no text is ever cut", () => {

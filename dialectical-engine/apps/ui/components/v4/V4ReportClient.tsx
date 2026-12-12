@@ -1125,7 +1125,7 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
           {map.summary !== null ? <p {...ai}>{map.summary}</p> : null}
           {fallback.map((part, at) => <p key={at} {...ai}>{part}</p>)}
           {/* RULES-1: V3's caveat for a READY_WITH_RESERVATION story; our own words, so not marked as AI text. */}
-          {map.reservation ? <p className="sm t2">{t(catalog, "v4.story.reservation")}</p> : null}
+          {map.reservation ? <p className="sm t2">{map.notChecked === true ? t(catalog, "v4.story.notChecked") : t(catalog, "v4.story.reservation")}</p> : null}
           {noShortAnswer ? <p className="sm t2" role="status">{storyNote}</p> : null}
           {showConfidence ? (
             <p data-report-confidence="">

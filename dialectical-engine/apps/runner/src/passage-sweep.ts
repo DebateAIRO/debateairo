@@ -3,6 +3,8 @@
  * THE PASSAGE SWEEP (plan 2026-10-31 decision 7; migration 0139). Whole page texts and passages go when nothing runs on the
  * debate, or after the report is written. "Other pages" stay until 30 days after the investigation's last activity, so "Add
  * to researched" works, and then 0133's sweep takes them. Links, the 120-character quotes and the notes stay.
+ * A debate whose work failed counts as running for 30 days from its failure (0253's hold, read by the list and the deletion), so
+ * a Continue reuses the web reading already paid for; after that it is swept as any debate nothing runs on.
  *
  * - STILL_RUNNING is normal: `wipe` itself decides, under the run's lock, so a debate that starts running again is safe.
  * - QUOTES_MISSING: a runner stopped between an extract and its shown quote. The quote is written from the stored extract,
@@ -13,17 +15,16 @@ import { cutQuoteAtWordEdge } from "@debateai/contract";
 import {
   PostgresInvestigationRunnerRepository, PostgresPassageRetentionRepository, PostgresWebEvidenceRepository, WEB_EVIDENCE_CARRIERS,
   WEB_SHOWN_QUOTE_CARRIER, decryptLeasedContentForRun, encryptAttestedLeasedContentForRun, prepareLeasedContentEncryptionForRun,
-  type PassageWipeReason, type PassageWipeResult, type Pool
+  PostgresRunFailureRepository, type PassageWipeReason, type PassageWipeResult, type Pool
 } from "@debateai/db";
+import { logCodeOf } from "./failure-site.js";
 
 export const PASSAGE_SWEEP_DEFAULTS = Object.freeze({ everyMs: 5 * 60_000, debates: 100, otherPages: 500 });
 
 type Log = (event: string, detail: Readonly<Record<string, unknown>>) => void;
 const defaultLog: Log = (event, detail) => { console.warn(JSON.stringify({ kind: "DEBATEAI_PASSAGE_SWEEP", event, ...detail })); };
-const codeOf = (error: unknown): string => {
-  const code = typeof error === "object" && error !== null ? (error as { readonly code?: unknown }).code : undefined;
-  return typeof code === "string" && /^[0-9A-Z_]{1,64}$/u.test(code) ? code : "UNTYPED";
-};
+/** A typed code, a database state, else the error's class name (failure-site.ts `logCodeOf`): never its message. */
+const codeOf = logCodeOf;
 
 /** The shown quotes a stopped runner left unwritten, from the extracts still stored. Returns how many it wrote. */
 export async function backfillShownQuotes(pool: Pool, runId: string): Promise<number> {
@@ -78,11 +79,16 @@ export async function wipeInvestigationPassages(pool: Pool, rootRunId: string, l
   }
 }
 
-/** One pass: the debates holding passages that nothing runs on, then the other pages idle past their 30 days. */
+/**
+ * One pass: the debates holding passages that nothing runs on, then the other pages idle past their 30 days, then the refused prompts
+ * (0254) of the debates nothing runs on, which go with their page texts.
+ */
 export async function sweepPassages(pool: Pool, log: Log = defaultLog,
-  limits: Readonly<{ debates: number; otherPages: number }> = PASSAGE_SWEEP_DEFAULTS): Promise<Readonly<{ debates: number; otherPages: number }>> {
+  limits: Readonly<{ debates: number; otherPages: number }> = PASSAGE_SWEEP_DEFAULTS)
+  : Promise<Readonly<{ debates: number; otherPages: number; refusedPrompts: number }>> {
   let debates = 0;
   let otherPages = 0;
+  let refusedPrompts = 0;
   try {
     const holding = await new PostgresPassageRetentionRepository(pool).readHolding(limits.debates);
     for (const runId of holding) {
@@ -97,7 +103,13 @@ export async function sweepPassages(pool: Pool, log: Log = defaultLog,
   } catch (error) {
     log("PASSAGE_OTHER_PAGES_FAILED", { code: codeOf(error) });
   }
-  return Object.freeze({ debates, otherPages });
+  try {
+    refusedPrompts = await new PostgresRunFailureRepository(pool).wipeRefusedPrompts(limits.debates);
+    if (refusedPrompts > 0) log("REFUSED_PROMPTS_WIPED", { rows: refusedPrompts });
+  } catch (error) {
+    log("REFUSED_PROMPTS_WIPE_FAILED", { code: codeOf(error) });
+  }
+  return Object.freeze({ debates, otherPages, refusedPrompts });
 }
 
 /** The sweep at boot and every `everyMs` (default 5 minutes), one pass at a time; none while `paused()`. */

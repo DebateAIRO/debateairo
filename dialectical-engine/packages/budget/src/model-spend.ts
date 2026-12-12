@@ -20,7 +20,7 @@
  * further migration.
  */
 import { randomUUID } from "node:crypto";
-import { TypedDomainError, exhaustive } from "@debateai/kernel";
+import { TypedDomainError, exhaustive, teamAlarm } from "@debateai/kernel";
 import {
   costEnvelopeCeilings,
   storyEnvelopeCeilings,
@@ -34,7 +34,6 @@ import type { ExpectedFigure } from "./expected-estimate.js";
 import { TYPICAL_RUN_SPEND_SOURCES } from "./typical-estimate.js";
 import {
   COST_ENVELOPE_CHARGE_UNREPRESENTABLE,
-  chargeMicrosForUsage,
   settledChargeForUsage,
   type ChargeBasis,
   type SettledCharge,
@@ -43,7 +42,10 @@ import {
   costEnvelopeDay,
   dailyCostEnvelopeReached,
   decideDailyCostEnvelope,
+  decideRealSpendEnvelope,
   decideRunCostEnvelope,
+  END_STEP_CEILING_REFUSED,
+  STORY_COST_ENVELOPE_REACHED,
   isCostEnvelopePhase,
   projectedCallCeilingMicros,
   projectedCallUsage,
@@ -53,7 +55,7 @@ import {
   runCostEnvelopeRoomKept,
   MonthWallReachedError,
   sharedWallReached,
-  storyCostEnvelopeReached,
+  storyRealSpendReached,
   type CostEnvelopePhase,
   type ProviderTargetPrice,
   type RunCostEnvelopeDecision
@@ -428,8 +430,16 @@ export interface ModelSpendStore {
    * has its own envelope.
    */
   readRunSpentMicros(runId: string): Promise<number>;
-  /** Everything this run's verdict STORY has been charged (spend sources STORY and NV-50's STORY_UNANSWERED). */
+  /**
+   * What this run's verdict STORY has really been charged: its answered calls (spend source STORY). The worst cases booked for
+   * its tries that were sent and never answered are read apart (`readRunStoryUnansweredMicros`).
+   */
   readRunStorySpentMicros(runId: string): Promise<number>;
+  /**
+   * The worst cases booked on this run for story-lane tries that were sent and never answered (NV-50's STORY_UNANSWERED): the
+   * story's runaway guard counts them, its real spend does not. Optional: a store without it keeps no such rows apart.
+   */
+  readRunStoryUnansweredMicros?(runId: string): Promise<number>;
   /**
    * Everything this dig's path rewrite has been charged (spend source PATH_REWRITE only). Optional: a store without it
    * has no path-rewrite seam (STORY_ENVELOPE_MISSING, the story lane's own refusal), as a version without a story
@@ -530,8 +540,13 @@ export interface ProviderCostSeam {
  * `recordSearch` once it has ended, with the admission it was given.
  */
 export interface WebSearchCostSeam {
-  assertSearchAllowed(options?: Readonly<{ keepRoomMicros?: number }>): Promise<ProviderCallAdmission | undefined>;
-  recordSearch(observed: Readonly<{ outcome: WebSearchOutcome; admission?: ProviderCallAdmission }>): Promise<void>;
+  /** `sitePaid`: a search the site pays for (sent again to fetch page texts our sweep took), admitted as a site-paid call is. */
+  assertSearchAllowed(options?: Readonly<{ keepRoomMicros?: number; sitePaid?: boolean }>): Promise<ProviderCallAdmission | undefined>;
+  /**
+   * `attemptId`: written on the charge's row, so the site can take that one charge over (0165's call waiver), as for a search a resumed
+   * debate sends again only to fetch the texts our sweep took. Absent: the row names no attempt, as every search's did before.
+   */
+  recordSearch(observed: Readonly<{ outcome: WebSearchOutcome; admission?: ProviderCallAdmission; attemptId?: string }>): Promise<void>;
   /** Releases the search still counted in flight (idempotent), for a search that never reached `recordSearch`. */
   releaseInFlight(): void;
 }
@@ -824,12 +839,20 @@ export function assertRunCeilingCoversOneCall(input: Readonly<{
 type MeteredSpendSource = Extract<ModelSpendSource, "RUN" | "STORY" | "PATH_REWRITE" | "INVESTIGATION_REPORT" | "PATH_CLIMB" | "ANSWER_UPDATE" | "CONTRIBUTION_CHECK" | "PUBLIC_REPORT">;
 
 /** What a metered seam spends against: see `CostEnvelopeGuard.#envelopeFor`. */
-interface MeteredEnvelope {
-  readonly spendSource: MeteredSpendSource;
-  readonly ceilingMicros: number;
+type MeteredEnvelope = Readonly<{
+  spendSource: MeteredSpendSource;
+  ceilingMicros: number;
   readSpentMicros(runId: string): Promise<number>;
-  refusal(decision: Extract<RunCostEnvelopeDecision, { kind: "WOULD_CROSS" }>): TypedDomainError;
-}
+}> & (
+  /** The debate's own ceilings: real spend plus the next call's worst case (`decideRunCostEnvelope`). */
+  | Readonly<{ rule: "WORST_CASE"; refusal(decision: Extract<RunCostEnvelopeDecision, { kind: "WOULD_CROSS" }>): TypedDomainError }>
+  /**
+   * Every story-lane ceiling: the real-spend rule (`decideRealSpendEnvelope`), refused with the story's own code.
+   * `readUnansweredMicros`: the worst cases booked for the envelope's tries that were sent and never answered, which its
+   * runaway guard counts; null for an envelope whose unanswered tries are not booked under it (see `#envelopeFor`).
+   */
+  | Readonly<{ rule: "REAL_SPEND"; readUnansweredMicros: ((runId: string) => Promise<number>) | null }>
+);
 
 export interface ProviderSeamInput {
   readonly runId: string;
@@ -852,6 +875,67 @@ export interface RunProviderSeamInput extends ProviderSeamInput {
   readonly phase: CostEnvelopePhase;
   /** B9: absent means "APPLY"; the runner's gateway passes "EXEMPT" for the first position's own call. */
   readonly sharedWall?: SharedWallApplication;
+  /**
+   * A call the site pays for (a call made again because our passage sweep took its earlier answer's saved reply): admitted outside
+   * the shared wall (the site's day, the person's windows) and the run's own ceiling, and counted in flight for the whole runner but
+   * not as the run's (`SITE_PAID_IN_FLIGHT`). Its charge is still written, then waived. Absent or false: today's seam.
+   */
+  readonly sitePaid?: boolean;
+}
+
+/**
+ * billing.reserve_internal_provider_call's refusal for a grant whose day, week or whole allowance the call would pass, and for nothing
+ * else: it raises it only after the run, its owner, the account's security hold and the grant's validity were all checked.
+ */
+function internalAllowanceReached(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "P0001"
+    && (error as { message?: unknown }).message === "INTERNAL_ALLOWANCE_REACHED";
+}
+
+/**
+ * The key the calls in flight count a site-paid call under: the runner's whole count (the site's day) sees it, the run's own (its
+ * ceiling, its owner's month) does not.
+ */
+function sitePaidInFlightKey(runId: string): string {
+  return `site-paid:${runId}`;
+}
+
+/**
+ * The story-lane calls in flight through one guard (a run is admitted by its own version's guard only), at the projection
+ * each was admitted at, by envelope (spend source and run): the real-spend rule's runaway guard adds an envelope's calls on
+ * its run (`decideRealSpendEnvelope`). `of(spendSource)` is one envelope's view in the shape the admission reads
+ * (`InFlightSpend`): `projectedMicros(runId)` counts that envelope's calls on the run, `projectedMicrosAll()` every call this
+ * counter holds, whatever its envelope or run. An admission counts its own call first and then takes it away from either
+ * figure, so neither "others" figure can be negative.
+ */
+export function endStepCallsInFlight(): Readonly<{ of(spendSource: Exclude<MeteredSpendSource, "RUN">): InFlightSpend }> {
+  const counts = new Map<string, bigint>();
+  const all = (): bigint => {
+    let total = 0n;
+    for (const projected of counts.values()) total += projected;
+    return total;
+  };
+  return Object.freeze({
+    of: (spendSource: Exclude<MeteredSpendSource, "RUN">): InFlightSpend => {
+      const keyOf = (runId: string): string => `${spendSource}:${runId}`;
+      return Object.freeze({
+        begin: (runId: string, projectedMicros: bigint) => {
+          const key = keyOf(runId);
+          counts.set(key, (counts.get(key) ?? 0n) + projectedMicros);
+          let released = false;
+          return () => {
+            if (released) return;
+            released = true;
+            const left = (counts.get(key) ?? 0n) - projectedMicros;
+            if (left > 0n) counts.set(key, left);
+            else counts.delete(key);
+          };
+        },
+        projectedMicros: (runId: string) => counts.get(keyOf(runId)) ?? 0n,
+        projectedMicrosAll: all
+      });
+    }
+  });
 }
 
 /**
@@ -876,6 +960,8 @@ export class CostEnvelopeGuard {
   readonly #sharedWall: SharedWallInput | null;
   readonly #fundingAdmission: CostEnvelopeGuardInput["fundingAdmission"];
   readonly #inFlight: InFlightSpend | null;
+  /** The story-lane calls in flight through this guard (`endStepCallsInFlight`). Never part of a run's own count or the site's day. */
+  readonly #endStepInFlight = endStepCallsInFlight();
 
   constructor(input: CostEnvelopeGuardInput) {
     if (input?.store === undefined || input?.policy === undefined) {
@@ -999,7 +1085,8 @@ export class CostEnvelopeGuard {
     if (application !== "APPLY" && application !== "EXEMPT") {
       throw new TypeError("COST_ENVELOPE_GUARD_INPUT_INVALID");
     }
-    return this.#meteredSeam(input, "RUN", input.phase, input.phase === "BODY" && application === "APPLY");
+    const sitePaid = input.sitePaid === true;
+    return this.#meteredSeam(input, "RUN", input.phase, input.phase === "BODY" && application === "APPLY" && !sitePaid, !sitePaid);
   }
 
   /**
@@ -1016,10 +1103,10 @@ export class CostEnvelopeGuard {
   /**
    * VERDICT STORY — THE STORY'S OWN MONEY SEAM (spec §8), in the shape the
    * gateway consumes. The per-run seam's rules, built by the same body, with
-   * the four differences `#envelopeFor` names and no others: it sums STORY
-   * charges only, compares them with `perStoryCeilingMicros` plus the story's
-   * overrun (Task M7), refuses with
-   * STORY_COST_ENVELOPE_REACHED, and charges STORY rows. So a debate that has
+   * the differences `#envelopeFor` names and no others: it sums STORY
+   * charges only, admits a call while that real spend is below
+   * `perStoryCeilingMicros` plus the story's overrun (the real-spend rule),
+   * refuses with STORY_COST_ENVELOPE_REACHED, and charges STORY rows. So a debate that has
    * spent its whole envelope does not stop its story, and a story can never
    * spend the debate's envelope. With no sealed story ceiling there is no
    * story seam at all (STORY_ENVELOPE_MISSING).
@@ -1103,7 +1190,8 @@ export class CostEnvelopeGuard {
     input: ProviderSeamInput,
     spendSource: MeteredSpendSource,
     phase: CostEnvelopePhase | null,
-    walled: boolean
+    walled: boolean,
+    countsAgainstRun = true
   ): ProviderCostSeam {
     if (typeof input?.runId !== "string" || input.runId.trim() === "") {
       throw new TypeError("COST_ENVELOPE_RUN_REQUIRED");
@@ -1129,15 +1217,16 @@ export class CostEnvelopeGuard {
     }
     const admissions = new WeakSet<ProviderCallAdmission>();
     /**
-     * Parallel AI calls (spec 2026-10-12 §3.5): the RUN's calls in flight. The
-     * story spends its own envelope, after the debate, and is not counted. One
+     * Parallel AI calls (spec 2026-10-12 §3.5): the RUN's calls in flight. A
+     * story-lane call is counted apart, in its own envelope's count, which only
+     * the real-spend rule's runaway guard reads (`endStepCallsInFlight`). One
      * seam serves one gateway call, whose attempts run one after another, so it
      * holds at most one projection: released when its charge is written, when
      * the next attempt is admitted (an attempt that was sent and never charged is
      * charged by `recordUnanswered`, NV-50), on refusal, or by the gateway once the
      * call settles.
      */
-    const inFlight = spendSource === "RUN" ? this.#inFlight : null;
+    const inFlight = spendSource === "RUN" ? this.#inFlight : this.#endStepInFlight.of(spendSource);
     let releaseCurrent: (() => void) | null = null;
     const releaseInFlight = (): void => {
       const release = releaseCurrent;
@@ -1150,7 +1239,7 @@ export class CostEnvelopeGuard {
         const projectedMicros = projectedCallCeilingMicros(input.price, projection);
         try {
           return await this.#admit({ runId: input.runId, projectedMicros, keepRoomMicros: projection.keepRoomMicros ?? 0,
-            envelope, walled, spendSource, phase, inFlight, admissions, hold: (release) => { releaseCurrent = release; } });
+            envelope, walled, countsAgainstRun, spendSource, phase, inFlight, admissions, hold: (release) => { releaseCurrent = release; } });
         } catch (error) {
           // Refused, or the admission failed: nothing will be sent for it.
           releaseInFlight();
@@ -1240,10 +1329,17 @@ export class CostEnvelopeGuard {
           try {
             const read = chargeableUsage(observed.usage, observed.projection);
             usage = read ?? projectedCallUsage(observed.projection);
-            // Without a usage block there is no vendor figure either: the projected maximum, as admitted.
+            // Without a usage block there is no vendor figure either: the projection, exactly as admitted (the plain prices,
+            // never a price step a guessed prompt size would pick). It is our estimate, not a bound on what the vendor took: it
+            // may have taken nothing, or more than this when it charged prompt-cache writes, which are priced above plain
+            // input. The preview gate itself books its whole hold for a call that was sent and failed, and no better figure is
+            // known. A vendor that states each call's cost and stated none is marked as a fallback, so the team can tell this
+            // figure is ours.
             if (read === null) {
-              const projected = chargeMicrosForUsage(input.price, usage);
-              settled = { chargeMicros: projected, listMicros: projected, basis: "LIST_PRICE" };
+              const projected = projectedCallCeilingMicros(input.price, observed.projection);
+              settled = input.price.reportedCostMember === undefined
+                ? { chargeMicros: projected, listMicros: projected, basis: "LIST_PRICE" }
+                : { chargeMicros: projected, listMicros: projected, basis: "LIST_FALLBACK", fallback: "MISSING" };
             } else settled = settledChargeForUsage(input.price, usage, observed.usage);
           } catch (error) {
             if (error instanceof TypedDomainError) throw error;
@@ -1285,7 +1381,7 @@ export class CostEnvelopeGuard {
   /**
    * THE ONE ADMISSION of a metered call and of a search (W2-2): counted in flight FIRST, synchronously (`hold` gets the
    * release), then the others are read before the ledger is: of two calls racing for the last room, the later reader
-   * sees the earlier one, still in flight here or already charged. Then the run's own ceiling, the room a call names
+   * sees the earlier one, still in flight here or already charged. Then the envelope's own rule and the room a call names
    * (T12-R0/R1), the shared wall for a walled BODY call (B9), the funding admission and the internal reservation.
    */
   async #admit(args: Readonly<{
@@ -1294,6 +1390,8 @@ export class CostEnvelopeGuard {
     keepRoomMicros: number;
     envelope: MeteredEnvelope;
     walled: boolean;
+    /** False for a call or search the site pays for: no run ceiling, and counted in flight for the runner, not the run. */
+    countsAgainstRun?: boolean;
     spendSource: MeteredSpendSource;
     phase: CostEnvelopePhase | null;
     inFlight: InFlightSpend | null;
@@ -1301,26 +1399,19 @@ export class CostEnvelopeGuard {
     hold: (release: () => void) => void;
   }>): Promise<ProviderCallAdmission | undefined> {
     const { runId, projectedMicros, keepRoomMicros, envelope, inFlight } = args;
+    const countsAgainstRun = args.countsAgainstRun !== false;
     let othersOfRun = 0;
     let othersOfRunner = 0;
     if (inFlight !== null) {
       const own = BigInt(projectedMicros);
-      args.hold(inFlight.begin(runId, own));
-      othersOfRun = Number(inFlight.projectedMicros(runId) - own);
+      args.hold(inFlight.begin(countsAgainstRun ? runId : sitePaidInFlightKey(runId), own));
+      othersOfRun = Number(inFlight.projectedMicros(runId) - (countsAgainstRun ? own : 0n));
       othersOfRunner = Number(inFlight.projectedMicrosAll() - own);
     }
     if (!Number.isSafeInteger(keepRoomMicros) || keepRoomMicros < 0) throw new TypeError("COST_ENVELOPE_KEEP_ROOM_INVALID");
-    const spentMicros = await envelope.readSpentMicros(runId) + othersOfRun;
-    const decision = decideRunCostEnvelope({ spentMicros, projectedMicros, ceilingMicros: envelope.ceilingMicros });
-    if (decision.kind === "WOULD_CROSS") throw envelope.refusal(decision);
-    // T12-R0 / T12-R1: a call that fits but would leave less than the room it names (root 0's worst-case call,
-    // named only by the map's calls) is refused with its OWN code: the run's money is not spent, so only the map
-    // stops, never the arguing.
-    if (keepRoomMicros > 0) {
-      const withRoom = decideRunCostEnvelope({ spentMicros, projectedMicros: projectedMicros + keepRoomMicros,
-        ceilingMicros: envelope.ceilingMicros });
-      if (withRoom.kind === "WOULD_CROSS") throw runCostEnvelopeRoomKept(withRoom, keepRoomMicros);
-    }
+    // A site-paid call never meets its envelope's own rule or the walls (`walled` is false for it): the site pays it, and the record
+    // bounds how many there can be (one per earlier answer our sweep took). The funding admission below still applies.
+    if (countsAgainstRun) await this.#assertRunRoom(runId, projectedMicros, keepRoomMicros, envelope, othersOfRun);
     // B9: then the shared wall, for a walled BODY call on a guard that has one.
     if (args.walled && this.#sharedWall !== null) {
       await this.#assertSharedWall(this.#sharedWall, runId, projectedMicros, {
@@ -1328,10 +1419,61 @@ export class CostEnvelopeGuard {
         person: othersOfRun
       });
     }
+    return this.#reserveFunding(runId, projectedMicros, { ...args, sitePaid: !countsAgainstRun });
+  }
+
+  /**
+   * The envelope's own rule, with the run's other calls in flight in that envelope: the run's ceilings by the worst-case rule and the
+   * room a call names (T12-R0/R1); every story-lane ceiling by the real-spend rule, with a team alarm when it refuses.
+   */
+  async #assertRunRoom(runId: string, projectedMicros: number, keepRoomMicros: number, envelope: MeteredEnvelope, othersOfRun: number): Promise<void> {
+    if (envelope.rule === "REAL_SPEND") {
+      // The two totals: what the step's answered calls were really charged, and the worst cases booked for its tries that
+      // were never answered. Only the first is compared with the ceiling; the second counts only in the runaway guard, with
+      // the calls in flight, because a timed-out try may have cost nothing or be billed again when its kept answer is taken.
+      const spentMicros = await envelope.readSpentMicros(runId);
+      const unansweredMicros = envelope.readUnansweredMicros === null ? 0 : await envelope.readUnansweredMicros(runId);
+      const real = decideRealSpendEnvelope({ spentMicros, unansweredMicros, inFlightMicros: othersOfRun, projectedMicros,
+        ceilingMicros: envelope.ceilingMicros });
+      if (real.kind === "WOULD_CROSS") {
+        teamAlarm(END_STEP_CEILING_REFUSED, { code: STORY_COST_ENVELOPE_REACHED, reason: real.reason, ceiling: envelope.spendSource,
+          runId, spentMicros: real.spentMicros, unansweredMicros: real.unansweredMicros, inFlightMicros: real.inFlightMicros,
+          projectedMicros: real.projectedMicros, ceilingMicros: real.ceilingMicros });
+        throw storyRealSpendReached(real);
+      }
+    } else {
+      const spentMicros = await envelope.readSpentMicros(runId) + othersOfRun;
+      const decision = decideRunCostEnvelope({ spentMicros, projectedMicros, ceilingMicros: envelope.ceilingMicros });
+      if (decision.kind === "WOULD_CROSS") throw envelope.refusal(decision);
+      // T12-R0 / T12-R1: a call that fits but would leave less than the room it names (root 0's worst-case call,
+      // named only by the map's calls) is refused with its OWN code: the run's money is not spent, so only the map
+      // stops, never the arguing.
+      if (keepRoomMicros > 0) {
+        const withRoom = decideRunCostEnvelope({ spentMicros, projectedMicros: projectedMicros + keepRoomMicros,
+          ceilingMicros: envelope.ceilingMicros });
+        if (withRoom.kind === "WOULD_CROSS") throw runCostEnvelopeRoomKept(withRoom, keepRoomMicros);
+      }
+    }
+  }
+
+  /**
+   * The funding admission and the internal reservation, for every call and search, a site-paid one included. A site-paid one that only a
+   * team grant's used allowance refuses (INTERNAL_ALLOWANCE_REACHED: the grant still valid, the account free, the owner the run's) is
+   * admitted as an ordinary call instead: the site pays it, so the grant has nothing to reserve, and its charge is written as any ordinary
+   * charge (with its attempt id, so its waiver takes it off the grant again). Every other refusal of the reservation stands for it too.
+   */
+  async #reserveFunding(runId: string, projectedMicros: number, args: Readonly<{ spendSource: MeteredSpendSource; phase: CostEnvelopePhase | null;
+    admissions: WeakSet<ProviderCallAdmission>; sitePaid: boolean }>): Promise<ProviderCallAdmission | undefined> {
     await this.#fundingAdmission?.assertProviderFundingAdmission(runId, this.#clock());
     const callId = randomUUID();
     if (this.#store.reserveInternalCall === undefined) return undefined;
-    const internal = await this.#store.reserveInternalCall({ callId, runId, projectedMicros, spendSource: args.spendSource, spendPhase: args.phase });
+    let internal: unknown;
+    try {
+      internal = await this.#store.reserveInternalCall({ callId, runId, projectedMicros, spendSource: args.spendSource, spendPhase: args.phase });
+    } catch (error) {
+      if (!args.sitePaid || !internalAllowanceReached(error)) throw error;
+      internal = false;
+    }
     if (typeof internal !== "boolean") throw new TypedDomainError("INTERNAL_FUNDING_UNAVAILABLE","Provider funding admission returned no decision");
     const admission: ProviderCallAdmission = Object.freeze({kind:internal ? "INTERNAL" : "ORDINARY",callId});
     args.admissions.add(admission);
@@ -1365,9 +1507,10 @@ export class CostEnvelopeGuard {
     return {
       assertSearchAllowed: async (options = {}) => {
         releaseInFlight();
+        const sitePaid = options.sitePaid === true;
         try {
           return await this.#admit({ runId: input.runId, projectedMicros: requestMicros, keepRoomMicros: options.keepRoomMicros ?? 0,
-            envelope, walled: true, spendSource: "RUN", phase: "BODY", inFlight, admissions,
+            envelope, walled: !sitePaid, countsAgainstRun: !sitePaid, spendSource: "RUN", phase: "BODY", inFlight, admissions,
             hold: (release) => { releaseCurrent = release; } });
         } catch (error) {
           releaseInFlight();
@@ -1391,7 +1534,7 @@ export class CostEnvelopeGuard {
             inputTokens: 0,
             outputTokens: 0,
             spendPhase: "BODY" as const,
-            attemptId: null
+            attemptId: observed.attemptId ?? null
           });
           if (admission?.kind === "INTERNAL") {
             try { await this.#store.settleInternalCall!(admission.callId, entry); }
@@ -1408,10 +1551,18 @@ export class CostEnvelopeGuard {
   }
 
   /**
-   * Which envelope a metered seam spends — the ONLY four things the run's seam
+   * Which envelope a metered seam spends — the ONLY things the run's seam
    * and the story's seam do differently: the spent total they read, the
-   * ceiling they compare it with, the refusal they raise, and the spend source
-   * they charge.
+   * ceiling they compare it with, the rule they compare by, the refusal they
+   * raise, and the spend source they charge. The run's ceilings keep the
+   * worst-case rule (real spend plus the next call's most); every story-lane
+   * ceiling uses the real-spend rule (`decideRealSpendEnvelope`).
+   *
+   * A story-lane try that was sent and never answered is booked as the run's
+   * STORY_UNANSWERED whatever its seam (`recordUnanswered`), so only the STORY
+   * envelope reads those rows, in its runaway guard; the other story-lane
+   * envelopes have none booked under them (`readUnansweredMicros: null`), and
+   * their timed-out tries are bounded by their call sites' attempt allowances.
    *
    * Task M1: within the RUN envelope the ceiling is the phase's — the body's
    * (per-run less the answer's reserve) or the answer's (per-run plus its
@@ -1430,6 +1581,7 @@ export class CostEnvelopeGuard {
           spendSource: "RUN",
           ceilingMicros: phase === "SERVE" ? this.#ceilings.serveMicros : this.#ceilings.bodyMicros,
           readSpentMicros: (runId: string) => this.#store.readRunSpentMicros(runId),
+          rule: "WORST_CASE" as const,
           refusal: runCostEnvelopeReached
         });
       case "STORY": {
@@ -1444,7 +1596,8 @@ export class CostEnvelopeGuard {
           spendSource: "STORY",
           ceilingMicros,
           readSpentMicros: (runId: string) => this.#store.readRunStorySpentMicros(runId),
-          refusal: storyCostEnvelopeReached
+          rule: "REAL_SPEND" as const,
+          readUnansweredMicros: (runId: string) => this.#store.readRunStoryUnansweredMicros?.(runId) ?? Promise.resolve(0)
         });
       }
       case "PATH_REWRITE": {
@@ -1460,7 +1613,8 @@ export class CostEnvelopeGuard {
           spendSource: "PATH_REWRITE",
           ceilingMicros,
           readSpentMicros: (runId: string) => read.call(this.#store, runId),
-          refusal: storyCostEnvelopeReached
+          rule: "REAL_SPEND" as const,
+          readUnansweredMicros: null
         });
       }
       case "INVESTIGATION_REPORT": {
@@ -1475,7 +1629,8 @@ export class CostEnvelopeGuard {
           spendSource: "INVESTIGATION_REPORT",
           ceilingMicros: this.#closingCeiling(),
           readSpentMicros: (runId: string) => read.call(this.#store, runId),
-          refusal: storyCostEnvelopeReached
+          rule: "REAL_SPEND" as const,
+          readUnansweredMicros: null
         });
       }
       case "PATH_CLIMB": {
@@ -1491,7 +1646,8 @@ export class CostEnvelopeGuard {
           spendSource: "PATH_CLIMB",
           ceilingMicros: ceilingMicros * PATH_CLIMB_SEAM_LEVELS,
           readSpentMicros: (runId: string) => read.call(this.#store, runId),
-          refusal: storyCostEnvelopeReached
+          rule: "REAL_SPEND" as const,
+          readUnansweredMicros: null
         });
       }
       case "ANSWER_UPDATE": {
@@ -1506,7 +1662,8 @@ export class CostEnvelopeGuard {
           spendSource: "ANSWER_UPDATE",
           ceilingMicros: this.#closingCeiling(),
           readSpentMicros: (runId: string) => read.call(this.#store, runId),
-          refusal: storyCostEnvelopeReached
+          rule: "REAL_SPEND" as const,
+          readUnansweredMicros: null
         });
       }
       case "CONTRIBUTION_CHECK": {
@@ -1518,7 +1675,8 @@ export class CostEnvelopeGuard {
           spendSource: "CONTRIBUTION_CHECK",
           ceilingMicros: this.#closingCeiling(),
           readSpentMicros: (runId: string) => read.call(this.#store, runId),
-          refusal: storyCostEnvelopeReached
+          rule: "REAL_SPEND" as const,
+          readUnansweredMicros: null
         });
       }
       case "PUBLIC_REPORT": {
@@ -1530,7 +1688,8 @@ export class CostEnvelopeGuard {
           spendSource: "PUBLIC_REPORT",
           ceilingMicros: this.#closingCeiling(),
           readSpentMicros: (runId: string) => read.call(this.#store, runId),
-          refusal: storyCostEnvelopeReached
+          rule: "REAL_SPEND" as const,
+          readUnansweredMicros: null
         });
       }
       default:
@@ -1741,18 +1900,32 @@ export class PostgresModelSpendStore implements ModelSpendStore {
 
   async readRunSpentMicros(runId: string): Promise<number> {
     const result = await this.pool.query<{ total: string }>(
-      // NV-50: a story's unanswered attempts are the story's (readRunStorySpentMicros), never the debate's.
+      // NV-50: a story's unanswered attempts are the story's (readRunStoryUnansweredMicros), never the debate's. 0253: a charge the site
+      // took over (0165's call waiver: an earlier copy's call bought again, or a call made again because our passage sweep took its answer)
+      // is not counted against the run's own ceiling a second time; the site's day still counts it. The waived attempts are read once
+      // per query (a scalar subquery), not once per row: the reader scans the site's whole waiver table.
       `SELECT coalesce(sum(charge_micros),0)::text AS total FROM ledger.model_spend
-       WHERE run_id = $1 AND spend_source NOT IN ('STORY', 'STORY_UNANSWERED', 'SYNTHESIS_CHECK')`,
+       WHERE run_id = $1 AND spend_source NOT IN ('STORY', 'STORY_UNANSWERED', 'SYNTHESIS_CHECK')
+         AND (attempt_id IS NULL OR NOT (attempt_id = ANY ((SELECT ledger.call_waived_attempts_of_run($1))::uuid[])))`,
       [runId]
     );
     return this.#total(result.rows[0]?.total);
   }
 
+  /** The story's answered calls only: a try that was never answered is read apart, by its runaway guard alone. */
   async readRunStorySpentMicros(runId: string): Promise<number> {
     const result = await this.pool.query<{ total: string }>(
       `SELECT coalesce(sum(charge_micros),0)::text AS total FROM ledger.model_spend
-       WHERE run_id = $1 AND spend_source IN ('STORY','STORY_UNANSWERED')`,
+       WHERE run_id = $1 AND spend_source = 'STORY'`,
+      [runId]
+    );
+    return this.#total(result.rows[0]?.total);
+  }
+
+  async readRunStoryUnansweredMicros(runId: string): Promise<number> {
+    const result = await this.pool.query<{ total: string }>(
+      `SELECT coalesce(sum(charge_micros),0)::text AS total FROM ledger.model_spend
+       WHERE run_id = $1 AND spend_source = 'STORY_UNANSWERED'`,
       [runId]
     );
     return this.#total(result.rows[0]?.total);

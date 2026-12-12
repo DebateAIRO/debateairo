@@ -102,7 +102,7 @@ import { MonthPause, monthPaused } from "../../apps/runner/src/month-pause.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "../../apps/runner/src/path-rewrite-composition.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
 import { runSeatedModelsOf } from "../../apps/runner/src/final-step-backups.js";
-import { targetTokenCounter } from "../../apps/runner/src/token-line.js";
+import { targetCountsTokens, targetTokenCounter } from "../../apps/runner/src/token-line.js";
 import {
   createRunFinalWriterTerms, createRunnerSettingsCache, createRunSettingsVersions, finalWriterTermsResolver, loadRunnerVersionSettings,
   preloadRunnerSettings, readRunnerSiteContext, runCostEnvelopeGuardOf, runnerSettingsOfVersion, runnerSettingsSummary, runnerWebSearchSettings,
@@ -303,7 +303,7 @@ export async function composePracticeRunner(input: Readonly<{
       // Side-by-side spec §13 (S6), as main.ts: each call charged to its own run's version's guard.
       ...(runnerSite.money === null || price === null ? {} : {
         // W3-2, as main.ts: the month pause on a walled call, and a dig's path rewrite on its own seam.
-        buildCostEnvelopeSeam: (runId: string, phase: CostEnvelopePhase, sharedWall: SharedWallApplication) => monthPaused(runCostEnvelopeGuard(runId).providerSeam({ runId, price, requireReportedUsage: true, phase, sharedWall }), { runId, phase, sharedWall, pause: monthPause, plannedMicros: () => runCostEnvelopeGuard(runId).bodyMicrosLeft(runId) }),
+        buildCostEnvelopeSeam: (runId: string, phase: CostEnvelopePhase, sharedWall: SharedWallApplication, options?: Readonly<{ sitePaid?: boolean }>) => monthPaused(runCostEnvelopeGuard(runId).providerSeam({ runId, price, requireReportedUsage: true, phase, sharedWall, ...(options?.sitePaid === true ? { sitePaid: true } : {}) }), { runId, phase, sharedWall, pause: monthPause, plannedMicros: () => runCostEnvelopeGuard(runId).bodyMicrosLeft(runId) }),
         buildStoryCostEnvelopeSeam: (runId: string) => runCostEnvelopeGuard(runId).storySeam({ runId, price, requireReportedUsage: true }),
         buildPathRewriteCostEnvelopeSeam: (runId: string) => runCostEnvelopeGuard(runId).pathRewriteSeam({ runId, price, requireReportedUsage: true }),
         // W5-1: "Write my report"'s calls spend the report seam, never walled (main.ts's line).
@@ -468,6 +468,8 @@ export async function composePracticeRunner(input: Readonly<{
     // model, vendor and gate, and the claim renewals on their own pool.
     callScheduler: runnerCallScheduler,
     callSubjects: previewCallSubjects(previewGate),
+    // As main.ts: the targets whose calls have the vendor's own count, for a path story's checker the 100K line kept from its draft.
+    countedProviderRefs: Object.freeze(providerTargets.filter(targetCountsTokens).map((target) => target.providerRef)),
     // Perplexity plan W3-1, as main.ts: the web step where the practice's gate names the search socket; a debate whose
     // run names no paid plan (billing.run_charge_scope) is NOT_ON_PLAN and makes no web call; searches pause at the month
     // wall through the same month pause (W4-2). V4 start step, Task 91f: main.ts's very call, its plan read given the

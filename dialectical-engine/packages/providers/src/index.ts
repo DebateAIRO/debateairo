@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { z } from "zod";
 import {
-  THINKING_LEVEL_DEFAULT_ONLY, TypedDomainError, isDebateRole, lengthCallStepOf, type DebateRole, type ProviderCallAdmission, type RefusalIssue
+  THINKING_LEVEL_DEFAULT_ONLY, TypedDomainError, isDebateRole, lengthCallStepOf, teamAlarm, type DebateRole, type ProviderCallAdmission, type RefusalIssue
 } from "@debateai/kernel";
 import { assertFramedPrompt, buildFramedPatchPrompt, buildFramedReAskWithOwnReply, fullReAskHandsBack, sharedFirstChatMessages } from "./prompt-frame.js";
 import { PATCH_KEY_NOT_REQUESTED, mergePatchReply, planPatchFollowUp, type PatchFollowUpPlan } from "./patch-follow-up.js";
@@ -21,11 +21,11 @@ import {
   isAnthropicThinkingControl,
   readAnthropicMessagesReply
 } from "./anthropic-messages.js";
-import { PREVIEW_LATER_PROVIDER_REFS, previewModelRowForEndpoint, previewOutputTokensMember, previewPromptCacheFormFits, previewSamplingMembers, type PreviewPromptCacheForm } from "./preview-models.js";
+import { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_MODEL_ROWS, previewModelRowForEndpoint, previewOutputTokensMember, previewPromptCacheFormFits, previewSamplingMembers, type PreviewPromptCacheForm } from "./preview-models.js";
 import { promptCacheVariants } from "./prompt-cache.js";
 import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
-import { PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts } from "./sent-form.js";
-import { ANTHROPIC_TOKEN_COUNT, type TokenCounter } from "./anthropic-token-count.js";
+import { PROMPT_CHECK_REFUSALS, PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts } from "./sent-form.js";
+import { ANTHROPIC_TOKEN_COUNT, type SentPacketCount, type TokenCounter } from "./anthropic-token-count.js";
 import { contentRepairsOf, type ModelJsonRepair, type ModelReplyFacts } from "./model-json.js";
 import { replyWordCount } from "./reply-words.js";
 import { replyFailureClassOf, type ReplyFailureClass } from "./reply-fixer.js";
@@ -180,6 +180,10 @@ export type ProviderReplyRecord = Readonly<{
   refOf: (artifactId: string) => string;
 }>;
 
+/** 0254: a prompt one of this gateway's own checks refused before anything was sent or recorded, handed to the caller to keep. */
+export type ProviderRefusedPrompt = Readonly<{ code: string; callSiteKey: string; packet: PromptPacket }>;
+export type ProviderRefusedPromptRecord = Readonly<{ keep: (refused: ProviderRefusedPrompt) => Promise<void> }>;
+
 export interface ProviderCallRequest {
   readonly runId: string | null;
   readonly subjectItemId: string;
@@ -204,9 +208,10 @@ export interface ProviderCallRequest {
    * form, while the body, its byte cap, the money projection, the declared window and `sentInputTokensBelow` all measure
    * the sent one. A throw (a page whose text was wiped, a guard of the caller's) refuses the attempt before anything is
    * sent or recorded and passes through untouched. Absent: the recorded packet is sent, byte for byte as before. Never
-   * sent itself.
+   * sent itself. `count`, always passed by this gateway: the vendor's own count of a packet as this call sends it, or null when
+   * none can be had, so a caller's guard that estimates can ask it before refusing (`underLineByCount`).
    */
-  readonly vendorPacketOf?: (recorded: PromptPacket) => PromptPacket | Promise<PromptPacket>;
+  readonly vendorPacketOf?: (recorded: PromptPacket, count?: SentPacketCount) => PromptPacket | Promise<PromptPacket>;
   /**
    * R22 (plan 2026-10-31 decisions 6, 7): a call whose reply copies page passages (the web readers). The call records are
    * append-only and replayed, so the reply never enters them: `store` keeps the vendor's whole body in its own wiped store
@@ -215,6 +220,14 @@ export interface ProviderCallRequest {
    * the structure-repair call carries the same seam. Absent: the reply is recorded as it came.
    */
   readonly replyRecord?: ProviderReplyRecord;
+  /**
+   * 0254: told of a prompt one of this gateway's own checks refused before anything was sent or recorded (the frame's door on the
+   * packet, the sent form with its page references and its door, the call's input line), with the refusal's typed code and the packet
+   * the check was handed, so the caller can keep it sealed with the debate (never in the call records: it can hold page texts).
+   * Awaited before the refusal passes on; whatever it does or throws, the same refusal passes on unchanged. Never sent, never
+   * recorded. Absent: nothing is kept, as before.
+   */
+  readonly refusedPromptRecord?: ProviderRefusedPromptRecord;
   /**
    * F5: the packet's first this many material fields are the same bytes, under the same fence, on several calls of one
    * closing: on the Anthropic wire they go first, with the one cache mark, so a call with another instruction reads them from
@@ -229,8 +242,9 @@ export interface ProviderCallRequest {
    */
   readonly sharedFirstFieldName?: string;
   /**
-   * W3-0: the window count (`estimateWindowTokens`) every sent form of this call stays below (reader 1's Haiku line,
-   * 100,000). The first packet over it is refused before anything is sent or recorded (PROVIDER_SENT_INPUT_OVER_LIMIT);
+   * W3-0: the input tokens every sent form of this call stays below (reader 1's Haiku line, 100,000), by the window count
+   * (`estimateWindowTokens`) or, where the gateway has the vendor's own count (`countInputTokens`), by that count whenever the
+   * estimate is near or over the line. The first packet over it is refused before anything is sent or recorded (PROVIDER_SENT_INPUT_OVER_LIMIT);
    * a repair packet over it is not sent (the patch gives way to the full re-ask, a later attempt ends the call as the
    * declared window does). Absent: no such line. Never sent.
    */
@@ -328,6 +342,20 @@ export interface ProviderCallRequest {
    * means the whole call site, which is hosted and local byte for byte. Never sent.
    */
   readonly attemptScope?: "actor";
+  /**
+   * Set only by the run's replay book (apps/runner run-replay.ts) for a call made again because our own passage sweep took the
+   * saved reply an earlier copy was answered with: the site pays for it (its attempts are waived), so the runner's gateway admits
+   * it outside the person's walls and the month pause, and without counting it against the run's own ceilings a second time
+   * (`sitePaid` on the run's seam). The call site's allowance, the gates' own limits and the funding admission still apply.
+   * Absent: today's admission, byte for byte. Never sent.
+   */
+  readonly sitePaid?: true;
+  /**
+   * Set only with `sitePaid`, by the same book: every attempt the run's record held when this copy began. The call site's allowance
+   * leaves them out for a site-paid call, so a call made again is not refused because an earlier copy used its tries there; this
+   * copy's own tries still count against it, so a loop still stops. Never sent.
+   */
+  readonly earlierCopyAttemptIds?: readonly string[];
   /**
    * V-28: the money bound for THIS call. Per request and not per gateway,
    * because the price is the target's but the SPEND is the run's, and a gateway
@@ -1584,7 +1612,8 @@ export interface OpenAICompatibleGatewayOptions {
   readonly maxOutputTokens?: number;
   /**
    * R22 decision 28: Anthropic's free token count. A call with `sentInputTokensBelow` whose estimate looks close to the line
-   * (`ANTHROPIC_TOKEN_COUNT.fromEstimate`) asks it first, for each attempt's packet as sent. Absent, or a failed count: the estimate alone.
+   * (`ANTHROPIC_TOKEN_COUNT.fromEstimate`), or over it, asks it first, for each attempt's packet as sent, and the count decides.
+   * Absent, or a failed count: the estimate alone. It is also handed to `vendorPacketOf`, for a caller's own guard.
    */
   readonly countInputTokens?: TokenCounter;
   /**
@@ -1927,6 +1956,68 @@ const usageSchema = z.object({
 
 const modelIdSchema = z.string().min(1).max(MAX_PROVIDER_MODEL_CHARS);
 
+/**
+ * A model's name as a reply may give it and an answer may be accepted under: a letter or digit, then letters, digits and `. _ - : / @ +`,
+ * no space or other character, at most 200 characters (every name the register pins reads so: `claude-haiku-5-5`,
+ * `zai-org/GLM-5.3-Flash`, `us.openai.gpt-6-luna`). A reply with no such name is the vendor's failure, as another model's is: it is
+ * never used, and the call ends as a ProviderCallFailedError whose cause is PROVIDER_MODEL_IDENTITY_CHANGED, so the seat's backup is asked.
+ */
+const PLAIN_MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/u;
+
+/** The team alarm of a reply accepted under the pinned model's name with a build stamp or a provider segment added. */
+export const PROVIDER_MODEL_NAME_DIFFERS = "PROVIDER_MODEL_NAME_DIFFERS" as const;
+/** The team alarm of a reply that named another model: not used, and the seat's backup is asked. */
+export const PROVIDER_MODEL_OTHER_ANSWERED = "PROVIDER_MODEL_OTHER_ANSWERED" as const;
+
+/** Whether a reply's model name is a plain model name (`PLAIN_MODEL_NAME`). */
+export function isPlainModelName(model: unknown): model is string {
+  return typeof model === "string" && PLAIN_MODEL_NAME.test(model);
+}
+
+/** One leading `<provider>/` segment of a model's name (`deepseek-ai/`, `openai/`). */
+const PROVIDER_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\//u;
+/**
+ * One trailing build stamp: a date after `-`, `@` or `:` (`-20251001`, `@2025-10-01`, `:20251001`), a version (`-v2`), or a build
+ * number of 4 to 8 digits (`-1017`). Never letters after a colon (`:online`, `:free`, `:thinking` change how a model answers).
+ */
+const BUILD_STAMP = /(?:[-@:]\d{4}-?\d{2}-?\d{2}|-v\d{1,3}|-\d{4,8})$/u;
+
+/**
+ * THE ONE RULE FOR "THE SAME MODEL" (the owner's choice: a vendor that answers under a slightly different name for the same model).
+ * The reply's name is the pinned model when it equals it, or when, after taking off one leading `<provider>/` segment that the pinned
+ * name does not start with and then one trailing build stamp (`BUILD_STAMP`), it equals the pinned name exactly, case and all. Never
+ * the same model: a name that is not a plain model name; a name that is another configured model (`PREVIEW_MODEL_ROWS`) at any step of
+ * that reading, as given, with the segment taken off or with the stamp taken off (DeepSeek's "-1017" build is a row of its own, so it
+ * never answers for the older row, with a host's segment before it or not); or one that keeps any other suffix.
+ */
+export function sameModelAsPinned(vendor: unknown, pinned: string): boolean {
+  if (vendor === pinned) return true;
+  if (!isPlainModelName(vendor)) return false;
+  /** Another model we have configured, under exactly this name (the pinned model is not another one). */
+  const otherConfigured = (name: string): boolean => name !== pinned && PREVIEW_MODEL_ROWS.some((row) => row.model === name);
+  if (otherConfigured(vendor)) return false;
+  const segment = PROVIDER_SEGMENT.exec(vendor)?.[0];
+  const name = segment !== undefined && !pinned.startsWith(segment) ? vendor.slice(segment.length) : vendor;
+  if (otherConfigured(name)) return false;
+  if (name === pinned) return true;
+  const stamp = BUILD_STAMP.exec(name);
+  if (stamp === null) return false;
+  const unstamped = name.slice(0, stamp.index);
+  return !otherConfigured(unstamped) && unstamped === pinned;
+}
+
+/**
+ * A reply that named another model than the seat's (`sameModelAsPinned` false). Thrown inside an attempt and turned, once its FAILED
+ * row is written, into the vendor's failure (ProviderCallFailedError, with this as its cause), so the seat's backup AI is asked as
+ * for any vendor that failed, and the reply is never used. Its code is the model check's own.
+ */
+class ProviderOtherModelAnswered extends TypedDomainError {
+  constructor(readonly ledgerEntryRef: string | null) {
+    super("PROVIDER_MODEL_IDENTITY_CHANGED", "The response named another model than the one the seat is pinned to");
+    this.name = "ProviderOtherModelAnswered";
+  }
+}
+
 const responseSchema = z.object({
   id: z.string().min(1),
   model: modelIdSchema,
@@ -2193,6 +2284,20 @@ function settleFollowUpResend(resend: FollowUpResendReport, outcome: unknown): v
   }
 }
 
+/**
+ * 0254: hands a prompt one of our own prompt checks refused (`PROMPT_CHECK_REFUSALS`) to the caller's `refusedPromptRecord`, with the
+ * refusal's code. Any other throw, typed or not (a step's page whose text was wiped, a database fault), keeps nothing; a record that
+ * fails or throws changes nothing: the caller's refusal passes on.
+ */
+async function keepRefusedPrompt(request: ProviderCallRequest, packet: PromptPacket, error: unknown): Promise<void> {
+  if (request.refusedPromptRecord === undefined || !(error instanceof TypedDomainError) || !PROMPT_CHECK_REFUSALS.has(error.code)) return;
+  try {
+    await request.refusedPromptRecord.keep(Object.freeze({ code: error.code, callSiteKey: request.callSiteKey, packet }));
+  } catch {
+    // Keeping the prompt never changes the call.
+  }
+}
+
 export class OpenAICompatibleProviderGateway implements ProviderGateway {
   readonly #options: OpenAICompatibleGatewayOptions;
   /** PR B: true when this gateway speaks the Anthropic Messages wire. */
@@ -2360,7 +2465,13 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
      * rather than of a list of remembered call sites. It runs before the first
      * byte leaves the process and it is re-run on every repair packet below.
      */
-    const frame = assertFramedPrompt(request.packet);
+    let frame: ReturnType<typeof assertFramedPrompt>;
+    try {
+      frame = assertFramedPrompt(request.packet);
+    } catch (error) {
+      await keepRefusedPrompt(request, request.packet, error);
+      throw error;
+    }
     // The refusal record's names (./refusal-record.ts): the names this step's answer form states, read once, at the first refusal.
     let refusalNames: ReadonlySet<string> | undefined;
     const namesForRefusals = (): ReadonlySet<string> => refusalNames ??= refusalNamesOf(request.packet, request.callSiteKey);
@@ -2463,9 +2574,26 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
       repliesHandedBack.set(ref, reply);
       return ref;
     };
+    /**
+     * The vendor's own count of a packet as sent; null with no count or a failed one. Asked once per distinct packet of this call, by
+     * its turns, so a caller's guard and the input line below, measuring the same sent form, share one count.
+     */
+    const counted = new Map<string, Promise<number | null>>();
+    const countSent: SentPacketCount = (packet) => {
+      const count = this.#options.countInputTokens;
+      if (count === undefined) return Promise.resolve(null);
+      const key = JSON.stringify(packet.messages);
+      let real = counted.get(key);
+      if (real === undefined) {
+        real = count({ packet, ...(request.sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount: request.sharedFirstFieldCount }),
+          ...(request.sharedFirstFieldName === undefined ? {} : { sharedFirstFieldName: request.sharedFirstFieldName }) });
+        counted.set(key, real);
+      }
+      return real;
+    };
     const sentFormOf = async (recorded: PromptPacket): Promise<PromptPacket> => {
       if (vendorPacketOf === undefined && repliesHandedBack.size === 0) return recorded;
-      const filled = vendorPacketOf === undefined ? recorded : await vendorPacketOf(recorded);
+      const filled = vendorPacketOf === undefined ? recorded : await vendorPacketOf(recorded, countSent);
       const sent = repliesHandedBack.size === 0 ? filled : packetWithPageTexts(filled, repliesHandedBack);
       assertSentForm(recorded, sent);
       return sent;
@@ -2473,13 +2601,12 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     const underSentLine = async (sent: PromptPacket): Promise<boolean> => {
       if (request.sentInputTokensBelow === undefined) return true;
       const estimate = estimateWindowTokens(sent.messages);
-      if (estimate >= request.sentInputTokensBelow) return false;
-      const count = this.#options.countInputTokens;
-      if (count === undefined || estimate < ANTHROPIC_TOKEN_COUNT.fromEstimate) return true;
-      // Bytes are an estimate; near the line the vendor's own count decides. A failed count (null) leaves the estimate's answer.
-      const real = await count({ packet: sent, ...(request.sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount: request.sharedFirstFieldCount }),
-        ...(request.sharedFirstFieldName === undefined ? {} : { sharedFirstFieldName: request.sharedFirstFieldName }) });
-      return real === null || real < request.sentInputTokensBelow;
+      const over = estimate >= request.sentInputTokensBelow;
+      if (this.#options.countInputTokens === undefined || (!over && estimate < ANTHROPIC_TOKEN_COUNT.fromEstimate)) return !over;
+      // Bytes are an estimate; near the line, and over it, the vendor's own count decides (the owner's rule: a check of ours must not
+      // end paid work it need not end). A failed count (null) leaves the estimate's answer.
+      const real = await countSent(sent);
+      return real === null ? !over : real < request.sentInputTokensBelow;
     };
     /**
      * Whether a repair packet can go out: its sent form can be made, and fits the packet cap (less the body's other
@@ -2547,6 +2674,20 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     let copyCandidate: StructureCopySource | null = null;
     /** The follow-up's one resend after an unbilled refusal (`followUpResend`) was used or given up. */
     let followUpResent = false;
+    /**
+     * Whether a reply's model is the seat's (`sameModelAsPinned`). A name other than the pinned one alarms the team, once per call:
+     * PROVIDER_MODEL_NAME_DIFFERS when it is the same model, PROVIDER_MODEL_OTHER_ANSWERED when it is not (ids and names only).
+     */
+    let modelNameAlarmed = false;
+    const modelAnswered = (vendorModel: string, rawArtifactRef: string): boolean => {
+      const same = sameModelAsPinned(vendorModel, this.#options.model);
+      if (vendorModel !== this.#options.model && !modelNameAlarmed) {
+        modelNameAlarmed = true;
+        teamAlarm(same ? PROVIDER_MODEL_NAME_DIFFERS : PROVIDER_MODEL_OTHER_ANSWERED, { code: "PROVIDER_MODEL_IDENTITY_CHANGED", runId: request.runId,
+          callSiteKey: request.callSiteKey, providerRef: request.providerRef, pinnedModel: this.#options.model, vendorModel, rawArtifactRef });
+      }
+      return same;
+    };
 
     for (let attempt = 1; attempt <= callAttempts(); attempt += 1) {
       // This send answers a follow-up (a short follow-up or a full re-ask), never the original question.
@@ -2569,12 +2710,21 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
       // W3-0: this attempt's packet as SENT, made here and measured below; `attemptPacket` stays the recorded form. A later
       // attempt over the call's input line ends the call as one over the window does; the first is refused before
       // anything is sent or recorded.
-      const sentPacket = await sentFormOf(attemptPacket);
+      let sentPacket: PromptPacket;
+      try {
+        sentPacket = await sentFormOf(attemptPacket);
+      } catch (error) {
+        // 0254: the sent form our own check refused (a page reference it cannot place, a frame it does not hold) is handed back to keep.
+        await keepRefusedPrompt(request, attemptPacket, error);
+        throw error;
+      }
       const sentUnderLine = await underSentLine(sentPacket);
       if (attempt > 1 && (!fitsContextWindow(sentPacket, attemptTokenCeiling) || !sentUnderLine)) break;
       if (!sentUnderLine) {
-        throw new TypedDomainError(PROVIDER_SENT_INPUT_OVER_LIMIT,
+        const overLine = new TypedDomainError(PROVIDER_SENT_INPUT_OVER_LIMIT,
           `${request.providerRef}: this call is sent only under ${String(request.sentInputTokensBelow)} input tokens`);
+        await keepRefusedPrompt(request, attemptPacket, overLine);
+        throw overLine;
       }
       // Spec 2026-10-12 §4.4: the original packet (and its length retries) runs at the call's level; an adopted repair
       // packet (the patch follow-up or the full re-ask, `repairForm` set, reset by a length retry) at the repair level.
@@ -3164,7 +3314,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
               wholeAnswerClass = null;
             }
             copyCandidate = wholeAnswerRefusal !== null && wholeAnswerClass === "STRUCTURE" && content !== null && candidate.success
-              && candidate.data.model === this.#options.model
+              && sameModelAsPinned(candidate.data.model, this.#options.model)
               ? Object.freeze({ rejected: Object.freeze({ rawText: content, parseStatus: wholeAnswerRefusal.parseStatus,
                   parseError: wholeAnswerRefusal.parseError, failureClass: "STRUCTURE" as const }), rawArtifactRef, ledgerEntryRef,
                   reply: Object.freeze({ provider: this.#anthropic ? ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND : "openai-compatible-http" as const,
@@ -3203,15 +3353,10 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
              * so the copy's row pairs with exactly this call (`structureRepairAnsweredSql`). A call that may send only once
              * gets no copy and ends refused, as it always did: the start estimate counts no copy for it.
              */
-            // The copy takes its author from this reply, and a model the vendor relabelled is not asked again either, so the
-            // pinned-model check the accept path runs below is run here first, with the same comparison and the same refusal
-            // (its FAILED row is already written; the refusal short-circuits).
-            if (!candidate.success || candidate.data.model !== this.#options.model) {
-              throw new TypedDomainError(
-                "PROVIDER_MODEL_IDENTITY_CHANGED",
-                `${request.providerRef} is pinned to ${this.#options.model} and the response asserted a different model`
-              );
-            }
+            // The copy takes its author from this reply, so the model check the accept path runs below is run here first, with the
+            // same rule (its FAILED row is already written): the same model under a stamped name goes on and alarms the team; any
+            // other model ends the call as the vendor's failure, so the seat's backup is asked.
+            if (!candidate.success || !modelAnswered(candidate.data.model, rawArtifactRef)) throw new ProviderOtherModelAnswered(ledgerEntryRef);
             const rejected: RejectedProviderContent = { rawText: acceptedContent ?? content ?? rawText,
               parseStatus: contentRejection.parseStatus, parseError: contentRejection.parseError, failureClass: "STRUCTURE" };
             const thisReply: StructureCopySource = Object.freeze({ rejected, rawArtifactRef, ledgerEntryRef,
@@ -3338,22 +3483,14 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         lastContentRejection = null;
         const responseJson = responseSchema.parse(decoded);
         /**
-         * L4-F10: the model the provider SAYS answered, compared with the model
-         * this target is pinned to, before the call can be recorded as OK.
-         *
-         * Until now the asserted value was copied straight into the artifact's
-         * `model`/`modelVersion` — the DR-115 lineage — with nothing checking
-         * it, so a gateway that served a cheaper model produced a debate whose
-         * lineage named a model that never ran, and whose "different maker"
-         * honesty marks rested on it. It fails closed, and it names the PINNED
-         * model and the provider ref only: the response body is not quoted.
+         * L4-F10: the model the provider SAYS answered, before the call can be recorded as OK. The artifact already records that
+         * name as the vendor gave it (`model`/`modelVersion`, the DR-115 lineage), never the pinned one, and so does every answer
+         * built from this result. The pinned model under a stamped name (`sameModelAsPinned`) is accepted under the vendor's own
+         * name and alarms the team (PROVIDER_MODEL_NAME_DIFFERS). Any other model is never used: a gate that fell back to another
+         * company's model must not count as the seat's, nor as "a second AI from another company". The call ends as the vendor's
+         * failure after its FAILED row, so the seat's backup AI is asked, and the team is alarmed (PROVIDER_MODEL_OTHER_ANSWERED).
          */
-        if (responseJson.model !== this.#options.model) {
-          throw new TypedDomainError(
-            "PROVIDER_MODEL_IDENTITY_CHANGED",
-            `${request.providerRef} is pinned to ${this.#options.model} and the response asserted a different model`
-          );
-        }
+        if (!modelAnswered(responseJson.model, rawArtifactRef)) throw new ProviderOtherModelAnswered(null);
         const ledgerEntryRef = await this.#options.appendLedgerEntry({
           attemptId,
           runId: request.runId,
@@ -3428,10 +3565,10 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
          *
          *  · a FRAME refusal: the packet was never sent, and the caller has to
          *    see which containment rule its builder broke.
-         *  · a MODEL IDENTITY change (review item 8): the gateway has already
-         *    proved it answers with the wrong model. Retrying it was three real
-         *    calls, three artifacts and three ledger rows for an answer that
-         *    cannot become correct.
+         *  · a MODEL IDENTITY change (review item 8): another model answered.
+         *    Retrying it was three real calls, three artifacts and three ledger
+         *    rows for an answer that cannot become correct; it now ends as the
+         *    vendor's failure (ProviderOtherModelAnswered), so a backup is asked.
          *  · a MALFORMED USAGE COUNTER (Important 1): a vendor that answered
          *    `completion_tokens: 300.5` answers the same way one backoff later.
          *    Retrying it was three billed calls to reach one refusal — and,
@@ -3490,6 +3627,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         // refusal the caller sees unwrapped. A frame refusal on the initial
         // packet never reaches here at all, and one on a repair packet has
         // already been ledgered by the rejection branch above.
+        // Another model answered: the vendor's failure, once its FAILED row is written, so the seat's backup is asked; never retried.
+        if (error instanceof ProviderOtherModelAnswered) throw new ProviderCallFailedError(error, attempt, "FAILED", error.ledgerEntryRef ?? lastLedgerEntryRef);
         if (shortCircuit) throw error;
         // NV-50: never send another paid attempt while this one's money is unrecorded (the unanswered write failed, or
         // recordCall's own store write did, whose commit outcome is unknown). Wrapped as PROVIDER_CALL_FAILED.
@@ -3694,7 +3833,8 @@ export {
 export { ProviderUnbilledRefusal } from "./unbilled-refusal.js";
 
 export {
-  PROVIDER_PAGE_TEXT_UNPLACED, PROVIDER_SENT_FORM_INVALID, PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts, packetWithPassageRefs
+  PROMPT_CHECK_REFUSALS, PROVIDER_PAGE_TEXT_UNPLACED, PROVIDER_SENT_FORM_INVALID, PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm,
+  packetWithExactPassageRefs, packetWithPageTexts, packetWithPassageRefs, packetWithPassageTexts, type PassageRecordedForm
 } from "./sent-form.js";
 // Story format robustness (2026-10-12): the tolerant decode of a model's JSON answer.
 export {

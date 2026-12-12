@@ -346,6 +346,35 @@ describe("W4-2 pages already read in the investigation", () => {
     }
   });
 
+  it("after our sweep took its texts, picks that shared one search send it again once, at the site's cost; the dig goes on", async () => {
+    const PLAN_SAME = digPlan([{ pick: "k1", query: Q1 }, { pick: "k2", query: Q1 }]);
+    const store = memoryStore();
+    const first = team({ haiku: { planner: PLAN_SAME } });
+    const firstSearch = digPerplexity();
+    await runWebStep(digInput({ members: membersOf(first.all), search: firstSearch.port, prepare: store.prepare }));
+    expect([...firstSearch.queries].sort()).toEqual([Q1, against(Q1)].sort());
+    for (const pageId of [...store.texts.keys()]) store.texts.delete(pageId);
+    store.extracts.clear();
+    store.packs.clear();
+    const book = createReplayBook({ calls: recordedCalls(recorded(first.all)), earlierNodes: [] });
+    const again = team({ haiku: { planner: PLAN_SAME } });
+    const againSearch = digPerplexity();
+    const charges: Array<string | null> = [];
+    const waived: string[] = [];
+    const result = await runWebStep(digInput({ members: membersOf(again.all, (gateway) => replayingGateway(book, gateway)), search: againSearch.port,
+      prepare: store.prepare, waiveSiteSearches: async (ids) => { waived.push(...ids); },
+      searchSeam: () => ({ assertSearchAllowed: async (options) => { expect(options?.sitePaid).toBe(true); return undefined; },
+        recordSearch: async ({ attemptId }) => { charges.push(attemptId ?? null); }, releaseInFlight: () => undefined }) }));
+    // Each pick kept pages of its own row of the shared search (a Quick look keeps the first five, all of the first search's):
+    // that search is sent again once for both picks, and paid once, by the site.
+    const keptRowsPerPick = new Set([...store.pages.values()].map((row) => store.searches.get(row.searchId as string)!.pathRef));
+    expect([...keptRowsPerPick].sort()).toEqual(["dig-pick-1", "dig-pick-2"]);
+    expect(againSearch.queries).toEqual([Q1]);
+    expect(charges).toHaveLength(1);
+    expect([...waived].sort()).toEqual([...charges].sort());
+    expect(result.paths.map((path) => path.status)).toEqual(["SEARCHED", "SEARCHED"]);
+  });
+
   it("an investigation that cannot be read: every page is read as usual, the dig goes on", async () => {
     const ais = team({ haiku: { planner: PLAN_TWO } });
     const store = memoryStore();

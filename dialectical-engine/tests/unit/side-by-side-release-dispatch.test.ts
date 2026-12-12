@@ -13,14 +13,17 @@ import type { ReleaseState } from "../../apps/api/src/release-state.js";
 /**
  * Side-by-side spec §2, §3, §4 (plan C task C4): every send is routed by the run's own release. A run whose release
  * still serves it goes to `releaseTaskName(base, run.release_key)`; one whose release no longer does is never sent —
- * its never-claimed first job is closed FAILED (RUN_SETUP_FAILED:RELEASE_NOT_SERVED), its waiver written, one typed
- * journal line printed at most once per release key per 30 minutes, and the send refused with RELEASE_NOT_SERVED.
+ * its never-claimed first job is closed FAILED (RUN_SETUP_FAILED:RELEASE_NOT_SERVED), its waiver written, the closed job
+ * handed to its failure row's writer (0254), one typed journal line printed at most once per release key per 30 minutes,
+ * and the send refused with RELEASE_NOT_SERVED.
  */
 const BASE = "dialectical-run";
 const KEY = ["r17", "0123456789ab"].join("-");
 const OTHER_KEY = ["r18", "0123456789ab"].join("-");
 const TASK = "dialectical-run-r17-0123456789ab";
 const REASON = "RUN_SETUP_FAILED:RELEASE_NOT_SERVED";
+/** The job `recordSetupFailure` closed, as it answers. */
+const CLOSED_JOB = "55555555-5555-4555-8555-555555555555";
 
 // still_draining (final review A4): a DRAINING event with no later RETIRED one, so every DRAINING state reads true
 // and a draining release staged again for a rollback reads STAGED and true.
@@ -38,6 +41,7 @@ function arrange(input: Readonly<{
 }>) {
   const sent: unknown[][] = [];
   const closedJobs: unknown[] = [];
+  const failureRows: unknown[] = [];
   const waived: string[] = [];
   const alerts: string[] = [];
   const lookup: RunReleaseLookup = {
@@ -49,12 +53,13 @@ function arrange(input: Readonly<{
     workflowName: BASE,
     hosted: input.hosted ?? true,
     lookup,
-    work: { recordSetupFailure: vi.fn(async (record) => { closedJobs.push(record); return input.closes ?? true; }) },
+    work: { recordSetupFailure: vi.fn(async (record) => { closedJobs.push(record); return (input.closes ?? true) ? CLOSED_JOB : null; }) },
+    failureRow: async (failure) => { failureRows.push(failure); },
     waive: async (runId) => { if (input.waiveFails !== undefined) throw input.waiveFails; waived.push(runId); },
     alert: createReleaseNotServedAlert({ ...(input.clock === undefined ? {} : { clock: input.clock }), write: (line) => alerts.push(line) })
   });
   const lines = () => error.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
-  return { dispatcher, sent, closedJobs, waived, alerts, lines, lookup };
+  return { dispatcher, sent, closedJobs, failureRows, waived, alerts, lines, lookup };
 }
 
 async function refusal(work: Promise<unknown>): Promise<unknown> {
@@ -129,7 +134,7 @@ describe("ReleaseRoutedDispatcher sends to the run's own release (side-by-side s
   it("refuses a blank base name", () => {
     expect(() => new ReleaseRoutedDispatcher({
       client: { runNoWait: vi.fn() }, workflowName: " ", hosted: false,
-      lookup: { lookup: async () => null }, work: { recordSetupFailure: async () => true },
+      lookup: { lookup: async () => null }, work: { recordSetupFailure: async () => CLOSED_JOB }, failureRow: async () => undefined,
       waive: async () => undefined, alert: createReleaseNotServedAlert({ write: () => undefined })
     })).toThrow(TypeError);
   });
@@ -144,8 +149,8 @@ describe("ReleaseRoutedDispatcher never sends to a release that no longer serves
     ["no current row anywhere on a hosted site", { releaseKey: KEY, state: null, anyCurrent: false }, true]
   ];
   for (const [name, found, hosted] of refused) {
-    it(`${name}: closes the never-claimed first job, writes the waiver, refuses RELEASE_NOT_SERVED`, async () => {
-      const { dispatcher, sent, closedJobs, waived, alerts, lines } = arrange({ found, hosted });
+    it(`${name}: closes the never-claimed first job, writes the waiver and the job's failure row, refuses RELEASE_NOT_SERVED`, async () => {
+      const { dispatcher, sent, closedJobs, failureRows, waived, alerts, lines } = arrange({ found, hosted });
       const one = job();
       const error = await refusal(dispatcher.dispatch(one));
       expect(error).toBeInstanceOf(ReleaseNotServedError);
@@ -154,6 +159,7 @@ describe("ReleaseRoutedDispatcher never sends to a release that no longer serves
       expect(sent).toEqual([]);
       expect(closedJobs).toEqual([{ runId: one.runId, batteryRowId: "Q1", commandKey: `S00:${one.runId}:Q1`, reason: REASON }]);
       expect(waived).toEqual([one.runId]);
+      expect(failureRows).toEqual([{ runId: one.runId, workItemId: CLOSED_JOB, reason: REASON }]);
       expect(lines()).toEqual([{
         event: "api.dispatch.release_not_served", runId: one.runId, releaseKey: KEY, state: found?.state?.state ?? null, closed: true
       }]);
@@ -163,7 +169,7 @@ describe("ReleaseRoutedDispatcher never sends to a release that no longer serves
 
   it("a waiver write that fails after the close prints one content-free line, still alerts, still refuses typed (C4 ruling)", async () => {
     const failure = Object.assign(new Error("permission denied for table model_spend_waiver"), { code: "42501" });
-    const { dispatcher, sent, closedJobs, alerts, lines } = arrange({
+    const { dispatcher, sent, closedJobs, failureRows, alerts, lines } = arrange({
       found: { releaseKey: KEY, state: state("RETIRED"), anyCurrent: true }, waiveFails: failure
     });
     const one = job();
@@ -172,6 +178,8 @@ describe("ReleaseRoutedDispatcher never sends to a release that no longer serves
     expect(error).toMatchObject({ code: "RELEASE_NOT_SERVED", runId: one.runId, releaseKey: KEY, closed: true });
     expect(sent).toEqual([]);
     expect(closedJobs).toHaveLength(1);
+    // The failed waiver never stops the closed job's failure row.
+    expect(failureRows).toEqual([{ runId: one.runId, workItemId: CLOSED_JOB, reason: REASON }]);
     expect(lines()).toEqual([
       { event: "api.dispatch.release_not_served_waiver_failed", runId: one.runId, releaseKey: KEY, sqlstate: "42501" },
       { event: "api.dispatch.release_not_served", runId: one.runId, releaseKey: KEY, state: "RETIRED", closed: true }
@@ -189,13 +197,14 @@ describe("ReleaseRoutedDispatcher never sends to a release that no longer serves
     expect(lines()[0]).toMatchObject({ event: "api.dispatch.release_not_served_waiver_failed", sqlstate: null });
   });
 
-  it("writes no waiver when the job was claimed meanwhile (nothing closed)", async () => {
-    const { dispatcher, sent, waived, lines } = arrange({ found: { releaseKey: KEY, state: state("RETIRED"), anyCurrent: true }, closes: false });
+  it("writes no waiver and no failure row when the job was claimed meanwhile (nothing closed)", async () => {
+    const { dispatcher, sent, waived, failureRows, lines } = arrange({ found: { releaseKey: KEY, state: state("RETIRED"), anyCurrent: true }, closes: false });
     const error = await refusal(dispatcher.dispatch(job()));
     expect(error).toBeInstanceOf(ReleaseNotServedError);
     expect(error).toMatchObject({ code: "RELEASE_NOT_SERVED", closed: false });
     expect(sent).toEqual([]);
     expect(waived).toEqual([]);
+    expect(failureRows).toEqual([]);
     expect(lines()).toEqual([expect.objectContaining({ event: "api.dispatch.release_not_served", closed: false })]);
   });
 

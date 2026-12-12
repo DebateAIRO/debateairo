@@ -1,10 +1,10 @@
 // tests/unit/lg-a-gateway-follow-up.test.ts
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { classifyStructuredArtifact } from "@debateai/judgement";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  CONTENT_FOLLOW_UP_SENTENCES, OpenAICompatibleProviderGateway, PreviewVendorRefusedUnbilled, ProviderContentUnacceptedError, ProviderStructureUnrepairedError,
+  CONTENT_FOLLOW_UP_SENTENCES, OpenAICompatibleProviderGateway, PreviewVendorRefusedUnbilled, ProviderCallFailedError, ProviderContentUnacceptedError, ProviderStructureUnrepairedError,
   appendFramedRejection, buildFramedPatchPrompt, contentFollowUpSentence, isContentFollowUpSentence, buildFramedPrompt, buildFramedRepairPrompt, buildFramedRevisionPrompt, createPreviewGuardedFetch,
   parsePreviewProviderTestConfig, previewTargetGatewayControls, readPromptFrame, schemaFailureLocator, structureFollowUpsFor, withPreviewProviderCallPolicy,
   type ModelReplyFacts, type PreviewBudgetExecution, type ProviderCallRequest, type ProviderLedgerInput, type RawArtifactInput
@@ -154,13 +154,29 @@ describe("LG-A: the routed rule (L32, L33)", () => {
 });
 
 describe("LG-A: the routed rule's other rows (Task 11 review, fix round 1)", () => {
-  it("a relabelled reply that fails structure is refused as a model change, never sent to the structure repair (L4-F10)", async () => {
+  it("another model's reply that fails structure is the vendor's failure, never sent to the structure repair (L4-F10)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { gateway, executions, ledger } = harness([{ content: BROKEN, model: "other-org/Cheaper-Model" }]);
     const error = await gateway.call(request(true)).catch((caught: unknown) => caught);
+    warn.mockRestore();
     expect(error).not.toBeInstanceOf(ProviderStructureUnrepairedError);
-    expect(error).toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
+    expect(error).toBeInstanceOf(ProviderCallFailedError);
+    expect((error as ProviderCallFailedError).cause).toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
     expect(executions).toHaveLength(1);
     expect(ledger.map((entry) => entry.outcome)).toEqual(["FAILED"]);
+  });
+
+  it("the pinned model under a stamped name that fails structure is asked again like any other, and goes on under the vendor's name", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const stamped = `${GLM}-20261201`;
+    const { gateway, executions } = harness([{ content: BROKEN, model: stamped },
+      { content: "{\"answer\": \"It is so\", \"score\": 0.5}", model: stamped }]);
+    const result = await gateway.call(request(true));
+    expect(result).toMatchObject({ model: stamped, modelVersion: stamped });
+    expect(executions).toHaveLength(2);
+    // The team hears of it once for the call.
+    expect(warn.mock.calls.filter((call) => String(call[0]).includes("PROVIDER_MODEL_NAME_DIFFERS"))).toHaveLength(1);
+    warn.mockRestore();
   });
 
   it("a structure refusal with only one POST allowed ends as a content refusal after that POST: no copy the estimate does not count", async () => {

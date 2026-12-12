@@ -1,6 +1,6 @@
 import type { PublicStoryShort } from "@debateai/contract";
 import type { PostgresLateWorkOwnerRepository, RunOwnershipAccess } from "@debateai/db";
-import { toPublicStoryShort, type StoredStory, type StoryRepository } from "@debateai/story";
+import { publicStoryNotChecked, toPublicStoryShort, type StoredStory, type StoryRepository } from "@debateai/story";
 import type { PublicationStoryReader } from "./publications.js";
 
 /**
@@ -99,5 +99,18 @@ export class RepositoryPublicationStoryReader implements PublicationStoryReader 
       ownership: { ownerRef: input.ownerRef }
     });
     return stored === null ? null : toPublicStoryShort(stored);
+  }
+
+  async readStoryNotChecked(input: Readonly<{
+    answerId: string;
+    answerVersion: number;
+    ownerRef: string;
+  }>): Promise<boolean> {
+    const stored = await this.repository.readForAnswer({
+      answerId: input.answerId,
+      answerVersion: input.answerVersion,
+      ownership: { ownerRef: input.ownerRef }
+    });
+    return stored !== null && publicStoryNotChecked(stored);
   }
 }

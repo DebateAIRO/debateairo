@@ -17,7 +17,7 @@ import { MonthPause, monthPaused } from "./month-pause.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { composeInvestigationClose } from "./investigation-close-sources.js";
 import { runSeatedModelsOf } from "./final-step-backups.js";
-import { targetTokenCounter } from "./token-line.js";
+import { targetCountsTokens, targetTokenCounter } from "./token-line.js";
 import { closingRandomBytes, pokeInvestigationClosing, startInvestigationCloseSweep } from "./investigation-close.js";
 import { lateStoryHold, startLateStorySweep } from "./late-work.js";
 import { lateStoryPortsOf, settleLateSiteShare } from "./late-work-sources.js";
@@ -28,7 +28,7 @@ import { composePublicReport, startPublicTreeSweep } from "./public-contribution
 import { startPassageSweep, wipeInvestigationPassages } from "./passage-sweep.js";
 import { composeWebResearched, startWebResearchedSweep } from "./web-researched.js";
 import { createTerminalActivationEvaluator, WorkItemRepository } from "@debateai/battery";
-import { releaseTaskName, TypedDomainError } from "@debateai/kernel";
+import { releaseTaskName, teamAlarm, TypedDomainError } from "@debateai/kernel";
 import {
   assertHostedCostEnvelopesSealed,
   closingReservesOf,
@@ -307,7 +307,7 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
       // Side-by-side spec §13 (S6): every call is charged to its OWN run's version's guard (`runCostEnvelopeGuard`).
       // W3-2 (the money rule): a walled call (BODY, not the first position's) pauses the debate at the month wall
       // (`monthPaused`); W3-8: the pause records the run's body room left as the planned work's estimate.
-      buildCostEnvelopeSeam: (runId: string, phase: CostEnvelopePhase, sharedWall: SharedWallApplication) => monthPaused(runCostEnvelopeGuard(runId).providerSeam({ runId, price, requireReportedUsage: true, phase, sharedWall }), { runId, phase, sharedWall, pause: monthPause, plannedMicros: () => runCostEnvelopeGuard(runId).bodyMicrosLeft(runId) }),
+      buildCostEnvelopeSeam: (runId: string, phase: CostEnvelopePhase, sharedWall: SharedWallApplication, options?: Readonly<{ sitePaid?: boolean }>) => monthPaused(runCostEnvelopeGuard(runId).providerSeam({ runId, price, requireReportedUsage: true, phase, sharedWall, ...(options?.sitePaid === true ? { sitePaid: true } : {}) }), { runId, phase, sharedWall, pause: monthPause, plannedMicros: () => runCostEnvelopeGuard(runId).bodyMicrosLeft(runId) }),
       // Verdict story (spec §8): the story's calls spend its OWN envelope, its run's version's story ceiling. A
       // version that sealed no story ceiling refuses inside the guard (STORY_ENVELOPE_MISSING), the code the gateway
       // used to raise without a seam; the story writer refuses before that anyway (no story rows, no story).
@@ -439,8 +439,16 @@ const pathRewrite = composePathRewrite({ pool, targets: providerTargets, ...(wri
  * counts its free models at zero), and charged on the never-walled report seam above. Undefined without Haiku or GLM.
  */
 const closingPrices = buildProviderPriceMap(providerTargets, environment.DEPLOYMENT_MODE);
-// R22 decision 18: the reserves are the plans row's, on the server. A version with none refuses every closing's call.
-const closingReserves = closingReservesOf(await readBillingPlans(pool, environment.REGISTER_VERSION)) ?? { paid: 0, free: 0 };
+// R22 decision 18: the reserves are the plans row's, on the server. A version with none refuses every closing's call, so that is
+// said at start, never left a silent zero: one startup line, and on a hosted runner a team alarm.
+const closingReservesRead = closingReservesOf(await readBillingPlans(pool, environment.REGISTER_VERSION));
+if (closingReservesRead === null) {
+  console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_STARTUP", event: "CLOSING_RESERVES_MISSING", registerVersion: environment.REGISTER_VERSION }));
+  if (environment.DEPLOYMENT_MODE === "hosted") {
+    teamAlarm("CLOSING_RESERVES_MISSING", { code: "BILLING_PLANS_RESERVE_MISSING", registerVersion: environment.REGISTER_VERSION });
+  }
+}
+const closingReserves = closingReservesRead ?? { paid: 0, free: 0 };
 /**
  * V4 start step, Task 57l (S6): only a claim fills the run → version map, so a background lane charging a run this process never claimed (after a
  * restart, or another process's claim) maps it first (`runVersionMapper`): "Write my report" (sweep and poke), the path-rewrite, tree and
@@ -618,6 +626,9 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
   webSearch: runnerWebSearchSettings({ pool, previewGate, fetch: previewFetch,
     guardOf: runnerSite.money === null ? null : runCostEnvelopeGuard, pause: monthPause }),
   callSubjects: previewGate === undefined ? targetCallSubjects(providerTargets) : previewCallSubjects(previewGate),
+  // The targets whose calls have the vendor's own count (Anthropic's wire): a path story's checker the 100K line kept from its draft asks
+  // a backup checker among these before the draft is served not checked.
+  countedProviderRefs: Object.freeze(providerTargets.filter(targetCountsTokens).map((target) => target.providerRef)),
   // Ruling R31 (preview only): a call to a busy model waits on the busy coordinator BEFORE it takes any slot.
   ...(previewGate === undefined ? {} : { callBeforeSlot: (subject: CallSubject) => previewBusy.admit(subject.model) }),
   renewals: new WorkItemRepository(keepAlivePool, workFence),
