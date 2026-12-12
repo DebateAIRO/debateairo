@@ -197,6 +197,23 @@ describe("a rewritten path (desktop)", () => {
     expect(panel().querySelector(".m4RewriteEarlierList")).toBeNull();
   });
 
+  it("0258: an earlier text written by a rewrite served not checked says so under \"Show earlier text\"; the story's line and a checked one do not", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerWith(runId, {
+      paths: [{ position_ref: "n-mix", current: SECOND.state === "READY" ? SECOND.text : null,
+        history: [{ ...OWN_VIEW, state: "READY_WITH_RESERVATION", not_checked: true }, SECOND] }],
+      changed_since: { count: 1, since_report_version: null }
+    });
+    await mountMap(1600, runId);
+    await openPath(PATHS.mix);
+    // The newest rewrite was checked: no line beside it.
+    expect(panel().querySelector(".m4Rewrite > [data-rewrite-not-checked]")).toBeNull();
+    await click(buttonNamed(CATALOG["v4.rewrite.showEarlier"]!, panel()));
+    const items = [...panel().querySelectorAll<HTMLElement>(".m4RewriteEarlierList li")];
+    expect(items.map((item) => item.querySelector("[data-rewrite-not-checked]")?.textContent ?? null)).toEqual([null, CATALOG["v4.answer.notChecked"]]);
+    expect(items[1]!.querySelector("[data-ai-generated='true']")!.textContent).toBe(OWN_VIEW.text.line);
+  });
+
   it("shows the dig's points and sources under the path, and opens the dig's map", async () => {
     const runId = crypto.randomUUID();
     harness.answer = answerWith(runId, ROOT);
