@@ -221,7 +221,7 @@ import { createStaffRuntime } from "./staff/runtime.js";
 import { PostgresPublicationApplication, buildPublicDebateBody, type FreeEndCheck } from "./publications.js";
 import { PUBLIC_REVIEW_PURGE_EVERY_MS, sweepPublicReviewPurge } from "./public-flag.js";
 import { FREE_PUBLICATION_STORY_WAIT_MS, PUBLIC_PAGE_SWEEP_DEFAULTS, backedOffContentCheck, checksInTurn, freeSweepCursor, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage } from "./public-tree.js";
-import { privateCopyPortsOf } from "./private-copy.js";
+import { privateCopyEraseOf, privateCopyPortsOf } from "./private-copy.js";
 import { createPublicationReviewStaffService } from "./publication-review/staff.js";
 import { createPublicationContentCheck } from "./publication-check/check.js";
 import { composeQuestionCheck } from "./question-check/compose.js";
@@ -2463,7 +2463,9 @@ const api = buildApi({
     systemTarget: crossAccountPool(pool, "X43"),
     readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),
     readPublicDebateAsOf: (publicationRef, asOf, added) => publications.readPublicDebateAsOf(publicationRef, asOf, added),
-    isUnderReview: (publicationRef: string) => publications.isUnderReview(publicationRef) }) }),
+    isUnderReview: (publicationRef: string) => publications.isUnderReview(publicationRef),
+    // 0262: the copy's one Delete, on the erasure login: the private debate's own erasure with the copy's prepare in its place.
+    erase: privateCopyEraseOf({ erasurePool, auditContext: auditContextHasher, runKeys: runKeyStore, publications: publicationCipher }) }) }),
   ...(publications === undefined ? {} : { publicTree: {
     pool, tree: new PostgresPublicTreeRepository(pool), contributions: new PostgresPublicDebateRepository(pool),
     readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),

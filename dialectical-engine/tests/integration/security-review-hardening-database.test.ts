@@ -2221,6 +2221,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0261: whether the person's own debate or dig was ended and whether their account is closing; it answers only inside the owner's own
     // signed-in request (it asks identity.request_owner_matches).
     "core.read_failed_run_end(uuid,uuid)",
+    // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
+    // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
+    "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",
+    "held_copy.reopen_dig(uuid,uuid,uuid)", "held_copy.read_own_page(uuid,uuid)",
     // 0204: what the person's own lists need for a page of their debates; it asks identity.request_owner_matches and 0131's rule of each run.
     "identity.read_own_run_totals(uuid,uuid[])",
     "identity.read_path_line_of_run(uuid)", "identity.read_path_rewrites_of_run(uuid)", "identity.read_path_suggestions_of_run(uuid)",
@@ -3956,11 +3960,16 @@ describe("F2: no dig is published, by the owner's decision", () => {
     expect((await database.pool.query("SELECT 1 FROM pg_proc WHERE proname='record_dig_run'")).rowCount).toBe(0);
     // Five functions name it: the run's creation (writes it), the forget (deletes it), the question (reads it), since 0247 the
     // erasure's dig search, which only reads it (a run is taken with its debate only when it carries the mark) and no login may call,
-    // and since 0248 the rule for the person's Delete, which only reads it (a marked run is a dig, deleted alone only when the rule allows it).
+    // and since 0248 the rule for the person's Delete, which only reads it (a marked run is a dig, deleted alone only when the rule allows it),
+    // and since 0262 the private copy's Delete, which only reads it (it marks only runs that carry the mark, as 0247 would).
     expect((await database.pool.query<{ fn: string }>(`SELECT p.oid::regprocedure::text AS fn FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid=p.pronamespace
       WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND p.prosrc ~ 'identity\\.dig_run\\M' ORDER BY 1`)).rows.map(({ fn }) => fn))
       .toEqual(["core.create_encrypted_run(jsonb,uuid,uuid,jsonb)", "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)",
-        "erasure_digs.private_erasure_dig_runs(uuid[],uuid)", "identity.forget_erased_debate_page_memory(uuid)", "identity.run_is_dig(uuid)"]);
+        "erasure_digs.private_erasure_dig_runs(uuid[],uuid)", "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)",
+        "identity.forget_erased_debate_page_memory(uuid)", "identity.run_is_dig(uuid)"]);
+    // The copy's Delete never writes the mark: no write names it.
+    const copyDelete = (await database.pool.query<{ src: string }>("SELECT prosrc AS src FROM pg_proc WHERE oid='erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)'::regprocedure")).rows[0]!.src;
+    expect(copyDelete).not.toMatch(/\b(?:INSERT\s+INTO|DELETE\s+FROM|UPDATE)\s+identity\.dig_run\b/u);
     // The Delete's rule reads the mark and writes nothing, and no login may run it; its entry point (the erasure login's) writes nothing
     // itself either: it hands over to 0247's prepare.
     for (const signature of ["erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)",

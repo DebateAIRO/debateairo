@@ -180,6 +180,11 @@ const WORKER_FUNCTIONS = [
   // The ends of the person's debates and digs our team could not continue (0261): wired, into account.json, which one, when, by the team
   // or by itself, why and the calls taken over; never the staff member.
   "identity.read_data_export_run_ends(uuid,uuid)",
+  // The person's private copies of public debates (0256): wired, into debates.json, beside each dig kept on a copy (digs.ts), what it
+  // wrote there opened under its own key; the page's own text it read stays out.
+  "held_copy.read_data_export(uuid,uuid)",
+  // How each round of a copy's dig ended, the owner's re-opens and the strays (0262): wired, into debates.json beside each dig (digs.ts).
+  "held_copy.read_data_export_way_out(uuid,uuid)",
   "identity.complete_data_export(uuid,uuid,text,text,bigint,timestamp with time zone)",
   "identity.fail_data_export(uuid,uuid,text)",
   "identity.sweep_data_exports()",
@@ -191,11 +196,17 @@ async function roleWitness(pool: Pool) {
   const row = (await pool.query<{
     principal: string; authorization_member: boolean; worker_member: boolean;
     request_count: number; worker_count: number; privileged: boolean;
-  }>(`SELECT current_user principal,
+  }>(`WITH listed AS (
+      -- Found through the catalog, never as text: a login without USAGE on a reader's schema (0256's held_copy is the worker's only)
+      -- could not even resolve its name, and a name that is not there is no right.
+      SELECT procedure.oid, namespace.nspname||'.'||procedure.proname||'('||replace(pg_catalog.oidvectortypes(procedure.proargtypes),', ',',')||')' AS signature
+      FROM pg_catalog.pg_proc AS procedure JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
+      WHERE namespace.nspname IN ('identity','held_copy'))
+    SELECT current_user principal,
       pg_has_role(current_user,'debateai_authorization_runtime','MEMBER') authorization_member,
       pg_has_role(current_user,'debateai_data_export_worker','MEMBER') worker_member,
-      (SELECT count(*)::int FROM unnest($1::text[]) signature WHERE has_function_privilege(current_user,signature,'EXECUTE')) request_count,
-      (SELECT count(*)::int FROM unnest($2::text[]) signature WHERE has_function_privilege(current_user,signature,'EXECUTE')) worker_count,
+      (SELECT count(*)::int FROM listed WHERE listed.signature=ANY($1::text[]) AND has_function_privilege(current_user,listed.oid,'EXECUTE')) request_count,
+      (SELECT count(*)::int FROM listed WHERE listed.signature=ANY($2::text[]) AND has_function_privilege(current_user,listed.oid,'EXECUTE')) worker_count,
       (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) privileged
     FROM pg_roles WHERE rolname=current_user`, [REQUEST_FUNCTIONS, WORKER_FUNCTIONS])).rows[0];
   return row;
@@ -206,7 +217,7 @@ export async function assertDataExportDatabaseRoles(requestPool: Pool, workerPoo
     const [request, worker] = await Promise.all([roleWitness(requestPool), roleWitness(workerPool)]);
     if (request === undefined || worker === undefined || request.principal === worker.principal
       || !request.authorization_member || request.worker_member || request.request_count !== 4 || request.worker_count !== 0
-      || !worker.worker_member || worker.authorization_member || worker.request_count !== 0 || worker.worker_count !== 36
+      || !worker.worker_member || worker.authorization_member || worker.request_count !== 0 || worker.worker_count !== 38
       || request.privileged || worker.privileged) {
       throw new TypeError("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
     }
@@ -236,7 +247,7 @@ export class PostgresDataExportSource implements DataExportSourcePort {
   async readRaw(exportId: string, workerId: string): Promise<RawExportRows> {
     const row = (await this.pool.query<{ snapshot: RawExportRows; threat_reports: unknown; page_memory: Record<string, unknown> | null;
       web_evidence: unknown; investigations: Record<string, unknown> | null; passage_retention: Readonly<{ web_shown_quotes?: unknown }> | null; ask_clarify_calls: unknown; pre_start_calls: unknown; public_flags: unknown; moderation: unknown; saved_questions: unknown; public_debate_upvotes: unknown; dig_attempts: unknown; report_mail_wishes: unknown; email_sign_in: Readonly<{ email_code_setting?: unknown; sign_in_steps?: unknown }> | null; new_passkeys: unknown; remembered_devices: unknown; improve_setting: unknown; publish_waits: unknown; help_chats: unknown; finished_mail_wishes: unknown; run_ends: unknown;
-      dig_model: unknown; dig_picks: unknown; public_debates: unknown; public_tree: unknown; tree_updates: unknown }>(
+      dig_model: unknown; dig_picks: unknown; public_debates: unknown; public_tree: unknown; tree_updates: unknown; held_copies: unknown; held_copy_ends: unknown }>(
       "SELECT identity.read_data_export_snapshot_v2($1,$2) snapshot, identity.read_data_export_threat_reports($1,$2) threat_reports, "
         + "identity.read_data_export_page_memory($1,$2) page_memory, identity.read_data_export_web_evidence($1,$2) web_evidence, "
         + "identity.read_data_export_investigations($1,$2) investigations, identity.read_data_export_passage_retention($1,$2) passage_retention, identity.read_data_export_ask_clarify($1,$2) ask_clarify_calls, "
@@ -249,7 +260,8 @@ export class PostgresDataExportSource implements DataExportSourcePort {
         + "identity.read_data_export_finished_mail_wishes($1,$2) finished_mail_wishes, identity.read_data_export_run_ends($1,$2) run_ends, "
         + "identity.read_data_export_dig_model($1,$2) dig_model, identity.read_data_export_dig_picks($1,$2) dig_picks, "
         + "identity.read_data_export_public_debates($1,$2) public_debates, identity.read_data_export_public_tree($1,$2) public_tree, "
-        + "identity.read_data_export_tree_updates($1,$2) tree_updates",
+        + "identity.read_data_export_tree_updates($1,$2) tree_updates, held_copy.read_data_export($1,$2) held_copies, "
+        + "held_copy.read_data_export_way_out($1,$2) held_copy_ends",
       [exportId, workerId])).rows[0]!;
     // 0131's reader answers {page_reading_level, debate_visits, dig_links}; a missing member stays missing, so the
     // snapshot's exact-section check refuses the export rather than leaving the records out.
@@ -264,6 +276,7 @@ export class PostgresDataExportSource implements DataExportSourcePort {
       help_chats: row.help_chats, finished_mail_wishes: row.finished_mail_wishes, run_ends: row.run_ends,
       // A dig's records: each reader's whole object, its members checked where the archive arranges them (digs.ts).
       dig_model: row.dig_model, dig_picks: row.dig_picks, public_debates: row.public_debates, public_tree: row.public_tree, tree_updates: row.tree_updates,
+      held_copies: row.held_copies, held_copy_ends: row.held_copy_ends,
       // 0200's reader answers {email_code_setting, sign_in_steps}; a missing member stays missing, so the export is refused.
       ...("email_code_setting" in emailSignIn ? { email_code_setting: emailSignIn.email_code_setting } : {}),
       ...("sign_in_steps" in emailSignIn ? { sign_in_steps: emailSignIn.sign_in_steps } : {}),

@@ -31,7 +31,7 @@ import { PostgresPublicationApplication } from "../../apps/api/src/publications.
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { joinPublicDigAtStart, publicMaterialOf, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
 import type { PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
-import { HELD_COPY_DIG_ENDED_UNWRITTEN, advanceHeldDig, openHeldMaterial, readHeldInput, sweepHeldCopies } from "../../apps/runner/src/held-copy-dig.js";
+import { HELD_COPY_DIG_ENDED_UNWRITTEN, HELD_COPY_DIG_UNKNOWN_AT_SETTLE, advanceHeldDig, openHeldMaterial, readHeldInput, sweepHeldCopies } from "../../apps/runner/src/held-copy-dig.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
 import { pathUpdateIdOf } from "../../apps/runner/src/path-climb.js";
 import { runDigPathRewrite, runFirstDebateSuggestions } from "../../apps/runner/src/path-rewrite.js";
@@ -224,6 +224,9 @@ const lineRowsOf = (run: string) => rowsOf<{ update_id: string; parent_run_id: s
 const answersOf = (copyOf: string) => rowsOf<{ update_id: string; run_id: string; answer_seq: number; based_on_update_id: string | null; outcome: string }>(
   "SELECT update_id, run_id, answer_seq, based_on_update_id, outcome FROM held_copy.answer WHERE copy_id=(SELECT copy_id FROM held_copy.dig WHERE dig_run_id=$1) ORDER BY answer_seq", [copyOf]);
 const finishedMark = async (run: string): Promise<boolean> => (await rowsOf("SELECT 1 FROM held_copy.finished WHERE run_id=$1", [run])).length === 1;
+/** 0262: each round's end of a dig's work on the copy, oldest first. */
+const endsOf = (run: string) => rowsOf<{ round: number; outcome: string; failure_code: string | null }>(
+  "SELECT round, outcome, failure_code FROM held_copy.dig_end WHERE run_id=$1 ORDER BY round", [run]);
 
 /**
  * The page as anyone sees it and everything the page, its sweep, its list, its card states, "ongoing" and its counts read: the page read
@@ -345,6 +348,36 @@ async function oneReadyPath(run: string): Promise<void> {
   expect(await results.writePathRoot({ runId: run, pathId: "b1", rootIndex: 0, rootNodeId: root, maker: "house-a" })).toBe("INSERTED");
   expect(await results.recordPathOutcome({ runId: run, pathId: "b1", outcome: outcomeFixture("READY") })).toBe("RECORDED");
 }
+/**
+ * A run owed a place on its copy: the sweep places it; with nothing sealed for it the round ends at once, UNWRITTEN, and nothing of the copy
+ * waits on it (the copy's Delete is not held back); its owner's Try again (the re-open, then the material kept as the route keeps it) runs
+ * the next round to WRITTEN from its stored result, with no picks (read as typed), its own writer bought once and nothing bought twice.
+ */
+async function placedThenWritten(owner: StoryEncryptedOwner, debate: Debate, world: ReturnType<typeof vendors>, run: string): Promise<void> {
+  const later = () => new Date(Date.now() + 2 * 60_000);
+  await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0, now: later });
+  expect(world.logged).toContainEqual(["HELD_COPY_DIG_PLACED_BY_SWEEP", { runId: run, outcome: "JOINED" }]);
+  await alarmsWhile(async () => { await advanceHeldDig(world.composed.publicTree, run); });
+  expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_MATERIAL_UNREAD" }]);
+  const copyId = (await store().readDig(run))!.copy_id;
+  expect((await rowsOf<{ running: boolean }>("SELECT held_copy.copy_running($1) AS running", [copyId]))[0]!.running).toBe(false);
+  expect(await asOwner(owner, () => heldApi().readOwnPage(owner.ownerRef, debate.ref))).toMatchObject({ ends: [{ run_id: run, ended: true, reopenable: true }],
+    delete_target: run });
+  expect(world.sent.filter(isRewriteWriter)).toEqual([]);
+  // Try again: re-opened, then what its AIs read kept as the route keeps it.
+  expect(await asOwner(owner, () => heldApi().reopenDig(owner.ownerRef, debate.ref, run))).toBe("REOPENED");
+  const materialId = run.toLowerCase();
+  const material = await seal(run, "held_copy.material", materialId, await copyMaterialOf(debate, run));
+  expect(await asOwner(owner, () => heldApi().recordMaterial(owner.ownerRef, materialId, run, material))).toBe("RECORDED");
+  expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("FINISHED");
+  expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_MATERIAL_UNREAD" }, { round: 1, outcome: "WRITTEN", failure_code: null }]);
+  expect((await lineRowsOf(run)).map((row) => row.outcome)).toEqual(["READY"]);
+  expect(world.sent.filter(isOwnWriter)).toHaveLength(1);
+  const sent = world.sent.length;
+  expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("FINISHED");
+  expect(world.sent.length).toBe(sent);
+}
+
 /** The team alarm lines written while `use` runs. */
 async function alarmsWhile(use: () => Promise<void>): Promise<Array<Record<string, unknown>>> {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -406,6 +439,8 @@ describe("a dig kept private lands on the person's own copy of the public debate
     // The path hangs from the debate itself: the copy's main answer is next, its first version on the page's answer.
     expect(await answersOf(run)).toEqual([expect.objectContaining({ run_id: run, answer_seq: 1, based_on_update_id: null, outcome: "READY" })]);
     expect(await finishedMark(run)).toBe(true);
+    // 0262: how its round ended, which its owner reads.
+    expect(await endsOf(run)).toEqual([{ round: 0, outcome: "WRITTEN", failure_code: null }]);
     // The writer read the page's path as the copy holds it.
     expect(world.sent.filter(isOwnWriter).map((packet) => JSON.stringify(packet.messages)).join("")).toContain(PATH_LINE);
     // The digger pays for the rewrite and the main answer on the never-walled seams; no check is asked or paid; the author's run pays nothing.
@@ -563,10 +598,14 @@ describe("a dig kept private lands on the person's own copy of the public debate
     const debate = await publishedDebate(ana);
     const logged: Logged = [];
     const world = vendors({}, logged);
-    // 0256 refuses a copy for a run already public; the other way round (the copy first) is the API's Start's to refuse. Here it was not.
+    // 0256 refuses a copy for a run already public, and since 0263 the public join refuses a run on a copy: no door makes such a run now.
+    // One left from before 0263 is put in place by hand; the runner must still keep it off the public lane.
+    const intoTheTree = (dig: string) => seeded([[`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref)
+      VALUES ($1,$2,$3,$4,$4,$5)`, [dig, bo.ownerRef, debate.ref, debate.root, debate.position]]]);
     const run = await heldDig(bo, debate, world, {}, async (dig) => {
       expect(await asOwner(bo, () => new PostgresPublicTreeRepository(request).join({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root,
-        childRunId: dig, positionRef: debate.position }))).toMatchObject({ outcome: "JOINED" });
+        childRunId: dig, positionRef: debate.position }))).toMatchObject({ outcome: "CONFLICT" });
+      await intoTheTree(dig);
     });
     const before = await everythingShared(debate);
     await sweepPublicTree({ ...world.composed.publicTree, staleMs: 0, log: (event, detail) => { logged.push([event, detail]); } });
@@ -581,8 +620,7 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(await finishedMark(run)).toBe(true);
     // Such a run whose own debate failed: the public sweep, which settles a failed public dig at once, leaves it unsettled.
     const failed = await joinedHeldDig(bo, debate);
-    expect(await asOwner(bo, () => new PostgresPublicTreeRepository(request).join({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root,
-      childRunId: failed, positionRef: debate.position }))).toMatchObject({ outcome: "JOINED" });
+    await intoTheTree(failed);
     await seeded([[`INSERT INTO core.work_item (run_id,battery_row_id,node_set,command_key,state,terminal_reason,created_at_seq)
       VALUES ($1,'row-1','[]'::jsonb,$2,'FAILED','PROVIDER_UNAVAILABLE',ledger.allocate_sequence())`, [failed, `failed-${failed}`]]]);
     await sweepPublicTree({ ...world.composed.publicTree, staleMs: 0 });
@@ -602,7 +640,7 @@ describe("a dig kept private lands on the person's own copy of the public debate
     const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
     const failing = vi.spyOn(PostgresHeldCopyRunnerRepository.prototype, "readDig").mockRejectedValue(Object.assign(new Error("down"), { code: "57P01" }));
     try {
-      // Taken for a dig of a copy (a pick set with no path, no contribution): the story's place is kept, and nothing is asked.
+      // 0262: its own row says it is a dig of a copy (read apart from the failing read): the story's place is kept, and nothing is asked.
       expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
       await runFirstDebateSuggestions(world.composed.settings, settledSnapshot(run, world, workItemId));
     } finally {
@@ -637,6 +675,7 @@ describe("a dig kept private lands on the person's own copy of the public debate
       copyId: (await store().readDig(run))!.copy_id }]);
     expect(await lineRowsOf(run)).toEqual([]);
     expect(await finishedMark(run)).toBe(true);
+    expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_DIG_INPUT_EMPTY" }]);
     expect(world.sent).toEqual([]);
     expect(await rowsOf("SELECT held_copy.copy_running((SELECT copy_id FROM held_copy.dig WHERE dig_run_id=$1)) AS running", [run])).toEqual([{ running: false }]);
     // A later dig on the same path is not held behind it.
@@ -691,17 +730,217 @@ describe("a dig kept private lands on the person's own copy of the public debate
       expect(await sweepHeldCopies({ ...settings, staleMs: 0 })).toMatchObject({ advanced: 1 });
       expect(await finishedMark(healthy)).toBe(true);
       expect((await lineRowsOf(healthy)).map((row) => row.outcome)).toEqual(["READY"]);
-      // Past the give-up, the next due try ends each stuck dig, alarmed, and nothing is listed for it again.
+      // 0262: the give-up counts from each dig's first failed try as the database keeps it: a new runner process (nothing in its memory)
+      // inside the day tries again and does not end them; past the day it ends them, though it never saw their first try fail.
+      const fresh = vendors().composed.publicTree;
+      expect(await sweepHeldCopies({ ...fresh, staleMs: 0, now: () => new Date(Date.now() + 23 * 60 * 60_000), limit: 100 })).toMatchObject({ advanced: 51 });
+      for (const run of stuck) expect(await finishedMark(run)).toBe(false);
+      const restarted = vendors().composed.publicTree;
       const alarms = await alarmsWhile(async () => {
-        await sweepHeldCopies({ ...settings, staleMs: 0, now: () => new Date(Date.now() + 25 * 60 * 60_000), limit: 100 });
+        await sweepHeldCopies({ ...restarted, staleMs: 0, now: () => new Date(Date.now() + 25 * 60 * 60_000), limit: 100 });
       });
       expect(alarms.filter((line) => line.code === "HELD_COPY_DIG_GAVE_UP").map((line) => line.runId).sort()).toEqual([...stuck].sort());
-      for (const run of stuck) expect(await finishedMark(run)).toBe(true);
+      for (const run of stuck) {
+        expect(await finishedMark(run)).toBe(true);
+        expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_DIG_GAVE_UP" }]);
+      }
       expect(await sweepHeldCopies({ ...settings, staleMs: 0 })).toEqual({ listed: 0, advanced: 0 });
     } finally {
       askOf.mockRestore();
     }
   }, 600_000);
+
+  it("when the dig's full read fails at settle, only a dig of a copy is left to the sweep: an ordinary private dig and a public dig not joined keep their story", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    // An ordinary private dig of the person's own debate on a card under its main question: a pick set with no path, no contribution.
+    const own = await createEncryptedStoryRun(database.pool, bo, QUESTION);
+    await persistTerminalRun({ pool: database.pool, runId: own, fixtureKey: randomUUID(), factBundle: FACTS });
+    const ordinary = await createEncryptedStoryRun(database.pool, bo, "Would winter ridership fill it?");
+    await seeded([["INSERT INTO identity.dig_run (run_id,owner_ref) VALUES ($1,$2)", [ordinary, bo.ownerRef]],
+      ["INSERT INTO identity.dig_pick_set (run_id,owner_ref,parent_run_id,position_ref,pick_count) VALUES ($1,$2,$3,NULL,0)", [ordinary, bo.ownerRef, own]]]);
+    // A public dig whose join failed: its mark only, no contribution.
+    const notJoined = await createEncryptedStoryRun(database.pool, bo, "Would winter ridership fill it?");
+    await seeded([["INSERT INTO identity.dig_run (run_id,owner_ref) VALUES ($1,$2)", [notJoined, bo.ownerRef]],
+      ["INSERT INTO identity.dig_pick_set (run_id,owner_ref,parent_run_id,position_ref,pick_count) VALUES ($1,$2,$3,NULL,0)", [notJoined, bo.ownerRef, debate.root]]]);
+    const held = await joinedHeldDig(bo, debate);
+    const failing = vi.spyOn(PostgresHeldCopyRunnerRepository.prototype, "readDig").mockRejectedValue(Object.assign(new Error("down"), { code: "57P01" }));
+    try {
+      for (const run of [ordinary, notJoined]) {
+        const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+        // Not a dig of a copy: the story is written as for any debate (false), and its suggestions are not refused as a copy's.
+        expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId)), run).toBe(false);
+        expect(await world.composed.settings.isPublicDig!(run), run).toBe(false);
+      }
+      const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: held, fixtureKey: randomUUID(), factBundle: FACTS });
+      expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(held, world, workItemId))).toBe(true);
+      expect(await world.composed.settings.isPublicDig!(held)).toBe(true);
+      // When not even the dig's own row can be read, the story is written too (a debate's story is never lost on a guess), and the team hears of it.
+      const rowFails = vi.spyOn(PostgresHeldCopyRunnerRepository.prototype, "isCopyDig").mockRejectedValue(Object.assign(new Error("down"), { code: "57P01" }));
+      try {
+        const unknown = await joinedHeldDig(bo, await publishedDebate(ana));
+        const settled = await persistTerminalRun({ pool: database.pool, runId: unknown, fixtureKey: randomUUID(), factBundle: FACTS });
+        const alarms = await alarmsWhile(async () => {
+          expect(await runDigPathRewrite(vendors().composed.settings, settledSnapshot(unknown, world, settled.workItemId))).toBe(false);
+        });
+        expect(alarms.map((line) => [line.alarm, line.runId])).toEqual([[HELD_COPY_DIG_UNKNOWN_AT_SETTLE, unknown]]);
+      } finally {
+        rowFails.mockRestore();
+      }
+    } finally {
+      failing.mockRestore();
+    }
+    expect(world.logged.filter(([event]) => event === "HELD_COPY_DIG_LEFT_TO_SWEEP").map(([, detail]) => detail.runId)).toEqual([held]);
+  }, 300_000);
+
+  it("a dig whose rewrite failed for a day is re-opened by its owner: the next round goes on from what was paid, writes it, and buys nothing twice", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    // The rewrite's checker cannot answer; past the day the rewrite's turn ends FAILED and the round ends UNWRITTEN.
+    const failing = vendors({ rewriteCheckUnusable: () => true });
+    const run = await joinedHeldDig(bo, debate);
+    await oneReadyPath(run);
+    await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    // (Advanced one by one: other tests' digs share the database's lists.)
+    expect(await advanceHeldDig(failing.composed.publicTree, run)).toBe("LEFT");
+    const later = () => new Date(Date.now() + 25 * 60 * 60_000);
+    await alarmsWhile(async () => { expect(await advanceHeldDig({ ...failing.composed.publicTree, now: later }, run)).toBe("ENDED_UNWRITTEN"); });
+    const [ended] = await endsOf(run);
+    expect(ended).toMatchObject({ round: 0, outcome: "UNWRITTEN" });
+    expect(ended!.failure_code).toMatch(/^PATH_REWRITE_/u);
+    expect((await lineRowsOf(run)).map((row) => row.outcome)).toEqual(["FAILED"]);
+    expect(failing.sent.filter(isOwnWriter).length).toBeGreaterThan(0);
+    // Nothing is listed for it until its owner presses "Try again".
+    const soon = new Date(Date.now() + 60_000);
+    expect([...await store().readUnfinished(soon, 500), ...await store().readReopened(soon, 500)]).not.toContain(run);
+    expect(await asOwner(bo, () => heldApi().reopenDig(bo.ownerRef, debate.ref, run))).toBe("REOPENED");
+    expect(await store().readReopened(soon, 500)).toContain(run);
+    const working = vendors();
+    expect(await advanceHeldDig(working.composed.publicTree, run)).toBe("FINISHED");
+    // A second attempt at the rewrite, at the end of the path's line: written; the draft the first round paid for is read again, not bought.
+    expect((await lineRowsOf(run)).map((row) => row.outcome)).toEqual(["FAILED", "READY"]);
+    expect(working.sent.filter(isOwnWriter)).toHaveLength(0);
+    expect((await answersOf(run)).map((answer) => answer.outcome)).toEqual(["READY"]);
+    expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: ended!.failure_code }, { round: 1, outcome: "WRITTEN", failure_code: null }]);
+    // Done: nothing listed or bought again.
+    expect(await store().readReopened(soon, 500)).not.toContain(run);
+    const sent = working.sent.length;
+    expect(await advanceHeldDig(working.composed.publicTree, run)).toBe("FINISHED");
+    expect(working.sent.length).toBe(sent);
+    expect(working.checks).toEqual([]);
+  }, 300_000);
+
+  it("a run made for a reservation whose Start never joined it: placed on its copy at its settle, nothing bought as an ordinary debate; one not settled yet is placed by the sweep", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const reservedRun = async (position: string): Promise<string> => {
+      const runId = randomUUID();
+      expect((await asOwner(bo, () => heldApi().reserveDig({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, parentRef: null,
+        positionRef: position, runId }))).outcome).toBe("RESERVED");
+      return createEncryptedStoryRun(database.pool, bo, "Would winter ridership fill it?", undefined, { digRun: true, runId });
+    };
+    const run = await reservedRun(debate.position);
+    await oneReadyPath(run);
+    const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    await alarmsWhile(async () => { expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true); });
+    expect(world.logged).toContainEqual(["HELD_COPY_DIG_PLACED_AT_SETTLE", { runId: run, outcome: "JOINED" }]);
+    expect((await store().readDig(run))?.publication_ref).toBe(debate.ref);
+    // Its settle went the copy's way (true: no story or suggestions bought as for an ordinary debate). Its Start never sealed what its AIs
+    // read: it ends with that code, which its owner may try again (the "try again" keeps it then).
+    expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_MATERIAL_UNREAD" }]);
+    // A run still working when the sweep passes: placed by the sweep once the API has had its minute.
+    const working = await reservedRun("c2");
+    expect(await store().readDig(working)).toBeNull();
+    await sweepHeldCopies({ ...world.composed.publicTree, now: () => new Date(Date.now() + 2 * 60_000) });
+    expect(world.logged).toContainEqual(["HELD_COPY_DIG_PLACED_BY_SWEEP", { runId: working, outcome: "JOINED" }]);
+    expect((await store().readDig(working))?.position_ref).toBe("c2");
+  }, 300_000);
+
+  it("a dig placed by the runner after Start died (no join, no material, no picks) ends at once without holding the Delete, and its Try again writes it", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    // Start reserved the place and made the run, then stopped: no join, nothing sealed, no picks kept.
+    const runId = randomUUID();
+    expect((await asOwner(bo, () => heldApi().reserveDig({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, parentRef: null,
+      positionRef: debate.position, runId }))).outcome).toBe("RESERVED");
+    const run = await createEncryptedStoryRun(database.pool, bo, "Would winter ridership fill it?", undefined, { digRun: true, runId });
+    await oneReadyPath(run);
+    await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    await placedThenWritten(bo, debate, world, run);
+  }, 300_000);
+
+  it("a dig whose three reads all failed at its settle (its story written, the team alarmed): the sweep places it, it ends at once, and its Try again writes it", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const runId = randomUUID();
+    expect((await asOwner(bo, () => heldApi().reserveDig({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, parentRef: null,
+      positionRef: debate.position, runId }))).outcome).toBe("RESERVED");
+    const run = await createEncryptedStoryRun(database.pool, bo, "Would winter ridership fill it?", undefined, { digRun: true, runId });
+    await oneReadyPath(run);
+    const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    const down = () => Promise.reject(Object.assign(new Error("down"), { code: "57P01" }));
+    const spies = (["readDig", "isCopyDig", "joinBound"] as const).map((name) => vi.spyOn(PostgresHeldCopyRunnerRepository.prototype, name).mockImplementation(down));
+    try {
+      const alarms = await alarmsWhile(async () => {
+        expect(await runDigPathRewrite(vendors().composed.settings, settledSnapshot(run, world, workItemId))).toBe(false);
+      });
+      expect(alarms.map((line) => line.alarm)).toContain(HELD_COPY_DIG_UNKNOWN_AT_SETTLE);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(await store().readDig(run)).toBeNull();
+    await placedThenWritten(bo, debate, world, run);
+  }, 300_000);
+
+  it("the give-up clock: a wait for the dig's own result never starts it, and a pass that writes more starts it again", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const troubleOf = async (run: string) => rowsOf<{ first_failed_at: Date }>("SELECT first_failed_at FROM held_copy.trouble WHERE run_id=$1", [run]);
+    // Its path is answered but its paths are not stored yet: the dig waits for its result, and no clock is started.
+    const waiting = await joinedHeldDig(bo, debate);
+    expect(await new PostgresPathResultsRepository(runner).recordPathOutcome({ runId: waiting, pathId: "b1", outcome: outcomeFixture("READY") })).toBe("RECORDED");
+    expect(await advanceHeldDig(world.composed.publicTree, waiting)).toBe("LEFT");
+    expect(world.logged).toContainEqual(["HELD_COPY_DIG_DELAYED", expect.objectContaining({ runId: waiting, code: "HELD_COPY_DIG_INPUT_NOT_YET" })]);
+    expect(await troubleOf(waiting)).toEqual([]);
+    // A dig whose clock started two days ago: this pass writes its own rewrite on the copy, then fails on our side before the main answer.
+    const run = await joinedHeldDig(bo, await publishedDebate(ana));
+    await oneReadyPath(run);
+    await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    expect(await store().noteTrouble(run)).toBeInstanceOf(Date);
+    await database.pool.query("ALTER TABLE held_copy.trouble DISABLE TRIGGER guard_record");
+    await database.pool.query("UPDATE held_copy.trouble SET first_failed_at = now() - interval '2 days' WHERE run_id=$1", [run]);
+    await database.pool.query("ALTER TABLE held_copy.trouble ENABLE TRIGGER guard_record");
+    const answerFails = vi.spyOn(PostgresHeldCopyRunnerRepository.prototype, "recordAnswer").mockRejectedValue(Object.assign(new Error("down"), { code: "57P01" }));
+    try {
+      expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("LEFT");
+    } finally {
+      answerFails.mockRestore();
+    }
+    expect((await lineRowsOf(run)).map((row) => row.outcome)).toEqual(["READY"]);
+    expect(await endsOf(run)).toEqual([]);
+    const [clock] = await troubleOf(run);
+    expect(Date.now() - clock!.first_failed_at.getTime()).toBeLessThan(60 * 60_000);
+  }, 300_000);
+
+  it("a round its owner re-opens is listed at once, not after the sweep's quiet time, and only calls since the re-open hold it back", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await joinedHeldDig(bo, debate);
+    await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    expect(await store().recordEnd(run, "UNWRITTEN", "HELD_COPY_DIG_GAVE_UP")).toBe("RECORDED");
+    // Re-opened a moment after its round ended: the sweep's quiet time (twenty minutes) has not passed.
+    expect(await asOwner(bo, () => heldApi().reopenDig(bo.ownerRef, debate.ref, run))).toBe("REOPENED");
+    expect(await store().readReopened(new Date(Date.now() + 1_000), 500)).toContain(run);
+    const world = vendors();
+    const advanced = vi.fn(async () => undefined);
+    await sweepHeldCopies({ ...world.composed.publicTree, mapRun: async (id) => { if (id === run) await advanced(); } });
+    expect(advanced).toHaveBeenCalled();
+  }, 300_000);
 
   it("with the runner's switch off: a public dig and a first debate run as before, and nothing reads the copy at all", async () => {
     const [ana, dan] = [await account(), await account()];

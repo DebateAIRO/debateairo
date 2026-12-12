@@ -435,6 +435,8 @@
   "public_debates": { "public_contributions": [], "free_public_asks": [], "public_reports": [] },
   "public_tree": { "public_dig_inputs": [], "public_answer_updates": [], "public_reports_written": [] },
   "tree_updates": { "path_updates": [], "main_answer_updates": [], "purpose_lines": [] },
+  "held_copies": { "copies": [], "line_updates": [], "answers": [], "inputs": [] },
+  "held_copy_ends": { "ends": [], "reopens": [], "strays": [] },
   "ask_clarify_calls": [],
   "pre_start_calls": [],
   "public_flags": [

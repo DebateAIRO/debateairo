@@ -116,6 +116,16 @@ async function pageChange(who: Person, debate: Debate, position: string, line: s
 /** A run of the person's made as a dig (its mark), with no work ended yet: what `submit` hands back at Start. */
 const digRun = (who: Person) => createEncryptedStoryRun(database.pool, who.owner, "Would winter ridership fill it?", undefined, { digRun: true });
 
+/**
+ * The run a Start makes, as the application's submit makes it inside the person's request: on the API's own logins (its system pool, and
+ * the content-provision login for the run's key), marked a dig, with the id Start chose and reserved first.
+ */
+async function runMadeByStart(who: StoryEncryptedOwner, runId: string): Promise<string> {
+  const pools = logins!.apiPools();
+  for (const pool of [pools.system, pools.contentProvision]) if (contentCipherFor(pool) === undefined) configureContentEncryption(pool, contentCipherFor(database.pool)!);
+  return createEncryptedStoryRun(pools.system, who, "Would winter ridership fill it?", undefined, { digRun: true, runId, provisionPool: pools.contentProvision });
+}
+
 const publications = () => {
   const hasher = { hash: () => "sha256:0" } as never;
   return new PostgresPublicationApplication(new PostgresPublicationRepository(request, hasher), publicationCipher, undefined, undefined, undefined, undefined, null, {
@@ -135,7 +145,14 @@ function site(who: Person, input: Readonly<{ offered?: boolean; runs: string[] }
     entitlements: { current: async () => ({ planId: who.plan, eventId: "3c1d5e7f-9a2b-4c6d-8e0f-1a3b5c7d9e2f" }) } });
   const reads = publications();
   const http = buildApi({
-    application: { submit: async () => { const run = input.runs.shift()!; submitted.push(run); return { run_ref: run, status: "QUEUED" }; },
+    // A dig kept private is made with the id Start chose and reserved first, as the application's submit makes it; any other ask takes the
+    // next prepared run.
+    application: { submit: async (_ask: unknown, _session: unknown, _principal: unknown, _handOver: unknown, admitted?: Readonly<{ runId?: string }>) => {
+      const run = admitted?.runId === undefined ? input.runs.shift()!
+        : await runMadeByStart(who.owner, admitted.runId);
+      submitted.push(run);
+      return { run_ref: run, status: "QUEUED" };
+    },
       readRunAnswer: async () => null } as unknown as ApiOptions["application"],
     sessions: { ...testSessionApplication([who.identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN,
     askBilling: billing, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, publications: reads as never,
@@ -212,10 +229,10 @@ describe("Start keeps a dig on the person's private copy of a public debate", ()
   it("paid, with the box: joined to the copy, made now, its material the page as it is now; nothing of it in the public tree", async () => {
     const [ana, bo] = [await person(), await person("PLUS")];
     const debate = await publishedDebate(ana);
-    const run = await digRun(bo);
-    const { http, ask } = site(bo, { runs: [run] });
+    const { http, ask, submitted } = site(bo, { runs: [] });
     const answer = await ask(onPage(debate, "b1", true));
     expect(answer.statusCode, answer.body).toBe(202);
+    const run = submitted[0]!;
     expect(answer.json()).toMatchObject({ run_ref: run, status: "QUEUED", on_private_copy: { private_copy: true, public_ref: debate.ref, state: "OPEN", dig_count: 1 } });
     expect(answer.json()).not.toHaveProperty("public_dig_not_joined");
     expect(await store().readDig(run)).toMatchObject({ publication_ref: debate.ref, owner_ref: bo.owner.ownerRef, dig_order: 1, parent_kind: "PUBLIC",
@@ -267,11 +284,12 @@ describe("Start keeps a dig on the person's private copy of a public debate", ()
   it("a second private dig reuses the copy and its AIs read the first one's rows on the page as of the copy's moment; never \"nothing typed\"", async () => {
     const [ana, bo] = [await person(), await person("PLUS")];
     const debate = await publishedDebate(ana);
-    const [first, second] = [await digRun(bo), await digRun(bo)];
-    const { http, ask } = site(bo, { runs: [first, second] });
+    const { http, ask, submitted } = site(bo, { runs: [] });
     expect((await ask(onPage(debate, "b1", true))).statusCode).toBe(202);
+    const first = submitted[0]!;
     await copyRewrite(first, debate.root, "b1", PRIVATE_LINE);
     const answer = await ask(onPage(debate, "c2", true));
+    const second = submitted[1]!;
     expect(answer.statusCode, answer.body).toBe(202);
     expect(answer.json()).toMatchObject({ on_private_copy: { dig_count: 2 } });
     const [one, two] = [await store().readDig(first), await store().readDig(second)];
@@ -288,8 +306,7 @@ describe("Start keeps a dig on the person's private copy of a public debate", ()
   it("a place the page changed after the copy's moment is refused; another place is not; a hidden debate is refused", async () => {
     const [ana, bo, cy] = [await person(), await person("PLUS"), await person()];
     const debate = await publishedDebate(ana);
-    const runs = [await digRun(bo), await digRun(bo), await digRun(bo)];
-    const { http, ask, submitted } = site(bo, { runs: [...runs] });
+    const { http, ask, submitted } = site(bo, { runs: [] });
     expect((await ask(onPage(debate, "c2", true))).statusCode).toBe(202);
     await pageChange(cy, debate, "b1", "Someone else's later change to b1.");
     const newer = await ask(onPage(debate, "b1", true));
@@ -309,13 +326,14 @@ describe("Start keeps a dig on the person's private copy of a public debate", ()
   it("a dig under a place the person's private dig found is private with no box: on the copy under that dig, one level deeper", async () => {
     const [ana, bo] = [await person(), await person("PLUS")];
     const debate = await publishedDebate(ana);
-    const [first, under] = [await digRun(bo), await digRun(bo)];
-    const { http, ask } = site(bo, { runs: [first, under] });
+    const { http, ask, submitted } = site(bo, { runs: [] });
     expect((await ask(onPage(debate, "b1", true))).statusCode).toBe(202);
+    const first = submitted[0]!;
     const answer = await ask({ parent: { parent_run_id: first, places: ["path:x1"], mode: "quick",
       picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: "path:x1", text: "The night boat fills in summer." }] } });
     expect(answer.statusCode, answer.body).toBe(202);
     expect(answer.json()).toMatchObject({ on_private_copy: { dig_count: 2 } });
+    const under = submitted[1]!;
     expect(await store().readDig(under)).toMatchObject({ parent_kind: "HELD", parent_run_id: first, position_ref: "x1", dig_level: 2, dig_order: 2 });
     expect(await count("identity.public_contribution", "dig_run_id=$1", [under])).toBe(0);
     await http.close();
@@ -326,10 +344,12 @@ describe("0256's hard requirement, through the real route", () => {
   it("a run that is a dig on a copy never joins the public tree, even when a Start sends no box", async () => {
     const [ana, bo] = [await person(), await person("PLUS")];
     const debate = await publishedDebate(ana);
-    const run = await digRun(bo);
     // The same run handed back twice (a Start sent again): first with the box, then without.
-    const { http, ask } = site(bo, { runs: [run, run] });
+    const runs: string[] = [];
+    const { http, ask, submitted } = site(bo, { runs });
     expect((await ask(onPage(debate, "b1", true))).statusCode).toBe(202);
+    const run = submitted[0]!;
+    runs.push(run);
     const again = await ask(onPage(debate, "b1"));
     expect(again.statusCode).toBe(202);
     expect(again.json()).toEqual({ run_ref: run, status: "QUEUED", public_dig_not_joined: true });
@@ -342,9 +362,10 @@ describe("0256's hard requirement, through the real route", () => {
   it("the same person's later public dig reads the public page only, never their copy", async () => {
     const [ana, bo] = [await person(), await person("PLUS")];
     const debate = await publishedDebate(ana);
-    const [held, open] = [await digRun(bo), await digRun(bo)];
-    const { http, ask } = site(bo, { runs: [held, open] });
+    const open = await digRun(bo);
+    const { http, ask, submitted } = site(bo, { runs: [open] });
     expect((await ask(onPage(debate, "b1", true))).statusCode).toBe(202);
+    const held = submitted[0]!;
     await copyRewrite(held, debate.root, "b1", PRIVATE_LINE);
     const answer = await ask(onPage(debate, "b1"));
     expect(answer.statusCode, answer.body).toBe(202);
@@ -364,12 +385,13 @@ describe("nothing of a copy reaches anyone else", () => {
   it("after a copy has rows, another person's public dig reads the page without them, and the public page never shows them", async () => {
     const [ana, bo, cy] = [await person(), await person("PLUS"), await person("PLUS")];
     const debate = await publishedDebate(ana);
-    const [first, second] = [await digRun(bo), await digRun(bo)];
-    const bos = site(bo, { runs: [first, second] });
+    const bos = site(bo, { runs: [] });
     expect((await bos.ask(onPage(debate, "b1", true))).statusCode).toBe(202);
+    const first = bos.submitted[0]!;
     await copyRewrite(first, debate.root, "b1", PRIVATE_LINE);
     // A second private dig whose own material holds the copy's row: the copy has rows and has been read for a dig.
     expect((await bos.ask(onPage(debate, "c2", true))).statusCode).toBe(202);
+    const second = bos.submitted[1]!;
     expect(JSON.stringify(await copyMaterial(second))).toContain(PRIVATE_LINE);
     const stranger = await digRun(cy);
     const cys = site(cy, { runs: [stranger] });
@@ -396,13 +418,20 @@ describe("\"nothing typed\" is kept only for a copy's first dig", () => {
   it("the first dig keeps Start's decision; a later one is stored as typed, whatever Start decided", async () => {
     const [ana, bo] = [await person(), await person("PLUS")];
     const debate = await publishedDebate(ana);
-    const [first, later] = [await digRun(bo), await digRun(bo)];
+    const [first, later] = [randomUUID(), randomUUID()];
     const reads = publications();
     const ports = privateCopyPortsOf({ offered: true, pool: request, systemTarget: crossAccountPool(request, "X43"),
       readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicDebateAsOf: (ref, asOf, added) => reads.readPublicDebateAsOf(ref, asOf, added),
       isUnderReview: (ref) => reads.isUnderReview(ref) });
-    const join = (run: string, position: string) => inAccountRequest(bo.token, () => joinPrivateCopyAtStart(ports, { ownerRef: bo.owner.ownerRef, childRunId: run,
-      publicationRef: debate.ref, parentRunId: debate.root, parentUpdateId: null, positionRef: position, picks: [], kept: [], nothingTyped: true, now: new Date() }));
+    // As Start does: the place reserved before the run is made, then the join by that reservation.
+    const join = (run: string, position: string) => inAccountRequest(bo.token, async () => {
+      const reserved = await ports.copies.reserveDig({ ownerRef: bo.owner.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, parentRef: null, positionRef: position,
+        runId: run });
+      expect(reserved.outcome).toBe("RESERVED");
+      await runMadeByStart(bo.owner, run);
+      return joinPrivateCopyAtStart(ports, { ownerRef: bo.owner.ownerRef, childRunId: run, publicationRef: debate.ref, reservationId: reserved.reservationId!,
+        picks: [], kept: [], nothingTyped: true, now: new Date() });
+    });
     expect((await join(first, "b1")).outcome).toBe("JOINED");
     expect((await join(later, "c2")).outcome).toBe("JOINED");
     expect((await database.pool.query("SELECT run_id, nothing_typed FROM identity.dig_pick_set WHERE run_id = ANY($1) ORDER BY nothing_typed DESC", [[first, later]])).rows)

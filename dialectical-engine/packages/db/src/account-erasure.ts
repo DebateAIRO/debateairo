@@ -87,7 +87,9 @@ const ERASURE_FUNCTION_SIGNATURES = Object.freeze([
 /**
  * K02 (0178): erasure capabilities in the erasure_reconcile schema, which the N-1 release of 0178 (counting identity, core, serve) did
  * not attest, (0247) in the erasure_digs schema, which the release before 0247 (counting those and erasure_reconcile) does not
- * attest, and (0248) in the erasure_dig_rule schema, which the release before 0248 (counting those and erasure_digs) does not attest. Resolved by OID, never by text, on the attested pool; each entry lands with its step's section.
+ * attest, (0248) in the erasure_dig_rule schema, which the release before 0248 (counting those and erasure_digs) does not attest, and
+ * (0262) in the erasure_held_copy schema, which the release before 0262 (counting those and erasure_dig_rule) does not attest. Resolved
+ * by OID, never by text, on the attested pool; each entry lands with its step's section.
  */
 const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
   "erasure_reconcile.fail_account_erasure_notification(uuid,uuid,text)",
@@ -103,7 +105,10 @@ const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
   "erasure_digs.prepare_synthesis_check_erasures_with_digs(integer)",
   // 0248: the person's Delete with the rule for a dig, in its own schema, erasure_dig_rule, which the release before (counting those
   // and erasure_digs) does not attest; this release counts and pins it with the others.
-  "erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)"
+  "erasure_dig_rule.prepare_private_run_erasure_checked(uuid,uuid,uuid,uuid,text)",
+  // 0262: the one Delete of a person's private copy of a public debate, every dig debate of it under one confirmation, in its own schema,
+  // erasure_held_copy, which the release before (counting those and erasure_dig_rule) does not attest; this release counts and pins it.
+  "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"
 ] as const);
 const ERASURE_ATTESTED_FUNCTION_SIGNATURES = Object.freeze([
   ...ERASURE_FUNCTION_SIGNATURES, ...ERASURE_RECONCILE_FUNCTION_SIGNATURES
@@ -203,7 +208,9 @@ export type PrivateRunErasureOutcome =
   /** 0248: the run is a dig the person may not delete alone; nothing was deleted or spent. */
   | "DIG_NOT_DELETABLE"
   /** 0248: the rule for a dig could not be read just now; nothing was deleted or spent, and the person may try again. */
-  | "DIG_RULE_UNREAD";
+  | "DIG_RULE_UNREAD"
+  /** 0262: a dig of the private copy being deleted still runs; nothing was deleted or spent, and the person may press again. */
+  | "RUNNING";
 
 type PrivateRunErasureManifest = Readonly<{
   runId: string;
@@ -331,7 +338,7 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         ||replace(pg_catalog.oidvectortypes(procedure.proargtypes),', ',',')||')' AS signature
       FROM pg_catalog.pg_proc AS procedure
       JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
-      WHERE namespace.nspname IN ('erasure_reconcile','erasure_digs','erasure_dig_rule')
+      WHERE namespace.nspname IN ('erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy')
     ), helper AS (
       -- The sensitive helpers, found through the catalog: a login without USAGE on a helper's schema (0247's erasure_digs) could
       -- not resolve its signature as text. Each must be found, below, so a missing one is not read as no right.
@@ -361,14 +368,14 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         OR EXISTS (SELECT 1 FROM pg_catalog.pg_namespace AS namespace
           WHERE namespace.nspname=ANY(ARRAY[
             'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-            'erasure_reconcile','erasure_digs','erasure_dig_rule'
+            'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy'
           ]) AND namespace.nspowner=role.oid)) AS owns_database_or_schema,
       EXISTS (
         SELECT 1 FROM pg_catalog.pg_class AS relation
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=relation.relnamespace
         WHERE namespace.nspname=ANY(ARRAY[
           'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-          'erasure_reconcile','erasure_digs','erasure_dig_rule'
+          'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy'
         ]) AND relation.relkind IN ('r','p')
           AND has_table_privilege(current_user,relation.oid,
             'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
@@ -378,13 +385,13 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=relation.relnamespace
         WHERE namespace.nspname=ANY(ARRAY[
           'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-          'erasure_reconcile','erasure_digs','erasure_dig_rule'
+          'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy'
         ]) AND relation.relkind='S'
           AND has_sequence_privilege(current_user,relation.oid,'USAGE,SELECT,UPDATE')
       ) AS any_sequence_privilege,
       (SELECT count(*)::text FROM pg_catalog.pg_proc AS procedure
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
-        WHERE namespace.nspname=ANY(ARRAY['identity','core','serve','erasure_reconcile','erasure_digs','erasure_dig_rule'])
+        WHERE namespace.nspname=ANY(ARRAY['identity','core','serve','erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy'])
           AND has_function_privilege(current_user,procedure.oid,'EXECUTE'))
         AS exact_function_count,
       EXISTS (
@@ -466,6 +473,7 @@ export async function assertAccountErasureDatabaseRole(
       COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_reconcile'),'USAGE'),false)
         OR COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_digs'),'USAGE'),false)
         OR COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_dig_rule'),'USAGE'),false)
+        OR COALESCE(has_schema_privilege(current_user,to_regnamespace('erasure_held_copy'),'USAGE'),false)
         AS reconcile_schema_usage
     `,[ERASURE_FUNCTION_SIGNATURES,ERASURE_SENSITIVE_HELPER_SIGNATURES]),
     readErasureRoleWitness(erasurePool),

@@ -4481,6 +4481,118 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
+  it("chains a private copy's way out 0262 after 0261 as an expand step in 0256's schema and its own erasure schema, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step (or a re-chaining at merge) leaves the step's own checks as they are.
+    const at = names.indexOf("0262_private_copy_way_out.sql");
+    expect(at).toBeGreaterThan(0);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const manifest = JSON.parse((await bytesOf("lineage/private-copy-way-out-forward0262.json")).toString("utf8")) as { previous: { name: string } };
+    expect(manifest.previous.name).toBe(previous.name);
+    expect(manifest).toEqual({
+      version: "private-copy-way-out-forward0262-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: previous.name, manifestSha256: previous.manifestSha256, verifierSha256: previous.verifierSha256 },
+      migration: { name: "0262_private_copy_way_out.sql", sha256: sha256(await bytesOf("0262_private_copy_way_out.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/private-copy-way-out-forward0262.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects: eighteen functions in held_copy and one in its own erasure schema, five tables in held_copy; its only ALTERs give
+    // them their owner, under one reviewed line.
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]!);
+    expect(created.filter((name) => name.startsWith("held_copy."))).toHaveLength(18);
+    expect(created.filter((name) => !name.startsWith("held_copy."))).toEqual(["erasure_held_copy.prepare_copy_erasure"]);
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["held_copy.reservation", "held_copy.stray",
+      "held_copy.dig_end", "held_copy.reopen", "held_copy.trouble"]);
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP (?!TRIGGER IF EXISTS guard_record ON held_copy\.[a-z_]+;)/u);
+    expect([...statements.matchAll(/^\s*EXECUTE\b[^\n]*/gimu)].map(([line]) => line.trim())).toEqual([
+      "EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);",
+      "EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);"]);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    expect(statements).toContain("PRIVATE_COPY_WAY_OUT_0262_DRIFT");
+    const loader = await readFile(new URL("migration-forward0262.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain(`const PREVIOUS = "${previous.name}";`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A private copy's way out (0262)"));
+    expect(section.startsWith("## A private copy's way out (0262)")).toBe(true);
+    for (const needle of ["0261", "0262_private_copy_way_out.sql", "private-copy-way-out-forward0262.json", "packages/db/src/migration-forward0262.ts",
+      "MIGRATION_FORWARD0262_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "PRIVATE_COPY_WAY_OUT_0262_DRIFT", "erasure_held_copy",
+      "tests/integration/private-copy-way-out-0262.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a private copy's way out \(0262, below\) the one hundred and fiftieth[.,]/u);
+  });
+
+  it("chains the public join refusing a private dig 0263 after 0262 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0263_public_join_refuses_a_private_dig.sql");
+    expect(at).toBeGreaterThan(0);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const join = "identity.join_public_tree(uuid,uuid,uuid,uuid,text)";
+    const amendments = [
+      { step: "0147_public_tree.sql", field: "function_definition", functions: [join] },
+      { step: "0149_public_report_team_month.sql", field: "function_definition", functions: [join] }
+    ];
+    const manifest = JSON.parse((await bytesOf("lineage/public-join-refuses-a-private-dig-forward0263.json")).toString("utf8")) as { previous: { name: string } };
+    expect(manifest.previous.name).toBe(previous.name);
+    expect(manifest).toEqual({
+      version: "public-join-refuses-a-private-dig-forward0263-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: previous.name, manifestSha256: previous.manifestSha256, verifierSha256: previous.verifierSha256 },
+      migration: { name: "0263_public_join_refuses_a_private_dig.sql", sha256: sha256(await bytesOf("0263_public_join_refuses_a_private_dig.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: amendments
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/public-join-refuses-a-private-dig-forward0263.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: false, drained: true, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf).toEqual(amendments);
+    // The one function it must restate, and nothing else: no table, schema, grant or drop.
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1])).toEqual(["identity.join_public_tree"]);
+    expect(statements).not.toMatch(/\bCREATE (?:TABLE|SCHEMA|INDEX|TRIGGER)\b|\bDROP\b|\bGRANT\b|\bREVOKE\b|\bALTER\b|\bbilling\./u);
+    expect(statements).toContain("PUBLIC_JOIN_REFUSES_A_PRIVATE_DIG_0263_DRIFT");
+    // 0150's body, word for word, with the one refusal added.
+    const body = (sql: string) => sql.slice(sql.indexOf("CREATE OR REPLACE FUNCTION identity.join_public_tree("), sql.indexOf("$$;", sql.indexOf("CREATE OR REPLACE FUNCTION identity.join_public_tree(")));
+    const before = body((await bytesOf("0150_public_review.sql")).toString("utf8"));
+    const after = body(step.sql);
+    const refusal = `
+    OR EXISTS (SELECT 1 FROM held_copy.dig AS held WHERE held.dig_run_id = p_child_run_id)
+    OR EXISTS (SELECT 1 FROM held_copy.stray AS stray WHERE stray.run_id = p_child_run_id)
+    OR EXISTS (SELECT 1 FROM held_copy.reservation AS reserved WHERE reserved.run_id = p_child_run_id)`;
+    expect(after.replace(refusal, "").replace(/\n  -- The debate itself[^\n]*\n  -- gone, or a run whose reservation on a copy still waits for its join\) are no public contribution\./u, "")).toBe(before);
+    const loader = await readFile(new URL("migration-forward0263.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain(`const PREVIOUS = "${previous.name}";`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## The public join refuses a private dig (0263)"));
+    expect(section.startsWith("## The public join refuses a private dig (0263)")).toBe(true);
+    for (const needle of ["0262", "0263_public_join_refuses_a_private_dig.sql", "public-join-refuses-a-private-dig-forward0263.json",
+      "packages/db/src/migration-forward0263.ts", "MIGRATION_FORWARD0263_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf",
+      "PUBLIC_JOIN_REFUSES_A_PRIVATE_DIG_0263_DRIFT", "tests/integration/private-copy-way-out-0262.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and the public join refuses a private dig \(0263, below\) the one hundred and fifty-first[.,]/u);
+    if (names.at(-1) === "0263_public_join_refuses_a_private_dig.sql") {
+      expect(flat).toContain("(0263, below) the one hundred and fifty-first. A step is added");
+      for (const needle of ["(after 0263: 0263, `public-join-refuses-a-private-dig-forward0263.json`, and", "0131 to 0263 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

@@ -107,9 +107,9 @@ export function createEncryptedStoryRun(
   owner: StoryEncryptedOwner,
   questionLine: string,
   language?: Readonly<{ tag: string; name: string }>,
-  mark: Readonly<{ digRun?: true; planTier?: "free" | "premium" }> = {}
+  mark: Readonly<{ digRun?: true; planTier?: "free" | "premium"; runId?: string; provisionPool?: Pool }> = {}
 ): Promise<string> {
-  return new RunRepository(pool).startRun({
+  return new RunRepository(pool, mark.provisionPool ?? pool).startRun({
     ...storyRunInput({
       questionLine,
       principal: { kind: "server", userId: owner.userId, ownerRef: owner.ownerRef },
@@ -118,7 +118,8 @@ export function createEncryptedStoryRun(
       ...(language === undefined ? {} : { language })
     }),
     ...(mark.digRun === true ? { digRun: true as const } : {}),
-    ...(mark.planTier === undefined ? {} : { planTier: mark.planTier })
+    ...(mark.planTier === undefined ? {} : { planTier: mark.planTier }),
+    ...(mark.runId === undefined ? {} : { runId: mark.runId })
   });
 }
 

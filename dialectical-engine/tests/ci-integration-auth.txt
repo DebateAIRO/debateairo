@@ -325,6 +325,13 @@ tests/integration/rewrite-and-answer-not-checked-0260.test.ts
 # earlier one, the kept path list included, nothing taken over twice); the person's read, a closing account, the one email to a person who
 # ticked; the ends by themselves at the fifth failed Reopen and at twelve months; an end goes with its debate; the step applied twice.
 tests/integration/failed-run-end-0261.test.ts
+# A private copy's way out (0262) and the public join's refusal (0263): a kept-private dig decided before it is paid and its join not refused
+# after; a public dig's place by its public reference; a stray when the copy is gone; a round's end, the owner's re-open (twice) and the
+# give-up clock; the copy's one Delete of every dig debate under one confirmation, waiting while a dig runs; applied twice.
+tests/integration/private-copy-way-out-0262.test.ts
+# A private copy from Start to its one Delete through the API's routes: the owner's reads, a retry, the Delete leaving nothing of the copy
+# anywhere and nothing public changed; with the switch off every route answers as a site without private copies.
+tests/integration/private-copy-routes-e2e.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

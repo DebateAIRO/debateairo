@@ -54,7 +54,8 @@ import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-f
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
-  joinPrivateCopyAtStart, privateCopyHeldParentRefusal, privateCopyParentOf, privateCopyPlaceRefusal, privateCopyRefusedAnswer, type PrivateCopyDig, type PrivateCopyPorts
+  joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyDelete, privateCopyHeldParentRefusal, privateCopyPageOf, privateCopyParentOf, privateCopyRefusedAnswer,
+  privateCopyReserve, privateCopyRetry, type PrivateCopyDig, type PrivateCopyPorts
 } from "./private-copy.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
 import type { DigBriefPort } from "./dig-brief.js";
@@ -119,6 +120,9 @@ import {
   PublicVoteRequestSchema,
   OwnPublicVotesSchema,
   OwnPublicDebateSchema,
+  PrivateCopyDeleteRequestSchema,
+  PrivateCopyOfferSchema,
+  PrivateCopyDebateSchema,
   PublicReportRequestSchema,
   type PublicDebate,
   type PublicDigParent,
@@ -1661,6 +1665,12 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "DELETE /v1/public/debates/{id}/vote", auth: "user", resource: "public-debate", action: "withdraw-vote" },
   { route: "GET /v1/account/public-debate-votes", auth: "user", resource: "public-debate", action: "read-own-votes" },
   { route: "GET /v1/account/own-public-debates/{id}", auth: "user", resource: "public-debate", action: "read-own-debate" },
+  // A private copy of a public debate, for its owner only (./private-copy.ts).
+  { route: "GET /v1/account/private-copies/{id}", auth: "user", resource: "public-debate", action: "read-private-copy" },
+  { route: "GET /v1/account/private-copies/{id}/debate", auth: "user", resource: "public-debate", action: "read-private-copy" },
+  { route: "GET /v1/account/private-copy-offer", auth: "user", resource: "public-debate", action: "read-private-copy-offer" },
+  { route: "DELETE /v1/account/private-copies/{id}", auth: "user", resource: "run-owner", action: "erase-private-copy" },
+  { route: "POST /v1/account/private-copies/{id}/digs/{run_id}/retry", auth: "user", resource: "run-owner", action: "retry-private-copy-dig" },
   { route: "GET /v1/geo/availability", auth: "public", resource: "geo", action: "read-availability" },
   // Anonymous support writes require the exact first-party Origin.
   { route: "POST /v1/support/messages", auth: "public", origin: "trusted", session: "optional", resource: "support-message", action: "create" },
@@ -1927,7 +1937,7 @@ export interface AskApplication {
    * read counts it); absent for a new question, and for a dig whose level could not be read (then counted as a dig of the first debate).
    */
   submit(ask: AskRequest, session: Session, principal: AskPrincipal, startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number }>): Promise<AskAccepted>;
+    admitted?: Readonly<{ digLevel?: number; runId?: string }>): Promise<AskAccepted>;
   readAnswer(answerId: string, session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Answer | null>;
   readRunAnswer(runId: string, session: Session, ownership: RunOwnershipAccess): Promise<Answer | null>;
   /** Decision 12: what the AIs found on a debate set aside; asked only after that debate's owner-gated read. */
@@ -4596,6 +4606,74 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!answer.success) console.error(JSON.stringify({ event: "api.own_public_debate.kept_off_unsent" }));
     return reply.send(answer.success ? answer.data : OwnPublicDebateSchema.parse({ run_id: runId }));
   });
+  // A PRIVATE COPY OF A PUBLIC DEBATE, for its owner only (./private-copy.ts, 0256 and 0262). Every answer is the signed-in person's own,
+  // read inside their own request, never stored by a proxy, and says nothing of anyone else's copy: a debate the person keeps nothing
+  // private on answers exactly as one nobody does. While the site does not offer private copies (PRIVATE_COPY_OFFERED off, or no copy ports)
+  // the five routes are not there at all: each answers exactly as an unknown route does, to anyone, reading and charging nothing.
+  if (options.privateCopy !== undefined && options.privateCopy.offered) {
+    const ports: PrivateCopyPorts = options.privateCopy;
+    api.get<{ Params: { id: string } }>("/v1/account/private-copies/:id", routePolicy("GET /v1/account/private-copies/{id}"), async (request, reply) => {
+      const authenticated = request.authenticatedSession;
+      if (authenticated === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+      if (!admitOrRefuse(reply, "publicVotes", "GET /v1/account/private-copies/{id}", authenticated.ownerRef)) return reply;
+      reply.header("Cache-Control", "no-store");
+      const publicationRef = ResourceIdSchema.safeParse(request.params.id);
+      if (!publicationRef.success) return reply.status(404).send({ error: "NOT_FOUND" });
+      const page = await privateCopyPageOf(ports, authenticated.ownerRef, publicationRef.data);
+      return page === null ? reply.status(404).send({ error: "NOT_FOUND" }) : reply.send(page);
+    });
+    api.get<{ Params: { id: string } }>("/v1/account/private-copies/:id/debate", routePolicy("GET /v1/account/private-copies/{id}/debate"), async (request, reply) => {
+      const authenticated = request.authenticatedSession;
+      if (authenticated === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+      if (!admitOrRefuse(reply, "publicVotes", "GET /v1/account/private-copies/{id}/debate", authenticated.ownerRef)) return reply;
+      reply.header("Cache-Control", "no-store");
+      const publicationRef = ResourceIdSchema.safeParse(request.params.id);
+      if (!publicationRef.success) return reply.status(404).send({ error: "NOT_FOUND" });
+      const read = await privateCopyDebateOf(ports, authenticated.ownerRef, publicationRef.data);
+      if (read.kind === "NOT_FOUND") return reply.status(404).send({ error: "NOT_FOUND" });
+      // Closed while its public debate is under review: nothing of it is shown until the review ends.
+      if (read.kind === "UNDER_REVIEW") return reply.status(409).send({ error: "PRIVATE_COPY_UNDER_REVIEW", message: "PRIVATE_COPY_UNDER_REVIEW" });
+      if (read.kind !== "DEBATE") return reply.status(503).send({ error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" });
+      // The debate says it is the person's private copy: its own facts beside it, in one strict answer.
+      return reply.send(PrivateCopyDebateSchema.parse({ private_copy: read.copy, debate: read.debate }));
+    });
+    api.get("/v1/account/private-copy-offer", routePolicy("GET /v1/account/private-copy-offer"), async (request, reply) => {
+      const authenticated = request.authenticatedSession;
+      if (authenticated === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+      reply.header("Cache-Control", "no-store");
+      // The person's plan, as Start decides it: paid only, a team grant counting as paid; a site with no plans has none.
+      const offered = options.askBilling !== undefined && await decideRoomSettingsAndPlan({ plan_tier: "premium", composition_budget_tier: "low",
+        depth_params: roomDepthParams(AskRoomQuerySchema.parse({ plan_tier: "premium", composition_budget_tier: "low", depth: "1" })) }, authenticated.ownerRef, options.askBilling)
+        .then((decided) => decided.planId !== null && decided.settings.plan_tier === "premium", () => false);
+      return reply.send(PrivateCopyOfferSchema.parse({ offered }));
+    });
+    api.delete<{ Params: { id: string } }>("/v1/account/private-copies/:id", credentialRoutePolicy("DELETE /v1/account/private-copies/{id}"), async (request, reply) => {
+      const authenticated = request.authenticatedSession;
+      if (authenticated === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+      if (!admitOrRefuse(reply, "publicVotes", "DELETE /v1/account/private-copies/{id}", authenticated.ownerRef)) return reply;
+      reply.header("Cache-Control", "no-store");
+      const publicationRef = ResourceIdSchema.safeParse(request.params.id);
+      if (!publicationRef.success) return reply.status(404).send({ error: "NOT_FOUND" });
+      const input = parseRequest(PrivateCopyDeleteRequestSchema, request.body);
+      const answer = await privateCopyDelete(ports, { ownerRef: authenticated.ownerRef, userId: authenticated.userId, sessionId: authenticated.session.session_id,
+        publicationRef: publicationRef.data, grantToken: input.step_up_grant, source: sourceFor(request) });
+      const status = answer.state === "DELETED" ? 200 : answer.state === "DELETING" ? 202 : answer.state === "NOT_FOUND" ? 404 : 409;
+      return reply.status(status).send(answer);
+    });
+    api.post<{ Params: { id: string; run_id: string } }>("/v1/account/private-copies/:id/digs/:run_id/retry",
+      credentialRoutePolicy("POST /v1/account/private-copies/{id}/digs/{run_id}/retry"), async (request, reply) => {
+        const authenticated = request.authenticatedSession;
+        if (authenticated === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+        if (!admitOrRefuse(reply, "asks", "POST /v1/account/private-copies/{id}/digs/{run_id}/retry", authenticated.ownerRef)) return reply;
+        reply.header("Cache-Control", "no-store");
+        const publicationRef = ResourceIdSchema.safeParse(request.params.id);
+        const runId = ResourceIdSchema.safeParse(request.params.run_id);
+        if (!publicationRef.success || !runId.success) return reply.status(404).send({ error: "NOT_FOUND" });
+        const answer = await privateCopyRetry(ports, { ownerRef: authenticated.ownerRef, publicationRef: publicationRef.data, runId: runId.data, now: new Date() });
+        if (answer === "NOT_FOUND") return reply.status(404).send({ error: "NOT_FOUND" });
+        return reply.status(answer.state === "REOPENED" ? 202 : 409).send(answer);
+      });
+  }
   // Decisions 13 and 16: a report on a public debate, by anyone with credit, while nothing is ongoing. The asks' budget: a stranger can press it. Their username is only a reference, and they pay.
   api.post<{ Params: { id: string } }>("/v1/public/debates/:id/report", credentialRoutePolicy("POST /v1/public/debates/{id}/report"), async (request, reply) => {
     const ownerRef = request.authenticatedSession?.ownerRef;
@@ -4975,11 +5053,42 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * `public_dig_not_joined` included) or REFUSED (the route's refusal; `body.error` is its code). `extras.principal` is set only by
    * the carry-on ports (a server principal's carry-on dig); `extras.savedQuestionId` only by the route.
    */
+  type AskReservation = { held: Readonly<{ ports: PrivateCopyPorts; ownerRef: string; id: string }> | null };
+  /**
+   * A dig kept private reserves its place on the person's copy before the question check; from then until its run is made, every way out of
+   * Start (a refusal, a throw anywhere) gives the reservation back, awaited, so the copy's Delete never waits for a dig that was not started.
+   * A give-back that fails is logged with its code (the reservation then holds the Delete back for an hour at most). Once the run is made
+   * the reservation is the join's, and is never given back.
+   */
   const askAsOwner = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true;
     principal?: Pick<Extract<AskPrincipal, { kind: "server" }>, "carryOn"> }> = {}): Promise<AskAsOwnerOutcome> => {
+    const reservation: AskReservation = { held: null };
+    try {
+      return await askAsOwnerHolding(asker, ask, extras, reservation);
+    } finally {
+      const unused = reservation.held;
+      reservation.held = null;
+      if (unused !== null) {
+        try {
+          const given = await unused.ports.copies.releaseReservation(unused.ownerRef, unused.id);
+          if (given === "RUN_MADE") console.error(JSON.stringify(Object.freeze({ event: "api.private_copy.reservation_run_made", reservation_id: unused.id })));
+        } catch (error) {
+          // Its code: the database's SQLSTATE, or a code-shaped message (never free text).
+          const record = error !== null && typeof error === "object" ? error as Readonly<{ code?: unknown; message?: unknown }> : {};
+          const code = typeof record.code === "string" && /^[0-9A-Z]{5}$/u.test(record.code) ? record.code
+            : typeof record.message === "string" && /^[A-Z][A-Z0-9_]{0,95}$/u.test(record.message) ? record.message : "UNKNOWN";
+          console.error(JSON.stringify(Object.freeze({ event: "api.private_copy.reservation_not_released", reservation_id: unused.id, code,
+            diagnostic: apiOperationalErrorDiagnostic(error) })));
+        }
+      }
+    }
+  };
+  const askAsOwnerHolding = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true;
+    principal?: Pick<Extract<AskPrincipal, { kind: "server" }>, "carryOn"> }>, reservation: AskReservation): Promise<AskAsOwnerOutcome> => {
     const owner = asker.owner;
     const request: AskerOfRequest = owner === null ? Object.freeze({ session: asker.session }) : Object.freeze({ session: asker.session, authenticatedSession: owner });
-    const refusedWith = (answer: Pick<RouteAnswer, "status" | "body">): AskAsOwnerOutcome => Object.freeze({ kind: "REFUSED", status: answer.status, body: answer.body });
+    const refusedWith = (answer: Pick<RouteAnswer, "status" | "body">): AskAsOwnerOutcome =>
+      Object.freeze({ kind: "REFUSED", status: answer.status, body: answer.body });
     const savedQuestionId = extras.savedQuestionId;
     // V4 start step, Task 36: the active version, read once for this ask (the Free notice lock and the hand-over), and the person's
     // plan, decided once (the lock and the Free notice record after submit), each only when asked for.
@@ -5029,7 +5138,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (found?.kind === "GONE") return refusedWith({ status: 404, body: { error: "RUN_NOT_FOUND" } });
       heldParent = found?.dig ?? null;
     }
-    let held: Readonly<{ publicationRef: string; parentRunId: string; parentUpdateId: string | null; positionRef: string }> | null = null;
+    let held: Readonly<{ publicationRef: string; parentRunId: string; parentRef: string | null; positionRef: string }> | null = null;
     let heldLevel: number | undefined;
     if (keepPrivate || heldParent !== null) {
       if (copyOffered === null) return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_NOT_OFFERED"));
@@ -5052,16 +5161,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
       publicAdmission = refused.admission;
       if (keepPrivate && owner !== null) {
-        const digRef = ask.public_parent?.dig_ref ?? null;
-        // A place a public dig found is not offered on the copy yet: the copy's join names that dig by its page row, and the page (and every
-        // reader the API has) knows only the row's public reference. Refused before anything is charged; the person may dig it publicly.
-        if (digRef !== null) return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_NOT_OFFERED"));
-        const place = await privateCopyPlaceRefusal(copyOffered!, { ownerRef: owner.ownerRef, publicationRef: publicAdmission.publicationRef,
-          positionRef: publicAdmission.positionRef, digRef });
-        if (place === "UNREAD") return refusedWith({ status: 404, body: { error: "RUN_NOT_FOUND" } });
-        if (place !== null) return refusedWith(privateCopyRefusedAnswer(place));
-        held = Object.freeze({ publicationRef: publicAdmission.publicationRef, parentRunId: publicAdmission.parentRunId, parentUpdateId: digRef,
-          positionRef: publicAdmission.positionRef });
+        // A place a public dig found is named by the page's public reference of that dig, as the page and the admission name it; the copy's
+        // reservation below resolves it. Whether the place may be kept on the copy is decided there, once, before anything is paid for.
+        held = Object.freeze({ publicationRef: publicAdmission.publicationRef, parentRunId: publicAdmission.parentRunId,
+          parentRef: ask.public_parent?.dig_ref ?? null, positionRef: publicAdmission.positionRef });
       }
     }
     if (heldParent !== null && ask.parent !== undefined && owner !== null) {
@@ -5083,7 +5186,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (anchored.positionRef === null) {
         return refusedWith({ status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH", message: "PUBLIC_DIG_NEEDS_A_PATH" }) });
       }
-      held = Object.freeze({ publicationRef: heldParent.publication_ref, parentRunId: parent.parent_run_id, parentUpdateId: null, positionRef: anchored.positionRef });
+      held = Object.freeze({ publicationRef: heldParent.publication_ref, parentRunId: parent.parent_run_id, parentRef: null, positionRef: anchored.positionRef });
       heldLevel = heldParent.dig_level + 1;
     }
     const digParent = options.digModel === undefined || publicAdmission !== null || heldParent !== null ? undefined : ask.parent;
@@ -5110,6 +5213,16 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const pageLevel = publicAdmission === null ? null
         : publicAdmission.readingLevel === undefined ? {} : { readingLevel: publicAdmission.readingLevel };
       ask = Object.freeze({ ...ask, depth_params: digDepthParamsAtParentLevel(ask.depth_params, parentAsk?.depthParams ?? pageLevel) });
+    }
+    // A dig kept private: its place on the person's copy is decided once, now, before the question check and before the run is made and
+    // charged, under the copy's and the public tree's locks (0262's reservation); the join after the run is made takes that decision. A
+    // refusal here charges nothing and asks no check; a reservation that cannot be made starts nothing.
+    // The run's id is chosen here, by the server, and named by the reservation before the run exists; the run is then made with it.
+    const heldRunId = held !== null && copyOffered !== null && owner !== null ? randomUUID() : undefined;
+    if (held !== null && copyOffered !== null && owner !== null && heldRunId !== undefined) {
+      const reserved = await privateCopyReserve(copyOffered, { ownerRef: owner.ownerRef, ...held, runId: heldRunId });
+      if (reserved.kind === "REFUSED") return refusedWith(reserved.answer);
+      reservation.held = Object.freeze({ ports: copyOffered, ownerRef: owner.ownerRef, id: reserved.reservationId });
     }
     if (options.questionCheck === undefined) {
       return refusedWith({ status: 503, body: { error: "QUESTION_CHECK_UNAVAILABLE", message: "QUESTION_CHECK_UNAVAILABLE" } });
@@ -5266,11 +5379,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const principal: AskPrincipal = owner === null
       ? Object.freeze({ kind: "legacy" as const, legacyAskerId: request.session.asker_id })
       : Object.freeze({ kind: "server" as const, userId: owner.userId, ownerRef: owner.ownerRef, ...extras.principal });
-    // A dig's level comes fifth, after the hand-over (undefined in its place when there is none); an ask that is no dig is submitted
-    // as before.
-    const tail = (digLevel === undefined ? handOver : [handOver[0], Object.freeze({ digLevel })]) as
-      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number }>];
-    const accepted = AskAcceptedSchema.parse(await options.application.submit(ask, request.session, principal, ...tail));
+    // A dig's level, and a reserved dig's run id, come fifth, after the hand-over (undefined in its place when there is none); an ask that is
+    // no dig is submitted as before.
+    const admittedTail = digLevel === undefined && heldRunId === undefined ? undefined
+      : Object.freeze({ ...(digLevel === undefined ? {} : { digLevel }), ...(heldRunId === undefined ? {} : { runId: heldRunId }) });
+    const tail = (admittedTail === undefined ? handOver : [handOver[0], admittedTail]) as
+      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string }>];
+    const submitted = await options.application.submit(ask, request.session, principal, ...tail);
+    // The run is made: the reservation is now the join's (below), never given back. A join that does not happen here (it fails, or the API
+    // stops first) is finished by the runner's sweep, which finds the run by the reservation.
+    const reservationId = reservation.held?.id ?? null;
+    reservation.held = null;
+    const accepted = AskAcceptedSchema.parse(submitted);
     // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A and its follow-up: a failed question gives back its path-list charge): the
     // debate takes the charges before Start of each try this Start names (the reading's random id its check carries, Task 57d; a combine
     // over a dig's picks, from its parent), once, so 0165 gives them back if it fails. A link that fails never changes the 202 (the
@@ -5314,26 +5434,27 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           options.digPicks, digSuggestionText);
       }
     }
-    // A dig kept private joins the person's private copy of the public debate, never its tree: its picks are kept with Start's decision of
-    // what was typed (a dig under a private dig's place has no such decision: what it carries came from the copy), and its AIs read the page
-    // as the copy has it. A join that does not take leaves the run the person's own private debate.
-    if (held !== null && digOwner !== undefined && copyOffered !== null) {
+    // A dig kept private joins the person's private copy of the public debate, never its tree, by the reservation made before Start: its picks
+    // are kept with Start's decision of what was typed (a dig under a private dig's place has no such decision: what it carries came from the
+    // copy), and its AIs read the page as the copy has it. A copy gone meanwhile keeps the run as a stray of the page, which its owner reads
+    // and deletes with the copy's Delete.
+    if (held !== null && digOwner !== undefined && copyOffered !== null && reservationId !== null) {
       const parentPicks = publicAdmission?.picks ?? ask.parent?.picks ?? [];
       const decided = publicAdmission === null ? null : publicDigStartKept(publicAdmission.picks, typed === null ? null : typed.decision);
       const kept = decided?.picks ?? await Promise.all(parentPicks.map(async (pick) => Object.freeze({ author: digPickAuthorOf(pick, pick.suggestion_id === null ? null
         : await digSuggestionText(digOwner, held!.parentRunId, pick.suggestion_id).catch(() => null)), text: pick.text, suggestionId: pick.suggestion_id })));
       const joined = await joinPrivateCopyAtStart(copyOffered, { ownerRef: digOwner, childRunId: accepted.run_ref, publicationRef: held.publicationRef,
-        parentRunId: held.parentRunId, parentUpdateId: held.parentUpdateId, positionRef: held.positionRef, picks: parentPicks, kept,
+        reservationId, picks: parentPicks, kept,
         nothingTyped: decided?.nothingTyped ?? false, ...(publicAdmission?.card === undefined ? {} : { card: publicAdmission.card }), now: new Date() });
-      if (joined.outcome === "NOT_JOINED") return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, private_copy_not_joined: true } });
+      // Kept as a stray, or left for the runner's sweep to place: said plainly, and never public.
+      if (!("copy" in joined)) return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, private_copy_not_joined: true } });
       return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, on_private_copy: joined.copy } });
     }
     // Decision 13: a public dig's own run joins the public tree, with its copy of the page and its picks.
     if (publicAdmission !== null && digOwner !== undefined && options.publicTree !== undefined) {
-      // What Start decided the person typed is kept with the dig, so the one check after it reads this decision (none: typed). While the
-      // switch is on, a run that is a dig on anyone's private copy never joins (the database's public join does not look at the copies yet,
-      // so the API asks first, and an unanswered question refuses the join: the dig is then charged and not joined). While it is off no run
-      // can be on a copy (nothing joins one), so nothing is asked.
+      // What Start decided the person typed is kept with the dig, so the one check after it reads this decision (none: typed). The database's
+      // public join refuses a run that is a dig of a copy or a stray itself; while the switch is on the API asks first too, and an unanswered
+      // question refuses the join (the dig is then charged and not joined). While it is off nothing is asked.
       const privateCopy = copyOffered;
       const joined = await joinPublicDigAtStart({ ownerRef: digOwner, childRunId: accepted.run_ref, admission: publicAdmission, now: new Date(), pool: options.publicTree.pool, tree: options.publicTree.tree,
         contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate,
@@ -8335,7 +8456,7 @@ export class PostgresAskApplication implements AskApplication {
     session: Session,
     principal: AskPrincipal,
     startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number }>
+    admitted?: Readonly<{ digLevel?: number; runId?: string }>
   ): Promise<AskAccepted> {
     // Side-by-side spec §13 (S10): the active settings version, read ONCE, first, before anything is decided; every
     // step of this ask, and everything frozen at its admission, reads `settings` (that version over the process members).
@@ -8473,7 +8594,7 @@ export class PostgresAskApplication implements AskApplication {
     if (settings.room !== undefined) {
       const accepted = await this.#submitWithRoom(
         settings, ask, plannedAsk, session, principal, ownership, settings.room, substitutedAt, shapePlan, questionLanguageLock,
-        settingsUnavailable, digRun, start, fundingBasis, admitted?.digLevel
+        settingsUnavailable, digRun, start, fundingBasis, admitted?.digLevel, admitted?.runId
       );
       return Object.freeze({ ...accepted, ...appliedField });
     }
@@ -8522,6 +8643,7 @@ export class PostgresAskApplication implements AskApplication {
           registerVersion: settings.registerVersion,
           releaseKey: settings.releaseKey,
           ...(digRun ? { digRun: true as const } : {}),
+          ...(digRun && admitted?.runId !== undefined ? { runId: admitted.runId } : {}),
           batteryVersion: settings.batteryVersion,
           askContract: {
             decision_scope: ask.decision_scope,
@@ -8741,7 +8863,8 @@ export class PostgresAskApplication implements AskApplication {
     digRun: boolean,
     start: AskStart | null,
     fundingBasis?: FundingBasis,
-    digLevel?: number
+    digLevel?: number,
+    chosenRunId?: string
   ): Promise<AskAccepted> {
     if (!Object.hasOwn(PLAN_TIER_ROSTERS, ask.plan_tier as string)) {
       throw new AskRefusal(new TypedDomainError("ASK_PLAN_TIER_INVALID", "The plan tier must be free or premium"));
@@ -8840,6 +8963,7 @@ export class PostgresAskApplication implements AskApplication {
             releaseKey: settings.releaseKey,
             // Security review F2 (0171): a dig's run is marked in the statement that creates it, START or WAIT alike.
             ...(digRun ? { digRun: true as const } : {}),
+            ...(digRun && chosenRunId !== undefined ? { runId: chosenRunId } : {}),
             batteryVersion: settings.batteryVersion,
             askContract: {
               decision_scope: runAsk.decision_scope,

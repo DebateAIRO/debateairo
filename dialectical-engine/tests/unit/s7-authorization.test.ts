@@ -138,6 +138,12 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "DELETE /v1/public/debates/{id}/vote", auth: "user", resource: "public-debate", action: "withdraw-vote" },
   { route: "GET /v1/account/public-debate-votes", auth: "user", resource: "public-debate", action: "read-own-votes" },
   { route: "GET /v1/account/own-public-debates/{id}", auth: "user", resource: "public-debate", action: "read-own-debate" },
+  // A private copy of a public debate, for its owner only (./private-copy.ts).
+  { route: "GET /v1/account/private-copies/{id}", auth: "user", resource: "public-debate", action: "read-private-copy" },
+  { route: "GET /v1/account/private-copies/{id}/debate", auth: "user", resource: "public-debate", action: "read-private-copy" },
+  { route: "GET /v1/account/private-copy-offer", auth: "user", resource: "public-debate", action: "read-private-copy-offer" },
+  { route: "DELETE /v1/account/private-copies/{id}", auth: "user", resource: "run-owner", action: "erase-private-copy" },
+  { route: "POST /v1/account/private-copies/{id}/digs/{run_id}/retry", auth: "user", resource: "run-owner", action: "retry-private-copy-dig" },
   { route: "GET /v1/geo/availability", auth: "public", resource: "geo", action: "read-availability" },
   // One stateless message door. The removed session and case doors have no policy.
   { route: "POST /v1/support/messages", auth: "public", origin: "trusted", session: "optional", resource: "support-message", action: "create" },
@@ -440,7 +446,9 @@ describe("S7 deny-by-default authorization", () => {
     expect(new Set(contractInventory.routes).size).toBe(contractInventory.routes.length);
     expect(new Set(governed).size).toBe(governed.length);
     expect(new Set(governed)).toEqual(new Set(contractInventory.routes));
-    const api = buildApi({application: fixtureApplication(), sessions: testSessionApplication([USER_IDENTITY]), allowedOrigin: TEST_APP_ORIGIN, staffPolicyVersion: 2, passwordReset:{} as never,backupEmail:{} as never,mfaRecovery:{} as never,recoveryPermit:{} as never,consumerRecovery:{} as never,onboardingEvidence:{} as never,consumerSecurity:{} as never,consumerWebAuthn:{} as never, registration: {} as never, recovery: {} as never, mfa: {} as never, support: {} as never, evaluatorDevMenu: {} as never, evaluatorDevMenuRegisterVersion: 1});
+    const api = buildApi({application: fixtureApplication(), sessions: testSessionApplication([USER_IDENTITY]), allowedOrigin: TEST_APP_ORIGIN, staffPolicyVersion: 2, passwordReset:{} as never,backupEmail:{} as never,mfaRecovery:{} as never,recoveryPermit:{} as never,consumerRecovery:{} as never,onboardingEvidence:{} as never,consumerSecurity:{} as never,consumerWebAuthn:{} as never, registration: {} as never, recovery: {} as never, mfa: {} as never, support: {} as never, evaluatorDevMenu: {} as never, evaluatorDevMenuRegisterVersion: 1,
+      // The private copy's five routes exist only while the site offers private copies.
+      privateCopy: { offered: true } as never});
     await api.ready();
     for (const route of contractInventory.routes) {
       const [method, path] = route.split(" ");
@@ -516,7 +524,10 @@ describe("S7 deny-by-default authorization", () => {
     // The failed task's door (0258): what it holds (GET /v1/admin/failed-task-content/{run}) and one opening (POST …/{kind}/{item}/open),
     // and the team alarms (GET /v1/admin/team-alarms): 272.
     // The end of a debate that cannot continue (0261): "End: cannot be continued" (POST /v1/admin/failed-tasks/{run}/end): 273.
-    expect(contractInventory.routes).toHaveLength(273);
+    // A private copy of a public debate (0262), for its owner: what they keep private on a debate, the copy as a debate, whether they may
+    // keep a dig private, the copy's one Delete and a dig's "try again" (GET /v1/account/private-copies/{id}, GET …/debate,
+    // GET /v1/account/private-copy-offer, DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry): 278.
+    expect(contractInventory.routes).toHaveLength(278);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 
@@ -535,6 +546,8 @@ describe("S7 deny-by-default authorization", () => {
       evaluatorDevMenu: {} as never,
       evaluatorDevMenuRegisterVersion: 1,
       support: {} as never,
+      // The private copy's five routes exist only while the site offers private copies.
+      privateCopy: { offered: true } as never,
       // Mount the staff routes too, so every /v1/admin/* row is checked for anonymous refusal below.
       staffPolicyVersion: 2
     });

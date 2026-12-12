@@ -2183,6 +2183,12 @@ export interface StartRunInput {
    * unmarked there either. A re-admission needs none: 0171 marks the new run of a dig from the run it re-admits.
    */
   readonly digRun?: true;
+  /**
+   * The id the run is made with, when the caller chose it first (a dig kept on a private copy: its reservation names the run before the
+   * run exists, 0262). A well-formed UUID v4 the database has never seen as a run, else the start is refused before anything is written;
+   * absent, a fresh one.
+   */
+  readonly runId?: string;
 }
 
 /**
@@ -2830,7 +2836,10 @@ export class RunRepository {
     }
     // Side-by-side spec §1: the stamp is checked before anything is written (no intent, no key, no row).
     const releaseKey = input.releaseKey === undefined ? undefined : parseReleaseKey(input.releaseKey).releaseKey;
-    const runId = randomUUID();
+    if (input.runId !== undefined && !UUID_V4.test(input.runId)) {
+      throw new TypedDomainError("RUN_ID_INVALID", "A chosen run id must be a UUID v4");
+    }
+    const runId = input.runId?.toLowerCase() ?? randomUUID();
     const cipher = contentCipherFor(this.pool);
     let contentKeyProvisioned = false;
     let commitAttempted = false;
