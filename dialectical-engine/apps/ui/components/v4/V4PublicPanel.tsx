@@ -15,7 +15,7 @@ import { callsWithoutWeb, pathCallCounts } from "@/lib/v4/runCalls";
 import { basisKey, TRUST_WORDS, type ReadingLevel, type TrustBasis, type TrustCounts, type TrustWord as TrustWordName, type V4Map, type V4OpenQuestion,
   type V4Path, type V4Point, type V4Selection } from "@/lib/v4/types";
 import { openKindWords, rootPanelOpen, shortText, viaKeyboard } from "./V4MapTree";
-import { digFromWords, useDigMakers, V4PublicDigBox, V4PublicPathNote } from "./V4PublicLane";
+import { digFromWords, useDigMakers, V4EditedByAuthor, V4PublicDigBox, V4PublicPathNote } from "./V4PublicLane";
 import { PublicSourceCard } from "./V4PublicSource";
 import { V4PublicFlag } from "./V4PublicFlag";
 import { howSureSentence } from "./V4TrustBar";
@@ -319,6 +319,8 @@ function PathBody(props: PublicPanelProps & Readonly<{ path: V4Path; label: stri
     <>
       <section className="mp-sec m4PanelSection" data-public-path={path.id}>
         {line !== props.label ? <p className="pd-line" {...aiText(storyLocale)}>{line}</p> : null}
+        {/* The path's line, here or in the panel's heading, as its author edited it. */}
+        {view?.edited?.line === true ? <V4EditedByAuthor catalog={catalog} /> : null}
         {ownWords.length > 0 ? (
           <div className="stack g4" data-public-own-words>
             <p className="sm b">{t(catalog, "v4.public.pathOwnWords")}</p>
@@ -330,6 +332,7 @@ function PathBody(props: PublicPanelProps & Readonly<{ path: V4Path; label: stri
         )}
         {/* What the dig gave back: the word is on the line above; its note, what it settled and what is still open here. */}
         {path.result === undefined ? null : <V4DigGaveBack view={path.result} catalog={catalog} word={pathSureOf(path, view)?.kind !== "result"} lang={storyLocale} />}
+        {path.result !== undefined && (view?.edited?.settled === true || view?.edited?.stillOpen === true) ? <V4EditedByAuthor catalog={catalog} /> : null}
         {view === undefined ? null : <V4PublicPathNote path={view} catalog={catalog} locale={locale} actions={props.actions} onOpenSub={onOpenSub}
           level={publicDebateLevel(debate)} />}
       </section>
@@ -457,6 +460,7 @@ function SubBody(props: PublicPanelProps & Readonly<{ sub: PublicSub; path: V4Pa
     <>
       <section className="mp-sec m4PanelSection" data-public-sub={sub.id}>
         <p className="sm mut" data-public-dig-from>{digFromWords(makers, sub.digRef, catalog)}</p>
+        {sub.view.edited?.line === true ? <V4EditedByAuthor catalog={catalog} /> : null}
         {sub.view.result === undefined ? null : <V4DigGaveBack view={sub.view.result} catalog={catalog} lang={props.storyLocale} />}
         <V4PublicPathNote path={sub.view} catalog={catalog} locale={locale} actions={props.actions} depth={1} level={publicDebateLevel(debate)} />
       </section>
