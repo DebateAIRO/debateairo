@@ -375,6 +375,8 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // The one check on a dig of a public debate (0250): GET and POST /v1/runs/{id}/dig-check.
     // The help chat's saved conversations on the Team page (0252): GET /v1/admin/help-chats, POST …/{id}/read, and the Owner's
     // GET …/readers, POST and DELETE …/readers/{staffId}.
-    expect(contractInventory.routes).toHaveLength(265);
+    // A private copy of a public debate (0257): GET /v1/account/private-copies/{id}, GET …/debate, GET /v1/account/private-copy-offer,
+    // DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry.
+    expect(contractInventory.routes).toHaveLength(270);
   });
 });
