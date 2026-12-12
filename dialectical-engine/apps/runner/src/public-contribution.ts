@@ -652,7 +652,7 @@ export function composePublicReport(input: Readonly<{
         const stored = await publicTree.recordReport({ reportId: record.reportId, outcome: record.outcome, storyOutcome: record.storyOutcome, failureCode: record.failureCode,
           fingerprint: record.dossierFingerprint, ladderStep: record.ladderStep, leftOut: record.leftOut, answerRounds: record.answerRounds, storyRounds: record.storyRounds,
           writerLineage: record.writerLineage, checkerLineage: record.checkerLineage, artifactRefs: record.artifactRefs, spentMicros: record.spentMicros, content: record.content,
-          settingsVersion: record.settingsVersion });
+          settingsVersion: record.settingsVersion, storyNotChecked: record.storyNotChecked ?? null });
         return stored === "NOT_FOUND" ? "NO_CLOSING" as const : stored;
       }
     }),

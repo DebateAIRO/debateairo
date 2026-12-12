@@ -37,7 +37,7 @@ import {
 import { runStoryLoop, storyLoopLastRound, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 import { restatesTheDugPoint, sentencesOf } from "./dig-result-text.js";
 import { DIG_RESULT_FIRMNESS_SENTENCE } from "./path-rewrite.js";
-import { storyCheckerWatch } from "./path-final.js";
+import { storyCheckNeverAsked, storyCheckerWatch } from "./path-final.js";
 import { WRITER_ADDRESS_SENTENCE, WRITER_PLACE_SENTENCE } from "./plain-words.js";
 import type { StoryRoleMaker } from "./writer.js";
 
@@ -1174,9 +1174,10 @@ type StepCall<D> = Readonly<{
   partsLanguageCheck?: ReportLanguageCheck | undefined;
   /**
    * A draft whose checker could never be asked because of the 100K line is served not checked rather than lost (`runStoryLoop`'s
-   * `notCheckedWhen`). No step passes it today: the answer step's row must name the checker that passed the answer, and the story
-   * step's row cannot yet mark a story as not checked. A step that passes it must also hand its checker's watch each try of the call
-   * (`storyCheckerWatch().tried`, as the path story's sender does), which the report's sender does not do yet.
+   * `notCheckedWhen`). Only the report's story step passes it: its version is stored with a mark beside it that says so (migration
+   * 0257). The answer step does not: a written report's row must name the checker that passed its answer (0136's shape), so an answer
+   * whose checker could not be asked still fails as before. A step's checker is sent one try per call (the closing's sender has no cost
+   * fallback), so the call's own failure is the only try its watch needs to read.
    */
   notCheckedWhen?: (error: unknown) => boolean;
 }>;
@@ -1309,8 +1310,8 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
   };
   /** The check, by `maker`; a backup checker's (`backup`) at the backup call site. */
   const checkWith = (maker: StoryRoleMaker, backup: boolean): StoryLoopDependencies<D>["checkStory"] => async ({ round, candidate }) => {
-    // Whether a checker replied in this call: only a call the line refused before any reply can be "never asked". The report's sender
-    // does not hand the watch its tries, and no step here passes `notCheckedWhen`, so nothing here serves a draft unchecked.
+    // Whether a checker replied in this call: only a call the line refused before any reply can be "never asked" (`notCheckedWhen`, the
+    // story step's). The call is this maker's one try, so its own failure is all the watch has to read.
     const watch = storyCheckerWatch();
     const reading = rememberingAcceptedReply(watch.classify((content: string, reply?: ModelReplyFacts) =>
       decide(content, reply, step.rules.checker, () => [], call.checkerLanguageCheck).classification));
@@ -1420,10 +1421,10 @@ export async function writeInvestigationReport(call: ReportRunCall): Promise<Rep
     rules: Object.freeze({ ...STORY_RULES, issues: (draft: ReportStoryDraft, index: ReportIndex) => reportStoryIssues(draft, index, served) }),
     writerMaterial: () => material.storyWriterOf(served), checkerMaterialOf: (candidate) => material.storyCheckerOf(served, candidate), index: () => material.index,
     writerBound: call.free ? INVESTIGATION_REPORT_POLICY.freeStoryBound : INVESTIGATION_REPORT_POLICY.storyBound,
-    writerLanguageCheck: call.storyLanguageCheck
-    // No `notCheckedWhen` yet: a report's story served not checked must carry the mark on the report page and the PDF, and the report's
-    // row has no place to say "not checked" apart from a story the checker objected to (a database step). Until then such a story
-    // fails as it always did, and the version keeps the answer alone.
+    writerLanguageCheck: call.storyLanguageCheck,
+    // A story whose checker the 100K line kept from ever being asked is served not checked rather than lost: the closing stores the
+    // version with its mark (migration 0257), and the report's page and PDF say so. A checker that answered is read as always.
+    notCheckedWhen: storyCheckNeverAsked
   });
   return Object.freeze({ answer, story });
 }

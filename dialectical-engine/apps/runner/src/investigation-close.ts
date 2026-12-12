@@ -120,6 +120,11 @@ export const INVESTIGATION_REPORT_CONTENT_MAX_BYTES = 700 * 1024;
 /** The log line and team alarm of a report whose story is served with no check, because the 100K line kept its checker from being asked. */
 export const INVESTIGATION_REPORT_STORY_NOT_CHECKED = "INVESTIGATION_REPORT_STORY_NOT_CHECKED" as const;
 
+/** The stored code of a story served not checked: the line's own code, or UNKNOWN when the loop handed none of that shape. */
+function storyNotCheckedCause(cause: string | undefined): string {
+  return cause !== undefined && /^[A-Z][A-Z0-9_]{0,95}$/u.test(cause) ? cause : "UNKNOWN";
+}
+
 export function fittedReportContent(content: InvestigationReportContent, maxBytes: number = INVESTIGATION_REPORT_CONTENT_MAX_BYTES): InvestigationReportContent {
   const fits = (candidate: InvestigationReportContent): boolean => Buffer.byteLength(JSON.stringify(candidate), "utf8") <= maxBytes;
   if (fits(content)) return content;
@@ -411,7 +416,7 @@ function failedRecord(closing: UnreportedClosing, reportId: string, failureCode:
   const rounds = answer?.rounds ?? [];
   return Object.freeze({
     investigationId: closing.investigationId, reportVersion: closing.reportVersion, reportId,
-    outcome: "FAILED" as const, storyOutcome: null, failureCode,
+    outcome: "FAILED" as const, storyOutcome: null, failureCode, storyNotChecked: null,
     coveredRewrite: built.dossier?.coveredRewrite ?? null,
     dossierFingerprint: built.dossier?.fingerprint ?? "0".repeat(64),
     ladderStep: built.dossier?.ladderStep ?? 1, leftOut: built.dossier?.leftOut ?? 0,
@@ -520,13 +525,18 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   }
   const storyOutcome = written.story?.outcome ?? null;
   const story = storyOutcome === null || storyOutcome.outcome === "FAILED" ? null : storyOf(storyOutcome.body, dossier);
+  /** The code that kept the story's checker from ever being asked, when the paid story is served not checked; else null. */
+  let storyNotChecked: string | null = null;
   if (storyOutcome !== null && storyOutcome.outcome === "FAILED") {
     // N14: a missing story is a defect to prevent; the backup ran already. The version keeps the answer alone.
     log("INVESTIGATION_REPORT_STORY_FAILED", { runId: root, failureCode: storyOutcome.failureCode, cause: storyOutcome.cause });
   } else if (storyOutcome !== null && storyOutcome.notChecked === true) {
-    // The story's checker could not be asked because of the 100K line: the paid story is kept, marked with a reservation, and the
-    // team is alarmed (the owner's rule: a check of ours must not end work a person paid for).
-    const cause = storyOutcome.laterFailure?.cause ?? "UNKNOWN";
+    // The story's checker could not be asked because of the 100K line: the paid story is kept, stored with its mark (migration 0257)
+    // so the report's page and PDF say a second AI could not check it, and the team is alarmed (the owner's rule: a check of ours must
+    // not end work a person paid for). Nothing more is asked or charged for it. A story the contract refuses to store is not served,
+    // so it carries no mark.
+    const cause = storyNotCheckedCause(storyOutcome.laterFailure?.cause);
+    if (story !== null) storyNotChecked = cause;
     log(INVESTIGATION_REPORT_STORY_NOT_CHECKED, { runId: root, servedRound: storyOutcome.servedRound, cause });
     teamAlarm(INVESTIGATION_REPORT_STORY_NOT_CHECKED, { code: cause, runId: root, reportId, servedRound: storyOutcome.servedRound });
   }
@@ -572,6 +582,7 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     outcome: answer.outcome as InvestigationReportOutcome,
     storyOutcome: storyOutcome === null ? "FAILED" : storyOutcome.outcome,
     failureCode: null,
+    storyNotChecked,
     coveredRewrite: dossier.coveredRewrite,
     dossierFingerprint: dossier.fingerprint, ladderStep: dossier.ladderStep, leftOut: dossier.leftOut,
     answerRounds: written.answer.rounds.length, storyRounds: written.story?.rounds.length ?? 0,
