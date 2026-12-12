@@ -437,3 +437,73 @@ describe("0255: twelve months", () => {
     await expect(api.query("SELECT core.retire_run_failures(1)")).rejects.toMatchObject({ code: "42501" });
   }, 120_000);
 });
+
+describe("0255: today's failure, reopened by the team", () => {
+  it("a path debate reopened while the fault is still there fails at once (no second automatic retry); reopened once fixed, it finishes, buys no call answered before, and its person's tick is mailed once", async () => {
+    const options: PathsDebateOptions = { label: "failed-tasks-reopen", owner, web: { webPlan: "PLUS", planSearch: true } };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    forced.runId = debate.runId;
+    const replay = new WorkItemRepository(runner, { releaseKey: "legacy", workerId: "runner:preview-busy-model" });
+    const dispatchOnce = async (): Promise<unknown> => {
+      const { composed } = await composedPathsRunner(harness, debate, options);
+      let fn: ((dispatch: unknown) => Promise<unknown>) | null = null;
+      declareHatchetWalkingSkeletonTask({
+        client: { task: (definition: { fn: (dispatch: unknown) => Promise<unknown> }) => { fn = definition.fn; return definition as never; } } as never,
+        runner: composed.runner, failures: replay, workflowName: "runner:failed-tasks-reopen", engineRetries: 0
+      });
+      return fn!({ runId: debate.runId, workItemId: debate.workItemId }).then((ok) => ({ ok }), (error: { code?: string }) => ({ error: error.code }));
+    };
+    const lapse = () => database.pool.query("UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id=$1",
+      [debate.workItemId]);
+    /** Each call site's sends on this debate (one ledger.call_prompt row per call attempt sent), as `call site → count`. */
+    const sends = async () => new Map((await database.pool.query<{ key: string; n: number }>(`SELECT entry.call_site_key AS key, count(*)::int AS n
+      FROM ledger.call_prompt AS prompt JOIN ledger.ledger_entry AS entry ON entry.attempt_id = prompt.attempt_id AND entry.run_id = prompt.run_id
+      WHERE prompt.run_id = $1 GROUP BY entry.call_site_key`, [debate.runId])).rows.map((row) => [row.key, row.n] as const));
+    /** The call sites whose call was answered (a MODEL_CALL entry that ended OK). */
+    const answered = async () => new Set((await database.pool.query<{ key: string }>(`SELECT DISTINCT entry.call_site_key AS key FROM ledger.ledger_entry AS entry
+      WHERE entry.run_id = $1 AND entry.action_kind = 'MODEL_CALL' AND entry.outcome = 'OK'`, [debate.runId])).rows.map((row) => row.key));
+
+    // The failure: parked for its one retry, then FAILED.
+    expect(await dispatchOnce()).toEqual({ ok: { kind: "RETRY_PARKED" } });
+    await lapse();
+    expect(await dispatchOnce()).toEqual({ error: "PROVIDER_PAGE_TEXT_UNPLACED" });
+    const sentBefore = await sends();
+    const answeredBefore = await answered();
+    expect(answeredBefore.size).toBeGreaterThan(0);
+
+    // Reopened while the fault is still there: one press is one try. The re-opened item fails again and goes straight back to FAILED.
+    expect((await press(ownerStaff, debate.runId)).pressed.outcome).toBe("REOPENED");
+    await lapse();
+    expect(await dispatchOnce()).toEqual({ error: "PROVIDER_PAGE_TEXT_UNPLACED" });
+    expect(await item(debate.workItemId)).toMatchObject({ state: "FAILED", reopens: 1 });
+    expect((await database.pool.query<{ outcome: string }>("SELECT outcome FROM core.run_failure WHERE run_id=$1 ORDER BY failure_no", [debate.runId]))
+      .rows.map((row) => row.outcome)).toEqual(["PARKED", "FAILED", "FAILED"]);
+
+    // Its person asks for an email; the fix is in; the team reopens it again, and it goes on from where it stopped.
+    expect(await new PostgresFinishedMailWishRepository(personal).wish({ ownerRef: owner.ownerRef, runId: debate.runId, mailLocale: "en", on: true }))
+      .toBe("ON");
+    forced.runId = null;
+    expect((await press(ownerStaff, debate.runId)).pressed.outcome).toBe("REOPENED");
+    await lapse();
+    expect(await dispatchOnce()).toMatchObject({ ok: expect.anything() });
+    expect(await item(debate.workItemId)).toMatchObject({ state: "DONE" });
+
+    // No call answered before the reopens was sent again: each such call site keeps its count of sends, and only calls that never
+    // ran (the refused one's step on) were sent.
+    const sentAfter = await sends();
+    for (const key of answeredBefore) expect(sentAfter.get(key), key).toBe(sentBefore.get(key));
+    expect([...sentAfter.keys()].some((key) => !answeredBefore.has(key))).toBe(true);
+
+    // The tick's mail is claimed once the debate is DONE, and sent once.
+    const sweep = new PostgresFinishedMailSweepRepository(system);
+    const mine = [];
+    for (const claim of await sweep.claim(100)) {
+      const wish = await sweep.read(claim);
+      if (wish?.runId === debate.runId) mine.push(claim);
+      await sweep.complete(claim, wish?.runId === debate.runId ? "SENT" : "RETRY");
+    }
+    expect(mine).toHaveLength(1);
+    expect((await database.pool.query<{ outcome: string }>("SELECT outcome FROM identity.finished_mail_wish WHERE run_id=$1", [debate.runId])).rows)
+      .toEqual([{ outcome: "SENT" }]);
+  }, 900_000);
+});
