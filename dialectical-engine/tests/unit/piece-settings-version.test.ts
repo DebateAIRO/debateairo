@@ -44,15 +44,17 @@ const reading = Object.freeze({ runId: RUN, readingId: OTHER, pageId: OTHER, rea
 const stamped = <T>(record: T, version: number | null): T => ({ ...(record as object), settingsVersion: version }) as T;
 
 describe("Task 57p: every writer of the eight records calls 0169's writer with the piece's settings version last", () => {
+  // Migration 0257: a report's writer, private or public, is 0257's, which calls 0169's as it is with one more value after the version: the
+  // code of a story served not checked (null here). Its version is the one before last.
   const cases: ReadonlyArray<readonly [string, (pool: never, version: number | null) => Promise<unknown>, number]> = [
-    ["identity.record_investigation_report_version_with_settings", (pool, version) => new PostgresInvestigationReportRunnerRepository(pool).record(stamped(report, version)), 20],
+    ["identity.record_investigation_report_with_story_check", (pool, version) => new PostgresInvestigationReportRunnerRepository(pool).record(stamped(report, version)), 21],
     ["identity.record_path_rewrite_with_settings", (pool, version) => new PostgresDigModelRunnerRepository(pool).recordRewrite(stamped(rewrite, version)), 17],
     ["identity.record_path_rewrite_in_line_with_settings", (pool, version) => new PostgresTreeUpdateRunnerRepository(pool).recordRewriteInLine(null, stamped(rewrite, version)), 19],
     ["identity.record_path_update_with_settings", (pool, version) => new PostgresTreeUpdateRunnerRepository(pool).record(stamped(update, version)), 15],
     ["identity.record_main_answer_update_with_settings", (pool, version) => new PostgresTreeUpdateRunnerRepository(pool).recordMainAnswer(stamped(answer, version)), 17],
     ["identity.record_public_path_update_with_settings", (pool, version) => new PostgresPublicTreeRunnerRepository(pool).record(stamped(update, version)), 15],
     ["identity.record_public_answer_update_with_settings", (pool, version) => new PostgresPublicTreeRunnerRepository(pool).recordGoneAnswer(stamped(answer, version)), 16],
-    ["identity.record_public_report_with_settings", (pool, version) => new PostgresPublicTreeRunnerRepository(pool).recordReport(stamped(publicReport, version)), 16],
+    ["identity.record_public_report_with_story_check", (pool, version) => new PostgresPublicTreeRunnerRepository(pool).recordReport(stamped(publicReport, version)), 17],
     ["identity.record_public_check_passed_with_settings", (pool, version) => new PostgresPublicTreeRunnerRepository(pool).recordCheckPassed(RUN, OTHER, version), 3],
     ["identity.record_web_reading_with_settings", (pool, version) => new PostgresWebEvidenceRepository(pool).recordReading(stamped(reading, version)), 10]
   ];
@@ -67,7 +69,9 @@ describe("Task 57p: every writer of the eight records calls 0169's writer with t
       expect(sql).toContain(`$${String(arity)}`);
       expect(sql).not.toContain(`$${String(arity + 1)}`);
       expect(params).toHaveLength(arity);
-      expect(params.at(-1)).toBe(version);
+      const storyCheck = writer.endsWith("_with_story_check");
+      expect(params.at(storyCheck ? -2 : -1)).toBe(version);
+      if (storyCheck) expect(params.at(-1)).toBeNull();
     }
   });
 
@@ -88,8 +92,10 @@ describe("Task 57p: a public debate's report notes the version of its carrier (t
     const composed = composePublicReport({ pool, targets: [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }],
       members: [], priceOf: () => null, reserveMicros: { paid: 0, free: 0 }, log: () => undefined })!;
     await composed.settings.reports.record(stamped(report, VERSION));
-    const call = sent.find(({ sql }) => sql.includes("identity.record_public_report_with_settings("));
-    expect(call?.params.at(-1)).toBe(VERSION);
+    // Through 0257's writer, which calls 0169's: the version before the code of a story served not checked (none here).
+    const call = sent.find(({ sql }) => sql.includes("identity.record_public_report_with_story_check("));
+    expect(call?.params.at(-2)).toBe(VERSION);
+    expect(call?.params.at(-1)).toBeNull();
   });
 });
 
