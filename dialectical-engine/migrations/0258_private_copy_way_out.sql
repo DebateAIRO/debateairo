@@ -467,7 +467,7 @@ BEGIN
 END;
 $$;
 
--- What the page needs of the person's private things on one public debate, for its owner only: {copy (0256's read_own_copy, null when
+-- What the page needs of the person's private things on one public debate, for its owner only: {page_state (0256's), copy (0256's read_own_copy, null when
 -- none), ends: [{run_id, round, ended, outcome, failure_code, reopenable}] (each dig of the copy, its current round), strays: [{run_id,
 -- reason, recorded_at}], reserved (a reservation of the page is waiting for its join), delete_target (the debate the Delete's one
 -- confirmation names: the first of the debates the Delete would take that still exists: a dig of any copy of theirs on the page, live or
@@ -508,7 +508,7 @@ BEGIN
       ORDER BY stray.recorded_at, stray.run_id), '[]'::jsonb) INTO v_strays
   FROM held_copy.stray AS stray WHERE stray.owner_ref = p_owner_ref AND stray.publication_ref = p_publication_ref;
   IF v_copy IS NULL AND v_target IS NULL THEN RETURN NULL; END IF;
-  RETURN pg_catalog.jsonb_build_object('copy', v_copy, 'ends', v_ends, 'strays', v_strays,
+  RETURN pg_catalog.jsonb_build_object('page_state', held_copy.page_state(p_publication_ref), 'copy', v_copy, 'ends', v_ends, 'strays', v_strays,
     'reserved', EXISTS (SELECT 1 FROM held_copy.reservation AS waiting WHERE waiting.owner_ref = p_owner_ref
       AND waiting.publication_ref = p_publication_ref AND waiting.reserved_at > pg_catalog.clock_timestamp() - interval '1 hour'),
     'delete_target', v_target);
@@ -885,7 +885,9 @@ BEGIN
           RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_ERASURE_BINDING_UNRESOLVED';
         END IF;
         SELECT account.audit_token INTO v_audit_token FROM identity."user" AS account WHERE account.user_id=p_user_id;
-        v_digs := ARRAY(SELECT listed.run_id FROM unnest(v_runs) AS listed(run_id) WHERE listed.run_id<>ALL(v_chain));
+        -- 0247's prepare marked the confirmed debate's chain and the digs made from it; the rest are marked here, each once.
+        v_digs := ARRAY(SELECT listed.run_id FROM unnest(v_runs) AS listed(run_id) WHERE listed.run_id<>ALL(v_chain)
+          AND EXISTS (SELECT 1 FROM core.run_content_attestation_secret AS secret WHERE secret.run_id=listed.run_id));
         v_digs := erasure_digs.private_erasure_lock_digs(v_chain,v_digs,p_owner_ref);
         FOREACH v_dig IN ARRAY v_digs LOOP
           SELECT COALESCE(array_agg(snapshot.publication_ref ORDER BY snapshot.publication_ref),ARRAY[]::uuid[])

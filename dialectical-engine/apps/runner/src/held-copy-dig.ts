@@ -414,14 +414,23 @@ async function roundEndOf(held: PostgresHeldCopyRunnerRepository, digRunId: stri
 export async function advanceHeldDig(settings: PublicTreeRunnerSettings, digRunId: string, lease: StepLease = BARE_STEP): Promise<HeldAdvance> {
   const held = new PostgresHeldCopyRunnerRepository(settings.pool);
   const nowMs = (): number => (settings.now ?? (() => new Date()))().getTime();
+  let progress: Progress | null = null;
   try {
     const dig = await held.readDig(digRunId);
     if (dig === null) return "NOT_HELD";
     // A round its owner re-opened (0258) goes on although the first round's end mark is there.
-    if (dig.finished && (await held.readRound(digRunId))?.open !== true) return "FINISHED";
+    const round = await held.readRound(digRunId);
+    if (dig.finished && round?.open !== true) return "FINISHED";
     if (dig.deleted || dig.state === "TAKEN_DOWN") return await closedOf(settings, held, digRunId, dig.deleted);
+    // What the round has written so far: a pass that writes more is progress, and its give-up clock starts again.
+    progress = { before: await writtenCountOf(held, digRunId) };
     const tree = heldTreeSettingsOf(settings, digRunId);
     const read = await readHeldMaterial(settings.pool, digRunId);
+    // A re-opened round whose material its owner's "try again" is keeping right now: a moment's wait, not an end.
+    if (read.kind === "NONE" && round !== null && round.round > 0 && round.reopened_at !== null
+      && nowMs() - new Date(round.reopened_at).getTime() < HELD_COPY_MATERIAL_WAIT_MS) {
+      return delayed(settings, digRunId, nowMs(), "HELD_COPY_MATERIAL_NOT_YET", dig, held, progress);
+    }
     if (read.kind !== "READ") return await endUnwritten(settings, held, digRunId, dig, read.kind === "NONE" ? "HELD_COPY_MATERIAL_UNREAD" : "HELD_COPY_MATERIAL_MALFORMED");
     const material = read.material;
     const own = await tree.ports.digOf(digRunId);
@@ -432,7 +441,7 @@ export async function advanceHeldDig(settings: PublicTreeRunnerSettings, digRunI
     // Before any turn: with nothing stored and nothing answered (its own debate failed, or found no path) the dig holds no place on the copy.
     const input = await heldOwnInputOf(settings.pool, digRunId);
     if (input.kind === "NOTHING") return await endUnwritten(settings, held, digRunId, dig, "HELD_COPY_DIG_INPUT_EMPTY");
-    if (input.kind === "NOT_YET") return delayed(settings, digRunId, nowMs(), "HELD_COPY_DIG_INPUT_NOT_YET", dig, held);
+    if (input.kind === "NOT_YET") return delayed(settings, digRunId, nowMs(), "HELD_COPY_DIG_INPUT_NOT_YET", dig, held, progress);
     const written = await writePublicDigLevel(tree, { digRunId, dig: own, lease });
     if (written === "LEFT") return "LEFT";
     if (written === "CHANGED") {
@@ -448,18 +457,34 @@ export async function advanceHeldDig(settings: PublicTreeRunnerSettings, digRunI
   } catch (error) {
     settings.log("HELD_COPY_DIG_NOT_ADVANCED", { runId: digRunId, code: codeOf(error) });
     const dig = await held.readDig(digRunId).catch(() => null);
-    return dig === null ? "LEFT" : delayed(settings, digRunId, nowMs(), codeOf(error), dig, held);
+    return dig === null ? "LEFT" : delayed(settings, digRunId, nowMs(), codeOf(error), dig, held, progress);
   }
 }
 
+/** How long a re-opened round waits for the material its owner's "try again" keeps, before it ends without it. */
+export const HELD_COPY_MATERIAL_WAIT_MS = 2 * 60_000;
+/** The round's written rows when a pass began (its own rows on the copy's line and its main answers). */
+type Progress = Readonly<{ before: number }>;
+async function writtenCountOf(held: PostgresHeldCopyRunnerRepository, digRunId: string): Promise<number> {
+  const line = ((await held.readLine(digRunId)) ?? []).filter((entry) => same(entry.run_id, digRunId) && finished(entry.state));
+  const answers = ((await held.readAnswers(digRunId)) ?? []).filter((answer) => same(answer.run_id, digRunId) && finished(answer.outcome));
+  return line.length + answers.length;
+}
+/** Waits that are no failure: the dig's own debate has not stored its result yet, or a re-open's material is being kept. */
+const NOT_YET_CODES: ReadonlySet<string> = new Set(["HELD_COPY_DIG_INPUT_NOT_YET", "HELD_COPY_MATERIAL_NOT_YET"]);
+
 /**
  * A try that failed on our side: the growing wait the public lane uses before the next one, and past its give-up the dig ends unwritten,
- * so it never fills the sweep for ever. The give-up counts from the round's first failed try as the database keeps it (0258), so a runner
- * that restarts does not start the clock again.
+ * so it never fills the sweep for ever. The give-up counts from the round's first failed try since it last made progress, as the database
+ * keeps it (0258), so a runner that restarts does not start the clock again: a pass that wrote more rows than were there when it began clears
+ * the clock first, and a wait that is no failure (its input or its material not there yet) never starts it.
  */
 async function delayed(settings: PublicTreeRunnerSettings, digRunId: string, now: number, code: string, dig: HeldCopyDigForRunner,
-  held: PostgresHeldCopyRunnerRepository): Promise<HeldAdvance> {
-  const since = await held.noteTrouble(digRunId).catch(() => null);
+  held: PostgresHeldCopyRunnerRepository, progress: Progress | null): Promise<HeldAdvance> {
+  if (progress !== null && (await writtenCountOf(held, digRunId).catch(() => progress.before)) > progress.before) {
+    await held.clearTrouble(digRunId).catch(() => false);
+  }
+  const since = NOT_YET_CODES.has(code) ? null : await held.noteTrouble(digRunId).catch(() => null);
   if (since !== null && now - since.getTime() >= (settings.giveUpMs ?? DIG_RESULT_RETRY.giveUpMs)) {
     return endUnwritten(settings, held, digRunId, dig, "HELD_COPY_DIG_GAVE_UP").catch(() => "LEFT" as const);
   }
@@ -511,6 +536,8 @@ async function endUnwritten(settings: PublicTreeRunnerSettings, held: PostgresHe
  */
 export type CopyDigReader = Readonly<{
   read: (runId: string) => Promise<HeldCopyDigForRunner | null>;
+  /** The dig read again past the kept answer (it joined its copy just now). */
+  reread: (runId: string) => Promise<HeldCopyDigForRunner | null>;
   isDig: (runId: string) => Promise<boolean>;
   byRow: (runId: string) => Promise<boolean>;
 }>;
@@ -536,6 +563,7 @@ export function copyDigReader(pool: Pool): CopyDigReader {
   };
   return Object.freeze({
     read,
+    reread: read,
     isDig: async (runId: string) => kept.get(runId.toLowerCase()) ?? (await read(runId)) !== null,
     byRow: async (runId: string) => {
       const known = kept.get(runId.toLowerCase());
@@ -545,6 +573,15 @@ export function copyDigReader(pool: Pool): CopyDigReader {
       return isDig;
     }
   });
+}
+
+/** A run owed a place on a copy, placed at its settle (0258's join_bound, asked once more when it fails): the dig when it joined one. */
+async function placeAtSettle(settings: PublicTreeRunnerSettings, reader: CopyDigReader, runId: string): Promise<HeldCopyDigForRunner | null> {
+  const held = new PostgresHeldCopyRunnerRepository(settings.pool);
+  const placed = await held.joinBound(runId).catch(() => held.joinBound(runId));
+  if (placed === "NONE") return null;
+  settings.log("HELD_COPY_DIG_PLACED_AT_SETTLE", { runId, outcome: placed });
+  return placed === "JOINED" || placed === "ALREADY" ? reader.reread(runId) : null;
 }
 
 /**
@@ -562,6 +599,9 @@ export function heldDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: () 
     let dig: HeldCopyDigForRunner | null;
     try {
       dig = await reader.read(input.runId);
+      // Not on a copy (yet): a run made for a reservation whose Start never joined it, or a re-admitted run of a copy's dig, is placed now,
+      // on its copy or as a stray of its page, before anything is bought for it.
+      if (dig === null) dig = await placeAtSettle(settings, reader, input.runId);
     } catch (error) {
       settings.log("HELD_COPY_DIG_UNREAD", { runId: input.runId, code: codeOf(error) });
       let byRow: boolean;
@@ -614,12 +654,18 @@ export function heldDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: () 
  * their turn after a failed try never keep a newer one from its turn.
  */
 export const HELD_COPY_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, limit: 50, listed: 500 });
+/** How long after its reservation the sweep leaves a run's join to the Start that made it. */
+export const HELD_COPY_BOUND_GRACE_MS = 60_000;
 
 /**
- * THE HELD SWEEP. A dig of a copy whose runner stopped goes on from the rows already there, as the public tree's sweep does for a public dig:
- * the digs with no end mark whose own debate has ended (0256's list), then the rounds their owners re-opened (0258's list), each only once
- * nothing has worked on it for `staleMs` (no AI call of its run since), and each delayed one only once its wait has passed. A copy closed for good is remembered in `closed` and not read again by this
- * process. Never rejects.
+ * THE HELD SWEEP. First the runs owed a place on a copy (0258's list: a Start that stopped before its join, a join that failed, a
+ * re-admitted run) are placed, on their copy or as strays. Then a dig of a copy whose runner stopped goes on from the rows already there, as
+ * the public tree's sweep does for a public dig: the digs with no end mark whose own debate has ended (0256's list), each only once nothing
+ * has worked on it for `staleMs` (no AI call of its run since); then the rounds their owners re-opened (0258's list), at once, each only while
+ * nothing has worked on it since its re-open; each delayed one only once its wait has passed. A copy closed for good is remembered in
+ * `closed` and not read again by this process. Two runner processes may still take the same re-opened round in the same moment: the copy's
+ * turn door (0256's take_turn) answers the second ALREADY for the same turn, which composes it again, so this process's in-flight set and
+ * the "since its re-open" check are what keep that rare. Never rejects.
  */
 export async function sweepHeldCopies(settings: PublicTreeRunnerSettings & Readonly<{ staleMs?: number; limit?: number;
   mapRun?: (runId: string) => Promise<void> }>, closed: Set<string> = new Set()): Promise<Readonly<{ listed: number; advanced: number }>> {
@@ -629,9 +675,16 @@ export async function sweepHeldCopies(settings: PublicTreeRunnerSettings & Reado
   let listed: readonly string[] = [];
   let advanced = 0;
   try {
+    // Runs owed a place (their Start stopped between making the run and joining it, or its join failed, or a re-admission): placed first, on
+    // their copy or as strays, once the API has had a minute to join them itself.
+    const owed = await held.readBound(new Date(now.getTime() - HELD_COPY_BOUND_GRACE_MS), HELD_COPY_SWEEP_DEFAULTS.listed);
+    for (const runId of owed) {
+      const placed = await held.joinBound(runId).catch((error: unknown) => `FAILED:${codeOf(error)}`);
+      settings.log("HELD_COPY_DIG_PLACED_BY_SWEEP", { runId, outcome: placed });
+    }
     const unfinished = await held.readUnfinished(before, HELD_COPY_SWEEP_DEFAULTS.listed);
-    // A round its owner re-opened (0258) is listed apart, while it has not ended; a dig closed for good in this process is never in it.
-    const reopened = (await held.readReopened(before, HELD_COPY_SWEEP_DEFAULTS.listed)).filter((runId) => !unfinished.some((other) => same(other, runId)));
+    // A round its owner re-opened (0258) is listed apart, at once, while it has not ended; a dig closed for good in this process is never in it.
+    const reopened = (await held.readReopened(now, HELD_COPY_SWEEP_DEFAULTS.listed)).filter((runId) => !unfinished.some((other) => same(other, runId)));
     listed = [...unfinished, ...reopened];
     const most = settings.limit ?? HELD_COPY_SWEEP_DEFAULTS.limit;
     for (const digRunId of listed) {
@@ -639,9 +692,12 @@ export async function sweepHeldCopies(settings: PublicTreeRunnerSettings & Reado
       const key = digRunId.toLowerCase();
       const again = reopened.includes(digRunId);
       if ((!again && closed.has(key)) || settings.delays?.due(digRunId, now.getTime()) === false) continue;
-      // Something worked on it lately (its after-settle branch, here or in another runner): left to that, so nothing is bought twice.
+      // Something worked on it lately (its after-settle branch, or another runner's pass): left to that, so nothing is bought twice. For a
+      // re-opened round, lately means since its re-open, so the round before it never holds it back.
+      const reopenedAt = again ? (await held.readRound(digRunId))?.reopened_at ?? null : null;
+      const since = reopenedAt === null ? before : new Date(reopenedAt);
       const lately = (await settings.pool.query<{ lately: boolean }>(`SELECT EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry
-          WHERE entry.run_id = $1 AND entry.action_kind = 'MODEL_CALL' AND entry.finished_at >= $2) AS lately`, [digRunId, before])).rows[0]?.lately === true;
+          WHERE entry.run_id = $1 AND entry.action_kind = 'MODEL_CALL' AND entry.finished_at >= $2) AS lately`, [digRunId, since])).rows[0]?.lately === true;
       if (lately) continue;
       try {
         await settings.mapRun?.(digRunId);

@@ -151,7 +151,7 @@ export type HeldCopyDigEnd = Readonly<{ run_id: string; round: number; ended: bo
 /** The person's private things on one public debate (0258): the copy as 0256 reads it, each dig's end, the strays, the Delete's target. */
 export type OwnHeldPage = Readonly<{
   copy: OwnHeldCopy | null; ends: readonly HeldCopyDigEnd[]; strays: readonly Readonly<{ run_id: string; reason: HeldCopyStrayReason; recorded_at: string }>[];
-  reserved: boolean; delete_target: string | null;
+  reserved: boolean; delete_target: string | null; page_state: HeldCopyState;
 }>;
 
 export type HeldCopyDigForRunner = Readonly<{

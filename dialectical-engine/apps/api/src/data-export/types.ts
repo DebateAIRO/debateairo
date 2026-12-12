@@ -109,9 +109,12 @@ export type DigFacts = Readonly<{
   /**
    * Present only for a dig kept on the person's private copy of a public debate (0256): the copy (which public debate, the moment it rests
    * on, when it was made and deleted), the dig's place on it, what the dig wrote on the copy (its rows and the copy's main-answer versions,
-   * each opened under the dig's own key) and its own paths as its run gave them.
+   * each opened under the dig's own key) and its own paths as its run gave them, how each round of its work there ended (`ends`: outcome
+   * and code) and its owner's re-opens (`reopens`).
    */
   private_copy?: Row;
+  /** A dig kept as a stray of a public debate (0258): it could not join its copy; the public debate, why, and when. */
+  private_copy_stray?: Row;
 }>;
 
 /** Digs made on someone else's public debate, one group per public debate. */

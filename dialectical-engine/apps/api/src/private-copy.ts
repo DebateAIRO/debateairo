@@ -153,7 +153,7 @@ export type PrivateCopyReserved = Readonly<{ kind: "RESERVED"; reservationId: st
  * many waiting, as "try again" (503).
  */
 export async function privateCopyReserve(ports: PrivateCopyPorts, input: Readonly<{ ownerRef: string; publicationRef: string; parentRunId: string;
-  parentRef: string | null; positionRef: string }>): Promise<PrivateCopyReserved> {
+  parentRef: string | null; positionRef: string; runId: string }>): Promise<PrivateCopyReserved> {
   let reserved: Awaited<ReturnType<PrivateCopyPorts["copies"]["reserveDig"]>>;
   try {
     reserved = await ports.copies.reserveDig(input);
@@ -165,26 +165,6 @@ export async function privateCopyReserve(ports: PrivateCopyPorts, input: Readonl
     : reserved.outcome === "TOO_DEEP" ? "KEEP_PRIVATE_TOO_DEEP" : reserved.outcome === "NOT_PUBLIC" || reserved.outcome === "PARENT_UNKNOWN" ? null
     : "PRIVATE_COPY_UNAVAILABLE";
   return Object.freeze({ kind: "REFUSED" as const, answer: code === null ? Object.freeze({ status: 404 as const, body: { error: "RUN_NOT_FOUND" } }) : privateCopyRefusedAnswer(code) });
-}
-
-/**
- * Superseded at Start by 0258's reservation, which decides the place in the database once; kept until its removal is agreed.
- * Before anything is charged, for a dig with `keep_private` on a public page's place the admission found: the copy is not closed and the
- * place did not change on the page after the copy's moment. Null: go on (no copy yet, so this dig makes it on the page as it is now).
- * The page's changes since the moment are the copies it shows now and did not show then; the place is newer when one of them rewrote the
- * dug path, or when the dig it is dug under reached the page after the moment. 0256's join decides again with the database's own rows.
- */
-export async function privateCopyPlaceRefusal(ports: PrivateCopyPorts, input: Readonly<{ ownerRef: string; publicationRef: string; positionRef: string;
-  digRef: string | null }>): Promise<PrivateCopyRefusal | "UNREAD" | null> {
-  const copy = await ports.copies.readOwnCopy(input.ownerRef, input.publicationRef);
-  if (copy === null) return null;
-  if (copy.state !== "OPEN") return "KEEP_PRIVATE_DEBATE_HIDDEN";
-  const [then, now] = await Promise.all([ports.readPublicDebateAsOf(input.publicationRef, asOfOf(copy), []), ports.readPublicDebate(input.publicationRef)]);
-  if (then === null || now === null) return "UNREAD";
-  const shownThen = new Set((then.contributions ?? []).flatMap((contribution) => contribution.update_ref === undefined ? [] : [contribution.update_ref]));
-  if (input.digRef !== null && !shownThen.has(input.digRef)) return "KEEP_PRIVATE_PLACE_NEWER";
-  const since = (now.contributions ?? []).filter((contribution) => contribution.update_ref === undefined || !shownThen.has(contribution.update_ref));
-  return since.some((contribution) => contribution.position_ref === input.positionRef) ? "KEEP_PRIVATE_PLACE_NEWER" : null;
 }
 
 /** For a dig under a place the person's own private dig found: the copy is open and the level is within the limit. */
@@ -249,14 +229,16 @@ export type PrivateCopyPickStored = Readonly<{ author: DigPickAuthor; text: stri
 
 export type PrivateCopyJoin =
   | Readonly<{ outcome: "JOINED" | "ALREADY"; copy: OwnPrivateCopy }>
-  | Readonly<{ outcome: "NOT_JOINED"; code: string }>;
+  | Readonly<{ outcome: "STRAYED" | "NOT_JOINED"; code: string }>;
 
 /**
  * After the dig's run is made: it joins the person's copy by the reservation Start made before (the copy made now when there is none), its
  * material is sealed under its own key, and its picks are kept with Start's decision that nothing was typed. That decision is never kept for
  * a dig that holds private text (the copy had rows when it joined): 0256 refuses it, and so does this, before asking. Never throws. The join
- * is asked once more when the first ask fails. A copy gone meanwhile keeps the run as a stray of the page (STRAYED); that, and a join that
- * could not be made, answer NOT_JOINED and the run is never public; a later step that fails is logged by its code and the dig stays on the copy.
+ * is asked once more when the first ask fails. A run that cannot join its copy is kept as a stray of the page (STRAYED), which its owner
+ * reads and deletes. A join that could not be asked answers NOT_JOINED: the reservation still names the run, and the runner's sweep finishes
+ * the join (or keeps the stray) from it. Either way the run is never public; a later step that fails is logged by its code and the dig stays
+ * on the copy.
  */
 export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Readonly<{ ownerRef: string; childRunId: string; publicationRef: string;
   reservationId: string; picks: readonly DigPick[]; kept: readonly PrivateCopyPickStored[];
@@ -273,7 +255,7 @@ export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Rea
   }
   if (joined.outcome !== "JOINED" && joined.outcome !== "ALREADY") {
     say(`PRIVATE_COPY_${joined.outcome}`);
-    return Object.freeze({ outcome: "NOT_JOINED", code: `PRIVATE_COPY_${joined.outcome}` });
+    return Object.freeze({ outcome: joined.outcome === "STRAYED" ? "STRAYED" : "NOT_JOINED", code: `PRIVATE_COPY_${joined.outcome}` });
   }
   let copy: OwnHeldCopy | null = null;
   try {
@@ -351,12 +333,13 @@ export async function privateCopyPageOf(ports: PrivateCopyPorts, ownerRef: strin
   const page = await ports.copies.readOwnPage(ownerRef, publicationRef);
   if (page === null) return null;
   const copy = ownPrivateCopyOf(page.copy);
-  if (copy === null && page.strays.length === 0) return null;
+  // A copy whose public debate was taken down shows nothing of it, but is still there to delete: its state, its digs' states, the target.
+  if (page.copy === null && page.strays.length === 0 && page.delete_target === null) return null;
   const stateOf = (outcome: string | null): PrivateCopyPage["digs"][number]["state"] =>
     outcome === "WRITTEN" ? "WRITTEN" : outcome === "PARTLY" ? "PARTLY" : "NOT_WRITTEN";
-  return PrivateCopyPageSchema.parse({ copy,
-    digs: copy === null ? [] : page.ends.map((end) => ({ run_ref: end.run_id, state: end.ended ? stateOf(end.outcome) : "RUNNING",
-      ...(end.ended && end.failure_code !== null ? { code: end.failure_code } : {}), can_retry: end.reopenable && copy.state === "OPEN" })),
+  return PrivateCopyPageSchema.parse({ page_state: page.page_state, copy,
+    digs: page.copy === null ? [] : page.ends.map((end) => ({ run_ref: end.run_id, state: end.ended ? stateOf(end.outcome) : "RUNNING",
+      ...(end.ended && end.failure_code !== null ? { code: end.failure_code } : {}), can_retry: end.reopenable && copy?.state === "OPEN" })),
     strays: page.strays.map((stray) => ({ run_ref: stray.run_id })), waiting: page.reserved, delete_target: page.delete_target });
 }
 
@@ -367,18 +350,19 @@ export async function privateCopyPageOf(ports: PrivateCopyPorts, ownerRef: strin
  * could not be read just now.
  */
 export async function privateCopyDebateOf(ports: PrivateCopyPorts, ownerRef: string, publicationRef: string):
-  Promise<Readonly<{ kind: "DEBATE"; debate: PublicDebate }> | Readonly<{ kind: "NOT_FOUND" | "UNDER_REVIEW" | "UNREAD" }>> {
+  Promise<Readonly<{ kind: "DEBATE"; copy: OwnPrivateCopy; debate: PublicDebate }> | Readonly<{ kind: "NOT_FOUND" | "UNDER_REVIEW" | "UNREAD" }>> {
   const copy = await ports.copies.readOwnCopy(ownerRef, publicationRef);
-  if (copy === null || copy.state === "TAKEN_DOWN") return Object.freeze({ kind: "NOT_FOUND" as const });
+  const facts = ownPrivateCopyOf(copy);
+  if (copy === null || facts === null) return Object.freeze({ kind: "NOT_FOUND" as const });
   if (copy.state === "UNDER_REVIEW") return Object.freeze({ kind: "UNDER_REVIEW" as const });
   const debate = await ports.readPublicDebateAsOf(publicationRef, asOfOf(copy), await privateCopyRowsOf(ports.pool, copy));
-  return debate === null ? Object.freeze({ kind: "UNREAD" as const }) : Object.freeze({ kind: "DEBATE" as const, debate });
+  return debate === null ? Object.freeze({ kind: "UNREAD" as const }) : Object.freeze({ kind: "DEBATE" as const, copy: facts, debate });
 }
 
 /**
- * A dig's "try again", for its owner: re-opened by 0258's door, which decides whether a later try can get past what stopped it. A dig that
- * stopped because what its AIs read was never kept gets it kept now first, as Start keeps it (the page as of the copy's moment, with the rows
- * of the digs made on the copy before it).
+ * A dig's "try again", for its owner: re-opened by 0258's door, which decides whether a later try can get past what stopped it. Only once it
+ * says REOPENED, a dig that stopped because what its AIs read was never kept gets it kept, as Start keeps it (the page as of the copy's
+ * moment, with the rows of the digs made on the copy before it); the runner waits a moment for it on a re-opened round.
  */
 export async function privateCopyRetry(ports: PrivateCopyPorts, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string; now: Date }>):
   Promise<PrivateCopyRetryAnswer | "NOT_FOUND"> {
@@ -386,23 +370,29 @@ export async function privateCopyRetry(ports: PrivateCopyPorts, input: Readonly<
   const end = page?.ends.find((one) => one.run_id.toLowerCase() === input.runId.toLowerCase());
   const copy = page?.copy ?? null;
   if (page === null || end === undefined || copy === null) return "NOT_FOUND";
-  if (end.ended && end.failure_code === "HELD_COPY_MATERIAL_UNREAD" && copy.state === "OPEN") {
+  const reopened = await ports.copies.reopenDig(input.ownerRef, input.publicationRef, input.runId);
+  if (reopened === "NOT_FOUND") return "NOT_FOUND";
+  if (reopened === "REOPENED" && end.failure_code === "HELD_COPY_MATERIAL_UNREAD" && copy.state === "OPEN") {
     const dig = copy.digs.find((one) => one.dig_run_id.toLowerCase() === input.runId.toLowerCase());
     if (dig !== undefined) {
-      const before = new Set(copy.digs.filter((one) => one.dig_order < dig.dig_order).map((one) => one.dig_run_id.toLowerCase()));
-      const earlier: OwnHeldCopy = { ...copy, line: copy.line.filter((entry) => before.has(entry.run_id.toLowerCase())),
-        answers: copy.answers.filter((answer) => before.has(answer.run_id.toLowerCase())) };
-      const material = await ports.readPublicDebateAsOf(input.publicationRef, asOfOf(copy), dig.dig_order === 1 ? [] : await privateCopyRowsOf(ports.pool, earlier));
-      if (material !== null) {
-        const materialId = input.runId.toLowerCase();
-        const sealed = await withRunContentLease(ports.pool, [input.runId], () =>
-          encryptAttestedContentForRun(ports.pool, input.runId, HELD_COPY_MATERIAL_CARRIER, materialId, publicMaterialOf(material, { now: input.now })));
-        if (sealed !== null) await ports.copies.recordMaterial(input.ownerRef, materialId, input.runId, sealed);
+      try {
+        const before = new Set(copy.digs.filter((one) => one.dig_order < dig.dig_order).map((one) => one.dig_run_id.toLowerCase()));
+        const earlier: OwnHeldCopy = { ...copy, line: copy.line.filter((entry) => before.has(entry.run_id.toLowerCase())),
+          answers: copy.answers.filter((answer) => before.has(answer.run_id.toLowerCase())) };
+        const material = await ports.readPublicDebateAsOf(input.publicationRef, asOfOf(copy), dig.dig_order === 1 ? [] : await privateCopyRowsOf(ports.pool, earlier));
+        if (material !== null) {
+          const materialId = input.runId.toLowerCase();
+          const sealed = await withRunContentLease(ports.pool, [input.runId], () =>
+            encryptAttestedContentForRun(ports.pool, input.runId, HELD_COPY_MATERIAL_CARRIER, materialId, publicMaterialOf(material, { now: input.now })));
+          if (sealed !== null) await ports.copies.recordMaterial(input.ownerRef, materialId, input.runId, sealed);
+        }
+      } catch {
+        // The re-open stands: the round ends again with the same code, and may be tried again.
+        console.error(JSON.stringify({ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" }));
       }
     }
   }
-  const reopened = await ports.copies.reopenDig(input.ownerRef, input.publicationRef, input.runId);
-  return reopened === "NOT_FOUND" ? "NOT_FOUND" : PrivateCopyRetryAnswerSchema.parse({ state: reopened });
+  return PrivateCopyRetryAnswerSchema.parse({ state: reopened });
 }
 
 /**

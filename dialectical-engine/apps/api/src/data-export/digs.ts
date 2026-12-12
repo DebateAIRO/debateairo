@@ -13,7 +13,7 @@ import { DataExportBuildError, project, row, rows, string, type RawRow } from ".
  */
 
 /** The six readers whose answers this file arranges, each kept whole as one raw section. */
-export const DIG_RAW_SECTIONS = ["dig_model", "dig_picks", "public_debates", "public_tree", "tree_updates", "held_copies"] as const;
+export const DIG_RAW_SECTIONS = ["dig_model", "dig_picks", "public_debates", "public_tree", "tree_updates", "held_copies", "held_copy_ends"] as const;
 type DigRawSection = typeof DIG_RAW_SECTIONS[number];
 
 /**
@@ -57,6 +57,14 @@ export const DIG_KEEP_COLUMNS = {
     line_updates: ["update_id", "run_id", "copy_id", "position_ref", "outcome", "recorded_at", "content"],
     answers: ["update_id", "run_id", "copy_id", "answer_seq", "outcome", "recorded_at", "content"],
     inputs: ["run_id", "copy_id", "recorded_at", "content"],
+  },
+  // How each round of a copy's dig ended and the owner's re-opens, and the digs kept as strays of their page (0258's
+  // held_copy.read_data_export_way_out): codes and times. A reservation is not there: it holds nothing of the person's but a place, and
+  // within moments of its Start it is a dig of a copy or a stray, which are.
+  held_copy_ends: {
+    ends: ["run_id", "round", "outcome", "failure_code", "recorded_at"],
+    reopens: ["run_id", "round", "reopened_at"],
+    strays: ["run_id", "publication_ref", "reason", "recorded_at"],
   },
 } as const;
 /** Each dig of a private copy inside the copy's row (0256's `digs`). */
@@ -147,6 +155,8 @@ type Bucket = {
   mainAnswers: RawRow[]; purposeLines: RawRow[];
   /** A dig kept on a private copy (0256): the copy, the dig's place on it, its rows, the copy's versions it wrote, its own paths. */
   heldCopy: RawRow | null; heldDig: RawRow | null; heldRows: RawRow[]; heldAnswers: RawRow[]; heldInputs: RawRow[];
+  /** 0258: how each round of the dig's work on its copy ended, its owner's re-opens; or the dig kept as a stray of its page. */
+  heldEnds: RawRow[]; heldReopens: RawRow[]; stray: RawRow | null;
   /** The person's own debates (or digs) the records say it was dug from, newest run each. */
   parents: string[];
   /** A record says it was dug from a run that is not the person's own: named nowhere in the export. */
@@ -155,7 +165,7 @@ type Bucket = {
 };
 const emptyBucket = (): Bucket => ({ levels: [], rewrites: [], pauses: [], webPlans: [], pickSets: [], inputs: [], contributions: [],
   freeAsks: [], publicInputs: [], publicAnswers: [], pathUpdates: [], mainAnswers: [], purposeLines: [], heldCopy: null, heldDig: null, heldRows: [],
-  heldAnswers: [], heldInputs: [], parents: [], foreignParent: false, link: null, member: null });
+  heldAnswers: [], heldInputs: [], heldEnds: [], heldReopens: [], stray: null, parents: [], foreignParent: false, link: null, member: null });
 
 const without = (source: Row, ...names: string[]): Row => Object.fromEntries(Object.entries(source).filter(([name]) => !names.includes(name)));
 
@@ -166,7 +176,7 @@ export async function arrangeDigs(input: {
   const { raw, entries, newestOf } = input;
   const keep = DIG_KEEP_COLUMNS;
   const model = reader(raw, "dig_model"), picks = reader(raw, "dig_picks"), pub = reader(raw, "public_debates");
-  const tree = reader(raw, "public_tree"), updates = reader(raw, "tree_updates"), held = reader(raw, "held_copies");
+  const tree = reader(raw, "public_tree"), updates = reader(raw, "tree_updates"), held = reader(raw, "held_copies"), heldWayOut = reader(raw, "held_copy_ends");
   // A run of the account's is exported as its newest run; any other run (another person's) keeps its own id.
   const ref = (runId: unknown): string => { const id = string(runId); return newestOf.get(id) ?? id; };
   const ownRuns = new Set([...newestOf.keys(), ...newestOf.values()]);
@@ -264,6 +274,9 @@ export async function arrangeDigs(input: {
     seals.add(source, string(source.run_id), "held_copy.input", string(source.run_id).toLowerCase());
     bucket(source.run_id).heldInputs.push(source);
   }
+  for (const source of heldWayOut.ends) bucket(source.run_id).heldEnds.push(source);
+  for (const source of heldWayOut.reopens) bucket(source.run_id).heldReopens.push(source);
+  for (const source of heldWayOut.strays) bucket(source.run_id).stray ??= source;
   await seals.open(new Set(rows(raw.erasure_tombstones).map((item) => string(item.run_id))), input.ownerView, input.decrypt);
 
   // Which dig a main-answer version came from: the dig whose own rewrite or update started it.
@@ -274,6 +287,7 @@ export async function arrangeDigs(input: {
   const sealed = (source: RawRow, columns: readonly string[], ...drop: string[]): Row =>
     ({ ...without(project(source, columns), "content", ...drop), content: seals.content(source) });
   const isDig = (found: Bucket): boolean => found.parents.length > 0 || found.foreignParent || found.contributions.length > 0 || found.heldDig !== null
+    || found.stray !== null
     || found.levels.some((level) => typeof level.dig_level === "number" && level.dig_level > 0);
   const parentOf = (reference: string, found: Bucket): string | null => found.parents.find((parent) => parent !== reference) ?? null;
 
@@ -303,6 +317,8 @@ export async function arrangeDigs(input: {
       public_material_given: found.publicInputs.map((source) => sealed(source, keep.public_tree.public_dig_inputs, "run_id")),
       public_answer_updates: found.publicAnswers.map((source) => sealed(source, keep.public_tree.public_answer_updates, "update_id", "run_id")),
       ...(found.heldCopy === null || found.heldDig === null ? {} : { private_copy: heldFacts(found.heldCopy, found.heldDig, found) }),
+      ...(found.stray === null ? {} : { private_copy_stray: { public_debate_reference: string(found.stray.publication_ref),
+        ...without(project(found.stray, keep.held_copy_ends.strays), "run_id", "publication_ref") } }),
     };
   }
 
@@ -313,7 +329,9 @@ export async function arrangeDigs(input: {
       ...without(project(dig, HELD_DIG_COLUMNS), "run_id"),
       rows: found.heldRows.map((source) => sealed(source, keep.held_copies.line_updates, "update_id", "run_id", "copy_id")),
       main_answer_versions: found.heldAnswers.map((source) => sealed(source, keep.held_copies.answers, "update_id", "run_id", "copy_id")),
-      material_given: found.heldInputs.map((source) => sealed(source, keep.held_copies.inputs, "run_id", "copy_id")) };
+      material_given: found.heldInputs.map((source) => sealed(source, keep.held_copies.inputs, "run_id", "copy_id")),
+      ends: found.heldEnds.map((source) => without(project(source, keep.held_copy_ends.ends), "run_id")),
+      reopens: found.heldReopens.map((source) => without(project(source, keep.held_copy_ends.reopens), "run_id")) };
   }
 
   /** The records listed on the debate's own entry; each key only when it has rows, so a debate without any reads as before. */
@@ -376,10 +394,10 @@ export async function arrangeDigs(input: {
       children.set(parent, [...children.get(parent) ?? [], entry.reference]);
     } else if (parent !== null && byReference.get(parent)?.deleted_at != null) {
       gone.set(parent, [...gone.get(parent) ?? [], entry.reference]);
-    } else if ((contribution !== undefined || found.heldCopy !== null) && parent === null) {
-      // Only a dig with no debate of the person's behind it goes under someone else's public debate: the one its contribution is on, or
-      // the one its private copy is a copy of.
-      const publicReference = string(contribution?.publication_ref ?? found.heldCopy!.publication_ref);
+    } else if ((contribution !== undefined || found.heldCopy !== null || found.stray !== null) && parent === null) {
+      // Only a dig with no debate of the person's behind it goes under someone else's public debate: the one its contribution is on, the
+      // one its private copy is a copy of, or the one it was kept as a stray of.
+      const publicReference = string(contribution?.publication_ref ?? found.heldCopy?.publication_ref ?? found.stray!.publication_ref);
       onPublic.set(publicReference, [...onPublic.get(publicReference) ?? [], entry.reference]);
     } else if (parent === null && found.foreignParent) {
       notYours.push(entry.reference);

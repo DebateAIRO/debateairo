@@ -1299,12 +1299,14 @@ export const PrivateCopyDigStateSchema = z.object({
 export type PrivateCopyDigState = z.infer<typeof PrivateCopyDigStateSchema>;
 
 /**
- * Everything the signed-in person keeps private on one public debate, for them only (GET /v1/account/private-copies/{id}): their copy
- * (`copy`, null when they have none but a stray), each dig on it in order, the digs that could not join because the copy was gone meanwhile
+ * Everything the signed-in person keeps private on one public debate, for them only (GET /v1/account/private-copies/{id}): the public
+ * debate's state (`page_state`: TAKEN_DOWN once it is no longer public, when nothing of the copy is shown but it can still be deleted), their
+ * copy (`copy`, null when they have none live or the page is taken down), each dig on it in order, the digs that could not join their copy
  * (`strays`, their own debates, deleted with the copy's Delete), whether a dig is just starting (`waiting`), and the debate the Delete's one
  * confirmation names (`delete_target`). Nothing of anyone else, and nothing that says whether anyone else keeps a copy.
  */
 export const PrivateCopyPageSchema = z.object({
+  page_state: z.enum(["OPEN", "UNDER_REVIEW", "TAKEN_DOWN"]),
   copy: OwnPrivateCopySchema.nullable(),
   digs: z.array(PrivateCopyDigStateSchema).max(100000),
   strays: z.array(z.object({ run_ref: z.uuid() }).strict()).max(100000),

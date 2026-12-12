@@ -2246,6 +2246,16 @@ export const PublicDebateSchema = z.object({
 export type PublicDebate = z.infer<typeof PublicDebateSchema>;
 
 /**
+ * The person's copy read as a debate (GET /v1/account/private-copies/{id}/debate): the copy's own facts (`private_copy`: it is their private
+ * copy, its moment and state), and the debate in the public debate's own read shape as the copy has it.
+ */
+export const PrivateCopyDebateSchema = z.object({
+  private_copy: OwnPrivateCopySchema,
+  debate: PublicDebateSchema
+}).strict();
+export type PrivateCopyDebate = z.infer<typeof PrivateCopyDebateSchema>;
+
+/**
  * A21 — WHICH MODELS WERE CHOSEN FOR EACH DEBATE JOB, projected from the run's
  * pinned role assignment (core.run_role_assignment); absent when the run pinned
  * none (no scorecard was in force) OR its pin could not be read (A21.1 fix
@@ -2745,7 +2755,7 @@ export const contractInventory = Object.freeze({
     OwnPublicDebateSchema,
     // A private copy of a public debate (./web.ts): Start's refusals for a dig asked to be kept private, the copy's state for its owner,
     // what the person keeps private on a public debate, whether they may, the copy's one Delete and a dig's "try again".
-    PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyPageSchema,
+    PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyPageSchema, PrivateCopyDebateSchema,
     PrivateCopyOfferSchema, PrivateCopyRetryAnswerSchema,
     // Decision 29: dynamic step 2.
     AskClarifyRequestSchema, AskClarifyResponseSchema,

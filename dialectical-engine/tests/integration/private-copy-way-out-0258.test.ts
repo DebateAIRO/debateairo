@@ -327,6 +327,168 @@ describe("0258: a kept-private dig is decided before it is paid, and its join ca
   }, 300_000);
 });
 
+/** The public debate taken down (no longer public), as its owner's unpublish writes it. */
+const takeDown = (debate: Debate) => seeded([[`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
+  VALUES ($1,$2,$3,'PRIVATE',$4,2,'COPIES_MAY_PERSIST_V1',now(),ledger.allocate_sequence())`, [randomUUID(), debate.root, debate.ref, randomUUID()]]]);
+/** `later` made as a re-admission of `run` (the waker's new run of a waiting debate): its binding's marker and the supersession. */
+const readmitted = async (who: StoryEncryptedOwner, run: string): Promise<string> => {
+  const later = await createEncryptedStoryRun(database.pool, who, "Would winter ridership fill it?", undefined, { digRun: true });
+  await seeded([["UPDATE identity.run_execution_binding SET readmitted_from_run_id=$2 WHERE run_id=$1", [later, run]],
+    ["INSERT INTO core.run_supersession (old_run_id,new_run_id,reason) VALUES ($1,$2,'READMITTED')", [run, later]]]);
+  return later;
+};
+/** The person's one Delete of the page, on whatever its owner's read names, with a fresh confirmation for it. */
+const deleteAll = async (who: StoryEncryptedOwner, debate: Debate) => {
+  const target = (await asOwner(who, () => api().readOwnPage(who.ownerRef, debate.ref)))!.delete_target!;
+  return eraseCopy(who, debate, target, await deletionGrant(who, target));
+};
+
+describe("0258: no run made for a kept-private dig is ever on neither its copy nor a stray", () => {
+  it("a run whose Start never joined it (the API stopped, or both joins failed): counted as the copy's at once, placed by the runner, deleted with the rest", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const reserved = await reserve(bo, debate);
+    const run = await madeRun(bo, reserved.runId);
+    // Before any join: the run is the copy's for the runner (nothing is bought for it as an ordinary debate), and the sweep lists it.
+    expect(await store().isCopyDig(run)).toBe(true);
+    expect(await store().readBound(new Date(Date.now() + 60_000), 500)).toContain(run);
+    expect(await store().readBound(new Date(Date.now() - 60_000), 500)).not.toContain(run);
+    expect(await store().joinBound(run)).toBe("JOINED");
+    expect(await store().joinBound(run)).toBe("ALREADY");
+    expect(await store().readBound(new Date(Date.now() + 60_000), 500)).not.toContain(run);
+    // The Start's own join, had it come late, answers the same.
+    expect((await joinReserved(bo, reserved.reservationId!, run)).outcome).toBe("ALREADY");
+    expect(await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref))).toMatchObject({ page_state: "OPEN", ends: [{ run_id: run, ended: false }],
+      delete_target: run });
+    expect((await deleteAll(bo, debate)).outcome).toBe("PREPARED");
+    expect(await leftOf(bo, [run])).toEqual(NOTHING_LEFT);
+  }, 300_000);
+
+  it("whatever the run's state, it ends joined or a stray; erased, nothing is left; and the Delete then leaves nothing", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    // Its work already done before the join (0256 called it NOT_FRESH): joined all the same.
+    const done = await reserve(bo, debate);
+    const doneRun = await madeRun(bo, done.runId);
+    await finished(doneRun);
+    expect((await joinReserved(bo, done.reservationId!, doneRun)).outcome).toBe("JOINED");
+    // Made without the dig mark (0256's NOT_A_DIG): a stray.
+    const unmarked = await reserve(bo, debate, debate.root, "c2");
+    const unmarkedRun = await madeRun(bo, unmarked.runId, {});
+    expect(await store().joinBound(unmarkedRun)).toBe("STRAYED");
+    // Erased before the join (0256's NOT_LIVE): nothing is left of it to place, and its reservation goes.
+    const erased = await reserve(bo, debate, debate.root, "c3");
+    const erasedRun = await madeRun(bo, erased.runId);
+    await database.pool.query("DELETE FROM core.run_content_attestation_secret WHERE run_id=$1", [erasedRun]);
+    expect((await joinReserved(bo, erased.reservationId!, erasedRun)).outcome).toBe("GONE");
+    // Someone else's run under the reservation's id (0256's NOT_OWNED; never so in practice, the server chooses the id): the reservation
+    // goes and nothing of the other person's is kept on this person's page.
+    const foreign = await reserve(bo, debate, debate.root, "c4");
+    const foreignRun = await madeRun(cy, foreign.runId);
+    expect(await store().joinBound(foreignRun)).toBe("NOT_OWNED");
+    expect(await count("held_copy.reservation", "owner_ref=$1", [bo.ownerRef])).toBe(0);
+    const page = await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref));
+    expect(page).toMatchObject({ ends: [{ run_id: doneRun }], strays: [{ run_id: unmarkedRun, reason: "NOT_JOINABLE" }], delete_target: doneRun });
+    expect((await deleteAll(bo, debate)).outcome).toBe("PREPARED");
+    expect(await leftOf(bo, [doneRun, unmarkedRun, erasedRun])).toEqual(NOTHING_LEFT);
+  }, 300_000);
+
+  it("a reservation whose run was never made expires after a week; one whose run exists stays until the runner places it", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const [never, made] = [await reserve(bo, debate), await reserve(bo, debate, debate.root, "c2")];
+    const run = await madeRun(bo, made.runId);
+    await database.pool.query("ALTER TABLE held_copy.reservation DISABLE TRIGGER guard_record");
+    await database.pool.query("UPDATE held_copy.reservation SET reserved_at = now() - interval '8 days' WHERE owner_ref=$1", [bo.ownerRef]);
+    await database.pool.query("ALTER TABLE held_copy.reservation ENABLE TRIGGER guard_record");
+    expect((await reserve(bo, debate, debate.root, "c3")).outcome).toBe("RESERVED");
+    expect(await count("held_copy.reservation", "reservation_id=$1", [never.reservationId])).toBe(0);
+    expect(await count("held_copy.reservation", "reservation_id=$1", [made.reservationId])).toBe(1);
+    expect(await store().joinBound(run)).toBe("JOINED");
+  }, 300_000);
+
+  it("a place newer than the moment a waiting reservation decided is refused, before any copy exists", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    expect((await reserve(bo, debate, debate.root, "c2")).outcome).toBe("RESERVED");
+    await pageChange(debate, PATH);
+    // The copy will rest on the first reservation's moment: a place the page changed after it is newer than the copy-to-be.
+    expect((await reserve(bo, debate)).outcome).toBe("NEWER_THAN_COPY");
+    expect((await reserve(bo, debate, debate.root, "c3")).outcome).toBe("RESERVED");
+  }, 300_000);
+
+  it("a re-admitted run of a copy's dig is kept as a stray, its dig ends for good, and the Delete takes the chain and every dig made from it", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run: first } = await reservedDig(bo, debate);
+    const { run: second } = await reservedDig(bo, debate, debate.root, "c2");
+    // The waker re-admits a waiting dig of the copy as a new run.
+    const later = await readmitted(bo, second);
+    expect(await store().isCopyDig(later)).toBe(true);
+    expect(await store().readBound(new Date(Date.now() + 60_000), 500)).toContain(later);
+    expect(await store().joinBound(later)).toBe("STRAYED");
+    expect(await store().isCopyDig(later)).toBe(false);
+    const page = await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref));
+    expect(page?.strays).toEqual([expect.objectContaining({ run_id: later, reason: "READMITTED" })]);
+    expect(page?.ends.find((end) => end.run_id === second)).toMatchObject({ ended: true, outcome: "UNWRITTEN", failure_code: "HELD_COPY_DIG_READMITTED",
+      reopenable: false });
+    // An ordinary dig made from the copy's first dig (a carry-on or a dig of it while the switch was off), and a dig made from that one.
+    const child = await createEncryptedStoryRun(database.pool, bo, "Would the old pier hold?", undefined, { digRun: true });
+    const grandchild = await createEncryptedStoryRun(database.pool, bo, "Would it hold in storms?", undefined, { digRun: true });
+    await seeded([["INSERT INTO identity.dig_link (child_run_id,owner_ref,parent_run_id,places,mode) VALUES ($1,$2,$3,'{}','quick')", [child, bo.ownerRef, first]],
+      ["INSERT INTO identity.dig_link (child_run_id,owner_ref,parent_run_id,places,mode) VALUES ($1,$2,$3,'{}','quick')", [grandchild, bo.ownerRef, child]]]);
+    expect((await deleteAll(bo, debate)).outcome).toBe("PREPARED");
+    expect(await leftOf(bo, [first, second, later, child, grandchild])).toEqual(NOTHING_LEFT);
+  }, 300_000);
+
+  it("RUNNING while a stray runs, or a dig of a copy already marked deleted: nothing marked; a stray made a moment ago is never erased mid-run", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run: first } = await reservedDig(bo, debate);
+    await finished(first);
+    // A stray whose own debate is working.
+    const strayed = await reserve(bo, debate, debate.root, "c2");
+    const strayRun = await madeRun(bo, strayed.runId, {});
+    expect(await store().joinBound(strayRun)).toBe("STRAYED");
+    const strayWork = await work(strayRun, "READY");
+    expect((await deleteAll(bo, debate)).outcome).toBe("RUNNING");
+    expect(await count("core.run_content_attestation_secret", "run_id=$1", [strayRun])).toBe(1);
+    await seeded([["UPDATE core.work_item SET state='DONE' WHERE work_item_id=$1", [strayWork]]]);
+    // A copy marked deleted (0256's own Delete) whose dig still runs; the person's next copy of the page.
+    expect((await asOwner(bo, () => api().deleteCopy(bo.ownerRef, debate.ref))).outcome).not.toBe("NOT_FOUND");
+    const firstWork = await work(first, "READY");
+    const { run: next } = await reservedDig(bo, debate, debate.root, "c3");
+    expect((await deleteAll(bo, debate)).outcome).toBe("RUNNING");
+    expect(await count("core.run_content_attestation_secret", "run_id=$1", [first])).toBe(1);
+    await seeded([["UPDATE core.work_item SET state='DONE' WHERE work_item_id=$1", [firstWork]]]);
+    expect((await deleteAll(bo, debate)).outcome).toBe("PREPARED");
+    expect(await leftOf(bo, [first, strayRun, next])).toEqual(NOTHING_LEFT);
+  }, 300_000);
+
+  it("a page taken down: its owner still reads the copy's state and the Delete's target (no text), a reservation's run is kept as a stray, never a new copy", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run: first } = await reservedDig(bo, debate);
+    const pending = await reserve(bo, debate, debate.root, "c2");
+    // Someone with no copy yet, whose reservation was made before the page went.
+    const cyPending = await reserve(cy, debate, debate.root, "c2");
+    await takeDown(debate);
+    const page = await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref));
+    expect(page).toMatchObject({ page_state: "TAKEN_DOWN", copy: { state: "TAKEN_DOWN", line: [], answers: [] }, delete_target: first });
+    const late = await madeRun(bo, pending.runId);
+    expect((await joinReserved(bo, pending.reservationId!, late)).outcome).toBe("STRAYED");
+    const cyLate = await madeRun(cy, cyPending.runId);
+    expect((await joinReserved(cy, cyPending.reservationId!, cyLate)).outcome).toBe("STRAYED");
+    expect(await count("held_copy.copy", "owner_ref=$1", [cy.ownerRef])).toBe(0);
+    expect(await asOwner(cy, () => api().readOwnPage(cy.ownerRef, debate.ref))).toMatchObject({ page_state: "TAKEN_DOWN", copy: null,
+      strays: [{ run_id: cyLate, reason: "PAGE_TAKEN_DOWN" }], delete_target: cyLate });
+    for (const [who, runs] of [[bo, [first, late]], [cy, [cyLate]]] as const) {
+      expect((await deleteAll(who, debate)).outcome).toBe("PREPARED");
+      expect(await leftOf(who, runs)).toEqual(NOTHING_LEFT);
+    }
+  }, 300_000);
+});
+
 describe("0258: a dig's round ends with an outcome its owner reads, and may be re-opened twice", () => {
   it("UNWRITTEN with its code, re-opened, listed again for the runner, ended again; then no more", async () => {
     const [ana, bo] = [await account(), await account()];
@@ -409,6 +571,20 @@ describe("0258: the copy's one Delete takes every dig debate of it under one con
     const { run: under } = await reservedDig(bo, debate, first, "a1");
     await ownRewrite(first, debate.root);
     await finished(first);
+    // Every kind of row 0258 keeps for the person on the page: an end, a re-open, a round's trouble clock, a stray, a reservation never used.
+    expect(await store().recordEnd(first, "PARTLY", "PATH_REWRITE_TRANSPORT_DEATH")).toBe("RECORDED");
+    expect(await asOwner(bo, () => api().reopenDig(bo.ownerRef, debate.ref, first))).toBe("REOPENED");
+    expect(await store().noteTrouble(first)).toBeInstanceOf(Date);
+    const strayed = await reserve(bo, debate, debate.root, "c5");
+    const strayRun = await madeRun(bo, strayed.runId, {});
+    expect(await store().joinBound(strayRun)).toBe("STRAYED");
+    const unused = await reserve(bo, debate, debate.root, "c6");
+    await database.pool.query("ALTER TABLE held_copy.reservation DISABLE TRIGGER guard_record");
+    await database.pool.query("UPDATE held_copy.reservation SET reserved_at = now() - interval '2 hours' WHERE reservation_id=$1", [unused.reservationId]);
+    await database.pool.query("ALTER TABLE held_copy.reservation ENABLE TRIGGER guard_record");
+    for (const table of ["held_copy.dig_end", "held_copy.reopen", "held_copy.trouble", "held_copy.stray", "held_copy.reservation"]) {
+      expect(await count(table, "owner_ref=$1", [bo.ownerRef]), table).toBeGreaterThan(0);
+    }
     // A dig paused at the month wall does not hold the Delete back, and goes with the rest: it can never join a later copy.
     await work(second, "READY");
     await seeded([["INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind,reason,resumable_at,planned_calls,planned_searches,planned_micros) VALUES ($1,1,$2,'PAUSED','MONTH_WALL',now()+interval '1 day',1,1,1)",
@@ -430,9 +606,7 @@ describe("0258: the copy's one Delete takes every dig debate of it under one con
       expect(await count("core.run_content_attestation_secret", "run_id=$1", [run]), run).toBe(0);
       expect(await count("serve.private_run_key_cleanup_intent", "run_id=$1", [run]), run).toBe(1);
     }
-    for (const table of ["held_copy.copy", "held_copy.dig", "held_copy.turn", "held_copy.line_update", "held_copy.dig_end"]) {
-      expect(await count(table, "owner_ref=$1", [bo.ownerRef]), table).toBe(0);
-    }
+    expect(await leftOf(bo, [first, second, under, strayRun])).toEqual(NOTHING_LEFT);
     // One confirmation, consumed once; each other dig marked under it at the same instant, so 0247's resume names them in turn.
     const bindings = (await database.pool.query<{ run_id: string; created_at: Date }>(
       "SELECT run_id, created_at FROM identity.private_erasure_audit_binding WHERE run_id = ANY($1::uuid[])", [[first, second, under]])).rows;

@@ -15,7 +15,7 @@ import { contractInventory, staffContractInventory, fundedStaffContractInventory
   StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema,
   SavedQuestionCreateSchema, SavedQuestionSaveSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionWrittenSchema,
   PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema, OwnPublicDebateSchema,
-  PrivateCopyPageSchema, PrivateCopyOfferSchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyRetryAnswerSchema, PublicDebateSchema,
+  PrivateCopyPageSchema, PrivateCopyOfferSchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyRetryAnswerSchema, PrivateCopyDebateSchema, PublicDebateSchema,
   GATE_NAMES, GatesPageSchema, GateStateSchema, GateReopenRequestSchema, ToolsUnlockStateSchema, ToolsUnlockRequestSchema } from "./index.js";
 
 const endpointSchemas = {
@@ -45,7 +45,7 @@ const endpointSchemas = {
   OwnPublicDebateSchema,
   // A private copy of a public debate, for its owner: what they keep private on it, the copy as a debate, whether they may, its Delete and a
   // dig's "try again".
-  PrivateCopyPageSchema, PrivateCopyOfferSchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyRetryAnswerSchema, PublicDebateSchema,
+  PrivateCopyPageSchema, PrivateCopyOfferSchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyRetryAnswerSchema, PrivateCopyDebateSchema, PublicDebateSchema,
   // The Owner's Gates tab: every gate's state, and a re-open of one.
   GatesPageSchema, GateStateSchema, GateReopenRequestSchema,
   // The team tools' lock on the Team page: its state, and the hour asked for by a fresh key touch.
@@ -73,7 +73,7 @@ const staffEndpointContracts: Record<string, Record<string, unknown>> = {
     parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },
   "GET /v1/account/private-copies/{id}": { ...response(reference("PrivateCopyPageSchema")),
     parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },
-  "GET /v1/account/private-copies/{id}/debate": { ...response(reference("PublicDebateSchema")),
+  "GET /v1/account/private-copies/{id}/debate": { ...response(reference("PrivateCopyDebateSchema")),
     parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },
   "GET /v1/account/private-copy-offer": { ...response(reference("PrivateCopyOfferSchema")) },
   "DELETE /v1/account/private-copies/{id}": { ...request(reference("PrivateCopyDeleteRequestSchema")), ...response(reference("PrivateCopyDeleteAnswerSchema")),
