@@ -171,9 +171,10 @@ export type PublicTreeRunnerSettings = Readonly<{
    */
   checkSeats?: Readonly<{ checker: string | null; offerReader: string | null }>;
   /**
-   * A person's private copies of public debates (0256), handed in by the composition so this lane never reads them itself. `isDig`: whether a
-   * run is a dig of a copy, which this lane then never advances. `sweep`: the copies' own sweep, run after this lane's on each pass. Absent:
-   * neither.
+   * A person's private copies of public debates (0256), handed in by the composition only while the runner offers them
+   * (PRIVATE_COPY_OFFERED), so this lane never reads them itself. `isDig`: whether a run is a dig of a copy, which this lane then never
+   * advances, settles or climbs (it throws when it cannot be read). `sweep`: the copies' own sweep, run after this lane's on each pass.
+   * Absent (the default): no copy is read anywhere, and this lane runs as before.
    */
   privateCopy?: Readonly<{
     isDig: (runId: string) => Promise<boolean>;
@@ -631,6 +632,7 @@ export async function advancePublicDig(settings: PublicTreeRunnerSettings, digRu
  * looks too, before anything of the dig is written.
  */
 async function onAPrivateCopy(settings: PublicTreeRunnerSettings, digRunId: string): Promise<boolean> {
+  // A read that fails throws: the caller leaves the dig for a later pass, writing nothing.
   if (settings.privateCopy === undefined || !await settings.privateCopy.isDig(digRunId)) return false;
   settings.log("PUBLIC_DIG_ON_A_PRIVATE_COPY", { runId: digRunId });
   return true;
@@ -659,7 +661,13 @@ export function publicDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: (
     try {
       const contribution = await new PostgresPublicDebateRunnerRepository(settings.pool).readContribution(input.runId);
       if (contribution === null) return false;
-      if (await onAPrivateCopy(settings, input.runId)) return true;
+      // A copy read that fails never stops an ordinary public dig from storing its own paths: the lane reads it again before it writes.
+      const onACopy = await onAPrivateCopy(settings, input.runId).catch((error: unknown) => {
+        settings.log("PUBLIC_DIG_COPY_UNREAD", { runId: input.runId, code: codeOf(error) });
+        return false;
+      });
+      // A dig of a copy is the copy's branch's (asked after this one), never this lane's.
+      if (onACopy) return false;
       // Held from before its input is stored: the dig's run is already DONE here, so this process's sweep lists it, and a rewrite written then would find no input.
       release = settings.inFlight === undefined ? () => undefined : settings.inFlight.begin(input.runId);
       const sources = rewrite();
@@ -866,7 +874,7 @@ export async function advanceClimbAttempts(settings: PublicTreeRunnerSettings, l
       if (release === null) continue;
       try {
         const contribution = await new PostgresPublicDebateRunnerRepository(settings.pool).readContribution(open.dig_run_id);
-        if (contribution === null) continue;
+        if (contribution === null || await onAPrivateCopy(settings, open.dig_run_id)) continue;
         const outcome = await climbFromOwn(settings, open.dig_run_id, contribution, BARE_STEP);
         if (outcome === "LEFT") continue;
         const failed = await climbEndedFailed(settings, open.dig_run_id, contribution);
@@ -937,6 +945,8 @@ export async function sweepPublicTree(settings: PublicTreeRunnerSettings & Reado
   try {
     for (const open of await publicTree.readDigsUnsettled(new Date(now.getTime() - (settings.staleMs ?? PUBLIC_TREE_SWEEP_DEFAULTS.staleMs)), limit)) {
       if (!open.finished) {
+        // A dig of a private copy is never settled here; a copy read that fails leaves it for a later pass.
+        if (await onAPrivateCopy(settings, open.dig_run_id).catch(() => true)) continue;
         await contributions.settleCheck(open.dig_run_id, "UNAVAILABLE", null);
         settled += 1;
       } else {

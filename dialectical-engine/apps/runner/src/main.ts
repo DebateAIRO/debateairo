@@ -432,7 +432,9 @@ const writerTokenCount = (() => {
 })();
 const pathRewrite = composePathRewrite({ pool, targets: providerTargets, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }),
   members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
-  settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog, releaseKey: environment.RELEASE_KEY });
+  settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog, releaseKey: environment.RELEASE_KEY,
+  // A person's private copy of a public debate (0256): off by default, and then no copy is read anywhere.
+  privateCopyOffered: environment.PRIVATE_COPY_OFFERED === "true" });
 /**
  * W5-1: "WRITE MY REPORT", switched on: the closing (apps/runner/src/investigation-close.ts) on the runner's own pool,
  * Haiku writing and GLM checking, each call admitted against its plan's reserve at its target's price (hosted; local mode

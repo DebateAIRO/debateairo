@@ -3,7 +3,7 @@ import {
   PostgresDigPicksRunnerRepository, RunRepository, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type MainAnswerUpdateRead, type PathLineEntry,
   type Pool, type WebSealed
 } from "@debateai/db";
-import { TypedDomainError } from "@debateai/kernel";
+import { TypedDomainError, teamAlarm } from "@debateai/kernel";
 import type { StoryWriteInput } from "@debateai/story";
 import {
   HELD_COPY_ANSWER_CARRIER, HELD_COPY_INPUT_CARRIER, HELD_COPY_LINE_CARRIER, HELD_COPY_MATERIAL_CARRIER, PostgresHeldCopyRunnerRepository, type HeldCopyDigForRunner,
@@ -11,7 +11,7 @@ import {
 } from "../../../packages/db/src/held-copy.js";
 import type { InvestigationCloseInput } from "./investigation-close.js";
 import type { DossierDig, DossierSource } from "./investigation-dossier.js";
-import { climbFrom, pathUpdateIdOf, writePublicDigLevel, type MainAnswerContent, type TreeUpdatePorts, type TreeUpdateSettings } from "./path-climb.js";
+import { DIG_RESULT_RETRY, climbFrom, pathUpdateIdOf, writePublicDigLevel, type MainAnswerContent, type TreeUpdatePorts, type TreeUpdateSettings } from "./path-climb.js";
 import type { PathRewriteDigPath, PathRewriteParentPath } from "./path-rewrite-material.js";
 import { digPathsOf, holdDigPassages, type PathRewriteContent, type PathRewriteDig, type PathRewriteRunnerSettings, type StepLease } from "./path-rewrite.js";
 import { digPathsForStore, postgresPathRewriteSources, storedDigPathsOf, storedResultDigPathsOf } from "./path-rewrite-sources.js";
@@ -57,12 +57,21 @@ const unread = (what: string): never => { throw new TypedDomainError("HELD_COPY_
 const same = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
 const finished = (state: string): boolean => state === "READY" || state === "READY_WITH_RESERVATION";
 
-/** What the dig's AIs read, as Start sealed it under the dig's key; null when the copy holds none (deleted, taken down, or never written). */
-export async function openHeldMaterial(pool: Pool, digRunId: string): Promise<PublicMaterial | null> {
+/**
+ * What the dig's AIs read, as Start sealed it under the dig's key: NONE when the copy holds none (deleted, taken down, or never written),
+ * MALFORMED when what is there is not of the page's material shape (no later try reads it otherwise). A store that cannot be read throws.
+ */
+export async function readHeldMaterial(pool: Pool, digRunId: string): Promise<Readonly<{ kind: "READ"; material: PublicMaterial }> | Readonly<{ kind: "NONE" | "MALFORMED" }>> {
   const row = await new PostgresHeldCopyRunnerRepository(pool).readMaterial(digRunId);
-  if (row === null) return null;
+  if (row === null) return Object.freeze({ kind: "NONE" as const });
   const opened = await withRunContentLease(pool, [digRunId], () => decryptContentForRun<unknown>(pool, digRunId, HELD_COPY_MATERIAL_CARRIER, row.material_id, row.content, null));
-  return PublicMaterialSchema.parse(opened);
+  const parsed = PublicMaterialSchema.safeParse(opened);
+  return parsed.success ? Object.freeze({ kind: "READ" as const, material: parsed.data }) : Object.freeze({ kind: "MALFORMED" as const });
+}
+/** What the dig's AIs read; null when there is none to read (`readHeldMaterial`'s NONE or MALFORMED). */
+export async function openHeldMaterial(pool: Pool, digRunId: string): Promise<PublicMaterial | null> {
+  const read = await readHeldMaterial(pool, digRunId);
+  return read.kind === "READ" ? read.material : null;
 }
 
 /** A dig's own paths as its settled run stored them on the copy, under its own key; null when none is stored. */
@@ -74,6 +83,21 @@ export async function readHeldInput(pool: Pool, digRunId: string): Promise<Reado
   const stored = storedDigPathsOf(opened);
   const extracts = own.digExtractsOf === undefined ? new Map() : await own.digExtractsOf(digRunId, stored.flatMap((path) => path.points.map((point) => point.id)));
   return Object.freeze({ workItemId: row.work_item_id, digPaths: storedDigPathsOf(opened, extracts) });
+}
+
+/**
+ * A dig's own paths for its rewrite: as its settled run stored them on the copy, else rebuilt from what its run stored of its result (a
+ * runner that stopped, or a read that failed, before the after-settle branch stored them). NOT_YET: none yet while one of its paths is
+ * answered (ours, for a later try). NOTHING: nothing stored and nothing answered (its own debate failed, or found no path): there is
+ * nothing to write from, now or later.
+ */
+export async function heldOwnInputOf(pool: Pool, digRunId: string): Promise<Readonly<{ kind: "PATHS"; digPaths: readonly PathRewriteDigPath[] }>
+  | Readonly<{ kind: "NOT_YET" | "NOTHING" }>> {
+  const stored = await readHeldInput(pool, digRunId);
+  if (stored !== null && stored.digPaths.length > 0) return Object.freeze({ kind: "PATHS" as const, digPaths: stored.digPaths });
+  const rebuilt = await storedResultDigPathsOf(pool, digRunId);
+  if (rebuilt.digPaths.length > 0) return Object.freeze({ kind: "PATHS" as const, digPaths: rebuilt.digPaths });
+  return Object.freeze({ kind: rebuilt.answered ? "NOT_YET" as const : "NOTHING" as const });
 }
 
 /** A row of the copy's line in the shape of the page's line, so today's climb reads it as it reads a path's turn. */
@@ -98,11 +122,11 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
   };
   /** The copy's whole line as it stands now (every dig's rows); null once the copy is deleted or its page taken down. */
   const copyLine = async (): Promise<readonly HeldCopyLineEntry[] | null> => held.readLine(digRunId);
-  const inputs = new Map<string, Promise<Readonly<{ workItemId: string; digPaths: readonly PathRewriteDigPath[] }> | null>>();
-  /** A dig's own stored paths: this dig's, or an earlier dig's of the same copy (a place a private dig found). */
+  const inputs = new Map<string, Promise<Readonly<{ digPaths: readonly PathRewriteDigPath[] }> | null>>();
+  /** A dig's own paths (stored, else rebuilt from its result): this dig's, or an earlier dig's of the same copy (a place a private dig found). */
   const inputOf = (runId: string) => {
     const key = runId.toLowerCase();
-    if (!inputs.has(key)) inputs.set(key, readHeldInput(pool, runId));
+    if (!inputs.has(key)) inputs.set(key, heldOwnInputOf(pool, runId).then((own) => own.kind === "PATHS" ? Object.freeze({ digPaths: own.digPaths }) : null));
     return inputs.get(key)!;
   };
   /** Whether a run is a dig of this same copy (never another person's copy, never another copy of theirs). */
@@ -245,12 +269,11 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
     childOf: async (runId: string) => {
       if (same(runId, digRunId)) {
         const kept = await picks.read(runId);
-        const stored = await inputOf(runId);
-        if (kept === null || stored === null) return null;
-        // Stored with no path: rebuilt from the dig's stored result; still none while a path of it is answered is ours, for a later try (null).
-        const rebuilt = stored.digPaths.length > 0 ? null : await storedResultDigPathsOf(pool, runId);
-        if (rebuilt !== null && rebuilt.digPaths.length === 0 && rebuilt.answered) return null;
-        return Object.freeze({ picks: Object.freeze(kept.picks.map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), digPaths: rebuilt?.digPaths ?? stored.digPaths });
+        // Stored, else rebuilt from the dig's stored result; none yet while a path of it is answered is ours, for a later try (null).
+        const own = await heldOwnInputOf(pool, runId);
+        if (kept === null || own.kind === "NOT_YET") return null;
+        return Object.freeze({ picks: Object.freeze(kept.picks.map((pick) => Object.freeze({ text: pick.text, by: pick.author }))),
+          digPaths: own.kind === "PATHS" ? own.digPaths : Object.freeze([]) });
       }
       // A debate above the dig, each of its paths at the copy's newest text: an earlier private dig's own paths, or the debate's or a page dig's
       // from the material. Only paths and points, as on the public lane: the words a person typed for it went into its own rewrite.
@@ -325,32 +348,40 @@ function heldTreeSettingsOf(settings: PublicTreeRunnerSettings, digRunId: string
 
 /**
  * How far a dig of a copy went. NOT_HELD: the run is no dig of a copy. FINISHED: its work on the copy has ended (its end mark is written).
- * LEFT: a step waits or failed on our side; the held sweep goes on from there. CLOSED: the copy was deleted or its page taken down: nothing
- * more is written for it.
+ * ENDED_UNWRITTEN: it ended with nothing written on the copy (nothing to write from, now or later), its end mark written and the team
+ * alarmed. LEFT: a step waits or failed on our side; the held sweep goes on from there after its wait. CLOSED: the copy was deleted or its
+ * page taken down: nothing more is written for it (on a page taken down, its end mark, which holds no text, is written).
  */
-export type HeldAdvance = "NOT_HELD" | "FINISHED" | "LEFT" | "CLOSED";
+export type HeldAdvance = "NOT_HELD" | "FINISHED" | "ENDED_UNWRITTEN" | "LEFT" | "CLOSED";
+
+/**
+ * The alarm for a dig of a copy that ended with nothing on the copy. 0256's end mark has no outcome and no door re-opens a dig, so the copy
+ * cannot say "not finished" yet: the team hears of it (ids and codes only) until a later step adds both.
+ */
+export const HELD_COPY_DIG_ENDED_UNWRITTEN = "HELD_COPY_DIG_ENDED_UNWRITTEN" as const;
 
 /** One dig of a copy from wherever it stands: its rewrite, the climb on the copy, the copy's main answer. Never rejects. */
 export async function advanceHeldDig(settings: PublicTreeRunnerSettings, digRunId: string, lease: StepLease = BARE_STEP): Promise<HeldAdvance> {
   const held = new PostgresHeldCopyRunnerRepository(settings.pool);
+  const nowMs = (): number => (settings.now ?? (() => new Date()))().getTime();
   try {
     const dig = await held.readDig(digRunId);
     if (dig === null) return "NOT_HELD";
     if (dig.finished) return "FINISHED";
-    if (dig.deleted || dig.state === "TAKEN_DOWN") {
-      settings.log("HELD_COPY_DIG_CLOSED", { runId: digRunId, deleted: dig.deleted });
-      return "CLOSED";
-    }
+    if (dig.deleted || dig.state === "TAKEN_DOWN") return await closedOf(settings, held, digRunId, dig.deleted);
     const tree = heldTreeSettingsOf(settings, digRunId);
-    const material = await openHeldMaterial(settings.pool, digRunId);
-    const own = material === null ? null : await tree.ports.digOf(digRunId);
-    if (material === null || own === null || (isPublicAddedPathRef(own.positionRef) && publicPathOf(material, own.positionRef) === null
-      && addedCardPathOf(material, own.positionRef) === null)) {
-      // Nothing to write from, now or later (Start stopped before it sealed what the dig reads, or a card's text is not found): the dig's own
-      // debate is kept and paid for as it ran; its rewrite and climb are not bought.
-      settings.log("HELD_COPY_MATERIAL_UNREAD", { runId: digRunId, material: material !== null });
-      return await endOf(settings, held, digRunId);
+    const read = await readHeldMaterial(settings.pool, digRunId);
+    if (read.kind !== "READ") return await endUnwritten(settings, held, digRunId, dig, read.kind === "NONE" ? "HELD_COPY_MATERIAL_UNREAD" : "HELD_COPY_MATERIAL_MALFORMED");
+    const material = read.material;
+    const own = await tree.ports.digOf(digRunId);
+    if (own === null || (isPublicAddedPathRef(own.positionRef) && publicPathOf(material, own.positionRef) === null && addedCardPathOf(material, own.positionRef) === null)) {
+      // A card's text is not found: nothing to write from, now or later.
+      return await endUnwritten(settings, held, digRunId, dig, "HELD_COPY_CARD_UNREAD");
     }
+    // Before any turn: with nothing stored and nothing answered (its own debate failed, or found no path) the dig holds no place on the copy.
+    const input = await heldOwnInputOf(settings.pool, digRunId);
+    if (input.kind === "NOTHING") return await endUnwritten(settings, held, digRunId, dig, "HELD_COPY_DIG_INPUT_EMPTY");
+    if (input.kind === "NOT_YET") return delayed(settings, digRunId, nowMs(), "HELD_COPY_DIG_INPUT_NOT_YET", dig, held);
     const written = await writePublicDigLevel(tree, { digRunId, dig: own, lease });
     if (written === "LEFT") return "LEFT";
     if (written === "CHANGED") {
@@ -362,34 +393,113 @@ export async function advanceHeldDig(settings: PublicTreeRunnerSettings, digRunI
     return await endOf(settings, held, digRunId);
   } catch (error) {
     settings.log("HELD_COPY_DIG_NOT_ADVANCED", { runId: digRunId, code: codeOf(error) });
-    return "LEFT";
+    const dig = await held.readDig(digRunId).catch(() => null);
+    return dig === null ? "LEFT" : delayed(settings, digRunId, nowMs(), codeOf(error), dig, held);
   }
 }
 
-/** The dig's end mark, unless its copy closed meanwhile (then nothing is written). */
+/**
+ * A try that failed on our side: the growing wait the public lane uses before the next one, and past its give-up (counted from this process's
+ * first failed try) the dig ends unwritten, so it never fills the sweep for ever.
+ */
+async function delayed(settings: PublicTreeRunnerSettings, digRunId: string, now: number, code: string, dig: HeldCopyDigForRunner,
+  held: PostgresHeldCopyRunnerRepository): Promise<HeldAdvance> {
+  const since = settings.delays?.since(digRunId) ?? null;
+  if (since !== null && now - since >= (settings.giveUpMs ?? DIG_RESULT_RETRY.giveUpMs)) {
+    return endUnwritten(settings, held, digRunId, dig, "HELD_COPY_DIG_GAVE_UP").catch(() => "LEFT" as const);
+  }
+  const wait = settings.delays?.failed(digRunId, now) ?? null;
+  settings.log("HELD_COPY_DIG_DELAYED", { runId: digRunId, code, retryInMs: wait });
+  return "LEFT";
+}
+
+/** A copy deleted, or a page taken down: nothing more is written; on a page taken down the end mark (no text) ends the dig's listing. */
+async function closedOf(settings: PublicTreeRunnerSettings, held: PostgresHeldCopyRunnerRepository, digRunId: string, deleted: boolean): Promise<HeldAdvance> {
+  settings.log("HELD_COPY_DIG_CLOSED", { runId: digRunId, deleted });
+  if (!deleted) await held.markFinished(digRunId);
+  settings.delays?.cleared(digRunId);
+  return "CLOSED";
+}
+
+/** The dig's end mark, unless its copy closed meanwhile. */
 async function endOf(settings: PublicTreeRunnerSettings, held: PostgresHeldCopyRunnerRepository, digRunId: string): Promise<HeldAdvance> {
   const now = await held.readDig(digRunId);
-  if (now === null || now.deleted || now.state === "TAKEN_DOWN") return "CLOSED";
+  if (now === null) return "CLOSED";
+  if (now.deleted || now.state === "TAKEN_DOWN") return closedOf(settings, held, digRunId, now.deleted);
   await held.markFinished(digRunId);
   settings.delays?.cleared(digRunId);
   return "FINISHED";
 }
 
+/** A dig that ends with nothing on the copy: never silently. The team is alarmed (ids and codes only), then its end mark is written. */
+async function endUnwritten(settings: PublicTreeRunnerSettings, held: PostgresHeldCopyRunnerRepository, digRunId: string, dig: HeldCopyDigForRunner,
+  code: string): Promise<HeldAdvance> {
+  teamAlarm(HELD_COPY_DIG_ENDED_UNWRITTEN, { code, runId: digRunId, copyId: dig.copy_id });
+  settings.log("HELD_COPY_DIG_ENDED_UNWRITTEN", { runId: digRunId, code });
+  const ended = await endOf(settings, held, digRunId);
+  return ended === "FINISHED" ? "ENDED_UNWRITTEN" : ended;
+}
+
 /**
- * The after-settle branch for a dig of a private copy (`PathRewriteRunnerSettings.publicDig`, asked before the public one): true when the settled
- * run is a dig of a copy, whose work on the copy then ran in the story's place. The dig's own paths are stored first, under its own key, so a runner
- * that stops is built again from the store alone. False when it is none, or when whether it is one could not be read (the other branches then
- * decide as before). Never rejects.
+ * Who reads whether a run is a dig of a copy, for one runner process: each read tried once more when it fails, and the answer kept for the
+ * run (a few thousand at most), so a settled run's branches never read it twice. `isDig` throws when both reads failed.
  */
-export function heldDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: () => PathRewriteRunnerSettings): (input: StoryWriteInput, lease: StepLease) => Promise<boolean> {
+export type CopyDigReader = Readonly<{
+  read: (runId: string) => Promise<HeldCopyDigForRunner | null>;
+  isDig: (runId: string) => Promise<boolean>;
+  /** Whether a run that is no public contribution keeps a pick set with no path: a dig of a copy, as far as can be known without the copy. */
+  pathlessDig: (runId: string) => Promise<boolean>;
+}>;
+const KEPT_ANSWERS = 2_000;
+export function copyDigReader(pool: Pool): CopyDigReader {
+  const held = new PostgresHeldCopyRunnerRepository(pool);
+  const kept = new Map<string, boolean>();
+  const twice = async <T>(read: () => Promise<T>): Promise<T> => {
+    try {
+      return await read();
+    } catch {
+      return read();
+    }
+  };
+  const keep = (runId: string, isDig: boolean): void => {
+    if (kept.size >= KEPT_ANSWERS) kept.delete(kept.keys().next().value!);
+    kept.set(runId.toLowerCase(), isDig);
+  };
+  const read = async (runId: string): Promise<HeldCopyDigForRunner | null> => {
+    const dig = await twice(() => held.readDig(runId));
+    keep(runId, dig !== null);
+    return dig;
+  };
+  return Object.freeze({
+    read,
+    isDig: async (runId: string) => kept.get(runId.toLowerCase()) ?? (await read(runId)) !== null,
+    pathlessDig: (runId: string) => twice(async () => {
+      const row = (await pool.query<{ contribution: unknown; picks: { position_ref?: unknown } | null }>(
+        "SELECT identity.read_public_contribution_of_run($1) AS contribution, identity.read_dig_picks_of_run($1) AS picks", [runId])).rows[0];
+      return row !== undefined && row.contribution === null && row.picks !== null && row.picks.position_ref === null;
+    })
+  });
+}
+
+/**
+ * The after-settle branch for a dig of a private copy (`PathRewriteRunnerSettings.publicDig`, asked after the public one): true when the
+ * settled run is a dig of a copy, whose work on the copy then ran in the story's place. The dig's own paths are stored first, under its own
+ * key, so a runner that stops is built again from the store alone. When whether it is one cannot be read, a run that keeps a pick set with no
+ * path and is no contribution is taken for one: nothing is bought for it now, and the held sweep writes it later from its stored result (a
+ * dig of a copy must never fall to the story). False otherwise. Never rejects.
+ */
+export function heldDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: () => PathRewriteRunnerSettings, reader: CopyDigReader = copyDigReader(settings.pool)):
+  (input: StoryWriteInput, lease: StepLease) => Promise<boolean> {
   return async (input, lease) => {
     const held = new PostgresHeldCopyRunnerRepository(settings.pool);
     let dig: HeldCopyDigForRunner | null;
     try {
-      dig = await held.readDig(input.runId);
+      dig = await reader.read(input.runId);
     } catch (error) {
       settings.log("HELD_COPY_DIG_UNREAD", { runId: input.runId, code: codeOf(error) });
-      return false;
+      const pathless = await reader.pathlessDig(input.runId).catch(() => false);
+      if (pathless) settings.log("HELD_COPY_DIG_LEFT_TO_SWEEP", { runId: input.runId });
+      return pathless;
     }
     if (dig === null) return false;
     let release: (() => void) | null = null;
@@ -425,7 +535,11 @@ export function heldDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: () 
   };
 }
 
-export const HELD_COPY_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, limit: 50 });
+/**
+ * `limit`: the digs one pass advances at most. `listed`: how many it reads to find them (0256's most), oldest first, so digs that wait
+ * their turn after a failed try never keep a newer one from its turn.
+ */
+export const HELD_COPY_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, limit: 50, listed: 500 });
 
 /**
  * THE HELD SWEEP. A dig of a copy whose runner stopped goes on from the rows already there, as the public tree's sweep does for a public dig:
@@ -441,8 +555,10 @@ export async function sweepHeldCopies(settings: PublicTreeRunnerSettings & Reado
   let listed: readonly string[] = [];
   let advanced = 0;
   try {
-    listed = await held.readUnfinished(before, settings.limit ?? HELD_COPY_SWEEP_DEFAULTS.limit);
+    listed = await held.readUnfinished(before, HELD_COPY_SWEEP_DEFAULTS.listed);
+    const most = settings.limit ?? HELD_COPY_SWEEP_DEFAULTS.limit;
     for (const digRunId of listed) {
+      if (advanced >= most) break;
       const key = digRunId.toLowerCase();
       if (closed.has(key) || settings.delays?.due(digRunId, now.getTime()) === false) continue;
       // Something worked on it lately (its after-settle branch, here or in another runner): left to that, so nothing is bought twice.
@@ -459,7 +575,7 @@ export async function sweepHeldCopies(settings: PublicTreeRunnerSettings & Reado
       if (release === null) continue;
       try {
         const outcome = await advanceHeldDig(settings, digRunId);
-        if (outcome === "CLOSED") closed.add(key);
+        if (outcome === "CLOSED" || outcome === "ENDED_UNWRITTEN" || outcome === "FINISHED") closed.add(key);
         advanced += 1;
       } finally {
         release();
