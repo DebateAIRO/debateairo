@@ -20,6 +20,11 @@ export function TransitScene({ choice }: { choice: number | null }): JSX.Element
         <pattern id="windows" width="10" height="8" patternUnits="userSpaceOnUse">
           <rect width="10" height="8" fill="#19263c"/><rect x="2" y="1" width="7" height="6" fill="#ffdfa1"/>
         </pattern>
+        <g id="replayCar">
+          <rect y="61" width="62" height="18" rx="2" fill="#d7e3ff"/>
+          <rect x="2" y="64" width="58" height="8" fill="url(#windows)"/>
+          <rect y="73" width="62" height="4" fill="#7694ff"/>
+        </g>
       </defs>
       <rect width="480" height="148" fill="url(#evening)"/>
       <circle cx="312" cy="65" r="115" fill="url(#sunset)"/>
@@ -40,11 +45,8 @@ export function TransitScene({ choice }: { choice: number | null }): JSX.Element
       <path d="M0 85H480M27 86v38m86-38v38m86-38v38m86-38v38m86-38v38m86-38v38" stroke="#171c32" strokeWidth="8"/>
       <path d="M0 81H480" stroke="#c7cdef" strokeWidth="2"/>
       <g className="sceneRail">
-        {[-13, 51, 115, 179].map(x => <g key={x}>
-          <rect x={x} y="61" width="62" height="18" rx="2" fill="#d7e3ff"/>
-          <rect x={x+2} y="64" width="58" height="8" fill="url(#windows)"/>
-          <rect x={x} y="73" width="62" height="4" fill="#7694ff"/>
-        </g>)}
+        <use href="#replayCar" x="-13"/><use href="#replayCar" x="51"/>
+        <use href="#replayCar" x="115"/><use href="#replayCar" x="179"/>
         <path d="M239 61h6l14 17h-20" fill="#d7e3ff"/><path d="M241 64h4l7 8h-11" fill="#19263c"/>
       </g>
       <rect y="116" width="480" height="32" fill="#20233c"/>

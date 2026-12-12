@@ -48,7 +48,7 @@ export function Scenario({ copy: c, fares, locale, value, onChange }: EvidencePr
   const tie = value + railMinutes - busWait;
   const gap = 7_000_000 - 2_000_000 * value / 100;
   const usd = new Intl.NumberFormat(locale, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-  const units = fares ? value + "%" : value + " min";
+  const units = fares ? value + "%" : value + " " + c.minuteUnit;
   return <div className="replayCalc">
     {fares && <p className="replayNote">{c.trialSummary}</p>}
     <label>
@@ -60,8 +60,8 @@ export function Scenario({ copy: c, fares, locale, value, onChange }: EvidencePr
       <div className="replaySum">{c.gapLabel} <strong>{usd.format(gap)}</strong></div>
       <output>{gap <= 5_500_000 ? c.covered : c.short}</output>
     </> : <>
-      <div className="replaySum">{c.busWait} <b>{busWait} min</b></div>
-      <div className="replaySum">{c.busLimit} <strong>≈ {tie} min</strong></div>
+      <div className="replaySum">{c.busWait} <b>{busWait} {c.minuteUnit}</b></div>
+      <div className="replaySum">{c.busLimit} <strong>≈ {tie} {c.minuteUnit}</strong></div>
       <output>{c.tie.replace("{minutes}", String(tie))}</output>
       <details><summary>{c.formula}</summary><p className="replayNote">{c.calculation}</p></details>
     </>}
