@@ -222,6 +222,10 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // ROOT run key inside withRunContentLease.
       // W4-3 (0141): a set of suggestions sealed under the run that paid, inside withRunContentLease.
       "apps/runner/src/dig-suggestions-step.ts",
+      // 0256: a dig kept on a person's private copy: its own paths, its line's rows and the copy's main-answer versions sealed under the
+      // dig's key, and the copy's rows and what Start sealed for it opened under the key of the dig that wrote each, inside withRunContentLease.
+      "apps/runner/src/held-copy-dig.ts",
+      // (W5-1, above.)
       "apps/runner/src/investigation-close-sources.ts",
       // R22 decision 9: what the whole debate already investigated, for a dig's planners and its suggestions: each debate's story,
       // rewrite and web notes opened under its own run's key, inside withRunContentLease or through prepareLeasedContentEncryptionForRun.

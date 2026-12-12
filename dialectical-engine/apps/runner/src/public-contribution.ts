@@ -36,8 +36,6 @@ import { releaseRunPassages } from "./passage-record.js";
 import { openPublicMaterial, publicPathBeforeOf, publicReportDossierOf, publicTreePortsOf } from "./public-tree-sources.js";
 import { readReplayBook, replayingGateway } from "./run-replay.js";
 import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
-import { PostgresHeldCopyRunnerRepository } from "../../../packages/db/src/held-copy.js";
-import { sweepHeldCopies } from "./held-copy-dig.js";
 
 /**
  * A DIG ON A PUBLIC DEBATE, FROM ITS END TO THE PAGE (plan 2026-10-31-r22-owner-changes decisions 13 and 22; migration 0147). Whoever digs, the first author too:
@@ -172,6 +170,15 @@ export type PublicTreeRunnerSettings = Readonly<{
    * configured targets, null where the runner has no address for one. Absent: the rewrite's checker asks first, as before.
    */
   checkSeats?: Readonly<{ checker: string | null; offerReader: string | null }>;
+  /**
+   * A person's private copies of public debates (0256), handed in by the composition so this lane never reads them itself. `isDig`: whether a
+   * run is a dig of a copy, which this lane then never advances. `sweep`: the copies' own sweep, run after this lane's on each pass. Absent:
+   * neither.
+   */
+  privateCopy?: Readonly<{
+    isDig: (runId: string) => Promise<boolean>;
+    sweep?: (settings: PublicTreeRunnerSettings & Readonly<{ mapRun?: RunVersionMapper }>, closed: Set<string>) => Promise<unknown>;
+  }>;
 }>;
 
 function treeSettingsOf(settings: PublicTreeRunnerSettings, digRunId: string): TreeUpdateSettings {
@@ -624,7 +631,7 @@ export async function advancePublicDig(settings: PublicTreeRunnerSettings, digRu
  * looks too, before anything of the dig is written.
  */
 async function onAPrivateCopy(settings: PublicTreeRunnerSettings, digRunId: string): Promise<boolean> {
-  if (await new PostgresHeldCopyRunnerRepository(settings.pool).readDig(digRunId) === null) return false;
+  if (settings.privateCopy === undefined || !await settings.privateCopy.isDig(digRunId)) return false;
   settings.log("PUBLIC_DIG_ON_A_PRIVATE_COPY", { runId: digRunId });
   return true;
 }
@@ -979,8 +986,9 @@ export function startPublicTreeSweep(settings: Parameters<typeof sweepPublicTree
     busy = true;
     const opening = releaseSwept ? Promise.resolve(0) : openAttemptsAfterRelease(settings);
     releaseSwept = true;
-    // Then the digs of private copies a stopped runner left (held-copy-dig.ts), on the same settings and the same in-flight set.
-    running = opening.then(() => sweepPublicTree(settings)).then(() => sweepHeldCopies(settings, closedCopies)).catch(() => undefined).finally(() => { busy = false; });
+    // Then the digs of private copies a stopped runner left, on the same settings and the same in-flight set.
+    running = opening.then(() => sweepPublicTree(settings)).then(() => settings.privateCopy?.sweep?.(settings, closedCopies)).catch(() => undefined)
+      .finally(() => { busy = false; });
   };
   pass();
   const timer = setInterval(pass, settings.everyMs ?? PUBLIC_TREE_SWEEP_DEFAULTS.everyMs);

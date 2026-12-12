@@ -10,7 +10,7 @@ import { advanceAfterStory, advanceTree, delayedDigs, type TreeSweepSettings, ty
 import { postgresTreeUpdatePorts, readRecentTreeDigs } from "./path-climb-sources.js";
 import { createPathRewriteInFlight, owedDigSuggestions, type PathRewriteRunnerSettings } from "./path-rewrite.js";
 import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
-import { heldDigOnSettle } from "./held-copy-dig.js";
+import { heldDigOnSettle, sweepHeldCopies } from "./held-copy-dig.js";
 import { PostgresHeldCopyRunnerRepository } from "../../../packages/db/src/held-copy.js";
 import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
@@ -93,8 +93,11 @@ export function composePathRewrite(input: Readonly<{
   if (checkSeats.checker === null || checkSeats.offerReader === null) {
     input.log("DIG_CHECK_SEAT_WITHOUT_ADDRESS", { checker: checkSeats.checker !== null, offerReader: checkSeats.offerReader !== null });
   }
+  const heldCopies = new PostgresHeldCopyRunnerRepository(pool);
+  // A dig kept on a person's private copy (0256) is never advanced by the public lane; the copies' own sweep runs after it.
+  const privateCopy = Object.freeze({ isDig: async (runId: string) => (await heldCopies.readDig(runId)) !== null, sweep: sweepHeldCopies });
   const publicTree: PublicTreeRunnerSettings = Object.freeze({ pool, roles, writerRoleRef, checkerRoleRef, checkSeats, inFlight, delays, log: input.log, ...tokenCount, ...versionOf,
-    ...(input.releaseKey === undefined ? {} : { releaseKey: input.releaseKey }) });
+    ...(input.releaseKey === undefined ? {} : { releaseKey: input.releaseKey }), privateCopy });
   const heldDig = heldDigOnSettle(publicTree, () => settings);
   const publicDig = publicDigOnSettle(publicTree, () => settings);
   const settings: PathRewriteRunnerSettings = Object.freeze({
@@ -105,7 +108,7 @@ export function composePathRewrite(input: Readonly<{
     publicDig: async (input, lease) => await heldDig(input, lease) || await publicDig(input, lease),
     // Neither buys a first debate's suggestions: both are digs with no path on their pick set.
     isPublicDig: async (runId: string) => (await new PostgresPublicDebateRunnerRepository(pool).readContribution(runId)) !== null
-      || (await new PostgresHeldCopyRunnerRepository(pool).readDig(runId)) !== null,
+      || await privateCopy.isDig(runId),
     sources: postgresPathRewriteSources(pool),
     turns: new PostgresDigModelRunnerRepository(pool),
     seal: (digRunId: string, rewriteId: string, content: unknown) => withRunContentLease(pool, [digRunId], async () => {

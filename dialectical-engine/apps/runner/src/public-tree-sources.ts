@@ -40,7 +40,7 @@ const unread = (what: string): never => { throw new TypedDomainError("PUBLIC_TRE
 /** The copy sealed for this dig or this report's carrier. It lives with the private dig's sources, which stop at a person's own public dig and read its copy too. */
 export { openPublicMaterial };
 
-/** A path's points as the writer reads them (also the private copy's, held-copy-dig.ts). */
+/** A path's points as the writer reads them (also a private copy's). */
 export const pointsOfPath = (path: PublicMaterialPath): readonly PathRewritePoint[] => Object.freeze(path.points.map((point) => Object.freeze({
   id: point.id, text: point.text, onId: point.on_id, side: point.side, trust: null, disputed: point.disputed })));
 /** A path's sources as the report reads them: each by the point that cites it. */
