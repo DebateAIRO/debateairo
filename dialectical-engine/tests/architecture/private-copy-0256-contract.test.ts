@@ -12,19 +12,19 @@ import { describe, expect, it } from "vitest";
 const ROOT = new URL("../../", import.meta.url);
 const STEP = "0256_private_copy.sql";
 /**
- * The later steps that may name the schema, each for its own reason: 0261 adds to it (the reservation, the round's end, the re-open, the
- * stray) and gives the erasure login the copy's one Delete; 0262's public join only refuses a run that is a dig of a copy or a stray.
+ * The later steps that may name the schema, each for its own reason: 0262 adds to it (the reservation, the round's end, the re-open, the
+ * stray) and gives the erasure login the copy's one Delete; 0263's public join only refuses a run that is a dig of a copy or a stray.
  */
-const LATER_STEPS = new Set(["0261_private_copy_way_out.sql", "0262_public_join_refuses_a_private_dig.sql"]);
+const LATER_STEPS = new Set(["0262_private_copy_way_out.sql", "0263_public_join_refuses_a_private_dig.sql"]);
 const NAMES = /held_copy|held-copy|HeldCopy/u;
 /** The only files outside the migration and the tests that may name the copy: since Start keeps a dig on it, the API's own module of it too. */
 const ALLOWED = new Set([
   "packages/db/src/held-copy.ts",
   "apps/api/src/private-copy.ts",
   "packages/db/src/migration-forward0256.ts",
-  "packages/db/src/migration-forward0261.ts",
+  "packages/db/src/migration-forward0262.ts",
   "packages/db/src/migration-forward-chain.ts",
-  // The erasure login's witness, which counts and pins the copy's one Delete (erasure_held_copy, 0261) with 0247's and 0248's.
+  // The erasure login's witness, which counts and pins the copy's one Delete (erasure_held_copy, 0262) with 0247's and 0248's.
   "packages/db/src/account-erasure.ts",
   // The data export: the worker's reader of the person's own copies, and where the archive lists them, under the debate they belong to.
   "packages/db/src/data-export.ts",
@@ -54,16 +54,16 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
       if (NAMES.test(await readFile(new URL(name, migrations), "utf8"))) naming.push(name);
     }
     expect(naming).toEqual([]);
-    // 0262 names it only to refuse: its one function reads no column of a copy but the dig's, the stray's and the reservation's run.
-    const refusal = await readFile(new URL("0262_public_join_refuses_a_private_dig.sql", migrations), "utf8");
+    // 0263 names it only to refuse: its one function reads no column of a copy but the dig's, the stray's and the reservation's run.
+    const refusal = await readFile(new URL("0263_public_join_refuses_a_private_dig.sql", migrations), "utf8");
     const code = refusal.split("\n").filter((line) => !line.trimStart().startsWith("--")).join("\n");
     expect([...code.matchAll(/held_copy\.[a-z_]+(?: AS [a-z_]+ WHERE [a-z_]+\.[a-z_]+)?/gu)].map(([match]) => match)).toEqual([
       "held_copy.dig AS held WHERE held.dig_run_id", "held_copy.stray AS stray WHERE stray.run_id", "held_copy.reservation AS reserved WHERE reserved.run_id",
       "held_copy.dig", "held_copy.stray", "held_copy.reservation"]);
   });
 
-  it("0261's grants are its own doors' only: the API's five to the billing role, the runner's eight to the marker, the export's reader to the worker, the Delete to the erasure login", async () => {
-    const sql = await readFile(new URL("migrations/0261_private_copy_way_out.sql", ROOT), "utf8");
+  it("0262's grants are its own doors' only: the API's five to the billing role, the runner's eight to the marker, the export's reader to the worker, the Delete to the erasure login", async () => {
+    const sql = await readFile(new URL("migrations/0262_private_copy_way_out.sql", ROOT), "utf8");
     const statements = sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     const grants = [...statements.matchAll(/^GRANT EXECUTE ON FUNCTION ([a-z_.]+)\(.* TO ([a-z_]+);$/gmu)].map((match) => [match[1], match[2]]);
     expect(grants.filter(([, role]) => role === "debateai_billing_runtime").map(([name]) => name)).toEqual(["held_copy.reserve_dig", "held_copy.join_reserved",

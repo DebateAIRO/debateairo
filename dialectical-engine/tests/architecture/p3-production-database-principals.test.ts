@@ -2394,27 +2394,27 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0260_rewrite_and_answer_served_not_checked.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_public_debate_report_outcomes_v3(uuid)"]
 },
-// 0261: a private copy's way out. The copy's one Delete in its own erasure schema, which the release before does not count, on the erasure
+// 0262: a private copy's way out. The copy's one Delete in its own erasure schema, which the release before does not count, on the erasure
 // login; in 0256's schema the API's five more doors on the billing role, the runner's eight more on the cross-account marker and the
 // export's reader of how the copy's digs ended on the worker.
 {
   "roleName": "debateai_erasure_runtime",
-  "source": "migrations/0261_private_copy_way_out.sql",
+  "source": "migrations/0262_private_copy_way_out.sql",
   "grants": ["USAGE ON SCHEMA erasure_held_copy", "EXECUTE ON FUNCTION erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"]
 },
 {
   "roleName": "debateai_billing_runtime",
-  "source": "migrations/0261_private_copy_way_out.sql",
+  "source": "migrations/0262_private_copy_way_out.sql",
   "grants": ["EXECUTE ON FUNCTION held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "EXECUTE ON FUNCTION held_copy.join_reserved(uuid,uuid,uuid)", "EXECUTE ON FUNCTION held_copy.release_reservation(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.reopen_dig(uuid,uuid,uuid)", "EXECUTE ON FUNCTION held_copy.read_own_page(uuid,uuid)"]
 },
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0261_private_copy_way_out.sql",
+  "source": "migrations/0262_private_copy_way_out.sql",
   "grants": ["EXECUTE ON FUNCTION held_copy.record_end(uuid,text,text)", "EXECUTE ON FUNCTION held_copy.read_round(uuid)", "EXECUTE ON FUNCTION held_copy.read_reopened(timestamptz,integer)", "EXECUTE ON FUNCTION held_copy.note_trouble(uuid)", "EXECUTE ON FUNCTION held_copy.is_copy_dig(uuid)", "EXECUTE ON FUNCTION held_copy.join_bound(uuid)", "EXECUTE ON FUNCTION held_copy.read_bound(timestamptz,integer)", "EXECUTE ON FUNCTION held_copy.clear_trouble(uuid)"]
 },
 {
   "roleName": "debateai_data_export_worker",
-  "source": "migrations/0261_private_copy_way_out.sql",
+  "source": "migrations/0262_private_copy_way_out.sql",
   "grants": ["EXECUTE ON FUNCTION held_copy.read_data_export_way_out(uuid,uuid)"]
 }
 ]);
@@ -4102,8 +4102,8 @@ it("discloses exactly 0256's grants: its schema and the API's five doors to the 
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0261's grants: the erasure schema and the copy's Delete to the erasure login, the API's five doors to the billing role, the runner's eight to the cross-account marker, the export's reader to the worker, the helpers and the tables to no login", async () => {
-  const SOURCE = "migrations/0261_private_copy_way_out.sql";
+it("discloses exactly 0262's grants: the erasure schema and the copy's Delete to the erasure login, the API's five doors to the billing role, the runner's eight to the cross-account marker, the export's reader to the worker, the helpers and the tables to no login", async () => {
+  const SOURCE = "migrations/0262_private_copy_way_out.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
@@ -4123,8 +4123,8 @@ it("discloses exactly 0261's grants: the erasure schema and the copy's Delete to
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("0262 grants nothing and takes nothing back: CREATE OR REPLACE keeps the public join's owner and grants", async () => {
-  const SOURCE = "migrations/0262_public_join_refuses_a_private_dig.sql";
+it("0263 grants nothing and takes nothing back: CREATE OR REPLACE keeps the public join's owner and grants", async () => {
+  const SOURCE = "migrations/0263_public_join_refuses_a_private_dig.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   expect([...sql.matchAll(/^(?:GRANT|REVOKE) [^\n]+;$/gmu)]).toEqual([]);

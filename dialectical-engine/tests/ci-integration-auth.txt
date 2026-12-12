@@ -320,10 +320,10 @@ tests/integration/report-story-not-checked-0259.test.ts
 # old cases still refused (a written row with neither a checker nor the mark, a marked row naming a checker); the runner's twins store a
 # marked row, the release before's writers a checked one; the rewrite's shape and the owner's reader say which; the step applied twice.
 tests/integration/rewrite-and-answer-not-checked-0260.test.ts
-# A private copy's way out (0261) and the public join's refusal (0262): a kept-private dig decided before it is paid and its join not refused
+# A private copy's way out (0262) and the public join's refusal (0263): a kept-private dig decided before it is paid and its join not refused
 # after; a public dig's place by its public reference; a stray when the copy is gone; a round's end, the owner's re-open (twice) and the
 # give-up clock; the copy's one Delete of every dig debate under one confirmation, waiting while a dig runs; applied twice.
-tests/integration/private-copy-way-out-0261.test.ts
+tests/integration/private-copy-way-out-0262.test.ts
 # A private copy from Start to its one Delete through the API's routes: the owner's reads, a retry, the Delete leaving nothing of the copy
 # anywhere and nothing public changed; with the switch off every route answers as a site without private copies.
 tests/integration/private-copy-routes-e2e.test.ts

@@ -521,7 +521,7 @@ describe("S7 deny-by-default authorization", () => {
     // "Reopen all with this code" (POST …/reopen-code), and the person's "Email me when it has finished" (POST /v1/runs/{id}/finished-mail): 269.
     // The failed task's door (0258): what it holds (GET /v1/admin/failed-task-content/{run}) and one opening (POST …/{kind}/{item}/open),
     // and the team alarms (GET /v1/admin/team-alarms): 272.
-    // A private copy of a public debate (0261), for its owner: what they keep private on a debate, the copy as a debate, whether they may
+    // A private copy of a public debate (0262), for its owner: what they keep private on a debate, the copy as a debate, whether they may
     // keep a dig private, the copy's one Delete and a dig's "try again" (GET /v1/account/private-copies/{id}, GET …/debate,
     // GET /v1/account/private-copy-offer, DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry): 277.
     expect(contractInventory.routes).toHaveLength(277);

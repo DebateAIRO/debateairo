@@ -180,7 +180,7 @@ const WORKER_FUNCTIONS = [
   // The person's private copies of public debates (0256): wired, into debates.json, beside each dig kept on a copy (digs.ts), what it
   // wrote there opened under its own key; the page's own text it read stays out.
   "held_copy.read_data_export(uuid,uuid)",
-  // How each round of a copy's dig ended, the owner's re-opens and the strays (0261): wired, into debates.json beside each dig (digs.ts).
+  // How each round of a copy's dig ended, the owner's re-opens and the strays (0262): wired, into debates.json beside each dig (digs.ts).
   "held_copy.read_data_export_way_out(uuid,uuid)",
   "identity.complete_data_export(uuid,uuid,text,text,bigint,timestamp with time zone)",
   "identity.fail_data_export(uuid,uuid,text)",

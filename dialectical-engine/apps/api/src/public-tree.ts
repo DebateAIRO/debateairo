@@ -587,7 +587,7 @@ export function publicDigStartKept(picks: readonly DigPick[], decision: PublicDi
  * private debate, and leaves the page alone (one code line, never a text). `startDecision`: what Start decided the person typed (`publicDigStartKept`);
  * absent or null, the dig counts as typed.
  * `onPrivateCopy`: whether the run is a dig kept on someone's private copy of a public debate. Such a run never joins the public tree, and a
- * question that cannot be answered refuses the join too. The database's own join refuses such a run as well (0262: a dig of a copy, a stray,
+ * question that cannot be answered refuses the join too. The database's own join refuses such a run as well (0263: a dig of a copy, a stray,
  * or a run a reservation names), so this question is a second guard, asked first.
  */
 export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; childRunId: string; admission: Extract<PublicDigAdmission, { kind: "ADMIT" }>; now: Date; pool: Pool;
