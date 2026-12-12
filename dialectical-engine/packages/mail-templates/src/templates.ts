@@ -676,11 +676,15 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
   // when its texts are kept. Ids, codes, the place in our program and the team page's link: never a word of the debate, never the person.
   RUN_FAILURE_NOTICE: define({
     catalogue: "owner", subject: "owner.runFailure.subject",
-    paragraphs: [when("parked", "owner.runFailure.parkedFirst", "owner.runFailure.failed"), when("parked", "owner.runFailure.retrying"),
+    // The ids and codes are the failure's own; the other lines say where the debate or dig stands when the email is written.
+    paragraphs: [when("failedNow", "owner.runFailure.failed", "owner.runFailure.stopped"), when("retrying", "owner.runFailure.retrying"),
+      when("runningAgain", "owner.runFailure.runningAgain"), when("sinceFinished", "owner.runFailure.sinceFinished"),
+      when("sinceDeleted", "owner.runFailure.sinceDeleted"),
       when("canContinue", "owner.runFailure.canContinue"), when("waitsForReopen", "owner.runFailure.reopen"), "owner.runFailure.ids",
       { ifParam: "keptUntil", test: "present", then: "owner.runFailure.kept", otherwise: null }, "owner.runFailure.open"],
     params: { kind: "text", code: "text", runId: "text", workItemId: "text", failureNo: "text", step: "text", path: "text", callSite: "text",
-      firstFrame: "text", used: "count", teamUrl: "url", parked: "flag", canContinue: "flag", waitsForReopen: "flag" },
+      firstFrame: "text", used: "count", teamUrl: "url", failedNow: "flag", retrying: "flag", runningAgain: "flag", sinceFinished: "flag",
+      sinceDeleted: "flag", canContinue: "flag", waitsForReopen: "flag" },
     optional: { keptUntil: "date" }
   }),
   TEAM_ALLOWANCE_YOURS: define({

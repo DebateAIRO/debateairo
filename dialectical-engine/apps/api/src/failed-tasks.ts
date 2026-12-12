@@ -258,16 +258,34 @@ const firstFrame = (place: string) => place.split("\n")[0]?.trim() || "-";
 const orDash = (value: string | null) => value === null || value.trim() === "" ? "-" : value;
 
 /**
+ * Where a claimed failure's debate or dig stands when its email is written: still failed; on its first failure's own automatic retry
+ * (its work item never re-opened since); running again (after its person's Continue or a team Reopen); finished; or deleted (gone, or
+ * its texts being erased: what the team's list reads as GONE).
+ */
+export type RunFailureStandsNow = "FAILED" | "RETRYING" | "RUNNING" | "FINISHED" | "DELETED";
+
+export function runFailureStandsNow(claim: RunFailureMailClaim): RunFailureStandsNow {
+  const facts = claim.facts;
+  if (facts === null || facts.erased || !facts.content_live) return "DELETED";
+  if (facts.state === "DONE") return "FINISHED";
+  if (facts.state === "FAILED") return "FAILED";
+  return claim.outcome === "PARKED" && claim.work_item_id === facts.work_item_id && !facts.reopened ? "RETRYING" : "RUNNING";
+}
+
+/**
  * The support email's params for one claimed failure: ids, codes, the place's first frame and the team page's link; never the person.
- * A first failure (parked for its automatic retry) says it is being tried again; a FAILED one says whether its person can still press
- * Continue and until when its texts are kept.
+ * The ids and codes are the failure's own; every other line says what is true when the email is written. Only while the debate or dig
+ * is failed now: "marked failed", whether its person can still press Continue, and until when its texts are kept. Otherwise one plain
+ * line: it is being tried again by itself, it is running again, it has since finished, or it has since been deleted.
  */
 export function runFailureMailParams(claim: RunFailureMailClaim, publicAppUrl: string): Readonly<Record<string, string>> {
   const team = new URL("/admin/team", publicAppUrl);
   team.searchParams.set("tab", "problems");
-  const parked = claim.outcome === "PARKED";
+  const now = runFailureStandsNow(claim);
+  const failedNow = now === "FAILED";
   const used = Math.min(Math.max(claim.facts?.failed_continues ?? 0, 0), 2);
-  const kept = !parked && claim.facts?.texts_kept_until != null ? claim.facts.texts_kept_until : null;
+  const kept = failedNow && claim.facts?.texts_kept_until != null ? claim.facts.texts_kept_until : null;
+  const flag = (on: boolean) => on ? "true" : "false";
   return Object.freeze({
     kind: claim.facts?.dig === true ? "dig" : "debate",
     code: claim.code,
@@ -280,9 +298,13 @@ export function runFailureMailParams(claim: RunFailureMailClaim, publicAppUrl: s
     firstFrame: firstFrame(claim.place),
     used: String(used),
     teamUrl: team.toString(),
-    parked: parked ? "true" : "false",
-    canContinue: !parked && used < 2 ? "true" : "false",
-    waitsForReopen: !parked && used >= 2 ? "true" : "false",
+    failedNow: flag(failedNow),
+    retrying: flag(now === "RETRYING"),
+    runningAgain: flag(now === "RUNNING"),
+    sinceFinished: flag(now === "FINISHED"),
+    sinceDeleted: flag(now === "DELETED"),
+    canContinue: flag(failedNow && used < 2),
+    waitsForReopen: flag(failedNow && used >= 2),
     ...(kept === null ? {} : { keptUntil: kept })
   });
 }

@@ -9,7 +9,7 @@
 // Data is made up.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { hashToken } from "@debateai/crypto";
+import { encrypt, generateDek, hashToken } from "@debateai/crypto";
 import {
   PostgresFailedTasksStaffRepository, PostgresFinishedMailSweepRepository, PostgresFinishedMailWishRepository, PostgresRunFailureMailRepository,
   PostgresWaitingReopenRepository, configureContentEncryption, contentCipherFor, createPool, migrate, type Pool
@@ -24,8 +24,9 @@ import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncr
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { previewDebateHarness } from "../support/preview-debate-harness.js";
 import { admittedPathsRun, composedPathsRunner, type PathsDebateOptions } from "../support/paths-run-harness.js";
-import { RUN_STOP_CODES_NOT_OURS, drainWaitingReopens, failedTasksPageOf, reopenAllCandidates, reopenAllWithCode, reopenFailedTask }
-  from "../../apps/api/src/failed-tasks.js";
+import { FinishedMailReconciler, RUN_STOP_CODES_NOT_OURS, drainRunFailureMail, drainWaitingReopens, failedTasksPageOf, reopenAllCandidates,
+  reopenAllWithCode, reopenFailedTask } from "../../apps/api/src/failed-tasks.js";
+import { MemoryTemplatedMailSender } from "../../apps/api/src/mail-channel.js";
 import { stopIsOurs } from "../../apps/api/src/run-continue.js";
 
 /** The passage record's swap, forced to refuse at a debate's first arguing call (root 0's, call site JUDGE): today's fault. */
@@ -540,6 +541,93 @@ describe("0256: one support email per failure", () => {
     expect((await mail.claim(50, NOT_OURS)).map((claim) => claim.run_id)).not.toContain(bursts[0]);
     expect(await states(bursts[0]!)).toEqual([{ state: "SKIPPED", skipped_reason: "TOO_OLD" }, { state: "SKIPPED", skipped_reason: "TOO_OLD" }]);
   }, 180_000);
+});
+
+/** The plain-text part of a message exactly as the mail program would receive it. */
+function mailText(raw: string): string {
+  const part = /Content-Type: text\/plain; charset=UTF-8\r?\nContent-Transfer-Encoding: base64\r?\n\r?\n([A-Za-z0-9+/=\r\n]+?)\r?\n--alt-/u.exec(raw);
+  expect(part).not.toBeNull();
+  return Buffer.from(part![1]!.replace(/\r?\n/gu, ""), "base64").toString("utf8");
+}
+
+describe("0256: the emails as sent, from the database's own rows", () => {
+  it("each support email claimed from the database goes through the real drain and the mail program's composer, every line true when it is written; the person's finished email too", async () => {
+    const APP = "https://dezbatere.ro";
+    const ADDRESS = "person@dezbatere.ro";
+    await drainMail();
+    // A first failure, on its own automatic retry.
+    const retrying = await createEncryptedStoryRun(database.pool, owner, `failed tasks mail retrying ${randomUUID()}`);
+    const retryingItem = await claimedItem(retrying);
+    expect(await work().parkForRetry({ runId: retrying, workItemId: retryingItem, failure: failure() })).toBe("PARKED");
+    // Failed with its texts kept; finished since (its person ticked the email while it was failed); running again after its person's
+    // Continue; deleted since.
+    const failed = await failedDebate("mail-failed", 0);
+    const finished = await failedDebate("mail-finished", 0);
+    expect(await new PostgresFinishedMailWishRepository(personal).wish({ ownerRef: owner.ownerRef, runId: finished.runId, mailLocale: "en", on: true }))
+      .toBe("ON");
+    await database.pool.query("UPDATE core.work_item SET state='DONE', terminal_reason=NULL WHERE work_item_id=$1", [finished.workItemId]);
+    const running = await failedDebate("mail-running", 0);
+    expect((await database.pool.query<{ outcome: string }>("SELECT core.continue_failed_run($1,$2,NULL,NULL) AS outcome", [owner.ownerRef, running.runId]))
+      .rows[0]!.outcome).toBe("RECORDED");
+    const deleted = await failedDebate("mail-deleted", 0);
+    expect(await deleteDebate(deleted.runId)).toBe("PREPARED");
+
+    const support = new MemoryTemplatedMailSender();
+    await database.pool.query("UPDATE core.run_failure_mail SET claim_day = NULL, claims_that_day = 0");
+    await drainRunFailureMail({ repository: new PostgresRunFailureMailRepository(system), mail: support, publicAppUrl: APP, to: "support@dezbatere.ro" });
+    const sentFor = (runId: string) => support.messages.filter((message) => message.mail.params.runId === runId)
+      .map((message) => ({ failureNo: message.mail.params.failureNo, text: mailText(message.raw), to: message.mail.to }))
+      .sort((left, right) => Number(left.failureNo) - Number(right.failureNo));
+    const marked = async (runId: string) => (await database.pool.query<{ state: string }>(
+      "SELECT state FROM core.run_failure_mail WHERE run_id=$1 ORDER BY failure_no", [runId])).rows.map((row) => row.state);
+
+    const retried = sentFor(retrying);
+    expect(retried.map((mail) => mail.failureNo)).toEqual(["1"]);
+    expect(retried[0]!.to).toBe("support@dezbatere.ro");
+    expect(retried[0]!.text).toContain("A debate stopped on our side.\n");
+    expect(retried[0]!.text).toContain("It is being tried again by itself.");
+    expect(retried[0]!.text).toContain(`Debate: ${retrying}. Work item: ${retryingItem}. Failure 1. Code: PROVIDER_PAGE_TEXT_UNPLACED. Step: ARGUING.`);
+    expect(retried[0]!.text).not.toMatch(/Continue|kept until|marked failed/u);
+
+    // The texts' day, read from the database's own work item, reaches the email as a date.
+    const keptDay = (await database.pool.query<{ day: string }>(`SELECT to_char((failed_at + identity.failed_debate_passage_hold()) AT TIME ZONE 'UTC',
+      'FMDD FMMonth YYYY') AS day FROM core.work_item WHERE work_item_id=$1`, [failed.workItemId])).rows[0]!.day;
+    const failedMails = sentFor(failed.runId);
+    expect(failedMails.map((mail) => mail.failureNo)).toEqual(["1", "2"]);
+    for (const mail of failedMails) {
+      expect(mail.text).toContain("A debate stopped on our side and is marked failed.");
+      expect(mail.text).toContain("Its person can still press Continue (0 of 2 used).");
+      expect(mail.text).toContain(`Its texts are kept until ${keptDay}.`);
+      expect(mail.text).toContain(`Debate: ${failed.runId}. Work item: ${failed.workItemId}. Failure ${mail.failureNo}.`);
+    }
+
+    for (const [debate, line] of [[finished, "It has since finished."], [running, "It is running again."], [deleted, "It has since been deleted."]] as const) {
+      const mails = sentFor(debate.runId);
+      expect(mails.map((mail) => mail.failureNo), line).toEqual(["1", "2"]);
+      for (const mail of mails) {
+        expect(mail.text).toContain(`A debate stopped on our side.\n\n${line}\n`);
+        expect(mail.text).not.toMatch(/Continue|kept until|marked failed|tried again/u);
+        expect(mail.text).toContain(`Debate: ${debate.runId}. Work item: ${debate.workItemId}. Failure ${mail.failureNo}.`);
+      }
+    }
+    for (const runId of [retrying, failed.runId, finished.runId, running.runId, deleted.runId]) {
+      expect((await marked(runId)).every((state) => state === "SENT"), runId).toBe(true);
+    }
+
+    // The person's email once the debate has finished: to the account's own sign-in address, sealed under a key of the test's own.
+    const dek = generateDek();
+    await database.pool.query(`UPDATE identity."user" SET email_ciphertext=$2::jsonb WHERE owner_ref=$1`, [owner.ownerRef,
+      JSON.stringify(encrypt(dek, Buffer.from(ADDRESS), ["identity", "user.email_ciphertext", owner.userId, "run:none", owner.userId, `user-dek:${owner.userId}`, "1"]))]);
+    const person = new MemoryTemplatedMailSender();
+    await new FinishedMailReconciler({ repository: new PostgresFinishedMailSweepRepository(system), users: { load: async () => Buffer.from(dek) },
+      channel: person, appUrl: APP, log: () => undefined }).reconcile(100);
+    const finishedMails = person.messages.filter((message) => message.mail.params.debateUrl === `${APP}/debates/${finished.runId}`);
+    expect(finishedMails).toHaveLength(1);
+    expect(finishedMails[0]!.mail).toMatchObject({ to: ADDRESS, templateId: "RUN_FINISHED", locale: "en" });
+    expect(mailText(finishedMails[0]!.raw)).toContain(`${APP}/debates/${finished.runId}`);
+    expect((await database.pool.query<{ outcome: string }>("SELECT outcome FROM identity.finished_mail_wish WHERE run_id=$1", [finished.runId])).rows)
+      .toEqual([{ outcome: "SENT" }]);
+  }, 300_000);
 });
 
 describe("0256: which stops are ours, for the email", () => {

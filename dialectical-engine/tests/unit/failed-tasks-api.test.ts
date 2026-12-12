@@ -7,7 +7,7 @@ import type { FailedRunFactsWithOwner, FailedRunReopened, FailedTaskListed, RunF
 import { renderMail as renderTemplatedMail } from "@debateai/mail-templates";
 import {
   FinishedMailReconciler, RUN_STOP_CODES_NOT_OURS, drainRunFailureMail, drainWaitingReopens, failedTaskStateOf, failedTasksPageOf, finishedMailParams,
-  reopenAllCandidates, reopenAllWithCode, reopenFailedTask, runFailureMailParams, type FailedTaskRoom
+  reopenAllCandidates, reopenAllWithCode, reopenFailedTask, runFailureMailParams, runFailureStandsNow, type FailedTaskRoom
 } from "../../apps/api/src/failed-tasks.js";
 
 const RUN = "11111111-1111-4111-8111-111111111111";
@@ -201,15 +201,16 @@ describe("one support email per failure", () => {
   it("says what and where in ids and codes; a first failure says it is tried again; a FAILED one whether Continue is still offered", () => {
     const failed = runFailureMailParams(claim(), "https://dezbatere.ro");
     expect(failed).toMatchObject({ kind: "debate", code: "PROVIDER_PAGE_TEXT_UNPLACED", runId: RUN, workItemId: ITEM, failureNo: "2", step: "ARGUING",
-      path: "b1", callSite: "JUDGE", firstFrame: "packages/providers/src/sent-form.ts:120 unplaced", used: "2", parked: "false", canContinue: "false",
-      waitsForReopen: "true", keptUntil: "2027-01-09T10:00:00.000Z", teamUrl: "https://dezbatere.ro/admin/team?tab=problems" });
+      path: "b1", callSite: "JUDGE", firstFrame: "packages/providers/src/sent-form.ts:120 unplaced", used: "2", failedNow: "true", retrying: "false",
+      runningAgain: "false", sinceFinished: "false", sinceDeleted: "false", canContinue: "false", waitsForReopen: "true",
+      keptUntil: "2027-01-09T10:00:00.000Z", teamUrl: "https://dezbatere.ro/admin/team?tab=problems" });
     const text = renderTemplatedMail("RUN_FAILURE_NOTICE", "en", failed).text;
     expect(text).toContain("A debate stopped on our side and is marked failed.");
     expect(text).toContain("Its person cannot press Continue any more. Once the cause is fixed, press Reopen on the team page: it goes on from where it stopped.");
     expect(text).toContain(`Debate: ${RUN}. Work item: ${ITEM}. Failure 2. Code: PROVIDER_PAGE_TEXT_UNPLACED. Step: ARGUING. Path: b1. Call: JUDGE. Where: packages/providers/src/sent-form.ts:120 unplaced.`);
     expect(text).toContain("Its texts are kept until");
-    const parked = runFailureMailParams(claim({ outcome: "PARKED", failure_no: 1, facts: listed({ state: "OPEN", failed_continues: 0, terminal_reason: null }) }),
-      "https://dezbatere.ro");
+    const parked = runFailureMailParams(claim({ outcome: "PARKED", failure_no: 1, facts: listed({ state: "OPEN", failed_continues: 0, terminal_reason: null,
+      reopened: false, failed_at: null, texts_kept_until: null }) }), "https://dezbatere.ro");
     const parkedText = renderTemplatedMail("RUN_FAILURE_NOTICE", "en", parked).text;
     expect(parkedText).toContain("It is being tried again by itself.");
     expect(parkedText).not.toContain("Continue");
@@ -217,6 +218,32 @@ describe("one support email per failure", () => {
     const once = renderTemplatedMail("RUN_FAILURE_NOTICE", "en", runFailureMailParams(claim({ facts: listed({ failed_continues: 1, dig: true }) }), "https://dezbatere.ro"));
     expect(once.subject).toBe("A dig stopped on our side: PROVIDER_PAGE_TEXT_UNPLACED");
     expect(once.text).toContain("Its person can still press Continue (1 of 2 used).");
+  });
+
+  it("writes every line but the failure's own ids and codes from where the debate stands when the email is written", () => {
+    const lines = (extra: Partial<RunFailureMailClaim>) => {
+      const params = runFailureMailParams(claim(extra), "https://dezbatere.ro");
+      const text = renderTemplatedMail("RUN_FAILURE_NOTICE", "en", params).text;
+      expect(text).toContain(`Debate: ${RUN}. Work item: ${ITEM}. Failure ${String(extra.failure_no ?? 2)}. Code: PROVIDER_PAGE_TEXT_UNPLACED.`);
+      // The subject (the text's first line) is the failure's own: "A debate stopped on our side: <code>".
+      return text.split("\n").filter((line) => !line.includes(": PROVIDER_PAGE_TEXT_UNPLACED")
+        && /stopped on our side|marked failed|Continue|Reopen|kept until|again|since/u.test(line));
+    };
+    const reopenLine = "Its person cannot press Continue any more. Once the cause is fixed, press Reopen on the team page: it goes on from where it stopped.";
+    const open = { state: "OPEN" as const, terminal_reason: null, failed_at: null, texts_kept_until: null };
+    // Still failed: "marked failed", the Continue line and the texts' date, whichever failure the email is for.
+    expect(lines({})).toEqual(["A debate stopped on our side and is marked failed.", reopenLine, "Its texts are kept until 9 January 2027."]);
+    expect(lines({ outcome: "PARKED", failure_no: 1, facts: listed({ failed_continues: 0 }) }))
+      .toEqual(["A debate stopped on our side and is marked failed.", "Its person can still press Continue (0 of 2 used).", "Its texts are kept until 9 January 2027."]);
+    // Finished, running again, deleted (gone, or its texts being erased): one plain line, nothing of Continue or the texts' date.
+    expect(lines({ facts: listed({ ...open, state: "DONE", failed_continues: 0 }) })).toEqual(["A debate stopped on our side.", "It has since finished."]);
+    expect(lines({ facts: listed({ ...open, failed_continues: 1 }) })).toEqual(["A debate stopped on our side.", "It is running again."]);
+    expect(lines({ outcome: "PARKED", failure_no: 1, facts: listed({ ...open, failed_continues: 0, reopened: true }) }))
+      .toEqual(["A debate stopped on our side.", "It is running again."]);
+    expect(lines({ facts: listed({ erased: true }) })).toEqual(["A debate stopped on our side.", "It has since been deleted."]);
+    expect(lines({ facts: listed({ content_live: false, failed_continues: 0 }) })).toEqual(["A debate stopped on our side.", "It has since been deleted."]);
+    expect(lines({ facts: null })).toEqual(["A debate stopped on our side.", "It has since been deleted."]);
+    expect(runFailureStandsNow(claim({ outcome: "PARKED", failure_no: 1, facts: listed({ ...open, reopened: false }) }))).toBe("RETRYING");
   });
 
   it("sends each claimed failure of ours once to the support mailbox, and never one that is not ours", async () => {
