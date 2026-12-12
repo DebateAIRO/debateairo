@@ -287,6 +287,10 @@ tests/integration/failure-says-what-and-where-0254.test.ts
 # reports carry it; the release before still writes and reads reports as before and reads a marked one as an ordinary written report; a mark
 # goes only with its report (the debate's erasure, the account's deletion); who may call what; the step applied twice.
 tests/integration/report-story-not-checked-0257.test.ts
+# A dig's rewrite and a report's answer served not checked (0258, drained): 0134's and 0136's rules loosened by the mark on the row alone, the
+# old cases still refused (a written row with neither a checker nor the mark, a marked row naming a checker); the runner's twins store a
+# marked row, the release before's writers a checked one; the rewrite's shape and the owner's reader say which; the step applied twice.
+tests/integration/rewrite-and-answer-not-checked-0258.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

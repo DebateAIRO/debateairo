@@ -106,6 +106,9 @@ const written = async (id: string, root: string, storyNotChecked: string | null)
     writerLineage: LINEAGE, checkerLineage: { ...LINEAGE, maker: "maker-b" }, artifactRefs: [randomUUID()], spentMicros: 90_000,
     content: await sealed(root, "identity.investigation_report", reportId), settingsVersion: 31, storyNotChecked };
 };
+/** 0257's own reader of the owner's marked reports, asked inside the person's request (the release that carries 0258 asks 0258's). */
+const storyMarks = async (person: Account, runId: string): Promise<string[] | null> =>
+  (await asking(person).query<{ reports: string[] | null }>("SELECT identity.read_report_story_not_checked($1,$2) AS reports", [person.ownerRef, runId])).rows[0]!.reports;
 const marks = async (table: (typeof MARKS)[number], reportId: string) => (await database.pool.query<{ cause: string }>(
   `SELECT cause FROM ${table} WHERE report_id=$1`, [reportId])).rows;
 
@@ -143,13 +146,13 @@ describe("0257 a private report's story served not checked", () => {
     const record = await written(id, root, LINE);
     expect(await reports.record(record)).toBe("RECORDED");
     expect(await marks("identity.report_story_not_checked", record.reportId)).toEqual([{ cause: LINE }]);
-    expect(await new PostgresInvestigationReportRepository(asking(person)).readStoryNotChecked(person.ownerRef, root)).toEqual([record.reportId]);
-    expect(await new PostgresInvestigationReportRepository(asking(other)).readStoryNotChecked(other.ownerRef, root)).toBeNull();
+    expect(await storyMarks(person, root)).toEqual([record.reportId]);
+    expect(await storyMarks(other, root)).toBeNull();
     // A report whose story was checked carries none, and a debate in no investigation reads null.
     const checked = await investigation(person);
     expect(await reports.record(await written(checked.id, checked.root, null))).toBe("RECORDED");
-    expect(await new PostgresInvestigationReportRepository(asking(person)).readStoryNotChecked(person.ownerRef, checked.root)).toEqual([]);
-    expect(await new PostgresInvestigationReportRepository(asking(person)).readStoryNotChecked(person.ownerRef, await run(person))).toBeNull();
+    expect(await storyMarks(person, checked.root)).toEqual([]);
+    expect(await storyMarks(person, await run(person))).toBeNull();
     // A second write of the same closing is ALREADY and adds no mark.
     const again = await written(checked.id, checked.root, LINE);
     expect(await reports.record(again)).toBe("ALREADY");
