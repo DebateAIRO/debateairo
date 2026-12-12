@@ -377,7 +377,7 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // GET …/readers, POST and DELETE …/readers/{staffId}.
     // Failed debates and digs, and Reopen (0257): GET /v1/admin/failed-tasks, POST …/{run}/reopen, POST …/reopen-code, and the person's
     // POST /v1/runs/{id}/finished-mail.
-    // A private copy of a public debate (0258): GET /v1/account/private-copies/{id}, GET …/debate, GET /v1/account/private-copy-offer,
+    // A private copy of a public debate (0259): GET /v1/account/private-copies/{id}, GET …/debate, GET /v1/account/private-copy-offer,
     // DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry.
     expect(contractInventory.routes).toHaveLength(274);
   });

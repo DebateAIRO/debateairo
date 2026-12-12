@@ -1,5 +1,5 @@
 {
-  "version": "private-copy-way-out-forward0258-v1",
+  "version": "private-copy-way-out-forward0259-v1",
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
     "name": "0257_failed_tasks_list_and_reopen.sql",
@@ -7,7 +7,7 @@
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
-    "name": "0258_private_copy_way_out.sql",
+    "name": "0259_private_copy_way_out.sql",
     "sha256": "eb23d4d983f8ad00c28e91b576418db76796b0af8bbec095da581a6ed87961d3"
   },
   "verifier": {

@@ -523,7 +523,7 @@ describe("0256: a person's private copy of a public debate", () => {
     expect(await climb(later, laterRow)).toBe("NOT_A_DIG");
   }, 300_000);
 
-  it("a dig of a copy is never also a public contribution: a public dig cannot join a copy, and the public join refuses a dig of a copy (0259)", async () => {
+  it("a dig of a copy is never also a public contribution: a public dig cannot join a copy, and the public join refuses a dig of a copy (0260)", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const tree = new PostgresPublicTreeRepository(request);
@@ -532,7 +532,7 @@ describe("0256: a person's private copy of a public debate", () => {
     expect(await asOwner(bo, () => tree.join({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, childRunId: publicFirst, positionRef: PATH })))
       .toMatchObject({ outcome: "JOINED" });
     expect((await joinCopy(bo, debate, publicFirst)).outcome).toBe("CONFLICT");
-    // Copy first: the public join itself refuses it (0259 restated 0150's join to look at the copies), and writes nothing.
+    // Copy first: the public join itself refuses it (0260 restated 0150's join to look at the copies), and writes nothing.
     const copyFirst = await digRun(bo);
     expect((await joinCopy(bo, debate, copyFirst)).outcome).toBe("JOINED");
     expect((await new PostgresHeldCopyRunnerRepository(sweep).readDig(copyFirst))?.publication_ref).toBe(debate.ref);
@@ -572,7 +572,7 @@ describe("0256: a person's private copy of a public debate", () => {
   it("no function outside the schema names it but the public join's refusal and the copy's Delete, so no public reader, sweep, card state, count or report can reach it", async () => {
     const naming = (await database.pool.query<{ name: string }>(`SELECT n.nspname || '.' || p.proname AS name FROM pg_proc AS p
       JOIN pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname <> 'held_copy' AND p.prosrc ILIKE '%held\\_copy%' ORDER BY 1`)).rows.map((row) => row.name);
-    // 0258's Delete of the copy's dig debates (on the erasure login) and 0259's public join, which only refuses a dig of a copy: neither
+    // 0259's Delete of the copy's dig debates (on the erasure login) and 0260's public join, which only refuses a dig of a copy: neither
     // returns anything of a copy.
     expect(naming).toEqual(["erasure_held_copy.prepare_copy_erasure", "identity.join_public_tree"]);
     const views = (await database.pool.query<{ name: string }>(`SELECT schemaname || '.' || viewname AS name FROM pg_views

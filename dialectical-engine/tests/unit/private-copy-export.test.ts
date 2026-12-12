@@ -1,5 +1,5 @@
 /**
- * A person's private copies of public debates IN THE DATA EXPORT (0256's held_copy.read_data_export, wired by 0258's pull request). Each dig
+ * A person's private copies of public debates IN THE DATA EXPORT (0256's held_copy.read_data_export, wired by 0259's pull request). Each dig
  * kept on a copy is listed under the debate it belongs to: under the public debate it is a copy of (by that debate's public reference,
  * never its run), or under the person's own dig it was dug from on the copy; beside it the copy (when made, the moment it rests on, when
  * deleted), the dig's place on it, and what it wrote there (the copy's rows and main-answer versions, and its own paths), each opened under

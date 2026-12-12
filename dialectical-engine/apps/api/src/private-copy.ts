@@ -25,7 +25,7 @@ import type { PublicPageAsOf } from "./publications.js";
  *
  * What Start decides, before anything is charged: the site offers copies (the server's PRIVATE_COPY_OFFERED, refused while off, never made
  * public instead), the person's plan is paid (decided by the server), the debate is not hidden for a review, the level is not over the
- * limit, and the place has not changed on the page since the copy's moment. The place is decided once, before the run is made, by 0258's
+ * limit, and the place has not changed on the page since the copy's moment. The place is decided once, before the run is made, by 0259's
  * reservation under the copy's and the public tree's locks (a place a public dig found is named by the page's public reference of that dig);
  * after the dig's run is made it joins the copy by that reservation, which nothing the person could not see before paying refuses. A copy
  * gone meanwhile keeps the run as a stray of the page, which its owner reads and deletes with the copy's Delete; it is never a public dig.
@@ -70,7 +70,7 @@ export type PrivateCopyErase = (input: Readonly<{ publicationRef: string; runId:
 
 /**
  * The copy's one Delete composed for main.ts: the private debate's own erasure (`PrivateRunErasureCoordinator`: each run's key destroyed,
- * its records forgotten, the rest left to the background pass when it cannot finish now) with 0258's prepare in place of the debate's, so
+ * its records forgotten, the rest left to the background pass when it cannot finish now) with 0259's prepare in place of the debate's, so
  * one confirmation takes every dig debate of the copy and every stray of the page.
  */
 export function privateCopyEraseOf(input: Readonly<{ erasurePool: Pool; auditContext: AuditContextHasher; runKeys: RunContentKeyStore;
@@ -147,7 +147,7 @@ export type PrivateCopyReserved = Readonly<{ kind: "RESERVED"; reservationId: st
   | Readonly<{ kind: "REFUSED"; answer: Readonly<{ status: 403 | 404 | 409 | 503; body: Readonly<Record<string, unknown>> }> }>;
 
 /**
- * The dig's place on the person's copy, decided once before the run is made (0258's reservation): the debate public and not hidden, the
+ * The dig's place on the person's copy, decided once before the run is made (0259's reservation): the debate public and not hidden, the
  * place not newer than the copy, the parent known, the level within the limit. Each refusal is answered before anything is charged: the
  * page closed or the parent unknown as an unknown run (404), the rest with the copy's own codes; a reservation that cannot be made, or too
  * many waiting, as "try again" (503).
@@ -360,7 +360,7 @@ export async function privateCopyDebateOf(ports: PrivateCopyPorts, ownerRef: str
 }
 
 /**
- * A dig's "try again", for its owner: re-opened by 0258's door, which decides whether a later try can get past what stopped it. Only once it
+ * A dig's "try again", for its owner: re-opened by 0259's door, which decides whether a later try can get past what stopped it. Only once it
  * says REOPENED, a dig that stopped because what its AIs read was never kept gets it kept, as Start keeps it (the page as of the copy's
  * moment, with the rows of the digs made on the copy before it); the runner waits a moment for it on a re-opened round.
  */

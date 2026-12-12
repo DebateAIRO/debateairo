@@ -58,7 +58,7 @@ export const DIG_KEEP_COLUMNS = {
     answers: ["update_id", "run_id", "copy_id", "answer_seq", "outcome", "recorded_at", "content"],
     inputs: ["run_id", "copy_id", "recorded_at", "content"],
   },
-  // How each round of a copy's dig ended and the owner's re-opens, and the digs kept as strays of their page (0258's
+  // How each round of a copy's dig ended and the owner's re-opens, and the digs kept as strays of their page (0259's
   // held_copy.read_data_export_way_out): codes and times. A reservation is not there: it holds nothing of the person's but a place, and
   // within moments of its Start it is a dig of a copy or a stray, which are.
   held_copy_ends: {
@@ -155,7 +155,7 @@ type Bucket = {
   mainAnswers: RawRow[]; purposeLines: RawRow[];
   /** A dig kept on a private copy (0256): the copy, the dig's place on it, its rows, the copy's versions it wrote, its own paths. */
   heldCopy: RawRow | null; heldDig: RawRow | null; heldRows: RawRow[]; heldAnswers: RawRow[]; heldInputs: RawRow[];
-  /** 0258: how each round of the dig's work on its copy ended, its owner's re-opens; or the dig kept as a stray of its page. */
+  /** 0259: how each round of the dig's work on its copy ended, its owner's re-opens; or the dig kept as a stray of its page. */
   heldEnds: RawRow[]; heldReopens: RawRow[]; stray: RawRow | null;
   /** The person's own debates (or digs) the records say it was dug from, newest run each. */
   parents: string[];

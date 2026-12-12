@@ -691,7 +691,7 @@ const NATIVE_ONCE_RECIPE_SHA256 = "3ad4ca844799fa0e498124250dba11683d0e305a2e357
 // The help chat's saved conversations (0252): the module exports the conversations' repository. migrate() is byte-identical.
 // The Team page's reading of them (0252): the module exports its repository too. migrate() is byte-identical.
 // Failed debates and digs, and Reopen (0257): the module exports their repositories. migrate() is byte-identical.
-// A private copy's way out (0258): a run may be made with an id its caller chose first (a dig kept on a private copy, whose reservation
+// A private copy's way out (0259): a run may be made with an id its caller chose first (a dig kept on a private copy, whose reservation
 // names the run before it exists). migrate() is byte-identical.
 const NATIVE_MIGRATE_MODULE_SHA256 = "31aa11b3c6f4cb305d959dd3caab79b4decb58da852a0b4628c9c5f9249bc617";
 // Side-by-side releases A6 (2026-10-22, spec 2026-10-21 §5): the reviewed per-step transaction module, with its own
