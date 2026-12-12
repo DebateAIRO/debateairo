@@ -65,6 +65,21 @@ describe("the place in our program (failurePlaceOf)", () => {
     expect(failurePlaceOf(odd)).toEqual(["apps/runner/src/a.ts:9"]);
   });
 
+  it("reads a path from its first apps/ or packages/ folder, whatever comes before, and a very long odd location quickly", () => {
+    const place = (location: string): readonly string[] => failurePlaceOf(withStack("x", [`    at f (${location}:3:1)`]));
+    expect(place("apps/runner/src/a.ts")).toEqual(["apps/runner/src/a.ts:3 f"]);
+    expect(place("/srv/site@r1/apps/runner/src/a.ts")).toEqual(["apps/runner/src/a.ts:3 f"]);
+    expect(place("/srv/apps/site@r1/packages/db/src/a.ts")).toEqual(["packages/db/src/a.ts:3 f"]);
+    expect(place("/srv/apps/apps/runner/src/a.ts")).toEqual(["apps/apps/runner/src/a.ts:3 f"]);
+    expect(place("/srv/@apps/runner/src/a.ts")).toEqual([]);
+    expect(place("/srv/apps/.ts")).toEqual([]);
+    expect(place("/srv/apps/runner/src/a.txt")).toEqual([]);
+    const started = performance.now();
+    expect(place(`apps/${"/apps/".repeat(40_000)}@`)).toEqual([]);
+    expect(place(`apps/${"/apps/".repeat(40_000)}a.ts`)).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it("gives none for an error with no stack, a thrown value that is no object, or no message and no frame of ours", () => {
     const bare = new Error("x");
     delete (bare as { stack?: string }).stack;
