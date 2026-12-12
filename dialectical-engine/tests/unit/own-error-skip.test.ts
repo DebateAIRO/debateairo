@@ -137,6 +137,21 @@ describe("one AI's turn that meets an error of ours is skipped as an AI that cou
     }
   });
 
+  it("a legacy site's halt names the attempts the ledger holds for it (a billed attempt before the error included)", async () => {
+    const hold = recorder();
+    const attempt = vi.fn()
+      .mockRejectedValueOnce(typed("PROVIDER_USAGE_INVALID"))
+      .mockRejectedValueOnce(new ProviderCallFailedError(new Error("down"), 3, "TIMED_OUT", "ledger:dead"));
+    await withCooldownRetry({ ...replySite, hold, skipsOnOwnError: ownErrorSkipsOneAi, ownErrorAttemptsSpent: async () => 1, attempt });
+    expect(hold.events.map((event) => [event.state, event.attemptsSpent])).toEqual([["EXPANSION_HALTED", 1]]);
+    const retried = recorder();
+    await withCooldownRetry({ ...replySite, hold: retried, skipsOnOwnError: ownErrorSkipsOneAi, ownErrorAttemptsSpent: async () => 4,
+      attempt: vi.fn()
+        .mockRejectedValueOnce(new ProviderCallFailedError(new Error("down"), 3, "TIMED_OUT", "ledger:dead"))
+        .mockRejectedValueOnce(typed("PROVIDER_USAGE_INVALID")) });
+    expect(retried.events.at(-1)).toMatchObject({ state: "EXPANSION_HALTED", attemptsSpent: 4 });
+  });
+
   it("counts an assigned site's true attempts off the ledger, as every halt does", async () => {
     const hold = recorder();
     await withCooldownRetry({ ...replySite, hold, skipsOnOwnError: ownErrorSkipsOneAi, siteAttemptsSpent: async () => 1,
@@ -232,45 +247,79 @@ describe("the team's alarm: one line per skip, codes and places only", () => {
 });
 
 describe("when every AI of a step is skipped, the debate stops as it always did (createOwnErrorSkipBook)", () => {
-  const none = { MAKER_POSITION: 1, EXPANSION: 0, REVIEW: 0 } as const;
+  const A = "SUPPORT_ATTACK#0";
+  const B = "SUPPORT_ATTACK#1";
+  const cover = (firstRound = 0) => ({ seats: [A, B], firstRound });
 
-  it("a step with a skip and no answer ends on its first error in the serial order", () => {
+  it("early: once every seat of the step had a turn skipped and nothing else ended, it stops on the step's first error by rank", () => {
     const book = createOwnErrorSkipBook();
     const later = typed("PROMPT_FRAME_MATERIAL_MALFORMED");
     const first = typed("JUDGE_SOURCES_LEG_INVALID");
-    book.note("EXPANSION", [1, 0, 5], later);
-    book.note("EXPANSION", [0, 0, 4], first);
+    book.note("EXPANSION", [1, 0, 5], later, A);
+    expect(book.stopEarly("EXPANSION", cover())).toBeNull();
+    book.note("EXPANSION", [0, 0, 4], first, B);
     expect(book.skipped("EXPANSION")).toBe(2);
-    expect(book.stopWhenNoneAnswered(none)).toEqual({ error: first });
+    expect(book.stopEarly("EXPANSION", cover())).toEqual({ error: first });
+    expect(book.isStop(first)).toBe(true);
+    expect(book.isStop(later)).toBe(false);
   });
 
-  it("the serial engine's own loops (no chain rank) end on the first one met", () => {
+  it("early: a step whose first round was all asked and skipped stops, even when not every seat was asked in it", () => {
     const book = createOwnErrorSkipBook();
     const first = typed("PROMPT_FRAME_MATERIAL_MALFORMED");
-    book.note("REVIEW", [], first);
-    book.note("REVIEW", [], typed("JUDGE_REVIEW_MATERIAL_UNDECLARED"));
-    expect(book.stopWhenNoneAnswered(none)?.error).toBe(first);
+    book.note("EXPANSION", [], first, A);
+    book.note("EXPANSION", [], typed("PROMPT_FRAME_MATERIAL_MALFORMED"), A);
+    expect(book.stopEarly("EXPANSION", cover(3))).toBeNull();
+    book.note("EXPANSION", [], typed("PROMPT_FRAME_MATERIAL_MALFORMED"), A);
+    expect(book.stopEarly("EXPANSION", cover(3))?.error).toBe(first);
   });
 
-  it("a step with one answer goes on; a run with no skip goes on", () => {
+  it("never when one turn of the step answered, or ended another way (a vendor's halt, a hidden review, a spend stop's turn)", () => {
+    for (const end of ["ANSWERED", "OTHER"] as const) {
+      const book = createOwnErrorSkipBook();
+      book.note("REVIEW", [], typed("PROMPT_FRAME_MATERIAL_MALFORMED"), A);
+      book.ended("REVIEW", end);
+      book.note("REVIEW", [], typed("PROMPT_FRAME_MATERIAL_MALFORMED"), B);
+      expect(book.stopEarly("REVIEW", cover(1)), end).toBeNull();
+      expect(book.stopWhenEveryTurnSkipped(), end).toBeNull();
+    }
+  });
+
+  it("the reviewer's case: one reply skipped, the next ended by the run's attempt ceiling: the debate is not stopped for our error", () => {
     const book = createOwnErrorSkipBook();
-    book.note("EXPANSION", [0, 0, 4], typed("PROMPT_FRAME_MATERIAL_MALFORMED"));
-    book.note("MAKER_POSITION", [0, 0, 2], typed("PROMPT_FRAME_MATERIAL_MALFORMED"));
-    expect(book.stopWhenNoneAnswered({ MAKER_POSITION: 1, EXPANSION: 1, REVIEW: 0 })).toBeNull();
-    expect(createOwnErrorSkipBook().stopWhenNoneAnswered({ MAKER_POSITION: 0, EXPANSION: 0, REVIEW: 0 })).toBeNull();
+    book.note("EXPANSION", [], typed("PROMPT_FRAME_MATERIAL_MALFORMED"), A);
+    // The next reply's call met the spend stop: it ended, not as a skip of ours.
+    book.ended("EXPANSION", "OTHER");
+    expect(book.stopEarly("EXPANSION", cover(4))).toBeNull();
+    expect(book.stopWhenEveryTurnSkipped()).toBeNull();
   });
 
-  it("a resumed copy that meets the same skips decides the same way (the book is the copy's own; the errors come again)", () => {
+  it("late: once the arguing is over, a step whose every ended turn was skipped ends on its first error; another step's answers do not count", () => {
+    const book = createOwnErrorSkipBook();
+    const first = typed("PROMPT_FRAME_MATERIAL_MALFORMED");
+    book.ended("MAKER_POSITION", "ANSWERED");
+    book.ended("EXPANSION", "ANSWERED");
+    book.note("MAKER_POSITION", [0, 0, 2], typed("PROMPT_FRAME_MATERIAL_MALFORMED"), "POSITION#2");
+    book.note("REVIEW", [], first, A);
+    book.note("REVIEW", [], typed("JUDGE_REVIEW_MATERIAL_UNDECLARED"), A);
+    expect(book.stopEarly("REVIEW", cover())).toBeNull();
+    expect(book.stopWhenEveryTurnSkipped()?.error).toBe(first);
+    expect(createOwnErrorSkipBook().stopWhenEveryTurnSkipped()).toBeNull();
+  });
+
+  it("a resumed copy that meets the same turns in the same order decides the same way, at the same turn", () => {
     const decide = () => {
       const book = createOwnErrorSkipBook();
       const errors = [typed("PROMPT_FRAME_MATERIAL_MALFORMED"), typed("PROMPT_FRAME_MATERIAL_MALFORMED")];
-      book.note("REVIEW", [0, 1, 0], errors[0]);
-      book.note("REVIEW", [1, 1, 3], errors[1]);
-      return { stop: book.stopWhenNoneAnswered(none), errors };
+      const after = [
+        (book.note("REVIEW", [0, 1, 0], errors[0], B), book.stopEarly("REVIEW", cover())),
+        (book.note("REVIEW", [1, 1, 3], errors[1], A), book.stopEarly("REVIEW", cover()))
+      ];
+      return { after, errors };
     };
     const [one, two] = [decide(), decide()];
-    expect(one.stop?.error).toBe(one.errors[0]);
-    expect(two.stop?.error).toBe(two.errors[0]);
+    expect(one.after.map((stop) => stop?.error ?? null)).toEqual([null, one.errors[0]]);
+    expect(two.after.map((stop) => stop?.error ?? null)).toEqual([null, two.errors[0]]);
   });
 });
 
@@ -288,30 +337,26 @@ describe("what a skipped turn leaves on the answer: the step's own records for a
     expect(() => assertRequiredConditionMarkRecords(["UNAUTHORED-BRANCH-HALTED"], [record])).not.toThrow();
   });
 
-  it("a review given up keeps the words of a reviewer that could not answer, as they are", () => {
-    expect(unreviewedPointWords("OWN_ERROR")).toEqual(unreviewedPointWords(undefined));
-    expect(unreviewedPointWords("OWN_ERROR")).not.toEqual(unreviewedPointWords("CONTENT_REFUSED"));
-  });
-
-  it("the story's material leaves the coded reason out, as it leaves the refused one out", async () => {
-    const source = await readFile(new URL("../../apps/runner/src/story-snapshot.ts", import.meta.url), "utf8");
-    expect(source).toContain("new Set([CONTENT_REFUSED_HALT_REASON, OWN_ERROR_HALT_REASON])");
-    expect(source).toContain("&& !STORY_OMITTED_HALT_REASONS.has(record.reason));");
+  it("a review given up: neutral words that claim neither a transport nor a refused reply, and the same lift path", () => {
+    const words = unreviewedPointWords("OWN_ERROR");
+    expect(words.hiddenReason).toBe("Cross-maker review could not be made; disclosed as unjudged and excluded from the served number");
+    expect(words.derivedReason).toMatch(/^This node's own cross-house review could not be made; /u);
+    expect(JSON.stringify(words)).not.toMatch(/transport|repair/iu);
+    expect(words.liftPath).toBe(unreviewedPointWords(undefined).liftPath);
   });
 });
 
+/**
+ * Which legs ask for the skip is wiring inside the runner's run body, which only the end-to-end suite runs
+ * (tests/integration/own-error-skip-run.test.ts). As tests/unit/r22-judge-slip-halt.test.ts does for the refusal halt, the unit
+ * suite also reads the wiring itself, so a CI run without the integration suites still sees a leg opt in or out.
+ */
 describe("the runner asks for the skip exactly in the main steps that can go on without one AI", () => {
   const runnerSource = () => readFile(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
-
-  it("the cooldown seam hands the rule to withCooldownRetry, alarms once and keeps the skip for the step's end", async () => {
-    const source = await runnerSource();
-    expect(source).toMatch(/\.\.\.\(input\.ownErrorSkip === undefined \? \{\} : \{\s*skipsOnOwnError: \(error: unknown\): boolean => \{\s*if \(!ownErrorSkipsOneAi\(error\)\) return false;[\s\S]*?alarmOwnErrorSkip\(error, \{[\s\S]*?ownErrorSkips\.note\(input\.failureScope, chainStageScope\.getStore\(\)\?\.rank \?\? \[\], error\);\s*return true;/u);
-  });
 
   it("a reply, a cross-exchange and a path debate's later root opt in; any other run's root does not", async () => {
     const source = await runnerSource();
     expect(source).toMatch(/const childAttempt = await cooldownAttempt\(\{[\s\S]*?haltsOnContentRefusal: input\.parentNodeId !== null,[\s\S]*?\.\.\.\(input\.parentNodeId !== null \|\| pathsRunPaths !== null\s*\? \{ ownErrorSkip: \{ seat: input\.seat, asked: \(\) => asked\.member \} \} : \{\}\),/u);
-    expect(source).toMatch(/call: \(member, callSiteKey\) => \(asked\.member = member\)\.judge\.judge\(\{/u);
   });
 
   it("every review opts in; root 0, which the debate cannot do without, never does", async () => {
@@ -320,10 +365,5 @@ describe("the runner asks for the skip exactly in the main steps that can go on 
     const rootZero = /const openFirstPosition = async[\s\S]*?\n {4}\};\n/u.exec(source)?.[0] ?? "";
     expect(rootZero).toContain("callSiteKey: FIRST_POSITION_CALL_SITE_KEY");
     expect(rootZero).not.toContain("ownErrorSkip");
-  });
-
-  it("once the arguing is over, a step with a skip and no answer ends the debate on its first error", async () => {
-    const source = await runnerSource();
-    expect(source).toMatch(/scrutinyChosen\.resolve\(\[\]\);\s*\/\/[^\n]*\n[^\n]*\n\s*const ownErrorStop = ownErrorSkips\.stopWhenNoneAnswered\(\{\s*MAKER_POSITION: \[\.\.\.authoredNodes\.keys\(\)\]\.filter\(\(position\) => position < rootCount\)\.length,\s*EXPANSION: \[\.\.\.authoredNodes\.keys\(\)\]\.filter\(\(position\) => position >= rootCount\)\.length,\s*REVIEW: reviewsLanded\s*\}\);\s*if \(ownErrorStop !== null\) throw ownErrorStop\.error;/u);
   });
 });

@@ -27,16 +27,29 @@
  * Any other typed error of ours qualifies, including one written after this list: a new stop, money refusal or run-wide failure
  * must be added below by name, or it would skip one AI's turn instead of stopping the debate.
  *
- * WHEN EVERY AI OF A STEP IS SKIPPED. Nothing in the step is left to go on with, so the debate stops as it always did, on
- * the first of those errors in the order the serial debate would have met them (`createOwnErrorSkipBook`). No turn is ever
- * asked again for an error of ours: no hold, no final retry and no backup member, since our code would refuse that turn
- * again and a reply already paid for would be paid twice. The owner's earlier ruling (a seat moves to its runner-up only
- * after a vendor's failure) says the same.
+ * WHEN EVERY AI OF A STEP IS SKIPPED. No turn is ever asked again for an error of ours: no hold, no final retry and no backup
+ * member, since our code would refuse that turn again (the owner's earlier ruling: a seat moves to its runner-up only after a
+ * vendor's failure). When the same error meets every AI of a step, nothing of that step is left to go on with, and the debate
+ * stops as it always did, on the first of those errors in the order the serial debate would have met them
+ * (`createOwnErrorSkipBook`), under that error's own code. A step counts as "every AI skipped" only when every turn of it that
+ * ended so far ended in a skip of ours: one turn that answered, or that ended any other way (a vendor's halt, a refused reply, a
+ * review given up, a spend stop), means the step is not stopped for our error, as it would not be for an AI that could not answer.
+ *  - EARLY, so a debate meeting one error everywhere does not go on paying for turns that will all be skipped: as soon as the
+ *    skipped turns cover the step (`stopEarly`): every seat the step asks (its support-and-attack seats for the replies, its
+ *    reviewer seats for the reviews) has had a turn skipped, or the step's whole first round was asked and skipped (the replies
+ *    to the first answers; the reviews of the first answers). The second rule is for a step whose seats are not all asked in
+ *    its first round (a path debate's replies, whose writers are chosen per leg). The debate's lane is stopped at once.
+ *  - LATE, once the arguing is over, for a step whose skips never covered it (`stopWhenEveryTurnSkipped`), with the same rule.
+ * Neither stops a debate whose arguing a spend stop or too few members ended: the turns left unasked are that stop's.
+ * The first answers never stop here: the first one is never skipped, so that step always has an answer.
  *
  * REPLAY. A skip writes the record the step already writes for an AI that could not answer (the `ledger.could_not_do` row
- * and the answer's mark) and nothing new. A retry or a Continue replays every recorded call from the record (run-replay.ts):
- * the same turn meets the same error at the same place, so it is skipped again, and a reply already paid for is read from
- * the record, never bought again. A fix uploaded in between lets that turn go through instead, with nothing paid twice.
+ * and the answer's mark) and nothing new. A retry or a Continue replays from the record every call whose last attempt was
+ * answered OK (run-replay.ts): the same turn meets the same error at the same place, so it is skipped again (and the step
+ * stopped again at the same turn, in a debate whose calls run one at a time), and a reply our code failed on after it came
+ * back OK is read from the record, never bought again. But an error our gateway raises after a billed send, before the attempt
+ * is recorded OK (PROVIDER_USAGE_INVALID, PROVIDER_THINKING_LEVEL_CHANGED), leaves that attempt FAILED, so each resumed copy
+ * pays for that one attempt again, exactly as it did before this rule. A fix uploaded in between lets the turn go through.
  */
 import { TypedDomainError, isRunLevelSpendStop, teamAlarm } from "@debateai/kernel";
 import { JudgeContentRefusedError, NodeReviewContentRefusedError } from "@debateai/judgement";
@@ -158,30 +171,70 @@ function compareRanks(left: Rank, right: Rank): number {
   return 0;
 }
 
+/** How a turn of a main step ended, other than a skip of ours. */
+export type OwnErrorTurnEnd = "ANSWERED" | "OTHER";
+
+/**
+ * What covers a step for the early stop: the seats it asks (each by `seatPlaceOf`), and how many turns its first round asks
+ * (0: unknown, never covered that way).
+ */
+export type OwnErrorStepCover = Readonly<{ seats: readonly string[]; firstRound: number }>;
+
+/** A seat's key in the book: its role and the index the assignment pinned. */
+export function seatPlaceOf(seat: Readonly<{ role: string; pinnedSeatIndex: number }>): string {
+  return `${seat.role}#${String(seat.pinnedSeatIndex)}`;
+}
+
 export type OwnErrorSkipBook = Readonly<{
-  /** One turn skipped: its step, its place in the serial order (none in the serial engine's own loops) and its error. */
-  note(step: OwnErrorSkipStep, rank: Rank, error: unknown): void;
-  /** How many turns were skipped in a step (for a test and for the team's line). */
-  skipped(step: OwnErrorSkipStep): number;
   /**
-   * Once the arguing is over: the error to end the debate with when a step had a turn skipped and none answered (the first
-   * in the serial order, then in the order they were met), else null. `answered` is each step's count of turns that answered.
+   * One turn skipped: its step, its place in the serial order (none in the serial engine's own loops), its error and the
+   * seat it was asked of.
    */
-  stopWhenNoneAnswered(answered: Readonly<Record<OwnErrorSkipStep, number>>): Readonly<{ error: unknown }> | null;
+  note(step: OwnErrorSkipStep, rank: Rank, error: unknown, seat: string): void;
+  /** One turn of a main step that ended without a skip of ours: it answered, or it ended another way. */
+  ended(step: OwnErrorSkipStep, end: OwnErrorTurnEnd): void;
+  /** How many turns were skipped in a step. */
+  skipped(step: OwnErrorSkipStep): number;
+  /** The early stop: the step's first error, once every turn of it so far was skipped and the skips cover it; else null. */
+  stopEarly(step: OwnErrorSkipStep, cover: OwnErrorStepCover): Readonly<{ error: unknown }> | null;
+  /** Once the arguing is over: the first error of a step whose every ended turn was a skip of ours; else null. */
+  stopWhenEveryTurnSkipped(): Readonly<{ error: unknown }> | null;
+  /** Whether this error was thrown as a step's stop, so a step's own catch lets it travel as it is. */
+  isStop(error: unknown): boolean;
 }>;
 
 /** One run's skips, kept in memory for the life of this copy of the debate: a resumed copy meets its skips again. */
 export function createOwnErrorSkipBook(): OwnErrorSkipBook {
-  const skips: { readonly step: OwnErrorSkipStep; readonly rank: Rank; readonly order: number; readonly error: unknown }[] = [];
+  type Skip = { readonly step: OwnErrorSkipStep; readonly rank: Rank; readonly order: number; readonly error: unknown; readonly seat: string };
+  const skips: Skip[] = [];
+  const others = new Map<OwnErrorSkipStep, number>();
+  const stops = new WeakSet<object>();
+  const firstOf = (candidates: readonly Skip[]): Readonly<{ error: unknown }> | null => {
+    const first = [...candidates].sort((left, right) => compareRanks(left.rank, right.rank) || left.order - right.order)[0];
+    if (first === undefined) return null;
+    if (typeof first.error === "object" && first.error !== null) stops.add(first.error);
+    return Object.freeze({ error: first.error });
+  };
+  /** Every turn of the step that ended so far was a skip of ours, and there was at least one. */
+  const onlySkips = (step: OwnErrorSkipStep): readonly Skip[] =>
+    (others.get(step) ?? 0) > 0 ? [] : skips.filter((skip) => skip.step === step);
   return Object.freeze({
-    note: (step: OwnErrorSkipStep, rank: Rank, error: unknown): void => {
-      skips.push(Object.freeze({ step, rank: Object.freeze([...rank]), order: skips.length, error }));
+    note: (step: OwnErrorSkipStep, rank: Rank, error: unknown, seat: string): void => {
+      skips.push(Object.freeze({ step, rank: Object.freeze([...rank]), order: skips.length, error, seat }));
+    },
+    ended: (step: OwnErrorSkipStep, _end: OwnErrorTurnEnd): void => {
+      others.set(step, (others.get(step) ?? 0) + 1);
     },
     skipped: (step: OwnErrorSkipStep): number => skips.filter((skip) => skip.step === step).length,
-    stopWhenNoneAnswered: (answered: Readonly<Record<OwnErrorSkipStep, number>>) => {
-      const first = skips.filter((skip) => answered[skip.step] === 0)
-        .sort((left, right) => compareRanks(left.rank, right.rank) || left.order - right.order)[0];
-      return first === undefined ? null : Object.freeze({ error: first.error });
-    }
+    stopEarly: (step: OwnErrorSkipStep, cover: OwnErrorStepCover) => {
+      const stepSkips = onlySkips(step);
+      if (stepSkips.length === 0) return null;
+      const seatsSkipped = new Set(stepSkips.map((skip) => skip.seat));
+      const covered = (cover.seats.length > 0 && cover.seats.every((seat) => seatsSkipped.has(seat)))
+        || (cover.firstRound > 0 && stepSkips.length >= cover.firstRound);
+      return covered ? firstOf(stepSkips) : null;
+    },
+    stopWhenEveryTurnSkipped: () => firstOf((["MAKER_POSITION", "EXPANSION", "REVIEW"] as const).flatMap(onlySkips)),
+    isStop: (error: unknown): boolean => typeof error === "object" && error !== null && stops.has(error)
   });
 }

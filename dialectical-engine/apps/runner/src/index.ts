@@ -359,7 +359,7 @@ import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-reti
 import { EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, waiveCallsMadeAgain, waiveRedoneCalls, type ReplayBook } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
-import { alarmOwnErrorSkip, createOwnErrorSkipBook, ownErrorSkipsOneAi } from "./own-error-skip.js";
+import { alarmOwnErrorSkip, createOwnErrorSkipBook, ownErrorSkipsOneAi, seatPlaceOf, type OwnErrorStepCover } from "./own-error-skip.js";
 import type { RunInFlight } from "./run-in-flight.js";
 import {
   ANSWER_UPDATE_CALL_SITE_PREFIX, CONTRIBUTION_CHECK_CALL_SITE_PREFIX, PATH_CLIMB_CALL_SITE_PREFIX, PATH_REWRITE_CALL_SITE_PREFIX, PUBLIC_REPORT_CALL_SITE_PREFIX,
@@ -1628,8 +1628,10 @@ export interface HaltedExpansionRecord {
 }
 
 /**
- * The ledger reference a halt for an error of ours carries: the error may come before any call was recorded, and nothing reads
- * a halted record's ledger reference back (its answer mark and its progress row name no ledger row).
+ * The ledger reference a halt for an error of ours carries, in place of a row: the error may come before any call was recorded,
+ * and when it comes after one, the runner does not look that row up. Nothing reads a halted record's ledger reference back (its
+ * answer mark and its progress row name no ledger row); the site's attempts are counted off the ledger instead
+ * (`ownErrorAttemptsSpent`, `siteAttemptsSpent`).
  */
 export const OWN_ERROR_LEDGER_ENTRY_REF = "OWN_ERROR_NOT_ON_LEDGER" as const;
 
@@ -1719,6 +1721,12 @@ export async function withCooldownRetry<T>(input: {
    * (root 0, a root the debate cannot do without, every direct caller), every such failure travels unchanged, as today.
    */
   readonly skipsOnOwnError?: (error: unknown) => boolean;
+  /**
+   * The site's attempts as the ledger holds them, for the halt of a turn skipped for an error of ours: the error carries no
+   * count, and the turn may have spent a billed attempt before it (an assigned site reads `siteAttemptsSpent` instead).
+   * Absent, the errors' own counts: none for an error of ours on the first sequence.
+   */
+  readonly ownErrorAttemptsSpent?: () => Promise<number>;
 }): Promise<
   | { readonly kind: "AUTHORED"; readonly value: T }
   | { readonly kind: "HALTED"; readonly record: HaltedExpansionRecord }
@@ -1775,7 +1783,9 @@ export async function withCooldownRetry<T>(input: {
     } catch (retryError) {
       const refused = contentRefusal(retryError);
       if (refused !== null) return halted(refusedAs(refused), error.attempts + refused.refusal.attempts);
-      if (ownErrorSkipped(retryError)) return halted(ownErrorAs, error.attempts);
+      if (ownErrorSkipped(retryError)) {
+        return halted(ownErrorAs, input.ownErrorAttemptsSpent === undefined ? error.attempts : await input.ownErrorAttemptsSpent());
+      }
       if (!(retryError instanceof ProviderCallFailedError)) throw retryError;
       return halted(retryError, error.attempts + retryError.attempts);
     }
@@ -1785,7 +1795,7 @@ export async function withCooldownRetry<T>(input: {
   } catch (error) {
     const refused = contentRefusal(error);
     if (refused !== null) return halted(refusedAs(refused), refused.refusal.attempts);
-    if (ownErrorSkipped(error)) return halted(ownErrorAs, 0);
+    if (ownErrorSkipped(error)) return halted(ownErrorAs, input.ownErrorAttemptsSpent === undefined ? 0 : await input.ownErrorAttemptsSpent());
     if (!(error instanceof ProviderCallFailedError)) throw error;
     if (input.haltsAtOnce?.(error) === true) return halted(error, error.attempts);
     if (input.finalRetryPermitted !== undefined && !(await input.finalRetryPermitted())) {
@@ -1960,15 +1970,22 @@ export type ReviewCatchUpRefusal =
  * when it stands on its judged arguments), by why it never landed. A reviewer that could not be reached: the transport words, as
  * always. Every reviewer able to take the point answered with a reply refused after every repair (`haltedBy` CONTENT_REFUSED, the
  * runner's `reviewGivenUp`): the same disclosure, which never claims the reviewers could not be reached. Stored English, as every
- * review disclosure is; the page shows the reason as stored inside its own translated sentence. A review given up for an error of
- * our own in the reviewer's turn (`haltedBy` OWN_ERROR, own-error-skip.ts) is treated as a reviewer that could not answer and keeps
- * these words as they are: no other wording for it has been approved.
+ * review disclosure is; the page never prints a stored reason (it reads only the codes a reason starts with, and says "Our team keeps
+ * the full details of this." for any other), but the story-writing AI reads these words. A review given up for an error of our own
+ * in the reviewer's turn (`haltedBy` OWN_ERROR, own-error-skip.ts): neutral words that claim neither a transport nor a refused reply.
  */
 export function unreviewedPointWords(haltedBy: HaltedExpansionRecord["haltedBy"]): Readonly<{
   hiddenReason: string;
   derivedReason: string;
   liftPath: string;
 }> {
+  if (haltedBy === "OWN_ERROR") {
+    return Object.freeze({
+      hiddenReason: "Cross-maker review could not be made; disclosed as unjudged and excluded from the served number",
+      derivedReason: "This node's own cross-house review could not be made; it serves on the authority of its judged arguments, not on its own unreviewed assertion",
+      liftPath: "Restore a valid cross-maker review"
+    });
+  }
   return haltedBy === "CONTENT_REFUSED"
     ? Object.freeze({
       hiddenReason: "The cross-maker reviewers' replies could not be used after every repair; disclosed as unjudged and excluded from the served number",
@@ -2665,11 +2682,11 @@ export function createPostgresReviewCatchUpDependencies(input: {
       const unjudgedDisclosure = (nodeId: string, kind: "hidden" | "derived") => {
         const fields = disclosureFields(nodeId);
         const unassessed = fields.reviewOutcome !== null;
-        // A review given up over its reviewers' refused replies keeps its own words (the stored record's), never the transport's.
-        const refusedWords = unreviewedPointWords("CONTENT_REFUSED");
+        // A review given up over its reviewers' refused replies, or for an error of ours, keeps its own words (the stored record's),
+        // never the transport's.
         const storedReason = oldReviewRecords.get(nodeId)?.reason;
-        const notLanded = storedReason === refusedWords.hiddenReason || storedReason === refusedWords.derivedReason
-          ? refusedWords : unreviewedPointWords(undefined);
+        const notLanded = [unreviewedPointWords("CONTENT_REFUSED"), unreviewedPointWords("OWN_ERROR")]
+          .find((words) => storedReason === words.hiddenReason || storedReason === words.derivedReason) ?? unreviewedPointWords(undefined);
         return {
           ...fields,
           reason: kind === "hidden"
@@ -6159,6 +6176,8 @@ export class WalkingSkeletonRunner {
      * one skipped and none answered ends the debate as it always did.
      */
     const ownErrorSkips = createOwnErrorSkipBook();
+    /** What covers a step for its early stop (set once the plan is known, below); null while a stop has ended the arguing. */
+    let ownErrorCover: ((step: "EXPANSION" | "REVIEW") => OwnErrorStepCover | null) | null = null;
     /** An assigned site's attempts: both of its seat keys, counted off the ledger. */
     const seatSiteAttemptsOffLedger = async (siteKey: string): Promise<number> => {
       let total = 0;
@@ -6172,7 +6191,7 @@ export class WalkingSkeletonRunner {
       }
       return total;
     };
-    const cooldownAttempt = async <T>(input: {
+    const cooldownAttemptOnce = async <T>(input: {
       readonly callSiteKey: string;
       /** Parallel AI calls (§2.1): a reply's parent may be saved later (`LaterParentNode`); its records wait for it. */
       readonly parentNodeId: string | null | LaterParentNode;
@@ -6277,11 +6296,17 @@ export class WalkingSkeletonRunner {
               runId: run.runId, step: input.failureScope, callSiteKey: siteKey,
               providerRef: skip.asked()?.providerRef ?? null, role: skip.seat.role, seatIndex: skip.seat.pinnedSeatIndex
             });
-            ownErrorSkips.note(input.failureScope, chainStageScope.getStore()?.rank ?? [], error);
+            ownErrorSkips.note(input.failureScope, chainStageScope.getStore()?.rank ?? [], error, seatPlaceOf(skip.seat));
             return true;
           }
         }),
         ...(siteAttemptsSpent === undefined ? {} : { siteAttemptsSpent }),
+        // The legacy book's one bare key, counted off the ledger, for the halt of a turn skipped for an error of ours.
+        ...(input.ownErrorSkip === undefined || siteAttemptsSpent !== undefined ? {} : {
+          ownErrorAttemptsSpent: () => this.#ledger.countModelAttempts({
+            runId: run.runId, workItemId: claimed.workItemId, contractHash: settings.judgeContractHash, callSiteKey: siteKey
+          })
+        }),
         // Run resilience (spec 2026-10-12, ruling R-a): on the preview a busy member, an unavailable gate or a member
         // that already sits out halts the site at once — no ten-minute hold for a model that will not be asked again.
         // Finding 4 (review, 2026-10-12): the book judges it — a failure of the kind AND of a member that sat out through
@@ -6314,6 +6339,28 @@ export class WalkingSkeletonRunner {
       return outcome.kind === "HALTED"
         ? { kind: "HALTED", record: Object.freeze({ ...outcome.record, parentNodeId: await laterParent.saved }) }
         : outcome;
+    };
+    /**
+     * Each turn of a main step, through `cooldownAttemptOnce`, kept in the skip book (own-error-skip.ts): how it ended, and, after
+     * a turn skipped for an error of ours, the step's early stop. The stop is thrown as that step's first error, so the debate
+     * ends under its own code (the lane is stopped by the chain that throws it, `runChain`, or the serial loop simply ends).
+     */
+    const cooldownAttempt = async <T>(input: Parameters<typeof cooldownAttemptOnce<T>>[0]): ReturnType<typeof cooldownAttemptOnce<T>> => {
+      let outcome: Awaited<ReturnType<typeof cooldownAttemptOnce<T>>>;
+      try {
+        outcome = await cooldownAttemptOnce(input);
+      } catch (error) {
+        if (!ownErrorSkips.isStop(error)) ownErrorSkips.ended(input.failureScope, "OTHER");
+        throw error;
+      }
+      if (outcome.kind === "AUTHORED") ownErrorSkips.ended(input.failureScope, "ANSWERED");
+      else if (outcome.record.haltedBy !== "OWN_ERROR") ownErrorSkips.ended(input.failureScope, "OTHER");
+      else if (input.failureScope !== "MAKER_POSITION") {
+        const cover = ownErrorCover?.(input.failureScope) ?? null;
+        const stop = cover === null ? null : ownErrorSkips.stopEarly(input.failureScope, cover);
+        if (stop !== null) throw stop.error;
+      }
+      return outcome;
     };
     let envelopeBasis: ReturnType<typeof parseCostEnvelopeBasis>;
     try {
@@ -8595,6 +8642,20 @@ export class WalkingSkeletonRunner {
     const expansionPlan: readonly MultiMakerExpansionLeg[] = shapePlan !== null ? shapePlan.legs
       : effectiveMakerCount > 1 ? buildMultiMakerExpansionPlan(expansionDepth, effectiveMakerCount) : [];
     const crossExchangePlan = shapePlan !== null ? [] : buildCrossRootExchangePlan(effectiveMakerCount);
+    /**
+     * The early stop's cover of a step (own-error-skip.ts `stopEarly`): the seats it asks that do not sit out, and its first
+     * round. The replies' first round is the plan's round-1 legs under a first answer that was not dropped (a path debate's
+     * writers are chosen per leg, so not every seat is asked in it); the reviews' is one review per first answer not dropped.
+     * None while a spend stop or too few members ended the arguing: the turns left unasked are theirs.
+     */
+    ownErrorCover = (step) => {
+      if (runBodyBudgetStop !== null || tooFewLeftToArgue()) return null;
+      const seats = (step === "EXPANSION" ? seatBook.supportAttack : seatBook.reviewer).filter((seat) => !seatSitsOut(seat)).map(seatPlaceOf);
+      const firstRound = step === "EXPANSION"
+        ? expansionPlan.filter((leg) => leg.round === 1 && !satOutDuringRun.has(leg.rootIndex)).length
+        : effectiveMakerCount <= 1 ? 0 : rootCount - satOutDuringRun.size;
+      return Object.freeze({ seats, firstRound });
+    };
     const totalPlannedNodes = shapePlan?.totalPlannedNodes ?? effectiveMakerCount + expansionPlan.length + crossExchangePlan.length;
     /** The scrutiny legs, once scrutiny has chosen its nodes (Task 14); empty until then. */
     const scrutinyLegs = new Map<number, ShapeLeg>();
@@ -9690,6 +9751,8 @@ export class WalkingSkeletonRunner {
         return { kind: "REVIEWED", review: reviewAttempt.value.value, callSiteKey: reviewAttempt.value.callSiteKey,
           reviewerMaker: reviewAttempt.value.member.maker };
       } catch (error) {
+        // The review step's stop for an error of ours met by every reviewer (own-error-skip.ts) ends the debate under its own code.
+        if (ownErrorSkips.isStop(error)) throw error;
         if (allowanceSpentByRefusedReply(authoredNode, error)) return reviewGivenUp(authoredNode);
         const refusedEarlier = await refusedInAnEarlierCopy(authoredNode, error, asked.member);
         if (refusedEarlier !== null) return refusedEarlier;
@@ -9709,8 +9772,6 @@ export class WalkingSkeletonRunner {
         throw reviewUnavailable(authoredNode);
       }
     };
-    /** How many reviews landed and were recorded: the review step's answered turns, read with its skips (`ownErrorSkips`). */
-    let reviewsLanded = 0;
     /** Records one node's landed review (or its hidden one); called in review order. */
     const recordReviewOutcome = async (
       authoredNode: AuthoredDebateNode,
@@ -9743,7 +9804,6 @@ export class WalkingSkeletonRunner {
           `No valid cross-maker review was recorded for node ${authoredNode.nodeId}`
         );
       }
-      reviewsLanded += 1;
       // V4 start step, Task 53 (item wait-d1): a path's point is CHECKED once its review is recorded.
       const pointPath = pointPathIds.get(authoredNode.nodeId);
       if (pointPath !== undefined) pathMarks.point(pointPath, authoredNode.nodeId, "CHECKED");
@@ -11503,13 +11563,10 @@ export class WalkingSkeletonRunner {
     }
     // Debate shape: the arguing is over — a scrutiny it never reached chose nothing (first settle wins).
     scrutinyChosen.resolve([]);
-    // An error of ours skipped every turn of a step that had nothing answered (own-error-skip.ts): nothing of that step is left
-    // to go on with, so the debate ends on the first of those errors, as it always did. A step with one answer goes on.
-    const ownErrorStop = ownErrorSkips.stopWhenNoneAnswered({
-      MAKER_POSITION: [...authoredNodes.keys()].filter((position) => position < rootCount).length,
-      EXPANSION: [...authoredNodes.keys()].filter((position) => position >= rootCount).length,
-      REVIEW: reviewsLanded
-    });
+    // An error of ours skipped every turn of a step that ended, and its skips never covered it (own-error-skip.ts): nothing of that
+    // step is left to go on with, so the debate ends on the first of those errors, as it always did. Never when a spend stop or too
+    // few members ended the arguing: the turns left unasked are theirs.
+    const ownErrorStop = runBodyBudgetStop !== null || tooFewLeftToArgue() ? null : ownErrorSkips.stopWhenEveryTurnSkipped();
     if (ownErrorStop !== null) throw ownErrorStop.error;
     // Root 0's chain ran its panel or failed, and a failure was thrown just above.
     const selection = rootZeroPanel.selection;

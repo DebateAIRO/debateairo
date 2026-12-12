@@ -8,7 +8,7 @@ import {
 } from "@debateai/register";
 import type { StoryBackupCandidate, StoryCostFallback, StoryStepLease } from "@debateai/story";
 import {
-  CONTENT_REFUSED_HALT_REASON, buildStoryRunSnapshot, storyBackupCandidatesFrom, storyBackupMakersFrom, storyRotationRoleMakers, storySeatRoleMaker, type StorySnapshotSource
+  CONTENT_REFUSED_HALT_REASON, OWN_ERROR_HALT_REASON, buildStoryRunSnapshot, storyBackupCandidatesFrom, storyBackupMakersFrom, storyRotationRoleMakers, storySeatRoleMaker, type StorySnapshotSource
 } from "../../apps/runner/src/story-snapshot.js";
 
 /**
@@ -329,6 +329,23 @@ describe("buildStoryRunSnapshot", () => {
       conditionMarkRecords: [...source().conditionMarkRecords, { ...halted, reason: "Expansion halted after transport exhaustion" }]
     });
     expect(transport.setAside).toContainEqual({ nodeId: ROOT, reason: "UNAUTHORED-BRANCH-HALTED: Expansion halted after transport exhaustion" });
+  });
+
+  // A reply or cross-exchange given up because our own code failed in its author's turn (own-error-skip.ts) carries a coded reason
+  // too, and the story writer never reads it either.
+  it("never hands the story a halted branch's coded own-error reason", () => {
+    const halted = {
+      mark: "UNAUTHORED-BRANCH-HALTED", scope: "node" as const, subjectRef: ROOT, affectedNodeIds: [ROOT]
+    };
+    const snapshot = buildStoryRunSnapshot({
+      ...source(),
+      answerMarks: ["UNAUTHORED-BRANCH-HALTED"],
+      conditionMarkRecords: [...source().conditionMarkRecords, { ...halted, reason: OWN_ERROR_HALT_REASON }]
+    });
+    expect(snapshot.setAside).toEqual([{ nodeId: FROZEN, reason: FROZEN_REASON }]);
+    expect(snapshot.nodes.find((node) => node.nodeId === ROOT)?.excludedReason).toBeNull();
+    expect(JSON.stringify([snapshot.nodes, snapshot.setAside])).not.toContain(OWN_ERROR_HALT_REASON);
+    expect(snapshot.verdictBasis.marks).toEqual(["UNAUTHORED-BRANCH-HALTED"]);
   });
 
   it("carries each node's judge artifact, the run's own role resolver and its step lease", () => {
