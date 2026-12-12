@@ -1,6 +1,6 @@
 import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
-  PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
+  PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type DigPick, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
   type OpenNow, DIG_CHECK_LIMITS, PublicDigTextEditSchema, type PublicDigTextEdit
@@ -13,7 +13,8 @@ import {
 } from "@debateai/db";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
 import type { PoolClient } from "pg";
-import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, digPickAuthorOf, type DigPathIndex } from "./dig-admission.js";
+import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, type DigPathIndex, type DigPickAuthor } from "./dig-admission.js";
+import { PUBLIC_DIG_UNMATCHED_SUGGESTION, type PublicDigPickKept } from "./question-check/typed-texts.js";
 import type { PublicationCheckRecorder, PublicationCheckResult, PublicationContentCheck } from "./publication-check/check.js";
 import { digCallsOf, pageCountsCopyOf, pageCountsIn, pageTotalsOf, type PageCounts, type StoredPageCounts } from "./public-page-counts.js";
 
@@ -64,7 +65,7 @@ export type PublicPathCopy = Readonly<{
    */
   edited?: readonly PublicDigTextEdit[];
   /**
-   * Migration 0258: on a dig's own rewrite whose sealed text says it was served with no check (its second AI never asked). Kept in the copy
+   * Migration 0260: on a dig's own rewrite whose sealed text says it was served with no check (its second AI never asked). Kept in the copy
    * itself, unlike a report's marks, because the page reads a path copy member by member: a release that does not know it reads the copy as
    * before. Absent: checked, or a copy written before the mark.
    */
@@ -167,14 +168,22 @@ export function publicDebateOfStoredCopy(stored: unknown, author: string | null)
   return PublicDebateSchema.safeParse({ ...copy, author_pseudonym: author ?? AUTHOR_GONE, ...(author === null ? { author_name_gone: true } : {}) });
 }
 
+/**
+ * A row put on top of the page after its own copies, already opened and in a page copy's shape (`pathCopyOf`, `publicAnswerCopyOf`): a row
+ * of the person's own private copy of the debate, read only in their own request. Never sealed under the publication's key, never stored.
+ */
+export type AddedPageUpdate = Readonly<{ update: Omit<PublicPageUpdateRead, "content">; value: unknown }>;
+
 /** The page as it reads now: the first snapshot, then each copy in order, each with its corrections. A copy that does not open is left out, whatever it was. */
 export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<{
   updates: readonly PublicPageUpdateRead[]; reports: readonly PublicReportCopyRead[]; overlay?: PublicReviewOverlay; open: (envelope: CryptoEnvelope) => unknown;
+  /** Rows read after the page's own copies, as they are (no correction names them). Absent: the page alone, as every public read is. */
+  added?: readonly AddedPageUpdate[];
   /**
    * Migration 0206: the outcome the runner recorded for each report the page shows. A report's stored copy keeps no reservation (its shape is
    * the one the release before reads strictly), so its `state` comes from here, at read time: READY_WITH_RESERVATION draws the reservation line
    * on the report page and its PDF. A report with none here reads as the copy says (no line). Nothing of it is written into a copy.
-   * Migrations 0257 and 0258: the same row also says whether the report's story and its answer were served not checked
+   * Migrations 0259 and 0260: the same row also says whether the report's story and its answer were served not checked
    * (`story_not_checked`, `answer_not_checked`), which the page and its PDF then say; a row without them says nothing of them.
    */
   reportOutcomes?: readonly PublicReportOutcomeRead[];
@@ -196,9 +205,12 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
   const addedRefs = new Set<string>();
   // When each change the page shows was recorded, for the reports' notice below.
   const shownAt: number[] = [];
-  for (const update of input.updates) {
+  const rows: Array<Readonly<{ update: Omit<PublicPageUpdateRead, "content">; open: () => unknown }>> = [
+    ...input.updates.map((update) => ({ update, open: () => correctedPiece(input.open(update.content), correctionsOf("UPDATE", update.update_id)) })),
+    ...(input.added ?? []).map((added) => ({ update: added.update, open: () => added.value }))];
+  for (const { update, open } of rows) {
     let row: unknown;
-    try { row = correctedPiece(input.open(update.content), correctionsOf("UPDATE", update.update_id)); } catch { continue; }
+    try { row = open(); } catch { continue; }
     if (!isRecord(row)) continue;
     const opened = row;
     if (update.kind === "MAIN_ANSWER") {
@@ -225,7 +237,7 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
       ...(opened.own_rewrite === true ? digResultOfValue(opened) : {}),
       // 0250: which of its texts are not the AIs' word for word.
       ...(opened.own_rewrite === true ? editedOfCopy(opened) : {}),
-      // 0258: a dig's own rewrite served with no check, as its copy says.
+      // 0260: a dig's own rewrite served with no check, as its copy says.
       ...(opened.own_rewrite === true && opened.not_checked === true ? { not_checked: true } : {}) });
     if (parsed.success) {
       contributions.push(parsed.data);
@@ -544,15 +556,50 @@ const sealFor = (pool: Pool, runId: string, carrier: typeof PUBLIC_MATERIAL_CARR
   withRunContentLease(pool, [runId], () => encryptAttestedContentForRun(pool, runId, carrier, id, content));
 
 /**
+ * What Start decided about what the person typed in a dig on a public debate (question-check/typed-texts.ts `publicDigStartDecision`): for each
+ * pick in order, whether it is a suggestion the public page offers as it is and the words and suggestion id to keep for it; and whether nothing
+ * at all is the person's.
+ */
+export type PublicDigStartDecision = Readonly<{ picks: readonly PublicDigPickKept[]; nothingTyped: boolean }>;
+
+/** One pick as the dig keeps it: its author, its words and its suggestion id, each by Start's decision. */
+export type PublicDigPickStored = Readonly<{ author: DigPickAuthor; text: string; suggestionId: string | null }>;
+
+/**
+ * What a dig keeps of Start's decision, so the one check after it reads that decision and makes none of its own. A suggestion is the AI's only
+ * where Start found the public page offers it as it is, and then its words are the page's. A decision that is missing, or does not name every
+ * pick, makes every pick the person's and the dig typed (unsure is never nothing); its suggestion ids are then never kept as sent.
+ */
+export function publicDigStartKept(picks: readonly DigPick[], decision: PublicDigStartDecision | null | undefined):
+  Readonly<{ picks: readonly PublicDigPickStored[]; nothingTyped: boolean }> {
+  const whole = decision !== null && decision !== undefined && decision.picks.length === picks.length ? decision : null;
+  const kept = picks.map((pick, at): PublicDigPickStored => {
+    const decided = whole?.picks[at];
+    if (pick.kind === "OWN_VIEW") return Object.freeze({ author: "PERSON_OWN_VIEW", text: pick.text, suggestionId: null });
+    if (decided?.asOffered === true) return Object.freeze({ author: "AI_SUGGESTION", text: decided.text, suggestionId: decided.suggestionId ?? PUBLIC_DIG_UNMATCHED_SUGGESTION });
+    return Object.freeze({ author: "PERSON_EDITED", text: pick.text, suggestionId: PUBLIC_DIG_UNMATCHED_SUGGESTION });
+  });
+  return Object.freeze({ picks: Object.freeze(kept), nothingTyped: whole !== null && whole.nothingTyped && kept.every((pick) => pick.author === "AI_SUGGESTION") });
+}
+
+/**
  * At start: the dig joins the public tree, keeps its copy of the page, and its picks, each under its own run key. Never throws: a dig that cannot join stays what it is, the person's own
- * private debate, and leaves the page alone (one code line, never a text).
+ * private debate, and leaves the page alone (one code line, never a text). `startDecision`: what Start decided the person typed (`publicDigStartKept`);
+ * absent or null, the dig counts as typed.
+ * `onPrivateCopy`: whether the run is a dig kept on someone's private copy of a public debate. Such a run never joins the public tree, and a
+ * question that cannot be answered refuses the join too (the database's own join does not look at the copies yet, so this question is the guard).
  */
 export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; childRunId: string; admission: Extract<PublicDigAdmission, { kind: "ADMIT" }>; now: Date; pool: Pool;
   tree: Pick<PostgresPublicTreeRepository, "join" | "recordMaterial">; contributions: Pick<PostgresPublicDebateRepository, "recordPicks">;
-  readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>; log?: (line: string) => void }>): Promise<string> {
+  readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>; log?: (line: string) => void; startDecision?: PublicDigStartDecision | null;
+  onPrivateCopy?: (runId: string) => Promise<boolean> }>): Promise<string> {
   const log = input.log ?? ((line: string) => console.error(line));
   const say = (code: string): string => { log(JSON.stringify({ kind: "DEBATEAI_PUBLIC_DIG", code })); return code; };
   const { admission } = input;
+  if (input.onPrivateCopy !== undefined) {
+    const kept = await input.onPrivateCopy(input.childRunId).catch(() => null);
+    if (kept !== false) return say(kept === null ? "PUBLIC_DIG_PRIVATE_COPY_UNREAD" : "PUBLIC_DIG_ON_PRIVATE_COPY");
+  }
   try {
     // A dig on a card under the main question joins as any dig does, under the debate itself, on the card's reference. Two presses on one card
     // in the same instant both join: the first allowed adds the path, the later one changes it, and each person's dig reaches the page.
@@ -565,17 +612,22 @@ export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; c
       publicMaterialOf(debate, { now: input.now, ...(admission.card === undefined ? {} : { card: admission.card }) }));
     if (sealed === null) return say("PUBLIC_DIG_NOT_SEALED");
     await input.tree.recordMaterial(input.childRunId, input.childRunId, admission.publicationRef, "DIG", sealed);
+    // Each pick keeps its author, words and suggestion id by Start's decision, and the decision that nothing was typed is stored with them,
+    // in the same write (0255): the one fact the check after the dig reads, which the database requires for "nothing new".
+    const kept = publicDigStartKept(admission.picks, input.startDecision);
     const picks = await withRunContentLease(input.pool, [input.childRunId], async () => {
-      const kept = [];
+      const sealedPicks = [];
       for (const [at, pick] of admission.picks.entries()) {
-        const content = await encryptAttestedContentForRun(input.pool, input.childRunId, DIG_PICK_CARRIER, String(at + 1), { text: pick.text });
+        const stored = kept.picks[at]!;
+        const content = await encryptAttestedContentForRun(input.pool, input.childRunId, DIG_PICK_CARRIER, String(at + 1), { text: stored.text });
         if (content === null) return null;
-        kept.push({ kind: pick.kind, suggestion_id: pick.suggestion_id, place: pick.place, author: digPickAuthorOf(pick, null), content: content.envelope, attestation: content.attestation.toString("hex") });
+        sealedPicks.push({ kind: pick.kind, suggestion_id: stored.suggestionId, place: pick.place, author: stored.author, content: content.envelope,
+          attestation: content.attestation.toString("hex") });
       }
-      return kept;
+      return sealedPicks;
     });
     if (picks === null) return say("PUBLIC_DIG_NOT_SEALED");
-    await input.contributions.recordPicks(input.ownerRef, input.childRunId, picks);
+    await input.contributions.recordPicks(input.ownerRef, input.childRunId, picks, kept.nothingTyped);
     return joined.outcome;
   } catch {
     return say("PUBLIC_DIG_NOT_JOINED");
@@ -685,7 +737,7 @@ export async function ownDigRewriteOf(pool: Pool, digRunId: string, parentRunId:
     // The digger sees what their dig gave back on their own line, whatever the check said.
     return copy === null ? null : Object.freeze({ line: copy.line, summary: copy.summary, fate: copy.fate, what_changed: [...copy.what_changed],
       ...(isRecord(opened) ? digResultOfValue(opened) : {}),
-      // 0258: served with no check, its second AI never asked, as the row's sealed text says.
+      // 0260: served with no check, its second AI never asked, as the row's sealed text says.
       ...(isRecord(opened) && opened.not_checked === true ? { not_checked: true as const } : {}) });
   } catch {
     return null;
@@ -879,7 +931,7 @@ export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean
     ...result,
     // 0250: the texts its owner's version changed, named as the copy places them.
     ...(input.ownRewrite ? editedOfRow(value, placeOf) : {}),
-    // 0258: a dig's own rewrite served with no check says so on the page; a climb's row never carries the mark.
+    // 0260: a dig's own rewrite served with no check says so on the page; a climb's row never carries the mark.
     ...(input.ownRewrite && value.not_checked === true ? { not_checked: true as const } : {}) });
 }
 

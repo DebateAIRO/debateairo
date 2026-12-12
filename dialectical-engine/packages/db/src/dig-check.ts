@@ -89,6 +89,11 @@ export class PostgresDigCheckRunnerRepository {
       "SELECT dig_check.take_round_turn($1,$2,$3,$4) AS outcome", [updateId, runId, round, tryNo])).rows[0]!.outcome;
   }
 
+  /** Whether Start kept that nothing was typed in this dig (0255): false when it kept no such fact. */
+  async readNothingTyped(runId: string): Promise<boolean> {
+    return (await this.pool.query<{ typed: boolean }>("SELECT dig_check.read_nothing_typed($1) AS typed", [runId])).rows[0]?.typed === true;
+  }
+
   /** Which of these digs went public with nothing new to check (their first verdict NOTHING_NEW). */
   async readNothingNew(runIds: readonly string[]): Promise<ReadonlySet<string>> {
     if (runIds.length === 0) return new Set();

@@ -529,7 +529,7 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   /** The code that kept the answer's checker from ever being asked, when the paid answer is served not checked; else null. */
   let answerNotChecked: string | null = null;
   if (answer.notChecked === true) {
-    // The answer's checker could not be asked because of the 100K line: the paid answer is kept, its row marked (migration 0258) and naming
+    // The answer's checker could not be asked because of the 100K line: the paid answer is kept, its row marked (migration 0260) and naming
     // no checker, so the report's page and PDF say a second AI could not check it, and the team is alarmed. Never retried as late work: the
     // version is written. Nothing more is asked or charged for it.
     answerNotChecked = storyNotCheckedCause(answer.laterFailure?.cause);
@@ -544,7 +544,7 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     // N14: a missing story is a defect to prevent; the backup ran already. The version keeps the answer alone.
     log("INVESTIGATION_REPORT_STORY_FAILED", { runId: root, failureCode: storyOutcome.failureCode, cause: storyOutcome.cause });
   } else if (storyOutcome !== null && storyOutcome.notChecked === true) {
-    // The story's checker could not be asked because of the 100K line: the paid story is kept, stored with its mark (migration 0257)
+    // The story's checker could not be asked because of the 100K line: the paid story is kept, stored with its mark (migration 0259)
     // so the report's page and PDF say a second AI could not check it, and the team is alarmed (the owner's rule: a check of ours must
     // not end work a person paid for). Nothing more is asked or charged for it. A story the contract refuses to store is not served,
     // so it carries no mark.

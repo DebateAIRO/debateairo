@@ -5,6 +5,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { DigRetry } from "@/lib/v4/digRetry";
 import { sayNothingTaken } from "@/lib/v4/failedRun";
 import type { DigView } from "@/lib/v4/types";
+import { V4FinishedMailTick } from "./V4FinishedMailTick";
 
 /*
  * Owner review 3 Nov 2026 (wait-f18, dig-f12): what a dig that did not finish says in its panel, under "This dig didn't
@@ -17,6 +18,8 @@ import type { DigView } from "@/lib/v4/types";
  * later try (the owner's third round, 5 Nov: the AIs-unavailable line drops "You can try it again in a while.").
  * V4 start step, Task 57m (owner 8 Nov, "Use these drafts"): a dig whose two continues failed again offers no button and says "This keeps
  * failing. We're looking into it, and a future fix will solve it. You can still write your report; it uses everything that finished."
+ * Migration 0257: that line says the team is looking into it and the dig continues from where
+ * it stopped by itself once fixed, and the panel offers the one tick "Email me when it has finished" for this dig.
  */
 
 export type V4FailedDigs = Readonly<{
@@ -80,6 +83,8 @@ export function V4DigFailed({ dig, failed, digBusy, rest = null, catalog }: Read
           {t(catalog, retry.afterContinues === true ? "v4.digFailed.keepsFailingContinues" : "v4.digFailed.keepsFailing")}
         </p>
       ) : null}
+      {retry.kind === "KEEPS_FAILING" && retry.afterContinues === true
+        ? <V4FinishedMailTick runId={dig.link.childRunId} initial={dig.finishedMail === true} catalog={catalog} /> : null}
     </div>
   );
 }

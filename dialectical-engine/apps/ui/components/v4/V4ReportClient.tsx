@@ -2068,7 +2068,7 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
                 ? <p className="rp-covH" {...ai}>{story.short_answer}</p>
                 // N14 (approved): no story this time; the report's whole answer stands in.
                 : <p className="rp-covNote" role="status" data-report-no-story="">{t(catalog, "v4.investigation.noStory")}</p>}
-              {/* Migration 0257: a story served with no check, its checker never asked; our own words, so not marked as AI text. */}
+              {/* Migration 0259: a story served with no check, its checker never asked; our own words, so not marked as AI text. */}
               {story !== null && version.story_not_checked === true
                 ? <p className="sm t2" data-report-story-not-checked="">{t(catalog, "v4.story.notChecked")}</p> : null}
               {totals}
@@ -2092,7 +2092,7 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
           <Head as="h3" icon="tick" kind="done" title={t(catalog, "v4.report.answerHeading")} id="rp-whole-h" />
           <div className="rp-text">
             {version.answer.segments.map((segment, at) => <p key={at} {...ai}>{segment}</p>)}
-            {/* Migration 0258: an answer served with no check says so in place of the reservation line; our own words. */}
+            {/* Migration 0260: an answer served with no check says so in place of the reservation line; our own words. */}
             {version.answer_not_checked === true ? <p className="sm t2" data-report-answer-not-checked="">{t(catalog, "v4.answer.notChecked")}</p>
               : version.state === "READY_WITH_RESERVATION" ? <p className="sm t2">{t(catalog, "v4.story.reservation")}</p> : null}
           </div>

@@ -1,6 +1,6 @@
 // tests/unit/report-story-not-checked-read.test.ts
-// Migration 0257, the API's and the page's half: a report whose story was served not checked (its checker could never be asked) reads so on
-// the owner's report read, from 0257's reader beside 0136's; a read of the marks that fails, or none wired (an API before it), says nothing,
+// Migration 0259, the API's and the page's half: a report whose story was served not checked (its checker could never be asked) reads so on
+// the owner's report read, from 0259's reader beside 0136's; a read of the marks that fails, or none wired (an API before it), says nothing,
 // and the version reads as before; a version with no story is never marked; a public report's mark, read beside its copy, reaches the
 // owner's read of a public debate's reports and the page's finished report the page and the PDF draw. Data is made up.
 import { describe, expect, it } from "vitest";
@@ -36,7 +36,7 @@ function ports(input: Readonly<{ stories: readonly (typeof STORY | null)[]; mark
   };
 }
 
-describe("0257: the owner's report read says which story was served not checked", () => {
+describe("0259: the owner's report read says which story was served not checked", () => {
   it("marks the version whose report carries the mark (ids read in any case), and only it; the owner and the debate are the ones asked", async () => {
     const asked: unknown[] = [];
     const read = await readInvestigationReports({ ownerRef: OWNER, runId: RUN }, ports({ stories: [STORY, STORY],
@@ -62,7 +62,7 @@ describe("0257: the owner's report read says which story was served not checked"
   });
 });
 
-describe("0258: the owner's report read says which answer was served not checked", () => {
+describe("0260: the owner's report read says which answer was served not checked", () => {
   it("marks an answer served not checked (kept with a reservation) in place of the reservation; never a READY answer", async () => {
     const both = { report_id: MARKED, story_not_checked: true, answer_not_checked: true };
     const read = await readInvestigationReports({ ownerRef: OWNER, runId: RUN }, ports({ stories: [STORY], outcome: "READY_WITH_RESERVATION", marks: async () => [both] }));
@@ -77,7 +77,7 @@ describe("0258: the owner's report read says which answer was served not checked
   });
 });
 
-describe("0257: a public report's story served not checked", () => {
+describe("0259: a public report's story served not checked", () => {
   const report = (over: Partial<PublicReportVersion> = {}): PublicReportVersion => PublicReportVersionSchema.parse({ report_version: 1,
     written_at: "2026-12-10T10:10:00.000Z", writer: "Quiet Heron", answer: { segments: ["The ferry should keep running in winter."] }, story: STORY, sources: [],
     shortened: false, ...over });
@@ -91,7 +91,7 @@ describe("0257: a public report's story served not checked", () => {
     expect(owners(report({ story: null, story_not_checked: true })).versions[0]).not.toHaveProperty("story_not_checked");
   });
 
-  it("0258: an answer served not checked reaches the owner's read and the page's finished report, only with its reservation", () => {
+  it("0260: an answer served not checked reaches the owner's read and the page's finished report, only with its reservation", () => {
     expect(owners(report({ state: "READY_WITH_RESERVATION", answer_not_checked: true })).versions[0])
       .toMatchObject({ state: "READY_WITH_RESERVATION", answer_not_checked: true });
     expect(owners(report({ answer_not_checked: true })).versions[0]).not.toHaveProperty("answer_not_checked");

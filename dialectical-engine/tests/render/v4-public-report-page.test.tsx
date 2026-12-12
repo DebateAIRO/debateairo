@@ -100,7 +100,7 @@ describe("the newest report, in full, for everyone", () => {
     expect(node.querySelector("#v4-report-title [data-ai-generated]")).toBeNull();
   });
 
-  it("0257: a report whose story was served not checked says so right under its short answer, in our own words; a checked one says nothing", async () => {
+  it("0259: a report whose story was served not checked says so right under its short answer, in our own words; a checked one says nothing", async () => {
     const page2 = twoReports();
     const marked = { ...page2, reports: [page2.reports![0]!, { ...page2.reports![1]!, story_not_checked: true as const }] };
     const node = await page(PublicDebateSchema.parse(marked));

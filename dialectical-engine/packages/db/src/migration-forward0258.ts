@@ -1,58 +1,41 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { PoolClient } from "pg";
-import type { ForwardStepAnchor, ForwardStepPlan, PostconditionAmendment } from "./migration-forward-chain.js";
+import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0258, a dig's rewrite and a report's answer served not checked (drained; migrations/lineage/README.md "A dig's rewrite and a report's
- * answer served not checked (0258)"): 0134's rule on identity.path_rewrite, 0136's on identity.investigation_report and 0138's on
- * identity.path_update (a public dig's own rewrite) loosened by a mark on the row alone (a written row names its checker or is marked not
- * checked, never both), the mark's column on those three tables and on 0147's identity.public_report, six writers that twin 0169's and
- * 0197's with the mark, 0197's shape of a rewrite restated in place with it, and two readers. Its own postcondition pins the four columns, the seven CHECKs and every function it creates or restates (owner,
- * definer, settings, volatility, body and ACL); the earlier steps whose digests change are declared as amendments. It keeps 0130's
- * verifier and carries no verifier of its own.
+ * 0258, the failed task's door and the team alarms (expand; migrations/lineage/README.md "The failed task's door and the team alarms
+ * (0258)"): three tables (the openings of a failed task's items while they are made, the team alarms appended and kept 90 days, and each
+ * UTC day's listed and counted alarms per name), the alarms' guard, the door's inner functions and its four doors on the API's billing
+ * role (what a failed task holds, one opening, its confirmation, and the team alarms' list), and the alarms' writer and retirement on
+ * the cross-account marker. No CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier
+ * and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0258_rewrite_and_answer_served_not_checked.sql";
-const VERSION = "rewrite-and-answer-served-not-checked-forward0258-v1";
-const MANIFEST_PATH = "lineage/rewrite-and-answer-served-not-checked-forward0258.json";
+const NAME = "0258_failed_task_door_and_team_alarms.sql";
+const VERSION = "failed-task-door-and-team-alarms-forward0258-v1";
+const MANIFEST_PATH = "lineage/failed-task-door-and-team-alarms-forward0258.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0257_report_story_served_not_checked.sql";
-/** The functions the step creates or restates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+const PREVIOUS = "0257_failed_tasks_list_and_reopen.sql";
+/** The fourteen functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
-  "identity.record_investigation_report_with_checks(uuid,integer,uuid,text,text,text,uuid,timestamptz,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text,text)",
-  "identity.record_public_report_with_checks(uuid,text,text,text,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text,text)",
-  "identity.record_path_rewrite_with_check(uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
-  "identity.record_path_rewrite_in_line_with_check(text,uuid,uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
-  "identity.record_path_rewrite_attempt_with_check(smallint,text,uuid,uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
-  "identity.record_public_path_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
-  "identity.path_rewrite_entry_json(identity.path_rewrite_turn)",
-  "identity.read_report_checks(uuid,uuid)",
-  "identity.read_public_debate_report_outcomes_v3(uuid)"
+  "core.team_alarm_keep()",
+  "core.guard_team_alarm()",
+  "identity.failed_task_state_internal(uuid)",
+  "identity.failed_task_items_internal(uuid)",
+  "identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean,text[])",
+  "identity.failed_task_sealed_internal(uuid,uuid)",
+  "identity.failed_task_confirm_internal(uuid,uuid,boolean,text[])",
+  "core.record_team_alarm(text,uuid,jsonb,text)",
+  "core.retire_team_alarms(integer)",
+  "core.team_alarm_list_internal(integer,boolean)",
+  "staff.list_failed_task_content(jsonb,text,uuid,boolean)",
+  "staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[])",
+  "staff.confirm_failed_task(jsonb,text,uuid,boolean,text[])",
+  "staff.read_team_alarms(jsonb,text,integer,boolean)"
 ];
-/** The mark's four columns and the seven CHECKs it adds or swaps, by table. */
-const COLUMNS: readonly (readonly [string, string])[] = [["identity.investigation_report", "answer_not_checked"], ["identity.path_rewrite", "not_checked"],
-  ["identity.path_update", "not_checked"], ["identity.public_report", "answer_not_checked"]];
-const CONSTRAINTS: readonly (readonly [string, string])[] = [["identity.investigation_report", "investigation_report_answer_not_checked_check"],
-  ["identity.investigation_report", "investigation_report_shape"], ["identity.path_rewrite", "path_rewrite_not_checked_check"],
-  ["identity.path_rewrite", "path_rewrite_outcome_shape"], ["identity.path_update", "path_update_not_checked_check"],
-  ["identity.path_update", "path_update_outcome_shape"], ["identity.public_report", "public_report_answer_not_checked_check"]];
-const ENTRY = "identity.path_rewrite_entry_json(identity.path_rewrite_turn)";
-const REWRITE = Object.freeze({ relations: Object.freeze(["identity.path_rewrite"]), columns: Object.freeze(["not_checked"]),
-  constraints: Object.freeze(["path_rewrite_not_checked_check", "path_rewrite_outcome_shape"]) });
-/** The earlier steps whose digests this step changes. The manifest carries the same list. */
-const AMENDS: readonly PostconditionAmendment[] = Object.freeze([
-  Object.freeze({ step: "0134_dig_model_and_month_pause.sql", field: "function_definition" as const, functions: Object.freeze([ENTRY]), ...REWRITE }),
-  Object.freeze({ step: "0136_investigation_reports.sql", field: "function_definition" as const, functions: Object.freeze([]),
-    relations: Object.freeze(["identity.investigation_report"]), columns: Object.freeze(["answer_not_checked"]),
-    constraints: Object.freeze(["investigation_report_answer_not_checked_check", "investigation_report_shape"]) }),
-  Object.freeze({ step: "0138_tree_updates.sql", field: "function_definition" as const, functions: Object.freeze([]),
-    relations: Object.freeze(["identity.path_update"]), columns: Object.freeze(["not_checked"]),
-    constraints: Object.freeze(["path_update_not_checked_check", "path_update_outcome_shape"]) }),
-  Object.freeze({ step: "0147_public_tree.sql", field: "function_definition" as const, functions: Object.freeze([]),
-    relations: Object.freeze(["identity.public_report"]), columns: Object.freeze(["answer_not_checked"]),
-    constraints: Object.freeze(["public_report_answer_not_checked_check"]) }),
-  Object.freeze({ step: "0197_private_dig_rewrite_attempts.sql", field: "function_definition" as const, functions: Object.freeze([ENTRY]), ...REWRITE })
-]);
+/** The tables the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
+const TABLES: readonly string[] = ["identity.failed_task_opening", "core.team_alarm", "core.team_alarm_day"];
+const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0258_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
@@ -60,7 +43,7 @@ const exactKeys = (value: unknown, keys: readonly string[]): value is Record<str
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The functions, each whole, the four columns and the seven CHECKs: a changed body, owner, grant, column or rule moves the digest. */
+/** The functions and the tables, each whole: a changed body, owner, grant, column, constraint, index or trigger moves the digest. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,
@@ -68,17 +51,17 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
       (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT coalesce(pg_get_userbyid(nullif(a.grantee,0)),'PUBLIC')||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a) g) acl
     FROM unnest($1::text[]) signature JOIN pg_proc p ON p.oid=to_regprocedure(signature) ORDER BY signature`, [FUNCTIONS])).rows;
   if (functions.length !== FUNCTIONS.length) return fail("POSTCONDITION_OBJECTS");
-  const columns = (await client.query(`
-    SELECT pair->>0 relation,a.attname,format_type(a.atttypid,a.atttypmod) type,a.attnotnull required,a.attacl::text acl,a.atthasdef defaulted
-    FROM jsonb_array_elements($1::jsonb) pair JOIN pg_attribute a ON a.attrelid=to_regclass(pair->>0) AND a.attname=pair->>1 AND NOT a.attisdropped
-    ORDER BY 1,2`, [JSON.stringify(COLUMNS)])).rows;
-  if (columns.length !== COLUMNS.length) return fail("POSTCONDITION_OBJECTS");
-  const constraints = (await client.query(`
-    SELECT pair->>0 relation,k.conname,pg_get_constraintdef(k.oid) definition,k.convalidated validated
-    FROM jsonb_array_elements($1::jsonb) pair JOIN pg_constraint k ON k.conrelid=to_regclass(pair->>0) AND k.conname=pair->>1
-    ORDER BY 1,2`, [JSON.stringify(CONSTRAINTS)])).rows;
-  if (constraints.length !== CONSTRAINTS.length) return fail("POSTCONDITION_OBJECTS");
-  return sha(JSON.stringify({ functions, columns, constraints }));
+  const tables = (await client.query(`
+    SELECT relation,pg_get_userbyid(c.relowner) owner,c.relkind,c.relpersistence,c.relrowsecurity rls,c.relforcerowsecurity force_rls,
+      (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT pg_get_userbyid(a.grantee)||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a) g) acl,
+      (SELECT jsonb_agg(jsonb_build_object('name',a.attname,'type',format_type(a.atttypid,a.atttypmod),'required',a.attnotnull,'acl',a.attacl::text,'default',pg_get_expr(d.adbin,d.adrelid)) ORDER BY a.attnum) FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped) columns,
+      (SELECT jsonb_agg(k.conname||':'||pg_get_constraintdef(k.oid) ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid=c.oid) constraints,
+      (SELECT jsonb_agg(pg_get_indexdef(i.indexrelid) ORDER BY pg_get_indexdef(i.indexrelid)) FROM pg_index i WHERE i.indrelid=c.oid) indexes,
+      (SELECT jsonb_agg(t.tgname||':'||t.tgenabled::text||':'||pg_get_triggerdef(t.oid) ORDER BY t.tgname) FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal) triggers,
+      (SELECT jsonb_agg(pg_get_ruledef(r.oid) ORDER BY r.rulename) FROM pg_rewrite r WHERE r.ev_class=c.oid) rules
+    FROM unnest($1::text[]) relation JOIN pg_class c ON c.oid=to_regclass(relation) AND c.relkind='r' ORDER BY relation`, [TABLES])).rows;
+  if (tables.length !== TABLES.length) return fail("POSTCONDITION_OBJECTS");
+  return sha(JSON.stringify({ functions, tables }));
 }
 
 export async function loadForward0258(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {

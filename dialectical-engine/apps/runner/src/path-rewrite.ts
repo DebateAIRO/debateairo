@@ -219,7 +219,7 @@ export type PathRewriteContent = Readonly<{
   settled?: string;
   still_open?: DigStillOpen;
   /**
-   * Migration 0258: on a public dig's own rewrite served with no check (its checker could never be asked), as its row's mark says; the page's
+   * Migration 0260: on a public dig's own rewrite served with no check (its checker could never be asked), as its row's mark says; the page's
    * copy carries it so the public page says so. Absent: checked. Read member by member, so a release that does not know it reads the row as before.
    */
   not_checked?: true;
@@ -755,7 +755,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     writerLanguageCheck: replyLanguageCheckFor(questionLine, dig.question.language, PATH_REWRITE_V4_PROSE),
     checkerLanguageCheck: replyLanguageCheckFor(questionLine, dig.question.language, PATH_REWRITE_CHECKER_PROSE),
     // A dig's own rewrite on a private debate whose checker the 100K line kept from ever being asked is served not checked rather than
-    // lost (migration 0258 marks its row); a checker that answered, or one a vendor's failure kept away, ends as before.
+    // lost (migration 0260 marks its row); a checker that answered, or one a vendor's failure kept away, ends as before.
     notCheckedWhen: storyCheckNeverAsked,
     log: (event, detail) => log(event, { runId: digRunId, ...detail })
   });

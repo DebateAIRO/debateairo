@@ -62,7 +62,7 @@ export type PathRewriteEntry = Readonly<{
   content: unknown;
   /** 0197: the turn's attempt (absent before 0197), and, on the dig's own entry, whether a later attempt is opened and has not taken its turn yet. */
   attempt?: number; attempt_open?: boolean;
-  /** 0258: whether the row was served not checked (its checker could never be asked); absent before 0258. */
+  /** 0260: whether the row was served not checked (its checker could never be asked); absent before 0260. */
   not_checked?: boolean;
 }>;
 /** A debate's rewrites: every turn on its paths (each path's history in order, newest last) and its own turn as a dig. */
@@ -91,7 +91,7 @@ export type PathRewriteRecord = Readonly<{
   /** Absent on a FAILED rewrite. */
   content: WebSealed | null;
   /**
-   * Migration 0258: the code that kept the rewrite's checker from ever being asked, when the rewrite is served not checked (then it is
+   * Migration 0260: the code that kept the rewrite's checker from ever being asked, when the rewrite is served not checked (then it is
    * READY_WITH_RESERVATION and names no checker); null or absent: it was checked, or it failed.
    */
   notChecked?: string | null;
@@ -197,7 +197,7 @@ export class PostgresDigModelRunnerRepository {
       .rows[0]?.turn ?? null;
   }
 
-  /** Task 57p: 0169's writer, the rewrite's settings version after the content; 0258's twin of it, the mark of a rewrite served not checked last. */
+  /** Task 57p: 0169's writer, the rewrite's settings version after the content; 0260's twin of it, the mark of a rewrite served not checked last. */
   async recordRewrite(record: PathRewriteRecord & PieceSettingsVersion): Promise<"RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED" }>(
       "SELECT identity.record_path_rewrite_with_check($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,$13,$14::jsonb,$15::jsonb,$16,$17,$18) AS outcome",

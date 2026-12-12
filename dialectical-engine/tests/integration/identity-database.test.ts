@@ -85,6 +85,10 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0201: each emailed code that confirms an everyday action (a keyed hash), with its mail.
       "email_confirm_code",
       "email_sign_in_code", "email_sign_in_mail",
+      // 0258 the door to a failed task's content: one row per opening while it is being made; it leaves with the account.
+      "failed_task_opening",
+      // 0257: the person's "email me when it has finished" tick on a debate or dig that keeps failing; it leaves with the account.
+      "finished_mail_wish",
       // 0137 public debates: a free ask, a public dig's contribution, the debate's updates, the report's writer and charges.
       "free_public_ask",
       // 0235 "Help us improve": one row per account that turned it off once; no row is on. It leaves with the account.
@@ -150,7 +154,7 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "public_material", "public_page_skip", "public_report", "public_report_charge",
       // 0149: a report's publication-check record and the public reference of each update on the page.
       "public_report_check",
-      // 0257: a public report whose story was served not checked, a code; it goes with its report.
+      // 0259: a public report whose story was served not checked, a code; it goes with its report.
       "public_report_story_not_checked",
       "public_report_writer",
       // 0150: a public debate under review: its log, its corrections, the digs detached when it was hidden, what each reviewer read.
@@ -168,7 +172,7 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "remembered_device", "remembered_device_session",
       // 0198 the report by email: one row per account per report version, only when the person ticked the box; it leaves with the account.
       "report_mail_wish",
-      // 0257: a private report whose story was served not checked, a code; it goes with its report.
+      // 0259: a private report whose story was served not checked, a code; it goes with its report.
       "report_story_not_checked",
       "restore_fence", "run_execution_binding",
       // 0143 the hand-over of a paused debate: which release and settings version it moved from and to.

@@ -142,6 +142,8 @@ export type PracticeRunnerSettings = Readonly<{
   VLLM_BASE_URL?: string | undefined;
   VLLM_MODEL?: string | undefined;
   VLLM_MAKER?: string | undefined;
+  /** The runner's PRIVATE_COPY_OFFERED, as main.ts reads it; the practice's settings carry none, so its runner reads no private copy. */
+  PRIVATE_COPY_OFFERED?: "true" | "false" | undefined;
 }>;
 
 export type PracticeRunnerComposition = Awaited<ReturnType<typeof composePracticeRunner>>;
@@ -379,7 +381,8 @@ export async function composePracticeRunner(input: Readonly<{
   })();
   const pathRewrite = composePathRewrite({ pool, targets: providerTargets, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }),
     members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
-    settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog, releaseKey: environment.RELEASE_KEY });
+    settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog, releaseKey: environment.RELEASE_KEY,
+    privateCopyOffered: environment.PRIVATE_COPY_OFFERED === "true" });
   // W5-1: the closing, composed as main.ts composes it (the practice writes a report only when its script presses it).
   const closingPrices = buildProviderPriceMap(providerTargets, environment.DEPLOYMENT_MODE);
   const investigationClose = composeInvestigationClose({ pool, targets: providerTargets,

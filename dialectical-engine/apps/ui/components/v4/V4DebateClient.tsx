@@ -2123,6 +2123,7 @@ function V4Debate({
             // Owner review 3 Nov (wait-f11, map-f30): "Ask this again" fills the ask step from this debate; a dig leads back to its map.
             <V4FailedScreen
               run={load.run}
+              runId={runId}
               // Task 75d: the ask step reads this debate's level back from the server with its words, never from the address.
               askAgainHref={askAgainHref(runId)}
               askHref={askHref}

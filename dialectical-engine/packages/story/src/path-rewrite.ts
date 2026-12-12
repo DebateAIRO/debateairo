@@ -738,7 +738,7 @@ export type PathRewriteRunCall = Readonly<{
   checkerLanguageCheck?: PathRewriteLanguageCheck;
   /**
    * A draft whose checker could never be asked because of the 100K line (`storyCheckNeverAsked`) is served not checked rather than lost
-   * (`runStoryLoop`'s `notCheckedWhen`). Only a dig's own rewrite on a private debate passes it: its row carries the mark (migration 0258).
+   * (`runStoryLoop`'s `notCheckedWhen`). Only a dig's own rewrite on a private debate passes it: its row carries the mark (migration 0260).
    * A climb's rewrite and a public dig's own rewrite do not (a public dig is a contribution, checked before it changes the page). The
    * caller's sender makes one try per call, so the call's own failure is the only try the checker's watch needs to read.
    */

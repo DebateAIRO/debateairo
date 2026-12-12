@@ -57,7 +57,7 @@ describe("Edited by its author, on the public page", () => {
   });
 });
 
-describe("0258: a dig's own rewrite served not checked, on the public page", () => {
+describe("0260: a dig's own rewrite served not checked, on the public page", () => {
   const notChecked = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>("[data-rewrite-not-checked]")];
 
   it("the path's note says a second AI could not check it, right under the summary, in our own words; a later checked text says nothing", async () => {

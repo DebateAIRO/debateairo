@@ -569,7 +569,7 @@ describe("W3-5 a dig rewrites the path it was dug from", () => {
   });
 });
 
-describe("0258: a dig's own rewrite whose checker could never be asked", () => {
+describe("0260: a dig's own rewrite whose checker could never be asked", () => {
   /** The checker's gateway refuses each checker call as the 100K line does, before anything is sent (no reply, no other failure). */
   const lineOnChecker = (vendors: ReturnType<typeof team>) => (gateway: ProviderGateway): ProviderGateway => gateway !== vendors.glm.gateway ? gateway : {
     call: async (request) => {

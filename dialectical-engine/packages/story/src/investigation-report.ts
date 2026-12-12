@@ -1174,8 +1174,8 @@ type StepCall<D> = Readonly<{
   partsLanguageCheck?: ReportLanguageCheck | undefined;
   /**
    * A draft whose checker could never be asked because of the 100K line is served not checked rather than lost (`runStoryLoop`'s
-   * `notCheckedWhen`). The report passes it for both its steps: its story's mark is kept beside the version (migration 0257), its answer's on
-   * the version's row (0258). A main-answer update and a first debate's main answer, which share the answer step, do not: their rows must
+   * `notCheckedWhen`). The report passes it for both its steps: its story's mark is kept beside the version (migration 0259), its answer's on
+   * the version's row (0260). A main-answer update and a first debate's main answer, which share the answer step, do not: their rows must
    * name the checker that passed them. A step's checker is sent one try per call (the closing's sender has no cost fallback), so the call's
    * own failure is the only try its watch needs to read.
    */
@@ -1411,7 +1411,7 @@ export async function writeInvestigationReport(call: ReportRunCall): Promise<Rep
   if (!Number.isInteger(call.maxRounds) || call.maxRounds < 1 || 2 * call.maxRounds > lastRound) {
     throw new TypedDomainError("INVESTIGATION_REPORT_ROUNDS_INVALID", "A report step runs 1 or 2 rounds, and the backup's after them");
   }
-  // The report's answer, too, is served not checked when its checker could never be asked: the closing marks its row (migration 0258).
+  // The report's answer, too, is served not checked when its checker could never be asked: the closing marks its row (migration 0260).
   const answer = await writeOverallAnswer(call, storyCheckNeverAsked);
   if (answer.outcome.outcome === "FAILED") return Object.freeze({ answer, story: null });
   const served = answer.outcome.body;
@@ -1427,7 +1427,7 @@ export async function writeInvestigationReport(call: ReportRunCall): Promise<Rep
     writerBound: call.free ? INVESTIGATION_REPORT_POLICY.freeStoryBound : INVESTIGATION_REPORT_POLICY.storyBound,
     writerLanguageCheck: call.storyLanguageCheck,
     // A story whose checker the 100K line kept from ever being asked is served not checked rather than lost: the closing stores the
-    // version with its mark (migration 0257), and the report's page and PDF say so. A checker that answered is read as always.
+    // version with its mark (migration 0259), and the report's page and PDF say so. A checker that answered is read as always.
     notCheckedWhen: storyCheckNeverAsked
   });
   return Object.freeze({ answer, story });

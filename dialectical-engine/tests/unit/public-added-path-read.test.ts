@@ -51,7 +51,7 @@ describe("the page's copy of a dig's own rewrite", () => {
   });
 });
 
-describe("0258: a dig's own rewrite served not checked, on the page", () => {
+describe("0260: a dig's own rewrite served not checked, on the page", () => {
   const written = "2026-12-01T10:00:00.000Z";
   it("the page's copy carries the mark of a dig's own rewrite whose sealed text says so; a climb's row never", () => {
     const marked = { ...row("A line."), not_checked: true };

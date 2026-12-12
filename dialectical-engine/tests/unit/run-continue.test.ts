@@ -486,7 +486,7 @@ describe("the replaying gateway hands the earlier charge to the site when it buy
         async () => { throw Object.assign(new Error("db down"), { code: "57P01" }); }).call(request("PANEL", "q"));
       expect(answered.rawArtifactRef).toBe("fresh");
       // The person would pay both: a team alarm of its own kind, with codes and ids only.
-      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", code: "CALL_WAIVER_NOT_WRITTEN", reason: "57P01", runId: RUN,
+      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", alarm: "CALL_WAIVER_NOT_WRITTEN", code: "57P01", runId: RUN,
         subjectItemId: "item", callSiteKey: "PANEL", attempts: 1 }));
     } finally {
       warn.mockRestore();
@@ -654,7 +654,7 @@ describe("a call whose saved reply our passage sweep took is made again at the s
       const answered = await replayingGateway(book, vendor().inner, () => undefined, false, async () => undefined,
         async () => { throw Object.assign(new Error("db down"), { code: "57P01" }); }).call(request("WEB:read1:0:0", "pages"));
       expect(answered.rawArtifactRef).toBe("fresh");
-      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", code: "MADE_AGAIN_WAIVER_NOT_WRITTEN", reason: "57P01", runId: RUN,
+      expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", alarm: "MADE_AGAIN_WAIVER_NOT_WRITTEN", code: "57P01", runId: RUN,
         subjectItemId: "item", callSiteKey: "WEB:read1:0:0" }));
     } finally {
       warn.mockRestore();
@@ -679,10 +679,10 @@ describe("the contract", () => {
   });
 
   it("`continuable` (renamed from 57e's `reusable`) rides a FAILED run only, last and optional", () => {
-    // Task 57m: `keeps_failing` follows it; then a finished run's share of the month, and (0243) what the debate was expected to take
-    // and what a running one used so far.
-    expect(Object.keys(RunProjectionSchema.shape).slice(-7)).toEqual(["quota_used", "continuable", "keeps_failing", "quota_share_basis_points",
-      "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points"]);
+    // Task 57m: `keeps_failing` follows it, and (0257) the email tick beside it; then a finished run's share of the month, and (0243) what
+    // the debate was expected to take and what a running one used so far.
+    expect(Object.keys(RunProjectionSchema.shape).slice(-8)).toEqual(["quota_used", "continuable", "keeps_failing", "finished_mail",
+      "quota_share_basis_points", "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points"]);
     expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: true }).success).toBe(true);
     expect(RunProjectionSchema.safeParse(FAILED).success).toBe(true);
     expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: false }).success).toBe(false);
@@ -695,6 +695,13 @@ describe("the contract", () => {
     expect(RunProjectionSchema.safeParse({ ...FAILED, keeps_failing: false }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...FAILED, state: "RUNNING", terminal_reason: null, keeps_failing: true }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: true, keeps_failing: true }).success).toBe(false);
+  });
+
+  it("0257: `finished_mail` rides only beside `keeps_failing`", () => {
+    expect(RunProjectionSchema.safeParse({ ...FAILED, keeps_failing: true, finished_mail: true }).success).toBe(true);
+    expect(RunProjectionSchema.safeParse({ ...FAILED, finished_mail: true }).success).toBe(false);
+    expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: true, finished_mail: true }).success).toBe(false);
+    expect(RunProjectionSchema.safeParse({ ...FAILED, keeps_failing: true, finished_mail: false }).success).toBe(false);
   });
 
   it("57e's `again_of` is gone from the ask: an ask that sends it is refused like any unknown member", () => {

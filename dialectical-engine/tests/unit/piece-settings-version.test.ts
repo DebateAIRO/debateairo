@@ -43,9 +43,9 @@ const publicReport = Object.freeze({ reportId: OTHER, outcome: "READY", storyOut
 const reading = Object.freeze({ runId: RUN, readingId: OTHER, pageId: OTHER, reader: 1, maker: "anthropic", outcome: "READ", grade: 2, line: SEALED }) as never;
 const stamped = <T>(record: T, version: number | null): T => ({ ...(record as object), settingsVersion: version }) as T;
 
-describe("Task 57p: every writer of the eight records calls 0169's writer, or 0258's twin of it, with the piece's settings version after the content", () => {
-  // Migration 0258: a report's writer, private or public, is 0258's, 0169's word for word with two more values after the version (the
-  // codes of a story and of an answer served not checked, null here); a dig's rewrite's writers are 0258's twins with one more (the code
+describe("Task 57p: every writer of the eight records calls 0169's writer, or 0260's twin of it, with the piece's settings version after the content", () => {
+  // Migration 0260: a report's writer, private or public, is 0260's, 0169's word for word with two more values after the version (the
+  // codes of a story and of an answer served not checked, null here); a dig's rewrite's writers are 0260's twins with one more (the code
   // of a rewrite served not checked), and so is the public lane's writer of a dig's line (a public dig's own rewrite served not checked).
   // The version comes before those, and is last everywhere else.
   const cases: ReadonlyArray<readonly [string, (pool: never, version: number | null) => Promise<unknown>, number]> = [
@@ -94,7 +94,7 @@ describe("Task 57p: a public debate's report notes the version of its carrier (t
     const composed = composePublicReport({ pool, targets: [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }],
       members: [], priceOf: () => null, reserveMicros: { paid: 0, free: 0 }, log: () => undefined })!;
     await composed.settings.reports.record(stamped(report, VERSION));
-    // Through 0258's writer, 0169's word for word: the version before the codes of a story and an answer served not checked (none here).
+    // Through 0260's writer, 0169's word for word: the version before the codes of a story and an answer served not checked (none here).
     const call = sent.find(({ sql }) => sql.includes("identity.record_public_report_with_checks("));
     expect(call?.params.at(-3)).toBe(VERSION);
     expect(call?.params.slice(-2)).toEqual([null, null]);

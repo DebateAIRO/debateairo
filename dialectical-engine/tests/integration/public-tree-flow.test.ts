@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
-import { AnswerSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate } from "@debateai/contract";
+import { AnswerSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate, type DigPick } from "@debateai/contract";
 import {
   ContentCipher, encrypt, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, generateVerificationToken, hashToken, loadKek, type RunContentKeyStore
 } from "../../packages/crypto/src/index.js";
@@ -36,7 +36,8 @@ import { createPartJudgeStub } from "../support/hs-s02-judge-stub.js";
 import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
-import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
+import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
+import { pageSuggestionsByIdOf, publicDigStartDecision } from "../../apps/api/src/question-check/typed-texts.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
 import { GraphRepository } from "@debateai/graph";
 import { LedgerRepository } from "@debateai/ledger";
@@ -224,7 +225,7 @@ type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failChe
   failCheckBy?: (name: string) => boolean;
   /**
    * While it says so, the 100K line refuses every call to a dig's own rewrite's checker (path-rewrite.checker.v4) before anything is sent, as
-   * the rewrite's guard does on a packet over the line: that checker is never asked (migration 0258).
+   * the rewrite's guard does on a packet over the line: that checker is never asked (migration 0260).
    */
   rewriteCheckOverLine?: () => boolean;
   /** While it says so, the rewrite's checker objects every round: the rewrite is kept with a checker's reservation. */
@@ -410,13 +411,14 @@ async function searchesSent(owner: StoryEncryptedOwner, runId: string, count: nu
 }
 
 /** A dig as the asks route starts it, joined with its copy and its picks, then settled, and its after-settle branch run. */
-async function dig(digger: StoryEncryptedOwner, target: Readonly<{ ref: string; position: string; parentRunId?: string }>, world: ReturnType<typeof vendors>, picks: readonly string[] = ["My own view: tourists keep it full."]): Promise<string> {
+async function dig(digger: StoryEncryptedOwner, target: Readonly<{ ref: string; position: string; parentRunId?: string }>, world: ReturnType<typeof vendors>, picks: readonly string[] = ["My own view: tourists keep it full."],
+  startDecision?: PublicDigStartDecision): Promise<string> {
   const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
   const parent = target.parentRunId ?? (await new PostgresPublicTreeRepository(api).readDigParent(target.ref, null))!.parent_run_id;
   const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: target.position, parentRunId: parent, publicationRef: target.ref, places: [`path:${target.position}`], mode: "quick",
     picks: picks.map((text) => ({ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${target.position}`, text })) };
   const joined = await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
-    readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined });
+    readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined, ...(startDecision === undefined ? {} : { startDecision }) });
   expect(joined).toBe("JOINED");
   const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
   expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
@@ -601,7 +603,7 @@ describe("a stranger's dig on a public debate", () => {
     expect(JSON.stringify(shown)).not.toContain("settings_version");
   });
 
-  it("0258: a dig's own rewrite whose checker could never be asked is served marked; the one check still reads it, and the page shows it with the line", async () => {
+  it("0260: a dig's own rewrite whose checker could never be asked is served marked; the one check still reads it, and the page shows it with the line", async () => {
     const [ana, dan] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const world = vendors({ rewriteCheckOverLine: () => true });
@@ -624,7 +626,7 @@ describe("a stranger's dig on a public debate", () => {
     expect(await ownDigRewriteOf(api, run, debate.root)).toMatchObject({ not_checked: true });
   });
 
-  it("0258: refused by the one check, a rewrite served not checked never reaches the page; a checker that objected gives today's reservation, unmarked", async () => {
+  it("0260: refused by the one check, a rewrite served not checked never reaches the page; a checker that objected gives today's reservation, unmarked", async () => {
     const [ana, dan, eve] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
     const refusing = vendors({ rewriteCheckOverLine: () => true, refuseWhen: () => true });
@@ -2505,7 +2507,7 @@ describe("0206: each refusal says why to its own person, and nobody else learns 
       "SELECT report_version,outcome FROM identity.public_report WHERE publication_ref=$1 ORDER BY report_version", [debate.ref])).rows;
     expect(await outcomes()).toEqual([{ report_version: 1, outcome: "READY_WITH_RESERVATION" }]);
     // The copy keeps no state (its shape is the one the release before parses); the page read gives it from the row. Its story and its
-    // answer were checked, so 0258's reader says neither was served unchecked.
+    // answer were checked, so 0260's reader says neither was served unchecked.
     expect(await new PostgresPublicPageRepository(api).readReportOutcomes(debate.ref)).toEqual([{ report_version: 1, outcome: "READY_WITH_RESERVATION",
       story_not_checked: false, answer_not_checked: false }]);
     // 0206's reader, which the release before calls, reads the same row as before.
@@ -5178,7 +5180,7 @@ describe("the one check proposes a version, and its owner's version is checked a
     expect(read).toMatchObject({ offer_check_month_basis_points: 10, recheck_month_basis_points: 30, recheck_rewrites: false });
   });
 
-  it("who is asked: a full call asks the check's own AI first, the small check of an offer taken as it was asks the other company's first; each backs the other", async () => {
+  it("who is asked: the other company's AI reads the rewritten path first, the check's own AI the dig's own texts; an offer taken as it was is read first by the one that did not write it; each backs the other", async () => {
     const [author, ana, dan, eve] = [await account(), await account(), await account(), await account()];
     const debate = await publishedDebate(author);
     // The members asked for one kind of call, in order, a member asked again (a repair) named once.
@@ -5189,25 +5191,28 @@ describe("the one check proposes a version, and its owner's version is checked a
     const world = vendors({ offerReader: true, refuseWhen: () => round === 1, refuseReason: "PERSONAL", failCheckBy: (name) => down.has(name) });
     const run = await dig(ana, debate, world);
     expect(await contributionOf(run)).toMatchObject({ outcome: "REFUSED" });
-    // Round 1: every full call was answered by the check's own AI, the one the rewrite's writer is; nobody else was asked.
-    expect(world.checkedBy.length).toBeGreaterThanOrEqual(2);
-    expect(new Set(world.checkedBy.map((one) => one.by))).toEqual(new Set(["haiku"]));
+    // Round 1: the rewritten path, which the check's own AI's model wrote, was read by the other company's AI; every other kind by the check's own.
+    expect(orderOf(world.checkedBy, "REWRITTEN_PATH")).toEqual(["luna"]);
+    const others = world.checkedBy.filter((one) => one.part !== "REWRITTEN_PATH");
+    expect(others.length).toBeGreaterThanOrEqual(1);
+    expect(new Set(others.map((one) => one.by))).toEqual(new Set(["haiku"]));
     const mine = await digCheckOf(ana, run);
     expect(await mine.send({ round: 2, texts: [] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 2 } });
     round = 2;
     const before = world.checkedBy.length;
     await sweep(world);
     expect(await contributionOf(run)).toMatchObject({ outcome: "ALLOWED" });
-    // The offer the check's own AI wrote, taken as it was, was read by the other company's AI alone.
-    expect(world.checkedBy.slice(before)).toEqual([{ by: "luna", part: "OFFER" }]);
-    // The check's own AI cannot answer: the other company's is asked next, before the rewrite's checker.
-    down.add("haiku");
+    // The offer for the rewritten path, written by the other company's AI and taken as it was, was read by the check's own AI alone.
+    expect(world.checkedBy.slice(before)).toEqual([{ by: "haiku", part: "OFFER" }]);
+    // The other company's AI cannot answer: the check's own is asked next for the rewritten path, before the rewrite's checker.
+    down.add("luna");
     round = 1;
     const second = vendors({ offerReader: true, refuseWhen: () => round === 1, refuseReason: "PERSONAL", failCheckBy: (name) => down.has(name) });
     const backed = await dig(dan, debate, second);
     expect(await contributionOf(backed)).toMatchObject({ outcome: "REFUSED" });
-    expect(orderOf(second.checkedBy, "REWRITTEN_PATH")).toEqual(["haiku", "luna"]);
-    // Its offer taken as it was, with the other company's AI unable to answer: the check's own is asked next.
+    expect(orderOf(second.checkedBy, "REWRITTEN_PATH")).toEqual(["luna", "haiku"]);
+    // Its offer, which the check's own AI wrote as the backup, taken as it was: the other company's AI reads it first, and the check's own
+    // is asked next when that one cannot answer.
     down.clear();
     down.add("luna");
     expect(await (await digCheckOf(dan, backed)).send({ round: 2, texts: [] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 2 } });
@@ -5216,11 +5221,34 @@ describe("the one check proposes a version, and its owner's version is checked a
     await sweep(second);
     expect(await contributionOf(backed)).toMatchObject({ outcome: "ALLOWED" });
     expect(orderOf(second.checkedBy.slice(mark), "OFFER")).toEqual(["luna", "haiku"]);
-    // A world with no address for the offer reader: the check's own AI reads its own offer, and a check is still made.
+    // An offer after an offer: the small check itself refuses and proposes again; that offer, written by the check's own AI, is read by the other.
+    round = 1;
+    down.clear();
+    let refusing = true;
+    const twice = vendors({ offerReader: true, refuseWhen: () => refusing, refuseReason: "PERSONAL", failCheckBy: (name) => down.has(name),
+      propose: () => round === 1 ? { problem: ["line"], texts: [{ pointer: "line", text: PROPOSED_LINE }] } : { problem: ["line"], texts: [{ pointer: "line", text: "Partly: the pier and the town." }] } });
+    const fay = await account();
+    const again = await dig(fay, debate, twice);
+    const hers = await digCheckOf(fay, again);
+    expect(await hers.send({ round: 2, texts: [] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 2 } });
+    round = 2;
+    let at = twice.checkedBy.length;
+    await sweep(twice);
+    expect(await contributionOf(again)).toMatchObject({ outcome: "REFUSED" });
+    expect(twice.checkedBy.slice(at)).toEqual([{ by: "haiku", part: "OFFER" }]);
+    expect(await hers.send({ round: 3, texts: [] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 3 } });
+    round = 3;
+    refusing = false;
+    at = twice.checkedBy.length;
+    await sweep(twice);
+    expect(await contributionOf(again)).toMatchObject({ outcome: "ALLOWED" });
+    expect(twice.checkedBy.slice(at)).toEqual([{ by: "luna", part: "OFFER" }]);
+    // A world with no address for the other company's AI: the check's own AI reads everything, its own offer too, and a check is still made.
     round = 1;
     down.clear();
     const alone = vendors({ refuseWhen: () => round === 1, refuseReason: "PERSONAL" });
     const lone = await dig(eve, debate, alone);
+    expect(new Set(alone.checkedBy.map((one) => one.by))).toEqual(new Set(["haiku"]));
     expect(await (await digCheckOf(eve, lone)).send({ round: 2, texts: [] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 2 } });
     round = 2;
     const from = alone.checkedBy.length;
@@ -5267,12 +5295,15 @@ describe("the one check proposes a version, and its owner's version is checked a
   it("a dig with nothing new to check goes public with no check: what its climb and the main answer wrote land with no check call, each recorded as such", async () => {
     const [author, dan] = [await account(), await account()];
     const debate = await publishedDebate(author);
-    // Its check never answers here; the runner's verdict that nothing new came in is recorded in its place, as the runner records it.
+    // Its check never answers here, and is never asked: the runner itself records that nothing new came in.
     const world = vendors({ failCheck: true });
-    // No pick of the person's, and no page read: the database takes "nothing new" only then.
-    const run = await dig(dan, debate, world, []);
+    // No pick of the person's, Start's decision that nothing was typed kept with the dig (0255), and no page read: the database takes
+    // "nothing new" only then.
+    const run = await dig(dan, debate, world, [], { picks: [], nothingTyped: true });
+    expect((await database.pool.query("SELECT round, verdict FROM dig_check.verdict WHERE dig_run_id=$1", [run])).rows).toEqual([{ round: 1, verdict: "NOTHING_NEW" }]);
+    expect(world.sent.filter((packet) => contractOf(packet) === "public.dig-check.v1")).toEqual([]);
     expect(await new PostgresDigCheckRunnerRepository(runner).recordVerdict({ runId: run, round: 1, verdict: "NOTHING_NEW", reason: null, checkRef: randomUUID(),
-      judgedUpdateId: pathUpdateIdOf(run, 0), problem: [], proposal: null, possiblyIllegal: false, settingsVersion: PIECE_VERSION })).toBe("RECORDED");
+      judgedUpdateId: pathUpdateIdOf(run, 0), problem: [], proposal: null, possiblyIllegal: false, settingsVersion: PIECE_VERSION })).toBe("ALREADY");
     const asked: string[] = [];
     const watching: PublicationContentCheck = { check: async ({ runId }) => { asked.push(runId); return { outcome: "ALLOW" }; } };
     const digChecks = new PostgresDigCheckRunnerRepository(api);
@@ -5291,5 +5322,70 @@ describe("the one check proposes a version, and its owner's version is checked a
     await settleAll(other, watching);
     await pageSweep(watching, { digChecks });
     expect(asked).toContain(checkedRun);
+  });
+
+  it("the check after a dig reads the decision Start made on what was typed: an untouched suggestion with no page read is not checked; a typed pick dressed as a suggestion, a dig that read the web, and a dig with no kept decision are", async () => {
+    const author = await account();
+    const debate = await publishedDebate(author);
+    // What the page offers as suggestions, as Start reads them from the page, and Start's own decision from them (the asks route's function;
+    // the question here stands for one the server built itself from a brief, which the route's own tests cover).
+    const OFFERED = "Would winter ridership fill a second pier?";
+    const offered = pageSuggestionsByIdOf({ dig_suggestions: [{ position_ref: debate.position, suggestions: [{ suggestion_id: "sg-1", text: OFFERED }] }] });
+    const pickOf = (text: string): DigPick => ({ kind: "UNDOCUMENTED", suggestion_id: "sg-1", place: `path:${debate.position}`, text });
+    const decisionOf = async (picks: readonly DigPick[]): Promise<PublicDigStartDecision> => publicDigStartDecision({ picks, pageSuggestions: offered,
+      questionIsServers: true, purposeLinesSent: false, startCheckSent: false, startPathsSent: false, startPathsOfBrief: false, paths: null, cardPlace: null,
+      members: { decisionScope: "personal", tierProvenanceRef: "machine:plan-tier-free", steeringPresets: [], steeringAnnotations: [] }, judgeTyped: 0 });
+    const verdictsOf = async (run: string): Promise<string[]> => (await database.pool.query<{ verdict: string }>(
+      "SELECT verdict FROM dig_check.verdict WHERE dig_run_id=$1 ORDER BY round", [run])).rows.map((row) => row.verdict);
+    const authorsOf = async (run: string): Promise<string[]> => (await database.pool.query<{ author: string }>(
+      "SELECT author FROM identity.dig_pick WHERE run_id=$1 ORDER BY pick_no", [run])).rows.map((row) => row.author);
+    const checkCalls = (world: ReturnType<typeof vendors>) => world.sent.filter((packet) => contractOf(packet) === "public.dig-check.v1").length;
+    const decidedDig = async (picks: readonly DigPick[], startDecision: PublicDigStartDecision | null, world: ReturnType<typeof vendors>,
+      before?: (run: string, digger: StoryEncryptedOwner) => Promise<void>): Promise<string> => {
+      const digger = await account();
+      const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+      const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: debate.position, parentRunId: debate.root, publicationRef: debate.ref,
+        places: [`path:${debate.position}`], mode: "quick", picks: [...picks] };
+      expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
+        contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined, startDecision })).toBe("JOINED");
+      await before?.(run, digger);
+      const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+      expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
+      return run;
+    };
+
+    // The suggestion picked as the page offers it, nothing else typed, no web page read: Start found nothing typed, and the dig goes public with no check.
+    const untouched = [pickOf(OFFERED)];
+    const quietWorld = vendors();
+    const quiet = await decidedDig(untouched, await decisionOf(untouched), quietWorld);
+    expect(await authorsOf(quiet)).toEqual(["AI_SUGGESTION"]);
+    expect(await verdictsOf(quiet)).toEqual(["NOTHING_NEW"]);
+    expect(checkCalls(quietWorld)).toBe(0);
+    expect(await contributionOf(quiet)).toMatchObject({ outcome: "ALLOWED" });
+
+    // The same kind and id with words of the person's own (a typed pick dressed as a suggestion): typed, so the check reads it.
+    const dressed = [pickOf("Would winter ridership fill a second pier? Ask Ion at the harbour office.")];
+    const dressedWorld = vendors();
+    const typedRun = await decidedDig(dressed, await decisionOf(dressed), dressedWorld);
+    expect(await authorsOf(typedRun)).toEqual(["PERSON_EDITED"]);
+    // The id it was sent with names a suggestion whose words it does not carry: never kept as sent.
+    expect((await database.pool.query<{ suggestion_id: string }>("SELECT suggestion_id FROM identity.dig_pick WHERE run_id=$1", [typedRun])).rows)
+      .toEqual([{ suggestion_id: "not-offered" }]);
+    expect(await verdictsOf(typedRun)).toEqual(["ALLOWED"]);
+    expect(checkCalls(dressedWorld)).toBeGreaterThan(0);
+
+    // Nothing typed, but the dig read the web: checked once.
+    const webWorld = vendors();
+    const browsed = await decidedDig(untouched, await decisionOf(untouched), webWorld, (run, digger) => searchesSent(digger, run, 1));
+    expect(await authorsOf(browsed)).toEqual(["AI_SUGGESTION"]);
+    expect(await verdictsOf(browsed)).toEqual(["ALLOWED"]);
+    expect(checkCalls(webWorld)).toBeGreaterThan(0);
+
+    // No decision kept with the dig (as for a dig started before Start kept one): the untouched suggestion counts as typed, and is checked.
+    const unknownWorld = vendors();
+    const unknown = await decidedDig(untouched, null, unknownWorld);
+    expect(await authorsOf(unknown)).toEqual(["PERSON_EDITED"]);
+    expect(await verdictsOf(unknown)).toEqual(["ALLOWED"]);
+    expect(checkCalls(unknownWorld)).toBeGreaterThan(0);
   });
 });

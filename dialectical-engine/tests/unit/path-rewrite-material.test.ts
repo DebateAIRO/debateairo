@@ -75,7 +75,7 @@ describe("W3-5 the rewrite's material", () => {
     await expect(pathRewriteGuard(packetOf(195_905), async () => 100_000)).rejects.toMatchObject({ code: PATH_REWRITE_INPUT_OVER_LIMIT });
     await expect(pathRewriteGuard(packetOf(195_905), async () => null)).rejects.toMatchObject({ code: PATH_REWRITE_INPUT_OVER_LIMIT });
     // The story package's list of the line's refusals names this guard's code, so a dig's own rewrite whose checker it refused is served
-    // not checked (migration 0258).
+    // not checked (migration 0260).
     expect(STORY_LINE_REFUSAL_CODES).toContain(PATH_REWRITE_INPUT_OVER_LIMIT);
   });
 

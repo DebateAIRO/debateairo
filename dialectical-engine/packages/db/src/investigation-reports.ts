@@ -56,12 +56,12 @@ export type InvestigationReportRecord = Readonly<{
   /** Sealed under the ROOT's run key with INVESTIGATION_REPORT_CARRIER and the report id; null for FAILED. */
   content: WebSealed | null;
   /**
-   * Migration 0257: the code that kept the story's checker from ever being asked, when the story is served not checked (then the
+   * Migration 0259: the code that kept the story's checker from ever being asked, when the story is served not checked (then the
    * story outcome is READY_WITH_RESERVATION); null or absent: the story was checked, or there is none.
    */
   storyNotChecked?: string | null;
   /**
-   * Migration 0258: the code that kept the answer's checker from ever being asked, when the answer is served not checked (then the outcome is
+   * Migration 0260: the code that kept the answer's checker from ever being asked, when the answer is served not checked (then the outcome is
    * READY_WITH_RESERVATION and the row names no checker); null or absent: the answer was checked, or the report failed.
    */
   answerNotChecked?: string | null;
@@ -76,7 +76,7 @@ export type InvestigationReportEntry = Readonly<{
 export type InvestigationReportsRead = Readonly<{ investigation_id: string; root_run_id: string; reports: readonly InvestigationReportEntry[] }>;
 export type InvestigationReportsOwnerRead = Readonly<{ investigation: InvestigationRead; waiting: number; reports: readonly InvestigationReportEntry[] }>;
 export type InvestigationReportWriteOutcome = "RECORDED" | "ALREADY" | "NO_CLOSING";
-/** Migrations 0257 and 0258: a report whose story or answer was served not checked. */
+/** Migrations 0259 and 0260: a report whose story or answer was served not checked. */
 export type ReportNotCheckedRead = Readonly<{ report_id: string; story_not_checked: boolean; answer_not_checked: boolean }>;
 
 /** Runner pool (the cross-account marker since 0171, but `readOfRun`: debateai_runtime). */
@@ -102,8 +102,8 @@ export class PostgresInvestigationReportRunnerRepository {
 
   /**
    * The report of one closing, set once; it is also recorded on the closing (0133's report_ref) in the same transaction. Task 57p: 0169's
-   * writer, the report's settings version (the root's, whose run its calls were charged to) after the content. Migrations 0257 and 0258:
-   * through 0258's writer, 0169's word for word with two more values, the code of a story served not checked (its mark kept in 0257's table
+   * writer, the report's settings version (the root's, whose run its calls were charged to) after the content. Migrations 0259 and 0260:
+   * through 0260's writer, 0169's word for word with two more values, the code of a story served not checked (its mark kept in 0259's table
    * in the same transaction) and the code of an answer served not checked (on the row).
    */
   async record(record: InvestigationReportRecord & PieceSettingsVersion): Promise<InvestigationReportWriteOutcome> {
@@ -144,7 +144,7 @@ export class PostgresInvestigationReportRepository {
   }
 
   /**
-   * Migration 0258: the person's reports of the debate's investigation whose story (0257's mark) or answer (0258's) was served not checked
+   * Migration 0260: the person's reports of the debate's investigation whose story (0259's mark) or answer (0260's) was served not checked
    * (its checker could never be asked); null when the debate is not theirs or in no investigation.
    */
   async readNotChecked(ownerRef: string, runId: string): Promise<readonly ReportNotCheckedRead[] | null> {

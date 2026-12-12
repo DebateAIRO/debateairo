@@ -106,9 +106,9 @@ export function asFinishedReport(report: PublicReportVersion): PublicFinishedRep
     sources: report.sources,
     ...(report.paths === undefined ? {} : { paths: report.paths }),
     shortened: report.shortened,
-    // A story served with no check says so, as the owner's own report does (migration 0257).
+    // A story served with no check says so, as the owner's own report does (migration 0259).
     ...(report.story_not_checked === true && report.story !== null ? { story_not_checked: true as const } : {}),
-    // And an answer served with no check (migration 0258), which is kept with a reservation.
+    // And an answer served with no check (migration 0260), which is kept with a reservation.
     ...(report.answer_not_checked === true && report.state === "READY_WITH_RESERVATION" ? { answer_not_checked: true as const } : {})
   };
 }

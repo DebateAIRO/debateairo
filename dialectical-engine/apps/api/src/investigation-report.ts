@@ -57,7 +57,7 @@ export type ReportContentItem = Readonly<{ carrier: typeof INVESTIGATION_REPORT_
 
 export interface InvestigationReportPorts {
   /**
-   * 0136's read_investigation_reports (`PostgresInvestigationReportRepository.read`); and 0258's reader of the reports whose story or answer
+   * 0136's read_investigation_reports (`PostgresInvestigationReportRepository.read`); and 0260's reader of the reports whose story or answer
    * was served not checked (`readNotChecked`), absent where it is not wired: no version then says so.
    */
   readonly reports: Readonly<{
@@ -107,7 +107,7 @@ async function lateVersionsOf(ports: InvestigationReportPorts, ownerRef: string 
 }
 
 /**
- * Migrations 0257 and 0258: by report id (lower-case), whether its story and its answer were served not checked. A read that fails, or none
+ * Migrations 0259 and 0260: by report id (lower-case), whether its story and its answer were served not checked. A read that fails, or none
  * wired, says none: the versions then read as before, with no line.
  */
 async function notCheckedOf(ports: InvestigationReportPorts, target: Target | null)
@@ -155,7 +155,7 @@ async function shapeReports(read: InvestigationReportsOwnerRead, ports: Investig
       return { ...base, state: "FAILED", written_at: iso(report.recorded_at),
         ...(report.outcome === "FAILED" && late.get(closing.report_version) === "GIVEN_UP" ? { late: "WITH_THE_TEAM" as const } : {}) };
     }
-    // 0257, 0258: a story or an answer served with no check (its checker could never be asked) says so on the page and the PDF; an answer
+    // 0259, 0260: a story or an answer served with no check (its checker could never be asked) says so on the page and the PDF; an answer
     // so served is READY_WITH_RESERVATION.
     const marks = notChecked.get(report.report_id.toLowerCase());
     const storyNotChecked = content.story !== null && marks?.story === true ? { story_not_checked: true as const } : {};
@@ -260,7 +260,7 @@ export function withPublicReports(read: InvestigationReports, input: Readonly<{
         // no such word (public-tree.ts publicReportCopyOf), so a report read from it says nothing of a reservation.
         return { ...base, state: report.state ?? "READY", written_at: report.written_at, answer: report.answer, story: report.story, sources: report.sources,
           ...(report.paths === undefined ? {} : { paths: report.paths }), shortened: report.shortened,
-          // 0257, 0258: a story or an answer served not checked, as the page read it beside the report's copy.
+          // 0259, 0260: a story or an answer served not checked, as the page read it beside the report's copy.
           ...(report.story_not_checked === true && report.story !== null ? { story_not_checked: true as const } : {}),
           ...(report.answer_not_checked === true && report.state === "READY_WITH_RESERVATION" ? { answer_not_checked: true as const } : {}) };
       }

@@ -528,7 +528,7 @@ describe("late, not lost: a report's closing", () => {
     expect([handed, marking.calls.filter((call) => call.startsWith("marked:"))]).toEqual([[`investigation-report:${reportId}`], [`marked:${TAKEN_AT}`]]);
   });
 
-  it("0258: an answer whose checker the 100K line keeps from being asked is written at once, marked, never kept late; one late for that before the release is written on its next try", async () => {
+  it("0260: an answer whose checker the 100K line keeps from being asked is written at once, marked, never kept late; one late for that before the release is written on its next try", async () => {
     const lineRefused: NonNullable<NonNullable<Parameters<typeof team>[0]>["glm"]> = (packet, call) => {
       if (contractOf(packet).startsWith("report.answer-check.")) throw new TypedDomainError("INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "A report call stays under 100,000 tokens");
       return satisfiedCheck(packet, call);
@@ -555,7 +555,7 @@ describe("late, not lost: a report's closing", () => {
     expect(held.rows.get(reportId)?.state).toBe("FINISHED");
   });
 
-  it("0258: a report kept late after its paid answer, whose next try meets the line on the answer's check: the answer replayed, no writer call made again, served marked", async () => {
+  it("0260: a report kept late after its paid answer, whose next try meets the line on the answer's check: the answer replayed, no writer call made again, served marked", async () => {
     // The first try, as the release before ended one whose answer's check the line refused: the answer is written and paid, its check
     // fails on our side (INVESTIGATION_REPORT_UNEXPECTED_ERROR), and the version is kept late with nothing stored.
     const store = memoryReports();

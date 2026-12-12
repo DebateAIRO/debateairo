@@ -216,7 +216,9 @@ describe("privacy policy modal — rendered", () => {
     // 104 since section 13's table lost the row of the under-age refusal cookie, which is no longer set.
     // 105 since section 13 gained the cookie that keeps the languages a reader added to the public debates (11 Dec 2026).
     // 106 since section 4 gained the row on saving help-chat conversations for 12 months.
-    expect(expectedBullets).toBe(106);
+    // 115: sections 2, 4 and 7 gain seven rows on failed work and on who on our team reads it, and section 7's rows on
+    // the web-page texts and the search words count now that no blank line cuts its table.
+    expect(expectedBullets).toBe(115);
     expect(dialog.querySelectorAll(".lm-body .sec > div > p").length).toBe(expectedParagraphs);
     expect(dialog.querySelectorAll(".lm-body ul.list > li").length + dialog.querySelectorAll(".lm-body tbody tr").length).toBe(expectedBullets);
   });

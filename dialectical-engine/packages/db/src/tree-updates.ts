@@ -51,7 +51,7 @@ export type PathUpdateRecord = Readonly<{
   /** Under the DIG's run key (`run_id` of the turn); null on a FAILED one. */
   content: WebSealed | null;
   /**
-   * Migration 0258: on a public dig's own rewrite only, the code that kept its checker from ever being asked, when it is served not checked
+   * Migration 0260: on a public dig's own rewrite only, the code that kept its checker from ever being asked, when it is served not checked
    * (then READY_WITH_RESERVATION, naming no checker); null or absent otherwise. Only the public lane's writer stores it.
    */
   notChecked?: string | null;
@@ -116,7 +116,7 @@ export class PostgresTreeUpdateRunnerRepository {
         record.content?.attestation ?? null, record.settingsVersion])).rows[0]!.outcome;
   }
 
-  /** 0134's writer, held to the whole line (Task 57p: 0169's, the rewrite's settings version after the content; 0258's twin, the mark last). */
+  /** 0134's writer, held to the whole line (Task 57p: 0169's, the rewrite's settings version after the content; 0260's twin, the mark last). */
   async recordRewriteInLine(lineBase: Readonly<{ kind: PathLineBaseKind; id: string }> | null, record: PathRewriteRecord & PieceSettingsVersion):
     Promise<"RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED" }>(
@@ -128,7 +128,7 @@ export class PostgresTreeUpdateRunnerRepository {
         record.notChecked ?? null])).rows[0]!.outcome;
   }
 
-  /** 0197: a private dig's later attempt's row, on that attempt's turn, held to the whole line as the first attempt's (0258's twin, the mark last). */
+  /** 0197: a private dig's later attempt's row, on that attempt's turn, held to the whole line as the first attempt's (0260's twin, the mark last). */
   async recordRewriteAttempt(attempt: number, lineBase: Readonly<{ kind: PathLineBaseKind; id: string }> | null, record: PathRewriteRecord & PieceSettingsVersion):
     Promise<"RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED" }>(

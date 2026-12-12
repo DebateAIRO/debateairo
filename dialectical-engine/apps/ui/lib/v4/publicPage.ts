@@ -114,7 +114,7 @@ export type PublicPathView = {
   result?: V4DigResultView;
   /** Which of the texts above its author edited; absent when none (`PublicPathEdits`). */
   edited?: PublicPathEdits;
-  /** Migration 0258: the text the path shows now is a dig's own rewrite served with no check; absent when it was checked. */
+  /** Migration 0260: the text the path shows now is a dig's own rewrite served with no check; absent when it was checked. */
   notChecked?: true;
 };
 

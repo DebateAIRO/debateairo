@@ -236,7 +236,7 @@ export function memoryStore(digs: readonly string[] = [DIG_A, DIG_B]) {
       if (of(record.digRunId) !== undefined || rewrites.some((rewrite) => rewrite.rewriteId === record.rewriteId)) return "ALREADY";
       if (earlier(turn).some((other) => of(other.runId) === undefined)) return "WAIT_TURN";
       if (baseOf(turn) !== record.basedOnRewriteId) return "BASE_MOVED";
-      // 0134's table rules, as 0258 loosened them: a written row names its checker or is marked not checked, never both; a mark only on a
+      // 0134's table rules, as 0260 loosened them: a written row names its checker or is marked not checked, never both; a mark only on a
       // row kept with a reservation.
       const marked = (record.notChecked ?? null) !== null;
       if ((record.outcome === "FAILED") !== (record.failureCode !== null) || (record.outcome === "FAILED") !== (record.fateAfter === null)

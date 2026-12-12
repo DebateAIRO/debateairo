@@ -196,7 +196,7 @@ describe("what the report's PDF prints", () => {
     expect(pdf.toString("latin1")).not.toContain("/URI (");
   }, 120_000);
 
-  it("0257: a story served not checked says so right under its short answer, in the report's language; a checked story, or none, says nothing", async () => {
+  it("0259: a story served not checked says so right under its short answer, in the report's language; a checked story, or none, says nothing", async () => {
     const NOT_CHECKED = "A second AI could not check this summary.";
     const marked = buildInvestigationReportPdfModel({ question: "Q?", catalogs: english,
       version: versionWith(words, { state: "READY", story_not_checked: true }) });
@@ -215,7 +215,7 @@ describe("what the report's PDF prints", () => {
     expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
   }, 120_000);
 
-  it("0258: an answer served not checked says so under the answer in place of the reservation line, in English in every language but Romanian until approved", async () => {
+  it("0260: an answer served not checked says so under the answer in place of the reservation line, in English in every language but Romanian until approved", async () => {
     const LINE = "A second AI could not check this answer.";
     const marked = buildInvestigationReportPdfModel({ question: "Q?", catalogs: english,
       version: versionWith(words, { state: "READY_WITH_RESERVATION", answer_not_checked: true }) });

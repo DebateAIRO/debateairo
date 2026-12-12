@@ -166,8 +166,10 @@ describe("Help us improve: the person's own switch", () => {
   it("the composition root reads the setting for the person's side, the reading and the AI problems page from the environment", async () => {
     const { readFile } = await import("node:fs/promises");
     const main = await readFile(new URL("../../apps/api/src/main.ts", import.meta.url), "utf8");
-    expect(main.match(/offered: environment\.IMPROVE_READING_OFFERED === "true"/gu)).toHaveLength(2);
-    // The AI problems page, and the stories and reports that did not finish behind the same door (0242).
-    expect(main.match(/readingOffered: environment\.IMPROVE_READING_OFFERED === "true"/gu)).toHaveLength(2);
+    // The person's side, the reading of one reply (0235) and the door to a failed task's content (0258).
+    expect(main.match(/offered: environment\.IMPROVE_READING_OFFERED === "true"/gu)).toHaveLength(3);
+    // The AI problems page, the stories and reports that did not finish behind the same door (0242), the debates and digs that did not
+    // finish (0257) and the team alarms (0258).
+    expect(main.match(/readingOffered: environment\.IMPROVE_READING_OFFERED === "true"/gu)).toHaveLength(4);
   });
 });

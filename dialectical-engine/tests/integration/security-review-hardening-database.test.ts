@@ -2203,7 +2203,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0206: the record that kept a Free debate of the owner's private, asked as 0189's read is asked.
     "identity.read_free_debate_refusal(uuid,uuid)",
     "identity.read_investigation_of_run(uuid)", "identity.read_investigation_reports(uuid,uuid)", "identity.read_investigation_reports_of_run(uuid)",
-    // 0258: which of the owner's reports had their story (0257's mark) or answer served not checked, under 0136's own rule for the person's reports.
+    // 0260: which of the owner's reports had their story (0259's mark) or answer served not checked, under 0136's own rule for the person's reports.
     "identity.read_report_checks(uuid,uuid)",
     "identity.read_main_answer_updates_of_run(uuid)", "identity.read_own_public_contributions(uuid,uuid)", "identity.read_page_reading_level(uuid)",
     // 0206: why the owner's own contributions, and what they changed above themselves, and the owner's own reports were kept off a public page.
@@ -2211,6 +2211,13 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0250: the owner's own dig's rounds of the one check, their version for a re-check, and a version of theirs that waited for room;
     // each answers only inside the owner's own signed-in request (0130's context).
     "dig_check.read_own_rounds(uuid,uuid)", "dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)", "dig_check.open_own_waiting(uuid,uuid)",
+    // 0256: a person's private copy of a public debate: the dig joined, its picks, its material, the owner's read of the copy and its one
+    // Delete; each answers only inside the owner's own signed-in request (0130's context).
+    "held_copy.join_dig(uuid,uuid,uuid,uuid,uuid,text)", "held_copy.record_picks(uuid,uuid,jsonb,boolean)",
+    "held_copy.record_material(uuid,uuid,uuid,jsonb,bytea)", "held_copy.read_own_copy(uuid,uuid)", "held_copy.delete_copy(uuid,uuid)",
+    // 0257: the person's "Email me when it has finished" tick on their own debate or dig, written and read; each answers only inside the
+    // owner's own signed-in request (it asks identity.request_owner_matches).
+    "identity.wish_finished_mail(uuid,uuid,text,boolean)", "identity.read_finished_mail_wish(uuid,uuid)",
     // 0204: what the person's own lists need for a page of their debates; it asks identity.request_owner_matches and 0131's rule of each run.
     "identity.read_own_run_totals(uuid,uuid[])",
     "identity.read_path_line_of_run(uuid)", "identity.read_path_rewrites_of_run(uuid)", "identity.read_path_suggestions_of_run(uuid)",
@@ -2224,6 +2231,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.record_debate_last_visit(uuid,uuid,jsonb)", "identity.record_dig_link(uuid,uuid,uuid,text[],text)",
     "identity.record_dig_picks(uuid,uuid,uuid,text,jsonb)", "identity.record_free_public_ask(uuid,uuid)",
     "identity.record_public_dig_picks(uuid,uuid,jsonb)", "identity.record_public_material(uuid,uuid,uuid,text,jsonb,bytea)",
+    // 0255: 0137's public picks writer with Start's decision that nothing was typed; it asks identity.request_owner_matches first, as 0171 made 0137's.
+    "identity.record_public_dig_picks(uuid,uuid,jsonb,boolean)",
     "identity.record_run_purpose_lines(uuid,uuid,jsonb,bytea)", "identity.record_sensitive_data_consent(uuid,uuid,text,text,timestamp with time zone)",
     "identity.record_web_researched(uuid,uuid,uuid)", "identity.reopen_investigation(uuid,uuid)",
     "identity.resend_email_change_with_audit(uuid,uuid,text,timestamp with time zone,bigint,jsonb)", "identity.reserve_ask_clarify_charge(uuid,uuid)",
@@ -2364,6 +2373,14 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0242: "Try again" of a late story, by the Owner or a member given "may read AI work", and what the site took over on a debate's
     // runs, for the Owner alone; each gated as 0235's opening of a reply is.
     "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)", "staff.read_site_share(jsonb,text,uuid[])",
+    // 0257: the debates and digs that did not finish, one debate's facts before a Reopen, and the Reopen itself, for the Owner or a member
+    // given "may read AI work"; each gated as 0235's read of the AI problems is, through staff.ai_work_access_internal.
+    "staff.read_failed_tasks(jsonb,text,integer,boolean)", "staff.read_failed_run_reopen(jsonb,text,uuid,boolean)",
+    "staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean)",
+    // 0258: what a failed task holds, one opening of an item and its confirmation, and the team alarms, for the Owner or a member given
+    // "may read AI work"; each gated as 0235's doors are, through staff.ai_work_access_internal.
+    "staff.list_failed_task_content(jsonb,text,uuid,boolean)", "staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[])",
+    "staff.confirm_failed_task(jsonb,text,uuid,boolean,text[])", "staff.read_team_alarms(jsonb,text,integer,boolean)",
     // 0245: a team member's note asking for the hour of unlocked team tools, and what the page shows, gated by the staff context and
     // session token they are handed through 0087's staff.read_current_context, as staff.require_http_authority is.
     "staff.request_tools_unlock(jsonb,text)", "staff.read_tools_unlock(jsonb,text)",
@@ -2422,7 +2439,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_public_debate_reports(uuid)", "identity.read_public_debate_updates(uuid)", "identity.read_public_dig_parent(uuid,uuid)",
     // 0206: the outcome of each report a public page shows (its reservation), no text and no person.
     "identity.read_public_debate_report_outcomes(uuid)",
-    // 0258: 0206's reader with whether each story and each answer was served not checked, no text and no person.
+    // 0260: 0206's reader with whether each story and each answer was served not checked, no text and no person.
     "identity.read_public_debate_report_outcomes_v3(uuid)",
     "identity.read_public_flag_target(uuid)", "identity.read_public_review_overlay(uuid)", "identity.read_public_tree_of_run(uuid)",
     // 0202: whether a card under a public debate's main question is free, being dug or dug; no run, account or text.

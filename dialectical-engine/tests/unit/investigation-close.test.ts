@@ -260,7 +260,7 @@ describe("W5-1 Write my report: the closing", () => {
 
   it("a story whose checker the 100K line keeps from ever being asked is served, stored with its mark, and the team is alarmed; nothing more is asked", async () => {
     // The owner's rule (a check of ours must not end work a person paid for): the paid story is kept, and the version says it was not
-    // checked (migration 0257's mark, the record's `storyNotChecked`), never as if a checker had passed it.
+    // checked (migration 0259's mark, the record's `storyNotChecked`), never as if a checker had passed it.
     const store = memoryReports();
     const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
     const vendors = team({ glm: (packet, call) => {
@@ -293,7 +293,7 @@ describe("W5-1 Write my report: the closing", () => {
     expect(vendors.glm.requests.map((request) => request.callSiteKey)).toEqual(["INVESTIGATION_REPORT:ANSWER_CHECK:1", "INVESTIGATION_REPORT:STORY_CHECK:1"]);
   });
 
-  it("0258: an answer whose checker the 100K line keeps from ever being asked is served, its row marked and naming no checker, alarmed; nothing more is asked", async () => {
+  it("0260: an answer whose checker the 100K line keeps from ever being asked is served, its row marked and naming no checker, alarmed; nothing more is asked", async () => {
     const store = memoryReports();
     const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
     const vendors = team({ glm: (packet, call) => {
@@ -321,7 +321,7 @@ describe("W5-1 Write my report: the closing", () => {
     expect(vendors.glm.requests.map((request) => request.callSiteKey)).toEqual(["INVESTIGATION_REPORT:ANSWER_CHECK:1", "INVESTIGATION_REPORT:STORY_CHECK:1"]);
   });
 
-  it("0258: an answer checker that answered, whose re-ask the line then refused, or a vendor's failure, ends as before: FAILED, unmarked", async () => {
+  it("0260: an answer checker that answered, whose re-ask the line then refused, or a vendor's failure, ends as before: FAILED, unmarked", async () => {
     let checks = 0;
     const reasked = team({ glm: (packet, call) => {
       if (!contractOf(packet).startsWith("report.answer-check.")) return satisfiedCheck(packet, call);

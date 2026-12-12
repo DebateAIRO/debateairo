@@ -89,7 +89,7 @@ describe("W4-5 · a path's rewrites, newest last", () => {
     expect(pathRewriteIdOfDig(DIG(3))).toBe(pathRewriteIdOf(DIG(3)));
   });
 
-  it("0258: a rewrite served not checked carries the mark; a checked one, or a row read before 0258, does not", () => {
+  it("0260: a rewrite served not checked carries the mark; a checked one, or a row read before 0260, does not", () => {
     const served = serve([
       turn(entry(1, { state: "READY_WITH_RESERVATION", checker_lineage: null, not_checked: true }), text(1)),
       turn(entry(2, { based_on_rewrite_id: RW(1), fate_before: "PARTLY_HELD", not_checked: false }), text(2)),

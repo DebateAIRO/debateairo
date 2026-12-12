@@ -755,7 +755,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       material: built.material, send, guard: pathRewriteGuard,
       writerLanguageCheck: replyLanguageCheckFor(question.line, question.language, own ? PATH_REWRITE_V4_PROSE : PATH_REWRITE_PROSE),
       checkerLanguageCheck: replyLanguageCheckFor(question.line, question.language, PATH_REWRITE_CHECKER_PROSE),
-      // A public dig's own rewrite whose checker the 100K line kept from ever being asked is served not checked (migration 0258 marks its
+      // A public dig's own rewrite whose checker the 100K line kept from ever being asked is served not checked (migration 0260 marks its
       // row and its sealed text); the publication check still runs on it before anything reaches the page. A climb's level never is.
       ...(own ? { notCheckedWhen: storyCheckNeverAsked } : {}),
       log: (event, detail) => log(event, { runId, step: level.step, ...detail })

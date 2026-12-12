@@ -146,7 +146,7 @@ describe("a rewritten path (desktop)", () => {
     expect(rewrite.textContent).not.toMatch(/\b(?:score|strength|threshold|P\d+|READY|HELPED|MAIN_QUESTION)\b/u);
   });
 
-  it("0258: a rewrite served not checked says so in the panel, in our own words; a checked one says nothing", async () => {
+  it("0260: a rewrite served not checked says so in the panel, in our own words; a checked one says nothing", async () => {
     const runId = crypto.randomUUID();
     const marked: AnswerPathRewrites = { ...ROOT, paths: ROOT.paths.map((path) => path.position_ref !== "n-mix" ? path
       : { ...path, history: path.history.map((rewrite, at) => at === path.history.length - 1 ? { ...rewrite, not_checked: true as const } : rewrite) }) };
@@ -197,7 +197,7 @@ describe("a rewritten path (desktop)", () => {
     expect(panel().querySelector(".m4RewriteEarlierList")).toBeNull();
   });
 
-  it("0258: an earlier text written by a rewrite served not checked says so under \"Show earlier text\"; the story's line and a checked one do not", async () => {
+  it("0260: an earlier text written by a rewrite served not checked says so under \"Show earlier text\"; the story's line and a checked one do not", async () => {
     const runId = crypto.randomUUID();
     harness.answer = answerWith(runId, {
       paths: [{ position_ref: "n-mix", current: SECOND.state === "READY" ? SECOND.text : null,

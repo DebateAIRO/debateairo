@@ -2506,7 +2506,13 @@ export const CONTENT_CARRIERS = Object.freeze([
   "dig_check.part_answer",
   // 0254: a prompt our own check refused before it was sent, as it was built, sealed under the debate's own key and bound to its
   // prompt id; it goes with the debate's page texts and with the debate.
-  "identity.refused_prompt"
+  "identity.refused_prompt",
+  // 0256: a person's private copy of a public debate: its own line's rows, its main-answer versions, each dig's own paths and what the
+  // dig's AI read at Start, each sealed under the key of the dig that wrote it and bound to the row's id.
+  "held_copy.line_update",
+  "held_copy.answer",
+  "held_copy.input",
+  "held_copy.material"
 ] as const);
 
 export type ContentCarrier = typeof CONTENT_CARRIERS[number];

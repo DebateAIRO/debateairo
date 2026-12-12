@@ -45,7 +45,7 @@ import { NO_MAP_VIEWS, answerNodeIds, type MapViewReader } from "./map-views.js"
 import { TypedDomainError } from "@debateai/kernel";
 import type { AuthenticatedSession } from "./sessions.js";
 import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-release.js";
-import { mergedPublicDebate, publicDebateOfStoredCopy, storedPublicCopyOf, type PublicReviewOverlay } from "./public-tree.js";
+import { mergedPublicDebate, publicDebateOfStoredCopy, storedPublicCopyOf, type AddedPageUpdate, type PublicReviewOverlay } from "./public-tree.js";
 import { questionWithPurposeLines } from "./purpose-lines.js";
 import type { PublicationContentCheck } from "./publication-check/check.js";
 import type { SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
@@ -523,6 +523,12 @@ export type PublicPageReader = Readonly<{
   isHeld?(publicationRef: string): Promise<boolean>;
 }>;
 
+/**
+ * A moment of a public page: the newest change it showed then (`seq`, its number among the page's changes; 0: the first snapshot only) and
+ * when (`at`). The page as of it holds the changes up to `seq` and the reports recorded by `at`, with the review's corrections of today.
+ */
+export type PublicPageAsOf = Readonly<{ seq: number; at: string }>;
+
 /** A snapshot built and not yet published: what it holds, its new reference, when it was made, and the pen name it was made under. */
 type StagedPublication = Readonly<{ publicDebate: PublicDebate; publicationRef: string; occurredAt: Date; pseudonym: string }>;
 
@@ -650,6 +656,11 @@ export interface PublicationApplication {
     contentLease?: PublicationContentLease;
   }>): Promise<PublicationPublishResult | null>;
   readPublicDebate(publicationRef: string): Promise<PublicDebate | null>;
+  /**
+   * The page as it was at a moment (`PublicPageAsOf`) with rows put on top (`mergedPublicDebate`'s `added`), for a dig kept on the person's
+   * private copy of the debate. Null when the page is not public now or any part of it cannot be read: never the snapshot alone.
+   */
+  readPublicDebateAsOf?(publicationRef: string, asOf: PublicPageAsOf, added: readonly AddedPageUpdate[]): Promise<PublicDebate | null>;
   /**
    * The public page's upvote count (owner, 30 Nov 2026: the count on the page's byline): how many accounts upvote this public
    * debate now, read apart from the page itself, so a count that cannot be read never takes the page down. Null when it
@@ -933,8 +944,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   /** The first snapshot with what contributions and reports added since. A failure to read them serves the snapshot alone. */
-  async #withPage(snapshot: PublicDebate, publicationRef: string, runId: string): Promise<PublicDebate | null> {
-    if (this.publicPage === null) return snapshot;
+  async #withPage(snapshot: PublicDebate, publicationRef: string, runId: string,
+    view: Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }> | null = null): Promise<PublicDebate | null> {
+    if (this.publicPage === null) return view === null ? snapshot : null;
     // Decision 33, failing shut: a page whose review cannot be read is not served, because its first snapshot may hold what was corrected.
     let overlay: PublicReviewOverlay | null = { changed: false, corrections: [] };
     try {
@@ -956,10 +968,17 @@ export class PostgresPublicationApplication implements PublicationApplication {
         })]);
       prepared = await this.cipher.open(publicationRef, runId);
       const opener = prepared;
+      if (view !== null) {
+        // The page as it was at the moment: its changes up to then and the reports recorded by then, with the rows given on top.
+        const at = Date.parse(view.asOf.at);
+        return mergedPublicDebate(snapshot, { updates: updates.filter((update) => update.update_seq <= view.asOf.seq),
+          reports: reports.filter((report) => Date.parse(report.recorded_at) <= at), overlay, reportOutcomes, added: view.added,
+          open: (envelope) => opener.decrypt(envelope) });
+      }
       return mergedPublicDebate(snapshot, { updates, reports, overlay, reportOutcomes, open: (envelope) => opener.decrypt(envelope) });
     } catch (error) {
       console.error(JSON.stringify({ event: "api.publication.page_copies_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
-      if (reviewed) return null;
+      if (reviewed || view !== null) return null;
       return snapshot;
     } finally {
       prepared?.close();
@@ -1290,6 +1309,14 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   async readPublicDebate(publicationRef: string): Promise<PublicDebate | null> {
+    return this.#readPublicDebate(publicationRef, null);
+  }
+
+  async readPublicDebateAsOf(publicationRef: string, asOf: PublicPageAsOf, added: readonly AddedPageUpdate[]): Promise<PublicDebate | null> {
+    return this.#readPublicDebate(publicationRef, { asOf, added });
+  }
+
+  async #readPublicDebate(publicationRef: string, view: Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }> | null): Promise<PublicDebate | null> {
     if (this.publicReadsHeld()) return null;
     return this.repository.withContentLease(publicationRef,async (client) => {
       const snapshot = await this.repository.readPublic(publicationRef, client);
@@ -1317,7 +1344,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
         prepared?.close();
       }
       const publicDebate = publicDebateOfStoredCopy(decrypted, snapshot.authorPseudonym);
-      if (publicDebate.success) return this.#withPage(publicDebate.data, publicationRef, snapshot.runId);
+      if (publicDebate.success) return this.#withPage(publicDebate.data, publicationRef, snapshot.runId, view);
       const releaseKey = await this.#runReleaseKey(snapshot.runId);
       if (releaseKey !== null && this.releases !== null && madeByNewerRelease(releaseKey, this.releases.ownReleaseKey)) {
         // The owner reads' line (index.ts withNewerReleaseFallback): content-free — the route, the public id, the key.
