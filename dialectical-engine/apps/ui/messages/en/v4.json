@@ -575,6 +575,7 @@
   "v4.panel.sentHeading": "What we asked the AIs",
   "v4.story.reservation": "Parts of this summary could not be fully double-checked.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "The debate found this answer did not hold.",
   "v4.report.sentHeading": "What we asked the AIs",
   "v4.report.storyRetrying": "We could not read the written answer just now. Trying again…",

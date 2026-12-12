@@ -584,6 +584,7 @@
   "v4.panel.sentHeading": "Što smo pitali modele",
   "v4.story.reservation": "Dijelove ovog sažetka nije bilo moguće u potpunosti dodatno provjeriti.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Rasprava je utvrdila da se ovaj odgovor nije održao.",
   "v4.report.sentHeading": "Što smo pitali modele",
   "v4.report.storyRetrying": "Napisani odgovor trenutačno nismo mogli pročitati. Pokušavamo ponovno…",

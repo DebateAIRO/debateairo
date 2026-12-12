@@ -263,6 +263,22 @@ describe("the report page's versions", () => {
     expect(plain.querySelector("[data-report-story-not-checked]")).toBeNull();
   });
 
+  it("0258: an answer served not checked says so under the answer in place of the reservation line", async () => {
+    const runId = crypto.randomUUID();
+    reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z",
+      { state: "READY_WITH_RESERVATION", answer_not_checked: true })]));
+    const body = versionSection(await mountReport(runId))!.querySelector("[data-report-version-body]")!;
+    const answer = body.querySelector("[data-report-answer-text]")!;
+    expect(answer.querySelector("[data-report-answer-not-checked]")?.textContent).toBe(word("v4.answer.notChecked"));
+    expect(text(answer)).not.toContain(word("v4.story.reservation"));
+    await act(async () => root?.unmount());
+    host?.remove();
+    reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z", { state: "READY_WITH_RESERVATION" })]));
+    const reserved = versionSection(await mountReport(runId))!.querySelector("[data-report-answer-text]")!;
+    expect(reserved.querySelector("[data-report-answer-not-checked]")).toBeNull();
+    expect(text(reserved)).toContain(word("v4.story.reservation"));
+  });
+
   it("shows an earlier version under the approved section headings, with its sources", async () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z"),

@@ -575,6 +575,7 @@
   "v4.panel.sentHeading": "Какво изпратихме на моделите с ИИ",
   "v4.story.reservation": "Части от това резюме не можаха да бъдат напълно проверени повторно.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Дебатът установи, че този отговор не издържа.",
   "v4.report.sentHeading": "Какво изпратихме на моделите с ИИ",
   "v4.report.storyRetrying": "Не успяхме да прочетем написания отговор в момента. Опитваме отново…",

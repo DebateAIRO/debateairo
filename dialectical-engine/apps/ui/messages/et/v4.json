@@ -575,6 +575,7 @@
   "v4.panel.sentHeading": "Mida me tehisintellektidelt küsisime",
   "v4.story.reservation": "Selle kokkuvõtte osi ei õnnestunud täielikult üle kontrollida.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Väitlus leidis, et see vastus ei pidanud vastu.",
   "v4.report.sentHeading": "Mida me tehisintellektidelt küsisime",
   "v4.report.storyRetrying": "Me ei saanud kirjalikku vastust praegu lugeda. Proovime uuesti…",

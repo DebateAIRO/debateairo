@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Hyvä tietää",
   "public.story.reservation": "Joitakin tämän yhteenvedon osia ei voitu tarkistaa perusteellisesti uudelleen.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Kesti",
   "public.story.fate.partlyHeld": "Kesti osittain",
   "public.story.fate.fell": "Kaatui",

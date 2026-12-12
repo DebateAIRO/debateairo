@@ -575,6 +575,7 @@
   "v4.panel.sentHeading": "Vad vi frågade AI-modellerna",
   "v4.story.reservation": "Delar av den här sammanfattningen kunde inte dubbelkontrolleras helt.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Debatten fann att det här svaret inte stod sig.",
   "v4.report.sentHeading": "Vad vi frågade AI-modellerna",
   "v4.report.storyRetrying": "Vi kunde inte läsa det skrivna svaret just nu. Försöker igen…",

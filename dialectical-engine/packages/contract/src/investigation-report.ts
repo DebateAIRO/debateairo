@@ -163,7 +163,12 @@ function finishedVersion<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
      * kept the call from being sent): the page and the PDF say "A second AI could not check this summary." Only with a story. Absent: the
      * story was checked, or there is none, or the server is older than it.
      */
-    story_not_checked: z.literal(true).optional()
+    story_not_checked: z.literal(true).optional(),
+    /**
+     * Migration 0258: the answer was served with no check, its checker never asked (then the state is READY_WITH_RESERVATION): the page and
+     * the PDF say "A second AI could not check this answer." in place of the reservation line. Absent: checked, or an older server.
+     */
+    answer_not_checked: z.literal(true).optional()
   }).strict();
 }
 
@@ -289,6 +294,8 @@ export const PublicReportVersionSchema = z.object({
    * page's stored copy never carries it, since the release before parses that copy strictly; the API reads it beside the copy, from the
    * runner's row, when it reads the page. Only with a story.
    */
-  story_not_checked: z.literal(true).optional()
+  story_not_checked: z.literal(true).optional(),
+  /** Migration 0258: the report's answer was served with no check, read beside the copy as `story_not_checked`. */
+  answer_not_checked: z.literal(true).optional()
 }).strict();
 export type PublicReportVersion = z.infer<typeof PublicReportVersionSchema>;

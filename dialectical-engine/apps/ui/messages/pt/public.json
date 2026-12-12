@@ -57,6 +57,7 @@
   "public.story.noteTitle": "A ter em conta",
   "public.story.reservation": "Não foi possível confirmar totalmente algumas partes deste resumo.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Resistiu",
   "public.story.fate.partlyHeld": "Resistiu em parte",
   "public.story.fate.fell": "Não resistiu",

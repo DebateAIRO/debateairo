@@ -2092,7 +2092,9 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
           <Head as="h3" icon="tick" kind="done" title={t(catalog, "v4.report.answerHeading")} id="rp-whole-h" />
           <div className="rp-text">
             {version.answer.segments.map((segment, at) => <p key={at} {...ai}>{segment}</p>)}
-            {version.state === "READY_WITH_RESERVATION" ? <p className="sm t2">{t(catalog, "v4.story.reservation")}</p> : null}
+            {/* Migration 0258: an answer served with no check says so in place of the reservation line; our own words. */}
+            {version.answer_not_checked === true ? <p className="sm t2" data-report-answer-not-checked="">{t(catalog, "v4.answer.notChecked")}</p>
+              : version.state === "READY_WITH_RESERVATION" ? <p className="sm t2">{t(catalog, "v4.story.reservation")}</p> : null}
           </div>
         </section>
       </div>

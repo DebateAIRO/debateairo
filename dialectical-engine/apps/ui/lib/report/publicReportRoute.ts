@@ -150,9 +150,9 @@ export async function handlePublicReportRequest(input: PublicReportRequestInput)
   // The same report in the same words is the same document for everyone: served from what was kept, or from a drawing under way.
   const cache = input.cache ?? publicPdfCache;
   // The report's state is in the key: the same version reads with its reservation line once the API says it (migration 0206), and with
-  // its "could not check" line once the API says its story was served not checked (migration 0257).
+  // its "could not check" lines once the API says its story or its answer was served not checked (migrations 0257 and 0258).
   const key = JSON.stringify([input.publicRef.toLowerCase(), report.report_version, report.state ?? "READY", prepared.locale, input.interfaceLocale, totals,
-    report.story_not_checked === true]);
+    report.story_not_checked === true, report.answer_not_checked === true]);
   const pdfResponse = (pdf: Buffer): Response =>
     new Response(new Uint8Array(pdf.buffer as ArrayBuffer, pdf.byteOffset, pdf.byteLength), { status: 200, headers: pdfHeaders(debate.question, input.now) });
   const kept = cache.get(key);

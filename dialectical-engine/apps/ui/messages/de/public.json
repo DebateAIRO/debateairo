@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Gut zu wissen",
   "public.story.reservation": "Teile dieser Zusammenfassung konnten nicht vollständig gegengeprüft werden.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Hat standgehalten",
   "public.story.fate.partlyHeld": "Hat teilweise standgehalten",
   "public.story.fate.fell": "Hat nicht standgehalten",

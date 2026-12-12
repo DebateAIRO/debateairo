@@ -593,6 +593,7 @@
   "v4.panel.sentHeading": "Що ми запитали в моделей ШІ",
   "v4.story.reservation": "Частину цього підсумку не вдалося повністю перевірити вдруге.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Дебати встановили, що ця відповідь не витримала перевірки.",
   "v4.report.sentHeading": "Що ми запитали в моделей ШІ",
   "v4.report.storyRetrying": "Зараз ми не змогли прочитати письмову відповідь. Пробуємо ще раз…",

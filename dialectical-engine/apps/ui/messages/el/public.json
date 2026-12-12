@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Αξίζει να ξέρετε",
   "public.story.reservation": "Ορισμένα σημεία αυτής της σύνοψης δεν ήταν δυνατό να επαληθευτούν πλήρως.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "Άντεξε",
   "public.story.fate.partlyHeld": "Άντεξε εν μέρει",
   "public.story.fate.fell": "Δεν άντεξε",

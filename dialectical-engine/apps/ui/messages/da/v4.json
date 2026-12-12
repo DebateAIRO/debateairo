@@ -575,6 +575,7 @@
   "v4.panel.sentHeading": "Hvad vi bad AI'erne om",
   "v4.story.reservation": "Dele af dette resumé kunne ikke dobbelttjekkes fuldt ud.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Debatten fandt, at dette svar ikke holdt.",
   "v4.report.sentHeading": "Hvad vi bad AI'erne om",
   "v4.report.storyRetrying": "Vi kunne ikke læse det skrevne svar lige nu. Prøver igen…",

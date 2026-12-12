@@ -584,6 +584,7 @@
   "v4.panel.sentHeading": "Ko mēs jautājām MI modeļiem",
   "v4.story.reservation": "Dažas šī kopsavilkuma daļas nevarēja pilnībā pārbaudīt atkārtoti.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Debatēs secināja, ka šī atbilde neiztur.",
   "v4.report.sentHeading": "Ko mēs jautājām MI modeļiem",
   "v4.report.storyRetrying": "Rakstisko atbildi pašlaik neizdevās nolasīt. Mēģinām vēlreiz…",

@@ -146,6 +146,24 @@ describe("a rewritten path (desktop)", () => {
     expect(rewrite.textContent).not.toMatch(/\b(?:score|strength|threshold|P\d+|READY|HELPED|MAIN_QUESTION)\b/u);
   });
 
+  it("0258: a rewrite served not checked says so in the panel, in our own words; a checked one says nothing", async () => {
+    const runId = crypto.randomUUID();
+    const marked: AnswerPathRewrites = { ...ROOT, paths: ROOT.paths.map((path) => path.position_ref !== "n-mix" ? path
+      : { ...path, history: path.history.map((rewrite, at) => at === path.history.length - 1 ? { ...rewrite, not_checked: true as const } : rewrite) }) };
+    harness.answer = answerWith(runId, marked);
+    await mountMap(1600, runId);
+    await openPath(PATHS.mix);
+    const line = panel().querySelector<HTMLElement>(".m4Rewrite [data-rewrite-not-checked]");
+    expect(line?.textContent).toBe(CATALOG["v4.answer.notChecked"]);
+    expect(CATALOG["v4.answer.notChecked"]).toBe("A second AI could not check this answer.");
+    expect(line!.getAttribute("data-ai-generated")).toBeNull();
+    await unmountMap();
+    harness.answer = answerWith(crypto.randomUUID(), ROOT);
+    await mountMap(1600, runId);
+    await openPath(PATHS.mix);
+    expect(panel().querySelector("[data-rewrite-not-checked]")).toBeNull();
+  });
+
   it("a rewrite made of an AI suggestion chosen as it was carries no verdict", async () => {
     const runId = crypto.randomUUID();
     harness.answer = answerWith(runId, ROOT);

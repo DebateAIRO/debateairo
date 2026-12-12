@@ -16,17 +16,19 @@ const PLAIN = "b5000000-0000-4000-8000-000000000005";
 const STORY = { short_answer: "Keep the ferry, with fewer boats.", what_would_change: "A winter with full boats.", how_it_went: [], still_open: [] };
 const content = (story: typeof STORY | null) => ({ v: 1, answer: { segments: ["The ferry should keep running in winter."] }, story, sources: [], shortened: false });
 const closing = (version: number) => ({ report_version: version, closed_at: "2026-12-10T10:00:00Z", reopened_at: null });
-const row = (version: number, reportId: string) => ({ report_version: version, report_id: reportId, outcome: "READY", story_outcome: "READY_WITH_RESERVATION",
+const row = (version: number, reportId: string, outcome = "READY") => ({ report_version: version, report_id: reportId, outcome, story_outcome: "READY_WITH_RESERVATION",
   failure_code: null, recorded_at: "2026-12-10T10:10:00Z", content: { sealed: reportId } });
 
-function ports(input: Readonly<{ stories: readonly (typeof STORY | null)[]; marks?: (ownerRef: string, runId: string) => Promise<readonly string[] | null> }>)
+type Marks = (ownerRef: string, runId: string) => Promise<readonly Readonly<{ report_id: string; story_not_checked: boolean; answer_not_checked: boolean }>[] | null>;
+const storyMarked = (id: string) => ({ report_id: id, story_not_checked: true, answer_not_checked: false });
+function ports(input: Readonly<{ stories: readonly (typeof STORY | null)[]; marks?: Marks; outcome?: string }>)
   : InvestigationReportPorts {
   const ids = [MARKED, PLAIN];
   return {
     reports: {
       read: async () => ({ investigation: { investigation_id: INVESTIGATION, root_run_id: RUN, state: "closed", members: [],
-        closings: input.stories.map((_, at) => closing(at + 1)) }, reports: input.stories.map((_, at) => row(at + 1, ids[at]!)), waiting: 0 }) as never,
-      ...(input.marks === undefined ? {} : { readStoryNotChecked: input.marks })
+        closings: input.stories.map((_, at) => closing(at + 1)) }, reports: input.stories.map((_, at) => row(at + 1, ids[at]!, input.outcome)), waiting: 0 }) as never,
+      ...(input.marks === undefined ? {} : { readNotChecked: input.marks })
     },
     investigations: {} as never,
     owns: async () => true,
@@ -38,7 +40,7 @@ describe("0257: the owner's report read says which story was served not checked"
   it("marks the version whose report carries the mark (ids read in any case), and only it; the owner and the debate are the ones asked", async () => {
     const asked: unknown[] = [];
     const read = await readInvestigationReports({ ownerRef: OWNER, runId: RUN }, ports({ stories: [STORY, STORY],
-      marks: async (ownerRef, runId) => { asked.push([ownerRef, runId]); return [MARKED.toLowerCase()]; } }));
+      marks: async (ownerRef, runId) => { asked.push([ownerRef, runId]); return [storyMarked(MARKED.toLowerCase())]; } }));
     expect(asked).toEqual([[OWNER, RUN]]);
     expect(read!.versions[0]).toMatchObject({ report_version: 1, state: "READY", story_not_checked: true, story: STORY });
     expect(read!.versions[1]).not.toHaveProperty("story_not_checked");
@@ -54,9 +56,24 @@ describe("0257: the owner's report read says which story was served not checked"
   });
 
   it("a version with no story is never marked, whatever the read says", async () => {
-    const read = await readInvestigationReports({ ownerRef: OWNER, runId: RUN }, ports({ stories: [null], marks: async () => [MARKED] }));
+    const read = await readInvestigationReports({ ownerRef: OWNER, runId: RUN }, ports({ stories: [null], marks: async () => [storyMarked(MARKED)] }));
     expect(read!.versions[0]).toMatchObject({ state: "READY", story: null });
     expect(read!.versions[0]).not.toHaveProperty("story_not_checked");
+  });
+});
+
+describe("0258: the owner's report read says which answer was served not checked", () => {
+  it("marks an answer served not checked (kept with a reservation) in place of the reservation; never a READY answer", async () => {
+    const both = { report_id: MARKED, story_not_checked: true, answer_not_checked: true };
+    const read = await readInvestigationReports({ ownerRef: OWNER, runId: RUN }, ports({ stories: [STORY], outcome: "READY_WITH_RESERVATION", marks: async () => [both] }));
+    expect(read!.versions[0]).toMatchObject({ state: "READY_WITH_RESERVATION", answer_not_checked: true, story_not_checked: true });
+    expect(InvestigationReportsSchema.parse(read)).toEqual(read);
+    const ready = await readInvestigationReports({ ownerRef: OWNER, runId: RUN }, ports({ stories: [STORY], marks: async () => [both] }));
+    expect(ready!.versions[0]).not.toHaveProperty("answer_not_checked");
+    const unmarked = await readInvestigationReports({ ownerRef: OWNER, runId: RUN }, ports({ stories: [STORY], outcome: "READY_WITH_RESERVATION",
+      marks: async () => [storyMarked(MARKED)] }));
+    expect(unmarked!.versions[0]).toMatchObject({ state: "READY_WITH_RESERVATION", story_not_checked: true });
+    expect(unmarked!.versions[0]).not.toHaveProperty("answer_not_checked");
   });
 });
 
@@ -72,6 +89,14 @@ describe("0257: a public report's story served not checked", () => {
     expect(owners(report({ story_not_checked: true })).versions[0]).toMatchObject({ state: "READY", story_not_checked: true });
     expect(owners(report()).versions[0]).not.toHaveProperty("story_not_checked");
     expect(owners(report({ story: null, story_not_checked: true })).versions[0]).not.toHaveProperty("story_not_checked");
+  });
+
+  it("0258: an answer served not checked reaches the owner's read and the page's finished report, only with its reservation", () => {
+    expect(owners(report({ state: "READY_WITH_RESERVATION", answer_not_checked: true })).versions[0])
+      .toMatchObject({ state: "READY_WITH_RESERVATION", answer_not_checked: true });
+    expect(owners(report({ answer_not_checked: true })).versions[0]).not.toHaveProperty("answer_not_checked");
+    expect(asFinishedReport(report({ state: "READY_WITH_RESERVATION", answer_not_checked: true }))).toMatchObject({ answer_not_checked: true });
+    expect(asFinishedReport(report({ answer_not_checked: true }))).not.toHaveProperty("answer_not_checked");
   });
 
   it("reaches the finished report the public page and its PDF are drawn from", () => {

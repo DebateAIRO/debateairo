@@ -57,6 +57,7 @@
   "public.story.noteTitle": "Bon à savoir",
   "public.story.reservation": "Certaines parties de ce résumé n’ont pas pu être entièrement revérifiées.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "A résisté",
   "public.story.fate.partlyHeld": "A résisté en partie",
   "public.story.fate.fell": "N’a pas résisté",

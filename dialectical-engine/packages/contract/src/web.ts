@@ -757,7 +757,12 @@ function finishedRewrite<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
      * What the dig gave back, on a dig's own rewrite stored with them (./dig-result.ts): its result word (code's), what it settled and the
      * narrower point it left open. Absent on a rewrite stored before them and on a row a change climbed up from below.
      */
-    ...DigResultFields
+    ...DigResultFields,
+    /**
+     * Migration 0258: the rewrite was served with no check, because the second AI that checks it could never be asked (our own size line kept
+     * the call from being sent): the page says "A second AI could not check this answer." Absent: checked, or a server older than it.
+     */
+    not_checked: z.literal(true).optional()
   }).strict();
 }
 

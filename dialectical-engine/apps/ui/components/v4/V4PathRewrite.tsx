@@ -322,6 +322,8 @@ export function V4PathRewrite(props: Readonly<{
       {stateKey === undefined ? null : <p className="b m4RewriteState" role="status">{t(catalog, stateKey)}</p>}
       {rewritten === null ? null : <p className="sm mut m4RewriteWhen">{rewritten}</p>}
       {summary.length > 0 ? <p className="m4PanelText" data-ai-generated="true">{summary}</p> : null}
+      {/* Migration 0258: the newest rewrite was served with no check, its checker never asked; our own words, so not marked as AI text. */}
+      {latest?.not_checked === true ? <p className="sm t2 m4PanelHint" data-rewrite-not-checked="">{t(catalog, "v4.answer.notChecked")}</p> : null}
       {latest !== null ? <V4WhatChanged sentences={latest.what_changed} catalog={catalog} below={latest.cause === "CHILD_PATH"} /> : null}
       {latest !== null && latest.view !== null ? <V4PointOfView view={latest.view} catalog={catalog} /> : null}
       {earlier.length > 0 || earlierResults.length > 0 ? (

@@ -57,6 +57,7 @@
   "public.story.noteTitle": "من المفيد معرفته",
   "public.story.reservation": "تعذّر التحقق بالكامل من بعض أجزاء هذا الملخص.",
   "public.story.notChecked": "A second AI could not check this summary.",
+  "public.answer.notChecked": "A second AI could not check this answer.",
   "public.story.fate.heldUp": "صمد",
   "public.story.fate.partlyHeld": "صمد جزئيًا",
   "public.story.fate.fell": "لم يصمد",

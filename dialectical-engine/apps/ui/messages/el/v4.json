@@ -575,6 +575,7 @@
   "v4.panel.sentHeading": "Τι ζητήσαμε από τα μοντέλα ΤΝ",
   "v4.story.reservation": "Για ορισμένα μέρη αυτής της σύνοψης δεν ήταν δυνατός πλήρης επανέλεγχος.",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "Η αντιπαράθεση διαπίστωσε ότι αυτή η απάντηση δεν στάθηκε.",
   "v4.report.sentHeading": "Τι ζητήσαμε από τα μοντέλα ΤΝ",
   "v4.report.storyRetrying": "Δεν μπορέσαμε να διαβάσουμε τη γραπτή απάντηση αυτή τη στιγμή. Δοκιμάζουμε ξανά…",

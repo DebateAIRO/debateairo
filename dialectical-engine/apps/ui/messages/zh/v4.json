@@ -566,6 +566,7 @@
   "v4.panel.sentHeading": "我们向 AI 提出的问题",
   "v4.story.reservation": "这份摘要中有部分内容未能完全复核。",
   "v4.story.notChecked": "A second AI could not check this summary.",
+  "v4.answer.notChecked": "A second AI could not check this answer.",
   "v4.basis.FELL": "辩论发现这个答案站不住脚。",
   "v4.report.sentHeading": "我们向 AI 提出的问题",
   "v4.report.storyRetrying": "目前无法读取书面答案。正在重试…",

@@ -147,7 +147,9 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
       lead: story?.short_answer ?? null,
       storyNotChecked: story !== null && version.story_not_checked === true ? t(publicCatalog, "public.story.notChecked") : null,
       paragraphs: Object.freeze([...answer.segments]),
-      reservation: version.state === "READY_WITH_RESERVATION" ? t(publicCatalog, "public.story.reservation") : null
+      // An answer served with no check (migration 0258) says so in place of the reservation line.
+      reservation: version.answer_not_checked === true ? t(publicCatalog, "public.answer.notChecked")
+        : version.state === "READY_WITH_RESERVATION" ? t(publicCatalog, "public.story.reservation") : null
     }),
     totals: catalogs.totalsCatalog === undefined ? null : totalsLine(input.totals, catalogs.totalsCatalog, locale),
     wouldChange: story === null ? null : Object.freeze({ title: t(publicCatalog, "public.story.changeLead"), text: story.what_would_change }),
