@@ -26,7 +26,7 @@ import {
   type ProviderGateway,
   type ProviderWireKind
 } from "@debateai/providers";
-import { TypedDomainError } from "@debateai/kernel";
+import { TypedDomainError, teamAlarm } from "@debateai/kernel";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { CALL_CONCURRENCY_LIMITS } from "@debateai/register";
 import { seatBaseCallSiteKey } from "@debateai/serve";
@@ -782,16 +782,16 @@ export function replayingGateway(
 
 /**
  * A waiver that could not be written leaves the person paying a call the site meant to take over, which only the team can put right: a
- * team alarm of its own kind (`DEBATEAI_TEAM_ALARM`), one JSON line with the code, the database's code, the run, its subject, the call
- * site and how many attempts. Ids and codes only.
+ * team alarm (packages/kernel `teamAlarm`, so it is also kept as a row the Team page lists) named for the waiver, with the database's
+ * code, the run, its subject, the call site or the search, and how many attempts. Ids and codes only.
  */
-export function callWaiverAlarm(code: "CALL_WAIVER_NOT_WRITTEN" | "MADE_AGAIN_WAIVER_NOT_WRITTEN" | "SEARCH_WAIVER_NOT_WRITTEN",
+export function callWaiverAlarm(alarm: "CALL_WAIVER_NOT_WRITTEN" | "MADE_AGAIN_WAIVER_NOT_WRITTEN" | "SEARCH_WAIVER_NOT_WRITTEN",
   call: Readonly<{ runId: string | null; subjectItemId: string; callSiteKey?: string; searchId?: string }>, error: unknown, attempts?: number): void {
-  const reason = typeof error === "object" && error !== null && typeof (error as { code?: unknown }).code === "string"
+  const code = typeof error === "object" && error !== null && typeof (error as { code?: unknown }).code === "string"
     && /^[0-9A-Z_]{1,64}$/u.test((error as { code: string }).code) ? (error as { code: string }).code : "UNTYPED";
-  console.warn(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", code, reason, runId: call.runId, subjectItemId: call.subjectItemId,
+  teamAlarm(alarm, { code, runId: call.runId, subjectItemId: call.subjectItemId,
     ...(call.callSiteKey === undefined ? {} : { callSiteKey: call.callSiteKey }), ...(call.searchId === undefined ? {} : { searchId: call.searchId }),
-    ...(attempts === undefined ? {} : { attempts }) }));
+    ...(attempts === undefined ? {} : { attempts }) });
 }
 
 /**

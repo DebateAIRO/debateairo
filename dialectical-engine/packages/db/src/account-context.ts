@@ -39,7 +39,9 @@ export const ACCOUNT_CREDENTIAL_SETTING = "debateai.session_credential";
  * records was written on the request login) in apps/api/src/index.ts, X43 (whether a run is a dig kept on someone's private copy of a
  * public debate, 0256: ids only, the marker's alone; Start asks it before a public join and to find a dig's parent on the person's own
  * copy) in apps/api/src/main.ts, X44 (the team's Reopen of another person's failed debate, 0257: that person's room, as their own
- * Continue reads it, the debate's hand-over and its wake) in apps/api/src/main.ts, and X36 (the sign-in and recovery steps that hand out a stored secret or open a session on the API's
+ * Continue reads it, the debate's hand-over and its wake), X45 (the door to a failed task's content, 0258: a failed task's
+ * sealed prompt, reply, page text with its quotes or refused prompt opened under its debate's own content lease and key, only after
+ * 0258's door allowed the opening and wrote it down) in apps/api/src/main.ts, and X36 (the sign-in and recovery steps that hand out a stored secret or open a session on the API's
  * word: a passkey's credential and its sign-in, the list of the bound account's own passkeys a sign-in after the first step names to the
  * browser, a recovery's proof and its proof, a saved code's use) inside their repository methods in
  * packages/db; since the merge with the security fixes of audit run 3, X10 also in apps/api/src/publications.ts (the public read's
@@ -48,7 +50,7 @@ export const ACCOUNT_CREDENTIAL_SETTING = "debateai.session_credential";
  */
 export type CrossAccountReader = "X10" | "X11" | "X14" | "X18a" | "X18b" | "X18c" | "X18d" | "X18e" | "X18f" | "X18g"
   | "X18h" | "X18j" | "X20" | "X21" | "X22" | "X23" | "X24" | "X27" | "X28" | "X29" | "X30" | "X31" | "X32" | "X33" | "X36" | "X37" | "X38" | "X39" | "X40" | "X41"
-  | "X42" | "X43" | "X44";
+  | "X42" | "X43" | "X44" | "X45";
 
 type RequestScope = { credential: string | null };
 

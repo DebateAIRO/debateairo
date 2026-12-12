@@ -290,7 +290,7 @@ describe('the real readiness seam', () => {
     expect(announce).toBeLessThan(resend); expect(resend).toBeLessThan(retire); expect(retire).toBeLessThan(ended);
     // R22 W3-7: the path rewrite sweep stops beside the re-send pass, both when the worker is told to stop and after it ended.
     expect(source.slice(ended)).toContain('lapsedResend.stop();\npathRewriteSweep?.stop();\ntreeSweep?.stop();\npublicTreeSweep?.stop();\ninvestigationCloseSweep?.stop();\nlateStorySweep?.stop();\npassageSweep?.stop();\nwebResearchedSweep?.stop();\nretirement.stop();');
-    expect(source).toContain('stopWorker: async () => {\n    lapsedResend.stop();\n    staleReadyResend?.stop();\n    pathRewriteSweep?.stop();\n    treeSweep?.stop();\n    publicTreeSweep?.stop();\n    investigationCloseSweep?.stop();\n    lateStorySweep?.stop();\n    passageSweep?.stop();\n    webResearchedSweep?.stop();\n    await worker.stop();\n');
+    expect(source).toContain('stopWorker: async () => {\n    lapsedResend.stop();\n    staleReadyResend?.stop();\n    pathRewriteSweep?.stop();\n    treeSweep?.stop();\n    publicTreeSweep?.stop();\n    investigationCloseSweep?.stop();\n    lateStorySweep?.stop();\n    passageSweep?.stop();\n    webResearchedSweep?.stop();\n    await worker.stop();\n    await closeTeamAlarmRows();\n');
     // NV-25: the stale-READY re-send starts off the private preview only, beside the lapsed one, and stops with it.
     expect(source).toContain('const staleReadyResend = previewGate === undefined\n  ? startStaleReadyResend({');
     const stale = source.slice(source.indexOf('startStaleReadyResend({'), retire);
@@ -309,8 +309,11 @@ describe('the real readiness seam', () => {
   // which Hatchet resolves before its running tasks finish (and a planned stop leaves the exit to Hatchet itself).
   it('runner main ends both pools once the retired worker has stopped, and never at its tail', async () => {
     const source = await readFile(resolve('apps/runner/src/main.ts'), 'utf8');
-    expect(source).toContain('stopWorker: async () => {\n    lapsedResend.stop();\n    staleReadyResend?.stop();\n    pathRewriteSweep?.stop();\n    treeSweep?.stop();\n    publicTreeSweep?.stop();\n    investigationCloseSweep?.stop();\n    lateStorySweep?.stop();\n    passageSweep?.stop();\n    webResearchedSweep?.stop();\n    await worker.stop();\n    await Promise.allSettled([pool.end(), keepAlivePool.end()]);\n  },');
+    expect(source).toContain('stopWorker: async () => {\n    lapsedResend.stop();\n    staleReadyResend?.stop();\n    pathRewriteSweep?.stop();\n    treeSweep?.stop();\n    publicTreeSweep?.stop();\n    investigationCloseSweep?.stop();\n    lateStorySweep?.stop();\n    passageSweep?.stop();\n    webResearchedSweep?.stop();\n    await worker.stop();\n    await closeTeamAlarmRows();\n    await Promise.allSettled([pool.end(), keepAlivePool.end()]);\n  },');
     expect(source.match(/\.end\(\)/g)).toHaveLength(2);
+    // 0258: the team alarm rows still waiting are written, for two seconds at most, before the pools close, and only then.
+    expect(source.indexOf("await closeTeamAlarmRows();")).toBeLessThan(source.indexOf("await Promise.allSettled([pool.end(), keepAlivePool.end()]);"));
+    expect(source).toContain("await teamAlarmRows.close(2_000);");
     expect(source.slice(source.indexOf('await started;'))).not.toContain('.end()');
   });
 

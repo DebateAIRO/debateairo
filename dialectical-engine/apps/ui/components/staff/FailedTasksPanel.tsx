@@ -7,6 +7,8 @@ import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js"
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";
 import { AskBox, Outcome, Plain, Select, Tray } from "./StaffParts";
+import { FailedTaskDoor } from "./FailedTaskDoor";
+import type { FailedTaskDoorClient } from "../../lib/failedTaskDoorApi.js";
 
 const K = "staff.failedTasks";
 /** The spans the list offers: today, the last 7 and the last 30 UTC days. Whatever the span, every debate waiting is listed. */
@@ -18,6 +20,13 @@ const REFUSALS: Readonly<Record<string, string>> = Object.freeze({
   STAFF_AUTHORITY_INVALID: `${K}.ownerOnly`,
   STAFF_INPUT_INVALID: `${K}.failed`
 });
+/**
+ * The states whose work item may still be failed, so the door to what the task holds (migration 0258) may open. A debate that cannot be
+ * continued is among them: one whose texts are still kept opens, and one whose texts, debate or account are gone answers its refusal.
+ * Whether it opens (the stop ours, its 30 days, the person's "Help us improve") the door's own answer says.
+ */
+const FAILED_NOW: ReadonlySet<FailedTaskItem["state"]> = new Set(["CAN_CONTINUE", "WAITING_FOR_REOPEN", "WAITING_FOR_ROOM", "FAILED_AGAIN_AFTER_REOPEN",
+  "NOT_CONTINUABLE"]);
 /** The states that wait on a person of the team: failed and waiting for Reopen. */
 const WAITS_ON_TEAM: ReadonlySet<FailedTaskItem["state"]> = new Set(["WAITING_FOR_REOPEN", "FAILED_AGAIN_AFTER_REOPEN"]);
 
@@ -28,9 +37,12 @@ const WAITS_ON_TEAM: ReadonlySet<FailedTaskItem["state"]> = new Set(["WAITING_FO
  * until when its texts are kept, whether its person asked for an email, and the support email's state; its failures open underneath.
  * Reopen (whoever may read the list, as `may_press` says) makes it go on from where it stopped, as its person's Continue would; "Reopen
  * all with this code" does that for every debate waiting with the code, at most 20 a press. Ids and codes only, never the person's words.
+ * Each line that may still be failed also has "Open what it holds" (migration 0258, `FailedTaskDoor`), under the same rule of who may read.
  * The server is the only judge of who may read and press: any failed read renders nothing at all.
  */
-export function FailedTasksPanel({ client, catalog = staffEnglish, locale = "en" }: { client?: FailedTasksClient; catalog?: MessageCatalog; locale?: LocaleCode }) {
+export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, locale = "en" }: {
+  client?: FailedTasksClient; doorClient?: FailedTaskDoorClient; catalog?: MessageCatalog; locale?: LocaleCode;
+}) {
   const api = useMemo(() => client ?? createFailedTasksClient(), [client]);
   const [days, setDays] = useState<number>(7);
   const [page, setPage] = useState<FailedTasksPage | null>(null);
@@ -167,6 +179,7 @@ export function FailedTasksPanel({ client, catalog = staffEnglish, locale = "en"
               confirm={t(catalog, `${K}.reopen`)} cancel={t(catalog, `${K}.cancel`)} confirmDisabled={busy}
               onConfirm={() => { void reopen(item); }} onCancel={() => setPending(null)}/> : null}
             {message !== null && message.key === item.run_id ? <Outcome good={message.good} text={message.text}/> : null}
+            {FAILED_NOW.has(item.state) ? <FailedTaskDoor runId={item.run_id} client={doorClient} catalog={catalog} locale={locale}/> : null}
           </li>;
         })}
       </ul>}

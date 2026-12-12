@@ -3,6 +3,8 @@ import type { ActionBinding, Reason, SecurityReceipt, StaffCapability, Delegated
 import { PublicationReviewAuditEventSchema } from "./publication-review.js";
 import { FailedTaskReopenCodeRequestSchema, FailedTaskReopenCodeResponseSchema, FailedTaskReopenParamsSchema, FailedTaskReopenRequestSchema,
     FailedTaskReopenResponseSchema, FailedTasksPageSchema, FailedTasksQuerySchema } from "./failed-tasks.js";
+import { FailedTaskContentParamsSchema, FailedTaskContentSchema, FailedTaskOpenParamsSchema, FailedTaskOpenRequestSchema, FailedTaskOpenedSchema,
+    TeamAlarmsPageSchema, TeamAlarmsQuerySchema } from "./failed-task-door.js";
 export const StaffCapabilitySchema = z.enum([
     "TEAM_READ", "TEAM_INVITE", "TEAM_GRANT", "TEAM_DISABLE", "AUDIT_READ", "EMERGENCY_DISABLE", "ALLOWANCE_WRITE", "PUBLICATION_REVIEW", "THREAT_REPORT"
 ]) satisfies z.ZodType<StaffCapability>;
@@ -946,7 +948,8 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/gates", "POST /v1/admin/gates/{gate}/reopen",
         "GET /v1/admin/late-work", "POST /v1/admin/late-work/{kind}/{item}/retry",
         "GET /v1/admin/failed-tasks", "POST /v1/admin/failed-tasks/{run}/reopen", "POST /v1/admin/failed-tasks/reopen-code",
-        "GET /v1/admin/tools-unlock", "POST /v1/admin/tools-unlock"
+        "GET /v1/admin/tools-unlock", "POST /v1/admin/tools-unlock",
+        "GET /v1/admin/failed-task-content/{run}", "POST /v1/admin/failed-task-content/{run}/{kind}/{item}/open", "GET /v1/admin/team-alarms"
     ]),
     resources: Object.freeze({
         StaffCapabilitySchema, DelegatedStaffCapabilitiesSchema, ActiveStaffCapabilitiesSchema, StaffActionSchema,
@@ -976,7 +979,9 @@ export const staffContractInventory = Object.freeze({
         LateWorkPageSchema, LateWorkQuerySchema, LateWorkPressParamsSchema, LateWorkPressRequestSchema, LateWorkPressResponseSchema,
         FailedTasksPageSchema, FailedTasksQuerySchema, FailedTaskReopenParamsSchema, FailedTaskReopenRequestSchema, FailedTaskReopenResponseSchema,
         FailedTaskReopenCodeRequestSchema, FailedTaskReopenCodeResponseSchema,
-        ToolsUnlockStateSchema, ToolsUnlockRequestSchema, ToolsUnlockRefusalSchema
+        ToolsUnlockStateSchema, ToolsUnlockRequestSchema, ToolsUnlockRefusalSchema,
+        FailedTaskContentParamsSchema, FailedTaskContentSchema, FailedTaskOpenParamsSchema, FailedTaskOpenRequestSchema, FailedTaskOpenedSchema,
+        TeamAlarmsQuerySchema, TeamAlarmsPageSchema
     })
 });
 

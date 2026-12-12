@@ -4091,7 +4091,100 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
-  it("chains a private copy's way out 0259 after 0257 as an expand step in 0256's schema and its own erasure schema, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains the failed task's door and the team alarms 0258 after 0257 as an expand step that adds three tables and fourteen functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
+    // step-before pointer, below.
+    const at = names.indexOf("0258_failed_task_door_and_team_alarms.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0257_failed_tasks_list_and_reopen.sql", "0258_failed_task_door_and_team_alarms.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/failed-task-door-and-team-alarms-forward0258.json")).toString("utf8"))).toEqual({
+      version: "failed-task-door-and-team-alarms-forward0258-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0257_failed_tasks_list_and_reopen.sql",
+        manifestSha256: sha256(await bytesOf("lineage/failed-tasks-list-and-reopen-forward0257.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0258_failed_task_door_and_team_alarms.sql", sha256: sha256(await bytesOf("0258_failed_task_door_and_team_alarms.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/failed-task-door-and-team-alarms-forward0258.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects: three tables, the alarms' guard, ten inner functions and four doors; no earlier function replaced.
+    const INNER = ["core.team_alarm_keep()", "core.guard_team_alarm()", "identity.failed_task_state_internal(uuid)",
+      "identity.failed_task_items_internal(uuid)", "identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean,text[])",
+      "identity.failed_task_sealed_internal(uuid,uuid)", "identity.failed_task_confirm_internal(uuid,uuid,boolean,text[])",
+      "core.record_team_alarm(text,uuid,jsonb,text)", "core.retire_team_alarms(integer)", "core.team_alarm_list_internal(integer,boolean)"];
+    const DOORS = ["staff.list_failed_task_content(jsonb,text,uuid,boolean)", "staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[])",
+      "staff.confirm_failed_task(jsonb,text,uuid,boolean,text[])", "staff.read_team_alarms(jsonb,text,integer,boolean)"];
+    const FUNCTIONS = [...INNER, ...DOORS];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1]))
+      .toEqual(["identity.failed_task_opening", "core.team_alarm", "core.team_alarm_day"]);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION core.record_team_alarm(text,uuid,jsonb,text) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION core.retire_team_alarms(integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.failed_task_state_internal(uuid) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION identity.failed_task_items_internal(uuid) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean,text[]) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION identity.failed_task_sealed_internal(uuid,uuid) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION identity.failed_task_confirm_internal(uuid,uuid,boolean,text[]) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION core.team_alarm_list_internal(integer,boolean) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION staff.list_failed_task_content(jsonb,text,uuid,boolean) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[]) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION staff.confirm_failed_task(jsonb,text,uuid,boolean,text[]) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION staff.read_team_alarms(jsonb,text,integer,boolean) TO debateai_billing_runtime;"]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP (?!TRIGGER IF EXISTS (?:failed_task_opening_immutable|guard_team_alarm) ON (?:identity\.failed_task_opening|core\.team_alarm);)/u);
+    // Its ALTERs give its own three tables and ten inner functions one owner, the owner of 0139's deletion, under a reviewed line, and its
+    // own four doors the staff owner; nothing else. Pinned by object, so an ALTER of an earlier object fails.
+    expect([...statements.matchAll(/\bALTER\b[^\n]*/giu)].map(([line]) => line.trim())).toEqual([
+      "ALTER TABLE %s OWNER TO %I', v_name, v_owner);", "ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);",
+      ...DOORS.map((signature) => `ALTER FUNCTION ${signature} OWNER TO debateai_staff_security_owner;`)]);
+    expect([...statements.matchAll(/^\s*EXECUTE\b[^\n]*/gimu)].map(([line]) => line.trim())).toEqual([
+      "EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);",
+      "EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);"]);
+    // The function list names text[] arguments, so a list runs to the first "] LOOP" before the owner's EXECUTE, not to the first "]".
+    const owned = [...statements.matchAll(
+      /FOREACH v_name IN ARRAY ARRAY\[([\s\S]*?)\] LOOP\s*EXECUTE pg_catalog\.format\('ALTER (TABLE|FUNCTION) %s OWNER TO %I', v_name, v_owner\);\s*END LOOP;/gu)]
+      .map((match) => [match[2], [...match[1]!.matchAll(/'([^']+)'/gu)].map((name) => name[1])]);
+    expect(owned).toEqual([["TABLE", ["identity.failed_task_opening", "core.team_alarm", "core.team_alarm_day"]], ["FUNCTION", INNER]]);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    expect(statements).toContain("FAILED_TASK_DOOR_OWNER_UNABLE");
+    expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
+    // The guards read no setting (0171's F4a).
+    expect(step.sql).not.toContain("current_setting");
+    const loader = await readFile(new URL("migration-forward0258.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0257_failed_tasks_list_and_reopen.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## The failed task's door and the team alarms (0258)"));
+    expect(section.startsWith("## The failed task's door and the team alarms (0258)")).toBe(true);
+    for (const needle of ["0257", "0258_failed_task_door_and_team_alarms.sql", "failed-task-door-and-team-alarms-forward0258.json",
+      "packages/db/src/migration-forward0258.ts", "MIGRATION_FORWARD0258_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+      "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
+      "debateai_rls_all_accounts", "tests/integration/failed-task-door-and-team-alarms-0258.test.ts", "TEAM_ALARM_APPEND_ONLY",
+      "FAILED_TASK_NOT_AUDITED", "X45", ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and the failed task's door and the team alarms \(0258, below\) the one hundred and forty-sixth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0258_failed_task_door_and_team_alarms.sql") {
+      expect(flat).toContain("(0258, below) the one hundred and forty-sixth. A step is added");
+      for (const needle of ["(after 0258: 0258, `failed-task-door-and-team-alarms-forward0258.json`, and", "0131 to 0258 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
+  it("chains a private copy's way out 0259 after 0258 as an expand step in 0256's schema and its own erasure schema, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // Found by name, so a later step (or a re-chaining at merge) leaves the step's own checks as they are.
@@ -4134,13 +4227,13 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
     const section = readme.slice(readme.indexOf("## A private copy's way out (0259)"));
     expect(section.startsWith("## A private copy's way out (0259)")).toBe(true);
-    for (const needle of ["0257", "0259_private_copy_way_out.sql", "private-copy-way-out-forward0259.json", "packages/db/src/migration-forward0259.ts",
+    for (const needle of ["0258", "0259_private_copy_way_out.sql", "private-copy-way-out-forward0259.json", "packages/db/src/migration-forward0259.ts",
       "MIGRATION_FORWARD0259_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
       "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "PRIVATE_COPY_WAY_OUT_0259_DRIFT", "erasure_held_copy",
       "tests/integration/private-copy-way-out-0259.test.ts"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and a private copy's way out \(0259, below\) the one hundred and forty-sixth[.,]/u);
+    expect(flat).toMatch(/and a private copy's way out \(0259, below\) the one hundred and forty-seventh[.,]/u);
   });
 
   it("chains the public join refusing a private dig 0260 after 0259 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
@@ -4195,9 +4288,9 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "PUBLIC_JOIN_REFUSES_A_PRIVATE_DIG_0260_DRIFT", "tests/integration/private-copy-way-out-0259.test.ts"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and the public join refuses a private dig \(0260, below\) the one hundred and forty-seventh[.,]/u);
+    expect(flat).toMatch(/and the public join refuses a private dig \(0260, below\) the one hundred and forty-eighth[.,]/u);
     if (names.at(-1) === "0260_public_join_refuses_a_private_dig.sql") {
-      expect(flat).toContain("(0260, below) the one hundred and forty-seventh. A step is added");
+      expect(flat).toContain("(0260, below) the one hundred and forty-eighth. A step is added");
       for (const needle of ["(after 0260: 0260, `public-join-refuses-a-private-dig-forward0260.json`, and", "0131 to 0260 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
