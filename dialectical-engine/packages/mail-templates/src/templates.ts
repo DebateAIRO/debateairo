@@ -25,6 +25,8 @@ export const MAIL_TEMPLATE_IDS = Object.freeze([
   "PUBLIC_FLAG_ANSWER_RECEIPT", "PUBLIC_FLAG_ANSWER_AUTO_HIDDEN", "PUBLIC_FLAG_ANSWER_AUTO_NOT_FOUND", "PUBLIC_FLAG_ANSWER_NO_BREACH", "PUBLIC_FLAG_ANSWER_ACTED",
   "OUTBOUND_MAIL_SHARE", "OUTBOUND_MAIL_SIGN_UP_STOPPED", "OUTBOUND_MAIL_ALL_STOPPED",
   "REPORT_READY",
+  "RUN_FAILURE_NOTICE",
+  "RUN_FINISHED",
   "SIGN_IN_CODE",
   "CONFIRM_CODE"
 ] as const);
@@ -538,6 +540,17 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     ],
     params: { reportUrl: "url", pdfLanguage: "flag", pdfTooLarge: "flag" }
   }),
+  // 0255: the person ticked "Email me when it has finished" on a debate or dig that no longer offered Continue; once it has finished,
+  // one mail to the account's sign-in address, with the button to the debate's page (a dig's leads to its debate). No words of the debate.
+  RUN_FINISHED: define({
+    catalogue: "mail", subject: when("dig", "mail.runFinished.subjectDig", "mail.runFinished.subject"),
+    paragraphs: [
+      when("dig", "mail.runFinished.digDone", "mail.runFinished.done"),
+      { button: "debateUrl", label: "mail.runFinished.read" },
+      { small: "mail.runFinished.why" }
+    ],
+    params: { debateUrl: "url", dig: "flag" }
+  }),
   // Sign in with an emailed code: the six digits, to the account's sign-in address only. The code is never in the
   // subject (mail servers log subjects); it is in the preview line, so a phone's notification is enough to read it.
   // No date: the mail names the 10 minutes, and the person's time zone is not known here.
@@ -657,6 +670,18 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
       when("story", "owner.lateWork.press"), when("report", "owner.lateWork.report"), "owner.lateWork.ids", "owner.lateWork.open"],
     params: { step: "text", itemId: "text", runId: "text", round: "count", tries: "count", failureCode: "text", failureStep: "text", teamUrl: "url" },
     optional: { story: "flag", report: "flag", dayOver: "flag", sameTwice: "flag", moneyStop: "flag" }
+  }),
+  // 0255: one failure of a debate's or dig's work on our side, to the team's support address, once per failure row: the first one
+  // (parked for its automatic retry) says it is being tried again; a FAILED one whether its person can still press Continue, and until
+  // when its texts are kept. Ids, codes, the place in our program and the team page's link: never a word of the debate, never the person.
+  RUN_FAILURE_NOTICE: define({
+    catalogue: "owner", subject: "owner.runFailure.subject",
+    paragraphs: [when("parked", "owner.runFailure.parkedFirst", "owner.runFailure.failed"), when("parked", "owner.runFailure.retrying"),
+      when("canContinue", "owner.runFailure.canContinue"), when("waitsForReopen", "owner.runFailure.reopen"), "owner.runFailure.ids",
+      { ifParam: "keptUntil", test: "present", then: "owner.runFailure.kept", otherwise: null }, "owner.runFailure.open"],
+    params: { kind: "text", code: "text", runId: "text", workItemId: "text", failureNo: "text", step: "text", path: "text", callSite: "text",
+      firstFrame: "text", used: "count", teamUrl: "url", parked: "flag", canContinue: "flag", waitsForReopen: "flag" },
+    optional: { keptUntil: "date" }
   }),
   TEAM_ALLOWANCE_YOURS: define({
     catalogue: "owner", subject: "owner.teamAllowance.yoursSubject",

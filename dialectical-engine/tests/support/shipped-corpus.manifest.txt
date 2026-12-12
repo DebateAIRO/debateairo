@@ -138,6 +138,7 @@ apps/api/src/email-sign-in-mail.ts
 apps/api/src/engine-ask.ts
 apps/api/src/erasure-reconcile-chain.ts
 apps/api/src/expected-room.ts
+apps/api/src/failed-tasks.ts
 apps/api/src/graceful-shutdown.ts
 apps/api/src/index.ts
 apps/api/src/investigation-report.ts
@@ -244,6 +245,7 @@ apps/api/src/staff/ai-cost.ts
 apps/api/src/staff/ai-problems.ts
 apps/api/src/staff/alerts.ts
 apps/api/src/staff/failed-steps.ts
+apps/api/src/staff/failed-tasks.ts
 apps/api/src/staff/gates.ts
 apps/api/src/staff/internal-allowances.ts
 apps/api/src/staff/late-work.ts
@@ -1415,6 +1417,7 @@ packages/contract/src/crisis.ts
 packages/contract/src/dig-brief.ts
 packages/contract/src/dig-result.ts
 packages/contract/src/disclosure.ts
+packages/contract/src/failed-tasks.ts
 packages/contract/src/generate.ts
 packages/contract/src/harm-helpline.ts
 packages/contract/src/http-error.ts

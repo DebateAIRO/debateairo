@@ -127,6 +127,20 @@ const SAMPLE: Readonly<Record<string, string>> = Object.freeze({
   whole: "true",
   doneCommand: HOST_REFUND_DONE,
   refundCount: "2",
+  // 0255: one failure's notice to support (ids and codes only), and the person's "it has finished" mail.
+  kind: "debate",
+  workItemId: "55555555-5555-4555-8555-555555555555",
+  failureNo: "2",
+  path: "b1",
+  callSite: "JUDGE",
+  firstFrame: "packages/providers/src/sent-form.ts:120 unplaced",
+  used: "2",
+  parked: "false",
+  canContinue: "false",
+  waitsForReopen: "true",
+  keptUntil: "2027-01-11T08:30:00.000Z",
+  debateUrl: "https://dezbatere.ro/debates/11111111-1111-4111-8111-111111111111",
+  dig: "false",
   refundList: `- charge 0123456789abcdef0123456789abcdef, NETOPIA payment ntp-1: refund 12.10 USD (part of the payment)\n  ${HOST_REFUND_DONE}`,
   nextSteps: "SmartBill never confirmed it: look for it in SmartBill; if it is there, record it with the --record command"
     + " below; run the command as root on the server:\n"
