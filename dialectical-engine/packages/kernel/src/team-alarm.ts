@@ -38,11 +38,37 @@ export function teamAlarmLine(alarm: string, facts: Readonly<Record<string, Team
   return Object.freeze(line);
 }
 
-/** Writes one team alarm line to the journal. It never throws: an alarm that cannot be written must not end the task it reports. */
+/**
+ * Where a process also hands each alarm line once it is in the journal: the runner and the API each install one at start, a bounded
+ * background queue that keeps the line as a row the Team page lists (packages/db team-alarm-rows.ts). It must return at once and
+ * never throw; it is handed the line exactly as the journal got it.
+ */
+export type TeamAlarmSink = (line: Readonly<Record<string, TeamAlarmFact>>) => void;
+
+let installedSink: TeamAlarmSink | null = null;
+
+/** Installs this process's one sink, or, with null, takes it away. A second install replaces the first. */
+export function setTeamAlarmSink(sink: TeamAlarmSink | null): void {
+  installedSink = sink;
+}
+
+/**
+ * Writes one team alarm line to the journal, then hands the same line to the process's sink, if one is installed. It never throws: an
+ * alarm that cannot be written must not end the task it reports, and the journal line comes first whatever the sink does.
+ */
 export function teamAlarm(alarm: string, facts: Readonly<Record<string, TeamAlarmFact>> = {}): void {
+  let line: Readonly<Record<string, TeamAlarmFact>> | undefined;
   try {
-    console.warn(JSON.stringify(teamAlarmLine(alarm, facts)));
+    line = teamAlarmLine(alarm, facts);
+    console.warn(JSON.stringify(line));
   } catch {
-    // Nothing: the journal is the alarm's only way out.
+    // Nothing: the journal is the alarm's first way out, and the sink below its second.
+  }
+  const sink = installedSink;
+  if (line === undefined || sink === null) return;
+  try {
+    sink(line);
+  } catch {
+    // Nothing: a sink that fails loses its row, never the task.
   }
 }

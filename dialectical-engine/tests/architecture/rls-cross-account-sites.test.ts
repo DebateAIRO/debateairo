@@ -44,7 +44,8 @@ const EXPECTED_SITES: Readonly<Record<string, readonly string[]>> = Object.freez
   X39: [MAIN],
   X40: [MAIN],
   X41: [MAIN],
-  X42: [INDEX]
+  X42: [INDEX],
+  X43: [MAIN]
 });
 
 /**
@@ -63,11 +64,12 @@ const EXPECTED_SITES: Readonly<Record<string, readonly string[]>> = Object.freez
  * listed account's address opened to be shown shortened, one site both use; and since 0188, X40 the Owner's list of asks to get back
  * into an account: each asking account's address opened to be shown shortened, and whether it ever paid, one site both use; and since
  * 0235, X41 the team's "Read this reply": one AI reply's seal opened under its debate's own content lease and key; and since 0254,
- * X42 a setup failure's row (core.record_run_failure is the marker's alone), written once the FAILED write has committed.
+ * X42 a setup failure's row (core.record_run_failure is the marker's alone), written once the FAILED write has committed; and since
+ * 0256, X43 the door to a failed task's content: one item's sealed values opened under its debate's own content lease and key.
  * The file-level map alone cannot see a site added under an id already mapped to that file.
  */
 const EXPECTED_SITE_COUNTS: Readonly<Record<string, number>> = Object.freeze({ X10: 1, X11: 3, X14: 4, X18h: 1, X21: 2, X27: 1, X28: 3, X29: 1, X30: 2,
-  X31: 2, X32: 3, X33: 1, X37: 1, X38: 1, X39: 1, X40: 1, X41: 1, X42: 1 });
+  X31: 2, X32: 3, X33: 1, X37: 1, X38: 1, X39: 1, X40: 1, X41: 1, X42: 1, X43: 1 });
 
 /** PLAN S4.3: main.ts's three `setCrossAccountTarget(pool, target)` calls, in this order. */
 const EXPECTED_TARGETS = Object.freeze([
@@ -187,7 +189,7 @@ async function crossAccountSites(): Promise<Sites> {
 }
 
 describe("row-level security S01 C4: the apps/api cross-account sites and the T1 pools' targets", () => {
-  it("S4.5 every crossAccount(\"<id>\", …) and crossAccountPool(<pool>, \"<id>\") site in apps/api/src is exactly X11, X14, X18h, X27, X28, X30, X31, X32, X33, X37, X38, X39, X40 and X41 in main.ts, X21 in preview-budget-estimate.ts, X29 in public-tree.ts, X10 in publications.ts and X42 in index.ts, each id a literal, with 3, 4, 1, 1, 3, 2, 2, 3, 1, 1, 1, 1, 1, 1, 2, 1, 1 and 1 sites", async () => {
+  it("S4.5 every crossAccount(\"<id>\", …) and crossAccountPool(<pool>, \"<id>\") site in apps/api/src is exactly X11, X14, X18h, X27, X28, X30, X31, X32, X33, X37, X38, X39, X40, X41 and X43 in main.ts, X21 in preview-budget-estimate.ts, X29 in public-tree.ts, X10 in publications.ts and X42 in index.ts, each id a literal, with 3, 4, 1, 1, 3, 2, 2, 3, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1 and 1 sites", async () => {
     const { map, counts, unpinnable } = await crossAccountSites();
     expect(unpinnable).toEqual([]);
     expect(map).toEqual(EXPECTED_SITES);
@@ -286,6 +288,27 @@ describe("row-level security S01 C4: the apps/api cross-account sites and the T1
     expect(newsOf(main, "PostgresAiWorkReadRepository").map((call) => (call.arguments ?? []).map((argument) => argument.getText()))).toEqual([["pool"]]);
     expect(newsOf(main, "PostgresImproveSettingRepository").map((call) => (call.arguments ?? []).map((argument) => argument.getText())))
       .toEqual([["authorizationPool", "auditContextHasher"]]);
+  });
+
+  /**
+   * 0256: the door to a failed task's content opens one item of another account's debate (a prompt, a reply, a page's text and its
+   * quotes, a refused prompt), so its sealed values are opened on the request pool's system target: the debate's own content lease and
+   * its key, and nothing else. 0256's doors (the list, the checks, the opening's row, the audit row, the confirmation) and the team
+   * alarms' list stay on the request pool, whose billing role holds 0256's grants; the alarm rows are written on the system login itself.
+   */
+  it("S4.3 (0256) X43 is the failed task door's one opening: the debate's content lease and its values' decryption, and the doors stay on the request pool", async () => {
+    const main = await parse(MAIN);
+    const declared = (name: string): string[] => descendants(main).filter((node): node is ts.VariableDeclaration => ts.isVariableDeclaration(node) && node.name.getText() === name)
+      .map((declaration) => declaration.initializer?.getText().replace(/\s+/gu, " ") ?? "");
+    // The frame's whole body is the lease of the item's own run and the decryption of each value under its carrier and key.
+    expect(declared("openFailedTaskItem")).toEqual([
+      '({ runId, values }: Readonly<{ runId: string; values: readonly FailedTaskSealedValue[] }>) => crossAccount("X43", () => '
+      + 'withRunContentLease(pool, [runId], async () => { const leased = await prepareLeasedContentEncryptionForRun(pool, runId); try { '
+      + 'return values.map((value) => decryptLeasedContentForRun<unknown>(leased, value.carrier, value.key, value.sealed, null)); } finally { '
+      + 'await leased.close(); } }))']);
+    expect(newsOf(main, "PostgresFailedTaskDoorRepository").map((call) => (call.arguments ?? []).map((argument) => argument.getText()))).toEqual([["pool"]]);
+    expect(newsOf(main, "PostgresTeamAlarmsStaffRepository").map((call) => (call.arguments ?? []).map((argument) => argument.getText()))).toEqual([["pool"]]);
+    expect(declared("teamAlarmRows")).toEqual(['createTeamAlarmRowWriter({ pool: systemPool, source: "API" })']);
   });
 
   /**

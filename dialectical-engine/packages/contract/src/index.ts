@@ -8,6 +8,8 @@ import { socialAuthContractSchemas } from './social-auth.js';
 export * from './social-auth.js';
 import { staffContractInventory, fundedStaffContractInventory } from "./staff-access.js";
 export * from "./staff-access.js";
+// The door to a failed task's content and the team alarms (0256), on the Team page.
+export * from "./failed-task-door.js";
 import { z } from "zod";
 import { QuestionLanguageChoiceSchema, QuestionLanguageOfferSchema, SiteLanguageSchema, type QuestionLanguageOffer } from "./question-language.js";
 export * from "./question-language.js";

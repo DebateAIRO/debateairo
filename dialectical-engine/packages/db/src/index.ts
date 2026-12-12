@@ -75,6 +75,10 @@ export * from "./late-work.js";
 export * from "./gate-reopen.js";
 // The key touch unlocks the team tools (0245): the member's note and read, and the audit row once the hour has started.
 export * from "./tools-unlock.js";
+// The door to a failed task's content (0256): what it holds, one opening and its confirmation.
+export * from "./failed-task-door.js";
+// Team alarms as rows (0256): the background writer each process installs, the 90 days' retirement and the Team page's read.
+export * from "./team-alarm-rows.js";
 export { recordRunSupersession, resolveRunRef } from "./run-supersession.js";
 export { SPEND_WAIVER_REASONS, recordSpendWaiver, type SpendWaiverReason } from "./spend-waiver.js";
 export {
