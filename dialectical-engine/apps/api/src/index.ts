@@ -2217,8 +2217,8 @@ export interface ApiOptions {
   readonly publicTree?: PublicTreeOptions;
   /**
    * A person's private copy of a public debate (0256, ./private-copy.ts): its switch, the person's doors and the reader of whether a run is
-   * a dig on a copy. Absent: a dig asked to be kept private is refused (KEEP_PRIVATE_NOT_OFFERED), and no run is asked about before a
-   * public join.
+   * a dig on a copy. Absent or switched off: a dig asked to be kept private is refused (KEEP_PRIVATE_NOT_OFFERED), nothing of the copy is
+   * read, and Start is exactly as before.
    */
   readonly privateCopy?: PrivateCopyPorts;
   readonly publicFlags?: PublicFlagPorts;
@@ -4999,20 +4999,28 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // A dig kept on the person's private copy of the public debate (./private-copy.ts): asked so on a public page's place (`keep_private`),
     // or dug under a place one of their own private digs found, which is always private whatever the page sends (the server's own rows say
     // the parent is a dig on their copy). Each refusal comes before anything is charged, and none makes the dig public instead.
+    // While the switch is off nothing of the copy is read at all and Start is exactly as before: no run can be a dig on a copy, since
+    // nothing joins one (only this route calls 0256's join, and only while the switch is on).
+    const copyOffered = options.privateCopy !== undefined && options.privateCopy.offered ? options.privateCopy : null;
     const keepPrivate = publicParentRef !== null && ask.public_parent?.keep_private === true;
     let heldParent: PrivateCopyDig | null = null;
-    if (owner !== null && ask.parent !== undefined && options.privateCopy !== undefined) {
+    // A parent in the public tree is never a dig on a copy (0256 refuses to join one), so only a parent the public tree does not hold is asked.
+    if (copyOffered !== null && owner !== null && ask.parent !== undefined && publicParentRef === null) {
+      let found: Awaited<ReturnType<typeof privateCopyParentOf>>;
       try {
-        heldParent = await privateCopyParentOf(options.privateCopy, owner.ownerRef, ask.parent.parent_run_id);
+        found = await privateCopyParentOf(copyOffered, owner.ownerRef, ask.parent.parent_run_id);
       } catch {
         // Unsure whether the parent is a dig on the person's copy: nothing starts, so nothing of the copy is dug as anything else.
-        return refusedWith({ status: 503, body: { error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" } });
+        return refusedWith(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
       }
+      // A dig on someone else's copy, or on a copy deleted or taken down, is dug as an unknown run would be.
+      if (found?.kind === "GONE") return refusedWith({ status: 404, body: { error: "RUN_NOT_FOUND" } });
+      heldParent = found?.dig ?? null;
     }
     let held: Readonly<{ publicationRef: string; parentRunId: string; parentUpdateId: string | null; positionRef: string }> | null = null;
     let heldLevel: number | undefined;
     if (keepPrivate || heldParent !== null) {
-      if (options.privateCopy === undefined || !options.privateCopy.offered) return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_NOT_OFFERED"));
+      if (copyOffered === null) return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_NOT_OFFERED"));
       if (owner === null) return refusedWith({ status: 404, body: { error: "RUN_NOT_FOUND" } });
       // Paid only, as the server decides it: a site with no plans has no paid plan to read.
       const decided = await decidedOnce(owner.ownerRef);
@@ -5022,7 +5030,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     let publicAdmission: Extract<PublicDigAdmission, { kind: "ADMIT" }> | null = null;
     if (publicParentRef !== null) {
-      if (keepPrivate && await options.privateCopy!.isUnderReview(publicParentRef.public_ref)) {
+      if (keepPrivate && await copyOffered!.isUnderReview(publicParentRef.public_ref)) {
         return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_DEBATE_HIDDEN"));
       }
       const refused = await publicDigRefusal(request, publicParentRef, ask);
@@ -5036,7 +5044,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         // A place a public dig found is not offered on the copy yet: the copy's join names that dig by its page row, and the page (and every
         // reader the API has) knows only the row's public reference. Refused before anything is charged; the person may dig it publicly.
         if (digRef !== null) return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_NOT_OFFERED"));
-        const place = await privateCopyPlaceRefusal(options.privateCopy!, { ownerRef: owner.ownerRef, publicationRef: publicAdmission.publicationRef,
+        const place = await privateCopyPlaceRefusal(copyOffered!, { ownerRef: owner.ownerRef, publicationRef: publicAdmission.publicationRef,
           positionRef: publicAdmission.positionRef, digRef });
         if (place === "UNREAD") return refusedWith({ status: 404, body: { error: "RUN_NOT_FOUND" } });
         if (place !== null) return refusedWith(privateCopyRefusedAnswer(place));
@@ -5297,12 +5305,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // A dig kept private joins the person's private copy of the public debate, never its tree: its picks are kept with Start's decision of
     // what was typed (a dig under a private dig's place has no such decision: what it carries came from the copy), and its AIs read the page
     // as the copy has it. A join that does not take leaves the run the person's own private debate.
-    if (held !== null && digOwner !== undefined && options.privateCopy !== undefined) {
+    if (held !== null && digOwner !== undefined && copyOffered !== null) {
       const parentPicks = publicAdmission?.picks ?? ask.parent?.picks ?? [];
       const decided = publicAdmission === null ? null : publicDigStartKept(publicAdmission.picks, typed === null ? null : typed.decision);
       const kept = decided?.picks ?? await Promise.all(parentPicks.map(async (pick) => Object.freeze({ author: digPickAuthorOf(pick, pick.suggestion_id === null ? null
         : await digSuggestionText(digOwner, held!.parentRunId, pick.suggestion_id).catch(() => null)), text: pick.text, suggestionId: pick.suggestion_id })));
-      const joined = await joinPrivateCopyAtStart(options.privateCopy, { ownerRef: digOwner, childRunId: accepted.run_ref, publicationRef: held.publicationRef,
+      const joined = await joinPrivateCopyAtStart(copyOffered, { ownerRef: digOwner, childRunId: accepted.run_ref, publicationRef: held.publicationRef,
         parentRunId: held.parentRunId, parentUpdateId: held.parentUpdateId, positionRef: held.positionRef, picks: parentPicks, kept,
         nothingTyped: decided?.nothingTyped ?? false, ...(publicAdmission?.card === undefined ? {} : { card: publicAdmission.card }), now: new Date() });
       if (joined.outcome === "NOT_JOINED") return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, private_copy_not_joined: true } });
@@ -5310,13 +5318,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     // Decision 13: a public dig's own run joins the public tree, with its copy of the page and its picks.
     if (publicAdmission !== null && digOwner !== undefined && options.publicTree !== undefined) {
-      // What Start decided the person typed is kept with the dig, so the one check after it reads this decision (none: typed). A run that is a
-      // dig on anyone's private copy never joins (the database's public join does not look at the copies yet, so the API asks first).
-      const privateCopy = options.privateCopy;
+      // What Start decided the person typed is kept with the dig, so the one check after it reads this decision (none: typed). While the
+      // switch is on, a run that is a dig on anyone's private copy never joins (the database's public join does not look at the copies yet,
+      // so the API asks first, and an unanswered question refuses the join: the dig is then charged and not joined). While it is off no run
+      // can be on a copy (nothing joins one), so nothing is asked.
+      const privateCopy = copyOffered;
       const joined = await joinPublicDigAtStart({ ownerRef: digOwner, childRunId: accepted.run_ref, admission: publicAdmission, now: new Date(), pool: options.publicTree.pool, tree: options.publicTree.tree,
         contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate,
         startDecision: typed === null ? null : typed.decision,
-        ...(privateCopy === undefined ? {} : { onPrivateCopy: async (runId: string) => (await privateCopy.digOfRun(runId)) !== null }) });
+        ...(privateCopy === null ? {} : { onPrivateCopy: async (runId: string) => (await privateCopy.digOfRun(runId)) !== null }) });
       // A join admitted a moment ago is refused now only by a race (the page or its root made private meanwhile, a climb past level 10) or a store that failed in between, and that
       // can only be said plainly: the debate runs as the person's own, a dig all the same by its row above, and the page is left alone.
       if (joined !== "JOINED" && joined !== "ALREADY") return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, public_dig_not_joined: true } });

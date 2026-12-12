@@ -10,12 +10,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PublicDebateSchema, type AskRequest, type PublicDebate } from "@debateai/contract";
+import { PublicDebateSchema, PublicMaterialSchema, type AskRequest, type PublicDebate } from "@debateai/contract";
 import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek } from "../../packages/crypto/src/index.js";
 import {
   PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository,
   PostgresPublicTreeRunnerRepository, PostgresPublicationRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, decryptContentForRun,
-  encryptAttestedContentForRun, migrate, type Pool
+  encryptAttestedContentForRun, migrate, withRunContentLease, type Pool
 } from "@debateai/db";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, type PlanId } from "@debateai/register";
 import { PostgresHeldCopyRunnerRepository } from "../../packages/db/src/held-copy.js";
@@ -138,7 +138,7 @@ function site(who: Person, input: Readonly<{ offered?: boolean; runs: string[] }
     application: { submit: async () => { const run = input.runs.shift()!; submitted.push(run); return { run_ref: run, status: "QUEUED" }; },
       readRunAnswer: async () => null } as unknown as ApiOptions["application"],
     sessions: { ...testSessionApplication([who.identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN,
-    askBilling: billing, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
+    askBilling: billing, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, publications: reads as never,
     publicTree: { pool: request, tree: new PostgresPublicTreeRepository(request), contributions: new PostgresPublicDebateRepository(request),
       readPublicDebate: (ref) => reads.readPublicDebate(ref) },
     privateCopy: privateCopyPortsOf({ offered: input.offered ?? true, pool: request, systemTarget: crossAccountPool(request, "X43"),
@@ -149,7 +149,8 @@ function site(who: Person, input: Readonly<{ offered?: boolean; runs: string[] }
     payload: { question_line: "Would winter ridership fill it?", risk_tier: "standard", tier_source: "MACHINE_DEFAULT", tier_provenance_ref: "machine:deployment-floor",
       composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "test-layer scope", as_of: "2026-12-12T00:00:00.000Z", steering_presets: [],
       plan_tier: who.plan === "FREE" ? "free" : "premium", steering_annotations: [], ...parent } });
-  return { http, ask, submitted };
+  const read = (ref: string) => http.inject({ method: "GET", url: `/v1/public/debates/${ref}` });
+  return { http, ask, submitted, read };
 }
 const onPage = (debate: Debate, position: string, keepPrivate?: boolean) => ({ public_parent: { public_ref: debate.ref, places: [`path:${position}`], mode: "quick" as const,
   picks: [{ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${position}`, text: "Storms close it for days." }],
@@ -158,10 +159,13 @@ const onPage = (debate: Debate, position: string, keepPrivate?: boolean) => ({ p
 const count = async (table: string, where: string, values: readonly unknown[]) =>
   (await database.pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table} WHERE ${where}`, [...values])).rows[0]!.n;
 const store = () => new PostgresHeldCopyRunnerRepository(runner);
-/** What the dig's AIs read, opened under its own key: from the copy, or from the public tree. */
+/** What the dig's AIs read, opened as the runner opens it: its row, under its own key bound to the row's material id, read as the public material's shape. */
 const copyMaterial = async (run: string) => {
   const material = await store().readMaterial(run);
-  return material === null ? null : decryptContentForRun<Record<string, unknown> | null>(database.pool, run, "held_copy.material", material.material_id, material.content, null);
+  if (material === null) return null;
+  expect(material.material_id).toBe(run);
+  return PublicMaterialSchema.parse(await withRunContentLease(database.pool, [run], () =>
+    decryptContentForRun<unknown>(database.pool, run, "held_copy.material", material.material_id, material.content, null)));
 };
 const publicMaterial = async (run: string) => {
   const material = await new PostgresPublicTreeRunnerRepository(runner).readMaterial(run);
@@ -353,6 +357,38 @@ describe("0256's hard requirement, through the real route", () => {
     const { as_of: _sealed, ...sealed } = material as Record<string, unknown>;
     expect(sealed).toEqual(JSON.parse(JSON.stringify(expected)));
     await http.close();
+  }, 300_000);
+});
+
+describe("nothing of a copy reaches anyone else", () => {
+  it("after a copy has rows, another person's public dig reads the page without them, and the public page never shows them", async () => {
+    const [ana, bo, cy] = [await person(), await person("PLUS"), await person("PLUS")];
+    const debate = await publishedDebate(ana);
+    const [first, second] = [await digRun(bo), await digRun(bo)];
+    const bos = site(bo, { runs: [first, second] });
+    expect((await bos.ask(onPage(debate, "b1", true))).statusCode).toBe(202);
+    await copyRewrite(first, debate.root, "b1", PRIVATE_LINE);
+    // A second private dig whose own material holds the copy's row: the copy has rows and has been read for a dig.
+    expect((await bos.ask(onPage(debate, "c2", true))).statusCode).toBe(202);
+    expect(JSON.stringify(await copyMaterial(second))).toContain(PRIVATE_LINE);
+    const stranger = await digRun(cy);
+    const cys = site(cy, { runs: [stranger] });
+    const answer = await cys.ask(onPage(debate, "b1"));
+    expect(answer.statusCode, answer.body).toBe(202);
+    expect(answer.json()).toEqual({ run_ref: stranger, status: "QUEUED" });
+    const material = await publicMaterial(stranger);
+    expect(JSON.stringify(material)).toContain(PUBLIC_LINE);
+    expect(JSON.stringify(material)).not.toContain(PRIVATE_LINE);
+    // The public page, as the API serves it to anyone and as the page's own read gives it.
+    const served = await cys.read(debate.ref);
+    expect(served.statusCode, served.body).toBe(200);
+    expect(served.body).toContain(PUBLIC_LINE);
+    expect(served.body).not.toContain(PRIVATE_LINE);
+    expect(JSON.stringify(await page(debate.ref))).not.toContain(PRIVATE_LINE);
+    // The stranger's dig is nowhere in the copy.
+    expect(await store().readDig(stranger)).toBeNull();
+    await bos.http.close();
+    await cys.http.close();
   }, 300_000);
 });
 

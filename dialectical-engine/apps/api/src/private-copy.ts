@@ -1,6 +1,6 @@
 import { DIG_LEVEL_MAX, OwnPrivateCopySchema, PrivateCopyStartRefusedSchema, type DigPick, type OwnPrivateCopy, type PrivateCopyStartRefused, type PublicDebate } from "@debateai/contract";
 import type { CryptoEnvelope } from "@debateai/crypto";
-import { DIG_PICK_CARRIER, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type Pool } from "@debateai/db";
+import { API_DATABASE_POOLS, DIG_PICK_CARRIER, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type Pool } from "@debateai/db";
 import {
   HELD_COPY_ANSWER_CARRIER, HELD_COPY_LINE_CARRIER, HELD_COPY_MATERIAL_CARRIER, PostgresHeldCopyRepository, PostgresHeldCopyRunnerRepository,
   type HeldCopyDigForRunner, type HeldCopyPick, type OwnHeldCopy
@@ -55,6 +55,19 @@ export type PrivateCopyPorts = Readonly<{
 /** A dig on a private copy as the server's own rows name it: its owner, the page, its level and the copy's state. */
 export type PrivateCopyDig = Pick<HeldCopyDigForRunner, "owner_ref" | "publication_ref" | "dig_level" | "state" | "deleted">;
 
+/**
+ * How long Start waits for the run reader (X43): the API's system login's own wait for a connection, the one limit the neighbouring
+ * cross-account reads of a request have. Past it the read counts as failed: Start answers as for an unread copy.
+ */
+export const PRIVATE_COPY_READ_LIMIT_MS = API_DATABASE_POOLS.system.connectionTimeoutMillis;
+
+/** The promise, or a failure once `ms` have passed (the statement itself is left to its pool). */
+function withinLimit<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error("PRIVATE_COPY_READ_LIMIT")), ms); });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
 /** The ports main.ts composes: the person's doors on the request pool, the run's reader on the pool's system target (X43). */
 export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Pool; systemTarget: Pool;
   readPublicDebate: PrivateCopyPorts["readPublicDebate"]; readPublicDebateAsOf: PrivateCopyPorts["readPublicDebateAsOf"];
@@ -64,7 +77,7 @@ export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Poo
   return Object.freeze({
     offered: input.offered, pool: input.pool,
     digOfRun: async (runId: string) => {
-      const dig = await runs.readDig(runId);
+      const dig = await withinLimit(runs.readDig(runId), PRIVATE_COPY_READ_LIMIT_MS);
       return dig === null ? null : Object.freeze({ owner_ref: dig.owner_ref, publication_ref: dig.publication_ref, dig_level: dig.dig_level, state: dig.state,
         deleted: dig.deleted });
     },
@@ -76,18 +89,26 @@ export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Poo
 
 export type PrivateCopyRefusal = PrivateCopyStartRefused["error"];
 
-/** The plain HTTP answer of each refusal: a plan matter is 403; the rest are 409 (the page may dig publicly, or later). */
-export function privateCopyRefusedAnswer(code: PrivateCopyRefusal): Readonly<{ status: 403 | 409; body: PrivateCopyStartRefused }> {
-  return Object.freeze({ status: code === "KEEP_PRIVATE_NEEDS_PAID_PLAN" ? 403 : 409, body: PrivateCopyStartRefusedSchema.parse({ error: code, message: code }) });
+/**
+ * The plain HTTP answer of each refusal: a plan matter is 403; the copy's reader not answering in time is 503 (try again); the rest are 409
+ * (the page may dig publicly, or later).
+ */
+export function privateCopyRefusedAnswer(code: PrivateCopyRefusal): Readonly<{ status: 403 | 409 | 503; body: PrivateCopyStartRefused }> {
+  const status = code === "KEEP_PRIVATE_NEEDS_PAID_PLAN" ? 403 : code === "PRIVATE_COPY_UNAVAILABLE" ? 503 : 409;
+  return Object.freeze({ status, body: PrivateCopyStartRefusedSchema.parse({ error: code, message: code }) });
 }
 
 /**
- * The person's own dig on their copy, found from the server's rows: the parent run is a dig on a live copy of theirs. Null for any other run
- * (it is then dug as today). A dig on someone else's copy is no parent of theirs either (the dig's own admission then answers as today).
+ * Whether a dig's parent run is a dig on a private copy, from the server's rows: MINE, a dig on a live copy of the person's (the new dig
+ * then goes on that copy); GONE, a dig on anyone else's copy, or on a copy deleted or whose page was taken down (dug as an unknown run
+ * would be: its answer may hold text that is no longer anyone's to read); null, a run on no copy (dug as today).
  */
-export async function privateCopyParentOf(ports: PrivateCopyPorts, ownerRef: string, parentRunId: string): Promise<PrivateCopyDig | null> {
+export async function privateCopyParentOf(ports: PrivateCopyPorts, ownerRef: string, parentRunId: string):
+  Promise<Readonly<{ kind: "MINE"; dig: PrivateCopyDig }> | Readonly<{ kind: "GONE" }> | null> {
   const dig = await ports.digOfRun(parentRunId);
-  return dig === null || dig.deleted || dig.owner_ref !== ownerRef ? null : dig;
+  if (dig === null) return null;
+  if (dig.deleted || dig.state === "TAKEN_DOWN" || dig.owner_ref !== ownerRef) return Object.freeze({ kind: "GONE" });
+  return Object.freeze({ kind: "MINE", dig });
 }
 
 /**
@@ -205,12 +226,14 @@ export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Rea
       : await ports.readPublicDebateAsOf(input.publicationRef, asOfOf(copy), await privateCopyRowsOf(ports.pool, copy));
     if (page === null) say("PRIVATE_COPY_PAGE_UNREAD");
     else {
+      // The runner opens it as `PublicMaterialSchema` under the id the database gives back for the row (a uuid, in lower case).
+      const materialId = input.childRunId.toLowerCase();
       const material = publicMaterialOf(page, { now: input.now, ...(input.card === undefined ? {} : { card: input.card }) });
       const sealed = await withRunContentLease(ports.pool, [input.childRunId], () =>
-        encryptAttestedContentForRun(ports.pool, input.childRunId, HELD_COPY_MATERIAL_CARRIER, input.childRunId, material));
+        encryptAttestedContentForRun(ports.pool, input.childRunId, HELD_COPY_MATERIAL_CARRIER, materialId, material));
       if (sealed === null) say("PRIVATE_COPY_NOT_SEALED");
       else {
-        const recorded = await ports.copies.recordMaterial(input.ownerRef, input.childRunId, input.childRunId, sealed);
+        const recorded = await ports.copies.recordMaterial(input.ownerRef, materialId, input.childRunId, sealed);
         if (recorded !== "RECORDED" && recorded !== "ALREADY") say(`PRIVATE_COPY_MATERIAL_${recorded}`);
       }
     }
@@ -245,7 +268,9 @@ export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Rea
   } catch {
     say("PRIVATE_COPY_PICKS_FAILED");
   }
-  const digCount = copy?.digs.length ?? joined.digOrder ?? 1;
+  // Only what the copy's own read said: a copy that could not be read gives the page no moment, state or count rather than made-up ones.
+  const state = copy?.state === "OPEN" || copy?.state === "UNDER_REVIEW" ? copy.state : undefined;
   return Object.freeze({ outcome: joined.outcome, copy: OwnPrivateCopySchema.parse({ private_copy: true, public_ref: input.publicationRef,
-    as_of: copy === null ? input.now.toISOString() : new Date(copy.rests_on_at).toISOString(), state: "OPEN", dig_count: Math.max(1, digCount) }) });
+    ...(copy === null ? {} : { as_of: new Date(copy.rests_on_at).toISOString() }), ...(copy === null || copy.digs.length === 0 ? {} : { dig_count: copy.digs.length }),
+    ...(state === undefined ? {} : { state }) }) });
 }

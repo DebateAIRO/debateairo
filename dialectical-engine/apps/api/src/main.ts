@@ -2400,8 +2400,8 @@ const api = buildApi({
     withKey: <T,>(publicationRef: string, runId: string, use: (cipher: PreparedPublicationCipher) => T): Promise<T> => publications.withReviewKey(publicationRef, runId, use) } }),
   ...(publications === undefined ? {} : { publicVotes: { repository: publicDebateUpvoteRepository } }),
   // 0256: a person's private copy of a public debate. Its doors run on the request pool inside the person's own request; whether a run is a
-  // dig on a copy (ids only) is the cross-account marker's read, on the pool's system target (X43). The reader is always wired, so Start
-  // asks it before every public join whatever the switch says; PRIVATE_COPY_OFFERED (off by default) decides only whether a dig may be kept.
+  // dig on a copy (ids only) is the cross-account marker's read, on the pool's system target (X43). While PRIVATE_COPY_OFFERED is off (the
+  // default) Start reads nothing of the copy: no dig may be kept, and no run can be on a copy, since nothing joins one.
   ...(publications === undefined ? {} : { privateCopy: privateCopyPortsOf({ offered: environment.PRIVATE_COPY_OFFERED === "true", pool,
     systemTarget: crossAccountPool(pool, "X43"),
     readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),
