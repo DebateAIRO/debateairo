@@ -2209,6 +2209,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0250: the owner's own dig's rounds of the one check, their version for a re-check, and a version of theirs that waited for room;
     // each answers only inside the owner's own signed-in request (0130's context).
     "dig_check.read_own_rounds(uuid,uuid)", "dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)", "dig_check.open_own_waiting(uuid,uuid)",
+    // 0256: a person's private copy of a public debate: the dig joined, its picks, its material, the owner's read of the copy and its one
+    // Delete; each answers only inside the owner's own signed-in request (0130's context).
+    "held_copy.join_dig(uuid,uuid,uuid,uuid,uuid,text)", "held_copy.record_picks(uuid,uuid,jsonb,boolean)",
+    "held_copy.record_material(uuid,uuid,uuid,jsonb,bytea)", "held_copy.read_own_copy(uuid,uuid)", "held_copy.delete_copy(uuid,uuid)",
     // 0204: what the person's own lists need for a page of their debates; it asks identity.request_owner_matches and 0131's rule of each run.
     "identity.read_own_run_totals(uuid,uuid[])",
     "identity.read_path_line_of_run(uuid)", "identity.read_path_rewrites_of_run(uuid)", "identity.read_path_suggestions_of_run(uuid)",

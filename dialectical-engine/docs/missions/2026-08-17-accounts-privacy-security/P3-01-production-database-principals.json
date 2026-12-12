@@ -531,6 +531,7 @@
         "erasure_digs",
         "erasure_reconcile",
         "evidence",
+        "held_copy",
         "identity",
         "ledger",
         "legal",
@@ -4331,6 +4332,47 @@
       "source": "migrations/0255_nothing_typed_at_start.sql",
       "grants": [
         "EXECUTE ON FUNCTION dig_check.read_nothing_typed(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0256_private_copy.sql",
+      "grants": [
+        "USAGE ON SCHEMA held_copy",
+        "EXECUTE ON FUNCTION held_copy.join_dig(uuid,uuid,uuid,uuid,uuid,text)",
+        "EXECUTE ON FUNCTION held_copy.record_picks(uuid,uuid,jsonb,boolean)",
+        "EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea)",
+        "EXECUTE ON FUNCTION held_copy.read_own_copy(uuid,uuid)",
+        "EXECUTE ON FUNCTION held_copy.delete_copy(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0256_private_copy.sql",
+      "grants": [
+        "USAGE ON SCHEMA held_copy",
+        "EXECUTE ON FUNCTION held_copy.read_dig(uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_material(uuid)",
+        "EXECUTE ON FUNCTION held_copy.record_input(uuid,text,jsonb,bytea)",
+        "EXECUTE ON FUNCTION held_copy.read_input(uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_line(uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_answers(uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_climb_next(uuid)",
+        "EXECUTE ON FUNCTION held_copy.take_turn(uuid,uuid,uuid,text,text,smallint,text,uuid,smallint)",
+        "EXECUTE ON FUNCTION held_copy.read_turn(uuid)",
+        "EXECUTE ON FUNCTION held_copy.record_update(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea)",
+        "EXECUTE ON FUNCTION held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)",
+        "EXECUTE ON FUNCTION held_copy.mark_finished(uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_unfinished(timestamptz,integer)",
+        "EXECUTE ON FUNCTION held_copy.take_down(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_data_export_worker",
+      "source": "migrations/0256_private_copy.sql",
+      "grants": [
+        "USAGE ON SCHEMA held_copy",
+        "EXECUTE ON FUNCTION held_copy.read_data_export(uuid,uuid)"
       ]
     }
   ],
