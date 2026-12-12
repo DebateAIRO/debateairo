@@ -98,8 +98,41 @@ export function setSprings(root) {
 export function startNav(root) {
   const k = keeper(), bar = root.querySelector(".navBar");
   if (!bar) return k.stop;
-  const onScroll = () => bar.classList.toggle("stuck", (window.scrollY || document.documentElement.scrollTop || 0) > 8);
+  const dock = root.querySelector(".landingDock");
+  const links = Array.from(dock?.querySelectorAll('a[href^="#"]') ?? []);
+  const method = root.querySelector("#method"), pricing = root.querySelector("#pricing");
+  const onScroll = () => {
+    bar.classList.toggle("stuck", (window.scrollY || document.documentElement.scrollTop || 0) > 8);
+    if (!dock?.offsetHeight) return;
+    const mark = Math.max(100, window.innerHeight * .35);
+    const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+    const current = atEnd || pricing?.getBoundingClientRect().top <= mark ? 2
+      : method?.getBoundingClientRect().top <= mark ? 1 : 0;
+    links.forEach((link, index) => {
+      if (index === current) {
+        if (!link.hasAttribute("aria-current")) link.setAttribute("aria-current", "location");
+      } else link.removeAttribute("aria-current");
+    });
+  };
   k.on(window, "scroll", onScroll, { passive: true });
+  k.on(window, "resize", onScroll);
+  // The reader can visit another section and pick up the open example at its current step.
+  const game = root.querySelector("#example"), walk = root.querySelector("#replay-walk");
+  const progress = dock?.querySelector("small");
+  if (game && walk && progress && links[0]) {
+    const sync = () => {
+      const steps = Array.from(walk.querySelectorAll(".replaySteps button"));
+      const step = steps.findIndex(button => button.getAttribute("aria-current") === "step");
+      links[0].setAttribute("href", walk.hidden ? "#example" : "#replay-walk");
+      progress.textContent = step >= 0 ? `${step + 1}/${steps.length}` :
+        game.dataset.phase === "1" ? "" : `${game.dataset.phase}/3`;
+    };
+    const observer = new MutationObserver(sync);
+    observer.observe(game, { attributes: true, attributeFilter: ["data-phase"] });
+    observer.observe(walk, { attributes: true, attributeFilter: ["hidden", "aria-current"], subtree: true });
+    k.add(() => observer.disconnect());
+    sync();
+  }
   onScroll();
   return k.stop;
 }

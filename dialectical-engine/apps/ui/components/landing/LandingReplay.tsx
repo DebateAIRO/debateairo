@@ -55,7 +55,7 @@ export function LandingReplay({ copy: c, locale, practice, plansHref, children, 
         </div>
         {practice && <p className="replayTerms">{c.terms}</p>}
       </div>
-      <section className="replayGame" aria-label={c.example}>
+      <section className="replayGame" id="example" data-phase={phase} aria-label={c.example}>
         <TransitScene choice={side}/>
         <div className="replayBody">
           <div className="replayLine"><b>{c.example}</b><span>{phase} / 3</span></div>

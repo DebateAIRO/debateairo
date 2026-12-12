@@ -3,6 +3,8 @@ import { isEnglishLocale } from "@/lib/i18n/translate";
 // The transport scenario is editorial. Only the fares example uses the two recorded
 // answers from billing.twice.*. Pass just the selected copy across the client boundary.
 const en = {
+  demoLabel: "Demo",
+  loginLabel: "Log in",
   title: "Make a decision you can defend.",
   intro: "Ask one question. Several AI models challenge each other’s arguments. See what they recommend, where they disagree and what could change the answer.",
   signup: "Create free account",
@@ -98,6 +100,8 @@ const en = {
 export type ReplayCopy = typeof en;
 
 const ro: ReplayCopy = {
+  demoLabel: "Exemplu",
+  loginLabel: "Intrați în cont",
   title: "Luați o decizie pe care o puteți argumenta.",
   intro: "Puneți o întrebare. Mai multe modele IA își analizează reciproc argumentele. Vedeți ce recomandă, unde nu sunt de acord și ce ar schimba concluzia.",
   signup: "Creați un cont gratuit",
