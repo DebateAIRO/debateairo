@@ -203,16 +203,26 @@ export type OwnErrorSkipBook = Readonly<{
   isStop(error: unknown): boolean;
 }>;
 
+/** The errors thrown as a step's stop, by object (each is one run's own error object, so runs never share one). */
+const STEP_STOPS = new WeakSet<object>();
+
+/**
+ * Whether this error was thrown as a main step's stop for an error of ours met by every AI of the step: a step's own catch
+ * (the review's `reviewFailureOutcome`) lets it travel as it is, so the debate ends under its own code.
+ */
+export function isOwnErrorStepStop(error: unknown): boolean {
+  return typeof error === "object" && error !== null && STEP_STOPS.has(error);
+}
+
 /** One run's skips, kept in memory for the life of this copy of the debate: a resumed copy meets its skips again. */
 export function createOwnErrorSkipBook(): OwnErrorSkipBook {
   type Skip = { readonly step: OwnErrorSkipStep; readonly rank: Rank; readonly order: number; readonly error: unknown; readonly seat: string };
   const skips: Skip[] = [];
   const others = new Map<OwnErrorSkipStep, number>();
-  const stops = new WeakSet<object>();
   const firstOf = (candidates: readonly Skip[]): Readonly<{ error: unknown }> | null => {
     const first = [...candidates].sort((left, right) => compareRanks(left.rank, right.rank) || left.order - right.order)[0];
     if (first === undefined) return null;
-    if (typeof first.error === "object" && first.error !== null) stops.add(first.error);
+    if (typeof first.error === "object" && first.error !== null) STEP_STOPS.add(first.error);
     return Object.freeze({ error: first.error });
   };
   /** Every turn of the step that ended so far was a skip of ours, and there was at least one. */
@@ -235,6 +245,6 @@ export function createOwnErrorSkipBook(): OwnErrorSkipBook {
       return covered ? firstOf(stepSkips) : null;
     },
     stopWhenEveryTurnSkipped: () => firstOf((["MAKER_POSITION", "EXPANSION", "REVIEW"] as const).flatMap(onlySkips)),
-    isStop: (error: unknown): boolean => typeof error === "object" && error !== null && stops.has(error)
+    isStop: isOwnErrorStepStop
   });
 }

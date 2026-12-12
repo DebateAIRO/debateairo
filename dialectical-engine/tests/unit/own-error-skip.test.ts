@@ -7,6 +7,7 @@ import { ProviderCallFailedError, ProviderContentUnacceptedError } from "@debate
 import {
   OWN_ERROR_LEDGER_ENTRY_REF,
   haltedExpansionConditionRecord,
+  reviewFailureOutcome,
   unreviewedPointWords,
   withCooldownRetry,
   type HaltedExpansionRecord,
@@ -262,6 +263,9 @@ describe("when every AI of a step is skipped, the debate stops as it always did 
     expect(book.stopEarly("EXPANSION", cover())).toEqual({ error: first });
     expect(book.isStop(first)).toBe(true);
     expect(book.isStop(later)).toBe(false);
+    // The review's own catch lets a step's stop travel as it is, never as one unavailable review.
+    expect(reviewFailureOutcome(first)).toEqual({ kind: "RETHROW" });
+    expect(reviewFailureOutcome(later)).toEqual({ kind: "UNAVAILABLE" });
   });
 
   it("early: a step whose first round was all asked and skipped stops, even when not every seat was asked in it", () => {

@@ -359,7 +359,7 @@ import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-reti
 import { EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, waiveCallsMadeAgain, waiveRedoneCalls, type ReplayBook } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
-import { alarmOwnErrorSkip, createOwnErrorSkipBook, ownErrorSkipsOneAi, seatPlaceOf, type OwnErrorStepCover } from "./own-error-skip.js";
+import { alarmOwnErrorSkip, createOwnErrorSkipBook, isOwnErrorStepStop, ownErrorSkipsOneAi, seatPlaceOf, type OwnErrorStepCover } from "./own-error-skip.js";
 import type { RunInFlight } from "./run-in-flight.js";
 import {
   ANSWER_UPDATE_CALL_SITE_PREFIX, CONTRIBUTION_CHECK_CALL_SITE_PREFIX, PATH_CLIMB_CALL_SITE_PREFIX, PATH_REWRITE_CALL_SITE_PREFIX, PUBLIC_REPORT_CALL_SITE_PREFIX,
@@ -669,6 +669,9 @@ function keepAliveStop(error: unknown): boolean {
 }
 
 export function reviewFailureOutcome(error: unknown): ReviewFailureOutcome {
+  // The review step's stop for an error of ours met by every reviewer (own-error-skip.ts) leaves as it arrived: the debate ends
+  // under that error's own code, never as one unavailable review.
+  if (isOwnErrorStepStop(error)) return Object.freeze({ kind: "RETHROW" as const });
   const stop = expansionPhaseStop(error);
   if (stop !== null) return Object.freeze({ kind: "BUDGET_STOP" as const, stop });
   if (error instanceof TypedDomainError && REVIEW_RETHROWN_CODES.includes(error.code)) {
@@ -9751,8 +9754,6 @@ export class WalkingSkeletonRunner {
         return { kind: "REVIEWED", review: reviewAttempt.value.value, callSiteKey: reviewAttempt.value.callSiteKey,
           reviewerMaker: reviewAttempt.value.member.maker };
       } catch (error) {
-        // The review step's stop for an error of ours met by every reviewer (own-error-skip.ts) ends the debate under its own code.
-        if (ownErrorSkips.isStop(error)) throw error;
         if (allowanceSpentByRefusedReply(authoredNode, error)) return reviewGivenUp(authoredNode);
         const refusedEarlier = await refusedInAnEarlierCopy(authoredNode, error, asked.member);
         if (refusedEarlier !== null) return refusedEarlier;
