@@ -16,10 +16,10 @@ const ALARM_NAME = /^[A-Z][A-Z0-9_]{0,95}$/u;
 /** A fact's name: a lower camel-case word. */
 const FACT_NAME = /^[a-z][A-Za-z0-9]{0,63}$/u;
 /**
- * A string fact: an id, a code, a call-site key or a model's name as a vendor writes it (letters, digits and `. _ - : / @ + #`), with
- * no space, at most 200 characters.
+ * A string fact: an id, a code, a call-site key or a model's name as a vendor writes it (letters, digits and `. _ - : / @ + # >`,
+ * the last for a cross-exchange's key such as `JUDGE:cross-root:0->1`), with no space, at most 200 characters.
  */
-const FACT_STRING = /^[A-Za-z0-9._:/@+#-]{0,200}$/u;
+const FACT_STRING = /^[A-Za-z0-9._:/@+#>-]{0,200}$/u;
 
 /** The fact as written on the line: a value that is not a code, an id or a whole number becomes `UNSHOWN`. */
 function shownFact(value: TeamAlarmFact): TeamAlarmFact {

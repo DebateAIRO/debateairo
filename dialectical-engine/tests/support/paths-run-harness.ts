@@ -8,7 +8,7 @@
 // runner composed as main.ts composes it, to a completed answer. Every name, question and page is made up.
 import { StartMenuSchema, type PurposeLines, type StartMenu, type StartPathsSource } from "@debateai/contract";
 import { PostgresStartPathsStore, type PathProgressStore, type Pool, type StoredStartPath, type StoredStartPathSet } from "@debateai/db";
-import type { PreviewGateRemaining } from "@debateai/providers";
+import type { PreviewGateRemaining, ProviderCallRequest } from "@debateai/providers";
 import type { RotatedRoles } from "@debateai/scorecard";
 import { mapPromptContractHash } from "@debateai/map";
 import {
@@ -142,6 +142,8 @@ export type PathsDebateOptions = Readonly<{
   panelScoring?: "PER_ARGUMENT" | "PER_PATH";
   /** The register's callConcurrencyPolicy row; absent, the owner's start values; null, no row (one call at a time). */
   callConcurrency?: typeof OWNER_CALL_CONCURRENCY | null;
+  /** Each call as the harness's `reword` seam changes it (or refuses it, as a check of ours would); absent, as sent. */
+  reword?: (request: ProviderCallRequest) => ProviderCallRequest;
 }>;
 
 /** A made-up Anthropic gate `/remaining` with room for one final-writer call (the FINAL_WRITER tier offered). */
@@ -216,7 +218,8 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(web === null ? {} : { webSearch: web.settings }),
     ...(options.pathProgress === undefined ? {} : { pathProgress: options.pathProgress }),
     ...(options.finalWriterTier === true ? { gateRemaining: { anthropic: async () => FINAL_WRITER_ROOM } } : {}),
-    ...(options.resilience === true ? { resilience: RUN_RESILIENCE } : {})
+    ...(options.resilience === true ? { resilience: RUN_RESILIENCE } : {}),
+    ...(options.reword === undefined ? {} : { reword: options.reword })
   });
   return { gates, composed, web };
 }

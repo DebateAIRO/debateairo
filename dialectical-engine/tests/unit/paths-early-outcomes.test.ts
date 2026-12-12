@@ -335,13 +335,16 @@ describe("a stop that ends this copy, met inside a path's or the main answer's c
   it("the runner keeps the stops of every path's and the main answer's calls, and handles a chain that rejects from the start", async () => {
     const source = await readFile(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
     expect(source).toContain("const pathsStops = pathCopyStops(");
-    expect(source).toContain("}), settings.pathResults!, (error) => endsThisCopy(error) || keepAliveStop(error));");
+    // The paths' store under the stops refuses every write once this copy's arguing has failed (`pathsOutcomeStore`): its one
+    // direct write to the repository is the only one in the runner.
+    expect(source).toContain("}), pathsOutcomeStore, (error) => endsThisCopy(error) || keepAliveStop(error));");
+    expect(source).toMatch(/const pathsOutcomeStore: PathOutcomesJob\["store"\] = Object\.freeze\(\{[\s\S]*?recordPathOutcome: \(input[^)]*\) => arguingHasFailed\(\)\s*\? Promise\.reject\(new TypedDomainError\(PATHS_ARGUING_ENDED, [^)]*\)\)\s*: settings\.pathResults!\.recordPathOutcome\(input\)/u);
     expect(source).toContain("const pathsGateway: ProviderGateway = pathsStops.gateway;");
     expect(source).toContain("seats: pathsFinalSeats, gateway: pathsGateway, store: pathsStops.store,");
     expect(source).toContain("const recorded = await pathsStops.store.recordPathOutcome({ runId: run.runId, pathId, outcome: PATH_OUTCOME_FAILED });");
     expect(source).toContain("pathsStops.throwIfStopped();");
     expect(source).toContain("void pathChains?.catch(() => undefined);");
-    expect(source.match(/settings\.pathResults!\.recordPathOutcome\(/gu)).toBeNull();
+    expect(source.match(/settings\.pathResults!\.recordPathOutcome\(/gu)).toHaveLength(1);
   });
 });
 

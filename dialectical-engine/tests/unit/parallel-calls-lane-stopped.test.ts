@@ -60,8 +60,11 @@ describe("a call refused by the stopped lane leaves as it arrived", () => {
     // Two stops: `runChain`'s, and (ruling R30, Task 12 fix round 1) the keep-alive hook's on the parallel path — each
     // right after marking the body failed. Debate shape (P2b Task 12): plus the map stage's own, when an abandon
     // leaves the map before root 0 (no arguing has started, so there is no body to mark failed). V4 start step, Task 53:
-    // plus a path debate's own start steps' (a run that builds its own list), as the map's, before root 0.
-    expect(source.match(/callLane\?\.stop\(\)/gu) ?? []).toHaveLength(4);
+    // plus a path debate's own start steps' (a run that builds its own list), as the map's, before root 0. And the skip book's
+    // watcher (own-error-skip.ts): a step every AI of which met one error of ours fails the body as a chain's failure does,
+    // marking it failed before it stops the lane.
+    expect(source.match(/callLane\?\.stop\(\)/gu) ?? []).toHaveLength(5);
+    expect(source).toMatch(/bodyFailed = true;\s*bodyFailures\.push\(Object\.freeze\(\{ rank: end\.rank, error: stop\.error \}\)\);\s*callLane\?\.stop\(\);/u);
     expect(source).toMatch(/\} catch \(error\) \{\s*callLane\?\.stop\(\);\s*\/\/ Controller ruling T12-W/u);
     expect(source).toMatch(/if \(keepAliveStop\(error\)\) \{\s*bodyFailed = true;\s*callLane\?\.stop\(\);\s*keepAliveStopped\.resolve\(error\);/u);
     // Debate shape (plan Task 13): a root's turn also writes which answer it argued, after its node — never after a failure.
