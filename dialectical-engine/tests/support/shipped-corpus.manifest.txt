@@ -470,6 +470,7 @@ apps/runner/src/engine-material-reader.ts
 apps/runner/src/engine-reduce.ts
 apps/runner/src/failure-site.ts
 apps/runner/src/final-step-backups.ts
+apps/runner/src/held-copy-dig.ts
 apps/runner/src/hosted-provider-set-publish-cli.ts
 apps/runner/src/hosted-provider-set.ts
 apps/runner/src/hosted-register-publish-cli.ts

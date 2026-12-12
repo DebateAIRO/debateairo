@@ -291,6 +291,11 @@ tests/integration/nothing-typed-0255.test.ts
 # typed" refused with private text; the copy's line and main answer sealed under each dig's key; owner-only reads; the one Delete that
 # waits while a dig runs; the rows gone with a dig's run, the account and a take-down; closed while hidden; the export; applied twice.
 tests/integration/private-copy-0256.test.ts
+# The runner on a private copy: a dig kept private writes its rewrite, its climb (through an earlier private dig too) and the copy's main
+# answer onto the copy only, on the copy's newest text, paid by the digger with no check; the page, its list, card states, "ongoing" and
+# the shared lines unchanged; a stopped runner resumes free; hidden lets a running dig finish; taken down writes nothing; the public lane
+# writes nothing for a run on a copy.
+tests/integration/private-copy-runner.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

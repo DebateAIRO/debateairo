@@ -40,12 +40,14 @@ const unread = (what: string): never => { throw new TypedDomainError("PUBLIC_TRE
 /** The copy sealed for this dig or this report's carrier. It lives with the private dig's sources, which stop at a person's own public dig and read its copy too. */
 export { openPublicMaterial };
 
-const pointsOfPath = (path: PublicMaterialPath): readonly PathRewritePoint[] => Object.freeze(path.points.map((point) => Object.freeze({
+/** A path's points as the writer reads them (also the private copy's, held-copy-dig.ts). */
+export const pointsOfPath = (path: PublicMaterialPath): readonly PathRewritePoint[] => Object.freeze(path.points.map((point) => Object.freeze({
   id: point.id, text: point.text, onId: point.on_id, side: point.side, trust: null, disputed: point.disputed })));
 /** A path's sources as the report reads them: each by the point that cites it. */
 const dossierSourcesOfPath = (path: PublicMaterialPath): readonly DossierSource[] => Object.freeze(path.extracts.map((extract) => Object.freeze({
   pointId: extract.point_id, site: extract.site, link: extract.link, title: extract.title, quote: cutQuoteAtWordEdge(extract.quote), line: extract.note })));
-const extractsOfPath = (path: PublicMaterialPath): readonly PathRewriteExtract[] => Object.freeze(path.extracts.map((extract) => Object.freeze({
+/** A path's extracts as the writer reads them (also the private copy's). */
+export const extractsOfPath = (path: PublicMaterialPath): readonly PathRewriteExtract[] => Object.freeze(path.extracts.map((extract) => Object.freeze({
   pointId: extract.point_id, label: extract.label, site: extract.site, title: extract.title, quote: extract.quote, ...(extract.note === null ? {} : { note: extract.note }) })));
 
 /** The dig's own paths as its settled run stored them, with each cited extract read again by its label (decision 6: its own passages, right after it). */
@@ -90,7 +92,7 @@ const ownPathOf = (paths: readonly PathRewriteDigPath[], positionRef: string): P
     points: found.points.map((point) => ({ id: point.id, text: point.text, on_id: point.onId, side: point.side, disputed: point.disputed })), extracts: [] };
 };
 
-type NewerTexts = ReadonlyMap<string, Readonly<{ written_at: string; line: string; summary: string; fate: StoryFate }>>;
+export type NewerTexts = ReadonlyMap<string, Readonly<{ written_at: string; line: string; summary: string; fate: StoryFate }>>;
 
 /**
  * The path's newest public text, whichever is newer: the copy's, or an allowed contribution's since. A path the copy and the dig's own paths
@@ -116,7 +118,8 @@ export function publicPathBeforeOf(material: PublicMaterial, positionRef: string
   return addedCardPathOf(material, positionRef);
 }
 
-const textOfContent = (value: unknown): Readonly<{ line: string; summary: string; fate: StoryFate }> | null => {
+/** A row's sealed text (line, summary, fate), or null when it has none (also the private copy's rows). */
+export const textOfContent = (value: unknown): Readonly<{ line: string; summary: string; fate: StoryFate }> | null => {
   if (!isRecord(value) || !isRecord(value.text)) return null;
   const fate = StoryFateSchema.safeParse(value.text.fate);
   return typeof value.text.line === "string" && typeof value.text.summary === "string" && fate.success
@@ -236,7 +239,7 @@ export function publicLanguageOf(material: Pick<PublicMaterial, "language" | "qu
 }
 
 /** The dossier with the reading level its writer is told (the dig's own, as the dig's own rewrite is told it). */
-function withReadingLevel(input: DossierInput, readingLevel: ReadingLevel | null): DossierInput {
+export function withReadingLevel(input: DossierInput, readingLevel: ReadingLevel | null): DossierInput {
   return Object.freeze({ ...input, question: Object.freeze({ ...input.question, readingLevel }) });
 }
 

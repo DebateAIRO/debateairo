@@ -10,6 +10,8 @@ import { advanceAfterStory, advanceTree, delayedDigs, type TreeSweepSettings, ty
 import { postgresTreeUpdatePorts, readRecentTreeDigs } from "./path-climb-sources.js";
 import { createPathRewriteInFlight, owedDigSuggestions, type PathRewriteRunnerSettings } from "./path-rewrite.js";
 import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
+import { heldDigOnSettle } from "./held-copy-dig.js";
+import { PostgresHeldCopyRunnerRepository } from "../../../packages/db/src/held-copy.js";
 import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
@@ -93,11 +95,17 @@ export function composePathRewrite(input: Readonly<{
   }
   const publicTree: PublicTreeRunnerSettings = Object.freeze({ pool, roles, writerRoleRef, checkerRoleRef, checkSeats, inFlight, delays, log: input.log, ...tokenCount, ...versionOf,
     ...(input.releaseKey === undefined ? {} : { releaseKey: input.releaseKey }) });
+  const heldDig = heldDigOnSettle(publicTree, () => settings);
+  const publicDig = publicDigOnSettle(publicTree, () => settings);
   const settings: PathRewriteRunnerSettings = Object.freeze({
     ...tokenCount,
     ...versionOf,
-    publicDig: publicDigOnSettle(publicTree, () => settings),
-    isPublicDig: async (runId: string) => (await new PostgresPublicDebateRunnerRepository(pool).readContribution(runId)) !== null,
+    // A dig a person keeps on their private copy of a public debate (0256) is asked first: it is never a contribution, and its work goes only
+    // onto the copy (held-copy-dig.ts). Then a contribution, on its own pipeline.
+    publicDig: async (input, lease) => await heldDig(input, lease) || await publicDig(input, lease),
+    // Neither buys a first debate's suggestions: both are digs with no path on their pick set.
+    isPublicDig: async (runId: string) => (await new PostgresPublicDebateRunnerRepository(pool).readContribution(runId)) !== null
+      || (await new PostgresHeldCopyRunnerRepository(pool).readDig(runId)) !== null,
     sources: postgresPathRewriteSources(pool),
     turns: new PostgresDigModelRunnerRepository(pool),
     seal: (digRunId: string, rewriteId: string, content: unknown) => withRunContentLease(pool, [digRunId], async () => {

@@ -36,6 +36,8 @@ import { releaseRunPassages } from "./passage-record.js";
 import { openPublicMaterial, publicPathBeforeOf, publicReportDossierOf, publicTreePortsOf } from "./public-tree-sources.js";
 import { readReplayBook, replayingGateway } from "./run-replay.js";
 import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
+import { PostgresHeldCopyRunnerRepository } from "../../../packages/db/src/held-copy.js";
+import { sweepHeldCopies } from "./held-copy-dig.js";
 
 /**
  * A DIG ON A PUBLIC DEBATE, FROM ITS END TO THE PAGE (plan 2026-10-31-r22-owner-changes decisions 13 and 22; migration 0147). Whoever digs, the first author too:
@@ -616,11 +618,23 @@ export async function advancePublicDig(settings: PublicTreeRunnerSettings, digRu
   }
 }
 
+/**
+ * A dig of a person's private copy (0256) is never a contribution, whatever a public row says: it writes nothing on the page's lines and is
+ * never checked. 0256 refuses a copy for a run already in the public tree; the other way round is the API's Start's to refuse, so this lane
+ * looks too, before anything of the dig is written.
+ */
+async function onAPrivateCopy(settings: PublicTreeRunnerSettings, digRunId: string): Promise<boolean> {
+  if (await new PostgresHeldCopyRunnerRepository(settings.pool).readDig(digRunId) === null) return false;
+  settings.log("PUBLIC_DIG_ON_A_PRIVATE_COPY", { runId: digRunId });
+  return true;
+}
+
 /** `advancePublicDig` for a dig this caller already holds in the in-flight set. Never rejects. */
 async function advanceHeld(settings: PublicTreeRunnerSettings, digRunId: string, lease: StepLease): Promise<void> {
   try {
     const contribution = await new PostgresPublicDebateRunnerRepository(settings.pool).readContribution(digRunId);
     if (contribution === null) return;
+    if (await onAPrivateCopy(settings, digRunId)) return;
     if (contribution.outcome === null) await rewriteAndCheck(settings, digRunId, contribution, lease);
     else if (contribution.outcome === "ALLOWED") await climbAllowed(settings, digRunId, contribution, lease);
   } catch (error) {
@@ -638,6 +652,7 @@ export function publicDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: (
     try {
       const contribution = await new PostgresPublicDebateRunnerRepository(settings.pool).readContribution(input.runId);
       if (contribution === null) return false;
+      if (await onAPrivateCopy(settings, input.runId)) return true;
       // Held from before its input is stored: the dig's run is already DONE here, so this process's sweep lists it, and a rewrite written then would find no input.
       release = settings.inFlight === undefined ? () => undefined : settings.inFlight.begin(input.runId);
       const sources = rewrite();
@@ -957,12 +972,15 @@ export function startPublicTreeSweep(settings: Parameters<typeof sweepPublicTree
   let busy = false;
   // 0196: the release sweep, on this process's first pass only.
   let releaseSwept = false;
+  // The private copies' digs closed for good (deleted, or their page taken down), not read again by this process.
+  const closedCopies = new Set<string>();
   const pass = (): void => {
     if (busy || settings.paused?.() === true) return;
     busy = true;
     const opening = releaseSwept ? Promise.resolve(0) : openAttemptsAfterRelease(settings);
     releaseSwept = true;
-    running = opening.then(() => sweepPublicTree(settings)).catch(() => undefined).finally(() => { busy = false; });
+    // Then the digs of private copies a stopped runner left (held-copy-dig.ts), on the same settings and the same in-flight set.
+    running = opening.then(() => sweepPublicTree(settings)).then(() => sweepHeldCopies(settings, closedCopies)).catch(() => undefined).finally(() => { busy = false; });
   };
   pass();
   const timer = setInterval(pass, settings.everyMs ?? PUBLIC_TREE_SWEEP_DEFAULTS.everyMs);
