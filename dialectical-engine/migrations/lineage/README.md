@@ -4181,7 +4181,7 @@ and the refused prompt is kept with the debate.
     the outcome, the code (a typed error's own code when it is on the runner's list, `apps/runner/src/recorded-codes.ts`, else the
     runner's bounded diagnostic), the step and the path (a path debate's or a dig's FINDING_SOURCES, ARGUING or CHECKING), the call-site key, the place
     (at most eight `file:line function` frames of our own code, 2 KiB, never the error's message) and the id of the refused prompt
-    kept for it, which no wipe or later number reuses. Never changed: `core.reject_run_failure_change()` refuses an UPDATE, and a DELETE of a row younger than 12 months (`RUN_FAILURE_APPEND_ONLY`): rows are kept 12 months, then 0255's sweep deletes them. No login
+    kept for it, which no wipe or later number reuses. Never changed: `core.reject_run_failure_change()` refuses an UPDATE or a DELETE (`RUN_FAILURE_APPEND_ONLY`). No login
     has any right on it.
   - `identity.refused_prompt`: a prompt our own check refused before it was sent (the passage record's swap, the gateway's frame door,
     its sent form, its input line), as it was handed to the check, sealed under the debate's key (carrier `identity.refused_prompt`, the
