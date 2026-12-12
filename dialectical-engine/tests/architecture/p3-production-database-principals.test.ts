@@ -2285,7 +2285,7 @@ describe("P3-01 production database-principal manifest", () => {
     "EXECUTE ON FUNCTION identity.read_refused_prompt_room(uuid)", "EXECUTE ON FUNCTION identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)",
     "EXECUTE ON FUNCTION identity.read_debates_holding_refused_prompts(integer)", "EXECUTE ON FUNCTION identity.wipe_refused_prompts(uuid)"]
 },
-// 0258: a dig's rewrite and a report's answer served not checked. The runner's five writers (twins of 0169's and 0197's with the mark) on the
+// 0258: a dig's rewrite and a report's answer served not checked. The runner's six writers (twins of 0169's and 0197's with the mark) on the
 // cross-account marker; the owner's reader of the marked reports on the API's billing role; the page's reader on the runtime role.
 {
   "roleName": "debateai_rls_all_accounts",
@@ -2294,7 +2294,8 @@ describe("P3-01 production database-principal manifest", () => {
     "EXECUTE ON FUNCTION identity.record_public_report_with_checks(uuid,text,text,text,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text,text)",
     "EXECUTE ON FUNCTION identity.record_path_rewrite_with_check(uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
     "EXECUTE ON FUNCTION identity.record_path_rewrite_in_line_with_check(text,uuid,uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
-    "EXECUTE ON FUNCTION identity.record_path_rewrite_attempt_with_check(smallint,text,uuid,uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)"]
+    "EXECUTE ON FUNCTION identity.record_path_rewrite_attempt_with_check(smallint,text,uuid,uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
+    "EXECUTE ON FUNCTION identity.record_public_path_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)"]
 },
 {
   "roleName": "debateai_billing_runtime",
@@ -3816,7 +3817,7 @@ it("discloses exactly 0254's grants: the runner's two writers and the sweep's wi
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0258's grants: the runner's five writers to the cross-account marker, the owner's reader to the billing role, the page's reader to the runtime role", async () => {
+it("discloses exactly 0258's grants: the runner's six writers to the cross-account marker, the owner's reader to the billing role, the page's reader to the runtime role", async () => {
   const SOURCE = "migrations/0258_rewrite_and_answer_served_not_checked.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
@@ -3829,8 +3830,8 @@ it("discloses exactly 0258's grants: the runner's five writers to the cross-acco
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  // Seven functions, no table; no erasure grant; the restated rewrite shape keeps its grants (none).
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(7);
+  // Eight functions, no table; no erasure grant; the restated rewrite shape keeps its grants (none).
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(8);
   expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
   expect(sql).not.toMatch(/GRANT[^;]*path_rewrite_entry_json[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/TO debateai_erasure_runtime/u);

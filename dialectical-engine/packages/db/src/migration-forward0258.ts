@@ -5,10 +5,10 @@ import type { ForwardStepAnchor, ForwardStepPlan, PostconditionAmendment } from 
 
 /**
  * 0258, a dig's rewrite and a report's answer served not checked (drained; migrations/lineage/README.md "A dig's rewrite and a report's
- * answer served not checked (0258)"): 0134's rule on identity.path_rewrite and 0136's on identity.investigation_report loosened by a mark
- * on the row alone (a written row names its checker or is marked not checked, never both), the mark's column on those two tables and on
- * 0147's identity.public_report, five writers that twin 0169's and 0197's with the mark, 0197's shape of a rewrite restated in place with
- * it, and two readers. Its own postcondition pins the three columns, the five CHECKs and every function it creates or restates (owner,
+ * answer served not checked (0258)"): 0134's rule on identity.path_rewrite, 0136's on identity.investigation_report and 0138's on
+ * identity.path_update (a public dig's own rewrite) loosened by a mark on the row alone (a written row names its checker or is marked not
+ * checked, never both), the mark's column on those three tables and on 0147's identity.public_report, six writers that twin 0169's and
+ * 0197's with the mark, 0197's shape of a rewrite restated in place with it, and two readers. Its own postcondition pins the four columns, the seven CHECKs and every function it creates or restates (owner,
  * definer, settings, volatility, body and ACL); the earlier steps whose digests change are declared as amendments. It keeps 0130's
  * verifier and carries no verifier of its own.
  */
@@ -24,16 +24,18 @@ const FUNCTIONS: readonly string[] = [
   "identity.record_path_rewrite_with_check(uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
   "identity.record_path_rewrite_in_line_with_check(text,uuid,uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
   "identity.record_path_rewrite_attempt_with_check(smallint,text,uuid,uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
+  "identity.record_public_path_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text)",
   "identity.path_rewrite_entry_json(identity.path_rewrite_turn)",
   "identity.read_report_checks(uuid,uuid)",
   "identity.read_public_debate_report_outcomes_v3(uuid)"
 ];
-/** The mark's three columns and the five CHECKs it adds or swaps, by table. */
+/** The mark's four columns and the seven CHECKs it adds or swaps, by table. */
 const COLUMNS: readonly (readonly [string, string])[] = [["identity.investigation_report", "answer_not_checked"], ["identity.path_rewrite", "not_checked"],
-  ["identity.public_report", "answer_not_checked"]];
+  ["identity.path_update", "not_checked"], ["identity.public_report", "answer_not_checked"]];
 const CONSTRAINTS: readonly (readonly [string, string])[] = [["identity.investigation_report", "investigation_report_answer_not_checked_check"],
   ["identity.investigation_report", "investigation_report_shape"], ["identity.path_rewrite", "path_rewrite_not_checked_check"],
-  ["identity.path_rewrite", "path_rewrite_outcome_shape"], ["identity.public_report", "public_report_answer_not_checked_check"]];
+  ["identity.path_rewrite", "path_rewrite_outcome_shape"], ["identity.path_update", "path_update_not_checked_check"],
+  ["identity.path_update", "path_update_outcome_shape"], ["identity.public_report", "public_report_answer_not_checked_check"]];
 const ENTRY = "identity.path_rewrite_entry_json(identity.path_rewrite_turn)";
 const REWRITE = Object.freeze({ relations: Object.freeze(["identity.path_rewrite"]), columns: Object.freeze(["not_checked"]),
   constraints: Object.freeze(["path_rewrite_not_checked_check", "path_rewrite_outcome_shape"]) });
@@ -43,6 +45,9 @@ const AMENDS: readonly PostconditionAmendment[] = Object.freeze([
   Object.freeze({ step: "0136_investigation_reports.sql", field: "function_definition" as const, functions: Object.freeze([]),
     relations: Object.freeze(["identity.investigation_report"]), columns: Object.freeze(["answer_not_checked"]),
     constraints: Object.freeze(["investigation_report_answer_not_checked_check", "investigation_report_shape"]) }),
+  Object.freeze({ step: "0138_tree_updates.sql", field: "function_definition" as const, functions: Object.freeze([]),
+    relations: Object.freeze(["identity.path_update"]), columns: Object.freeze(["not_checked"]),
+    constraints: Object.freeze(["path_update_not_checked_check", "path_update_outcome_shape"]) }),
   Object.freeze({ step: "0147_public_tree.sql", field: "function_definition" as const, functions: Object.freeze([]),
     relations: Object.freeze(["identity.public_report"]), columns: Object.freeze(["answer_not_checked"]),
     constraints: Object.freeze(["public_report_answer_not_checked_check"]) }),
@@ -55,7 +60,7 @@ const exactKeys = (value: unknown, keys: readonly string[]): value is Record<str
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The functions, each whole, the three columns and the five CHECKs: a changed body, owner, grant, column or rule moves the digest. */
+/** The functions, each whole, the four columns and the seven CHECKs: a changed body, owner, grant, column or rule moves the digest. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,

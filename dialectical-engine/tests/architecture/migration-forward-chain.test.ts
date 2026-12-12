@@ -3981,7 +3981,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
-  it("chains a dig's rewrite and a report's answer served not checked 0258 after 0257 as a drained step that keeps 0130's verifier, declares its four amendments, and documents it", async () => {
+  it("chains a dig's rewrite and a report's answer served not checked 0258 after 0257 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     const at = names.indexOf("0258_rewrite_and_answer_served_not_checked.sql");
@@ -3993,6 +3993,8 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       { step: "0134_dig_model_and_month_pause.sql", field: "function_definition", functions: [entry], ...rewrite },
       { step: "0136_investigation_reports.sql", field: "function_definition", functions: [], relations: ["identity.investigation_report"],
         columns: ["answer_not_checked"], constraints: ["investigation_report_answer_not_checked_check", "investigation_report_shape"] },
+      { step: "0138_tree_updates.sql", field: "function_definition", functions: [], relations: ["identity.path_update"], columns: ["not_checked"],
+        constraints: ["path_update_not_checked_check", "path_update_outcome_shape"] },
       { step: "0147_public_tree.sql", field: "function_definition", functions: [], relations: ["identity.public_report"], columns: ["answer_not_checked"],
         constraints: ["public_report_answer_not_checked_check"] },
       { step: "0197_private_dig_rewrite_attempts.sql", field: "function_definition", functions: [entry], ...rewrite }
@@ -4018,14 +4020,17 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect(statements).not.toMatch(/\bbilling\./u);
     expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
-    // Exactly the two rules it loosens and the three columns of the mark; no table is created and no other constraint is dropped.
+    // Exactly the three rules it loosens and the four columns of the mark; no table is created and no other constraint is dropped.
     expect([...statements.matchAll(/DROP CONSTRAINT IF EXISTS ([a-z_]+)/gu)].map((match) => match[1])).toEqual(["path_rewrite_not_checked_check",
-      "investigation_report_answer_not_checked_check", "public_report_answer_not_checked_check", "path_rewrite_outcome_shape", "investigation_report_shape"]);
-    expect([...statements.matchAll(/ADD COLUMN IF NOT EXISTS ([a-z_]+)/gu)].map((match) => match[1])).toEqual(["not_checked", "answer_not_checked", "answer_not_checked"]);
+      "investigation_report_answer_not_checked_check", "public_report_answer_not_checked_check", "path_update_not_checked_check", "path_rewrite_outcome_shape",
+      "investigation_report_shape", "path_update_outcome_shape"]);
+    expect([...statements.matchAll(/ADD COLUMN IF NOT EXISTS ([a-z_]+)/gu)].map((match) => match[1])).toEqual(["not_checked", "answer_not_checked", "answer_not_checked",
+      "not_checked"]);
     expect(statements).not.toMatch(/CREATE TABLE|DROP TABLE|DROP FUNCTION|DROP TRIGGER/u);
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION (identity\.[a-z_0-9]+)\(/gmu)].map((match) => match[1]);
     expect(created).toEqual(["identity.record_investigation_report_with_checks", "identity.record_public_report_with_checks", "identity.record_path_rewrite_with_check",
-      "identity.record_path_rewrite_in_line_with_check", "identity.record_path_rewrite_attempt_with_check", "identity.path_rewrite_entry_json",
+      "identity.record_path_rewrite_in_line_with_check", "identity.record_path_rewrite_attempt_with_check", "identity.record_public_path_update_with_check",
+      "identity.path_rewrite_entry_json",
       "identity.read_report_checks", "identity.read_public_debate_report_outcomes_v3"]);
     expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
       "GRANT EXECUTE ON FUNCTION identity.record_investigation_report_with_checks(uuid,integer,uuid,text,text,text,uuid,timestamptz,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text,text) TO debateai_rls_all_accounts;",
@@ -4033,6 +4038,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "GRANT EXECUTE ON FUNCTION identity.record_path_rewrite_with_check(uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.record_path_rewrite_in_line_with_check(text,uuid,uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.record_path_rewrite_attempt_with_check(smallint,text,uuid,uuid,uuid,integer,uuid,text,text,text,text,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.record_public_path_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,bigint,text) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.read_report_checks(uuid,uuid) TO debateai_billing_runtime;",
       "GRANT EXECUTE ON FUNCTION identity.read_public_debate_report_outcomes_v3(uuid) TO debateai_runtime;"]);
     expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
@@ -4045,7 +4051,8 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     for (const needle of ["0257", "0258_rewrite_and_answer_served_not_checked.sql", "rewrite-and-answer-served-not-checked-forward0258.json",
       "packages/db/src/migration-forward0258.ts", "MIGRATION_FORWARD0258_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier", "-- n1: reviewed",
       "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf",
-      "A drained upgrade", "AMENDMENT_BINDING_DRIFT", "backup", "path_rewrite_outcome_shape", "investigation_report_shape",
+      "A drained upgrade", "AMENDMENT_BINDING_DRIFT", "backup", "path_rewrite_outcome_shape", "investigation_report_shape", "path_update_outcome_shape",
+      "identity.record_public_path_update_with_check",
       "tests/integration/rewrite-and-answer-not-checked-0258.test.ts"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");

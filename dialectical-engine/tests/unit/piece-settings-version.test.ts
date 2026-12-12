@@ -46,14 +46,15 @@ const stamped = <T>(record: T, version: number | null): T => ({ ...(record as ob
 describe("Task 57p: every writer of the eight records calls 0169's writer, or 0258's twin of it, with the piece's settings version after the content", () => {
   // Migration 0258: a report's writer, private or public, is 0258's, 0169's word for word with two more values after the version (the
   // codes of a story and of an answer served not checked, null here); a dig's rewrite's writers are 0258's twins with one more (the code
-  // of a rewrite served not checked). The version comes before those, and is last everywhere else.
+  // of a rewrite served not checked), and so is the public lane's writer of a dig's line (a public dig's own rewrite served not checked).
+  // The version comes before those, and is last everywhere else.
   const cases: ReadonlyArray<readonly [string, (pool: never, version: number | null) => Promise<unknown>, number]> = [
     ["identity.record_investigation_report_with_checks", (pool, version) => new PostgresInvestigationReportRunnerRepository(pool).record(stamped(report, version)), 22],
     ["identity.record_path_rewrite_with_check", (pool, version) => new PostgresDigModelRunnerRepository(pool).recordRewrite(stamped(rewrite, version)), 18],
     ["identity.record_path_rewrite_in_line_with_check", (pool, version) => new PostgresTreeUpdateRunnerRepository(pool).recordRewriteInLine(null, stamped(rewrite, version)), 20],
     ["identity.record_path_update_with_settings", (pool, version) => new PostgresTreeUpdateRunnerRepository(pool).record(stamped(update, version)), 15],
     ["identity.record_main_answer_update_with_settings", (pool, version) => new PostgresTreeUpdateRunnerRepository(pool).recordMainAnswer(stamped(answer, version)), 17],
-    ["identity.record_public_path_update_with_settings", (pool, version) => new PostgresPublicTreeRunnerRepository(pool).record(stamped(update, version)), 15],
+    ["identity.record_public_path_update_with_check", (pool, version) => new PostgresPublicTreeRunnerRepository(pool).record(stamped(update, version)), 16],
     ["identity.record_public_answer_update_with_settings", (pool, version) => new PostgresPublicTreeRunnerRepository(pool).recordGoneAnswer(stamped(answer, version)), 16],
     ["identity.record_public_report_with_checks", (pool, version) => new PostgresPublicTreeRunnerRepository(pool).recordReport(stamped(publicReport, version)), 18],
     ["identity.record_public_check_passed_with_settings", (pool, version) => new PostgresPublicTreeRunnerRepository(pool).recordCheckPassed(RUN, OTHER, version), 3],

@@ -50,6 +50,11 @@ export type PathUpdateRecord = Readonly<{
   rounds: number; artifactRefs: readonly string[];
   /** Under the DIG's run key (`run_id` of the turn); null on a FAILED one. */
   content: WebSealed | null;
+  /**
+   * Migration 0258: on a public dig's own rewrite only, the code that kept its checker from ever being asked, when it is served not checked
+   * (then READY_WITH_RESERVATION, naming no checker); null or absent otherwise. Only the public lane's writer stores it.
+   */
+  notChecked?: string | null;
 }>;
 /** One turn of a path, either table's: `source` says which (a PATH_REWRITE's codes are in 0134's reader); open it under `run_id`. */
 export type PathLineEntry = Readonly<{

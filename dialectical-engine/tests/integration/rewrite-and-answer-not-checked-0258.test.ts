@@ -298,3 +298,45 @@ describe("0258 a report's answer served not checked", () => {
     expect(await new PostgresPublicPageRepository(runtimeOnly).readReportOutcomes(randomUUID())).toEqual([]);
   });
 });
+
+describe("0258 a public dig's own rewrite served not checked", () => {
+  const LINE = "PATH_REWRITE_INPUT_OVER_LIMIT";
+  /** A row inserted straight into 0138's table (its turn's key off with the triggers): only the table's own rules judge it. */
+  const rawUpdate = (input: Readonly<{ outcome: string; checker: boolean; mark: string | null }>) => seeded([[`INSERT INTO identity.path_update
+      (update_id,run_id,owner_ref,parent_run_id,position_ref,outcome,failure_code,changed,fate_before,fate_after,writer_lineage,checker_lineage,rounds,
+       artifact_refs,content_ciphertext,content_attestation,not_checked)
+      VALUES ($1,$2,$3,$4,'pos-1',$5,NULL,true,'HELD_UP','PARTLY_HELD',$6::jsonb,$7::jsonb,1,'[]'::jsonb,$8::jsonb,$9,$10)`,
+    [randomUUID(), randomUUID(), randomUUID(), randomUUID(), input.outcome, JSON.stringify(LINEAGE), input.checker ? JSON.stringify(LINEAGE) : null,
+      JSON.stringify(ENVELOPE), Buffer.alloc(32, 1), input.mark]]]);
+  /** The public lane's writer with the mark, as the runner calls it (the content and the version as any). */
+  const twin = (pool: Pool, updateId: string, over: Readonly<{ checker?: boolean; outcome?: string; mark?: string | null }> = {}) => pool.query(
+    `SELECT identity.record_public_path_update_with_check($1,NULL,NULL,$2,NULL,true,'HELD_UP','PARTLY_HELD',$3::jsonb,$4::jsonb,1::smallint,'[]'::jsonb,$5::jsonb,$6,31,$7) AS outcome`,
+    [updateId, over.outcome ?? "READY_WITH_RESERVATION", JSON.stringify(LINEAGE), over.checker === true ? JSON.stringify(LINEAGE) : null, JSON.stringify(ENVELOPE),
+      Buffer.alloc(32, 1), over.mark === undefined ? LINE : over.mark]);
+
+  it("U1 0138's rule, loosened by the mark alone: no checker without the mark, never a mark beside a checker, a mark only with a reservation", async () => {
+    for (const outcome of ["READY", "READY_WITH_RESERVATION"]) {
+      expect(await sqlError(() => rawUpdate({ outcome, checker: false, mark: null }))).toMatchObject({ code: "23514", constraint: "path_update_outcome_shape" });
+    }
+    expect(await sqlError(() => rawUpdate({ outcome: "READY_WITH_RESERVATION", checker: true, mark: LINE }))).toMatchObject({ code: "23514", constraint: "path_update_outcome_shape" });
+    expect(await sqlError(() => rawUpdate({ outcome: "READY", checker: false, mark: LINE }))).toMatchObject({ code: "23514", constraint: "path_update_outcome_shape" });
+    expect(await sqlError(() => rawUpdate({ outcome: "READY_WITH_RESERVATION", checker: false, mark: "lower case" })))
+      .toMatchObject({ code: "23514", constraint: "path_update_not_checked_check" });
+    await rawUpdate({ outcome: "READY_WITH_RESERVATION", checker: false, mark: LINE });
+    await rawUpdate({ outcome: "READY", checker: true, mark: null });
+  });
+
+  it("U2 the public lane's writer: a mark beside a checker or without a reservation is refused before anything is read; on a climb's turn too; the marker's alone", async () => {
+    for (const over of [{ checker: true }, { outcome: "READY" }, { mark: "not a code" }]) {
+      expect(await sqlError(() => twin(runner, randomUUID(), over))).toMatchObject({ code: "22023", message: "PATH_UPDATE_INVALID" });
+    }
+    // A climb's turn (step 1, caused by the rewrite below): its row never carries the mark.
+    const climb = randomUUID();
+    await seeded([[`INSERT INTO identity.path_update_turn (update_id,run_id,owner_ref,parent_run_id,position_ref,kind,climb_step,cause_kind,cause_id)
+      VALUES ($1,$2,$3,$4,'pos-1','CLIMB',1,'PATH_REWRITE',$5)`, [climb, randomUUID(), randomUUID(), randomUUID(), randomUUID()]]]);
+    expect(await sqlError(() => twin(runner, climb))).toMatchObject({ code: "22023", message: "PATH_UPDATE_INVALID" });
+    // Without the mark the same call goes on to 0169's own checks (this made-up dig is no live debate).
+    expect((await twin(runner, climb, { checker: true, mark: null, outcome: "READY" })).rows[0].outcome).toBe("NOT_LIVE");
+    for (const pool of [api, runtimeOnly]) expect(await sqlError(() => twin(pool, randomUUID()))).toMatchObject({ code: "42501" });
+  });
+});

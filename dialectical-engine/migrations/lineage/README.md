@@ -4282,46 +4282,52 @@ set `previous` to the step then before it.
 
 ## A dig's rewrite and a report's answer served not checked (0258)
 
-The one hundred and forty-fourth chain step, after a report's story served not checked (0257). 0257 serves a report's story whose
-checker could never be asked (our own 100,000-token line refused the checker's call before anything was sent) and marks it. A dig's
-rewritten answer of a path and a report's own answer are checked the same way, but their rows could not be stored without a checker:
-0134's `path_rewrite_outcome_shape` and 0136's `investigation_report_shape` require every written row to name the checker that passed it.
-This step loosens exactly those two rules by a mark on the row itself, and nothing else in them.
+The one hundred and forty-fourth chain step, after a report's story served not checked (0257). A report's story whose checker could
+never be asked (our own 100,000-token line refused the checker's call before anything was sent) is served and marked in 0257's tables.
+A dig's rewritten answer of a path, a public dig's own rewrite and a report's own answer are checked the same way, but their rows could not
+be stored without a checker: 0134's `path_rewrite_outcome_shape`, 0138's `path_update_outcome_shape` and 0136's
+`investigation_report_shape` require every written row to name the checker that passed it. This step loosens exactly those three rules by
+a mark on the row itself, and nothing else in them.
 
 - `0258_rewrite_and_answer_served_not_checked.sql`, `rewrite-and-answer-served-not-checked-forward0258.json`,
   `packages/db/src/migration-forward0258.ts` (`loadForward0258`, appended last to `STEPS`, `MIGRATION_FORWARD0258_` refusals).
-  - Three nullable columns, the code that kept the checker from ever being asked: `identity.path_rewrite.not_checked`,
-    `identity.investigation_report.answer_not_checked` and `identity.public_report.answer_not_checked`, each with a CHECK on its code's
-    shape. No row is rewritten or filled.
-  - `path_rewrite_outcome_shape` and `investigation_report_shape`, same names, every clause as before but the checker's: a written row
+  - Four nullable columns, the code that kept the checker from ever being asked: `identity.path_rewrite.not_checked`,
+    `identity.path_update.not_checked` (a public dig's own rewrite), `identity.investigation_report.answer_not_checked` and
+    `identity.public_report.answer_not_checked`, each with a CHECK on its code's shape. No row is rewritten or filled.
+  - `path_rewrite_outcome_shape`, `path_update_outcome_shape` and `investigation_report_shape`, same names, every clause as before but the checker's: a written row
     names its checker or is marked, never both (`(checker_lineage IS NULL) = (… IS NOT NULL)`), and only a row kept with a reservation
     (READY_WITH_RESERVATION) is marked. "No checker" is impossible without the mark, the mark impossible with a checker. Validated: every
     stored row names its checker and none is marked. A report on a public debate never had to name its checker;
     `public_report_answer_not_checked_check` lets its mark stand only with a reservation and no checker (`outcome IS NOT DISTINCT FROM`,
-    so a row still being written, its outcome NULL, carries none). The other two tables' outcomes are never NULL.
-  - Five writers on `debateai_rls_all_accounts`, each the writer it twins word for word with the mark:
+    so a row still being written, its outcome NULL, carries none). The other three tables' outcomes are never NULL.
+  - Six writers on `debateai_rls_all_accounts`, each the writer it twins word for word with the mark:
     `identity.record_investigation_report_with_checks` and `identity.record_public_report_with_checks` (0169's, with 0257's story mark
     kept in 0257's table in the same transaction), `identity.record_path_rewrite_with_check`,
-    `identity.record_path_rewrite_in_line_with_check` (0169's) and `identity.record_path_rewrite_attempt_with_check` (0197's). A mark the
-    rules refuse is refused before anything is written (`INVESTIGATION_REPORT_RECORD_INVALID`, `PUBLIC_REPORT_INVALID`, `PATH_REWRITE_INVALID`).
+    `identity.record_path_rewrite_in_line_with_check` (0169's), `identity.record_path_rewrite_attempt_with_check` (0197's) and
+    `identity.record_public_path_update_with_check` (0169's writer of a public dig's line; the mark only on the dig's own turn, PUBLIC_DIG,
+    never on a climb's). A mark the rules refuse is refused before anything is written (`INVESTIGATION_REPORT_RECORD_INVALID`,
+    `PUBLIC_REPORT_INVALID`, `PATH_REWRITE_INVALID`, `PATH_UPDATE_INVALID`).
   - `identity.path_rewrite_entry_json`, 0197's shape of a turn and its row, restated in place with `not_checked` (whether the row is
     marked), so a dig's page and its map carry it; the data export's reader returns it too, and the archive leaves it out
     (`DIG_KEEP_COLUMNS`), as it leaves out 0257's mark.
   - The readers: `identity.read_report_checks(uuid,uuid)` on the API's billing role (0136's owner rule: each report whose story or answer
     was served not checked) and `identity.read_public_debate_report_outcomes_v3(uuid)` on the runtime role (0206's rows with both marks).
-- A public dig's own rewrite is written into 0138's and 0147's line tables and goes through the contribution's check: nothing here
-  touches it, and it is never served unchecked. Codes and booleans only in plain columns. Its behaviour on real rows:
-  `tests/integration/rewrite-and-answer-not-checked-0258.test.ts`.
+- A public dig's own rewrite served not checked still goes through the publication check (0250's one check of a dig's own texts) before
+  anything reaches the page: a refused or unsettled check keeps it off the page, as before; the contribution's own check and the public
+  report's page check are not loosened. Its sealed text carries `not_checked`, which the page's copy keeps (a path copy is read member by
+  member, so the release before reads it as before), so the public page and the digger's own page say "A second AI could not check this
+  answer." A climb's level is never served unchecked. Codes and booleans only in plain columns. Its behaviour on real rows:
+  `tests/integration/rewrite-and-answer-not-checked-0258.test.ts` and the 0258 cases of `tests/integration/public-tree-flow.test.ts`.
 
-Its header declares `-- n1: drained` and `-- n1: keeps-verifier`: it swaps 0134's and 0136's CHECKs, adds the mark's column and CHECK to
-those two tables and to 0147's `identity.public_report`, and restates 0197's rewrite shape in place, all pinned by those steps'
-postconditions, so it amends 0134's, 0136's, 0147's and 0197's (`amendsPostconditionsOf`, `function_definition` with the relations,
-columns and constraints it changes). It keeps 0130's verifier (`verify-effective-capabilities-130.sql`, as both `previous.verifierSha256`
-and its own) and has no `replayVerifierSql`: its check is its postcondition digest (its eight functions whole; the three columns; the five
-CHECKs with whether each is validated). Its one `-- n1: reviewed <reason>` line stands before the block that gives each new function the
+Its header declares `-- n1: drained` and `-- n1: keeps-verifier`: it swaps 0134's, 0136's and 0138's CHECKs, adds the mark's column and
+CHECK to those three tables and to 0147's `identity.public_report`, and restates 0197's rewrite shape in place, all pinned by those steps'
+postconditions, so it amends 0134's, 0136's, 0138's, 0147's and 0197's (`amendsPostconditionsOf`, `function_definition` with the
+relations, columns and constraints it changes). It keeps 0130's verifier (`verify-effective-capabilities-130.sql`, as both
+`previous.verifierSha256` and its own) and has no `replayVerifierSql`: its check is its postcondition digest (its nine functions whole; the
+four columns; the seven CHECKs with whether each is validated). Its one `-- n1: reviewed <reason>` line stands before the block that gives each new function the
 owner of the function it twins or stands beside and refuses to apply (`REWRITE_AND_ANSWER_NOT_CHECKED_OWNER_UNABLE`) where an owner could
 not run what it calls, write or read 0257's marks, or (a report writer's owner) read the report's row, as 0257's guard does on its behalf;
-the contract block after it checks the three rules and who may run each function. It is
+the contract block after it checks the four rules and who may run each function. It is
 replay-safe in the repository's form, and its integration test applies it a second time.
 
 The upload. It is uploaded the drained way (`deploy/vps/README.md`, "A drained upgrade"): every debate finished and the older release
@@ -4332,8 +4338,9 @@ The release that carries 0250 is a drained upload already.
 Going back. Once this step is applied, the release before cannot run on the database: its own `migrate()` refuses a database on which a
 step it does not know amended earlier steps' objects (`MIGRATION_FORWARD_CHAIN_AMENDMENT_BINDING_DRIFT`). Had it run, it would have read a
 marked rewrite as an ordinary READY_WITH_RESERVATION rewrite naming no checker (0197's shape without `not_checked`; a rewrite's page shows
-no reservation line, so with no line at all), a marked report as a written report kept with a reservation (the line "Parts of this summary
-could not be fully double-checked."), and its writers would still have stored only checked rows, which both rules accept. The only way back
+no reservation line, so with no line at all), a public dig's marked rewrite on the page as an ordinary contribution (its copy's mark is
+not read), a marked report as a written report kept with a reservation (the line "Parts of this summary could not be fully
+double-checked."), and its writers would still have stored only checked rows, which the three rules accept. The only way back
 is the database as it was: the online backup taken just before the steps, restored, then that guide's "After any restore" before any API
 starts; what was written since the backup goes with it.
 

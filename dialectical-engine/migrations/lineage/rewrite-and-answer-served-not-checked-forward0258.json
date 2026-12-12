@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0258_rewrite_and_answer_served_not_checked.sql",
-    "sha256": "50cfb9d8f6f69ea1f15e28b6962bb17edb20c36872867358fa912abd6b306c4e"
+    "sha256": "c2c4216483bb045b4b9a06eecec4bb29e796260626f18efa60e050a1c9d7fd7d"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",
@@ -45,6 +45,21 @@
       "constraints": [
         "investigation_report_answer_not_checked_check",
         "investigation_report_shape"
+      ]
+    },
+    {
+      "step": "0138_tree_updates.sql",
+      "field": "function_definition",
+      "functions": [],
+      "relations": [
+        "identity.path_update"
+      ],
+      "columns": [
+        "not_checked"
+      ],
+      "constraints": [
+        "path_update_not_checked_check",
+        "path_update_outcome_shape"
       ]
     },
     {

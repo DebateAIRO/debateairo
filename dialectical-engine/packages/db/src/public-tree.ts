@@ -202,14 +202,17 @@ export class PostgresPublicTreeRunnerRepository {
     return (await this.pool.query<{ turn: PathUpdateTurnRead | null }>("SELECT identity.read_path_update_turn($1) AS turn", [updateId])).rows[0]?.turn ?? null;
   }
 
-  /** Task 57p: 0169's writer, the update's settings version last. */
+  /**
+   * Task 57p: 0169's writer, the update's settings version after the content; migration 0258's twin of it, the mark of a public dig's own
+   * rewrite served not checked last.
+   */
   async record(record: PathUpdateRecord & PieceSettingsVersion): Promise<"RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "WAIT_TURN" | "BASE_MOVED" }>(
-      "SELECT identity.record_public_path_update_with_settings($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12::jsonb,$13::jsonb,$14,$15) AS outcome",
+      "SELECT identity.record_public_path_update_with_check($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12::jsonb,$13::jsonb,$14,$15,$16) AS outcome",
       [record.updateId, record.basedOn?.kind ?? null, record.basedOn?.id ?? null, record.outcome, record.failureCode, record.changed,
         record.fateBefore, record.fateAfter, lineage(record.writerLineage), lineage(record.checkerLineage), record.rounds,
         JSON.stringify(record.artifactRefs), record.content === null ? null : JSON.stringify(record.content.envelope),
-        record.content?.attestation ?? null, record.settingsVersion])).rows[0]!.outcome;
+        record.content?.attestation ?? null, record.settingsVersion, record.notChecked ?? null])).rows[0]!.outcome;
   }
 
   /**
