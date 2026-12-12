@@ -3907,6 +3907,83 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
+  it("chains a report's story served not checked 0257 after 0254 as an expand step that adds two tables and five functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
+    // step-before pointer, below.
+    const at = names.indexOf("0257_report_story_served_not_checked.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0254_failure_says_what_and_where.sql", "0257_report_story_served_not_checked.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/report-story-served-not-checked-forward0257.json")).toString("utf8"))).toEqual({
+      version: "report-story-served-not-checked-forward0257-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0254_failure_says_what_and_where.sql",
+        manifestSha256: sha256(await bytesOf("lineage/failure-says-what-and-where-forward0254.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0257_report_story_served_not_checked.sql", sha256: sha256(await bytesOf("0257_report_story_served_not_checked.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/report-story-served-not-checked-forward0257.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know. So no column, CHECK, function or grant of
+    // 0136's or 0147's reports changes: the marks are rows of their own beside them.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    const FUNCTIONS = ["identity.guard_report_story_not_checked()",
+      "identity.record_investigation_report_with_story_check(uuid,integer,uuid,text,text,text,uuid,timestamptz,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text)",
+      "identity.record_public_report_with_story_check(uuid,text,text,text,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text)",
+      "identity.read_report_story_not_checked(uuid,uuid)", "identity.read_public_debate_report_outcomes_v2(uuid)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1]))
+      .toEqual(["identity.report_story_not_checked", "identity.public_report_story_not_checked"]);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION identity.record_investigation_report_with_story_check(uuid,integer,uuid,text,text,text,uuid,timestamptz,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.record_public_report_with_story_check(uuid,text,text,text,text,smallint,integer,smallint,smallint,jsonb,jsonb,jsonb,bigint,jsonb,bytea,bigint,text) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.read_report_story_not_checked(uuid,uuid) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION identity.read_public_debate_report_outcomes_v2(uuid) TO debateai_runtime;"]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP (?!TRIGGER IF EXISTS guard_report_story_not_checked ON identity\.(?:public_)?report_story_not_checked;)/u);
+    // Its only ALTERs give its own two tables and five functions their owners, under one reviewed line, and the same block refuses to apply
+    // where an owner could not do its work: each over one of the step's own objects by name, so an ALTER of an earlier object fails.
+    const alters = [...statements.matchAll(/'ALTER (TABLE|FUNCTION) ([a-z_.0-9]+(?:\([^)]*\))?) OWNER TO %I'/gu)].map((match) => [match[1], match[2]]);
+    expect(alters).toEqual([["TABLE", "identity.report_story_not_checked"], ["TABLE", "identity.public_report_story_not_checked"],
+      ...FUNCTIONS.map((signature) => ["FUNCTION", signature])]);
+    expect([...statements.matchAll(/\bALTER\b[^\n]*/giu)]).toHaveLength(7);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    expect(statements).toContain("REPORT_STORY_NOT_CHECKED_OWNER_UNABLE");
+    expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
+    // The guard reads no setting (0171's F4a); a mark goes with its report by the report's own cascade.
+    expect(step.sql).not.toContain("current_setting");
+    expect(statements).toContain("REFERENCES identity.investigation_report(report_id) ON DELETE CASCADE");
+    expect(statements).toContain("REFERENCES identity.public_report(report_id) ON DELETE CASCADE");
+    const loader = await readFile(new URL("migration-forward0257.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0254_failure_says_what_and_where.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A report's story served not checked (0257)"));
+    expect(section.startsWith("## A report's story served not checked (0257)")).toBe(true);
+    for (const needle of ["0254", "0257_report_story_served_not_checked.sql", "report-story-served-not-checked-forward0257.json",
+      "packages/db/src/migration-forward0257.ts", "MIGRATION_FORWARD0257_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+      "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
+      "debateai_rls_all_accounts", "tests/integration/report-story-not-checked-0257.test.ts", "REPORT_STORY_MARK_APPEND_ONLY", "ON DELETE CASCADE",
+      ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a report's story served not checked \(0257, below\) the one hundred and forty-third[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0257_report_story_served_not_checked.sql") {
+      expect(flat).toContain("(0257, below) the one hundred and forty-third. A step is added");
+      for (const needle of ["(after 0257: 0257, `report-story-served-not-checked-forward0257.json`, and", "0131 to 0257 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

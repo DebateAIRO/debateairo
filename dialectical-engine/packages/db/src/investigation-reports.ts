@@ -55,6 +55,11 @@ export type InvestigationReportRecord = Readonly<{
   artifactRefs: readonly string[]; spentMicros: number;
   /** Sealed under the ROOT's run key with INVESTIGATION_REPORT_CARRIER and the report id; null for FAILED. */
   content: WebSealed | null;
+  /**
+   * Migration 0257: the code that kept the story's checker from ever being asked, when the story is served not checked (then the
+   * story outcome is READY_WITH_RESERVATION); null or absent: the story was checked, or there is none.
+   */
+  storyNotChecked?: string | null;
 }>;
 export type InvestigationReportEntry = Readonly<{
   report_version: number; report_id: string; outcome: InvestigationReportOutcome; story_outcome: InvestigationReportOutcome | null;
@@ -90,19 +95,21 @@ export class PostgresInvestigationReportRunnerRepository {
 
   /**
    * The report of one closing, set once; it is also recorded on the closing (0133's report_ref) in the same transaction. Task 57p: 0169's
-   * writer, the report's settings version (the root's, whose run its calls were charged to) last.
+   * writer, the report's settings version (the root's, whose run its calls were charged to) after the content. Migration 0257: through
+   * 0257's writer, which calls 0169's and, when the story is served not checked, keeps its mark in the same transaction (the code last).
    */
   async record(record: InvestigationReportRecord & PieceSettingsVersion): Promise<InvestigationReportWriteOutcome> {
     return (await this.pool.query<{ outcome: InvestigationReportWriteOutcome }>(
-      `SELECT identity.record_investigation_report_version_with_settings($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,
-        $16::jsonb,$17,$18::jsonb,$19,$20) AS outcome`,
+      `SELECT identity.record_investigation_report_with_story_check($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,
+        $16::jsonb,$17,$18::jsonb,$19,$20,$21) AS outcome`,
       [record.investigationId, record.reportVersion, record.reportId, record.outcome, record.storyOutcome, record.failureCode,
         record.coveredRewrite?.rewriteId ?? null, record.coveredRewrite?.recordedAt ?? null, record.dossierFingerprint,
         record.ladderStep, record.leftOut, record.answerRounds, record.storyRounds,
         record.writerLineage === null ? null : JSON.stringify(record.writerLineage),
         record.checkerLineage === null ? null : JSON.stringify(record.checkerLineage),
         JSON.stringify(record.artifactRefs), record.spentMicros,
-        record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion])).rows[0]!.outcome;
+        record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion,
+        record.storyNotChecked ?? null])).rows[0]!.outcome;
   }
 
   /** The reports of the debate's investigation, oldest version first; null when it is not live, in no investigation or, in a request, not the connection's own (0171). */
@@ -126,5 +133,14 @@ export class PostgresInvestigationReportRepository {
   async read(ownerRef: string, runId: string): Promise<InvestigationReportsOwnerRead | null> {
     return (await this.pool.query<{ reports: InvestigationReportsOwnerRead | null }>(
       "SELECT identity.read_investigation_reports($1,$2) AS reports", [ownerRef, runId])).rows[0]?.reports ?? null;
+  }
+
+  /**
+   * Migration 0257: the ids of the person's reports of the debate's investigation whose story was served not checked (its checker could
+   * never be asked); null when the debate is not theirs or in no investigation.
+   */
+  async readStoryNotChecked(ownerRef: string, runId: string): Promise<readonly string[] | null> {
+    return (await this.pool.query<{ reports: string[] | null }>(
+      "SELECT identity.read_report_story_not_checked($1,$2) AS reports", [ownerRef, runId])).rows[0]?.reports ?? null;
   }
 }

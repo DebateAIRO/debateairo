@@ -2447,8 +2447,13 @@ describe("0206: each refusal says why to its own person, and nobody else learns 
     const outcomes = async () => (await database.pool.query<{ report_version: number; outcome: string }>(
       "SELECT report_version,outcome FROM identity.public_report WHERE publication_ref=$1 ORDER BY report_version", [debate.ref])).rows;
     expect(await outcomes()).toEqual([{ report_version: 1, outcome: "READY_WITH_RESERVATION" }]);
-    // The copy keeps no state (its shape is the one the release before parses); the page read gives it from the row.
-    expect(await new PostgresPublicPageRepository(api).readReportOutcomes(debate.ref)).toEqual([{ report_version: 1, outcome: "READY_WITH_RESERVATION" }]);
+    // The copy keeps no state (its shape is the one the release before parses); the page read gives it from the row. Its story was checked,
+    // so 0257's reader says it was not served unchecked.
+    expect(await new PostgresPublicPageRepository(api).readReportOutcomes(debate.ref)).toEqual([{ report_version: 1, outcome: "READY_WITH_RESERVATION",
+      story_not_checked: false }]);
+    // 0206's reader, which the release before calls, reads the same row as before.
+    expect((await api.query("SELECT identity.read_public_debate_report_outcomes($1) AS o", [debate.ref])).rows[0].o)
+      .toEqual([{ report_version: 1, outcome: "READY_WITH_RESERVATION" }]);
     expect((await page(debate.ref)).reports!.map((report) => report.state)).toEqual(["READY_WITH_RESERVATION"]);
     // The next report, written with no reservation, says nothing of one.
     objects = false;
