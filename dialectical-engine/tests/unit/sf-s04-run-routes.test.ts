@@ -125,11 +125,20 @@ describe("S04 run creation stays behind the ask gate", () => {
 
   // V4 start step, Task 56: the route's body after its checks is askAsOwner, which the carry-on's ports call too (the person's own
   // dig step, never a side door), so submit is called only there, after its question check, and askAsOwner only by those two.
+  // A private copy's way out: askAsOwner is a try/finally around askAsOwnerHolding (the reservation given back on every way out), so the
+  // body that calls submit is askAsOwnerHolding, called by askAsOwner alone.
   it("submit is called only by askAsOwner, after the question check", () => {
     const masked = codeMask(api);
     const calls = allIndices(masked, submitCall);
     expect(calls).toHaveLength(1);
-    const ownerAt = masked.indexOf("const askAsOwner = async (");
+    const wrapperAt = masked.indexOf("const askAsOwner = async (");
+    expect(wrapperAt).toBeGreaterThan(-1);
+    const wrapper = scope(masked, masked.indexOf("{", masked.indexOf("=>", wrapperAt)));
+    const holdingCalls = allIndices(masked, /(?<![\w$.])askAsOwnerHolding\s*\(/u);
+    expect(holdingCalls).toHaveLength(1);
+    expect(holdingCalls[0]).toBeGreaterThan(wrapper.start);
+    expect(holdingCalls[0]).toBeLessThan(wrapper.end);
+    const ownerAt = masked.indexOf("const askAsOwnerHolding = async (");
     expect(ownerAt).toBeGreaterThan(-1);
     const arrow = masked.indexOf("=>", ownerAt);
     const owner = scope(masked, masked.indexOf("{", arrow));
