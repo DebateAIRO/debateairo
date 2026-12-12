@@ -110,6 +110,8 @@
   "legal.cookies.recipient.browser": "resta nel tuo browser",
   "legal.cookies.refuse": "Per rifiutarli, blocca o elimina i cookie e i dati del sito per questo sito nelle impostazioni del browser.",
   "legal.cookies.refuseEffect": "Cosa smette allora di funzionare: l’accesso e la memorizzazione delle tue scelte di lingua e di visualizzazione; anche l’avviso sui cookie verrà mostrato di nuovo.",
+  "legal.cookies.botCheckTitle": "The bot check, run by Cloudflare",
+  "legal.cookies.botCheck": "When you create an account, sign in, reset your password, recover your account or ask for a new verification email, Cloudflare Turnstile checks in your browser that you are not an automated program. It is the only code on our pages that comes from another company. To run the check, Cloudflare sees your IP address and reads details of your browser. It sets no cookie on this site. Cloudflare states that it uses what it reads only to detect and block bots and to improve that detection, not to identify or profile anyone. The check protects accounts from automated sign-ups and break-ins, so it is not optional. Section 2 of the Privacy Policy says what we receive from it.",
   "legal.cookies.change": "Cosa conserviamo",
   "legal.providers.eyebrow": "Sub-responsabili del trattamento",
   "legal.providers.title": "Fornitori di modelli",
