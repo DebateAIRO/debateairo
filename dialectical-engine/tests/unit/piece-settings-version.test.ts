@@ -43,10 +43,10 @@ const publicReport = Object.freeze({ reportId: OTHER, outcome: "READY", storyOut
 const reading = Object.freeze({ runId: RUN, readingId: OTHER, pageId: OTHER, reader: 1, maker: "anthropic", outcome: "READ", grade: 2, line: SEALED }) as never;
 const stamped = <T>(record: T, version: number | null): T => ({ ...(record as object), settingsVersion: version }) as T;
 
-describe("Task 57p: every writer of the eight records calls 0169's writer with the piece's settings version last", () => {
-  // Migrations 0257 and 0258: a report's writer, private or public, is 0258's, 0169's word for word with two more values after the version
-  // (the codes of a story and of an answer served not checked, null here); a dig's rewrite's writers are 0258's twins with one more (the
-  // code of a rewrite served not checked). The version comes before those.
+describe("Task 57p: every writer of the eight records calls 0169's writer, or 0258's twin of it, with the piece's settings version after the content", () => {
+  // Migration 0258: a report's writer, private or public, is 0258's, 0169's word for word with two more values after the version (the
+  // codes of a story and of an answer served not checked, null here); a dig's rewrite's writers are 0258's twins with one more (the code
+  // of a rewrite served not checked). The version comes before those, and is last everywhere else.
   const cases: ReadonlyArray<readonly [string, (pool: never, version: number | null) => Promise<unknown>, number]> = [
     ["identity.record_investigation_report_with_checks", (pool, version) => new PostgresInvestigationReportRunnerRepository(pool).record(stamped(report, version)), 22],
     ["identity.record_path_rewrite_with_check", (pool, version) => new PostgresDigModelRunnerRepository(pool).recordRewrite(stamped(rewrite, version)), 18],

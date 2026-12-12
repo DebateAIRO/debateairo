@@ -8,7 +8,7 @@ import type { ForwardStepAnchor, ForwardStepPlan, PostconditionAmendment } from 
  * answer served not checked (0258)"): 0134's rule on identity.path_rewrite and 0136's on identity.investigation_report loosened by a mark
  * on the row alone (a written row names its checker or is marked not checked, never both), the mark's column on those two tables and on
  * 0147's identity.public_report, five writers that twin 0169's and 0197's with the mark, 0197's shape of a rewrite restated in place with
- * it, and two readers. Its own postcondition pins the three columns, the four CHECKs and every function it creates or restates (owner,
+ * it, and two readers. Its own postcondition pins the three columns, the five CHECKs and every function it creates or restates (owner,
  * definer, settings, volatility, body and ACL); the earlier steps whose digests change are declared as amendments. It keeps 0130's
  * verifier and carries no verifier of its own.
  */
@@ -28,7 +28,7 @@ const FUNCTIONS: readonly string[] = [
   "identity.read_report_checks(uuid,uuid)",
   "identity.read_public_debate_report_outcomes_v3(uuid)"
 ];
-/** The mark's three columns and the four CHECKs it adds or swaps, by table. */
+/** The mark's three columns and the five CHECKs it adds or swaps, by table. */
 const COLUMNS: readonly (readonly [string, string])[] = [["identity.investigation_report", "answer_not_checked"], ["identity.path_rewrite", "not_checked"],
   ["identity.public_report", "answer_not_checked"]];
 const CONSTRAINTS: readonly (readonly [string, string])[] = [["identity.investigation_report", "investigation_report_answer_not_checked_check"],
