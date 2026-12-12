@@ -541,11 +541,12 @@ describe("late, not lost: a report's closing", () => {
     expect(store.records[0]).toMatchObject({ outcome: "READY_WITH_RESERVATION", answerNotChecked: "INVESTIGATION_REPORT_INPUT_OVER_LIMIT", checkerLineage: null,
       failureCode: null });
     expect(late.calls).toEqual([]);
-    // A version the release before kept late for that same reason (its answer's check unavailable): its next due try replays the paid answer,
-    // meets the line again, and is written with the mark; the item ends, never stored FAILED.
+    // A version the release before kept late for that same reason (it stored the line's refusal of the answer's check as its own unexpected
+    // failure, and would have stored it FAILED when the next try met it again at the same step): its next due try (which, where the replay
+    // book is wired, replays the paid answer free) meets the line again and is written with the mark; the item ends, never stored FAILED.
     const before = memoryReports();
     const held = lateReports();
-    held.rows.set(reportId, { state: "RETRYING", code: "INVESTIGATION_REPORT_CHECK_UNAVAILABLE", step: "answer:1.story:0.ladder:1" });
+    held.rows.set(reportId, { state: "RETRYING", code: "INVESTIGATION_REPORT_UNEXPECTED_ERROR", step: "answer:1.story:0.ladder:1" });
     expect(await closeInvestigation({ ...settingsOver({ store: before, vendors: team({ glm: lineRefused }) }), lateWork: held.ports }, closingOf())).toBe("RECORDED");
     vi.restoreAllMocks();
     expect(before.records.map((record) => [record.outcome, record.answerNotChecked, record.failureCode])).toEqual([

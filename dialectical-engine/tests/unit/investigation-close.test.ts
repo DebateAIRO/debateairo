@@ -333,11 +333,12 @@ describe("W5-1 Write my report: the closing", () => {
       if (contractOf(packet).startsWith("report.answer-check.")) throw new ProviderCallFailedError(new Error("socket hang up"), 3, "FAILED", "ledger:failed");
       return satisfiedCheck(packet, call);
     } });
-    for (const vendors of [reasked, vendorDown]) {
+    // The line's refusal after a reply is our own unexpected failure, as the release before stored every line refusal of the answer's check.
+    for (const [vendors, failureCode] of [[reasked, "INVESTIGATION_REPORT_UNEXPECTED_ERROR"], [vendorDown, "INVESTIGATION_REPORT_TRANSPORT_DEATH"]] as const) {
       const store = memoryReports();
       const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
       expect(await closeInvestigation(settingsOver({ store, vendors, logged }), closingOf())).toBe("RECORDED");
-      expect(store.records[0]).toMatchObject({ outcome: "FAILED", answerNotChecked: null, content: null });
+      expect(store.records[0]).toMatchObject({ outcome: "FAILED", failureCode, answerNotChecked: null, content: null });
       expect(logged.find((line) => line.event === INVESTIGATION_REPORT_ANSWER_NOT_CHECKED)).toBeUndefined();
     }
   });
