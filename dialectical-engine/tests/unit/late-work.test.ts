@@ -26,7 +26,7 @@ import {
   type LateStoryPorts, type LateStorySettings
 } from "../../apps/runner/src/late-work.js";
 import { createReplayBook, recordedCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
-import { closingOf, contractOf, memoryReports, satisfiedCheck, settingsOver, team } from "../support/investigation-close-world.js";
+import { closingOf, contractOf, fittingAnswer, fittingStory, memoryReports, satisfiedCheck, settingsOver, team } from "../support/investigation-close-world.js";
 
 const PACK = loadStoryPack(resolveStoryPackDir({ env: {}, moduleUrl: import.meta.url }));
 const ROOT = "11111111-1111-4111-8111-111111111111";
@@ -553,6 +553,47 @@ describe("late, not lost: a report's closing", () => {
       ["READY_WITH_RESERVATION", "INVESTIGATION_REPORT_INPUT_OVER_LIMIT", null]]);
     expect(held.calls).toEqual(["end:FINISHED:WRITTEN"]);
     expect(held.rows.get(reportId)?.state).toBe("FINISHED");
+  });
+
+  it("0258: a report kept late after its paid answer, whose next try meets the line on the answer's check: the answer replayed, no writer call made again, served marked", async () => {
+    // The first try, as the release before ended one whose answer's check the line refused: the answer is written and paid, its check
+    // fails on our side (INVESTIGATION_REPORT_UNEXPECTED_ERROR), and the version is kept late with nothing stored.
+    const store = memoryReports();
+    const late = lateReports();
+    const answers: string[] = [];
+    let line = false;
+    const vendors = team({
+      haiku: (packet) => {
+        const content = contractOf(packet).startsWith("report.story") ? fittingStory(packet) : fittingAnswer();
+        answers.push(content);
+        return content;
+      },
+      glm: (packet, call) => {
+        if (!contractOf(packet).startsWith("report.answer-check.")) return satisfiedCheck(packet, call);
+        if (line) throw new TypedDomainError("INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "A report call stays under 100,000 tokens");
+        throw new Error("our own handling failed");
+      }
+    });
+    // The replay book the runner reads (investigation-close-sources.ts): every call an earlier try was answered, the writer's here.
+    const replayBookOf = async () => createReplayBook({ earlierNodes: [],
+      calls: recordedCalls(recordedOf(vendors.haiku.requests.map((request, at) => ({ request, content: answers[at]! })))) });
+    const settings = { ...settingsOver({ store, vendors }), lateWork: late.ports, replayBookOf };
+    expect(await closeInvestigation(settings, closingOf())).toBe("DELAYED");
+    expect(late.rows.get(reportId)).toMatchObject({ state: "RETRYING", code: "INVESTIGATION_REPORT_UNEXPECTED_ERROR" });
+    expect(vendors.haiku.requests.map((request) => request.callSiteKey)).toEqual(["INVESTIGATION_REPORT:ANSWER:1"]);
+    expect(store.records).toEqual([]);
+    // The next due try, under the new release: the paid answer comes from the book (no writer call for it), the answer's check meets the
+    // line and is never asked, the answer is served with its mark, and the story is written (a new call: it was never bought).
+    line = true;
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await closeInvestigation(settings, closingOf())).toBe("RECORDED");
+    vi.restoreAllMocks();
+    expect(vendors.haiku.requests.map((request) => request.callSiteKey)).toEqual(["INVESTIGATION_REPORT:ANSWER:1", "INVESTIGATION_REPORT:STORY:1"]);
+    expect(vendors.haiku.requests.at(-1)!.subjectItemId).toBe(`investigation-report:${reportId}:try-2`);
+    expect(store.records.map((record) => [record.outcome, record.answerNotChecked, record.checkerLineage, record.failureCode])).toEqual([
+      ["READY_WITH_RESERVATION", "INVESTIGATION_REPORT_INPUT_OVER_LIMIT", null, null]]);
+    expect(late.rows.get(reportId)?.state).toBe("FINISHED");
+    expect(late.calls.filter((call) => call.startsWith("end:"))).toEqual(["end:FINISHED:WRITTEN"]);
   });
 
   it("once its day is over the version is stored FAILED as before (its person may write it again) without asking any AI, and stays with the team", async () => {
