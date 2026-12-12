@@ -462,6 +462,11 @@ export type DigView = Readonly<{
   /** Migration 0257: with `keepsFailing`, its person ticked "Email me when it has finished" and the email waits (the contract's `finished_mail`). */
   finishedMail?: true;
   /**
+   * Migration 0261: FAILED, and the team ended it (or it ended by itself; the contract's `ended`): it can never go on, so its panel says so
+   * and offers nothing more but the report.
+   */
+  ended?: true;
+  /**
    * map-f29 / dig-f20: DONE, a new-model dig: what it looked into, as its own answer names it (`Answer.dig.picks`: each
    * pick's words and who wrote them). Absent: not read yet, or a dig from before R22.
    */

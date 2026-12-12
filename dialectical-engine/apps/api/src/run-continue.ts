@@ -135,15 +135,20 @@ export async function readFailedRunContinuable(input: Readonly<{ ownerRef: strin
 /**
  * Task 57m: the FAILED read's mark: CONTINUABLE (`continuable`), KEEPS_FAILING (`keeps_failing`: continuable but for the continues that
  * failed), or null (neither). One read of the facts, the same destination as the route.
+ * Migration 0261: ENDED (`ended`) when the team ended it or it ended by itself: it never goes on, whatever else is true. And a person whose
+ * account is closing never reads KEEPS_FAILING ("continues by itself"): the team's Reopen is refused for such an account, so the page is
+ * the plain failed one (null).
  */
 export async function readFailedRunMark(input: Readonly<{ ownerRef: string; runId: string }>, ports: Readonly<{
   store: FailedRunContinuePort; handover?: RunHandoverPort;
-}>): Promise<"CONTINUABLE" | "KEEPS_FAILING" | null> {
+}>): Promise<"CONTINUABLE" | "KEEPS_FAILING" | "ENDED" | null> {
   const facts = await ports.store.readContinue(input.ownerRef, input.runId);
   if (facts === null) return null;
+  const end = facts.state === "FAILED" && ports.store.readEnd !== undefined ? await ports.store.readEnd(input.ownerRef, input.runId) : null;
+  if (end?.ended === true) return "ENDED";
   const moves = await setAsideDestination(facts, input.runId, ports.handover) !== null;
   if (failedRunContinuable(facts, moves)) return "CONTINUABLE";
-  return failedRunKeepsFailing(facts, moves) ? "KEEPS_FAILING" : null;
+  return failedRunKeepsFailing(facts, moves) && end?.account_closing !== true ? "KEEPS_FAILING" : null;
 }
 
 /** A set-aside debate's destination (null: none, or not a set-aside), asked of the hand-over only for a FAILED set-aside. */
@@ -155,9 +160,14 @@ async function setAsideDestination(facts: RunContinueFacts, runId: string, hando
 /** 0165's core.continue_failed_run: RECORDED (re-opened now), CONTINUING (re-opened already and still running), or why not. */
 export type RunReopenOutcome = "RECORDED" | "CONTINUING" | "NOT_FAILED" | "NOT_CONTINUABLE" | "NOT_OWNED" | "NOT_CURRENT" | "VERSION_NOT_PASSED";
 
+/** Migration 0261's core.read_failed_run_end: the person's own debate was ended; their account is closing. Flags only. */
+export type RunEndFacts = Readonly<{ ended: boolean; account_closing: boolean }>;
+
 /** The database's half, on the API's own pool (packages/db PostgresDigModelRepository). */
 export interface FailedRunContinuePort {
   readContinue(ownerRef: string, runId: string): Promise<RunContinueFacts | null>;
+  /** Migration 0261, inside the person's own request: whether their failed debate was ended and their account is closing (absent: never). */
+  readEnd?(ownerRef: string, runId: string): Promise<RunEndFacts | null>;
   /**
    * Re-opens the person's FAILED debate. `destination`: the release (and settings version) it moves to when it is an older release's
    * (./month-pause.ts RunHandoverPort, decision 12), in the same transaction; null when it is already this release's.

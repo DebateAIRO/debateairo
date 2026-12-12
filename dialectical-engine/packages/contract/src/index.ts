@@ -1174,6 +1174,9 @@ export const RunProjectionSchema = z.object({
   keeps_failing: z.literal(true).optional(),
   // Migration 0257, last: with `keeps_failing` only, true when its person ticked "Email me when it has finished" and the email waits.
   finished_mail: z.literal(true).optional(),
+  // Migration 0261, last: true when the team ended this FAILED debate or dig (or it ended by itself): it can never go on, and the site took
+  // over its AI calls. Never beside `continuable`, `keeps_failing` or `finished_mail`.
+  ended: z.literal(true).optional(),
   // A finished debate or dig, read by its owner, last: what it took from their quota as a share of their plan's month, in basis points
   // (320 is 3.2%). Never an amount of money. Absent while it runs, when nothing was taken, on an internal grant's run, and to anyone else.
   quota_share_basis_points: z.number().int().min(0).max(100_000_000).optional(),
@@ -1212,6 +1215,10 @@ export const RunProjectionSchema = z.object({
   }
   if (run.finished_mail !== undefined && run.keeps_failing === undefined) {
     context.addIssue({ code: "custom", path: ["finished_mail"], message: "only a debate that keeps failing has the email tick" });
+  }
+  if (run.ended !== undefined && (run.state !== "FAILED" || run.continuable !== undefined || run.keeps_failing !== undefined
+    || run.finished_mail !== undefined)) {
+    context.addIssue({ code: "custom", path: ["ended"], message: "only a failed debate that waits for nothing more is ended" });
   }
   if (run.keeps_failing !== undefined && (run.state !== "FAILED" || run.continuable !== undefined)) {
     context.addIssue({ code: "custom", path: ["keeps_failing"], message: "only a failed debate that cannot continue keeps failing" });

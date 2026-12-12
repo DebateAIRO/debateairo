@@ -289,6 +289,8 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "GET /v1/admin/failed-tasks", auth: "staff", resource: "staff-team", action: "failed-tasks-read" },
   { route: "POST /v1/admin/failed-tasks/{run}/reopen", auth: "staff", resource: "staff-team", action: "failed-task-reopen" },
   { route: "POST /v1/admin/failed-tasks/reopen-code", auth: "staff", resource: "staff-team", action: "failed-tasks-reopen-code" },
+  // 0261: "End: cannot be continued", behind the same door as Reopen.
+  { route: "POST /v1/admin/failed-tasks/{run}/end", auth: "staff", resource: "staff-team", action: "failed-task-end" },
   // The team tools' lock (0245): any active member with a current staff session reads it and asks for the hour; the database decides.
   { route: "GET /v1/admin/tools-unlock", auth: "staff", resource: "staff-self", action: "tools-unlock-read" },
   { route: "POST /v1/admin/tools-unlock", auth: "staff", resource: "staff-self", action: "tools-unlock-request" },
@@ -456,9 +458,9 @@ describe("S7 deny-by-default authorization", () => {
     // help chats' list and an opening, and the Owner's list of who may read help chats, a gift and a taking back); the four
     // threat-report routes went with the threat reports) + the two internal-allowance routes + decision 32's three (the Owner's
     // allowance for a member), 0257's three (the debates and digs that did not finish, Reopen, and "Reopen all with this code"), and 0258's
-    // three (what a failed task holds, one opening, and the team alarms).
-    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(73);
-    expect(staffContractInventory.routes).toHaveLength(68);
+    // three (what a failed task holds, one opening, and the team alarms), and 0261's one ("End: cannot be continued").
+    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(74);
+    expect(staffContractInventory.routes).toHaveLength(69);
     // The merged closed inventory adds the twenty-one external recovery routes to the current ordinary inventory and 20 staff/internal
     // allowance routes; set equality and Fastify mounting above check each one. NETOPIA's card page (N13) adds
     // GET /v1/billing/subscription/card, the auth DB batch's four MFA-recovery wait routes, beside dev's 158, and
@@ -513,7 +515,8 @@ describe("S7 deny-by-default authorization", () => {
     // "Reopen all with this code" (POST …/reopen-code), and the person's "Email me when it has finished" (POST /v1/runs/{id}/finished-mail): 269.
     // The failed task's door (0258): what it holds (GET /v1/admin/failed-task-content/{run}) and one opening (POST …/{kind}/{item}/open),
     // and the team alarms (GET /v1/admin/team-alarms): 272.
-    expect(contractInventory.routes).toHaveLength(272);
+    // The end of a debate that cannot continue (0261): "End: cannot be continued" (POST /v1/admin/failed-tasks/{run}/end): 273.
+    expect(contractInventory.routes).toHaveLength(273);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

@@ -27,6 +27,7 @@ export const MAIL_TEMPLATE_IDS = Object.freeze([
   "REPORT_READY",
   "RUN_FAILURE_NOTICE",
   "RUN_FINISHED",
+  "RUN_ENDED",
   "SIGN_IN_CODE",
   "CONFIRM_CODE"
 ] as const);
@@ -547,6 +548,17 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     paragraphs: [
       when("dig", "mail.runFinished.digDone", "mail.runFinished.done"),
       { button: "debateUrl", label: "mail.runFinished.read" },
+      { small: "mail.runFinished.why" }
+    ],
+    params: { debateUrl: "url", dig: "flag" }
+  }),
+  // 0261: the person ticked "Email me when it has finished", and the team ended the debate or dig (or it ended by itself): one mail that it
+  // cannot be continued, with the same button and the same small print. No words of the debate.
+  RUN_ENDED: define({
+    catalogue: "mail", subject: when("dig", "mail.runEnded.subjectDig", "mail.runEnded.subject"),
+    paragraphs: [
+      when("dig", "mail.runEnded.digDone", "mail.runEnded.done"),
+      { button: "debateUrl", label: "mail.runEnded.read" },
       { small: "mail.runFinished.why" }
     ],
     params: { debateUrl: "url", dig: "flag" }

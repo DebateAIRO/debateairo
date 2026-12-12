@@ -2064,6 +2064,14 @@ function V4Debate({
   }
   // Task 62 (wait-d1, journey-d2): an R22 run read is the map's first card alone, the question and the waiting card under it,
   // in place of the progress screen; a path debate's run read draws the map below (`drawn`).
+  // Deleted from this page (a finished debate, or a failed one the team ended): none of it is drawn again while the page leaves.
+  if (deletedHere !== null) {
+    return (
+      <div className="main wide" data-deleted-here={deletedHere}>
+        <Note kind="tell" role="status">{t(catalog, DELETED_NEWS_KEY[deletedHere])}</Note>
+      </div>
+    );
+  }
   if (map === null && runMap === null) {
     // The redesign (12-map.js MapPaused, MapFailed, MapNotFound): a page that says one thing, in the narrow column (.mp-one):
     // the four steps, the question it is about, then the statement card. A page that cannot be shown is centred.
@@ -2133,6 +2141,11 @@ function V4Debate({
               {...(parentRetry === undefined ? {} : { digRetry: parentRetry })}
               // Task 57g: "Continue where it stopped" only when the read says `continuable` ("Ask this again" then says "Change the question").
               {...(stoppedContinue.offered ? { onContinue: stoppedContinue.press, continueNote: stoppedContinue.note } : {})}
+              // 0261: a question the team ended may be deleted by its person here, with the usual dialog; a dig belongs to its debate.
+              {...(load.run.ended === true && !isDigPage && recordParent === null ? { deleteDebate: (
+                <V4DeletePrivate runId={runId} catalog={catalog} publicCatalog={publicCatalog} digWorking={false} withDigs={false}
+                  onDeleted={setDeletedHere} />
+              ) } : {})}
               catalog={catalog}
               homeCatalog={homeCatalog}
             />
@@ -2465,13 +2478,6 @@ function V4Debate({
   const acts = runPhase || isDigMap ? null
     : stagePending ? <V4PublicHeadActs publicRef={null} held catalog={catalog} />
       : publicRef === null ? null : <V4PublicHeadActs publicRef={publicRef} catalog={catalog} />;
-  if (deletedHere !== null) {
-    return (
-      <div className="main wide" data-deleted-here={deletedHere}>
-        <Note kind="tell" role="status">{t(catalog, DELETED_NEWS_KEY[deletedHere])}</Note>
-      </div>
-    );
-  }
   // A dig that keeps a page of its own (lib/v4/digApart.ts) has its own head in place of a debate's: what it was made on, what became of
   // it, and Delete where it is offered. What it found stays below (its short answer, named "What this dig found", then its map with its
   // paths' points and sources); what only a debate of its own has (its report, Make public, public buttons, digging from it) is left out.

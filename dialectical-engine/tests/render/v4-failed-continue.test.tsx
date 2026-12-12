@@ -470,6 +470,81 @@ describe("a question that keeps failing after two continues (Task 57m)", () => {
   });
 });
 
+/*
+ * Migration 0261: once the team ended a debate or a dig (the read's `ended`: it can never go on), its page says the owner's own sentence in
+ * place of the team line, offers no tick, no line about what continuing pays and no quota line beside it; a question's way on is "Ask this
+ * again" again, and its person may delete it there. A dig's own page says the dig's sentence.
+ */
+const ENDED_DEBATE = "Unfortunately, this debate cannot continue due to a problem on our side, but don't worry, we're working on fixing it, and nothing has been taken from your quota.";
+const ENDED_DIG = "Unfortunately, this dig cannot continue due to a problem on our side, but don't worry, we're working on fixing it, and nothing has been taken from your quota. You can still write your report; it uses everything that finished.";
+
+describe("a question or a dig the team ended (0261)", () => {
+  it("has the owner's sentences, word for word, in the catalogue", () => {
+    expect(CATALOG["v4.failed.ended"]).toBe(ENDED_DEBATE);
+    expect(CATALOG["v4.digFailed.ended"]).toBe(ENDED_DIG);
+  });
+
+  it("the owner's sentence alone under the title (no reason line); no Continue, no tick, no continuing line, no quota line; 'Ask this again' is the main button", async () => {
+    const runId = crypto.randomUUID();
+    harness.run = failedRun(runId, { quota_used: "NONE", ended: true });
+    await mountMap(1600, runId);
+    expect(buttonsNamed(CONTINUE)).toHaveLength(0);
+    const lines = [...page().querySelectorAll(".m4DebFailed .saysT > p")].map((line) => line.textContent);
+    expect(lines).toEqual([ENDED_DEBATE]);
+    expect(text()).not.toContain(CATALOG["v4.failed.continueReason.STOPPED"]);
+    expect(text()).not.toContain(KEEPS_FAILING_DEBATE);
+    expect(text()).not.toContain(HOME["runFailure.STOPPED"]);
+    expect(text()).not.toContain(CATALOG["v4.finishedMail.tick"]);
+    expect(text()).not.toContain(LINE);
+    expect(text()).not.toContain(CATALOG["v4.debate.failedNothingTaken"]);
+    expect(linkHref(CATALOG["v4.debate.askAgain"]!)).toBe(`/debates?again=${runId}`);
+    expect(linkHref(CHANGE)).toBeNull();
+    const again = [...page().querySelectorAll("a")].find((link) => link.textContent?.trim() === CATALOG["v4.debate.askAgain"])!;
+    expect(again.className).toContain("m4BtnPrimary");
+    expect([...page().querySelectorAll(".m4DebFailed .fact .m4DebFailedNote")].map((line) => line.textContent)).toContain(CATALOG["v4.debate.askAgainNoteQuestion"]);
+  });
+
+  it("whatever the quota read says, the page never says some was used beside the sentence", async () => {
+    const run = failedRun("7b000000-0000-4000-8000-000000000011", { quota_used: "SOME", ended: true });
+    const html = await draw(<V4FailedScreen run={run} askAgainHref="/debates?again=7b000000-0000-4000-8000-000000000011" askHref="/debates" dig={null}
+      catalog={CATALOG} homeCatalog={HOME} />);
+    expect(html).toContain(ENDED_DEBATE);
+    expect(html).not.toContain(CATALOG["v4.debate.failedSomeTaken"]);
+    // A models-unavailable reason would say it "could not start", untrue for a debate that ran: no reason line on an ended page.
+    const unavailable = failedRun("7b000000-0000-4000-8000-000000000015", { ended: true }, "RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM");
+    const quiet = await draw(<V4FailedScreen run={unavailable} askAgainHref="/debates?again=x" askHref="/debates" dig={null} catalog={CATALOG} homeCatalog={HOME} />);
+    expect(quiet).not.toContain(HOME["runFailure.MODELS_UNAVAILABLE"]);
+    expect(quiet).not.toContain(CATALOG["v4.failed.keepsFailingReason.MODELS_UNAVAILABLE"]);
+    expect(html).not.toContain(LINE);
+  });
+
+  it("the delete the page hands in is drawn for a question it ended, never for a dig or a question that only keeps failing", async () => {
+    const marker = <button type="button" data-test-delete="">delete</button>;
+    const ended = failedRun("7b000000-0000-4000-8000-000000000012", { ended: true });
+    const keeps = failedRun("7b000000-0000-4000-8000-000000000013", { keeps_failing: true });
+    const screen = (run: RunProjection, dig: Readonly<{ backHref: string | null }> | null) => draw(<V4FailedScreen run={run} askAgainHref="/debates?again=x"
+      askHref="/debates" dig={dig} deleteDebate={marker} catalog={CATALOG} homeCatalog={HOME} />);
+    expect(await screen(ended, null)).toContain("data-test-delete");
+    expect(await screen(ended, { backHref: "/debates/7b000000-0000-4000-8000-000000000014" })).not.toContain("data-test-delete");
+    expect(await screen(keeps, null)).not.toContain("data-test-delete");
+  });
+
+  it("a dig's own page: the dig's sentence, no tick, no try-again note, no quota line, no Continue", async () => {
+    const runId = crypto.randomUUID();
+    const parent = crypto.randomUUID();
+    harness.records = { parent: { parent_run_id: parent, child_run_id: runId, places: ["path:n-mix"], mode: "quick", created_at: "2026-10-29T10:05:00.000Z" }, children: [] };
+    harness.run = failedRun(runId, { quota_used: "NONE", ended: true });
+    await mountMap(1600, runId);
+    expect(buttonsNamed(CONTINUE)).toHaveLength(0);
+    const lines = [...page().querySelectorAll(".m4DebFailed .saysT > p")].map((line) => line.textContent);
+    expect(lines).toEqual([ENDED_DIG]);
+    expect(lines).not.toContain(CATALOG["v4.digFailed.keepsFailingContinues"]);
+    expect(text()).not.toContain(CATALOG["v4.finishedMail.tick"]);
+    expect(text()).not.toContain(CATALOG["v4.debate.digFailedBackNote"]);
+    expect(text()).not.toContain(CATALOG["v4.digFailed.nothingTaken"]);
+  });
+});
+
 async function draw(node: ReactNode): Promise<string> {
   const box = document.body.appendChild(document.createElement("div"));
   const root = createRoot(box);
