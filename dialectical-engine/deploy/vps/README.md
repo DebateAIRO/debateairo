@@ -301,7 +301,7 @@ observation agent's is set separately (§12).
 | `api.env` `PUBLICATION_CLEANUP_DATABASE_URL` | `api-publication-cleanup` | `debateai_prod_api_publication_cleanup` | publication-key cleanup |
 | `api.env` `ERASURE_DATABASE_URL` | `api-erasure` | `debateai_prod_api_erasure` | account and private-run erasure |
 | `api.env` `DATA_EXPORT_DATABASE_URL` | `api-data-export` | `debateai_prod_api_data_export` | the data-export worker: claim, snapshot read, complete, fail, sweep — never a request route (V-25) |
-| `runner.env` `DATABASE_URL` | `runner-runtime` | `debateai_prod_runner_runtime` | the runner, and its two read-only reports, run as the runner: the disclosure report `pnpm ops:serve-disclosure` (§11, "One answer's record") and the cost read-out `pnpm ops:cost-readout` (§11, "Where the money went") |
+| `runner.env` `DATABASE_URL` | `runner-runtime` | `debateai_prod_runner_runtime` | the runner, and its two read-only reports, run as the runner: the disclosure report `pnpm ops:serve-disclosure` (§11, "One answer's record") the cost read-out `pnpm ops:cost-readout` (§11, "Where the money went") and the collided quotes `pnpm ops:collided-quotes` (§11, "Which two texts collided") |
 | `observation-agent.env` `OBSERVATION_DATABASE_URL` | `observation-agent` | `debateai_observation_agent` | the observation agent (§12); reads the threshold policy, cannot write it |
 | `observation-threshold-operator.env` `OBSERVATION_THRESHOLD_OPERATOR_DATABASE_URL` | `observation-threshold-operator` | `debateai_observation_threshold_operator` | `oactl thresholds apply` only — the one principal that may write the threshold policy (§12, `DL7-F9`) |
 
@@ -2940,6 +2940,42 @@ run), `COST_READOUT_ENVIRONMENT_INVALID` (no `DATABASE_URL`: the `EnvironmentFil
 `DATABASE_URL_TLS_REQUIRED:DATABASE_URL`, `DATABASE_POOL_FAILED` (the database could not be reached),
 `COST_READOUT_CONNECTION_NOT_READ_ONLY`, `COST_READOUT_PRINCIPAL_INVALID` (not run as the runner, with
 `runner.env`), or `COST_READOUT_FAILED`.
+
+#### Which two texts collided: the collided quotes
+
+Before a prompt goes on record, each web passage in it is swapped for a short reference, and swapping back must give the same
+bytes. Before that swap took only whole texts, three shapes made it refuse the prompt (`PROVIDER_PAGE_TEXT_UNPLACED`, or the
+frame's own refusal), and the debate failed: a kept text that ends with a straight quotation mark and a whole quote; a quote
+that ends with a straight quotation mark and another quote, when the other was held first; a one-word quote equal to a word of
+the prompt's envelope. A debate's passages go once nothing runs on it, so the exact prompt cannot be rebuilt. This command
+looks for those shapes in what one debate still keeps: each passage's short quote (its first 120 characters), the pages' link,
+site, title and date, the readers' notes and the search words.
+
+```sh
+# Paste the debate's run id at the prompt. Without --show-texts it prints no word of any text.
+read -r RUN_ID && systemd-run --pipe --wait --collect --uid=debateai-runner --gid=debateai-runner --property=SupplementaryGroups=debateai-custody --property=EnvironmentFile=/etc/debateai/runner.env --working-directory=/opt/debateai/dialectical-engine /usr/bin/pnpm ops:collided-quotes "$RUN_ID"
+# The same with the candidates' texts, each cut to 120 characters: add --show-texts after "$RUN_ID".
+# Only counting what is kept, opening nothing: add --dry-run after "$RUN_ID".
+```
+
+It opens the debate's texts under the debate's own key, in memory, so it needs the runner's keys and the custody group, the
+way the runner's own unit has them. It connects as the runner's own database principal on two read-only connections, reads in
+one read-only transaction, refuses any principal but `debateai_prod_runner_runtime` on this host, and writes nothing: no row,
+no file, no log line. It prints counts first (quotes, labels, pages, how many quotes are a whole passage and how many only its
+start, how many candidates of each kind), then each candidate with its labels, its pages' ids, the texts' lengths and where the
+quotation mark stands, and what the real check says of it. A person's quotes are printed only with `--show-texts`.
+
+A candidate is **sure** when both texts are whole (a short quote that was not cut is its whole passage, up to spacing) and the
+smallest prompt carrying them is refused by the swap as it was before the fix; it is **possible** when one of them is only the
+start of its passage. A sure candidate is two kept texts that trip the old swap; nothing kept can show that it was the pair
+that stopped that debate. The AI's own points and the question are not read, and the rest of a passage past its quote is gone,
+so finding none does not show that no two texts collided.
+
+A debate that was deleted, or whose key is gone, is one plain line and exit 0. A refusal is one code on stderr:
+`COLLIDED_QUOTES_USAGE` (not one run id, or both flags), `COLLIDED_QUOTES_ENVIRONMENT_INVALID`,
+`COLLIDED_QUOTES_KEYS_NOT_CONFIGURED` (the runner's key settings are missing), `DATABASE_URL_TLS_REQUIRED:DATABASE_URL`,
+`DATABASE_POOL_FAILED`, `COLLIDED_QUOTES_CONNECTION_NOT_READ_ONLY`, `COLLIDED_QUOTES_PRINCIPAL_INVALID`, or
+`COLLIDED_QUOTES_FAILED`.
 
 #### What the runner's log says about answers and stories
 

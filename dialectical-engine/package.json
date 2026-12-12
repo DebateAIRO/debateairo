@@ -63,6 +63,7 @@
     "ops:serve-disclosure": "tsx apps/runner/src/serve-disclosure-cli.ts",
     "ops:cost-readout": "tsx apps/runner/src/cost-readout-cli.ts",
     "ops:past-refusal-reasons": "tsx apps/runner/src/past-refusal-reasons-cli.ts",
+    "ops:collided-quotes": "tsx apps/runner/src/collided-quotes-cli.ts",
     "breach:register": "node tools/breach-register/cli.mjs",
     "billing:dispute": "tsx apps/api/src/billing/dispute-cli.ts",
     "billing:tax-summary": "tsx apps/api/src/billing/tax-summary-cli.ts",
