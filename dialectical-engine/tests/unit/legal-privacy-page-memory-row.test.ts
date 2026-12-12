@@ -70,10 +70,10 @@ describe("Privacy Policy 3.8 says what the debate pages keep in the account (R22
     // Privacy 1.5: reports by email, one row in each. Privacy 1.6: section 7 gains two rows on signing in.
     // Privacy 1.8: section 7 gains the row on remembered browsers.
     // The emails when a debate finishes, one row in each; section 7 also gains four rows on failed work and what our
-    // program keeps of it.
-    expect(tableRows("en", 2)).toHaveLength(21);
+    // program keeps of it. Debates we could not continue, one row in each.
+    expect(tableRows("en", 2)).toHaveLength(22);
     expect(cells(tableRows("en", 2)[collectAt("en") - 1]!)[0]).toBe("**Debate content**");
-    expect(tableRows("en", 7)).toHaveLength(43);
+    expect(tableRows("en", 7)).toHaveLength(44);
     const names = tableRows("en", 7).map((row) => cells(row)[0]);
     expect(names.indexOf("Page settings and visits")).toBeGreaterThan(names.indexOf("Provider return records and retrieval references"));
     expect(names.indexOf("Provider return records and retrieval references")).toBeGreaterThanOrEqual(0);
