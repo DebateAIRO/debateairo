@@ -8,7 +8,7 @@ import { TypedDomainError, replyLanguageCheckFor, teamAlarm } from "@debateai/ke
 import type { ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import {
-  PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_V4_PROSE, pathRewriteFailureCode, servedPathRewriteBody, storyCheckNeverAsked, writePathRewrite, type PathRewriteDraft,
+  PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_V4_PROSE, notCheckedCodeOf, pathRewriteFailureCode, servedPathRewriteBody, storyCheckNeverAsked, writePathRewrite, type PathRewriteDraft,
   type PathRewriteWritten, type StoryBackupCandidate, type StoryNodeEnrichment, type StoryRoleMaker, type StoryWriteInput
 } from "@debateai/story";
 import {
@@ -223,6 +223,8 @@ export type PathRewriteContent = Readonly<{
    * copy carries it so the public page says so. Absent: checked. Read member by member, so a release that does not know it reads the row as before.
    */
   not_checked?: true;
+  /** Beside `not_checked`: the row's mark, its code, so a round written from this text (0250's re-opened dig) keeps the same mark. */
+  not_checked_code?: string;
 }>;
 
 /** What W4-3's hook is handed once the row is stored. */
@@ -706,10 +708,6 @@ function failedRecord(input: Readonly<{ rewriteId: string; digRunId: string; par
 /** The log line and team alarm of a dig's rewrite served with no check, because the 100K line kept its checker from being asked. */
 export const PATH_REWRITE_NOT_CHECKED = "PATH_REWRITE_NOT_CHECKED" as const;
 
-/** The stored code of a rewrite served not checked: the line's own code, or UNKNOWN when the loop handed none of that shape. */
-function notCheckedCause(cause: string | undefined): string {
-  return cause !== undefined && /^[A-Z][A-Z0-9_]{0,95}$/u.test(cause) ? cause : "UNKNOWN";
-}
 
 export function lineageRecord(lineage: MakerLineage): Readonly<Record<string, unknown>> {
   return Object.freeze({ ...lineage });
@@ -766,7 +764,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   }
   // Served not checked: the row names no checker and carries the line's code; the team is alarmed. Nothing more is asked or charged, and
   // the rewrite is written, so it is never delayed or tried again for this.
-  const notChecked = outcome.notChecked === true ? notCheckedCause(outcome.laterFailure?.cause) : null;
+  const notChecked = outcome.notChecked === true ? notCheckedCodeOf(outcome.laterFailure?.cause) : null;
   if (notChecked !== null) {
     log(PATH_REWRITE_NOT_CHECKED, { runId: digRunId, servedRound: outcome.servedRound, cause: notChecked });
     teamAlarm(PATH_REWRITE_NOT_CHECKED, { code: notChecked, runId: digRunId, rewriteId, servedRound: outcome.servedRound });

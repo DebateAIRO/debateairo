@@ -5292,6 +5292,59 @@ describe("the one check proposes a version, and its owner's version is checked a
     expect(await mine.send({ round: 2, texts: [] })).toEqual({ kind: "REFUSED", status: 409, error: "DIG_CHECK_NO_PROPOSAL" });
   });
 
+  /** A dig's own rewrite's rows, oldest turn first: its step, attempt, outcome, mark and whether it names a checker. */
+  const ownRows = async (run: string) => (await database.pool.query<{ attempt: number; outcome: string | null; not_checked: string | null; checker: boolean }>(
+    `SELECT turn.attempt, row.outcome, row.not_checked, row.checker_lineage IS NOT NULL AS checker FROM identity.path_update_turn AS turn
+      LEFT JOIN identity.path_update AS row ON row.update_id = turn.update_id WHERE turn.run_id = $1 AND turn.climb_step = 0 ORDER BY turn.taken_at`, [run])).rows;
+
+  it("0260: a dig served not checked never goes public as nothing new: with nothing typed and no page read, the one check reads it first; refused, nothing reaches the page", async () => {
+    const [author, dan, eve, zed] = [await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(author);
+    // Nothing typed (Start's decision kept, 0255), no page read, and the own rewrite's checker never asked: the one check still runs.
+    const world = vendors({ rewriteCheckOverLine: () => true });
+    const run = await dig(dan, debate, world, [], { picks: [], nothingTyped: true });
+    expect(await ownRows(run)).toEqual([{ attempt: 1, outcome: "READY_WITH_RESERVATION", not_checked: "PATH_REWRITE_INPUT_OVER_LIMIT", checker: false }]);
+    expect(checksOf(world.sent).length).toBeGreaterThan(0);
+    expect((await database.pool.query("SELECT round, verdict FROM dig_check.verdict WHERE dig_run_id=$1", [run])).rows).toEqual([{ round: 1, verdict: "ALLOWED" }]);
+    await pageSweep();
+    expect((await page(debate.ref)).contributions).toEqual([expect.objectContaining({ own_rewrite: true, not_checked: true })]);
+    // Refused by the one check, the same kind of dig never reaches the page.
+    const refusing = vendors({ rewriteCheckOverLine: () => true, refuseWhen: () => true });
+    const refused = await dig(eve, debate, refusing, [], { picks: [], nothingTyped: true });
+    expect(checksOf(refusing.sent).length).toBeGreaterThan(0);
+    expect(await contributionOf(refused)).toMatchObject({ outcome: "REFUSED" });
+    await pageSweep();
+    expect((await page(debate.ref)).contributions).toHaveLength(1);
+    // The database refuses "nothing new" for it on its own: here the check cannot answer, so the dig waits unsettled, and a NOTHING_NEW
+    // asked of the database for it is not taken.
+    const waiting = vendors({ rewriteCheckOverLine: () => true, failCheck: true });
+    const held = await dig(zed, debate, waiting, [], { picks: [], nothingTyped: true });
+    expect(await contributionOf(held)).toMatchObject({ outcome: null });
+    expect(await new PostgresDigCheckRunnerRepository(runner).recordVerdict({ runId: held, round: 1, verdict: "NOTHING_NEW", reason: null, checkRef: randomUUID(),
+      judgedUpdateId: pathUpdateIdOf(held, 0), problem: [], proposal: null, possiblyIllegal: false, settingsVersion: PIECE_VERSION })).toBe("NOT_NOTHING_NEW");
+  });
+
+  it("0260: a dig served not checked and refused with an offer: its owner's version lands, still marked, and goes public once the check allows it", async () => {
+    const [author, ana] = [await account(), await account()];
+    const debate = await publishedDebate(author);
+    let refusing = true;
+    const world = vendors({ refuseWhen: () => refusing, rewriteCheckOverLine: () => true });
+    const run = await dig(ana, debate, world);
+    const mine = await digCheckOf(ana, run);
+    expect(await mine.read()).toMatchObject({ state: "KEPT_PRIVATE", may_send: true });
+    const OWN = "Partly: the pier helps in summer, by my count.";
+    expect(await mine.send({ round: 2, texts: [{ pointer: "line", text: OWN }] })).toEqual({ kind: "ACCEPTED", body: { state: "CHECKING", round: 2 } });
+    refusing = false;
+    await sweep(world);
+    // The round's row is the judged row with the owner's version in it, as they sent it: no AI wrote it, so it keeps the mark and no checker.
+    expect(await ownRows(run)).toEqual([{ attempt: 1, outcome: "READY_WITH_RESERVATION", not_checked: "PATH_REWRITE_INPUT_OVER_LIMIT", checker: false },
+      { attempt: expect.any(Number), outcome: "READY_WITH_RESERVATION", not_checked: "PATH_REWRITE_INPUT_OVER_LIMIT", checker: false }]);
+    expect((await mine.read())!.rounds.map((one) => [one.round, one.verdict])).toEqual([[1, "REFUSED"], [2, "ALLOWED"]]);
+    expect(await contributionOf(run)).toMatchObject({ outcome: "ALLOWED" });
+    await pageSweep();
+    expect((await page(debate.ref)).contributions).toEqual([expect.objectContaining({ line: OWN, own_rewrite: true, not_checked: true })]);
+  });
+
   it("a dig with nothing new to check goes public with no check: what its climb and the main answer wrote land with no check call, each recorded as such", async () => {
     const [author, dan] = [await account(), await account()];
     const debate = await publishedDebate(author);

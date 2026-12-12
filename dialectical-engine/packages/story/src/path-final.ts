@@ -304,6 +304,14 @@ export function storyCheckNeverAsked(error: unknown): boolean {
 }
 
 /**
+ * The stored code of a draft served not checked (the mark of migrations 0259 and 0260): the line's own code, or UNKNOWN when what is handed
+ * is no code of that shape. One rule for every place that stores the mark, so the database's CHECK on its shape always holds.
+ */
+export function notCheckedCodeOf(cause: unknown): string {
+  return typeof cause === "string" && /^[A-Z][A-Z0-9_]{0,95}$/u.test(cause) ? cause : "UNKNOWN";
+}
+
+/**
  * Watches one checker's call, every maker it tries included (a cheaper maker the cost fallback moves it to): `classify` wraps the
  * call's content classifier, which the gateway asks for every reply it gets, so any reply for this draft is known; `tried` hears each
  * try that failed (the caller's sender passes them on), so a try refused for money, a member that sits out or anything but the line is

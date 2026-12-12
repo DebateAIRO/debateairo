@@ -17,7 +17,7 @@ import {
   type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type RejectedProviderContent, type TokenCounter, type PromptPacket
 } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
-import { publicReportCallSiteKey, type StoryRoleMaker, type StoryWriteInput } from "@debateai/story";
+import { notCheckedCodeOf, publicReportCallSiteKey, type StoryRoleMaker, type StoryWriteInput } from "@debateai/story";
 import type { ProviderTargetPrice } from "@debateai/budget";
 import { engineContractHash } from "./engine-contracts.js";
 import { closeInvestigation, investigationReportSubjectOf, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
@@ -188,7 +188,9 @@ function treeSettingsOf(settings: PublicTreeRunnerSettings, digRunId: string): T
     ...(settings.wait === undefined ? {} : { wait: settings.wait }), ...(settings.contractHash === undefined ? {} : { contractHash: settings.contractHash }),
     ...(settings.settingsVersionOf === undefined ? {} : { settingsVersionOf: settings.settingsVersionOf }),
     ...(settings.delays === undefined ? {} : { delays: settings.delays }), ...(settings.giveUpMs === undefined ? {} : { giveUpMs: settings.giveUpMs }),
-    ...(settings.now === undefined ? {} : { now: settings.now }) });
+    ...(settings.now === undefined ? {} : { now: settings.now }),
+    // The public lane's writer keeps the mark of a dig's own rewrite served not checked (0260).
+    ownRewriteNotChecked: true });
 }
 
 /** The check's id for a round: the first round keeps the id the check always had, so a dig checked before keeps its reference. */
@@ -376,7 +378,13 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
  * the verdict is written.
  */
 export function nothingNewCameIn(input: Readonly<{ picks: readonly Readonly<{ by: string }>[]; picksRead: boolean; nothingTypedAtStart: boolean;
-  web: Readonly<{ searches: readonly unknown[]; pages: readonly unknown[]; extracts: readonly unknown[] }> | null }>): boolean {
+  web: Readonly<{ searches: readonly unknown[]; pages: readonly unknown[]; extracts: readonly unknown[] }> | null;
+  /**
+   * Migration 0260: the dig's own rewrite was served with no check (its second AI never asked). Then no AI has read its texts, so the one
+   * check must: never nothing new. The database refuses NOTHING_NEW for such a row too.
+   */
+  rewriteNotChecked?: boolean }>): boolean {
+  if (input.rewriteNotChecked === true) return false;
   const typed = !input.nothingTypedAtStart || !input.picksRead || input.picks.some((pick) => pick.by !== "AI_SUGGESTION");
   const readTheWeb = input.web === null || input.web.searches.length > 0 || input.web.pages.length > 0 || input.web.extracts.length > 0;
   return !typed && !readTheWeb;
@@ -408,7 +416,11 @@ async function roundVersionOf(settings: PublicTreeRunnerSettings, digRunId: stri
   if (entry === undefined || entry.run_id.toLowerCase() !== digRunId.toLowerCase()) return "NOT_A_VERSION";
   const content = await openRow(settings, digRunId, entry);
   const facts = entry as PathLineEntry & Readonly<{ writer_lineage?: unknown; checker_lineage?: unknown; rounds?: unknown; artifact_refs?: unknown }>;
-  if (!isRecord(content) || !isRecord(facts.writer_lineage) || !isRecord(facts.checker_lineage) || typeof facts.rounds !== "number") return "NOT_A_VERSION";
+  // Migration 0260: a judged row served not checked names no checker and says so in its sealed text, with its mark's code; any other names
+  // the checker that passed it.
+  const notChecked = isRecord(content) && content.not_checked === true ? notCheckedCodeOf(content.not_checked_code) : null;
+  const checker = notChecked === null ? (isRecord(facts.checker_lineage) ? facts.checker_lineage : undefined) : (facts.checker_lineage === null ? null : undefined);
+  if (!isRecord(content) || !isRecord(facts.writer_lineage) || checker === undefined || typeof facts.rounds !== "number") return "NOT_A_VERSION";
   const judgedTexts = digPublicTextsOf(content);
   if (judgedTexts === null) return "NOT_A_VERSION";
   const refused = await refusedTextsOf(openJudged, rounds.verdicts);
@@ -435,8 +447,9 @@ async function roundVersionOf(settings: PublicTreeRunnerSettings, digRunId: stri
   const dropped = new Set(judgedTexts.sources.map((source) => String(source.source.extract_id)).filter((id) => !kept.has(id)));
   const base = answered.judged_base_kind === null || answered.judged_base_id === null ? null
     : Object.freeze({ kind: answered.judged_base_kind, id: answered.judged_base_id });
-  return Object.freeze({ judged: Object.freeze({ content: content as unknown as PathRewriteContent, base, writerLineage: facts.writer_lineage, checkerLineage: facts.checker_lineage,
-    rounds: facts.rounds, artifactRefs: Array.isArray(facts.artifact_refs) ? facts.artifact_refs.filter((ref): ref is string => typeof ref === "string") : [] }), applied, dropped, asIs, offer, writers: digOfferWritersOf(offerValue) });
+  return Object.freeze({ judged: Object.freeze({ content: content as unknown as PathRewriteContent, base, writerLineage: facts.writer_lineage, checkerLineage: checker,
+    rounds: facts.rounds, artifactRefs: Array.isArray(facts.artifact_refs) ? facts.artifact_refs.filter((ref): ref is string => typeof ref === "string") : [], notChecked }),
+    applied, dropped, asIs, offer, writers: digOfferWritersOf(offerValue) });
 }
 
 /**
@@ -537,7 +550,9 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     const web = await new PostgresWebEvidenceRepository(settings.pool).read(digRunId).catch(() => null);
     // Start's decision, as the database keeps it (0255); a read that fails is typed.
     const nothingTypedAtStart = await checks.readNothingTyped(digRunId).catch(() => false);
-    if (nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, nothingTypedAtStart, web })) {
+    // 0260: a rewrite served with no check, as its sealed text says, is read by the one check whatever was typed.
+    const rewriteNotChecked = isRecord(own.content) && own.content.not_checked === true;
+    if (nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, nothingTypedAtStart, web, rewriteNotChecked })) {
       // Nothing the person typed and no page read: the texts are the AIs' own, from the page as it is. Allowed with no check, and the record
       // says so; the database refuses the verdict when Start kept no such decision, a stored pick is the person's or the dig kept a web row.
       settings.log("PUBLIC_CONTRIBUTION_NOTHING_NEW", { runId: digRunId });

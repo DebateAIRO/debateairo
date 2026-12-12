@@ -9,7 +9,7 @@ import type { ProviderCallRequest, ProviderCallResult, TokenCounter } from "@deb
 import { INVESTIGATION_REPORT_POLICY, PATH_REWRITE_POLICY } from "@debateai/register";
 import {
   ANSWER_UPDATE_PROSE, PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_PROSE, PATH_REWRITE_V4_PROSE, REPORT_CHECKER_PROSE, answerUpdateCallSiteKey,
-  investigationReportFailureCode, pathRewriteFailureCode, servedAnswerUpdate, servedPathRewriteBody, storyCheckNeverAsked, writeOverallAnswer, writePathRewrite, type AnswerUpdateDraft, type PathRewriteWritten,
+  investigationReportFailureCode, notCheckedCodeOf, pathRewriteFailureCode, servedAnswerUpdate, servedPathRewriteBody, storyCheckNeverAsked, writeOverallAnswer, writePathRewrite, type AnswerUpdateDraft, type PathRewriteWritten,
   type StoryRoleMaker
 } from "@debateai/story";
 import { engineContractHash } from "./engine-contracts.js";
@@ -223,6 +223,12 @@ export type TreeUpdateSettings = Readonly<{
   /** How long after a level's turn was taken a failure on our side becomes final (default `DIG_RESULT_RETRY.giveUpMs`). */
   giveUpMs?: number;
   now?: () => Date;
+  /**
+   * Migration 0260: a public dig's own rewrite whose checker could never be asked is served with the mark (its row and its sealed text),
+   * and the one check still reads it. Only the public lane sets it: its writer stores the mark. Absent (a private copy's lane, whose line
+   * table keeps no mark): such a rewrite ends FAILED, as before.
+   */
+  ownRewriteNotChecked?: boolean;
 }>;
 
 /** A level's rewrite as `afterLevel` reads it: the path's new text and its points, the climb's own subject, writer and calls. */
@@ -459,7 +465,10 @@ export const roundUpdateIdOf = (digRunId: string, round: number, tryNo = 0): str
 /** The row a re-opened dig's round answers: the row the check judged last, opened, with the path's text it was written on. */
 export type JudgedRow = Readonly<{
   content: PathRewriteContent; base: PathLineBase | null;
-  writerLineage: Readonly<Record<string, unknown>>; checkerLineage: Readonly<Record<string, unknown>>; rounds: number; artifactRefs: readonly string[];
+  /** The checker that passed the judged row; null exactly when it was served not checked (`notChecked`, migration 0260). */
+  writerLineage: Readonly<Record<string, unknown>>; checkerLineage: Readonly<Record<string, unknown>> | null; rounds: number; artifactRefs: readonly string[];
+  /** The judged row's mark, its code, when it was served with no check; the round's row written from it keeps it. Null: checked. */
+  notChecked: string | null;
 }>;
 
 /**
@@ -506,10 +515,14 @@ export async function writePublicDigRound(settings: TreeUpdateSettings, input: R
       const parent = await ports.parentPathOf({ parentRunId: level.parentRunId, positionRef: level.positionRef,
         baseRewriteId: base?.kind === "PATH_REWRITE" ? base.id : null, baseUpdateId: base?.kind === "PATH_UPDATE" ? base.id : null });
       const text = version.applied.text;
-      record = Object.freeze({ updateId, basedOn: base, outcome: "READY" as const, failureCode: null,
+      // A judged row served not checked stays so: no AI checked the text this round is made of either (the one check still judges it).
+      const notChecked = judged!.notChecked;
+      record = Object.freeze({ updateId, basedOn: base, outcome: notChecked === null ? "READY" as const : "READY_WITH_RESERVATION" as const, failureCode: null,
         changed: levelReallyChanged(parent, { line: text.line, summary: text.summary, fate: text.fate }), fateBefore: parent.fate, fateAfter: text.fate,
-        writerLineage: judged!.writerLineage, checkerLineage: judged!.checkerLineage, rounds: judged!.rounds, artifactRefs: judged!.artifactRefs,
-        content: await ports.sealUpdate(input.digRunId, updateId, version.applied) });
+        writerLineage: judged!.writerLineage, checkerLineage: notChecked === null ? judged!.checkerLineage : null, rounds: judged!.rounds, artifactRefs: judged!.artifactRefs,
+        content: await ports.sealUpdate(input.digRunId, updateId, notChecked === null ? version.applied
+          : Object.freeze({ ...version.applied, not_checked: true as const, not_checked_code: notChecked })),
+        notChecked });
     } else {
       record = await composeLevel(settings, level, updateId, base, log, () => undefined, FIRST_ATTEMPT, roundAttemptOf(input.round, tryNo));
     }
@@ -757,7 +770,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       checkerLanguageCheck: replyLanguageCheckFor(question.line, question.language, PATH_REWRITE_CHECKER_PROSE),
       // A public dig's own rewrite whose checker the 100K line kept from ever being asked is served not checked (migration 0260 marks its
       // row and its sealed text); the publication check still runs on it before anything reaches the page. A climb's level never is.
-      ...(own ? { notCheckedWhen: storyCheckNeverAsked } : {}),
+      ...(own && settings.ownRewriteNotChecked === true ? { notCheckedWhen: storyCheckNeverAsked } : {}),
       log: (event, detail) => log(event, { runId, step: level.step, ...detail })
     });
     const outcome = written.outcome;
@@ -767,7 +780,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     }
     // Served not checked: the row names no checker and carries the line's code, the sealed text says so for the page, and the team is
     // alarmed. Nothing more is asked or charged, and the row is written, so it is never delayed or tried again for this.
-    const notChecked = own && outcome.notChecked === true ? notCheckedCause(outcome.laterFailure?.cause) : null;
+    const notChecked = own && outcome.notChecked === true ? notCheckedCodeOf(outcome.laterFailure?.cause) : null;
     if (notChecked !== null) {
       log(PUBLIC_DIG_REWRITE_NOT_CHECKED, { runId, step: level.step, servedRound: outcome.servedRound, cause: notChecked });
       teamAlarm(PUBLIC_DIG_REWRITE_NOT_CHECKED, { code: notChecked, runId, updateId, servedRound: outcome.servedRound });
@@ -784,7 +797,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
         public_points: level.round?.publicPoints ?? publicPointsOf(child.digPaths, await publicSourcesOf(ports, level.lease, level.below, child.digPaths,
           (event, detail) => log(event, { runId, step: level.step, ...detail })),
         await publicCheckedOf(ports, level.lease, level.below, level.dig.free, child.digPaths, (event, detail) => log(event, { runId, step: level.step, ...detail }))),
-        ...(notChecked === null ? {} : { not_checked: true as const }) });
+        ...(notChecked === null ? {} : { not_checked: true as const, not_checked_code: notChecked }) });
     const content = level.round?.finish(drafted) ?? drafted;
     const sealed = await ports.sealUpdate(runId, updateId, content);
     onWritten(Object.freeze({ step: level.step, workItemId: subject, free: level.dig.free, question, line: body.line, points: parent.points,
@@ -809,10 +822,6 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
 /** The log line and team alarm of a public dig's own rewrite served with no check, because the 100K line kept its checker from being asked. */
 export const PUBLIC_DIG_REWRITE_NOT_CHECKED = "PUBLIC_DIG_REWRITE_NOT_CHECKED" as const;
 
-/** The stored code of a rewrite served not checked: the line's own code, or UNKNOWN when the loop handed none of that shape. */
-function notCheckedCause(cause: string | undefined): string {
-  return cause !== undefined && /^[A-Z][A-Z0-9_]{0,95}$/u.test(cause) ? cause : "UNKNOWN";
-}
 
 /**
  * The sources a public dig's own paths cite. A read that fails costs the dig nothing but the list: its rewrite is written and paid for, so it is

@@ -12,7 +12,7 @@ import type { AttemptProjection, ProviderCallRequest, ProviderCallResult, TokenC
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import { END_STEP_CEILING_REFUSED, decideRealSpendEnvelope } from "@debateai/budget";
 import {
-  REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, REPORT_STORY_PROSE, investigationReportFailureCode, writeInvestigationReport,
+  REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, REPORT_STORY_PROSE, investigationReportFailureCode, notCheckedCodeOf, writeInvestigationReport,
   type ReportAnswerDraft, type ReportSite, type ReportStepWritten, type ReportStoryDraft, type StoryRoleMaker
 } from "@debateai/story";
 import { engineContractHash } from "./engine-contracts.js";
@@ -123,10 +123,6 @@ export const INVESTIGATION_REPORT_STORY_NOT_CHECKED = "INVESTIGATION_REPORT_STOR
 /** The log line and team alarm of a report whose answer is served with no check, because the 100K line kept its checker from being asked. */
 export const INVESTIGATION_REPORT_ANSWER_NOT_CHECKED = "INVESTIGATION_REPORT_ANSWER_NOT_CHECKED" as const;
 
-/** The stored code of a draft served not checked: the line's own code, or UNKNOWN when the loop handed none of that shape. */
-function storyNotCheckedCause(cause: string | undefined): string {
-  return cause !== undefined && /^[A-Z][A-Z0-9_]{0,95}$/u.test(cause) ? cause : "UNKNOWN";
-}
 
 export function fittedReportContent(content: InvestigationReportContent, maxBytes: number = INVESTIGATION_REPORT_CONTENT_MAX_BYTES): InvestigationReportContent {
   const fits = (candidate: InvestigationReportContent): boolean => Buffer.byteLength(JSON.stringify(candidate), "utf8") <= maxBytes;
@@ -532,7 +528,7 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     // The answer's checker could not be asked because of the 100K line: the paid answer is kept, its row marked (migration 0260) and naming
     // no checker, so the report's page and PDF say a second AI could not check it, and the team is alarmed. Never retried as late work: the
     // version is written. Nothing more is asked or charged for it.
-    answerNotChecked = storyNotCheckedCause(answer.laterFailure?.cause);
+    answerNotChecked = notCheckedCodeOf(answer.laterFailure?.cause);
     log(INVESTIGATION_REPORT_ANSWER_NOT_CHECKED, { runId: root, servedRound: answer.servedRound, cause: answerNotChecked });
     teamAlarm(INVESTIGATION_REPORT_ANSWER_NOT_CHECKED, { code: answerNotChecked, runId: root, reportId, servedRound: answer.servedRound });
   }
@@ -548,7 +544,7 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     // so the report's page and PDF say a second AI could not check it, and the team is alarmed (the owner's rule: a check of ours must
     // not end work a person paid for). Nothing more is asked or charged for it. A story the contract refuses to store is not served,
     // so it carries no mark.
-    const cause = storyNotCheckedCause(storyOutcome.laterFailure?.cause);
+    const cause = notCheckedCodeOf(storyOutcome.laterFailure?.cause);
     if (story !== null) storyNotChecked = cause;
     log(INVESTIGATION_REPORT_STORY_NOT_CHECKED, { runId: root, servedRound: storyOutcome.servedRound, cause });
     teamAlarm(INVESTIGATION_REPORT_STORY_NOT_CHECKED, { code: cause, runId: root, reportId, servedRound: storyOutcome.servedRound });
