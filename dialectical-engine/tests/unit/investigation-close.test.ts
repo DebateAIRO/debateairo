@@ -17,7 +17,7 @@ import {
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, closingReservesOf } from "@debateai/register";
 import { engineContractHash, ENGINE_SEALED_CONTRACT_IDS } from "../../apps/runner/src/engine-contracts.js";
 import {
-  INVESTIGATION_REPORT_STORY_NOT_CHECKED, closeInvestigation, closingRandomBytes, investigationReportIdOf, type InvestigationCloseSettings, type InvestigationReportContent,
+  INVESTIGATION_REPORT_ANSWER_NOT_CHECKED, INVESTIGATION_REPORT_STORY_NOT_CHECKED, closeInvestigation, closingRandomBytes, investigationReportIdOf, type InvestigationCloseSettings, type InvestigationReportContent,
   type InvestigationReportSettled
 } from "../../apps/runner/src/investigation-close.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
@@ -291,6 +291,55 @@ describe("W5-1 Write my report: the closing", () => {
     // Money: the four calls of an ordinary report and no more (the refused check is the last; no backup is asked, none counts the packet).
     expect(vendors.haiku.requests.map((request) => request.callSiteKey)).toEqual(["INVESTIGATION_REPORT:ANSWER:1", "INVESTIGATION_REPORT:STORY:1"]);
     expect(vendors.glm.requests.map((request) => request.callSiteKey)).toEqual(["INVESTIGATION_REPORT:ANSWER_CHECK:1", "INVESTIGATION_REPORT:STORY_CHECK:1"]);
+  });
+
+  it("0258: an answer whose checker the 100K line keeps from ever being asked is served, its row marked and naming no checker, alarmed; nothing more is asked", async () => {
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const vendors = team({ glm: (packet, call) => {
+      if (contractOf(packet).startsWith("report.answer-check.")) throw new TypedDomainError("INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "A report call stays under 100,000 tokens");
+      return satisfiedCheck(packet, call);
+    } });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let alarms: string[];
+    try {
+      expect(await closeInvestigation(settingsOver({ store, vendors, logged }), closingOf())).toBe("RECORDED");
+      alarms = warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes(TEAM_ALARM_KIND));
+    } finally {
+      warn.mockRestore();
+    }
+    const record = store.records[0]!;
+    expect(record).toMatchObject({ outcome: "READY_WITH_RESERVATION", answerNotChecked: "INVESTIGATION_REPORT_INPUT_OVER_LIMIT", checkerLineage: null,
+      storyOutcome: "READY", storyNotChecked: null, failureCode: null, answerRounds: 1 });
+    expect((store.contents.get(record.reportId) as InvestigationReportContent).answer.segments.length).toBeGreaterThan(0);
+    expect(logged.find((line) => line.event === INVESTIGATION_REPORT_ANSWER_NOT_CHECKED)?.detail).toMatchObject({ servedRound: 1,
+      cause: "INVESTIGATION_REPORT_INPUT_OVER_LIMIT" });
+    expect(alarms.map((line) => JSON.parse(line) as Record<string, unknown>)).toEqual([{ kind: TEAM_ALARM_KIND, alarm: INVESTIGATION_REPORT_ANSWER_NOT_CHECKED,
+      code: "INVESTIGATION_REPORT_INPUT_OVER_LIMIT", runId: ROOT, reportId: record.reportId, servedRound: 1 }]);
+    // The story is written over the served answer and checked as always; no backup and no second draft is asked for the answer.
+    expect(vendors.haiku.requests.map((request) => request.callSiteKey)).toEqual(["INVESTIGATION_REPORT:ANSWER:1", "INVESTIGATION_REPORT:STORY:1"]);
+    expect(vendors.glm.requests.map((request) => request.callSiteKey)).toEqual(["INVESTIGATION_REPORT:ANSWER_CHECK:1", "INVESTIGATION_REPORT:STORY_CHECK:1"]);
+  });
+
+  it("0258: an answer checker that answered, whose re-ask the line then refused, or a vendor's failure, ends as before: FAILED, unmarked", async () => {
+    let checks = 0;
+    const reasked = team({ glm: (packet, call) => {
+      if (!contractOf(packet).startsWith("report.answer-check.")) return satisfiedCheck(packet, call);
+      checks += 1;
+      if (checks === 1) return "not json at all";
+      throw new TypedDomainError("INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "A report call stays under 100,000 tokens");
+    } });
+    const vendorDown = team({ glm: (packet, call) => {
+      if (contractOf(packet).startsWith("report.answer-check.")) throw new ProviderCallFailedError(new Error("socket hang up"), 3, "FAILED", "ledger:failed");
+      return satisfiedCheck(packet, call);
+    } });
+    for (const vendors of [reasked, vendorDown]) {
+      const store = memoryReports();
+      const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+      expect(await closeInvestigation(settingsOver({ store, vendors, logged }), closingOf())).toBe("RECORDED");
+      expect(store.records[0]).toMatchObject({ outcome: "FAILED", answerNotChecked: null, content: null });
+      expect(logged.find((line) => line.event === INVESTIGATION_REPORT_ANSWER_NOT_CHECKED)).toBeUndefined();
+    }
   });
 
   it("a story a checker found misleading on its last round is kept with that reservation, as before: never marked not checked", async () => {

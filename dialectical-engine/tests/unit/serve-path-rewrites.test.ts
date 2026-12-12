@@ -89,6 +89,19 @@ describe("W4-5 · a path's rewrites, newest last", () => {
     expect(pathRewriteIdOfDig(DIG(3))).toBe(pathRewriteIdOf(DIG(3)));
   });
 
+  it("0258: a rewrite served not checked carries the mark; a checked one, or a row read before 0258, does not", () => {
+    const served = serve([
+      turn(entry(1, { state: "READY_WITH_RESERVATION", checker_lineage: null, not_checked: true }), text(1)),
+      turn(entry(2, { based_on_rewrite_id: RW(1), fate_before: "PARTLY_HELD", not_checked: false }), text(2)),
+      turn(entry(3, { based_on_rewrite_id: RW(2), fate_before: "PARTLY_HELD" }), text(3))
+    ])!;
+    const [first, second, third] = served.paths[0]!.history;
+    expect(first).toMatchObject({ state: "READY_WITH_RESERVATION", not_checked: true });
+    expect(second).not.toHaveProperty("not_checked");
+    expect(third).not.toHaveProperty("not_checked");
+    expect(AnswerPathRewritesSchema.parse(served)).toEqual(served);
+  });
+
   it("a FAILED rewrite leaves the text as it was and serves only its state and when", () => {
     const failed = (n: number, extra: Partial<PathRewriteEntry> = {}) => entry(n, { state: "FAILED",
       failure_code: "PATH_REWRITE_ALL_WRITERS_FAILED", fate_after: null, verdict_outcome: null, verdict_scope: null, content: null, ...extra });

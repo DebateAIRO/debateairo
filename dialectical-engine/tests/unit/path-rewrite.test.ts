@@ -3,12 +3,14 @@
 // scripted vendors (tests/support/path-rewrite-world.ts): the writer (Haiku) and the checker (GLM), at most 2 rounds, the
 // recovery order on a slip, a backup writer of another maker, a FAILED row that leaves the path's text, orders in a page
 // or a pick that stay data, code's checks of the reply (refs, verdict, trust word), and two digs of one path in order.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { TEAM_ALARM_KIND, TypedDomainError } from "@debateai/kernel";
 import {
-  ProviderCallFailedError, ProviderContentUnacceptedError, readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderCallResult
+  ProviderCallFailedError, ProviderContentUnacceptedError, readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderCallResult,
+  type ProviderGateway
 } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
-import { writePathRewrite, type StoryRoleMaker } from "@debateai/story";
+import { storyCheckNeverAsked, writePathRewrite, type StoryRoleMaker } from "@debateai/story";
 import {
   DIG_SUGGESTIONS_ASKS, ownPathSuggestionsSetIdOf, writeOwnPathSuggestions, type DigSuggestionsJob, type OwedSuggestions, type PathSuggestionsRefresh,
   type PathSuggestionsStore
@@ -16,7 +18,7 @@ import {
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { TREE_SWEEP_DEFAULTS, sweepTreeUpdates, type TreeUpdateSettings } from "../../apps/runner/src/path-climb.js";
 import {
-  owedDigSuggestions, pathRewriteIdOf, runDigPathRewrite, runFirstDebateSuggestions, suggestAndUpdateAfterStory, type PathRewriteRunnerSettings,
+  PATH_REWRITE_NOT_CHECKED, owedDigSuggestions, pathRewriteIdOf, runDigPathRewrite, runFirstDebateSuggestions, suggestAndUpdateAfterStory, type PathRewriteRunnerSettings,
   type PathRewriteStoredInput
 } from "../../apps/runner/src/path-rewrite.js";
 import { createReplayBook, recordedCalls } from "../../apps/runner/src/run-replay.js";
@@ -564,6 +566,76 @@ describe("W3-5 a dig rewrites the path it was dug from", () => {
     expect(await runDigPathRewrite(settingsOver({ store, digs: new Map() }), digSnapshot(DIG_A, membersOf(vendors)))).toBe(false);
     expect(store.turns).toHaveLength(0);
     expect(vendors.haiku.bodies).toHaveLength(0);
+  });
+});
+
+describe("0258: a dig's own rewrite whose checker could never be asked", () => {
+  /** The checker's gateway refuses each checker call as the 100K line does, before anything is sent (no reply, no other failure). */
+  const lineOnChecker = (vendors: ReturnType<typeof team>) => (gateway: ProviderGateway): ProviderGateway => gateway !== vendors.glm.gateway ? gateway : {
+    call: async (request) => {
+      if (request.role === "EVALUATOR") throw new TypedDomainError("PATH_REWRITE_INPUT_OVER_LIMIT", "A path-rewrite call stays under 100,000 tokens");
+      return gateway.call(request);
+    }
+  };
+
+  it("is served: READY_WITH_RESERVATION, marked with the line's code, naming no checker, alarmed; no backup checker and no second draft is asked", async () => {
+    const store = memoryStore();
+    const logged: Logged = [];
+    const vendors = team();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let alarms: string[];
+    try {
+      await runDigPathRewrite(settingsOver({ store, digs: new Map([[DIG_A, dig()]]), logged }), digSnapshot(DIG_A, membersOf(vendors, lineOnChecker(vendors))));
+      alarms = warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes(TEAM_ALARM_KIND));
+    } finally {
+      warn.mockRestore();
+    }
+    expect(store.rewrites[0]).toMatchObject({ outcome: "READY_WITH_RESERVATION", failureCode: null, notChecked: "PATH_REWRITE_INPUT_OVER_LIMIT",
+      checkerLineage: null, rounds: 1, fateAfter: "PARTLY_HELD" });
+    expect(store.rewrites[0]!.writerLineage).toMatchObject({ provider_ref: "ref-haiku" });
+    expect(logged.find((entry) => entry.event === PATH_REWRITE_NOT_CHECKED)?.detail).toMatchObject({ servedRound: 1, cause: "PATH_REWRITE_INPUT_OVER_LIMIT" });
+    expect(alarms.map((line) => JSON.parse(line) as Record<string, unknown>)).toEqual([{ kind: TEAM_ALARM_KIND, alarm: PATH_REWRITE_NOT_CHECKED,
+      code: "PATH_REWRITE_INPUT_OVER_LIMIT", runId: DIG_A, rewriteId: store.rewrites[0]!.rewriteId, servedRound: 1 }]);
+    // Money: the writer's one call; the refused check sent nothing; no other company was asked.
+    expect(vendors.haiku.requests.map((request) => request.callSiteKey)).toEqual(["PATH_REWRITE:WRITER:1"]);
+    expect([...vendors.deepseek.requests, ...vendors.qwen.requests]).toEqual([]);
+    expect(logged.find((entry) => entry.event === "STORY_CHECKER_BACKUP_UNAVAILABLE")?.detail).toMatchObject({ signal: "OVER_LINE", reason: "NO_CANDIDATE" });
+  });
+
+  it("a checker that objects to the last round, or every checker unreachable, ends exactly as before: never marked", async () => {
+    const objected = memoryStore();
+    await runDigPathRewrite(settingsOver({ store: objected, digs: new Map([[DIG_A, dig()]]) }),
+      digSnapshot(DIG_A, membersOf(team({ glm: (packet) => (isChecker(packet) ? OBJECTION : fittingRewrite(packet)) }))));
+    expect(objected.rewrites[0]).toMatchObject({ outcome: "READY_WITH_RESERVATION", notChecked: null });
+    expect(objected.rewrites[0]!.checkerLineage).toMatchObject({ provider_ref: "ref-glm" });
+    const unreachable = memoryStore();
+    const checkersDown = (packet: PromptPacket) => (isChecker(packet) ? { status: 503 } : fittingRewrite(packet));
+    await runDigPathRewrite(settingsOver({ store: unreachable, digs: new Map([[DIG_A, dig()]]), extra: { giveUpMs: 0 } }),
+      digSnapshot(DIG_A, membersOf(team({ glm: checkersDown, deepseek: checkersDown, qwen: checkersDown }))));
+    expect(unreachable.rewrites[0]).toMatchObject({ outcome: "FAILED", failureCode: "PATH_REWRITE_TRANSPORT_DEATH", notChecked: null });
+  });
+
+  it("only a caller that asks for it serves a draft not checked: a climb's or a public dig's rewrite (no `notCheckedWhen`) ends FAILED as before", async () => {
+    const material = {
+      writer: [{ name: "path", content: "A path." }],
+      checkerOf: (candidate: unknown) => [{ name: "path", content: "A path." }, { name: "rewrite", content: JSON.stringify(candidate) }],
+      index: { pointRefs: new Set(["P1"]), digPathRefs: [], personWords: false }
+    };
+    const draft = JSON.stringify({ line: "A new line.", summary: "A new summary.", what_changed: [{ text: "It changed.", rests_on: ["P1"] }],
+      fate: "HELD_UP", view: null, dig_paths: [] });
+    const maker = (providerRef: string, name: string) => Object.freeze({ provider: { call: async () => { throw new Error("unused"); } }, providerRef, maker: name });
+    const members = [maker("ref-haiku", "Anthropic"), maker("ref-glm", "Z.AI")];
+    const call = (notChecked: boolean) => writePathRewrite({
+      runId: "run", subjectItemId: "path-climb:x", contractHash: "hash", maxRounds: 2, family: "PATH_CLIMB",
+      writer: members[0]!, checker: members[1]!, backupCandidates: members, material,
+      send: async (_picked, request) => {
+        if (request.role === "EVALUATOR") throw new TypedDomainError("PATH_REWRITE_INPUT_OVER_LIMIT", "A path-rewrite call stays under 100,000 tokens");
+        return { rawArtifactRef: `raw:${request.callSiteKey}`, ledgerEntryRef: "ledger", provider: "openai-compatible-http", content: draft, model: "m", maker: "x", modelVersion: "m" };
+      },
+      guard: async (packet) => packet, log: () => undefined, ...(notChecked ? { notCheckedWhen: storyCheckNeverAsked } : {})
+    });
+    expect((await call(false)).outcome).toMatchObject({ outcome: "FAILED", failureCode: "STORY_UNEXPECTED_ERROR", cause: "PATH_REWRITE_INPUT_OVER_LIMIT" });
+    expect((await call(true)).outcome).toMatchObject({ outcome: "READY_WITH_RESERVATION", notChecked: true, reservation: "NOT_CHECKED" });
   });
 });
 

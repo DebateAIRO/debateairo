@@ -236,10 +236,13 @@ export function memoryStore(digs: readonly string[] = [DIG_A, DIG_B]) {
       if (of(record.digRunId) !== undefined || rewrites.some((rewrite) => rewrite.rewriteId === record.rewriteId)) return "ALREADY";
       if (earlier(turn).some((other) => of(other.runId) === undefined)) return "WAIT_TURN";
       if (baseOf(turn) !== record.basedOnRewriteId) return "BASE_MOVED";
-      // 0134's table rules.
+      // 0134's table rules, as 0258 loosened them: a written row names its checker or is marked not checked, never both; a mark only on a
+      // row kept with a reservation.
+      const marked = (record.notChecked ?? null) !== null;
       if ((record.outcome === "FAILED") !== (record.failureCode !== null) || (record.outcome === "FAILED") !== (record.fateAfter === null)
         || (record.outcome === "FAILED") !== (record.content === null) || (record.outcome === "FAILED" && record.verdict !== null)
-        || (record.outcome !== "FAILED" && (record.rounds < 1 || record.writerLineage === null || record.checkerLineage === null))
+        || (record.outcome !== "FAILED" && (record.rounds < 1 || record.writerLineage === null || (record.checkerLineage === null) !== marked))
+        || (marked && record.outcome !== "READY_WITH_RESERVATION")
         || record.artifactRefs.length > 64) {
         throw Object.assign(new Error("path_rewrite_outcome_shape"), { code: "23514" });
       }

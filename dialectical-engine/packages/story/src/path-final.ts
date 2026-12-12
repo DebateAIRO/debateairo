@@ -270,12 +270,13 @@ export async function storyPathsGuard(packet: PromptPacket, count?: SentPacketCo
 }
 
 /**
- * The refusals of the 100K line on a story's or a report's packet: this file's guard, the report's guard (apps/runner
- * investigation-dossier.ts, `investigationReportGuard`; a test holds the two names together) and the gateway's own line on the same
- * 100,000 tokens. Each means a call that could not be sent because of a check of ours, never a vendor's or a checker's answer.
+ * The refusals of the 100K line on a story's, a report's or a dig's rewrite's packet: this file's guard, the report's guard (apps/runner
+ * investigation-dossier.ts, `investigationReportGuard`), the rewrite's guard (apps/runner path-rewrite-material.ts, `pathRewriteGuard`;
+ * tests hold each name together with its guard's) and the gateway's own line on the same 100,000 tokens. Each means a call that could not
+ * be sent because of a check of ours, never a vendor's or a checker's answer.
  */
 export const STORY_LINE_REFUSAL_CODES: readonly string[] = Object.freeze([
-  STORY_PATHS_INPUT_OVER_LIMIT, "INVESTIGATION_REPORT_INPUT_OVER_LIMIT", PROVIDER_SENT_INPUT_OVER_LIMIT
+  STORY_PATHS_INPUT_OVER_LIMIT, "INVESTIGATION_REPORT_INPUT_OVER_LIMIT", "PATH_REWRITE_INPUT_OVER_LIMIT", PROVIDER_SENT_INPUT_OVER_LIMIT
 ]);
 
 /** Whether a call was refused by the 100K line on its packet (`STORY_LINE_REFUSAL_CODES`). */

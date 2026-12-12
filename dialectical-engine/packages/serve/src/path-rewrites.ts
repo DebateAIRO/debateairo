@@ -413,7 +413,9 @@ function rewriteOf(turn: RewriteTurn, level: number | null, base: BaseText | und
       rests_on: [...new Set(stored.rests_on)],
       ...(trust === null ? {} : { trust }),
       // What the dig gave back, on a dig's own rewrite stored with it; a row a change climbed up from below has none of its own.
-      ...(turn.climbed === undefined ? stored.result ?? {} : {})
+      ...(turn.climbed === undefined ? stored.result ?? {} : {}),
+      // 0258: a dig's own rewrite served with no check (its checker could never be asked) says so; a climbed row never carries the mark.
+      ...(turn.climbed === undefined && entry.not_checked === true ? { not_checked: true as const } : {})
     };
   }
   const parsed = PathRewriteSchema.safeParse(shaped);

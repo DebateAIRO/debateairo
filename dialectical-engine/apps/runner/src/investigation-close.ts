@@ -120,7 +120,10 @@ export const INVESTIGATION_REPORT_CONTENT_MAX_BYTES = 700 * 1024;
 /** The log line and team alarm of a report whose story is served with no check, because the 100K line kept its checker from being asked. */
 export const INVESTIGATION_REPORT_STORY_NOT_CHECKED = "INVESTIGATION_REPORT_STORY_NOT_CHECKED" as const;
 
-/** The stored code of a story served not checked: the line's own code, or UNKNOWN when the loop handed none of that shape. */
+/** The log line and team alarm of a report whose answer is served with no check, because the 100K line kept its checker from being asked. */
+export const INVESTIGATION_REPORT_ANSWER_NOT_CHECKED = "INVESTIGATION_REPORT_ANSWER_NOT_CHECKED" as const;
+
+/** The stored code of a draft served not checked: the line's own code, or UNKNOWN when the loop handed none of that shape. */
 function storyNotCheckedCause(cause: string | undefined): string {
   return cause !== undefined && /^[A-Z][A-Z0-9_]{0,95}$/u.test(cause) ? cause : "UNKNOWN";
 }
@@ -416,7 +419,7 @@ function failedRecord(closing: UnreportedClosing, reportId: string, failureCode:
   const rounds = answer?.rounds ?? [];
   return Object.freeze({
     investigationId: closing.investigationId, reportVersion: closing.reportVersion, reportId,
-    outcome: "FAILED" as const, storyOutcome: null, failureCode, storyNotChecked: null,
+    outcome: "FAILED" as const, storyOutcome: null, failureCode, storyNotChecked: null, answerNotChecked: null,
     coveredRewrite: built.dossier?.coveredRewrite ?? null,
     dossierFingerprint: built.dossier?.fingerprint ?? "0".repeat(64),
     ladderStep: built.dossier?.ladderStep ?? 1, leftOut: built.dossier?.leftOut ?? 0,
@@ -523,6 +526,16 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     log("INVESTIGATION_REPORT_ANSWER_FAILED", { runId: root, failureCode: answer.failureCode, cause: answer.cause });
     return { record: failedRecord(closing, reportId, investigationReportFailureCode(answer.failureCode), done, spentMicros, written.answer), payer };
   }
+  /** The code that kept the answer's checker from ever being asked, when the paid answer is served not checked; else null. */
+  let answerNotChecked: string | null = null;
+  if (answer.notChecked === true) {
+    // The answer's checker could not be asked because of the 100K line: the paid answer is kept, its row marked (migration 0258) and naming
+    // no checker, so the report's page and PDF say a second AI could not check it, and the team is alarmed. Never retried as late work: the
+    // version is written. Nothing more is asked or charged for it.
+    answerNotChecked = storyNotCheckedCause(answer.laterFailure?.cause);
+    log(INVESTIGATION_REPORT_ANSWER_NOT_CHECKED, { runId: root, servedRound: answer.servedRound, cause: answerNotChecked });
+    teamAlarm(INVESTIGATION_REPORT_ANSWER_NOT_CHECKED, { code: answerNotChecked, runId: root, reportId, servedRound: answer.servedRound });
+  }
   const storyOutcome = written.story?.outcome ?? null;
   const story = storyOutcome === null || storyOutcome.outcome === "FAILED" ? null : storyOf(storyOutcome.body, dossier);
   /** The code that kept the story's checker from ever being asked, when the paid story is served not checked; else null. */
@@ -583,6 +596,7 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     storyOutcome: storyOutcome === null ? "FAILED" : storyOutcome.outcome,
     failureCode: null,
     storyNotChecked,
+    answerNotChecked,
     coveredRewrite: dossier.coveredRewrite,
     dossierFingerprint: dossier.fingerprint, ladderStep: dossier.ladderStep, leftOut: dossier.leftOut,
     answerRounds: written.answer.rounds.length, storyRounds: written.story?.rounds.length ?? 0,
