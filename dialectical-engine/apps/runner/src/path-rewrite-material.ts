@@ -1,6 +1,6 @@
 import { publicAddedPathPlaceOf, type StoryFate } from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
-import { buildFramedPrompt, type FramedMaterialField, type PromptPacket } from "@debateai/providers";
+import { buildFramedPrompt, underLineByCount, type FramedMaterialField, type PromptPacket, type SentPacketCount } from "@debateai/providers";
 import {
   PATH_REWRITE_CLIMB_WRITER_PROMPT_CONTRACT, PATH_REWRITE_WRITER_V5_PROMPT_CONTRACT, ordinaryRefWordsOf, withoutStoryNodeIds, type PathRewriteCallMaterial,
   type PathRewriteDraft, type PathRewritePickMark, type PathRewriteVersion, type StoryNodeEnrichment, type StoryWriteInput
@@ -49,12 +49,14 @@ export function pathRewriteBodyBytes(packet: PromptPacket): number {
   return Buffer.byteLength(JSON.stringify({ messages: packet.messages }), "utf8") + PATH_REWRITE_BODY_OTHER_MEMBERS_BYTES;
 }
 
-/** Every packet a rewrite call sends passes here before it goes; one over the line is refused, nothing sent. */
-export function pathRewriteGuard(packet: PromptPacket): PromptPacket {
-  if (!pathRewriteBodyFits(pathRewriteBodyBytes(packet))) {
-    throw new TypedDomainError(PATH_REWRITE_INPUT_OVER_LIMIT, "A path-rewrite call stays under 100,000 tokens");
-  }
-  return packet;
+/**
+ * Every packet a rewrite call sends passes here before it goes (the gateway's `vendorPacketOf`). One the estimate puts over the
+ * line is asked the vendor's own count (`count`, the gateway's), and refused, nothing sent, only when that count is over the line
+ * or none can be had (`underLineByCount`).
+ */
+export async function pathRewriteGuard(packet: PromptPacket, count?: SentPacketCount): Promise<PromptPacket> {
+  if (await underLineByCount(!pathRewriteBodyFits(pathRewriteBodyBytes(packet)), packet, count, PATH_REWRITE_TOKEN_LINE)) return packet;
+  throw new TypedDomainError(PATH_REWRITE_INPUT_OVER_LIMIT, "A path-rewrite call stays under 100,000 tokens");
 }
 
 /* ----------------------------------------------------------------- the input */

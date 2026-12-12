@@ -3,7 +3,7 @@
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PublicDebateSchema, type PublicStoryShort } from "@debateai/contract";
+import { PUBLIC_STORY_NOT_CHECKED_BADGE, PublicDebateSchema, type PublicStoryShort } from "@debateai/contract";
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import publicRomanian from "../../apps/ui/messages/ro/public.json" with { type: "json" };
@@ -204,6 +204,30 @@ describe("public page short story (spec §10, R2 §14.2-§14.3; public-d1 A)", (
     expect(container.textContent).not.toContain("Parts of this summary could not be fully double-checked.");
     // The reviewer's note is still its own line.
     expect(container.querySelector("[data-public-note]")).not.toBeNull();
+  });
+
+  /**
+   * A story nobody could check (its checker could never be asked) is published as any reservation is, `double_checked: false`, and
+   * the snapshot marks it among its answer's badges: the public page then says so in the question's language, in place of the
+   * reservation line, which would suggest a part of it was checked.
+   */
+  it("says a second AI could not check the summary, in the question's language, for a story nobody could check", async () => {
+    const debate = PublicDebateSchema.parse({ ...BASE, answer: { ...BASE.answer, badges: [PUBLIC_STORY_NOT_CHECKED_BADGE] },
+      story_short: { ...STORY, double_checked: false }, language: "ro" });
+    const container = await mount(<PublicDebateOverview debate={debate} catalog={publicEnglish} storyCatalog={publicRomanian} storyLocale="ro"
+      onDetails={() => undefined} onRead={() => undefined} />);
+    const line = container.querySelector("[data-public-reservation]");
+    expect(line?.textContent).toBe(ro("public.story.notChecked"));
+    expect(line?.getAttribute("lang")).toBe("ro");
+    expect(container.textContent).not.toContain(ro("public.story.reservation"));
+    expect(container.textContent).not.toContain(PUBLIC_STORY_NOT_CHECKED_BADGE);
+  });
+
+  it("the badge alone, on a story with no reservation, shows no line at all", async () => {
+    const debate = PublicDebateSchema.parse({ ...BASE, answer: { ...BASE.answer, badges: [PUBLIC_STORY_NOT_CHECKED_BADGE] }, story_short: STORY, language: "ro" });
+    const container = await mount(<PublicDebateOverview debate={debate} catalog={publicEnglish} storyCatalog={publicRomanian} storyLocale="ro"
+      onDetails={() => undefined} onRead={() => undefined} />);
+    expect(container.querySelector("[data-public-reservation]")).toBeNull();
   });
 
   it("shows no reservation line for a story marked double-checked", async () => {

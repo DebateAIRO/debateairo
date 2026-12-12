@@ -552,6 +552,11 @@ function hasCode(error: unknown, code: string): boolean {
  * Owner ruling R4 (2026-09-26) — WHICH FAILURES MOVE A SEAT TO ITS RUNNER-UP.
  *  · a transport failure AFTER the normal retries: `ProviderCallFailedError`
  *    means the gateway already spent every attempt the caller allowed;
+ *  · a reply that named another model than the seat's: the gateway never uses
+ *    it and ends the call as the vendor's failure (a `ProviderCallFailedError`
+ *    whose cause is PROVIDER_MODEL_IDENTITY_CHANGED), so it moves the seat as a
+ *    transport failure does (the same model under the vendor's stamped name is
+ *    accepted by the gateway and never fails);
  *  · a subscription usage cap, IMMEDIATELY: the gateway short-circuits it, so
  *    there is no retry to wait for.
  * NEVER: a wrong-format or schema failure (retried as today by the gateway's
@@ -560,9 +565,8 @@ function hasCode(error: unknown, code: string): boolean {
  * here); a run-wide spend or attempt stop (the
  * RUN's, never a seat's — V-28), bare or carried as a failure's cause; a key
  * at its per-site allowance (`CALL_BUDGET_EXHAUSTED`, which spent nothing);
- * anything else, including a changed model identity, an unsupported thinking
- * level or a context window a prompt cannot fit, or an oversized packet
- * (pre-flight fix F12). `Judge.assess` wraps every provider failure as a
+ * anything else, including an unsupported thinking level or a context window a
+ * prompt cannot fit, or an oversized packet (pre-flight fix F12). `Judge.assess` wraps every provider failure as a
  * `PanelMemberFailure`; the wrapped failure is its `cause` and is classified
  * the same way. Since pre-flight ruling F11 the gateway delivers a usage cap as
  * the `cause` of a `ProviderCallFailedError`; a bare cap is still recognised.

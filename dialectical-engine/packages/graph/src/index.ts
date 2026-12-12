@@ -25,7 +25,8 @@ import {
   type OperatorSupplyingLevel,
   type PathStatus,
   type ScoringOperator,
-  type StrengthSource
+  type StrengthSource,
+  wellFormedText
 } from "@debateai/kernel";
 
 export interface MaterialisedSnapshotArrow {
@@ -330,7 +331,8 @@ export class GraphWriter {
         input.explorationDecision,
         input.provenanceRef,
         input.wayOfKnowing,
-        input.locator,
+        // A plain text column: the null character is refused there, and an AI's locator may hold one.
+        input.locator === null ? null : wellFormedText(input.locator),
         input.valueLaden,
         input.positionLabel ?? null,
         input.isFolder ?? false,

@@ -96,6 +96,7 @@ export {
 } from "./material.js";
 export {
   STORY_LOOP_FAILURE_CODES,
+  STORY_NOT_CHECKED_RESERVATION,
   runStoryLoop,
   storyCallSiteKey,
   type StoryCallRecord,
@@ -112,6 +113,7 @@ export {
   STORY_CHECKER_BACKUP_SIGNALS,
   STORY_CHECKER_BACKUP_UNAVAILABLE,
   STORY_CHECKER_BACKUP_USED,
+  STORY_CHECKER_OVER_LINE,
   pickBackupChecker,
   pickBackupStoryteller,
   runWithBackupWriters,
@@ -173,6 +175,7 @@ export {
   type StoryQuestionForm
 } from "./forms.js";
 export {
+  STORY_SERVED_NOT_CHECKED,
   StoryWriter,
   storyV4ShapeId,
   withoutStoryNodeIds,

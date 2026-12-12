@@ -129,6 +129,15 @@ export const StartSuggestionSchema = z.discriminatedUnion("kind", [
 ]);
 export type StartSuggestion = z.infer<typeof StartSuggestionSchema>;
 
+/** The start-step menu's own rules, one code each, as a refusal of `StartMenuSchema` names them (`params.rule` of a custom issue). */
+export const START_MENU_RULES = Object.freeze([
+  "VIEWPOINT_IDS_REPEATED", "REPEAT_IDS_REPEATED", "REPEAT_SHOWN", "VIEWPOINTS_OVER_LIMIT", "REPEAT_NAMED_TWICE", "REPEAT_ID_UNKNOWN",
+  "REPEAT_UNNAMED", "ANGLE_IDS_REPEATED", "VIEWPOINT_ANGLE_UNKNOWN", "VIEWPOINT_IN_TWO_PATHS", "PATH_HOLDS_UNSHOWN", "VIEWPOINT_IN_NO_PATH",
+  "PUT_TOGETHER_WRONG", "PATH_REFS_REPEATED", "CARD_IDS_REPEATED", "CARD_PATH_UNKNOWN", "SUGGESTION_IDS_REPEATED",
+  "SUGGESTION_PATH_UNKNOWN", "SUGGESTION_SAME_PATH"
+] as const);
+export type StartMenuRule = typeof START_MENU_RULES[number];
+
 /**
  * The menu: every viewpoint of every merged list exactly once, shown in exactly one path or kept (its words) as a
  * repeat of a shown one, so every list is sealed whole; at most 54 in all.
@@ -144,44 +153,45 @@ export const StartMenuSchema = z.object({
   cards: z.array(StartCardSchema).max(L.cardsMax),
   suggestions: z.array(StartSuggestionSchema).max(L.suggestionsMax)
 }).strict().superRefine((menu, ctx) => {
-  const issue = (path: (string | number)[], message: string) => { ctx.addIssue({ code: "custom", path, message }); };
+  // Each rule names its own code (`params.rule`, START_MENU_RULES): a reader of the refusal never needs the message, which may hold an AI id.
+  const issue = (path: (string | number)[], message: string, rule: StartMenuRule) => { ctx.addIssue({ code: "custom", path, message, params: { rule } }); };
   const shown = menu.viewpoints.map((one) => one.viewpoint_id);
   const shownSet = new Set(shown);
-  if (shownSet.size !== shown.length) issue(["viewpoints"], "viewpoint ids are unique");
+  if (shownSet.size !== shown.length) issue(["viewpoints"], "viewpoint ids are unique", "VIEWPOINT_IDS_REPEATED");
   const repeats = menu.repeats.map((one) => one.viewpoint_id);
   const repeatSet = new Set(repeats);
-  if (repeatSet.size !== repeats.length) issue(["repeats"], "repeat ids are unique");
-  if (repeats.some((id) => shownSet.has(id))) issue(["repeats"], "a repeat is never shown");
-  if (shown.length + repeats.length > L.viewpointsMax) issue(["repeats"], `at most ${L.viewpointsMax} viewpoints in all`);
+  if (repeatSet.size !== repeats.length) issue(["repeats"], "repeat ids are unique", "REPEAT_IDS_REPEATED");
+  if (repeats.some((id) => shownSet.has(id))) issue(["repeats"], "a repeat is never shown", "REPEAT_SHOWN");
+  if (shown.length + repeats.length > L.viewpointsMax) issue(["repeats"], `at most ${L.viewpointsMax} viewpoints in all`, "VIEWPOINTS_OVER_LIMIT");
   const named = menu.viewpoints.flatMap((one) => one.repeat_ids);
-  if (new Set(named).size !== named.length) issue(["viewpoints"], "each repeat is named by one viewpoint");
-  if (named.some((id) => !repeatSet.has(id))) issue(["viewpoints"], "every repeat id names a repeats entry");
-  if (repeats.some((id) => !named.includes(id))) issue(["repeats"], "every repeats entry is named by a viewpoint");
+  if (new Set(named).size !== named.length) issue(["viewpoints"], "each repeat is named by one viewpoint", "REPEAT_NAMED_TWICE");
+  if (named.some((id) => !repeatSet.has(id))) issue(["viewpoints"], "every repeat id names a repeats entry", "REPEAT_ID_UNKNOWN");
+  if (repeats.some((id) => !named.includes(id))) issue(["repeats"], "every repeats entry is named by a viewpoint", "REPEAT_UNNAMED");
   const angles = new Set(menu.angles.map((angle) => angle.angle_id));
-  if (angles.size !== menu.angles.length) issue(["angles"], "angle ids are unique");
+  if (angles.size !== menu.angles.length) issue(["angles"], "angle ids are unique", "ANGLE_IDS_REPEATED");
   [...menu.viewpoints, ...menu.repeats].forEach((one) => {
-    if (!angles.has(one.angle_id)) issue(["viewpoints"], `${one.viewpoint_id}'s angle is one of the menu's`);
+    if (!angles.has(one.angle_id)) issue(["viewpoints"], `${one.viewpoint_id}'s angle is one of the menu's`, "VIEWPOINT_ANGLE_UNKNOWN");
   });
   const placed = menu.paths.flatMap((path) => path.viewpoint_ids);
-  if (new Set(placed).size !== placed.length) issue(["paths"], "each viewpoint is in exactly one path");
-  if (placed.some((id) => !shownSet.has(id))) issue(["paths"], "a path holds shown viewpoints only");
-  if (shown.some((id) => !placed.includes(id))) issue(["paths"], "every shown viewpoint is in a path");
+  if (new Set(placed).size !== placed.length) issue(["paths"], "each viewpoint is in exactly one path", "VIEWPOINT_IN_TWO_PATHS");
+  if (placed.some((id) => !shownSet.has(id))) issue(["paths"], "a path holds shown viewpoints only", "PATH_HOLDS_UNSHOWN");
+  if (shown.some((id) => !placed.includes(id))) issue(["paths"], "every shown viewpoint is in a path", "VIEWPOINT_IN_NO_PATH");
   menu.paths.forEach((path, index) => {
-    if (path.put_together !== path.viewpoint_ids.length > 1) issue(["paths", index, "put_together"], "put together means more than one viewpoint");
+    if (path.put_together !== path.viewpoint_ids.length > 1) issue(["paths", index, "put_together"], "put together means more than one viewpoint", "PUT_TOGETHER_WRONG");
   });
   const refs = new Set(menu.paths.map((path) => path.path_ref));
-  if (refs.size !== menu.paths.length) issue(["paths"], "path refs are unique");
+  if (refs.size !== menu.paths.length) issue(["paths"], "path refs are unique", "PATH_REFS_REPEATED");
   const cards = menu.cards.map((card) => card.card_id);
-  if (new Set(cards).size !== cards.length) issue(["cards"], "card ids are unique");
+  if (new Set(cards).size !== cards.length) issue(["cards"], "card ids are unique", "CARD_IDS_REPEATED");
   menu.cards.forEach((card, index) => {
-    if (card.fits_path_ref !== null && !refs.has(card.fits_path_ref)) issue(["cards", index, "fits_path_ref"], "a card fits a menu path");
+    if (card.fits_path_ref !== null && !refs.has(card.fits_path_ref)) issue(["cards", index, "fits_path_ref"], "a card fits a menu path", "CARD_PATH_UNKNOWN");
   });
   const suggestions = menu.suggestions.map((one) => one.suggestion_id);
-  if (new Set(suggestions).size !== suggestions.length) issue(["suggestions"], "suggestion ids are unique");
+  if (new Set(suggestions).size !== suggestions.length) issue(["suggestions"], "suggestion ids are unique", "SUGGESTION_IDS_REPEATED");
   menu.suggestions.forEach((one, index) => {
     const pair = one.kind === "COMBINE" ? one.path_refs : [one.path_ref, one.into_path_ref] as const;
-    if (!pair.every((path) => refs.has(path))) issue(["suggestions", index], "a suggestion names menu paths");
-    if (pair[0] === pair[1]) issue(["suggestions", index], "a suggestion names two different paths");
+    if (!pair.every((path) => refs.has(path))) issue(["suggestions", index], "a suggestion names menu paths", "SUGGESTION_PATH_UNKNOWN");
+    if (pair[0] === pair[1]) issue(["suggestions", index], "a suggestion names two different paths", "SUGGESTION_SAME_PATH");
   });
 });
 export type StartMenu = z.infer<typeof StartMenuSchema>;

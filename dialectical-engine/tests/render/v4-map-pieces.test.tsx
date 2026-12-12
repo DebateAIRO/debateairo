@@ -485,6 +485,15 @@ describe("V4 map pieces, fix wave 1", () => {
     expect(panel(buildMap(), "root", "plain").textContent).not.toContain(t(catalog, "v4.story.reservation"));
   });
 
+  it("a story served not checked says so in a line of its own, in place of the reservation line", () => {
+    const root = panel({ ...buildMap(), reservation: true, notChecked: true }, "root", "plain");
+    const note = [...root.querySelectorAll(".m4PanelHint")].find((element) => element.textContent === t(catalog, "v4.story.notChecked"));
+    expect(t(catalog, "v4.story.notChecked")).toBe("A second AI could not check this summary.");
+    expect(note).toBeDefined();
+    expect(note!.closest("[data-ai-generated]")).toBeNull();
+    expect(root.textContent).not.toContain(t(catalog, "v4.story.reservation"));
+  });
+
   it("explains a point that did not hold because its answer fell", () => {
     const fell = point("f1", "DIDNT_HOLD", { basis: "FELL", answeredBy: null });
     const map: V4Map = { ...buildMap(), points: [fell], counts: counts(0, 0, 0, 1), unchecked: 0 };

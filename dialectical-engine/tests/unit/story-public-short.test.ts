@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  PUBLIC_STORY_NOT_CHECKED_BADGE,
   PublicDebateSchema,
   PublicStoryShortSchema,
+  STORY_NOT_CHECKED_RESERVATION,
   StoryBodySchema,
   type PublicStoryShort,
   type StoryBody
@@ -21,7 +23,7 @@ import {
 } from "../../apps/api/src/publications.js";
 import { publicDebateOfStoredCopy } from "../../apps/api/src/public-tree.js";
 import type { AuthenticatedSession } from "../../apps/api/src/sessions.js";
-import { toPublicStoryShort } from "../../packages/story/src/public.js";
+import { publicStoryNotChecked, toPublicStoryShort } from "../../packages/story/src/public.js";
 import { countStoryPositions, morePathsWords } from "../../apps/ui/lib/v3/storyWords.js";
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
@@ -286,6 +288,27 @@ describe("publish copies the short story", () => {
     expect(readStoryShort).toHaveBeenCalledWith({
       answerId: STORY_TEST_ANSWER_ID, answerVersion: 1, ownerRef: authenticated.ownerRef
     });
+  });
+
+  it("marks a story nobody could check among the snapshot's answer badges, beside its double_checked false, and only such a story", async () => {
+    const reserved = { ...SHORT, double_checked: false };
+    // The published answer's own badges, as every snapshot carries them.
+    const own = (await publishWith({ readStoryShort: async () => reserved })).answer.badges;
+    expect(own).not.toContain(PUBLIC_STORY_NOT_CHECKED_BADGE);
+    const marked = await publishWith({ readStoryShort: async () => reserved, readStoryNotChecked: async () => true });
+    expect(marked.story_short).toEqual(reserved);
+    expect(marked.answer.badges).toEqual([...own, PUBLIC_STORY_NOT_CHECKED_BADGE]);
+    // A story a checker objected to, a checked story, or a read that fails: no mark.
+    expect((await publishWith({ readStoryShort: async () => reserved, readStoryNotChecked: async () => false })).answer.badges).toEqual(own);
+    expect((await publishWith({ readStoryShort: async () => SHORT, readStoryNotChecked: async () => true })).answer.badges).toEqual(own);
+    expect((await publishWith({ readStoryShort: async () => reserved, readStoryNotChecked: async () => { throw new Error("read failed"); } })).answer.badges)
+      .toEqual(own);
+  });
+
+  it("publicStoryNotChecked: a READY_WITH_RESERVATION story whose reservation is the not-checked code, with a body", () => {
+    expect(publicStoryNotChecked(storedStoryRecord({ outcome: "READY_WITH_RESERVATION", reservation: STORY_NOT_CHECKED_RESERVATION }))).toBe(true);
+    expect(publicStoryNotChecked(storedStoryRecord({ outcome: "READY_WITH_RESERVATION", reservation: "P7 comes from one source." }))).toBe(false);
+    expect(publicStoryNotChecked(storedStoryRecord())).toBe(false);
   });
 
   it("keeps today's snapshot when there is no ready story", async () => {

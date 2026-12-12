@@ -1,8 +1,8 @@
-import type { MakerLineage, StoryBody } from "@debateai/contract";
+import { STORY_NOT_CHECKED_RESERVATION, type MakerLineage, type StoryBody } from "@debateai/contract";
 import { DAILY_COST_ENVELOPE_REACHED, PERSON_ALLOWANCE_REACHED, RUN_COST_ENVELOPE_MONEY_REACHED } from "@debateai/budget";
 import { TypedDomainError } from "@debateai/kernel";
 import { ProviderCallFailedError, ProviderContentUnacceptedError } from "@debateai/providers";
-import { storyCheckerBackupSignalOf, type StoryCheckerBackupSignal } from "./backup.js";
+import { STORY_CHECKER_OVER_LINE, storyCheckerBackupSignalOf, type StoryCheckerBackupSignal } from "./backup.js";
 import type { StoryCheckerVerdict } from "./validate.js";
 
 /**
@@ -37,6 +37,17 @@ import type { StoryCheckerVerdict } from "./validate.js";
  * failed in this loop (`failedRefs`), so each remaining model of another company is asked in turn, never one that already failed.
  * A checker that answered (an objection included), a money stop, a stopped run or anything unknown asks for no backup. When no
  * company is left, the loop stops exactly as it does today, with the last failure. Without the dependency, nothing changes.
+ *
+ * A DRAFT SERVED NOT CHECKED (`notCheckedWhen`, optional; the owner's rule: a check of ours must not end work a person paid for).
+ * "Never asked" holds for a draft, not for one call: only when, in this round, every checker call that failed was one the caller names
+ * (the size line on the checker's packet, which holds the draft, before any reply), so no checker replied about the draft and none
+ * failed for any other reason (money, a member that sits out, an unusable reply). Before such a draft is served unchecked, a backup
+ * checker whose vendor counts the packet itself is asked (`backupChecker` with `counted`, signal OVER_LINE), when the line-up has one
+ * of another company: an estimate may keep the draft from a checker that a real count lets through. When none is left and the loop
+ * would otherwise end FAILED (no earlier checked draft to keep), the draft just written and paid for is served
+ * READY_WITH_RESERVATION, marked `notChecked`, with `STORY_NOT_CHECKED_RESERVATION` as its reservation and the check that could not
+ * be made as its `laterFailure`. In no other case is an unchecked draft served: a checker that answered (an objection included) is
+ * read as always, an earlier objected draft is kept as always, and a round in which a checker was reached ends as it always did.
  */
 
 export const STORY_LOOP_FAILURE_CODES = Object.freeze({
@@ -59,6 +70,9 @@ const STORY_CHECKER_OBJECTION_REQUIRED = "STORY_CHECKER_OBJECTION_REQUIRED";
 const STORY_CAUSE_UNKNOWN = "UNKNOWN";
 /** A cause is a typed code or an error class name, never a message or model text. */
 const STORY_CAUSE_SHAPE = /^[A-Za-z][A-Za-z0-9_]{0,95}$/u;
+
+/** The reservation of a draft served not checked (`notCheckedWhen`): a code, never a checker's words (@debateai/contract). */
+export { STORY_NOT_CHECKED_RESERVATION };
 
 /** The last round a story call-site key names (`STORY:STORYTELLER:1` to `:8`; the register caps the rounds at 8). */
 const STORY_LOOP_LAST_ROUND = 8;
@@ -99,7 +113,11 @@ export interface StoryLoopDependencies<B = StoryBody> {
    * company is left. `failedRefs`: the backup checkers whose own calls already failed in this loop (absent when none did), which
    * the wrapper must not name again. Absent: no backup checker, the loop as it always was.
    */
-  readonly backupChecker?: (input: Readonly<{ round: number; writerRef: string; signal: StoryCheckerBackupSignal; failedRefs?: readonly string[] }>) => StoryLoopBackupChecker<B> | null;
+  readonly backupChecker?: (input: Readonly<{
+    round: number; writerRef: string; signal: StoryCheckerBackupSignal; failedRefs?: readonly string[];
+    /** Only a checker whose vendor counts the packet itself (signal OVER_LINE: the 100K line kept the draft from the checker). */
+    counted?: true;
+  }>) => StoryLoopBackupChecker<B> | null;
 }
 
 /** A backup checker as the loop calls it: its provider ref, and its check, the same as the planned checker's. */
@@ -140,8 +158,10 @@ export type StoryLoopOutcome<B = StoryBody> =
      * story the reader sees.
      */
     readonly servedRound: number;
-    /** Set only when a later round failed and the earlier draft was kept. */
+    /** Set when a later round failed and the earlier draft was kept, and on a draft served not checked (the check that could not be made). */
     readonly laterFailure: StoryLaterFailure | null;
+    /** Set only on a draft served with no check at all (`notCheckedWhen`): its round has no checker. */
+    readonly notChecked?: true;
     readonly rounds: readonly StoryRoundRecord[];
   }
   | {
@@ -212,7 +232,11 @@ function storyFailureCode(error: unknown, stage: "WRITE" | "CHECK"): string {
 }
 
 export async function runStoryLoop<B = StoryBody>(
-  input: { readonly maxRounds: number; readonly v4?: true; readonly firstRound?: number },
+  input: {
+    readonly maxRounds: number; readonly v4?: true; readonly firstRound?: number;
+    /** Whether a checker's failed call failed because a check of ours could not let it be asked (see "A DRAFT SERVED NOT CHECKED"). */
+    readonly notCheckedWhen?: (error: unknown) => boolean;
+  },
   deps: StoryLoopDependencies<B>
 ): Promise<StoryLoopOutcome<B>> {
   if (!Number.isInteger(input.maxRounds) || input.maxRounds < 1) {
@@ -256,6 +280,25 @@ export async function runStoryLoop<B = StoryBody>(
     rounds: Object.freeze([...rounds])
   });
 
+  /** The caller's rule for a check of ours that kept the checker from being asked; a rule that throws is no such check. */
+  const notCheckedWhen = (error: unknown): boolean => {
+    try {
+      return input.notCheckedWhen?.(error) === true;
+    } catch {
+      return false;
+    }
+  };
+  /** This round's draft, written and paid for, served with no check (see "A DRAFT SERVED NOT CHECKED"). */
+  const notChecked = (round: number, body: B, error: unknown): StoryLoopOutcome<B> => Object.freeze({
+    outcome: "READY_WITH_RESERVATION" as const,
+    body,
+    reservation: STORY_NOT_CHECKED_RESERVATION,
+    servedRound: round,
+    laterFailure: Object.freeze({ failureCode: STORY_LOOP_FAILURE_CODES.checkUnavailable, cause: storyFailureCause(error) }),
+    notChecked: true as const,
+    rounds: Object.freeze([...rounds])
+  });
+
   type TakenBackup = Readonly<{ checker: StoryLoopBackupChecker<B>; signal: StoryCheckerBackupSignal }>;
   /** The backup checker this loop has turned to, and why: once set, it checks every later round of this loop. */
   let backup: TakenBackup | null = null;
@@ -269,16 +312,20 @@ export async function runStoryLoop<B = StoryBody>(
     return checked;
   };
   /**
-   * The next backup checker after a checker's call failed with `error`, or null: no signal, no dependency, or no company left. A
-   * pick that names a checker that already failed here is no backup either, so the asking always ends.
+   * The next backup checker after a checker's call failed with `error`, or null: no signal (a call the line kept from the draft asks
+   * only for a backup that counts the packet itself), no dependency, or no company left. A pick that names a checker that already
+   * failed here is no backup either, so the asking always ends.
    */
   const backupAfter = (error: unknown, round: number, writer: StoryCallRecord): TakenBackup | null => {
-    const signal = storyCheckerBackupSignalOf(error);
+    const failedWith = storyCheckerBackupSignalOf(error);
+    // A checker the line kept from the draft gives no signal: a backup whose vendor counts the packet itself may still take it.
+    const overLine = failedWith === null && notCheckedWhen(error);
+    const signal: StoryCheckerBackupSignal | null = failedWith ?? (overLine ? STORY_CHECKER_OVER_LINE : null);
     if (signal === null || deps.backupChecker === undefined) return null;
     let checker: StoryLoopBackupChecker<B> | null;
     try {
       checker = deps.backupChecker({ round, writerRef: writer.lineage.provider_ref, signal,
-        ...(failedRefs.length === 0 ? {} : { failedRefs: Object.freeze([...failedRefs]) }) });
+        ...(failedRefs.length === 0 ? {} : { failedRefs: Object.freeze([...failedRefs]) }), ...(overLine ? { counted: true as const } : {}) });
     } catch {
       // A defect in the wrapper's pick costs no more than having no backup: the loop never throws for a dependency.
       return null;
@@ -302,15 +349,22 @@ export async function runStoryLoop<B = StoryBody>(
     }
 
     let checked: StoryCallRecord & { readonly verdict: StoryLoopVerdict } | null = null;
+    /**
+     * Whether a checker of this round was reached about this draft: a call failed for anything but the caller's "never asked" (it
+     * replied, perhaps in a broken form, or a try was refused for money, sat out, timed out...). Then the draft is never served unchecked.
+     */
+    let checkerReached = false;
     // The checker of this round, then each backup in turn while a call cannot be completed and another company is left.
     while (checked === null) {
       try {
         checked = await checkOnce(backup === null ? deps.checkStory : backup.checker.check, round, body);
       } catch (error) {
         if (backup !== null) failedRefs.push(backup.checker.providerRef);
+        if (!notCheckedWhen(error)) checkerReached = true;
         const taken: TakenBackup | null = backupAfter(error, round, writer);
         if (taken === null) {
           rounds.push(Object.freeze({ round, writer, checker: null, satisfied: false, objection: null }));
+          if (lastUnsatisfied === null && !checkerReached && notCheckedWhen(error)) return notChecked(round, body, error);
           return stopped(storyFailureCode(error, "CHECK"), storyFailureCause(error));
         }
         backup = taken;

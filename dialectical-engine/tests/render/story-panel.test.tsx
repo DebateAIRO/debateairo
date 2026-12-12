@@ -137,6 +137,14 @@ describe("StoryPanel in the question's language (R2, spec §14.2, §14.3)", () =
     expect(actions(text)).toContain(ro("public.story.download"));
   });
 
+  it("READY_WITH_RESERVATION served not checked: says so in a line of its own, never the reservation code", () => {
+    const story = { ...storyFixture("READY_WITH_RESERVATION"), reservation: "NOT_CHECKED" };
+    const text = markup(story);
+    expect(reservationBox(text)).toBe(ro("public.story.notChecked"));
+    expect(text).not.toContain(ro("public.story.reservation"));
+    expect(text).not.toContain("NOT_CHECKED");
+  });
+
   it("UNAVAILABLE: says so plainly, shows the debate's summary instead, and no confidence line", () => {
     const text = markup(storyFixture("UNAVAILABLE"));
     expect(text).toContain(ro("public.story.unavailable"));

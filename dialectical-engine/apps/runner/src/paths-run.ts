@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { START_STEP_LIMITS, StartMenuSchema, pathIdOf, type StartMenu, type StartPathsSource } from "@debateai/contract";
+import { START_MENU_RULES, START_STEP_LIMITS, StartMenuSchema, pathIdOf, type StartMenu, type StartPathsSource } from "@debateai/contract";
 import type { StartPathsStore, StoredPathViewpoint, StoredStartPath, StoredStartPathSet } from "@debateai/db";
-import { TypedDomainError, type ReadingLevel } from "@debateai/kernel";
+import { TypedDomainError, teamAlarm, type ReadingLevel } from "@debateai/kernel";
 import {
   START_SEAT_REUSE_SUFFIX, mapMergeStartLists, mapRunStartLists, startCutAtWordEdge, startTopPaths, type MapCaller, type MapSeat
 } from "@debateai/map";
@@ -47,7 +47,9 @@ export function runBuiltMenuId(runId: string): string {
 /**
  * A run's own menu: the angle planner (the first seat), every list at once, waiting for all (no cut: nothing is shown before Start),
  * then the first merge on the Haiku seat (none: the first list's code menu), under the run's own menu id. The menu must pass the
- * contract, else the run is refused START_MENU_INVALID before any root. No list came back (or no seat): no menu, null.
+ * contract. One that does not is no menu (null), exactly as when no list came back (or no seat): the run argues one path, the
+ * question itself (`runBuiltStartPathSet`), the debate goes on, and the team is alarmed (START_MENU_RULES_BROKEN) with each broken
+ * rule's code and place in the menu, never its words. The owner's rule: a check of ours must not end work a person paid for.
  * Review of Task 88 (r22-end-to-end path 7): the start steps read a thrown call as a failed one, so `abandoned` (the runner caller's
  * first abandon: claim lost, time up, the month wall's pause) is asked after the lists and after the merge; a stop met there leaves
  * as itself, so this copy seals nothing it left (never the question alone as the one path) and the copy that resumes writes the lists
@@ -74,9 +76,34 @@ export async function runBuiltMenu(input: Readonly<{ runId: string; questionLine
   leaveIfAbandoned();
   const menu = StartMenuSchema.safeParse(made.menu);
   if (!menu.success) {
-    throw new TypedDomainError(PATHS_RUN_CODES.menuInvalid, "The run's own menu does not pass the start-step contract");
+    teamAlarm(START_MENU_RULES_BROKEN, { code: PATHS_RUN_CODES.menuInvalid, runId: input.runId, issues: menu.error.issues.length,
+      ...brokenRulesOf(menu.error.issues) });
+    return null;
   }
   return Object.freeze(menu.data);
+}
+
+/** The team alarm of a run's own menu that failed the start-step contract and gave way to the one-path fallback. */
+export const START_MENU_RULES_BROKEN = "START_MENU_RULES_BROKEN" as const;
+/** How many broken rules the alarm names, each by its code and place; the count says how many there were in all. */
+const BROKEN_RULES_NAMED = 8;
+
+/**
+ * Each broken rule as the alarm names it: `rule1`… its code and its place in the menu, joined by `@`. A rule of the menu's own is named by
+ * its code (`START_MENU_RULES`, the contract's `params.rule`); a rule of the menu's shape (a length, a type, a missing member) by
+ * `SHAPE_` and zod's code. The place is the contract's path, such as `paths.2.put_together`. Never the issue's message, which may hold
+ * an AI id.
+ */
+function brokenRulesOf(issues: readonly Readonly<{ code: string; path: readonly PropertyKey[]; params?: unknown }>[]): Record<string, string> {
+  const named: Record<string, string> = {};
+  issues.slice(0, BROKEN_RULES_NAMED).forEach((issue, at) => {
+    const place = issue.path.map((part) => (typeof part === "number" ? String(part) : typeof part === "string" && /^[a-z_]{1,40}$/u.test(part) ? part : "?")).join(".");
+    const rule = (issue.params as Readonly<{ rule?: unknown }> | undefined)?.rule;
+    const code = issue.code === "custom" && typeof rule === "string" && (START_MENU_RULES as readonly string[]).includes(rule) ? rule
+      : `SHAPE_${/^[a-z_]{1,40}$/u.test(issue.code) ? issue.code.toUpperCase() : "OTHER"}`;
+    named[`rule${String(at + 1)}`] = `${code}@${place === "" ? "menu" : place}`;
+  });
+  return named;
 }
 
 /**

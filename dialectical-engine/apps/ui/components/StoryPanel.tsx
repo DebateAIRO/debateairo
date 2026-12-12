@@ -86,7 +86,7 @@ function StoryAnswer({ view, catalog, locale }: { view: StoryView; catalog: Mess
             <p className="t2" {...AI}>{view.reviewerNote}</p>
           </div>
         )}
-        {view.reservation ? <p className="sm mut" data-box="reservation">{t(catalog, "public.story.reservation")}</p> : null}
+        {view.reservation ? <p className="sm mut" data-box="reservation">{view.notChecked === true ? t(catalog, "public.story.notChecked") : t(catalog, "public.story.reservation")}</p> : null}
       </div>
     </div>
   );

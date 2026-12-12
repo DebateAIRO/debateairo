@@ -512,13 +512,13 @@ function panelAssessmentDouble(fidelity: number): string {
 
 /**
  * L4-F10 (SYNC3-B): the model an OpenAI-compatible request asks for. The gateway
- * sends its target's PIN as `model` and refuses, as PROVIDER_MODEL_IDENTITY_CHANGED,
- * an answer asserting any other model, so the double below — an HONEST vendor —
+ * sends its target's PIN as `model`; an answer asserting any other model is the
+ * vendor's failure (the same model under a stamped name aside), so the double below — an HONEST vendor —
  * answers with the model it was asked for. It used to assert a placeholder
  * ("test-layer/model", "model:test-layer") whatever the target was pinned to,
  * which only a gateway without the check could accept. A body naming no model is
  * answered without one, which the gateway refuses as malformed: the double never
- * guesses a model. The refusal of a relabelled answer is proved where the check
+ * guesses a model. How a relabelled answer is read is proved where the check
  * lives, `tests/unit/provider-gateway-model-identity.test.ts`.
  */
 function requestedModel(body: string): string | undefined {
@@ -2460,6 +2460,50 @@ describe("apps/runner — legal command lifecycle", () => {
         reason: expect.stringContaining("CLAIM_PANEL_REVISED:provider:test-layer:secondary=CLAIM_GATEWAY_UNRESOLVED")
       }));
       expect(projection?.condition_marks.filter((mark) => mark === "CRITIQUE-UNAVAILABLE")).toHaveLength(1);
+    } finally { await provider.stop(); }
+  });
+
+  it("a claim probe that met the pinned model under the vendor's stamped name keeps the seat, recorded under the vendor's name", async () => {
+    const provider = await startProviderDouble([judgementDouble("Claim-time stamped name", 0.4)]);
+    try {
+      const runId = await createRun("claim-stamped-name", 1, 2);
+      const workItemId = await new WorkItemRepository(database.pool).enqueue({
+        runId, batteryRowId: "Q1", nodeSet: [], commandKey: "runner-test:claim-stamped-name"
+      });
+      const runner = runnerWithEndpoint(provider.endpoint, {
+        ...runnerSettings(),
+        claimTimeProbe: async (member) => ({ state: "HEALTHY", modelId: `${member.model_id}-20261201`, failureCode: null })
+      });
+
+      await expect(runner.executeWorkItem(workItemId)).resolves.toMatchObject({ kind: "COMPLETED" });
+      expect(provider.calls()).toBe(1);
+      const healthy = await database.pool.query<{ state: string; model_id: string | null; failure_code: string | null }>(
+        `SELECT state, model_id, failure_code FROM core.provider_probe
+         WHERE provider_ref='provider:test-layer' ORDER BY probed_at DESC LIMIT 1`
+      );
+      expect(healthy.rows[0]).toEqual({ state: "HEALTHY", model_id: "model:1-20261201", failure_code: null });
+    } finally { await provider.stop(); }
+  });
+
+  it("a claim probe that met another model drops the seat (CLAIM_MODEL_IDENTITY_CHANGED)", async () => {
+    const provider = await startProviderDouble([]);
+    try {
+      const runId = await createRun("claim-other-model", 10, 1);
+      const workItemId = await new WorkItemRepository(database.pool).enqueue({
+        runId, batteryRowId: "Q1", nodeSet: [], commandKey: "runner-test:claim-other-model"
+      });
+      const runner = runnerWithEndpoint(provider.endpoint, {
+        ...runnerSettings(),
+        claimTimeProbe: async () => ({ state: "HEALTHY", modelId: "model:2", failureCode: null })
+      });
+
+      await expect(runner.executeWorkItem(workItemId)).rejects.toMatchObject({ code: "RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM" });
+      expect(provider.calls()).toBe(0);
+      const absent = await database.pool.query<{ state: string; model_id: string | null; failure_code: string }>(
+        `SELECT state, model_id, failure_code FROM core.provider_probe
+         WHERE provider_ref='provider:test-layer' ORDER BY probed_at DESC LIMIT 1`
+      );
+      expect(absent.rows[0]).toEqual({ state: "ABSENT", model_id: null, failure_code: "CLAIM_MODEL_IDENTITY_CHANGED" });
     } finally { await provider.stop(); }
   });
 
