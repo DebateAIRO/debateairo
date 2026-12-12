@@ -2411,6 +2411,11 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0261_failed_run_end.sql",
   "grants": ["EXECUTE ON FUNCTION core.end_waiting_runs(integer,text[])", "EXECUTE ON FUNCTION identity.claim_ended_mails(integer)"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0261_failed_run_end.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_data_export_run_ends(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3986,7 +3991,7 @@ it("discloses exactly 0260's grants: the runner's six writers to the cross-accou
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0261's grants: the End door and the person's read to the billing role, the door's body to the staff owner, the two sweeps to the cross-account marker", async () => {
+it("discloses exactly 0261's grants: the End door and the person's read to the billing role, the door's body to the staff owner, the two sweeps to the cross-account marker, the export's reader to the worker", async () => {
   const SOURCE = "migrations/0261_failed_run_end.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
@@ -3999,12 +4004,12 @@ it("discloses exactly 0261's grants: the End door and the person's read to the b
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  // Five functions, no table; nothing to the erasure, replay, export or runner-only logins; the guard and the restated functions keep their
-  // own grants, none new.
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(5);
+  // Six functions, no table; nothing to the erasure, replay or runner-only logins; the guard and the restated functions keep their own
+  // grants, none new.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(6);
   expect(sql).not.toMatch(/GRANT[^;]*(?:guard_run_end|run_pre_start_kept|continue_failed_run|failed_run_facts_internal|failed_tasks_list_internal|reopen_failed_run_internal)[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON (?:TABLE )?core\.run_end /u);
-  expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_data_export_worker|debateai_runtime|debateai_authorization_runtime);$/mu);
+  expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_runtime|debateai_authorization_runtime);$/mu);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

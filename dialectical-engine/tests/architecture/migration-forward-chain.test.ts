@@ -4354,7 +4354,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
-  it("chains the end of a debate that cannot continue 0261 after 0260 as a drained step that adds one table and six functions, restates five earlier functions with one clause each as declared amendments, keeps 0130's verifier, and documents it", async () => {
+  it("chains the end of a debate that cannot continue 0261 after 0260 as a drained step that adds one table and seven functions, restates five earlier functions with one clause each as declared amendments, keeps 0130's verifier, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     const at = names.indexOf("0261_failed_run_end.sql");
@@ -4387,7 +4387,8 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.amendsPostconditionsOf).toEqual(amendments);
     const FUNCTIONS = ["core.guard_run_end()", kept, reopen, "core.failed_run_facts_internal(uuid)", "core.failed_tasks_list_internal(integer)", press,
       "core.end_failed_run_internal(uuid,text,text[],text,text,uuid,uuid)", "staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean)",
-      "core.end_waiting_runs(integer,text[])", "identity.claim_ended_mails(integer)", "core.read_failed_run_end(uuid,uuid)"];
+      "core.end_waiting_runs(integer,text[])", "identity.claim_ended_mails(integer)", "core.read_failed_run_end(uuid,uuid)",
+      "identity.read_data_export_run_ends(uuid,uuid)"];
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
     expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["core.run_end"]);
@@ -4420,7 +4421,8 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "GRANT EXECUTE ON FUNCTION core.end_failed_run_internal(uuid,text,text[],text,text,uuid,uuid) TO debateai_staff_security_owner;",
       "GRANT EXECUTE ON FUNCTION core.read_failed_run_end(uuid,uuid) TO debateai_billing_runtime;",
       "GRANT EXECUTE ON FUNCTION core.end_waiting_runs(integer,text[]) TO debateai_rls_all_accounts;",
-      "GRANT EXECUTE ON FUNCTION identity.claim_ended_mails(integer) TO debateai_rls_all_accounts;"]);
+      "GRANT EXECUTE ON FUNCTION identity.claim_ended_mails(integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.read_data_export_run_ends(uuid,uuid) TO debateai_data_export_worker;"]);
     expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
     expect(statements).toContain("FAILED_RUN_END_OWNER_UNABLE");
     expect(statements).toContain("REFERENCES core.run_content_attestation_secret(run_id) ON DELETE CASCADE");

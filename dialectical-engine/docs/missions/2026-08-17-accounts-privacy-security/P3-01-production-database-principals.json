@@ -4496,6 +4496,13 @@
         "EXECUTE ON FUNCTION core.end_waiting_runs(integer,text[])",
         "EXECUTE ON FUNCTION identity.claim_ended_mails(integer)"
       ]
+    },
+    {
+      "roleName": "debateai_data_export_worker",
+      "source": "migrations/0261_failed_run_end.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_data_export_run_ends(uuid,uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

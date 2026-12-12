@@ -34,6 +34,7 @@
 --   core.end_waiting_runs(limit, not_ours)   the ends by themselves; identity.claim_ended_mails(limit)   the email's claims.
 -- The person (debateai_billing_runtime, the API's request login inside the person's own request):
 --   core.read_failed_run_end(owner, run)     ended, and whether the account is closing.
+-- The export worker: identity.read_data_export_run_ends(export, worker), each end of the account's debates, never the staff member.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: drained
@@ -43,7 +44,7 @@
 --                   core.failed_run_facts_internal (its end), core.failed_tasks_list_internal (an ended debate no longer waits) and
 --                   core.reopen_failed_run_internal (ENDED, first). The release before would re-open an ended debate and keep its
 --                   charges before Start, so the step is applied only in a stopped upload, never beside it. Everything else is new: one
---                   table and six functions the release before never reads, writes or calls.
+--                   table and seven functions the release before never reads, writes or calls.
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
 --   row security    outside 0130's scope rule: no login has any right on the new table; it is written and read only through the definers below.
@@ -541,13 +542,33 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
         WHERE identity_user.owner_ref = p_owner_ref)) END
 $$;
 
+-- 9a. The person's data export (the export worker, behind 0128's lease gate) ------------------------------------------------------
+-- The leased export's account (0128's gate refuses a wrong worker or lease): each end of a debate or dig of the account (its latest
+-- owner), oldest first, and an empty list when there is none. Which one, when, by the team or by itself, the reason's code, and how many
+-- of its charged AI calls the site took over. Never the staff member or the audit operation.
+CREATE OR REPLACE FUNCTION identity.read_data_export_run_ends(p_export_id uuid, p_worker uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  v_user uuid;
+  v_owner_ref uuid;
+BEGIN
+  v_user := identity.data_export_lease_user(p_export_id, p_worker);
+  SELECT identity_user.owner_ref INTO v_owner_ref FROM identity."user" AS identity_user WHERE identity_user.user_id = v_user;
+  RETURN COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', ended.run_id, 'ended_at', ended.ended_at,
+      'ended_by', ended.ended_by, 'reason', ended.reason, 'waived_calls', ended.waived_calls) ORDER BY ended.ended_at, ended.run_id)
+    FROM core.run_end AS ended
+    WHERE (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = ended.run_id ORDER BY event.at_seq DESC LIMIT 1)
+      = v_owner_ref), '[]'::jsonb);
+END
+$$;
+
 -- 10. One owner, and what it must be able to do ----------------------------------------------------------------------------------
 -- The owner of 0254's failure rows, which owns 0257's tables and inner functions, takes the new table and every new function but the
 -- staff door, so the end runs as the role that owns the presses, the ticks and 0257's facts. The step refuses to apply
 -- (FAILED_RUN_END_OWNER_UNABLE) where that owner could not do what the end does (write 0165's call waiver, read the charges, hold the work
 -- item, read the secrets, the accounts and the presses, call the rules it calls), or where the owners of the two restated 0165/0168
 -- functions could not read the ends: a server with separate roles fails here, not at the first press.
--- n1: reviewed gives only the new table and its six new functions the owner of 0254's failure rows and checks what that owner and the restated functions' owners may use; touches no earlier object
+-- n1: reviewed gives only the new table and its seven new functions the owner of 0254's failure rows and checks what that owner and the restated functions' owners may use; touches no earlier object
 DO $failed_run_end_owner$
 DECLARE
   v_owner name;
@@ -558,7 +579,7 @@ BEGIN
   EXECUTE pg_catalog.format('ALTER TABLE core.run_end OWNER TO %I', v_owner);
   FOREACH v_name IN ARRAY ARRAY['core.guard_run_end()',
     'core.end_failed_run_internal(uuid,text,text[],text,text,uuid,uuid)', 'core.end_waiting_runs(integer,text[])',
-    'identity.claim_ended_mails(integer)', 'core.read_failed_run_end(uuid,uuid)'] LOOP
+    'identity.claim_ended_mails(integer)', 'core.read_failed_run_end(uuid,uuid)', 'identity.read_data_export_run_ends(uuid,uuid)'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
   -- Each right that is missing is named in the refusal's detail, so the upload says what to fix.
@@ -579,6 +600,7 @@ BEGIN
     ('EXECUTE core.run_stop_is_ours', pg_catalog.has_function_privilege(v_owner, 'core.run_stop_is_ours(text,text[])', 'EXECUTE')),
     ('EXECUTE identity.web_evidence_run_owner', pg_catalog.has_function_privilege(v_owner, 'identity.web_evidence_run_owner(uuid)', 'EXECUTE')),
     ('EXECUTE identity.request_owner_matches', pg_catalog.has_function_privilege(v_owner, 'identity.request_owner_matches(uuid)', 'EXECUTE')),
+    ('EXECUTE identity.data_export_lease_user', pg_catalog.has_function_privilege(v_owner, 'identity.data_export_lease_user(uuid,uuid)', 'EXECUTE')),
     ('SELECT core.run_end by core.continue_failed_run', pg_catalog.has_table_privilege((SELECT pg_catalog.pg_get_userbyid(p.proowner)
       FROM pg_catalog.pg_proc AS p WHERE p.oid = 'core.continue_failed_run(uuid,uuid,text,bigint)'::regprocedure), 'core.run_end', 'SELECT')),
     ('SELECT core.run_end by core.run_pre_start_kept', pg_catalog.has_table_privilege((SELECT pg_catalog.pg_get_userbyid(p.proowner)
@@ -598,7 +620,8 @@ ALTER FUNCTION staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,
 REVOKE ALL ON core.run_end
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION core.guard_run_end(), core.end_failed_run_internal(uuid,text,text[],text,text,uuid,uuid), core.end_waiting_runs(integer,text[]),
-  identity.claim_ended_mails(integer), core.read_failed_run_end(uuid,uuid), staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean)
+  identity.claim_ended_mails(integer), core.read_failed_run_end(uuid,uuid), identity.read_data_export_run_ends(uuid,uuid),
+  staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts;
 -- The team's door, on the API's billing role; its body to the door's owner.
 GRANT EXECUTE ON FUNCTION staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean) TO debateai_billing_runtime;
@@ -608,6 +631,8 @@ GRANT EXECUTE ON FUNCTION core.read_failed_run_end(uuid,uuid) TO debateai_billin
 -- The API's sweeps, on its system login outside any request.
 GRANT EXECUTE ON FUNCTION core.end_waiting_runs(integer,text[]) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.claim_ended_mails(integer) TO debateai_rls_all_accounts;
+-- The account's export, behind 0128's lease gate.
+GRANT EXECUTE ON FUNCTION identity.read_data_export_run_ends(uuid,uuid) TO debateai_data_export_worker;
 
 -- 12. THE CONTRACT THIS FILE CLAIMS, checked rather than assumed ------------------------------------------------------------------
 DO $failed_run_end_contract$
@@ -642,14 +667,14 @@ BEGIN
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['core.guard_run_end()', 'core.end_failed_run_internal(uuid,text,text[],text,text,uuid,uuid)',
     'core.end_waiting_runs(integer,text[])', 'identity.claim_ended_mails(integer)', 'core.read_failed_run_end(uuid,uuid)',
-    'staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean)'] LOOP
+    'identity.read_data_export_run_ends(uuid,uuid)', 'staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean)'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name)
         AND p.prosecdef AND p.proconfig = '{search_path=pg_catalog}'::text[]
         AND (v_name NOT LIKE 'staff.%' OR pg_catalog.pg_get_userbyid(p.proowner) = 'debateai_staff_security_owner')) THEN
       RAISE EXCEPTION 'FAILED_RUN_END_CONTRACT definers %', v_name;
     END IF;
-    -- At most one of the seven roles may call each: the API's role the door and the person's read, the marker the two sweeps; the
-    -- guard and the end's body are the other functions' own.
+    -- At most one of the seven roles may call each: the API's role the door and the person's read, the marker the two sweeps, the
+    -- export worker its reader; the guard and the end's body are the other functions' own.
     FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
       'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
       IF pg_catalog.has_function_privilege(v_role, v_name, 'EXECUTE') IS DISTINCT FROM (v_role = CASE v_name
@@ -657,6 +682,7 @@ BEGIN
           WHEN 'core.read_failed_run_end(uuid,uuid)' THEN 'debateai_billing_runtime'
           WHEN 'core.end_waiting_runs(integer,text[])' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.claim_ended_mails(integer)' THEN 'debateai_rls_all_accounts'
+          WHEN 'identity.read_data_export_run_ends(uuid,uuid)' THEN 'debateai_data_export_worker'
           ELSE '' END) THEN
         RAISE EXCEPTION 'FAILED_RUN_END_CONTRACT privileges % %', v_role, v_name;
       END IF;

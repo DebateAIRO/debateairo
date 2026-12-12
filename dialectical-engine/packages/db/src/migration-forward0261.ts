@@ -5,8 +5,8 @@ import type { ForwardStepAnchor, ForwardStepPlan, PostconditionAmendment } from 
 
 /**
  * 0261, the end of a debate that cannot continue (drained; migrations/lineage/README.md "The end of a debate that cannot continue
- * (0261)"): one table (the ends), the team's End door and its body, the ends by themselves and the email's claim for the API's sweep, and
- * the person's read; and five earlier functions restated, each word for word with one clause: 0165's core.run_pre_start_kept (an ended
+ * (0261)"): one table (the ends), the team's End door and its body, the ends by themselves and the email's claim for the API's sweep, the
+ * person's read and the export's reader; and five earlier functions restated, each word for word with one clause: 0165's core.run_pre_start_kept (an ended
  * debate keeps nothing for its person), 0168's core.continue_failed_run (it refuses an ended debate), and 0257's facts, list and press.
  * Each restatement changes the digest of every step that pins it, declared as amendments. Its own postcondition pins its table and its
  * functions, the restated ones among them. It keeps 0130's verifier and has no replayVerifierSql.
@@ -21,7 +21,7 @@ const REOPEN = "core.continue_failed_run(uuid,uuid,text,bigint)";
 const FACTS = "core.failed_run_facts_internal(uuid)";
 const LIST = "core.failed_tasks_list_internal(integer)";
 const PRESS = "core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean)";
-/** The eleven functions the step creates or restates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The twelve functions the step creates or restates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "core.guard_run_end()",
   KEPT,
@@ -33,7 +33,8 @@ const FUNCTIONS: readonly string[] = [
   "staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean)",
   "core.end_waiting_runs(integer,text[])",
   "identity.claim_ended_mails(integer)",
-  "core.read_failed_run_end(uuid,uuid)"
+  "core.read_failed_run_end(uuid,uuid)",
+  "identity.read_data_export_run_ends(uuid,uuid)"
 ];
 /** The table the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
 const TABLES: readonly string[] = ["core.run_end"];

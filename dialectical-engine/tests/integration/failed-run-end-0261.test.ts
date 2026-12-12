@@ -28,12 +28,13 @@ import { waiveRedoneCalls } from "../../apps/runner/src/run-replay.js";
 
 const FUNCTIONS = ["core.guard_run_end()", "core.end_failed_run_internal(uuid,text,text[],text,text,uuid,uuid)",
   "staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean)", "core.end_waiting_runs(integer,text[])",
-  "identity.claim_ended_mails(integer)", "core.read_failed_run_end(uuid,uuid)"] as const;
+  "identity.claim_ended_mails(integer)", "core.read_failed_run_end(uuid,uuid)", "identity.read_data_export_run_ends(uuid,uuid)"] as const;
 const GRANTED: Readonly<Record<string, string>> = {
   "staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean)": "debateai_billing_runtime",
   "core.read_failed_run_end(uuid,uuid)": "debateai_billing_runtime",
   "core.end_waiting_runs(integer,text[])": "debateai_rls_all_accounts",
-  "identity.claim_ended_mails(integer)": "debateai_rls_all_accounts"
+  "identity.claim_ended_mails(integer)": "debateai_rls_all_accounts",
+  "identity.read_data_export_run_ends(uuid,uuid)": "debateai_data_export_worker"
 };
 const ROLES = ["debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay",
   "debateai_data_export_worker", "debateai_rls_all_accounts"] as const;

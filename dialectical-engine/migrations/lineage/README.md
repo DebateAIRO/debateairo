@@ -4592,7 +4592,7 @@ waited for ever, and the person's month kept what the failed work was charged. F
 final, the site takes over its AI calls, and the wait also ends by itself at the fifth failed Reopen and at twelve months.
 
 - `0261_failed_run_end.sql`, `failed-run-end-forward0261.json`, `packages/db/src/migration-forward0261.ts` (`loadForward0261`, appended
-  last to `STEPS`, `MIGRATION_FORWARD0261_` refusals): one table, six new functions and five restated.
+  last to `STEPS`, `MIGRATION_FORWARD0261_` refusals): one table, seven new functions and five restated.
   - `core.run_end`: one row per ended debate or dig (its newest work item, when, `ended_by` TEAM with the staff member and the audit
     operation, or the site, FIFTH_REOPEN or YEAR, with no member; one reason code: NO_FIX, RECORD_BROKEN, MODEL_GONE, SETTINGS_GONE,
     TEAM_DECISION for a press, FIFTH_REOPEN_FAILED and WAITED_A_YEAR for the site; and how many charged attempts the site took over).
@@ -4617,6 +4617,9 @@ final, the site takes over its AI calls, and the wait also ends by itself at the
     (`RUN_ENDED`), never for an account that is not active; a deleted debate's tick went with it.
   - `core.read_failed_run_end` (on `debateai_billing_runtime`, inside the person's own request; it asks `identity.request_owner_matches`):
     whether the person's own debate was ended, and whether their account is closing.
+  - `identity.read_data_export_run_ends` (on `debateai_data_export_worker`, behind 0128's lease gate): each end of the account's debates
+    and digs in the person's data export (which one, when, by the team or by itself, the reason's code, the calls taken over), never the
+    staff member or the audit operation.
   - Restated, each word for word with one clause: 0165's `core.run_pre_start_kept` (an ended debate keeps nothing its calls before Start
     bought, so its charges before Start are given back), 0168's `core.continue_failed_run` (an ended debate is NOT_CONTINUABLE: the
     person's Continue, the team's Reopen and the waiting press's sweep all re-open through it), and 0257's
@@ -4628,10 +4631,10 @@ Its header declares `-- n1: drained` and `-- n1: keeps-verifier`: it restates fi
 `amendsPostconditionsOf` names 0165 (`function_definition`, `core.run_pre_start_kept(uuid)` and `core.continue_failed_run(uuid,uuid,text,bigint)`),
 0168 (`core.continue_failed_run`) and 0257 (`core.failed_run_facts_internal`, `core.failed_tasks_list_internal`, `core.reopen_failed_run_internal`).
 No billing relation or function is added, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
-`previous.verifierSha256` and its own. Its one `-- n1: reviewed <reason>` line stands before the block that gives its table and six new
+`previous.verifierSha256` and its own. Its one `-- n1: reviewed <reason>` line stands before the block that gives its table and seven new
 functions the owner of 0254's failure rows and refuses to apply (`FAILED_RUN_END_OWNER_UNABLE`) where that owner could not write 0165's
 call waiver, read the charges, hold the work item or read what the end reads, or where the owners of the two restated 0165 and 0168
-functions could not read the ends. It has no `replayVerifierSql`: its check is its postcondition digest (its table, and its eleven
+functions could not read the ends. It has no `replayVerifierSql`: its check is its postcondition digest (its table, and its twelve
 functions with the five restated), which every later `migrate()` compares. It is replay-safe in the repository's form, and its
 integration test applies it a second time.
 
