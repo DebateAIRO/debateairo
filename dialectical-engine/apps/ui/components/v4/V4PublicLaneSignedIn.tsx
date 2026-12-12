@@ -42,12 +42,15 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
   debate: PublicDebate; lane: V4PublicLaneConfig; returnPath: LaneActions["returnPath"]; onActions: (actions: LaneActions | null) => void;
 }>) {
   const { catalog, locale } = lane;
+  // Read through a ref: the router is used only after a Start, and the presses are not made again because of it.
   const router = useRouter();
+  const routerRef = useRef(router);
   // On the person's private copy every dig started here is private; on the public page, the box decides, for a person it is offered to.
   const copy = usePrivateCopyLane();
   const copyRef = useRef(copy);
   useEffect(() => {
     copyRef.current = copy;
+    routerRef.current = router;
   });
   // The offer is read once for this page, only on the public page (inside the copy there is no box), and never kept.
   const privateCopyOffered = usePrivateCopyOffered(copy === null);
@@ -212,7 +215,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       // shows as running where it was dug; from the public page the person is taken to their copy, where it shows.
       if (goesPrivate) {
         if (inCopy !== null) inCopy.onStarted();
-        else if (outcome.onPrivateCopy === true && mounted.current) router.push(privateCopyHref(publicRef));
+        else if (outcome.onPrivateCopy === true && mounted.current) routerRef.current.push(privateCopyHref(publicRef));
         return { kind: "STARTED", childRunId: outcome.runId, startedAt };
       }
       // public-d2 A: the person stays on the page; the card under the path is kept for this visit (memory only).
@@ -244,7 +247,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       unconfirmedLine: t(catalog, "v4.public.dig.unconfirmed"),
       alive: () => mounted.current
     });
-  }, [publicRef, question, language, catalog, locale, planTier, share, room, clickCheck, shareFor, digRooms, router]);
+  }, [publicRef, question, language, catalog, locale, planTier, share, room, clickCheck, shareFor, digRooms]);
   const writeReport = useCallback(() => pressPublicReport(debate.public_ref, { catalog, room, locale }), [debate.public_ref, catalog, room, locale]);
   const suggestionsFor = useCallback((path: PublicPathView) => publicSuggestionsFor(debate, path), [debate]);
   // Task 56c (public-f25): a further report waits for the reset once a report already shows; the button then says when.
