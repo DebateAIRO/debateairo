@@ -2068,6 +2068,9 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
                 ? <p className="rp-covH" {...ai}>{story.short_answer}</p>
                 // N14 (approved): no story this time; the report's whole answer stands in.
                 : <p className="rp-covNote" role="status" data-report-no-story="">{t(catalog, "v4.investigation.noStory")}</p>}
+              {/* Migration 0257: a story served with no check, its checker never asked; our own words, so not marked as AI text. */}
+              {story !== null && version.story_not_checked === true
+                ? <p className="sm t2" data-report-story-not-checked="">{t(catalog, "v4.story.notChecked")}</p> : null}
               {totals}
             </div>
             {footed ? (

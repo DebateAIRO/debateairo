@@ -55,7 +55,11 @@ export type InvestigationReportPdfModel = Readonly<{
   /** r2-13: on Free, "Not checked on the web."; null on a paid plan. */
   webNote: string | null;
   shortened: string | null;
-  pointsTo: Readonly<{ title: string; lead: string | null; paragraphs: readonly string[]; reservation: string | null }>;
+  /**
+   * `storyNotChecked`: "A second AI could not check this summary." under the short answer, when the story was served with no check
+   * (migration 0257: its checker could never be asked); null otherwise.
+   */
+  pointsTo: Readonly<{ title: string; lead: string | null; storyNotChecked: string | null; paragraphs: readonly string[]; reservation: string | null }>;
   /** What went into the answer, the debate and its digs counted together, under the short answer; null: no line. */
   totals: string | null;
   wouldChange: Readonly<{ title: string; text: string }> | null;
@@ -141,6 +145,7 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
     pointsTo: Object.freeze({
       title: t(publicCatalog, "public.report.investigation.pointsTo"),
       lead: story?.short_answer ?? null,
+      storyNotChecked: story !== null && version.story_not_checked === true ? t(publicCatalog, "public.story.notChecked") : null,
       paragraphs: Object.freeze([...answer.segments]),
       reservation: version.state === "READY_WITH_RESERVATION" ? t(publicCatalog, "public.story.reservation") : null
     }),

@@ -168,6 +168,8 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
    * Migration 0206: the outcome the runner recorded for each report the page shows. A report's stored copy keeps no reservation (its shape is
    * the one the release before reads strictly), so its `state` comes from here, at read time: READY_WITH_RESERVATION draws the reservation line
    * on the report page and its PDF. A report with none here reads as the copy says (no line). Nothing of it is written into a copy.
+   * Migration 0257: the same row also says whether the report's story was served not checked (`story_not_checked`), which the page and
+   * its PDF then say in place of nothing; a row without it says nothing of it.
    */
   reportOutcomes?: readonly PublicReportOutcomeRead[];
 }>): PublicDebate {
@@ -242,9 +244,12 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
     try { opened = correctedPiece(input.open(report.content), correctionsOf("REPORT", String(report.report_version))); } catch { continue; }
     const parsed = PublicReportVersionSchema.safeParse({ ...(isRecord(opened) ? opened : {}), report_version: report.report_version, written_at: new Date(report.recorded_at).toISOString(), writer: report.writer });
     if (parsed.success) {
-      const outcome = input.reportOutcomes?.find((row) => row.report_version === report.report_version)?.outcome;
+      const row = input.reportOutcomes?.find((entry) => entry.report_version === report.report_version);
+      const outcome = row?.outcome;
       const state = parsed.data.state ?? (outcome === "READY" || outcome === "READY_WITH_RESERVATION" ? outcome : undefined);
-      reports.push(withWebChecked(state === undefined ? parsed.data : { ...parsed.data, state }));
+      // A story served not checked says so, read beside the copy (the copy itself never carries it); only a report with its story.
+      const notChecked = row?.story_not_checked === true && parsed.data.story !== null ? { story_not_checked: true as const } : {};
+      reports.push(withWebChecked({ ...(state === undefined ? parsed.data : { ...parsed.data, state }), ...notChecked }));
       if (newestReport === null || report.report_version > newestReport.report_version) newestReport = report;
     }
   }
@@ -704,7 +709,7 @@ export async function ownDigStandingOf(pool: Pool, digRunId: string, parentRunId
 }
 
 /** What the page stores of a public report: the members the release before reads, and nothing else. */
-export type PublicReportCopy = Omit<PublicReportVersion, "report_version" | "written_at" | "writer" | "state" | "web_checked">;
+export type PublicReportCopy = Omit<PublicReportVersion, "report_version" | "written_at" | "writer" | "state" | "web_checked" | "story_not_checked">;
 
 /**
  * The page's copy of a public report, from what the runner sealed: its texts, its sources, its paths and whether it was shortened. The

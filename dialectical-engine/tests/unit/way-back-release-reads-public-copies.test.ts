@@ -331,6 +331,27 @@ describe(`the release that must stay a way back (${WAY_BACK_RELEASE}) reads ever
     expect(read([{ report_version: 4, outcome: "READY_WITH_RESERVATION" }])).not.toHaveProperty("state");
   });
 
+  // Migration 0257: a report's story served not checked is read beside its copy (identity.read_public_debate_report_outcomes_v2), never written
+  // into it, so the copy the way-back release parses is the same bytes as before.
+  it("a report's story served not checked is read beside its copy, never stored in it: only this code's page read says it, and only with a story", async () => {
+    const copy = publicReportCopyOf({ ...sealedReport, story_not_checked: true })!;
+    expect(copy).not.toHaveProperty("story_not_checked");
+    expect(copy).toEqual(publicReportCopyOf(sealedReport));
+    expect(issuesOf(wayBackReport(copy))).toEqual([]);
+    const snapshot = { ...(await storedSnapshot() as object), author_pseudonym: "Quiet Heron" } as never;
+    const read = (content: unknown, reportOutcomes?: readonly Readonly<{ report_version: number; outcome: "READY" | "READY_WITH_RESERVATION"; story_not_checked?: boolean }>[]) =>
+      mergedPublicDebate(snapshot, { updates: [], reports: [{ ...reportCopyRow, requested_at: "2026-12-03T08:00:00.000Z", content: content as never }],
+        open: (opened) => opened, ...(reportOutcomes === undefined ? {} : { reportOutcomes }) }).reports?.[0];
+    expect(read(copy, [{ report_version: 3, outcome: "READY_WITH_RESERVATION", story_not_checked: true }]))
+      .toMatchObject({ report_version: 3, state: "READY_WITH_RESERVATION", story_not_checked: true });
+    expect(read(copy, [{ report_version: 3, outcome: "READY_WITH_RESERVATION", story_not_checked: false }])).not.toHaveProperty("story_not_checked");
+    // 0206's reader (an API before 0257) says nothing of it, nor does a read that failed.
+    expect(read(copy, [{ report_version: 3, outcome: "READY_WITH_RESERVATION" }])).not.toHaveProperty("story_not_checked");
+    expect(read(copy)).not.toHaveProperty("story_not_checked");
+    // A report whose copy holds no story is never marked.
+    expect(read({ ...copy, story: null }, [{ report_version: 3, outcome: "READY", story_not_checked: true }])).not.toHaveProperty("story_not_checked");
+  });
+
   it("a dig's own rewrite's copy, with its result, basis, what it settled, what is still open and its checked points: every member it picks parses", () => {
     const copy = pathCopyOf(sealedRewrite, { ownRewrite: true, writtenAt: "2026-12-02T19:00:00.000Z", onRef: null, positionRef: "added:w" });
     expect(copy).toMatchObject({ result: "NARROWED", basis: "SOURCES", settled: "Winter ridership halves.", added_path: true,

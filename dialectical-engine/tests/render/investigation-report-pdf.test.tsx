@@ -196,6 +196,25 @@ describe("what the report's PDF prints", () => {
     expect(pdf.toString("latin1")).not.toContain("/URI (");
   }, 120_000);
 
+  it("0257: a story served not checked says so right under its short answer, in the report's language; a checked story, or none, says nothing", async () => {
+    const NOT_CHECKED = "A second AI could not check this summary.";
+    const marked = buildInvestigationReportPdfModel({ question: "Q?", catalogs: english,
+      version: versionWith(words, { state: "READY", story_not_checked: true }) });
+    expect(marked.pointsTo.storyNotChecked).toBe(NOT_CHECKED);
+    // The answer's own reservation line is the answer's: a story's missing check never stands in for it, nor the other way round.
+    expect(marked.pointsTo.reservation).toBeNull();
+    const texts = documentTexts(InvestigationReportDocument({ model: marked }));
+    expect(texts.indexOf(NOT_CHECKED)).toBe(texts.indexOf(words.path) + 1);
+    expect(texts.filter((text) => /checked by|second AI model checked/iu.test(text))).toEqual([]);
+    expect(buildInvestigationReportPdfModel({ question: "Q?", catalogs: await catalogsOf("ro"),
+      version: versionWith(words, { story_not_checked: true }) }).pointsTo.storyNotChecked).toBe("Un al doilea model AI nu a putut verifica acest rezumat.");
+    const checked = buildInvestigationReportPdfModel({ question: "Q?", catalogs: english, version: versionWith(words) });
+    expect(checked.pointsTo.storyNotChecked).toBeNull();
+    expect(documentTexts(InvestigationReportDocument({ model: checked }))).not.toContain(NOT_CHECKED);
+    const pdf = await renderInvestigationReportPdf({ question: "Q?", version: versionWith(words, { story_not_checked: true }), catalogs: english });
+    expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+  }, 120_000);
+
   it("prints the totals of the debate and its digs right under the short answer, in the page's words, and nothing without them", async () => {
     const worded = await withTotalsWords(english, loadNamespace);
     const model = buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: worded, totals: TOTALS });

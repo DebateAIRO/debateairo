@@ -105,6 +105,8 @@ export function asFinishedReport(report: PublicReportVersion): PublicFinishedRep
     story: report.story,
     sources: report.sources,
     ...(report.paths === undefined ? {} : { paths: report.paths }),
-    shortened: report.shortened
+    shortened: report.shortened,
+    // A story served with no check says so, as the owner's own report does (migration 0257).
+    ...(report.story_not_checked === true && report.story !== null ? { story_not_checked: true as const } : {})
   };
 }
