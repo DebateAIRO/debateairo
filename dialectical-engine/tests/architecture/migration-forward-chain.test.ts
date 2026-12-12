@@ -3758,6 +3758,61 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
+  it("chains nothing typed at Start 0255 after 0252 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step (or a re-chaining at merge) leaves the step's own checks as they are.
+    const at = names.indexOf("0255_nothing_typed_at_start.sql");
+    expect(at).toBeGreaterThan(0);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const amendments = [
+      { step: "0135_dig_picks.sql", relations: ["identity.dig_pick_set"], columns: ["nothing_typed"], field: "column_added" },
+      { step: "0250_one_check_with_a_proposed_version.sql", field: "function_definition",
+        functions: ["dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)", "dig_check.record_page_unchecked(uuid,uuid,text)"] }
+    ];
+    const manifest = JSON.parse((await bytesOf("lineage/nothing-typed-at-start-forward0255.json")).toString("utf8")) as { previous: { name: string } };
+    expect(manifest.previous.name).toBe(previous.name);
+    expect(manifest).toEqual({
+      version: "nothing-typed-at-start-forward0255-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: previous.name, manifestSha256: previous.manifestSha256, verifierSha256: previous.verifierSha256 },
+      migration: { name: "0255_nothing_typed_at_start.sql", sha256: sha256(await bytesOf("0255_nothing_typed_at_start.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: amendments
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/nothing-typed-at-start-forward0255.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: false, drained: true, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf).toEqual(amendments);
+    // One column on 0135's set, one new writer beside 0137's, one reader, and two of 0250's functions restated; no table, schema or drop.
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect([...statements.matchAll(/^ALTER TABLE ([a-z_.]+) ADD COLUMN IF NOT EXISTS ([a-z_]+) /gmu)].map((match) => `${match[1]!}.${match[2]!}`))
+      .toEqual(["identity.dig_pick_set.nothing_typed"]);
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]))
+      .toEqual(["identity.record_public_dig_picks", "dig_check.read_nothing_typed", "dig_check.record_verdict", "dig_check.record_page_unchecked"]);
+    expect(statements).not.toMatch(/\bCREATE (?:TABLE|SCHEMA|INDEX|TRIGGER)\b|\bDROP (?:TABLE|FUNCTION|SCHEMA|INDEX|COLUMN)\b|\bbilling\./u);
+    expect(statements).toContain("NOTHING_TYPED_0255_DRIFT");
+    const loader = await readFile(new URL("migration-forward0255.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain(`const PREVIOUS = "${previous.name}";`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## Nothing typed at Start (0255)"));
+    expect(section.startsWith("## Nothing typed at Start (0255)")).toBe(true);
+    for (const needle of ["0252", "0255_nothing_typed_at_start.sql", "nothing-typed-at-start-forward0255.json", "packages/db/src/migration-forward0255.ts",
+      "MIGRATION_FORWARD0255_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "identity.dig_pick_set.nothing_typed", "amendsPostconditionsOf",
+      "NOTHING_TYPED_0255_DRIFT", "tests/integration/nothing-typed-0255.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and nothing typed at Start \(0255, below\) the one hundred and forty-first[.,]/u);
+    if (names.at(-1) === "0255_nothing_typed_at_start.sql") {
+      expect(flat).toContain("(0255, below) the one hundred and forty-first. A step is added");
+      for (const needle of ["(after 0255: 0255, `nothing-typed-at-start-forward0255.json`, and", "0131 to 0255 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

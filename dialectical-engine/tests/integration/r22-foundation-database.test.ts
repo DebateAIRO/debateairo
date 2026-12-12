@@ -195,10 +195,10 @@ describe("0137: a stranger's dig joins a public tree", () => {
 
     const picks = [{ kind: "OWN_VIEW", suggestion_id: null, place: "pos-1", author: "PERSON_OWN_VIEW", content: ENVELOPE,
       attestation: (await sealed(dig, "identity.dig_pick", "1")).attestation.toString("hex") }];
-    expect(await publicDebates(eve).recordPicks(eve.ownerRef, dig, picks)).toBe("NOT_A_DIG");
-    expect(await sqlError(() => publicDebates(eve).recordPicks(dan.ownerRef, dig, picks))).toMatchObject({ code: "42501", message: "REQUEST_OWNER_MISMATCH" });
-    expect(await publicDebates(dan).recordPicks(dan.ownerRef, dig, picks)).toBe("RECORDED");
-    expect(await publicDebates(dan).recordPicks(dan.ownerRef, dig, picks)).toBe("ALREADY");
+    expect(await publicDebates(eve).recordPicks(eve.ownerRef, dig, picks, false)).toBe("NOT_A_DIG");
+    expect(await sqlError(() => publicDebates(eve).recordPicks(dan.ownerRef, dig, picks, false))).toMatchObject({ code: "42501", message: "REQUEST_OWNER_MISMATCH" });
+    expect(await publicDebates(dan).recordPicks(dan.ownerRef, dig, picks, false)).toBe("RECORDED");
+    expect(await publicDebates(dan).recordPicks(dan.ownerRef, dig, picks, false)).toBe("ALREADY");
     // 0135's sweep and 0136's waiting list keep their owner rules: the set's position stays null, the path is on the contribution.
     expect((await database.pool.query<{ position_ref: string | null }>("SELECT position_ref FROM identity.dig_pick_set WHERE run_id=$1", [dig])).rows[0]!.position_ref).toBeNull();
     const runnerRepo = new PostgresPublicDebateRunnerRepository(runner);

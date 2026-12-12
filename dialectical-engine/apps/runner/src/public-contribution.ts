@@ -299,10 +299,11 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 /**
  * Whether nothing new came into a dig: the person typed nothing and the dig read no web page. Typed is the decision Start made and kept with
- * the dig, never one made here: the dig's copy says Start found nothing typed (`nothingTypedAtStart`, the copy's `nothing_typed`; absent for a
- * typed dig and for a dig started before Start kept it), and every stored pick is a suggestion Start found as stored (each pick's author,
- * kept by the same decision; picks that cannot be read are typed). Read the web: any search, page or extract its web step kept, or a store
- * that cannot be read. Unsure is never nothing. The database checks the stored picks and web rows again when the verdict is written.
+ * the dig, never one made here: the database keeps that Start found nothing typed (`nothingTypedAtStart`, 0255's fact on the dig's pick set;
+ * false for a typed dig and for a dig started before Start kept it), and every stored pick is a suggestion Start found as offered (each
+ * pick's author, kept by the same decision; picks that cannot be read are typed). Read the web: any search, page or extract its web step
+ * kept, or a store that cannot be read. Unsure is never nothing. The database checks the fact, the stored picks and the web rows again when
+ * the verdict is written.
  */
 export function nothingNewCameIn(input: Readonly<{ picks: readonly Readonly<{ by: string }>[]; picksRead: boolean; nothingTypedAtStart: boolean;
   web: Readonly<{ searches: readonly unknown[]; pages: readonly unknown[]; extracts: readonly unknown[] }> | null }>): boolean {
@@ -464,7 +465,9 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     && base.kind === asProposed.base.kind && base.id.toLowerCase() === asProposed.base.id.toLowerCase()));
   if (round === 1 && !smallCheck) {
     const web = await new PostgresWebEvidenceRepository(settings.pool).read(digRunId).catch(() => null);
-    if (nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, nothingTypedAtStart: copy.nothing_typed === true, web })) {
+    // Start's decision, as the database keeps it (0255); a read that fails is typed.
+    const nothingTypedAtStart = await checks.readNothingTyped(digRunId).catch(() => false);
+    if (nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, nothingTypedAtStart, web })) {
       // Nothing the person typed and no page read: the texts are the AIs' own, from the page as it is. Allowed with no check, and the record
       // says so; the database refuses the verdict when a stored pick is the person's or the dig kept a web row.
       settings.log("PUBLIC_CONTRIBUTION_NOTHING_NEW", { runId: digRunId });

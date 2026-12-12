@@ -381,9 +381,7 @@ function digPathExtracts(sources: readonly PublicDigSource[], points: number, po
  */
 export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ writtenAt?: (updateRef: string) => string | null; now: Date;
   /** Only for the copy of a dig on a card under the main question: the card's place and its text, as admission read them (`admitPublicDig`). */
-  card?: PublicCard;
-  /** Only for the copy of a dig whose Start found that the person typed nothing in it (`publicDigStartKept`): true. */
-  nothingTyped?: boolean }>): PublicMaterial {
+  card?: PublicCard }>): PublicMaterial {
   const paths: PublicMaterialPath[] = firstPaths(debate).map((path) => ({ ...path }));
   const digs: PublicMaterial["digs"][number][] = [];
   const contributions = debate.contributions ?? [];
@@ -427,8 +425,7 @@ export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ written
     main_answer: main === undefined ? null : { version: 1 + contributions.length, segments: main.segments.map((segment) => segment.text) }, paths, digs,
     earlier_report: report === undefined ? null : { version: report.report_version, segments: report.answer.segments },
     ...(debate.reading_level === undefined ? {} : { reading_level: debate.reading_level }),
-    ...(input.card === undefined ? {} : { card: { place: input.card.place, text: input.card.text } }),
-    ...(input.nothingTyped === true ? { nothing_typed: true as const } : {}) });
+    ...(input.card === undefined ? {} : { card: { place: input.card.place, text: input.card.text } }) });
 }
 
 /** The paths a dig may land on: the debate's, or those of the contribution it is dug under. Points' ids as the place rule reads them. */
@@ -577,13 +574,14 @@ export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; c
     if (joined.outcome !== "JOINED" && joined.outcome !== "ALREADY") return say(`PUBLIC_DIG_${joined.outcome}`);
     const debate = await input.readPublicDebate(admission.publicationRef);
     if (debate === null) return say("PUBLIC_DIG_PAGE_UNREAD");
-    // The card's text goes into this dig's copy only: the runner writes the new path from it, never from what the dig sent. So does Start's
-    // decision that nothing was typed; each pick keeps its author, words and suggestion id by the same decision.
-    const kept = publicDigStartKept(admission.picks, input.startDecision);
+    // The card's text goes into this dig's copy only: the runner writes the new path from it, never from what the dig sent.
     const sealed = await sealFor(input.pool, input.childRunId, PUBLIC_MATERIAL_CARRIER, input.childRunId,
-      publicMaterialOf(debate, { now: input.now, ...(admission.card === undefined ? {} : { card: admission.card }), nothingTyped: kept.nothingTyped }));
+      publicMaterialOf(debate, { now: input.now, ...(admission.card === undefined ? {} : { card: admission.card }) }));
     if (sealed === null) return say("PUBLIC_DIG_NOT_SEALED");
     await input.tree.recordMaterial(input.childRunId, input.childRunId, admission.publicationRef, "DIG", sealed);
+    // Each pick keeps its author, words and suggestion id by Start's decision, and the decision that nothing was typed is stored with them,
+    // in the same write (0255): the one fact the check after the dig reads, which the database requires for "nothing new".
+    const kept = publicDigStartKept(admission.picks, input.startDecision);
     const picks = await withRunContentLease(input.pool, [input.childRunId], async () => {
       const sealedPicks = [];
       for (const [at, pick] of admission.picks.entries()) {
@@ -596,7 +594,7 @@ export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; c
       return sealedPicks;
     });
     if (picks === null) return say("PUBLIC_DIG_NOT_SEALED");
-    await input.contributions.recordPicks(input.ownerRef, input.childRunId, picks);
+    await input.contributions.recordPicks(input.ownerRef, input.childRunId, picks, kept.nothingTyped);
     return joined.outcome;
   } catch {
     return say("PUBLIC_DIG_NOT_JOINED");

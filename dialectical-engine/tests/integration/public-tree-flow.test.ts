@@ -395,13 +395,14 @@ async function searchesSent(owner: StoryEncryptedOwner, runId: string, count: nu
 }
 
 /** A dig as the asks route starts it, joined with its copy and its picks, then settled, and its after-settle branch run. */
-async function dig(digger: StoryEncryptedOwner, target: Readonly<{ ref: string; position: string; parentRunId?: string }>, world: ReturnType<typeof vendors>, picks: readonly string[] = ["My own view: tourists keep it full."]): Promise<string> {
+async function dig(digger: StoryEncryptedOwner, target: Readonly<{ ref: string; position: string; parentRunId?: string }>, world: ReturnType<typeof vendors>, picks: readonly string[] = ["My own view: tourists keep it full."],
+  startDecision?: PublicDigStartDecision): Promise<string> {
   const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
   const parent = target.parentRunId ?? (await new PostgresPublicTreeRepository(api).readDigParent(target.ref, null))!.parent_run_id;
   const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: target.position, parentRunId: parent, publicationRef: target.ref, places: [`path:${target.position}`], mode: "quick",
     picks: picks.map((text) => ({ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${target.position}`, text })) };
   const joined = await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
-    readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined });
+    readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined, ...(startDecision === undefined ? {} : { startDecision }) });
   expect(joined).toBe("JOINED");
   const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
   expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
@@ -5206,12 +5207,15 @@ describe("the one check proposes a version, and its owner's version is checked a
   it("a dig with nothing new to check goes public with no check: what its climb and the main answer wrote land with no check call, each recorded as such", async () => {
     const [author, dan] = [await account(), await account()];
     const debate = await publishedDebate(author);
-    // Its check never answers here; the runner's verdict that nothing new came in is recorded in its place, as the runner records it.
+    // Its check never answers here, and is never asked: the runner itself records that nothing new came in.
     const world = vendors({ failCheck: true });
-    // No pick of the person's, and no page read: the database takes "nothing new" only then.
-    const run = await dig(dan, debate, world, []);
+    // No pick of the person's, Start's decision that nothing was typed kept with the dig (0255), and no page read: the database takes
+    // "nothing new" only then.
+    const run = await dig(dan, debate, world, [], { picks: [], nothingTyped: true });
+    expect((await database.pool.query("SELECT round, verdict FROM dig_check.verdict WHERE dig_run_id=$1", [run])).rows).toEqual([{ round: 1, verdict: "NOTHING_NEW" }]);
+    expect(world.sent.filter((packet) => contractOf(packet) === "public.dig-check.v1")).toEqual([]);
     expect(await new PostgresDigCheckRunnerRepository(runner).recordVerdict({ runId: run, round: 1, verdict: "NOTHING_NEW", reason: null, checkRef: randomUUID(),
-      judgedUpdateId: pathUpdateIdOf(run, 0), problem: [], proposal: null, possiblyIllegal: false, settingsVersion: PIECE_VERSION })).toBe("RECORDED");
+      judgedUpdateId: pathUpdateIdOf(run, 0), problem: [], proposal: null, possiblyIllegal: false, settingsVersion: PIECE_VERSION })).toBe("ALREADY");
     const asked: string[] = [];
     const watching: PublicationContentCheck = { check: async ({ runId }) => { asked.push(runId); return { outcome: "ALLOW" }; } };
     const digChecks = new PostgresDigCheckRunnerRepository(api);

@@ -4290,6 +4290,20 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.read_data_export_help_chats(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0255_nothing_typed_at_start.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.record_public_dig_picks(uuid,uuid,jsonb,boolean)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0255_nothing_typed_at_start.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION dig_check.read_nothing_typed(uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [
