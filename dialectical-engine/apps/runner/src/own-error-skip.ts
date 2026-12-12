@@ -36,8 +36,10 @@
  * review given up, a spend stop), means the step is not stopped for our error, as it would not be for an AI that could not answer.
  *  - EARLY, so a debate meeting one error everywhere does not go on paying for turns that will all be skipped: as soon as the
  *    skipped turns, all of one code, cover the step (`stopEarly`): every seat the step asks (its support-and-attack seats for the
- *    replies, its reviewer seats for the reviews) has had a turn skipped, or the step's whole first round was asked and skipped
- *    (the replies to the first answers; the reviews of the first answers). The second rule is for a step whose seats are not all
+ *    replies, its reviewer seats for the reviews), a seat that sits out included, has had a turn skipped, or every turn of the
+ *    step's whole first round was skipped (the replies to the first answers; the reviews of the first answers), a turn under a
+ *    first answer that dropped included. A seat that could not answer, or a turn that was never asked, has no skip of ours, so
+ *    such a step never stops early: one AI was not met by our error. The second rule is for a step whose seats are not all
  *    asked in its first round (a path debate's replies, whose writers are chosen per leg). The turns are read IN THE SERIAL
  *    ORDER, never in the order the calls ended: a skip counts only once every turn of the step before it has ended, so a debate
  *    whose calls run together, and a copy that replays it, decide exactly as one call at a time does. The lane is stopped at once.
@@ -190,10 +192,12 @@ export type OwnErrorTurnRecord =
   | (Readonly<{ kind: "SKIPPED" }> & OwnErrorTurnSkip);
 
 /**
- * What covers a step for the early stop: the seats it asks (each by `seatPlaceOf`), and how many turns its first round asks
- * (0: unknown, never covered that way).
+ * What covers a step for the early stop, all of it fixed when the run is claimed: every seat the step asks (each by
+ * `seatPlaceOf`), and how many turns its whole first round plans (0: never covered that way). Nothing is left out for a seat that
+ * sits out or a first answer that dropped: such a seat, or such a first-round turn, never has a skip of ours, so the step cannot
+ * stop early, and only the end-of-arguing rule (every turn that ended, ended in a skip of ours) can stop it.
  */
-export type OwnErrorStepCover = Readonly<{ seats: readonly string[]; firstRound: number }>;
+export type OwnErrorStepCover = Readonly<{ seats: readonly string[]; firstRoundTurns: number }>;
 
 /** A seat's key in the book: its role and the index the assignment pinned. */
 export function seatPlaceOf(seat: Readonly<{ role: string; pinnedSeatIndex: number }>): string {
@@ -202,10 +206,10 @@ export function seatPlaceOf(seat: Readonly<{ role: string; pinnedSeatIndex: numb
 
 export type OwnErrorSkipBook = Readonly<{
   /**
-   * One turn skipped: its step, its place in the serial order (none in the serial engine's own loops), its error and the
-   * seat it was asked of.
+   * One turn skipped: its step, its place in the serial order (none in the serial engine's own loops), its error, the seat it
+   * was asked of, and whether it is a turn of the step's first round.
    */
-  note(step: OwnErrorSkipStep, rank: Rank, error: unknown, seat: string): void;
+  note(step: OwnErrorSkipStep, rank: Rank, error: unknown, seat: string, firstRound?: boolean): void;
   /** One turn of a main step that ended without a skip of ours: it answered, or it ended another way. */
   ended(step: OwnErrorSkipStep, end: OwnErrorTurnEnd): void;
   /** How many turns were skipped in a step. */
@@ -235,7 +239,10 @@ export function isOwnErrorStepStop(error: unknown): boolean {
 
 /** One run's skips, kept in memory for the life of this copy of the debate: a resumed copy meets its skips again. */
 export function createOwnErrorSkipBook(): OwnErrorSkipBook {
-  type Skip = { readonly step: OwnErrorSkipStep; readonly rank: Rank; readonly order: number; readonly error: unknown; readonly seat: string };
+  type Skip = {
+    readonly step: OwnErrorSkipStep; readonly rank: Rank; readonly order: number; readonly error: unknown; readonly seat: string;
+    readonly firstRound: boolean;
+  };
   const skips: Skip[] = [];
   const others = new Map<OwnErrorSkipStep, number>();
   const firstOf = (candidates: readonly Skip[]): Readonly<{ error: unknown }> | null => {
@@ -248,8 +255,8 @@ export function createOwnErrorSkipBook(): OwnErrorSkipBook {
   const onlySkips = (step: OwnErrorSkipStep): readonly Skip[] =>
     (others.get(step) ?? 0) > 0 ? [] : skips.filter((skip) => skip.step === step);
   return Object.freeze({
-    note: (step: OwnErrorSkipStep, rank: Rank, error: unknown, seat: string): void => {
-      skips.push(Object.freeze({ step, rank: Object.freeze([...rank]), order: skips.length, error, seat }));
+    note: (step: OwnErrorSkipStep, rank: Rank, error: unknown, seat: string, firstRound = false): void => {
+      skips.push(Object.freeze({ step, rank: Object.freeze([...rank]), order: skips.length, error, seat, firstRound }));
     },
     ended: (step: OwnErrorSkipStep, _end: OwnErrorTurnEnd): void => {
       others.set(step, (others.get(step) ?? 0) + 1);
@@ -260,7 +267,7 @@ export function createOwnErrorSkipBook(): OwnErrorSkipBook {
       if (stepSkips.length === 0 || new Set(stepSkips.map((skip) => codeOf(skip.error))).size !== 1) return null;
       const seatsSkipped = new Set(stepSkips.map((skip) => skip.seat));
       const covered = (cover.seats.length > 0 && cover.seats.every((seat) => seatsSkipped.has(seat)))
-        || (cover.firstRound > 0 && stepSkips.length >= cover.firstRound);
+        || (cover.firstRoundTurns > 0 && stepSkips.filter((skip) => skip.firstRound).length === cover.firstRoundTurns);
       return covered ? firstOf(stepSkips) : null;
     },
     stopWhenEveryTurnSkipped: () => firstOf((["MAKER_POSITION", "EXPANSION", "REVIEW"] as const).flatMap(onlySkips)),

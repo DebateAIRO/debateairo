@@ -9,7 +9,7 @@ import { TEAM_ALARM_KIND, TypedDomainError } from "@debateai/kernel";
 import { PREVIEW_PROVIDER_REF_MODELS, ProviderContentUnacceptedError, type ProviderCallRequest } from "@debateai/providers";
 import { JudgeContentRefusedError } from "@debateai/judgement";
 import {
-  DEEPSEEK, HAIKU, OWNER_CALL_CONCURRENCY, PANEL_REFS, previewDebateHarness, type AdmittedRun
+  DEEPSEEK, HAIKU, OWNER_CALL_CONCURRENCY, PANEL_REFS, RUN_RESILIENCE, previewDebateHarness, type AdmittedRun
 } from "../support/preview-debate-harness.js";
 import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js";
 import { scriptedAnswers } from "../support/scripted-answers.js";
@@ -263,6 +263,44 @@ describe("what still ends the debate, and when", () => {
     }
     expect(runs).toEqual(["together-0:COMPLETED:2", "together-1:COMPLETED:2", "together-2:COMPLETED:2", "together-3:COMPLETED:2",
       "together-4:COMPLETED:2", "serial:COMPLETED:2"]);
+  }, 900_000);
+
+  /**
+   * The third review's case: three makers, run resilience on. The replies to roots 0 and 1 meet our error (two writing seats); the
+   * gate refuses the third seat's model once root 2's reply is asked, so that seat sits out: an AI that could not answer, not one
+   * our error met. The step's cover keeps that seat, which has no skip of ours, so the step never stops early, with calls together
+   * (four fresh debates) as one call at a time (two).
+   */
+  it("a writing seat that sits out keeps the step from stopping: the debate goes on, together every time, and one call at a time", async () => {
+    quietWarn();
+    const ours = /^JUDGE:(defender|critic):root[01]:r1:/u;
+    const busyAt = /^JUDGE:(defender|critic):root2:r1:/u;
+    const runs: string[] = [];
+    for (const [label, row] of [["together-0", OWNER_CALL_CONCURRENCY], ["together-1", OWNER_CALL_CONCURRENCY],
+      ["together-2", OWNER_CALL_CONCURRENCY], ["together-3", OWNER_CALL_CONCURRENCY], ["serial-0", undefined], ["serial-1", undefined]] as const) {
+      const debate = await harness.admittedRun(`own-error-sat-out-${label}`, { panelRefs: [PANEL_REFS[0]!, PANEL_REFS[1]!, PANEL_REFS[3]!], depth: 2 });
+      const scripted = scriptedAnswers(debate.question);
+      const busy = new Set<string>();
+      let refused = 0;
+      const gates = await harness.startGates({}, undefined, (request: GateRequest, chat: string): GateOverride | null => {
+        if (request.kind === "JUDGE" && busy.has(request.model)) {
+          refused += 1;
+          return { gateRefuses: "MODEL_NOT_ALLOWED" };
+        }
+        return scripted(request, chat);
+      });
+      const met: string[] = [];
+      const composed = await harness.previewRunner(gates, "resend", {
+        ...(row === undefined ? {} : { callConcurrency: row }), resilience: RUN_RESILIENCE,
+        reword: (request: ProviderCallRequest): ProviderCallRequest => {
+          if (busyAt.test(request.callSiteKey)) busy.add(PREVIEW_PROVIDER_REF_MODELS[request.providerRef] ?? "");
+          return ownErrorAt((key) => ours.test(key), met)(request);
+        }
+      });
+      runs.push(`${label}:${await ended(composed, debate)}:${String(met.length > 0)}:${String(refused > 0)}`);
+    }
+    expect(runs).toEqual(["together-0:COMPLETED:true:true", "together-1:COMPLETED:true:true", "together-2:COMPLETED:true:true",
+      "together-3:COMPLETED:true:true", "serial-0:COMPLETED:true:true", "serial-1:COMPLETED:true:true"]);
   }, 900_000);
 
   it("only the support replies meet our error: a copy that went on and was lost goes on again when replayed", async () => {

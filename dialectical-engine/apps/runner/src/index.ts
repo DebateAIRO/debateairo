@@ -8680,18 +8680,21 @@ export class WalkingSkeletonRunner {
       : effectiveMakerCount > 1 ? buildMultiMakerExpansionPlan(expansionDepth, effectiveMakerCount) : [];
     const crossExchangePlan = shapePlan !== null ? [] : buildCrossRootExchangePlan(effectiveMakerCount);
     /**
-     * The early stop's cover of a step (own-error-skip.ts `stopEarly`): the seats it asks that do not sit out, and its first
-     * round. The replies' first round is the plan's round-1 legs under a first answer that was not dropped (a path debate's
-     * writers are chosen per leg, so not every seat is asked in it); the reviews' is one review per first answer not dropped.
-     * None while a spend stop or too few members ended the arguing: the turns left unasked are theirs.
+     * The early stop's cover of a step (own-error-skip.ts `stopEarly`): every seat it asks, and its whole first round (the plan's
+     * round-1 replies; one review per first answer). Both are fixed when the run is claimed, so the cover never depends on the
+     * moment it is read: a seat that sits out and a first answer that dropped stay in it (they have no skip of ours, so such a step
+     * cannot stop early). The one thing read at that moment: a spend stop or too few members, which ended the arguing (the turns
+     * left unasked are theirs); read early, it only lets the debate go on.
      */
+    const ownErrorSeats = Object.freeze({
+      EXPANSION: Object.freeze(seatBook.supportAttack.map(seatPlaceOf)),
+      REVIEW: Object.freeze(seatBook.reviewer.map(seatPlaceOf))
+    });
+    const ownErrorFirstRoundReplies = new Set(expansionPlan.filter((leg) => leg.round === 1).map((leg) => leg.childIndex));
     ownErrorCover = (step) => {
       if (runBodyBudgetStop !== null || tooFewLeftToArgue()) return null;
-      const seats = (step === "EXPANSION" ? seatBook.supportAttack : seatBook.reviewer).filter((seat) => !seatSitsOut(seat)).map(seatPlaceOf);
-      const firstRound = step === "EXPANSION"
-        ? expansionPlan.filter((leg) => leg.round === 1 && !satOutDuringRun.has(leg.rootIndex)).length
-        : effectiveMakerCount <= 1 ? 0 : rootCount - satOutDuringRun.size;
-      return Object.freeze({ seats, firstRound });
+      return Object.freeze({ seats: ownErrorSeats[step],
+        firstRoundTurns: step === "EXPANSION" ? ownErrorFirstRoundReplies.size : effectiveMakerCount <= 1 ? 0 : rootCount });
     };
     const totalPlannedNodes = shapePlan?.totalPlannedNodes ?? effectiveMakerCount + expansionPlan.length + crossExchangePlan.length;
     /** The scrutiny legs, once scrutiny has chosen its nodes (Task 14); empty until then. */
@@ -11017,7 +11020,9 @@ export class WalkingSkeletonRunner {
             ownErrorSkips.ended(step, end.kind);
             continue;
           }
-          ownErrorSkips.note(step, end.rank, end.error, end.seat);
+          // A turn of the step's first round: a round-1 reply's position, or a first answer's review.
+          ownErrorSkips.note(step, end.rank, end.error, end.seat,
+            step === "EXPANSION" ? ownErrorFirstRoundReplies.has(position) : position < rootCount);
           const cover = ownErrorCover?.(step) ?? null;
           const stop = cover === null ? null : ownErrorSkips.stopEarly(step, cover);
           if (stop === null) continue;

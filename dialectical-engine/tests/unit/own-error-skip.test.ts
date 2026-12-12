@@ -250,7 +250,7 @@ describe("the team's alarm: one line per skip, codes and places only", () => {
 describe("when every AI of a step is skipped, the debate stops as it always did (createOwnErrorSkipBook)", () => {
   const A = "SUPPORT_ATTACK#0";
   const B = "SUPPORT_ATTACK#1";
-  const cover = (firstRound = 0) => ({ seats: [A, B], firstRound });
+  const cover = (firstRoundTurns = 0) => ({ seats: [A, B], firstRoundTurns });
 
   it("early: once every seat of the step had a turn skipped and nothing else ended, it stops on the step's first error by rank", () => {
     const book = createOwnErrorSkipBook();
@@ -268,14 +268,24 @@ describe("when every AI of a step is skipped, the debate stops as it always did 
     expect(reviewFailureOutcome(later)).toEqual({ kind: "UNAVAILABLE" });
   });
 
-  it("early: a step whose first round was all asked and skipped stops, even when not every seat was asked in it", () => {
+  it("early: a step whose every first-round turn was skipped stops, even when not every seat was asked in it", () => {
     const book = createOwnErrorSkipBook();
     const first = typed("PROMPT_FRAME_MATERIAL_MALFORMED");
-    book.note("EXPANSION", [], first, A);
-    book.note("EXPANSION", [], typed("PROMPT_FRAME_MATERIAL_MALFORMED"), A);
+    book.note("EXPANSION", [], first, A, true);
+    book.note("EXPANSION", [], typed("PROMPT_FRAME_MATERIAL_MALFORMED"), A, true);
+    // A later turn's skip does not stand in for a first-round turn never asked (one under a first answer that dropped).
+    book.note("EXPANSION", [], typed("PROMPT_FRAME_MATERIAL_MALFORMED"), A, false);
     expect(book.stopEarly("EXPANSION", cover(3))).toBeNull();
-    book.note("EXPANSION", [], typed("PROMPT_FRAME_MATERIAL_MALFORMED"), A);
+    book.note("EXPANSION", [], typed("PROMPT_FRAME_MATERIAL_MALFORMED"), A, true);
     expect(book.stopEarly("EXPANSION", cover(3))?.error).toBe(first);
+  });
+
+  it("early: never while a seat of the step has no skip of ours, a seat that sat out included", () => {
+    const book = createOwnErrorSkipBook();
+    // Three writing seats; the third sat out (it could not answer): it has no skip, so the step is not covered.
+    book.note("EXPANSION", [], typed("PROMPT_FRAME_MATERIAL_MALFORMED"), A);
+    book.note("EXPANSION", [], typed("PROMPT_FRAME_MATERIAL_MALFORMED"), B);
+    expect(book.stopEarly("EXPANSION", { seats: [A, B, "SUPPORT_ATTACK#2"], firstRoundTurns: 6 })).toBeNull();
   });
 
   it("early: never when the skips are of different codes (different faults); the late rule still ends the step then", () => {
