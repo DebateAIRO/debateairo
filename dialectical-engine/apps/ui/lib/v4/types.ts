@@ -459,6 +459,8 @@ export type DigView = Readonly<{
    * (the contract's `keeps_failing`: two continues of it failed again), so its panel offers nothing more, only its line and the report.
    */
   keepsFailing?: true;
+  /** Migration 0255: with `keepsFailing`, its person ticked "Email me when it has finished" and the email waits (the contract's `finished_mail`). */
+  finishedMail?: true;
   /**
    * map-f29 / dig-f20: DONE, a new-model dig: what it looked into, as its own answer names it (`Answer.dig.picks`: each
    * pick's words and who wrote them). Absent: not read yet, or a dig from before R22.

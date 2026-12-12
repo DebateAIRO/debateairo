@@ -819,6 +819,7 @@ apps/ui/components/staff/AiCostPanel.tsx
 apps/ui/components/staff/AiProblemsPanel.tsx
 apps/ui/components/staff/AiWorkReadersPanel.tsx
 apps/ui/components/staff/FailedStepsPanel.tsx
+apps/ui/components/staff/FailedTasksPanel.tsx
 apps/ui/components/staff/GatesPanel.tsx
 apps/ui/components/staff/HelpChatReadersPanel.tsx
 apps/ui/components/staff/HelpChatsPanel.tsx
@@ -878,6 +879,7 @@ apps/ui/components/v4/V4DigSuggest.tsx
 apps/ui/components/v4/V4DigTray.tsx
 apps/ui/components/v4/V4DigUndo.tsx
 apps/ui/components/v4/V4FailedScreen.tsx
+apps/ui/components/v4/V4FinishedMailTick.tsx
 apps/ui/components/v4/V4Header.tsx
 apps/ui/components/v4/V4LeaveQuestion.tsx
 apps/ui/components/v4/V4LevelTabs.tsx
@@ -997,6 +999,7 @@ apps/ui/lib/edgeUpgrade.test.mjs
 apps/ui/lib/emailShape.ts
 apps/ui/lib/endSession.ts
 apps/ui/lib/failedStepsApi.ts
+apps/ui/lib/failedTasksApi.ts
 apps/ui/lib/focusGuard.ts
 apps/ui/lib/format.ts
 apps/ui/lib/gatesApi.ts
@@ -1234,6 +1237,7 @@ apps/ui/lib/v4/digRetry.ts
 apps/ui/lib/v4/digUndo.ts
 apps/ui/lib/v4/digsBelow.ts
 apps/ui/lib/v4/failedRun.ts
+apps/ui/lib/v4/finishedMail.ts
 apps/ui/lib/v4/foldMove.ts
 apps/ui/lib/v4/highlight.ts
 apps/ui/lib/v4/homeList.ts

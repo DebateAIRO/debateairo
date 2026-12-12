@@ -9,6 +9,7 @@ import { runFailureMessage } from "@/lib/v3/runFailure";
 import { ownWords } from "@/lib/v4/askText";
 import type { DigRetry } from "@/lib/v4/digRetry";
 import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, quotaSomeUsed } from "@/lib/v4/failedRun";
+import { V4FinishedMailTick } from "./V4FinishedMailTick";
 
 /*
  * Owner review 3 Nov 2026 (wait-f11, map-f30): the page of a debate that did not finish. Its plain reason sentence (one of
@@ -49,12 +50,17 @@ import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason
  * Task 57n (owner 8 Nov: "Drop it, like digs" and "Yes, same line"): that question's reason promises no other try (AIs unavailable drops
  * "Please try again in a while.", lib/v4/failedRun.ts keepsFailingReason). A dig's own page whose read says `keeps_failing` says its
  * reason in the dig's keeps-failing form, then the panel's line ("…You can still write your report…"), and drops the try-again note.
+ * Migration 0255 (the owner's decisions of 12 Dec, 1 and 4): that line now says the team is looking into it and that the debate (or dig)
+ * continues from where it stopped by itself once it is fixed; a question also says "What already ran is kept. Continuing pays only for
+ * what has not run yet."; and, given the page's `runId`, both offer the one tick "Email me when it has finished" (V4FinishedMailTick).
  */
 
 export function V4FailedScreen({
-  run, askAgainHref, askHref, dig, picksKept = false, digRetry, onContinue, continueNote, catalog, homeCatalog
+  run, runId, askAgainHref, askHref, dig, picksKept = false, digRetry, onContinue, continueNote, catalog, homeCatalog
 }: Readonly<{
   run: RunProjection;
+  /** This debate's or dig's own id: where it keeps failing, the page offers "Email me when it has finished" for it. Absent: no tick. */
+  runId?: string;
   /**
    * The ask step, filled from this debate (lib/v4/failedRun.ts askAgainHref). Task 75d: its words and its reading level are read
    * back from the server there, so the address names only the debate.
@@ -106,7 +112,10 @@ export function V4FailedScreen({
   const facts: FactItem[] = [];
   if (quotaKey !== null) facts.push({ key: "quota", icon: "tick", text: t(catalog, quotaKey) });
   if (dig === null) {
-    if (continuing && quotaSomeUsed(run)) facts.push({ key: "continue", icon: "refresh", text: <span className="m4DebFailedNote">{t(catalog, "v4.failed.continueLine")}</span> });
+    // 0255: a question that waits for our team says what already ran is kept and what continuing pays, always.
+    if ((continuing && quotaSomeUsed(run)) || questionKeepsFailing) {
+      facts.push({ key: "continue", icon: "refresh", text: <span className="m4DebFailedNote">{t(catalog, "v4.failed.continueLine")}</span> });
+    }
     facts.push({
       key: "again",
       icon: "refresh",
@@ -136,6 +145,8 @@ export function V4FailedScreen({
           <p className="t2">{reason}</p>
           {questionKeepsFailing ? <p className="t2">{t(catalog, "v4.failed.keepsFailing")}</p> : null}
           {digKeepsFailing ? <p className="t2">{t(catalog, "v4.digFailed.keepsFailingContinues")}</p> : null}
+          {(questionKeepsFailing || digKeepsFailing) && runId !== undefined
+            ? <V4FinishedMailTick runId={runId} initial={run.finished_mail === true} catalog={catalog} /> : null}
           {facts.length === 0 ? null : <Facts items={facts} />}
           {/* Decision 12: what the AIs found before an update stopped this debate stays readable here. */}
           {run.found === undefined || run.found.length === 0 ? null : (

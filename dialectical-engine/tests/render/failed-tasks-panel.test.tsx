@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ContractHttpError, type FailedTaskItem, type FailedTasksPage } from "@debateai/contract";
+import { FailedTasksPanel } from "../../apps/ui/components/staff/FailedTasksPanel.js";
+import { V4FinishedMailTick } from "../../apps/ui/components/v4/V4FinishedMailTick.js";
+import type { FailedTasksClient } from "../../apps/ui/lib/failedTasksApi.js";
+import enStaff from "../../apps/ui/messages/en/staff.json";
+import enV4 from "../../apps/ui/messages/en/v4.json";
+import { CSRF_COOKIE, holdReadableCookies, STAFF_CSRF_COOKIE } from "../support/sessionCookie.js";
+
+/*
+ * Migration 0255 on the Team page and on the person's page: "Debates and digs that did not finish" (each line's state, its newest failure,
+ * Reopen with its confirmation and its outcome, "Reopen all with this code"), and the "Email me when it has finished" tick. Ids and codes
+ * only on the team's side.
+ */
+const S = enStaff as Readonly<Record<string, string>>;
+const V = enV4 as Readonly<Record<string, string>>;
+const RUN = "11111111-1111-4111-8111-111111111111";
+const DIG = "22222222-2222-4222-8222-222222222222";
+const ITEM = "33333333-3333-4333-8333-333333333333";
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+const mounted: Array<{ root: Root; host: HTMLDivElement }> = [];
+beforeEach(() => { holdReadableCookies(CSRF_COOKIE, STAFF_CSRF_COOKIE); });
+afterEach(async () => {
+  for (const { root, host } of mounted.splice(0)) {
+    await act(async () => { root.unmount(); });
+    host.remove();
+  }
+  vi.restoreAllMocks();
+});
+async function mount(element: ReturnType<typeof createElement>): Promise<HTMLDivElement> {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  mounted.push({ root, host });
+  await act(async () => { root.render(element); });
+  await act(async () => { await Promise.resolve(); });
+  return host;
+}
+const click = async (element: Element) => { await act(async () => { (element as HTMLElement).click(); }); await act(async () => { await Promise.resolve(); }); };
+const button = (host: HTMLElement, name: string) => [...host.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim().startsWith(name))!;
+
+function item(extra: Partial<FailedTaskItem> = {}): FailedTaskItem {
+  return { run_id: RUN, debate_run_id: RUN, dig: false, state: "WAITING_FOR_REOPEN", why: null, newest_failure_at: "2026-12-10T10:00:00.000Z",
+    failures: [{ failure_no: 4, work_item_id: ITEM, failed_at: "2026-12-10T10:00:00.000Z", outcome: "FAILED", code: "PROVIDER_PAGE_TEXT_UNPLACED",
+      step: "ARGUING", path_ref: "b1", call_site_key: "JUDGE", place: "packages/providers/src/sent-form.ts:120 unplaced", mail_state: "SENT",
+      mail_skipped_reason: null }],
+    failed_continues: 2, team_presses: 0, texts_kept_until: "2027-01-09T10:00:00.000Z", finished_mail: true, reopens: [], may_reopen: true, ...extra };
+}
+function client(page: FailedTasksPage, answer = { outcome: "STARTED" as const, why: null, room_expected_at: null }) {
+  return { cancel: vi.fn(), read: vi.fn(async () => page), reopen: vi.fn(async () => answer),
+    reopenAll: vi.fn(async () => ({ results: [{ ...answer, run_id: RUN }] })) } as unknown as FailedTasksClient & { reopen: ReturnType<typeof vi.fn> };
+}
+
+describe("Debates and digs that did not finish", () => {
+  it("lists each line with its state, its newest failure and whether its person asked for an email; never the person", async () => {
+    const page: FailedTasksPage = { items: [item(), item({ run_id: DIG, debate_run_id: RUN, dig: true, state: "NOT_CONTINUABLE", why: "ACCOUNT", may_reopen: false,
+      finished_mail: false })], may_press: true, codes: [{ code: "PROVIDER_PAGE_TEXT_UNPLACED", count: 1 }] };
+    const host = await mount(createElement(FailedTasksPanel, { client: client(page) }));
+    expect(host.textContent).toContain(S["staff.failedTasks.title"]);
+    expect(host.textContent).toContain(`Debate ${RUN}`);
+    expect(host.textContent).toContain(`Dig ${DIG} of debate ${RUN}`);
+    expect(host.textContent).toContain("Failed: waiting for Reopen");
+    expect(host.textContent).toContain("2 of 2 Continues failed");
+    expect(host.textContent).toContain("Cannot be continued: its person's account is closed or closing");
+    expect(host.textContent).toContain("Its person asked for an email when it finishes.");
+    expect(host.textContent).toContain("email to support sent");
+    expect(host.textContent).toContain("Reopen all with this code (1)");
+    // Reopen is offered only where the server says so.
+    expect([...host.querySelectorAll("[data-failed-task] button")].map((candidate) => candidate.textContent)).toEqual(["Reopen"]);
+  });
+
+  it("Reopen asks first, with what its person pays, then says what happened; a locked tools refusal says so", async () => {
+    const api = client({ items: [item()], may_press: true, codes: [] });
+    const host = await mount(createElement(FailedTasksPanel, { client: api }));
+    await click(button(host, "Reopen"));
+    expect(host.textContent).toContain(S["staff.failedTasks.confirmLine"]);
+    expect(host.textContent).toContain("Its person pays only for what has not run yet, from their month. A call bought again is the site's.");
+    const confirm = [...host.querySelectorAll("[data-failed-task-confirm] button")].find((candidate) => candidate.textContent === "Reopen")!;
+    await click(confirm);
+    expect(api.reopen).toHaveBeenCalledWith(RUN);
+    expect(host.textContent).toContain("Started. The runner takes it on its next pass.");
+
+    const locked = client({ items: [item()], may_press: true, codes: [] });
+    locked.reopen.mockRejectedValue(new ContractHttpError("HTTP_ERROR" as never, 503, "STAFF_ALERT_UNAVAILABLE", "STAFF_ALERT_UNAVAILABLE"));
+    const second = await mount(createElement(FailedTasksPanel, { client: locked }));
+    await click(button(second, "Reopen"));
+    await click([...second.querySelectorAll("[data-failed-task-confirm] button")].find((candidate) => candidate.textContent === "Reopen")!);
+    expect(second.textContent).toContain("The team tools are locked. Unlock them to reopen.");
+  });
+
+  it("a press that waits for room says on which day it starts by itself, or that it starts once there is room", async () => {
+    const dated = client({ items: [item()], may_press: true, codes: [] }, { outcome: "WAITING_FOR_ROOM", why: null, room_expected_at: "2027-01-01T00:00:00.000Z" } as never);
+    const host = await mount(createElement(FailedTasksPanel, { client: dated }));
+    await click(button(host, "Reopen"));
+    await click([...host.querySelectorAll("[data-failed-task-confirm] button")].find((candidate) => candidate.textContent === "Reopen")!);
+    expect(host.textContent).toContain("Its person's month has no room. It starts by itself on 1 January 2027.");
+    const unknown = client({ items: [item()], may_press: true, codes: [] }, { outcome: "WAITING_FOR_ROOM", why: null, room_expected_at: null } as never);
+    const second = await mount(createElement(FailedTasksPanel, { client: unknown }));
+    await click(button(second, "Reopen"));
+    await click([...second.querySelectorAll("[data-failed-task-confirm] button")].find((candidate) => candidate.textContent === "Reopen")!);
+    expect(second.textContent).toContain("Its person's month has no room. It starts by itself once there is room.");
+  });
+
+  it("a failed read draws nothing at all", async () => {
+    const api = client({ items: [], may_press: false, codes: [] });
+    (api.read as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("refused"));
+    const host = await mount(createElement(FailedTasksPanel, { client: api }));
+    expect(host.textContent).toBe("");
+  });
+});
+
+describe("Email me when it has finished", () => {
+  it("ticked and saved, it says the email will come; a save that did not go through says so and the box goes back", async () => {
+    const save = vi.fn(async (_run: string, on: boolean) => on);
+    const host = await mount(createElement(V4FinishedMailTick, { runId: RUN, initial: false, catalog: V, save }));
+    expect(host.textContent).toContain("Email me when it has finished");
+    const box = host.querySelector<HTMLInputElement>("input[type=checkbox]")!;
+    await click(box);
+    expect(save).toHaveBeenCalledWith(RUN, true);
+    expect(box.checked).toBe(true);
+    expect(host.textContent).toContain("We'll email you when it has finished.");
+
+    const refused = vi.fn(async () => null);
+    const second = await mount(createElement(V4FinishedMailTick, { runId: RUN, initial: false, catalog: V, save: refused }));
+    const other = second.querySelector<HTMLInputElement>("input[type=checkbox]")!;
+    await click(other);
+    expect(other.checked).toBe(false);
+    expect(second.textContent).toContain("We couldn't save that just now. Please try again.");
+  });
+});
