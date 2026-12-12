@@ -78,7 +78,7 @@ export type DigTextKind = "REWRITTEN_PATH" | "DIG_PATHS" | "WEB_SOURCES";
 const DIG_TEXT_KINDS = ["REWRITTEN_PATH", "DIG_PATHS", "WEB_SOURCES"] as const;
 /**
  * Who wrote an offer, by kind of text: the ref of the AI whose answer refused that kind and proposed its version. A kind is absent when
- * two AIs answered its calls, or when an answer kept from an earlier try was used (who gave that one is not kept).
+ * two AIs answered its calls, or when an answer kept before its AI was kept beside it was used.
  */
 export type DigOfferWriters = Readonly<Partial<Record<DigTextKind, string>>>;
 /** The writers kept beside a sealed offer; none for an offer sealed before they were kept. */
@@ -190,6 +190,16 @@ export const nothingNewCheckIdOf = (digRunId: string): string => uuidOf(`debatea
 export const digCheckSubjectOf = (digRunId: string, round: number): string => round === 1 ? contributionCheckSubjectOf(digRunId)
   : `${contributionCheckSubjectOf(digRunId)}:round-${String(round)}`;
 
+/**
+ * A part's kept answer as sealed: the reply with the ref of the AI that gave it, or, kept before the AI was kept beside it, the reply
+ * alone (its AI then unknown). Null when it is neither.
+ */
+export function keptPartAnswerOf(opened: unknown): Readonly<{ reply: PublicDigCheckReply; by: string | null }> | null {
+  const withAi = isRecord(opened) && isRecord(opened.reply) && typeof opened.by === "string";
+  const reply = PublicDigCheckReplySchema.safeParse(withAi ? opened.reply : opened);
+  return reply.success ? Object.freeze({ reply: reply.data, by: withAi ? opened.by as string : null }) : null;
+}
+
 /** The offer a round reads when the person took it as it was: who wrote each kind of it, and whether the path moved and was written again. */
 type RoundOffer = Readonly<{ writers: DigOfferWriters; pathWrittenAgain: boolean }>;
 
@@ -278,16 +288,17 @@ async function runCheck(settings: PublicTreeRunnerSettings, dig: PathRewriteDig,
   refused: ReadonlyMap<string, ReadonlySet<string>>, offer: RoundOffer | null, lease: StepLease): Promise<Readonly<{ verdict: DigCheckVerdict; writers: DigOfferWriters }>> {
   const checks = new PostgresDigCheckRunnerRepository(settings.pool);
   const pool = settings.pool;
-  // A part already answered in this round keeps its answer: a later try asks again only the parts that did not answer.
-  const kept = new Map<string, PublicDigCheckReply>();
+  // A part already answered in this round keeps its answer, with the AI that gave it: a later try asks again only the parts that did not
+  // answer. An answer kept before its AI was kept beside it is read too, its AI unknown.
+  const kept = new Map<string, Readonly<{ reply: PublicDigCheckReply; by: string | null }>>();
   for (const entry of await checks.readPartAnswers(digRunId, round).catch(() => [])) {
     const opened = await withRunContentLease(pool, [digRunId], () => decryptContentForRun<unknown>(pool, digRunId, DIG_CHECK_PART_ANSWER_CARRIER,
       digCheckPartSealIdOf(digRunId, round, entry.part_key), entry.answer, null)).catch(() => null);
-    const reply = PublicDigCheckReplySchema.safeParse(opened);
-    if (reply.success) kept.set(entry.part_key, reply.data);
+    const answer = keptPartAnswerOf(opened);
+    if (answer !== null) kept.set(entry.part_key, answer);
   }
   const results: DigCheckCallResult[] = [];
-  // Who answered each kind's refusals: one ref a kind; null once two answered it, or a kept answer (whose AI is not kept) was used.
+  // Who answered each kind's refusals: one ref a kind; null once two answered it, or a kept answer whose AI is not known was used.
   const wrote = new Map<DigTextKind, string | null>();
   const note = (call: DigCheckCall, reply: PublicDigCheckReply, by: string | null): void => {
     if (reply.verdict !== "NOT_ALLOWED") return;
@@ -299,15 +310,15 @@ async function runCheck(settings: PublicTreeRunnerSettings, dig: PathRewriteDig,
     const key = digCheckPartKeyOf(input);
     const answered = kept.get(key);
     if (answered !== undefined) {
-      note(call, answered, null);
-      results.push(Object.freeze({ kind: "ANSWERED" as const, call, reply: answered }));
+      note(call, answered.reply, answered.by);
+      results.push(Object.freeze({ kind: "ANSWERED" as const, call, reply: answered.reply }));
       continue;
     }
     const { result, by } = await runCall(settings, dig, digRunId, round, part, input, offer, lease);
     if (result.kind === "ANSWERED") {
       note(call, result.reply, by);
       const sealed = await withRunContentLease(pool, [digRunId], () => encryptAttestedContentForRun(pool, digRunId, DIG_CHECK_PART_ANSWER_CARRIER,
-        digCheckPartSealIdOf(digRunId, round, key), result.reply)).catch(() => null);
+        digCheckPartSealIdOf(digRunId, round, key), { reply: result.reply, by })).catch(() => null);
       if (sealed !== null) await checks.recordPartAnswer(digRunId, round, key, sealed).catch(() => undefined);
     }
     results.push(result);

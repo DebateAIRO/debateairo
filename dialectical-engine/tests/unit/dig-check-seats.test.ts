@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PREVIEW_MODEL_ROWS, previewThinkingLevelFor, previewThinkingStepOf } from "@debateai/providers";
 import { PublicDigCheckReplySchema, digCheckCallKindOf, framedPublicDigCheck, parseStructuredArtifact, replyIsThisCalls, digCheckCallValue } from "@debateai/judgement";
 import { CONTENT_CHECK_GATE_MODEL } from "../../apps/api/src/publication-check/gate-transport.js";
-import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, digCheckMakerOrder, digCheckReaderFirst, digOfferWritersOf } from "../../apps/runner/src/public-contribution.js";
+import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, digCheckMakerOrder, digCheckReaderFirst, digOfferWritersOf, keptPartAnswerOf } from "../../apps/runner/src/public-contribution.js";
 import { PATH_REWRITE_CHECKER_MODEL } from "../../apps/runner/src/path-rewrite-composition.js";
 
 /**
@@ -50,6 +50,14 @@ describe("the one check's first AIs", () => {
     expect(digOfferWritersOf({ texts: [], remove_texts: [], drop_sources: [] })).toEqual({});
     expect(digOfferWritersOf(null)).toEqual({});
     expect(digOfferWritersOf({ written_by: "ref-luna" })).toEqual({});
+  });
+
+  it("a part's kept answer is read back with the AI that gave it; one kept before that, with its AI unknown", () => {
+    const reply = { call: "0".repeat(32), verdict: "NOT_ALLOWED", reason: "PERSONAL", problem_texts: ["line"], proposal: null, possibly_illegal: false };
+    expect(keptPartAnswerOf({ reply, by: "ref-luna" })).toEqual({ reply, by: "ref-luna" });
+    expect(keptPartAnswerOf(reply)).toEqual({ reply, by: null });
+    expect(keptPartAnswerOf({ reply: { verdict: "ALLOW" }, by: "ref-luna" })).toBeNull();
+    expect(keptPartAnswerOf(null)).toBeNull();
   });
 
   it("with the check's own AI first: then the reader, then the rewrite's checker and its backups, each once", () => {
