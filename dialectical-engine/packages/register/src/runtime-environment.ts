@@ -1251,6 +1251,13 @@ const runnerEnvironmentShape = {
     // found relative to the repository; a path that does not resolve fails loudly
     // (STORY_PACK_DIR_UNRESOLVED) and only switches the story off.
     DEBATEAI_STORY_SHAPES_DIR: z.string().min(1).optional(),
+    /**
+     * A person's private copy of a public debate (migration 0256), OFF by default. While off, the runner reads no copy anywhere: public digs
+     * and first debates run exactly as before. While on, a dig the API joined to a person's copy is written onto that copy (its rewrite, the
+     * climb and the copy's main answer), and the copies' sweep runs. Switch it on before the API's own switch of the same name, so no dig is
+     * joined to a copy that no runner writes; turned off again, digs already joined wait, written by nothing, until it is on again.
+     */
+    PRIVATE_COPY_OFFERED: z.enum(["true", "false"]).default("false"),
     ...hatchetShape
 } as const;
 

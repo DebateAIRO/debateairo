@@ -10,6 +10,7 @@ import { advanceAfterStory, advanceTree, delayedDigs, type TreeSweepSettings, ty
 import { postgresTreeUpdatePorts, readRecentTreeDigs } from "./path-climb-sources.js";
 import { createPathRewriteInFlight, owedDigSuggestions, type PathRewriteRunnerSettings } from "./path-rewrite.js";
 import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
+import { copyDigReader, heldDigOnSettle, sweepHeldCopies } from "./held-copy-dig.js";
 import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
@@ -61,6 +62,11 @@ export function composePathRewrite(input: Readonly<{
   log: (event: string, detail: Record<string, unknown>) => void;
   /** 0196: the release this runner runs as; its public tree's sweep opens one more attempt per failed dig under it, once. Absent: none. */
   releaseKey?: string;
+  /**
+   * The server's PRIVATE_COPY_OFFERED (0256): a dig a person keeps on their private copy of a public debate is written onto the copy. Off
+   * or absent (the default): no copy is read anywhere, and public digs and first debates run exactly as before.
+   */
+  privateCopyOffered?: boolean;
 }>): PathRewriteComposed | undefined {
   const writerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL)?.providerRef;
   const checkerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_CHECKER_MODEL)?.providerRef;
@@ -91,13 +97,24 @@ export function composePathRewrite(input: Readonly<{
   if (checkSeats.checker === null || checkSeats.offerReader === null) {
     input.log("DIG_CHECK_SEAT_WITHOUT_ADDRESS", { checker: checkSeats.checker !== null, offerReader: checkSeats.offerReader !== null });
   }
+  // While the private copy is offered: one reader of "is this run a dig of a copy" for the process (each answer kept for its run); the
+  // public lane never advances such a dig, and the copies' own sweep runs after its own.
+  const copies = input.privateCopyOffered === true ? copyDigReader(pool) : undefined;
+  const privateCopy = copies === undefined ? undefined : Object.freeze({ isDig: copies.isDig, sweep: sweepHeldCopies });
   const publicTree: PublicTreeRunnerSettings = Object.freeze({ pool, roles, writerRoleRef, checkerRoleRef, checkSeats, inFlight, delays, log: input.log, ...tokenCount, ...versionOf,
-    ...(input.releaseKey === undefined ? {} : { releaseKey: input.releaseKey }) });
+    ...(input.releaseKey === undefined ? {} : { releaseKey: input.releaseKey }), ...(privateCopy === undefined ? {} : { privateCopy }) });
+  const publicDig = publicDigOnSettle(publicTree, () => settings);
+  const heldDig = copies === undefined ? undefined : heldDigOnSettle(publicTree, () => settings, copies);
   const settings: PathRewriteRunnerSettings = Object.freeze({
     ...tokenCount,
     ...versionOf,
-    publicDig: publicDigOnSettle(publicTree, () => settings),
-    isPublicDig: async (runId: string) => (await new PostgresPublicDebateRunnerRepository(pool).readContribution(runId)) !== null,
+    // A contribution, on its own pipeline; then, while the private copy is offered, a dig a person keeps on their copy (held-copy-dig.ts),
+    // whose work goes only onto the copy.
+    publicDig: heldDig === undefined ? publicDig : async (input, lease) => await publicDig(input, lease) || await heldDig(input, lease),
+    // Neither buys a first debate's suggestions: both are digs with no path on their pick set. When the copy cannot be read, a pick set with
+    // no path says it is a dig; a first debate has none.
+    isPublicDig: async (runId: string) => (await new PostgresPublicDebateRunnerRepository(pool).readContribution(runId)) !== null
+      || (copies !== undefined && await copies.isDig(runId).catch(() => copies.pathlessDig(runId))),
     sources: postgresPathRewriteSources(pool),
     turns: new PostgresDigModelRunnerRepository(pool),
     seal: (digRunId: string, rewriteId: string, content: unknown) => withRunContentLease(pool, [digRunId], async () => {
