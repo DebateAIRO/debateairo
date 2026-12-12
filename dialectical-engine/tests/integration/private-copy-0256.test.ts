@@ -16,6 +16,7 @@ import {
 } from "../../packages/crypto/src/index.js";
 import { configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun, migrate, type Pool } from "@debateai/db";
 import { PostgresHeldCopyExportRepository, PostgresHeldCopyRepository, PostgresHeldCopyRunnerRepository } from "../../packages/db/src/held-copy.js";
+import { PostgresPublicTreeRepository } from "../../packages/db/src/public-tree.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
@@ -86,11 +87,28 @@ async function publishedDebate(author: StoryEncryptedOwner): Promise<Debate> {
   return { root, ref };
 }
 
-/** The person's own finished debate, ready to be a dig of their copy. */
+/** A run of the person's just made as a dig (its mark, as the run's creation writes it for a dig), with no work ended yet. */
 async function digRun(who: StoryEncryptedOwner): Promise<string> {
   const run = await createEncryptedStoryRun(database.pool, who, "Would winter ridership fill it?");
-  await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+  await seeded([["INSERT INTO identity.dig_run (run_id,owner_ref) VALUES ($1,$2)", [run, who.ownerRef]]]);
   return run;
+}
+/** The dig's own debate finished (its work done). */
+const finished = (run: string) => persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+/** An allowed dig of `who`'s on the public page at PATH, with its page row: the place a private dig may hang under. */
+async function allowedPublicDig(who: StoryEncryptedOwner, debate: Debate): Promise<Readonly<{ run: string; pageRow: string }>> {
+  const run = await createEncryptedStoryRun(database.pool, who, "Would a night ferry pay?");
+  const pageRow = randomUUID();
+  const envelope = { v: "1", keyId: `publication-snapshot:${debate.ref}:v1`, nonce: "bm9uY2U=", ct: "Y3Q=", tag: "dGFn" };
+  const seq = Number((await database.pool.query<{ n: number }>("SELECT count(*)::int AS n FROM identity.public_debate_update WHERE publication_ref=$1", [debate.ref])).rows[0]!.n) + 1;
+  await seeded([
+    [`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,check_ref,checked_at)
+      VALUES ($1,$2,$3,$4,$4,$5,'ALLOWED',$6,clock_timestamp())`, [run, who.ownerRef, debate.ref, debate.root, PATH, randomUUID()]],
+    [`INSERT INTO identity.path_update_turn (update_id,run_id,owner_ref,parent_run_id,position_ref,kind,climb_step,cause_kind,cause_id,taken_at)
+      VALUES ($1,$2,$3,$4,$5,'PUBLIC_DIG',0,'DIG_SETTLED',NULL,clock_timestamp())`, [pageRow, run, who.ownerRef, debate.root, PATH]],
+    [`INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext)
+      VALUES ($1,$2,$3,'PATH',$4,$5,$6::jsonb)`, [debate.ref, seq, pageRow, PATH, run, JSON.stringify(envelope)]]]);
+  return { run, pageRow };
 }
 
 const asOwner = <T>(who: StoryEncryptedOwner, use: () => Promise<T>) => inAccountRequest(tokens.get(who.ownerRef)!, use);
@@ -344,6 +362,10 @@ describe("0256: a person's private copy of a public debate", () => {
     const { copyId } = await joinCopy(bo, debate, first);
     expect((await joinCopy(bo, debate, second)).outcome).toBe("JOINED");
     await ownRewrite(first, debate.root);
+    const pick = await seal(second, "identity.dig_pick", "1", { text: "Ask Ion at the harbour office." });
+    expect(await asOwner(bo, () => api().recordPicks(bo.ownerRef, first, [], true))).toBe("RECORDED");
+    expect(await asOwner(bo, () => api().recordPicks(bo.ownerRef, second, [{ kind: "OWN_VIEW", suggestion_id: null, place: PATH, author: "PERSON_OWN_VIEW",
+      content: pick.envelope, attestation: pick.attestation.toString("hex") }], false))).toBe("RECORDED");
     // A dig still running: Delete waits, nothing is taken.
     const working = randomUUID();
     await seeded([[`INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,node_set,command_key,state,created_at_seq)
@@ -356,6 +378,9 @@ describe("0256: a person's private copy of a public debate", () => {
     for (const table of ["held_copy.turn", "held_copy.line_update", "held_copy.answer", "held_copy.input", "held_copy.material", "held_copy.finished"]) {
       expect(await count(table, "copy_id=$1", [copyId]), table).toBe(0);
     }
+    // The digs' picks went too, with their sealed text.
+    expect(await count("identity.dig_pick_set", "run_id = ANY($1::uuid[])", [[first, second]])).toBe(0);
+    expect(await count("identity.dig_pick", "run_id = ANY($1::uuid[])", [[first, second]])).toBe(0);
     expect(await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref))).toBeNull();
     expect(await asOwner(bo, () => api().deleteCopy(bo.ownerRef, debate.ref))).toEqual({ outcome: "NOT_FOUND", digs: [] });
     expect((await store().readDig(second))?.deleted).toBe(true);
@@ -385,6 +410,7 @@ describe("0256: a person's private copy of a public debate", () => {
     expect((await joinCopy(bo, debate, second, debate.root, "c2")).outcome).toBe("JOINED");
     await ownRewrite(first, debate.root);
     await ownRewrite(second, debate.root, "c2");
+    expect(await asOwner(bo, () => api().recordPicks(bo.ownerRef, first, [], true))).toBe("RECORDED");
     // One dig's run deleted: its rows go, the first dig's stay.
     await database.pool.query("DELETE FROM core.run_content_attestation_secret WHERE run_id=$1", [second]);
     expect(await count("held_copy.line_update", "run_id=$1", [second])).toBe(0);
@@ -405,6 +431,7 @@ describe("0256: a person's private copy of a public debate", () => {
       VALUES ($1,$2,$3,'PRIVATE',$4,2,'COPIES_MAY_PERSIST_V1',now(),ledger.allocate_sequence())`, [randomUUID(), debate.root, debate.ref, randomUUID()]]]);
     expect(await take()).toEqual({ outcome: "TAKEN_DOWN", copies: [{ copy_id: copyId, owner_ref: bo.ownerRef, digs: [first] }] });
     expect(await count("held_copy.line_update", "copy_id=$1", [copyId])).toBe(0);
+    expect(await count("identity.dig_pick_set", "run_id=$1", [first])).toBe(0);
     expect(await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref))).toBeNull();
     // Asked again, it names the copy still waiting for its runs' deletion, and changes nothing.
     expect(await take()).toEqual({ outcome: "TAKEN_DOWN", copies: [{ copy_id: copyId, owner_ref: bo.ownerRef, digs: [first] }] });
@@ -454,6 +481,95 @@ describe("0256: a person's private copy of a public debate", () => {
     expect(JSON.stringify(held)).not.toContain(theirs);
   }, 300_000);
 
+  it("only a fresh run made as a dig may join: a run with no dig mark, one whose work ended and one with picks are refused", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    // A debate of the person's that is no dig: 0248's rule would let it be deleted alone, so it never joins.
+    const plain = await createEncryptedStoryRun(database.pool, bo, "A debate of my own");
+    expect((await joinCopy(bo, debate, plain)).outcome).toBe("NOT_A_DIG");
+    // A dig whose work already ended may carry text of its own (say, from a copy deleted before): never a copy's dig, least of all the first.
+    const ran = await digRun(bo);
+    await finished(ran);
+    expect((await joinCopy(bo, debate, ran)).outcome).toBe("NOT_FRESH");
+    const picked = await digRun(bo);
+    await seeded([["INSERT INTO identity.dig_pick_set (run_id,owner_ref,parent_run_id,position_ref,pick_count) VALUES ($1,$2,$3,NULL,0)", [picked, bo.ownerRef, debate.root]]]);
+    expect((await joinCopy(bo, debate, picked)).outcome).toBe("NOT_FRESH");
+    expect(await count("held_copy.copy", "owner_ref=$1", [bo.ownerRef])).toBe(0);
+    // A fresh dig whose first work is queued (Start joins right after the run is made) joins.
+    const fresh = await digRun(bo);
+    await seeded([[`INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,node_set,command_key,state,created_at_seq)
+      VALUES ($1,$2,'row','[]'::jsonb,$3,'READY',ledger.allocate_sequence())`, [randomUUID(), fresh, randomUUID()]]]);
+    expect(await joinCopy(bo, debate, fresh)).toMatchObject({ outcome: "JOINED", digOrder: 1, holdsPrivateText: false });
+  }, 300_000);
+
+  it("a dig staff took off the page can be no parent: neither for a new dig of a copy nor for a climb", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const onPage = await allowedPublicDig(cy, debate);
+    // Under the public dig's place: one level deeper; and two digs under that one's finding, which climb to the public dig's path.
+    const under = await digRun(bo);
+    expect(await joinCopy(bo, debate, under, onPage.run, PATH, onPage.pageRow)).toMatchObject({ outcome: "JOINED", digLevel: 2 });
+    const [deeper, later] = [await digRun(bo), await digRun(bo)];
+    expect((await joinCopy(bo, debate, deeper, under, "a1")).outcome).toBe("JOINED");
+    expect((await joinCopy(bo, debate, later, under, "a2")).outcome).toBe("JOINED");
+    const climb = async (run: string, cause: string) => store().takeTurn({ updateId: randomUUID(), runId: run, parentRunId: onPage.run, positionRef: PATH,
+      kind: "CLIMB", climbStep: 1, causeKind: "PATH_UPDATE", causeId: cause, attempt: 1 });
+    expect(await climb(deeper, await ownRewrite(deeper, under, "a1"))).toBe("TAKEN");
+    const laterRow = await ownRewrite(later, under, "a2");
+    // Staff take the public dig off the page.
+    await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
+      VALUES ($1,1,'REMOVE_DIG','DIG',$2,$3,$4,$5)`, [debate.ref, onPage.run, randomUUID(), randomUUID(), "c".repeat(64)]]]);
+    expect((await joinCopy(bo, debate, await digRun(bo), onPage.run, PATH, onPage.pageRow)).outcome).toBe("PARENT_UNKNOWN");
+    expect(await climb(later, laterRow)).toBe("NOT_A_DIG");
+  }, 300_000);
+
+  it("a dig of a copy is never also a public contribution: a public dig cannot join a copy, and Start must refuse the other way round", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const tree = new PostgresPublicTreeRepository(request);
+    // Public first: the copy refuses it.
+    const publicFirst = await digRun(bo);
+    expect(await asOwner(bo, () => tree.join({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, childRunId: publicFirst, positionRef: PATH })))
+      .toMatchObject({ outcome: "JOINED" });
+    expect((await joinCopy(bo, debate, publicFirst)).outcome).toBe("CONFLICT");
+    // Copy first: the copy's own read names it, which is what Start must ask before a public join. 0147's join does not look at this schema
+    // yet (a guard on its table would amend 0137's postcondition, which the release before refuses): it still takes the run, as pinned here,
+    // until a drained step makes it refuse.
+    const copyFirst = await digRun(bo);
+    expect((await joinCopy(bo, debate, copyFirst)).outcome).toBe("JOINED");
+    expect((await new PostgresHeldCopyRunnerRepository(sweep).readDig(copyFirst))?.publication_ref).toBe(debate.ref);
+    expect(await asOwner(bo, () => tree.join({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, childRunId: copyFirst, positionRef: PATH })))
+      .toMatchObject({ outcome: "JOINED" });
+  }, 300_000);
+
+  it("once the page is no longer public nothing more is written on a copy and its material is not read; while it is only hidden a running dig still writes", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const [first, second] = [await digRun(bo), await digRun(bo)];
+    expect((await joinCopy(bo, debate, first)).outcome).toBe("JOINED");
+    expect((await joinCopy(bo, debate, second, debate.root, "c2")).outcome).toBe("JOINED");
+    const materialId = randomUUID();
+    const material = await seal(first, "held_copy.material", materialId, { page: "as of the copy" });
+    expect(await asOwner(bo, () => api().recordMaterial(bo.ownerRef, materialId, first, material))).toBe("RECORDED");
+    const waiting = randomUUID();
+    expect(await store().takeTurn({ updateId: waiting, runId: first, parentRunId: debate.root, positionRef: PATH, kind: "DIG", climbStep: 0,
+      causeKind: "DIG_SETTLED", causeId: null, attempt: 1 })).toBe("TAKEN");
+    await seeded([[`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
+      VALUES ($1,$2,$3,'PRIVATE',$4,2,'COPIES_MAY_PERSIST_V1',now(),ledger.allocate_sequence())`, [randomUUID(), debate.root, debate.ref, randomUUID()]]]);
+    expect(await store().readMaterial(first)).toBeNull();
+    expect(await store().takeTurn({ updateId: randomUUID(), runId: second, parentRunId: debate.root, positionRef: "c2", kind: "DIG", climbStep: 0,
+      causeKind: "DIG_SETTLED", causeId: null, attempt: 1 })).toBe("TAKEN_DOWN");
+    expect(await store().recordUpdate({ updateId: waiting, basedOnKind: "PAGE", basedOnId: null, outcome: "READY", failureCode: null, changed: true,
+      fateBefore: "SET_ASIDE", fateAfter: "HELD_UP", writerLineage: {}, checkerLineage: {}, rounds: 1, artifactRefs: [],
+      content: await seal(first, "held_copy.line_update", waiting, { line: "x" }) })).toBe("TAKEN_DOWN");
+    expect(await store().recordInput(second, "work-1", await seal(second, "held_copy.input", second, { paths: [] }))).toBe("TAKEN_DOWN");
+    const secondMaterial = randomUUID();
+    const sealedSecond = await seal(second, "held_copy.material", secondMaterial, { page: "x" });
+    expect(await asOwner(bo, () => api().recordMaterial(bo.ownerRef, secondMaterial, second, sealedSecond))).toBe("TAKEN_DOWN");
+    expect(await asOwner(bo, () => api().recordPicks(bo.ownerRef, second, [], false))).toBe("TAKEN_DOWN");
+    expect(await count("held_copy.line_update", "copy_id=(SELECT copy_id FROM held_copy.dig WHERE dig_run_id=$1)", [first])).toBe(0);
+  }, 300_000);
+
   it("no function outside the schema names it, so no public reader, sweep, card state, count or report can reach it", async () => {
     const naming = (await database.pool.query<{ name: string }>(`SELECT n.nspname || '.' || p.proname AS name FROM pg_proc AS p
       JOIN pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname <> 'held_copy' AND p.prosrc ILIKE '%held\\_copy%' ORDER BY 1`)).rows.map((row) => row.name);
@@ -463,6 +579,8 @@ describe("0256: a person's private copy of a public debate", () => {
     expect(views).toEqual([]);
   }, 300_000);
 
+  // As 0255's suite does: migrate() again replays the applied step by its receipt and postcondition (its SQL never runs twice in the chain), and
+  // the step's own SQL is replay-safe in the repository's form (IF NOT EXISTS, OR REPLACE, DROP TRIGGER IF EXISTS), which the n1 audit reads.
   it("the step applied again changes nothing", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);

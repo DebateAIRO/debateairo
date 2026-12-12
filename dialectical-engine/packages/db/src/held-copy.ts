@@ -47,8 +47,8 @@ export type OwnHeldCopy = Readonly<{
   rests_on_at: string; version: number; state: HeldCopyState; digs: readonly HeldCopyDigRead[]; line: readonly HeldCopyLineEntry[];
   answers: readonly HeldCopyAnswerEntry[];
 }>;
-export type HeldCopyJoinOutcome = "JOINED" | "ALREADY" | "NOT_OWNED" | "NOT_PUBLIC" | "HIDDEN" | "CONFLICT" | "PARENT_UNKNOWN" | "NEWER_THAN_COPY"
-  | "TOO_DEEP" | "NOT_LIVE";
+export type HeldCopyJoinOutcome = "JOINED" | "ALREADY" | "NOT_OWNED" | "NOT_PUBLIC" | "HIDDEN" | "CONFLICT" | "NOT_A_DIG" | "NOT_FRESH"
+  | "PARENT_UNKNOWN" | "NEWER_THAN_COPY" | "TOO_DEEP" | "NOT_LIVE";
 export type HeldCopyJoin = Readonly<{ outcome: HeldCopyJoinOutcome; copyId: string | null; digOrder: number | null; digLevel: number | null;
   holdsPrivateText: boolean | null }>;
 export type HeldCopyDelete = Readonly<{ outcome: "DELETED" | "RUNNING" | "NOT_FOUND"; digs: readonly string[] }>;
@@ -69,14 +69,14 @@ export class PostgresHeldCopyRepository {
   }
 
   /** The dig's picks and Start's decision that nothing was typed; refused (22023) as "nothing typed" for a dig that holds private text. */
-  async recordPicks(ownerRef: string, runId: string, picks: readonly HeldCopyPick[], nothingTyped: boolean): Promise<"RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_OWNED"> {
-    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_OWNED" }>(
+  async recordPicks(ownerRef: string, runId: string, picks: readonly HeldCopyPick[], nothingTyped: boolean): Promise<"RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_OWNED" | "TAKEN_DOWN"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_OWNED" | "TAKEN_DOWN" }>(
       "SELECT held_copy.record_picks($1,$2,$3::jsonb,$4) AS outcome", [ownerRef, runId, JSON.stringify(picks), nothingTyped])).rows[0]!.outcome;
   }
 
   /** What the dig's AI reads, sealed under the dig's key and bound to `materialId`. */
-  async recordMaterial(ownerRef: string, materialId: string, runId: string, material: Sealed): Promise<"RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_LIVE"> {
-    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_LIVE" }>(
+  async recordMaterial(ownerRef: string, materialId: string, runId: string, material: Sealed): Promise<"RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_LIVE" | "TAKEN_DOWN"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_LIVE" | "TAKEN_DOWN" }>(
       "SELECT held_copy.record_material($1,$2,$3,$4::jsonb,$5) AS outcome",
       [ownerRef, materialId, runId, JSON.stringify(material.envelope), material.attestation])).rows[0]!.outcome;
   }
@@ -86,7 +86,10 @@ export class PostgresHeldCopyRepository {
     return (await this.pool.query<{ copy: OwnHeldCopy | null }>("SELECT held_copy.read_own_copy($1,$2) AS copy", [ownerRef, publicationRef])).rows[0]?.copy ?? null;
   }
 
-  /** The one Delete: the whole copy with every dig on it. `digs`: the dig runs whose own deletion is owed. */
+  /**
+   * The one Delete: the whole copy with every dig on it, its texts and its digs' picks at once. `digs`: the dig runs whose own deletion is
+   * still owed (no door deletes them yet; the Delete route must not ship before one exists).
+   */
   async deleteCopy(ownerRef: string, publicationRef: string): Promise<HeldCopyDelete> {
     const answer = (await this.pool.query<{ answer: { outcome: HeldCopyDelete["outcome"]; digs: string[] } }>(
       "SELECT held_copy.delete_copy($1,$2) AS answer", [ownerRef, publicationRef])).rows[0]!.answer;
@@ -132,8 +135,8 @@ export class PostgresHeldCopyRunnerRepository {
       "SELECT held_copy.read_material($1) AS material", [runId])).rows[0]?.material ?? null;
   }
 
-  async recordInput(runId: string, workItemId: string, input: Sealed): Promise<"RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED"> {
-    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED" }>(
+  async recordInput(runId: string, workItemId: string, input: Sealed): Promise<"RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED" | "TAKEN_DOWN"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED" | "TAKEN_DOWN" }>(
       "SELECT held_copy.record_input($1,$2,$3::jsonb,$4) AS outcome", [runId, workItemId, JSON.stringify(input.envelope), input.attestation])).rows[0]!.outcome;
   }
 
@@ -156,8 +159,8 @@ export class PostgresHeldCopyRunnerRepository {
       "SELECT held_copy.read_climb_next($1) AS next", [runId])).rows[0]?.next ?? null;
   }
 
-  async takeTurn(turn: HeldCopyTurnTake): Promise<"TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_CAUSE" | "DELETED"> {
-    return (await this.pool.query<{ outcome: "TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_CAUSE" | "DELETED" }>(
+  async takeTurn(turn: HeldCopyTurnTake): Promise<"TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_CAUSE" | "DELETED" | "TAKEN_DOWN"> {
+    return (await this.pool.query<{ outcome: "TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_CAUSE" | "DELETED" | "TAKEN_DOWN" }>(
       "SELECT held_copy.take_turn($1,$2,$3,$4,$5,$6,$7,$8,$9) AS outcome",
       [turn.updateId, turn.runId, turn.parentRunId, turn.positionRef, turn.kind, turn.climbStep, turn.causeKind, turn.causeId, turn.attempt])).rows[0]!.outcome;
   }
@@ -166,8 +169,8 @@ export class PostgresHeldCopyRunnerRepository {
     return (await this.pool.query<{ turn: HeldCopyTurnRead | null }>("SELECT held_copy.read_turn($1) AS turn", [updateId])).rows[0]?.turn ?? null;
   }
 
-  async recordUpdate(record: HeldCopyUpdateRecord): Promise<"RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "DELETED" | "WAIT_TURN" | "BASE_MOVED"> {
-    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "DELETED" | "WAIT_TURN" | "BASE_MOVED" }>(
+  async recordUpdate(record: HeldCopyUpdateRecord): Promise<"RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "DELETED" | "TAKEN_DOWN" | "WAIT_TURN" | "BASE_MOVED"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "DELETED" | "TAKEN_DOWN" | "WAIT_TURN" | "BASE_MOVED" }>(
       "SELECT held_copy.record_update($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12::jsonb,$13::jsonb,$14) AS outcome",
       [record.updateId, record.basedOnKind, record.basedOnId, record.outcome, record.failureCode, record.changed, record.fateBefore, record.fateAfter,
         record.writerLineage === null ? null : JSON.stringify(record.writerLineage), record.checkerLineage === null ? null : JSON.stringify(record.checkerLineage),
@@ -175,8 +178,8 @@ export class PostgresHeldCopyRunnerRepository {
         record.content?.attestation ?? null])).rows[0]!.outcome;
   }
 
-  async recordAnswer(record: HeldCopyAnswerRecord): Promise<Readonly<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED" | "NO_CAUSE" | "BASE_MOVED"; answerSeq: number | null }>> {
-    const row = (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED" | "NO_CAUSE" | "BASE_MOVED"; answer_seq: number | null }>(
+  async recordAnswer(record: HeldCopyAnswerRecord): Promise<Readonly<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED" | "TAKEN_DOWN" | "NO_CAUSE" | "BASE_MOVED"; answerSeq: number | null }>> {
+    const row = (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED" | "TAKEN_DOWN" | "NO_CAUSE" | "BASE_MOVED"; answer_seq: number | null }>(
       "SELECT * FROM held_copy.record_answer($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10::jsonb,$11,$12::jsonb,$13)",
       [record.updateId, record.runId, record.basedOnUpdateId, record.triggerId, record.outcome, record.failureCode,
         record.writerLineage === null ? null : JSON.stringify(record.writerLineage), record.checkerLineage === null ? null : JSON.stringify(record.checkerLineage),

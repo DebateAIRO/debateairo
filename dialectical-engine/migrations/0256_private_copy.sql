@@ -34,12 +34,21 @@
 -- and the person's own later public dig read only the public tree (tests/architecture/private-copy-0256-contract.test.ts).
 --
 -- Delete. There is one Delete: the person's whole copy, with every dig on it (delete_copy); there is none for a single dig. It waits
--- (RUNNING) while any dig of the copy is still running. Every text of the copy goes at once; the copy's row and its digs' rows stay as
--- marks, with no text, naming the dig runs to delete, until each run's own deletion removes its attestation secret, which takes its row
--- (ON DELETE CASCADE); the copy goes with its first dig's. A copy closes while its public debate is hidden for a review (state
--- UNDER_REVIEW: no new dig joins, a running one finishes) and goes with a take-down (take_down marks every copy of a page no longer
--- public and names their digs, for the sweep that deletes their runs and sends each person a notice). Closing the account takes every
--- row (owner_ref ON DELETE CASCADE).
+-- (RUNNING) while any dig of the copy is still running. At once it takes every text of the copy (the line's turns and rows, the
+-- main-answer versions, the inputs, the materials, the end marks) and the digs' picks in 0135's tables with their sealed text. What
+-- stays, with no text: the copy's row and its digs' rows, naming the dig runs, and the dig runs themselves (each its own private debate,
+-- under its own key). Each run's own deletion removes its attestation secret, which takes its dig's row (ON DELETE CASCADE), and the
+-- first dig's takes the copy's. No door deletes those runs yet: 0248's rule refuses a marked dig, so the Delete route must not ship before
+-- a run-deletion entry point for a copy's dig debates exists. A copy closes while its public debate is hidden for a review (state
+-- UNDER_REVIEW: no new dig joins, a running dig finishes) and goes with a take-down (take_down does what delete_copy does to every copy
+-- of a page no longer public and names their dig runs, for the sweep that deletes them and sends each person a notice); after a
+-- take-down no door writes on a copy or reads its material. Closing the account takes every row (owner_ref ON DELETE CASCADE).
+--
+-- A dig of a copy is never also a public contribution. join_dig refuses a run already in the public tree, under the public tree's own
+-- lock (identity:public-tree:<publication>), which 0147's join takes too. The other way round is not the database's yet: 0147's
+-- identity.join_public_tree does not look at this schema, and a guard on its table would change 0137's postcondition (an amendment the
+-- release before refuses), so it waits for a drained step. Until then the API's Start must refuse a public join for any run
+-- held_copy.read_dig finds on a copy.
 --
 -- No question, answer, path or page text is stored or returned in the clear: ids, codes, numbers, times and sealed envelopes.
 --
@@ -77,6 +86,9 @@ CREATE TABLE IF NOT EXISTS held_copy.copy (
   rests_on_seq integer NOT NULL CONSTRAINT copy_rests_on_seq_check CHECK (rests_on_seq BETWEEN 0 AND 100000),
   rests_on_update_id uuid,
   rests_on_at timestamptz NOT NULL,
+  -- 1 until "bring my copy up to date" (a later step) moves the moment to now and redoes every dig's rows on the page as it is then:
+  -- that step raises the version by one and restates held_copy.guard_record to allow that one change; each row keeps the version it was
+  -- written on, so the old version's rows can be told apart and erased once the new one is complete.
   version integer NOT NULL DEFAULT 1 CONSTRAINT copy_version_check CHECK (version BETWEEN 1 AND 100000),
   made_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   deleted_at timestamptz,
@@ -417,7 +429,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- Marks the copy deleted and takes every text of it at once: its digs' turns with their rows, its versions, inputs, materials and end
--- marks. The copy's row and its digs' rows stay, with no text, until each dig's run's deletion takes them.
+-- marks, and its digs' picks in 0135's tables (inside 0171's scope for them, which 0135's guard asks). The copy's row and its digs' rows
+-- stay, with no text, until each dig's run's deletion takes them; the dig runs themselves stay until their own deletion.
 CREATE OR REPLACE FUNCTION held_copy.mark_deleted(p_copy_id uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -428,6 +441,9 @@ BEGIN
   DELETE FROM held_copy.input WHERE copy_id = p_copy_id;
   DELETE FROM held_copy.material WHERE copy_id = p_copy_id;
   DELETE FROM held_copy.finished WHERE copy_id = p_copy_id;
+  PERFORM identity.open_forget_scope('dig_picks');
+  DELETE FROM identity.dig_pick_set AS picked WHERE picked.run_id IN (SELECT dig.dig_run_id FROM held_copy.dig AS dig WHERE dig.copy_id = p_copy_id);
+  PERFORM identity.close_forget_scope('dig_picks');
 END;
 $$;
 
@@ -438,7 +454,9 @@ $$;
 -- The dig joins the person's copy of the public debate, made now when there is none (its moment: the newest page change now; its first
 -- dig: this one). JOINED with the copy, the dig's order and level and whether it holds private text; ALREADY (the same join again, with
 -- the same answers); NOT_OWNED (the run is not the person's live debate); NOT_PUBLIC; HIDDEN (hidden for a review: the copy is closed);
--- CONFLICT (the run is already a dig elsewhere, or the debate itself); PARENT_UNKNOWN (the parent is not the debate, an allowed dig on
+-- CONFLICT (the run is already a dig elsewhere, or the debate itself); NOT_A_DIG (the run carries no dig mark: only a run made as a dig
+-- may join, so 0248's rule keeps it from being deleted alone); NOT_FRESH (the run already has picks or work that ended: it may carry
+-- text of its own, so it cannot be a copy's dig, least of all the first); PARENT_UNKNOWN (the parent is not the debate, an allowed dig on
 -- its page named with its page row, or a dig of this copy); NEWER_THAN_COPY (the place changed on the page after the copy's
 -- moment); TOO_DEEP (past level ten); NOT_LIVE (the run keeps no attestation secret, or its private content is gone).
 CREATE OR REPLACE FUNCTION held_copy.join_dig(p_owner_ref uuid, p_publication_ref uuid, p_dig_run_id uuid, p_parent_run_id uuid,
@@ -467,6 +485,8 @@ BEGIN
   IF NOT COALESCE(rls.context_owner_ref() = p_owner_ref, false) THEN
     RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='REQUEST_OWNER_MISMATCH';
   END IF;
+  -- The public tree's own lock first, as 0147's join takes it, so a public join of the same run waits for this one and then finds it.
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:public-tree:' || p_publication_ref::text, 0));
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('held_copy:page:' || p_owner_ref::text || ':' || p_publication_ref::text, 0));
   IF NOT identity.page_memory_run_owned(p_owner_ref, p_dig_run_id) OR identity.web_evidence_run_owner(p_dig_run_id) IS DISTINCT FROM p_owner_ref THEN
     RETURN QUERY SELECT 'NOT_OWNED'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
@@ -492,6 +512,15 @@ BEGIN
   IF p_dig_run_id = v_root OR EXISTS (SELECT 1 FROM identity.investigation_member AS member WHERE member.run_id = p_dig_run_id)
     OR EXISTS (SELECT 1 FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id = p_dig_run_id) THEN
     RETURN QUERY SELECT 'CONFLICT'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
+  END IF;
+  -- Only a run made as a dig (0171's mark, which the statement that creates a dig's run writes), and only while it is fresh: no picks yet
+  -- and no work of it ended (Start joins right after the run is made, when its first work may already be queued or claimed).
+  IF NOT identity.run_is_dig(p_dig_run_id) THEN
+    RETURN QUERY SELECT 'NOT_A_DIG'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
+  END IF;
+  IF EXISTS (SELECT 1 FROM identity.dig_pick_set AS picked WHERE picked.run_id = p_dig_run_id)
+    OR EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id = p_dig_run_id AND work.state IN ('DONE','FAILED')) THEN
+    RETURN QUERY SELECT 'NOT_FRESH'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM core.run_content_attestation_secret AS secret WHERE secret.run_id = p_dig_run_id)
     OR NOT COALESCE(core.run_private_content_is_live(p_dig_run_id), false) THEN
@@ -520,7 +549,7 @@ BEGIN
       IF p_parent_update_id IS NULL OR NOT EXISTS (SELECT 1 FROM identity.public_debate_update AS update_row
           JOIN identity.public_contribution AS contribution ON contribution.dig_run_id = update_row.dig_run_id
         WHERE update_row.update_id = p_parent_update_id AND update_row.publication_ref = p_publication_ref AND update_row.kind = 'PATH'
-          AND update_row.dig_run_id = p_parent_run_id AND contribution.outcome = 'ALLOWED') THEN
+          AND update_row.dig_run_id = p_parent_run_id AND contribution.outcome = 'ALLOWED' AND NOT identity.public_review_dig_out(p_parent_run_id)) THEN
         RETURN QUERY SELECT 'PARENT_UNKNOWN'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
       END IF;
       v_kind := 'PUBLIC';
@@ -569,7 +598,7 @@ $$;
 -- The dig's picks and Start's decision that nothing was typed, into 0135's tables as 0255's writer stores them, for a dig of the
 -- person's live copy. The decision may be true only beside picks that are each an AI suggestion as it was, and never for a dig that holds
 -- private text (22023 HELD_COPY_NOTHING_TYPED_REFUSED: its material may carry words no check has read). RECORDED, ALREADY (the set is
--- there: a second write changes nothing), NOT_A_DIG, NOT_OWNED. The set's path is left empty, so 0135's sweep never takes it.
+-- there: a second write changes nothing), NOT_A_DIG, NOT_OWNED, TAKEN_DOWN (the page is no longer public: nothing more is written). The set's path is left empty, so 0135's sweep never takes it.
 CREATE OR REPLACE FUNCTION held_copy.record_picks(p_owner_ref uuid, p_run_id uuid, p_picks jsonb, p_nothing_typed boolean) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -598,6 +627,7 @@ BEGIN
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:dig-model:' || LEAST(p_run_id, v_dig.parent_run_id)::text, 0));
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:dig-model:' || GREATEST(p_run_id, v_dig.parent_run_id)::text, 0));
   IF identity.web_evidence_run_owner(p_run_id) IS DISTINCT FROM p_owner_ref THEN RETURN 'NOT_OWNED'; END IF;
+  IF held_copy.page_state((SELECT copy.publication_ref FROM held_copy.copy AS copy WHERE copy.copy_id = v_dig.copy_id)) = 'TAKEN_DOWN' THEN RETURN 'TAKEN_DOWN'; END IF;
   IF EXISTS (SELECT 1 FROM identity.dig_pick_set AS pick_set WHERE pick_set.run_id = p_run_id) THEN RETURN 'ALREADY'; END IF;
   IF p_nothing_typed AND v_dig.holds_private_text THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_NOTHING_TYPED_REFUSED';
@@ -618,7 +648,7 @@ END;
 $$;
 
 -- What the dig's AI reads, sealed by the API under the dig's key and bound to material_id: once per dig. RECORDED, ALREADY, NOT_A_DIG,
--- NOT_LIVE.
+-- NOT_LIVE, TAKEN_DOWN.
 CREATE OR REPLACE FUNCTION held_copy.record_material(p_owner_ref uuid, p_material_id uuid, p_run_id uuid, p_content jsonb, p_attestation bytea) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -635,6 +665,7 @@ BEGIN
   WHERE dig.dig_run_id = p_run_id AND dig.owner_ref = p_owner_ref AND copy.deleted_at IS NULL;
   IF NOT FOUND THEN RETURN 'NOT_A_DIG'; END IF;
   IF identity.web_evidence_run_owner(p_run_id) IS DISTINCT FROM p_owner_ref THEN RETURN 'NOT_LIVE'; END IF;
+  IF held_copy.page_state((SELECT copy.publication_ref FROM held_copy.copy AS copy WHERE copy.copy_id = v_dig.copy_id)) = 'TAKEN_DOWN' THEN RETURN 'TAKEN_DOWN'; END IF;
   IF EXISTS (SELECT 1 FROM held_copy.material AS material WHERE material.material_id = p_material_id OR material.run_id = p_run_id) THEN
     RETURN 'ALREADY';
   END IF;
@@ -709,15 +740,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WHERE dig.dig_run_id = p_run_id
 $$;
 
--- The material the API sealed for the dig: {material_id, recorded_at, content}, null when none or the copy is deleted.
+-- The material the API sealed for the dig: {material_id, recorded_at, content}, null when none, the copy is deleted or its page taken down.
 CREATE OR REPLACE FUNCTION held_copy.read_material(p_run_id uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT pg_catalog.jsonb_build_object('material_id', material.material_id, 'recorded_at', material.recorded_at, 'content', material.content_ciphertext)
   FROM held_copy.material AS material JOIN held_copy.copy AS copy ON copy.copy_id = material.copy_id
-  WHERE material.run_id = p_run_id AND copy.deleted_at IS NULL
+  WHERE material.run_id = p_run_id AND copy.deleted_at IS NULL AND held_copy.page_state(copy.publication_ref) <> 'TAKEN_DOWN'
 $$;
 
--- The dig's own paths, once, under its own key: RECORDED, ALREADY, NOT_LIVE, NOT_A_DIG, DELETED. And read back: {work_item_id, content}.
+-- The dig's own paths, once, under its own key: RECORDED, ALREADY, NOT_LIVE, NOT_A_DIG, DELETED, TAKEN_DOWN. And read back: {work_item_id,
+-- content}.
 CREATE OR REPLACE FUNCTION held_copy.record_input(p_run_id uuid, p_work_item_id text, p_content jsonb, p_attestation bytea) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -733,6 +765,7 @@ BEGIN
   IF NOT FOUND THEN RETURN 'NOT_A_DIG'; END IF;
   IF EXISTS (SELECT 1 FROM held_copy.copy AS copy WHERE copy.copy_id = v_dig.copy_id AND copy.deleted_at IS NOT NULL) THEN RETURN 'DELETED'; END IF;
   IF identity.web_evidence_run_owner(p_run_id) IS DISTINCT FROM v_dig.owner_ref THEN RETURN 'NOT_LIVE'; END IF;
+  IF held_copy.page_state((SELECT copy.publication_ref FROM held_copy.copy AS copy WHERE copy.copy_id = v_dig.copy_id)) = 'TAKEN_DOWN' THEN RETURN 'TAKEN_DOWN'; END IF;
   IF EXISTS (SELECT 1 FROM held_copy.input AS input WHERE input.dig_run_id = p_run_id) THEN RETURN 'ALREADY'; END IF;
   INSERT INTO held_copy.input (dig_run_id, run_id, copy_id, owner_ref, work_item_id, content_ciphertext, content_attestation)
   VALUES (p_run_id, p_run_id, v_dig.copy_id, v_dig.owner_ref, p_work_item_id, p_content, p_attestation);
@@ -744,21 +777,21 @@ CREATE OR REPLACE FUNCTION held_copy.read_input(p_run_id uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT pg_catalog.jsonb_build_object('work_item_id', input.work_item_id, 'content', input.content_ciphertext)
   FROM held_copy.input AS input JOIN held_copy.copy AS copy ON copy.copy_id = input.copy_id
-  WHERE input.dig_run_id = p_run_id AND copy.deleted_at IS NULL
+  WHERE input.dig_run_id = p_run_id AND copy.deleted_at IS NULL AND held_copy.page_state(copy.publication_ref) <> 'TAKEN_DOWN'
 $$;
 
--- The line of the dig's copy (held_copy.line_json), null when it is no dig of a live copy.
+-- The line of the dig's copy (held_copy.line_json), null when it is no dig of a live copy or its page was taken down.
 CREATE OR REPLACE FUNCTION held_copy.read_line(p_run_id uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT held_copy.line_json(dig.copy_id) FROM held_copy.dig AS dig JOIN held_copy.copy AS copy ON copy.copy_id = dig.copy_id
-  WHERE dig.dig_run_id = p_run_id AND copy.deleted_at IS NULL
+  WHERE dig.dig_run_id = p_run_id AND copy.deleted_at IS NULL AND held_copy.page_state(copy.publication_ref) <> 'TAKEN_DOWN'
 $$;
 
--- The main-answer versions of the dig's copy (held_copy.answers_json), null when it is no dig of a live copy.
+-- The main-answer versions of the dig's copy (held_copy.answers_json), null when it is no dig of a live copy or its page was taken down.
 CREATE OR REPLACE FUNCTION held_copy.read_answers(p_run_id uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT held_copy.answers_json(dig.copy_id) FROM held_copy.dig AS dig JOIN held_copy.copy AS copy ON copy.copy_id = dig.copy_id
-  WHERE dig.dig_run_id = p_run_id AND copy.deleted_at IS NULL
+  WHERE dig.dig_run_id = p_run_id AND copy.deleted_at IS NULL AND held_copy.page_state(copy.publication_ref) <> 'TAKEN_DOWN'
 $$;
 
 -- Where a climb from this run goes next: a dig of a copy names its parent and path (kind HELD); a dig on the public page names its
@@ -776,7 +809,8 @@ $$;
 
 -- A turn on the copy's line: 0138's shape and rule, on the copy. DIG: the dig's own path, step 0. CLIMB: a path of the debate, of an
 -- allowed dig on its page or of a dig of this copy, caused by a changed row of the same dig. TAKEN, ALREADY, CONFLICT (this id or
--- step and attempt stands elsewhere, or a later attempt with no FAILED one before it), NOT_LIVE, NOT_A_DIG, NO_CAUSE, DELETED.
+-- step and attempt stands elsewhere, or a later attempt with no FAILED one before it), NOT_LIVE, NOT_A_DIG, NO_CAUSE, DELETED, TAKEN_DOWN
+-- (the page is no longer public; while it is only hidden for a review, a running dig still writes).
 CREATE OR REPLACE FUNCTION held_copy.take_turn(p_update_id uuid, p_run_id uuid, p_parent_run_id uuid, p_position_ref text, p_kind text,
   p_climb_step smallint, p_cause_kind text, p_cause_id uuid, p_attempt smallint) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -801,6 +835,7 @@ BEGIN
   SELECT * INTO v_copy FROM held_copy.copy AS copy WHERE copy.copy_id = v_dig.copy_id;
   IF v_copy.deleted_at IS NOT NULL THEN RETURN 'DELETED'; END IF;
   IF identity.web_evidence_run_owner(p_run_id) IS DISTINCT FROM v_dig.owner_ref THEN RETURN 'NOT_LIVE'; END IF;
+  IF held_copy.page_state(v_copy.publication_ref) = 'TAKEN_DOWN' THEN RETURN 'TAKEN_DOWN'; END IF;
   SELECT * INTO v_turn FROM held_copy.turn AS turn WHERE turn.update_id = p_update_id
     OR (turn.run_id = p_run_id AND turn.climb_step = p_climb_step AND turn.attempt = p_attempt);
   IF FOUND THEN
@@ -819,7 +854,7 @@ BEGIN
   ELSE
     IF p_parent_run_id <> v_copy.root_run_id
       AND NOT EXISTS (SELECT 1 FROM identity.public_contribution AS parent WHERE parent.dig_run_id = p_parent_run_id
-        AND parent.publication_ref = v_copy.publication_ref AND parent.outcome = 'ALLOWED')
+        AND parent.publication_ref = v_copy.publication_ref AND parent.outcome = 'ALLOWED' AND NOT identity.public_review_dig_out(parent.dig_run_id))
       AND NOT EXISTS (SELECT 1 FROM held_copy.dig AS parent WHERE parent.dig_run_id = p_parent_run_id AND parent.copy_id = v_copy.copy_id) THEN
       RETURN 'NOT_A_DIG';
     END IF;
@@ -854,7 +889,7 @@ BEGIN
 END;
 $$;
 
--- The row, set once, on its turn: 0138's rule on the copy. RECORDED, ALREADY, NOT_LIVE, NO_TURN, DELETED, WAIT_TURN (an earlier turn of
+-- The row, set once, on its turn: 0138's rule on the copy. RECORDED, ALREADY, NOT_LIVE, NO_TURN, DELETED, TAKEN_DOWN, WAIT_TURN (an earlier turn of
 -- the path holds it), BASE_MOVED (p_based_on is not the copy's text before this turn, or names no page row the copy rests on: nothing
 -- written, the runner rebuilds its material). A row that breaks a table rule is refused by that rule; an envelope bound elsewhere by
 -- 0132's check.
@@ -880,6 +915,7 @@ BEGIN
   SELECT * INTO v_copy FROM held_copy.copy AS copy WHERE copy.copy_id = v_turn.copy_id;
   IF v_copy.deleted_at IS NOT NULL THEN RETURN 'DELETED'; END IF;
   IF identity.web_evidence_run_owner(v_turn.run_id) IS DISTINCT FROM v_dig.owner_ref THEN RETURN 'NOT_LIVE'; END IF;
+  IF held_copy.page_state(v_copy.publication_ref) = 'TAKEN_DOWN' THEN RETURN 'TAKEN_DOWN'; END IF;
   IF EXISTS (SELECT 1 FROM held_copy.line_update AS written WHERE written.update_id = p_update_id) THEN RETURN 'ALREADY'; END IF;
   SELECT * INTO v_front FROM held_copy.line_front(v_turn.copy_id, v_turn.parent_run_id, v_turn.position_ref, v_turn.taken_at);
   IF v_front.waiting > 0 THEN RETURN 'WAIT_TURN'; END IF;
@@ -899,7 +935,7 @@ $$;
 
 -- The copy's next main-answer version, set once per trigger, on the newest (none: the page's answer as of the copy's
 -- moment), sealed under the dig's key. RECORDED with its number, ALREADY (this update or this trigger's, with its number), NOT_LIVE,
--- NOT_A_DIG, DELETED, NO_CAUSE (the trigger is no changed row of this dig on a path of the debate itself), BASE_MOVED.
+-- NOT_A_DIG, DELETED, TAKEN_DOWN, NO_CAUSE (the trigger is no changed row of this dig on a path of the debate itself), BASE_MOVED.
 CREATE OR REPLACE FUNCTION held_copy.record_answer(p_update_id uuid, p_run_id uuid, p_based_on_update_id uuid, p_trigger_id uuid,
   p_outcome text, p_failure_code text, p_writer_lineage jsonb, p_checker_lineage jsonb, p_rounds smallint, p_artifact_refs jsonb,
   p_spent_micros bigint, p_content jsonb, p_attestation bytea)
@@ -924,6 +960,7 @@ BEGIN
   SELECT * INTO v_copy FROM held_copy.copy AS copy WHERE copy.copy_id = v_dig.copy_id;
   IF v_copy.deleted_at IS NOT NULL THEN RETURN QUERY SELECT 'DELETED'::text, NULL::integer; RETURN; END IF;
   IF identity.web_evidence_run_owner(p_run_id) IS DISTINCT FROM v_dig.owner_ref THEN RETURN QUERY SELECT 'NOT_LIVE'::text, NULL::integer; RETURN; END IF;
+  IF held_copy.page_state(v_copy.publication_ref) = 'TAKEN_DOWN' THEN RETURN QUERY SELECT 'TAKEN_DOWN'::text, NULL::integer; RETURN; END IF;
   SELECT found.answer_seq INTO v_existing FROM held_copy.answer AS found
   WHERE found.update_id = p_update_id OR (found.copy_id = v_copy.copy_id AND found.trigger_kind = 'PATH_UPDATE' AND found.trigger_id = p_trigger_id)
   LIMIT 1;
@@ -1164,7 +1201,11 @@ BEGIN
     OR NOT has_table_privilege(v_owner, 'identity.investigation_member', 'SELECT')
     OR NOT has_table_privilege(v_owner, 'identity.run_pause_event', 'SELECT')
     OR NOT has_table_privilege(v_owner, 'identity."user"', 'SELECT')
-    OR NOT has_table_privilege(v_owner, 'identity.dig_pick_set', 'SELECT,INSERT')
+    OR NOT has_table_privilege(v_owner, 'identity.dig_pick_set', 'SELECT,INSERT,DELETE')
+    OR NOT has_function_privilege(v_owner, 'identity.run_is_dig(uuid)', 'EXECUTE')
+    OR NOT has_function_privilege(v_owner, 'identity.public_review_dig_out(uuid)', 'EXECUTE')
+    OR NOT has_function_privilege(v_owner, 'identity.open_forget_scope(text)', 'EXECUTE')
+    OR NOT has_function_privilege(v_owner, 'identity.close_forget_scope(text)', 'EXECUTE')
     OR NOT has_table_privilege(v_owner, 'identity.dig_pick', 'INSERT')
     OR NOT has_column_privilege(v_owner, 'core.work_item', 'run_id', 'SELECT')
     OR NOT has_column_privilege(v_owner, 'core.work_item', 'state', 'SELECT')

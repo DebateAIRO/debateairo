@@ -78,6 +78,13 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
       const body = sql.slice(sql.indexOf(`CREATE OR REPLACE FUNCTION held_copy.${name}(`));
       expect(body.slice(0, body.indexOf("$$;")), name).toContain("rls.context_owner_ref() = p_owner_ref");
     }
+    // join_dig takes the public tree's own lock (0147's join takes it too) before its own, so a public join of the same run waits and finds it.
+    const join = sql.slice(sql.indexOf("CREATE OR REPLACE FUNCTION held_copy.join_dig("));
+    const joinBody = join.slice(0, join.indexOf("$$;"));
+    expect(joinBody).toContain("pg_catalog.hashtextextended('identity:public-tree:' || p_publication_ref::text, 0)");
+    expect(joinBody.indexOf("'identity:public-tree:'")).toBeLessThan(joinBody.indexOf("'held_copy:page:'"));
+    expect(await readFile(new URL("migrations/0147_public_tree.sql", ROOT), "utf8"))
+      .toContain("pg_catalog.hashtextextended('identity:public-tree:' || p_publication_ref::text, 0)");
     // Only new objects: every function and table it creates is in its own schema, and it alters nothing but its own objects' owners.
     expect([...sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gmu)].every((match) => match[1]!.startsWith("held_copy."))).toBe(true);
     expect([...sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["held_copy.copy", "held_copy.dig",

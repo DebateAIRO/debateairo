@@ -4288,7 +4288,9 @@ nothing calls them yet.
   versions), `held_copy.input` (each dig's own paths), `held_copy.material` (what the dig's AI reads at Start) and `held_copy.finished`.
   Every text is sealed under the key of the dig that wrote it (0132's content check on each table that holds one).
 - The API's, on `debateai_billing_runtime`, each only inside the person's own signed-in request: `held_copy.join_dig` (the copy made or
-  reused, the dig joined: JOINED, ALREADY, NOT_OWNED, NOT_PUBLIC, HIDDEN, CONFLICT, PARENT_UNKNOWN, NEWER_THAN_COPY, TOO_DEEP, NOT_LIVE),
+  reused, the dig joined, under the public tree's own lock `identity:public-tree:<publication>`: JOINED, ALREADY, NOT_OWNED, NOT_PUBLIC,
+  HIDDEN, CONFLICT, NOT_A_DIG (no dig mark), NOT_FRESH (picks or ended work already), PARENT_UNKNOWN (also a public dig staff took off the
+  page), NEWER_THAN_COPY, TOO_DEEP, NOT_LIVE),
   `held_copy.record_picks` (into 0135's tables as 0255's writer stores them; "nothing typed" refused for a dig that holds private text,
   `HELD_COPY_NOTHING_TYPED_REFUSED`), `held_copy.record_material`, `held_copy.read_own_copy` (the copy, its state OPEN, UNDER_REVIEW or
   TAKEN_DOWN, its digs in order and, while open, its rows) and `held_copy.delete_copy` (the one Delete: the whole copy with every dig on
@@ -4300,14 +4302,23 @@ nothing calls them yet.
   `held_copy.read_data_export`. Helpers no login runs: `held_copy.guard_record`, `held_copy.page_state`, `held_copy.line_front`,
   `held_copy.line_json`, `held_copy.answers_json`, `held_copy.digs_json`, `held_copy.copy_running`, `held_copy.mark_deleted`.
 - Insert only (`HELD_COPY_APPEND_ONLY`, read from no setting): a copy may only be marked deleted, once, by the transaction that marks it,
-  which then takes every text of the copy; the copy's and its digs' rows then wait, with no text, for each dig run's own deletion, whose
-  removal of the run's attestation secret takes them (`ON DELETE CASCADE`), the copy with its first dig's. Closing the account takes every
-  row (owner_ref `ON DELETE CASCADE`). No erasure grant: the cascades do it.
+  which then takes every text of the copy and its digs' picks in 0135's tables (inside 0171's `dig_picks` scope). What stays, with no
+  text: the copy's and its digs' rows, naming the dig runs, and the dig runs themselves; each run's own deletion removes its attestation
+  secret, which takes its row (`ON DELETE CASCADE`), the copy with its first dig's. Closing the account takes every row (owner_ref
+  `ON DELETE CASCADE`). No erasure grant: the cascades do it. After a take-down no door writes on a copy or reads its material.
+- Two hard requirements on the pull requests that use the step. (1) The Delete route must not ship before a run-deletion entry point for a
+  copy's dig debates exists: 0248's rule refuses a marked dig today, and deleting the copy deletes everything of it in one press, the dig
+  debates included. (2) A dig of a copy is never also a public contribution: `held_copy.join_dig` refuses a run already in the public tree,
+  but 0147's `identity.join_public_tree` does not look at this schema, and a guard on `identity.public_contribution` would change 0137's
+  postcondition digest (an amendment the release before refuses, so not an expand step). Until a later drained step makes
+  `join_public_tree` refuse such a run itself, the API's Start must refuse a public join for any run `held_copy.read_dig` finds on a copy.
+- `held_copy.copy.version` stays 1 until "bring my copy up to date" (a later step), which raises it and restates the guard to allow that.
 - Nothing outside the schema names it; `tests/architecture/private-copy-0256-contract.test.ts` fails if a function of another step, or a
   public module of the API or the runner, does.
 - Its closing `DO` block refuses to apply (`PRIVATE_COPY_0256_DRIFT`) where the schema, an owner, a definer flag, a search_path, a guard,
   a content check, a cascade or a grant is not as above, or where any login holds a right on a table.
-- Where it is tested: `tests/integration/private-copy-0256.test.ts`.
+- Where it is tested: `tests/integration/private-copy-0256.test.ts` (its "applied again" case does as 0255's: `migrate()` again replays the
+  step by its receipt and postcondition; the SQL never runs twice in the chain).
 
 Its header declares `-- n1: expand` and `-- n1: keeps-verifier`, with one `-- n1: reviewed` line above the block that gives the new
 objects their owner. Nothing earlier changes, so it amends no postcondition. No billing relation or function, so its manifest names 0130's
