@@ -359,7 +359,10 @@ import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-reti
 import { EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, waiveCallsMadeAgain, waiveRedoneCalls, type ReplayBook } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
-import { alarmOwnErrorSkip, createOwnErrorSkipBook, isOwnErrorStepStop, ownErrorSkipsOneAi, seatPlaceOf, type OwnErrorStepCover } from "./own-error-skip.js";
+import {
+  alarmOwnErrorSkip, createOwnErrorSkipBook, isOwnErrorStepStop, ownErrorSkipsOneAi, seatPlaceOf, type OwnErrorStepCover, type OwnErrorTurnRecord,
+  type OwnErrorTurnSkip
+} from "./own-error-skip.js";
 import type { RunInFlight } from "./run-in-flight.js";
 import {
   ANSWER_UPDATE_CALL_SITE_PREFIX, CONTRIBUTION_CHECK_CALL_SITE_PREFIX, PATH_CLIMB_CALL_SITE_PREFIX, PATH_REWRITE_CALL_SITE_PREFIX, PUBLIC_REPORT_CALL_SITE_PREFIX,
@@ -6179,6 +6182,11 @@ export class WalkingSkeletonRunner {
      * one skipped and none answered ends the debate as it always did.
      */
     const ownErrorSkips = createOwnErrorSkipBook();
+    /** A turn skipped for an error of ours, by its halt record: what the chain that holds its plan position keeps for it. */
+    const ownErrorSkipOf = new WeakMap<HaltedExpansionRecord, OwnErrorTurnSkip>();
+    /** When the arguing runs as chains: how each plan position's reply turn, and each node's review turn, ended (`ownErrorWatch`). */
+    const ownErrorReplyEnds = new Map<number, OwnErrorTurnRecord>();
+    const ownErrorReviewEnds = new Map<number, OwnErrorTurnRecord>();
     /** What covers a step for its early stop (set once the plan is known, below); null while a stop has ended the arguing. */
     let ownErrorCover: ((step: "EXPANSION" | "REVIEW") => OwnErrorStepCover | null) | null = null;
     /** An assigned site's attempts: both of its seat keys, counted off the ledger. */
@@ -6220,7 +6228,12 @@ export class WalkingSkeletonRunner {
        * An error of ours in this AI's turn skips the AI for this step (own-error-skip.ts): the seat the turn was asked of, and
        * the member it asked last, for the team's alarm. Absent (root 0, a root the debate cannot do without), it travels as today.
        */
-      readonly ownErrorSkip?: Readonly<{ seat: RunSeat; asked: () => SeatMember | null }>;
+      readonly ownErrorSkip?: Readonly<{
+        seat: RunSeat;
+        asked: () => SeatMember | null;
+        /** Told the skip once the team is alarmed: its error, its seat's place and its chain's rank (set by `cooldownAttempt`). */
+        met?: (skip: OwnErrorTurnSkip) => void;
+      }>;
     }): Promise<
       | { readonly kind: "AUTHORED"; readonly value: T }
       | { readonly kind: "HALTED"; readonly record: HaltedExpansionRecord }
@@ -6299,7 +6312,7 @@ export class WalkingSkeletonRunner {
               runId: run.runId, step: input.failureScope, callSiteKey: siteKey,
               providerRef: skip.asked()?.providerRef ?? null, role: skip.seat.role, seatIndex: skip.seat.pinnedSeatIndex
             });
-            ownErrorSkips.note(input.failureScope, chainStageScope.getStore()?.rank ?? [], error, seatPlaceOf(skip.seat));
+            skip.met?.(Object.freeze({ error, seat: seatPlaceOf(skip.seat), rank: Object.freeze([...(chainStageScope.getStore()?.rank ?? [])]) }));
             return true;
           }
         }),
@@ -6344,27 +6357,48 @@ export class WalkingSkeletonRunner {
         : outcome;
     };
     /**
-     * Each turn of a main step, through `cooldownAttemptOnce`, kept in the skip book (own-error-skip.ts): how it ended, and, after
-     * a turn skipped for an error of ours, the step's early stop. The stop is thrown as that step's first error, so the debate
-     * ends under its own code (the lane is stopped by the chain that throws it, `runChain`, or the serial loop simply ends).
+     * Each turn of a main step, through `cooldownAttemptOnce`, kept in the skip book (own-error-skip.ts) IN THE SERIAL ORDER, so the
+     * step's stop is decided the same way however the calls finished, and the same on every copy that replays them:
+     *  - one call at a time (today's engine, `chainsRun` false), the turns end in that order: each is kept as it ends, and after a
+     *    skip the step's early stop is asked; met, it is thrown as the step's first error and the serial loop simply ends;
+     *  - when the arguing runs as chains, a turn only says how it ended (`ownErrorSkipOf` keeps a skip by its halt record); the
+     *    chain that holds its plan position keeps it for that position, and `ownErrorWatch` reads the positions in plan order.
      */
     const cooldownAttempt = async <T>(input: Parameters<typeof cooldownAttemptOnce<T>>[0]): ReturnType<typeof cooldownAttemptOnce<T>> => {
+      const skipped: { value: OwnErrorTurnSkip | null } = { value: null };
       let outcome: Awaited<ReturnType<typeof cooldownAttemptOnce<T>>>;
       try {
-        outcome = await cooldownAttemptOnce(input);
+        outcome = await cooldownAttemptOnce(input.ownErrorSkip === undefined ? input
+          : { ...input, ownErrorSkip: Object.freeze({ ...input.ownErrorSkip, met: (skip: OwnErrorTurnSkip) => { skipped.value = skip; } }) });
       } catch (error) {
-        if (!ownErrorSkips.isStop(error)) ownErrorSkips.ended(input.failureScope, "OTHER");
+        if (!chainsRun && !ownErrorSkips.isStop(error)) ownErrorSkips.ended(input.failureScope, "OTHER");
         throw error;
       }
+      const skip = skipped.value;
+      if (outcome.kind === "HALTED" && outcome.record.haltedBy === "OWN_ERROR" && skip !== null) ownErrorSkipOf.set(outcome.record, skip);
+      if (chainsRun) return outcome;
       if (outcome.kind === "AUTHORED") ownErrorSkips.ended(input.failureScope, "ANSWERED");
-      else if (outcome.record.haltedBy !== "OWN_ERROR") ownErrorSkips.ended(input.failureScope, "OTHER");
-      else if (input.failureScope !== "MAKER_POSITION") {
-        const cover = ownErrorCover?.(input.failureScope) ?? null;
-        const stop = cover === null ? null : ownErrorSkips.stopEarly(input.failureScope, cover);
-        if (stop !== null) throw stop.error;
+      else if (skip === null || outcome.record.haltedBy !== "OWN_ERROR") ownErrorSkips.ended(input.failureScope, "OTHER");
+      else {
+        ownErrorSkips.note(input.failureScope, skip.rank, skip.error, skip.seat);
+        if (input.failureScope !== "MAKER_POSITION") {
+          const cover = ownErrorCover?.(input.failureScope) ?? null;
+          const stop = cover === null ? null : ownErrorSkips.stopEarly(input.failureScope, cover);
+          if (stop !== null) throw stop.error;
+        }
       }
       return outcome;
     };
+    /**
+     * How a turn that ran as a chain ended, for the skip book: answered (`AUTHORED`), skipped for an error of ours (its halt record
+     * kept in `ownErrorSkipOf`), or ended another way (a vendor's halt, a refused reply, a review given up or handed on).
+     */
+    const ownErrorTurnEndOf = (ended: Readonly<{ kind: "AUTHORED" } | { kind: "HALTED"; record: HaltedExpansionRecord }>): OwnErrorTurnRecord =>
+      ended.kind === "AUTHORED" ? Object.freeze({ kind: "ANSWERED" as const })
+        : (() => {
+          const skip = ownErrorSkipOf.get(ended.record);
+          return skip === undefined ? Object.freeze({ kind: "OTHER" as const }) : Object.freeze({ kind: "SKIPPED" as const, ...skip });
+        })();
     let envelopeBasis: ReturnType<typeof parseCostEnvelopeBasis>;
     try {
       envelopeBasis = parseCostEnvelopeBasis(run.envelopeBasis);
@@ -9968,6 +10002,10 @@ export class WalkingSkeletonRunner {
         return;
       }
       const outcome = await callReview(authoredNode, reviewer);
+      // For the skip book, in review order (`ownErrorWatch`): a review handed on to another reviewer, or stopped, ended another way.
+      ownErrorReviewEnds.set(slot.position, outcome.kind === "REVIEWED" || outcome.kind === "HIDDEN"
+        ? ownErrorTurnEndOf(outcome.kind === "REVIEWED" ? { kind: "AUTHORED" } : { kind: "HALTED", record: outcome.record })
+        : Object.freeze({ kind: "OTHER" as const }));
       if (outcome.kind === "STOPPED") noteSpendStop(slot.rank);
       await slot.reviews.commit(slot.position, async () => {
         // Spec §2.3: once a failure ends the debate, nothing more is recorded.
@@ -10700,6 +10738,7 @@ export class WalkingSkeletonRunner {
               answeredMakers[position] = maker;
               statements[position]!.resolve(statement);
             });
+          ownErrorReplyEnds.set(position, ownErrorTurnEndOf(authored));
         } catch (error) {
           // C1, as today: a spend refusal on the author call or its panel stops the arguing; no node is minted.
           const stop = expansionPhaseStop(error);
@@ -10794,6 +10833,7 @@ export class WalkingSkeletonRunner {
               answeredMakers[position] = maker;
               statements[position]!.resolve(statement);
             });
+          ownErrorReplyEnds.set(position, ownErrorTurnEndOf(authored));
         } catch (error) {
           const stop = expansionPhaseStop(error);
           if (stop === null) throw error;
@@ -10855,6 +10895,7 @@ export class WalkingSkeletonRunner {
         let authored: Awaited<ReturnType<typeof authorAndPanel>>;
         try {
           authored = await authorAndPanel({ ...call, parentNodeId: laterParentAt(exchange.authorRootIndex), edges: [] });
+          ownErrorReplyEnds.set(position, ownErrorTurnEndOf(authored));
         } catch (error) {
           const stop = expansionPhaseStop(error);
           if (stop === null) throw error;
@@ -10959,12 +11000,44 @@ export class WalkingSkeletonRunner {
           }, authorRank(slot), releaseAt(slot)));
         }
       }
+      /**
+       * The skip book's view of the chains (own-error-skip.ts): each step's turns read in plan order, each position once it is
+       * written or given up, so the step's early stop is decided on the turns before it in the serial order, never on which call
+       * ended first. Met, the body fails as a chain's failure fails it (`runChain`): the lane is stopped at once, nothing more is
+       * sent, and once every chain has settled the step's first error is thrown under its own code.
+       */
+      const ownErrorWatch = async (step: "EXPANSION" | "REVIEW", recorder: PositionRecorder, from: number,
+        ends: ReadonlyMap<number, OwnErrorTurnRecord>): Promise<void> => {
+        for (let position = from; position < totalPlannedNodes; position += 1) {
+          await recorder.at(position);
+          if (bodyFailed) return;
+          const end = ends.get(position);
+          if (end === undefined) continue;
+          if (end.kind !== "SKIPPED") {
+            ownErrorSkips.ended(step, end.kind);
+            continue;
+          }
+          ownErrorSkips.note(step, end.rank, end.error, end.seat);
+          const cover = ownErrorCover?.(step) ?? null;
+          const stop = cover === null ? null : ownErrorSkips.stopEarly(step, cover);
+          if (stop === null) continue;
+          bodyFailed = true;
+          bodyFailures.push(Object.freeze({ rank: end.rank, error: stop.error }));
+          callLane?.stop();
+          return;
+        }
+      };
+      const ownErrorWatches = Promise.all([
+        ownErrorWatch("EXPANSION", nodeRecorder, rootCount, ownErrorReplyEnds),
+        ownErrorWatch("REVIEW", reviewRecorder, 0, ownErrorReviewEnds)
+      ]).catch(() => undefined);
       const allSettled = (async () => {
         await Promise.allSettled(chains);
         await Promise.allSettled([everyBoundaryDecided, earlierBatches]);
         await nodeRecorder.done();
         await reviewChoices.done();
         await reviewRecorder.done();
+        await ownErrorWatches;
       })();
       // Spec §2.3 — the keep-alive stop: the debate ends NOW, with today's code, and the calls in flight are never
       // awaited (their receipts still land; the lane was stopped, so nothing new is sent, and nothing more is saved:

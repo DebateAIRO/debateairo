@@ -48,6 +48,8 @@ const TWO_MAKERS = [
 /** Root 0's support reply in round 1. */
 const REPLY_SITE = "JUDGE:defender:root0:r1:p0";
 const REPLY_SITES = /^JUDGE:(defender|critic|cross-root):/u;
+/** The round-1 support replies, one per first answer (so one per writing seat on two makers). */
+const SUPPORT_R1 = /^JUDGE:defender:root\d+:r1:/u;
 const OWN_CODE = "PROMPT_FRAME_MATERIAL_MALFORMED";
 
 /**
@@ -92,31 +94,34 @@ const seeing = (seen: string[], inner: (request: ProviderCallRequest) => Provide
 const paidAfterFirst = (seen: readonly string[], skipped: (key: string) => boolean): readonly string[] =>
   seen.slice(seen.findIndex(skipped) + 1).filter((key) => !skipped(key));
 /**
- * What the early stop leaves of a debate that meets one error of ours in every turn of a step (two makers, depth 2): the turns
- * skipped (they cost nothing: the error comes before the vendor), and the most calls still sent to the vendor after the first
- * skip. One call at a time, the stop is exact. Calls together, how many calls the lane started before the stop depends on the
- * order the lane serves them in: the reviews of the first answers wait behind the replies, so the second reviewer's skip comes
- * late. Observed over six runs: 1 call after the first skipped reply, 10 to 16 after the first skipped review. Before the early
- * stop: 28 (one at a time) and 24 (together) after the first skipped review. Before the skip rule, the first error ended the
- * debate after 4 to 8 calls in all.
+ * What a debate that meets one error of ours in every turn of a step pays before it stops (two makers, depth 2): the calls sent
+ * to the vendor in all (the skipped turns cost nothing: the error comes before the vendor). Before the skip rule existed, the
+ * first such error ended the debate after 4 to 8 calls in all.
+ *  - One call at a time, exact: every reply skipped, 6 (the two first answers, their panels and their reviews, as before the
+ *    rule); every review skipped, 4 (as before the rule).
+ *  - Calls together, the lane decides which calls start before the step's turns end, so these are bounds with headroom over
+ *    what was seen (seven runs). Every reply skipped: 5 or 6. Every review skipped: 22 to 24, against 8 before the rule: the lane
+ *    serves the first answers' reviews after the replies, and the step is known to be skipped only once both reviewers' turns
+ *    were tried, so the replies and their panels are paid first. Deciding earlier would need the reviews tried earlier, which
+ *    only a change of the lane's order could do; it is not changed here.
  */
-type StopCounts = Readonly<{ skipsAtLeast: number; skipsAtMost: number; paidAfterFirstSkipAtMost: number }>;
+type StopCounts = Readonly<{ skipsAtLeast: number; skipsAtMost: number; totalAtLeast: number; totalAtMost: number }>;
 /** Both writing seats skipped stops the replies: the third reply (one at a time); together, the six reply turns may all have started. */
 const EVERY_REPLY: Readonly<Record<string, StopCounts>> = {
-  "one call at a time": { skipsAtLeast: 3, skipsAtMost: 3, paidAfterFirstSkipAtMost: 0 },
-  "calls together": { skipsAtLeast: 3, skipsAtMost: 6, paidAfterFirstSkipAtMost: 2 }
+  "one call at a time": { skipsAtLeast: 3, skipsAtMost: 3, totalAtLeast: 6, totalAtMost: 6 },
+  "calls together": { skipsAtLeast: 3, skipsAtMost: 6, totalAtLeast: 4, totalAtMost: 8 }
 };
 /** Both reviewer seats (the two first answers' reviews) skipped stops the reviews. */
 const EVERY_REVIEW: Readonly<Record<string, StopCounts>> = {
-  "one call at a time": { skipsAtLeast: 2, skipsAtMost: 2, paidAfterFirstSkipAtMost: 0 },
-  "calls together": { skipsAtLeast: 2, skipsAtMost: 2, paidAfterFirstSkipAtMost: 20 }
+  "one call at a time": { skipsAtLeast: 2, skipsAtMost: 2, totalAtLeast: 4, totalAtMost: 4 },
+  "calls together": { skipsAtLeast: 2, skipsAtMost: 2, totalAtLeast: 4, totalAtMost: 28 }
 };
 /**
- * A path debate (three paths, four makers, calls together) whose every reply meets one error of ours: observed 4 to 7 calls after
- * the first skip, all of them the first answers' own panels (which always finish a paid step) and at most two reviews, and never a
- * path's own answer. Before the early stop: 15, the paths' answers (writer and checker) among them.
+ * A path debate (three paths, four makers, calls together) whose every reply meets one error of ours: 16 calls in all in every
+ * run seen (the first answers, their panels and their reviews), never a path's own answer. Before the early stop: 23, the paths'
+ * answers (writer and checker) among them. A bound with headroom, as the lane decides the order.
  */
-const PATH_EVERY_REPLY_AT_MOST = 8;
+const PATH_EVERY_REPLY_TOTAL_AT_MOST = 20;
 /** Runs the work item to its end: the code of the failure it threw, or its result's kind. */
 const ended = (composed: Awaited<ReturnType<typeof harness.previewRunner>>, debate: AdmittedRun): Promise<string> =>
   composed.runner.executeWorkItem(debate.workItemId)
@@ -204,10 +209,12 @@ describe("what still ends the debate, and when", () => {
     expect(await callsAt(debate.runId, (key) => REPLY_SITES.test(key))).toEqual([]);
     expect(alarmsOf(warn).map((line) => line.callSiteKey)).toEqual(met);
     const after = paidAfterFirst(seen, (key) => REPLY_SITES.test(key));
-    console.log(`COUNT every-reply ${label}: skips=${String(met.length)} paidAfterFirstSkip=${String(after.length)} ${JSON.stringify(after)}`);
+    console.log(`COUNT every-reply ${label}: skips=${String(met.length)} paidAfterFirstSkip=${String(after.length)} total=${String(seen.filter((key) => !REPLY_SITES.test(key)).length)}`);
+    const total = seen.filter((key) => !REPLY_SITES.test(key)).length;
     expect(met.length).toBeGreaterThanOrEqual(EVERY_REPLY[label]!.skipsAtLeast);
     expect(met.length).toBeLessThanOrEqual(EVERY_REPLY[label]!.skipsAtMost);
-    expect(after.length).toBeLessThanOrEqual(EVERY_REPLY[label]!.paidAfterFirstSkipAtMost);
+    expect(total).toBeGreaterThanOrEqual(EVERY_REPLY[label]!.totalAtLeast);
+    expect(total).toBeLessThanOrEqual(EVERY_REPLY[label]!.totalAtMost);
   }, 600_000);
 
   it.each([
@@ -226,11 +233,62 @@ describe("what still ends the debate, and when", () => {
     expect(await ended(composed, debate)).toBe(OWN_CODE);
     expect(alarmsOf(warn).map((line) => line.step)).toEqual(met.map(() => "REVIEW"));
     const after = paidAfterFirst(seen, isReview);
-    console.log(`COUNT every-review ${label}: skips=${String(met.length)} paidAfterFirstSkip=${String(after.length)} ${JSON.stringify(after)}`);
+    console.log(`COUNT every-review ${label}: skips=${String(met.length)} paidAfterFirstSkip=${String(after.length)} total=${String(seen.filter((key) => !isReview(key)).length)}`);
+    const total = seen.filter((key) => !isReview(key)).length;
     expect(met.length).toBeGreaterThanOrEqual(EVERY_REVIEW[label]!.skipsAtLeast);
     expect(met.length).toBeLessThanOrEqual(EVERY_REVIEW[label]!.skipsAtMost);
-    expect(after.length).toBeLessThanOrEqual(EVERY_REVIEW[label]!.paidAfterFirstSkipAtMost);
+    expect(total).toBeGreaterThanOrEqual(EVERY_REVIEW[label]!.totalAtLeast);
+    expect(total).toBeLessThanOrEqual(EVERY_REVIEW[label]!.totalAtMost);
   }, 600_000);
+
+  /**
+   * The re-review's case: an error of ours that depends on the turn's own material. Only the two round-1 support replies meet it, one
+   * per writing seat; the attack replies answer. Each AI had a turn that answers, so the debate goes on, however the calls finish:
+   * the step is read in plan order, so root 0's attack reply (before root 1's support reply in the plan) counts before the second
+   * skip does. Five fresh debates with calls together, and one call at a time.
+   */
+  it("only the support replies meet our error: the debate goes on, with calls together every time, and one call at a time", async () => {
+    quietWarn();
+    const runs: string[] = [];
+    for (const [label, row] of [["together-0", OWNER_CALL_CONCURRENCY], ["together-1", OWNER_CALL_CONCURRENCY],
+      ["together-2", OWNER_CALL_CONCURRENCY], ["together-3", OWNER_CALL_CONCURRENCY], ["together-4", OWNER_CALL_CONCURRENCY],
+      ["serial", undefined]] as const) {
+      const debate = await harness.admittedRun(`own-error-partial-${label}`, { panelRefs: TWO_MAKERS, depth: 2 });
+      const gates = await harness.startGates({}, undefined, scriptedAnswers(debate.question));
+      const met: string[] = [];
+      const composed = await harness.previewRunner(gates, "resend", {
+        ...(row === undefined ? {} : { callConcurrency: row }), reword: ownErrorAt((key) => SUPPORT_R1.test(key), met)
+      });
+      runs.push(`${label}:${await ended(composed, debate)}:${String(met.length)}`);
+    }
+    expect(runs).toEqual(["together-0:COMPLETED:2", "together-1:COMPLETED:2", "together-2:COMPLETED:2", "together-3:COMPLETED:2",
+      "together-4:COMPLETED:2", "serial:COMPLETED:2"]);
+  }, 900_000);
+
+  it("only the support replies meet our error: a copy that went on and was lost goes on again when replayed", async () => {
+    quietWarn();
+    const runs: string[] = [];
+    for (let repeat = 0; repeat < 3; repeat += 1) {
+      const debate = await harness.admittedRun(`own-error-partial-replayed-${String(repeat)}`, { panelRefs: TWO_MAKERS, depth: 2 });
+      const gates = await harness.startGates({}, undefined, scriptedAnswers(debate.question));
+      const abort = new AbortController();
+      // The first copy is lost at its first round-2 reply, once both skips were met and the attack replies answered.
+      const rule = (lose: boolean, met: string[]) => (request: ProviderCallRequest): ProviderCallRequest => {
+        if (lose && /:r2:/u.test(request.callSiteKey) && !abort.signal.aborted) abort.abort();
+        return ownErrorAt((key) => SUPPORT_R1.test(key), met)(request);
+      };
+      const firstMet: string[] = [];
+      const first = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY, reword: rule(true, firstMet) });
+      const one = await first.runner.executeWorkItem(debate.workItemId, { executionLimitMs: 3_600_000, signal: abort.signal })
+        .then((done) => String(done.kind), (error: unknown) => String((error as { code?: unknown }).code));
+      await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`,
+        [debate.workItemId]);
+      const secondMet: string[] = [];
+      const second = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY, reword: rule(false, secondMet) });
+      runs.push(`${one}:${await ended(second, debate)}:${String(secondMet.length)}`);
+    }
+    expect(runs).toEqual(["RUNNER_TIME_LIMIT_REACHED:COMPLETED:2", "RUNNER_TIME_LIMIT_REACHED:COMPLETED:2", "RUNNER_TIME_LIMIT_REACHED:COMPLETED:2"]);
+  }, 900_000);
 
   it("a skipped reply beside a spend stop: the debate is served, as with a reply whose AI could not answer", async () => {
     const outcome = async (label: string, first: () => Error): Promise<string> => {
@@ -359,8 +417,8 @@ describe("a path debate: a later path's first answer is skipped and its path dro
     expect(refused.code).toBe(OWN_CODE);
     expect(alarmsOf(warn)).toHaveLength(met.length);
     const after = paidAfterFirst(seen, (key) => REPLY_SITES.test(key));
-    console.log(`COUNT path-every-reply: skips=${String(met.length)} paidAfterFirstSkip=${String(after.length)} ${JSON.stringify(after)}`);
-    expect(after.length).toBeLessThanOrEqual(PATH_EVERY_REPLY_AT_MOST);
+    console.log(`COUNT path-every-reply: skips=${String(met.length)} paidAfterFirstSkip=${String(after.length)} total=${String(seen.filter((key) => !REPLY_SITES.test(key)).length)} ledger=${String(refused.calls.length)} ${JSON.stringify(after)}`);
+    expect(seen.filter((key) => !REPLY_SITES.test(key)).length).toBeLessThanOrEqual(PATH_EVERY_REPLY_TOTAL_AT_MOST);
     expect(after.filter((key) => !key.startsWith("PANEL:JUDGE:root:") && !key.startsWith("JUDGE:review:"))).toEqual([]);
   }, 600_000);
 });

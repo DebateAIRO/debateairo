@@ -35,10 +35,12 @@
  * ended so far ended in a skip of ours: one turn that answered, or that ended any other way (a vendor's halt, a refused reply, a
  * review given up, a spend stop), means the step is not stopped for our error, as it would not be for an AI that could not answer.
  *  - EARLY, so a debate meeting one error everywhere does not go on paying for turns that will all be skipped: as soon as the
- *    skipped turns cover the step (`stopEarly`): every seat the step asks (its support-and-attack seats for the replies, its
- *    reviewer seats for the reviews) has had a turn skipped, or the step's whole first round was asked and skipped (the replies
- *    to the first answers; the reviews of the first answers). The second rule is for a step whose seats are not all asked in
- *    its first round (a path debate's replies, whose writers are chosen per leg). The debate's lane is stopped at once.
+ *    skipped turns, all of one code, cover the step (`stopEarly`): every seat the step asks (its support-and-attack seats for the
+ *    replies, its reviewer seats for the reviews) has had a turn skipped, or the step's whole first round was asked and skipped
+ *    (the replies to the first answers; the reviews of the first answers). The second rule is for a step whose seats are not all
+ *    asked in its first round (a path debate's replies, whose writers are chosen per leg). The turns are read IN THE SERIAL
+ *    ORDER, never in the order the calls ended: a skip counts only once every turn of the step before it has ended, so a debate
+ *    whose calls run together, and a copy that replays it, decide exactly as one call at a time does. The lane is stopped at once.
  *  - LATE, once the arguing is over, for a step whose skips never covered it (`stopWhenEveryTurnSkipped`), with the same rule.
  * Neither stops a debate whose arguing a spend stop or too few members ended: the turns left unasked are that stop's.
  * The first answers never stop here: the first one is never skipped, so that step always has an answer.
@@ -163,6 +165,11 @@ export function alarmOwnErrorSkip(error: unknown, facts: OwnErrorSkipFacts): voi
 /** A chain step's place in the serial debate's order, compared item by item (index.ts `ChainRank`). */
 type Rank = readonly number[];
 
+/** A typed error's own code, as the step's "same error" test compares them; none for anything else. */
+function codeOf(error: unknown): string | null {
+  return error instanceof TypedDomainError ? error.code : null;
+}
+
 function compareRanks(left: Rank, right: Rank): number {
   for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
     const difference = (left[index] ?? -1) - (right[index] ?? -1);
@@ -173,6 +180,14 @@ function compareRanks(left: Rank, right: Rank): number {
 
 /** How a turn of a main step ended, other than a skip of ours. */
 export type OwnErrorTurnEnd = "ANSWERED" | "OTHER";
+
+/** One turn skipped for an error of ours: its error, its seat's place (`seatPlaceOf`) and its chain's rank in the serial order. */
+export type OwnErrorTurnSkip = Readonly<{ error: unknown; seat: string; rank: Rank }>;
+
+/** How one turn of a main step ended: answered, skipped for an error of ours, or ended another way. */
+export type OwnErrorTurnRecord =
+  | Readonly<{ kind: OwnErrorTurnEnd }>
+  | (Readonly<{ kind: "SKIPPED" }> & OwnErrorTurnSkip);
 
 /**
  * What covers a step for the early stop: the seats it asks (each by `seatPlaceOf`), and how many turns its first round asks
@@ -195,7 +210,11 @@ export type OwnErrorSkipBook = Readonly<{
   ended(step: OwnErrorSkipStep, end: OwnErrorTurnEnd): void;
   /** How many turns were skipped in a step. */
   skipped(step: OwnErrorSkipStep): number;
-  /** The early stop: the step's first error, once every turn of it so far was skipped and the skips cover it; else null. */
+  /**
+   * The early stop: the step's first error, once every turn of it kept so far was skipped, all of them for one and the same code
+   * (different codes are different faults, not one error that meets every AI), and the skips cover the step; else null. The book
+   * must be told the turns in the serial order (the runner keeps them so), so the answer never depends on which call ended first.
+   */
   stopEarly(step: OwnErrorSkipStep, cover: OwnErrorStepCover): Readonly<{ error: unknown }> | null;
   /** Once the arguing is over: the first error of a step whose every ended turn was a skip of ours; else null. */
   stopWhenEveryTurnSkipped(): Readonly<{ error: unknown }> | null;
@@ -238,7 +257,7 @@ export function createOwnErrorSkipBook(): OwnErrorSkipBook {
     skipped: (step: OwnErrorSkipStep): number => skips.filter((skip) => skip.step === step).length,
     stopEarly: (step: OwnErrorSkipStep, cover: OwnErrorStepCover) => {
       const stepSkips = onlySkips(step);
-      if (stepSkips.length === 0) return null;
+      if (stepSkips.length === 0 || new Set(stepSkips.map((skip) => codeOf(skip.error))).size !== 1) return null;
       const seatsSkipped = new Set(stepSkips.map((skip) => skip.seat));
       const covered = (cover.seats.length > 0 && cover.seats.every((seat) => seatsSkipped.has(seat)))
         || (cover.firstRound > 0 && stepSkips.length >= cover.firstRound);

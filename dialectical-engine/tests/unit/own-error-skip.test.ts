@@ -255,7 +255,7 @@ describe("when every AI of a step is skipped, the debate stops as it always did 
   it("early: once every seat of the step had a turn skipped and nothing else ended, it stops on the step's first error by rank", () => {
     const book = createOwnErrorSkipBook();
     const later = typed("PROMPT_FRAME_MATERIAL_MALFORMED");
-    const first = typed("JUDGE_SOURCES_LEG_INVALID");
+    const first = typed("PROMPT_FRAME_MATERIAL_MALFORMED");
     book.note("EXPANSION", [1, 0, 5], later, A);
     expect(book.stopEarly("EXPANSION", cover())).toBeNull();
     book.note("EXPANSION", [0, 0, 4], first, B);
@@ -276,6 +276,15 @@ describe("when every AI of a step is skipped, the debate stops as it always did 
     expect(book.stopEarly("EXPANSION", cover(3))).toBeNull();
     book.note("EXPANSION", [], typed("PROMPT_FRAME_MATERIAL_MALFORMED"), A);
     expect(book.stopEarly("EXPANSION", cover(3))?.error).toBe(first);
+  });
+
+  it("early: never when the skips are of different codes (different faults); the late rule still ends the step then", () => {
+    const book = createOwnErrorSkipBook();
+    const first = typed("PROMPT_FRAME_MATERIAL_MALFORMED");
+    book.note("EXPANSION", [], first, A);
+    book.note("EXPANSION", [], typed("JUDGE_SOURCES_LEG_INVALID"), B);
+    expect(book.stopEarly("EXPANSION", cover(2))).toBeNull();
+    expect(book.stopWhenEveryTurnSkipped()?.error).toBe(first);
   });
 
   it("never when one turn of the step answered, or ended another way (a vendor's halt, a hidden review, a spend stop's turn)", () => {
