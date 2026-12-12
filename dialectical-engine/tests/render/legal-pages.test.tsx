@@ -550,6 +550,26 @@ describe("the cookie policy describes the cookies the product really sets", () =
     expect(effect?.toLowerCase(), "the notice comes back").toContain("cookie notice");
   });
 
+  it("names the bot check, the one piece of code another company runs on our pages", () => {
+    const view = render(<LegalCookiesBody legalCatalog={legalEnglish} />);
+    const title = english["legal.cookies.botCheckTitle"];
+    const body = english["legal.cookies.botCheck"];
+    expect(view.textContent).toContain(title);
+    expect(view.textContent).toContain(body);
+    // Who runs it, what it reads, and that it is not one of the stored items: a reader of the cookie notice ("none of
+    // them is shared with anyone else") must find here the one outside party the pages do involve.
+    for (const phrase of ["Cloudflare", "IP address", "details of your browser", "no cookie", "not optional", "Privacy Policy"]) {
+      expect(body, phrase).toContain(phrase);
+    }
+    // The steps are the ones the Privacy Policy's bot-check row names (section 2).
+    const policyRow = source("apps/ui/legal/en/privacy-policy.md").split("\n").find((line) => line.startsWith("| **Bot check** |"));
+    expect(policyRow, "the Privacy Policy's bot-check row").toBeDefined();
+    for (const step of ["create an account", "sign in", "reset your password", "recover your account", "new verification email"]) {
+      expect(body, step).toContain(step);
+      expect(policyRow, step).toContain(step);
+    }
+  });
+
   it("makes only claims the inventory bears out: export link sent on download, no third-party cookies", () => {
     // `debateai.exportPending` is a /cookies row whose "Sent to" is the server (ExportDownloadClient posts its token
     // to download the export), so the storage intro may not say the items are never sent.
