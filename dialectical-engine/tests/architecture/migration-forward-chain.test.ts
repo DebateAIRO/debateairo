@@ -4173,7 +4173,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "packages/db/src/migration-forward0258.ts", "MIGRATION_FORWARD0258_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
       "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
       "debateai_rls_all_accounts", "tests/integration/failed-task-door-and-team-alarms-0258.test.ts", "TEAM_ALARM_APPEND_ONLY",
-      "FAILED_TASK_NOT_AUDITED", "X44", ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+      "FAILED_TASK_NOT_AUDITED", "X45", ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toMatch(/and the failed task's door and the team alarms \(0258, below\) the one hundred and forty-sixth[.,]/u);

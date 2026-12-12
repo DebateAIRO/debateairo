@@ -131,6 +131,30 @@ describe("the failed task's door", () => {
     expect(host.querySelector(`[data-failed-task-holdings="${RUN}"]`)).not.toBeNull();
   });
 
+  it("draws the door on a line that cannot be continued too: one whose texts are kept opens, one whose texts are gone answers its refusal", async () => {
+    const GONE_RUN = "e6000000-0000-4000-8000-000000000006";
+    const line = (run: string, why: string) => ({ run_id: run, debate_run_id: run, dig: false, state: "NOT_CONTINUABLE", why, newest_failure_at: AT, failures: [],
+      failed_continues: 2, team_presses: 0, texts_kept_until: null, finished_mail: false, reopens: [], may_reopen: false });
+    const page = { may_press: true, codes: [], items: [line(RUN, "NOT_CONTINUABLE"), line(GONE_RUN, "GONE")] };
+    const list = { cancel: () => undefined, read: async () => page, reopen: async () => { throw new Error("unused"); }, reopenAll: async () => { throw new Error("unused"); } };
+    const api = server({ list: () => Response.json(holdings()) });
+    await act(async () => root.render(<FailedTasksPanel client={list as never} doorClient={api.client} catalog={english}/>));
+    await act(async () => { await Promise.resolve(); });
+    expect([...host.querySelectorAll("[data-failed-task-door]")].map((door) => door.getAttribute("data-failed-task-door"))).toEqual([RUN, GONE_RUN]);
+    await press(host.querySelector(`[data-failed-task-door="${RUN}"] button`));
+    expect(host.querySelector(`[data-failed-task-holdings="${RUN}"]`)).not.toBeNull();
+    // The line whose texts are gone: the server says the task is no longer readable, and the door says only that.
+    const gone = server({ list: () => Response.json({ ...holdings("NOT_FAILED"), run_id: GONE_RUN, calls: [], pages: [], refused_prompts: [], calls_total: 0 }) });
+    await act(async () => root.render(<FailedTasksPanel key="gone" client={{ ...list, read: async () => ({ ...page, items: [line(GONE_RUN, "GONE")] }) } as never}
+      doorClient={gone.client} catalog={english}/>));
+    await act(async () => { await Promise.resolve(); });
+    await press(host.querySelector(`[data-failed-task-door="${GONE_RUN}"] button`));
+    expect(gone.asked).toEqual([{ path: `/v1/admin/failed-task-content/${GONE_RUN}`, method: "GET" }]);
+    expect(text(`[data-failed-task-door="${GONE_RUN}"] [data-failed-task-state]`)).toBe(S["staff.failedTaskDoor.notFailed"]);
+    expect(host.querySelector(`[data-failed-task-door="${GONE_RUN}"] [data-failed-task-empty]`)).toBeNull();
+    expect([...host.querySelectorAll(`[data-failed-task-door="${GONE_RUN}"] button`)].map((item) => item.textContent)).not.toContain(S["staff.failedTaskDoor.kind.PAGE"]);
+  });
+
   it("has every word in English and Romanian", () => {
     const keys = Object.keys(english).filter((key) => key.startsWith("staff.failedTaskDoor.") || key.startsWith("staff.teamAlarms."));
     expect(keys.length).toBe(48);

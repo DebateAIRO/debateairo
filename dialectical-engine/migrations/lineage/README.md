@@ -4409,7 +4409,7 @@ tab: a door to the content of a debate or a dig that stopped on our side, and th
     server offers the reading), the same unlock (the independent alert) and the same order: the checks, the opening's row, the staff
     audit row (0085's GRANT by the staff member who opened, reason SECURITY_RESPONSE, reference `failed-task-read:<run>:<kind>:<item>`,
     `FAILED_TASK_NOT_AUDITED` if it is missing), then the sealed item handed to the API, which opens it under the debate's own key
-    (cross-account site X44), then the confirmation. It opens what 0235 cannot: the message sent to an AI (`ledger.call_prompt`, by its
+    (cross-account site X45), then the confirmation. It opens what 0235 cannot: the message sent to an AI (`ledger.call_prompt`, by its
     attempt), an AI's reply of the task (`ledger.raw_artifact`), a page's text with its quotes (`identity.web_page_text` and
     `identity.web_extract`) and the message our own check stopped (0254's `identity.refused_prompt`), one item per opening. For failed
     tasks only: the run's newest work item is FAILED, written FAILED less than 0253's 30 days ago, with a 0254 failure row for that work

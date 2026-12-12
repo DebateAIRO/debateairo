@@ -2,7 +2,8 @@
 // Migration 0256's guard, read from the source: a person's private copy of a public debate is reached only through its own schema's
 // doors. Nothing else names the schema: no other migration (so no function the public page's readers, the page sweep, card states,
 // counts, reports, another person's dig or the person's own later public dig call), and no module of the API, the runner, the website
-// or the packages but the copy's own repository, its step's loader and the list of sealed carriers. The step's grants are exactly its
+// or the packages but the copy's own repository, its step's loader, the list of sealed carriers, and the runner's own branch for a dig of
+// a copy with the one composition that wires it (the public lane is handed only a yes-or-no and the copies' sweep, never the copy). The step's grants are exactly its
 // own doors', and it gives the erasure login nothing: the rows go by cascade.
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
@@ -11,12 +12,16 @@ import { describe, expect, it } from "vitest";
 const ROOT = new URL("../../", import.meta.url);
 const STEP = "0256_private_copy.sql";
 const NAMES = /held_copy|held-copy|HeldCopy/u;
-/** The only files outside the migration and the tests that may name the copy. */
+/** The only files outside the migration and the tests that may name the copy: since Start keeps a dig on it, the API's own module of it too. */
 const ALLOWED = new Set([
   "packages/db/src/held-copy.ts",
+  "apps/api/src/private-copy.ts",
   "packages/db/src/migration-forward0256.ts",
   "packages/db/src/migration-forward-chain.ts",
-  "packages/crypto/src/index.ts"
+  "packages/crypto/src/index.ts",
+  // The runner's branch for a dig of a copy, which writes it through the runner's doors, and the composition that hands it its settings.
+  "apps/runner/src/held-copy-dig.ts",
+  "apps/runner/src/path-rewrite-composition.ts"
 ]);
 
 async function sourceFiles(directory: string): Promise<string[]> {
@@ -40,7 +45,7 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
     expect(naming).toEqual([]);
   });
 
-  it("no module of the API, the runner, the website or the packages names it but its repository, its loader and the carrier list", async () => {
+  it("no module of the API, the runner, the website or the packages names it but its repository, its loader, the carrier list and the runner's own branch", async () => {
     const root = new URL(".", ROOT).pathname;
     const naming: string[] = [];
     for (const top of ["apps", "packages", "tools"]) {

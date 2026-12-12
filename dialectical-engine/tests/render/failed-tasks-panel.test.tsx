@@ -68,8 +68,9 @@ describe("Debates and digs that did not finish", () => {
     expect(host.textContent).toContain("Its person asked for an email when it finishes.");
     expect(host.textContent).toContain("email to support sent");
     expect(host.textContent).toContain("Reopen all with this code (1)");
-    // Reopen is offered only where the server says so; the line failed now also has the door to what it holds (0258).
-    expect([...host.querySelectorAll("[data-failed-task] button")].map((candidate) => candidate.textContent)).toEqual(["Reopen", S["staff.failedTaskDoor.button"]]);
+    // Reopen is offered only where the server says so; both lines may still be failed, so each has the door to what it holds (0258).
+    expect([...host.querySelectorAll("[data-failed-task] button")].map((candidate) => candidate.textContent))
+      .toEqual(["Reopen", S["staff.failedTaskDoor.button"], S["staff.failedTaskDoor.button"]]);
   });
 
   it("Reopen asks first, with what its person pays, then says what happened; a locked tools refusal says so", async () => {

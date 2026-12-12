@@ -122,7 +122,8 @@ describe("the practice runs the shipped composition (drift guard)", () => {
     const composed = (source: string) => flat(source).match(/const pathRewrite = composePathRewrite\(\{.*?\}\);/gu);
     expect(composed(RUNNER_MAIN)).toEqual(["const pathRewrite = composePathRewrite({ pool, targets: providerTargets, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }), members: "
       + "[providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), "
-      + "...providerTopology.additionalMakers], settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog, releaseKey: environment.RELEASE_KEY });"]);
+      + "...providerTopology.additionalMakers], settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog, releaseKey: environment.RELEASE_KEY, "
+      + "privateCopyOffered: environment.PRIVATE_COPY_OFFERED === \"true\" });"]);
     expect(composed(PRACTICE_RUNNER)).toEqual(composed(RUNNER_MAIN));
     // Task 57p (0169): both note each piece's settings version from their own run → version map.
     for (const source of [RUNNER_MAIN, PRACTICE_RUNNER]) {

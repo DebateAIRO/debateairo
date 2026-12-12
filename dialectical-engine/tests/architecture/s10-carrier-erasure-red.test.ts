@@ -207,6 +207,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // "Read this reply" (0235): one AI reply opened under its debate's own key inside withRunContentLease (X41), only after 0235's
       // door allowed the opening, wrote it down and handed the sealed reply back.
       "apps/api/src/main.ts",
+      // A dig kept on the person's private copy (0256): its material and picks sealed under the dig's own key, and the copy's own rows
+      // opened under the key of the dig that wrote each, each inside withRunContentLease, on the person's own request.
+      "apps/api/src/private-copy.ts",
       // The public tree (0147): the page's copy sealed under a live run's key for the runner, and the runner's text opened for the page, each inside withRunContentLease.
       "apps/api/src/public-tree.ts",
     "apps/api/src/purpose-lines.ts",
@@ -222,6 +225,10 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // ROOT run key inside withRunContentLease.
       // W4-3 (0141): a set of suggestions sealed under the run that paid, inside withRunContentLease.
       "apps/runner/src/dig-suggestions-step.ts",
+      // 0256: a dig kept on a person's private copy: its own paths, its line's rows and the copy's main-answer versions sealed under the
+      // dig's key, and the copy's rows and what Start sealed for it opened under the key of the dig that wrote each, inside withRunContentLease.
+      "apps/runner/src/held-copy-dig.ts",
+      // The closing's sources, as described above the suggestions step.
       "apps/runner/src/investigation-close-sources.ts",
       // R22 decision 9: what the whole debate already investigated, for a dig's planners and its suggestions: each debate's story,
       // rewrite and web notes opened under its own run's key, inside withRunContentLease or through prepareLeasedContentEncryptionForRun.
