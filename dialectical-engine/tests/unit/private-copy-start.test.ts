@@ -14,7 +14,7 @@ import { buildApi, type AskApplication } from "@debateai/api";
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
 import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
-import { PRIVATE_COPY_READ_LIMIT_MS, joinPrivateCopyAtStart, privateCopyPortsOf, privateCopyRetry, privateCopyRowsOf, type PrivateCopyDig, type PrivateCopyPorts } from "../../apps/api/src/private-copy.js";
+import { PRIVATE_COPY_READ_LIMIT_MS, joinPrivateCopyAtStart, privateCopyPageOf, privateCopyPortsOf, privateCopyRetry, privateCopyRowsOf, type PrivateCopyDig, type PrivateCopyPorts } from "../../apps/api/src/private-copy.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 // Sealing and opening under a run's key are stand-ins: what is sealed is kept as it is, so what each store is handed can be read.
@@ -635,5 +635,15 @@ describe("a dig's \"try again\" keeps missing material only once its re-open is 
     expect(await privateCopyRetry(portsAnswering("REOPENED", order), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() }))
       .toEqual({ state: "REOPENED" });
     expect(order.slice(0, 2)).toEqual(["reopenDig", "readPublicDebateAsOf"]);
+  });
+});
+
+describe("the owner's read of a page taken down", () => {
+  it("still answers the copy's state, its digs' states and the Delete's target, and no text of it", async () => {
+    const ports = { copies: { readOwnPage: async () => ({ page_state: "TAKEN_DOWN", copy: copyOf({ state: "TAKEN_DOWN" }),
+      ends: [{ run_id: RUN_ID, round: 0, ended: true, outcome: "UNWRITTEN", failure_code: "HELD_COPY_DIG_GAVE_UP", reopenable: true }], strays: [],
+      reserved: false, delete_target: RUN_ID }) } } as unknown as PrivateCopyPorts;
+    expect(await privateCopyPageOf(ports, OWNER, PUBLIC_REF)).toEqual({ page_state: "TAKEN_DOWN", copy: null,
+      digs: [{ run_ref: RUN_ID, state: "NOT_WRITTEN", code: "HELD_COPY_DIG_GAVE_UP", can_retry: false }], strays: [], waiting: false, delete_target: RUN_ID });
   });
 });
