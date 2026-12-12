@@ -686,21 +686,25 @@ describe("the report's checker cannot be reached", () => {
     });
   });
 
-  it("the closing's reserve admits the backup as any other call: one that does not fit is refused before it is sent", async () => {
-    // A first closing that fits, to read what each call projects.
+  it("the closing's reserve admits the backup as any other call: by the real-spend rule, refused before it is sent once the reserve is spent", async () => {
+    // A first closing that fits, to read what each call projects (the world charges each call at its projection).
     const measured = team({ glm: unreachable, qwen: satisfiedCheck });
     await closeInvestigation(settingsOver({ store: memoryReports(), vendors: measured }), closingOf());
     const before = projectedMicrosOf(measured.haiku.requests[0]!) + projectedMicrosOf(measured.glm.requests[0]!);
-    const backupCost = projectedMicrosOf(measured.qwen!.requests[0]!);
+    // One micro-unit of reserve left: the backup is admitted although its own worst case is far larger.
+    const roomy = team({ glm: unreachable, qwen: satisfiedCheck });
+    await closeInvestigation(settingsOver({ store: memoryReports(), vendors: roomy, reserveMicros: { paid: before + 1, free: before + 1 } }), closingOf());
+    expect(roomy.qwen!.requests).toHaveLength(1);
+    // The reserve really spent: the backup is refused.
     const store = memoryReports();
     const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
     const vendors = team({ glm: unreachable, qwen: satisfiedCheck });
-    const reserve = before + backupCost - 1;
+    const reserve = before;
     await closeInvestigation(settingsOver({ store, vendors, logged, reserveMicros: { paid: reserve, free: reserve } }), closingOf());
     expect(vendors.qwen!.requests).toEqual([]);
     expect(store.records[0]).toMatchObject({ outcome: "FAILED", failureCode: "INVESTIGATION_REPORT_ENVELOPE_EXHAUSTED" });
     expect(logged.find((entry) => entry.event === "INVESTIGATION_REPORT_CEILING")?.detail)
-      .toMatchObject({ callSiteKey: "INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP" });
+      .toMatchObject({ callSiteKey: "INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP", reason: "REAL_SPEND_REACHED" });
   });
 
   it("with only two companies there is no backup: the answer fails as today", async () => {

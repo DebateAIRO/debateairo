@@ -55,14 +55,14 @@ function guard(spendStore: ModelSpendStore, perStoryCeilingMicros?: number) {
 }
 
 describe("the story's money seam counts STORY spend only", () => {
-  it("admits a story call that lands exactly on the 50 000 micro-unit ceiling", async () => {
-    const { spendStore } = store({ run: 0, story: 50_000 - 464 });
+  it("admits a story call while its real spend is below the 50 000 micro-unit ceiling, whatever the call's worst case", async () => {
+    const { spendStore } = store({ run: 0, story: 50_000 - 1 });
     const seam = guard(spendStore, 50_000).storySeam({ runId: "run-1", price: PRICE, requireReportedUsage: true });
     await expect(seam.assertCallAllowed(PROJECTION)).resolves.toBeUndefined();
   });
 
-  it("refuses the story call that would cross it, under the story's own code", async () => {
-    const { spendStore } = store({ run: 0, story: 50_000 - 463 });
+  it("refuses a story call once its real spend has reached the ceiling, under the story's own code", async () => {
+    const { spendStore } = store({ run: 0, story: 50_000 });
     const seam = guard(spendStore, 50_000).storySeam({ runId: "run-1", price: PRICE, requireReportedUsage: true });
     await expect(seam.assertCallAllowed(PROJECTION))
       .rejects.toThrowError(expect.objectContaining({ code: "STORY_COST_ENVELOPE_REACHED" }));
@@ -316,6 +316,59 @@ describe("a story call inside the gateway's attempt loop", () => {
     // Nothing was written: no ledger entry, no raw artifact, no sequence, no charge.
     expect(queries.filter((sql) => /\bINSERT\b|allocate_sequence|\bBEGIN\b/u.test(sql))).toEqual([]);
     expect(rows).toEqual([]);
+  });
+});
+
+/**
+ * A story call that the seam admitted and that then throws inside the runner's gateway wrapper (here: its prompt cannot be
+ * recorded on the pool double, so nothing is sent, nothing is charged and nothing is retried) gives back its hold on the
+ * story's calls in flight in the wrapper's `finally`, the only release left on that path.
+ */
+describe("a story call that throws inside the runner's gateway wrapper", () => {
+  /** 1,000 micro-units per output token: a call asking 64 tokens projects 64,000 plus its prompt. */
+  const DEAR = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000_000 });
+  /** At most about 42,000: admitted alone under the guard of 100,000, refused beside a held call of 64,000 or more. */
+  const PROBE = Object.freeze({ requestBytes: 800, completionTokenCeiling: 40 });
+
+  it("releases its in-flight hold, so the story's next call is admitted", async () => {
+    const queries: string[] = [];
+    const { spendStore, rows } = store({ run: 0, story: 0 });
+    // The story's ceiling of 50,000: the runaway guard allows 100,000 of real spend and calls in flight.
+    const storyGuard = guard(spendStore, 50_000);
+    const probe = () => storyGuard.storySeam({ runId: "run:story-scope", price: DEAR, requireReportedUsage: true });
+    // The probe is not vacuous: beside a call held in flight it is refused, and admitted once that hold is given back.
+    const held = probe();
+    await held.assertCallAllowed({ requestBytes: 800, completionTokenCeiling: 64 });
+    await expect(probe().assertCallAllowed(PROBE)).rejects.toMatchObject({ code: "STORY_COST_ENVELOPE_REACHED" });
+    held.releaseInFlight?.();
+    const moneyChecks = vi.fn();
+    const releasedByWrapper = vi.fn();
+    const storySeam = vi.fn((runId: string): ProviderCostEnvelopeSeam & { releaseInFlight(): void } => {
+      const seam = storyGuard.storySeam({ runId, price: DEAR, requireReportedUsage: true });
+      return {
+        ...seam,
+        assertCallAllowed: async (projection) => {
+          moneyChecks(projection);
+          return seam.assertCallAllowed(projection);
+        },
+        releaseInFlight: () => {
+          releasedByWrapper();
+          seam.releaseInFlight?.();
+        }
+      };
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const failure = await gatewayOver(queries, { run: () => NOOP_SEAM, story: storySeam })
+      .call(request({ bound: { maxAttempts: 3, tokenCeiling: 64, deadlineMs: 1_000 } })).then(() => null, (error: unknown) => error);
+    warn.mockRestore();
+    // The money check admitted the call, then the call threw where its prompt is recorded (the pool double refuses the
+    // write): nothing was sent, so neither charge was written, and the wrapper gave the hold back.
+    expect(moneyChecks).toHaveBeenCalledTimes(1);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toMatch(/^UNEXPECTED_QUERY:INSERT INTO ledger\.call_prompt/u);
+    expect(releasedByWrapper).toHaveBeenCalledTimes(1);
+    expect(rows).toEqual([]);
+    await expect(probe().assertCallAllowed(PROBE)).resolves.toBeUndefined();
   });
 });
 

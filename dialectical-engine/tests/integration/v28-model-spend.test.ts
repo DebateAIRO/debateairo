@@ -380,17 +380,20 @@ describe("NV-50 migration 0178 — unanswered attempts", () => {
     expect(await store.readRunSpentMicros(runId)).toBe(100);
     expect(await store.readDaySpentMicros(day)).toBe(100);
     expect(await store.readRunStorySpentMicros(runId)).toBe(0);
+    expect(await store.readRunStoryUnansweredMicros(runId)).toBe(0);
   });
 
-  it("counts a STORY_UNANSWERED row in its story and its day, and not in the debate's envelope", async () => {
+  it("counts a STORY_UNANSWERED row in its story's unanswered total (never its real spend) and its day, and not in the debate's envelope", async () => {
     const store = new PostgresModelSpendStore(database.pool);
     const runId = await createLegacyRun();
     const day = "2026-04-05";
     await store.recordSpend(unanswered("STORY_UNANSWERED", runId, 40, day));
+    await store.recordSpend({ ...unanswered("STORY_UNANSWERED", runId, 7, day), spendSource: "STORY", attemptId: null });
 
-    expect(await store.readRunStorySpentMicros(runId)).toBe(40);
+    expect(await store.readRunStoryUnansweredMicros(runId)).toBe(40);
+    expect(await store.readRunStorySpentMicros(runId)).toBe(7);
     expect(await store.readRunSpentMicros(runId)).toBe(0);
-    expect(await store.readDaySpentMicros(day)).toBe(40);
+    expect(await store.readDaySpentMicros(day)).toBe(47);
   });
 
   it("refuses an unanswered row without its attempt or with a phase, and a source outside the list", async () => {
