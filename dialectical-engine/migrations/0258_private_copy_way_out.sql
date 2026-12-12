@@ -8,41 +8,46 @@
 -- that reservation and cannot be refused for a reason the person could not see first. A dig under a place another person's public dig
 -- found is named by the page's public reference of that dig, as 0150's read_public_dig_parent resolves it.
 --
---   held_copy.reservation  one row per Start that kept a dig private and has not joined yet: the copy it was decided on (none: the join
---                          makes the copy, resting on the moment kept here), the parent, the place and the level. No text. The join
---                          takes it away, and so does Start when it ends without making the run (the question check refused it).
---                          One that is never taken (Start failed after it) holds the copy's Delete back for an hour at most, and is
---                          removed by the person's next reservation on the page once it is seven days old, by the copy's Delete, and
---                          with the account.
---   held_copy.stray        a dig whose reservation was taken after its copy was gone (deleted after the hour, or erased with its page):
---                          its run, the page and the reason. No text. Its owner reads it beside the copy and deletes it with the same
---                          Delete; it goes with its run.
+--   held_copy.reservation  one row per Start that kept a dig private and has not joined yet: the run it is for (its id chosen by the API
+--                          and given to the run's creation, so the reservation names the run from the moment the run exists), the copy
+--                          it was decided on (none: the join makes the copy, resting on the moment kept here), the parent, the place and
+--                          the level. No text. The join takes it away, and so does Start when it ends without making the run. One whose
+--                          run exists is never given back: the runner places that run (on its copy, or as a stray). One whose run was
+--                          never made holds the copy's Delete back for an hour at most, and is removed by the person's next reservation on
+--                          the page once it is seven days old, by the copy's Delete, and with the account.
+--   held_copy.stray        a run that could not join its copy: the copy erased or deleted meanwhile, the page taken down, the run not
+--                          joinable (in another tree, or made without the dig mark), or a re-admitted run of a dig of the copy. Its run,
+--                          the page and the reason. No text. Its owner reads it beside the copy and deletes it with the same Delete; it
+--                          goes with its run.
 --   held_copy.dig_end      how each round of a dig's work on the copy ended: WRITTEN (its rewrite and everything it climbed to are on the
 --                          copy), PARTLY (its rewrite is there, a step above it is not) or UNWRITTEN (nothing of it is on the copy), with
 --                          the code that stopped it. Codes and times only.
 --   held_copy.reopen       the owner's "try again" of a dig that ended PARTLY or UNWRITTEN: rounds 1 and 2. The copy's line allows three
 --                          attempts per step (0256), the first round's and one for each re-open, so a dig is re-opened twice at most.
---   held_copy.trouble      when the first failed try of a round happened, so the runner's give-up clock is the database's, not one
---                          runner process's.
+--   held_copy.trouble      when the first failed try of a round since its last progress happened, so the runner's give-up clock is the
+--                          database's, not one runner process's.
 --
 -- Who may call what. No login has a right on a table. The API's billing role, inside the person's own signed-in request only (0130's
 -- context): held_copy.reserve_dig, held_copy.join_reserved, held_copy.release_reservation (one its Start did not use),
--- held_copy.reopen_dig and held_copy.read_own_page (the copy as 0256 reads it,
--- with each dig's end, its re-opens, the strays and whether a reservation is pending). The runner's cross-account marker:
--- held_copy.record_end (the round's end, which also writes 0256's end mark), held_copy.read_round, held_copy.read_reopened,
--- held_copy.note_trouble and held_copy.is_copy_dig (whether a run is a dig of a copy, read from the dig's own row only, for the runner
--- when its fuller read of the dig fails). Helpers no login runs: held_copy.guard_reservation and held_copy.end_reopenable.
+-- held_copy.reopen_dig and held_copy.read_own_page (the copy as 0256 reads it, with each dig's end, its re-opens, the strays, whether a
+-- reservation is pending and the Delete's target). The runner's cross-account marker: held_copy.record_end (the round's end, which also
+-- writes 0256's end mark), held_copy.read_round, held_copy.read_reopened, held_copy.note_trouble, held_copy.clear_trouble,
+-- held_copy.is_copy_dig (whether a run belongs to a copy, read from its own rows only, for the runner when its fuller read of the dig
+-- fails), held_copy.read_bound and held_copy.join_bound (the runs a Start did not join, placed). The export worker:
+-- held_copy.read_data_export_way_out. Helpers no login runs: held_copy.guard_reservation, held_copy.end_reopenable,
+-- held_copy.settle_reservation and held_copy.readmitted_from.
 --
--- The copy's Delete, on the erasure side. erasure_held_copy.prepare_copy_erasure, the erasure login's, is the one press for the whole
--- copy: under the person's one-time confirmation for one of its dig debates it marks every dig debate of the copy and every stray of the
--- page for deletion, in one transaction, all or nothing. The debate the confirmation names goes through 0247's prepare unchanged (which
--- consumes the confirmation); each other dig debate is marked as 0247 marks a debate's digs, under the same confirmation and at the same
+-- The copy's Delete, on the erasure side. erasure_held_copy.prepare_copy_erasure, the erasure login's, is the one press for everything the
+-- person keeps private on the page: under the person's one-time confirmation for one of its debates it marks every dig debate of every
+-- copy of theirs on the page, every stray and every run made for a reservation, each with its re-admission chain and the digs made from
+-- it, for deletion, in one transaction, all or nothing. The debate the confirmation names goes through 0247's prepare unchanged (which
+-- consumes the confirmation); each other debate is marked as 0247 marks a debate's digs, under the same confirmation and at the same
 -- instant, so 0247's resume and finalize, unchanged, finish each one (its key destroyed, its records forgotten). Each run's attestation
--- secret goes when it is marked, and with it every row of the copy (0256's cascades). It answers RUNNING and marks nothing while a dig of
--- the copy runs (0256's copy_running) or a reservation of the page is less than an hour old; a dig paused at the month wall is deleted
--- with the rest, so it can never join a later copy. It lives in a schema of its own, owned by the migration executor as 0248's
--- erasure_dig_rule is: the release before counts every function the erasure login may run in identity, core, serve, erasure_reconcile,
--- erasure_digs and erasure_dig_rule, and never looks in erasure_held_copy.
+-- secret goes when it is marked, and with it every row of the copy (0256's cascades). It answers RUNNING and marks nothing while any of
+-- those runs works or a reservation of the page is less than an hour old; a run paused at the month wall is deleted with the rest, so it
+-- can never join a later copy. It lives in a schema of its own, owned by the migration executor as 0248's erasure_dig_rule is: the
+-- release before counts every function the erasure login may run in identity, core, serve, erasure_reconcile, erasure_digs and
+-- erasure_dig_rule, and never looks in erasure_held_copy.
 --
 -- No question, answer, path or page text is stored or returned: ids, codes, numbers, times.
 --

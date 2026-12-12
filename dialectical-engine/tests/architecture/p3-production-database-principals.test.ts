@@ -2353,7 +2353,8 @@ describe("P3-01 production database-principal manifest", () => {
   "grants": ["EXECUTE ON FUNCTION identity.read_data_export_finished_mail_wishes(uuid,uuid)"]
 },
 // 0258: a private copy's way out. The copy's one Delete in its own erasure schema, which the release before does not count, on the erasure
-// login; in 0256's schema the API's five more doors on the billing role and the runner's five more on the cross-account marker.
+// login; in 0256's schema the API's five more doors on the billing role, the runner's eight more on the cross-account marker and the
+// export's reader of how the copy's digs ended on the worker.
 {
   "roleName": "debateai_erasure_runtime",
   "source": "migrations/0258_private_copy_way_out.sql",
@@ -2362,12 +2363,17 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0258_private_copy_way_out.sql",
-  "grants": ["EXECUTE ON FUNCTION held_copy.reserve_dig(uuid,uuid,uuid,uuid,text)", "EXECUTE ON FUNCTION held_copy.join_reserved(uuid,uuid,uuid)", "EXECUTE ON FUNCTION held_copy.release_reservation(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.reopen_dig(uuid,uuid,uuid)", "EXECUTE ON FUNCTION held_copy.read_own_page(uuid,uuid)"]
+  "grants": ["EXECUTE ON FUNCTION held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "EXECUTE ON FUNCTION held_copy.join_reserved(uuid,uuid,uuid)", "EXECUTE ON FUNCTION held_copy.release_reservation(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.reopen_dig(uuid,uuid,uuid)", "EXECUTE ON FUNCTION held_copy.read_own_page(uuid,uuid)"]
 },
 {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0258_private_copy_way_out.sql",
-  "grants": ["EXECUTE ON FUNCTION held_copy.record_end(uuid,text,text)", "EXECUTE ON FUNCTION held_copy.read_round(uuid)", "EXECUTE ON FUNCTION held_copy.read_reopened(timestamptz,integer)", "EXECUTE ON FUNCTION held_copy.note_trouble(uuid)", "EXECUTE ON FUNCTION held_copy.is_copy_dig(uuid)"]
+  "grants": ["EXECUTE ON FUNCTION held_copy.record_end(uuid,text,text)", "EXECUTE ON FUNCTION held_copy.read_round(uuid)", "EXECUTE ON FUNCTION held_copy.read_reopened(timestamptz,integer)", "EXECUTE ON FUNCTION held_copy.note_trouble(uuid)", "EXECUTE ON FUNCTION held_copy.is_copy_dig(uuid)", "EXECUTE ON FUNCTION held_copy.join_bound(uuid)", "EXECUTE ON FUNCTION held_copy.read_bound(timestamptz,integer)", "EXECUTE ON FUNCTION held_copy.clear_trouble(uuid)"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0258_private_copy_way_out.sql",
+  "grants": ["EXECUTE ON FUNCTION held_copy.read_data_export_way_out(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4002,7 +4008,7 @@ it("discloses exactly 0256's grants: its schema and the API's five doors to the 
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0258's grants: the erasure schema and the copy's Delete to the erasure login, the API's five doors to the billing role, the runner's five to the cross-account marker, the helpers and the tables to no login", async () => {
+it("discloses exactly 0258's grants: the erasure schema and the copy's Delete to the erasure login, the API's five doors to the billing role, the runner's eight to the cross-account marker, the export's reader to the worker, the helpers and the tables to no login", async () => {
   const SOURCE = "migrations/0258_private_copy_way_out.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
@@ -4012,11 +4018,14 @@ it("discloses exactly 0258's grants: the erasure schema and the copy's Delete to
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  // The erasure schema's USAGE and eleven functions, no table; no replay, export or request-only login; the helpers are nobody's.
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(12);
-  expect(sql).not.toMatch(/GRANT[^;]*(?:guard_reservation|end_reopenable)[^;]*TO debateai_/u);
+  // The erasure schema's USAGE and fifteen functions, no table; no replay or request-only login, the export worker its one reader; the
+  // helpers are nobody's.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(16);
+  expect(sql).not.toMatch(/GRANT[^;]*(?:guard_reservation|end_reopenable|settle_reservation|readmitted_from)[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
-  expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_replay|debateai_runtime|debateai_authorization_runtime|debateai_data_export_worker);$/mu);
+  expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_replay|debateai_runtime|debateai_authorization_runtime);$/mu);
+  expect([...sql.matchAll(/^GRANT [^;]*TO debateai_data_export_worker;$/gmu)].map(([line]) => line))
+    .toEqual(["GRANT EXECUTE ON FUNCTION held_copy.read_data_export_way_out(uuid,uuid) TO debateai_data_export_worker;"]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

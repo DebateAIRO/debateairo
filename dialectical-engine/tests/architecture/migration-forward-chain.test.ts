@@ -4115,11 +4115,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
     expect(step.replayVerifierSql).toBeUndefined();
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // Only new objects: twelve functions in held_copy and one in its own erasure schema, five tables in held_copy; its only ALTERs give them
-    // their owner, under one reviewed line.
+    // Only new objects: eighteen functions in held_copy and one in its own erasure schema, five tables in held_copy; its only ALTERs give
+    // them their owner, under one reviewed line.
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]!);
-    expect(created.filter((name) => name.startsWith("held_copy."))).toHaveLength(12);
+    expect(created.filter((name) => name.startsWith("held_copy."))).toHaveLength(18);
     expect(created.filter((name) => !name.startsWith("held_copy."))).toEqual(["erasure_held_copy.prepare_copy_erasure"]);
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["held_copy.reservation", "held_copy.stray",
       "held_copy.dig_end", "held_copy.reopen", "held_copy.trouble"]);

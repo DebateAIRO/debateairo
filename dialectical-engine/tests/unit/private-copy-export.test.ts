@@ -25,12 +25,20 @@ const HELD = {
   inputs: [{ run_id: "held-1", copy_id: "copy-1", recorded_at: "2026-12-10T02:30:00.000Z", content: { sealed: "input" } }]
 };
 
-function harness(held: unknown = HELD) {
+const WAY_OUT = {
+  ends: [{ run_id: "held-1", round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_DIG_GAVE_UP", recorded_at: "2026-12-10T05:00:00.000Z" },
+    { run_id: "held-1", round: 1, outcome: "WRITTEN", failure_code: null, recorded_at: "2026-12-10T07:00:00.000Z" }],
+  reopens: [{ run_id: "held-1", round: 1, reopened_at: "2026-12-10T06:00:00.000Z" }],
+  strays: [{ run_id: "stray-1", publication_ref: "pub-ref-9", reason: "COPY_GONE", recorded_at: "2026-12-10T08:00:00.000Z" }]
+};
+
+function harness(held: unknown = HELD, wayOut: unknown = { ends: [], reopens: [], strays: [] }) {
   const raw = structuredClone(rawA) as Record<string, any>;
-  raw.runs = [...raw.runs, run("held-1"), run("held-2")];
+  raw.runs = [...raw.runs, run("held-1"), run("held-2"), run("stray-1")];
   // held-2 was dug from held-1 on the copy: its pick set names it.
   raw.dig_picks = { dig_picks: [{ run_id: "held-2", parent_run_id: "held-1", position_ref: null, recorded_at: "2026-12-10T02:00:00.000Z", picks: [] }], rewrite_inputs: [] };
   raw.held_copies = held;
+  raw.held_copy_ends = wayOut;
   const ownerView = {
     runKeyPresent: vi.fn(async () => true), runRemovedByCheck: vi.fn(async () => false), readSynthesisChecks: vi.fn(async () => []),
     readPublicationReviews: vi.fn(async () => []),
@@ -61,7 +69,7 @@ describe("data export: a person's private copies of public debates", () => {
       copy_deleted_at: null, dig_order: 1, dig_level: 1, parent_kind: "PUBLIC", position_ref: "b1", holds_private_text: false, joined_at: "2026-12-10T01:00:00.000Z",
       rows: [{ position_ref: "b1", outcome: "READY", recorded_at: "2026-12-10T03:00:00.000Z", content: { opened: "held_copy.line_update|hl-1" } }],
       main_answer_versions: [{ answer_seq: 1, outcome: "READY", recorded_at: "2026-12-10T04:00:00.000Z", content: { opened: "held_copy.answer|ha-1" } }],
-      material_given: [{ recorded_at: "2026-12-10T02:30:00.000Z", content: { opened: "held_copy.input|held-1" } }] });
+      material_given: [{ recorded_at: "2026-12-10T02:30:00.000Z", content: { opened: "held_copy.input|held-1" } }], ends: [], reopens: [] });
     expect(first.records_content_status).toBe("READABLE");
     expect(first.digs![0]!.dig).toMatchObject({ dug_from_reference: "held-1", private_copy: { dig_order: 2, parent_kind: "HELD", holds_private_text: true,
       rows: [], main_answer_versions: [], material_given: [] } });
@@ -78,5 +86,20 @@ describe("data export: a person's private copies of public debates", () => {
 
   it("a reader answer that lacks a member fails the export rather than leaving records out", async () => {
     await expect(harness({ copies: [], line_updates: [], answers: [] })).rejects.toThrow();
+  });
+
+  it("lists how each round of a copy's dig ended and its owner's re-opens beside the dig, and a stray under the public debate it was kept on", async () => {
+    const { debates } = await harness(HELD, WAY_OUT);
+    const group = debates.digs_on_public_debates.find((one) => one.public_debate_reference === "pub-ref-9")!;
+    expect(refs(group.digs)).toEqual(["held-1", "stray-1"]);
+    expect(group.digs[0]!.dig?.private_copy).toMatchObject({
+      ends: [{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_DIG_GAVE_UP", recorded_at: "2026-12-10T05:00:00.000Z" },
+        { round: 1, outcome: "WRITTEN", failure_code: null, recorded_at: "2026-12-10T07:00:00.000Z" }],
+      reopens: [{ round: 1, reopened_at: "2026-12-10T06:00:00.000Z" }] });
+    expect(group.digs[1]!.dig?.private_copy_stray).toEqual({ public_debate_reference: "pub-ref-9", reason: "COPY_GONE", recorded_at: "2026-12-10T08:00:00.000Z" });
+  });
+
+  it("a way-out answer that lacks a member fails the export rather than leaving records out", async () => {
+    await expect(harness(HELD, { ends: [], reopens: [] })).rejects.toThrow();
   });
 });

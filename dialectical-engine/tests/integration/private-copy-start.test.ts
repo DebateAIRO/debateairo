@@ -116,6 +116,16 @@ async function pageChange(who: Person, debate: Debate, position: string, line: s
 /** A run of the person's made as a dig (its mark), with no work ended yet: what `submit` hands back at Start. */
 const digRun = (who: Person) => createEncryptedStoryRun(database.pool, who.owner, "Would winter ridership fill it?", undefined, { digRun: true });
 
+/**
+ * The run a Start makes, as the application's submit makes it inside the person's request: on the API's own logins (its system pool, and
+ * the content-provision login for the run's key), marked a dig, with the id Start chose and reserved first.
+ */
+async function runMadeByStart(who: StoryEncryptedOwner, runId: string): Promise<string> {
+  const pools = logins!.apiPools();
+  for (const pool of [pools.system, pools.contentProvision]) if (contentCipherFor(pool) === undefined) configureContentEncryption(pool, contentCipherFor(database.pool)!);
+  return createEncryptedStoryRun(pools.system, who, "Would winter ridership fill it?", undefined, { digRun: true, runId, provisionPool: pools.contentProvision });
+}
+
 const publications = () => {
   const hasher = { hash: () => "sha256:0" } as never;
   return new PostgresPublicationApplication(new PostgresPublicationRepository(request, hasher), publicationCipher, undefined, undefined, undefined, undefined, null, {
@@ -139,7 +149,7 @@ function site(who: Person, input: Readonly<{ offered?: boolean; runs: string[] }
     // next prepared run.
     application: { submit: async (_ask: unknown, _session: unknown, _principal: unknown, _handOver: unknown, admitted?: Readonly<{ runId?: string }>) => {
       const run = admitted?.runId === undefined ? input.runs.shift()!
-        : await createEncryptedStoryRun(database.pool, who.owner, "Would winter ridership fill it?", undefined, { digRun: true, runId: admitted.runId });
+        : await runMadeByStart(who.owner, admitted.runId);
       submitted.push(run);
       return { run_ref: run, status: "QUEUED" };
     },
@@ -418,7 +428,7 @@ describe("\"nothing typed\" is kept only for a copy's first dig", () => {
       const reserved = await ports.copies.reserveDig({ ownerRef: bo.owner.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, parentRef: null, positionRef: position,
         runId: run });
       expect(reserved.outcome).toBe("RESERVED");
-      await createEncryptedStoryRun(database.pool, bo.owner, "Would winter ridership fill it?", undefined, { digRun: true, runId: run });
+      await runMadeByStart(bo.owner, run);
       return joinPrivateCopyAtStart(ports, { ownerRef: bo.owner.ownerRef, childRunId: run, publicationRef: debate.ref, reservationId: reserved.reservationId!,
         picks: [], kept: [], nothingTyped: true, now: new Date() });
     });

@@ -61,16 +61,17 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
       "held_copy.dig AS held WHERE held.dig_run_id", "held_copy.stray AS stray WHERE stray.run_id", "held_copy.dig", "held_copy.stray"]);
   });
 
-  it("0258's grants are its own doors' only: the API's five to the billing role, the runner's five to the marker, the Delete to the erasure login", async () => {
+  it("0258's grants are its own doors' only: the API's five to the billing role, the runner's eight to the marker, the export's reader to the worker, the Delete to the erasure login", async () => {
     const sql = await readFile(new URL("migrations/0258_private_copy_way_out.sql", ROOT), "utf8");
     const statements = sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     const grants = [...statements.matchAll(/^GRANT EXECUTE ON FUNCTION ([a-z_.]+)\(.* TO ([a-z_]+);$/gmu)].map((match) => [match[1], match[2]]);
     expect(grants.filter(([, role]) => role === "debateai_billing_runtime").map(([name]) => name)).toEqual(["held_copy.reserve_dig", "held_copy.join_reserved",
       "held_copy.release_reservation", "held_copy.reopen_dig", "held_copy.read_own_page"]);
     expect(grants.filter(([, role]) => role === "debateai_rls_all_accounts").map(([name]) => name)).toEqual(["held_copy.record_end", "held_copy.read_round",
-      "held_copy.read_reopened", "held_copy.note_trouble", "held_copy.is_copy_dig"]);
+      "held_copy.read_reopened", "held_copy.note_trouble", "held_copy.is_copy_dig", "held_copy.join_bound", "held_copy.read_bound", "held_copy.clear_trouble"]);
     expect(grants.filter(([, role]) => role === "debateai_erasure_runtime").map(([name]) => name)).toEqual(["erasure_held_copy.prepare_copy_erasure"]);
-    expect(grants).toHaveLength(11);
+    expect(grants.filter(([, role]) => role === "debateai_data_export_worker").map(([name]) => name)).toEqual(["held_copy.read_data_export_way_out"]);
+    expect(grants).toHaveLength(15);
     expect([...statements.matchAll(/^GRANT USAGE[^\n]*$/gmu)].map(([line]) => line)).toEqual(["GRANT USAGE ON SCHEMA erasure_held_copy TO debateai_erasure_runtime;"]);
     expect(statements).not.toContain("current_setting");
     // Every API door asks for the person's own request first; the reservation and its join take the public tree's lock before the person's.
@@ -78,11 +79,16 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
       const body = sql.slice(sql.indexOf(`CREATE OR REPLACE FUNCTION held_copy.${name}(`));
       expect(body.slice(0, body.indexOf("$$;")), name).toContain("rls.context_owner_ref() = p_owner_ref");
     }
-    for (const name of ["reserve_dig", "join_reserved"]) {
+    // The join, the API's and the runner's alike, is the one helper's, which takes the locks.
+    for (const name of ["reserve_dig", "settle_reservation"]) {
       const body = sql.slice(sql.indexOf(`CREATE OR REPLACE FUNCTION held_copy.${name}(`));
       const text = body.slice(0, body.indexOf("$$;"));
       expect(text.indexOf("'identity:public-tree:'"), name).toBeGreaterThan(0);
       expect(text.indexOf("'identity:public-tree:'"), name).toBeLessThan(text.indexOf("'held_copy:page:'"));
+    }
+    for (const name of ["join_reserved", "join_bound"]) {
+      const body = sql.slice(sql.indexOf(`CREATE OR REPLACE FUNCTION held_copy.${name}(`));
+      expect(body.slice(0, body.indexOf("$$;")), name).toContain("held_copy.settle_reservation(");
     }
     // The Delete calls 0247's prepare and lock helper, unchanged, and writes no erasure of its own beyond 0247's marks of a debate's digs.
     const erase = sql.slice(sql.indexOf("CREATE OR REPLACE FUNCTION erasure_held_copy.prepare_copy_erasure("));

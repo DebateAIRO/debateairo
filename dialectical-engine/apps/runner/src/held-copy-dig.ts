@@ -428,7 +428,7 @@ export async function advanceHeldDig(settings: PublicTreeRunnerSettings, digRunI
     const read = await readHeldMaterial(settings.pool, digRunId);
     // A re-opened round whose material its owner's "try again" is keeping right now: a moment's wait, not an end.
     if (read.kind === "NONE" && round !== null && round.round > 0 && round.reopened_at !== null
-      && nowMs() - new Date(round.reopened_at).getTime() < HELD_COPY_MATERIAL_WAIT_MS) {
+      && nowMs() - new Date(round.reopened_at).getTime() < HELD_COPY_SWEEP_DEFAULTS.materialWaitMs) {
       return delayed(settings, digRunId, nowMs(), "HELD_COPY_MATERIAL_NOT_YET", dig, held, progress);
     }
     if (read.kind !== "READ") return await endUnwritten(settings, held, digRunId, dig, read.kind === "NONE" ? "HELD_COPY_MATERIAL_UNREAD" : "HELD_COPY_MATERIAL_MALFORMED");
@@ -461,8 +461,6 @@ export async function advanceHeldDig(settings: PublicTreeRunnerSettings, digRunI
   }
 }
 
-/** How long a re-opened round waits for the material its owner's "try again" keeps, before it ends without it. */
-export const HELD_COPY_MATERIAL_WAIT_MS = 2 * 60_000;
 /** The round's written rows when a pass began (its own rows on the copy's line and its main answers). */
 type Progress = Readonly<{ before: number }>;
 async function writtenCountOf(held: PostgresHeldCopyRunnerRepository, digRunId: string): Promise<number> {
@@ -653,9 +651,11 @@ export function heldDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: () 
  * `limit`: the digs one pass advances at most. `listed`: how many it reads to find them (0256's most), oldest first, so digs that wait
  * their turn after a failed try never keep a newer one from its turn.
  */
-export const HELD_COPY_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, limit: 50, listed: 500 });
-/** How long after its reservation the sweep leaves a run's join to the Start that made it. */
-export const HELD_COPY_BOUND_GRACE_MS = 60_000;
+export const HELD_COPY_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, limit: 50, listed: 500,
+  /** How long after its reservation the sweep leaves a run's join to the Start that made it. */
+  boundGraceMs: 60_000,
+  /** How long a re-opened round waits for the material its owner's "try again" keeps, before it ends without it. */
+  materialWaitMs: 2 * 60_000 });
 
 /**
  * THE HELD SWEEP. First the runs owed a place on a copy (0258's list: a Start that stopped before its join, a join that failed, a
@@ -677,7 +677,7 @@ export async function sweepHeldCopies(settings: PublicTreeRunnerSettings & Reado
   try {
     // Runs owed a place (their Start stopped between making the run and joining it, or its join failed, or a re-admission): placed first, on
     // their copy or as strays, once the API has had a minute to join them itself.
-    const owed = await held.readBound(new Date(now.getTime() - HELD_COPY_BOUND_GRACE_MS), HELD_COPY_SWEEP_DEFAULTS.listed);
+    const owed = await held.readBound(new Date(now.getTime() - HELD_COPY_SWEEP_DEFAULTS.boundGraceMs), HELD_COPY_SWEEP_DEFAULTS.listed);
     for (const runId of owed) {
       const placed = await held.joinBound(runId).catch((error: unknown) => `FAILED:${codeOf(error)}`);
       settings.log("HELD_COPY_DIG_PLACED_BY_SWEEP", { runId, outcome: placed });

@@ -474,8 +474,8 @@ describe("a dig under a place the person's own private dig found: private whatev
     expect(h.named("joinReserved")).toEqual([[OWNER, RESERVATION, RUN_ID]]);
     expect(h.named("publicJoin")).toEqual([]);
     expect(h.calls).toEqual([[Q]]);
-    // Submitted at its level on the copy.
-    expect(h.submitted[0]![4]).toEqual({ digLevel: 3 });
+    // Submitted at its level on the copy, with the run id its reservation names.
+    expect(h.submitted[0]![4]).toEqual({ digLevel: 3, runId: (h.named("reserveDig")[0]![0] as { runId: string }).runId });
     expect((h.named("recordPicks")[0] as unknown[])[2]).toBe(false);
     await h.api.close();
   });

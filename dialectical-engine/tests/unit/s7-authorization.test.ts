@@ -439,7 +439,9 @@ describe("S7 deny-by-default authorization", () => {
     expect(new Set(contractInventory.routes).size).toBe(contractInventory.routes.length);
     expect(new Set(governed).size).toBe(governed.length);
     expect(new Set(governed)).toEqual(new Set(contractInventory.routes));
-    const api = buildApi({application: fixtureApplication(), sessions: testSessionApplication([USER_IDENTITY]), allowedOrigin: TEST_APP_ORIGIN, staffPolicyVersion: 2, passwordReset:{} as never,backupEmail:{} as never,mfaRecovery:{} as never,recoveryPermit:{} as never,consumerRecovery:{} as never,onboardingEvidence:{} as never,consumerSecurity:{} as never,consumerWebAuthn:{} as never, registration: {} as never, recovery: {} as never, mfa: {} as never, support: {} as never, evaluatorDevMenu: {} as never, evaluatorDevMenuRegisterVersion: 1});
+    const api = buildApi({application: fixtureApplication(), sessions: testSessionApplication([USER_IDENTITY]), allowedOrigin: TEST_APP_ORIGIN, staffPolicyVersion: 2, passwordReset:{} as never,backupEmail:{} as never,mfaRecovery:{} as never,recoveryPermit:{} as never,consumerRecovery:{} as never,onboardingEvidence:{} as never,consumerSecurity:{} as never,consumerWebAuthn:{} as never, registration: {} as never, recovery: {} as never, mfa: {} as never, support: {} as never, evaluatorDevMenu: {} as never, evaluatorDevMenuRegisterVersion: 1,
+      // The private copy's five routes exist only while the site offers private copies.
+      privateCopy: { offered: true } as never});
     await api.ready();
     for (const route of contractInventory.routes) {
       const [method, path] = route.split(" ");
@@ -533,6 +535,8 @@ describe("S7 deny-by-default authorization", () => {
       evaluatorDevMenu: {} as never,
       evaluatorDevMenuRegisterVersion: 1,
       support: {} as never,
+      // The private copy's five routes exist only while the site offers private copies.
+      privateCopy: { offered: true } as never,
       // Mount the staff routes too, so every /v1/admin/* row is checked for anonymous refusal below.
       staffPolicyVersion: 2
     });

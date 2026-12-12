@@ -89,7 +89,7 @@ describe("the worker reads 0200's reader", () => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
     await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 37) as never)).resolves.toBeUndefined();
     const listed = seen[1]?.[1] as string[];
-    expect(listed).toHaveLength(36);
+    expect(listed).toHaveLength(37);
     expect(listed.indexOf(READER)).toBe(listed.indexOf("identity.read_data_export_report_mail_wishes(uuid,uuid)") + 1);
     expect(seen[1]?.[0]).not.toContain(READER);
   });

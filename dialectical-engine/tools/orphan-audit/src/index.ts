@@ -691,7 +691,9 @@ const NATIVE_ONCE_RECIPE_SHA256 = "3ad4ca844799fa0e498124250dba11683d0e305a2e357
 // The help chat's saved conversations (0252): the module exports the conversations' repository. migrate() is byte-identical.
 // The Team page's reading of them (0252): the module exports its repository too. migrate() is byte-identical.
 // Failed debates and digs, and Reopen (0257): the module exports their repositories. migrate() is byte-identical.
-const NATIVE_MIGRATE_MODULE_SHA256 = "7275101fcb023c43c7c579e12e1e925a45a81a3bd0bcc347c1a64bee234b6534";
+// A private copy's way out (0258): a run may be made with an id its caller chose first (a dig kept on a private copy, whose reservation
+// names the run before it exists). migrate() is byte-identical.
+const NATIVE_MIGRATE_MODULE_SHA256 = "31aa11b3c6f4cb305d959dd3caab79b4decb58da852a0b4628c9c5f9249bc617";
 // Side-by-side releases A6 (2026-10-22, spec 2026-10-21 §5): the reviewed per-step transaction module, with its own
 // ordered controls (BEGIN, the step's 2 s lock wait, COMMIT, ROLLBACK and the rethrow after it, then the one retried
 // SQLSTATE). A6 review (2026-10-22): its doc gained one sentence (a step holds its locks until COMMIT; 2 s bounds each

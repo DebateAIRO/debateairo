@@ -4408,29 +4408,37 @@ debates too.
 - `0258_private_copy_way_out.sql`, `private-copy-way-out-forward0258.json`, `packages/db/src/migration-forward0258.ts`
   (`loadForward0258`, appended to `STEPS`, `MIGRATION_FORWARD0258_` refusals).
 - New tables in 0256's `held_copy`, owned as 0256's: `held_copy.reservation` (a Start's decided place on the copy before its run is
-  made: the copy it was decided on, or the moment a new copy will rest on; the parent, the place, the level; no text), `held_copy.stray`
-  (a dig whose copy was gone when it joined: its run, the page, `COPY_GONE`), `held_copy.dig_end` (how each round of a dig's work on the
+  made: the run it is for, whose id the API chooses and gives to the run's creation; the copy it was decided on, or the moment a new copy
+  will rest on; the parent, the place, the level; no text), `held_copy.stray` (a run that could not join its copy: its run, the page and
+  why, `COPY_GONE`, `PAGE_TAKEN_DOWN`, `NOT_JOINABLE` or `READMITTED`), `held_copy.dig_end` (how each round of a dig's work on the
   copy ended: WRITTEN, PARTLY or UNWRITTEN with its code), `held_copy.reopen` (the owner's re-opens, rounds 1 and 2) and
   `held_copy.trouble` (when a round's first failed try happened). Codes, ids and times only.
 - The API's, on `debateai_billing_runtime`, each only inside the person's own signed-in request: `held_copy.reserve_dig` (under the
   public tree's lock, the person's lock on the page and the copy's: RESERVED, NOT_PUBLIC, HIDDEN, PARENT_UNKNOWN, NEWER_THAN_COPY,
   TOO_DEEP, BUSY; a public dig parent is named by the page's public reference, `identity.public_update_ref`, as 0150's
-  `read_public_dig_parent` resolves it), `held_copy.join_reserved` (JOINED, ALREADY, STRAYED, NOT_RESERVED, and 0256's run refusals,
-  which a run a Start just made never meets), `held_copy.release_reservation` (a reservation its Start did not use),
+  `read_public_dig_parent` resolves it; a place newer than the moment a copy or a waiting reservation rests on is refused),
+  `held_copy.join_reserved` (the reservation's run joins its copy or is kept as a stray, whatever the run's state: JOINED, ALREADY,
+  STRAYED, NOT_RESERVED, NOT_YET, GONE, NOT_OWNED; a helper no login runs, `held_copy.settle_reservation`, does it for the API and the
+  runner alike), `held_copy.release_reservation` (a reservation its Start did not use; RUN_MADE, kept, once its run exists),
   `held_copy.reopen_dig` (REOPENED, NOT_FOUND, HIDDEN, NOT_ENDED, WRITTEN, NOT_REOPENABLE, NO_MORE, RUNNING) and `held_copy.read_own_page`
   (the copy as 0256 reads it, each dig's current round and end, the strays, whether a reservation waits, the Delete's target).
 - The runner's, on `debateai_rls_all_accounts`: `held_copy.record_end` (the round's end, with 0256's end mark), `held_copy.read_round`,
-  `held_copy.read_reopened`, `held_copy.note_trouble` (the round's first failed try, written once) and `held_copy.is_copy_dig` (the dig's
-  own row only, for when the runner's fuller read of the dig fails). Helpers no login runs: `held_copy.guard_reservation` and
-  `held_copy.end_reopenable`.
+  `held_copy.read_reopened`, `held_copy.note_trouble` (the round's first failed try, written once), `held_copy.clear_trouble` (the round
+  made progress), `held_copy.is_copy_dig` (whether a run belongs to a copy, from its own rows only: a dig, a reserved run, a re-admitted
+  run of either), `held_copy.read_bound` (the runs still owed a place) and `held_copy.join_bound` (places one: the reservation settled as
+  the API would, or a re-admitted run kept as a stray with its dig ended `HELD_COPY_DIG_READMITTED`). The export worker's
+  `held_copy.read_data_export_way_out` (each round's end, the re-opens, the strays). Helpers no login runs:
+  `held_copy.guard_reservation`, `held_copy.end_reopenable`, `held_copy.settle_reservation` and `held_copy.readmitted_from`.
 - A dig is re-opened twice at most: the copy's line allows three attempts per step (0256), the first round's and one per re-open. A
   material of another shape, a card not in the material and a main-answer version (written once per cause) are not re-opened.
 - The copy's one Delete is the erasure login's `erasure_held_copy.prepare_copy_erasure`, in a schema of its own owned by the migration
   executor (as 0248's `erasure_dig_rule`; the release before never looks in it, and `packages/db/src/account-erasure.ts` counts and pins it
   with 0247's and 0248's). Under one step-up confirmation for one dig debate of the person's copy (or a stray) of the page it calls 0247's
-  prepare unchanged for that debate and marks every other dig debate and stray as 0247 marks a debate's digs (same confirmation, same
-  instant), so 0247's resume and finalize finish each one. RUNNING, with nothing marked and the confirmation unused, while a dig of the
-  copy runs (0256's `copy_running`) or a reservation of the page is less than an hour old; a dig paused at the month wall goes with the rest.
+  prepare unchanged for that debate and marks every other debate hanging on the person's copies of the page as 0247 marks a debate's digs
+  (same confirmation, same instant), so 0247's resume and finalize finish each one: each dig of every copy (live or marked deleted), each
+  stray, each run made for a reservation, and for each its re-admission chain and every dig made from it. RUNNING, with nothing marked and
+  the confirmation unused, while any of those runs works or a reservation of the page is less than an hour old; a run paused at the month
+  wall goes with the rest.
   Each run's attestation secret goes when it is marked, and 0256's cascades take every row of the copy.
 - Its closing `DO` block refuses to apply (`PRIVATE_COPY_WAY_OUT_0258_DRIFT`) where an owner, a definer flag, a search_path, a guard, a
   cascade or a grant is not as above, where any login holds a right on a new table, or where the migration executor could not do the
@@ -4441,7 +4449,7 @@ debates too.
 Its header declares `-- n1: expand` and `-- n1: keeps-verifier`, with one `-- n1: reviewed` line above the block that gives the new
 objects their owner. Nothing earlier changes, so it amends no postcondition. No billing relation or function, so its manifest names 0130's
 verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It has no `replayVerifierSql`: its check
-is its postcondition digest (the erasure schema, the five tables and the thirteen functions whole), which every later `migrate()` compares.
+is its postcondition digest (the erasure schema, the five tables and the nineteen functions whole), which every later `migrate()` compares.
 
 Its `previous` is 0257, so its `previous.manifestSha256` is the SHA-256 of `failed-tasks-list-and-reopen-forward0257.json`. Until the step is applied
 anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the one-liner of 0184's section, with

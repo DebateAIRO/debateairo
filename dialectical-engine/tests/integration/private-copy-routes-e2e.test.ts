@@ -113,6 +113,16 @@ async function pageChange(who: Person, debate: Debate, position: string, line: s
 }
 
 
+/**
+ * The run a Start makes, as the application's submit makes it inside the person's request: on the API's own logins (its system pool, and
+ * the content-provision login for the run's key), marked a dig, with the id Start chose and reserved first.
+ */
+async function runMadeByStart(who: StoryEncryptedOwner, runId: string): Promise<string> {
+  const pools = logins!.apiPools();
+  for (const pool of [pools.system, pools.contentProvision]) if (contentCipherFor(pool) === undefined) configureContentEncryption(pool, contentCipherFor(database.pool)!);
+  return createEncryptedStoryRun(pools.system, who, "Would winter ridership fill it?", undefined, { digRun: true, runId, provisionPool: pools.contentProvision });
+}
+
 const publications = () => {
   const hasher = { hash: () => "sha256:0" } as never;
   return new PostgresPublicationApplication(new PostgresPublicationRepository(request, hasher), publicationCipher, undefined, undefined, undefined, undefined, null, {
@@ -145,8 +155,9 @@ function site(who: Person, input: Readonly<{ offered?: boolean; pool?: Pool }> =
   // As the application's submit makes a dig's run: marked a dig, with the id Start chose and reserved first when it kept the dig private.
   const made: string[] = [];
   const submit = async (_ask: unknown, _session: unknown, _principal: unknown, _handOver: unknown, admitted?: Readonly<{ runId?: string }>) => {
-    const run = await createEncryptedStoryRun(database.pool, who.owner, "Would winter ridership fill it?", undefined,
-      { digRun: true, ...(admitted?.runId === undefined ? {} : { runId: admitted.runId }) });
+    const run = admitted?.runId === undefined
+      ? await createEncryptedStoryRun(database.pool, who.owner, "Would winter ridership fill it?", undefined, { digRun: true })
+      : await runMadeByStart(who.owner, admitted.runId);
     made.push(run);
     return { run_ref: run, status: "QUEUED" };
   };
@@ -264,7 +275,7 @@ describe("a private copy from Start to its one Delete", () => {
     // Nobody else learns anything of it, not even someone with a copy of the same public debate: their reads show their own copy only, and
     // each press on one of this person's digs answers, status and body, exactly as the same press on a dig nobody has.
     const other = site(cy);
-    expect((await other.ask(onPage(debate, "d4", true))).statusCode).toBe(202);
+    expect((await other.ask(onPage(debate, "b1", true))).statusCode).toBe(202);
     const theirs = other.made[0]!;
     const theirPage = PrivateCopyPageSchema.parse((await other.get(`/v1/account/private-copies/${debate.ref}`)).json());
     expect(theirPage).toMatchObject({ copy: { dig_count: 1 }, digs: [{ run_ref: theirs }], strays: [], delete_target: theirs });
@@ -341,7 +352,7 @@ describe("a private copy from Start to its one Delete", () => {
     await inAccountRequest(bo.token, async () => {
       const reserved = await ports.copies.reserveDig({ ownerRef: bo.owner.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, parentRef: null, positionRef: "b1",
         runId: run });
-      await createEncryptedStoryRun(database.pool, bo.owner, "Would winter ridership fill it?", undefined, { digRun: true, runId: run });
+      await runMadeByStart(bo.owner, run);
       expect((await ports.copies.joinReserved(bo.owner.ownerRef, reserved.reservationId!, run)).outcome).toBe("JOINED");
     });
     await finished(run);

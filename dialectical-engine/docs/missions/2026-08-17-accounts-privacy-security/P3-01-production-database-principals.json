@@ -4430,7 +4430,7 @@
       "roleName": "debateai_billing_runtime",
       "source": "migrations/0258_private_copy_way_out.sql",
       "grants": [
-        "EXECUTE ON FUNCTION held_copy.reserve_dig(uuid,uuid,uuid,uuid,text)",
+        "EXECUTE ON FUNCTION held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)",
         "EXECUTE ON FUNCTION held_copy.join_reserved(uuid,uuid,uuid)",
         "EXECUTE ON FUNCTION held_copy.release_reservation(uuid,uuid)",
         "EXECUTE ON FUNCTION held_copy.reopen_dig(uuid,uuid,uuid)",
@@ -4445,7 +4445,17 @@
         "EXECUTE ON FUNCTION held_copy.read_round(uuid)",
         "EXECUTE ON FUNCTION held_copy.read_reopened(timestamptz,integer)",
         "EXECUTE ON FUNCTION held_copy.note_trouble(uuid)",
-        "EXECUTE ON FUNCTION held_copy.is_copy_dig(uuid)"
+        "EXECUTE ON FUNCTION held_copy.is_copy_dig(uuid)",
+        "EXECUTE ON FUNCTION held_copy.join_bound(uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_bound(timestamptz,integer)",
+        "EXECUTE ON FUNCTION held_copy.clear_trouble(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_data_export_worker",
+      "source": "migrations/0258_private_copy_way_out.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION held_copy.read_data_export_way_out(uuid,uuid)"
       ]
     }
   ],
