@@ -316,6 +316,8 @@ function inventoryRows(items: readonly LegalInventoryItem[], legalCatalog: Messa
 /**
  * The cookie policy (`/cookies`): the stored items of record, the cookies (`LEGAL_COOKIES`) in one list and
  * the browser-storage keys (`LEGAL_BROWSER_STORAGE`) in another, then how to refuse them and what then stops working.
+ * It ends with the bot check: Cloudflare's code is the one thing on our pages that another company runs in the
+ * browser. It stores none of the listed items, so it has a paragraph of its own and no row in the tables.
  */
 export function LegalCookiesBody({ legalCatalog }: { legalCatalog: MessageCatalog }) {
   // Real tables with their roles written out: each row is laid out as blocks, and Safari then drops a table's meaning;
@@ -339,6 +341,8 @@ export function LegalCookiesBody({ legalCatalog }: { legalCatalog: MessageCatalo
       <div className="row lg-acts">
         <CookiePreferencesButton className="btn out" label={t(legalCatalog, "legal.cookies.change")} />
       </div>
+      <TileHeading icon="shield">{t(legalCatalog, "legal.cookies.botCheckTitle")}</TileHeading>
+      <p>{t(legalCatalog, "legal.cookies.botCheck")}</p>
     </>
   );
 }
