@@ -4099,8 +4099,9 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect([...statements.matchAll(/^\s*EXECUTE\b[^\n]*/gimu)].map(([line]) => line.trim())).toEqual([
       "EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);",
       "EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);"]);
+    // The function list names text[] arguments, so a list runs to the first "] LOOP" before the owner's EXECUTE, not to the first "]".
     const owned = [...statements.matchAll(
-      /FOREACH v_name IN ARRAY ARRAY\[([^\]]*)\] LOOP\s*EXECUTE pg_catalog\.format\('ALTER (TABLE|FUNCTION) %s OWNER TO %I', v_name, v_owner\);\s*END LOOP;/gu)]
+      /FOREACH v_name IN ARRAY ARRAY\[([\s\S]*?)\] LOOP\s*EXECUTE pg_catalog\.format\('ALTER (TABLE|FUNCTION) %s OWNER TO %I', v_name, v_owner\);\s*END LOOP;/gu)]
       .map((match) => [match[2], [...match[1]!.matchAll(/'([^']+)'/gu)].map((name) => name[1])]);
     expect(owned).toEqual([["TABLE", ["identity.failed_task_opening", "core.team_alarm", "core.team_alarm_day"]], ["FUNCTION", INNER]]);
     expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
