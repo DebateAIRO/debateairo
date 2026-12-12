@@ -14,10 +14,8 @@ import { PublicDebateSchema } from "@debateai/contract";
 import {
   ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek
 } from "../../packages/crypto/src/index.js";
-import {
-  configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun, migrate, PostgresHeldCopyExportRepository,
-  PostgresHeldCopyRepository, PostgresHeldCopyRunnerRepository, type Pool
-} from "@debateai/db";
+import { configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun, migrate, type Pool } from "@debateai/db";
+import { PostgresHeldCopyExportRepository, PostgresHeldCopyRepository, PostgresHeldCopyRunnerRepository } from "../../packages/db/src/held-copy.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";

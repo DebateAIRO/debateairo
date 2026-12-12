@@ -14,7 +14,6 @@ const NAMES = /held_copy|held-copy|HeldCopy/u;
 /** The only files outside the migration and the tests that may name the copy. */
 const ALLOWED = new Set([
   "packages/db/src/held-copy.ts",
-  "packages/db/src/index.ts",
   "packages/db/src/migration-forward0256.ts",
   "packages/db/src/migration-forward-chain.ts",
   "packages/crypto/src/index.ts"

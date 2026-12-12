@@ -6,7 +6,8 @@ import type { CryptoEnvelope } from "@debateai/crypto";
  * every dig the person kept to themselves there; on the copy each dig rewrites its path, climbs and writes a new main answer, on the copy
  * only. `PostgresHeldCopyRepository` runs on the API's request login and answers only inside the person's own signed-in request;
  * `PostgresHeldCopyRunnerRepository` on a login that holds the cross-account marker (the runner's, and the API's system pool for the
- * take-down sweep); `PostgresHeldCopyExportRepository` on the export worker's login. No caller uses them yet.
+ * take-down sweep); `PostgresHeldCopyExportRepository` on the export worker's login. No caller uses them yet, and the package's index
+ * does not export them yet (its bytes are pinned by the migration audit): a caller imports this module directly.
  */
 type Executor = Pick<Pool, "query"> | PoolClient;
 type Sealed = Readonly<{ envelope: CryptoEnvelope; attestation: Buffer }>;
