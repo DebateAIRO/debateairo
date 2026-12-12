@@ -53,10 +53,14 @@ import { V4FinishedMailTick } from "./V4FinishedMailTick";
  * Migration 0257: that line now says the team is looking into it and that the debate (or dig)
  * continues from where it stopped by itself once it is fixed; a question also says "What already ran is kept. Continuing pays only for
  * what has not run yet."; and, given the page's `runId`, both offer the one tick "Email me when it has finished" (V4FinishedMailTick).
+ * Migration 0261: once the team ended it (the read's `ended`; it can never go on), that line is the owner's own sentence instead: it cannot
+ * continue because of a problem on our side, we are working on it, and nothing was taken from the quota (a dig's adds that the report can
+ * still be written). No tick, no line about what continuing pays, and no quota line beside it (the sentence says it); a question's way on
+ * is "Ask this again" again, as on a plain failed page, and, given `deleteDebate`, its person may delete the debate there.
  */
 
 export function V4FailedScreen({
-  run, runId, askAgainHref, askHref, dig, picksKept = false, digRetry, onContinue, continueNote, catalog, homeCatalog
+  run, runId, askAgainHref, askHref, dig, picksKept = false, digRetry, onContinue, continueNote, deleteDebate, catalog, homeCatalog
 }: Readonly<{
   run: RunProjection;
   /** This debate's or dig's own id: where it keeps failing, the page offers "Email me when it has finished" for it. Absent: no tick. */
@@ -90,6 +94,8 @@ export function V4FailedScreen({
   onContinue?: () => void;
   /** Task 57g: what a press of it shows right under the button (the shared Undo note, then its outcome). Only with `onContinue`. */
   continueNote?: ReactNode;
+  /** Migration 0261: "Delete this debate" (the page's V4DeletePrivate), drawn only on a question the team ended. Never for a dig. */
+  deleteDebate?: ReactNode;
   catalog: MessageCatalog;
   homeCatalog: MessageCatalog;
 }>) {
@@ -99,18 +105,21 @@ export function V4FailedScreen({
   const questionKeepsFailing = dig === null && !continuing && run.keeps_failing === true;
   // Task 57n (owner 8 Nov, "Yes, same line"): a dig's own page whose read says `keeps_failing` says the panel's line and offers no try.
   const digKeepsFailing = dig !== null && run.keeps_failing === true;
-  const keepsFailing = digRetry === "KEEPS_FAILING" || digKeepsFailing;
-  const mapOffersTry = !digKeepsFailing && (digRetry === undefined || digRetry === "OFFER");
+  // 0261: the team ended it: the owner's sentence in place of the team line, and nothing more is promised.
+  const questionEnded = dig === null && !continuing && run.ended === true;
+  const digEnded = dig !== null && run.ended === true;
+  const keepsFailing = digRetry === "KEEPS_FAILING" || digKeepsFailing || digEnded;
+  const mapOffersTry = !digKeepsFailing && !digEnded && (digRetry === undefined || digRetry === "OFFER");
   const foundId = useId();
   const reason = dig !== null
     ? digFailureMessage(run.terminal_reason, catalog, keepsFailing)
-    : (questionKeepsFailing
+    : (questionKeepsFailing || questionEnded
       ? keepsFailingReason(run.terminal_reason, catalog)
       : continuing ? continuingReason(run.terminal_reason, catalog) : null)
       ?? runFailureMessage(run.terminal_reason, homeCatalog);
   // MapFailed: what the person keeps and what was used, as short facts (k.facts) under the reason, the way on under them.
   const facts: FactItem[] = [];
-  if (quotaKey !== null) facts.push({ key: "quota", icon: "tick", text: t(catalog, quotaKey) });
+  if (quotaKey !== null && !questionEnded && !digEnded) facts.push({ key: "quota", icon: "tick", text: t(catalog, quotaKey) });
   if (dig === null) {
     // 0257: a question that waits for our team says what already ran is kept and what continuing pays, always.
     if ((continuing && quotaSomeUsed(run)) || questionKeepsFailing) {
@@ -145,6 +154,8 @@ export function V4FailedScreen({
           <p className="t2">{reason}</p>
           {questionKeepsFailing ? <p className="t2">{t(catalog, "v4.failed.keepsFailing")}</p> : null}
           {digKeepsFailing ? <p className="t2">{t(catalog, "v4.digFailed.keepsFailingContinues")}</p> : null}
+          {questionEnded ? <p className="t2" data-run-ended="">{t(catalog, "v4.failed.ended")}</p> : null}
+          {digEnded ? <p className="t2" data-run-ended="">{t(catalog, "v4.digFailed.ended")}</p> : null}
           {(questionKeepsFailing || digKeepsFailing) && runId !== undefined
             ? <V4FinishedMailTick runId={runId} initial={run.finished_mail === true} catalog={catalog} /> : null}
           {facts.length === 0 ? null : <Facts items={facts} />}
@@ -186,6 +197,7 @@ export function V4FailedScreen({
               </span>
             </div>
             {continuing ? continueNote : null}
+            {questionEnded && deleteDebate !== undefined ? deleteDebate : null}
           </div>
         </div>
       </section>

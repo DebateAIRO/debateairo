@@ -113,6 +113,71 @@ describe("Debates and digs that did not finish", () => {
   });
 });
 
+// Migration 0261: "End: cannot be continued" on a line waiting for the team, with one reason from the fixed list and a confirmation that
+// says it cannot be undone; an ended line says so, by whom (or by itself), when and why.
+describe("End: cannot be continued", () => {
+  const ended = (extra: Partial<FailedTaskItem> = {}) => client({ items: [item({ may_end: true, ...extra })], may_press: true, codes: [] });
+  const endConfirm = (host: HTMLElement) => [...host.querySelectorAll("[data-failed-task-end-confirm] button")].find((candidate) => candidate.textContent === "End it")!;
+  async function choose(host: HTMLElement, reason: string): Promise<void> {
+    const select = host.querySelector<HTMLSelectElement>("[data-failed-task-end-confirm] select")!;
+    await act(async () => {
+      select.value = reason;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+
+  it("asks for one reason first, says it cannot be undone and what else it does, then says what happened", async () => {
+    const api = ended({ state: "WAITING_FOR_ROOM", may_reopen: false });
+    const end = vi.fn(async () => ({ outcome: "ENDED" as const, why: null, waived_calls: 4 }));
+    Object.assign(api, { end });
+    const host = await mount(createElement(FailedTasksPanel, { client: api }));
+    await click(button(host, "End: cannot be continued"));
+    expect(host.textContent).toContain(S["staff.failedTasks.endConfirmLine"]);
+    expect(S["staff.failedTasks.endConfirmLine"]).toContain("This cannot be undone.");
+    expect(host.textContent).toContain(S["staff.failedTasks.endMail"]);
+    expect(host.textContent).toContain(S["staff.failedTasks.endWaiting"]);
+    // The five reasons of the fixed list, and nothing to type.
+    expect([...host.querySelectorAll("[data-failed-task-end-confirm] option")].map((option) => option.textContent).filter((label) => label !== ""))
+      .toEqual(["We cannot fix what stops it", "Its saved record cannot be read back", "An AI it was set to use is no longer offered",
+        "This release cannot run its settings", "Not worth fixing for this one"]);
+    expect(host.querySelector("[data-failed-task-end-confirm] input, [data-failed-task-end-confirm] textarea")).toBeNull();
+    expect(endConfirm(host).disabled).toBe(true);
+    await choose(host, "RECORD_BROKEN");
+    expect(endConfirm(host).disabled).toBe(false);
+    await click(endConfirm(host));
+    expect(end).toHaveBeenCalledWith(RUN, "RECORD_BROKEN");
+    expect(host.textContent).toContain("Ended. Its page now says it cannot continue. 4 of its AI calls were taken out of its person's month.");
+  });
+
+  it("a dig's confirmation names the dig; a refusal of locked tools says so in End's own words", async () => {
+    const api = ended({ run_id: DIG, dig: true, finished_mail: false });
+    Object.assign(api, { end: vi.fn(async () => { throw new ContractHttpError("HTTP_ERROR" as never, 503, "STAFF_ALERT_UNAVAILABLE", "STAFF_ALERT_UNAVAILABLE"); }) });
+    const host = await mount(createElement(FailedTasksPanel, { client: api }));
+    await click(button(host, "End: cannot be continued"));
+    expect(host.textContent).toContain(S["staff.failedTasks.endConfirmLineDig"]);
+    expect(host.textContent).not.toContain(S["staff.failedTasks.endMail"]);
+    await choose(host, "NO_FIX");
+    await click(endConfirm(host));
+    expect(host.textContent).toContain("The team tools are locked. Unlock them to end a debate.");
+  });
+
+  it("an ended line says it, by whom or by itself, when and why; no Reopen and no End; its door still opens; it no longer waits", async () => {
+    const page: FailedTasksPage = { may_press: true, codes: [], items: [
+      item({ state: "ENDED", may_reopen: false, may_end: false, end: { ended_at: "2026-12-11T09:30:00.000Z", ended_by: "TEAM", staff_id: ITEM,
+        reason: "MODEL_GONE", waived_calls: 2 } }),
+      item({ run_id: DIG, dig: true, state: "ENDED", may_reopen: false, may_end: false, end: { ended_at: "2026-12-11T10:00:00.000Z", ended_by: "FIFTH_REOPEN",
+        staff_id: null, reason: "FIFTH_REOPEN_FAILED", waived_calls: 0 } })] };
+    const host = await mount(createElement(FailedTasksPanel, { client: client(page) }));
+    expect(host.textContent).toContain("Ended: it cannot be continued");
+    expect(host.textContent).toContain(`by staff member ${ITEM}. Why: An AI it was set to use is no longer offered.`);
+    expect(host.textContent).toContain("Ended by itself");
+    expect(host.textContent).toContain("Why: Its fifth Reopen failed.");
+    expect([...host.querySelectorAll("[data-failed-task] button")].map((candidate) => candidate.textContent))
+      .toEqual([S["staff.failedTaskDoor.button"], S["staff.failedTaskDoor.button"]]);
+    expect(host.querySelector("[data-failed-tasks-panel]")?.textContent).not.toMatch(/Reopen all/u);
+  });
+});
+
 describe("Email me when it has finished", () => {
   it("ticked and saved, it says the email will come; a save that did not go through says so and the box goes back", async () => {
     const save = vi.fn(async (_run: string, on: boolean) => on);

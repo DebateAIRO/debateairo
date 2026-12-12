@@ -20,6 +20,8 @@ import { V4FinishedMailTick } from "./V4FinishedMailTick";
  * failing. We're looking into it, and a future fix will solve it. You can still write your report; it uses everything that finished."
  * Migration 0257: that line says the team is looking into it and the dig continues from where
  * it stopped by itself once fixed, and the panel offers the one tick "Email me when it has finished" for this dig.
+ * Migration 0261: once the team ended the dig, the line is the owner's own sentence that it cannot continue and that nothing was taken from
+ * the quota (so no separate quota line), and there is no tick.
  */
 
 export type V4FailedDigs = Readonly<{
@@ -57,7 +59,8 @@ export function V4DigFailed({ dig, failed, digBusy, rest = null, catalog }: Read
   return (
     <div className="stack g12 m4DigFailed">
       {reason === null ? null : <p className="m4PanelText">{reason}</p>}
-      {sayNothingTaken(dig.terminalReason, dig.quotaUntouched === true)
+      {retry.kind !== "KEEPS_FAILING" || retry.ended !== true ? null : <p className="sm t2 m4PanelText m4DigFailedAgain">{t(catalog, "v4.digFailed.ended")}</p>}
+      {!(retry.kind === "KEEPS_FAILING" && retry.ended === true) && sayNothingTaken(dig.terminalReason, dig.quotaUntouched === true)
         ? <p className="sm t2 m4PanelText">{t(catalog, "v4.digFailed.nothingTaken")}</p>
         : null}
       {retry.kind === "OFFER" ? (
@@ -78,7 +81,7 @@ export function V4DigFailed({ dig, failed, digBusy, rest = null, catalog }: Read
       {retry.kind === "OFFER" && rest !== null ? (
         <p key={replay} id={restId} className={`sm t2 m4PanelHint${replay > 0 ? " v4Highlight" : ""}`} data-dig-rest="">{rest}</p>
       ) : null}
-      {retry.kind === "KEEPS_FAILING" ? (
+      {retry.kind === "KEEPS_FAILING" && retry.ended !== true ? (
         <p className="sm t2 m4PanelText m4DigFailedAgain">
           {t(catalog, retry.afterContinues === true ? "v4.digFailed.keepsFailingContinues" : "v4.digFailed.keepsFailing")}
         </p>

@@ -170,7 +170,9 @@ function digView(link: DigLink, state: DigView["state"], run?: RunProjection): D
       // Task 57m: or that it keeps failing after two continues.
       ...(run.keeps_failing === true ? { keepsFailing: true as const } : {}),
       // 0257: and whether its person asked to be emailed once it has finished.
-      ...(run.finished_mail === true ? { finishedMail: true as const } : {}) }
+      ...(run.finished_mail === true ? { finishedMail: true as const } : {}),
+      // 0261: or that the team ended it (it can never go on).
+      ...(run.ended === true ? { ended: true as const } : {}) }
     : {};
   return {
     link, state, headline: null, counts: null,

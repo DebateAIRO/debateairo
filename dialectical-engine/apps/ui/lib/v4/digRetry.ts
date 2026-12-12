@@ -33,9 +33,10 @@ export type DigRetry =
   /**
    * The same dig failed twice: "This keeps failing. Write your report…". V4 start step, Task 57m (owner 8 Nov: "We should stop after 2
    * continues that fail"): `afterContinues`, its own run read says two continues of it failed again (`keeps_failing`), so the line says we
-   * are looking into it; nothing more is offered either way (no Continue, no fresh dig: "he clearly cannot").
+   * are looking into it; nothing more is offered either way (no Continue, no fresh dig: "he clearly cannot"). Migration 0261: `ended`, the
+   * team ended it, so the line says it cannot continue and nothing was taken from the quota; no tick.
    */
-  | Readonly<{ kind: "KEEPS_FAILING"; afterContinues?: true }>
+  | Readonly<{ kind: "KEEPS_FAILING"; afterContinues?: true; ended?: true }>
   /** A later try of the same dig is running or done: nothing more is offered here. */
   | Readonly<{ kind: "RETRIED" }>
   /** Not a failed dig, or its picks are no longer on the map. */
@@ -45,6 +46,7 @@ const NONE: DigRetry = Object.freeze({ kind: "NONE" });
 const RETRIED: DigRetry = Object.freeze({ kind: "RETRIED" });
 const KEEPS_FAILING: DigRetry = Object.freeze({ kind: "KEEPS_FAILING" });
 const KEEPS_FAILING_AFTER_CONTINUES: DigRetry = Object.freeze({ kind: "KEEPS_FAILING", afterContinues: true });
+const ENDED: DigRetry = Object.freeze({ kind: "KEEPS_FAILING", ended: true });
 
 /** A dig as sent, remembered for this visit (Task 79 review: with the paths it went with, when it sent any). */
 export type SentDig = Readonly<{ target: DigTarget; mode: DigMode; paths?: StartPaths; brief?: DigBriefChoice; questionLine?: string }>;
@@ -110,6 +112,8 @@ export function digRetryOf(dig: DigView, digs: readonly DigView[], map: V4Map, s
   const same = digs.filter((other) => sameDig(other.link, dig.link));
   const later = at === -1 ? [] : digs.slice(at + 1).filter((other) => sameDig(other.link, dig.link));
   if (later.some((other) => other.state !== "FAILED")) return RETRIED;
+  // 0261: the team ended it: nothing more is offered, and it says so.
+  if (dig.ended === true) return ENDED;
   // Task 57m: two continues of it failed again: nothing more is offered.
   if (dig.keepsFailing === true) return KEEPS_FAILING_AFTER_CONTINUES;
   if (same.filter((other) => other.state === "FAILED").length >= 2) return KEEPS_FAILING;
