@@ -3962,6 +3962,60 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
+  it("chains a private copy of a public debate 0256 after 0255 as an expand step with its own schema, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step (or a re-chaining at merge) leaves the step's own checks as they are.
+    const at = names.indexOf("0256_private_copy.sql");
+    expect(at).toBeGreaterThan(0);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const manifest = JSON.parse((await bytesOf("lineage/private-copy-forward0256.json")).toString("utf8")) as { previous: { name: string } };
+    expect(manifest.previous.name).toBe(previous.name);
+    expect(manifest).toEqual({
+      version: "private-copy-forward0256-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: previous.name, manifestSha256: previous.manifestSha256, verifierSha256: previous.verifierSha256 },
+      migration: { name: "0256_private_copy.sql", sha256: sha256(await bytesOf("0256_private_copy.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/private-copy-forward0256.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects, all in its own schema; its only ALTERs give them their owner, under one reviewed line.
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].every((match) => match[1]!.startsWith("held_copy."))).toBe(true);
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION /gmu)]).toHaveLength(28);
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP (?!TRIGGER IF EXISTS (?:guard_record|aaa_enforce_web_evidence_content) ON held_copy\.[a-z_]+;)/u);
+    expect([...statements.matchAll(/^\s*EXECUTE\b[^\n]*/gimu)].map(([line]) => line.trim())).toEqual([
+      "EXECUTE pg_catalog.format('GRANT USAGE ON SCHEMA held_copy TO %I', v_owner);",
+      "EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);",
+      "EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);"]);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    expect(statements).toContain("PRIVATE_COPY_0256_DRIFT");
+    expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
+    const loader = await readFile(new URL("migration-forward0256.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain(`const PREVIOUS = "${previous.name}";`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A private copy of a public debate (0256)"));
+    expect(section.startsWith("## A private copy of a public debate (0256)")).toBe(true);
+    for (const needle of ["0255", "0256_private_copy.sql", "private-copy-forward0256.json", "packages/db/src/migration-forward0256.ts",
+      "MIGRATION_FORWARD0256_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "PRIVATE_COPY_0256_DRIFT", "HELD_COPY_APPEND_ONLY",
+      "tests/integration/private-copy-0256.test.ts", "tests/architecture/private-copy-0256-contract.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a private copy of a public debate \(0256, below\) the one hundred and forty-fourth[.,]/u);
+    if (names.at(-1) === "0256_private_copy.sql") {
+      expect(flat).toContain("(0256, below) the one hundred and forty-fourth. A step is added");
+      for (const needle of ["(after 0256: 0256, `private-copy-forward0256.json`, and", "0131 to 0256 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

@@ -1222,9 +1222,55 @@ export const PublicDigParentSchema = z.object({
   dig_ref: z.uuid().optional(),
   places: z.array(DigLinkPlaceSchema).max(ACCOUNT_MEMORY_LIMITS.digPlacesMax),
   mode: DigLinkModeSchema,
-  picks: z.array(DigPickSchema).min(1).max(WEB_CONTRACT_LIMITS.digPicksMax).optional()
+  picks: z.array(DigPickSchema).min(1).max(WEB_CONTRACT_LIMITS.digPicksMax).optional(),
+  /**
+   * The box "Make this dig public" left unticked: the dig goes on the person's private copy of this debate instead of its page (paid plans
+   * only, decided by the server at Start). Absent or false: the dig is public, as a page from before the box sends it.
+   */
+  keep_private: z.boolean().optional()
 }).strict();
 export type PublicDigParent = z.infer<typeof PublicDigParentSchema>;
+
+/**
+ * Why Start refused a dig asked to be kept private (`keep_private`). Nothing was started and nothing charged, and the dig was never made
+ * public instead. KEEP_PRIVATE_NEEDS_PAID_PLAN: keeping a dig private is for paid plans. KEEP_PRIVATE_PLACE_NEWER: the place changed on
+ * the public page after the person's private copy was made, so it can be dug publicly but not on the copy. KEEP_PRIVATE_DEBATE_HIDDEN: the
+ * public debate is hidden for a review, and its private copies are closed until the review ends. KEEP_PRIVATE_TOO_DEEP: the dig would go
+ * past DIG_LEVEL_MAX.
+ */
+export const PRIVATE_COPY_START_REFUSALS = ["KEEP_PRIVATE_NEEDS_PAID_PLAN", "KEEP_PRIVATE_PLACE_NEWER", "KEEP_PRIVATE_DEBATE_HIDDEN",
+  "KEEP_PRIVATE_TOO_DEEP"] as const;
+export const PrivateCopyStartRefusedSchema = z.object({
+  error: z.enum(PRIVATE_COPY_START_REFUSALS),
+  message: z.string()
+}).strict();
+export type PrivateCopyStartRefused = z.infer<typeof PrivateCopyStartRefusedSchema>;
+
+/**
+ * For its owner only: this debate is their private copy of a public debate, as the public page was at `as_of`, with their own digs on it.
+ * `state` OPEN, or UNDER_REVIEW while the public debate is hidden for a review (the copy is closed: no new dig, nothing shown).
+ * `dig_count`: the digs made on the copy. Never a run id, and nothing of another person.
+ */
+export const OwnPrivateCopySchema = z.object({
+  private_copy: z.literal(true),
+  public_ref: z.uuid(),
+  as_of: z.iso.datetime(),
+  state: z.enum(["OPEN", "UNDER_REVIEW"]),
+  dig_count: z.number().int().min(1).max(100000)
+}).strict();
+export type OwnPrivateCopy = z.infer<typeof OwnPrivateCopySchema>;
+
+/** The one Delete of a private copy: the whole copy with every dig on it. Nothing but the press; the owner is the session's. */
+export const PrivateCopyDeleteRequestSchema = z.object({}).strict();
+/**
+ * DELETED: the copy and every dig on it are gone (`dig_count` of them). WAIT_RUNNING: a dig on the copy is still running; nothing was
+ * deleted, and the person may press again once it ends. NOT_FOUND: no private copy of this debate is theirs.
+ */
+export const PrivateCopyDeleteAnswerSchema = z.object({
+  state: z.enum(["DELETED", "WAIT_RUNNING", "NOT_FOUND"]),
+  dig_count: z.number().int().min(0).max(100000)
+}).strict();
+export type PrivateCopyDeleteAnswer = z.infer<typeof PrivateCopyDeleteAnswerSchema>;
 
 /**
  * `Answer.contribution`, on a dig made on a public debate, for the digger: CHECKING (the AI check on it is running), ON_THE_PAGE (it changed
