@@ -4318,6 +4318,20 @@
         "EXECUTE ON FUNCTION identity.read_debates_holding_refused_prompts(integer)",
         "EXECUTE ON FUNCTION identity.wipe_refused_prompts(uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0255_nothing_typed_at_start.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.record_public_dig_picks(uuid,uuid,jsonb,boolean)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0255_nothing_typed_at_start.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION dig_check.read_nothing_typed(uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

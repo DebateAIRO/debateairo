@@ -45,8 +45,8 @@ import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
  *  3. THE ONE CHECK (`public.dig-check.v1`, 0250), charged to the digger as CONTRIBUTION_CHECK, never walled, on every text that would go public. Its verdict and the
  *     contribution's settle are one write (0250's record_verdict). ALLOWED: the API's sweep copies the text under the publication's key (the runner holds no publication key).
  *     REFUSED: the dig stays private, the path is free at once, and the texts the check named and its proposal are kept for the digger (the proposal under the dig's key).
- *     The check cannot run: UNAVAILABLE, the same for the page. Nothing the person typed and no web page read: NOTHING_NEW, allowed with no check. A dig the check before
- *     0250 passed (0147's mark) is left to the API's sweep, which finishes it with the publication check, as before.
+ *     The check cannot run: UNAVAILABLE, the same for the page. Nothing the person typed (as Start decided and kept it) and no web page read: NOTHING_NEW, allowed with no
+ *     check. A dig the check before 0250 passed (0147's mark) is left to the API's sweep, which finishes it with the publication check, as before.
  *  3b. A ROUND: the digger's version for a refusal re-opens the dig (0250's submit, their own press). Its new turn is at the end of the path's line; the row is their version on
  *     the text it judged, or, when the path moved, written again on the newest text from their version (`writePublicDigRound`); then the one check judges it, fresh.
  *  4. ALLOWED and really changed: the climb and the main answer (`climbFrom`), charged to the digger, never walled, on the public ports; the sweep copies each to the page.
@@ -358,15 +358,16 @@ async function ownRowOf(settings: PublicTreeRunnerSettings, contribution: Public
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * Whether nothing new came into a dig: the person typed nothing and the dig read no web page, decided from what the server stored itself.
- * Typed: any stored pick the server did not find to be a suggestion it stored, word for word (the pick's author, decided at the join from
- * the server's own record, never from what the page claims), picks that cannot be read, or any words of the dig's own question (the
- * server holds no text it could prove them to be). Read the web: any search, page or extract its web step kept, or a store that cannot be
- * read (unsure is never nothing). The database checks the stored picks and web rows again when the verdict is written.
+ * Whether nothing new came into a dig: the person typed nothing and the dig read no web page. Typed is the decision Start made and kept with
+ * the dig, never one made here: the database keeps that Start found nothing typed (`nothingTypedAtStart`, 0255's fact on the dig's pick set;
+ * false for a typed dig and for a dig started before Start kept it), and every stored pick is a suggestion Start found as offered (each
+ * pick's author, kept by the same decision; picks that cannot be read are typed). Read the web: any search, page or extract its web step
+ * kept, or a store that cannot be read. Unsure is never nothing. The database checks the fact, the stored picks and the web rows again when
+ * the verdict is written.
  */
-export function nothingNewCameIn(input: Readonly<{ picks: readonly Readonly<{ by: string }>[]; picksRead: boolean; ownQuestionWords: string | null;
+export function nothingNewCameIn(input: Readonly<{ picks: readonly Readonly<{ by: string }>[]; picksRead: boolean; nothingTypedAtStart: boolean;
   web: Readonly<{ searches: readonly unknown[]; pages: readonly unknown[]; extracts: readonly unknown[] }> | null }>): boolean {
-  const typed = !input.picksRead || input.picks.some((pick) => pick.by !== "AI_SUGGESTION") || input.ownQuestionWords !== null;
+  const typed = !input.nothingTypedAtStart || !input.picksRead || input.picks.some((pick) => pick.by !== "AI_SUGGESTION");
   const readTheWeb = input.web === null || input.web.searches.length > 0 || input.web.pages.length > 0 || input.web.extracts.length > 0;
   return !typed && !readTheWeb;
 }
@@ -524,9 +525,11 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     && base.kind === asProposed.base.kind && base.id.toLowerCase() === asProposed.base.id.toLowerCase()));
   if (round === 1 && !smallCheck) {
     const web = await new PostgresWebEvidenceRepository(settings.pool).read(digRunId).catch(() => null);
-    if (nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, ownQuestionWords: asked, web })) {
+    // Start's decision, as the database keeps it (0255); a read that fails is typed.
+    const nothingTypedAtStart = await checks.readNothingTyped(digRunId).catch(() => false);
+    if (nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, nothingTypedAtStart, web })) {
       // Nothing the person typed and no page read: the texts are the AIs' own, from the page as it is. Allowed with no check, and the record
-      // says so; the database refuses the verdict when a stored pick is the person's or the dig kept a web row.
+      // says so; the database refuses the verdict when Start kept no such decision, a stored pick is the person's or the dig kept a web row.
       settings.log("PUBLIC_CONTRIBUTION_NOTHING_NEW", { runId: digRunId });
       const recorded = await checks.recordVerdict({ runId: digRunId, round, verdict: "NOTHING_NEW", reason: null, checkRef: nothingNewCheckIdOf(digRunId), judgedUpdateId,
         problem: [], proposal: null, possiblyIllegal: false, settingsVersion: settings.settingsVersionOf?.(digRunId) ?? null });

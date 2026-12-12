@@ -1,0 +1,37 @@
+{
+  "version": "nothing-typed-at-start-forward0255-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0254_failure_says_what_and_where.sql",
+    "manifestSha256": "732066ee7afe16227d747dbfde59800f19685e1a7a54948dbce7371f07c7da28",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0255_nothing_typed_at_start.sql",
+    "sha256": "4d091b9c347accbb1495f587505eb0ac6d599a6db13e9730333faaba6220b4ae"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": [
+    {
+      "step": "0135_dig_picks.sql",
+      "relations": [
+        "identity.dig_pick_set"
+      ],
+      "columns": [
+        "nothing_typed"
+      ],
+      "field": "column_added"
+    },
+    {
+      "step": "0250_one_check_with_a_proposed_version.sql",
+      "field": "function_definition",
+      "functions": [
+        "dig_check.record_verdict(uuid,smallint,text,text,uuid,uuid,text[],jsonb,bytea,boolean,bigint)",
+        "dig_check.record_page_unchecked(uuid,uuid,text)"
+      ]
+    }
+  ]
+}

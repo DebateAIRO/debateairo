@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
-import { AnswerSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate } from "@debateai/contract";
+import { AnswerSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate, type DigPick } from "@debateai/contract";
 import {
   ContentCipher, encrypt, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, generateVerificationToken, hashToken, loadKek, type RunContentKeyStore
 } from "../../packages/crypto/src/index.js";
@@ -35,7 +35,8 @@ import { createPartJudgeStub } from "../support/hs-s02-judge-stub.js";
 import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
-import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
+import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
+import { pageSuggestionsByIdOf, publicDigStartDecision } from "../../apps/api/src/question-check/typed-texts.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
 import { GraphRepository } from "@debateai/graph";
 import { LedgerRepository } from "@debateai/ledger";
@@ -394,13 +395,14 @@ async function searchesSent(owner: StoryEncryptedOwner, runId: string, count: nu
 }
 
 /** A dig as the asks route starts it, joined with its copy and its picks, then settled, and its after-settle branch run. */
-async function dig(digger: StoryEncryptedOwner, target: Readonly<{ ref: string; position: string; parentRunId?: string }>, world: ReturnType<typeof vendors>, picks: readonly string[] = ["My own view: tourists keep it full."]): Promise<string> {
+async function dig(digger: StoryEncryptedOwner, target: Readonly<{ ref: string; position: string; parentRunId?: string }>, world: ReturnType<typeof vendors>, picks: readonly string[] = ["My own view: tourists keep it full."],
+  startDecision?: PublicDigStartDecision): Promise<string> {
   const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
   const parent = target.parentRunId ?? (await new PostgresPublicTreeRepository(api).readDigParent(target.ref, null))!.parent_run_id;
   const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: target.position, parentRunId: parent, publicationRef: target.ref, places: [`path:${target.position}`], mode: "quick",
     picks: picks.map((text) => ({ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${target.position}`, text })) };
   const joined = await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
-    readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined });
+    readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined, ...(startDecision === undefined ? {} : { startDecision }) });
   expect(joined).toBe("JOINED");
   const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
   expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
@@ -5231,12 +5233,15 @@ describe("the one check proposes a version, and its owner's version is checked a
   it("a dig with nothing new to check goes public with no check: what its climb and the main answer wrote land with no check call, each recorded as such", async () => {
     const [author, dan] = [await account(), await account()];
     const debate = await publishedDebate(author);
-    // Its check never answers here; the runner's verdict that nothing new came in is recorded in its place, as the runner records it.
+    // Its check never answers here, and is never asked: the runner itself records that nothing new came in.
     const world = vendors({ failCheck: true });
-    // No pick of the person's, and no page read: the database takes "nothing new" only then.
-    const run = await dig(dan, debate, world, []);
+    // No pick of the person's, Start's decision that nothing was typed kept with the dig (0255), and no page read: the database takes
+    // "nothing new" only then.
+    const run = await dig(dan, debate, world, [], { picks: [], nothingTyped: true });
+    expect((await database.pool.query("SELECT round, verdict FROM dig_check.verdict WHERE dig_run_id=$1", [run])).rows).toEqual([{ round: 1, verdict: "NOTHING_NEW" }]);
+    expect(world.sent.filter((packet) => contractOf(packet) === "public.dig-check.v1")).toEqual([]);
     expect(await new PostgresDigCheckRunnerRepository(runner).recordVerdict({ runId: run, round: 1, verdict: "NOTHING_NEW", reason: null, checkRef: randomUUID(),
-      judgedUpdateId: pathUpdateIdOf(run, 0), problem: [], proposal: null, possiblyIllegal: false, settingsVersion: PIECE_VERSION })).toBe("RECORDED");
+      judgedUpdateId: pathUpdateIdOf(run, 0), problem: [], proposal: null, possiblyIllegal: false, settingsVersion: PIECE_VERSION })).toBe("ALREADY");
     const asked: string[] = [];
     const watching: PublicationContentCheck = { check: async ({ runId }) => { asked.push(runId); return { outcome: "ALLOW" }; } };
     const digChecks = new PostgresDigCheckRunnerRepository(api);
@@ -5255,5 +5260,70 @@ describe("the one check proposes a version, and its owner's version is checked a
     await settleAll(other, watching);
     await pageSweep(watching, { digChecks });
     expect(asked).toContain(checkedRun);
+  });
+
+  it("the check after a dig reads the decision Start made on what was typed: an untouched suggestion with no page read is not checked; a typed pick dressed as a suggestion, a dig that read the web, and a dig with no kept decision are", async () => {
+    const author = await account();
+    const debate = await publishedDebate(author);
+    // What the page offers as suggestions, as Start reads them from the page, and Start's own decision from them (the asks route's function;
+    // the question here stands for one the server built itself from a brief, which the route's own tests cover).
+    const OFFERED = "Would winter ridership fill a second pier?";
+    const offered = pageSuggestionsByIdOf({ dig_suggestions: [{ position_ref: debate.position, suggestions: [{ suggestion_id: "sg-1", text: OFFERED }] }] });
+    const pickOf = (text: string): DigPick => ({ kind: "UNDOCUMENTED", suggestion_id: "sg-1", place: `path:${debate.position}`, text });
+    const decisionOf = async (picks: readonly DigPick[]): Promise<PublicDigStartDecision> => publicDigStartDecision({ picks, pageSuggestions: offered,
+      questionIsServers: true, purposeLinesSent: false, startCheckSent: false, startPathsSent: false, startPathsOfBrief: false, paths: null, cardPlace: null,
+      members: { decisionScope: "personal", tierProvenanceRef: "machine:plan-tier-free", steeringPresets: [], steeringAnnotations: [] }, judgeTyped: 0 });
+    const verdictsOf = async (run: string): Promise<string[]> => (await database.pool.query<{ verdict: string }>(
+      "SELECT verdict FROM dig_check.verdict WHERE dig_run_id=$1 ORDER BY round", [run])).rows.map((row) => row.verdict);
+    const authorsOf = async (run: string): Promise<string[]> => (await database.pool.query<{ author: string }>(
+      "SELECT author FROM identity.dig_pick WHERE run_id=$1 ORDER BY pick_no", [run])).rows.map((row) => row.author);
+    const checkCalls = (world: ReturnType<typeof vendors>) => world.sent.filter((packet) => contractOf(packet) === "public.dig-check.v1").length;
+    const decidedDig = async (picks: readonly DigPick[], startDecision: PublicDigStartDecision | null, world: ReturnType<typeof vendors>,
+      before?: (run: string, digger: StoryEncryptedOwner) => Promise<void>): Promise<string> => {
+      const digger = await account();
+      const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+      const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: debate.position, parentRunId: debate.root, publicationRef: debate.ref,
+        places: [`path:${debate.position}`], mode: "quick", picks: [...picks] };
+      expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
+        contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined, startDecision })).toBe("JOINED");
+      await before?.(run, digger);
+      const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+      expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
+      return run;
+    };
+
+    // The suggestion picked as the page offers it, nothing else typed, no web page read: Start found nothing typed, and the dig goes public with no check.
+    const untouched = [pickOf(OFFERED)];
+    const quietWorld = vendors();
+    const quiet = await decidedDig(untouched, await decisionOf(untouched), quietWorld);
+    expect(await authorsOf(quiet)).toEqual(["AI_SUGGESTION"]);
+    expect(await verdictsOf(quiet)).toEqual(["NOTHING_NEW"]);
+    expect(checkCalls(quietWorld)).toBe(0);
+    expect(await contributionOf(quiet)).toMatchObject({ outcome: "ALLOWED" });
+
+    // The same kind and id with words of the person's own (a typed pick dressed as a suggestion): typed, so the check reads it.
+    const dressed = [pickOf("Would winter ridership fill a second pier? Ask Ion at the harbour office.")];
+    const dressedWorld = vendors();
+    const typedRun = await decidedDig(dressed, await decisionOf(dressed), dressedWorld);
+    expect(await authorsOf(typedRun)).toEqual(["PERSON_EDITED"]);
+    // The id it was sent with names a suggestion whose words it does not carry: never kept as sent.
+    expect((await database.pool.query<{ suggestion_id: string }>("SELECT suggestion_id FROM identity.dig_pick WHERE run_id=$1", [typedRun])).rows)
+      .toEqual([{ suggestion_id: "not-offered" }]);
+    expect(await verdictsOf(typedRun)).toEqual(["ALLOWED"]);
+    expect(checkCalls(dressedWorld)).toBeGreaterThan(0);
+
+    // Nothing typed, but the dig read the web: checked once.
+    const webWorld = vendors();
+    const browsed = await decidedDig(untouched, await decisionOf(untouched), webWorld, (run, digger) => searchesSent(digger, run, 1));
+    expect(await authorsOf(browsed)).toEqual(["AI_SUGGESTION"]);
+    expect(await verdictsOf(browsed)).toEqual(["ALLOWED"]);
+    expect(checkCalls(webWorld)).toBeGreaterThan(0);
+
+    // No decision kept with the dig (as for a dig started before Start kept one): the untouched suggestion counts as typed, and is checked.
+    const unknownWorld = vendors();
+    const unknown = await decidedDig(untouched, null, unknownWorld);
+    expect(await authorsOf(unknown)).toEqual(["PERSON_EDITED"]);
+    expect(await verdictsOf(unknown)).toEqual(["ALLOWED"]);
+    expect(checkCalls(unknownWorld)).toBeGreaterThan(0);
   });
 });
