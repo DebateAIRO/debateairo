@@ -15,7 +15,7 @@
 --    the API reads the stop's reason first, judges it, and hands the reason it judged to the opening, which refuses if the newest work
 --    item no longer carries it.
 --    Off means off: when the debate's person turned "Help us improve" off (0235's identity.improve_setting, read as 0235 reads it: no
---    row is on), nothing opens; the list of what the task holds, ids and kinds only, may still be read.
+--    row is on), nothing opens and nothing of what the task holds is listed: the team sees the stop's codes and times only.
 --    Refused, nothing written: a debate erased, its key gone, its account closed or closing, or one that changed hands (GONE).
 -- 2. Team alarms as rows. packages/kernel teamAlarm writes one journal line when one of our checks lets paid work go on in a softer way.
 --    The database cannot read the server's journal, so the runner and the API each also write the line here, from a background queue
@@ -24,7 +24,8 @@
 --    2,000 in all per UTC day are listed; the rest are counted per name and day. Rows go after 90 days.
 --
 --   identity.failed_task_opening   one row per opening of a failed task's item while it is being made: the operation, the account, the
---                                  run, its work item, the kind and id of the item, the staff member, when. Shown to nobody; the
+--                                  run, its work item with when it failed and its stop's reason, the kind and id of the item, the
+--                                  staff member, when. Shown to nobody; the
 --                                  confirmation reads it; a row older than an hour goes at the next opening, and every row with its
 --                                  account. 0235's identity.ai_work_opening cannot take these kinds (its basis CHECK), so this is its own.
 --   core.team_alarm                one row per alarm listed. Never changed; a row goes only once it is 90 days old.
@@ -32,10 +33,11 @@
 --
 -- The team's doors (debateai_billing_runtime, owned by debateai_staff_security_owner, as 0235's and 0242's):
 --   staff.list_failed_task_content(context, token, run, offered)  what a failed task holds: the door's state, its work item and its
---                                  stop's reason, and its calls (attempt id, call site, AI, how it ended, whether a prompt is kept,
---                                  the reply's id), its page texts (page id, size, how many quotes) and its refused prompts (id, number,
---                                  code, call site, whether kept). Ids, codes and counts. The Owner always; a member allowed to read AI
---                                  work only while the server offers the reading. Not audited: it opens nothing.
+--                                  stop's reason, and, only while items may be opened (OPEN), its calls (attempt id, call site, AI, how
+--                                  it ended, whether a prompt is kept, the reply's id), its page texts (page id, size, how many quotes)
+--                                  and its refused prompts (id, number, code, call site, whether kept). Ids, codes and counts. The Owner
+--                                  always; a member allowed to read AI work only while the server offers the reading. Not audited: it
+--                                  opens nothing.
 --   staff.open_failed_task(context, token, run, kind, item, reason, operation, alert, offered)  one opening.
 --   staff.confirm_failed_task(context, token, operation, offered)  after the API opened the seal, every check again.
 --   staff.read_team_alarms(context, token, days, offered)  the alarms of the last 1 to 90 UTC days and what was only counted; the
@@ -71,9 +73,12 @@ CREATE TABLE IF NOT EXISTS identity.failed_task_opening (
   -- The account whose debate the item is in; the row leaves with it, and the confirmation then refuses.
   user_id uuid NOT NULL REFERENCES identity."user" ON DELETE CASCADE,
   run_id uuid NOT NULL,
-  -- The failed work item the opening was allowed on: the confirmation refuses once the debate's newest work item is another or no
-  -- longer FAILED.
+  -- The failed work item the opening was allowed on, when it was written FAILED and the stop's reason then: the confirmation refuses
+  -- once the debate's newest work item is another, no longer FAILED, or failed again or with another stop since.
   work_item_id uuid NOT NULL,
+  failed_at timestamptz NOT NULL,
+  -- A copy of the work item's own terminal_reason, a code the runner wrote.
+  stop_reason text NOT NULL,
   -- PROMPT (ledger.call_prompt, by its attempt id), REPLY (ledger.raw_artifact), PAGE (identity.web_page_text with its quotes, by the
   -- page id) or REFUSED_PROMPT (identity.refused_prompt, by its prompt id).
   kind text NOT NULL CONSTRAINT failed_task_opening_kind_check CHECK (kind IN ('PROMPT','REPLY','PAGE','REFUSED_PROMPT')),
@@ -268,8 +273,9 @@ BEGIN
   END IF;
   t := pg_catalog.clock_timestamp();
   DELETE FROM identity.failed_task_opening AS old WHERE old.opened_at < t - interval '1 hour';
-  INSERT INTO identity.failed_task_opening (operation_id, user_id, run_id, work_item_id, kind, item_id, staff_id, opened_at)
-  VALUES (p_operation, v_user, p_run, (v_state->>'workItemId')::uuid, p_kind, p_item, p_staff, t);
+  INSERT INTO identity.failed_task_opening (operation_id, user_id, run_id, work_item_id, failed_at, stop_reason, kind, item_id, staff_id, opened_at)
+  VALUES (p_operation, v_user, p_run, (v_state->>'workItemId')::uuid, (v_state->>'failedAt')::timestamptz, v_state->>'terminalReason', p_kind, p_item,
+    p_staff, t);
   RETURN pg_catalog.jsonb_build_object('outcome', 'OPEN', 'userId', v_user, 'workItemId', v_state->'workItemId', 'openedAt', t);
 END
 $$;
@@ -322,7 +328,8 @@ $$;
 
 -- After the API opened the seal: 'OPEN' only while the server's setting is on, the opening is this staff member's and at most two
 -- minutes old (else EXPIRED), the debate is still GONE-free (its account live and alone, no closing asked for, its content live), its
--- newest work item is still the same failed one within the 30 days (else NOT_FAILED), and its person's setting is on and was not turned
+-- newest work item is still the same failed one within the 30 days, written FAILED at the same moment with the same stop (a Continue
+-- that failed again, or another stop, in between: NOT_FAILED), and its person's setting is on and was not turned
 -- off since the opening began (turned off and on again refuses too). No row: the account was erased since, or this is no opening of
 -- this staff member's (GONE).
 CREATE OR REPLACE FUNCTION identity.failed_task_confirm_internal(p_operation uuid, p_staff uuid, p_offered boolean) RETURNS text
@@ -337,7 +344,10 @@ BEGIN
   IF o.opened_at <= pg_catalog.clock_timestamp() - interval '2 minutes' THEN RETURN 'EXPIRED'; END IF;
   v_state := identity.failed_task_state_internal(o.run_id);
   IF v_state->>'state' = 'GONE' THEN RETURN 'GONE'; END IF;
-  IF v_state->>'state' = 'NOT_FAILED' OR (v_state->>'workItemId')::uuid IS DISTINCT FROM o.work_item_id THEN RETURN 'NOT_FAILED'; END IF;
+  IF v_state->>'state' = 'NOT_FAILED' OR (v_state->>'workItemId')::uuid IS DISTINCT FROM o.work_item_id
+    OR (v_state->>'failedAt')::timestamptz IS DISTINCT FROM o.failed_at OR v_state->>'terminalReason' IS DISTINCT FROM o.stop_reason THEN
+    RETURN 'NOT_FAILED';
+  END IF;
   IF (v_state->>'userId')::uuid IS DISTINCT FROM o.user_id THEN RETURN 'GONE'; END IF;
   IF EXISTS (SELECT 1 FROM identity.improve_setting AS setting WHERE setting.user_id = o.user_id
       AND (NOT setting.enabled OR setting.off_at >= o.opened_at)) THEN
@@ -432,7 +442,8 @@ $$;
 -- 6. The team's doors -----------------------------------------------------------------------------------------------------------
 -- What a failed task holds: the Owner always; a member allowed to read AI work only while the server offers the reading. Asked before
 -- anything is read and again at the end. {state, offered, work_item_id, failed_at, holds_until, terminal_reason, failures, calls_total,
--- calls, pages, refused_prompts}: while the state is OPEN or TURNED_OFF the task's ids and kinds, otherwise none.
+-- calls, pages, refused_prompts}: while the state is OPEN the task's ids and kinds, otherwise none (with the person's "Help us improve"
+-- off, TURNED_OFF, nothing of what it holds: its stop's codes and times only).
 CREATE OR REPLACE FUNCTION staff.list_failed_task_content(p_context jsonb, p_token text, p_run uuid, p_offered boolean) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE v_access text; v_state jsonb; v_result jsonb;
@@ -443,7 +454,7 @@ BEGIN
  v_result := pg_catalog.jsonb_build_object('run_id', p_run, 'state', v_state->>'state', 'offered', p_offered IS TRUE,
    'work_item_id', v_state->'workItemId', 'failed_at', v_state->'failedAt', 'holds_until', v_state->'holdsUntil',
    'terminal_reason', v_state->'terminalReason', 'failures', COALESCE(v_state->'failures', '0'::jsonb))
-   || CASE WHEN v_state->>'state' IN ('OPEN','TURNED_OFF') THEN identity.failed_task_items_internal(p_run)
+   || CASE WHEN v_state->>'state' = 'OPEN' THEN identity.failed_task_items_internal(p_run)
      ELSE pg_catalog.jsonb_build_object('calls_total', 0, 'calls', '[]'::jsonb, 'pages', '[]'::jsonb, 'refused_prompts', '[]'::jsonb) END;
  IF staff.ai_work_access_internal(p_context, p_token) IS DISTINCT FROM v_access THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID'; END IF;
  RETURN v_result;
@@ -451,7 +462,7 @@ END $$;
 
 -- One opening. The Owner or a reader before anything, the alert intent required (the team tools must be open), the checks and the
 -- opening's row, then the audit row with its alert (0085's change event GRANT by the staff member who opened, reason SECURITY_RESPONSE,
--- reference `failed-task-read:<kind>:<item>`), checked to exist, and only then the sealed item; who may read asked again at the end. A
+-- reference `failed-task-read:<run>:<kind>:<item>`, at most 105 of 0085's 128 characters), checked to exist, and only then the sealed item; who may read asked again at the end. A
 -- refusal writes nothing and hands back nothing sealed.
 CREATE OR REPLACE FUNCTION staff.open_failed_task(p_context jsonb, p_token text, p_run uuid, p_kind text, p_item uuid, p_reason text,
   p_operation uuid, p_alert jsonb, p_offered boolean) RETURNS jsonb
@@ -465,7 +476,7 @@ BEGIN
  IF p_alert IS NULL THEN RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='STAFF_ALERT_UNAVAILABLE'; END IF;
  v_opened := identity.failed_task_open_internal(v_staff, p_run, p_kind, p_item, p_reason, p_operation, p_offered);
  IF v_opened->>'outcome' = 'OPEN' THEN
-  v_reference := 'failed-task-read:' || pg_catalog.replace(pg_catalog.lower(p_kind), '_', '-') || ':' || p_item::text;
+  v_reference := 'failed-task-read:' || p_run::text || ':' || pg_catalog.replace(pg_catalog.lower(p_kind), '_', '-') || ':' || p_item::text;
   PERFORM staff.record_mutation(p_operation, 'GRANT', v_staff, v_staff,
    pg_catalog.jsonb_build_object('code', 'SECURITY_RESPONSE', 'ticketRef', v_reference), v_user, p_alert,
    pg_catalog.jsonb_build_array(v_staff, p_run, p_kind, p_item, p_operation));

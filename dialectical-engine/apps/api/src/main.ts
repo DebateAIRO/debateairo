@@ -2659,7 +2659,9 @@ api.addHook("onClose",async () => clearInterval(publicReviewNoticesTimer));
 api.addHook("onClose",async () => clearInterval(publicFlagNoticesTimer));
 api.addHook("onClose",async () => { if (lateWorkMailTimer !== undefined) clearInterval(lateWorkMailTimer); });
 api.addHook("onClose",async () => clearInterval(lateWorkRoomTimer));
-api.addHook("onClose",async () => { setTeamAlarmSink(null); teamAlarmRows.stop(); });
+// Before the pools close (they close after the server, in the startup owner's order): no more alarm rows taken, and those still waiting
+// written for two seconds at most.
+api.addHook("onClose",async () => { setTeamAlarmSink(null); await teamAlarmRows.close(2_000); });
 api.addHook("onClose",async () => clearInterval(moderationNoticesTimer));
 api.addHook("onClose",async () => clearInterval(allowanceNoticesTimer));
 api.addHook("onClose",async () => clearInterval(threatReportErasureTimer));

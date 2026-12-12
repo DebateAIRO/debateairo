@@ -4241,7 +4241,7 @@ tab: a door to the content of a debate or a dig that stopped on our side, and th
   tables and fourteen functions.
   - The door extends 0235's reading of AI work, with the same who-may (the Owner; a member the Owner allowed to read AI work, while the
     server offers the reading), the same unlock (the independent alert) and the same order: the checks, the opening's row, the staff
-    audit row (0085's GRANT by the staff member who opened, reason SECURITY_RESPONSE, reference `failed-task-read:<kind>:<item>`,
+    audit row (0085's GRANT by the staff member who opened, reason SECURITY_RESPONSE, reference `failed-task-read:<run>:<kind>:<item>`,
     `FAILED_TASK_NOT_AUDITED` if it is missing), then the sealed item handed to the API, which opens it under the debate's own key
     (cross-account site X43), then the confirmation. It opens what 0235 cannot: the message sent to an AI (`ledger.call_prompt`, by its
     attempt), an AI's reply of the task (`ledger.raw_artifact`), a page's text with its quotes (`identity.web_page_text` and

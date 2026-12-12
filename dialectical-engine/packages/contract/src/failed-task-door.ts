@@ -4,7 +4,7 @@ import { z } from "zod";
  * The door to a failed task's content (migration 0256), on the Team page's "AI problems" tab. The Owner, or a team member the Owner
  * allowed to read AI work while the server offers the reading, first reads what a debate or a dig that stopped on our side holds, by
  * ids and kinds only (not audited), then opens one item at a time; each opening is written in the staff audit trail (reference
- * `failed-task-read:<kind>:<item>`) before it is opened, and the item is shown on the page only, answered with no-store.
+ * `failed-task-read:<run>:<kind>:<item>`) before it is opened, and the item is shown on the page only, answered with no-store.
  *
  * "Failed" means: the task's newest work item is failed now, it failed in the last 30 days, its failure is recorded, and the stop was
  * ours. With its person's "Help us improve" off, nothing opens (`TURNED_OFF`); the list may still be read.

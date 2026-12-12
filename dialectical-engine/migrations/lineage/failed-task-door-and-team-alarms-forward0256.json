@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0256_failed_task_door_and_team_alarms.sql",
-    "sha256": "24313f08f1e1992d83217a010784aa84ddbcbfdbfae2c693f30e2eec9bb19b7d"
+    "sha256": "d87028e8c971d9425f44f5ccffa87897da14decc22ffcfdcef26de1b49da548f"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

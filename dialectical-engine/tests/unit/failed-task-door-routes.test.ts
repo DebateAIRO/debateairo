@@ -88,8 +88,8 @@ describe("the failed task's door over HTTP: the list", () => {
     for (const reason of ["INTERNAL_FUNDING_UNAVAILABLE", "RUN_SET_ASIDE:BACKSTOP", "RUN_SETUP_FAILED:WORK_QUEUE", "START_MENU_INVALID"]) {
       expect(failedTaskContentOf({ ...HOLDINGS, terminalReason: reason }), reason).toMatchObject({ state: "NOT_OURS", calls: [], pages: [], refused_prompts: [], calls_total: 0 });
     }
-    // The person's switch off: the list still names what it holds.
-    expect(failedTaskContentOf({ ...HOLDINGS, state: "TURNED_OFF" })).toMatchObject({ state: "TURNED_OFF", calls: [expect.anything()] });
+    // The person's switch off: nothing of what it holds is listed, whatever the answer carried.
+    expect(failedTaskContentOf({ ...HOLDINGS, state: "TURNED_OFF" })).toMatchObject({ state: "TURNED_OFF", calls: [], pages: [], refused_prompts: [], calls_total: 0 });
     await expect(world({ current: false }).read()).rejects.toThrow("STAFF_AUTHORITY_INVALID");
     await expect(world().read("not-a-run")).rejects.toMatchObject({ status: 422 });
     await expect(world({ absent: true }).read()).rejects.toMatchObject({ status: 404 });
@@ -106,7 +106,7 @@ describe("the failed task's door over HTTP: one opening", () => {
     expect(here.opens).toEqual([expect.objectContaining({ runId: RUN, kind: "PROMPT", itemId: ATTEMPT, reason: OURS, offered: true,
       operationId: expect.stringMatching(/^[0-9a-f-]{36}$/u) })]);
     expect(here.alerts).toEqual([expect.objectContaining({ event: "GRANT", operationId: here.opens[0]!.operationId,
-      reason: { code: "SECURITY_RESPONSE", ticketRef: `failed-task-read:prompt:${ATTEMPT}` } })]);
+      reason: { code: "SECURITY_RESPONSE", ticketRef: `failed-task-read:${RUN}:prompt:${ATTEMPT}` } })]);
   });
 
   it("opens a reply with its check's words, a page with its quotes and a stopped message, each under its own carrier and key", async () => {
@@ -117,7 +117,7 @@ describe("the failed task's door over HTTP: one opening", () => {
     expect(page.steps).toContain(`open ${RUN} identity.web_page_text/${PAGE},identity.web_extract/${EXTRACT}`);
     const stopped = world();
     expect(JSON.parse((await stopped.open("REFUSED_PROMPT", STOPPED) as { text: string }).text)).toEqual({ form: "BUILT", messages: [] });
-    expect(stopped.alerts[0]).toMatchObject({ reason: { ticketRef: `failed-task-read:refused-prompt:${STOPPED}` } });
+    expect(stopped.alerts[0]).toMatchObject({ reason: { ticketRef: `failed-task-read:${RUN}:refused-prompt:${STOPPED}` } });
     // Uppercase ids are read as the database writes them.
     const upper = world();
     await upper.open("PAGE", PAGE.toUpperCase());
@@ -158,8 +158,10 @@ describe("the failed task's door over HTTP: one opening", () => {
   });
 
   it("names the opening as the database's audit row does, and reads a value stored before sealing as it was", () => {
-    expect(failedTaskReadReference("REFUSED_PROMPT", STOPPED)).toBe(`failed-task-read:refused-prompt:${STOPPED}`);
-    expect(failedTaskReadReference("PAGE", PAGE)).toBe(`failed-task-read:page:${PAGE}`);
+    expect(failedTaskReadReference(RUN, "REFUSED_PROMPT", STOPPED)).toBe(`failed-task-read:${RUN}:refused-prompt:${STOPPED}`);
+    expect(failedTaskReadReference(RUN, "PAGE", PAGE)).toBe(`failed-task-read:${RUN}:page:${PAGE}`);
+    // Within 0085's 128 characters of a reference, with its pattern.
+    expect(failedTaskReadReference(RUN, "REFUSED_PROMPT", STOPPED)).toMatch(/^[A-Za-z0-9_:/.-]{1,128}$/u);
     const plain = opened("PROMPT", ATTEMPT, { sealed: null, plain: "A prompt kept in the clear" });
     expect(sealedValuesOf(plain)).toEqual([]);
     expect(openedItemOf(plain, [])).toEqual({ text: "A prompt kept in the clear", detail: null, quotes: [] });

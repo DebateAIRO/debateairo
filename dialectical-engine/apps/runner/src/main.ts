@@ -112,6 +112,17 @@ const keepAlivePool = createPool(environment.DATABASE_URL, RUNNER_DATABASE_POOLS
 const teamAlarmRows = createTeamAlarmRowWriter({ pool, source: "RUNNER" });
 setTeamAlarmSink(teamAlarmRows.sink);
 const teamAlarmRetirement = startTeamAlarmRetirement(pool);
+/**
+ * On a retirement, once the work has stopped and before the pools close: no more rows taken, and those still waiting written for two
+ * seconds at most, so a retirement never waits on the database for them. A stop that leaves the exit to the worker keeps the writer to
+ * the end, as it keeps the pools, so the alarms of tasks still finishing are kept too.
+ */
+let teamAlarmRowsClosed: Promise<void> | undefined;
+const closeTeamAlarmRows = (): Promise<void> => teamAlarmRowsClosed ??= (async () => {
+  teamAlarmRetirement.stop();
+  setTeamAlarmSink(null);
+  await teamAlarmRows.close(2_000);
+})();
 if (environment.CONTENT_ENCRYPTION_ENABLED === "true") {
   const users = new FileUserDekStore(environment.USER_DEK_STORE_PATH!, kek);
   configureContentEncryption(pool, new ContentCipher(
@@ -853,6 +864,7 @@ const retirement = startRunnerRetirement({
     passageSweep?.stop();
     webResearchedSweep?.stop();
     await worker.stop();
+    await closeTeamAlarmRows();
     await Promise.allSettled([pool.end(), keepAlivePool.end()]);
   },
   log: (line) => console.warn(JSON.stringify(line)),
@@ -871,6 +883,3 @@ passageSweep?.stop();
 webResearchedSweep?.stop();
 retirement.stop();
 staleReadyResend?.stop();
-teamAlarmRetirement.stop();
-setTeamAlarmSink(null);
-teamAlarmRows.stop();

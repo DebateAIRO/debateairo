@@ -6,9 +6,10 @@ import type { StaffContext, TeamAlarmFact, TeamAlarmSink } from "@debateai/kerne
  * to the process's sink. The sink here keeps it as a row of core.team_alarm, so the Team page can list it:
  *  - `createTeamAlarmRowWriter` is that sink, one per process (the runner on its own login, the API on its system login, both the
  *    cross-account marker that may run core.record_team_alarm). The sink only puts the line in a bounded queue and returns; one write
- *    at a time drains the queue in the background. A full queue, a line over 2 KiB or a write the database refuses drops that row and
- *    counts it; the counts go out as one journal line (`DEBATEAI_TEAM_ALARM_ROWS`) at most once a minute. Nothing here can slow or fail
- *    the work that raised the alarm, and the journal line was written before the sink was handed anything.
+ *    at a time drains the queue in the background. A row it cannot keep is dropped and counted under its reason (`TeamAlarmRowsDropped`);
+ *    the counts go out as one journal line (`DEBATEAI_TEAM_ALARM_ROWS`) at most once a minute. Nothing here can slow or fail the work
+ *    that raised the alarm, and the journal line was written before the sink was handed anything. When the process stops, `close` stops
+ *    taking lines and writes what waits, for a short while at most, before the pool is closed.
  *  - `startTeamAlarmRetirement` deletes the rows older than 90 days, once an hour, on the runner.
  *  - `PostgresTeamAlarmsStaffRepository` is the Team page's read, through 0256's door on the API's billing role.
  * The facts are the journal line's own, which `teamAlarmLine` already holds to codes, ids, whole numbers and yes or no.
@@ -18,15 +19,22 @@ import type { StaffContext, TeamAlarmFact, TeamAlarmSink } from "@debateai/kerne
 export type TeamAlarmSource = "RUNNER" | "API";
 /** How many lines may wait for their write: past it a line is dropped and counted. */
 const TEAM_ALARM_QUEUE_LIMIT = 1000;
-/** The most a row's facts may hold, as the database's own check. */
+/** The most a row's facts may hold, as the database's own check measures them (the stored jsonb's text). */
 const FACTS_MAX_BYTES = 2048;
+/** How long `close` waits for the lines still queued before it drops them, unless told otherwise. */
+const CLOSE_WITHIN_MS = 2_000;
 /** How often the dropped rows' counts may go to the journal. */
 const DROPPED_REPORT_EVERY_MS = 60_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const ALARM_NAME = /^[A-Z][A-Z0-9_]{0,95}$/u;
 
-/** The rows a writer could not keep since its last report: its queue was full, the line was too large, or the database refused it. */
-export type TeamAlarmRowsDropped = Readonly<{ full: number; tooLarge: number; database: number }>;
+/**
+ * The rows a writer could not keep since its last report, by reason: `full` its queue held 1,000 lines already; `tooLarge` the facts are
+ * over 2 KiB as the database measures them; `closed` the process was stopping (the writer closed with the line still queued, or the
+ * pool was closed under it); `invalid` the database refused the row's facts (22023, which the line's own rules should make impossible);
+ * `database` any other failure of the write (the database unreachable, the step not applied, the grant missing).
+ */
+export type TeamAlarmRowsDropped = Readonly<{ full: number; tooLarge: number; closed: number; invalid: number; database: number }>;
 export type TeamAlarmRowWriter = Readonly<{
   /** The sink to install with packages/kernel `setTeamAlarmSink`. */
   sink: TeamAlarmSink;
@@ -36,7 +44,17 @@ export type TeamAlarmRowWriter = Readonly<{
   dropped(): TeamAlarmRowsDropped;
   /** Stops taking lines and reports what was dropped; lines already queued are still written. */
   stop(): void;
+  /**
+   * Stops taking lines, waits for the queued ones to be written for `withinMs` at most (2 seconds unless told), drops and counts what is
+   * left as `closed`, and reports. Resolves within that time whatever the database does, so a stopping process never hangs on it.
+   */
+  close(withinMs?: number): Promise<void>;
 }>;
+/** The facts' size as the database's check reads it: the jsonb text, which writes a space after each colon and each comma. */
+export function teamAlarmFactsBytes(facts: Readonly<Record<string, TeamAlarmFact>>): number {
+  const names = Object.keys(facts).length;
+  return Buffer.byteLength(JSON.stringify(facts), "utf8") + (names === 0 ? 0 : 2 * names - 1);
+}
 type Row = Readonly<{ alarm: string; runId: string | null; facts: Readonly<Record<string, TeamAlarmFact>> }>;
 
 /** The row a line makes: its alarm's name, the run its facts name when that is an id, and the facts without the line's kind and name. */
@@ -50,7 +68,7 @@ export function teamAlarmRowOf(line: Readonly<Record<string, TeamAlarmFact>>): R
 }
 
 export function createTeamAlarmRowWriter(input: Readonly<{
-  pool: Pick<Pool, "query">;
+  pool: Pick<Pool, "query"> & Partial<Pick<Pool, "ending" | "ended">>;
   source: TeamAlarmSource;
   limit?: number;
   /** Where the dropped rows' counts are written: the process's journal. */
@@ -65,14 +83,17 @@ export function createTeamAlarmRowWriter(input: Readonly<{
   let draining = false;
   let stopped = false;
   let lastReport = Number.NEGATIVE_INFINITY;
-  let counts = { full: 0, tooLarge: 0, database: 0 };
+  const none = () => ({ full: 0, tooLarge: 0, closed: 0, invalid: 0, database: 0 });
+  let counts = none();
+  /** Whether the pool was closed: a write refused then was lost to the process stopping, not to the database. */
+  const poolClosed = (): boolean => input.pool.ending === true || input.pool.ended === true;
 
   const report = (force: boolean): void => {
-    if (counts.full + counts.tooLarge + counts.database === 0) return;
+    if (counts.full + counts.tooLarge + counts.closed + counts.invalid + counts.database === 0) return;
     if (!force && now() - lastReport < DROPPED_REPORT_EVERY_MS) return;
     lastReport = now();
     const line = { kind: "DEBATEAI_TEAM_ALARM_ROWS", event: "DROPPED", source: input.source, ...counts };
-    counts = { full: 0, tooLarge: 0, database: 0 };
+    counts = none();
     try { log(line); } catch { /* Nothing: the counts are lost, never the work. */ }
   };
   const settle = (): void => {
@@ -86,8 +107,10 @@ export function createTeamAlarmRowWriter(input: Readonly<{
         try {
           await input.pool.query("SELECT core.record_team_alarm($1, $2::uuid, $3::jsonb, $4) AS outcome",
             [row.alarm, row.runId, JSON.stringify(row.facts), input.source]);
-        } catch {
-          counts.database += 1;
+        } catch (error) {
+          if (poolClosed()) counts.closed += 1;
+          else if ((error as { code?: unknown } | null)?.code === "22023") counts.invalid += 1;
+          else counts.database += 1;
         }
       }
     } finally {
@@ -101,7 +124,7 @@ export function createTeamAlarmRowWriter(input: Readonly<{
     if (stopped) return;
     const row = teamAlarmRowOf(line);
     if (row === null) return;
-    if (Buffer.byteLength(JSON.stringify(row.facts), "utf8") > FACTS_MAX_BYTES) { counts.tooLarge += 1; return; }
+    if (teamAlarmFactsBytes(row.facts) > FACTS_MAX_BYTES) { counts.tooLarge += 1; return; }
     if (queue.length >= limit) { counts.full += 1; return; }
     queue.push(row);
     // Never on the caller's turn: the write starts after the work that raised the alarm has gone on.
@@ -115,7 +138,21 @@ export function createTeamAlarmRowWriter(input: Readonly<{
       if (!draining) setImmediate(() => { void drain(); });
     }),
     dropped: () => Object.freeze({ ...counts }),
-    stop: () => { stopped = true; report(true); }
+    stop: () => { stopped = true; report(true); },
+    close: async (withinMs = CLOSE_WITHIN_MS) => {
+      stopped = true;
+      if (queue.length > 0 || draining) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          new Promise<void>((resolve) => { waiters.push(resolve); if (!draining) setImmediate(() => { void drain(); }); }),
+          new Promise<void>((resolve) => { timer = setTimeout(resolve, withinMs); })
+        ]);
+        if (timer !== undefined) clearTimeout(timer);
+      }
+      // Lines the time did not reach are dropped; a write still under way ends as it ends (a closed pool counts it as `closed`).
+      counts.closed += queue.splice(0).length;
+      report(true);
+    }
   });
 }
 

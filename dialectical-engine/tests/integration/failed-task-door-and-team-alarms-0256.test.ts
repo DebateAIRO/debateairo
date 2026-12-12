@@ -10,11 +10,13 @@
 // and go after 90 days, and the runner's own alarms reach the table through the sink. The step applies a second time. Data are made up.
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  PostgresFailedTaskDoorRepository, PostgresTeamAlarmsStaffRepository, createPool, createTeamAlarmRowWriter, decryptContentForRun,
-  encryptAttestedContentForRun, insertCallPrompt, retireTeamAlarms, withRunContentLease, type Pool
+  PostgresFailedTaskDoorRepository, PostgresTeamAlarmsStaffRepository, createPool, createTeamAlarmRowWriter, crossAccount, decryptContentForRun,
+  decryptLeasedContentForRun, encryptAttestedContentForRun, insertCallPrompt, prepareLeasedContentEncryptionForRun, retireTeamAlarms, teamAlarmFactsBytes,
+  withRunContentLease, type Pool
 } from "@debateai/db";
+import { registerFailedTaskDoorRoutes, type FailedTaskSealedValue } from "../../apps/api/src/staff/failed-task-door.js";
 import { LedgerRepository } from "@debateai/ledger";
 import { TypedDomainError, setTeamAlarmSink } from "@debateai/kernel";
 import type { CryptoEnvelope } from "@debateai/crypto";
@@ -239,10 +241,10 @@ describe("0256: the door to a failed task's content", () => {
 
     // One audit row per opening, by the member who opened, naming the kind and the item, and the opening's rows likewise; no word of it.
     expect(await audits("failed-task-read:")).toEqual([
-      { event_type: "GRANT", actor_staff_id: owner.staffId, reason_code: "SECURITY_RESPONSE", ticket_ref: `failed-task-read:prompt:${task.attemptId}` },
-      { event_type: "GRANT", actor_staff_id: owner.staffId, reason_code: "SECURITY_RESPONSE", ticket_ref: `failed-task-read:reply:${task.replyId}` },
-      { event_type: "GRANT", actor_staff_id: owner.staffId, reason_code: "SECURITY_RESPONSE", ticket_ref: `failed-task-read:page:${task.pageId}` },
-      { event_type: "GRANT", actor_staff_id: reader.staffId, reason_code: "SECURITY_RESPONSE", ticket_ref: `failed-task-read:refused-prompt:${task.promptId}` }]);
+      { event_type: "GRANT", actor_staff_id: owner.staffId, reason_code: "SECURITY_RESPONSE", ticket_ref: `failed-task-read:${task.runId}:prompt:${task.attemptId}` },
+      { event_type: "GRANT", actor_staff_id: owner.staffId, reason_code: "SECURITY_RESPONSE", ticket_ref: `failed-task-read:${task.runId}:reply:${task.replyId}` },
+      { event_type: "GRANT", actor_staff_id: owner.staffId, reason_code: "SECURITY_RESPONSE", ticket_ref: `failed-task-read:${task.runId}:page:${task.pageId}` },
+      { event_type: "GRANT", actor_staff_id: reader.staffId, reason_code: "SECURITY_RESPONSE", ticket_ref: `failed-task-read:${task.runId}:refused-prompt:${task.promptId}` }]);
     expect(await openings(task.runId)).toEqual([
       { kind: "PROMPT", item_id: task.attemptId, staff_id: owner.staffId }, { kind: "REPLY", item_id: task.replyId, staff_id: owner.staffId },
       { kind: "PAGE", item_id: task.pageId, staff_id: owner.staffId }, { kind: "REFUSED_PROMPT", item_id: task.promptId, staff_id: reader.staffId }]);
@@ -265,12 +267,13 @@ describe("0256: the door to a failed task's content", () => {
     expect((await openings(task.runId)).length).toBe(before);
   });
 
-  it("off means off: with the person's switch off the list still names the items, nothing opens, and an off during an opening is honoured", async () => {
+  it("off means off: with the person's switch off nothing of what the task holds is listed, nothing opens, and an off during an opening is honoured", async () => {
     try {
       await turnOff();
       const holdings = await list(owner, task.runId);
-      expect(holdings.state).toBe("TURNED_OFF");
-      expect(holdings.calls.length).toBe(1);
+      expect(holdings).toMatchObject({ state: "TURNED_OFF", terminalReason: OURS, callsTotal: 0, calls: [], pages: [], refusedPrompts: [] });
+      expect(JSON.stringify(holdings)).not.toContain(task.attemptId);
+      expect(JSON.stringify(holdings)).not.toContain(task.pageId);
       expect((await open(owner, task, "PROMPT", task.attemptId)).opened).toEqual({ outcome: "TURNED_OFF" });
       await turnOn();
       const { operationId, opened } = await open(owner, task, "PAGE", task.pageId);
@@ -315,6 +318,69 @@ describe("0256: the door to a failed task's content", () => {
     expect(await confirm(owner, operationId)).toBe("NOT_FAILED");
   });
 
+  it("the confirmation asks the stop again: the same work item failed again, on another stop or at another moment, after the opening shows nothing", async () => {
+    const other = await failedTask();
+    // A Continue, then a new failure on a wall, on the same work item (a Continue reuses it), inside the two minutes.
+    const first = await open(owner, other, "PROMPT", other.attemptId);
+    expect(first.opened.outcome).toBe("OPEN");
+    await seeded([["UPDATE core.work_item SET state='FAILED',terminal_reason='RUNNER_EXECUTION_FAILED:PERSON_ALLOWANCE_REACHED',failed_at=now() WHERE work_item_id=$1",
+      [other.workItemId]]]);
+    expect(await confirm(owner, first.operationId)).toBe("NOT_FAILED");
+    // The same stop again, written FAILED anew: another failure, so the confirmation says no too.
+    await seeded([["UPDATE core.work_item SET terminal_reason=$2,failed_at=now() WHERE work_item_id=$1", [other.workItemId, OURS]]]);
+    const second = await open(owner, other, "PROMPT", other.attemptId);
+    expect(second.opened.outcome).toBe("OPEN");
+    await seeded([["UPDATE core.work_item SET failed_at=now() WHERE work_item_id=$1", [other.workItemId]]]);
+    expect(await confirm(owner, second.operationId)).toBe("NOT_FAILED");
+    // Nothing changed in between: it confirms.
+    const third = await open(owner, other, "PROMPT", other.attemptId);
+    expect(await confirm(owner, third.operationId)).toBe("OPEN");
+  });
+
+  it("end to end through the route on the real door and the real cipher: the plain text comes back once, with no-store, and in no log line", async () => {
+    const other = await failedTask();
+    const handlers = new Map<string, (request: unknown, reply: unknown) => Promise<unknown>>();
+    const headers: Record<string, string> = {};
+    // The opening as apps/api/src/main.ts composes it (openFailedTaskItem at cross-account site X43, whose text
+    // tests/architecture/rls-cross-account-sites.test.ts pins), on a pool that holds the content cipher. main.ts keeps it in the
+    // composition root, which starts the whole API when imported, so the same composition is built here.
+    const openFailedTaskItem = ({ runId, values }: Readonly<{ runId: string; values: readonly FailedTaskSealedValue[] }>) => crossAccount("X43", () =>
+      withRunContentLease(db(), [runId], async () => {
+        const leased = await prepareLeasedContentEncryptionForRun(db(), runId);
+        try {
+          return values.map((value) => decryptLeasedContentForRun<unknown>(leased, value.carrier, value.key, value.sealed, null));
+        } finally {
+          await leased.close();
+        }
+      }));
+    registerFailedTaskDoorRoutes((method, path, handler) => { handlers.set(`${method} ${path}`, handler as never); },
+      () => ({ offered: true, repository: doors(), openSealed: openFailedTaskItem }),
+      () => ({ assertCurrent: async () => undefined }) as never,
+      () => ({ mutation: async (metadata: Record<string, unknown>) => {
+        await authorizeStaffAlertFixture(db(), metadata.operationId as string);
+        return { schema: "staff-alert-v1", event: metadata.event, operationId: metadata.operationId, envelope: envelope() };
+      } }) as never,
+      () => ({ context: owner.context, baseSession: { tokenHash: hash(owner.sessionId) } }) as never,
+      async () => true);
+    const reply = { header: (name: string, value: string) => { headers[name] = value; return reply; } };
+    const logged: string[] = [];
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => { logged.push(args.map((arg) => typeof arg === "string" ? arg : JSON.stringify(arg)).join(" ")); }));
+    let answer: unknown;
+    try {
+      answer = await handlers.get("POST /v1/admin/failed-task-content/:run/:kind/:item/open")!(
+        { params: { run: other.runId, kind: "PAGE", item: other.pageId }, query: {}, body: {} }, reply);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(answer).toMatchObject({ kind: "PAGE", item_id: other.pageId, text: PAGE, quotes: [{ label: "S1-1", text: QUOTE }], facts: { chars: PAGE.length } });
+    expect(JSON.stringify(answer).split(PAGE).length - 1).toBe(1);
+    expect(headers["Cache-Control"]).toBe("no-store");
+    expect(logged.filter((line) => line.includes(PAGE) || line.includes(QUOTE))).toEqual([]);
+    expect(await audits(`failed-task-read:${other.runId}:page:`)).toEqual([
+      { event_type: "GRANT", actor_staff_id: owner.staffId, reason_code: "SECURITY_RESPONSE", ticket_ref: `failed-task-read:${other.runId}:page:${other.pageId}` }]);
+  });
+
   it("a closed account, an erased debate and an opening that took too long open nothing", async () => {
     const other = await failedTask();
     const erasure = randomUUID();
@@ -350,6 +416,13 @@ describe("0256: the team alarms", () => {
       await expect(record(runner, "X_Y", facts), JSON.stringify(facts).slice(0, 40)).rejects.toThrow("TEAM_ALARM_INVALID");
     }
     await expect(record(runner, "not a code", {})).rejects.toThrow("TEAM_ALARM_INVALID");
+    // The writer measures the facts as the database does: exactly 2 KiB by its measure is kept, one byte more is refused by both.
+    const nine = Object.fromEntries(Array.from({ length: 9 }, (_, at) => [`fact${String(at)}`, "x".repeat(200)]));
+    const fill = 2048 - teamAlarmFactsBytes({ ...nine, last: "" });
+    expect(fill).toBeGreaterThan(0);
+    expect(teamAlarmFactsBytes({ ...nine, last: "y".repeat(fill) })).toBe(2048);
+    expect(await record(runner, "EXACTLY_TWO_KIB", { ...nine, last: "y".repeat(fill) })).toBe("LISTED");
+    await expect(record(runner, "EXACTLY_TWO_KIB", { ...nine, last: "y".repeat(fill + 1) })).rejects.toThrow("TEAM_ALARM_INVALID");
     const page = await read(owner);
     expect(page.money).toBe(true);
     expect(page.alarms.filter((alarm) => alarm.alarm === "FIXTURE_BURST").length).toBe(200);
@@ -399,7 +472,7 @@ describe("0256: the team alarms", () => {
         callSiteKey: "EXPANSION:1", providerRef: "preview:glm-test", role: "MAKER", seatIndex: 0 }) },
       { alarm: "CALL_WAIVER_NOT_WRITTEN", run_id: run, source: "RUNNER", facts: { code: "57P01", runId: run, subjectItemId: "item", callSiteKey: "PANEL", attempts: 1 } }]);
     expect(JSON.stringify(rows)).not.toContain("person's words");
-    expect(writer.dropped()).toEqual({ full: 0, tooLarge: 0, database: 0 });
+    expect(writer.dropped()).toEqual({ full: 0, tooLarge: 0, closed: 0, invalid: 0, database: 0 });
   });
 
   it("past 2,000 rows in a UTC day every name is counted, so a burst of many names cannot fill the table either", async () => {

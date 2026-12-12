@@ -48,7 +48,8 @@ function stateWords(catalog: MessageCatalog, content: FailedTaskContent): string
  * sent to the AI and the AI's reply, when kept), the pages it read (each page's text with its quotes) and the messages our check
  * stopped. Then one item at a time is opened, each opening written in the team's audit trail before it is shown. The server is the only
  * judge: the Owner, or a member the Owner allowed to read AI work while the server offers the reading; a task still failed on our side,
- * in its 30 days; never when its person turned "Help us improve" off. What was opened lives in this panel's state only: closing it, or
+ * in its 30 days; never when its person turned "Help us improve" off, and then nothing of what the task holds is listed either, only the
+ * sentence that says so. What was opened lives in this panel's state only: closing it, or
  * opening another item, drops it.
  */
 export function FailedTaskDoor({ runId, client, catalog = staffEnglish, locale = "en", startOpen = false }: {
@@ -124,11 +125,11 @@ function FailedTaskHoldings({ runId, client, catalog, locale, onClose }: {
     <Hd icon="eye"><h3 className="sf-h" id={`failed-task-door-${runId}`}>{t(catalog, `${K}.title`)}</h3></Hd>
     {readFailed !== null ? <Failed>{readFailed}</Failed> : null}
     {content === null ? null : <>
-      {content.failed_at !== null && content.holds_until !== null && content.stop_code !== null
+      {content.state !== "TURNED_OFF" && content.failed_at !== null && content.holds_until !== null && content.stop_code !== null
         ? <p className="sm t2 sf-id" data-failed-task-facts>{t(catalog, `${K}.facts`, { at: time(content.failed_at), until: time(content.holds_until), code: content.stop_code })}</p>
         : null}
       {said === null ? null : <p className="sm" data-failed-task-state={content.state}>{said}</p>}
-      {content.state !== "OPEN" && content.state !== "TURNED_OFF" ? null
+      {content.state !== "OPEN" ? null
         : content.calls.length === 0 && content.pages.length === 0 && content.refused_prompts.length === 0
           ? <None data-failed-task-empty="">{t(catalog, `${K}.empty`)}</None>
           : <>

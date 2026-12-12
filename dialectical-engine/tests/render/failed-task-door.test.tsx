@@ -81,7 +81,7 @@ describe("the failed task's door", () => {
   it("says each refusal in plain words and shows nothing of the item", async () => {
     const cases: ReadonlyArray<readonly [number, string, string]> = [
       [409, "FAILED_TASK_READ_NOT_FAILED", "Only a task that is still failed, and failed in the last 30 days, can be opened."],
-      [409, "FAILED_TASK_READ_GONE", "This debate was deleted, or its key is gone, so nothing can be read."],
+      [409, "FAILED_TASK_READ_GONE", "This debate can no longer be read: it was deleted, it changed hands, its account is closed or closing, or its key is gone. Nothing was opened."],
       [409, "FAILED_TASK_READ_TURNED_OFF", "This person turned “Help us improve” off. Nothing is shown."],
       [409, "FAILED_TASK_READ_EXPIRED", "Opening took too long, so nothing is shown. Try again."],
       [503, "STAFF_ALERT_UNAVAILABLE", "Team tools are locked, so nothing was opened."],
@@ -97,14 +97,18 @@ describe("the failed task's door", () => {
     }
   });
 
-  it("names the items but offers no opening when the person's switch is off, the stop was not ours or the reading is not offered", async () => {
-    for (const [state, offered, words] of [["TURNED_OFF", true, S["staff.failedTaskDoor.turnedOff"]], ["OPEN", false, S["staff.failedTaskDoor.notOffered"]]] as const) {
-      const api = server({ list: () => Response.json(holdings(state, offered)) });
-      await act(async () => root.render(<FailedTaskDoor key={`${state}${String(offered)}`} runId={RUN} client={api.client} catalog={english} startOpen/>));
-      expect(text("[data-failed-task-state]")).toBe(words);
-      expect(host.querySelector("[data-failed-task-call]")).not.toBeNull();
-      expect(host.querySelector("[data-failed-task-open]")).toBeNull();
-    }
+  it("with the person's switch off shows only the sentence that says so; names the items but offers no opening when the reading is not offered or the stop was not ours", async () => {
+    // Even were the server to send items with the switch off, the page shows none of them, and none of the failure's facts.
+    const off = server({ list: () => Response.json(holdings("TURNED_OFF")) });
+    await act(async () => root.render(<FailedTaskDoor key="off" runId={RUN} client={off.client} catalog={english} startOpen/>));
+    expect(text("[data-failed-task-state]")).toBe("This person turned “Help us improve” off. Nothing is shown.");
+    for (const part of ["[data-failed-task-call]", "[data-failed-task-page]", "[data-failed-task-refused-prompt]", "[data-failed-task-open]", "[data-failed-task-facts]",
+      "[data-failed-task-empty]"]) expect(host.querySelector(part), part).toBeNull();
+    const notOffered = server({ list: () => Response.json(holdings("OPEN", false)) });
+    await act(async () => root.render(<FailedTaskDoor key="not-offered" runId={RUN} client={notOffered.client} catalog={english} startOpen/>));
+    expect(text("[data-failed-task-state]")).toBe(S["staff.failedTaskDoor.notOffered"]);
+    expect(host.querySelector("[data-failed-task-call]")).not.toBeNull();
+    expect(host.querySelector("[data-failed-task-open]")).toBeNull();
     const notOurs = server({ list: () => Response.json({ ...holdings("NOT_OURS"), calls: [], pages: [], refused_prompts: [], calls_total: 0 }) });
     await act(async () => root.render(<FailedTaskDoor key="not-ours" runId={RUN} client={notOurs.client} catalog={english} startOpen/>));
     expect(text("[data-failed-task-state]")).toBe(S["staff.failedTaskDoor.notOurs"]);

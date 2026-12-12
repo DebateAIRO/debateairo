@@ -18,7 +18,7 @@ import { sealedReplyGone } from "./ai-work-read.js";
  * session; the server's setting; the team tools (the independent alert, carrying the opening's reference); the task's state read and
  * its stop judged by the one rule of whose stop it is (`stopIsOurs`); then one database transaction asks who may read again, checks the
  * task is still failed with that same stop, that the item is the task's own and that its person's "Help us improve" is not off, writes
- * the opening's row and the staff audit row (GRANT, reason SECURITY_RESPONSE, reference `failed-task-read:<kind>:<item>`), and only then
+ * the opening's row and the staff audit row (GRANT, reason SECURITY_RESPONSE, reference `failed-task-read:<run>:<kind>:<item>`), and only then
  * hands back the sealed item. Only after that is the seal opened, under the debate's own key and its content lease (`openSealed`), and the
  * database asked every check again (`confirm`): a person who turned "Help us improve" off meanwhile, or a task that ran again, is
  * honoured and nothing is shown.
@@ -62,14 +62,20 @@ function parsed<T>(schema: { safeParse(value: unknown): { success: true; data: T
   return result.data;
 }
 
-/** The staff audit row's reference for one opening, which 0256's door writes and the independent alert carries. */
-export const failedTaskReadReference = (kind: FailedTaskItemKind, itemId: string): string =>
-  `failed-task-read:${kind.toLowerCase().replace("_", "-")}:${itemId}`;
+/**
+ * The staff audit row's reference for one opening, which 0256's door writes and the independent alert carries: the debate (or dig)
+ * read, the kind and the item, so the audit trail names whose task was read even after its item is swept. At most 105 characters.
+ */
+export const failedTaskReadReference = (runId: string, kind: FailedTaskItemKind, itemId: string): string =>
+  `failed-task-read:${runId}:${kind.toLowerCase().replace("_", "-")}:${itemId}`;
 
-/** The door's state as the page reads it: a failed task whose stop was not ours lists nothing and opens nothing. */
+/**
+ * The door's state as the page reads it: a failed task whose stop was not ours lists nothing and opens nothing; with its person's "Help
+ * us improve" off the database lists nothing either.
+ */
 export function failedTaskContentOf(holdings: FailedTaskHoldings): contract.FailedTaskContent {
-  const notOurs = (holdings.state === "OPEN" || holdings.state === "TURNED_OFF") && !stopIsOurs(holdings.terminalReason);
-  const listed = (holdings.state === "OPEN" || holdings.state === "TURNED_OFF") && !notOurs;
+  const notOurs = holdings.state === "OPEN" && !stopIsOurs(holdings.terminalReason);
+  const listed = holdings.state === "OPEN" && !notOurs;
   return {
     run_id: holdings.runId, state: notOurs ? "NOT_OURS" : holdings.state, offered: holdings.offered,
     work_item_id: holdings.workItemId, failed_at: holdings.failedAt, holds_until: holdings.holdsUntil, stop_code: holdings.terminalReason,
@@ -179,7 +185,7 @@ export function registerFailedTaskDoorRoutes(route: Route, service: () => Failed
     // A new operation for every opening: each one is its own audit row, named by the reference the alert carries.
     const operationId = randomUUID();
     const alert = await intents().mutation({ event: "GRANT", operationId, keyUserId: context.userId, actorStaffId: context.staffId,
-      subjectStaffId: context.staffId, reason: { code: "SECURITY_RESPONSE", ticketRef: failedTaskReadReference(params.kind, itemId) } });
+      subjectStaffId: context.staffId, reason: { code: "SECURITY_RESPONSE", ticketRef: failedTaskReadReference(runId, params.kind, itemId) } });
     const opened = await value.repository.open({ context, tokenHash, runId, kind: params.kind, itemId, reason: holdings.terminalReason, operationId,
       alert, offered: value.offered });
     if (opened.outcome !== "OPEN") throw refusal(opened.outcome);
