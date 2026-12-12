@@ -2222,6 +2222,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.record_debate_last_visit(uuid,uuid,jsonb)", "identity.record_dig_link(uuid,uuid,uuid,text[],text)",
     "identity.record_dig_picks(uuid,uuid,uuid,text,jsonb)", "identity.record_free_public_ask(uuid,uuid)",
     "identity.record_public_dig_picks(uuid,uuid,jsonb)", "identity.record_public_material(uuid,uuid,uuid,text,jsonb,bytea)",
+    // 0255: 0137's public picks writer with Start's decision that nothing was typed; it asks identity.request_owner_matches first, as 0171 made 0137's.
+    "identity.record_public_dig_picks(uuid,uuid,jsonb,boolean)",
     "identity.record_run_purpose_lines(uuid,uuid,jsonb,bytea)", "identity.record_sensitive_data_consent(uuid,uuid,text,text,timestamp with time zone)",
     "identity.record_web_researched(uuid,uuid,uuid)", "identity.reopen_investigation(uuid,uuid)",
     "identity.resend_email_change_with_audit(uuid,uuid,text,timestamp with time zone,bigint,jsonb)", "identity.reserve_ask_clarify_charge(uuid,uuid)",

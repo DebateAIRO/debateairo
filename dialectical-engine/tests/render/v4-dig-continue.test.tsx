@@ -208,8 +208,9 @@ describe("a failed dig that cannot continue: today's fresh 'Try this dig again',
  * should let him Write the report if he wants"; "Use these drafts"): after two continues of the dig that failed again, its read says
  * `keeps_failing`. The panel then offers no button at all (no Continue, no fresh dig), says the drafted line, and "Write my report" stays.
  */
+// The owner's approved line (migration 0256), in place of the earlier draft.
 const KEEPS_FAILING_DIG =
-  "This keeps failing. We're looking into it, and a future fix will solve it. You can still write your report; it uses everything that finished.";
+  "Our team is looking into it. Once it is fixed, this dig continues from where it stopped, by itself. You can still write your report now; it uses everything that finished.";
 
 describe("a failed dig that keeps failing after two continues (Task 57m)", () => {
   it("drafts the dig's line in the catalogue", () => {
@@ -222,8 +223,10 @@ describe("a failed dig that keeps failing after two continues (Task 57m)", () =>
     harness.digView = (link) => failedDig(link, { questionLine: pathDigQuestion(runId, "n-mix"), keepsFailing: true });
     await mountMap(1600, runId);
     await openDig(PATHS.mix);
-    const lines = [...panel().querySelectorAll(".m4DigFailed p")].map((line) => line.textContent).join(" | ");
+    const lines = [...panel().querySelectorAll(".m4DigFailed p")].map((line) => line.textContent).filter((line) => line !== "").join(" | ");
     expect(lines).toBe(`${CATALOG["v4.digFailed.reason.STOPPED"]!} | ${KEEPS_FAILING_DIG}`);
+    // Migration 0256: the one tick for an email once the dig has finished.
+    expect(panel().textContent).toContain(CATALOG["v4.finishedMail.tick"]);
     expect(buttonsNamed(CATALOG["v4.digFailed.retry"]!, panel())).toEqual([]);
     expect(panel().textContent).not.toContain(CATALOG["v4.digFailed.keepsFailing"]);
     // The top bar's one report button says "Write a report"; the rail's and the bottom bar's say "Write my report".

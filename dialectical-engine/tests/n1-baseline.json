@@ -26,7 +26,7 @@
     },
     {
       "name": "tests/integration/identity-database.test.ts > S2 identity schema on real PostgreSQL > creates the exact identity table inventory with the required contact, audit, and erasure column types",
-      "reason": "pins the exact list of identity tables; migrations 0242, 0254 and 0256 add identity.late_work, identity.refused_prompt and identity.failed_task_opening, tables the released commit never reads or writes, so the list is longer there and nothing the released code uses has changed"
+      "reason": "pins the exact list of identity tables; migrations 0242, 0254, 0256 and 0257 add identity.late_work, identity.refused_prompt, identity.finished_mail_wish and identity.failed_task_opening, tables the released commit never reads or writes, so the list is longer there and nothing the released code uses has changed"
     }
   ],
   "knownRed": []

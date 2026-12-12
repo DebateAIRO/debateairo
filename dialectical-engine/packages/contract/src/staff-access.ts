@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { ActionBinding, Reason, SecurityReceipt, StaffCapability, DelegatedStaffCapability, StaffDisableMode } from "@debateai/kernel";
 import { PublicationReviewAuditEventSchema } from "./publication-review.js";
+import { FailedTaskReopenCodeRequestSchema, FailedTaskReopenCodeResponseSchema, FailedTaskReopenParamsSchema, FailedTaskReopenRequestSchema,
+    FailedTaskReopenResponseSchema, FailedTasksPageSchema, FailedTasksQuerySchema } from "./failed-tasks.js";
 import { FailedTaskContentParamsSchema, FailedTaskContentSchema, FailedTaskOpenParamsSchema, FailedTaskOpenRequestSchema, FailedTaskOpenedSchema,
     TeamAlarmsPageSchema, TeamAlarmsQuerySchema } from "./failed-task-door.js";
 export const StaffCapabilitySchema = z.enum([
@@ -945,6 +947,7 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/help-chats/readers", "POST /v1/admin/help-chats/readers/{staffId}", "DELETE /v1/admin/help-chats/readers/{staffId}",
         "GET /v1/admin/gates", "POST /v1/admin/gates/{gate}/reopen",
         "GET /v1/admin/late-work", "POST /v1/admin/late-work/{kind}/{item}/retry",
+        "GET /v1/admin/failed-tasks", "POST /v1/admin/failed-tasks/{run}/reopen", "POST /v1/admin/failed-tasks/reopen-code",
         "GET /v1/admin/tools-unlock", "POST /v1/admin/tools-unlock",
         "GET /v1/admin/failed-task-content/{run}", "POST /v1/admin/failed-task-content/{run}/{kind}/{item}/open", "GET /v1/admin/team-alarms"
     ]),
@@ -974,6 +977,8 @@ export const staffContractInventory = Object.freeze({
         HelpChatTurnSchema, HelpChatReadResponseSchema, HelpChatReadersPageSchema, HelpChatReaderParamsSchema, HelpChatReaderChangeRequestSchema,
         GatesPageSchema, GateStateSchema, GateParamsSchema, GateReopenRequestSchema,
         LateWorkPageSchema, LateWorkQuerySchema, LateWorkPressParamsSchema, LateWorkPressRequestSchema, LateWorkPressResponseSchema,
+        FailedTasksPageSchema, FailedTasksQuerySchema, FailedTaskReopenParamsSchema, FailedTaskReopenRequestSchema, FailedTaskReopenResponseSchema,
+        FailedTaskReopenCodeRequestSchema, FailedTaskReopenCodeResponseSchema,
         ToolsUnlockStateSchema, ToolsUnlockRequestSchema, ToolsUnlockRefusalSchema,
         FailedTaskContentParamsSchema, FailedTaskContentSchema, FailedTaskOpenParamsSchema, FailedTaskOpenRequestSchema, FailedTaskOpenedSchema,
         TeamAlarmsQuerySchema, TeamAlarmsPageSchema

@@ -1,17 +1,14 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ContractHttpError, type FailedTaskContent, type FailedTaskItemKind, type FailedTaskOpened } from "@debateai/contract";
 import { createFailedTaskDoorClient, type FailedTaskDoorClient } from "../../lib/failedTaskDoorApi.js";
-import { holdsNoStaffSession } from "../../lib/contractClient.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";
-import { Btn, Failed, Field, Hd, None, Tray } from "./StaffParts";
-import { firstId, formatCount } from "./aiCostWords";
+import { Btn, Failed, Hd, None } from "./StaffParts";
+import { formatCount } from "./aiCostWords";
 
 const K = "staff.failedTaskDoor";
-/** An id that names no task: asked once so the lookup below shows only to whom the server lets read the door. */
-const NO_TASK = "00000000-0000-4000-8000-000000000000";
 
 /** The plain words for why nothing was opened. */
 function refusalWords(catalog: MessageCatalog, failure: unknown): string {
@@ -40,7 +37,7 @@ function stateWords(catalog: MessageCatalog, content: FailedTaskContent): string
 }
 
 /**
- * THE ENTRY POINT of the door to a failed task's content (migration 0256), for a row of the list of failed tasks: give it the id of
+ * The door to a failed task's content (migration 0257), on each line of the list of failed tasks (FailedTasksPanel): give it the id of
  * the debate or dig (`runId`, the run that failed) and the page's staff words, and it draws the button "Open what it holds"; pressed,
  * the panel below it. `client` is for tests; `startOpen` draws the panel at once.
  *
@@ -191,54 +188,4 @@ function OpenedItem({ opened, catalog, time, headingRef }: {
         <div key={name}><dt>{t(catalog, `${K}.fact.${name}`)}</dt><dd className="sf-id">{value}</dd></div>)}
     </dl>
   </div>;
-}
-
-/**
- * A field for the id of a debate or a dig that failed, which opens the door above for it. It stands on the AI problems tab until the
- * list of failed tasks names each task with its own button. It draws nothing unless the server lets this account read the door: one
- * read of an id that names no task is asked first.
- */
-export function FailedTaskDoorLookup({ client, catalog = staffEnglish, locale = "en" }: { client?: FailedTaskDoorClient; catalog?: MessageCatalog; locale?: LocaleCode }) {
-  const api = useMemo(() => client ?? createFailedTaskDoorClient(), [client]);
-  const [allowed, setAllowed] = useState(false);
-  const [pasted, setPasted] = useState("");
-  const [runId, setRunId] = useState<string | null>(null);
-  const [noId, setNoId] = useState(false);
-  const reads = useRef(0);
-  useEffect(() => {
-    async function probe() {
-      const current = ++reads.current;
-      try {
-        await api.read(NO_TASK);
-        if (current === reads.current) setAllowed(true);
-      } catch {
-        if (current === reads.current) setAllowed(false);
-      }
-    }
-    const authorityChanged = (event: Event) => {
-      const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
-      if (capabilities.length === 0) { reads.current++; setAllowed(false); setRunId(null); } else void probe();
-    };
-    window.addEventListener("debateai:staff-authority-changed", authorityChanged);
-    if (!holdsNoStaffSession()) void probe();
-    return () => { reads.current++; window.removeEventListener("debateai:staff-authority-changed", authorityChanged); };
-  }, [api]);
-  if (!allowed) return null;
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const id = firstId(pasted);
-    setNoId(id === null);
-    setRunId(id);
-  }
-  return <Tray id="failed-task-door" icon="eye" title={t(catalog, `${K}.lookup.title`)} hint={t(catalog, `${K}.lookup.hint`)} attrs={{ "data-failed-task-lookup": "" }}>
-    <div className="panel stack g16">
-      <form className="sf-contents" onSubmit={submit}><fieldset className="sf-fs sf-inline">
-        <Field id="failed-task-door-ref" name="ref" autoComplete="off" spellCheck={false} maxLength={2000} value={pasted}
-          onChange={(event) => setPasted(event.target.value)} label={t(catalog, `${K}.lookup.field`)}/>
-        <Btn type="submit" cls="out">{t(catalog, `${K}.button`)}</Btn>
-      </fieldset></form>
-      <div role="status">{noId ? <Failed>{t(catalog, `${K}.lookup.noId`)}</Failed> : null}</div>
-      {runId === null ? null : <FailedTaskDoor key={runId} runId={runId} client={api} catalog={catalog} locale={locale} startOpen/>}
-    </div>
-  </Tray>;
 }

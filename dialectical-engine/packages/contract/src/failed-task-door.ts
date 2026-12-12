@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * The door to a failed task's content (migration 0256), on the Team page's "AI problems" tab. The Owner, or a team member the Owner
+ * The door to a failed task's content (migration 0257), on the Team page's "AI problems" tab. The Owner, or a team member the Owner
  * allowed to read AI work while the server offers the reading, first reads what a debate or a dig that stopped on our side holds, by
  * ids and kinds only (not audited), then opens one item at a time; each opening is written in the staff audit trail (reference
  * `failed-task-read:<run>:<kind>:<item>`) before it is opened, and the item is shown on the page only, answered with no-store.
@@ -75,7 +75,7 @@ export const FAILED_TASK_READ_REFUSALS = Object.freeze(["FAILED_TASK_READ_NOT_OF
 export type FailedTaskReadRefusalCode = typeof FAILED_TASK_READ_REFUSALS[number];
 
 /**
- * Team alarms (migration 0256): each time one of our own checks let paid work go on in a softer way, kept 90 days. The spans offered:
+ * Team alarms (migration 0257): each time one of our own checks let paid work go on in a softer way, kept 90 days. The spans offered:
  * today, the last 7, 30 and 90 UTC days. A burst past the day's cap is counted, not listed (`counted`). A member's list carries no
  * amount of money (`money` false). Codes, ids, whole numbers and yes or no only.
  */

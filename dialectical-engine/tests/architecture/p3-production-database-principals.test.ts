@@ -2285,25 +2285,74 @@ describe("P3-01 production database-principal manifest", () => {
     "EXECUTE ON FUNCTION identity.read_refused_prompt_room(uuid)", "EXECUTE ON FUNCTION identity.record_refused_prompt(uuid,uuid,text,text,jsonb,bytea)",
     "EXECUTE ON FUNCTION identity.read_debates_holding_refused_prompts(integer)", "EXECUTE ON FUNCTION identity.wipe_refused_prompts(uuid)"]
 },
-// 0256: the failed task's door and the team alarms. The alarms' writer and retirement on the cross-account marker (the runner's login
+// 0255: Start's decision that nothing was typed, kept with a public dig's picks: the API's join writes it with the picks (the billing role,
+// as 0137's writer), and the runner reads it (the cross-account marker, as 0250's functions).
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0255_nothing_typed_at_start.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.record_public_dig_picks(uuid,uuid,jsonb,boolean)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0255_nothing_typed_at_start.sql",
+  "grants": ["EXECUTE ON FUNCTION dig_check.read_nothing_typed(uuid)"]
+},
+// 0256: failed debates and digs on the Team page, and Reopen: the team's three doors and the person's tick on the API's billing role, the
+// doors' bodies to the doors' owner, the API's sweeps on the cross-account marker, the export's reader to the worker; the guards, the
+// rules a press and an email read and the waiting press's facts are no login's.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.read_failed_tasks(jsonb,text,integer,boolean)",
+    "EXECUTE ON FUNCTION staff.read_failed_run_reopen(jsonb,text,uuid,boolean)",
+    "EXECUTE ON FUNCTION staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean)",
+    "EXECUTE ON FUNCTION identity.wish_finished_mail(uuid,uuid,text,boolean)",
+    "EXECUTE ON FUNCTION identity.read_finished_mail_wish(uuid,uuid)"]
+},
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+  "grants": ["EXECUTE ON FUNCTION core.failed_tasks_list_internal(integer)",
+    "EXECUTE ON FUNCTION core.failed_run_facts_internal(uuid)",
+    "EXECUTE ON FUNCTION core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+  "grants": ["EXECUTE ON FUNCTION core.read_waiting_reopens(integer)",
+    "EXECUTE ON FUNCTION core.take_waiting_reopen(uuid,integer,text,text,bigint)",
+    "EXECUTE ON FUNCTION core.drop_waiting_reopen(uuid,integer)",
+    "EXECUTE ON FUNCTION identity.claim_finished_mails(integer)",
+    "EXECUTE ON FUNCTION identity.read_finished_mail(uuid,uuid)",
+    "EXECUTE ON FUNCTION identity.complete_finished_mail(uuid,uuid,text)",
+    "EXECUTE ON FUNCTION core.claim_run_failure_mails(integer,text[])",
+    "EXECUTE ON FUNCTION core.complete_run_failure_mail(uuid,integer,uuid,boolean,boolean)",
+    "EXECUTE ON FUNCTION core.retire_run_failures(integer)"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_data_export_finished_mail_wishes(uuid,uuid)"]
+},
+// 0257: the failed task's door and the team alarms. The alarms' writer and retirement on the cross-account marker (the runner's login
 // and the API's system login); the door's inner functions and the alarms' list to the staff owner its doors run as; the four doors to
 // the API's billing role; the tables, the alarms' guard and the 90 days are no login's.
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0256_failed_task_door_and_team_alarms.sql",
+  "source": "migrations/0257_failed_task_door_and_team_alarms.sql",
   "grants": ["EXECUTE ON FUNCTION core.record_team_alarm(text,uuid,jsonb,text)", "EXECUTE ON FUNCTION core.retire_team_alarms(integer)"]
 },
 {
   "roleName": "debateai_staff_security_owner",
-  "source": "migrations/0256_failed_task_door_and_team_alarms.sql",
-  "grants": ["EXECUTE ON FUNCTION identity.failed_task_state_internal(uuid)", "EXECUTE ON FUNCTION identity.failed_task_items_internal(uuid)", "EXECUTE ON FUNCTION identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean)",
-    "EXECUTE ON FUNCTION identity.failed_task_sealed_internal(uuid,uuid)", "EXECUTE ON FUNCTION identity.failed_task_confirm_internal(uuid,uuid,boolean)", "EXECUTE ON FUNCTION core.team_alarm_list_internal(integer,boolean)"]
+  "source": "migrations/0257_failed_task_door_and_team_alarms.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.failed_task_state_internal(uuid)", "EXECUTE ON FUNCTION identity.failed_task_items_internal(uuid)", "EXECUTE ON FUNCTION identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean,text[])",
+    "EXECUTE ON FUNCTION identity.failed_task_sealed_internal(uuid,uuid)", "EXECUTE ON FUNCTION identity.failed_task_confirm_internal(uuid,uuid,boolean,text[])", "EXECUTE ON FUNCTION core.team_alarm_list_internal(integer,boolean)"]
 },
 {
   "roleName": "debateai_billing_runtime",
-  "source": "migrations/0256_failed_task_door_and_team_alarms.sql",
-  "grants": ["EXECUTE ON FUNCTION staff.list_failed_task_content(jsonb,text,uuid,boolean)", "EXECUTE ON FUNCTION staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean)",
-    "EXECUTE ON FUNCTION staff.confirm_failed_task(jsonb,text,uuid,boolean)", "EXECUTE ON FUNCTION staff.read_team_alarms(jsonb,text,integer,boolean)"]
+  "source": "migrations/0257_failed_task_door_and_team_alarms.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.list_failed_task_content(jsonb,text,uuid,boolean)", "EXECUTE ON FUNCTION staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[])",
+    "EXECUTE ON FUNCTION staff.confirm_failed_task(jsonb,text,uuid,boolean,text[])", "EXECUTE ON FUNCTION staff.read_team_alarms(jsonb,text,integer,boolean)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3794,6 +3843,49 @@ it("discloses exactly 0249's grants: the public list's two reads by language, to
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
+it("discloses exactly 0257's grants: the alarms' writer and retirement to the cross-account marker, the inner functions to the staff owner, the four doors to the billing role, the guard and the tables to no login", async () => {
+  const SOURCE = "migrations/0257_failed_task_door_and_team_alarms.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Twelve functions, no table; no erasure, replay, export or request login; the guard and the 90 days are nobody's.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(12);
+  expect(sql).not.toMatch(/GRANT[^;]*(?:guard_team_alarm|team_alarm_keep)[^;]*TO debateai_/u);
+  expect(sql).not.toMatch(/GRANT [^;]* ON (?:TABLE )?(?:identity\.failed_task_opening|core\.team_alarm|core\.team_alarm_day) /u);
+  expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_data_export_worker|debateai_runtime|debateai_authorization_runtime);$/mu);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0256's grants: the doors and the tick to the billing role, the doors' bodies to the staff owner, the sweeps to the cross-account marker, the export reader to the worker", async () => {
+  const SOURCE = "migrations/0256_failed_tasks_list_and_reopen.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Eighteen functions, no table; nothing to the erasure, replay or runner-only logins; 0254's reader, 0254's restated guard and the
+  // rule for "is the stop ours" are granted to nobody.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(18);
+  expect(sql).not.toMatch(/GRANT[^;]*(?:guard_team_reopen|guard_run_failure_mail|failed_run_blocked_internal|read_run_failures|reject_run_failure_change|run_stop_is_ours)[^;]*TO debateai_/u);
+  expect(sql).not.toMatch(/GRANT [^;]* ON (?:TABLE )?(?:core\.team_reopen|identity\.finished_mail_wish|core\.run_failure_mail) /u);
+  expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_runtime|debateai_authorization_runtime);$/mu);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
 it("discloses exactly 0254's grants: the runner's two writers and the sweep's wipe to the cross-account marker, the list and the guards to no login", async () => {
   const SOURCE = "migrations/0254_failure_says_what_and_where.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
@@ -3812,27 +3904,6 @@ it("discloses exactly 0254's grants: the runner's two writers and the sweep's wi
   expect(sql).not.toMatch(/GRANT[^;]*(?:reject_run_failure_change|guard_refused_prompt|read_run_failures)[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON (?:TABLE )?(?:core\.run_failure|identity\.refused_prompt) /u);
   expect(sql).not.toMatch(/TO debateai_erasure_runtime/u);
-  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
-});
-
-it("discloses exactly 0256's grants: the alarms' writer and retirement to the cross-account marker, the inner functions to the staff owner, the four doors to the billing role, the guard and the tables to no login", async () => {
-  const SOURCE = "migrations/0256_failed_task_door_and_team_alarms.sql";
-  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
-  const sql = await readFile(SOURCE, "utf8");
-  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
-    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
-      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
-  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
-    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
-  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
-    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
-  expect(actual).toEqual(declared);
-  // Twelve functions, no table; no erasure, replay, export or request login; the guard and the 90 days are nobody's.
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(12);
-  expect(sql).not.toMatch(/GRANT[^;]*(?:guard_team_alarm|team_alarm_keep)[^;]*TO debateai_/u);
-  expect(sql).not.toMatch(/GRANT [^;]* ON (?:TABLE )?(?:identity\.failed_task_opening|core\.team_alarm|core\.team_alarm_day) /u);
-  expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_data_export_worker|debateai_runtime|debateai_authorization_runtime);$/mu);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
@@ -3900,6 +3971,22 @@ it("discloses exactly 0253's grants: the sweep's deletion and list that read a f
   ]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(3);
   expect(sql).not.toMatch(/GRANT [^;]* ON TABLE /u);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0255's grants: the new picks writer to the billing role, the runner's read of the fact to the cross-account marker, and nothing else", async () => {
+  const SOURCE = "migrations/0255_nothing_typed_at_start.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
+  expect(sql).not.toMatch(/GRANT [^;]* ON (?:TABLE )?identity\.dig_pick_set/u);
+  expect(sql).not.toMatch(/^GRANT [^;]*TO (?:debateai_erasure_runtime|debateai_replay|debateai_data_export_worker|debateai_runtime|debateai_authorization_runtime);$/mu);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

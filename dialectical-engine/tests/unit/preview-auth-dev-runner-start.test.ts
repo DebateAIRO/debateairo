@@ -311,7 +311,7 @@ describe('the real readiness seam', () => {
     const source = await readFile(resolve('apps/runner/src/main.ts'), 'utf8');
     expect(source).toContain('stopWorker: async () => {\n    lapsedResend.stop();\n    staleReadyResend?.stop();\n    pathRewriteSweep?.stop();\n    treeSweep?.stop();\n    publicTreeSweep?.stop();\n    investigationCloseSweep?.stop();\n    lateStorySweep?.stop();\n    passageSweep?.stop();\n    webResearchedSweep?.stop();\n    await worker.stop();\n    await closeTeamAlarmRows();\n    await Promise.allSettled([pool.end(), keepAlivePool.end()]);\n  },');
     expect(source.match(/\.end\(\)/g)).toHaveLength(2);
-    // 0256: the team alarm rows still waiting are written, for two seconds at most, before the pools close, and only then.
+    // 0257: the team alarm rows still waiting are written, for two seconds at most, before the pools close, and only then.
     expect(source.indexOf("await closeTeamAlarmRows();")).toBeLessThan(source.indexOf("await Promise.allSettled([pool.end(), keepAlivePool.end()]);"));
     expect(source).toContain("await teamAlarmRows.close(2_000);");
     expect(source.slice(source.indexOf('await started;'))).not.toContain('.end()');

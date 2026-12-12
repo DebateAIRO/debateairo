@@ -372,7 +372,8 @@ describe("the route's answers, as the page reads them (Task 57g; apps/ui/lib/v4/
  * before Continue existed (the question-41 lines speak of continuing). The reason drops its "ask again" ending as with Continue (the way on is
  * "Change the question"). Without the mark the page is as before.
  */
-const KEEPS_FAILING_DEBATE = "This keeps failing. We're looking into it, and a future fix will solve it.";
+// The owner's approved line (migration 0256), in place of the earlier draft.
+const KEEPS_FAILING_DEBATE = "Our team is looking into it. Once it is fixed, this debate continues from where it stopped, by itself. You don't need to press anything.";
 
 describe("a question that keeps failing after two continues (Task 57m)", () => {
   it("drafts the debate's line in the catalogue", () => {
@@ -390,7 +391,9 @@ describe("a question that keeps failing after two continues (Task 57m)", () => {
     expect(lines.indexOf(KEEPS_FAILING_DEBATE)).toBeGreaterThan(0);
     expect(text()).not.toContain(HOME["runFailure.STOPPED"]);
     expect(text()).toContain(CATALOG["v4.debate.failedSomeTaken"]);
-    expect(text()).not.toContain(LINE);
+    // Migration 0256: what already ran is kept, said with the line, and the one tick for an email.
+    expect(text()).toContain(LINE);
+    expect(text()).toContain(CATALOG["v4.finishedMail.tick"]);
     expect(linkHref(CHANGE)).toBe(`/debates?again=${runId}`);
     expect(linkHref(CATALOG["v4.debate.askAgain"]!)).toBeNull();
     const change = [...page().querySelectorAll("a")].find((link) => link.textContent?.trim() === CHANGE)!;

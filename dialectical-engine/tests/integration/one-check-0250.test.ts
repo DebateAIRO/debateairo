@@ -129,10 +129,14 @@ async function verdict(run: string, round: number, row: string, kind: "ALLOWED" 
   return checks().recordVerdict({ runId: run, round, verdict: kind, reason, checkRef: randomUUID(), judgedUpdateId: row,
     problem: kind === "REFUSED" ? ["dig_paths/0/points/1"] : [], proposal: proposal ? sealed : null, possiblyIllegal, settingsVersion: 7 });
 }
-/** The dig's picks as the join stores them: `authors`, one pick each (none: a set with no picks). */
-async function picked(digger: StoryEncryptedOwner, debate: Debate, run: string, authors: readonly ("AI_SUGGESTION" | "PERSON_EDITED")[]): Promise<void> {
-  await seeded([["INSERT INTO identity.dig_pick_set (run_id,owner_ref,parent_run_id,position_ref,pick_count) VALUES ($1,$2,$3,$4,$5)",
-    [run, digger.ownerRef, debate.root, PATH, authors.length]],
+/**
+ * The dig's picks as the join stores them: `authors`, one pick each (none: a set with no picks), and Start's decision that nothing was
+ * typed (0255), stored with the set.
+ */
+async function picked(digger: StoryEncryptedOwner, debate: Debate, run: string, authors: readonly ("AI_SUGGESTION" | "PERSON_EDITED")[],
+  nothingTyped = false): Promise<void> {
+  await seeded([["INSERT INTO identity.dig_pick_set (run_id,owner_ref,parent_run_id,position_ref,pick_count,nothing_typed) VALUES ($1,$2,$3,$4,$5,$6)",
+    [run, digger.ownerRef, debate.root, PATH, authors.length, nothingTyped]],
   ...authors.map((author, at) => [`INSERT INTO identity.dig_pick (run_id,pick_no,owner_ref,kind,suggestion_id,place,author,content_ciphertext)
     VALUES ($1,$2,$3,'CONTRADICTING','s${String(at)}','b1',$4,'{}'::jsonb)`, [run, at + 1, digger.ownerRef, author]] as const)]);
 }
@@ -351,7 +355,7 @@ describe("0250: one check for a dig of a public debate, and a refused dig re-ope
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const quiet = await joinedDig(bo, debate);
-    await picked(bo, debate, quiet, ["AI_SUGGESTION"]);
+    await picked(bo, debate, quiet, ["AI_SUGGESTION"], true);
     const row = await firstRow(bo, debate, quiet);
     expect(await verdict(quiet, 1, row, "NOTHING_NEW")).toBe("RECORDED");
     expect(await outcomeOf(quiet)).toBe("ALLOWED");
@@ -375,7 +379,8 @@ describe("0250: one check for a dig of a public debate, and a refused dig re-ope
     // The database refuses "nothing new" when what it stored says otherwise: a pick the person wrote (a forged "AI suggestion" claim from
     // the page is stored as the person's), no picks stored at all, or a web page the dig read.
     const typed = await joinedDig(bo, debate);
-    await picked(bo, debate, typed, ["AI_SUGGESTION", "PERSON_EDITED"]);
+    // Start's decision stored beside it does not save it: the pick authors are re-checked too.
+    await picked(bo, debate, typed, ["AI_SUGGESTION", "PERSON_EDITED"], true);
     const typedRow = await firstRow(bo, debate, typed);
     expect(await verdict(typed, 1, typedRow, "NOTHING_NEW")).toBe("NOT_NOTHING_NEW");
     expect(await verdict(typed, 1, typedRow, "ALLOWED")).toBe("RECORDED");
@@ -384,7 +389,7 @@ describe("0250: one check for a dig of a public debate, and a refused dig re-ope
     expect(await verdict(unread, 1, unreadRow, "NOTHING_NEW")).toBe("NOT_NOTHING_NEW");
     expect(await verdict(unread, 1, unreadRow, "ALLOWED")).toBe("RECORDED");
     const browsed = await joinedDig(bo, debate);
-    await picked(bo, debate, browsed, []);
+    await picked(bo, debate, browsed, [], true);
     await seeded([[`INSERT INTO identity.web_search (search_id,run_id,owner_ref,path_ref,side,language_kind,language,look_back,outcome,charge_micros,result_count,content_ciphertext)
       VALUES ($1,$2,$3,'b1','dig','english','en','none','EMPTY',0,0,'{}'::jsonb)`, [randomUUID(), browsed, bo.ownerRef]]]);
     expect(await verdict(browsed, 1, await firstRow(bo, debate, browsed), "NOTHING_NEW")).toBe("NOT_NOTHING_NEW");

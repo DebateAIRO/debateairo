@@ -1,4 +1,4 @@
--- 0256 · The failed task's door and the team alarms (migrations/lineage/README.md "The failed task's door and the team alarms (0256)").
+-- 0257 · The failed task's door and the team alarms (migrations/lineage/README.md "The failed task's door and the team alarms (0257)").
 --
 -- Plain words. Two things for the Team page's "AI problems" tab.
 --
@@ -11,9 +11,10 @@
 --    then the sealed item handed to the API, which opens it under the debate's own key; then the database is asked again.
 --    "Failed tasks only": the debate's or dig's newest work item is FAILED now, it was written FAILED less than the 30 days of 0253 ago
 --    (identity.failed_debate_passage_hold), and 0254 holds a failure row for that work item. While it runs again the door is closed;
---    once it finishes it is closed for good. Whether the stop was ours is the API's one rule (apps/api run-continue.ts `stopIsOurs`):
---    the API reads the stop's reason first, judges it, and hands the reason it judged to the opening, which refuses if the newest work
---    item no longer carries it.
+--    once it finishes it is closed for good. Whether the stop was ours is the API's one rule (apps/api run-continue.ts `stopIsOurs`),
+--    which 0256 restates word for word as core.run_stop_is_ours: the API reads the stop's reason first and judges it; then the opening
+--    and the confirmation judge it again in the database, with the API's lists of stops that are not ours, and refuse (NOT_OURS) as the
+--    API would, and the opening refuses too if the newest work item no longer carries the reason the API judged.
 --    Off means off: when the debate's person turned "Help us improve" off (0235's identity.improve_setting, read as 0235 reads it: no
 --    row is on), nothing opens and nothing of what the task holds is listed: the team sees the stop's codes and times only.
 --    Refused, nothing written: a debate erased, its key gone, its account closed or closing, or one that changed hands (GONE).
@@ -38,8 +39,8 @@
 --                                  and its refused prompts (id, number, code, call site, whether kept). Ids, codes and counts. The Owner
 --                                  always; a member allowed to read AI work only while the server offers the reading. Not audited: it
 --                                  opens nothing.
---   staff.open_failed_task(context, token, run, kind, item, reason, operation, alert, offered)  one opening.
---   staff.confirm_failed_task(context, token, operation, offered)  after the API opened the seal, every check again.
+--   staff.open_failed_task(context, token, run, kind, item, reason, operation, alert, offered, not_ours)  one opening.
+--   staff.confirm_failed_task(context, token, operation, offered, not_ours)  after the API opened the seal, every check again.
 --   staff.read_team_alarms(context, token, days, offered)  the alarms of the last 1 to 90 UTC days and what was only counted; the
 --                                  late-work list's rule (the Owner; a member allowed to read AI work while it is offered), and for a
 --                                  member no fact that is an amount of money (a fact whose name ends in `Micros`), as 0235 leaves the
@@ -56,8 +57,8 @@
 -- n1: expand
 --   expand          additive only: three new tables and fourteen new functions (the alarms' guard among them), which the release
 --                   before never reads, writes or calls. No earlier table, function, CHECK or grant changes: 0235's staff.ai_work_access_internal
---                   and 0085's staff.record_mutation, 0253's identity.failed_debate_passage_hold and 0040's core.run_private_content_is_live
---                   are called, not changed.
+--                   and 0085's staff.record_mutation, 0253's identity.failed_debate_passage_hold, 0040's core.run_private_content_is_live
+--                   and 0256's core.run_stop_is_ours are called, not changed.
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
 --   row security    outside 0130's scope rule: no login has any right on the new tables; they are written and read only through the
@@ -232,12 +233,14 @@ $$;
 -- 4. An opening, inside the database -------------------------------------------------------------------------------------------
 -- The checks of one opening, then its row. {outcome: OPEN, userId, workItemId, openedAt} or {outcome: <refusal>} with nothing written.
 -- Refusals, the first that fits: NOT_OFFERED (the server's setting is off), GONE, NOT_FAILED (as the state above; also when the newest
--- work item's stop reason is no longer the one the API judged, `p_reason`), NOT_FOUND (no such item of this run: a prompt by its
+-- work item's stop reason is no longer the one the API judged, `p_reason`), NOT_OURS (the stop is not ours by 0256's
+-- core.run_stop_is_ours, the API's own rule restated, with the API's lists of stops that are not ours, `p_not_ours`, which may not be
+-- left out), NOT_FOUND (no such item of this run: a prompt by its
 -- attempt id, a reply an AI call of the run names and no other kind of row does, a kept page text, a refused prompt whose prompt was
 -- kept), TURNED_OFF (its person turned "Help us improve" off). The person's lock is held shared until the transaction ends, so a change
 -- of the setting waits for it and is then seen by the confirmation. Reads no sealed column.
 CREATE OR REPLACE FUNCTION identity.failed_task_open_internal(p_staff uuid, p_run uuid, p_kind text, p_item uuid, p_reason text,
-  p_operation uuid, p_offered boolean) RETURNS jsonb
+  p_operation uuid, p_offered boolean, p_not_ours text[]) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_state jsonb;
@@ -245,7 +248,7 @@ DECLARE
   v_user uuid;
   t timestamptz;
 BEGIN
-  IF p_staff IS NULL OR p_run IS NULL OR p_item IS NULL OR p_operation IS NULL OR p_reason IS NULL
+  IF p_staff IS NULL OR p_run IS NULL OR p_item IS NULL OR p_operation IS NULL OR p_reason IS NULL OR p_not_ours IS NULL
     OR p_kind IS NULL OR p_kind NOT IN ('PROMPT','REPLY','PAGE','REFUSED_PROMPT') THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='FAILED_TASK_INPUT_INVALID';
   END IF;
@@ -253,6 +256,7 @@ BEGIN
   v_state := identity.failed_task_state_internal(p_run);
   IF v_state->>'state' IN ('GONE','NOT_FAILED') THEN RETURN pg_catalog.jsonb_build_object('outcome', v_state->>'state'); END IF;
   IF v_state->>'terminalReason' IS DISTINCT FROM p_reason THEN RETURN pg_catalog.jsonb_build_object('outcome', 'NOT_FAILED'); END IF;
+  IF NOT core.run_stop_is_ours(v_state->>'terminalReason', p_not_ours) THEN RETURN pg_catalog.jsonb_build_object('outcome', 'NOT_OURS'); END IF;
   v_found := CASE p_kind
     WHEN 'PROMPT' THEN EXISTS (SELECT 1 FROM ledger.call_prompt AS prompt WHERE prompt.attempt_id = p_item AND prompt.run_id = p_run)
     -- An AI's reply: a model call of the run names it, and no other kind of row does (0235's rule).
@@ -329,15 +333,17 @@ $$;
 -- After the API opened the seal: 'OPEN' only while the server's setting is on, the opening is this staff member's and at most two
 -- minutes old (else EXPIRED), the debate is still GONE-free (its account live and alone, no closing asked for, its content live), its
 -- newest work item is still the same failed one within the 30 days, written FAILED at the same moment with the same stop (a Continue
--- that failed again, or another stop, in between: NOT_FAILED), and its person's setting is on and was not turned
+-- that failed again, or another stop, in between: NOT_FAILED), its stop is ours (0256's core.run_stop_is_ours with the API's lists, else
+-- NOT_OURS), and its person's setting is on and was not turned
 -- off since the opening began (turned off and on again refuses too). No row: the account was erased since, or this is no opening of
 -- this staff member's (GONE).
-CREATE OR REPLACE FUNCTION identity.failed_task_confirm_internal(p_operation uuid, p_staff uuid, p_offered boolean) RETURNS text
+CREATE OR REPLACE FUNCTION identity.failed_task_confirm_internal(p_operation uuid, p_staff uuid, p_offered boolean, p_not_ours text[]) RETURNS text
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   o identity.failed_task_opening%ROWTYPE;
   v_state jsonb;
 BEGIN
+  IF p_not_ours IS NULL THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='FAILED_TASK_INPUT_INVALID'; END IF;
   IF p_offered IS DISTINCT FROM true THEN RETURN 'NOT_OFFERED'; END IF;
   SELECT * INTO o FROM identity.failed_task_opening AS opening WHERE opening.operation_id = p_operation AND opening.staff_id = p_staff;
   IF o.operation_id IS NULL THEN RETURN 'GONE'; END IF;
@@ -349,6 +355,7 @@ BEGIN
     RETURN 'NOT_FAILED';
   END IF;
   IF (v_state->>'userId')::uuid IS DISTINCT FROM o.user_id THEN RETURN 'GONE'; END IF;
+  IF NOT core.run_stop_is_ours(o.stop_reason, p_not_ours) THEN RETURN 'NOT_OURS'; END IF;
   IF EXISTS (SELECT 1 FROM identity.improve_setting AS setting WHERE setting.user_id = o.user_id
       AND (NOT setting.enabled OR setting.off_at >= o.opened_at)) THEN
     RETURN 'TURNED_OFF';
@@ -465,7 +472,7 @@ END $$;
 -- reference `failed-task-read:<run>:<kind>:<item>`, at most 105 of 0085's 128 characters), checked to exist, and only then the sealed item; who may read asked again at the end. A
 -- refusal writes nothing and hands back nothing sealed.
 CREATE OR REPLACE FUNCTION staff.open_failed_task(p_context jsonb, p_token text, p_run uuid, p_kind text, p_item uuid, p_reason text,
-  p_operation uuid, p_alert jsonb, p_offered boolean) RETURNS jsonb
+  p_operation uuid, p_alert jsonb, p_offered boolean, p_not_ours text[]) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
  v_staff uuid := (p_context->>'staffId')::uuid; v_user uuid := (p_context->>'userId')::uuid; v_access text; v_opened jsonb; v_sealed jsonb;
@@ -474,7 +481,7 @@ BEGIN
  v_access := staff.ai_work_access_internal(p_context, p_token);
  IF v_access IS NULL THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID'; END IF;
  IF p_alert IS NULL THEN RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='STAFF_ALERT_UNAVAILABLE'; END IF;
- v_opened := identity.failed_task_open_internal(v_staff, p_run, p_kind, p_item, p_reason, p_operation, p_offered);
+ v_opened := identity.failed_task_open_internal(v_staff, p_run, p_kind, p_item, p_reason, p_operation, p_offered, p_not_ours);
  IF v_opened->>'outcome' = 'OPEN' THEN
   v_reference := 'failed-task-read:' || p_run::text || ':' || pg_catalog.replace(pg_catalog.lower(p_kind), '_', '-') || ':' || p_item::text;
   PERFORM staff.record_mutation(p_operation, 'GRANT', v_staff, v_staff,
@@ -493,12 +500,12 @@ BEGIN
 END $$;
 
 -- The confirmation of an opening, by the staff member who made it, while they may still read: {outcome: OPEN | <refusal>}.
-CREATE OR REPLACE FUNCTION staff.confirm_failed_task(p_context jsonb, p_token text, p_operation uuid, p_offered boolean) RETURNS jsonb
+CREATE OR REPLACE FUNCTION staff.confirm_failed_task(p_context jsonb, p_token text, p_operation uuid, p_offered boolean, p_not_ours text[]) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE v_outcome text;
 BEGIN
  IF staff.ai_work_access_internal(p_context, p_token) IS NULL THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID'; END IF;
- v_outcome := identity.failed_task_confirm_internal(p_operation, (p_context->>'staffId')::uuid, p_offered);
+ v_outcome := identity.failed_task_confirm_internal(p_operation, (p_context->>'staffId')::uuid, p_offered, p_not_ours);
  IF staff.ai_work_access_internal(p_context, p_token) IS NULL THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID'; END IF;
  RETURN pg_catalog.jsonb_build_object('outcome', v_outcome);
 END $$;
@@ -535,8 +542,8 @@ BEGIN
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['core.team_alarm_keep()', 'core.guard_team_alarm()',
     'identity.failed_task_state_internal(uuid)', 'identity.failed_task_items_internal(uuid)',
-    'identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean)', 'identity.failed_task_sealed_internal(uuid,uuid)',
-    'identity.failed_task_confirm_internal(uuid,uuid,boolean)', 'core.record_team_alarm(text,uuid,jsonb,text)',
+    'identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean,text[])', 'identity.failed_task_sealed_internal(uuid,uuid)',
+    'identity.failed_task_confirm_internal(uuid,uuid,boolean,text[])', 'core.record_team_alarm(text,uuid,jsonb,text)',
     'core.retire_team_alarms(integer)', 'core.team_alarm_list_internal(integer,boolean)'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
@@ -554,7 +561,7 @@ BEGIN
       RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='FAILED_TASK_DOOR_OWNER_UNABLE row security ' || v_name;
     END IF;
   END LOOP;
-  FOREACH v_name IN ARRAY ARRAY['core.run_private_content_is_live(uuid)', 'identity.failed_debate_passage_hold()'] LOOP
+  FOREACH v_name IN ARRAY ARRAY['core.run_private_content_is_live(uuid)', 'identity.failed_debate_passage_hold()', 'core.run_stop_is_ours(text,text[])'] LOOP
     IF NOT pg_catalog.has_function_privilege(v_owner, v_name, 'EXECUTE') THEN
       RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='FAILED_TASK_DOOR_OWNER_UNABLE ' || v_name;
     END IF;
@@ -563,8 +570,8 @@ END
 $failed_task_door_owner$;
 -- The four doors are the staff owner's, as 0235's and 0242's are.
 ALTER FUNCTION staff.list_failed_task_content(jsonb,text,uuid,boolean) OWNER TO debateai_staff_security_owner;
-ALTER FUNCTION staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean) OWNER TO debateai_staff_security_owner;
-ALTER FUNCTION staff.confirm_failed_task(jsonb,text,uuid,boolean) OWNER TO debateai_staff_security_owner;
+ALTER FUNCTION staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[]) OWNER TO debateai_staff_security_owner;
+ALTER FUNCTION staff.confirm_failed_task(jsonb,text,uuid,boolean,text[]) OWNER TO debateai_staff_security_owner;
 ALTER FUNCTION staff.read_team_alarms(jsonb,text,integer,boolean) OWNER TO debateai_staff_security_owner;
 
 -- 8. Grants -------------------------------------------------------------------------------------------------------------------
@@ -574,10 +581,10 @@ REVOKE ALL ON identity.failed_task_opening, core.team_alarm, core.team_alarm_day
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION core.team_alarm_keep(), core.guard_team_alarm(),
   identity.failed_task_state_internal(uuid), identity.failed_task_items_internal(uuid),
-  identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean), identity.failed_task_sealed_internal(uuid,uuid),
-  identity.failed_task_confirm_internal(uuid,uuid,boolean), core.record_team_alarm(text,uuid,jsonb,text), core.retire_team_alarms(integer),
+  identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean,text[]), identity.failed_task_sealed_internal(uuid,uuid),
+  identity.failed_task_confirm_internal(uuid,uuid,boolean,text[]), core.record_team_alarm(text,uuid,jsonb,text), core.retire_team_alarms(integer),
   core.team_alarm_list_internal(integer,boolean), staff.list_failed_task_content(jsonb,text,uuid,boolean),
-  staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean), staff.confirm_failed_task(jsonb,text,uuid,boolean),
+  staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[]), staff.confirm_failed_task(jsonb,text,uuid,boolean,text[]),
   staff.read_team_alarms(jsonb,text,integer,boolean)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts;
 REVOKE ALL ON FUNCTION core.team_alarm_keep(), core.guard_team_alarm(), core.record_team_alarm(text,uuid,jsonb,text), core.retire_team_alarms(integer)
@@ -588,14 +595,14 @@ GRANT EXECUTE ON FUNCTION core.retire_team_alarms(integer) TO debateai_rls_all_a
 -- The staff owner calls the inner functions from its doors.
 GRANT EXECUTE ON FUNCTION identity.failed_task_state_internal(uuid) TO debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION identity.failed_task_items_internal(uuid) TO debateai_staff_security_owner;
-GRANT EXECUTE ON FUNCTION identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean) TO debateai_staff_security_owner;
+GRANT EXECUTE ON FUNCTION identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean,text[]) TO debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION identity.failed_task_sealed_internal(uuid,uuid) TO debateai_staff_security_owner;
-GRANT EXECUTE ON FUNCTION identity.failed_task_confirm_internal(uuid,uuid,boolean) TO debateai_staff_security_owner;
+GRANT EXECUTE ON FUNCTION identity.failed_task_confirm_internal(uuid,uuid,boolean,text[]) TO debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION core.team_alarm_list_internal(integer,boolean) TO debateai_staff_security_owner;
 -- The team's doors: the API's billing role, as 0235's and 0242's.
 GRANT EXECUTE ON FUNCTION staff.list_failed_task_content(jsonb,text,uuid,boolean) TO debateai_billing_runtime;
-GRANT EXECUTE ON FUNCTION staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean) TO debateai_billing_runtime;
-GRANT EXECUTE ON FUNCTION staff.confirm_failed_task(jsonb,text,uuid,boolean) TO debateai_billing_runtime;
+GRANT EXECUTE ON FUNCTION staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[]) TO debateai_billing_runtime;
+GRANT EXECUTE ON FUNCTION staff.confirm_failed_task(jsonb,text,uuid,boolean,text[]) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION staff.read_team_alarms(jsonb,text,integer,boolean) TO debateai_billing_runtime;
 
 -- 9. THE CONTRACT THIS FILE CLAIMS, checked rather than assumed ---------------------------------------------------------------
@@ -628,10 +635,10 @@ BEGIN
   END IF;
   FOREACH v_name IN ARRAY ARRAY['core.guard_team_alarm()',
     'identity.failed_task_state_internal(uuid)', 'identity.failed_task_items_internal(uuid)',
-    'identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean)', 'identity.failed_task_sealed_internal(uuid,uuid)',
-    'identity.failed_task_confirm_internal(uuid,uuid,boolean)', 'core.record_team_alarm(text,uuid,jsonb,text)', 'core.retire_team_alarms(integer)',
+    'identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean,text[])', 'identity.failed_task_sealed_internal(uuid,uuid)',
+    'identity.failed_task_confirm_internal(uuid,uuid,boolean,text[])', 'core.record_team_alarm(text,uuid,jsonb,text)', 'core.retire_team_alarms(integer)',
     'core.team_alarm_list_internal(integer,boolean)', 'staff.list_failed_task_content(jsonb,text,uuid,boolean)',
-    'staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean)', 'staff.confirm_failed_task(jsonb,text,uuid,boolean)',
+    'staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[])', 'staff.confirm_failed_task(jsonb,text,uuid,boolean,text[])',
     'staff.read_team_alarms(jsonb,text,integer,boolean)'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name)
         AND p.prosecdef AND p.proconfig = '{search_path=pg_catalog}'::text[]
@@ -642,10 +649,10 @@ BEGIN
   -- At most one login may call each: the marker the writer and the retirement, the API's billing role the four doors; nothing else.
   FOREACH v_name IN ARRAY ARRAY['core.team_alarm_keep()', 'core.guard_team_alarm()',
     'identity.failed_task_state_internal(uuid)', 'identity.failed_task_items_internal(uuid)',
-    'identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean)', 'identity.failed_task_sealed_internal(uuid,uuid)',
-    'identity.failed_task_confirm_internal(uuid,uuid,boolean)', 'core.record_team_alarm(text,uuid,jsonb,text)', 'core.retire_team_alarms(integer)',
+    'identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean,text[])', 'identity.failed_task_sealed_internal(uuid,uuid)',
+    'identity.failed_task_confirm_internal(uuid,uuid,boolean,text[])', 'core.record_team_alarm(text,uuid,jsonb,text)', 'core.retire_team_alarms(integer)',
     'core.team_alarm_list_internal(integer,boolean)', 'staff.list_failed_task_content(jsonb,text,uuid,boolean)',
-    'staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean)', 'staff.confirm_failed_task(jsonb,text,uuid,boolean)',
+    'staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[])', 'staff.confirm_failed_task(jsonb,text,uuid,boolean,text[])',
     'staff.read_team_alarms(jsonb,text,integer,boolean)'] LOOP
     FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
       'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
@@ -653,8 +660,8 @@ BEGIN
           WHEN 'core.record_team_alarm(text,uuid,jsonb,text)' THEN 'debateai_rls_all_accounts'
           WHEN 'core.retire_team_alarms(integer)' THEN 'debateai_rls_all_accounts'
           WHEN 'staff.list_failed_task_content(jsonb,text,uuid,boolean)' THEN 'debateai_billing_runtime'
-          WHEN 'staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean)' THEN 'debateai_billing_runtime'
-          WHEN 'staff.confirm_failed_task(jsonb,text,uuid,boolean)' THEN 'debateai_billing_runtime'
+          WHEN 'staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[])' THEN 'debateai_billing_runtime'
+          WHEN 'staff.confirm_failed_task(jsonb,text,uuid,boolean,text[])' THEN 'debateai_billing_runtime'
           WHEN 'staff.read_team_alarms(jsonb,text,integer,boolean)' THEN 'debateai_billing_runtime'
           ELSE '' END) THEN
         RAISE EXCEPTION 'FAILED_TASK_DOOR_CONTRACT privileges % %', v_role, v_name;
@@ -662,8 +669,8 @@ BEGIN
     END LOOP;
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['identity.failed_task_state_internal(uuid)', 'identity.failed_task_items_internal(uuid)',
-    'identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean)', 'identity.failed_task_sealed_internal(uuid,uuid)',
-    'identity.failed_task_confirm_internal(uuid,uuid,boolean)', 'core.team_alarm_list_internal(integer,boolean)',
+    'identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean,text[])', 'identity.failed_task_sealed_internal(uuid,uuid)',
+    'identity.failed_task_confirm_internal(uuid,uuid,boolean,text[])', 'core.team_alarm_list_internal(integer,boolean)',
     'staff.ai_work_access_internal(jsonb,text)', 'staff.record_mutation(uuid,text,uuid,uuid,jsonb,uuid,jsonb,jsonb)'] LOOP
     IF NOT pg_catalog.has_function_privilege('debateai_staff_security_owner', v_name, 'EXECUTE') THEN
       RAISE EXCEPTION 'FAILED_TASK_DOOR_CONTRACT staff owner %', v_name;

@@ -752,10 +752,6 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   // without their "ask again" ending (CONTINUE_REASON_DRAFTS below; STOPPED's cut line is the owner's), shown at the click-test.
   "v4.failed.continueReason.NOT_STARTED",
   "v4.failed.continueReason.SET_ASIDE",
-  // V4 start step, Task 57m (owner 8 Nov, "Use these drafts"): after two continues that fail, the dig's and the debate's lines
-  // (KEEPS_FAILING_DRAFTS below), shown at the click-test.
-  "v4.digFailed.keepsFailingContinues",
-  "v4.failed.keepsFailing",
   // V4 start step, Task 57n (owner 8 Nov, "Drop it, like digs"): a question that keeps failing because the AIs were unavailable gives its
   // reason without "Please try again in a while." (the home sentence cut), shown at the click-test.
   "v4.failed.keepsFailingReason.MODELS_UNAVAILABLE",
@@ -1198,20 +1194,22 @@ describe("the owner's questions 42 A and 43 A (7 Nov): the stopped page's reason
 });
 
 /**
- * V4 start step, Task 57m (owner 8 Nov: "We should stop after 2 continues that fail, and say that we're investigating this and a future fix
- * will solve this. Of course we should let him Write the report if he wants"; card "Use these drafts"): the dig's and the debate's lines,
- * word for word, drafts until the click-test.
+ * After two continues that fail, with the lines the owner approved as written for migration 0256: the dig and the debate wait for the team's Reopen and
+ * continue by themselves once fixed; the page offers "Email me when it has finished". Word for word; no longer drafts.
  */
-const KEEPS_FAILING_DRAFTS: Readonly<Record<string, string>> = Object.freeze({
+const KEEPS_FAILING_LINES: Readonly<Record<string, string>> = Object.freeze({
   "v4.digFailed.keepsFailingContinues":
-    "This keeps failing. We're looking into it, and a future fix will solve it. You can still write your report; it uses everything that finished.",
-  "v4.failed.keepsFailing": "This keeps failing. We're looking into it, and a future fix will solve it."
+    "Our team is looking into it. Once it is fixed, this dig continues from where it stopped, by itself. You can still write your report now; it uses everything that finished.",
+  "v4.failed.keepsFailing": "Our team is looking into it. Once it is fixed, this debate continues from where it stopped, by itself. You don't need to press anything.",
+  "v4.finishedMail.tick": "Email me when it has finished",
+  "v4.finishedMail.ticked": "We'll email you when it has finished.",
+  "v4.finishedMail.failed": "We couldn't save that just now. Please try again."
 });
 
-describe("Task 57m (owner 8 Nov): after two continues that fail, the dig's and the debate's lines", () => {
-  it("are the owner's drafts, pinned here, and wait on the drafted list; today's 'keeps failing' line is unchanged", () => {
-    expect(Object.fromEntries(Object.keys(KEEPS_FAILING_DRAFTS).map((key) => [key, catalog[key]]))).toEqual(KEEPS_FAILING_DRAFTS);
-    for (const key of Object.keys(KEEPS_FAILING_DRAFTS)) expect(DRAFTED_UNTIL_CLICK_TEST, key).toContain(key);
+describe("migration 0256: after two continues that fail, the dig's and the debate's lines and the tick", () => {
+  it("are the owner's approved lines, pinned here, on no drafted list; today's 'keeps failing' line of a dig tried twice is unchanged", () => {
+    expect(Object.fromEntries(Object.keys(KEEPS_FAILING_LINES).map((key) => [key, catalog[key]]))).toEqual(KEEPS_FAILING_LINES);
+    for (const key of Object.keys(KEEPS_FAILING_LINES)) expect(DRAFTED_UNTIL_CLICK_TEST, key).not.toContain(key);
     expect(catalog["v4.digFailed.keepsFailing"]).toBe("This keeps failing. Write your report; it uses everything that finished.");
   });
 });

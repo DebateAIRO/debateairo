@@ -47,7 +47,8 @@ import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./q
 import { askTextGoesPublic } from "./question-check/public-text.js";
 import { questionCheckFirstPart } from "./question-check/verdict.js";
 import {
-  digBriefLinesOf, eitherProven, provenTextsOf, questionLineTypedPart, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
+  digBriefLinesOf, digBriefSlotLinesOf, eitherProven, isServersDigQuestion, pageSuggestionsByIdOf, pickAsStored, provenTextsOf, publicDigStartDecision,
+  questionLineTypedPart, storedSuggestionsOfPublicDig, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
 } from "./question-check/typed-texts.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
@@ -184,6 +185,8 @@ import {
   DigFreePicksMaxSchema,
   FREE_DIG_PICKS_MAX,
   RunContinueRequestSchema,
+  FinishedMailRequestSchema,
+  FinishedMailResponseSchema,
   RunContinuedSchema,
   InvestigationCloseRequestSchema,
   InvestigationReopenRequestSchema,
@@ -405,7 +408,7 @@ import {
 // V4 start step, Task 30: the step behind the four calls before Start, its key and its stream writer.
 import { START_STEP_TIMING, type StartStepTiming } from "@debateai/map";
 import { detectArgumentLanguage } from "@debateai/kernel";
-import { briefLineHash, digBriefLineHashes, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
+import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
 import { startStepBindingOf, type StartCombineInput, type StartStepContext, type StartStepPort } from "./start-step/step.js";
 import { openStartStream, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
@@ -1710,6 +1713,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "GET /v1/runs/{id}/calls", auth: "user", resource: "run-owner", action: "read-calls" },
   // R22 W3-8 (the money rule): Continue on a month-paused debate, owner-scoped in the database (0134's resume_paused_run).
   { route: "POST /v1/runs/{id}/continue", auth: "user", resource: "run-owner", action: "continue-run" },
+  // Migration 0256: "Email me when it has finished" on a debate or dig that no longer offers Continue, owner-scoped in the database.
+  { route: "POST /v1/runs/{id}/finished-mail", auth: "user", resource: "run-owner", action: "finished-mail" },
   // R22 W5-1: the final report over an investigation (0133's closings, 0136's report versions), owner-scoped in the database.
   { route: "GET /v1/runs/{id}/investigation", auth: "user", resource: "run-owner", action: "read-investigation" },
   { route: "POST /v1/runs/{id}/report", auth: "user", resource: "run-owner", action: "write-report" },
@@ -2251,6 +2256,14 @@ export interface ApiOptions {
    * rest), and the FAILED read's `continuable`. Absent: Continue is the month wall's alone, and no read says `continuable`.
    */
   readonly failedRunContinue?: FailedRunContinueOptions;
+  /**
+   * Migration 0256: the person's "Email me when it has finished" tick, read and written inside their own request (identity's own
+   * definers check whose connection it is). Absent: the FAILED read never says `finished_mail`, and the route answers 404.
+   */
+  readonly finishedMail?: Readonly<{
+    read(ownerRef: string, runId: string): Promise<boolean>;
+    wish(input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>): Promise<"ON" | "OFF" | "NOT_FAILED" | "NOT_OWNED">;
+  }>;
   /**
    * R22 W5-1: the final report over an investigation (./investigation-report.ts): 0136's reports read, 0133's open, close
    * and reopen, the ownership check and the opener of what the runner sealed under the ROOT's run key. Absent: the three
@@ -4938,11 +4951,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * which a dig's question and picks may carry from it and which no person typed for the dig. A page that cannot be read gives none.
    */
   const publicDebateTextsOf = async (publicationRef: string): Promise<Readonly<{ question: readonly string[]; texts: readonly string[];
-    suggestions: ReadonlySet<string> }>> => {
+    suggestions: ReadonlySet<string>; suggestionsById: ReadonlyMap<string, string | null>; changedAfterReview: boolean }>> => {
     const debate = await options.publicTree?.readPublicDebate(publicationRef).catch(() => null);
     const question: unknown = debate?.question;
     return { question: typeof question === "string" && question.trim().length > 0 ? [question] : [], texts: debate === null || debate === undefined ? [] : stringsOf(debate),
-      suggestions: debate === null || debate === undefined ? new Set<string>() : suggestionTextsOf(debate) };
+      suggestions: debate === null || debate === undefined ? new Set<string>() : suggestionTextsOf(debate),
+      suggestionsById: debate === null || debate === undefined ? new Map<string, string | null>() : pageSuggestionsByIdOf(debate),
+      changedAfterReview: debate?.changed_after_review === true };
   };
   /**
    * V4 start step, Task 56: POST /v1/asks after the body's checks, as one step the route and the carry-on share: the Free notice
@@ -5027,8 +5042,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // answered here, before the question check and before anything is charged or sealed: 400 INVALID or TOO_MANY, 409 STALE or NARROWED.
     // Task 36b (spec: "Digs work the same way"): the dig the hand-over reads, own or public, by one rule: its parent's run and its picks.
     // A public dig's parent is the run behind the page (admitPublicDig's, never one the page sends), and its picks are never passed off as
-    // an AI's: nothing of a stranger's debate is read to compare them with, so each is `digPickAuthorOf(pick, null)`, as
-    // joinPublicDigAtStart records it.
+    // an AI's here: nothing of a stranger's debate is read to compare them with, so each is `digPickAuthorOf(pick, null)`. (The picks the
+    // dig keeps for its check after the dig carry the decision below, typedTextsOfPublicDig's.)
     const digOfStart = digParent !== undefined ? { parentRunId: digParent.parent_run_id, picks: digParent.picks ?? [], places: digParent.places, own: true }
       : publicAdmission === null ? null : { parentRunId: publicAdmission.parentRunId, picks: publicAdmission.picks, places: publicAdmission.places, own: false };
     let start: StartHandOverAtAsk | null = null;
@@ -5079,13 +5094,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const debate = await publicDebateTextsOf(publicAdmission.publicationRef);
       // A suggestion is compared with the one the server stored: on the person's own map, their debate's answer (which they may read); on
       // someone else's page, the suggestions that public page offers, word for word. A suggestion the server holds nowhere counts as typed.
-      const storedSuggestions = await Promise.all(publicAdmission.picks.map(async (pick) => {
-        if (pick.suggestion_id === null) return null;
-        if (ask.parent === undefined) return debate.suggestions.has(pick.text.replace(/\s+/gu, " ").trim()) ? pick.text : null;
-        return await digSuggestionText(owner.ownerRef, ask.parent.parent_run_id, pick.suggestion_id).catch(() => null);
-      }));
-      const asStored = (pick: DigPick, at: number): boolean => pick.kind !== "OWN_VIEW" && storedSuggestions[at] !== null
-        && storedSuggestions[at]!.trim() === pick.text.trim();
+      const ownParent = ask.parent;
+      const storedSuggestions = await storedSuggestionsOfPublicDig(publicAdmission.picks, ownParent === undefined ? { pageSuggestions: debate.suggestions }
+        : { ownSuggestionText: (suggestionId) => digSuggestionText(owner.ownerRef, ownParent.parent_run_id, suggestionId) });
+      const asStored = (pick: DigPick, at: number): boolean => pickAsStored(pick, storedSuggestions[at] ?? null);
       const paths = ask.start_paths === undefined ? null : start?.verified?.paths ?? null;
       // The dig's question line: the lines the server can prove are not the person's go as context (the brief it signed for this person,
       // debate, point and page, kept word for word; the page's readable texts and the picks taken as stored, alone or in the page's own
@@ -5101,17 +5113,41 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // stored are the page's own words whatever their shape (a one-word suggestion is still one).
       const proven = eitherProven(provenTextsOf(debate.texts, true),
         provenTextsOf([...(publicAdmission.card === undefined ? [] : [publicAdmission.card.text]), ...publicAdmission.picks.filter(asStored).map((pick) => pick.text)]));
+      // A line that is a typed pick or path, whole, is that text's own judging; never a line of one on its own (the words sent decide nothing).
       const typedWords = provenTextsOf([...publicAdmission.picks.filter((pick, at) => !asStored(pick, at)).map((pick) => pick.text),
-        ...(paths ?? []).flatMap((path) => path.ownWords)]);
+        ...(paths ?? []).flatMap((path) => path.ownWords)].map((text) => text.replace(/\s+/gu, " ").trim()));
       const question = questionLineTypedPart({ questionLine: wholeLine, briefLines, proven, typedWords, framing: digFraming ?? shippedDigFraming(), hashOf: briefLineHash });
       questionRewritable = question.typed?.rewritable === true;
-      return typedTextsOfPublicDig({
+      const judged = typedTextsOfPublicDig({
         picks: publicAdmission.picks,
         storedSuggestions,
         paths,
         question: question.typed,
         context: [...(publicAdmission.card === undefined ? [] : [publicAdmission.card.text]), ...debate.question, ...question.known]
       });
+      // Start's decision for the one check after the dig, kept with it at the join: made apart from what the check before Start reads, and
+      // stricter. The question counts as not typed only when it is exactly the one the server builds itself from a brief written from the
+      // public page; a pick, only when it is a suggestion the public page offers now, by its id and in its words (publicDigStartDecision).
+      // A brief written before the page was changed after a review no longer vouches once it was (the page names no later review apart).
+      const signedSlots = options.startStepKey === undefined || extras.digBriefRef === undefined ? null
+        : places.map((place) => digBriefSlotsOf(options.startStepKey!, { ownerScope, parentRunId: publicAdmission.parentRunId, place,
+          publicationRef: publicAdmission.publicationRef }, extras.digBriefRef, now)).find((found) => found !== null) ?? null;
+      const slots = signedSlots !== null && signedSlots.reviewed === debate.changedAfterReview ? signedSlots : null;
+      // One path per candidate goes untyped only when the paths are exactly the candidates of this same brief, which the server verified.
+      const chosenPaths = ask.start_paths?.paths ?? null;
+      const startPathsOfBrief = slots !== null && chosenPaths !== null && start?.verified !== null && start?.verified !== undefined
+        && chosenPaths.every((path) => path.members.length === 1 && "candidate_no" in path.members[0]!)
+        && briefCandidatesHash(chosenPaths.map((path) => path.question)) === slots.candidates;
+      const decision = publicDigStartDecision({
+        picks: publicAdmission.picks, pageSuggestions: debate.suggestionsById,
+        questionIsServers: isServersDigQuestion({ questionLine: ask.question_line, pageQuestion: debate.question[0] ?? "", slots, hashOf: briefLineHash }),
+        purposeLinesSent: ask.purpose_lines !== undefined, startCheckSent: ask.start_check !== undefined, startPathsSent: ask.start_paths !== undefined,
+        startPathsOfBrief, paths, cardPlace: publicAdmission.card?.place ?? null,
+        members: { decisionScope: ask.decision_scope, tierProvenanceRef: ask.tier_provenance_ref, steeringPresets: ask.steering_presets,
+          steeringAnnotations: ask.steering_annotations },
+        judgeTyped: judged.forJudge.typed.length
+      });
+      return Object.freeze({ ...judged, decision });
     })();
     // Nothing typed at all (a brief kept as it was, suggestions picked as they were): nothing of the person's to judge, so no call.
     const checkedText = typed !== null ? (typed.forJudge.typed.length === 0 ? null : wholeLine)
@@ -5193,8 +5229,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     // Decision 13: a public dig's own run joins the public tree, with its copy of the page and its picks.
     if (publicAdmission !== null && digOwner !== undefined && options.publicTree !== undefined) {
+      // What Start decided the person typed is kept with the dig, so the one check after it reads this decision (none: typed).
       const joined = await joinPublicDigAtStart({ ownerRef: digOwner, childRunId: accepted.run_ref, admission: publicAdmission, now: new Date(), pool: options.publicTree.pool, tree: options.publicTree.tree,
-        contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate });
+        contributions: options.publicTree.contributions, readPublicDebate: options.publicTree.readPublicDebate,
+        startDecision: typed === null ? null : typed.decision });
       // A join admitted a moment ago is refused now only by a race (the page or its root made private meanwhile, a climb past level 10) or a store that failed in between, and that
       // can only be said plainly: the debate runs as the person's own, a dig all the same by its row above, and the page is left alone.
       if (joined !== "JOINED" && joined !== "ALREADY") return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, public_dig_not_joined: true } });
@@ -5282,6 +5320,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     let digsRunId: string;
     // The public page the debate is on now (null: it is private): the brief's signed lines vouch for a dig of that page only.
     let publicationRef: string | null;
+    // Whether the brief is written from the public page itself (someone's dig of a public page), not from the owner's own debate.
+    const fromPublicPage = !("parent_run_id" in asked);
+    // Whether that public page had been changed after a review when the brief was written from it.
+    let publicChangedAfterReview = false;
     if ("parent_run_id" in asked) {
       const parent: AskParent = Object.freeze({ parent_run_id: asked.parent_run_id, places: [place], mode: "quick" });
       // The person's own debate goes public-side once it is public (publicParentOf): its cards keep the one-dig-per-card rule.
@@ -5311,6 +5353,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       publicationRef = refused.admission.publicationRef;
       const debate = await options.publicTree!.readPublicDebate(asked.public_ref);
       if (debate === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      publicChangedAfterReview = debate.changed_after_review === true;
       source = briefSourceOfPublic(debate, asked.dig_ref ?? null, new Date());
       language = languageNameOf(debate.language);
     }
@@ -5343,7 +5386,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // from the ones they wrote. Only to a page that says it reads them: an older page's brief keeps its old shape.
     const words = read.source !== "AI" || options.startStepKey === undefined || asked.reads_words_ref !== true ? {}
       : { words_ref: signDigBriefWords(options.startStepKey, { ownerScope: ownerScopeOf({ kind: "server", ownerRef: asker.ownerRef }),
-        parentRunId: digsRunId, place, publicationRef }, digBriefLinesOf(read.brief), new Date()) };
+        parentRunId: digsRunId, place, publicationRef }, digBriefLinesOf(read.brief), new Date(),
+        // Its lines by their place in a dig's question, only for a brief written from the public page itself: a brief written from the owner's
+        // own debate may hold what the public page does not show, so it never vouches that nothing was typed.
+        fromPublicPage ? digBriefSlotLinesOf(read.brief, publicChangedAfterReview) : undefined) };
     return reply.send(DigBriefResponseSchema.parse({ ...read, ...signed, ...words }));
   });
 
@@ -6184,9 +6230,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const mark = continueOwner === undefined || continueStore === undefined ? null
         : await Promise.resolve().then(() => readFailedRunMark({ ownerRef: continueOwner, runId }, {
           store: continueStore, ...(options.runHandover === undefined ? {} : { handover: options.runHandover }) })).catch(() => null);
+      // 0256: where Continue is no longer offered, whether its person ticked "Email me when it has finished"; nothing when it cannot be read.
+      const finishedMail = mark !== "KEEPS_FAILING" || continueOwner === undefined || options.finishedMail === undefined ? false
+        : await options.finishedMail.read(continueOwner, runId).catch(() => false);
       const failed = quotaUsed === null && mark === null ? run
         : RunProjectionSchema.parse({ ...run, ...(quotaUsed === null ? {} : { quota_used: quotaUsed }),
-          ...(mark === "CONTINUABLE" ? { continuable: true } : {}), ...(mark === "KEEPS_FAILING" ? { keeps_failing: true } : {}) });
+          ...(mark === "CONTINUABLE" ? { continuable: true } : {}), ...(mark === "KEEPS_FAILING" ? { keeps_failing: true } : {}),
+          ...(finishedMail ? { finished_mail: true } : {}) });
       // Decision 12: a debate an update set aside keeps what the AIs found readable on its page.
       if (failed.terminal_reason?.includes("RUN_SET_ASIDE:") === true && options.application.readRunFound !== undefined) {
         const found = await options.application.readRunFound(runId);
@@ -6575,6 +6625,32 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       case "NOT_OWNED": return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       case "CONFLICT": return reply.status(409).send({ error: "DIG_LINK_CONFLICT", message: "DIG_LINK_CONFLICT" });
       default: return exhaustive(outcome);
+    }
+  });
+  // Migration 0256: "Email me when it has finished", offered only where Continue no longer is (the FAILED read's `keeps_failing`, the
+  // rule ./run-continue.ts shares), ticked or unticked inside the person's own request in the language of the page. Another account's
+  // debate is the closed 404; a debate that is not keeping failing now is 409 FINISHED_MAIL_NOT_OFFERED (nothing written); an untick
+  // is always allowed.
+  api.post<{ Params: { id: string } }>("/v1/runs/:id/finished-mail", credentialRoutePolicy("POST /v1/runs/{id}/finished-mail"), async (request, reply) => {
+    const target = memoryRunOf(request);
+    if (target === null || options.finishedMail === undefined || options.failedRunContinue === undefined) {
+      return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    }
+    const body = FinishedMailRequestSchema.safeParse(request.body ?? {});
+    if (!body.success) return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    if (body.data.on) {
+      const mark = await readFailedRunMark(target, { store: options.failedRunContinue.store,
+        ...(options.runHandover === undefined ? {} : { handover: options.runHandover }) });
+      if (mark !== "KEEPS_FAILING") return reply.status(409).send({ error: "FINISHED_MAIL_NOT_OFFERED", message: "FINISHED_MAIL_NOT_OFFERED" });
+    }
+    const wished = await options.finishedMail.wish({ ownerRef: target.ownerRef, runId: target.runId,
+      mailLocale: catalogLocaleOf(sourceFor(request).mailLocale), on: body.data.on });
+    switch (wished) {
+      case "ON": return reply.send(FinishedMailResponseSchema.parse({ on: true }));
+      case "OFF": return reply.send(FinishedMailResponseSchema.parse({ on: false }));
+      case "NOT_OWNED": return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      case "NOT_FAILED": return reply.status(409).send({ error: "FINISHED_MAIL_NOT_OFFERED", message: "FINISHED_MAIL_NOT_OFFERED" });
+      default: return exhaustive(wished);
     }
   });
   // R22 W3-8 (the money rule): Continue on a debate paused at the month wall (./month-pause.ts): another account's debate

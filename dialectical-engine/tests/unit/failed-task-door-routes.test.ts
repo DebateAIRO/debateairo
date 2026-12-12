@@ -1,5 +1,5 @@
 // tests/unit/failed-task-door-routes.test.ts
-// The door to a failed task's content over HTTP (0256), on fake ports. The list: a current staff session, then the database's door,
+// The door to a failed task's content over HTTP (0257), on fake ports. The list: a current staff session, then the database's door,
 // whose answer the route shows with a stop that is not ours listing nothing. One opening: a current staff session, the server's
 // setting, the team tools, the task's state and its stop judged by stopIsOurs, the alert naming the opening, the database's opening,
 // and only then the seal, then the database again. The decrypt port fails the test whenever it is called where nothing may be opened.
@@ -104,7 +104,7 @@ describe("the failed task's door over HTTP: one opening", () => {
     expect(here.steps).toEqual(["session", "list", "alert", "audit-and-row", `open ${RUN} ledger.call_prompt/${ATTEMPT}`, "confirm"]);
     expect(here.headers["Cache-Control"]).toBe("no-store");
     expect(here.opens).toEqual([expect.objectContaining({ runId: RUN, kind: "PROMPT", itemId: ATTEMPT, reason: OURS, offered: true,
-      operationId: expect.stringMatching(/^[0-9a-f-]{36}$/u) })]);
+      operationId: expect.stringMatching(/^[0-9a-f-]{36}$/u), notOurs: expect.arrayContaining(["PERSON_ALLOWANCE_REACHED", "START_MENU_INVALID"]) })]);
     expect(here.alerts).toEqual([expect.objectContaining({ event: "GRANT", operationId: here.opens[0]!.operationId,
       reason: { code: "SECURITY_RESPONSE", ticketRef: `failed-task-read:${RUN}:prompt:${ATTEMPT}` } })]);
   });
@@ -144,14 +144,14 @@ describe("the failed task's door over HTTP: one opening", () => {
   });
 
   it("answers the database's refusal with its own code and opens nothing; an erased debate or a key gone is GONE; a broken seal is the server's", async () => {
-    for (const refusal of ["NOT_OFFERED", "GONE", "NOT_FAILED", "NOT_FOUND", "TURNED_OFF"] as const) {
+    for (const refusal of ["NOT_OFFERED", "GONE", "NOT_FAILED", "NOT_OURS", "NOT_FOUND", "TURNED_OFF"] as const) {
       const here = mustNotOpen({ opened: { outcome: refusal } });
       await expect(here.open("PROMPT", ATTEMPT), refusal).rejects.toMatchObject({ status: refusal === "NOT_FOUND" ? 404 : 409, code: FAILED_TASK_READ_REFUSAL_CODES[refusal] });
     }
     await expect(world({ decrypt: "GONE" }).open("PAGE", PAGE)).rejects.toMatchObject({ code: "FAILED_TASK_READ_GONE" });
     await expect(world({ decrypt: "FAILS" }).open("PAGE", PAGE)).rejects.toMatchObject({ status: 503, code: "STAFF_UNAVAILABLE" });
     await expect(world({ decrypt: "SHAPELESS" }).open("PAGE", PAGE)).rejects.toMatchObject({ code: "FAILED_TASK_READ_GONE" });
-    for (const confirmed of ["TURNED_OFF", "EXPIRED", "NOT_FAILED", "GONE", "NOT_OFFERED"]) {
+    for (const confirmed of ["TURNED_OFF", "EXPIRED", "NOT_FAILED", "NOT_OURS", "GONE", "NOT_OFFERED"]) {
       await expect(world({ confirmed }).open("PROMPT", ATTEMPT), confirmed).rejects.toMatchObject({ code: `FAILED_TASK_READ_${confirmed}` });
     }
     expect(Object.values(FAILED_TASK_READ_REFUSAL_CODES).sort()).toEqual([...FAILED_TASK_READ_REFUSALS].sort());

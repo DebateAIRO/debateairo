@@ -1,0 +1,415 @@
+import { randomUUID } from "node:crypto";
+import { RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS } from "@debateai/battery";
+import { exhaustive, type StaffContext } from "@debateai/kernel";
+import type { FailedTaskItem, FailedTaskReopenResponse, FailedTasksPage } from "@debateai/contract";
+import { decrypt, type CryptoEnvelope, type ReadableUserDekStore } from "@debateai/crypto";
+import type {
+  FailedRunFacts, FailedRunReopened, FailedTaskListed, FinishedMailClaim, FinishedMailOutcome, PostgresFailedTasksStaffRepository,
+  PostgresFinishedMailSweepRepository, PostgresRunFailureMailRepository, PostgresWaitingReopenRepository, RunFailureMailClaim
+} from "@debateai/db";
+import { isSingleDeliverableRecipient, type TemplatedMailChannel } from "./mail-channel.js";
+import type { ContinuedRunWake, RunHandoverPort } from "./month-pause.js";
+import { gatedInterval, type ReleaseGate } from "./release-loops.js";
+import { failedRunReopenable, stopIsOurs, stopIsSetAside, type RunContinueFacts } from "./run-continue.js";
+
+/**
+ * FAILED DEBATES AND DIGS, AND REOPEN (migration 0256). The person's own Continue stays as it is (two tries, ./run-continue.ts). After that,
+ * and only after that, a debate or a dig waits for the team: once the cause is fixed, the Owner or a member allowed to read AI work presses
+ * Reopen on the Team page, and it goes on by itself exactly as if its person had pressed Continue (0168's own re-open, the same work item,
+ * the same wake); every call already answered is replayed, never bought again, and only what never ran is its person's. While the person
+ * may still press Continue, Reopen is refused (a team Reopen that failed would use up one of theirs). Past their two, every other
+ * condition of Continue is asked: its stop is ours (`stopIsOurs`, the one rule) or an upload's set-aside that moves to
+ * this release, its content is live, its account is active and not closing, a step's tries are not used up, it is not paused at the
+ * month wall, and the site's day has room. When its person's month has no room the press waits, and a sweep here re-opens it once the
+ * same room check passes. A re-opened work item that fails again goes straight back to FAILED (its one automatic retry was used before):
+ * one press is one try, at most five a work item.
+ *
+ * Also here, each on the API's system login outside any request: the email to a person who ticked "Email me when it has finished" (once,
+ * when the debate's or dig's newest work item is DONE), the support email of each failure of ours, and the twelve months' retire.
+ * Ids and codes only in every line, list and team email: never the person, their address or a word of the debate.
+ */
+
+/** 0256's facts read as 0168's are, for the one rule of ./run-continue.ts. */
+export function continueFactsOf(facts: FailedRunFacts): RunContinueFacts {
+  return Object.freeze({ state: facts.state === "OPEN" ? "OPEN" : facts.state, terminal_reason: facts.terminal_reason, content_live: facts.content_live,
+    waived: facts.waived, settled: facts.settled, paused: facts.paused, reopened: facts.reopened, failed_continues: facts.failed_continues });
+}
+
+/** Why a failed debate cannot be re-opened (null: it can), the API's own rule first, then the database's facts. */
+export function reopenRefusalOf(facts: FailedRunFacts, moves: boolean): FailedTaskItem["why"] {
+  if (facts.erased) return "GONE";
+  if (facts.account !== "ACTIVE") return "ACCOUNT";
+  if (!stopIsOurs(facts.terminal_reason) && !(moves && stopIsSetAside(facts.terminal_reason))) return "NOT_OURS";
+  if (!facts.content_live) return "GONE";
+  return failedRunReopenable(continueFactsOf(facts), moves) ? null : "NOT_CONTINUABLE";
+}
+
+/** The team's Reopens of this debate, newest first, as the list names them. */
+const newestReopen = (facts: FailedRunFacts) => facts.reopens[0] ?? null;
+
+/**
+ * Where a listed debate or dig stands, and whether Reopen is offered. `moves`: an upload's set-aside would move to this release (the list
+ * reads it as moving: the press asks the hand-over itself).
+ */
+export function failedTaskStateOf(item: FailedTaskListed, mayPress: boolean): Readonly<{ state: FailedTaskItem["state"]; why: FailedTaskItem["why"];
+  mayReopen: boolean }> {
+  const reopen = newestReopen(item);
+  const failedSinceReopen = reopen !== null && reopen.state === "REOPENED" && reopen.work_item_id === item.work_item_id;
+  if (item.erased) return Object.freeze({ state: "DELETED", why: "GONE", mayReopen: false });
+  if (item.state === "OPEN") {
+    const running = failedSinceReopen && item.failures[0] !== undefined && Date.parse(item.failures[0].failed_at) < Date.parse(reopen.reopened_at!)
+      ? "RUNNING_AFTER_REOPEN" : item.failures[0]?.outcome === "PARKED" ? "RETRYING" : "RUNNING_AFTER_CONTINUE";
+    return Object.freeze({ state: running, why: null, mayReopen: false });
+  }
+  if (item.state === "DONE") {
+    return Object.freeze({ state: item.reopens.some((press) => press.state === "REOPENED") ? "FINISHED_AFTER_REOPEN" : "FINISHED", why: null, mayReopen: false });
+  }
+  if (reopen !== null && reopen.state === "WAITING") return Object.freeze({ state: "WAITING_FOR_ROOM", why: null, mayReopen: false });
+  const why = reopenRefusalOf(item, stopIsSetAside(item.terminal_reason));
+  if (why !== null) return Object.freeze({ state: why === "NOT_OURS" ? "NOT_OURS" : "NOT_CONTINUABLE", why, mayReopen: false });
+  // Reopen is only for a debate whose person's two Continues failed: while the person may still press Continue, a team Reopen that
+  // failed would use up one of theirs. The list shows such a debate with no button.
+  if (personMayContinue(item)) return Object.freeze({ state: "CAN_CONTINUE", why: null, mayReopen: false });
+  const mayReopen = mayPress && item.team_presses < 5;
+  if (failedSinceReopen) return Object.freeze({ state: "FAILED_AGAIN_AFTER_REOPEN", why: null, mayReopen });
+  return Object.freeze({ state: "WAITING_FOR_REOPEN", why: null, mayReopen });
+}
+
+/**
+ * Whether the person's own Continue is still offered: fewer than two of their Continues failed (0168 counts them; ./run-continue.ts stops
+ * Continue at two). The database's door asks the same of the same count.
+ */
+export function personMayContinue(facts: FailedRunFacts): boolean {
+  return facts.failed_continues < 2;
+}
+
+/** The states "Reopen all with this code" takes: failed on our side and waiting for the team (never one whose person can still press Continue). */
+const BULK_STATES: ReadonlySet<FailedTaskItem["state"]> = new Set(["WAITING_FOR_REOPEN", "FAILED_AGAIN_AFTER_REOPEN"]);
+/** "Reopen all with this code": at most this many a press, each its own press and its own audit row. */
+const REOPEN_ALL_MAX = 20;
+
+/** The list as the page reads it: each debate's state, whether Reopen is offered, and each waiting code with how many carry it. */
+export function failedTasksPageOf(list: Readonly<{ items: readonly FailedTaskListed[]; may_press: boolean }>): FailedTasksPage {
+  const items: FailedTaskItem[] = list.items.map((item) => {
+    const stood = failedTaskStateOf(item, list.may_press);
+    return {
+      run_id: item.run_id, debate_run_id: item.debate_run_id, dig: item.dig, state: stood.state, why: stood.why,
+      newest_failure_at: item.newest_failure_at,
+      failures: item.failures.map((failure) => ({ failure_no: failure.failure_no, work_item_id: failure.work_item_id, failed_at: failure.failed_at,
+        outcome: failure.outcome, code: failure.code, step: failure.step, path_ref: failure.path_ref, call_site_key: failure.call_site_key,
+        place: failure.place, mail_state: failure.mail_state, mail_skipped_reason: failure.mail_skipped_reason })),
+      failed_continues: item.failed_continues, team_presses: item.team_presses, texts_kept_until: item.texts_kept_until,
+      finished_mail: item.finished_mail,
+      reopens: item.reopens.map((press) => ({ press_no: press.press_no, pressed_at: press.pressed_at, staff_id: press.staff_id, state: press.state,
+        reopened_at: press.reopened_at, room_expected_at: press.room_expected_at, dropped_reason: press.dropped_reason })),
+      may_reopen: stood.mayReopen
+    };
+  });
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    const code = item.failures[0]?.code;
+    if (code !== undefined && item.may_reopen && BULK_STATES.has(item.state)) counts.set(code, (counts.get(code) ?? 0) + 1);
+  }
+  return { items, may_press: list.may_press, codes: [...counts].map(([code, count]) => ({ code, count })).sort((a, b) => b.count - a.count || (a.code < b.code ? -1 : 1)) };
+}
+
+/** The runs "Reopen all with this code" presses, oldest newest-failure first, at most REOPEN_ALL_MAX. */
+export function reopenAllCandidates(page: FailedTasksPage, code: string): readonly string[] {
+  return page.items.filter((item) => item.may_reopen && BULK_STATES.has(item.state) && item.failures[0]?.code === code)
+    .sort((a, b) => Date.parse(a.newest_failure_at) - Date.parse(b.newest_failure_at)).slice(0, REOPEN_ALL_MAX).map((item) => item.run_id);
+}
+
+/** The room a Reopen needs, as a Continue's (./run-continue.ts continueRoomOf), read for the debate's own person. */
+export interface FailedTaskRoom {
+  /** The person's pool (every window of theirs, a team's month for a funded person) is not empty. */
+  personHasRoom(ownerRef: string, now: Date): Promise<boolean>;
+  /** When the person's pool has room again: the end of the windows that are full; null when it cannot be known (a team's month). */
+  personRoomBackAt(ownerRef: string, now: Date): Promise<Date | null>;
+  /** The site's day is below its ceiling. */
+  siteDayHasRoom(now: Date): Promise<boolean>;
+}
+
+export type FailedTaskReopenPorts = Readonly<{
+  repository: Pick<PostgresFailedTasksStaffRepository, "readReopenFacts" | "reopen">;
+  /** Absent: no limits (local mode), as the person's Continue. */
+  room?: FailedTaskRoom;
+  handover?: RunHandoverPort;
+  wake?: ContinuedRunWake;
+  log?: (line: string) => void;
+}>;
+
+const answer = (outcome: FailedTaskReopenResponse["outcome"], why: FailedTaskReopenResponse["why"] = null, roomExpectedAt: Date | null = null)
+  : FailedTaskReopenResponse => Object.freeze({ outcome, why, room_expected_at: roomExpectedAt === null ? null : roomExpectedAt.toISOString() });
+
+/**
+ * One press of Reopen. The debate's facts are read behind the list's own door (null: nothing to re-open); the API's rule judges its stop;
+ * the room is read for its own person; the alert is asked for only once a press would do something; then the database's door re-checks
+ * everything else under the debate's lock, re-opens it (or keeps it waiting for room) and writes the audit row in the same transaction.
+ */
+export async function reopenFailedTask(input: Readonly<{ context: StaffContext; tokenHash: string; runId: string; operationId: string; offered: boolean;
+  now: Date; alert: () => Promise<unknown>; bulk?: boolean }>, ports: FailedTaskReopenPorts): Promise<FailedTaskReopenResponse> {
+  const facts = await ports.repository.readReopenFacts(input.context, input.tokenHash, input.runId, input.offered);
+  if (facts === null || facts.state === "DONE") return answer("NOT_FAILED");
+  if (facts.state === "OPEN" || facts.reopens[0]?.state === "WAITING") return answer("ALREADY_RUNNING");
+  if (facts.terminal_reason === null || facts.owner_ref === null) return answer("NOT_CONTINUABLE", "NOT_CONTINUABLE");
+  const setAside = stopIsSetAside(facts.terminal_reason);
+  const moving = setAside && ports.handover !== undefined ? await ports.handover.destinationOf(input.runId) : null;
+  const why = reopenRefusalOf(facts, moving !== null);
+  if (why !== null) return answer("NOT_CONTINUABLE", why);
+  if (personMayContinue(facts)) return answer("CAN_CONTINUE");
+  if (facts.team_presses >= 5) return answer("USED_UP");
+  let wait = false;
+  let roomExpectedAt: Date | null = null;
+  if (ports.room !== undefined) {
+    if (!(await ports.room.siteDayHasRoom(input.now))) return answer("DAY_LIMIT");
+    if (!(await ports.room.personHasRoom(facts.owner_ref, input.now))) {
+      wait = true;
+      roomExpectedAt = await ports.room.personRoomBackAt(facts.owner_ref, input.now).catch(() => null);
+    }
+  }
+  const destination = setAside ? moving : ports.handover === undefined ? null : await ports.handover.destinationOf(input.runId);
+  const pressed = await ports.repository.reopen({ context: input.context, tokenHash: input.tokenHash, runId: input.runId,
+    seenReason: facts.terminal_reason, operationId: input.operationId, alert: await input.alert(), offered: input.offered, wait,
+    roomExpectedAt, destination, bulk: input.bulk === true });
+  return await answered(pressed, input.runId, roomExpectedAt, ports);
+}
+
+async function answered(pressed: FailedRunReopened, runId: string, roomExpectedAt: Date | null, ports: FailedTaskReopenPorts): Promise<FailedTaskReopenResponse> {
+  switch (pressed.outcome) {
+    case "REOPENED":
+      await wakeRun(runId, ports);
+      return answer("STARTED");
+    case "WAITING": return answer("WAITING_FOR_ROOM", null, roomExpectedAt);
+    case "ALREADY":
+    case "RUNNING": return answer("ALREADY_RUNNING");
+    case "NOT_FAILED": return answer("NOT_FAILED");
+    case "NOT_CONTINUABLE": return answer("NOT_CONTINUABLE", pressed.why ?? "NOT_CONTINUABLE");
+    case "CHANGED": return answer("CHANGED");
+    case "CAN_CONTINUE": return answer("CAN_CONTINUE");
+    case "USED_UP": return answer("USED_UP");
+    case "BULK_FULL": return answer("BULK_FULL");
+    case "SWITCHING": return answer("SWITCHING");
+    default: return exhaustive(pressed.outcome);
+  }
+}
+
+/** The run's runner is woken; a wake that fails is only logged, as the runner's own lapsed re-send takes the item within five minutes. */
+async function wakeRun(runId: string, ports: Pick<FailedTaskReopenPorts, "wake" | "log">): Promise<void> {
+  try {
+    await ports.wake?.wake(runId);
+  } catch (error) {
+    const code = typeof (error as { code?: unknown } | null)?.code === "string" ? String((error as { code: string }).code) : "UNTYPED";
+    (ports.log ?? ((line: string) => console.warn(line)))(JSON.stringify({ kind: "DEBATEAI_FAILED_RUN_REOPEN_WAKE", event: "WAKE_FAILED",
+      code: /^[A-Z0-9_]{1,64}$/u.test(code) ? code : "UNTYPED" }));
+  }
+}
+
+/**
+ * "Reopen all with this code": the list read again (the last 30 days, and every debate waiting for a Reopen), then each debate waiting
+ * for the team whose newest failure has this code, oldest first, at most REOPEN_ALL_MAX: each its own press, with its own operation, alert
+ * and audit row, and each bounded exactly as a single press. The database starts at most 20 of these presses in a minute under one lock,
+ * however many members press at once: the first refused one (BULK_FULL) ends the run of presses.
+ */
+export async function reopenAllWithCode(input: Readonly<{ context: StaffContext; tokenHash: string; code: string; offered: boolean; now: Date;
+  alert: (runId: string, operationId: string) => Promise<unknown> }>, ports: FailedTaskReopenPorts & Readonly<{ repository: Pick<PostgresFailedTasksStaffRepository, "readList"> }>)
+  : Promise<ReadonlyArray<FailedTaskReopenResponse & Readonly<{ run_id: string }>>> {
+  const page = failedTasksPageOf(await ports.repository.readList(input.context, input.tokenHash, 30, input.offered));
+  const results: Array<FailedTaskReopenResponse & Readonly<{ run_id: string }>> = [];
+  for (const runId of reopenAllCandidates(page, input.code)) {
+    const operationId = randomUUID();
+    const pressed = await reopenFailedTask({ context: input.context, tokenHash: input.tokenHash, runId, operationId, offered: input.offered,
+      now: input.now, alert: () => input.alert(runId, operationId), bulk: true }, ports);
+    results.push(Object.freeze({ ...pressed, run_id: runId }));
+    if (pressed.outcome === "BULK_FULL") break;
+  }
+  return Object.freeze(results);
+}
+
+/**
+ * The presses waiting for room: each re-opened once its person's month and the site's day have room, with the same checks as the press
+ * (the database's under the debate's lock, the API's rule on its stop here: a stop no longer ours drops it). Returns how many re-opened.
+ */
+export async function drainWaitingReopens(ports: Readonly<{ repository: Pick<PostgresWaitingReopenRepository, "readWaiting" | "take" | "drop">;
+  room?: FailedTaskRoom; handover?: RunHandoverPort; wake?: ContinuedRunWake; now?: () => Date; log?: (line: string) => void }>): Promise<number> {
+  let reopened = 0;
+  for (const waiting of await ports.repository.readWaiting(20)) {
+    const facts = waiting.facts;
+    if (facts.terminal_reason === null || facts.owner_ref === null) continue;
+    const setAside = stopIsSetAside(facts.terminal_reason);
+    const moving = setAside && ports.handover !== undefined ? await ports.handover.destinationOf(waiting.run_id) : null;
+    if (reopenRefusalOf(facts, moving !== null) === "NOT_OURS") {
+      await ports.repository.drop(waiting.run_id, waiting.press_no);
+      continue;
+    }
+    const now = (ports.now ?? (() => new Date()))();
+    if (ports.room !== undefined && (!(await ports.room.siteDayHasRoom(now)) || !(await ports.room.personHasRoom(facts.owner_ref, now)))) continue;
+    const destination = setAside ? moving : ports.handover === undefined ? null : await ports.handover.destinationOf(waiting.run_id);
+    const taken = await ports.repository.take(waiting.run_id, waiting.press_no, facts.terminal_reason, destination);
+    if (taken.outcome === "REOPENED") {
+      reopened += 1;
+      await wakeRun(waiting.run_id, ports);
+    }
+  }
+  return reopened;
+}
+
+/** The first frame of a failure's place in our program, or a dash. */
+const firstFrame = (place: string) => place.split("\n")[0]?.trim() || "-";
+const orDash = (value: string | null) => value === null || value.trim() === "" ? "-" : value;
+
+/**
+ * The support email's params for one claimed failure: ids, codes, the place's first frame and the team page's link; never the person.
+ * A first failure (parked for its automatic retry) says it is being tried again; a FAILED one says whether its person can still press
+ * Continue and until when its texts are kept.
+ */
+export function runFailureMailParams(claim: RunFailureMailClaim, publicAppUrl: string): Readonly<Record<string, string>> {
+  const team = new URL("/admin/team", publicAppUrl);
+  team.searchParams.set("tab", "problems");
+  const parked = claim.outcome === "PARKED";
+  const used = Math.min(Math.max(claim.facts?.failed_continues ?? 0, 0), 2);
+  const kept = !parked && claim.facts?.texts_kept_until != null ? claim.facts.texts_kept_until : null;
+  return Object.freeze({
+    kind: claim.facts?.dig === true ? "dig" : "debate",
+    code: claim.code,
+    runId: claim.run_id,
+    workItemId: claim.work_item_id,
+    failureNo: String(claim.failure_no),
+    step: orDash(claim.step),
+    path: orDash(claim.path_ref),
+    callSite: orDash(claim.call_site_key),
+    firstFrame: firstFrame(claim.place),
+    used: String(used),
+    teamUrl: team.toString(),
+    parked: parked ? "true" : "false",
+    canContinue: !parked && used < 2 ? "true" : "false",
+    waitsForReopen: !parked && used >= 2 ? "true" : "false",
+    ...(kept === null ? {} : { keptUntil: kept })
+  });
+}
+
+/**
+ * The codes the database's restatement of the API's rule (0256's core.run_stop_is_ours) reads as not ours: the walls and the path lists
+ * refused for good, the two lists ./run-continue.ts's stopIsOurs reads. A set-aside and a setup that did not finish it reads by their form.
+ */
+export const RUN_STOP_CODES_NOT_OURS: readonly string[] = Object.freeze([...RUN_STOPS_NOT_OURS, ...RUN_PATH_SET_REFUSALS]);
+
+/**
+ * One pass of the support email: each failure of ours claimed (the claim counts as a try, at most 20 claims a UTC day), sent to the
+ * team's support mailbox (LATE_WORK_NOTICE_TO) through the site's own mail program, in the late-work notices' class, and marked. The
+ * newest failure goes first; one that could not be sent waits 2, 4, 8 … minutes before its next try, and one still waiting after 7
+ * days is never sent. A stop that is not ours (stopIsOurs, the one rule) is never mailed. Never rejects for one mail. Returns how many went.
+ */
+export async function drainRunFailureMail(input: Readonly<{ repository: Pick<PostgresRunFailureMailRepository, "claim" | "complete">;
+  mail: Pick<TemplatedMailChannel, "sendTemplated">; publicAppUrl: string; to: string }>): Promise<number> {
+  let sent = 0;
+  for (const claim of await input.repository.claim(20, RUN_STOP_CODES_NOT_OURS)) {
+    if (!stopIsOurs(claim.code) || claim.outcome === "NOT_RECORDED") {
+      await input.repository.complete(claim, "SKIPPED").catch(() => undefined);
+      continue;
+    }
+    let ok = false;
+    try {
+      await input.mail.sendTemplated({ to: input.to, templateId: "RUN_FAILURE_NOTICE", locale: "en",
+        params: runFailureMailParams(claim, input.publicAppUrl), messageId: randomUUID() });
+      ok = true;
+      sent += 1;
+    } catch {
+      console.error(`[RUN_FAILURE_MAIL_FAILED] run=${claim.run_id} failure=${String(claim.failure_no)}`);
+    }
+    await input.repository.complete(claim, ok ? "SENT" : "NOT_SENT").catch(() => undefined);
+  }
+  return sent;
+}
+
+/** The person's email's params: the link to the debate's page (a dig's leads to the debate it belongs to). */
+export function finishedMailParams(input: Readonly<{ appUrl: string; debateRunId: string; dig: boolean }>): Record<string, string> {
+  return { debateUrl: new URL(`/debates/${encodeURIComponent(input.debateRunId)}`, input.appUrl).toString(), dig: input.dig ? "true" : "false" };
+}
+
+export type FinishedMailPorts = Readonly<{
+  repository: Pick<PostgresFinishedMailSweepRepository, "claim" | "read" | "complete">;
+  users: Pick<ReadableUserDekStore, "load">;
+  channel: Pick<TemplatedMailChannel, "sendTemplated">;
+  /** The site's public address (https), the link's origin. */
+  appUrl: string;
+  log?: (line: string) => void;
+}>;
+
+/**
+ * THE EMAIL WHEN IT HAS FINISHED (migration 0256), built as the report's (./report-mail.ts): each tick whose debate's or dig's newest
+ * work item is DONE is claimed, mailed once to the account's own sign-in address (an account that is not active gets nothing) in the
+ * language of the page where it was ticked, and settled. A send that fails waits 2, 4, 8 … minutes and is given up after eight tries.
+ * A debate that fails again sends nothing: the tick waits. No word of the debate is in the mail. Logs carry fixed codes only.
+ */
+export class FinishedMailReconciler {
+  constructor(private readonly ports: FinishedMailPorts) {}
+
+  async reconcile(limit = 10): Promise<number> {
+    const log = this.ports.log ?? console.error;
+    let sent = 0;
+    for (const claim of await this.ports.repository.claim(limit)) {
+      let outcome: FinishedMailOutcome;
+      try { outcome = await this.send(claim); } catch { outcome = "RETRY"; }
+      try {
+        const settled = await this.ports.repository.complete(claim, outcome);
+        if (settled === "SENT") sent += 1;
+        if (settled === "GAVE_UP") log("[FINISHED_MAIL_GAVE_UP]");
+      } catch { log("[FINISHED_MAIL_COMPLETE_FAILED]"); }
+    }
+    return sent;
+  }
+
+  private async send(claim: FinishedMailClaim): Promise<FinishedMailOutcome> {
+    const wish = await this.ports.repository.read(claim);
+    if (wish === null) return "DROPPED";
+    let dek: Buffer | undefined, plain: Buffer | undefined;
+    try {
+      dek = await this.ports.users.load(wish.userId);
+      plain = decrypt(dek, wish.emailCiphertext as CryptoEnvelope, ["identity", "user.email_ciphertext", wish.userId, "run:none", wish.userId, `user-dek:${wish.userId}`, "1"]);
+      const recipient = plain.toString("utf8");
+      if (!isSingleDeliverableRecipient(recipient)) return "DROPPED";
+      await this.ports.channel.sendTemplated({
+        to: recipient, templateId: "RUN_FINISHED", locale: wish.mailLocale, messageId: claim.wishId,
+        params: finishedMailParams({ appUrl: this.ports.appUrl, debateRunId: wish.debateRunId, dig: wish.dig })
+      });
+      return "SENT";
+    } finally {
+      plain?.fill(0);
+      dek?.fill(0);
+    }
+  }
+}
+
+/** The twelve months' retire, at most this many rows of each kind a pass. */
+const RETIRE_LIMIT = 500;
+const SWEEP_EVERY_MS = 60_000;
+/** The retire runs once an hour: failure rows are many fewer than a minute's work. */
+const RETIRE_EVERY_PASSES = 60;
+
+export type FailedTaskSweepInputs = Readonly<{
+  waiting: Parameters<typeof drainWaitingReopens>[0];
+  finished: FinishedMailReconciler;
+  /** The support email; absent without a support mailbox (LATE_WORK_NOTICE_TO): nothing is sent, the team page still lists the failure. */
+  support?: Parameters<typeof drainRunFailureMail>[0];
+  retire: Pick<PostgresRunFailureMailRepository, "retire">;
+  everyMs?: number;
+}>;
+
+/** One pass of every sweep; each one's failure stays its own. */
+export async function sweepFailedTasksOnce(inputs: FailedTaskSweepInputs, pass: number): Promise<void> {
+  await drainWaitingReopens(inputs.waiting).catch(() => { console.error("[FAILED_RUN_REOPEN_SWEEP_FAILED]"); });
+  await inputs.finished.reconcile().catch(() => { console.error("[FINISHED_MAIL_SWEEP_FAILED]"); });
+  if (inputs.support !== undefined) await drainRunFailureMail(inputs.support).catch(() => { console.error("[RUN_FAILURE_MAIL_SWEEP_FAILED]"); });
+  if (pass % RETIRE_EVERY_PASSES === 0) await inputs.retire.retire(RETIRE_LIMIT).catch(() => { console.error("[RUN_FAILURE_RETIRE_FAILED]"); });
+}
+
+/** The sweeps claim and change rows, so they run only while this process's release is current (`gate`), as the late-work mail does. */
+export function startFailedTaskSweeps(inputs: FailedTaskSweepInputs, gate: ReleaseGate): NodeJS.Timeout {
+  let active = false;
+  let pass = 0;
+  return gatedInterval(gate, () => {
+    if (active) return;
+    active = true;
+    void sweepFailedTasksOnce(inputs, pass++).catch(() => undefined).finally(() => { active = false; });
+  }, inputs.everyMs ?? SWEEP_EVERY_MS);
+}

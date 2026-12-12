@@ -33,10 +33,19 @@ import {
 import { askTextGoesPublic, type AskTextFacts } from "../../apps/api/src/question-check/public-text.js";
 import { readQuestionSubjects, subjectsForAsk } from "../../apps/api/src/question-check/subjects.js";
 import { buildQuestionCheckPacket, type QuestionCheckPort } from "../../apps/api/src/question-check/transport.js";
-import { digBriefLinesOf, type TypedTextsForCheck } from "../../apps/api/src/question-check/typed-texts.js";
+import { digBriefLinesOf, digBriefSlotLinesOf, type TypedTextsForCheck } from "../../apps/api/src/question-check/typed-texts.js";
+import { joinPublicDigAtStart, publicDigStartKept } from "../../apps/api/src/public-tree.js";
+import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
+import { candidateStartPaths } from "../../apps/ui/lib/v4/digBrief.js";
 import { newStartStepKey, signDigBriefWords, signStartCheck, signStartMenu } from "../../apps/api/src/start-step/signing.js";
 import { SUPPORT_RELAY_PROVIDER_REF } from "../../apps/api/src/support/model.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
+
+// The join the route calls, watched and run as it is: what it is handed is Start's decision for the check after the dig.
+vi.mock("../../apps/api/src/public-tree.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../apps/api/src/public-tree.js")>();
+  return { ...real, joinPublicDigAtStart: vi.fn(real.joinPublicDigAtStart) };
+});
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 /** The private ask's instruction and answer form, byte for byte what they were before the subject was added. */
@@ -864,5 +873,146 @@ describe("the wording the judge offered goes to the page only where the page can
       public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick" } }));
     expect(response.json()).toEqual({ ...PERSONAL, typed_texts: [{ ref: "question", rewrite: OFFERED }] });
     await h.api.close();
+  });
+});
+
+/*
+ * Start's decision for the one check after a dig on a public debate, through the real POST /v1/asks: what the route hands the join
+ * (joinPublicDigAtStart's `startDecision`, watched here and run as it is) and what the dig then keeps of it (publicDigStartKept). The
+ * question counts as not typed only when it is exactly the one the server builds itself from a brief written from the public page; a pick,
+ * only when it is a suggestion the public page offers now, by its id and in its words, and the words kept are then the page's.
+ */
+describe("at the route: Start's decision on what was typed, as the dig keeps it", () => {
+  const PATH_LINE = "Winter crossings fail most years.";
+  const CHIP: DigSuggestion = { suggestion_id: "pub-1", kind: "UNDOCUMENTED", side: null, text: "Would a second pier keep winter crossings going?", places: ["path:pos-a"] };
+  const PAGE = { paths: [{ position_ref: "pos-a", line: PATH_LINE }], dig_suggestions: [{ position_ref: "pos-a", suggestions: [CHIP] }] };
+  const GOAL = "Would the last five winters have filled a second pier?";
+  const BRIEF: DigBrief = { goal_question: GOAL, candidates: ["Yes", "No"], done_when: "When it is clear.", already_found: [],
+    questions: [{ text: "Which winters?", answers: ["The last five", "Any"] }, { text: "Which boats?", answers: ["Small ones"] }], needs_facts: false,
+    note_for_debaters: "Weigh both candidates." };
+  const BINDING = { ownerScope: `owner:${OWNER}`, parentRunId: PUBLIC_ROOT, place: "path:pos-a", publicationRef: PUBLIC_REF };
+  const signed = signDigBriefWords(KEY, BINDING, digBriefLinesOf(BRIEF), new Date(), digBriefSlotLinesOf(BRIEF, false));
+  const choice = (answers: readonly PurposeAnswer[]): DigBriefChoice => ({ question: GOAL, answers: [...answers], note: BRIEF.note_for_debaters, ownWords: [],
+    wordsRef: signed });
+  const WINTERS = { question: "Which winters?", answer: "The last five" };
+  const BOATS = { question: "Which boats?", answer: "Small ones" };
+  /** A dig as the public page itself sends it (lib/v4/publicPage.ts publicDigAsk), with the request members the site's pages fill. */
+  const pageAsk = (chips: readonly DigSuggestion[], brief: DigBriefChoice | undefined, extra: Partial<AskRequest> = {}): AskRequest => {
+    const sent = publicDigAsk({ publicRef: PUBLIC_REF, question: Q, path: { ref: "pos-a", digRef: null, line: PATH_LINE, fate: "PARTLY_HELD" }, views: [],
+      chips, catalog: V4_CATALOG, locale: "en", language: "en", ...(brief === undefined ? {} : { brief }), ...(chips.length === 0 ? { whole: true } : {}) })!;
+    return { ...digOf("premium", { question_line: sent.questionLine, public_parent: sent.parent, decision_scope: "personal", tier_provenance_ref: "machine:plan-tier-free" }),
+      ...(brief === undefined ? {} : { dig_brief_ref: signed }), ...extra };
+  };
+  /** What the route handed the join for the dig it just started, and what the dig keeps of it. */
+  const decided = async (ask: AskRequest, page: Readonly<Record<string, unknown>> = PAGE, more: Partial<Parameters<typeof apiOver>[0]> = {}) => {
+    vi.mocked(joinPublicDigAtStart).mockClear();
+    const h = apiOver({ plan: "PLUS", debateQuestion: Q, page, ...more });
+    await expectStarted(h, ask);
+    await h.api.close();
+    const joined = vi.mocked(joinPublicDigAtStart).mock.calls.at(-1)![0];
+    return { decision: joined.startDecision ?? null, kept: publicDigStartKept(joined.admission.picks, joined.startDecision), calls: h.calls };
+  };
+
+  it("the page's own dig, nothing typed (a chip as offered, the brief kept, an offered answer): nothing typed, and the chip kept in the page's words", async () => {
+    const { decision, kept, calls } = await decided(pageAsk([CHIP], choice([WINTERS, BOATS])));
+    expect(calls).toEqual([]);
+    expect(decision?.nothingTyped).toBe(true);
+    expect(kept).toEqual({ picks: [{ author: "AI_SUGGESTION", text: CHIP.text, suggestionId: "pub-1" }], nothingTyped: true });
+    // The whole path from its brief, no chip, the question exactly as the server builds it: nothing typed too.
+    expect((await decided(pageAsk([], choice([])))).kept.nothingTyped).toBe(true);
+  });
+
+  it("a chip sent with a line break between every word, and a question made of those words: the pick is the person's, judged, and the dig typed", async () => {
+    const broken = CHIP.text.split(" ").join("\n");
+    const ask = pageAsk([], undefined, { question_line: `${broken}\n\n“${Q}”`,
+      public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick", picks: [{ kind: "UNDOCUMENTED", suggestion_id: "pub-1", place: "path:pos-a", text: broken }] } });
+    const { kept, calls } = await decided(ask);
+    expect(kept).toEqual({ picks: [{ author: "PERSON_EDITED", text: broken, suggestionId: "not-offered" }], nothingTyped: false });
+    // The check before Start judged the pick as the person's, whole.
+    expect((calls[0]?.[1] as { typed?: TypedTextsForCheck } | undefined)?.typed?.typed.map((one) => one.id)).toContain("pick:0");
+  });
+
+  it("page lines stacked, a reordered question, an answer repeated: not the server's question, so typed (whatever the check before Start read)", async () => {
+    const page = pageAsk([], choice([WINTERS, BOATS]));
+    const winters = purposeAnswerSentence(WINTERS);
+    const boats = purposeAnswerSentence(BOATS);
+    for (const line of [
+      `${GOAL}\n\n“${Q}”\n${boats}\n${winters}\n${BRIEF.note_for_debaters}`,
+      `${GOAL}\n\n“${Q}”\n${winters}\n${winters}\n${BRIEF.note_for_debaters}`,
+      `${GOAL}\n\n“${Q}”\n${winters}\n${boats}\n${BRIEF.note_for_debaters}\n${PATH_LINE}\n${Q}`,
+      `${PATH_LINE}\n${Q}\n\n“${Q}”`,
+      `${Q}\n${PATH_LINE}`
+    ]) {
+      const { kept } = await decided({ ...page, question_line: line });
+      expect(kept.nothingTyped, line).toBe(false);
+    }
+    // The same question exactly as the server builds it: nothing typed.
+    expect(page.question_line).toBe(`${GOAL}\n\n“${Q}”\n${winters}\n${boats}\n${BRIEF.note_for_debaters}`);
+    expect((await decided(page)).kept.nothingTyped).toBe(true);
+  });
+
+  it("a brief written from the owner's own debate, or a reference that does not verify, never vouches that nothing was typed", async () => {
+    const own = signDigBriefWords(KEY, BINDING, digBriefLinesOf(BRIEF), new Date());
+    expect((await decided({ ...pageAsk([], choice([])), dig_brief_ref: own })).kept.nothingTyped).toBe(false);
+    expect((await decided({ ...pageAsk([], choice([])), dig_brief_ref: signDigBriefWords(newStartStepKey(), BINDING, digBriefLinesOf(BRIEF), new Date(),
+      digBriefSlotLinesOf(BRIEF, false)) })).kept.nothingTyped).toBe(false);
+  });
+
+  it("the owner's own map: a suggestion from their own debate the public page does not show, or one a review took off it, is the person's", async () => {
+    const STORED = "Would a second pier keep the winter crossings going?";
+    const path: V4Path = { id: "pos-a", fate: "PARTLY_HELD", line: PATH_LINE, points: [], counts: { SURE: 0, SURE_FOR_CASE: 0, STILL_ARGUED: 0, DIDNT_HOLD: 0 },
+      unchecked: 0, open: [] };
+    const stored: DigSuggestion = { suggestion_id: "undoc-1", kind: "UNDOCUMENTED", side: null, text: STORED, places: ["path:pos-a"] };
+    const target = { kind: "picks" as const, path, picks: [suggestionPick("pos-a", stored)] };
+    const ask = digOf("premium", { question_line: digQuestion(target, Q, V4_CATALOG, "en"), parent: askParentOf(OWN_PUBLIC_RUN, target, "quick")!,
+      decision_scope: "personal", tier_provenance_ref: "machine:plan-tier-free" });
+    const { kept } = await decided(ask, PAGE, { ownSuggestion: STORED });
+    expect(kept).toEqual({ picks: [{ author: "PERSON_EDITED", text: STORED, suggestionId: "not-offered" }], nothingTyped: false });
+    // The chip the page showed, now taken off it (a review replaced the page): the person's.
+    const gone = await decided(pageAsk([CHIP], choice([])), { paths: PAGE.paths, dig_suggestions: [{ position_ref: "pos-a", suggestions: [] }] });
+    expect(gone.kept).toEqual({ picks: [{ author: "PERSON_EDITED", text: CHIP.text, suggestionId: "not-offered" }], nothingTyped: false });
+  });
+
+  it("odd white space: around the words the contract trims it and the page's words are kept; inside them the pick is the person's", async () => {
+    const around = `﻿${CHIP.text} `;
+    const one = await decided(pageAsk([], choice([]), { public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick",
+      picks: [{ kind: "UNDOCUMENTED", suggestion_id: "pub-1", place: "path:pos-a", text: around }] } }));
+    expect(one.kept.picks).toEqual([{ author: "AI_SUGGESTION", text: CHIP.text, suggestionId: "pub-1" }]);
+    for (const inside of [CHIP.text.replace(" ", "\t"), CHIP.text.replace(" ", "　"), CHIP.text.replace(" ", " "), CHIP.text.replace(" ", " ﻿")]) {
+      const two = await decided(pageAsk([], choice([]), { public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick",
+        picks: [{ kind: "UNDOCUMENTED", suggestion_id: "pub-1", place: "path:pos-a", text: inside }] } }));
+      expect(two.kept, JSON.stringify(inside)).toEqual({ picks: [{ author: "PERSON_EDITED", text: inside, suggestionId: "not-offered" }], nothingTyped: false });
+    }
+  });
+
+  it("one path per candidate goes untyped only with the candidates of the same public-page brief that vouches for the question", async () => {
+    const own = { ownerScope: BINDING.ownerScope, parentRunId: PUBLIC_ROOT, place: "path:pos-a" };
+    const page = pageAsk([], choice([]));
+    // The public brief's own candidates, as its route signs them beside its words: nothing typed.
+    const same = await decided({ ...page, start_paths: candidateStartPaths(signBriefCandidatePaths(KEY, own, BRIEF.candidates)) });
+    expect(same.kept.nothingTyped).toBe(true);
+    // Candidates of another brief (the owner's private one, signed for the same debate and point) beside the public brief's question: typed.
+    const privateOnes = ["The harbour master's own unpublished plan", "The figures the review took off the page"];
+    const mixed = await decided({ ...page, start_paths: candidateStartPaths(signBriefCandidatePaths(KEY, own, privateOnes)) });
+    expect(mixed.kept.nothingTyped).toBe(false);
+  });
+
+  it("a brief written before the page was changed after a review no longer vouches once it was", async () => {
+    const reviewed = { ...PAGE, changed_after_review: true };
+    expect((await decided(pageAsk([], choice([])), reviewed)).kept.nothingTyped).toBe(false);
+    // A brief written from the page as it is since the review still vouches.
+    const after = signDigBriefWords(KEY, BINDING, digBriefLinesOf(BRIEF), new Date(), digBriefSlotLinesOf(BRIEF, true));
+    expect((await decided({ ...pageAsk([], choice([])), dig_brief_ref: after }, reviewed)).kept.nothingTyped).toBe(true);
+  });
+
+  it("free-text members only the site's pages fill, and a suggestion id the server cannot match: typed, and the id is not kept as sent", async () => {
+    const page = pageAsk([CHIP], choice([]));
+    for (const extra of [{ decision_scope: "Ask Ion at the harbour." }, { tier_provenance_ref: "asker:Ask Ion." }, { steering_annotations: ["Ask Ion."] },
+      { steering_presets: ["harbour"] }]) {
+      expect((await decided({ ...page, ...extra })).kept.nothingTyped, JSON.stringify(extra)).toBe(false);
+    }
+    const unmatched = await decided({ ...page, public_parent: { ...page.public_parent!, picks: [{ kind: "UNDOCUMENTED", suggestion_id: "made-up", place: "path:pos-a",
+      text: CHIP.text }] } });
+    expect(unmatched.kept).toEqual({ picks: [{ author: "PERSON_EDITED", text: CHIP.text, suggestionId: "not-offered" }], nothingTyped: false });
   });
 });

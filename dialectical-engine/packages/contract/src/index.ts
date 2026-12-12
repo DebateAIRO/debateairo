@@ -8,7 +8,9 @@ import { socialAuthContractSchemas } from './social-auth.js';
 export * from './social-auth.js';
 import { staffContractInventory, fundedStaffContractInventory } from "./staff-access.js";
 export * from "./staff-access.js";
-// The door to a failed task's content and the team alarms (0256), on the Team page.
+export * from "./failed-tasks.js";
+import { FinishedMailRequestSchema, FinishedMailResponseSchema } from "./failed-tasks.js";
+// The door to a failed task's content and the team alarms (0257), on the Team page.
 export * from "./failed-task-door.js";
 import { z } from "zod";
 import { QuestionLanguageChoiceSchema, QuestionLanguageOfferSchema, SiteLanguageSchema, type QuestionLanguageOffer } from "./question-language.js";
@@ -1160,6 +1162,8 @@ export const RunProjectionSchema = z.object({
   // continuable but two continues of it already failed again, so Continue is no longer offered and the page says it keeps failing. Never
   // beside `continuable`; absent for any other reason it cannot continue.
   keeps_failing: z.literal(true).optional(),
+  // Migration 0256, last: with `keeps_failing` only, true when its person ticked "Email me when it has finished" and the email waits.
+  finished_mail: z.literal(true).optional(),
   // A finished debate or dig, read by its owner, last: what it took from their quota as a share of their plan's month, in basis points
   // (320 is 3.2%). Never an amount of money. Absent while it runs, when nothing was taken, on an internal grant's run, and to anyone else.
   quota_share_basis_points: z.number().int().min(0).max(100_000_000).optional(),
@@ -1195,6 +1199,9 @@ export const RunProjectionSchema = z.object({
   }
   if (run.continuable !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", path: ["continuable"], message: "only a failed debate continues where it stopped" });
+  }
+  if (run.finished_mail !== undefined && run.keeps_failing === undefined) {
+    context.addIssue({ code: "custom", path: ["finished_mail"], message: "only a debate that keeps failing has the email tick" });
   }
   if (run.keeps_failing !== undefined && (run.state !== "FAILED" || run.continuable !== undefined)) {
     context.addIssue({ code: "custom", path: ["keeps_failing"], message: "only a failed debate that cannot continue keeps failing" });
@@ -2638,6 +2645,8 @@ export const contractInventory = Object.freeze({
     "GET /v1/runs/{id}/calls",
     // R22 W3-8 (the money rule): Continue on a debate paused at the month wall, once the month has reset.
     "POST /v1/runs/{id}/continue",
+    // Migration 0256: the person's "Email me when it has finished" on a debate or dig that no longer offers Continue.
+    "POST /v1/runs/{id}/finished-mail",
     // R22 W5-1: the final report over an investigation: its versions, "Write my report" and "Keep digging".
     "GET /v1/runs/{id}/investigation",
     "POST /v1/runs/{id}/report",
@@ -2708,6 +2717,7 @@ export const contractInventory = Object.freeze({
     // W3-8: the two dig refusals with their own codes (./web.ts).
     DigPicksOnePathSchema, DigFreePicksMaxSchema,
     MonthPauseSchema, UsageBorrowSchema, RunContinueRequestSchema, RunContinuedSchema, RunContinueRefusedSchema,
+    FinishedMailRequestSchema, FinishedMailResponseSchema,
     // W5-1: the final report over an investigation (./investigation-report.ts).
     InvestigationReportsSchema, InvestigationReportAcceptedSchema, InvestigationReopenRequestSchema, InvestigationReopenedSchema,
     InvestigationReportWritingSchema,

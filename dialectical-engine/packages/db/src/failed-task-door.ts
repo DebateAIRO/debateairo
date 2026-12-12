@@ -3,7 +3,7 @@ import type { CryptoEnvelope } from "@debateai/crypto";
 import type { StaffContext } from "@debateai/kernel";
 
 /**
- * The door to a failed task's content (migration 0256), through its definers only, on the API's billing role. The Owner, or a member
+ * The door to a failed task's content (migration 0257), through its definers only, on the API's billing role. The Owner, or a member
  * the Owner allowed to read AI work while the server offers the reading, first reads what a failed debate or dig holds (ids and kinds,
  * not audited), then opens one item at a time: the database checks, writes the opening's row and the staff audit row with its alert,
  * and only then hands back the sealed item, which it cannot open; the API opens it under the debate's own key and asks the database
@@ -17,8 +17,9 @@ export type FailedTaskState = "OPEN" | "TURNED_OFF" | "NOT_FAILED" | "GONE";
 /** The kinds of item a failed task holds that the door opens. */
 export type FailedTaskItemKind = "PROMPT" | "REPLY" | "PAGE" | "REFUSED_PROMPT";
 export const FAILED_TASK_ITEM_KINDS: readonly FailedTaskItemKind[] = Object.freeze(["PROMPT", "REPLY", "PAGE", "REFUSED_PROMPT"]);
-/** Why an opening was refused; nothing was opened and nothing written (EXPIRED only at the confirmation). */
-export type FailedTaskRefusal = "NOT_OFFERED" | "GONE" | "NOT_FAILED" | "NOT_FOUND" | "TURNED_OFF" | "EXPIRED";
+/** Why an opening was refused; nothing was opened and nothing written (EXPIRED only at the confirmation). NOT_OURS: the database
+ * judged the stop not ours (0256's core.run_stop_is_ours, the API's rule restated). */
+export type FailedTaskRefusal = "NOT_OFFERED" | "GONE" | "NOT_FAILED" | "NOT_OURS" | "NOT_FOUND" | "TURNED_OFF" | "EXPIRED";
 
 export type FailedTaskCall = Readonly<{ attemptId: string; at: string | null; site: string | null; model: string | null; outcome: string | null;
   prompt: boolean; replyRef: string | null }>;
@@ -43,8 +44,8 @@ export type FailedTaskOpened = Readonly<{
 export type FailedTaskOpenResult = FailedTaskOpened | Readonly<{ outcome: Exclude<FailedTaskRefusal, "EXPIRED"> }>;
 
 const STATES: readonly string[] = ["OPEN", "TURNED_OFF", "NOT_FAILED", "GONE"];
-const OPEN_REFUSALS: readonly string[] = ["NOT_OFFERED", "GONE", "NOT_FAILED", "NOT_FOUND", "TURNED_OFF"];
-const CONFIRM_REFUSALS: readonly string[] = ["NOT_OFFERED", "GONE", "NOT_FAILED", "TURNED_OFF", "EXPIRED"];
+const OPEN_REFUSALS: readonly string[] = ["NOT_OFFERED", "GONE", "NOT_FAILED", "NOT_OURS", "NOT_FOUND", "TURNED_OFF"];
+const CONFIRM_REFUSALS: readonly string[] = ["NOT_OFFERED", "GONE", "NOT_FAILED", "NOT_OURS", "TURNED_OFF", "EXPIRED"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const invalid = (): never => { throw new TypeError("FAILED_TASK_ANSWER_INVALID"); };
 const id = (value: unknown): string => typeof value === "string" && UUID.test(value) ? value : invalid();
@@ -99,18 +100,19 @@ export class PostgresFailedTaskDoorRepository {
   }
 
   /**
-   * One opening: the database's checks (the stop's reason must still be `reason`, the one the API judged ours), then the opening's row
-   * and the audit row with its alert, then the sealed item. A refusal writes nothing and hands back nothing sealed.
+   * One opening: the database's checks (the stop's reason must still be `reason`, the one the API judged ours, and ours by the database's
+   * own copy of the rule with `notOurs`, the API's lists of stops that are not ours), then the opening's row and the audit row with its
+   * alert, then the sealed item. A refusal writes nothing and hands back nothing sealed.
    */
   async open(input: Readonly<{ context: StaffContext; tokenHash: string; runId: string; kind: FailedTaskItemKind; itemId: string; reason: string;
-    operationId: string; alert: unknown; offered: boolean }>): Promise<FailedTaskOpenResult> {
+    operationId: string; alert: unknown; offered: boolean; notOurs: readonly string[] }>): Promise<FailedTaskOpenResult> {
     if (!UUID.test(input.runId) || !UUID.test(input.itemId) || !UUID.test(input.operationId) || !FAILED_TASK_ITEM_KINDS.includes(input.kind)) {
       throw new TypeError("FAILED_TASK_INPUT_INVALID");
     }
     const value = (await this.pool.query<{ opened: Record<string, unknown> | null }>(
-      "SELECT staff.open_failed_task($1::jsonb, $2, $3::uuid, $4, $5::uuid, $6, $7::uuid, $8::jsonb, $9) AS opened",
+      "SELECT staff.open_failed_task($1::jsonb, $2, $3::uuid, $4, $5::uuid, $6, $7::uuid, $8::jsonb, $9, $10::text[]) AS opened",
       [input.context, input.tokenHash, input.runId, input.kind, input.itemId, input.reason, input.operationId,
-        input.alert === null ? null : JSON.stringify(input.alert), input.offered])).rows[0]?.opened;
+        input.alert === null ? null : JSON.stringify(input.alert), input.offered, [...input.notOurs]])).rows[0]?.opened;
     if (value === undefined || value === null) return invalid();
     if (OPEN_REFUSALS.includes(value.outcome as string)) return Object.freeze({ outcome: value.outcome as Exclude<FailedTaskRefusal, "EXPIRED"> });
     const sealed = value.sealed ?? null;
@@ -126,10 +128,12 @@ export class PostgresFailedTaskDoorRepository {
     });
   }
 
-  /** After the seal was opened, every check asked again: OPEN, or why the item must not be shown. */
-  async confirm(input: Readonly<{ context: StaffContext; tokenHash: string; operationId: string; offered: boolean }>): Promise<"OPEN" | FailedTaskRefusal> {
-    const value = (await this.pool.query<{ confirmed: { outcome?: unknown } | null }>("SELECT staff.confirm_failed_task($1::jsonb, $2, $3::uuid, $4) AS confirmed",
-      [input.context, input.tokenHash, input.operationId, input.offered])).rows[0]?.confirmed?.outcome;
+  /** After the seal was opened, every check asked again (the stop's rule with `notOurs` too): OPEN, or why the item must not be shown. */
+  async confirm(input: Readonly<{ context: StaffContext; tokenHash: string; operationId: string; offered: boolean; notOurs: readonly string[] }>)
+    : Promise<"OPEN" | FailedTaskRefusal> {
+    const value = (await this.pool.query<{ confirmed: { outcome?: unknown } | null }>(
+      "SELECT staff.confirm_failed_task($1::jsonb, $2, $3::uuid, $4, $5::text[]) AS confirmed",
+      [input.context, input.tokenHash, input.operationId, input.offered, [...input.notOurs]])).rows[0]?.confirmed?.outcome;
     if (value === "OPEN" || CONFIRM_REFUSALS.includes(value as string)) return value as "OPEN" | FailedTaskRefusal;
     return invalid();
   }

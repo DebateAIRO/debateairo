@@ -375,8 +375,10 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // The one check on a dig of a public debate (0250): GET and POST /v1/runs/{id}/dig-check.
     // The help chat's saved conversations on the Team page (0252): GET /v1/admin/help-chats, POST …/{id}/read, and the Owner's
     // GET …/readers, POST and DELETE …/readers/{staffId}.
-    // The failed task's door and the team alarms (0256): GET /v1/admin/failed-task-content/{run}, POST …/{run}/{kind}/{item}/open and
+    // Failed debates and digs, and Reopen (0256): GET /v1/admin/failed-tasks, POST …/{run}/reopen, POST …/reopen-code, and the person's
+    // POST /v1/runs/{id}/finished-mail.
+    // The failed task's door and the team alarms (0257): GET /v1/admin/failed-task-content/{run}, POST …/{run}/{kind}/{item}/open and
     // GET /v1/admin/team-alarms.
-    expect(contractInventory.routes).toHaveLength(268);
+    expect(contractInventory.routes).toHaveLength(272);
   });
 });

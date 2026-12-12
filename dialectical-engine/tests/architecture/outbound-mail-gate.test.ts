@@ -156,13 +156,14 @@ describe("every account mail passes the outbound mail gate before the sendmail s
     // the templated billing, data export and the owner's limit alert; and V4's six: the team-limit,
     // allowance, public-review and public-flag notices, the moderation statements and the answers to people who report.
     // (The threat-report alert's sender went with the threat reports, 2026-11-19.) And the report by email (0198), and the
-    // emailed sign-in code's mail (0200), and the team's notice of a story or a report still not written after a day (0242).
-    expect(constructions).toHaveLength(19);
+    // emailed sign-in code's mail (0200), and the team's notice of a story or a report still not written after a day (0242). And
+    // 0256's one sender for the person's "it has finished" mail and the support email of each failure.
+    expect(constructions).toHaveLength(20);
     for (const construction of constructions) {
       expect(construction).toMatch(/environment\.MAIL_SENDMAIL_PATH/);
       expect(construction).toMatch(/gate\s*:\s*outboundMailGate\b/);
     }
-    expect(main.match(/environment\.MAIL_SENDMAIL_PATH/g) ?? []).toHaveLength(19);
+    expect(main.match(/environment\.MAIL_SENDMAIL_PATH/g) ?? []).toHaveLength(20);
   });
 
   it("a sender built without a gate refuses to exist", () => {

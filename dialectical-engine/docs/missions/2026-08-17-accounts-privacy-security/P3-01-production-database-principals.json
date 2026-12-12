@@ -4320,8 +4320,64 @@
       ]
     },
     {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0255_nothing_typed_at_start.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.record_public_dig_picks(uuid,uuid,jsonb,boolean)"
+      ]
+    },
+    {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0256_failed_task_door_and_team_alarms.sql",
+      "source": "migrations/0255_nothing_typed_at_start.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION dig_check.read_nothing_typed(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.read_failed_tasks(jsonb,text,integer,boolean)",
+        "EXECUTE ON FUNCTION staff.read_failed_run_reopen(jsonb,text,uuid,boolean)",
+        "EXECUTE ON FUNCTION staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint,boolean)",
+        "EXECUTE ON FUNCTION identity.wish_finished_mail(uuid,uuid,text,boolean)",
+        "EXECUTE ON FUNCTION identity.read_finished_mail_wish(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.failed_tasks_list_internal(integer)",
+        "EXECUTE ON FUNCTION core.failed_run_facts_internal(uuid)",
+        "EXECUTE ON FUNCTION core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint,boolean)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.read_waiting_reopens(integer)",
+        "EXECUTE ON FUNCTION core.take_waiting_reopen(uuid,integer,text,text,bigint)",
+        "EXECUTE ON FUNCTION core.drop_waiting_reopen(uuid,integer)",
+        "EXECUTE ON FUNCTION identity.claim_finished_mails(integer)",
+        "EXECUTE ON FUNCTION identity.read_finished_mail(uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.complete_finished_mail(uuid,uuid,text)",
+        "EXECUTE ON FUNCTION core.claim_run_failure_mails(integer,text[])",
+        "EXECUTE ON FUNCTION core.complete_run_failure_mail(uuid,integer,uuid,boolean,boolean)",
+        "EXECUTE ON FUNCTION core.retire_run_failures(integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_data_export_worker",
+      "source": "migrations/0256_failed_tasks_list_and_reopen.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_data_export_finished_mail_wishes(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0257_failed_task_door_and_team_alarms.sql",
       "grants": [
         "EXECUTE ON FUNCTION core.record_team_alarm(text,uuid,jsonb,text)",
         "EXECUTE ON FUNCTION core.retire_team_alarms(integer)"
@@ -4329,23 +4385,23 @@
     },
     {
       "roleName": "debateai_staff_security_owner",
-      "source": "migrations/0256_failed_task_door_and_team_alarms.sql",
+      "source": "migrations/0257_failed_task_door_and_team_alarms.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.failed_task_state_internal(uuid)",
         "EXECUTE ON FUNCTION identity.failed_task_items_internal(uuid)",
-        "EXECUTE ON FUNCTION identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean)",
+        "EXECUTE ON FUNCTION identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean,text[])",
         "EXECUTE ON FUNCTION identity.failed_task_sealed_internal(uuid,uuid)",
-        "EXECUTE ON FUNCTION identity.failed_task_confirm_internal(uuid,uuid,boolean)",
+        "EXECUTE ON FUNCTION identity.failed_task_confirm_internal(uuid,uuid,boolean,text[])",
         "EXECUTE ON FUNCTION core.team_alarm_list_internal(integer,boolean)"
       ]
     },
     {
       "roleName": "debateai_billing_runtime",
-      "source": "migrations/0256_failed_task_door_and_team_alarms.sql",
+      "source": "migrations/0257_failed_task_door_and_team_alarms.sql",
       "grants": [
         "EXECUTE ON FUNCTION staff.list_failed_task_content(jsonb,text,uuid,boolean)",
-        "EXECUTE ON FUNCTION staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean)",
-        "EXECUTE ON FUNCTION staff.confirm_failed_task(jsonb,text,uuid,boolean)",
+        "EXECUTE ON FUNCTION staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[])",
+        "EXECUTE ON FUNCTION staff.confirm_failed_task(jsonb,text,uuid,boolean,text[])",
         "EXECUTE ON FUNCTION staff.read_team_alarms(jsonb,text,integer,boolean)"
       ]
     }

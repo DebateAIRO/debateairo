@@ -4,7 +4,7 @@ import type { PostgresTeamAlarmsStaffRepository, TeamAlarmsPage } from "@debatea
 import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
 
 /**
- * TEAM ALARMS, over HTTP (migration 0256). The AI problems tab's group "Team alarms": each time one of our own checks let paid work go
+ * TEAM ALARMS, over HTTP (migration 0257). The AI problems tab's group "Team alarms": each time one of our own checks let paid work go
  * on in a softer way, as the runner and the API kept it beside its journal line, for today or the last 7, 30 or 90 UTC days, and the
  * alarms past a day's cap, counted. Codes, ids, whole numbers and yes or no only.
  *

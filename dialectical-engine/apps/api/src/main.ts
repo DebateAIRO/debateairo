@@ -40,6 +40,8 @@ import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, P
 import { PostgresDigCheckRunnerRepository } from "@debateai/db";
 import { expireHelpChats, PostgresHelpChatReadRepository, PostgresHelpChatRepository } from "@debateai/db";
 import { PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRoomRepository, PostgresLateWorkStaffRepository, PostgresPublishWaitRepository } from "@debateai/db";
+import { PostgresFailedTasksStaffRepository, PostgresFinishedMailSweepRepository, PostgresFinishedMailWishRepository, PostgresRunFailureMailRepository,
+  PostgresWaitingReopenRepository } from "@debateai/db";
 import { publishWaitsOf, sweepPublishWaits } from "./publish-wait.js";
 import { investigationReportContentOpener } from "./investigation-report.js";
 import { postgresPurposeLines, readPurposeLinesOf } from "./purpose-lines.js";
@@ -166,7 +168,8 @@ import {
   recordQuestionCheckSpend,
   reserveAskClarifyCharge,
   preStartChargeWriterPresent,
-  recordPreStartCharge
+  recordPreStartCharge,
+  costEnvelopeDay
 } from "@debateai/budget";
 import { BillingPersonAllowanceSource } from "@debateai/billing-core";
 import { FundingAwarePersonAllowanceSource } from "@debateai/billing-core";
@@ -224,6 +227,7 @@ import { composeQuestionCheck } from "./question-check/compose.js";
 import { readQuestionSubjects } from "./question-check/subjects.js";
 import { startTeamLimitNotices } from "./staff/team-limit.js";
 import { startLateWorkMail } from "./late-work-mail.js";
+import { FinishedMailReconciler, startFailedTaskSweeps, type FailedTaskReopenPorts, type FailedTaskRoom } from "./failed-tasks.js";
 import { startLateWorkRoom } from "./late-work-room.js";
 import { startThreatReportErasure } from "./staff/threat-report-closure.js";
 import { accountEmailReader } from "./staff/account-email.js";
@@ -466,7 +470,7 @@ const releaseWatchPool = boot.hold(createPool(environment.DATABASE_URL, API_DATA
 setCrossAccountTarget(pool, systemPool);
 setCrossAccountTarget(legacyAskAdmissionPool, systemPool);
 setCrossAccountTarget(authorizationPool, authorizationSystemPool);
-// Team alarms as rows (0256): each team alarm line this process writes is also kept as a row the Team page lists, by a background
+// Team alarms as rows (0257): each team alarm line this process writes is also kept as a row the Team page lists, by a background
 // queue on the system login (the cross-account marker that may run core.record_team_alarm). It never slows or fails the work that
 // raised the alarm: a full queue or a refused write drops the row and counts it in one journal line.
 const teamAlarmRows = createTeamAlarmRowWriter({ pool: systemPool, source: "API" });
@@ -1361,11 +1365,11 @@ const recoveryPermitStaff = recoveryPermit === undefined ? undefined : {
 // again before it shows anything.
 const openProblemReply = ({ runId, artifactId, sealed }: Readonly<{ runId: string; artifactId: string; sealed: CryptoEnvelope }>) => crossAccount("X41", () =>
   withRunContentLease(pool, [runId], async () => openedReplyOf(await decryptContentForRun<unknown>(pool, runId, "ledger.raw_artifact", artifactId, sealed, null))));
-// The door to a failed task's content (0256): the task's debate is another account's, so its sealed values (a prompt, a reply, a page's
-// text and its quotes, a refused prompt) are opened on the request pool's system target (X43), under the debate's own content lease and
-// key, and nothing else. The route calls it only after 0256's door allowed the opening, wrote it down and handed the sealed values
+// The door to a failed task's content (0257): the task's debate is another account's, so its sealed values (a prompt, a reply, a page's
+// text and its quotes, a refused prompt) are opened on the request pool's system target (X44), under the debate's own content lease and
+// key, and nothing else. The route calls it only after 0257's door allowed the opening, wrote it down and handed the sealed values
 // back, and asks the door again before it shows anything.
-const openFailedTaskItem = ({ runId, values }: Readonly<{ runId: string; values: readonly FailedTaskSealedValue[] }>) => crossAccount("X43", () =>
+const openFailedTaskItem = ({ runId, values }: Readonly<{ runId: string; values: readonly FailedTaskSealedValue[] }>) => crossAccount("X44", () =>
   withRunContentLease(pool, [runId], async () => {
     const leased = await prepareLeasedContentEncryptionForRun(pool, runId);
     try {
@@ -1374,6 +1378,32 @@ const openFailedTaskItem = ({ runId, values }: Readonly<{ runId: string; values:
       await leased.close();
     }
   }));
+// 0256: what the team's Reopen needs of a debate's own person and of its runner, exactly as the person's own Continue reads them (the
+// ask room's pool and the site's day, the hand-over and the wake below): read across accounts (X43), since a staff member's request
+// carries the staff member's account, and the debate is another person's. The ids it reads are never shown.
+const failedTaskAcross = <T,>(read: () => Promise<T>): Promise<T> => crossAccount("X43", read);
+const failedTaskHandover = runHandoverOf({
+  ownReleaseKey: environment.RELEASE_KEY,
+  readRunReleaseNow: (runId) => new PostgresDigModelRepository(pool).readRunReleaseNow(runId),
+  versionPassed: (version) => settingsVersionPassed(pool, environment.RELEASE_KEY, version),
+  activeVersion: () => readActiveSettingsVersionOn(pool, environment.REGISTER_VERSION),
+  resumeInRelease: (ownerRef, runId, releaseKey, registerVersion) =>
+    new PostgresDigModelRepository(pool).resumeInRelease(ownerRef, runId, releaseKey, registerVersion)
+});
+const failedTaskWake = continuedRunWake({
+  claimableWorkItemOf: (runId) => new WorkItemRepository(pool).claimableWorkItemOfRun(runId),
+  dispatch: (job) => dispatcher.dispatch(job)
+});
+const failedTaskRoom: FailedTaskRoom | undefined = askRoom === undefined || askRoomComposition === undefined || askRoomReadiness === undefined ? undefined : {
+  personHasRoom: async (ownerRef, now) => !(await failedTaskAcross(() => askRoom.readPersonPool(ownerRef, now))).empty,
+  personRoomBackAt: (ownerRef, now) => failedTaskAcross(() => askRoom.readPersonRoomBackAt(ownerRef, now)),
+  siteDayHasRoom: async (now) => await askRoomComposition.spend.readDaySpentMicros(costEnvelopeDay(now)) < askRoomReadiness.runPolicy.dailyCeilingMicros
+};
+const failedTaskReopen: Omit<FailedTaskReopenPorts, "repository"> = {
+  ...(failedTaskRoom === undefined ? {} : { room: failedTaskRoom }),
+  handover: { destinationOf: (runId) => failedTaskAcross(() => failedTaskHandover.destinationOf(runId)), resumeInRelease: failedTaskHandover.resumeInRelease },
+  wake: { wake: (runId) => failedTaskAcross(() => failedTaskWake.wake(runId)) }
+};
 const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undefined : {
   access: staffAccess, sessions, repository: new PostgresStaffRepository(crossAccountPool(pool, "X14")),
   webauthn: new StaffWebAuthnService(new PostgresStaffRepository(crossAccountPool(pool, "X14")), {publicAppUrl: environment.PUBLIC_APP_URL}),
@@ -1402,12 +1432,15 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
     siteShare: (context: StaffContext, tokenHash: string, runIds: readonly string[]) => new PostgresLateWorkStaffRepository(pool).readSiteShare(context, tokenHash, runIds) },
   // Late, not lost (0242): the stories and reports that did not finish, behind the same door rule, and the Owner's "Try again".
   lateWork: { repository: new PostgresLateWorkStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
+  // 0256: the debates and digs that did not finish, behind the same door rule, and Reopen with the reads above.
+  failedTasks: { repository: new PostgresFailedTasksStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true",
+    reopen: failedTaskReopen },
   // Reading the AIs' work (0235): its doors on the API's billing role, as the AI problems read; the seal opened by openProblemReply.
   aiWork: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresAiWorkReadRepository(pool), openSealed: openProblemReply },
   // The help chat's saved conversations (0252): its doors on the API's billing role, as the AI work's; the turns opened under the
   // support master key (composed further down, before any request is served) only after the database wrote the opening down.
-  // The door to a failed task's content (0256): its doors on the API's billing role, as the AI work's; the seal opened by
-  // openFailedTaskItem. The team alarms' list (0256), under the late-work list's rule.
+  // The door to a failed task's content (0257): its doors on the API's billing role, as the AI work's; the seal opened by
+  // openFailedTaskItem. The team alarms' list (0257), under the late-work list's rule.
   failedTaskDoor: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresFailedTaskDoorRepository(pool), openSealed: openFailedTaskItem },
   teamAlarms: { repository: new PostgresTeamAlarmsStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
   helpChats: { repository: new PostgresHelpChatReadRepository(pool),
@@ -2478,6 +2511,9 @@ const api = buildApi({
       // 0243: what the person was shown before their debate started, read inside their own request, and its own work's share beside it.
       runQuotaExpected: (ownerRef: string, runId: string) => new PostgresModelSpendStore(pool).readOwnRunExpected(ownerRef, runId),
       runQuotaOwnWork: runOwnWorkShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }),
+  // 0256: the person's "Email me when it has finished" tick, on this pool inside the person's own request.
+  finishedMail: { read: (ownerRef: string, runId: string) => new PostgresFinishedMailWishRepository(pool).read(ownerRef, runId),
+    wish: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wish(input) },
   failedRunContinue: {
     store: {
       readContinue: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunContinue(ownerRef, runId),
@@ -2634,6 +2670,24 @@ const reportMail = new ReportMailReconciler({
 const reportMailTimer = gatedInterval(releaseWatcher, createSingleFlightErasureReconciler(async () => { await reportMail.reconcile(); },
   () => console.error("[REPORT_MAIL_PENDING]")), 60_000);
 api.addHook("onClose", async () => clearInterval(reportMailTimer));
+// 0256, every minute while this release is current, on the pool outside any request (the system login): the team's Reopens waiting
+// for room, the person's "it has finished" mail, one support email per failure of ours (to LATE_WORK_NOTICE_TO; none set, none sent)
+// and, once an hour, the failure rows older than 12 months.
+const failedTaskMail = new TemplatedMailSender({
+  executable: environment.MAIL_SENDMAIL_PATH,
+  from: environment.MAIL_FROM,
+  timeoutMs: authPolicy.channel.transportTimeoutMs,
+  gate: outboundMailGate
+});
+const failedTaskSweepTimer = startFailedTaskSweeps({
+  waiting: { repository: new PostgresWaitingReopenRepository(pool), ...failedTaskReopen },
+  finished: new FinishedMailReconciler({ repository: new PostgresFinishedMailSweepRepository(pool), users: dekStore, channel: failedTaskMail,
+    appUrl: environment.PUBLIC_APP_URL }),
+  ...(environment.LATE_WORK_NOTICE_TO === undefined ? {} : { support: { repository: new PostgresRunFailureMailRepository(pool), mail: failedTaskMail,
+    publicAppUrl: environment.PUBLIC_APP_URL, to: environment.LATE_WORK_NOTICE_TO } }),
+  retire: new PostgresRunFailureMailRepository(pool)
+}, releaseWatcher);
+api.addHook("onClose", async () => clearInterval(failedTaskSweepTimer));
 // Side-by-side spec §4 (plan C7 review): the release listener unsubscribes FIRST on close. Fastify runs onClose hooks
 // last-in-first-out, so an onClose here would run after every stop below; preClose runs before all of them, so no
 // one-shot pass can start a runtime the hooks below have already stopped.

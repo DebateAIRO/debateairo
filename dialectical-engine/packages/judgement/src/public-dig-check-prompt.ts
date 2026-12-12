@@ -215,6 +215,12 @@ const partOf = (pointer: string): DigTextPart => isSourcePointer(pointer) ? "WEB
  */
 export type DigCheckCall = Readonly<{ part: DigTextPart; texts: DigPublicTexts["texts"]; sources: DigPublicTexts["sources"]; context?: DigPublicTexts["texts"] }>;
 
+/** The kind of text one call reads: its own part, and for the small call on an offer the kind of the texts the offer changed (one kind a call). */
+export function digCheckCallKindOf(call: DigCheckCall): Exclude<DigTextPart, "OFFER"> {
+  if (call.part !== "OFFER") return call.part;
+  return call.texts.some((text) => partOf(text.pointer) === "DIG_PATHS") ? "DIG_PATHS" : "REWRITTEN_PATH";
+}
+
 /**
  * The calls that read a dig's texts: one kind a call, in a fixed order, each holding at most `callChars` of texts (a text is never cut:
  * one larger than that is a call of its own). Every text and every source is in exactly one call.

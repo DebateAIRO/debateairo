@@ -2,7 +2,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FailedTaskDoor, FailedTaskDoorLookup } from "../../apps/ui/components/staff/FailedTaskDoor.js";
+import { FailedTaskDoor } from "../../apps/ui/components/staff/FailedTaskDoor.js";
+import { FailedTasksPanel } from "../../apps/ui/components/staff/FailedTasksPanel.js";
 import { TeamAlarmsPanel } from "../../apps/ui/components/staff/TeamAlarmsPanel.js";
 import { createFailedTaskDoorClient } from "../../apps/ui/lib/failedTaskDoorApi.js";
 import { createTeamAlarmsClient } from "../../apps/ui/lib/teamAlarmsApi.js";
@@ -14,11 +15,11 @@ beforeEach(() => holdReadableCookies(CSRF_COOKIE, STAFF_CSRF_COOKIE).drop);
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 
 /**
- * The door to a failed task's content and the team alarms (migration 0256), through the real clients over a fake server. The door's
+ * The door to a failed task's content and the team alarms (migration 0257), through the real clients over a fake server. The door's
  * entry point draws one button; pressed, the list of what the task holds, ids and kinds, with one button per item named for its kind;
  * one press opens that item (nothing is asked before), shows its text, a page's quotes and when it was opened; each refusal in plain
- * words. A task whose person turned "Help us improve" off lists its items with no button. The lookup draws nothing for an account the
- * server refuses. The team alarms: each alarm with its facts, the counted bursts, a day selector. The words of the items are made up.
+ * words. A task whose person turned "Help us improve" off shows only the sentence that says so. The list of failed tasks draws the door
+ * on each line that is failed now. The team alarms: each alarm with its facts, the counted bursts, a day selector. The words of the items are made up.
  */
 const S = english as Readonly<Record<string, string>>;
 const RUN = "e1000000-0000-4000-8000-000000000001";
@@ -115,25 +116,24 @@ describe("the failed task's door", () => {
     expect(host.querySelector("[data-failed-task-empty]")).toBeNull();
   });
 
-  it("the lookup draws nothing for an account the server refuses, and opens the door for a pasted id", async () => {
-    const refused = server({ list: () => Response.json({ error: "STAFF_REQUEST_REFUSED" }, { status: 403 }) });
-    await act(async () => root.render(<FailedTaskDoorLookup client={refused.client} catalog={english}/>));
-    expect(host.innerHTML).toBe("");
+  it("the list of failed tasks draws the door on each line failed now, and only there; pressed, it reads that line's run", async () => {
     const api = server();
-    await act(async () => root.render(<FailedTaskDoorLookup key="allowed" client={api.client} catalog={english}/>));
-    expect(host.querySelector("[data-failed-task-lookup]")).not.toBeNull();
-    const field = host.querySelector("input") as HTMLInputElement;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, `https://example.test/debate/${RUN.toUpperCase()}`);
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => { host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    const line = (run: string, state: string) => ({ run_id: run, debate_run_id: run, dig: false, state, why: null, newest_failure_at: AT, failures: [],
+      failed_continues: 2, team_presses: 0, texts_kept_until: null, finished_mail: false, reopens: [], may_reopen: false });
+    const page = { may_press: true, codes: [], items: [line(RUN, "WAITING_FOR_REOPEN"), line(ATTEMPT, "FINISHED"), line(PAGE, "CAN_CONTINUE"), line(STOPPED, "NOT_OURS")] };
+    const list = { cancel: () => undefined, read: async () => page, reopen: async () => { throw new Error("unused"); }, reopenAll: async () => { throw new Error("unused"); } };
+    await act(async () => root.render(<FailedTasksPanel client={list as never} doorClient={api.client} catalog={english}/>));
+    await act(async () => { await Promise.resolve(); });
+    expect([...host.querySelectorAll("[data-failed-task-door]")].map((door) => door.getAttribute("data-failed-task-door"))).toEqual([RUN, PAGE]);
+    expect(api.asked).toEqual([]);
+    await press(host.querySelector(`[data-failed-task-door="${RUN}"] button`));
+    expect(api.asked).toEqual([{ path: `/v1/admin/failed-task-content/${RUN}`, method: "GET" }]);
     expect(host.querySelector(`[data-failed-task-holdings="${RUN}"]`)).not.toBeNull();
   });
 
   it("has every word in English and Romanian", () => {
     const keys = Object.keys(english).filter((key) => key.startsWith("staff.failedTaskDoor.") || key.startsWith("staff.teamAlarms."));
-    expect(keys.length).toBe(52);
+    expect(keys.length).toBe(48);
     for (const key of keys) expect((romanian as Record<string, string>)[key], key).toBeTypeOf("string");
   });
 });

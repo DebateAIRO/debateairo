@@ -107,6 +107,14 @@ export function failedRunContinuable(facts: RunContinueFacts | null, moves = fal
 }
 
 /**
+ * The team's Reopen (migration 0256): every condition of the rule above but the person's limit of continues that failed. The person's own
+ * Continue keeps the limit; a team Reopen is that Continue without it.
+ */
+export function failedRunReopenable(facts: RunContinueFacts | null, moves = false): boolean {
+  return continuableButForRepeats(facts, moves);
+}
+
+/**
  * Task 57m: the read's `keeps_failing`: it would be continuable but for its FAILED_CONTINUES_MAX continues that failed. A debate refused for
  * any other reason never reads it.
  */

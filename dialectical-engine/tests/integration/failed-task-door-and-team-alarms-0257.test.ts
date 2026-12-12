@@ -1,5 +1,5 @@
-// tests/integration/failed-task-door-and-team-alarms-0256.test.ts
-// Migration 0256 on real PostgreSQL, with the real content cipher. A debate that failed on our side holds a prompt and a reply of one
+// tests/integration/failed-task-door-and-team-alarms-0257.test.ts
+// Migration 0257 on real PostgreSQL, with the real content cipher. A debate that failed on our side holds a prompt and a reply of one
 // call, a page's text with a quote, and a prompt our own check stopped, each sealed under the debate's own key by the code (or the
 // cipher) that seals it in the product. The door lists them by ids and kinds without writing anything, then opens one item at a time:
 // the checks, the opening's row, the staff audit row, then the sealed value, which opens under the debate's key to what was stored; the
@@ -17,6 +17,7 @@ import {
   withRunContentLease, type Pool
 } from "@debateai/db";
 import { registerFailedTaskDoorRoutes, type FailedTaskSealedValue } from "../../apps/api/src/staff/failed-task-door.js";
+import { RUN_STOP_CODES_NOT_OURS } from "../../apps/api/src/failed-tasks.js";
 import { LedgerRepository } from "@debateai/ledger";
 import { TypedDomainError, setTeamAlarmSink } from "@debateai/kernel";
 import type { CryptoEnvelope } from "@debateai/crypto";
@@ -41,12 +42,12 @@ const OURS = "RUNNER_EXECUTION_FAILED:PROVIDER_PAGE_TEXT_UNPLACED";
 const ROLES = ["debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay",
   "debateai_data_export_worker", "debateai_rls_all_accounts"];
 const TABLES = ["identity.failed_task_opening", "core.team_alarm", "core.team_alarm_day"];
-const DOORS = ["staff.list_failed_task_content(jsonb,text,uuid,boolean)", "staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean)",
-  "staff.confirm_failed_task(jsonb,text,uuid,boolean)", "staff.read_team_alarms(jsonb,text,integer,boolean)"];
+const DOORS = ["staff.list_failed_task_content(jsonb,text,uuid,boolean)", "staff.open_failed_task(jsonb,text,uuid,text,uuid,text,uuid,jsonb,boolean,text[])",
+  "staff.confirm_failed_task(jsonb,text,uuid,boolean,text[])", "staff.read_team_alarms(jsonb,text,integer,boolean)"];
 const WRITERS = ["core.record_team_alarm(text,uuid,jsonb,text)", "core.retire_team_alarms(integer)"];
 const INNER = ["core.team_alarm_keep()", "core.guard_team_alarm()", "identity.failed_task_state_internal(uuid)", "identity.failed_task_items_internal(uuid)",
-  "identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean)", "identity.failed_task_sealed_internal(uuid,uuid)",
-  "identity.failed_task_confirm_internal(uuid,uuid,boolean)", "core.team_alarm_list_internal(integer,boolean)"];
+  "identity.failed_task_open_internal(uuid,uuid,text,uuid,text,uuid,boolean,text[])", "identity.failed_task_sealed_internal(uuid,uuid)",
+  "identity.failed_task_confirm_internal(uuid,uuid,boolean,text[])", "core.team_alarm_list_internal(integer,boolean)"];
 
 type Actor = Readonly<{ userId: string; sessionId: string; staffId: string; privilegeId: string; context: Record<string, unknown> }>;
 let owner: Actor;
@@ -135,15 +136,17 @@ async function failedTask(reason = OURS): Promise<Task> {
 const doors = () => new PostgresFailedTaskDoorRepository(api);
 const list = (actor: Actor, runId: string, offered = true) => doors().list({ context: actor.context as never, tokenHash: hash(actor.sessionId), runId, offered });
 /** One opening through the door, with the team tools open for its operation. */
-async function open(actor: Actor, task: Task, kind: "PROMPT" | "REPLY" | "PAGE" | "REFUSED_PROMPT", itemId: string, offered = true, reason = OURS) {
+async function open(actor: Actor, task: Task, kind: "PROMPT" | "REPLY" | "PAGE" | "REFUSED_PROMPT", itemId: string, offered = true, reason = OURS,
+  notOurs: readonly string[] = RUN_STOP_CODES_NOT_OURS) {
   const operationId = randomUUID();
   await authorizeStaffAlertFixture(db(), operationId);
   const alert = { schema: "staff-alert-v1", event: "GRANT", operationId, envelope: envelope() };
   const opened = await doors().open({ context: actor.context as never, tokenHash: hash(actor.sessionId), runId: task.runId, kind, itemId, reason, operationId,
-    alert, offered });
+    alert, offered, notOurs });
   return { operationId, opened };
 }
-const confirm = (actor: Actor, operationId: string, offered = true) => doors().confirm({ context: actor.context as never, tokenHash: hash(actor.sessionId), operationId, offered });
+const confirm = (actor: Actor, operationId: string, offered = true, notOurs: readonly string[] = RUN_STOP_CODES_NOT_OURS) =>
+  doors().confirm({ context: actor.context as never, tokenHash: hash(actor.sessionId), operationId, offered, notOurs });
 const openings = async (runId: string) => (await db().query("SELECT kind, item_id::text, staff_id::text FROM identity.failed_task_opening WHERE run_id=$1 ORDER BY opened_at", [runId])).rows;
 const audits = async (prefix: string) => (await db().query(
   "SELECT event_type, actor_staff_id::text, reason_code, ticket_ref FROM staff.audit_event WHERE ticket_ref LIKE $1 ORDER BY recorded_at", [`${prefix}%`])).rows;
@@ -177,7 +180,7 @@ afterAll(async () => {
   await fixture?.stop();
 });
 
-describe("0256: who may reach the tables and the functions", () => {
+describe("0257: who may reach the tables and the functions", () => {
   it("no login reads or writes a table; the four doors are the billing role's, the alarms' writer and retirement the marker's, the rest nobody's", async () => {
     const may = async (role: string, signature: string) => (await db().query("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [role, signature])).rows[0].ok as boolean;
     for (const role of ROLES) {
@@ -193,7 +196,7 @@ describe("0256: who may reach the tables and the functions", () => {
   });
 });
 
-describe("0256: the door to a failed task's content", () => {
+describe("0257: the door to a failed task's content", () => {
   it("lists what the task holds by ids and kinds, writes nothing, and holds no word of it", async () => {
     const before = (await audits("failed-task-read:")).length;
     const holdings = await list(owner, task.runId);
@@ -318,6 +321,28 @@ describe("0256: the door to a failed task's content", () => {
     expect(await confirm(owner, operationId)).toBe("NOT_FAILED");
   });
 
+  it("judges the stop in the database too: a reason that is not ours, handed in by the billing login, opens nothing, and the lists cannot be left out", async () => {
+    // The reviewer's probe: a task stopped on a wall, its reason read from the list and handed in as it is.
+    const NOT_OURS = "RUNNER_EXECUTION_FAILED:PERSON_ALLOWANCE_REACHED";
+    expect(RUN_STOP_CODES_NOT_OURS).toContain("PERSON_ALLOWANCE_REACHED");
+    const walled = await failedTask(NOT_OURS);
+    expect((await list(owner, walled.runId)).terminalReason).toBe(NOT_OURS);
+    const before = (await audits(`failed-task-read:${walled.runId}:`)).length;
+    expect((await open(owner, walled, "PROMPT", walled.attemptId, true, NOT_OURS)).opened).toEqual({ outcome: "NOT_OURS" });
+    expect((await audits(`failed-task-read:${walled.runId}:`)).length).toBe(before);
+    expect(await openings(walled.runId)).toEqual([]);
+    // The lists may not be left out.
+    await expect(api.query("SELECT staff.open_failed_task($1::jsonb,$2,$3::uuid,'PROMPT',$4::uuid,$5,$6::uuid,$7::jsonb,true,NULL)",
+      [owner.context, hash(owner.sessionId), walled.runId, walled.attemptId, NOT_OURS, randomUUID(), JSON.stringify({ schema: "staff-alert-v1" })]))
+      .rejects.toThrow("FAILED_TASK_INPUT_INVALID");
+    // The confirmation judges the opening's stop again with the lists it is handed.
+    const ours = await failedTask();
+    const opened = await open(owner, ours, "PROMPT", ours.attemptId);
+    expect(opened.opened.outcome).toBe("OPEN");
+    expect(await confirm(owner, opened.operationId, true, ["PROVIDER_PAGE_TEXT_UNPLACED"])).toBe("NOT_OURS");
+    expect(await confirm(owner, opened.operationId)).toBe("OPEN");
+  });
+
   it("the confirmation asks the stop again: the same work item failed again, on another stop or at another moment, after the opening shows nothing", async () => {
     const other = await failedTask();
     // A Continue, then a new failure on a wall, on the same work item (a Continue reuses it), inside the two minutes.
@@ -400,7 +425,7 @@ describe("0256: the door to a failed task's content", () => {
   });
 });
 
-describe("0256: the team alarms", () => {
+describe("0257: the team alarms", () => {
   const record = (pool: Pool, alarm: string, facts: Record<string, unknown>, run: string | null = null) =>
     pool.query<{ outcome: string }>("SELECT core.record_team_alarm($1,$2::uuid,$3::jsonb,'RUNNER') AS outcome", [alarm, run, JSON.stringify(facts)]).then((result) => result.rows[0]!.outcome);
   const read = (actor: Actor, days = 1, offered = true) => new PostgresTeamAlarmsStaffRepository(api).read(actor.context as never, hash(actor.sessionId), days, offered);
@@ -484,10 +509,10 @@ describe("0256: the team alarms", () => {
   });
 });
 
-describe("0256: replay", () => {
+describe("0257: replay", () => {
   it("applies a second time over itself and keeps its rows, its triggers and its guards", async () => {
     const before = (await db().query("SELECT count(*)::int AS n FROM core.team_alarm")).rows[0].n as number;
-    const sql = await readFile(new URL("../../migrations/0256_failed_task_door_and_team_alarms.sql", import.meta.url), "utf8");
+    const sql = await readFile(new URL("../../migrations/0257_failed_task_door_and_team_alarms.sql", import.meta.url), "utf8");
     await db().query(sql);
     expect((await db().query("SELECT count(*)::int AS n FROM core.team_alarm")).rows[0].n).toBe(before);
     expect((await list(owner, task.runId)).state).toBe("OPEN");
