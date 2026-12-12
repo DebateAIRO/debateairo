@@ -599,6 +599,73 @@ describe("width, share, the ready note, stale and narrowed", () => {
     expect((await handOver("AIS")).startPaths!.width).toBe(3);
   });
 
+  it("a press on 3 while the list is still read: the bar shows 3 at once, the list lands with three paths, and three are sent", async () => {
+    await mount();
+    await emit(CHECK, progress(1), list(1));
+    expect(card!.phase).toBe("READING");
+    await dispatch({ type: "SET_WIDTH", width: 3 });
+    expect(card!.width).toBe(3);
+    expect(card!.sharePercent).toBe(11);
+    await emit(progress(2), list(2), cut(2));
+    expect(card!.phase).toBe("MERGING");
+    expect(card!.width).toBe(3);
+    await answerMerge();
+    expect(card!.phase).toBe("READY");
+    expect(card!.width).toBe(3);
+    expect(keys(card!.plan!.paths)).toEqual(["kp01", "kp02", "kp03"]);
+    const sent = (await handOver("PERSON")).startPaths!;
+    expect(sent.width).toBe(3);
+    expect(sent.paths).toHaveLength(3);
+  });
+
+  it("presses before the list lands: the last one counts (5 → 3 → 7), and the landed list changes width as before", async () => {
+    await mount();
+    await dispatch({ type: "SET_WIDTH", width: 3 });
+    await emit(CHECK, list(1), cut(1));
+    await dispatch({ type: "SET_WIDTH", width: 7 });
+    expect(card!.width).toBe(7);
+    await answerMerge();
+    expect(card!.plan!.paths).toHaveLength(7);
+    await dispatch({ type: "SET_WIDTH", width: 5 });
+    expect(card!.width).toBe(5);
+    expect(card!.plan!.paths).toHaveLength(5);
+  });
+
+  it("before the list lands a width the room does not offer is not kept, and Free stays at 3", async () => {
+    await mount();
+    await emit(CHECK);
+    await dispatch({ type: "SET_WIDTH", width: 4 });
+    expect(card!.width).toBe(5);
+    await act(async () => root!.unmount());
+    host?.remove();
+    await mount({ freePlan: true, room: ROOM });
+    await emit(CHECK);
+    await dispatch({ type: "SET_WIDTH", width: 7 });
+    expect(card!.width).toBe(3);
+    await emit(list(1), cut(1));
+    await answerMerge();
+    expect(card!.plan!.paths).toHaveLength(3);
+  });
+
+  it("a width pressed for one question is not carried to the next, and a press after the list is missing changes nothing", async () => {
+    await mount();
+    await emit(CHECK);
+    await dispatch({ type: "SET_WIDTH", width: 3 });
+    expect(card!.width).toBe(3);
+    await rerender({ questionLine: `${Q} Today.` });
+    expect(card!.width).toBe(5);
+    await emit(CHECK, list(1), cut(1));
+    await answerMerge();
+    expect(card!.plan!.paths).toHaveLength(5);
+    await act(async () => root!.unmount());
+    host?.remove();
+    await mount();
+    await emit(none("NO_LISTS"), end("NONE"));
+    expect(card!.phase).toBe("NONE");
+    await dispatch({ type: "SET_WIDTH", width: 3 });
+    expect(card!.width).toBe(5);
+  });
+
   it("a two-path menu at width 5: the share counts the two real paths (choose-f22)", async () => {
     await mount();
     expect(card!.width).toBe(5);
