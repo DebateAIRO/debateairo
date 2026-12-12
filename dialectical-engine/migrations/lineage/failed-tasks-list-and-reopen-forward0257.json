@@ -1,0 +1,26 @@
+{
+  "version": "failed-tasks-list-and-reopen-forward0257-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0256_private_copy.sql",
+    "manifestSha256": "05d566b434cc19a2cf013a2d76046911752387bf4e65ab3bc28f83f42330beb3",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0257_failed_tasks_list_and_reopen.sql",
+    "sha256": "b26d24d2aabcd67a79b00ebcd597fd501f1cf7ecc21697313fc8ceb3721a647e"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": [
+    {
+      "step": "0254_failure_says_what_and_where.sql",
+      "field": "function_definition",
+      "functions": [
+        "core.reject_run_failure_change()"
+      ]
+    }
+  ]
+}

@@ -68,7 +68,7 @@ export const snapshotA: ExportSnapshot = {
     reports_by_email: [],
     // 0241: the "Help us improve" setting as Settings shows it, and the Publish presses that waited for their checks.
     help_us_improve: { applies_to_a_debate_now: true, state: "off", turned_off_at: "2024-01-03T00:00:00.000Z", changed_at: "2024-01-03T00:00:00.000Z" },
-    publish_waits: [] },
+    publish_waits: [], emails_when_finished: [] },
   security: { mfa_factors: [], passkeys: [], recovery_codes: { unused_count: 4, generated_at: "2024-01-02T00:00:00.000Z" },
     sessions: [], social_identities: [], email_changes: [], recovery_email_changes: [], recovery_requests: [], email_codes: null, sign_in_steps: [], new_passkeys: [], remembered_devices: [] },
   consents: { legal_acceptances: [], sensitive_data_consents: [] },

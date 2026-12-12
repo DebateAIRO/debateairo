@@ -38,7 +38,7 @@ function snapshotA(claim: ExportClaim, now: Date): ExportSnapshot {
       reports_by_email: [],
       // 0241: the "Help us improve" setting as Settings shows it (never changed: on), and no Publish that waited.
       help_us_improve: { applies_to_a_debate_now: false, state: "on", turned_off_at: null, changed_at: null },
-      publish_waits: [] },
+      publish_waits: [], emails_when_finished: [] },
     security: { mfa_factors: [], passkeys: [], recovery_codes: null, sessions: [], social_identities: [], email_changes: [], recovery_email_changes: [], recovery_requests: [], email_codes: null, sign_in_steps: [], new_passkeys: [], remembered_devices: [] },
     consents: { legal_acceptances: [], sensitive_data_consents: [] },
     debates: { debates: [], digs_on_public_debates: [], digs_whose_debate_is_gone: [], digs_on_debates_not_yours: [], records_of_debates_not_listed: [], public_report_requests: [], public_reports_written: [], web_sources: [] },

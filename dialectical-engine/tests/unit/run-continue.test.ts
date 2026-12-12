@@ -679,10 +679,10 @@ describe("the contract", () => {
   });
 
   it("`continuable` (renamed from 57e's `reusable`) rides a FAILED run only, last and optional", () => {
-    // Task 57m: `keeps_failing` follows it; then a finished run's share of the month, and (0243) what the debate was expected to take
-    // and what a running one used so far.
-    expect(Object.keys(RunProjectionSchema.shape).slice(-7)).toEqual(["quota_used", "continuable", "keeps_failing", "quota_share_basis_points",
-      "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points"]);
+    // Task 57m: `keeps_failing` follows it, and (0257) the email tick beside it; then a finished run's share of the month, and (0243) what
+    // the debate was expected to take and what a running one used so far.
+    expect(Object.keys(RunProjectionSchema.shape).slice(-8)).toEqual(["quota_used", "continuable", "keeps_failing", "finished_mail",
+      "quota_share_basis_points", "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points"]);
     expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: true }).success).toBe(true);
     expect(RunProjectionSchema.safeParse(FAILED).success).toBe(true);
     expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: false }).success).toBe(false);
@@ -695,6 +695,13 @@ describe("the contract", () => {
     expect(RunProjectionSchema.safeParse({ ...FAILED, keeps_failing: false }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...FAILED, state: "RUNNING", terminal_reason: null, keeps_failing: true }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: true, keeps_failing: true }).success).toBe(false);
+  });
+
+  it("0257: `finished_mail` rides only beside `keeps_failing`", () => {
+    expect(RunProjectionSchema.safeParse({ ...FAILED, keeps_failing: true, finished_mail: true }).success).toBe(true);
+    expect(RunProjectionSchema.safeParse({ ...FAILED, finished_mail: true }).success).toBe(false);
+    expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: true, finished_mail: true }).success).toBe(false);
+    expect(RunProjectionSchema.safeParse({ ...FAILED, keeps_failing: true, finished_mail: false }).success).toBe(false);
   });
 
   it("57e's `again_of` is gone from the ask: an ask that sends it is refused like any unknown member", () => {

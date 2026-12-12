@@ -167,7 +167,8 @@ describe("Help us improve: the person's own switch", () => {
     const { readFile } = await import("node:fs/promises");
     const main = await readFile(new URL("../../apps/api/src/main.ts", import.meta.url), "utf8");
     expect(main.match(/offered: environment\.IMPROVE_READING_OFFERED === "true"/gu)).toHaveLength(2);
-    // The AI problems page, and the stories and reports that did not finish behind the same door (0242).
-    expect(main.match(/readingOffered: environment\.IMPROVE_READING_OFFERED === "true"/gu)).toHaveLength(2);
+    // The AI problems page, and the stories and reports that did not finish behind the same door (0242), and the debates and digs that
+    // did not finish behind it too (0257).
+    expect(main.match(/readingOffered: environment\.IMPROVE_READING_OFFERED === "true"/gu)).toHaveLength(3);
   });
 });

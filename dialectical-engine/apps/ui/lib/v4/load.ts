@@ -168,7 +168,9 @@ function digView(link: DigLink, state: DigView["state"], run?: RunProjection): D
     ? { terminalReason: run.terminal_reason, questionLine: run.question_line, ...(quotaUntouched(run) ? { quotaUntouched: true as const } : {}),
       ...(run.continuable === true ? { continuable: true as const } : {}),
       // Task 57m: or that it keeps failing after two continues.
-      ...(run.keeps_failing === true ? { keepsFailing: true as const } : {}) }
+      ...(run.keeps_failing === true ? { keepsFailing: true as const } : {}),
+      // 0257: and whether its person asked to be emailed once it has finished.
+      ...(run.finished_mail === true ? { finishedMail: true as const } : {}) }
     : {};
   return {
     link, state, headline: null, counts: null,

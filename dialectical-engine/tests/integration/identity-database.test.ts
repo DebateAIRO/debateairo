@@ -85,6 +85,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0201: each emailed code that confirms an everyday action (a keyed hash), with its mail.
       "email_confirm_code",
       "email_sign_in_code", "email_sign_in_mail",
+      // 0257: the person's "email me when it has finished" tick on a debate or dig that keeps failing; it leaves with the account.
+      "finished_mail_wish",
       // 0137 public debates: a free ask, a public dig's contribution, the debate's updates, the report's writer and charges.
       "free_public_ask",
       // 0235 "Help us improve": one row per account that turned it off once; no row is on. It leaves with the account.

@@ -1080,7 +1080,7 @@ describe("data export over a real database and encrypted file store", () => {
       expect(accountJson.debates_you_upvoted).toEqual([{ debate_reference: ref, upvoted_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/u) }]);
       // The later attempts of the person's digs (0196), the reports asked for by email (0198) and 0241's "Help us improve" setting
       // and publish waits follow it; the lists empty for this account.
-      expect(Object.keys(accountJson).slice(-5)).toEqual(["debates_you_upvoted", "dig_attempts", "reports_by_email", "help_us_improve", "publish_waits"]);
+      expect(Object.keys(accountJson).slice(-6)).toEqual(["debates_you_upvoted", "dig_attempts", "reports_by_email", "help_us_improve", "publish_waits", "emails_when_finished"]);
       expect(accountJson.reports_by_email).toEqual([]);
       const all = JSON.stringify(archive);
       for (const absent of [other.ownerRef, other.email, other.userId]) expect(all, absent).not.toContain(absent);
@@ -1133,7 +1133,7 @@ describe("data export over a real database and encrypted file store", () => {
         { dig_reference: running, step: "CONTRIBUTION", attempt: 2, opened_by: "SITE", opened_at: time, ended_at: null, outcome: "FAILED" },
         { dig_reference: running, step: "CONTRIBUTION", attempt: 3, opened_by: "SITE", opened_at: time, ended_at: null, outcome: null }
       ].sort((a, b) => `${a.dig_reference}${a.attempt}`.localeCompare(`${b.dig_reference}${b.attempt}`)));
-      expect(Object.keys(accountJson).at(-4)).toBe("dig_attempts");
+      expect(Object.keys(accountJson).at(-5)).toBe("dig_attempts");
       const all = JSON.stringify(archive);
       for (const absent of [theirs, staffSecret, operation, "e17-release", "e17-writer-model", "e17-checker-model", other.ownerRef]) expect(all, absent).not.toContain(absent);
       // The account's erasure deletes its user row: every attempt of its digs goes with it (owner_ref ON DELETE CASCADE), and each
@@ -1152,7 +1152,8 @@ describe("data export over a real database and encrypted file store", () => {
     const quietJson = JSON.parse(quietArchive["account.json"]!) as Record<string, unknown>;
     expect(quietJson.help_us_improve).toEqual({ applies_to_a_debate_now: false, state: "on", turned_off_at: null, changed_at: null });
     expect(quietJson.publish_waits).toEqual([]);
-    expect(Object.keys(quietJson).slice(-2)).toEqual(["help_us_improve", "publish_waits"]);
+    expect(Object.keys(quietJson).slice(-3)).toEqual(["help_us_improve", "publish_waits", "emails_when_finished"]);
+    expect(quietJson.emails_when_finished).toEqual([]);
     // Mine: turned off, as 0235's switch writes it; two presses that waited, one refused with its statement of codes and one still
     // waiting; an opening of one of my replies in the team's record; and the other account's press.
     await db.pool.query("INSERT INTO identity.improve_setting(user_id,enabled,off_at,changed_at) VALUES($1,false,'2026-12-01T09:00:00Z','2026-12-01T09:00:00Z')", [me.userId]);

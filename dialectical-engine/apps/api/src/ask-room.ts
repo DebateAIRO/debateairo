@@ -1880,23 +1880,39 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
   }
 
   async readPersonPool(ownerRef: string, now: Date): Promise<Readonly<{ empty: boolean; funding: FundingBasis | null }>> {
+    const { full, funding, teamFull } = await this.#personWindows(ownerRef, now);
+    return Object.freeze({ empty: full.length > 0 || teamFull, funding });
+  }
+
+  /**
+   * Migration 0257: when the person's pool, as `readPersonPool` reads it, has room again: the latest end among the windows that are full
+   * now. Null when it is not full, or when a team's month holds it (when that month ends is not known here).
+   */
+  async readPersonRoomBackAt(ownerRef: string, now: Date): Promise<Date | null> {
+    const { full, teamFull } = await this.#personWindows(ownerRef, now);
+    if (teamFull || full.length === 0) return null;
+    return new Date(Math.max(...full.map((window) => window.resetsAt.getTime())));
+  }
+
+  /** The person's windows that are full now, their funding, and whether a funded person's team month is full (or has no limit set). */
+  async #personWindows(ownerRef: string, now: Date) {
     const windows = await this.#options.personAllowance.read(ownerRef, now);
     const moneyRule = windows.some(isMoneyRuleWindow);
     const month = windows.find((window) => window.scope === "PERSON_MONTH") ?? null;
-    let empty = false;
+    const full: typeof windows[number][] = [];
     for (const window of windows) {
       const spent = await this.#options.spend.readOwnerSpentMicros(ownerRef, window.periodStart, window.resetsAt, window.funding, window.scope);
       const borrowed = window.borrows === true && month !== null
         ? (await readWindowBorrow({ ownerRef, window, month, currentSpentMicros: spent, spend: this.#options.spend,
           allowance: this.#options.personAllowance })).borrowedMicros
         : 0;
-      if (spent + borrowed >= (moneyRule ? startLimitMicros(window) : window.limitMicros)) empty = true;
+      if (spent + borrowed >= (moneyRule ? startLimitMicros(window) : window.limitMicros)) full.push(window);
     }
     const funding = windows[0]?.funding ?? null;
     // Decisions 14, 24 and 29: a funded person also spends the team's month. Full (or no limit set): no call, no questions, and the person carries on.
-    if (funding?.kind === "INTERNAL" && this.#options.funding !== undefined
-      && await this.#options.funding.readTeamRoom?.(1) !== "FITS") empty = true;
-    return Object.freeze({ empty, funding });
+    const teamFull = funding?.kind === "INTERNAL" && this.#options.funding !== undefined
+      && await this.#options.funding.readTeamRoom?.(1) !== "FITS";
+    return { full, funding, teamFull };
   }
 
   #waitingOf(access: RunOwnershipAccess): Promise<ReadonlyArray<WaitingRunRef>> {
