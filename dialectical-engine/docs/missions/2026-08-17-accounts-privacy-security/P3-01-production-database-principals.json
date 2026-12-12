@@ -529,6 +529,7 @@
         "dig_check",
         "erasure_dig_rule",
         "erasure_digs",
+        "erasure_held_copy",
         "erasure_reconcile",
         "evidence",
         "held_copy",
