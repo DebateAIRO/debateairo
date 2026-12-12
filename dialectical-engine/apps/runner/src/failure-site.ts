@@ -116,16 +116,31 @@ const FAILURE_PLACE_BYTES_MAX = 2048;
 const STACK_FRAME = /^\s*at (?:(.+?) \()?((?:file:\/\/)?[^\s()]+?):(\d+):\d+\)?$/u;
 /** A function name as a frame names it: identifiers, dots, `#`, `<anonymous>`, `new ` and brackets. */
 const FRAME_FUNCTION = /^[A-Za-z0-9_$.#<> [\]]{1,120}$/u;
-/** A path inside this repository: from its first `apps/` or `packages/` folder on, never a dependency. */
-const REPOSITORY_PATH = /(?:^|\/)((?:apps|packages)\/[A-Za-z0-9_.\-/]+\.(?:ts|tsx|mts|cts|js|mjs|cjs))$/u;
+/** A character of a path inside this repository. */
+const REPOSITORY_PATH_CHARACTER = /^[A-Za-z0-9_.\-/]$/u;
+/** The first `apps/` or `packages/` folder of a path, and of a tail that does not open its path (there it follows a slash). */
+const REPOSITORY_FOLDER = /(?:^|\/)(?:apps|packages)\//u;
+const REPOSITORY_FOLDER_AFTER_SLASH = /\/(?:apps|packages)\//u;
+/** The file endings a frame of ours can name. */
+const REPOSITORY_FILE_ENDING = /\.(?:ts|tsx|mts|cts|js|mjs|cjs)$/u;
 
+/**
+ * A path inside this repository: from its first `apps/` or `packages/` folder on, never a dependency. Only the path's tail made
+ * of path characters is read, found by one pass from its end, so a long or odd location costs one look at each character.
+ */
 function repositoryPathOf(location: string): string | null {
   const path = location.startsWith("file://") ? location.slice("file://".length) : location;
   if (path.includes("/node_modules/")) return null;
-  const at = path.search(/(?:^|\/)(?:apps|packages)\//u);
+  let tailStart = path.length;
+  while (tailStart > 0 && REPOSITORY_PATH_CHARACTER.test(path.charAt(tailStart - 1))) tailStart -= 1;
+  const tail = path.slice(tailStart);
+  const at = tail.search(tailStart > 0 ? REPOSITORY_FOLDER_AFTER_SLASH : REPOSITORY_FOLDER);
   if (at < 0) return null;
-  const match = REPOSITORY_PATH.exec(path.slice(at));
-  return match?.[1] ?? null;
+  const inside = tail.slice(tail.startsWith("/", at) ? at + 1 : at);
+  const ending = REPOSITORY_FILE_ENDING.exec(inside);
+  if (ending === null) return null;
+  const folder = inside.indexOf("/") + 1;
+  return ending.index > folder ? inside : null;
 }
 
 /**
