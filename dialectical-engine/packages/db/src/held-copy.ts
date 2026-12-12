@@ -138,13 +138,13 @@ export class PostgresHeldCopyRepository {
 export type HeldCopyReservation = Readonly<{ outcome: "RESERVED" | "NOT_PUBLIC" | "HIDDEN" | "PARENT_UNKNOWN" | "NEWER_THAN_COPY" | "TOO_DEEP" | "BUSY";
   reservationId: string | null; digLevel: number | null }>;
 /** 0261's join of a reserved dig. */
-export type HeldCopyReservedJoin = Readonly<{ outcome: "JOINED" | "ALREADY" | "STRAYED" | "NOT_RESERVED" | "NOT_YET" | "GONE" | "NOT_OWNED";
+export type HeldCopyReservedJoin = Readonly<{ outcome: "JOINED" | "ALREADY" | "STRAYED" | "ELSEWHERE" | "NOT_RESERVED" | "NOT_YET" | "GONE" | "NOT_OWNED";
   copyId: string | null; digOrder: number | null; digLevel: number | null; holdsPrivateText: boolean | null }>;
 export type HeldCopyReopen = "REOPENED" | "NOT_FOUND" | "HIDDEN" | "NOT_ENDED" | "WRITTEN" | "NOT_REOPENABLE" | "NO_MORE" | "RUNNING";
 /** Why a dig is kept as a stray of its page (0261). */
-export type HeldCopyStrayReason = "COPY_GONE" | "PAGE_TAKEN_DOWN" | "NOT_JOINABLE" | "READMITTED";
+export type HeldCopyStrayReason = "COPY_GONE" | "PAGE_TAKEN_DOWN" | "READMITTED";
 /** The runner's join of a run owed a place on a copy (0261); NONE: the run belongs to no copy. */
-export type HeldCopyBoundJoin = "JOINED" | "ALREADY" | "STRAYED" | "NOT_RESERVED" | "NOT_YET" | "GONE" | "NOT_OWNED" | "NONE";
+export type HeldCopyBoundJoin = "JOINED" | "ALREADY" | "STRAYED" | "ELSEWHERE" | "NOT_RESERVED" | "NOT_YET" | "GONE" | "NOT_OWNED" | "NONE";
 /** How a dig's current round on the copy ended (0261); `ended` false while it runs. */
 export type HeldCopyDigEnd = Readonly<{ run_id: string; round: number; ended: boolean; outcome: "WRITTEN" | "PARTLY" | "UNWRITTEN" | null;
   failure_code: string | null; reopenable: boolean }>;

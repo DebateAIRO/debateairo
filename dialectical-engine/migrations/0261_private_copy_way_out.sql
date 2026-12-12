@@ -14,10 +14,11 @@
 --                          the level. No text. The join takes it away, and so does Start when it ends without making the run. One whose
 --                          run exists is never given back: the runner places that run (on its copy, or as a stray). One whose run was
 --                          never made holds the copy's Delete back for an hour at most, and is removed by the person's next reservation on
---                          the page once it is seven days old, by the copy's Delete, and with the account.
---   held_copy.stray        a run that could not join its copy: the copy erased or deleted meanwhile, the page taken down, the run not
---                          joinable (in another tree, or made without the dig mark), or a re-admitted run of a dig of the copy. Its run,
---                          the page and the reason. No text. Its owner reads it beside the copy and deletes it with the same Delete; it
+--                          the page or by the copy's Delete once it is seven days old, and with the account (the copy's Delete removes the
+--                          reservations whose run exists, with their runs).
+--   held_copy.stray        a run that could not join its copy: the copy erased or deleted meanwhile, the page taken down, or a re-admitted
+--                          run of a dig of the copy. Its run, the page and the reason. A run in another tree or made without the dig mark
+--                          is never one: its reservation goes, and it stays reachable by its own means. No text. Its owner reads it beside the copy and deletes it with the same Delete; it
 --                          goes with its run.
 --   held_copy.dig_end      how each round of a dig's work on the copy ended: WRITTEN (its rewrite and everything it climbed to are on the
 --                          copy), PARTLY (its rewrite is there, a step above it is not) or UNWRITTEN (nothing of it is on the copy), with
@@ -97,13 +98,14 @@ CREATE INDEX IF NOT EXISTS reservation_page ON held_copy.reservation (owner_ref,
 SELECT core.install_truncate_guard('held_copy.reservation');
 
 -- 2. A dig that could not join its copy -------------------------------------------------------------------------------------------
--- COPY_GONE: the copy it was decided on was erased or deleted meanwhile; PAGE_TAKEN_DOWN: the public debate was taken down; NOT_JOINABLE:
--- the run cannot be a dig of a copy (it is in another tree, or carries no dig mark); READMITTED: a re-admitted run of a dig of the copy.
+-- COPY_GONE: the copy it was decided on was erased or deleted meanwhile; PAGE_TAKEN_DOWN: the public debate was taken down; READMITTED: a
+-- re-admitted run of a dig of the copy. A run that is in another tree (the public page, an investigation) or carries no dig mark is never
+-- kept here: it is reachable by its own means.
 CREATE TABLE IF NOT EXISTS held_copy.stray (
   run_id uuid PRIMARY KEY CONSTRAINT stray_run_fk REFERENCES core.run_content_attestation_secret(run_id) ON DELETE CASCADE,
   owner_ref uuid NOT NULL REFERENCES identity."user"(owner_ref) ON DELETE CASCADE,
   publication_ref uuid NOT NULL REFERENCES serve.publication_snapshot(publication_ref),
-  reason text NOT NULL CONSTRAINT stray_reason_check CHECK (reason IN ('COPY_GONE','PAGE_TAKEN_DOWN','NOT_JOINABLE','READMITTED')),
+  reason text NOT NULL CONSTRAINT stray_reason_check CHECK (reason IN ('COPY_GONE','PAGE_TAKEN_DOWN','READMITTED')),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX IF NOT EXISTS stray_page ON held_copy.stray (owner_ref, publication_ref);
@@ -306,8 +308,8 @@ $$;
 -- stray of the page when it cannot: never neither. Nothing the person could not see before paying refuses the join: not the page's
 -- state, not a change of the place, not the run's own work having started or ended. Under the public tree's lock, the person's lock on
 -- the page and the copy's. JOINED with the copy, the dig's order and level and whether it holds private text; ALREADY (the run is on the
--- copy already); STRAYED with the reason (the copy erased or deleted meanwhile, the page taken down, or the run in another tree or not
--- made as a dig); NOT_YET (the run is not made yet: the reservation waits); GONE (the run was erased: nothing left to place); NOT_OWNED
+-- copy already); STRAYED with the reason (the copy erased or deleted meanwhile, the page taken down, the run re-admitted); ELSEWHERE (the
+-- run is in another tree or not made as a dig: reachable by its own means, never a stray; the reservation goes); NOT_YET (the run is not made yet: the reservation waits); GONE (the run was erased: nothing left to place); NOT_OWNED
 -- (the run is not the reservation's person's: the reservation goes, nothing of theirs is left). A helper no login runs.
 CREATE OR REPLACE FUNCTION held_copy.settle_reservation(p_reservation_id uuid)
 RETURNS TABLE (outcome text, copy_id uuid, dig_order integer, dig_level integer, holds_private_text boolean)
@@ -350,13 +352,17 @@ BEGIN
     RETURN QUERY SELECT 'NOT_OWNED'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
   END IF;
   v_root := core.run_of_publication(v_reservation.publication_ref);
-  -- Where it goes: a run that is in another tree or carries no dig mark is no dig of a copy; a page taken down makes no copy; a copy
-  -- the reservation was decided on that is erased, deleted or made anew takes nothing more.
+  -- A run that is the debate itself, in another tree (the public page, an investigation) or carries no dig mark is no dig of a copy and
+  -- never a stray: it is reachable by its own means (and never erased by the copy's Delete). The reservation goes; ELSEWHERE says so.
   IF v_reservation.run_id = v_root OR NOT identity.run_is_dig(v_reservation.run_id)
     OR EXISTS (SELECT 1 FROM identity.investigation_member AS member WHERE member.run_id = v_reservation.run_id)
     OR EXISTS (SELECT 1 FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id = v_reservation.run_id) THEN
-    v_stray := 'NOT_JOINABLE';
-  ELSIF EXISTS (SELECT 1 FROM core.run_supersession AS superseded WHERE superseded.old_run_id = v_reservation.run_id) THEN
+    DELETE FROM held_copy.reservation AS reservation WHERE reservation.reservation_id = p_reservation_id;
+    RETURN QUERY SELECT 'ELSEWHERE'::text, NULL::uuid, NULL::integer, NULL::integer, NULL::boolean; RETURN;
+  END IF;
+  -- Where it goes: a page taken down makes no copy; a copy the reservation was decided on that is erased, deleted or made anew takes
+  -- nothing more.
+  IF EXISTS (SELECT 1 FROM core.run_supersession AS superseded WHERE superseded.old_run_id = v_reservation.run_id) THEN
     v_stray := 'READMITTED';
   ELSIF held_copy.page_state(v_reservation.publication_ref) = 'TAKEN_DOWN' THEN
     v_stray := 'PAGE_TAKEN_DOWN';
@@ -674,6 +680,8 @@ BEGIN
     CONTINUE WHEN v_owner IS NULL;
     IF NOT EXISTS (SELECT 1 FROM core.run_content_attestation_secret AS secret WHERE secret.run_id = p_run_id) THEN RETURN 'GONE'; END IF;
     IF identity.web_evidence_run_owner(p_run_id) IS DISTINCT FROM v_owner THEN RETURN 'NOT_OWNED'; END IF;
+    -- The public tree's lock, then the person's on the page, as every door of the copy takes them.
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:public-tree:' || v_page::text, 0));
     PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('held_copy:page:' || v_owner::text || ':' || v_page::text, 0));
     INSERT INTO held_copy.stray (run_id, owner_ref, publication_ref, reason) VALUES (p_run_id, v_owner, v_page, 'READMITTED')
     ON CONFLICT (run_id) DO NOTHING;
@@ -863,6 +871,19 @@ BEGIN
     ) AS expanded ORDER BY expanded.run_id);
   v_runs := ARRAY(SELECT DISTINCT expanded.run_id FROM unnest(v_runs || erasure_digs.private_erasure_dig_runs(v_runs,p_owner_ref)) AS expanded(run_id)
     ORDER BY expanded.run_id);
+  -- Only what 0247 itself would erase as a dig: a run marked a dig, never published, no public contribution, the person's from its first
+  -- ownership event to its last. Anything else is never reached through the copy's Delete.
+  v_runs := ARRAY(SELECT listed.run_id FROM unnest(v_runs) AS listed(run_id)
+    WHERE EXISTS (SELECT 1 FROM identity.dig_run AS mark WHERE mark.run_id=listed.run_id)
+      AND NOT EXISTS (SELECT 1 FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id=listed.run_id)
+      AND NOT EXISTS (SELECT 1 FROM serve.publication_snapshot AS snapshot WHERE snapshot.run_id=listed.run_id)
+      AND NOT EXISTS (SELECT 1 FROM core.run_visibility_event AS event WHERE event.run_id=listed.run_id AND event.state='PUBLISHED')
+      AND p_owner_ref=(SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id=listed.run_id ORDER BY event.at_seq ASC LIMIT 1)
+      AND p_owner_ref=(SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id=listed.run_id ORDER BY event.at_seq DESC LIMIT 1)
+    ORDER BY listed.run_id);
+  IF NOT EXISTS (SELECT 1 FROM unnest(v_chain) AS chain(run_id) WHERE chain.run_id=ANY(v_runs)) THEN
+    RETURN QUERY SELECT 'NOT_FOUND'::text,NULL::uuid,NULL::text; RETURN;
+  END IF;
   -- RUNNING, and nothing marked: a run of any of them still working (its work not ended, not paused at the month wall, not superseded by
   -- a re-admission), a turn of the copy's line with no row yet, or a reservation of the page less than an hour old.
   IF EXISTS (SELECT 1 FROM unnest(v_runs) AS listed(run_id)
@@ -941,8 +962,11 @@ BEGIN
             END;
           END LOOP;
         END LOOP;
-        -- The page's reservations never joined go with it; none is less than an hour old here.
-        DELETE FROM held_copy.reservation AS waiting WHERE waiting.owner_ref=p_owner_ref AND waiting.publication_ref=p_publication_ref;
+        -- The page's reservations whose run exists go with it (their runs are marked above). One whose run is not made yet stays until its
+        -- week is out, so a run made late still finds it and is kept as a stray rather than on nothing.
+        DELETE FROM held_copy.reservation AS waiting WHERE waiting.owner_ref=p_owner_ref AND waiting.publication_ref=p_publication_ref
+          AND (EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id=waiting.run_id)
+            OR waiting.reserved_at<clock_timestamp()-interval '7 days');
       EXCEPTION
         WHEN lock_not_available THEN RAISE;
         WHEN deadlock_detected OR serialization_failure THEN
@@ -1065,6 +1089,10 @@ BEGIN
     OR NOT has_table_privilege(v_executor, 'held_copy.reservation', 'SELECT')
     OR NOT has_table_privilege(v_executor, 'held_copy.reservation', 'DELETE')
     OR NOT has_table_privilege(v_executor, 'core.run_supersession', 'SELECT')
+    OR NOT has_table_privilege(v_executor, 'identity.dig_run', 'SELECT')
+    OR NOT has_table_privilege(v_executor, 'identity.public_contribution', 'SELECT')
+    OR NOT has_table_privilege(v_executor, 'serve.publication_snapshot', 'SELECT')
+    OR NOT has_table_privilege(v_executor, 'core.run_visibility_event', 'SELECT')
     OR NOT has_table_privilege(v_executor, 'identity.run_pause_event', 'SELECT')
     OR NOT has_column_privilege(v_executor, 'core.work_item', 'state', 'SELECT') THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_WAY_OUT_0261_DRIFT';

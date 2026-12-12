@@ -285,10 +285,12 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
     childOf: async (runId: string) => {
       if (same(runId, digRunId)) {
         const kept = await picks.read(runId);
-        // Stored, else rebuilt from the dig's stored result; none yet while a path of it is answered is ours, for a later try (null).
+        // Stored, else rebuilt from the dig's stored result; none yet while a path of it is answered is ours, for a later try (null). A dig the
+        // runner placed on its copy (its Start stopped before keeping its picks) has no pick set: it goes on with no picks, read as typed
+        // (`digOf`'s picksRead false), never as "nothing typed".
         const own = await heldOwnInputOf(pool, runId);
-        if (kept === null || own.kind === "NOT_YET") return null;
-        return Object.freeze({ picks: Object.freeze(kept.picks.map((pick) => Object.freeze({ text: pick.text, by: pick.author }))),
+        if (own.kind === "NOT_YET") return null;
+        return Object.freeze({ picks: Object.freeze((kept?.picks ?? []).map((pick) => Object.freeze({ text: pick.text, by: pick.author }))),
           digPaths: own.kind === "PATHS" ? own.digPaths : Object.freeze([]) });
       }
       // A debate above the dig, each of its paths at the copy's newest text: an earlier private dig's own paths, or the debate's or a page dig's

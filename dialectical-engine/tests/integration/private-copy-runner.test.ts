@@ -348,6 +348,36 @@ async function oneReadyPath(run: string): Promise<void> {
   expect(await results.writePathRoot({ runId: run, pathId: "b1", rootIndex: 0, rootNodeId: root, maker: "house-a" })).toBe("INSERTED");
   expect(await results.recordPathOutcome({ runId: run, pathId: "b1", outcome: outcomeFixture("READY") })).toBe("RECORDED");
 }
+/**
+ * A run owed a place on its copy: the sweep places it; with nothing sealed for it the round ends at once, UNWRITTEN, and nothing of the copy
+ * waits on it (the copy's Delete is not held back); its owner's Try again (the re-open, then the material kept as the route keeps it) runs
+ * the next round to WRITTEN from its stored result, with no picks (read as typed), its own writer bought once and nothing bought twice.
+ */
+async function placedThenWritten(owner: StoryEncryptedOwner, debate: Debate, world: ReturnType<typeof vendors>, run: string): Promise<void> {
+  const later = () => new Date(Date.now() + 2 * 60_000);
+  await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0, now: later });
+  expect(world.logged).toContainEqual(["HELD_COPY_DIG_PLACED_BY_SWEEP", { runId: run, outcome: "JOINED" }]);
+  await alarmsWhile(async () => { await advanceHeldDig(world.composed.publicTree, run); });
+  expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_MATERIAL_UNREAD" }]);
+  const copyId = (await store().readDig(run))!.copy_id;
+  expect((await rowsOf<{ running: boolean }>("SELECT held_copy.copy_running($1) AS running", [copyId]))[0]!.running).toBe(false);
+  expect(await asOwner(owner, () => heldApi().readOwnPage(owner.ownerRef, debate.ref))).toMatchObject({ ends: [{ run_id: run, ended: true, reopenable: true }],
+    delete_target: run });
+  expect(world.sent.filter(isRewriteWriter)).toEqual([]);
+  // Try again: re-opened, then what its AIs read kept as the route keeps it.
+  expect(await asOwner(owner, () => heldApi().reopenDig(owner.ownerRef, debate.ref, run))).toBe("REOPENED");
+  const materialId = run.toLowerCase();
+  const material = await seal(run, "held_copy.material", materialId, await copyMaterialOf(debate, run));
+  expect(await asOwner(owner, () => heldApi().recordMaterial(owner.ownerRef, materialId, run, material))).toBe("RECORDED");
+  expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("FINISHED");
+  expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_MATERIAL_UNREAD" }, { round: 1, outcome: "WRITTEN", failure_code: null }]);
+  expect((await lineRowsOf(run)).map((row) => row.outcome)).toEqual(["READY"]);
+  expect(world.sent.filter(isOwnWriter)).toHaveLength(1);
+  const sent = world.sent.length;
+  expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("FINISHED");
+  expect(world.sent.length).toBe(sent);
+}
+
 /** The team alarm lines written while `use` runs. */
 async function alarmsWhile(use: () => Promise<void>): Promise<Array<Record<string, unknown>>> {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -826,6 +856,44 @@ describe("a dig kept private lands on the person's own copy of the public debate
     await sweepHeldCopies({ ...world.composed.publicTree, now: () => new Date(Date.now() + 2 * 60_000) });
     expect(world.logged).toContainEqual(["HELD_COPY_DIG_PLACED_BY_SWEEP", { runId: working, outcome: "JOINED" }]);
     expect((await store().readDig(working))?.position_ref).toBe("c2");
+  }, 300_000);
+
+  it("a dig placed by the runner after Start died (no join, no material, no picks) ends at once without holding the Delete, and its Try again writes it", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    // Start reserved the place and made the run, then stopped: no join, nothing sealed, no picks kept.
+    const runId = randomUUID();
+    expect((await asOwner(bo, () => heldApi().reserveDig({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, parentRef: null,
+      positionRef: debate.position, runId }))).outcome).toBe("RESERVED");
+    const run = await createEncryptedStoryRun(database.pool, bo, "Would winter ridership fill it?", undefined, { digRun: true, runId });
+    await oneReadyPath(run);
+    await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    await placedThenWritten(bo, debate, world, run);
+  }, 300_000);
+
+  it("a dig whose three reads all failed at its settle (its story written, the team alarmed): the sweep places it, it ends at once, and its Try again writes it", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const runId = randomUUID();
+    expect((await asOwner(bo, () => heldApi().reserveDig({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, parentRef: null,
+      positionRef: debate.position, runId }))).outcome).toBe("RESERVED");
+    const run = await createEncryptedStoryRun(database.pool, bo, "Would winter ridership fill it?", undefined, { digRun: true, runId });
+    await oneReadyPath(run);
+    const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    const down = () => Promise.reject(Object.assign(new Error("down"), { code: "57P01" }));
+    const spies = (["readDig", "isCopyDig", "joinBound"] as const).map((name) => vi.spyOn(PostgresHeldCopyRunnerRepository.prototype, name).mockImplementation(down));
+    try {
+      const alarms = await alarmsWhile(async () => {
+        expect(await runDigPathRewrite(vendors().composed.settings, settledSnapshot(run, world, workItemId))).toBe(false);
+      });
+      expect(alarms.map((line) => line.alarm)).toContain(HELD_COPY_DIG_UNKNOWN_AT_SETTLE);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(await store().readDig(run)).toBeNull();
+    await placedThenWritten(bo, debate, world, run);
   }, 300_000);
 
   it("the give-up clock: a wait for the dig's own result never starts it, and a pass that writes more starts it again", async () => {

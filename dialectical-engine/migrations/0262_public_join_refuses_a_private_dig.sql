@@ -4,7 +4,7 @@
 -- Plain words. A dig a person keeps on their private copy of a public debate must never also join that debate's public tree. 0256's
 -- join to the copy refuses a run already in the public tree, but the other way round was only the API's rule: 0147's
 -- identity.join_public_tree, as 0150 left it, did not look at the copies. From this step it does, under the same public tree lock both
--- joins take: a run that is a dig of a copy, or a dig kept as a stray of a page because its copy was gone (0261), is refused (CONFLICT,
+-- joins take: a run that is a dig of a copy, a dig kept as a stray of a page, or a run a reservation on a copy names (0261), is refused (CONFLICT,
 -- the answer the join already gives for a run that is a dig elsewhere), and nothing is written.
 --
 --   identity.join_public_tree(uuid,uuid,uuid,uuid,text)   0150's, word for word, with one more refusal beside its CONFLICT for a run
@@ -52,11 +52,12 @@ BEGIN
   IF v_root IS NULL OR NOT core.run_is_published(v_root, p_publication_ref) THEN
     RETURN QUERY SELECT 'NOT_PUBLIC'::text, NULL::integer; RETURN;
   END IF;
-  -- The debate itself, a debate in an investigation, and a dig a person keeps private (on their copy, or a stray of a page whose copy
-  -- was gone) are no public contribution.
+  -- The debate itself, a debate in an investigation, and a dig a person keeps private (on their copy, a stray of a page whose copy was
+  -- gone, or a run whose reservation on a copy still waits for its join) are no public contribution.
   IF p_child_run_id = v_root OR EXISTS (SELECT 1 FROM identity.investigation_member AS member WHERE member.run_id = p_child_run_id)
     OR EXISTS (SELECT 1 FROM held_copy.dig AS held WHERE held.dig_run_id = p_child_run_id)
-    OR EXISTS (SELECT 1 FROM held_copy.stray AS stray WHERE stray.run_id = p_child_run_id) THEN
+    OR EXISTS (SELECT 1 FROM held_copy.stray AS stray WHERE stray.run_id = p_child_run_id)
+    OR EXISTS (SELECT 1 FROM held_copy.reservation AS reserved WHERE reserved.run_id = p_child_run_id) THEN
     RETURN QUERY SELECT 'CONFLICT'::text, NULL::integer; RETURN;
   END IF;
   SELECT * INTO v_row FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id = p_child_run_id;
@@ -89,7 +90,7 @@ END;
 $$;
 
 -- What this step promises, checked when it applies: the join is still owned by the owner of 0137's contributions, a definer with 0147's
--- path; that owner may read the copies' digs and strays it now looks at; only the API's billing role may run it.
+-- path; that owner may read the copies' digs, strays and reservations it now looks at; only the API's billing role may run it.
 DO $public_join_refuses_a_private_dig$
 DECLARE
   v_owner oid := (SELECT c.relowner FROM pg_catalog.pg_class AS c WHERE c.oid = 'identity.public_contribution'::regclass);
@@ -101,7 +102,8 @@ BEGIN
     OR NOT has_function_privilege('debateai_billing_runtime', v_join, 'EXECUTE')
     OR NOT has_schema_privilege(v_owner, pg_catalog.to_regnamespace('held_copy'), 'USAGE')
     OR NOT has_table_privilege(v_owner, 'held_copy.dig', 'SELECT')
-    OR NOT has_table_privilege(v_owner, 'held_copy.stray', 'SELECT') THEN
+    OR NOT has_table_privilege(v_owner, 'held_copy.stray', 'SELECT')
+    OR NOT has_table_privilege(v_owner, 'held_copy.reservation', 'SELECT') THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PUBLIC_JOIN_REFUSES_A_PRIVATE_DIG_0262_DRIFT';
   END IF;
   FOREACH v_role IN ARRAY ARRAY['public', 'debateai_runtime', 'debateai_authorization_runtime', 'debateai_erasure_runtime', 'debateai_replay',

@@ -323,7 +323,9 @@ describe("0261: a kept-private dig is decided before it is paid, and its join ca
     await database.pool.query("UPDATE held_copy.reservation SET reserved_at = now() - interval '2 hours' WHERE reservation_id=$1", [stale.reservationId]);
     await database.pool.query("ALTER TABLE held_copy.reservation ENABLE TRIGGER guard_record");
     expect((await eraseCopy(bo, debate, first, await deletionGrant(bo, first))).outcome).toBe("PREPARED");
-    expect(await count("held_copy.reservation", "owner_ref=$1", [bo.ownerRef])).toBe(0);
+    // The reservation whose run is not made yet stays (its week is not out): a run made late still finds it.
+    expect(await count("held_copy.reservation", "owner_ref=$1", [bo.ownerRef])).toBe(1);
+    expect(await count("held_copy.reservation", "reservation_id=$1", [stale.reservationId])).toBe(1);
   }, 300_000);
 });
 
@@ -372,10 +374,16 @@ describe("0261: no run made for a kept-private dig is ever on neither its copy n
     const doneRun = await madeRun(bo, done.runId);
     await finished(doneRun);
     expect((await joinReserved(bo, done.reservationId!, doneRun)).outcome).toBe("JOINED");
-    // Made without the dig mark (0256's NOT_A_DIG): a stray.
+    // Made without the dig mark (0256's NOT_A_DIG), or already a public contribution: no dig of a copy and never a stray (each is reachable
+    // by its own means); the reservation goes, and the answer says so.
     const unmarked = await reserve(bo, debate, debate.root, "c2");
     const unmarkedRun = await madeRun(bo, unmarked.runId, {});
-    expect(await store().joinBound(unmarkedRun)).toBe("STRAYED");
+    expect(await store().joinBound(unmarkedRun)).toBe("ELSEWHERE");
+    const onPage = await reserve(bo, debate, debate.root, "c5");
+    const onPageRun = await madeRun(bo, onPage.runId);
+    await seeded([[`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,check_ref,checked_at)
+      VALUES ($1,$2,$3,$4,$4,'c5','ALLOWED',$5,clock_timestamp())`, [onPageRun, bo.ownerRef, debate.ref, debate.root, randomUUID()]]]);
+    expect((await joinReserved(bo, onPage.reservationId!, onPageRun)).outcome).toBe("ELSEWHERE");
     // Erased before the join (0256's NOT_LIVE): nothing is left of it to place, and its reservation goes.
     const erased = await reserve(bo, debate, debate.root, "c3");
     const erasedRun = await madeRun(bo, erased.runId);
@@ -388,9 +396,11 @@ describe("0261: no run made for a kept-private dig is ever on neither its copy n
     expect(await store().joinBound(foreignRun)).toBe("NOT_OWNED");
     expect(await count("held_copy.reservation", "owner_ref=$1", [bo.ownerRef])).toBe(0);
     const page = await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref));
-    expect(page).toMatchObject({ ends: [{ run_id: doneRun }], strays: [{ run_id: unmarkedRun, reason: "NOT_JOINABLE" }], delete_target: doneRun });
+    expect(page).toMatchObject({ ends: [{ run_id: doneRun }], strays: [], delete_target: doneRun });
     expect((await deleteAll(bo, debate)).outcome).toBe("PREPARED");
-    expect(await leftOf(bo, [doneRun, unmarkedRun, erasedRun])).toEqual(NOTHING_LEFT);
+    expect(await leftOf(bo, [doneRun, erasedRun])).toEqual(NOTHING_LEFT);
+    // Those two are the person's own debates, untouched by the copy's Delete.
+    expect(await count("core.run_content_attestation_secret", "run_id = ANY($1::uuid[])", [[unmarkedRun, onPageRun]])).toBe(2);
   }, 300_000);
 
   it("a reservation whose run was never made expires after a week; one whose run exists stays until the runner places it", async () => {
@@ -437,8 +447,14 @@ describe("0261: no run made for a kept-private dig is ever on neither its copy n
     const grandchild = await createEncryptedStoryRun(database.pool, bo, "Would it hold in storms?", undefined, { digRun: true });
     await seeded([["INSERT INTO identity.dig_link (child_run_id,owner_ref,parent_run_id,places,mode) VALUES ($1,$2,$3,'{}','quick')", [child, bo.ownerRef, first]],
       ["INSERT INTO identity.dig_link (child_run_id,owner_ref,parent_run_id,places,mode) VALUES ($1,$2,$3,'{}','quick')", [grandchild, bo.ownerRef, child]]]);
+    // A dig made from it that is on the public page: 0247 would never erase it as a dig, and neither does the copy's Delete.
+    const onPage = await createEncryptedStoryRun(database.pool, bo, "Would the ferry run at night?", undefined, { digRun: true });
+    await seeded([["INSERT INTO identity.dig_link (child_run_id,owner_ref,parent_run_id,places,mode) VALUES ($1,$2,$3,'{}','quick')", [onPage, bo.ownerRef, first]],
+      [`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,check_ref,checked_at)
+        VALUES ($1,$2,$3,$4,$4,'c9','ALLOWED',$5,clock_timestamp())`, [onPage, bo.ownerRef, debate.ref, debate.root, randomUUID()]]]);
     expect((await deleteAll(bo, debate)).outcome).toBe("PREPARED");
     expect(await leftOf(bo, [first, second, later, child, grandchild])).toEqual(NOTHING_LEFT);
+    expect(await count("core.run_content_attestation_secret", "run_id=$1", [onPage])).toBe(1);
   }, 300_000);
 
   it("RUNNING while a stray runs, or a dig of a copy already marked deleted: nothing marked; a stray made a moment ago is never erased mid-run", async () => {
@@ -446,9 +462,9 @@ describe("0261: no run made for a kept-private dig is ever on neither its copy n
     const debate = await publishedDebate(ana);
     const { run: first } = await reservedDig(bo, debate);
     await finished(first);
-    // A stray whose own debate is working.
-    const strayed = await reserve(bo, debate, debate.root, "c2");
-    const strayRun = await madeRun(bo, strayed.runId, {});
+    // A stray whose own debate is working (a re-admitted run of a dig of the copy).
+    const { run: readmittedFrom } = await reservedDig(bo, debate, debate.root, "c2");
+    const strayRun = await readmitted(bo, readmittedFrom);
     expect(await store().joinBound(strayRun)).toBe("STRAYED");
     const strayWork = await work(strayRun, "READY");
     expect((await deleteAll(bo, debate)).outcome).toBe("RUNNING");
@@ -462,7 +478,7 @@ describe("0261: no run made for a kept-private dig is ever on neither its copy n
     expect(await count("core.run_content_attestation_secret", "run_id=$1", [first])).toBe(1);
     await seeded([["UPDATE core.work_item SET state='DONE' WHERE work_item_id=$1", [firstWork]]]);
     expect((await deleteAll(bo, debate)).outcome).toBe("PREPARED");
-    expect(await leftOf(bo, [first, strayRun, next])).toEqual(NOTHING_LEFT);
+    expect(await leftOf(bo, [first, readmittedFrom, strayRun, next])).toEqual(NOTHING_LEFT);
   }, 300_000);
 
   it("a page taken down: its owner still reads the copy's state and the Delete's target (no text), a reservation's run is kept as a stray, never a new copy", async () => {
@@ -575,8 +591,8 @@ describe("0261: the copy's one Delete takes every dig debate of it under one con
     expect(await store().recordEnd(first, "PARTLY", "PATH_REWRITE_TRANSPORT_DEATH")).toBe("RECORDED");
     expect(await asOwner(bo, () => api().reopenDig(bo.ownerRef, debate.ref, first))).toBe("REOPENED");
     expect(await store().noteTrouble(first)).toBeInstanceOf(Date);
-    const strayed = await reserve(bo, debate, debate.root, "c5");
-    const strayRun = await madeRun(bo, strayed.runId, {});
+    const { run: readmittedFrom } = await reservedDig(bo, debate, debate.root, "c5");
+    const strayRun = await readmitted(bo, readmittedFrom);
     expect(await store().joinBound(strayRun)).toBe("STRAYED");
     const unused = await reserve(bo, debate, debate.root, "c6");
     await database.pool.query("ALTER TABLE held_copy.reservation DISABLE TRIGGER guard_record");
@@ -606,7 +622,8 @@ describe("0261: the copy's one Delete takes every dig debate of it under one con
       expect(await count("core.run_content_attestation_secret", "run_id=$1", [run]), run).toBe(0);
       expect(await count("serve.private_run_key_cleanup_intent", "run_id=$1", [run]), run).toBe(1);
     }
-    expect(await leftOf(bo, [first, second, under, strayRun])).toEqual(NOTHING_LEFT);
+    // Everything goes but the reservation whose run is not made yet (its week is not out).
+    expect(await leftOf(bo, [first, second, under, readmittedFrom, strayRun])).toEqual({ ...NOTHING_LEFT, "held_copy.reservation": 1 });
     // One confirmation, consumed once; each other dig marked under it at the same instant, so 0247's resume names them in turn.
     const bindings = (await database.pool.query<{ run_id: string; created_at: Date }>(
       "SELECT run_id, created_at FROM identity.private_erasure_audit_binding WHERE run_id = ANY($1::uuid[])", [[first, second, under]])).rows;
@@ -618,6 +635,13 @@ describe("0261: the copy's one Delete takes every dig debate of it under one con
     expect((await eraseCopy(bo, debate, second, await deletionGrant(bo, second))).outcome).toBe("NOT_FOUND");
     // The public page is untouched.
     expect(await count("identity.public_contribution", "publication_ref=$1", [debate.ref])).toBe(0);
+    // The run of that reservation, made late (its Start hung past the hour): it finds its reservation and is kept as a stray, reachable and
+    // deleted by the next Delete, never on nothing.
+    const late = await madeRun(bo, unused.runId);
+    expect((await joinReserved(bo, unused.reservationId!, late)).outcome).toBe("STRAYED");
+    expect((await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref)))?.strays).toEqual([expect.objectContaining({ run_id: late, reason: "COPY_GONE" })]);
+    expect((await deleteAll(bo, debate)).outcome).toBe("PREPARED");
+    expect(await leftOf(bo, [late])).toEqual(NOTHING_LEFT);
   }, 300_000);
 
   it("the Delete is the erasure login's only", async () => {
@@ -643,13 +667,13 @@ describe("0262: the public join refuses a dig of a copy", () => {
     const open = await digRun(bo);
     expect(await asOwner(bo, () => tree.join({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, childRunId: open, positionRef: PATH })))
       .toMatchObject({ outcome: "JOINED" });
-    // And a reserved run that joined the public tree first is never put on a copy: it is kept as a stray, which its owner deletes.
+    // A run whose reservation still waits for its join (its Start stopped before it) is refused too, and then joins its copy.
     const reserved = await reserve(bo, debate, debate.root, "c2");
-    const already = await madeRun(bo, reserved.runId);
-    expect(await asOwner(bo, () => tree.join({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, childRunId: already, positionRef: "c2" })))
-      .toMatchObject({ outcome: "JOINED" });
-    expect((await joinReserved(bo, reserved.reservationId!, already)).outcome).toBe("STRAYED");
-    expect((await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref)))?.strays).toContainEqual(expect.objectContaining({ run_id: already, reason: "NOT_JOINABLE" }));
+    const waiting = await madeRun(bo, reserved.runId);
+    expect(await asOwner(bo, () => tree.join({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, childRunId: waiting, positionRef: "c2" })))
+      .toMatchObject({ outcome: "CONFLICT" });
+    expect(await count("identity.public_contribution", "dig_run_id=$1", [waiting])).toBe(0);
+    expect((await joinReserved(bo, reserved.reservationId!, waiting)).outcome).toBe("JOINED");
   }, 300_000);
 });
 

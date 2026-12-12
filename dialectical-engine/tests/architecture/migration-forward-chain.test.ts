@@ -4445,8 +4445,9 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     const after = body(step.sql);
     const refusal = `
     OR EXISTS (SELECT 1 FROM held_copy.dig AS held WHERE held.dig_run_id = p_child_run_id)
-    OR EXISTS (SELECT 1 FROM held_copy.stray AS stray WHERE stray.run_id = p_child_run_id)`;
-    expect(after.replace(refusal, "").replace(/\n  -- The debate itself[^\n]*\n  -- was gone\) are no public contribution\./u, "")).toBe(before);
+    OR EXISTS (SELECT 1 FROM held_copy.stray AS stray WHERE stray.run_id = p_child_run_id)
+    OR EXISTS (SELECT 1 FROM held_copy.reservation AS reserved WHERE reserved.run_id = p_child_run_id)`;
+    expect(after.replace(refusal, "").replace(/\n  -- The debate itself[^\n]*\n  -- gone, or a run whose reservation on a copy still waits for its join\) are no public contribution\./u, "")).toBe(before);
     const loader = await readFile(new URL("migration-forward0262.ts", DB_SOURCE), "utf8");
     expect(loader).toContain(`const PREVIOUS = "${previous.name}";`);
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");

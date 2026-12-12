@@ -54,11 +54,12 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
       if (NAMES.test(await readFile(new URL(name, migrations), "utf8"))) naming.push(name);
     }
     expect(naming).toEqual([]);
-    // 0262 names it only to refuse: its one function reads no column of a copy but the dig's and the stray's run.
+    // 0262 names it only to refuse: its one function reads no column of a copy but the dig's, the stray's and the reservation's run.
     const refusal = await readFile(new URL("0262_public_join_refuses_a_private_dig.sql", migrations), "utf8");
     const code = refusal.split("\n").filter((line) => !line.trimStart().startsWith("--")).join("\n");
     expect([...code.matchAll(/held_copy\.[a-z_]+(?: AS [a-z_]+ WHERE [a-z_]+\.[a-z_]+)?/gu)].map(([match]) => match)).toEqual([
-      "held_copy.dig AS held WHERE held.dig_run_id", "held_copy.stray AS stray WHERE stray.run_id", "held_copy.dig", "held_copy.stray"]);
+      "held_copy.dig AS held WHERE held.dig_run_id", "held_copy.stray AS stray WHERE stray.run_id", "held_copy.reservation AS reserved WHERE reserved.run_id",
+      "held_copy.dig", "held_copy.stray", "held_copy.reservation"]);
   });
 
   it("0261's grants are its own doors' only: the API's five to the billing role, the runner's eight to the marker, the export's reader to the worker, the Delete to the erasure login", async () => {
@@ -80,7 +81,7 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
       expect(body.slice(0, body.indexOf("$$;")), name).toContain("rls.context_owner_ref() = p_owner_ref");
     }
     // The join, the API's and the runner's alike, is the one helper's, which takes the locks.
-    for (const name of ["reserve_dig", "settle_reservation"]) {
+    for (const name of ["reserve_dig", "settle_reservation", "join_bound"]) {
       const body = sql.slice(sql.indexOf(`CREATE OR REPLACE FUNCTION held_copy.${name}(`));
       const text = body.slice(0, body.indexOf("$$;"));
       expect(text.indexOf("'identity:public-tree:'"), name).toBeGreaterThan(0);

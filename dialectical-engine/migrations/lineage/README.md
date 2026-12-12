@@ -4595,7 +4595,8 @@ debates too.
 - New tables in 0256's `held_copy`, owned as 0256's: `held_copy.reservation` (a Start's decided place on the copy before its run is
   made: the run it is for, whose id the API chooses and gives to the run's creation; the copy it was decided on, or the moment a new copy
   will rest on; the parent, the place, the level; no text), `held_copy.stray` (a run that could not join its copy: its run, the page and
-  why, `COPY_GONE`, `PAGE_TAKEN_DOWN`, `NOT_JOINABLE` or `READMITTED`), `held_copy.dig_end` (how each round of a dig's work on the
+  why, `COPY_GONE`, `PAGE_TAKEN_DOWN` or `READMITTED`; a run in another tree or without the dig mark is never one),
+  `held_copy.dig_end` (how each round of a dig's work on the
   copy ended: WRITTEN, PARTLY or UNWRITTEN with its code), `held_copy.reopen` (the owner's re-opens, rounds 1 and 2) and
   `held_copy.trouble` (when a round's first failed try happened). Codes, ids and times only.
 - The API's, on `debateai_billing_runtime`, each only inside the person's own signed-in request: `held_copy.reserve_dig` (under the
@@ -4603,7 +4604,7 @@ debates too.
   TOO_DEEP, BUSY; a public dig parent is named by the page's public reference, `identity.public_update_ref`, as 0150's
   `read_public_dig_parent` resolves it; a place newer than the moment a copy or a waiting reservation rests on is refused),
   `held_copy.join_reserved` (the reservation's run joins its copy or is kept as a stray, whatever the run's state: JOINED, ALREADY,
-  STRAYED, NOT_RESERVED, NOT_YET, GONE, NOT_OWNED; a helper no login runs, `held_copy.settle_reservation`, does it for the API and the
+  STRAYED, ELSEWHERE, NOT_RESERVED, NOT_YET, GONE, NOT_OWNED; a helper no login runs, `held_copy.settle_reservation`, does it for the API and the
   runner alike), `held_copy.release_reservation` (a reservation its Start did not use; RUN_MADE, kept, once its run exists),
   `held_copy.reopen_dig` (REOPENED, NOT_FOUND, HIDDEN, NOT_ENDED, WRITTEN, NOT_REOPENABLE, NO_MORE, RUNNING) and `held_copy.read_own_page`
   (the copy as 0256 reads it, each dig's current round and end, the strays, whether a reservation waits, the Delete's target).
@@ -4621,7 +4622,8 @@ debates too.
   with 0247's and 0248's). Under one step-up confirmation for one dig debate of the person's copy (or a stray) of the page it calls 0247's
   prepare unchanged for that debate and marks every other debate hanging on the person's copies of the page as 0247 marks a debate's digs
   (same confirmation, same instant), so 0247's resume and finalize finish each one: each dig of every copy (live or marked deleted), each
-  stray, each run made for a reservation, and for each its re-admission chain and every dig made from it. RUNNING, with nothing marked and
+  stray, each run made for a reservation, and for each its re-admission chain and every dig made from it, keeping only what 0247 itself
+  would erase as a dig (marked a dig, never published, no public contribution, the person's from first to last). RUNNING, with nothing marked and
   the confirmation unused, while any of those runs works or a reservation of the page is less than an hour old; a run paused at the month
   wall goes with the rest.
   Each run's attestation secret goes when it is marked, and 0256's cascades take every row of the copy.
@@ -4651,10 +4653,11 @@ rule. Now `identity.join_public_tree` refuses it itself.
 - `0262_public_join_refuses_a_private_dig.sql`, `public-join-refuses-a-private-dig-forward0262.json`,
   `packages/db/src/migration-forward0262.ts` (`loadForward0262`, appended last to `STEPS`, `MIGRATION_FORWARD0262_` refusals).
 - `identity.join_public_tree(uuid,uuid,uuid,uuid,text)`: 0150's, word for word, with one more refusal beside its CONFLICT for the debate
-  itself or a debate in an investigation: a run that is a dig of a copy (`held_copy.dig`) or a stray of a page (`held_copy.stray`). Same
+  itself or a debate in an investigation: a run that is a dig of a copy (`held_copy.dig`), a stray of a page (`held_copy.stray`) or a run
+  a reservation on a copy names (`held_copy.reservation`). Same
   owner, definer flag, path and grants (CREATE OR REPLACE keeps them).
 - Its closing `DO` block refuses to apply (`PUBLIC_JOIN_REFUSES_A_PRIVATE_DIG_0262_DRIFT`) where the join's owner, definer flag, path or
-  grants are not as 0147 left them, or where that owner could not read the copies' digs and strays.
+  grants are not as 0147 left them, or where that owner could not read the copies' digs, strays and reservations.
 - Where it is tested: `tests/integration/private-copy-way-out-0261.test.ts` and `tests/integration/private-copy-0256.test.ts` (whose case
   "copy first, then the public join" now expects CONFLICT).
 
