@@ -3907,6 +3907,78 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
+  it("chains failed tasks and Reopen 0255 after 0254 as an expand step that adds three tables and twenty-one functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
+    // step-before pointer, below.
+    const at = names.indexOf("0255_failed_tasks_list_and_reopen.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0254_failure_says_what_and_where.sql", "0255_failed_tasks_list_and_reopen.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/failed-tasks-list-and-reopen-forward0255.json")).toString("utf8"))).toEqual({
+      version: "failed-tasks-list-and-reopen-forward0255-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0254_failure_says_what_and_where.sql",
+        manifestSha256: sha256(await bytesOf("lineage/failure-says-what-and-where-forward0254.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0255_failed_tasks_list_and_reopen.sql", sha256: sha256(await bytesOf("0255_failed_tasks_list_and_reopen.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/failed-tasks-list-and-reopen-forward0255.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know. So no grant on 0254's reader either.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    const FUNCTIONS = ["core.guard_team_reopen()", "core.guard_run_failure_mail()", "core.failed_run_facts_internal(uuid)",
+      "core.failed_tasks_list_internal(integer)", "core.failed_run_blocked_internal(jsonb)",
+      "core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint)",
+      "staff.read_failed_tasks(jsonb,text,integer,boolean)", "staff.read_failed_run_reopen(jsonb,text,uuid,boolean)",
+      "staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint)",
+      "core.read_waiting_reopens(integer)", "core.take_waiting_reopen(uuid,integer,text,text,bigint)", "core.drop_waiting_reopen(uuid,integer)",
+      "identity.wish_finished_mail(uuid,uuid,text,boolean)", "identity.read_finished_mail_wish(uuid,uuid)", "identity.claim_finished_mails(integer)",
+      "identity.read_finished_mail(uuid,uuid)", "identity.complete_finished_mail(uuid,uuid,text)", "identity.read_data_export_finished_mail_wishes(uuid,uuid)",
+      "core.claim_run_failure_mails(integer,text[])", "core.complete_run_failure_mail(uuid,integer,uuid,boolean,boolean)", "core.retire_run_failures(integer)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1]))
+      .toEqual(["core.team_reopen", "identity.finished_mail_wish", "core.run_failure_mail"]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    // Only its own triggers are dropped and made again; no billing relation; no grant to the erasure login; nothing granted on an earlier object.
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP (?!TRIGGER IF EXISTS (?:guard_team_reopen|guard_run_failure_mail) ON (?:core\.team_reopen|core\.run_failure_mail);)/u);
+    expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
+    expect([...step.sql.matchAll(/^GRANT EXECUTE ON FUNCTION ([a-z_.]+)\(/gmu)].map((match) => match[1])
+      .every((name) => FUNCTIONS.some((signature) => signature.startsWith(`${name!}(`)))).toBe(true);
+    // The retire sweep deletes only what 0254's own guard lets go: nothing turns a trigger off.
+    expect(statements).not.toMatch(/\b(?:DISABLE|ENABLE)\s+TRIGGER\b|session_replication_role/u);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    expect(statements).toContain("FAILED_TASKS_OWNER_UNABLE");
+    expect(step.sql).not.toContain("current_setting");
+    const loader = await readFile(new URL("migration-forward0255.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0254_failure_says_what_and_where.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## Failed tasks and Reopen (0255)"));
+    expect(section.startsWith("## Failed tasks and Reopen (0255)")).toBe(true);
+    for (const needle of ["0254", "0255_failed_tasks_list_and_reopen.sql", "failed-tasks-list-and-reopen-forward0255.json",
+      "packages/db/src/migration-forward0255.ts", "MIGRATION_FORWARD0255_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+      "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
+      "debateai_rls_all_accounts", "tests/integration/failed-tasks-0255.test.ts", "TEAM_REOPEN_FIXED", "failed-run-reopen:<run>",
+      ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and failed tasks and Reopen \(0255, below\) the one hundred and forty-third[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0255_failed_tasks_list_and_reopen.sql") {
+      expect(flat).toContain("(0255, below) the one hundred and forty-third. A step is added");
+      for (const needle of ["(after 0255: 0255, `failed-tasks-list-and-reopen-forward0255.json`, and", "0131 to 0255 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

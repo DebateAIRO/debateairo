@@ -419,7 +419,7 @@ describe("0255: one support email per failure", () => {
 });
 
 describe("0255: twelve months", () => {
-  it("the retire sweep deletes failure rows older than 12 months and their emails, and 0254's guard stands again for everyone else", async () => {
+  it("the retire sweep deletes failure rows older than 12 months and their emails; 0254's guard still refuses a younger row", async () => {
     const debate = await failedDebate("retire", 0);
     const mail = new PostgresRunFailureMailRepository(system);
     await drainMail();

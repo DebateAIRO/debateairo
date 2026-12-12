@@ -4318,6 +4318,48 @@
         "EXECUTE ON FUNCTION identity.read_debates_holding_refused_prompts(integer)",
         "EXECUTE ON FUNCTION identity.wipe_refused_prompts(uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0255_failed_tasks_list_and_reopen.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.read_failed_tasks(jsonb,text,integer,boolean)",
+        "EXECUTE ON FUNCTION staff.read_failed_run_reopen(jsonb,text,uuid,boolean)",
+        "EXECUTE ON FUNCTION staff.reopen_failed_run(jsonb,text,uuid,text,uuid,jsonb,boolean,boolean,timestamp with time zone,text,bigint)",
+        "EXECUTE ON FUNCTION identity.wish_finished_mail(uuid,uuid,text,boolean)",
+        "EXECUTE ON FUNCTION identity.read_finished_mail_wish(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0255_failed_tasks_list_and_reopen.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.failed_tasks_list_internal(integer)",
+        "EXECUTE ON FUNCTION core.failed_run_facts_internal(uuid)",
+        "EXECUTE ON FUNCTION core.reopen_failed_run_internal(uuid,text,uuid,uuid,boolean,timestamp with time zone,text,bigint)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0255_failed_tasks_list_and_reopen.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.read_waiting_reopens(integer)",
+        "EXECUTE ON FUNCTION core.take_waiting_reopen(uuid,integer,text,text,bigint)",
+        "EXECUTE ON FUNCTION core.drop_waiting_reopen(uuid,integer)",
+        "EXECUTE ON FUNCTION identity.claim_finished_mails(integer)",
+        "EXECUTE ON FUNCTION identity.read_finished_mail(uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.complete_finished_mail(uuid,uuid,text)",
+        "EXECUTE ON FUNCTION core.claim_run_failure_mails(integer,text[])",
+        "EXECUTE ON FUNCTION core.complete_run_failure_mail(uuid,integer,uuid,boolean,boolean)",
+        "EXECUTE ON FUNCTION core.retire_run_failures(integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_data_export_worker",
+      "source": "migrations/0255_failed_tasks_list_and_reopen.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_data_export_finished_mail_wishes(uuid,uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

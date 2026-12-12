@@ -57,9 +57,8 @@
 --                   calls. No earlier table, function, trigger, constraint or grant changes: 0168's core.continue_failed_run and
 --                   core.read_run_continue, 0254's table and 0207's ledger.ai_cost_roots are called or read by their own owner, never
 --                   changed or granted; the foreign keys to core.run, core.run_failure, identity."user" and the attestation secrets
---                   add only the database's own internal triggers. The retire sweep deletes 0254's failure rows the way 0151's purge
---                   deletes rows of an append-only table: it turns 0254's guard off for its own statement and on again in the same
---                   transaction, so no other transaction ever sees it off.
+--                   add only the database's own internal triggers. The retire sweep deletes only the failure rows 0254's own guard lets
+--                   go (older than 12 months) and turns no trigger off.
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
 --   row security    outside 0130's scope rule: no login has any right on the new tables; they are written and read only through the
@@ -717,28 +716,21 @@ END
 $$;
 
 -- 12. Twelve months (the API's sweep, the cross-account marker) ---------------------------------------------------------------------
--- At most p_limit (1 to 1000) failure rows older than 12 months go, oldest first, and their support emails with them (the cascade);
--- then team presses as old (a waiting one is dropped first, as its debate failed more than a year ago). 0254's guard refuses every
--- DELETE, so it is turned off for this one statement and on again in the same transaction, as 0151's purge does with its append-only
--- rows: no other transaction ever sees it off, and the table's own lock keeps every writer out meanwhile. How many rows went.
+-- At most p_limit (1 to 1000) failure rows older than 12 months go, oldest first, and their support emails with them (the cascade); 0254's
+-- guard lets exactly those go and refuses any younger one. Then team presses as old (a waiting one is dropped first, as its debate failed
+-- more than a year ago). How many rows went.
 CREATE OR REPLACE FUNCTION core.retire_run_failures(p_limit integer) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_cut timestamptz := pg_catalog.clock_timestamp() - interval '12 months';
-  v_failures integer := 0;
+  v_failures integer;
   v_presses integer;
 BEGIN
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 1000 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='RUN_FAILURE_RETIRE_INVALID'; END IF;
-  -- A writer is never held up for long: the table's lock is asked for at most two seconds, and the sweep tries again next time.
-  PERFORM pg_catalog.set_config('lock_timeout', '2000', true);
-  IF EXISTS (SELECT 1 FROM core.run_failure AS old WHERE old.failed_at < v_cut) THEN
-    ALTER TABLE core.run_failure DISABLE TRIGGER reject_change;
-    DELETE FROM core.run_failure AS failure USING (SELECT old.run_id, old.failure_no FROM core.run_failure AS old WHERE old.failed_at < v_cut
-      ORDER BY old.failed_at, old.run_id, old.failure_no LIMIT p_limit) AS due
-    WHERE failure.run_id = due.run_id AND failure.failure_no = due.failure_no;
-    GET DIAGNOSTICS v_failures = ROW_COUNT;
-    ALTER TABLE core.run_failure ENABLE TRIGGER reject_change;
-  END IF;
+  DELETE FROM core.run_failure AS failure USING (SELECT old.run_id, old.failure_no FROM core.run_failure AS old WHERE old.failed_at < v_cut
+    ORDER BY old.failed_at, old.run_id, old.failure_no LIMIT p_limit) AS due
+  WHERE failure.run_id = due.run_id AND failure.failure_no = due.failure_no;
+  GET DIAGNOSTICS v_failures = ROW_COUNT;
   UPDATE core.team_reopen SET state = 'DROPPED', dropped_at = pg_catalog.clock_timestamp(), dropped_reason = 'NOT_FAILED'
   WHERE state = 'WAITING' AND pressed_at < v_cut;
   DELETE FROM core.team_reopen AS press USING (SELECT old.run_id, old.press_no FROM core.team_reopen AS old WHERE old.pressed_at < v_cut

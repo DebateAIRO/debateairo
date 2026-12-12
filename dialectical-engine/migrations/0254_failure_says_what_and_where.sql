@@ -5,7 +5,7 @@
 -- step, the call or the place in our program, and a prompt our own check refused before it was sent existed nowhere. From this step:
 --   core.run_failure              one row per failure of a run's work, appended in the transaction that parks the work item for its
 --                                 retry or records it FAILED (every writer of FAILED: the task's catch, a set-aside, a step's tries
---                                 used up, a setup that did not finish, the team gate), never changed: the run, the work item, a running number, when, what
+--                                 used up, a setup that did not finish, the team gate), never changed and kept 12 months: the run, the work item, a running number, when, what
 --                                 happened next (PARKED, FAILED, or NOT_RECORDED when neither took), the error's code, the step the run
 --                                 was in and its path, the call-site key it was on, the place in our program (at most eight frames of
 --                                 `file:line function`, 2 KiB) and the id of the refused prompt kept for it. Ids, codes, keys and
@@ -79,10 +79,12 @@ CREATE TABLE IF NOT EXISTS core.run_failure (
 CREATE INDEX IF NOT EXISTS run_failure_failed_at_idx ON core.run_failure (failed_at);
 SELECT core.install_truncate_guard('core.run_failure');
 
--- Appended, never changed: no UPDATE and no DELETE.
+-- Appended, never changed: no UPDATE, and no DELETE of a row younger than 12 months. Failure rows are kept 12 months, then a later
+-- step's sweep deletes them; no login holds DELETE on the table, so only that sweep's definer ever asks, and only for rows that old.
 CREATE OR REPLACE FUNCTION core.reject_run_failure_change() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 BEGIN
+  IF TG_OP = 'DELETE' AND OLD.failed_at < pg_catalog.clock_timestamp() - interval '12 months' THEN RETURN OLD; END IF;
   RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='RUN_FAILURE_APPEND_ONLY';
 END
 $$;

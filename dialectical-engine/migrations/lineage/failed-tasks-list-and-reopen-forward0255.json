@@ -3,12 +3,12 @@
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
     "name": "0254_failure_says_what_and_where.sql",
-    "manifestSha256": "732066ee7afe16227d747dbfde59800f19685e1a7a54948dbce7371f07c7da28",
+    "manifestSha256": "39f61ca4baf47f3bb8d4d8ab0b6ebb9e8e497a1169a48c9b1485b9c049aa9d59",
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
     "name": "0255_failed_tasks_list_and_reopen.sql",
-    "sha256": "5fd89e99b07b7edb9491cd976c438e01e8e9fa355232ba677036a282623a80e5"
+    "sha256": "eccd348ce9b5516a98d4c693b8bbed37e0b0a2a34a31f00feac6f9c737be7924"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

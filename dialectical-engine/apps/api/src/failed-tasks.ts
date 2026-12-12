@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { RUN_STOPS_NOT_OURS } from "@debateai/battery";
-import type { StaffContext } from "@debateai/kernel";
+import { exhaustive, type StaffContext } from "@debateai/kernel";
 import type { FailedTaskItem, FailedTaskReopenResponse, FailedTasksPage } from "@debateai/contract";
 import { decrypt, type CryptoEnvelope, type ReadableUserDekStore } from "@debateai/crypto";
 import type {
@@ -76,7 +76,7 @@ export function failedTaskStateOf(item: FailedTaskListed, mayPress: boolean): Re
 /** The states "Reopen all with this code" takes: failed on our side and waiting for the team (never one whose person can still press Continue). */
 const BULK_STATES: ReadonlySet<FailedTaskItem["state"]> = new Set(["WAITING_FOR_REOPEN", "FAILED_AGAIN_AFTER_REOPEN"]);
 /** "Reopen all with this code": at most this many a press, each its own press and its own audit row. */
-export const REOPEN_ALL_MAX = 20;
+const REOPEN_ALL_MAX = 20;
 
 /** The list as the page reads it: each debate's state, whether Reopen is offered, and each waiting code with how many carry it. */
 export function failedTasksPageOf(list: Readonly<{ items: readonly FailedTaskListed[]; may_press: boolean }>): FailedTasksPage {
@@ -176,6 +176,7 @@ async function answered(pressed: FailedRunReopened, runId: string, roomExpectedA
     case "CHANGED": return answer("CHANGED");
     case "USED_UP": return answer("USED_UP");
     case "SWITCHING": return answer("SWITCHING");
+    default: return exhaustive(pressed.outcome);
   }
 }
 
