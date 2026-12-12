@@ -653,6 +653,13 @@ const apiEnvironmentShape = {
      */
     IMPROVE_READING_OFFERED: z.enum(["true", "false"]).default("false"),
     /**
+     * A person's private copy of a public debate (migration 0256), OFF by default. While off, Start refuses a dig asked to be kept
+     * private (`keep_private`, KEEP_PRIVATE_NOT_OFFERED) and a dig under a place a private dig found; it never makes such a dig public
+     * instead. A dig that sends no `keep_private` is public, exactly as before, whatever this says. Switch it on only once the page's
+     * box, the copy's own view, its Delete and Make public all work, and the Terms and the Privacy Policy say what a copy is.
+     */
+    PRIVATE_COPY_OFFERED: z.enum(["true", "false"]).default("false"),
+    /**
      * Late, not lost (migration 0242): the team's support mailbox, where a story or a report whose automatic tries stopped is
      * emailed (ids and codes only), once for each round that stopped. No default: unset, nothing is sent and the team page still
      * lists every such item.

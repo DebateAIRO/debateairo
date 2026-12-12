@@ -172,6 +172,7 @@ apps/api/src/preview-asks-open.ts
 apps/api/src/preview-budget-estimate.ts
 apps/api/src/preview-gate-fetches.ts
 apps/api/src/preview-origin.ts
+apps/api/src/private-copy.ts
 apps/api/src/provider-discovery.ts
 apps/api/src/public-flag.ts
 apps/api/src/public-page-counts.ts

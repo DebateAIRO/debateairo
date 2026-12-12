@@ -45,7 +45,8 @@ const EXPECTED_SITES: Readonly<Record<string, readonly string[]>> = Object.freez
   X40: [MAIN],
   X41: [MAIN],
   X42: [INDEX],
-  X43: [MAIN]
+  X43: [MAIN],
+  X44: [MAIN]
 });
 
 /**
@@ -64,13 +65,14 @@ const EXPECTED_SITES: Readonly<Record<string, readonly string[]>> = Object.freez
  * listed account's address opened to be shown shortened, one site both use; and since 0188, X40 the Owner's list of asks to get back
  * into an account: each asking account's address opened to be shown shortened, and whether it ever paid, one site both use; and since
  * 0235, X41 the team's "Read this reply": one AI reply's seal opened under its debate's own content lease and key; and since 0254,
- * X42 a setup failure's row (core.record_run_failure is the marker's alone), written once the FAILED write has committed; and since
- * 0257, X43 the team's Reopen of another person's failed debate: that person's room (their pool, as their own Continue reads it), the
+ * X42 a setup failure's row (core.record_run_failure is the marker's alone), written once the FAILED write has committed; since 0256,
+ * X43 whether a run is a dig on a private copy of a public debate (held_copy.read_dig is the marker's alone: ids only, no text); and
+ * since 0257, X44 the team's Reopen of another person's failed debate: that person's room (their pool, as their own Continue reads it), the
  * debate's hand-over and its wake, one site all three use.
  * The file-level map alone cannot see a site added under an id already mapped to that file.
  */
 const EXPECTED_SITE_COUNTS: Readonly<Record<string, number>> = Object.freeze({ X10: 1, X11: 3, X14: 4, X18h: 1, X21: 2, X27: 1, X28: 3, X29: 1, X30: 2,
-  X31: 2, X32: 3, X33: 1, X37: 1, X38: 1, X39: 1, X40: 1, X41: 1, X42: 1, X43: 1 });
+  X31: 2, X32: 3, X33: 1, X37: 1, X38: 1, X39: 1, X40: 1, X41: 1, X42: 1, X43: 1, X44: 1 });
 
 /** PLAN S4.3: main.ts's three `setCrossAccountTarget(pool, target)` calls, in this order. */
 const EXPECTED_TARGETS = Object.freeze([
@@ -190,7 +192,7 @@ async function crossAccountSites(): Promise<Sites> {
 }
 
 describe("row-level security S01 C4: the apps/api cross-account sites and the T1 pools' targets", () => {
-  it("S4.5 every crossAccount(\"<id>\", …) and crossAccountPool(<pool>, \"<id>\") site in apps/api/src is exactly X11, X14, X18h, X27, X28, X30, X31, X32, X33, X37, X38, X39, X40, X41 and X43 in main.ts, X21 in preview-budget-estimate.ts, X29 in public-tree.ts, X10 in publications.ts and X42 in index.ts, each id a literal, with 3, 4, 1, 1, 3, 2, 2, 3, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1 and 1 sites", async () => {
+  it("S4.5 every crossAccount(\"<id>\", …) and crossAccountPool(<pool>, \"<id>\") site in apps/api/src is exactly X11, X14, X18h, X27, X28, X30, X31, X32, X33, X37, X38, X39, X40, X41, X43 and X44 in main.ts, X21 in preview-budget-estimate.ts, X29 in public-tree.ts, X10 in publications.ts and X42 in index.ts, each id a literal, with 3, 4, 1, 1, 3, 2, 2, 3, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1 and 1 sites", async () => {
     const { map, counts, unpinnable } = await crossAccountSites();
     expect(unpinnable).toEqual([]);
     expect(map).toEqual(EXPECTED_SITES);
@@ -295,11 +297,11 @@ describe("row-level security S01 C4: the apps/api cross-account sites and the T1
    * 0257: a staff member's request carries the staff member's account, and a team Reopen reads another person's room, the debate's
    * hand-over and its wake: one frame, around exactly what a person's own Continue reads, and the team's doors stay on the request pool.
    */
-  it("S4.3 (0257) X43 is the team's Reopen of another person's failed debate: one frame around the room, the hand-over and the wake", async () => {
+  it("S4.3 (0257) X44 is the team's Reopen of another person's failed debate: one frame around the room, the hand-over and the wake", async () => {
     const main = await parse(MAIN);
     const declared = (name: string): string[] => descendants(main).filter((node): node is ts.VariableDeclaration => ts.isVariableDeclaration(node) && node.name.getText() === name)
       .map((declaration) => declaration.initializer?.getText().replace(/\s+/gu, " ") ?? "");
-    expect(declared("failedTaskAcross")).toEqual(['<T,>(read: () => Promise<T>): Promise<T> => crossAccount("X43", read)']);
+    expect(declared("failedTaskAcross")).toEqual(['<T,>(read: () => Promise<T>): Promise<T> => crossAccount("X44", read)']);
     expect(callsOf(main, "failedTaskAcross").map((call) => call.arguments[0]?.getText().replace(/\s+/gu, " "))).toEqual([
       "() => askRoom.readPersonPool(ownerRef, now)", "() => askRoom.readPersonRoomBackAt(ownerRef, now)",
       "() => failedTaskHandover.destinationOf(runId)", "() => failedTaskWake.wake(runId)"]);
@@ -332,6 +334,31 @@ describe("row-level security S01 C4: the apps/api cross-account sites and the T1
     expect(options.properties.filter((member): member is ts.PropertyAssignment => ts.isPropertyAssignment(member))
       .filter((member) => ["work", "failureRow"].includes(member.name.getText())).map((member) => member.initializer.getText()))
       .toEqual(["new WorkItemRepository(pool)", "(failure) => recordSetupFailureRow(pool, failure)"]);
+  });
+
+  /**
+   * 0256: whether a run is a dig on a private copy of a public debate is held_copy.read_dig, the marker's alone (it answers ids, never text).
+   * Start asks it twice: before a public join (a run on a copy never joins the public tree) and to find a dig's parent on the person's own
+   * copy. One site, handed to the copy's ports as their system target, whose only use is that reader; the person's doors stay on the
+   * request pool.
+   */
+  it("S4.3 (0256) X43 is the private copy's run reader, handed to its ports as their system target, and the person's doors stay on the request pool", async () => {
+    const main = await parse(MAIN);
+    const x43 = callsOf(main, "crossAccountPool").filter((call) => call.arguments[1]?.getText() === '"X43"');
+    expect(x43).toHaveLength(1);
+    const member = x43[0]!.parent;
+    expect(ts.isPropertyAssignment(member) ? member.name.getText() : null).toBe("systemTarget");
+    const ports = member.parent.parent;
+    expect(ts.isCallExpression(ports) ? [ports.expression.getText(), (ports.arguments[0] as ts.ObjectLiteralExpression).properties
+      .filter((property): property is ts.PropertyAssignment | ts.ShorthandPropertyAssignment => ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property))
+      .find((property) => property.name.getText() === "pool")?.getText()] : []).toEqual(["privateCopyPortsOf", "pool"]);
+    const copies = await parse("apps/api/src/private-copy.ts");
+    // The system target builds the run reader alone; the person's own doors are built on the request pool.
+    expect(newsOf(copies, "PostgresHeldCopyRunnerRepository").map((call) => (call.arguments ?? []).map((argument) => argument.getText()))).toEqual([["input.systemTarget"]]);
+    expect(newsOf(copies, "PostgresHeldCopyRepository").map((call) => (call.arguments ?? []).map((argument) => argument.getText()))).toEqual([["input.pool"]]);
+    const runsUses = descendants(copies).filter((node): node is ts.PropertyAccessExpression => ts.isPropertyAccessExpression(node) && node.expression.getText() === "runs")
+      .map((node) => node.name.getText());
+    expect(runsUses).toEqual(["readDig"]);
   });
 
   /**

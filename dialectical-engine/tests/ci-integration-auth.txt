@@ -291,6 +291,11 @@ tests/integration/nothing-typed-0255.test.ts
 # typed" refused with private text; the copy's line and main answer sealed under each dig's key; owner-only reads; the one Delete that
 # waits while a dig runs; the rows gone with a dig's run, the account and a take-down; closed while hidden; the export; applied twice.
 tests/integration/private-copy-0256.test.ts
+# Start keeps a dig on the person's private copy (0256), through POST /v1/asks: paid with the box joins the copy and nothing public; Free,
+# the switch off, a hidden debate and a place newer than the copy refused before anything starts; no box is today's public join; a
+# second dig reads the first one's rows; a dig under a private finding is private; a run on a copy never joins the public tree, and a
+# later public dig reads the page only; "nothing typed" kept only for a copy's first dig.
+tests/integration/private-copy-start.test.ts
 # Failed tasks and Reopen (0257): who may call what; the team's list and Reopen through 0168's own re-open, only once the person's two
 # Continues failed, audited, one press one try, five a work item, "Reopen all" at most 20 under one lock; a press that waits for room and its
 # sweep, which looks past presses with no room; the person's "email me" tick and its mail once DONE; one support email per failure, newest

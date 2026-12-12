@@ -397,6 +397,12 @@ export const AskAcceptedSchema = z.object({
   waits_for: WaitsForSchema.optional(),
   // Decision 13: a dig on a public debate that could not join its tree (a failure of the store between the run's start and its join): it runs as the person's own private debate.
   public_dig_not_joined: z.literal(true).optional(),
+  // A dig asked to be kept private on a public debate (`keep_private`, or dug under a place the person's own private dig found): it is on
+  // their private copy of that debate, which nobody else sees, and changes nothing on the public page.
+  on_private_copy: OwnPrivateCopySchema.optional(),
+  // Such a dig that could not join the copy after its start (the page changed or closed in between, or a store failed): it runs as the
+  // person's own private debate, and is never made public instead.
+  private_copy_not_joined: z.literal(true).optional(),
   applied: AskAppliedSchema.optional(),
   // Model-scorecard design, cost estimate before a run: the strength the picker applied, and
   // whether the per-run money ceiling stepped it down. Optional, so an accepted ask without
@@ -417,6 +423,10 @@ export const AskAcceptedSchema = z.object({
   }
   if (accepted.waits_for !== undefined && (!waiting || !PERSON_SCOPES.has(accepted.waiting_scope ?? ""))) {
     context.addIssue({ code: "custom", message: "waits_for names a WAITING answer's person scope only" });
+  }
+  // A dig is public or kept private, never both: nothing of a private one reads as a public dig.
+  if ([accepted.on_private_copy !== undefined, accepted.private_copy_not_joined === true, accepted.public_dig_not_joined === true].filter(Boolean).length > 1) {
+    context.addIssue({ code: "custom", message: "on_private_copy, private_copy_not_joined and public_dig_not_joined exclude one another" });
   }
 });
 export type AskAccepted = z.infer<typeof AskAcceptedSchema>;

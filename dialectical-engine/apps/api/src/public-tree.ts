@@ -162,9 +162,17 @@ export function publicDebateOfStoredCopy(stored: unknown, author: string | null)
   return PublicDebateSchema.safeParse({ ...copy, author_pseudonym: author ?? AUTHOR_GONE, ...(author === null ? { author_name_gone: true } : {}) });
 }
 
+/**
+ * A row put on top of the page after its own copies, already opened and in a page copy's shape (`pathCopyOf`, `publicAnswerCopyOf`): a row
+ * of the person's own private copy of the debate, read only in their own request. Never sealed under the publication's key, never stored.
+ */
+export type AddedPageUpdate = Readonly<{ update: Omit<PublicPageUpdateRead, "content">; value: unknown }>;
+
 /** The page as it reads now: the first snapshot, then each copy in order, each with its corrections. A copy that does not open is left out, whatever it was. */
 export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<{
   updates: readonly PublicPageUpdateRead[]; reports: readonly PublicReportCopyRead[]; overlay?: PublicReviewOverlay; open: (envelope: CryptoEnvelope) => unknown;
+  /** Rows read after the page's own copies, as they are (no correction names them). Absent: the page alone, as every public read is. */
+  added?: readonly AddedPageUpdate[];
   /**
    * Migration 0206: the outcome the runner recorded for each report the page shows. A report's stored copy keeps no reservation (its shape is
    * the one the release before reads strictly), so its `state` comes from here, at read time: READY_WITH_RESERVATION draws the reservation line
@@ -189,9 +197,12 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
   const addedRefs = new Set<string>();
   // When each change the page shows was recorded, for the reports' notice below.
   const shownAt: number[] = [];
-  for (const update of input.updates) {
+  const rows: Array<Readonly<{ update: Omit<PublicPageUpdateRead, "content">; open: () => unknown }>> = [
+    ...input.updates.map((update) => ({ update, open: () => correctedPiece(input.open(update.content), correctionsOf("UPDATE", update.update_id)) })),
+    ...(input.added ?? []).map((added) => ({ update: added.update, open: () => added.value }))];
+  for (const { update, open } of rows) {
     let row: unknown;
-    try { row = correctedPiece(input.open(update.content), correctionsOf("UPDATE", update.update_id)); } catch { continue; }
+    try { row = open(); } catch { continue; }
     if (!isRecord(row)) continue;
     const opened = row;
     if (update.kind === "MAIN_ANSWER") {
@@ -560,13 +571,20 @@ export function publicDigStartKept(picks: readonly DigPick[], decision: PublicDi
  * At start: the dig joins the public tree, keeps its copy of the page, and its picks, each under its own run key. Never throws: a dig that cannot join stays what it is, the person's own
  * private debate, and leaves the page alone (one code line, never a text). `startDecision`: what Start decided the person typed (`publicDigStartKept`);
  * absent or null, the dig counts as typed.
+ * `onPrivateCopy`: whether the run is a dig kept on someone's private copy of a public debate. Such a run never joins the public tree, and a
+ * question that cannot be answered refuses the join too (the database's own join does not look at the copies yet, so this question is the guard).
  */
 export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; childRunId: string; admission: Extract<PublicDigAdmission, { kind: "ADMIT" }>; now: Date; pool: Pool;
   tree: Pick<PostgresPublicTreeRepository, "join" | "recordMaterial">; contributions: Pick<PostgresPublicDebateRepository, "recordPicks">;
-  readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>; log?: (line: string) => void; startDecision?: PublicDigStartDecision | null }>): Promise<string> {
+  readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>; log?: (line: string) => void; startDecision?: PublicDigStartDecision | null;
+  onPrivateCopy?: (runId: string) => Promise<boolean> }>): Promise<string> {
   const log = input.log ?? ((line: string) => console.error(line));
   const say = (code: string): string => { log(JSON.stringify({ kind: "DEBATEAI_PUBLIC_DIG", code })); return code; };
   const { admission } = input;
+  if (input.onPrivateCopy !== undefined) {
+    const kept = await input.onPrivateCopy(input.childRunId).catch(() => null);
+    if (kept !== false) return say(kept === null ? "PUBLIC_DIG_PRIVATE_COPY_UNREAD" : "PUBLIC_DIG_ON_PRIVATE_COPY");
+  }
   try {
     // A dig on a card under the main question joins as any dig does, under the debate itself, on the card's reference. Two presses on one card
     // in the same instant both join: the first allowed adds the path, the later one changes it, and each person's dig reaches the page.
