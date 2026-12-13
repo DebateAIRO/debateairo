@@ -304,6 +304,40 @@ describe("the report page's versions", () => {
     expect(node.querySelector("[data-report-version-line]")!.textContent).toBe(`Version 1, written ${date("2026-10-29T10:00:00.000Z")}`);
   });
 
+  it("the cover's 'How sure' is the answer's own word as the version kept it, the map's word, not the count of its points", async () => {
+    const runId = crypto.randomUUID();
+    const sureLine = (node: ParentNode): string | null => node.querySelector("[data-report-version-body] .rp-cov .howSure p")?.textContent ?? null;
+    const label = CATALOG["v4.panel.confidence"]!;
+    // A path debate's first-level paths keep their words: most points are sure, one path is still argued, so the answer is.
+    const points = (trust: string, n: number) => Array.from({ length: n }, (_, at) => ({ text: `A made-up point ${at}.`, trust, side: "for", sources: [] }));
+    const pathDebate = [
+      { line: "A made-up sure path.", summary: null, fate: "HELD_UP", level: 0, path_id: "b1", trust: "SURE_FOR_CASE", points: points("SURE_FOR_CASE", 6) },
+      { line: "A made-up argued path.", summary: null, fate: "PARTLY_HELD", level: 0, path_id: "b2", trust: "STILL_ARGUED",
+        points: [...points("SURE", 2), ...points("STILL_ARGUED", 2)] },
+      // A path dug later has no word of the answer's: it never moves the cover.
+      { line: "A made-up dug path.", summary: null, fate: "FELL", level: 1, points: points("DIDNT_HOLD", 1) }
+    ];
+    reports.load = vi.fn(async () => investigation(runId, "CLOSED", [
+      // An earlier version kept its own words: every path sure for the case named then.
+      finished(1, "2026-10-29T10:00:00.000Z", { paths: pathDebate.slice(0, 2).map((path) => ({ ...path, trust: "SURE_FOR_CASE" })) }),
+      finished(2, "2026-10-31T10:00:00.000Z", { paths: pathDebate })
+    ]));
+    const node = versionSection(await mountReport(runId))!;
+    expect(sureLine(node)).toBe(`${label} ${CATALOG["v4.sure.STILL_ARGUED.all"]}`);
+    expect(sureLine(node)).not.toContain(CATALOG["v4.sure.SURE_FOR_CASE.most"]);
+    await press(buttonOf(node, word("v4.investigation.version", { n: 1, date: date("2026-10-29T10:00:00.000Z") }))!);
+    expect(sureLine(node)).toBe(`${label} ${CATALOG["v4.sure.SURE_FOR_CASE.all"]}`);
+  });
+
+  it("a version whose paths keep no word of the answer's counts its points on the cover, as before", async () => {
+    const runId = crypto.randomUUID();
+    reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-31T10:00:00.000Z", { paths: PATHS })]));
+    const node = versionSection(await mountReport(runId))!;
+    const line = node.querySelector("[data-report-version-body] .rp-cov .howSure p")!.textContent!;
+    expect(line).toContain(CATALOG["v4.sure.SURE.most"]);
+    expect(line).toContain(CATALOG["v4.sure.argued.one"]);
+  });
+
   it("f3 + r2-20: each version shows its OWN paths, each with one trust word and no outcome tag; a pre-R22 earlier version says it keeps only its answer", async () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [

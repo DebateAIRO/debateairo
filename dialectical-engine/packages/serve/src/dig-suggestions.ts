@@ -3,6 +3,7 @@ import {
   DigSuggestionSchema, WEB_CONTRACT_LIMITS, DIG_LEVEL_MAX, DIG_SUGGESTIONS_WATCH_MS, webRanOnFree, type AnswerDig, type AnswerWeb, type DigSuggestion, type Edge,
   type Node
 } from "@debateai/contract";
+import { locatorSourcesOf } from "./web-sources.js";
 
 /**
  * THE DIG SUGGESTIONS CODE FINDS (plan 2026-10-30 task W4-3; owner, 30 Oct: "contradicting parts, undocumented parts, things
@@ -97,7 +98,7 @@ export function digPointSuggestions(positionRef: string, points: readonly Node[]
   const disputed = points.filter((node) => node.review?.outcome === "dispute");
   const shown = new Set(disputed.slice(0, CODE_KIND_MAX).map((node) => node.node_id));
   return [...offer("CONTRADICTING", disputed),
-    ...offer("UNDOCUMENTED", points.filter((node) => !shown.has(node.node_id) && node.way_of_knowing === "REASONING" && (node.sources?.length ?? 0) === 0))];
+    ...offer("UNDOCUMENTED", points.filter((node) => !shown.has(node.node_id) && node.way_of_knowing === "REASONING" && locatorSourcesOf(node).length === 0))];
 }
 
 /**

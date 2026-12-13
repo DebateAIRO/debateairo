@@ -13,15 +13,14 @@ import type { PricedTax } from "@/lib/billing/format";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import "@/app/design/screens/landing.css";
 import "@/app/design/screens/landing-replay.css";
+import "@/app/design/screens/argument-map.css";
 
 /*
- * The signed-out home page (build/landing): its own top bar, the hero with the map that builds itself, the band that
+ * The signed-out home page (build/landing): its own top bar, the hero with the interactive map, the band that
  * says the content is AI-made and the site is in Beta, the method, one question asked on Free and on a paid plan, the plans, the closing section with the five most
  * upvoted public debates, the AI disclosure and the full footer. The page draws its own chrome (data-own-chrome: the
  * app's bar and one-line footer step back). Its classes are the design's, scoped under its root `.de`
- * (app/design/screens/landing.css). "boot" keeps the hero's finished map and headline out of sight until the motion
- * has set them to their first frame (motion.mjs startHero takes it away; without scripts the styles show them after a
- * moment).
+ * (app/design/screens/landing.css). "boot" applies only to the headline, never to the answer.
  */
 export function LandingPage({
   catalog,

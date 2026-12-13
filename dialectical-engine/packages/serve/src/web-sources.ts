@@ -10,9 +10,10 @@ import { exhaustive } from "@debateai/kernel";
  * SERVE: SOURCES AND WEB STATUS TO THE ANSWER (plan 2026-10-30 task W3-3; owner answers of 2026-10-29/30, "Perplexity
  * design round" to the end). Plain words: what one debate's web step kept (migration 0132, read through
  * identity.read_web_evidence and opened under the run's key by the repository in ./index.ts) becomes
- *  - under each point, its `sources[]`: the checked extracts its locator names, each quote cut to 120 characters at a
- *    word edge, with the page's title, site, link, how much of it was read, its date and reader 1's one line about it,
- *    in the language the site was shown in (Q8), and `fewer_readers` when a planned reader did not read the page;
+ *  - under each point, its `sources[]`: the checked extracts it cites (those its locator names, then those its own words
+ *    name, as a public dig's points list theirs), each quote cut to 120 characters at a word edge, with the page's title,
+ *    site, link, how much of it was read, its date and reader 1's one line about it, in the language the site was shown
+ *    in (Q8), and `fewer_readers` when a planned reader did not read the page;
  *  - on a looked-up point, the server's `looked_up_checked` flag: true only when its locator is an extract of THIS
  *    debate and the reviewer agreed with the point ("Sure" needs it, Q17);
  *  - on the answer, `web.paths[]`: each path's search status and its other pages (dig suggestions are W4-3's), each
@@ -119,8 +120,26 @@ const PLANNED_READERS = Object.freeze({ top: 3, other: 1 });
 /** The planner's word for a web path that gave no reason (WEB_PLAN_NO_REASON_GIVEN, apps/runner/src/web-planner.ts). */
 const NO_REASON_GIVEN = "NO_REASON_GIVEN";
 
-/** Extract ids a locator names ("S2-3"; a locator naming several gives each, in order, once). */
-const LOCATOR_EXTRACT_IDS = /(?<![A-Za-z0-9])S[0-9]{1,4}-[0-9]{1,4}(?![0-9])/gu;
+/** The codes the web step gives extracts, wherever they are written ("S2-3"; never part of a longer word or number). */
+const EXTRACT_CODES = /(?<![A-Za-z0-9])S[0-9]{1,4}-[0-9]{1,4}(?![0-9])/gu;
+
+/**
+ * The codes one point cites: its locator's first, then those its own words name, each once, in the order they are written. The arguing AIs
+ * cite an extract in a point's locator, and often in the point's own words too; a code only the words name is listed all the same, so the
+ * page never shows a bare code whose source the debate kept.
+ */
+export function citedCodesOf(point: Readonly<{ text: string; locator: string | null }>): readonly string[] {
+  return [...new Set([...(point.locator?.match(EXTRACT_CODES) ?? []), ...(point.text.match(EXTRACT_CODES) ?? [])])];
+}
+
+/**
+ * Of a point's listed sources, those its locator names: the pages it was argued from. What an AI is given to read, and whether a point
+ * counts as having a source of its own, go by these; a page only the point's words mention is listed for the reader, no more.
+ */
+export function locatorSourcesOf(point: Readonly<{ locator: string | null; sources?: readonly WebSource[] | undefined }>): readonly WebSource[] {
+  const named = new Set(point.locator?.match(EXTRACT_CODES) ?? []);
+  return (point.sources ?? []).filter((source) => named.has(source.extract_id));
+}
 
 /* ----------------------------------------------------------------- the answer's web part */
 
@@ -326,13 +345,13 @@ export function lookedUpChecked(node: Pick<Node, "way_of_knowing" | "locator"> &
 }
 
 /**
- * The points with their sources (the extracts their locators name, at most 8, only when there is one) and, on every
- * looked-up point, the checked flag. With no web part the very same points come back, so an old answer is unchanged.
+ * The points with their sources (the extracts they cite, `citedCodesOf`: the locator's first, at most 8, only when there is one) and, on
+ * every looked-up point, the checked flag, which goes by the locator alone. With no web part the very same points come back, so an old answer is unchanged.
  */
 export function withWebSources(nodes: readonly Node[], served: ServedWeb | null): Node[] {
   if (served === null) return [...nodes];
   return nodes.map((node) => {
-    const named = [...new Set(node.locator?.match(LOCATOR_EXTRACT_IDS) ?? [])];
+    const named = citedCodesOf({ text: node.claim, locator: node.locator });
     const shown = named.flatMap((id) => served.sources.get(id) ?? []).slice(0, WEB_CONTRACT_LIMITS.sourcesPerPointMax);
     return {
       ...node,

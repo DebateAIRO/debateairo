@@ -30,14 +30,14 @@ import { addedLines, ownWords, startsWithLabel } from "@/lib/v4/askText";
 import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { firstReportLeftOf, mayBeWaitedFor, reportWaitLineOf, waitingDigQuestionOf } from "@/lib/v4/reportWriting";
 import {
-  ownViewLineKey, ownViewOf, versionPathGroups, versionPathWord, type OwnView, type ReportPathGroup, type VersionPath
+  ownViewLineKey, ownViewOf, versionAnswerWord, versionPathGroups, versionPathWord, type OwnView, type ReportPathGroup, type VersionPath
 } from "@/lib/v4/reportPaths";
 import { digLinksFor, readQuestionIndex, type IndexEntry } from "@/lib/v4/digIndex";
 import {
   loadDigView, loadInvestigation, loadStory, loadV4, reopenInvestigation, storyReadFailed, writeReport, type FinishedReportVersion
 } from "@/lib/v4/load";
 import { buildV4Map } from "@/lib/v4/mapModel";
-import { digQuestionIsAi } from "@/lib/v4/mapLooks";
+import { answerSureKey, digQuestionIsAi } from "@/lib/v4/mapLooks";
 import { mergeDigLinks, readDigRecords } from "@/lib/v4/accountMemory";
 import { waitForDigs } from "@/lib/v4/digUndo";
 import { loadedLevelOf } from "@/lib/v4/debateLevel";
@@ -2049,6 +2049,9 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
   const { story } = version;
   const ai = aiProps(language);
   const sure = versionCounts(version);
+  // The answer's own word, as this version kept it, is the cover's sentence, as on the map's answer card: the count of the points can
+  // say "Mostly sure" over an answer that is still argued. The bar under it keeps the points' shades.
+  const answerWord = versionAnswerWord(version.paths);
   const footed = sure !== null || webNote === "FREE" || version.shortened;
   return (
     <div className="rp-version" data-report-version-body="" data-version={version.report_version}>
@@ -2079,7 +2082,7 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
                 {version.shortened ? <p className="sm" data-report-shortened="">{t(catalog, "v4.investigation.shortened")}</p> : null}
                 {sure === null ? null : (
                   <>
-                    <HowSure label={t(catalog, "v4.panel.confidence")} sentence={howSureSentence(sure.counts, catalog, sure.unchecked)}
+                    <HowSure label={t(catalog, "v4.panel.confidence")} sentence={answerWord === null ? howSureSentence(sure.counts, catalog, sure.unchecked) : t(catalog, answerSureKey(answerWord))}
                       shares={{ sure: sure.counts.SURE, cased: sure.counts.SURE_FOR_CASE, argued: sure.counts.STILL_ARGUED, fell: sure.counts.DIDNT_HOLD }} />
                     <Key catalog={catalog} />
                   </>
