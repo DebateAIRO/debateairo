@@ -4631,7 +4631,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       reply.header("Cache-Control", "no-store");
       const publicationRef = ResourceIdSchema.safeParse(request.params.id);
       if (!publicationRef.success) return reply.status(404).send({ error: "NOT_FOUND" });
-      const page = await privateCopyPageOf(ports, authenticated.ownerRef, publicationRef.data);
+      // A read that fails is "try again", never "nothing here".
+      const page = await privateCopyPageOf(ports, authenticated.ownerRef, publicationRef.data).catch(() => undefined);
+      if (page === undefined) return reply.status(503).send({ error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" });
       return page === null ? reply.status(404).send({ error: "NOT_FOUND" }) : reply.send(page);
     });
     api.get<{ Params: { id: string } }>("/v1/account/private-copies/:id/debate", routePolicy("GET /v1/account/private-copies/{id}/debate"), async (request, reply) => {
@@ -4641,7 +4643,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       reply.header("Cache-Control", "no-store");
       const publicationRef = ResourceIdSchema.safeParse(request.params.id);
       if (!publicationRef.success) return reply.status(404).send({ error: "NOT_FOUND" });
-      const read = await privateCopyDebateOf(ports, authenticated.ownerRef, publicationRef.data);
+      const read = await privateCopyDebateOf(ports, authenticated.ownerRef, publicationRef.data).catch(() => Object.freeze({ kind: "UNREAD" as const }));
       if (read.kind === "NOT_FOUND") return reply.status(404).send({ error: "NOT_FOUND" });
       // Closed while its public debate is under review: nothing of it is shown until the review ends.
       if (read.kind === "UNDER_REVIEW") return reply.status(409).send({ error: "PRIVATE_COPY_UNDER_REVIEW", message: "PRIVATE_COPY_UNDER_REVIEW" });

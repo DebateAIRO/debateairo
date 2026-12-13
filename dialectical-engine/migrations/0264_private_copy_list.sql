@@ -50,8 +50,8 @@ DECLARE
   v_copies jsonb;
 BEGIN
   IF p_owner_ref IS NULL OR NOT COALESCE(rls.context_owner_ref() = p_owner_ref, false) THEN RETURN NULL; END IF;
-  -- The pages, newest activity first, one more than the ceiling so the answer can say whether there are more. Every source is read by
-  -- the person's own index of its table; a dig's run that is gone takes its dig's rows with it (0256's cascades), so a page whose things
+  -- The pages, newest activity first, one more than the ceiling so the answer can say whether there are more. Every source here and in
+  -- each entry below is read by the person's own index of its table; a dig's run that is gone takes its dig's rows with it (0256's cascades), so a page whose things
   -- are all gone is not listed.
   SELECT pg_catalog.array_agg(ordered.publication_ref ORDER BY ordered.last_at DESC, ordered.publication_ref),
     pg_catalog.array_agg(ordered.last_at ORDER BY ordered.last_at DESC, ordered.publication_ref)
@@ -71,6 +71,11 @@ BEGIN
       ORDER BY pg_catalog.max(activity.at) DESC, activity.publication_ref
       LIMIT 51) AS ordered;
   IF v_refs IS NULL THEN RETURN pg_catalog.jsonb_build_object('copies', '[]'::jsonb, 'more', false); END IF;
+  -- The person's own digs with their copy's page and whether it is marked deleted, read once by the dig's owner index and each copy's key:
+  -- the digs of their deleted copies are counted from these, so no other person's copy of the same debate is walked to find them (deleted
+  -- copies have no index of their owner).
+  WITH mine AS MATERIALIZED (SELECT copy.publication_ref, copy.deleted_at IS NOT NULL AS gone
+    FROM held_copy.dig AS dig JOIN held_copy.copy AS copy ON copy.copy_id = dig.copy_id WHERE dig.owner_ref = p_owner_ref)
   SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('publication_ref', page.publication_ref,
       'page_state', held_copy.page_state(page.publication_ref),
       'copy', CASE WHEN live.copy_id IS NULL THEN 'GONE' ELSE 'LIVE' END,
@@ -86,8 +91,7 @@ BEGIN
         AND waiting.publication_ref = page.publication_ref AND waiting.reserved_at > pg_catalog.clock_timestamp() - interval '1 hour'),
       'stray_count', (SELECT pg_catalog.count(*)::integer FROM held_copy.stray AS stray WHERE stray.owner_ref = p_owner_ref
         AND stray.publication_ref = page.publication_ref),
-      'left_count', (SELECT pg_catalog.count(*)::integer FROM held_copy.dig AS dig JOIN held_copy.copy AS gone ON gone.copy_id = dig.copy_id
-          WHERE gone.owner_ref = p_owner_ref AND gone.publication_ref = page.publication_ref AND gone.deleted_at IS NOT NULL)
+      'left_count', (SELECT pg_catalog.count(*)::integer FROM mine WHERE mine.publication_ref = page.publication_ref AND mine.gone)
         + (SELECT pg_catalog.count(*)::integer FROM held_copy.reservation AS reservation WHERE reservation.owner_ref = p_owner_ref
           AND reservation.publication_ref = page.publication_ref
           AND EXISTS (SELECT 1 FROM core.run_content_attestation_secret AS secret WHERE secret.run_id = reservation.run_id)),

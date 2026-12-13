@@ -100,12 +100,16 @@ export class PostgresHeldCopyRepository {
 
   /**
    * The copy with each dig's `parent_public_ref` (0264's read_own_parent_refs), asked only when a dig hangs under a public dig's row. A
-   * dig the read does not name (joined after it, or a row with no public name) gets null.
+   * dig the read does not name (joined after it, or a row with no public name) gets null. A read asked for that answers null (the request
+   * no longer the person's) throws, HELD_COPY_PARENT_REFS_UNREAD: the copy is then not served, and no material is built from it, rather than
+   * one missing the rows that hang under public digs.
    */
   private async withParentRefs(ownerRef: string, publicationRef: string, copy: OwnHeldCopyStored): Promise<OwnHeldCopy> {
     const asked = copy.digs.some((dig) => dig.parent_kind === "PUBLIC" && dig.parent_update_id !== null);
-    const refs = !asked ? [] : (await this.pool.query<{ refs: Readonly<{ dig_run_id: string; parent_public_ref: string }>[] | null }>(
-      "SELECT held_copy.read_own_parent_refs($1,$2) AS refs", [ownerRef, publicationRef])).rows[0]?.refs ?? [];
+    const read = !asked ? [] : (await this.pool.query<{ refs: Readonly<{ dig_run_id: string; parent_public_ref: string }>[] | null }>(
+      "SELECT held_copy.read_own_parent_refs($1,$2) AS refs", [ownerRef, publicationRef])).rows[0]?.refs ?? null;
+    if (read === null) throw new Error("HELD_COPY_PARENT_REFS_UNREAD");
+    const refs = read;
     const byRun = new Map(refs.map((ref) => [ref.dig_run_id.toLowerCase(), ref.parent_public_ref]));
     return { ...copy, digs: copy.digs.map((dig) => ({ ...dig, parent_public_ref: byRun.get(dig.dig_run_id.toLowerCase()) ?? null })) };
   }

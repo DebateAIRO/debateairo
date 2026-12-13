@@ -358,11 +358,13 @@ const isoOf = (value: string): string => new Date(value).toISOString();
  * activity first, at most WEB_CONTRACT_LIMITS.privateCopyListMax. Each line whose public debate anyone can read right now is titled with its question, read
  * by the public read itself (which serves nothing of a page under review or taken down, and applies a review's corrections), at most
  * LIST_READS_AT_ONCE at a time and all within PRIVATE_COPY_READ_LIMIT_MS: a question not read by then, or whose read fails, is
- * left out and the line is still listed. A list that cannot be read throws.
+ * left out and the line is still listed. No read is started once that limit has passed; one already started may still finish, unseen. A
+ * list that cannot be read throws, and so does a null list: the database answers an empty list for a person with nothing, so null means
+ * the request was no longer the person's.
  */
 export async function privateCopyListOf(ports: PrivateCopyPorts, ownerRef: string): Promise<PrivateCopyList> {
   const list = await ports.copies.listOwnCopies(ownerRef);
-  if (list === null) return PrivateCopyListSchema.parse({ copies: [], more: false });
+  if (list === null) throw new Error("PRIVATE_COPY_LIST_UNREAD");
   const entries = list.copies.slice(0, WEB_CONTRACT_LIMITS.privateCopyListMax);
   const open = entries.filter((entry) => entry.page_state === "OPEN").map((entry) => entry.publication_ref);
   const questions = new Map<string, string>();

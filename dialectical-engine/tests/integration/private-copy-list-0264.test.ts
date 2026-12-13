@@ -1,13 +1,17 @@
 // tests/integration/private-copy-list-0264.test.ts
 // Migration 0264 on real PostgreSQL, on the product's own logins: the list of a person's private copies for "My questions"
 // (held_copy.list_own_copies) and the public references of the page rows a copy's digs hang under (held_copy.read_own_parent_refs). The
-// owner sees only their own, another person nothing; newest activity first, at most 50 with "more"; a copy gone with a stray still listed,
-// as GONE; a debate under review or taken down listed with its state and no text; whether a dig runs or is just starting; who may call each
-// function; the step applied again. Debates and digs are made up.
+// owner sees only their own, another person nothing; newest activity first, at most 50 with "more"; a copy marked deleted (by the person's
+// Delete mark or a take-down) whose dig debates are still there listed as GONE with them to delete, and a copy made again beside it; a run
+// made for a reservation and never joined; a copy erased with its first dig's run while a stray is left; a debate under review or taken
+// down listed with its state and no text; whether a dig runs or is just starting; for every state built, the list names exactly the
+// debates 0262's read_own_page answers something to delete for; each source read by the person's own index, with hundreds of other
+// people's copies on the same debate; who may call each function; the step applied again. Debates and digs are made up.
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
+import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PublicDebateSchema } from "@debateai/contract";
 import {
@@ -106,6 +110,9 @@ const api = () => new PostgresHeldCopyRepository(request);
 const store = () => new PostgresHeldCopyRunnerRepository(runner);
 const seal = (run: string, carrier: "held_copy.line_update" | "held_copy.answer" | "held_copy.input" | "held_copy.material" | "identity.dig_pick", id: string, value: unknown) =>
   encryptAttestedContentForRun(database.pool, run, carrier as never, id, value).then((sealed) => sealed!);
+const count = async (table: string, where: string, values: readonly unknown[]) =>
+  (await database.pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table} WHERE ${where}`, [...values])).rows[0]!.n;
+
 /** The dig's own rewrite on the copy (step 0), written on the text the line gives it now. */
 async function ownRewrite(run: string, parentRunId: string, positionRef = PATH): Promise<string> {
   const updateId = randomUUID();
@@ -174,6 +181,18 @@ const listOf = (who: StoryEncryptedOwner, ownerRef = who.ownerRef) => asOwner(wh
   (await request.query<{ list: List }>("SELECT held_copy.list_own_copies($1) AS list", [ownerRef])).rows[0]!.list);
 const parentRefsOf = (who: StoryEncryptedOwner, debate: Debate, ownerRef = who.ownerRef) => asOwner(who, async () =>
   (await request.query<{ refs: unknown }>("SELECT held_copy.read_own_parent_refs($1,$2) AS refs", [ownerRef, debate.ref])).rows[0]!.refs);
+/**
+ * The list's promise: every debate it names has something of the person's in 0262's read_own_page, and every debate of `refs` on which
+ * read_own_page finds a copy or something to delete is named.
+ */
+async function expectListMatchesPages(who: StoryEncryptedOwner, refs: readonly string[]): Promise<void> {
+  const listed = new Set((await listOf(who))!.copies.map((line) => line.publication_ref));
+  for (const ref of new Set([...refs, ...listed])) {
+    const page = await asOwner(who, () => api().readOwnPage(who.ownerRef, ref));
+    const holds = page !== null && (page.copy !== null || page.delete_target !== null);
+    expect(listed.has(ref), ref).toBe(holds);
+  }
+}
 const ENTRY_KEYS = ["copy", "dig_count", "last_activity_at", "left_count", "made_at", "page_state", "publication_ref", "rests_on_at", "running", "stray_count", "waiting"];
 const work = async (run: string, state: "READY" | "DONE"): Promise<void> => {
   await seeded([[`INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,node_set,command_key,state,created_at_seq)
@@ -207,9 +226,11 @@ describe("0264: the list of a person's private copies", () => {
     expect(await listOf(cy, bo.ownerRef)).toBeNull();
     // Outside any request, nothing.
     expect((await request.query("SELECT held_copy.list_own_copies($1) AS list", [bo.ownerRef])).rows[0]!.list).toBeNull();
+    await expectListMatchesPages(bo, [older.ref, newer.ref]);
+    await expectListMatchesPages(cy, [older.ref, newer.ref]);
   }, 300_000);
 
-  it("a copy gone with a stray still left is listed as GONE, with the stray to delete", async () => {
+  it("a copy erased with its first dig's run (0256's cascade takes the copy's row) while a stray is left: listed as GONE by its stray", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const { run: first } = await reservedDig(bo, debate);
@@ -219,12 +240,62 @@ describe("0264: the list of a person's private copies", () => {
     expect((await joinReserved(bo, reserved.reservationId!, late)).outcome).toBe("STRAYED");
     expect((await listOf(bo))!.copies).toEqual([expect.objectContaining({ publication_ref: debate.ref, page_state: "OPEN", copy: "GONE", made_at: null,
       rests_on_at: null, dig_count: 0, stray_count: 1, left_count: 0, running: false })]);
+    await expectListMatchesPages(bo, [debate.ref]);
     // A stray whose debate works counts as running.
     await work(late, "READY");
     expect((await listOf(bo))!.copies[0]!.running).toBe(true);
     // Once the stray's debate is gone too, nothing of the page is left to list.
     await database.pool.query("DELETE FROM core.run_content_attestation_secret WHERE run_id=$1", [late]);
     expect(await listOf(bo)).toEqual({ copies: [], more: false });
+    await expectListMatchesPages(bo, [debate.ref]);
+  }, 300_000);
+
+  it("a copy marked deleted whose dig debates are still there is GONE with them to delete; made again, it is one LIVE line that still counts them", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    await reservedDig(bo, debate);
+    await reservedDig(bo, debate, debate.root, "c2");
+    // The person's Delete mark (0256's delete_copy): the copy's texts go at once, its row and its digs' rows wait for their debates' deletion.
+    expect((await asOwner(bo, () => api().deleteCopy(bo.ownerRef, debate.ref))).outcome).toBe("DELETED");
+    expect(await count("held_copy.copy", "owner_ref=$1 AND deleted_at IS NOT NULL", [bo.ownerRef])).toBe(1);
+    expect((await listOf(bo))!.copies).toEqual([expect.objectContaining({ publication_ref: debate.ref, page_state: "OPEN", copy: "GONE", made_at: null,
+      rests_on_at: null, dig_count: 0, stray_count: 0, left_count: 2, running: false })]);
+    await expectListMatchesPages(bo, [debate.ref]);
+    // A new kept-private dig makes a new copy: one line, LIVE, the old copy's two digs still to delete.
+    await reservedDig(bo, debate, debate.root, "d3");
+    expect((await listOf(bo))!.copies).toEqual([expect.objectContaining({ publication_ref: debate.ref, copy: "LIVE", dig_count: 1, left_count: 2 })]);
+    await expectListMatchesPages(bo, [debate.ref]);
+  }, 300_000);
+
+  it("a take-down marks the copies deleted: listed as TAKEN_DOWN and GONE, its dig debates left to delete", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    await reservedDig(bo, debate);
+    await takeDown(debate);
+    expect((await store().takeDown(debate.ref)).outcome).toBe("TAKEN_DOWN");
+    expect((await listOf(bo))!.copies).toEqual([expect.objectContaining({ publication_ref: debate.ref, page_state: "TAKEN_DOWN", copy: "GONE", dig_count: 0,
+      left_count: 1 })]);
+    await expectListMatchesPages(bo, [debate.ref]);
+  }, 300_000);
+
+  it("a run made for a reservation and never joined is left to delete, with a dig just starting", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const [fresh, withCopy] = [await publishedDebate(ana), await publishedDebate(ana)];
+    // No copy yet: only the reserved run.
+    const first = await reserve(bo, fresh);
+    await madeRun(bo, first.runId);
+    // A copy, and a second reservation whose run was made but not joined.
+    await reservedDig(bo, withCopy);
+    const second = await reserve(bo, withCopy, withCopy.root, "c2");
+    await madeRun(bo, second.runId);
+    // A reservation whose run was never made holds nothing to delete and makes no line.
+    const empty = await publishedDebate(ana);
+    expect((await reserve(bo, empty)).outcome).toBe("RESERVED");
+    const lines = new Map((await listOf(bo))!.copies.map((line) => [line.publication_ref, line]));
+    expect([...lines.keys()].sort()).toEqual([fresh.ref, withCopy.ref].sort());
+    expect(lines.get(fresh.ref)).toMatchObject({ copy: "GONE", dig_count: 0, left_count: 1, waiting: true });
+    expect(lines.get(withCopy.ref)).toMatchObject({ copy: "LIVE", dig_count: 1, left_count: 1, waiting: true });
+    await expectListMatchesPages(bo, [fresh.ref, withCopy.ref, empty.ref]);
   }, 300_000);
 
   it("a debate under review and one taken down are listed with their state, and nothing of any text", async () => {
@@ -239,6 +310,7 @@ describe("0264: the list of a person's private copies", () => {
     expect(new Map(list.copies.map((line) => [line.publication_ref, line.page_state]))).toEqual(new Map([[hidden.ref, "UNDER_REVIEW"], [gone.ref, "TAKEN_DOWN"]]));
     for (const line of list.copies) expect(line).toMatchObject({ copy: "LIVE", dig_count: 1 });
     expect(JSON.stringify(list)).not.toMatch(/summer queue|"content"|"line"|"ct"/u);
+    await expectListMatchesPages(bo, [hidden.ref, gone.ref]);
   }, 300_000);
 
   it("names at most 50, newest first, and says when there are more", async () => {
@@ -252,6 +324,56 @@ describe("0264: the list of a person's private copies", () => {
     expect(list.more).toBe(true);
     expect(list.copies.map((line) => line.publication_ref)).toEqual([...pages].reverse().slice(0, 50).map(([ref]) => ref));
     expect(list.copies.every((line) => line.page_state === "TAKEN_DOWN" && line.copy === "GONE" && line.stray_count === 1)).toBe(true);
+  }, 300_000);
+});
+
+describe("0264: each source is read by the person's own index", () => {
+  it("with hundreds of other people's copies, digs, ends, strays and reservations on the same debate, no read walks their rows", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    await reservedDig(bo, debate);
+    expect((await asOwner(bo, () => api().deleteCopy(bo.ownerRef, debate.ref))).outcome).toBe("DELETED");
+    await reservedDig(bo, debate, debate.root, "c2");
+    await seeded([
+      [`WITH made AS (INSERT INTO held_copy.copy (copy_id,owner_ref,publication_ref,root_run_id,first_run_id,rests_on_seq,rests_on_at,deleted_at,deleted_xid)
+          SELECT gen_random_uuid(),gen_random_uuid(),$1,$2,gen_random_uuid(),0,now(),CASE WHEN n % 4 = 0 THEN now() END,CASE WHEN n % 4 = 0 THEN pg_current_xact_id() END
+          FROM generate_series(1,600) AS n RETURNING copy_id,owner_ref,first_run_id)
+        INSERT INTO held_copy.dig (dig_run_id,copy_id,owner_ref,dig_order,parent_kind,parent_run_id,position_ref,dig_level,holds_private_text,copy_version)
+        SELECT first_run_id,copy_id,owner_ref,1,'PUBLIC',$2,'b1',1,false,1 FROM made`, [debate.ref, debate.root]],
+      [`INSERT INTO held_copy.dig_end (run_id,round,copy_id,owner_ref,outcome) SELECT dig.dig_run_id,0,dig.copy_id,dig.owner_ref,'WRITTEN'
+        FROM held_copy.dig AS dig WHERE dig.owner_ref <> $1`, [bo.ownerRef]],
+      [`INSERT INTO held_copy.stray (run_id,owner_ref,publication_ref,reason,recorded_at) SELECT gen_random_uuid(),gen_random_uuid(),$1,'COPY_GONE',now()
+        FROM generate_series(1,400)`, [debate.ref]],
+      [`INSERT INTO held_copy.reservation (reservation_id,run_id,owner_ref,publication_ref,rests_on_seq,rests_on_at,parent_kind,parent_run_id,position_ref,dig_level)
+        SELECT gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),$1,0,now(),'PUBLIC',$2,'b1',1 FROM generate_series(1,400)`, [debate.ref, debate.root]],
+      // Other people's debates at work, so the read of whether a stray works is planned on a table of realistic shape.
+      [`INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,node_set,command_key,state,created_at_seq)
+        SELECT gen_random_uuid(),gen_random_uuid(),'row','[]'::jsonb,gen_random_uuid()::text,'READY',ledger.allocate_sequence() FROM generate_series(1,600)`, []]]);
+    for (const table of ["held_copy.copy", "held_copy.dig", "held_copy.dig_end", "held_copy.stray", "held_copy.reservation", "core.work_item"]) {
+      await database.pool.query(`ANALYZE ${table}`);
+    }
+    // The function's two statements, taken from the step's own text, planned with the person's values.
+    const sql = await readFile(new URL("../../migrations/0264_private_copy_list.sql", import.meta.url), "utf8");
+    const body = sql.slice(sql.indexOf("CREATE OR REPLACE FUNCTION held_copy.list_own_copies("), sql.indexOf("$$;", sql.indexOf("CREATE OR REPLACE FUNCTION held_copy.list_own_copies(")));
+    const pages = body.slice(body.indexOf("  SELECT pg_catalog.array_agg("), body.indexOf(") AS ordered;") + ") AS ordered".length)
+      .replace("INTO v_refs, v_ats", "").replaceAll("p_owner_ref", "$1::uuid");
+    const entries = body.slice(body.indexOf("  WITH mine AS MATERIALIZED"),
+      body.indexOf("AND live.deleted_at IS NULL;") + "AND live.deleted_at IS NULL".length)
+      .replace("INTO v_copies", "").replaceAll("p_owner_ref", "$1::uuid").replace("v_refs[1:50]", "$2::uuid[]").replace("v_ats[1:50]", "$3::timestamptz[]");
+    expect(pages).not.toMatch(/\bv_[a-z]+|\bINTO\b/u);
+    expect(entries).not.toMatch(/\bv_[a-z]+|\bINTO\b/u);
+    const plan = async (text: string, values: readonly unknown[]) =>
+      (await database.pool.query<{ "QUERY PLAN": string }>(`EXPLAIN (COSTS OFF) ${text}`, [...values])).rows.map((row) => row["QUERY PLAN"]).join("\n");
+    const pagesPlan = await plan(pages, [bo.ownerRef]);
+    const entriesPlan = await plan(entries, [bo.ownerRef, [debate.ref], [new Date().toISOString()]]);
+    process.stdout.write(`\nPLAN-0264 pages:\n${pagesPlan}\nPLAN-0264 entries:\n${entriesPlan}\n`);
+    for (const [name, text] of [["pages", pagesPlan], ["entries", entriesPlan]] as const) {
+      expect(text, name).not.toMatch(/Seq Scan on (?:held_copy\.|core\.)?(?:copy|dig|dig_end|stray|reservation|work_item)\b/u);
+      // No other person's deleted copies are walked by the debate: the person's digs lead to their copies.
+      expect(text, name).not.toContain("copy_publication");
+    }
+    // And the answer is still the person's own one line.
+    expect((await listOf(bo))!.copies).toEqual([expect.objectContaining({ publication_ref: debate.ref, copy: "LIVE", dig_count: 1, left_count: 1 })]);
   }, 300_000);
 });
 

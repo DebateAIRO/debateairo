@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PrivateCopyListSchema, PublicDebateSchema, type PublicDebate } from "@debateai/contract";
 import { buildApi, type AskApplication } from "@debateai/api";
 import {
-  PRIVATE_COPY_READ_LIMIT_MS, privateCopyRowsOf, type PrivateCopyPorts
+  PRIVATE_COPY_READ_LIMIT_MS, joinPrivateCopyAtStart, privateCopyRowsOf, type PrivateCopyPorts
 } from "../../apps/api/src/private-copy.js";
 import { mergedPublicDebate, type AddedPageUpdate } from "../../apps/api/src/public-tree.js";
 import { PostgresHeldCopyRepository, type OwnHeldCopy, type OwnHeldCopyList, type OwnHeldCopyListEntry } from "../../packages/db/src/held-copy.js";
@@ -70,7 +70,7 @@ const copyWithPublicParent = (publicRef: string | null): OwnHeldCopy => ({ copy_
   answers: [] });
 
 type Setup = Readonly<{
-  offered?: boolean; list?: OwnHeldCopyList | "THROWS"; read?: (ref: string) => Promise<PublicDebate | null>; copy?: OwnHeldCopy;
+  offered?: boolean; list?: OwnHeldCopyList | "THROWS" | "NULL"; read?: (ref: string) => Promise<PublicDebate | null>; copy?: OwnHeldCopy | "THROWS";
 }>;
 
 function apiOver(setup: Setup = {}) {
@@ -83,10 +83,14 @@ function apiOver(setup: Setup = {}) {
       listOwnCopies: async (owner: string) => {
         calls.push(`listOwnCopies:${owner}`);
         if (setup.list === "THROWS") throw new Error("DOWN");
+        if (setup.list === "NULL") return null;
         return setup.list ?? { copies: [], more: false };
       },
-      readOwnCopy: async () => { calls.push("readOwnCopy"); return setup.copy ?? null; },
+      readOwnCopy: async () => { calls.push("readOwnCopy");
+        if (setup.copy === "THROWS") throw new Error("HELD_COPY_PARENT_REFS_UNREAD");
+        return setup.copy ?? null; },
       readOwnPage: async () => { calls.push("readOwnPage");
+        if (setup.copy === "THROWS") throw new Error("HELD_COPY_PARENT_REFS_UNREAD");
         return setup.copy === undefined ? null : { page_state: "OPEN" as const, copy: setup.copy, ends: [{ run_id: HELD_RUN, round: 0, ended: true, outcome: "WRITTEN" as const,
           failure_code: null, reopenable: false }], strays: [], reserved: false, delete_target: HELD_RUN }; },
       reserveDig: async () => { throw new Error("UNUSED"); }, joinReserved: async () => { throw new Error("UNUSED"); },
@@ -139,11 +143,20 @@ describe("GET /v1/account/private-copies", () => {
     expect(h.calls).toEqual([`listOwnCopies:${OWNER}`]);
   });
 
-  it("an empty list is an empty list; a list that cannot be read is \"try again\", never an empty list; signed out is refused", async () => {
+  it("an empty list is an empty list; a list that cannot be read, or that the database answers null for, is \"try again\", never an empty list", async () => {
     expect((await apiOver().get("/v1/account/private-copies")).json()).toEqual({ copies: [], more: false });
-    const down = await apiOver({ list: "THROWS" }).get("/v1/account/private-copies");
-    expect([down.statusCode, down.json()]).toEqual([503, { error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" }]);
-    expect((await apiOver({ list: { copies: [entry({})], more: false } }).get("/v1/account/private-copies", {})).statusCode).toBeGreaterThanOrEqual(400);
+    for (const list of ["THROWS", "NULL"] as const) {
+      const down = await apiOver({ list }).get("/v1/account/private-copies");
+      expect([down.statusCode, down.json()], list).toEqual([503, { error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" }]);
+      expect(down.headers["cache-control"]).toBe("no-store");
+    }
+  });
+
+  it("signed out: refused before anything is read", async () => {
+    const h = apiOver({ list: { copies: [entry({})], more: false } });
+    const answer = await h.get("/v1/account/private-copies", {});
+    expect([answer.statusCode, answer.json()]).toEqual([401, { error: "SESSION_REQUIRED" }]);
+    expect([h.calls, h.reads]).toEqual([[], []]);
   });
 
   it("a question whose read fails, finds no public page, or answers for another page leaves the line listed without it", async () => {
@@ -175,6 +188,24 @@ describe("GET /v1/account/private-copies", () => {
     // The readers stopped at the limit: the ones still waiting then were left, the rest never asked.
     expect(h.reads.length).toBeLessThan(refs.length);
   });
+
+  it("starts no read once the limit has passed: slow reads, four at a time, are counted as they start", async () => {
+    vi.useFakeTimers();
+    const refs = Array.from({ length: 12 }, (_, at) => `${String((at % 9) + 1).repeat(8)}-0000-4000-8000-${String(at).padStart(12, "0")}`);
+    const startedAt: number[] = [];
+    const began = Date.now();
+    // Each read answers after 3 s: four start at once, four more at 3 s, and none at 6 s, past the 5 s limit.
+    const h = apiOver({ list: { copies: refs.map((ref) => entry({ publication_ref: ref })), more: false },
+      read: (ref) => { startedAt.push(Date.now() - began); return new Promise<PublicDebate | null>((resolve) => { setTimeout(() => resolve(pageOf(ref)), 3_000); }); } });
+    const pending = h.get("/v1/account/private-copies");
+    await vi.advanceTimersByTimeAsync(PRIVATE_COPY_READ_LIMIT_MS + 10);
+    const answer = PrivateCopyListSchema.parse((await pending).json());
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(startedAt).toEqual([0, 0, 0, 0, 3_000, 3_000, 3_000, 3_000]);
+    expect(startedAt.every((at) => at < PRIVATE_COPY_READ_LIMIT_MS)).toBe(true);
+    // The first four answered in time; the four started at 3 s were still reading at the limit, so their lines have no question.
+    expect(answer.copies.map((line) => line.question !== undefined)).toEqual([true, true, true, true, false, false, false, false, false, false, false, false]);
+  });
 });
 
 describe("a private dig under a public dig's place is drawn under that row's public reference, never its own id", () => {
@@ -201,6 +232,38 @@ describe("a private dig under a public dig's place is drawn under that row's pub
   });
 });
 
+describe("a copy whose parent references cannot be read is not served, and no material is built from it", () => {
+  it("the owner's two reads of the copy answer \"try again\"", async () => {
+    const h = apiOver({ copy: "THROWS" });
+    for (const url of [`/v1/account/private-copies/${OPEN_REF}`, `/v1/account/private-copies/${OPEN_REF}/debate`]) {
+      const answer = await h.get(url);
+      expect([answer.statusCode, answer.json()], url).toEqual([503, { error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" }]);
+    }
+  });
+
+  it("at Start, after the join: no material is kept (the runner ends the copy's round with the material unread, which its owner may try again), the picks are kept, and the 202 says only that the dig is on the copy", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const done: string[] = [];
+    const ports = { pool: {} as never,
+      copies: {
+        joinReserved: async () => { done.push("joinReserved"); return { outcome: "JOINED", copyId: COPY_ID, digOrder: 2, digLevel: 2, holdsPrivateText: true }; },
+        readOwnCopy: async () => { done.push("readOwnCopy"); throw new Error("HELD_COPY_PARENT_REFS_UNREAD"); },
+        recordMaterial: async () => { done.push("recordMaterial"); return "RECORDED"; },
+        recordPicks: async () => { done.push("recordPicks"); return "RECORDED"; },
+        releaseReservation: async () => { done.push("releaseReservation"); return "RELEASED"; }
+      },
+      readPublicDebate: async () => { done.push("readPublicDebate"); return pageOf(OPEN_REF); },
+      readPublicDebateAsOf: async () => { done.push("readPublicDebateAsOf"); return pageOf(OPEN_REF); }
+    } as unknown as PrivateCopyPorts;
+    const logged: string[] = [];
+    const joined = await joinPrivateCopyAtStart(ports, { ownerRef: OWNER, childRunId: HELD_RUN, publicationRef: OPEN_REF, reservationId: COPY_ID, picks: [], kept: [],
+      nothingTyped: false, now: new Date("2026-12-12T10:00:00.000Z"), log: (line) => { logged.push(line); } });
+    expect(joined).toEqual({ outcome: "JOINED", copy: { private_copy: true, public_ref: OPEN_REF } });
+    expect(done).toEqual(["joinReserved", "readOwnCopy", "recordPicks"]);
+    expect(logged).toEqual([JSON.stringify({ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" })]);
+  });
+});
+
 describe("the repository adds each dig's parent public reference (0264's read_own_parent_refs)", () => {
   const stored = (parentUpdateId: string | null) => ({ ...copyWithPublicParent(null), digs: [{ ...copyWithPublicParent(null).digs[0]!, parent_update_id: parentUpdateId,
     parent_public_ref: undefined }] });
@@ -218,6 +281,14 @@ describe("the repository adds each dig's parent public reference (0264's read_ow
     expect(asked).toEqual(["SELECT held_copy.read_own_copy($1,$2) AS copy", "SELECT held_copy.read_own_parent_refs($1,$2) AS refs"]);
     const none = poolAnswering(stored(ROW_OWN_ID), []);
     expect((await new PostgresHeldCopyRepository(none.pool).readOwnCopy(OWNER, OPEN_REF))?.digs[0]?.parent_public_ref).toBeNull();
+  });
+
+  it("asked and answered null (the request no longer the person's): the copy is not served", async () => {
+    const { pool } = poolAnswering(stored(ROW_OWN_ID), null);
+    await expect(new PostgresHeldCopyRepository(pool).readOwnCopy(OWNER, OPEN_REF)).rejects.toThrow("HELD_COPY_PARENT_REFS_UNREAD");
+    const page = { query: async (sql: string) => ({ rows: [sql.includes("read_own_parent_refs") ? { refs: null } : { page: { page_state: "OPEN", copy: stored(ROW_OWN_ID),
+      ends: [], strays: [], reserved: false, delete_target: HELD_RUN } }] }) } as never;
+    await expect(new PostgresHeldCopyRepository(page).readOwnPage(OWNER, OPEN_REF)).rejects.toThrow("HELD_COPY_PARENT_REFS_UNREAD");
   });
 
   it("not asked when no dig hangs under a public dig's row", async () => {
