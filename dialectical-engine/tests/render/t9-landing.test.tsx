@@ -450,7 +450,7 @@ describe("T9-C4 landing content", () => {
     const examples = document.querySelectorAll('[data-landing-section="hero"] [data-landing-example]');
     expect(examples).toHaveLength(1);
     const example = examples[0]!;
-    expect(example.querySelector(".mapExample")?.textContent).toBe("Illustrative example");
+    expect(example.querySelector(".mapExample")?.textContent).toBe("Example");
     expect(example.querySelector("#map-question")?.textContent).toBe("Metro or bus lanes?");
     expect(example.querySelector(".mapAnswer .mapKicker")?.textContent).toBe("The answer");
     expect(example.querySelector("#ansText")?.textContent).toMatch(/^Start with dedicated bus lanes/u);

@@ -77,7 +77,7 @@ export function ArgumentMap({ copy, locale }: { copy: MapCopy; locale: string })
   return <section id="map" data-landing-example className="argumentMap" ref={map} aria-labelledby="map-question">
     <div className="mapHeader">
       <span className="mapKicker"><I.map />{copy.heading}</span>
-      <span className="mapExample">{copy.example}</span>
+      <span className="ex mapExample">{copy.example}</span>
     </div>
     <h2 id="map-question">{copy.title}</h2>
     <div className="mapAnswer">

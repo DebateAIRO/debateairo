@@ -11,7 +11,6 @@ type Route = {
 const en = {
   title: "Metro or bus lanes?",
   heading: "Argument map",
-  example: "Illustrative example",
   recommendation: "Start with dedicated bus lanes. Consider a metro where buses can no longer meet peak demand.",
   routes: {
     sure: {
@@ -52,7 +51,6 @@ const en = {
 const ro: typeof en = {
   title: "Metrou sau benzi de autobuz?",
   heading: "Harta argumentelor",
-  example: "Exemplu ilustrativ",
   recommendation: "Începeți cu benzi dedicate autobuzelor. Luați în calcul metroul acolo unde autobuzele nu mai fac față la orele de vârf.",
   routes: {
     sure: {
@@ -114,7 +112,7 @@ export function mapCopy(catalog: MessageCatalog, locale: string) {
   return {
     title: copy?.title ?? home("question"),
     heading: copy?.heading ?? t(catalog, "home.method3Title"),
-    example: copy?.example ?? t(catalog, "home.exampleLabel"),
+    example: t(catalog, "home.exampleLabel"),
     answerLabel: t(catalog, "home.exampleAnswerLabel"),
     answer: copy?.recommendation ?? home("answer"),
     options: t(catalog, "v4.map.colPaths"),
