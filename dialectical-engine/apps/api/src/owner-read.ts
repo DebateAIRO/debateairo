@@ -30,6 +30,17 @@ async function answerIsShown(d: OwnerReadDeps, answer: Pick<Answer, "run_ref" | 
   })) === "SHOW";
 }
 
+/**
+ * Whether the answer is the caller's and shown to them now, for a route keyed by an answer id that serves no answer of its own: its run
+ * neither held nor removed by the end check, nor a dig a review hid.
+ */
+export async function ownerAnswerShown(
+  d: OwnerReadDeps, answerId: string, session: Session, ownership: RunOwnershipAccess
+): Promise<boolean> {
+  const answer = await d.application.readAnswer(answerId, session, undefined, ownership);
+  return answer !== null && await answerIsShown(d, answer);
+}
+
 export function ownerSession(ownerRef: string, sessionId: string): Session {
   return Object.freeze({
     asker_id: `owner:${ownerRef}`,
@@ -191,10 +202,7 @@ export async function readOwnerDisclosure(
 export async function readOwnerNode(
   d: OwnerReadDeps, answerId: string, nodeId: string, session: Session, ownership: RunOwnershipAccess
 ): Promise<Node | null> {
-  if (d.synthesisAnswerAccess !== undefined) {
-    const answer = await d.application.readAnswer(answerId, session, undefined, ownership);
-    if (answer === null || !await answerIsShown(d, answer)) return null;
-  }
+  if ((d.synthesisAnswerAccess !== undefined || d.privateCopy?.offered === true) && !await ownerAnswerShown(d, answerId, session, ownership)) return null;
   const node = await d.application.readNode(answerId, nodeId, session, ownership);
   return node === null ? null : NodeSchema.parse(node);
 }

@@ -80,7 +80,8 @@ describe("GET /v1/answers names the private copy a dig belongs to (0265)", () =>
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       expect(await privateCopyDigsOf(ports, PERSON.authenticated.ownerRef, [])).toEqual(new Map());
-      expect(await privateCopyDigsOf(ports, PERSON.authenticated.ownerRef, Array.from({ length: 1001 }, () => QUESTION))).toEqual(new Map());
+      // Past the bound nothing is read, and the answer says so (null), so the list can still find a hidden dig row by row.
+      expect(await privateCopyDigsOf(ports, PERSON.authenticated.ownerRef, Array.from({ length: 1001 }, () => QUESTION))).toBeNull();
       expect(await privateCopyDigsOf(undefined, PERSON.authenticated.ownerRef, [QUESTION])).toEqual(new Map());
     } finally {
       logged.mockRestore();

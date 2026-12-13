@@ -449,15 +449,15 @@ const PRIVATE_COPY_DIGS_READ_MAX = 1000;
 /**
  * Of the run ids of one page of the person's own list, those that are digs of a copy of theirs (or reserved for one), each with the public
  * debate it belongs to (0265), so the list draws such a dig as part of its copy, never as a debate of its own. One read for the page, only
- * while the site offers copies; nothing is read for an empty page or one past the read's bound. A read that fails, or answers null (the
- * request no longer the person's), leaves every row without the mark and logs a code.
+ * while the site offers copies; nothing is read for an empty page. A page past the read's bound, a read that fails, or one that answers null
+ * (the request no longer the person's) is null: the rows go without the mark, a code is logged, and the caller knows nothing was read.
  */
-export async function privateCopyDigsOf(ports: PrivateCopyPorts | undefined, ownerRef: string, runIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
+export async function privateCopyDigsOf(ports: PrivateCopyPorts | undefined, ownerRef: string, runIds: readonly string[]): Promise<ReadonlyMap<string, string> | null> {
   const read = ports?.copies.readOwnCopyDigs;
   if (ports === undefined || !ports.offered || read === undefined || runIds.length === 0) return new Map();
   if (runIds.length > PRIVATE_COPY_DIGS_READ_MAX) {
     console.error(JSON.stringify({ event: "api.answers.private_copy_digs_unread", code: "PRIVATE_COPY_DIGS_TOO_MANY" }));
-    return new Map();
+    return null;
   }
   try {
     const found = await read(ownerRef, runIds);
@@ -466,7 +466,30 @@ export async function privateCopyDigsOf(ports: PrivateCopyPorts | undefined, own
   } catch (error) {
     console.error(JSON.stringify({ event: "api.answers.private_copy_digs_unread", code: error instanceof Error && /^[A-Z][A-Z0-9_]{0,63}$/u.test(error.message) ? error.message : "UNREAD" }));
   }
-  return new Map();
+  return null;
+}
+
+/**
+ * Of the run ids of one page of the person's own list, the digs of their copy that a review hid (lower case), which the list leaves out:
+ * no page shows such a dig, and its row's line may be the line of the path it was dug on. Only the rows `named` says are digs of a copy
+ * are asked; when that read could not be made (null), every row is, LIST_READS_AT_ONCE at a time, so a hidden dig is never listed because
+ * a read failed. A check that fails fails the list, as it fails every other read of the dig's run. Only while the site offers copies.
+ */
+export async function hiddenCopyDigsOf(ports: PrivateCopyPorts | undefined, runIds: readonly string[],
+  named: ReadonlyMap<string, string> | null): Promise<ReadonlySet<string>> {
+  const hidden = new Set<string>();
+  if (ports === undefined || !ports.offered) return hidden;
+  const asked = [...new Set(runIds.map((runId) => runId.toLowerCase()))].filter((runId) => named === null || named.has(runId));
+  let next = 0;
+  const reader = async (): Promise<void> => {
+    while (next < asked.length) {
+      const runId = asked[next]!;
+      next += 1;
+      if ((await ports.digOfRun(runId))?.hidden_by_review === true) hidden.add(runId);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(LIST_READS_AT_ONCE, asked.length) }, reader));
+  return hidden;
 }
 
 /** How many public debates' questions the list reads at once, as the public list of debates reads its pages. */
