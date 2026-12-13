@@ -254,7 +254,13 @@ const PARENT_RETRY_READS: ParentDigRetryReads = { ...BELOW_READS, loadStory: (an
 
 export type V4DebateClientProps = Readonly<{
   id: string;
-  /** W4-6: the path the address names (`?path=`, a link back from a dig), opened in the panel at first; null: none. */
+  /**
+   * The question the request's address names (`?path=`, `?open=`, `?dig=`), as the server page reads it with the browser's own reader
+   * (lib/v4/questionAddress.ts selectionFromSearch): the page's first selection, so the page the server draws is the one the browser draws
+   * first. Absent: `initialPath` stands in.
+   */
+  initialSelection?: V4Selection | null;
+  /** W4-6: a path to open in the panel at first; null: none. Used only when `initialSelection` is absent. */
   initialPath?: string | null;
   /**
    * The reading level the address names (`?level=`), or null. V4 start step, Task 75c (owner answer Q15, 5 Nov): no longer read;
@@ -460,6 +466,7 @@ function visitNews(stored: Readonly<Record<string, string>>, now: Readonly<Recor
 function V4Debate({
   id,
   initialPath = null,
+  initialSelection,
   catalog,
   homeCatalog,
   newDebateCatalog,
@@ -1427,7 +1434,7 @@ function V4Debate({
   // step to the history, Back and Forward open the one before or after, and a reload or a shared link opens it again.
   // The phone's Map sheet leaves no step behind, and Back with it open closes it (lib/v4/useQuestionAddress.ts).
   const address = useQuestionAddress({
-    initial: initialPath === null ? "root" : `path:${initialPath}`,
+    initial: initialSelection !== undefined ? initialSelection ?? "root" : initialPath === null ? "root" : `path:${initialPath}`,
     picks: addressPicks,
     onTraverse: (selection) => {
       setOpened((previous) => (previous.has(selection) ? previous : new Set([...previous, selection])));

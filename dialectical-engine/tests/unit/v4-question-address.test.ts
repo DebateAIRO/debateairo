@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import { buildV4Map, uniqueOpenQuestions } from "../../apps/ui/lib/v4/mapModel.js";
 import {
-  addressPicksOf, addressWith, draftFromAddress, picksFromSearch, picksKeyOf, selectionFromSearch
+  addressPicksOf, addressWith, draftFromAddress, picksFromSearch, picksKeyOf, selectionFromQuery, selectionFromSearch
 } from "../../apps/ui/lib/v4/questionAddress.js";
 import { addPick, editPick, EMPTY_DRAFT, openPick, ownViewPick, suggestionPick } from "../../apps/ui/lib/v4/suggestions.js";
 import { WEB_CONTRACT_LIMITS, type Answer } from "../../packages/contract/src/index.js";
@@ -103,3 +103,22 @@ describe("the ticked picks in the address (ids only, never words)", () => {
     expect(draftFromAddress(current, [])).toBe(EMPTY_DRAFT);
   });
 });
+
+describe("the server's reading of a request's query is the browser's reading of the same address", () => {
+  /** The query as the server page receives it from an address (each value, or the values of a repeated parameter). */
+  const queryOf = (search: string): Record<string, string | string[]> => {
+    const query: Record<string, string | string[]> = {};
+    for (const [name, value] of new URLSearchParams(search)) {
+      const known = query[name];
+      query[name] = known === undefined ? value : Array.isArray(known) ? [...known, value] : [known, value];
+    }
+    return query;
+  };
+  it.each([
+    "", "?level=plain", "?path=n-renew", "?open=w", "?open=p%3An-renew-storage", "?dig=f6100000-0000-4000-8000-000000000001",
+    "?open=w&open=o%3A0", "?path=bad%20path&open=w", "?dig=bad_id&path=n-smr", "?open=a%22quote", "?pick=s%3As-1&open=w", "?path=%232"
+  ])("%s", (search) => {
+    expect(selectionFromQuery(queryOf(search))).toBe(selectionFromSearch(search));
+  });
+});
+
