@@ -244,6 +244,9 @@ const ROWS: readonly Row[] = [
   { kind: "STORY_PATHS", id: "story.paths.v6", material: builtFields(STORY_PATHS_BUILT.fields),
     accept: (content, language) => issuesOf(classifyStoryContent(content, STORY_PATHS_INDEX, undefined,
       replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), STORY_BODY_PROSE))) },
+  { kind: "STORY_PATHS", id: "story.paths.v7", material: builtFields(STORY_PATHS_BUILT.fields),
+    accept: (content, language) => issuesOf(classifyStoryContent(content, STORY_PATHS_INDEX, undefined,
+      replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), STORY_BODY_PROSE))) },
   { kind: "STORY_PATHS_CHECK", id: "story.paths-check.v6", material: [],
     accept: (content, language) => issuesOf(classifyStoryPathsCheckContent(content, undefined,
       replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), STORY_CHECKER_PROSE))) }

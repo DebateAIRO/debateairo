@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND, ANTHROPIC_TOKEN_COUNT, buildFramedPrompt, createAnthropicTokenCounter, type PromptContract, type PromptPacket, type TokenCounter } from "@debateai/providers";
 import {
-  REPORT_STORY_V3_PROMPT_CONTRACT, STORY_PATHS_LADDER, STORY_PATHS_LIMITS, STORY_PATHS_V6_PROMPT_CONTRACT, storyPathsBodyBytes,
+  REPORT_STORY_V3_PROMPT_CONTRACT, STORY_PATHS_LADDER, STORY_PATHS_LIMITS, STORY_PATHS_V7_PROMPT_CONTRACT, storyPathsBodyBytes,
   storyPathsMaterial, type ReportAnswerDraft, type ReportCallMaterial
 } from "@debateai/story";
 import {
@@ -113,7 +113,7 @@ export async function fitStoryPathsToTokenLine(input: Parameters<typeof storyPat
   if (tokenCount === undefined) return built;
   const room = STORY_PATHS_LIMITS.roundTwoRoomBytes;
   while (built.ladderStep < STORY_PATHS_LADDER.length) {
-    const packet = countedPacket(STORY_PATHS_V6_PROMPT_CONTRACT, built.fields);
+    const packet = countedPacket(STORY_PATHS_V7_PROMPT_CONTRACT, built.fields);
     if (packet === null || !looksClose(storyPathsBodyBytes(packet) + room)) return built;
     const real = await tokenCount({ packet, sharedFirstFieldCount: built.sharedFieldCount });
     if (real === null || real + roomTokens(room) < ANTHROPIC_TOKEN_COUNT.line) return built;

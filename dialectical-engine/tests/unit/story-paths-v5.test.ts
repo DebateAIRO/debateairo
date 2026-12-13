@@ -21,7 +21,7 @@ import {
   engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, resolveLengthGuidance, type StoryPolicy
 } from "@debateai/register";
 import {
-  PATH_FINAL_V6_SEALED_CONTRACTS, STORYTELLER_V4_CONTRACT_ID, STORY_CHECKER_V4_CONTRACT_ID, STORY_NOT_CHECKED_RESERVATION, STORY_SERVED_NOT_CHECKED,
+  PATH_FINAL_V6_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, STORYTELLER_V4_CONTRACT_ID, STORY_CHECKER_V4_CONTRACT_ID, STORY_NOT_CHECKED_RESERVATION, STORY_SERVED_NOT_CHECKED,
   STORY_PATHS_CHECK_CRITERIA, STORY_PATHS_CHECK_V5_ANSWER_FORM, STORY_PATHS_ISSUES, STORY_PATHS_LADDER,
   STORY_PATHS_INPUT_OVER_LIMIT, STORY_PATHS_LIMITS, STORY_PATHS_V5_ANSWER_FORM, StoryPathsCheckVerdictSchema, StoryWriter, loadStoryPack,
   resolveStoryPackDir, storyLengthField, storyPathsGuard, storyPathsIssues, storyPathsMaterial, storyPathsPointsOf, type StoryNodeEnrichment,
@@ -31,7 +31,8 @@ import {
 // Task 54c: the charts and tables, the backup storyteller and the web quotes on a path run, beside v4's own.
 import {
   STORYTELLER_V4_CONTRACT_ID as V4_TELLER, STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, STORY_CHARTS_CALL_SITE_KEY, STORY_CHARTS_CONTRACT_ID,
-  STORY_PATHS_V6_PROMPT_CONTRACT, STORY_PATHS_V6_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID, buildStoryChartsContract, buildStoryMaterial, storyContractForSources, storyContractHash, storyContractInArgumentLanguage,
+  STORY_PATHS_CHECK_V6_CONTRACT_ID, STORY_PATHS_CHECK_V6_PROMPT_CONTRACT, STORY_PATHS_V6_INSTRUCTION, STORY_PATHS_V7_CONTRACT_ID, STORY_PATHS_V7_INSTRUCTION,
+  STORY_PATHS_V7_NO_LABEL_SENTENCES, STORY_PATHS_V7_PROMPT_CONTRACT, buildStoryChartsContract, buildStoryMaterial, storyContractForSources, storyContractHash, storyContractInArgumentLanguage,
   storyFiguresField, storyV4ShapeId, type StoryBackupCandidate, type StoryRoleResolver
 } from "@debateai/story";
 import { toChartsPromptMaterial } from "../../packages/story/src/material.js";
@@ -178,7 +179,7 @@ const fieldOf = (request: ProviderCallRequest, name: string): string | undefined
 const fieldIn = (fields: readonly { name: string; content: string }[], name: string): string | undefined =>
   fields.find((field) => field.name === name)?.content;
 const answering = (checks: readonly string[]) => (request: ProviderCallRequest): string => {
-  if (contractOf(request) === STORY_PATHS_V6_CONTRACT_ID) return storyV5();
+  if (contractOf(request) === STORY_PATHS_V7_CONTRACT_ID) return storyV5();
   const round = Number(request.callSiteKey.split(":").at(-1));
   return checks[round - 1] ?? CHECK_SATISFIED;
 };
@@ -227,21 +228,39 @@ const charactersOf = (packet: PromptPacket): number => packet.messages.reduce((s
 
 /* ----------------------------------------------------------------- the contracts */
 
+/** The two a path run's story asks: the storyteller's version 7 and the check's version 6. */
+const PATH_STORY_ASKED = [STORY_PATHS_V7_PROMPT_CONTRACT, STORY_PATHS_CHECK_V6_PROMPT_CONTRACT] as const;
+
 describe("the two contracts", () => {
-  it("are story.paths.v6 and story.paths-check.v6, in seal order, both sealed, with version 5's forms; version 5's own ids are gone", () => {
-    expect(PATH_FINAL_V6_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual([STORY_PATHS_V6_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID]);
-    expect([STORY_PATHS_V6_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID]).toEqual(["story.paths.v6", "story.paths-check.v6"]);
+  it("are story.paths.v7 and story.paths-check.v6, both sealed, with version 5's forms; version 6's storyteller stays sealed and version 5's ids are gone", () => {
+    expect(PATH_FINAL_V6_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual(["story.paths.v6", STORY_PATHS_CHECK_V6_CONTRACT_ID]);
+    expect(PATH_FINAL_V7_SEALED_CONTRACTS).toEqual([STORY_PATHS_V7_PROMPT_CONTRACT]);
+    expect([STORY_PATHS_V7_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID]).toEqual(["story.paths.v7", "story.paths-check.v6"]);
     expect(Object.isFrozen(PATH_FINAL_V6_SEALED_CONTRACTS)).toBe(true);
+    expect(Object.isFrozen(PATH_FINAL_V7_SEALED_CONTRACTS)).toBe(true);
     const sealed = engineSealedContracts().map((contract) => contract.contractId);
-    for (const contract of PATH_FINAL_V6_SEALED_CONTRACTS) expect(sealed, contract.contractId).toContain(contract.contractId);
+    for (const contract of PATH_STORY_ASKED) expect(sealed, contract.contractId).toContain(contract.contractId);
+    expect(sealed).toContain("story.paths.v6");
+    expect(sealed.at(-1)).toBe("story.paths.v7");
     for (const id of ["story.paths.v5", "story.paths-check.v5"]) expect(sealed, id).not.toContain(id);
-    expect(PATH_FINAL_V6_SEALED_CONTRACTS.map((contract) => contract.answerForm)).toEqual([STORY_PATHS_V5_ANSWER_FORM, STORY_PATHS_CHECK_V5_ANSWER_FORM]);
+    expect(PATH_STORY_ASKED.map((contract) => contract.answerForm)).toEqual([STORY_PATHS_V5_ANSWER_FORM, STORY_PATHS_CHECK_V5_ANSWER_FORM]);
+  });
+
+  it("version 7 is version 6 word for word, with the two sentences on labels at the end of the paragraph that names the story's parts", () => {
+    const [before, after] = STORY_PATHS_V7_INSTRUCTION.split(` ${STORY_PATHS_V7_NO_LABEL_SENTENCES}`);
+    expect(`${before}${after}`).toBe(STORY_PATHS_V6_INSTRUCTION);
+    expect(before!.endsWith("what would change it, and a longer account.")).toBe(true);
+    expect(after!.startsWith("\n\nFollow the answer given")).toBe(true);
+    expect(STORY_PATHS_V7_NO_LABEL_SENTENCES).toBe("No text of the short version opens with a label or a heading for its own part, such as "
+      + "\"What would change this:\". Each part is shown under its own heading.");
+    expect(readFileSync(join(process.cwd(), "packages/story/src/path-final.ts"), "utf8")
+      .includes("// OWNER WORDING — approved; sealed.\nexport const STORY_PATHS_V7_NO_LABEL_SENTENCES")).toBe(true);
   });
 
   it("hold the owners' wording; no instruction names a field and no form shows an id a model could copy", () => {
     expect(readFileSync(join(process.cwd(), "packages/story/src/path-final.ts"), "utf8").split("// OWNER WORDING — approved; sealed inside version 6").length - 1)
       .toBe(2);
-    for (const contract of PATH_FINAL_V6_SEALED_CONTRACTS) {
+    for (const contract of PATH_STORY_ASKED) {
       expect(contract.instruction, contract.contractId).not.toMatch(/[A-Za-z]+_[A-Za-z]+/u);
       for (const name of [...SHARED, "candidate_story", "reader", "question_language"].filter((entry) => entry.includes("_"))) {
         expect(contract.instruction, `${contract.contractId} ${name}`).not.toContain(name);
@@ -375,8 +394,8 @@ describe("the material", () => {
     expect(built.fits).toBe(true);
     expect(built.bodyBytes + ROOM).toBeLessThanOrEqual(LINE);
     // The measured packet is the storyteller's, the larger of the two first packets over the same fields.
-    const teller = bodyBytes(buildFramedPrompt({ contract: PATH_FINAL_V6_SEALED_CONTRACTS[0]!, material: built.fields }).packet);
-    const check = bodyBytes(buildFramedPrompt({ contract: PATH_FINAL_V6_SEALED_CONTRACTS[1]!, material: built.fields }).packet);
+    const teller = bodyBytes(buildFramedPrompt({ contract: PATH_STORY_ASKED[0]!, material: built.fields }).packet);
+    const check = bodyBytes(buildFramedPrompt({ contract: PATH_STORY_ASKED[1]!, material: built.fields }).packet);
     expect(built.bodyBytes).toBe(teller);
     expect(teller).toBeGreaterThan(check);
     // Every path stands whole on every step: only points leave.
@@ -430,11 +449,11 @@ describe("fitStoryPathsToTokenLine", () => {
 /* ----------------------------------------------------------------- the writer */
 
 describe("the writer on a path run", () => {
-  it("asks story.paths.v6, then the check with the same first six fields in order, and stores one entry per path by its id", async () => {
+  it("asks story.paths.v7, then the check with the same first six fields in order, and stores one entry per path by its id", async () => {
     const { provider, calls } = scripted(answering([]));
     const { writer, inserted } = harness(provider, [nodeId(5)]);
     await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED) });
-    expect(calls.map(contractOf)).toEqual([STORY_PATHS_V6_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID]);
+    expect(calls.map(contractOf)).toEqual([STORY_PATHS_V7_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID]);
     const [teller, check] = calls as [ProviderCallRequest, ProviderCallRequest];
     expect(names(teller)).toEqual(SHARED);
     expect(names(check)).toEqual([...SHARED, "candidate_story"]);
@@ -477,7 +496,7 @@ describe("the writer on a path run", () => {
     const { writer, inserted } = harness(provider);
     await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED) });
     expect(calls.map((request) => request.callSiteKey)).toEqual(["STORY:STORYTELLER:1", "STORY:CHECKER:1", "STORY:STORYTELLER:2", "STORY:CHECKER:2"]);
-    expect(calls.map(contractOf)).toEqual([STORY_PATHS_V6_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID, STORY_PATHS_V6_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID]);
+    expect(calls.map(contractOf)).toEqual([STORY_PATHS_V7_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID, STORY_PATHS_V7_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID]);
     const fences = calls.map((request) => readPromptFrame(request.packet).fence);
     expect(new Set(fences).size).toBe(1);
     expect(new Set(calls.map((request) => readPromptFrame(request.packet).canary)).size).toBe(1);
@@ -534,7 +553,7 @@ describe("the writer on a path run", () => {
     });
     const locked: StoryWriteInput = { ...PATH_RUN, questionLine: "Ar trebui orasul sa finanteze prelungirea liniei de tramvai?",
       argumentLanguage: { tag: "ro", name: "Romanian" }, languageLocked: true, readingLevel: "plain", randomBytes: closingRandomBytes(SEED) };
-    const { provider, calls } = scripted((request) => contractOf(request) === STORY_PATHS_V6_CONTRACT_ID ? ROMANIAN : CHECK_SATISFIED);
+    const { provider, calls } = scripted((request) => contractOf(request) === STORY_PATHS_V7_CONTRACT_ID ? ROMANIAN : CHECK_SATISFIED);
     const { writer, inserted } = harness(provider);
     await writer.writeAfterSettle(locked);
     expect(inserted[0]).toMatchObject({ outcome: "READY", languageTag: "ro" });
@@ -602,7 +621,7 @@ describe("the 100K line, on every packet as it leaves", () => {
   };
 
   it("a draft too long for the room, with no count to be had: its check is refused before it leaves, and the paid draft is served not checked", async () => {
-    const { provider, sent, refused } = sending((request) => contractOf(request) === STORY_PATHS_V6_CONTRACT_ID ? longStory() : CHECK_SATISFIED);
+    const { provider, sent, refused } = sending((request) => contractOf(request) === STORY_PATHS_V7_CONTRACT_ID ? longStory() : CHECK_SATISFIED);
     const { writer, inserted, events } = harness(provider);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED) });
@@ -623,7 +642,7 @@ describe("the 100K line, on every packet as it leaves", () => {
     // The checker's call reads a reply (malformed, so the gateway would ask again), and the re-ask is refused by the 100K line.
     const provider: ProviderGateway = {
       async call(request) {
-        if (contractOf(request) === STORY_PATHS_V6_CONTRACT_ID) {
+        if (contractOf(request) === STORY_PATHS_V7_CONTRACT_ID) {
           const content = storyV5();
           request.classifyContent?.(content);
           return { rawArtifactRef: "artifact:story", ledgerEntryRef: "ledger:story", content, provider: "openai-compatible-http",
@@ -640,7 +659,7 @@ describe("the 100K line, on every packet as it leaves", () => {
   });
 
   it("a draft too long for the room by the estimate but under the line by the vendor's own count: the check is asked", async () => {
-    const { provider, sent, refused } = sending((request) => contractOf(request) === STORY_PATHS_V6_CONTRACT_ID ? longStory() : CHECK_SATISFIED,
+    const { provider, sent, refused } = sending((request) => contractOf(request) === STORY_PATHS_V7_CONTRACT_ID ? longStory() : CHECK_SATISFIED,
       async (packet) => Math.ceil(bodyBytes(packet) / 4));
     const { writer, inserted } = harness(provider);
     await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED) });
@@ -653,7 +672,7 @@ describe("the 100K line, on every packet as it leaves", () => {
   it("a check refused by the line after a misleading first round keeps the checked first draft, as before: nothing unchecked is served", async () => {
     let checks = 0;
     const { provider, refused } = sending((request) => {
-      if (contractOf(request) === STORY_PATHS_V6_CONTRACT_ID) return request.callSiteKey === "STORY:STORYTELLER:1" ? storyV5() : longStory();
+      if (contractOf(request) === STORY_PATHS_V7_CONTRACT_ID) return request.callSiteKey === "STORY:STORYTELLER:1" ? storyV5() : longStory();
       checks += 1;
       return CHECK_MISLEADING;
     });
@@ -668,7 +687,7 @@ describe("the 100K line, on every packet as it leaves", () => {
 
   it("the guard measures a packet as the material is measured: at the line it passes as it is, one byte over it is refused", async () => {
     const at = (bytes: number): PromptPacket => {
-      const framed = (filler: number) => buildFramedPrompt({ contract: PATH_FINAL_V6_SEALED_CONTRACTS[0]!,
+      const framed = (filler: number) => buildFramedPrompt({ contract: PATH_STORY_ASKED[0]!,
         material: [{ name: "points", content: "a".repeat(filler) }], randomBytes: closingRandomBytes(SEED) }).packet;
       const base = bodyBytes(framed(0));
       return framed(bytes - base);
@@ -842,7 +861,7 @@ describe("Task 54c: a path story keeps the web quotes, the backup storyteller an
     expect(systemOf(check)).not.toContain(WEB_WRITER_SENTENCES);
     // v4's order: the instruction, then the two sentences, then the language line last.
     expect(teller.contractHash).toBe(storyContractHash(storyContractInArgumentLanguage(
-      storyContractForSources(STORY_PATHS_V6_PROMPT_CONTRACT, true, "STORYTELLER"), "English", null)));
+      storyContractForSources(STORY_PATHS_V7_PROMPT_CONTRACT, true, "STORYTELLER"), "English", null)));
   });
 
   it("a disputed looked-up point keeps its extract beside its dispute, and the ladder keeps or drops the two together", () => {
@@ -865,7 +884,7 @@ describe("Task 54c: a path story keeps the web quotes, the backup storyteller an
     for (const calls of [today.calls, noSearch.calls]) {
       expect(fieldOf(calls[0]!, "points")).not.toContain("\"extract\"");
       for (const request of calls) expect(systemOf(request)).not.toContain(WEB_WRITER_SENTENCES);
-      expect(calls[0]!.contractHash).toBe(storyContractHash(storyContractInArgumentLanguage(STORY_PATHS_V6_PROMPT_CONTRACT, "English", null)));
+      expect(calls[0]!.contractHash).toBe(storyContractHash(storyContractInArgumentLanguage(STORY_PATHS_V7_PROMPT_CONTRACT, "English", null)));
     }
     expect(JSON.stringify(noSearch.calls[0]!.packet)).toBe(JSON.stringify(today.calls[0]!.packet));
   });
@@ -948,7 +967,7 @@ describe("Task 54c: a path story keeps the web quotes, the backup storyteller an
     await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED), backupCandidates: world.candidates });
     expect(world.firstCalls.map((call) => call.callSiteKey)).toEqual(["STORY:STORYTELLER:1"]);
     expect(world.backup.calls.map((call) => [call.callSiteKey, call.providerRef, contractOf(call)]))
-      .toEqual([["STORY:STORYTELLER:3", BACKUP, STORY_PATHS_V6_CONTRACT_ID]]);
+      .toEqual([["STORY:STORYTELLER:3", BACKUP, STORY_PATHS_V7_CONTRACT_ID]]);
     expect(world.checker.calls.map((call) => [call.callSiteKey, contractOf(call)])).toEqual([["STORY:CHECKER:3", STORY_PATHS_CHECK_V6_CONTRACT_ID]]);
     expect(world.twin.calls).toEqual([]);
     // The same material, under the story's one fence, and under the line as every v5 packet is.
@@ -1100,7 +1119,7 @@ describe("Task 54c: a path story keeps the web quotes, the backup storyteller an
     const off = scripted(withBlocks(BLOCK_PLAN));
     await writerFor({ provider: off.provider }).writer.writeAfterSettle(FIGURE_RUN);
     expect(off.calls.map((call) => call.callSiteKey)).toEqual(["STORY:STORYTELLER:1", "STORY:CHECKER:1"]);
-    const failed = scripted((request) => contractOf(request) === STORY_PATHS_V6_CONTRACT_ID ? "not a story" : withBlocks(BLOCK_PLAN)(request));
+    const failed = scripted((request) => contractOf(request) === STORY_PATHS_V7_CONTRACT_ID ? "not a story" : withBlocks(BLOCK_PLAN)(request));
     const failedRun = writerFor({ provider: failed.provider, charts: true });
     await failedRun.writer.writeAfterSettle(FIGURE_RUN);
     expect(failedRun.inserted[0]?.outcome).toBe("FAILED");
