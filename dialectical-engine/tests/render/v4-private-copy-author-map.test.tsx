@@ -158,6 +158,20 @@ describe("the box on the author's own map of their public debate", () => {
     expect(harness.submit.mock.calls[0]![3]).not.toHaveProperty("keep_private");
   });
 
+  it("a tick is for exactly the picks it was ticked beside: a pick added afterwards unticks it, and the dig goes as today", async () => {
+    await mountMap(1600, undefined, null, "background", null, undefined, { privateCopyOn: true });
+    await twoPicks();
+    await click(trayBox()!);
+    expect(trayBox()!.checked).toBe(true);
+    // The still-argued point under the same path, picked from the tree.
+    const third = branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]")!;
+    await click(third);
+    expect(trayBox()!.checked).toBe(false);
+    await click(trayDig());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit.mock.calls[0]![3]).not.toHaveProperty("keep_private");
+  });
+
   it("on a phone, the pinned bar's dig of the pick whose box is ticked sends keep_private; unticked, exactly what it sends today", async () => {
     // Today's request from the bar, on a page that offers no box.
     await mountMap(375, undefined, "n-renew", "background", null, undefined, { privateCopyOn: false });

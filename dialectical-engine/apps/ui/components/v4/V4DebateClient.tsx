@@ -319,6 +319,11 @@ function goToPage(href: string): void {
  */
 const HEADER_FRAME = "header-frame";
 
+/** The dig the box's tick is for: its place, and for picks the very picks it digs. */
+function privateTickKeyOf(target: DigTarget): string {
+  return target.kind === "picks" ? `${digTargetKey(target)}|${target.picks.map((pick) => pick.key).sort().join(",")}` : digTargetKey(target);
+}
+
 /** Every V3 read is asker-scoped, so the page waits for a session first (the classic page does the same). */
 export function V4DebateClient(props: V4DebateClientProps) {
   // Task 76i (wait-f14): the ask page's hand-off for this debate, read once when the page opens on it; none after a reload, in
@@ -1326,15 +1331,16 @@ function V4Debate({
   const authorPublicMap = publicRef !== null && served !== null && served.answer.contribution === undefined;
   const copyOffer = usePrivateCopyOfferRead(privateCopyOn && authorPublicMap, true);
   const keepPrivateOffered = authorPublicMap && copyOffer?.kind === "ANSWERED" && copyOffer.offered;
-  // The one tick of the box "Keep this dig private", for one place (its dig's key); every box for that place shows it, every press reads it.
+  // The one tick of the box "Keep this dig private", for one dig (its place and, for picks, exactly those picks); every box for that dig shows
+  // it, every press reads it. A different set of picks under the same place (a "+ N more" item, a pick added after the tick) is another dig.
   const [privateTick, setPrivateTick] = useState<string | null>(null);
   const privateTickRef = useRef(privateTick);
   privateTickRef.current = privateTick;
   const keepPrivateOfferedRef = useRef(keepPrivateOffered);
   keepPrivateOfferedRef.current = keepPrivateOffered;
   const keepPrivateBox = useMemo(() => (!keepPrivateOffered ? undefined : {
-    tickedFor: (target: DigTarget) => privateTick === digTargetKey(target),
-    onTick: (target: DigTarget, on: boolean) => setPrivateTick(on ? digTargetKey(target) : null)
+    tickedFor: (target: DigTarget) => privateTick === privateTickKeyOf(target),
+    onTick: (target: DigTarget, on: boolean) => setPrivateTick(on ? privateTickKeyOf(target) : null)
   }), [keepPrivateOffered, privateTick]);
   useOwnerPublicChanges(publicStage?.kind === "PUBLIC" && !isDigMap && served !== null && served.answer.contribution === undefined ? servedRunId : null,
     `${String(answerVersion)}/${String(served?.answer.main_answer?.current?.version ?? 0)}`, onPublicRead);
@@ -1580,7 +1586,7 @@ function V4Debate({
     // The box "Keep this dig private" on the author's map of their public debate: the page's one tick, for the very place this press digs,
     // whichever button pressed it (the dig block, the tray, the phone's bar, a chosen path's dig, "+ N more"). Read at the press, then
     // unticked: what the person saw ticked for this place is what is sent, and a dig of any other place goes as today.
-    const keepPrivate = keepPrivateOfferedRef.current && privateTickRef.current === digTargetKey(target) ? true as const : undefined;
+    const keepPrivate = keepPrivateOfferedRef.current && privateTickRef.current === privateTickKeyOf(target) ? true as const : undefined;
     setPrivateTick(null);
     // The crisis check answers within the press when its script is here, so the dig starts within the press, as before. Only
     // when the script is still on its way (lib/crisisCheck.ts) does the dig wait for the check's answer on the person's words.
