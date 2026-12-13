@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
@@ -231,6 +233,8 @@ describe("the box on the author's own map of their public debate", () => {
     expect(panel().querySelector("[data-private-copy-keep]")).toBeNull();
     if (on) {
       expect(barBox()!.checked).toBe(false);
+      // Inset as the bar's own content, with a tap target as tall as the bar's buttons (12-map.css .mp-sKeep).
+      expect(page().querySelector("[data-phone-keep-private]")!.classList.contains("mp-sKeep")).toBe(true);
       if (tick) await click(barBox()!);
     } else expect(barBox()).toBeNull();
     await click(bar());
@@ -239,6 +243,13 @@ describe("the box on the author's own map of their public debate", () => {
     await unmountMap();
     return sent;
   }
+
+  it("the box above the bar is inset as the bar's content and as tall as its buttons", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+    expect(css).toContain(".mp-sKeep{padding:8px var(--gut) 0}");
+    expect(css).toContain(".mp-sBar{flex:none;display:flex;align-items:center;gap:8px;padding:10px var(--gut) 12px}");
+    expect(css).toContain(".mp-sKeep label{min-height:44px;align-items:center}");
+  });
 
   it.each([
     ["the bar digs picks of the path whose panel is open", async () => { await pickOne(); }],

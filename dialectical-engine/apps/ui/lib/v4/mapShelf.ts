@@ -2,7 +2,7 @@ import { DIG_LEVEL_MAX, RunTotalsSchema, type AnswerIndex, type ContractClient, 
 import { contractClient } from "../contractClient.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import { digPicksOf, ownWords, parseDigDetail } from "./askText.js";
-import { digParentOf, type IndexEntry } from "./digIndex.js";
+import { digParentOf, isPrivateCopyDigRow, type IndexEntry } from "./digIndex.js";
 import { cardLabel } from "./mapLooks.js";
 import { QUESTION_PARAMS } from "./questionAddress.js";
 import { stateWordText, whenText } from "./stateWords.js";
@@ -113,8 +113,10 @@ export type ShelfRead = Readonly<{
   maps: readonly ShelfMap[];
   /** More questions may be further back. */
   more: boolean;
-  /** The account has any debate at all (false: a first visit). */
+  /** The account has any debate at all (false: a first visit); a dig of a private copy counts, though it has no card of its own. */
   anyRows: boolean;
+  /** Rows read were digs of the person's private copies, left out (their copies' cards stand for them): the person has not "nothing". */
+  copyDigs?: boolean;
 }>;
 
 /**
@@ -218,15 +220,18 @@ function newestFirst(a: ShelfRow, b: ShelfRow): number {
   return b.sequence - a.sequence || b.firstSequence - a.firstSequence;
 }
 
-/** The rows of answer-list pages, merged into what is known: one per run, newest first. */
+/**
+ * The rows of answer-list pages, merged into what is known: one per run, newest first. A dig of the person's private copy (`private_copy_of`)
+ * is no row of the shelf: it has no card and is never placed under a question; the copy's own card stands for it.
+ */
 export function mergeShelfRows(known: readonly ShelfRow[], page: Pick<AnswerIndex, "items" | "open_runs">): readonly ShelfRow[] {
   const byRun = new Map(known.map((row) => [row.runId, row]));
   const fresh: ShelfRow[] = [
-    ...page.items.map((item): ShelfRow => Object.freeze({
+    ...page.items.filter((item) => !isPrivateCopyDigRow(item)).map((item): ShelfRow => Object.freeze({
       runId: item.run_ref, questionLine: item.question_line, sequence: item.created_at_sequence,
       firstSequence: item.created_at_sequence, state: "READY", ...shelfExtrasOf(item)
     })),
-    ...page.open_runs.map((run): ShelfRow => Object.freeze({
+    ...page.open_runs.filter((run) => !isPrivateCopyDigRow(run)).map((run): ShelfRow => Object.freeze({
       runId: run.run_ref, questionLine: run.question_line, sequence: run.created_at_sequence,
       firstSequence: run.created_at_sequence, state: stateOfOpenRun(run.state), ...shelfExtrasOf(run)
     }))
@@ -504,6 +509,7 @@ export async function readMapShelf(want: number, catalog: MessageCatalog, option
   let offset = 0;
   let pages = 0;
   let ended = false;
+  let copyDigs = false;
   /** The oldest answer read so far: a question older than it may still have unread answers before it. */
   let frontier = Number.POSITIVE_INFINITY;
   const settled = (row: ShelfRow) => ended || row.sequence >= frontier;
@@ -513,6 +519,7 @@ export async function readMapShelf(want: number, catalog: MessageCatalog, option
     const page = await client.readAnswerIndex(SHELF_PAGE, offset, { digLinks: true });
     pages += 1;
     rows = mergeShelfRows(rows, page);
+    if ([...page.items, ...page.open_runs].some(isPrivateCopyDigRow)) copyDigs = true;
     offset += SHELF_PAGE;
     ended = page.items.length === 0 || offset >= page.total;
     for (const item of page.items) frontier = Math.min(frontier, item.created_at_sequence);
@@ -543,6 +550,7 @@ export async function readMapShelf(want: number, catalog: MessageCatalog, option
   return Object.freeze({
     maps: pauses.size === 0 ? shown : buildShelf(rows, places, catalog, want, pauses),
     more: placedQuestions > want || unplaced || !ended,
-    anyRows: rows.length > 0
+    anyRows: rows.length > 0 || copyDigs,
+    copyDigs
   });
 }

@@ -1530,5 +1530,12 @@
   "v4.privateCopy.listFailed": "We couldn't load your private copies just now.",
   "v4.privateCopy.refused.KEEP_PRIVATE_PLACE_INVALID": "This dig cannot be kept private from here. Nothing was started.",
   "v4.privateCopy.notWrittenPart": "A problem on our side stopped part of this dig from being written onto your copy. What was written stays, and Try again goes on from there.",
-  "v4.privateCopy.notWrittenPartFinal": "A problem on our side stopped part of this dig from being written onto your copy. What was written stays."
+  "v4.privateCopy.notWrittenPartFinal": "A problem on our side stopped part of this dig from being written onto your copy. What was written stays.",
+  "v4.privateCopy.delete.WAIT_REVIEW": "The public debate is being reviewed. You can delete your copy when the review ends. Nothing was deleted.",
+  "v4.privateCopy.end.PAGE_REVIEWED": "Our team reviewed the public debate while this dig was waiting. Press Try again to finish it with the debate as it is now.",
+  "v4.privateCopy.end.PAGE_REVIEWED_FINAL": "Our team reviewed the public debate while this dig was waiting.",
+  "v4.privateCopy.end.PAGE_CLOSED": "This dig stopped while the public debate was closed. Press Try again to finish it.",
+  "v4.privateCopy.end.PAGE_CLOSED_FINAL": "This dig stopped while the public debate was closed.",
+  "v4.privateCopy.retried.UNAVAILABLE": "We could not get your dig ready just now. Nothing was used up. Please try again in a moment.",
+  "v4.home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies."
 }

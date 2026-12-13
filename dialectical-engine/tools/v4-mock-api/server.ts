@@ -979,6 +979,12 @@ function listTotalsPart(run: MockRun): { totals?: ReturnType<typeof mockRunTotal
   return totals === null ? {} : { totals };
 }
 
+/** A dig of the person's private copy names its public debate on its row, last, as the API's list does (private-copy-seed.ts copyOfRun). */
+function copyDigPart(runRef: string): Readonly<{ private_copy_of?: string }> {
+  const copyOf = privateCopyMock.copyOfRun(runRef);
+  return copyOf === null ? {} : { private_copy_of: copyOf };
+}
+
 function answerIndex(limit: number, offset: number, now = Date.now()) {
   const all = [...runs.values()].sort((left, right) => right.seq - left.seq);
   const served = all.filter((run) => stateOf(run, now) === "SETTLED" && run.answer !== undefined);
@@ -997,7 +1003,8 @@ function answerIndex(limit: number, offset: number, now = Date.now()) {
       created_at_sequence: run.seq,
       models: [...MODELS],
       ...shelfPart(run, true, now),
-      ...listTotalsPart(run)
+      ...listTotalsPart(run),
+      ...copyDigPart(run.runRef)
     })),
     open_runs: open.map((run) => {
       const projection = runProjection(run, now);
@@ -1007,7 +1014,8 @@ function answerIndex(limit: number, offset: number, now = Date.now()) {
         state: projection.state,
         terminal_reason: projection.terminal_reason,
         created_at_sequence: run.seq,
-        ...shelfPart(run, false, now)
+        ...shelfPart(run, false, now),
+        ...copyDigPart(run.runRef)
       };
     }),
     limit,
@@ -1892,11 +1900,11 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   // refused as the API's Start refuses it, or runs as the person's own dig, on their copy and never on the public page.
   {
     // The box ticked on a map (`parent.keep_private`): only the author's own map of their public debate, as the API decides it; anywhere
-    // else a malformed request.
+    // else refused with KEEP_PRIVATE_PLACE_INVALID (400).
     const authorKeepsPrivate = parent !== null && (parent as { keep_private?: boolean }).keep_private === true;
     if (authorKeepsPrivate && (publicParent !== undefined || !ownRunIsPublic(parent!.parent_run_id))) {
-      log("REFUSED_MALFORMED", null);
-      sendJson(req, res, 400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+      log("REFUSED_KEEP_PRIVATE_PLACE_INVALID", null);
+      sendJson(req, res, 400, { error: "KEEP_PRIVATE_PLACE_INVALID", message: "KEEP_PRIVATE_PLACE_INVALID" }, C.PrivateCopyStartRefusedSchema);
       return;
     }
     const heldRunRef = randomUUID();

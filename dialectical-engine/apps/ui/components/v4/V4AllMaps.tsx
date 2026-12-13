@@ -401,7 +401,8 @@ function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ cat
   );
   // Read once here, in the view that stays mounted whether or not the list sits beside the tray, so the cards never blink or read twice.
   const copies = usePrivateCopyList(privateCopyOn);
-  const hasCopies = copies.read?.kind === "READ" && copies.read.list.copies.length > 0;
+  // A person whose runs read so far are only digs of their private copies has copies, not nothing, even when the copies' own list is not here.
+  const hasCopies = (copies.read?.kind === "READ" && copies.read.list.copies.length > 0) || (load.status === "READ" && load.read.copyDigs === true);
   // While the copies' read has not answered, the empty statement waits: a person with copies is never told, even briefly, they have nothing.
   const copiesAnswered = !privateCopyOn || copies.read !== null;
   const list = (

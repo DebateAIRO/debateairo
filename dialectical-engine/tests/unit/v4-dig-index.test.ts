@@ -337,3 +337,21 @@ describe("digParentOf (R2DIG-2)", () => {
     expect(digParentOf("run-child", child, [entry("run-child", child, 2)], CATALOG)).toBeNull();
   });
 });
+
+describe("the question index leaves out the digs of the person's private copies", () => {
+  const COPY_REF = "f1000000-0000-4000-8000-000000000009";
+  const page = (items: readonly Readonly<{ run: string; seq: number; copy?: true }>[], limit: number, offset: number): AnswerIndex => ({
+    items: items.slice(offset, offset + limit).map((item) => ({ run_ref: item.run, question_line: `Question ${item.run}?`, created_at_sequence: item.seq,
+      ...(item.copy === true ? { private_copy_of: COPY_REF } : {}) })),
+    open_runs: [], limit, offset, total: items.length
+  }) as unknown as AnswerIndex;
+
+  it("no entry for such a dig; a page of only such digs does not end the read", async () => {
+    const rows = [{ run: "copy-1", seq: 9, copy: true as const }, { run: "copy-2", seq: 8, copy: true as const }, { run: "own-1", seq: 7 }];
+    const readAnswerIndex = vi.fn(async (limit: number, offset: number) => page(rows, limit, offset));
+    const entries = await readQuestionIndex({ readAnswerIndex } as never, { limit: 2, untilRunId: "own-1" });
+    expect(entries.map((entry) => entry.runId)).toEqual(["own-1"]);
+    expect(readAnswerIndex).toHaveBeenCalledTimes(2);
+  });
+});
+

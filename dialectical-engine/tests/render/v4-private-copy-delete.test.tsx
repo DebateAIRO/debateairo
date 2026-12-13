@@ -72,6 +72,8 @@ describe("the private copy's one Delete", () => {
 
   it.each([
     ["WAIT_RUNNING", async () => ({ state: "WAIT_RUNNING", dig_count: 0 })],
+    // A page read just before a team review began: the server refuses with WAIT_REVIEW, and nothing was deleted.
+    ["WAIT_REVIEW", async () => ({ state: "WAIT_REVIEW", dig_count: 0 })],
     ["NOT_CONFIRMED", async () => ({ state: "NOT_CONFIRMED", dig_count: 0 })],
     ["NOT_FOUND", async () => ({ state: "NOT_FOUND", dig_count: 0 })],
     ["NOT_ACCEPTED", async () => { throw new ContractHttpError("FORBIDDEN" as never, 403, "x", "CSRF_REQUIRED"); }],
@@ -86,6 +88,10 @@ describe("the private copy's one Delete", () => {
     expect(onRefused).toHaveBeenCalledWith(answer);
     await click(document.body, C["v4.privateCopy.delete.close"]!);
     expect(dialog()).toBeNull();
+  });
+
+  it("WAIT_REVIEW is said in its own words", () => {
+    expect(C["v4.privateCopy.delete.WAIT_REVIEW"]).toBe("The public debate is being reviewed. You can delete your copy when the review ends. Nothing was deleted.");
   });
 
   it("a dig known to be running: the dialog says to wait, with no acknowledgement and no Delete", async () => {

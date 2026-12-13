@@ -240,6 +240,11 @@ tests/integration/backups-in-ai-reads-0240.test.ts
 # Settings reads it; the account's own waits and nobody else's, never a session, digest, try or opening; the lease gate; the worker's
 # alone and each reader the table owner's; the account's deletion; and the step applied twice.
 tests/integration/export-improve-setting-and-publish-waits-0241.test.ts
+# The export itself: the request, the lease and the snapshot's readers against SQL, who may call what and the erasure; and the whole
+# path over a real database and an encrypted file store, down to the archive's file list and what each file holds. A change that
+# adds a list to the archive without naming it in the file list fails here.
+tests/integration/data-export-database.test.ts
+tests/integration/data-export-e2e.test.ts
 # Late, not lost (0242): a story's first failure kept late with its material sealed; each try taken once, spaced as a dig's steps;
 # after a day one email, ids and codes only; a money stop; the Owner's press of a story and not of a report; the person's page and
 # the estimate's hold; an erased debate; who may call what; the team's list; the account's deletion; and the step applied twice.
@@ -336,6 +341,11 @@ tests/integration/private-copy-routes-e2e.test.ts
 # with strays still listed; under review and taken down listed with their state and no text; the public references of the page rows a
 # copy's digs hang under; who may call what; applied twice.
 tests/integration/private-copy-list-0264.test.ts
+# A private copy while its public debate is hidden for a review and once it is closed for good (0265): the team's decision closes it for good
+# and a later REPUBLISH opens it again; under review no runner door writes and the copy's Delete waits with nothing spent, while closing the
+# account still takes it; a dig on a page closed for good is closed cleanly so the Delete is never held up; material sealed again after a
+# review; one runner's hold on a dig; a dig's own rewrite kept marked not checked; who may call what; applied twice.
+tests/integration/private-copy-closed-pages-0265.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

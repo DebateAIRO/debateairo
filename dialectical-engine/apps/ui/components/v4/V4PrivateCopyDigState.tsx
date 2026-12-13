@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { PrivateCopyDigState } from "@debateai/contract";
 import { State } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { digNeedsAWord, digShowsAt, privateCopyEndReasonKey, usePrivateCopyLane, type CopyPlace, type CopyRetried } from "@/lib/v4/privateCopy";
+import { digNeedsAWord, digShowsAt, privateCopyEndReasonKey, privateCopyPageEndKey, usePrivateCopyLane, type CopyPlace, type CopyRetried } from "@/lib/v4/privateCopy";
 
 /*
  * A dig of the person's private copy that has something to say where it was dug: still being written, or not finished (nothing of it, or
@@ -24,6 +24,7 @@ const RETRIED_KEY: Readonly<Record<Exclude<CopyRetried, "REOPENED" | "NOT_FOUND"
   NO_MORE: "v4.privateCopy.retried.NO_MORE",
   RUNNING: "v4.privateCopy.retried.RUNNING",
   HIDDEN: "v4.privateCopy.retried.HIDDEN",
+  UNAVAILABLE: "v4.privateCopy.retried.UNAVAILABLE",
   FAILED: "v4.privateCopy.retried.FAILED"
 };
 
@@ -34,11 +35,12 @@ export function V4PrivateCopyDigState({ dig, catalog, onRetry }: Readonly<{
   const [pressing, setPressing] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const running = dig.state === "RUNNING";
-  // A dig that finished in part has its rewrite on the copy: it is said as stopped in part, what was written stays, and Try again (where it
-  // is offered) goes on from there. A dig with nothing written keeps its own reason.
-  const whyKey = dig.state === "PARTLY"
+  // An end the public debate caused (a review, a closed page) says so, written in part or not. Otherwise a dig that finished in part has its
+  // rewrite on the copy: it is said as stopped in part, what was written stays, and Try again (where it is offered) goes on from there. A
+  // dig with nothing written keeps its own reason.
+  const whyKey = privateCopyPageEndKey(dig.code, dig.can_retry) ?? (dig.state === "PARTLY"
     ? (dig.can_retry ? "v4.privateCopy.notWrittenPart" : "v4.privateCopy.notWrittenPartFinal")
-    : privateCopyEndReasonKey(dig.code);
+    : privateCopyEndReasonKey(dig.code, dig.can_retry));
   const retry = async (): Promise<void> => {
     if (pressing) return;
     setPressing(true);
