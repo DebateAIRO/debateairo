@@ -1521,5 +1521,11 @@
   "v4.privateCopy.end.PAGE_CLOSED": "This dig stopped while the public debate was closed. Press Try again to finish it.",
   "v4.privateCopy.end.PAGE_CLOSED_FINAL": "This dig stopped while the public debate was closed.",
   "v4.privateCopy.retried.UNAVAILABLE": "We could not get your dig ready just now. Nothing was used up. Please try again in a moment.",
-  "v4.home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies."
+  "v4.home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies.",
+  "v4.privateCopy.changedByReview": "Our team reviewed the public debate, and part of it changed. Your copy shows the debate as it is now. Your digs were made before that.",
+  "v4.privateCopy.hiddenByReview": "Digs of yours that are hidden because the part they were made on was removed: {count}. What they changed above them, the main answer included, is hidden with them. They come back if that part is put back.",
+  "v4.privateCopy.closedDeleteOn": "The public debate is no longer public, so your private copy is closed. We will delete it, with every dig on it, on {date}. You can delete it sooner.",
+  "v4.privateCopy.listClosedDeleteOn": "Closed. It will be deleted on {date}.",
+  "v4.privateCopy.listChangedByReview": "Part of the public debate changed after a review.",
+  "v4.privateCopy.retried.HIDDEN_BY_REVIEW": "This dig is hidden because the part it was made on was removed after a review. Nothing was started."
 }

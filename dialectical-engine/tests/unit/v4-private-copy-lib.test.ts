@@ -4,8 +4,7 @@ import { ContractHttpError, createContractClient, PRIVATE_COPY_START_REFUSALS, t
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import {
   copyDigHomes, copyDigParent, deletePrivateCopy, digIsAt, digShowsAt, keptPrivate, privateCopyEndReasonKey, privateCopyHref, privateCopyRefusalKey,
-  readPrivateCopyList, readPrivateCopyOffer, readPrivateCopyPage, retryPrivateCopyDig, runOfDigRefIn
-} from "../../apps/ui/lib/v4/privateCopy.js";
+  readPrivateCopyList, readPrivateCopyOffer, readPrivateCopyPage, retryPrivateCopyDig, runOfDigRefIn, calendarDay } from "../../apps/ui/lib/v4/privateCopy.js";
 import { PRIVATE_COPY_SETTING, privateCopyOnInWebsite } from "../../apps/ui/lib/v4/privateCopySwitch.js";
 import { PUBLIC_REF as SEED_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { PublicDebateSchema } from "../../packages/contract/src/index.js";
@@ -178,3 +177,22 @@ describe("the person's list of private copies", () => {
     expect(await readPrivateCopyList(clientAnswering(503, { error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" }).client)).toEqual({ kind: "FAILED" });
   });
 });
+
+describe("the day a closed copy is deleted, as the page writes it", () => {
+  it("is the calendar day as sent, in the person's language, never moved by the time zone (a month's end and a year's end)", () => {
+    const zone = process.env.TZ;
+    try {
+      for (const tz of ["UTC", "Pacific/Kiritimati", "Pacific/Pago_Pago", "Europe/Bucharest"]) {
+        process.env.TZ = tz;
+        expect(calendarDay("en", "2027-01-31")).toBe("31 January 2027");
+        expect(calendarDay("en", "2026-12-31")).toBe("31 December 2026");
+        expect(calendarDay("en", "2027-03-01")).toBe("1 March 2027");
+        expect(calendarDay("ro", "2027-01-31")).toBe("31 ianuarie 2027");
+      }
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+});
+

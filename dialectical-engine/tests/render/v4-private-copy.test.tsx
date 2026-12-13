@@ -522,6 +522,60 @@ describe("the copy's page", () => {
     expect(client.retryPrivateCopyDig).toHaveBeenCalledTimes(2);
   });
 
+  describe("after a team review", () => {
+    const changed = () => host!.querySelector("[data-private-copy-mark-row] [data-private-copy-changed-by-review]");
+    const hidden = () => host!.querySelector("[data-private-copy-mark-row] [data-private-copy-hidden-by-review]");
+    const CHANGED = "Our team reviewed the public debate, and part of it changed. Your copy shows the debate as it is now. Your digs were made before that.";
+    const HIDDEN_TWO = "Digs of yours that are hidden because the part they were made on was removed: 2. What they changed above them, the main answer included, is hidden with them. They come back if that part is put back.";
+
+    it("a review that changed the public debate after the digs: its one line at the mark, and no hidden line", async () => {
+      await copyPage("REVIEW_CHANGED");
+      expect(changed()!.textContent).toBe(CHANGED);
+      expect(hidden()).toBeNull();
+    });
+
+    it("two digs hidden by a review: the line counting them, and no changed line", async () => {
+      await copyPage("REVIEW_HIDDEN");
+      expect(hidden()!.textContent).toBe(HIDDEN_TWO);
+      expect(changed()).toBeNull();
+    });
+
+    it("both: both lines, the change first", async () => {
+      await copyPage("REVIEW_BOTH");
+      const lines = [...host!.querySelectorAll("[data-private-copy-mark-row] [data-private-copy-changed-by-review], [data-private-copy-mark-row] [data-private-copy-hidden-by-review]")];
+      expect(lines.map((line) => line.textContent)).toEqual([CHANGED, HIDDEN_TWO]);
+    });
+
+    it("nothing a review did: neither line", async () => {
+      await copyPage("ONE_DIG");
+      expect([changed(), hidden()]).toEqual([null, null]);
+    });
+
+    it("closed for good with the day it is deleted: the sentence with that day (a month's end); without the day, today's sentence", async () => {
+      await copyPage("CLOSED_DATED");
+      expect(host!.querySelector("[data-private-copy-closed-line]")!.textContent)
+        .toBe("The public debate is no longer public, so your private copy is closed. We will delete it, with every dig on it, on 31 January 2027. You can delete it sooner.");
+      await act(async () => root?.unmount());
+      host?.remove();
+      await copyPage("TAKEN_DOWN");
+      expect(host!.querySelector("[data-private-copy-closed-line]")!.textContent).toBe(V4["v4.privateCopy.takenDown"]);
+    });
+
+    it("Try again on a dig a review hid meanwhile: its sentence at the mark, the copy read again, the dig gone and counted as hidden", async () => {
+      const client = await copyPage("RETRY_HIDDEN");
+      await openPlace("path:p-targeted");
+      const state = () => panel().querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`);
+      await click(state()!.querySelector<HTMLButtonElement>("[data-private-copy-retry]")!);
+      await arrive();
+      await arrive();
+      expect(host!.querySelector("[data-private-copy-retried-hidden]")!.textContent)
+        .toBe("This dig is hidden because the part it was made on was removed after a review. Nothing was started.");
+      expect(client.readPrivateCopy.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(host!.querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)).toBeNull();
+      expect(hidden()!.textContent).toContain(": 1.");
+    });
+  });
+
   it("digs that did not finish: one count line at the mark", async () => {
     await copyPage("NOT_FINISHED");
     expect(host!.querySelector("[data-private-copy-mark-row] [data-private-copy-unfinished]")!.textContent)
@@ -665,6 +719,15 @@ describe("the copy's page", () => {
     const note = host!.querySelector("[data-private-copy-note='none']")!;
     expect(note.textContent).toContain(V4["v4.privateCopy.none"]);
     expect(document.activeElement).toBe(note.querySelector("h1"));
+  });
+
+  it("Delete refused because a review began after the page was read: the page reads again and shows the review's closed state", async () => {
+    const client = copyClient("ONE_DIG");
+    client.deletePrivateCopy.mockImplementation(async () => { client.mock.setScene("UNDER_REVIEW"); return { state: "WAIT_REVIEW", dig_count: 0 } as never; });
+    await deleteThroughPage(client);
+    await arrive();
+    expect(host!.querySelector("[data-private-copy-closed-line]")!.textContent).toBe(V4["v4.privateCopy.underReview"]);
+    expect(host!.querySelector("[data-private-copy-delete-open]")).toBeNull();
   });
 
   it("a dig that could not join the copy: one plain line near the mark", async () => {

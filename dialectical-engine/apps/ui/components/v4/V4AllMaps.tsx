@@ -21,7 +21,7 @@ import { refusalWhyKey } from "@/lib/v4/refusalWords";
 import { whenText } from "@/lib/v4/stateWords";
 import type { ReadingLevel, TrustCounts } from "@/lib/v4/types";
 import { useSavedDeletes } from "@/lib/v4/useSavedQuestion";
-import { privateCopyHref, usePrivateCopyList } from "@/lib/v4/privateCopy";
+import { calendarDay, privateCopyHref, usePrivateCopyList } from "@/lib/v4/privateCopy";
 import type { PrivateCopyListEntry } from "@debateai/contract";
 
 /*
@@ -211,8 +211,13 @@ function QuestionCard({ map, lead, catalog, locale, kept = null }: Readonly<{
  */
 function PrivateCopyCard({ entry, catalog, locale }: Readonly<{ entry: PrivateCopyListEntry; catalog: MessageCatalog; locale: string }>) {
   const working = entry.running || entry.waiting;
-  const state = entry.page_state === "UNDER_REVIEW" ? "v4.privateCopy.underReview" : entry.page_state === "TAKEN_DOWN" ? "v4.privateCopy.takenDown"
-    : entry.copy === "GONE" ? "v4.privateCopy.listGone" : null;
+  // One state line at most, closed for good first: with the day the site deletes the copy when the list names it; then a review under way,
+  // nothing of the copy left, and last a review that changed the public debate after the person's digs were made.
+  const closedOn = entry.page_state === "TAKEN_DOWN" ? entry.delete_on : undefined;
+  const state = entry.page_state === "TAKEN_DOWN" ? (closedOn === undefined ? "v4.privateCopy.takenDown" : "v4.privateCopy.listClosedDeleteOn")
+    : entry.page_state === "UNDER_REVIEW" ? "v4.privateCopy.underReview"
+      : entry.copy === "GONE" ? "v4.privateCopy.listGone"
+        : entry.changed_by_review === true ? "v4.privateCopy.listChangedByReview" : null;
   return (
     <li className="card mq-card" data-private-copy-card={entry.public_ref}>
       {working ? <Beam /> : null}
@@ -226,7 +231,9 @@ function PrivateCopyCard({ entry, catalog, locale }: Readonly<{ entry: PrivateCo
         <CardGo />
       </div>
       <p className="row g8 sm b" data-private-copy-mark=""><Tile icon="lock" size="sm" /><span>{t(catalog, "v4.privateCopy.mark")}</span></p>
-      {state === null ? null : <p className="sm t2" data-private-copy-card-state="">{t(catalog, state)}</p>}
+      {state === null ? null : (
+        <p className="sm t2" data-private-copy-card-state="">{t(catalog, state, closedOn === undefined ? {} : { date: calendarDay(locale, closedOn) })}</p>
+      )}
       <div className="mq-end">
         {working ? <StateLine state="WORKING" startedAt={null} pause={null} catalog={catalog} locale={locale} /> : <span />}
         <span className="mq-when"><span className="cardMore sm b">{t(catalog, "v4.phone.openMap")}</span></span>
