@@ -575,9 +575,13 @@ describe("the preview's one format repair through the real counting gateway (all
     expect(reviewed.edgeMeasurements).toEqual([{ edgeId: "edge:all-steps", bearing: 0.8 }]);
     expect(sent).toHaveLength(3);
     expect(waits).toEqual([]);
-    // The third POST is the full re-ask: the original messages and one machine block, no answer turn.
-    const roles = (JSON.parse(sent[2]!) as { messages: { role: string }[] }).messages.map((message) => message.role);
-    expect(roles).toEqual(["system", "user", "user"]);
+    // The third POST is the full re-ask: the original messages unchanged, the refused reply handed back as the AI's own earlier
+    // turn, then one machine block naming what it broke.
+    const first = (JSON.parse(sent[0]!) as { messages: { role: string; content: unknown }[] }).messages;
+    const reAsk = (JSON.parse(sent[2]!) as { messages: { role: string; content: unknown }[] }).messages;
+    expect(reAsk.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(reAsk.slice(0, 2)).toEqual(first);
+    expect(reAsk[2]!.content).toBe((missingField as Readonly<{ answer: string }>).answer);
     expect(await siteOutcomes(work.runId)).toEqual(["FAILED", "FAILED", "OK"]);
     expect(await siteBilled(work)).toBe(3);
   });
