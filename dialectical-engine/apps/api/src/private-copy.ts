@@ -1,6 +1,7 @@
 import {
-  DIG_LEVEL_MAX, OwnPrivateCopySchema, PrivateCopyDeleteAnswerSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema, PrivateCopyStartRefusedSchema,
-  type DigPick, type OwnPrivateCopy, type PrivateCopyDeleteAnswer, type PrivateCopyPage, type PrivateCopyRetryAnswer, type PrivateCopyStartRefused, type PublicDebate
+  DIG_LEVEL_MAX, OwnPrivateCopySchema, PrivateCopyDeleteAnswerSchema, PrivateCopyListSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
+  PrivateCopyStartRefusedSchema, type DigPick, type OwnPrivateCopy, type PrivateCopyDeleteAnswer, type PrivateCopyList, type PrivateCopyPage, type PrivateCopyRetryAnswer,
+  type PrivateCopyStartRefused, type PublicDebate, WEB_CONTRACT_LIMITS
 } from "@debateai/contract";
 import { hashToken, type AuditContextHasher, type CryptoEnvelope, type PublicationCipher, type RunContentKeyStore } from "@debateai/crypto";
 import {
@@ -53,6 +54,7 @@ export type PrivateCopyPorts = Readonly<{
     readOwnCopy: PostgresHeldCopyRepository["readOwnCopy"];
     readOwnPage: PostgresHeldCopyRepository["readOwnPage"];
     reopenDig: PostgresHeldCopyRepository["reopenDig"];
+    listOwnCopies: PostgresHeldCopyRepository["listOwnCopies"];
   }>;
   /** The public page now, as a public dig reads it. */
   readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>;
@@ -112,7 +114,7 @@ export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Poo
     copies: Object.freeze({ reserveDig: copies.reserveDig.bind(copies), joinReserved: copies.joinReserved.bind(copies),
       releaseReservation: copies.releaseReservation.bind(copies), recordPicks: copies.recordPicks.bind(copies),
       recordMaterial: copies.recordMaterial.bind(copies), readOwnCopy: copies.readOwnCopy.bind(copies), readOwnPage: copies.readOwnPage.bind(copies),
-      reopenDig: copies.reopenDig.bind(copies) }),
+      reopenDig: copies.reopenDig.bind(copies), listOwnCopies: copies.listOwnCopies.bind(copies) }),
     readPublicDebate: input.readPublicDebate, readPublicDebateAsOf: input.readPublicDebateAsOf, isUnderReview: input.isUnderReview,
     ...(input.erase === undefined ? {} : { erase: input.erase })
   });
@@ -184,8 +186,10 @@ const written = (state: string): boolean => state === "READY" || state === "READ
 
 /**
  * The copy's own rows as the page's own copies read: each written row of its line, oldest first, opened under the key of the dig that wrote
- * it and put in the shape the page keeps (`pathCopyOf`: a dig's own rewrite under its parent's page row, or under its parent private dig's own
- * rewrite), then its newest main answer. A row that does not open or does not read as a page copy is left out, as the page leaves out its own.
+ * it and put in the shape the page keeps (`pathCopyOf`: a dig's own rewrite under its parent's page row, named by that row's public reference
+ * as the page names it, or under its parent private dig's own rewrite), then its newest main answer. A row that does not open or does not
+ * read as a page copy is left out, as the page leaves out its own; so is a dig's own rewrite whose parent page row has no public reference,
+ * since the page shows no row it could hang under (the row's own id is the server's, and never leaves it).
  * Each is numbered after the page change the copy rests on, so it reads after the page as it was then.
  */
 export async function privateCopyRowsOf(pool: Pool, copy: OwnHeldCopy): Promise<readonly AddedPageUpdate[]> {
@@ -202,7 +206,8 @@ export async function privateCopyRowsOf(pool: Pool, copy: OwnHeldCopy): Promise<
     try { opened = await openUnder(pool, entry.run_id, HELD_COPY_LINE_CARRIER, entry.update_id, entry.content!); } catch { continue; }
     const dig = digs.get(entry.run_id);
     const own = entry.kind === "DIG";
-    const onRef = !own || dig === undefined ? null : dig.parent_kind === "PUBLIC" ? dig.parent_update_id : ownRow.get(dig.parent_run_id) ?? null;
+    if (own && dig !== undefined && dig.parent_kind === "PUBLIC" && dig.parent_update_id !== null && dig.parent_public_ref === null) continue;
+    const onRef = !own || dig === undefined ? null : dig.parent_kind === "PUBLIC" ? dig.parent_public_ref : ownRow.get(dig.parent_run_id) ?? null;
     const at = new Date(entry.recorded_at!).toISOString();
     const value = pathCopyOf(opened, { ownRewrite: own, writtenAt: at, onRef, positionRef: entry.position_ref });
     if (value === null) continue;
@@ -341,6 +346,56 @@ export async function privateCopyPageOf(ports: PrivateCopyPorts, ownerRef: strin
     digs: page.copy === null ? [] : page.ends.map((end) => ({ run_ref: end.run_id, state: end.ended ? stateOf(end.outcome) : "RUNNING",
       ...(end.ended && end.failure_code !== null ? { code: end.failure_code } : {}), can_retry: end.reopenable && copy?.state === "OPEN" })),
     strays: page.strays.map((stray) => ({ run_ref: stray.run_id })), waiting: page.reserved, delete_target: page.delete_target });
+}
+
+/** How many public debates' questions the list reads at once, as the public list of debates reads its pages. */
+const LIST_READS_AT_ONCE = 4;
+
+const isoOf = (value: string): string => new Date(value).toISOString();
+
+/**
+ * The person's private copies for "My questions" (0264's list): one line per public debate they keep something private on, newest
+ * activity first, at most WEB_CONTRACT_LIMITS.privateCopyListMax. Each line whose public debate anyone can read right now is titled with its question, read
+ * by the public read itself (which serves nothing of a page under review or taken down, and applies a review's corrections), at most
+ * LIST_READS_AT_ONCE at a time and all within PRIVATE_COPY_READ_LIMIT_MS: a question not read by then, or whose read fails, is
+ * left out and the line is still listed. No read is started once that limit has passed; one already started may still finish, unseen. A
+ * list that cannot be read throws, and so does a null list: the database answers an empty list for a person with nothing, so null means
+ * the request was no longer the person's.
+ */
+export async function privateCopyListOf(ports: PrivateCopyPorts, ownerRef: string): Promise<PrivateCopyList> {
+  const list = await ports.copies.listOwnCopies(ownerRef);
+  if (list === null) throw new Error("PRIVATE_COPY_LIST_UNREAD");
+  const entries = list.copies.slice(0, WEB_CONTRACT_LIMITS.privateCopyListMax);
+  const open = entries.filter((entry) => entry.page_state === "OPEN").map((entry) => entry.publication_ref);
+  const questions = new Map<string, string>();
+  const deadline = Date.now() + PRIVATE_COPY_READ_LIMIT_MS;
+  let next = 0;
+  const reader = async (): Promise<void> => {
+    while (next < open.length) {
+      const ref = open[next]!;
+      next += 1;
+      const left = deadline - Date.now();
+      if (left <= 0) return;
+      try {
+        const debate = await withinLimit(ports.readPublicDebate(ref), left);
+        if (debate !== null && debate.public_ref.toLowerCase() === ref.toLowerCase()) questions.set(ref, debate.question);
+      } catch {
+        // Listed without its question.
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(LIST_READS_AT_ONCE, open.length) }, reader));
+  return PrivateCopyListSchema.parse({
+    copies: entries.map((entry) => {
+      const question = questions.get(entry.publication_ref);
+      return { public_ref: entry.publication_ref, page_state: entry.page_state, copy: entry.copy,
+        ...(entry.copy === "LIVE" && entry.made_at !== null ? { made_at: isoOf(entry.made_at) } : {}),
+        ...(entry.copy === "LIVE" && entry.rests_on_at !== null ? { as_of: isoOf(entry.rests_on_at) } : {}),
+        dig_count: entry.dig_count, running: entry.running, waiting: entry.waiting, stray_count: entry.stray_count, left_count: entry.left_count,
+        last_activity_at: isoOf(entry.last_activity_at), ...(question === undefined ? {} : { question }) };
+    }),
+    more: list.more || list.copies.length > WEB_CONTRACT_LIMITS.privateCopyListMax
+  });
 }
 
 /**

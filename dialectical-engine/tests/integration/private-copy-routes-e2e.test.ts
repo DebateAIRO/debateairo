@@ -4,13 +4,15 @@
 // debate, whether they may keep a dig private), a dig's "try again", and the copy's one Delete through DELETE /v1/account/private-copies/{id}
 // on the erasure login with a real key store: afterwards nothing of the copy remains anywhere (its rows, the digs' picks, materials, the dig
 // debates and their keys) and nothing public changed. With the switch off every route answers as a site without private copies, and the
-// public debate's own read is the same either way. Debates, people and digs are made up.
+// public debate's own read is the same either way. The owner's list of their copies (0264) names each line with the public debate's
+// question, and a private dig under a public dig's place is drawn under that row's public reference, never its own id. Debates, people and
+// digs are made up.
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PublicDebateSchema, PrivateCopyDebateSchema, PrivateCopyPageSchema, type AskRequest, type PublicDebate } from "@debateai/contract";
+import { PublicDebateSchema, PrivateCopyDebateSchema, PrivateCopyListSchema, PrivateCopyPageSchema, type AskRequest, type PublicDebate } from "@debateai/contract";
 import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, hashToken, loadKek } from "../../packages/crypto/src/index.js";
 import {
   PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository,
@@ -272,6 +274,12 @@ describe("a private copy from Start to its one Delete", () => {
     expect(JSON.stringify(copyDebate)).toContain(PRIVATE_LINE);
     expect(JSON.stringify(copyDebate)).toContain(PUBLIC_LINE.slice(0, 20));
     expect((await get("/v1/account/private-copy-offer")).json()).toEqual({ offered: true });
+    // The owner's list for "My questions": one line for this debate, titled with its question.
+    const listed = await get("/v1/account/private-copies");
+    expect(listed.statusCode, listed.body).toBe(200);
+    expect(listed.headers["cache-control"]).toBe("no-store");
+    expect(PrivateCopyListSchema.parse(listed.json())).toMatchObject({ more: false,
+      copies: [{ public_ref: debate.ref, page_state: "OPEN", copy: "LIVE", dig_count: 3, stray_count: 0, left_count: 0, question: QUESTION }] });
     // Nobody else learns anything of it, not even someone with a copy of the same public debate: their reads show their own copy only, and
     // each press on one of this person's digs answers, status and body, exactly as the same press on a dig nobody has.
     const other = site(cy);
@@ -281,6 +289,8 @@ describe("a private copy from Start to its one Delete", () => {
     expect(theirPage).toMatchObject({ copy: { dig_count: 1 }, digs: [{ run_ref: theirs }], strays: [], delete_target: theirs });
     expect(JSON.stringify(theirPage)).not.toContain(first);
     expect(JSON.stringify((await other.get(`/v1/account/private-copies/${debate.ref}/debate`)).json())).not.toContain(PRIVATE_LINE);
+    // Their list names their own copy of the same debate, with their own count only.
+    expect(PrivateCopyListSchema.parse((await other.get("/v1/account/private-copies")).json()).copies).toEqual([expect.objectContaining({ public_ref: debate.ref, dig_count: 1 })]);
     const nobodys = randomUUID();
     const [onTheirs, onNobodys] = [await other.retry(debate.ref, second), await other.retry(debate.ref, nobodys)];
     expect([onTheirs.statusCode, onTheirs.json()]).toEqual([onNobodys.statusCode, onNobodys.json()]);
@@ -322,10 +332,42 @@ describe("a private copy from Start to its one Delete", () => {
     // Pressed again: nothing left of it; the owner's reads answer as for a debate they never kept anything private on.
     expect((await remove(debate.ref, await deletionGrant(bo, second))).json()).toEqual({ state: "NOT_FOUND", dig_count: 0 });
     expect((await get(`/v1/account/private-copies/${debate.ref}`)).statusCode).toBe(404);
+    expect((await get("/v1/account/private-copies")).json()).toEqual({ copies: [], more: false });
     // Nothing public changed, from before the first Start to after the Delete.
     expect(await publicState(debate, get)).toBe(before);
     await http.close();
   }, 600_000);
+
+  it("a private dig under a place a public dig found is drawn under that row's public reference; the row's own id is in no answer", async () => {
+    const [ana, bo, cy] = [await person(), await person("PLUS"), await person("PLUS")];
+    const debate = await publishedDebate(ana);
+    await pageChange(cy, debate, "c2", "Someone else's change to c2.");
+    const row = (await database.pool.query<{ public_ref: string; update_id: string; dig_run_id: string }>(`SELECT reference.public_ref, update_row.update_id,
+      update_row.dig_run_id FROM identity.public_update_ref AS reference JOIN identity.public_debate_update AS update_row ON update_row.update_id = reference.update_id
+      WHERE update_row.publication_ref=$1`, [debate.ref])).rows[0]!;
+    expect(row.public_ref).not.toBe(row.update_id);
+    const { ask, get, http, made } = site(bo);
+    const started = await ask({ public_parent: { public_ref: debate.ref, dig_ref: row.public_ref, places: ["path:x1"], mode: "quick",
+      picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: "path:x1", text: "Ice on the ramp." }], keep_private: true } });
+    expect(started.statusCode, started.body).toBe(202);
+    const run = made[0]!;
+    expect(await store().readDig(run)).toMatchObject({ parent_kind: "PUBLIC", parent_run_id: row.dig_run_id, parent_update_id: row.update_id, position_ref: "x1" });
+    await copyRewrite(run, row.dig_run_id, "x1", PRIVATE_LINE);
+    await finished(run);
+    expect(await store().recordEnd(run, "WRITTEN", null)).toBe("RECORDED");
+    const asDebate = await get(`/v1/account/private-copies/${debate.ref}/debate`);
+    expect(asDebate.statusCode, asDebate.body).toBe(200);
+    const drawn = PublicDebateSchema.parse(PrivateCopyDebateSchema.parse(asDebate.json()).debate).contributions ?? [];
+    expect(drawn.find((contribution) => contribution.update_ref === row.public_ref)).toBeDefined();
+    expect(drawn.find((contribution) => contribution.line === PRIVATE_LINE)).toMatchObject({ on_ref: row.public_ref, position_ref: "x1", own_rewrite: true });
+    const own = await get(`/v1/account/private-copies/${debate.ref}`);
+    const listed = await get("/v1/account/private-copies");
+    for (const answer of [asDebate, own, listed]) {
+      expect(answer.statusCode, answer.body).toBe(200);
+      expect(answer.body).not.toContain(row.update_id);
+    }
+    await http.close();
+  }, 300_000);
 
   it("waits while a dig of the copy runs: nothing deleted, the confirmation unused", async () => {
     const [ana, bo] = [await person(), await person("PLUS")];
@@ -368,7 +410,7 @@ describe("a private copy from Start to its one Delete", () => {
 });
 
 describe("with the switch off the routes answer as a site without private copies", () => {
-  it("each of the five answers, status and body, as an unknown route does, signed in or not, reading nothing of the copies", async () => {
+  it("each of the six answers, status and body, as an unknown route does, signed in or not, reading nothing of the copies", async () => {
     const [ana, bo] = [await person(), await person("PLUS")];
     const debate = await publishedDebate(ana);
     // A person who keeps a copy of the debate.
@@ -388,6 +430,7 @@ describe("with the switch off the routes answer as a site without private copies
       { method: "GET" as const, url: `/v1/account/private-copies/${debate.ref}` },
       { method: "GET" as const, url: `/v1/account/private-copies/${debate.ref}/debate` },
       { method: "GET" as const, url: "/v1/account/private-copy-offer" },
+      { method: "GET" as const, url: "/v1/account/private-copies" },
       { method: "DELETE" as const, url: `/v1/account/private-copies/${debate.ref}`, payload: { step_up_grant: grant } },
       { method: "POST" as const, url: `/v1/account/private-copies/${debate.ref}/digs/${run}/retry` }];
     for (const press of presses) {

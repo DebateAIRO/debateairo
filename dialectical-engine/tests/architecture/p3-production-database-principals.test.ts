@@ -2439,6 +2439,13 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_data_export_worker",
   "source": "migrations/0262_private_copy_way_out.sql",
   "grants": ["EXECUTE ON FUNCTION held_copy.read_data_export_way_out(uuid,uuid)"]
+},
+// 0264: the list of a person's private copies, and the public references of the page rows their copy's digs hang under: the API's two
+// more doors in 0256's schema, on the billing role.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0264_private_copy_list.sql",
+  "grants": ["EXECUTE ON FUNCTION held_copy.list_own_copies(uuid)", "EXECUTE ON FUNCTION held_copy.read_own_parent_refs(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4174,6 +4181,19 @@ it("0263 grants nothing and takes nothing back: CREATE OR REPLACE keeps the publ
   const sql = await readFile(SOURCE, "utf8");
   expect([...sql.matchAll(/^(?:GRANT|REVOKE) [^\n]+;$/gmu)]).toEqual([]);
   expect(manifest.privilegeDisclosures.filter((entry) => entry.source === SOURCE)).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0264's grants: the list of a person's private copies and the public references of their copy's parent rows to the billing role, nothing to any other login", async () => {
+  const SOURCE = "migrations/0264_private_copy_list.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION held_copy.list_own_copies(uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION held_copy.read_own_parent_refs(uuid,uuid) TO debateai_billing_runtime;"]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

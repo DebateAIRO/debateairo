@@ -382,6 +382,7 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // The end of a debate that cannot continue (0261): POST /v1/admin/failed-tasks/{run}/end.
     // A private copy of a public debate (0262): GET /v1/account/private-copies/{id}, GET …/debate, GET /v1/account/private-copy-offer,
     // DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry.
-    expect(contractInventory.routes).toHaveLength(278);
+    // The list of a person's private copies (0264): GET /v1/account/private-copies.
+    expect(contractInventory.routes).toHaveLength(279);
   });
 });

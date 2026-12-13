@@ -144,6 +144,7 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "GET /v1/account/private-copy-offer", auth: "user", resource: "public-debate", action: "read-private-copy-offer" },
   { route: "DELETE /v1/account/private-copies/{id}", auth: "user", resource: "run-owner", action: "erase-private-copy" },
   { route: "POST /v1/account/private-copies/{id}/digs/{run_id}/retry", auth: "user", resource: "run-owner", action: "retry-private-copy-dig" },
+  { route: "GET /v1/account/private-copies", auth: "user", resource: "public-debate", action: "list-private-copies" },
   { route: "GET /v1/geo/availability", auth: "public", resource: "geo", action: "read-availability" },
   // One stateless message door. The removed session and case doors have no policy.
   { route: "POST /v1/support/messages", auth: "public", origin: "trusted", session: "optional", resource: "support-message", action: "create" },
@@ -527,7 +528,8 @@ describe("S7 deny-by-default authorization", () => {
     // A private copy of a public debate (0262), for its owner: what they keep private on a debate, the copy as a debate, whether they may
     // keep a dig private, the copy's one Delete and a dig's "try again" (GET /v1/account/private-copies/{id}, GET …/debate,
     // GET /v1/account/private-copy-offer, DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry): 278.
-    expect(contractInventory.routes).toHaveLength(278);
+    // The list of a person's private copies (0264), for "My questions" (GET /v1/account/private-copies): 279.
+    expect(contractInventory.routes).toHaveLength(279);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

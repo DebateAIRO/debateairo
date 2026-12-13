@@ -4543,6 +4543,14 @@
       "grants": [
         "EXECUTE ON FUNCTION held_copy.read_data_export_way_out(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0264_private_copy_list.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION held_copy.list_own_copies(uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_own_parent_refs(uuid,uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [
