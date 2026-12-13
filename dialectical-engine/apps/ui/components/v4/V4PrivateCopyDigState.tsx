@@ -34,6 +34,11 @@ export function V4PrivateCopyDigState({ dig, catalog, onRetry }: Readonly<{
   const [pressing, setPressing] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const running = dig.state === "RUNNING";
+  // A dig that finished in part has its rewrite on the copy: it is said as stopped in part, what was written stays, and Try again (where it
+  // is offered) goes on from there. A dig with nothing written keeps its own reason.
+  const whyKey = dig.state === "PARTLY"
+    ? (dig.can_retry ? "v4.privateCopy.notWrittenPart" : "v4.privateCopy.notWrittenPartFinal")
+    : privateCopyEndReasonKey(dig.code);
   const retry = async (): Promise<void> => {
     if (pressing) return;
     setPressing(true);
@@ -47,7 +52,7 @@ export function V4PrivateCopyDigState({ dig, catalog, onRetry }: Readonly<{
       {running
         ? <p className="sm row g8"><State kind="run">{t(catalog, "v4.privateCopy.digRunning")}</State></p>
         : <p className="sm" data-private-copy-dig-unfinished="">{t(catalog, "v4.privateCopy.digNotFinished")}</p>}
-      {running ? null : <p className="sm t2" data-private-copy-dig-why="">{t(catalog, privateCopyEndReasonKey(dig.code))}</p>}
+      {running ? null : <p className="sm t2" data-private-copy-dig-why="">{t(catalog, whyKey)}</p>}
       {!running && !dig.can_retry ? <p className="sm t2" data-private-copy-dig-final="">{t(catalog, "v4.privateCopy.digCannotRetry")}</p> : null}
       {!running && dig.can_retry ? (
         <p className="row g12 sm">
