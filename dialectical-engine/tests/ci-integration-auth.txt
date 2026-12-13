@@ -350,6 +350,10 @@ tests/integration/private-copy-closed-pages-0265.test.ts
 # with no revision is judged by its moment, 0256's five-argument door is the API's no more; a turn one round left with no row and the next
 # round failed is ended with that round's own code; who may call what; applied twice.
 tests/integration/private-copy-review-revision-0266.test.ts
+# A skipped turn on the team's list (0267): one row per turn our own code failed on while the debate went on, the same turn again adds none,
+# never a failure row, a failed-list line or a support email; the team's door under 0257's rule, a dig's with its debate; kept 12 months;
+# who may call what; applied twice.
+tests/integration/skipped-turn-rows-0267.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

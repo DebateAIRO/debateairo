@@ -2406,6 +2406,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0261: "End: cannot be continued", for the Owner or a member given "may read AI work"; gated as 0257's Reopen is, through
     // staff.ai_work_access_internal.
     "staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean)",
+    // 0267: the AI turns skipped because our own code failed on them, for the Owner or a member given "may read AI work"; gated as 0257's
+    // list is, through staff.ai_work_access_internal.
+    "staff.read_skipped_turns(jsonb,text,integer,boolean)",
     // 0245: a team member's note asking for the hour of unlocked team tools, and what the page shows, gated by the staff context and
     // session token they are handed through 0087's staff.read_current_context, as staff.require_http_authority is.
     "staff.request_tools_unlock(jsonb,text)", "staff.read_tools_unlock(jsonb,text)",
