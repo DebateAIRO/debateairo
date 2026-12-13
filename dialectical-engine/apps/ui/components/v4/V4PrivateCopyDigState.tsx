@@ -5,7 +5,9 @@ import { useState } from "react";
 import type { PrivateCopyDigState } from "@debateai/contract";
 import { State } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import type { CopyRetried } from "@/lib/v4/privateCopy";
+import { digNeedsAWord, digShowsAt, usePrivateCopyLane, type CopyPlace, type CopyRetried } from "@/lib/v4/privateCopy";
+import { levelHref } from "@/lib/v4/storage";
+import type { ReadingLevel } from "@/lib/v4/types";
 
 /*
  * A dig of the person's private copy that has something to say where it was dug: still being written, or not finished (nothing of it, or
@@ -58,5 +60,25 @@ export function V4PrivateCopyDigState({ dig, catalog, openHref, onRetry }: Reado
       </p>
       <p className="sm t2" role="status" data-private-copy-retried="">{said ?? ""}</p>
     </div>
+  );
+}
+
+/**
+ * On the person's private copy, the digs that have something to say here: those whose home (lib/v4/privateCopy.ts copyDigHomes) is this
+ * dig box's place, or the question's panel (`ROOT`). Nothing on any other page.
+ */
+export function V4PrivateCopyDigsHere({ place, catalog, level = null }: Readonly<{ place: CopyPlace | "ROOT"; catalog: MessageCatalog; level?: ReadingLevel | null }>) {
+  const copy = usePrivateCopyLane();
+  if (copy === null) return null;
+  const here = copy.digs.filter((dig) => digNeedsAWord(dig)
+    && (place === "ROOT" ? copy.homes.get(dig.run_ref)?.kind === "ROOT" : digShowsAt(dig, copy.homes.get(dig.run_ref), place)));
+  if (here.length === 0) return null;
+  return (
+    <>
+      {here.map((dig) => (
+        <V4PrivateCopyDigState key={dig.run_ref} dig={dig} catalog={catalog} onRetry={copy.retry}
+          openHref={levelHref(`/debates/${encodeURIComponent(dig.run_ref)}`, level)} />
+      ))}
+    </>
   );
 }

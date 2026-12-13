@@ -29,6 +29,7 @@ const lane = vi.hoisted(() => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: lane.push, refresh: vi.fn() }) }));
 vi.mock("@/components/support/SupportWidget", () => ({ SupportWidget: () => null }));
+vi.mock("@/lib/consumerWebAuthn", () => ({ createConsumerWebAuthnBrowser: () => ({ supportsConditional: async () => false, authenticate: vi.fn(), register: vi.fn(), cancel: vi.fn() }) }));
 vi.mock("@/lib/api", async (original) => ({
   ...await original<Record<string, unknown>>(),
   validateSession: async () => { if (!lane.session) throw new Error("no session"); },
@@ -56,7 +57,7 @@ import { DIG_UNDO_MS, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { privateCopyHref } from "../../apps/ui/lib/v4/privateCopy.js";
 import { PUBLIC_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
-import { COPY_DIG_REFS, COPY_RUNS, createPrivateCopyMock, type PrivateCopyScene } from "../../tools/v4-mock-api/private-copy-seed.js";
+import { COPY_RUNS, createPrivateCopyMock, type PrivateCopyScene } from "../../tools/v4-mock-api/private-copy-seed.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -65,6 +66,7 @@ const V4 = messages("v4");
 const PUBLIC = messages("public");
 const HOME = messages("home");
 const CHROME = messages("chrome");
+const AUTH = messages("auth");
 const LANE = { catalog: V4, homeCatalog: HOME, newDebateCatalog: {}, locale: "en", crisisCountryHint: null };
 const seedPage = () => seedPublicDebates().find((debate) => debate.public_ref === PUBLIC_REF)!;
 const debate = (): PublicDebate => {
@@ -132,10 +134,13 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-const publicPage = () => (
-  <PublicDebateOverview debate={debate()} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined}
-    onRead={() => undefined} lane={LANE} />
+/** The public page as its server page draws it, with the website's own switch for private copies (on unless said). */
+const publicPage = (privateCopyOn = true) => (
+  <PublicDebatePageClient debate={debate()} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
+    chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} privateCopyOn={privateCopyOn} />
 );
+/** Every private-copy request the page made. */
+const privateCopyRequests = (): number => lane.offer.mock.calls.length + lane.ownCopy.mock.calls.length;
 
 describe("the box \"Keep this dig private\" on the public page's Dig press", () => {
   it("offered: unticked, and unticked again every time the box opens; ticked, the dig's lines say who sees it", async () => {
@@ -156,7 +161,9 @@ describe("the box \"Keep this dig private\" on the public page's Dig press", () 
     await click(digOpen());
     expect(keep().checked).toBe(false);
     expect(panel().querySelector("[data-public-dig-terms]")).not.toBeNull();
+    // The offer is read once for the page; the brief on the public page is asked as before.
     expect(lane.offer).toHaveBeenCalledTimes(1);
+    expect(lane.digBrief).toHaveBeenCalled();
   });
 
   it("ticked: Start sends the page's dig with keep_private, takes the person to their copy, and keeps no public dig card", async () => {
@@ -173,6 +180,45 @@ describe("the box \"Keep this dig private\" on the public page's Dig press", () 
     expect(host!.querySelector("[data-public-dig-card]")).toBeNull();
   });
 
+  it("ticked, and the dig kept apart from the copy (no on_private_copy): the person still goes to their copy's page", async () => {
+    vi.useFakeTimers();
+    lane.submit = vi.fn(async () => ({ kind: "STARTED", runId: STARTED.runId, privateCopyNotJoined: true }));
+    await mount(publicPage());
+    await openPlace("path:p-fares");
+    await click(digOpen());
+    await click(panel().querySelector<HTMLInputElement>("[data-private-copy-keep]")!);
+    await click(startButton());
+    await undoRunsOut();
+    expect(lane.push).toHaveBeenCalledWith(privateCopyHref(PUBLIC_REF));
+  });
+
+  it("ticked, while the person types in another dig box: no move away; the site's note offers the way to the copy", async () => {
+    vi.useFakeTimers();
+    await mount(publicPage());
+    await openPlace("path:p-fares");
+    await click(digOpen());
+    await click(panel().querySelector<HTMLInputElement>("[data-private-copy-keep]")!);
+    await click(startButton());
+    // Another dig box on the page, with words in it, when the Undo window ends.
+    const other = document.createElement("div");
+    other.setAttribute("data-public-dig", "");
+    other.setAttribute("data-public-dig-place", "|path:p-service");
+    const field = document.createElement("textarea");
+    field.value = "Half written.";
+    other.append(field);
+    document.body.append(other);
+    try {
+      await undoRunsOut();
+      expect(lane.submit).toHaveBeenCalledTimes(1);
+      expect(lane.push).not.toHaveBeenCalled();
+      const link = host!.querySelector<HTMLAnchorElement>("[data-private-copy-note-link]")!;
+      expect(link.getAttribute("href")).toBe(privateCopyHref(PUBLIC_REF));
+      expect(link.closest(".m4Undo, .pd-notes")!.textContent).toContain(V4["v4.privateCopy.startedNote"]);
+    } finally {
+      other.remove();
+    }
+  });
+
   it("unticked: the dig is public, exactly as before", async () => {
     vi.useFakeTimers();
     await mount(publicPage());
@@ -185,10 +231,10 @@ describe("the box \"Keep this dig private\" on the public page's Dig press", () 
   });
 
   it.each([
-    ["the offer read answers 404 (the site does not offer private copies)", async () => { throw new ContractHttpError("NOT_FOUND", 404, "x", "NOT_FOUND"); }],
-    ["the person is not on a paid plan", async () => ({ offered: false })],
-    ["the offer read fails", async () => { throw new Error("lost"); }]
-  ])("no box and no trace of it when %s", async (_name, offer) => {
+    ["the person is not on a paid plan", async () => ({ offered: false }), 2],
+    ["the offer read answers 404 (the API does not offer private copies): exactly one request, nothing more", async () => { throw new ContractHttpError("NOT_FOUND", 404, "x", "NOT_FOUND"); }, 1],
+    ["the offer read fails: nothing more is read", async () => { throw new Error("lost"); }, 1]
+  ])("no box and no trace of it when %s", async (_name, offer, requests) => {
     lane.offer = vi.fn(offer as () => Promise<unknown>);
     await mount(publicPage());
     await openPlace("path:p-fares");
@@ -196,35 +242,42 @@ describe("the box \"Keep this dig private\" on the public page's Dig press", () 
     expect(everyPrivateTrace()).toEqual([]);
     expect(panel().querySelector("[data-public-dig-terms]")!.textContent).toBe(V4["v4.public.dig.terms"]);
     expect(host!.textContent).not.toContain("private copy");
+    expect(privateCopyRequests()).toBe(requests);
+  });
+
+  it("the website's switch off: a signed-in person's page makes no private-copy request at all, and shows nothing of it", async () => {
+    await mount(publicPage(false));
+    await openPlace("path:p-fares");
+    await click(digOpen());
+    expect(everyPrivateTrace()).toEqual([]);
+    expect(privateCopyRequests()).toBe(0);
   });
 
   it("a visitor who is not signed in: no box, and neither the offer nor the person's copy is read", async () => {
     lane.session = false;
-    await mount(<PublicDebatePageClient debate={debate()} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
-      chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} />);
+    await mount(publicPage());
     await openPlace("path:p-fares");
     expect(everyPrivateTrace()).toEqual([]);
-    expect(lane.offer).not.toHaveBeenCalled();
-    expect(lane.ownCopy).not.toHaveBeenCalled();
+    expect(privateCopyRequests()).toBe(0);
   });
 });
 
 describe("the public page's one quiet line to the person's copy", () => {
-  it("a person who keeps a copy of it: one line linking to it, from their own read", async () => {
+  it("a person who keeps a copy of it: one line linking to it, read only after the offer route answered", async () => {
     const mock = createPrivateCopyMock({ runSeconds: 10, publicPage: seedPage });
     mock.setScene("ONE_DIG");
+    // A plan that ended: not offered a new private dig, yet the copy is still theirs.
+    lane.offer = vi.fn(async (): Promise<unknown> => ({ offered: false }));
     lane.ownCopy = vi.fn(async () => mock.route("GET", ["private-copies", PUBLIC_REF], null, () => true)!.body);
-    await mount(<PublicDebatePageClient debate={debate()} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
-      chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} />);
+    await mount(publicPage());
     const line = host!.querySelector("[data-private-copy-line]")!;
     expect(line.textContent).toBe("You have a private copy of this debate.Open your private copy");
     expect(line.querySelector("a")!.getAttribute("href")).toBe(privateCopyHref(PUBLIC_REF));
     expect(host!.querySelectorAll("[data-private-copy-line]")).toHaveLength(1);
   });
 
-  it("anyone else, and a site without private copies (404): nothing", async () => {
-    await mount(<PublicDebatePageClient debate={debate()} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
-      chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} />);
+  it("anyone else: the own read answers 404 and nothing is drawn", async () => {
+    await mount(publicPage());
     expect(lane.ownCopy).toHaveBeenCalledTimes(1);
     expect(host!.querySelector("[data-private-copy-line]")).toBeNull();
   });
@@ -267,6 +320,8 @@ describe("the copy's page", () => {
     expect(host!.querySelector("[data-debate-head] [data-private-copy-mark]")).not.toBeNull();
     expect(host!.querySelector("[data-private-copy-delete-open]")!.textContent).toBe("Delete");
     expect(host!.querySelector("[data-private-copy-as-of]")!.textContent).toBe("Made from the public debate as it was on 3 December 2026.");
+    // The way back to the public debate, on the line under the mark.
+    expect(host!.querySelector("[data-private-copy-mark-row] [data-private-copy-back]")!.getAttribute("href")).toBe(`/public/debate/${PUBLIC_REF}`);
     expect(host!.querySelector("[data-debate-title]")!.textContent).toBe(debate().question);
     // The private dig's change is where the public debate's path is.
     const path = await openPlace("path:p-service");
@@ -284,6 +339,9 @@ describe("the copy's page", () => {
     expect(panel().querySelector("[data-public-dig-terms]")).toBeNull();
     expect(panel().querySelector("[data-public-will-be]")).toBeNull();
     expect(lane.offer).not.toHaveBeenCalled();
+    // No brief is asked from the copy: the public page's brief route reads the public text, never the copy's.
+    expect(lane.digBrief).not.toHaveBeenCalled();
+    expect(panel().querySelector("[data-dig-brief-start]")).not.toBeNull();
   });
 
   it("is never sent as a public dig: on the debate's own path, on a public dig's path, and under the person's private finding", async () => {
@@ -315,7 +373,8 @@ describe("the copy's page", () => {
     // The page reads the copy again after each Start, and stays.
     expect(client.readPrivateCopy.mock.calls.length).toBeGreaterThanOrEqual(4);
     expect(lane.push).not.toHaveBeenCalled();
-    expect(COPY_DIG_REFS.under).toBeTruthy();
+    // No brief was asked from any place of the copy.
+    expect(lane.digBrief).not.toHaveBeenCalled();
   });
 
   it("a dig still running: the line under the mark, its state where it was dug, and Delete says to wait", async () => {
@@ -351,17 +410,106 @@ describe("the copy's page", () => {
     expect(state.querySelector("[data-private-copy-retry]")).toBeNull();
   });
 
-  it("each answer of Try again but a re-open has its own sentence", async () => {
-    for (const key of ["NOT_ENDED", "WRITTEN", "NOT_REOPENABLE", "NO_MORE", "RUNNING", "HIDDEN", "FAILED"]) {
-      expect(V4[`v4.privateCopy.retried.${key}`], key).toBeTruthy();
-    }
+  it.each([["NOT_ENDED"], ["WRITTEN"], ["NOT_REOPENABLE"], ["NO_MORE"], ["RUNNING"], ["HIDDEN"], ["FAILED"]] as const)(
+    "Try again answered %s: its own sentence where the dig shows; the copy is read again unless the answer was lost", async (answer) => {
+      const client = copyClient("NOT_FINISHED");
+      client.retryPrivateCopyDig.mockImplementation(async () => {
+        if (answer === "FAILED") throw new Error("lost");
+        return { state: answer } as never;
+      });
+      await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
+        chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
+      const reads = client.readPrivateCopy.mock.calls.length;
+      await openPlace("path:p-targeted");
+      const state = () => panel().querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)!;
+      await click(state().querySelector<HTMLButtonElement>("[data-private-copy-retry]")!);
+      await arrive();
+      expect(state().querySelector("[data-private-copy-retried]")!.textContent).toBe(V4[`v4.privateCopy.retried.${answer}`]);
+      expect(client.readPrivateCopy.mock.calls.length).toBe(answer === "FAILED" ? reads : reads + 1);
+    });
+
+  it("digs that did not finish: one count line at the mark", async () => {
+    await copyPage("NOT_FINISHED");
+    expect(host!.querySelector("[data-private-copy-mark-row] [data-private-copy-unfinished]")!.textContent)
+      .toBe("Digs on this copy that did not finish: 1. Each one says so where it was dug.");
+    await act(async () => root?.unmount());
+    host?.remove();
+    await copyPage("ONE_DIG");
+    expect(host!.querySelector("[data-private-copy-unfinished]")).toBeNull();
+  });
+
+  it("a dig under a public dig's path, named with no dig above it: it shows in the box of the debate's own path it hangs under", async () => {
+    await copyPage("UNDER_PUBLIC");
+    const path = await openPlace("path:p-fares");
+    const state = path.querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)!;
+    expect(state.getAttribute("data-private-copy-dig-state")).toBe("NOT_WRITTEN");
+    expect(state.querySelector("[data-private-copy-retry]")).not.toBeNull();
+  });
+
+  it("a dig whose place the view does not draw at all: it shows at the question's panel", async () => {
     const client = copyClient("NOT_FINISHED");
-    client.retryPrivateCopyDig.mockResolvedValue({ state: "NO_MORE" } as never);
+    const read = client.readPrivateCopy.getMockImplementation()!;
+    client.readPrivateCopy.mockImplementation(async (ref: string) => {
+      const page = await read(ref);
+      return { ...page, digs: page.digs.map((dig) => (dig.run_ref === COPY_RUNS.third ? { run_ref: dig.run_ref, state: dig.state, can_retry: true, position_ref: "p-nowhere" } : dig)) };
+    });
     await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
       chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
-    const state = (await openPlace("path:p-targeted")).querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)!;
-    await click(state.querySelector<HTMLButtonElement>("[data-private-copy-retry]")!);
-    expect(state.querySelector("[data-private-copy-retried]")!.textContent).toBe(V4["v4.privateCopy.retried.NO_MORE"]);
+    const question = host!.querySelector<HTMLElement>(".m4MapRoot [data-row], [data-row='root']");
+    if (question !== null && panel().getAttribute("data-public-panel") !== "root") await click(question);
+    expect(panel().getAttribute("data-public-panel")).toBe("root");
+    expect(panel().querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)).not.toBeNull();
+    expect((await openPlace("path:p-targeted")).querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)).toBeNull();
+  });
+
+  it("a re-read that fails keeps the copy on screen and what the person typed in an open dig box; a session that ended stops the re-reads", async () => {
+    const client = await copyPage("RUNNING");
+    await openPlace("path:p-fares");
+    await click(digOpen());
+    const view = panel().querySelector<HTMLTextAreaElement>("[data-public-dig] textarea[aria-describedby$='-public']")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(view, "My half-written view.");
+      view.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const visible = async () => { await act(async () => { document.dispatchEvent(new Event("visibilitychange")); }); await arrive(); };
+    client.readPrivateCopy.mockRejectedValueOnce(new Error("lost"));
+    await visible();
+    expect(host!.querySelector("[data-private-copy-note]")).toBeNull();
+    expect(marks()).toHaveLength(1);
+    expect(panel().querySelector<HTMLTextAreaElement>("[data-public-dig] textarea[aria-describedby$='-public']")!.value).toBe("My half-written view.");
+    client.readPrivateCopy.mockRejectedValueOnce(new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"));
+    await visible();
+    expect(marks()).toHaveLength(1);
+    const after = client.readPrivateCopy.mock.calls.length;
+    await visible();
+    expect(client.readPrivateCopy.mock.calls.length).toBe(after);
+    expect(panel().querySelector<HTMLTextAreaElement>("[data-public-dig] textarea[aria-describedby$='-public']")!.value).toBe("My half-written view.");
+  });
+
+  it("Delete that deletes: the page says so, with focus on that sentence", async () => {
+    const client = Object.assign(copyClient("ONE_DIG"), {
+      authMethods: vi.fn(async () => ({ methods: [], recovery_codes_remaining: 0, available_step_up_methods: ["password_totp"], step_up_providers: [] })),
+      stepUp: vi.fn(async () => ({ status: "step_up_complete", csrf_token: "c".repeat(43),
+        step_up_grant: { action: "DELETE_PRIVATE_DEBATE", target_run_id: COPY_RUNS.first, token: "g".repeat(43), expires_at: new Date(Date.now() + 300_000).toISOString() } }))
+    });
+    await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
+      chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
+    await click(host!.querySelector<HTMLButtonElement>("[data-private-copy-delete-open]")!);
+    await click(document.querySelector<HTMLInputElement>("[data-private-copy-delete-ack]")!);
+    await click(document.querySelector<HTMLButtonElement>("[data-private-copy-delete-press]")!);
+    const button = (words: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((one) => one.textContent === words)!;
+    await click(button(AUTH["auth.security.passwordMethod"]!.split(/\s+·\s+/u).join(", ")));
+    for (const [name, value] of [["security-password", "test-password"], ["security-code", "123456"]] as const) {
+      const field = document.querySelector<HTMLInputElement>(`[name=${name}]`)!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    await arrive();
+    const note = host!.querySelector("[data-private-copy-note='deleted']")!;
+    expect(note.textContent).toContain(V4["v4.privateCopy.delete.DELETED"]);
+    expect(document.activeElement).toBe(note.querySelector("h1"));
   });
 
   it("a dig that could not join the copy: one plain line near the mark", async () => {
@@ -386,6 +534,8 @@ describe("the copy's page", () => {
     expect(host!.querySelector("[data-debate-head]")).toBeNull();
     expect(host!.querySelector("[data-private-copy-as-of]")).toBeNull();
     expect(host!.querySelector("[data-private-copy-delete-open]")).not.toBeNull();
+    // The public debate is gone: no way back to it is offered.
+    expect(host!.querySelector("[data-private-copy-to-public], [data-private-copy-back]")).toBeNull();
   });
 
   it("nothing kept private there, or a site without private copies (404): one sentence and the way to the public debate", async () => {

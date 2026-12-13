@@ -1413,5 +1413,7 @@
   "v4.privateCopy.delete.NOT_CONFIRMED": "The delete could not go ahead just now. Nothing was deleted. Please try again.",
   "v4.privateCopy.delete.NOT_FOUND": "There is nothing left to delete.",
   "v4.privateCopy.delete.UNCONFIRMED": "We couldn't tell whether your private copy was deleted. Open this page again in a moment to see.",
-  "v4.privateCopy.delete.NOT_ACCEPTED": "The delete was not accepted, so nothing was deleted. Please log in again and try once more."
+  "v4.privateCopy.delete.NOT_ACCEPTED": "The delete was not accepted, so nothing was deleted. Please log in again and try once more.",
+  "v4.privateCopy.unfinished": "Digs on this copy that did not finish: {count}. Each one says so where it was dug.",
+  "v4.privateCopy.startedNote": "Your dig started on your private copy."
 }

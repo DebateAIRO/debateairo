@@ -80,6 +80,10 @@ for (const key of ["XMONEY_SDK_ORIGIN"]) {
 // to start, so a typo never ships a broken image address. The code is named, never the value.
 const netopiaLogoId = process.env.NETOPIA_LOGO_ID;
 if (netopiaLogoId !== undefined && !/^[0-9]{1,12}$/.test(netopiaLogoId)) throw refuse("NETOPIA_LOGO_ID_INVALID");
+// Private copies of public debates (lib/v4/privateCopySwitch.ts): "true" or "false" when set, off when absent. Any other value refuses to
+// start, so a typo never leaves the feature half on. The code is named, never the value.
+const privateCopyOffered = process.env.PRIVATE_COPY_OFFERED;
+if (privateCopyOffered !== undefined && privateCopyOffered !== "true" && privateCopyOffered !== "false") throw refuse("PRIVATE_COPY_OFFERED_INVALID");
 // L3-F6: the API proxy route vouches for the stamped client address only when THIS
 // front door is in front of it. A bare `next start` never sets the marker, so a
 // client-supplied `x-debateai-client-ip` is dropped there instead of being forwarded.

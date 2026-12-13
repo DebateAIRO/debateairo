@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import {
-  ContractHttpError, PRIVATE_COPY_START_REFUSALS, publicAddedPathRefOf, type AskParent, type ContractClient, type PrivateCopyDebate,
-  type PrivateCopyDeleteAnswer, type PrivateCopyDigState, type PrivateCopyPage, type PrivateCopyRetryAnswer, type PublicDigParent
+  ContractHttpError, PRIVATE_COPY_START_REFUSALS, publicAddedPathPlaceOf, publicAddedPathRefOf, type AskParent, type ContractClient, type PrivateCopyDebate,
+  type PrivateCopyDeleteAnswer, type PrivateCopyDigState, type PrivateCopyPage, type PrivateCopyRetryAnswer, type PublicDebate, type PublicDigParent
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
 
@@ -19,28 +19,34 @@ export function privateCopyHref(publicRef: string): string {
 }
 
 /**
- * Whether the signed-in person may keep a dig on a public debate private, as the server says it: the site offers it and their plan is paid.
- * A 404 (the site does not offer it), a person not signed in, and any read that fails are all "no". Never throws.
+ * What the offer read (GET /v1/account/private-copy-offer) answered: ANSWERED with the server's `offered` (the route is there, so the site
+ * offers private copies; `offered` says whether this person may keep a new dig private), ABSENT for a 404 or any failure (nothing more of
+ * the feature is read for the life of the page). Never throws.
  */
-export async function readPrivateCopyOffered(client: Pick<ContractClient, "readPrivateCopyOffer"> = contractClient): Promise<boolean> {
+export type PrivateCopyOfferRead = Readonly<{ kind: "ANSWERED"; offered: boolean }> | Readonly<{ kind: "ABSENT" }>;
+
+export async function readPrivateCopyOffer(client: Pick<ContractClient, "readPrivateCopyOffer"> = contractClient): Promise<PrivateCopyOfferRead> {
   try {
-    return (await Promise.resolve().then(() => client.readPrivateCopyOffer())).offered === true;
+    return { kind: "ANSWERED", offered: (await Promise.resolve().then(() => client.readPrivateCopyOffer())).offered === true };
   } catch {
-    return false;
+    return { kind: "ABSENT" };
   }
 }
 
-/** The offer, read once for this page and person: null until it answers (and for a visitor not signed in, false). Nothing is kept. */
-export function usePrivateCopyOffered(signedIn: boolean | null, client: Pick<ContractClient, "readPrivateCopyOffer"> = contractClient): boolean | null {
-  const [offered, setOffered] = useState<boolean | null>(null);
+/**
+ * The offer, read once for this page: only while the website's own switch is on (`on`) and the person is signed in; null until it
+ * answers (and while nothing is read). Nothing is kept beyond the page.
+ */
+export function usePrivateCopyOfferRead(on: boolean, signedIn: boolean | null,
+  client: Pick<ContractClient, "readPrivateCopyOffer"> = contractClient): PrivateCopyOfferRead | null {
+  const [read, setRead] = useState<PrivateCopyOfferRead | null>(null);
   useEffect(() => {
-    if (signedIn !== true) return undefined;
+    if (!on || signedIn !== true) return undefined;
     let active = true;
-    void readPrivateCopyOffered(client).then((answer) => { if (active) setOffered(answer); });
+    void readPrivateCopyOffer(client).then((answer) => { if (active) setRead(answer); });
     return () => { active = false; };
-  }, [signedIn, client]);
-  if (signedIn === false) return false;
-  return signedIn === true ? offered : null;
+  }, [on, signedIn, client]);
+  return on && signedIn === true ? read : null;
 }
 
 /** What reading the person's copy gave: their page of it, nothing kept private there (404), not signed in (401), or a read that failed. */
@@ -82,17 +88,19 @@ export async function readPrivateCopyDebate(publicRef: string, client: Pick<Cont
 
 /**
  * Whether the signed-in person keeps something private on this public debate (their own read answered): the public page's one quiet line
- * to it. False for a visitor, while it is read, and for any read that does not answer with their copy.
+ * to it. Read only once the offer route answered (`offer` ANSWERED, whatever it said: a person whose plan ended still has their copy);
+ * false for a visitor, while it is read, after an ABSENT offer, and for any read that does not answer with their copy.
  */
-export function useHasPrivateCopy(publicRef: string, signedIn: boolean | null, client: Pick<ContractClient, "readPrivateCopy"> = contractClient): boolean {
+export function useHasPrivateCopy(publicRef: string, offer: PrivateCopyOfferRead | null, client: Pick<ContractClient, "readPrivateCopy"> = contractClient): boolean {
+  const answered = offer?.kind === "ANSWERED";
   const [has, setHas] = useState<Readonly<{ publicRef: string; has: boolean }> | null>(null);
   useEffect(() => {
-    if (signedIn !== true) return undefined;
+    if (!answered) return undefined;
     let active = true;
     void readPrivateCopyPage(publicRef, client).then((read) => { if (active) setHas({ publicRef, has: read.kind === "READ" }); });
     return () => { active = false; };
-  }, [publicRef, signedIn, client]);
-  return signedIn === true && has !== null && has.publicRef === publicRef && has.has;
+  }, [publicRef, answered, client]);
+  return answered && has !== null && has.publicRef === publicRef && has.has;
 }
 
 /** The catalogue key of the sentence for a Start refused while keeping a dig private (each code has its own); null for any other failure. */
@@ -138,6 +146,68 @@ export function digIsAt(dig: PrivateCopyDigState, place: CopyPlace): boolean {
   return place.ref === dig.position_ref;
 }
 
+/**
+ * Where a dig's state is drawn on the copy's view. EXACT: in the dig box of the place it was dug on (`digIsAt`), which the view draws.
+ * PATH: its place cannot be matched to a drawn box (no `under_ref`, a dig above it the view does not draw, or a card whose path the view
+ * draws without a box), so it shows in the box of the debate's own path its place hangs under. ROOT: not even that, so at the question's
+ * panel.
+ */
+export type CopyDigHome = Readonly<{ kind: "EXACT" }> | Readonly<{ kind: "PATH"; ref: string }> | Readonly<{ kind: "ROOT" }>;
+
+/** Each dig's home on the copy's view, from its place and the debate as the copy reads it. */
+export function copyDigHomes(digs: readonly PrivateCopyDigState[], debate: PublicDebate | null): ReadonlyMap<string, CopyDigHome> {
+  const own = new Set((debate?.story_short?.paths ?? []).map((path) => path.position_ref));
+  const contributions = debate?.contributions ?? [];
+  const byRef = new Map(contributions.flatMap((one) => (one.update_ref === undefined ? [] : [[one.update_ref.toLowerCase(), one] as const])));
+  const topOf = (one: (typeof contributions)[number], depth = 0): string | null => {
+    if (one.on_ref === null || one.on_ref === undefined) return one.position_ref;
+    const above = byRef.get(one.on_ref.toLowerCase());
+    return above === undefined || depth > 20 ? null : topOf(above, depth + 1);
+  };
+  // Every place the view draws, by the debate's own path it hangs under.
+  const top = new Map<string, string>();
+  for (const one of contributions) {
+    const at = topOf(one);
+    if (at === null) continue;
+    if (!top.has(one.position_ref)) top.set(one.position_ref, at);
+    for (const found of one.dig_paths ?? []) if (!top.has(found.position_ref)) top.set(found.position_ref, at);
+  }
+  const homes = new Map<string, CopyDigHome>();
+  for (const dig of digs) {
+    const place = dig.position_ref;
+    const card = place === undefined ? null : publicAddedPathPlaceOf(place);
+    const drawn = place !== undefined && dig.under_ref !== undefined && (dig.under_ref === null
+      // A card's dig shows at the card while the path it adds is not on the view (then the card leads to that path, which has no box).
+      ? (card !== null ? !top.has(place) : own.has(place))
+      : (byRef.get(dig.under_ref.toLowerCase())?.dig_paths ?? []).some((found) => found.position_ref === place));
+    if (drawn) { homes.set(dig.run_ref, { kind: "EXACT" }); continue; }
+    const path = place === undefined ? undefined : own.has(place) ? place : top.get(place);
+    homes.set(dig.run_ref, path !== undefined && own.has(path) ? { kind: "PATH", ref: path } : { kind: "ROOT" });
+  }
+  return homes;
+}
+
+/** Whether a dig's state is drawn in this dig box, by its home. */
+export function digShowsAt(dig: PrivateCopyDigState, home: CopyDigHome | undefined, place: CopyPlace): boolean {
+  if (home === undefined || home.kind === "ROOT") return false;
+  if (home.kind === "EXACT") return digIsAt(dig, place);
+  return place.digRef === null && place.card === undefined && place.point === undefined && place.ref === home.ref;
+}
+
+/** Digs on the copy that did not finish (nothing, or only part, of them is on the copy). */
+export function unfinishedDigs(page: PrivateCopyPage): number {
+  return page.digs.filter((dig) => dig.state === "PARTLY" || dig.state === "NOT_WRITTEN").length;
+}
+
+/**
+ * Whether the person is typing in another dig box than the one a dig was sent from (`origin`, the box's `data-public-dig-place`): a box on
+ * the page with text in one of its fields. Then a dig kept private does not take them away to the copy's page.
+ */
+export function typingInAnotherDigBox(origin: string, root: ParentNode = document): boolean {
+  return [...root.querySelectorAll<HTMLElement>("[data-public-dig]")].some((box) => box.getAttribute("data-public-dig-place") !== origin
+    && [...box.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>("textarea, input[type='text']")].some((field) => field.value.trim() !== ""));
+}
+
 /** The digs that have something to say where they show: still running, or not finished. A written dig shows as its changes. */
 export function digNeedsAWord(dig: PrivateCopyDigState): boolean {
   return dig.state !== "WRITTEN";
@@ -173,13 +243,15 @@ export async function deletePrivateCopy(publicRef: string, grant: string, client
 
 /**
  * The page is the person's private copy: what a dig box on it needs. `open`: digs may start (the copy is open). `digs`: its digs' states and
- * places. `runOfDigRef`: the run of their private dig behind a place's dig reference. `retry`: Try again on a dig. `onStarted`: a dig was
+ * places; `homes`: where each is drawn. `runOfDigRef`: the run of their private dig behind a place's dig reference. `retry`: Try again on a dig. `onStarted`: a dig was
  * started from a box on it (the page reads the copy again).
  */
 export type PrivateCopyLane = Readonly<{
   publicRef: string;
   open: boolean;
   digs: readonly PrivateCopyDigState[];
+  /** Where each dig's state is drawn (copyDigHomes). */
+  homes: ReadonlyMap<string, CopyDigHome>;
   runOfDigRef: (digRef: string) => string | null;
   retry: (runId: string) => Promise<CopyRetried>;
   onStarted: () => void;

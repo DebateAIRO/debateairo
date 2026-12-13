@@ -15,7 +15,7 @@ import { contractClient } from "@/lib/contractClient";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import {
-  PrivateCopyProvider, privateCopyHref, readPrivateCopyDebate, readPrivateCopyPage, retryPrivateCopyDig, runOfDigRefIn, type PrivateCopyDebateRead,
+  copyDigHomes, PrivateCopyProvider, privateCopyHref, unfinishedDigs, readPrivateCopyDebate, readPrivateCopyPage, retryPrivateCopyDig, runOfDigRefIn, type PrivateCopyDebateRead,
   type PrivateCopyLane, type PrivateCopyRead
 } from "@/lib/v4/privateCopy";
 
@@ -72,22 +72,34 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
   const [deleted, setDeleted] = useState<"DELETED" | "DELETING" | null>(null);
   const [round, setRound] = useState(0);
   const again = useCallback(() => setRound((at) => at + 1), []);
+  // After the first good read, what is on screen stays when a later read fails: only the first read shows the failure note. A later read
+  // that finds the session ended keeps the view and reads no more (the next press says so in its own words).
+  const shownRunning = useRef<boolean | null>(null);
+  const stopped = useRef(false);
   useEffect(() => {
-    if (signedIn !== true || deleted !== null) return undefined;
+    if (signedIn !== true || deleted !== null || stopped.current) return undefined;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const later = (): void => {
+      timer = setTimeout(() => { if (typeof document === "undefined" || document.visibilityState !== "hidden") again(); }, rereadMs);
+    };
     void (async () => {
       const read = await readPrivateCopyPage(publicRef, client);
       if (!active) return;
       const open = read.kind === "READ" && read.page.page_state === "OPEN" && read.page.copy !== null;
       const next = open ? await readPrivateCopyDebate(publicRef, client) : null;
       if (!active) return;
+      const failed = read.kind === "FAILED" || read.kind === "SIGNED_OUT" || next?.kind === "FAILED";
+      if (failed && shownRunning.current !== null) {
+        if (read.kind === "SIGNED_OUT") stopped.current = true;
+        else if (shownRunning.current) later();
+        return;
+      }
       setPage(read);
       setDebate(next);
+      if (!failed) shownRunning.current = read.kind === "READ" && runningIn(read.page);
       // A dig still running: read again later, unless the tab is behind others (it reads again when it comes back to the front).
-      if (read.kind === "READ" && runningIn(read.page)) {
-        timer = setTimeout(() => { if (typeof document === "undefined" || document.visibilityState !== "hidden") again(); }, rereadMs);
-      }
+      if (read.kind === "READ" && runningIn(read.page)) later();
     })();
     return () => {
       active = false;
@@ -105,21 +117,23 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
     publicRef,
     open: read.page_state === "OPEN" && read.copy?.state === "OPEN",
     digs: read.digs,
+    homes: copyDigHomes(read.digs, debate?.kind === "READ" ? debate.read.debate : null),
     runOfDigRef: runOfDigRefIn(read),
     retry: async (runId: string) => {
       const answer = await retryPrivateCopyDig(publicRef, runId, client);
-      if (answer === "REOPENED") again();
+      // Every answer but a lost one says something about the dig now: the copy is read again, so its state is today's.
+      if (answer !== "FAILED") again();
       return answer;
     },
     onStarted: again
-  }, [read, publicRef, client, again]);
+  }, [read, debate, publicRef, client, again]);
   const title = useRef<HTMLHeadingElement>(null);
   const laneConfig: V4PublicLaneConfig = { catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint };
   const toPublic = <Link className="btn out" href={`/public/debate/${encodeURIComponent(publicRef)}`} data-private-copy-to-public="">
     {t(v4Catalog, "v4.privateCopy.toPublic")}</Link>;
 
   if (deleted !== null) {
-    return <Note kind="deleted" line={t(v4Catalog, `v4.privateCopy.delete.${deleted}`)} acts={toPublic} />;
+    return <Note kind="deleted" line={t(v4Catalog, `v4.privateCopy.delete.${deleted}`)} acts={toPublic} focus />;
   }
   if (signedIn === false) {
     const hrefs = signInHrefs(privateCopyHref(publicRef));
@@ -140,7 +154,7 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
     return <Note kind="none" line={t(v4Catalog, "v4.privateCopy.none")} acts={toPublic} />;
   }
   const mark = (
-    <CopyMark page={read} publicRef={publicRef} catalog={v4Catalog} locale={locale} client={client} onDeleted={setDeleted} />
+    <CopyMark page={read} publicRef={publicRef} catalog={v4Catalog} locale={locale} client={client} onDeleted={setDeleted} onRefused={again} />
   );
   // Closed for a review, or the public debate taken down: one plain sentence, nothing of the copy, and its Delete.
   const closed = read.page_state === "TAKEN_DOWN" ? "v4.privateCopy.takenDown"
@@ -154,7 +168,8 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
           <h1 className="h-page" data-private-copy-title="">{t(v4Catalog, "v4.privateCopy.title")}</h1>
           {mark}
           <p className="t2" role="status" data-private-copy-closed-line="">{t(v4Catalog, closed ?? "v4.privateCopy.gone")}</p>
-          <p>{toPublic}</p>
+          {/* A public debate taken down has no page left to go back to. */}
+          {read.page_state === "TAKEN_DOWN" ? null : <p>{toPublic}</p>}
         </div>
       </div>
     );
@@ -190,28 +205,36 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
 }
 
 /**
- * The one mark of the copy, at the top: "Private copy · only you see this", when the public debate it was made from was read, its Delete
- * beside it (the place for Make public too, once it exists), one plain line while a dig on it is still being written, and one for the digs
- * that could not join it, which its Delete removes too.
+ * The one mark of the copy, at the top: "Private copy · only you see this" with its Delete beside it; under it, on the open copy, when the
+ * public debate it was made from was read and the way back to that debate; one plain line while a dig on it is still being written, one
+ * counting the digs that did not finish (each says so where it was dug), and one for the digs that could not join it, which its Delete
+ * removes too.
  */
-function CopyMark({ page, publicRef, catalog, locale, client, onDeleted }: Readonly<{
+function CopyMark({ page, publicRef, catalog, locale, client, onDeleted, onRefused }: Readonly<{
   page: PrivateCopyPage; publicRef: string; catalog: MessageCatalog; locale: string; client: Client; onDeleted: (state: "DELETED" | "DELETING") => void;
+  /** The Delete found a dig still running, or nothing to delete: the copy is read again. */
+  onRefused: () => void;
 }>) {
   const asOf = page.copy?.as_of;
   const running = page.page_state !== "TAKEN_DOWN" && runningIn(page);
+  const unfinished = page.page_state === "OPEN" ? unfinishedDigs(page) : 0;
   return (
     <div className="stack g8" data-private-copy-mark-row="">
       <div className="row g12">
         <p className="row g8 sm b" data-private-copy-mark=""><Tile icon="lock" size="sm" /><span>{t(catalog, "v4.privateCopy.mark")}</span></p>
-        {/* Make public goes here, beside Delete, once publishing a whole copy exists. */}
-        <V4PrivateCopyDelete publicRef={publicRef} deleteTarget={page.delete_target} digRunning={running} catalog={catalog} client={client} onDeleted={onDeleted} />
+        <V4PrivateCopyDelete publicRef={publicRef} deleteTarget={page.delete_target} digRunning={running} catalog={catalog} client={client} onDeleted={onDeleted}
+          onRefused={(answer) => { if (answer === "WAIT_RUNNING" || answer === "NOT_FOUND") onRefused(); }} />
       </div>
-      {asOf === undefined || page.page_state !== "OPEN" ? null : (
-        <p className="sm t2" data-private-copy-as-of="">
-          {t(catalog, "v4.privateCopy.asOf", { date: formatDate(locale, asOf, { day: "numeric", month: "long", year: "numeric" }) })}
+      {page.page_state !== "OPEN" ? null : (
+        <p className="sm t2 row g8" data-private-copy-as-of-row="">
+          {asOf === undefined ? null : (
+            <span data-private-copy-as-of="">{t(catalog, "v4.privateCopy.asOf", { date: formatDate(locale, asOf, { day: "numeric", month: "long", year: "numeric" }) })}</span>
+          )}
+          <Link className="link" href={`/public/debate/${encodeURIComponent(publicRef)}`} data-private-copy-back="">{t(catalog, "v4.privateCopy.toPublic")}</Link>
         </p>
       )}
       {running && page.page_state === "OPEN" ? <p className="sm t2" data-private-copy-running="">{t(catalog, "v4.privateCopy.running")}</p> : null}
+      {unfinished === 0 ? null : <p className="sm t2" data-private-copy-unfinished="">{t(catalog, "v4.privateCopy.unfinished", { count: unfinished })}</p>}
       {page.strays.length === 0 ? null : (
         <p className="sm t2" data-private-copy-strays="">{t(catalog, "v4.privateCopy.strays", { count: page.strays.length })}</p>
       )}
@@ -226,13 +249,21 @@ const NOTE_MARKS = {
   deleted: { icon: "trash", kind: "tell" }
 } as const;
 
-/** A copy that cannot be shown is one plain sentence on the page, with what the person can do. */
-function Note({ kind, line, acts }: Readonly<{ kind: keyof typeof NOTE_MARKS; line: string; acts: ReactNode }>) {
+/** A copy that cannot be shown is one plain sentence on the page, with what the person can do. `focus`: its heading takes focus when shown. */
+function Note({ kind, line, acts, focus = false }: Readonly<{ kind: keyof typeof NOTE_MARKS; line: string; acts: ReactNode; focus?: boolean }>) {
   const mark = NOTE_MARKS[kind];
+  const place = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    const heading = place.current?.querySelector<HTMLElement>("h1") ?? null;
+    if (heading === null) return;
+    heading.setAttribute("tabindex", "-1");
+    heading.focus();
+  }, [focus]);
   return (
     <div className="main narrow">
       <meta name="robots" content="noindex" />
-      <div className="pd-msg" data-private-copy-note={kind} id="page-content" tabIndex={-1}>
+      <div ref={place} className="pd-msg" data-private-copy-note={kind} id="page-content" tabIndex={-1}>
         <Says icon={mark.icon} kind={mark.kind} tag="h1" title={<span role="status">{line}</span>} acts={acts} />
       </div>
     </div>

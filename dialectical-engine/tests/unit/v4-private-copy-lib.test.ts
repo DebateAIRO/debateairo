@@ -1,10 +1,14 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ContractHttpError, createContractClient, PRIVATE_COPY_START_REFUSALS, type PrivateCopyDigState } from "@debateai/contract";
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import {
-  copyDigParent, deletePrivateCopy, digIsAt, keptPrivate, privateCopyHref, privateCopyRefusalKey, readPrivateCopyOffered, readPrivateCopyPage,
-  retryPrivateCopyDig, runOfDigRefIn
+  copyDigHomes, copyDigParent, deletePrivateCopy, digIsAt, digShowsAt, keptPrivate, privateCopyHref, privateCopyRefusalKey, readPrivateCopyOffer,
+  readPrivateCopyPage, retryPrivateCopyDig, runOfDigRefIn
 } from "../../apps/ui/lib/v4/privateCopy.js";
+import { PRIVATE_COPY_SETTING, privateCopyOnInWebsite } from "../../apps/ui/lib/v4/privateCopySwitch.js";
+import { PUBLIC_REF as SEED_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { PublicDebateSchema } from "../../packages/contract/src/index.js";
 
 /*
  * The private copy's page rules (apps/ui/lib/v4/privateCopy.ts) and the typed client's five routes: a dig inside the copy is sent as private
@@ -72,11 +76,11 @@ describe("Start's refusals of keeping a dig private", () => {
 });
 
 describe("the typed client's private copy routes, through the page's readers", () => {
-  it("the offer: yes only when the server says so; a 404 (the site does not offer it) or a failure is no", async () => {
-    expect(await readPrivateCopyOffered(clientAnswering(200, { offered: true }).client)).toBe(true);
-    expect(await readPrivateCopyOffered(clientAnswering(200, { offered: false }).client)).toBe(false);
-    expect(await readPrivateCopyOffered(clientAnswering(404, { error: "NOT_FOUND", message: "NOT_FOUND" }).client)).toBe(false);
-    expect(await readPrivateCopyOffered({ readPrivateCopyOffer: () => { throw new Error("x"); } })).toBe(false);
+  it("the offer: answered with the server's word; a 404 (the API does not offer it) or a failure is absent", async () => {
+    expect(await readPrivateCopyOffer(clientAnswering(200, { offered: true }).client)).toEqual({ kind: "ANSWERED", offered: true });
+    expect(await readPrivateCopyOffer(clientAnswering(200, { offered: false }).client)).toEqual({ kind: "ANSWERED", offered: false });
+    expect(await readPrivateCopyOffer(clientAnswering(404, { error: "NOT_FOUND", message: "NOT_FOUND" }).client)).toEqual({ kind: "ABSENT" });
+    expect(await readPrivateCopyOffer({ readPrivateCopyOffer: () => { throw new Error("x"); } })).toEqual({ kind: "ABSENT" });
     expect(clientAnswering(200, {}).calls).toEqual([]);
   });
   it("the person's page: 404 is nothing, 401 signed out, anything else failed", async () => {
@@ -104,5 +108,44 @@ describe("the typed client's private copy routes, through the page's readers", (
   });
   it("the copy's address", () => {
     expect(privateCopyHref(REF)).toBe(`/public/debate/${REF}/private-copy`);
+  });
+});
+
+describe("the website's own switch", () => {
+  it("is on only for the exact value true, and off by default", () => {
+    expect(PRIVATE_COPY_SETTING).toBe("PRIVATE_COPY_OFFERED");
+    expect(privateCopyOnInWebsite({})).toBe(false);
+    expect(privateCopyOnInWebsite({ PRIVATE_COPY_OFFERED: "false" })).toBe(false);
+    expect(privateCopyOnInWebsite({ PRIVATE_COPY_OFFERED: "TRUE" })).toBe(false);
+    expect(privateCopyOnInWebsite({ PRIVATE_COPY_OFFERED: "true" })).toBe(true);
+  });
+
+  it("the website refuses to start on any other value than true or false, before it reads its release key", () => {
+    const server = readFileSync(new URL("../../apps/ui/server.mjs", import.meta.url), "utf8");
+    expect(server).toContain('if (privateCopyOffered !== undefined && privateCopyOffered !== "true" && privateCopyOffered !== "false") throw refuse("PRIVATE_COPY_OFFERED_INVALID");');
+    expect(server.indexOf('throw refuse("PRIVATE_COPY_OFFERED_INVALID")')).toBeLessThan(server.indexOf("parseWebsiteReleaseKey(process.env.RELEASE_KEY"));
+    expect(readFileSync(new URL("../../apps/ui/.env.local.example", import.meta.url), "utf8")).toContain("PRIVATE_COPY_OFFERED=false");
+  });
+});
+
+describe("where a dig's state is drawn when its place cannot be matched", () => {
+  const page = PublicDebateSchema.parse(seedPublicDebates().find((one) => one.public_ref === SEED_REF));
+  const dig = (extra: Partial<PrivateCopyDigState>): PrivateCopyDigState => ({ run_ref: RUN, state: "NOT_WRITTEN", can_retry: true, ...extra });
+  const homeOf = (one: PrivateCopyDigState) => copyDigHomes([one], page).get(RUN);
+  it("exact where the view draws its box: the debate's own path, a path the named dig found, a card whose path is not drawn yet", () => {
+    expect(homeOf(dig({ position_ref: "p-fares", under_ref: null }))).toEqual({ kind: "EXACT" });
+    expect(homeOf(dig({ position_ref: "p-towns", under_ref: PUBLIC_UPDATE_REF }))).toEqual({ kind: "EXACT" });
+    expect(homeOf(dig({ position_ref: "added:w", under_ref: null }))).toEqual({ kind: "EXACT" });
+  });
+  it("no dig above it named, or one the view does not draw: the debate's own path its place hangs under", () => {
+    expect(homeOf(dig({ position_ref: "p-towns" }))).toEqual({ kind: "PATH", ref: "p-fares" });
+    expect(homeOf(dig({ position_ref: "p-towns", under_ref: "f6200000-0000-4000-8000-0000000000ff" }))).toEqual({ kind: "PATH", ref: "p-fares" });
+    expect(digShowsAt(dig({ position_ref: "p-towns" }), { kind: "PATH", ref: "p-fares" }, { ref: "p-fares", digRef: null })).toBe(true);
+    expect(digShowsAt(dig({ position_ref: "p-towns" }), { kind: "PATH", ref: "p-fares" }, { ref: "p-towns", digRef: PUBLIC_UPDATE_REF })).toBe(false);
+  });
+  it("not even that: the question's panel", () => {
+    expect(homeOf(dig({ position_ref: "p-nowhere" }))).toEqual({ kind: "ROOT" });
+    expect(homeOf(dig({}))).toEqual({ kind: "ROOT" });
+    expect(copyDigHomes([dig({ position_ref: "p-fares", under_ref: null })], null).get(RUN)).toEqual({ kind: "ROOT" });
   });
 });

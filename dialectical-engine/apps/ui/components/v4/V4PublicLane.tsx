@@ -37,8 +37,8 @@ import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { V4PublicDigCalls } from "./V4Calls";
 import { SignedInActions } from "@/components/v4/V4PublicLaneSignedInLazy";
-import { V4PrivateCopyDigState } from "@/components/v4/V4PrivateCopyDigState";
-import { digIsAt, digNeedsAWord, usePrivateCopyLane } from "@/lib/v4/privateCopy";
+import { V4PrivateCopyDigsHere } from "@/components/v4/V4PrivateCopyDigState";
+import { usePrivateCopyLane } from "@/lib/v4/privateCopy";
 
 /*
  * Decisions 13, 16 and 22 of 31 Oct on a public page. Under each path: who added to it and when, the digs on it with their own paths, and "Dig into this";
@@ -87,6 +87,11 @@ export type V4PublicLaneConfig = Readonly<{
   newDebateCatalog: MessageCatalog | undefined;
   locale: string;
   crisisCountryHint: string | null;
+  /**
+   * The server offers this signed-in person to keep a dig private (the page's one offer read, made only while the website's switch is on).
+   * Only true draws the box "Keep this dig private".
+   */
+  privateCopyOffered?: boolean;
 }>;
 
 /** A press that could not be put in its Undo window: nothing was built to send (the plain line). */
@@ -423,10 +428,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   // On the copy, a dig of it still running or not finished says so here, where it was dug; the cards of public digs started on the public
   // page are that page's, never the copy's.
   const cards = copy !== null
-    ? copy.digs.filter((dig) => digNeedsAWord(dig) && digIsAt(dig, path)).map((dig) => (
-      <V4PrivateCopyDigState key={dig.run_ref} dig={dig} catalog={catalog} onRetry={copy.retry}
-        openHref={levelHref(`/debates/${encodeURIComponent(dig.run_ref)}`, actions.level)} />
-    ))
+    ? <V4PrivateCopyDigsHere place={path} catalog={catalog} level={actions.level} />
     : startedDigs.map((dig) => (
       <PublicDigCard key={dig.childRunId} dig={dig} catalog={catalog} locale={locale}
         openHref={levelHref(`/debates/${encodeURIComponent(dig.childRunId)}`, actions.level)} />
@@ -565,7 +567,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   return (
     <>
       {cards}
-      <div className="pd-dig" ref={box} role="group" aria-label={t(catalog, "v4.public.dig.open")} data-public-dig>
+      <div className="pd-dig" ref={box} role="group" aria-label={t(catalog, "v4.public.dig.open")} data-public-dig data-public-dig-place={placeKeyOf(path)}>
         {/* r2-16: the two facts that matter, with the rest folded under "How this works". */}
         <div className="pd-digH">
           <Tile icon="search" size="sm" />
@@ -610,7 +612,8 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
           </p>
         ) : null}
         {/* public-d3 A / journey-f8: the share, with its period named once, beside the brief's Start where the room read says one. */}
-        <V4DigBrief request={briefRequest} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
+        {/* Inside the copy no brief is asked: the public page's brief route reads the public text, never the copy's. */}
+        <V4DigBrief request={briefRequest} asks={copy === null} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
           {...(actions.digBriefWide === undefined ? {} : { wide: actions.digBriefWide(picked, mode) })}
           blocked={locked || checking} disabled={actions.busy && !locked} refusalWords="PUBLIC"
           {...(questionOffer === null ? {} : { questionOffer })}

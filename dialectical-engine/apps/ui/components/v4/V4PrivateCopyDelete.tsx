@@ -39,7 +39,7 @@ const REFUSED_KEY: Readonly<Record<Exclude<CopyDeleted, "DELETED" | "DELETING">,
   NOT_ACCEPTED: "v4.privateCopy.delete.NOT_ACCEPTED"
 };
 
-export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catalog, client = contractClient, onDeleted }: Readonly<{
+export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catalog, client = contractClient, onDeleted, onRefused }: Readonly<{
   publicRef: string;
   /** The debate the server names for the confirmation (`PrivateCopyPage.delete_target`); null: nothing to delete, so nothing is drawn. */
   deleteTarget: string | null;
@@ -48,6 +48,8 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
   catalog: MessageCatalog;
   client?: Client;
   onDeleted: (state: "DELETED" | "DELETING") => void;
+  /** Any other answer, after the dialog says it (the page may read the copy again). */
+  onRefused?: (answer: Exclude<CopyDeleted, "DELETED" | "DELETING">) => void;
 }>) {
   const [phase, setPhase] = useState<Phase>({ kind: "IDLE" });
   const [acknowledged, setAcknowledged] = useState(false);
@@ -72,6 +74,7 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
       return;
     }
     setPhase({ kind: "REFUSED", answer });
+    onRefused?.(answer);
   };
   const close = (): void => {
     if (phase.kind === "WORKING") return;

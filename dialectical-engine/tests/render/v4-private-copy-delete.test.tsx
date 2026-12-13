@@ -38,10 +38,11 @@ const dialog = () => document.querySelector<HTMLElement>("[data-private-copy-del
 
 async function shown(client: ReturnType<typeof clientWith>, digRunning = false, target: string | null = TARGET) {
   const onDeleted = vi.fn();
+  const onRefused = vi.fn();
   const { host, root } = await mount(<StrictMode><V4PrivateCopyDelete publicRef={PUBLIC_REF} deleteTarget={target} digRunning={digRunning} catalog={C}
-    client={client as never} onDeleted={onDeleted} /></StrictMode>);
+    client={client as never} onDeleted={onDeleted} onRefused={onRefused} /></StrictMode>);
   cleanups.push(() => unmount(root, host));
-  return { host, onDeleted };
+  return { host, onDeleted, onRefused };
 }
 async function deleteIt(host: HTMLElement): Promise<void> {
   await click(host, C["v4.privateCopy.delete.open"]!);
@@ -75,11 +76,12 @@ describe("the private copy's one Delete", () => {
     ["NOT_FOUND", async () => ({ state: "NOT_FOUND", dig_count: 0 })],
     ["NOT_ACCEPTED", async () => { throw new ContractHttpError("FORBIDDEN" as never, 403, "x", "CSRF_REQUIRED"); }],
     ["UNCONFIRMED", async () => { throw new ContractHttpError("NETWORK_FAILURE", 0, "Network failure"); }]
-  ] as const)("%s: said in the dialog, nothing handed to the page", async (answer, deleted) => {
-    const { host, onDeleted } = await shown(clientWith(deleted));
+  ] as const)("%s: said in the dialog, nothing handed to the page, the page told of the answer", async (answer, deleted) => {
+    const { host, onDeleted, onRefused } = await shown(clientWith(deleted));
     await deleteIt(host);
     expect(dialog()!.querySelector(`[data-private-copy-delete-refused='${answer}']`)!.textContent).toBe(C[`v4.privateCopy.delete.${answer}`]);
     expect(onDeleted).not.toHaveBeenCalled();
+    expect(onRefused).toHaveBeenCalledWith(answer);
     await click(document.body, C["v4.privateCopy.delete.close"]!);
     expect(dialog()).toBeNull();
   });

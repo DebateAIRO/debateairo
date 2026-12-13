@@ -14,6 +14,7 @@ import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { questionLocale } from "@/lib/i18n/questionLocale";
 import { loadNamespace } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/translate";
+import { privateCopyOnInWebsite } from "@/lib/v4/privateCopySwitch";
 
 export const dynamic = "force-dynamic";
 
@@ -94,6 +95,7 @@ export default async function PublicDebatePage({ params }: { params: Promise<{ i
       v4Catalog={v4Catalog}
       newDebateCatalog={newDebateCatalog}
       crisisCountryHint={readCrisisCountryHint(await headers())}
+      privateCopyOn={privateCopyOnInWebsite()}
       {...(billingOn ? { plansHref: "/pricing" } : {})}
     />
   );

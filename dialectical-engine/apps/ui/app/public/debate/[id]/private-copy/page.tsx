@@ -1,10 +1,12 @@
 import { cookies, headers } from "next/headers";
+import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { createServerContractClient, readTrustedClientIp } from "@/lib/serverApi";
 import { readCrisisCountryHint } from "@/lib/crisisLines";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { questionLocale } from "@/lib/i18n/questionLocale";
 import { loadNamespace } from "@/lib/i18n/server";
+import { privateCopyOnInWebsite } from "@/lib/v4/privateCopySwitch";
 import { PrivateCopyPageClient } from "./PrivateCopyPageClient";
 
 export const dynamic = "force-dynamic";
@@ -16,11 +18,13 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 const LANGUAGE_READ_TIMEOUT_MS = 5_000;
 
 /*
- * A person's private copy of a public debate (`/public/debate/<id>/private-copy`). The server draws only the frame: the catalogues and the
+ * A person's private copy of a public debate (`/public/debate/<id>/private-copy`), only while the website's switch is on. The server draws only the frame: the catalogues and the
  * language the debate was argued in, from the public read anyone may make. Nothing of the copy is read here: the browser reads it with the
  * person's own session (lib/v4/privateCopy.ts), so no copy of it is ever part of a page a cache could keep.
  */
 export default async function PrivateCopyPage({ params }: { params: Promise<{ id: string }> }) {
+  // While the website does not offer private copies the address is the site's ordinary not-found page, and nothing is read.
+  if (!privateCopyOnInWebsite()) notFound();
   const { id } = await params;
   const requestedLocale = (await cookies()).get(LOCALE_COOKIE)?.value;
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";

@@ -22,7 +22,7 @@ import type { DigMode, PendingDig } from "@/lib/v4/types";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { usePublicDigRooms } from "@/lib/v4/useDigQuota";
 import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
-import { copyDigParent, keptPrivate, privateCopyHref, usePrivateCopyLane, usePrivateCopyOffered } from "@/lib/v4/privateCopy";
+import { copyDigParent, keptPrivate, privateCopyHref, typingInAnotherDigBox, usePrivateCopyLane } from "@/lib/v4/privateCopy";
 
 /*
  * Phone loading (6 Dec 2026). This part was in V4PublicLane.tsx. It is the only part of a public debate's page that asks
@@ -52,8 +52,8 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     copyRef.current = copy;
     routerRef.current = router;
   });
-  // The offer is read once for this page, only on the public page (inside the copy there is no box), and never kept.
-  const privateCopyOffered = usePrivateCopyOffered(copy === null);
+  // The page's one offer read decides the box, on the public page only (inside the copy there is no box).
+  const privateCopyOffered = copy === null && lane.privateCopyOffered === true;
   // The owner's level ruling (5 Nov, question 15 and the second round: a public page shows each debate at the level it was
   // asked at): a dig asked here is asked, and its share read, at the debate's own level (its `reading_level`; none reads as
   // Plain words, lib/v4/debateLevel.ts), never the visitor's own, so "up to N%" agrees with what the dig is charged.
@@ -213,10 +213,19 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       const startedAt = new Date().toISOString();
       // A dig kept private is never remembered as a public dig of this page. Inside the copy the page reads the copy again, and the dig
       // shows as running where it was dug; from the public page the person is taken to their copy, where it shows.
+      // Kept private, it is on the copy or kept apart with it (a stray, which the copy's page names): the person goes there, unless they are
+      // typing in another dig box on this page, whom the site's note then offers the way there instead.
       if (goesPrivate) {
-        if (inCopy !== null) inCopy.onStarted();
-        else if (outcome.onPrivateCopy === true && mounted.current) routerRef.current.push(privateCopyHref(publicRef));
-        return { kind: "STARTED", childRunId: outcome.runId, startedAt };
+        if (inCopy !== null) {
+          inCopy.onStarted();
+          return { kind: "STARTED", childRunId: outcome.runId, startedAt };
+        }
+        const href = privateCopyHref(publicRef);
+        if (mounted.current && !typingInAnotherDigBox(placeKeyOf(path))) {
+          routerRef.current.push(href);
+          return { kind: "STARTED", childRunId: outcome.runId, startedAt };
+        }
+        return { kind: "STARTED", childRunId: outcome.runId, startedAt, privateCopyHref: href };
       }
       // public-d2 A: the person stays on the page; the card under the path is kept for this visit (memory only).
       // A card's dig adds a path of its own: its result is shown there, not on the card.
