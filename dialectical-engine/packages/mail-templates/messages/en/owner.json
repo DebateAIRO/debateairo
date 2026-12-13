@@ -77,6 +77,7 @@
   "owner.runFailure.sinceDeleted": "It has since been deleted.",
   "owner.runFailure.canContinue": "Its person can still press Continue ({used} of 2 used).",
   "owner.runFailure.reopen": "Its person cannot press Continue any more. Once the cause is fixed, press Reopen on the team page: it goes on from where it stopped.",
+  "owner.runFailure.notStarted": "It failed before any AI was asked, so it can be neither continued nor reopened.",
   "owner.runFailure.ids": "Debate: {runId}. Work item: {workItemId}. Failure {failureNo}. Code: {code}. Step: {step}. Path: {path}. Call: {callSite}. Where: {firstFrame}.",
   "owner.runFailure.kept": "Its texts are kept until {keptUntil}.",
   "owner.runFailure.open": "Open the team page: {teamUrl}",

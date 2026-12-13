@@ -9,7 +9,7 @@ import type { CryptoEnvelope } from "@debateai/crypto";
  *   below and bound to its prompt id. The first five of a run keep the prompt; later ones up to 200 the code and the call-site key;
  *   past 200 nothing. It goes with the debate's page texts (`wipe`, from the passage sweep) and with the debate (its attestation
  *   secret's cascade). Never a record of the AI calls: ledger.call_prompt keeps none of it.
- * - `core.run_turn_skip` (migration 0267): one row per AI turn the runner skipped because our own code failed on it, while the debate
+ * - `core.run_turn_skip` (migration 0268): one row per AI turn the runner skipped because our own code failed on it, while the debate
  *   went on (`recordTurnSkip`). It is not a failure of the debate: no reader of `core.run_failure` reads it.
  * Ids, codes, keys and positions only in plain columns: the prompt itself stands only sealed.
  */
@@ -41,9 +41,9 @@ export function runFailureValues(runId: string, workItemId: string, outcome: Run
   return [runId, workItemId, outcome, facts.code, facts.step, facts.pathRef, facts.callSiteKey, facts.place.join("\n"), facts.refusedPromptId];
 }
 
-/** 0267: the step a skipped turn was in. */
+/** 0268: the step a skipped turn was in. */
 export type RunTurnSkipStep = "MAKER_POSITION" | "EXPANSION" | "REVIEW";
-/** 0267: IN_TURN, our code failed while the turn was prepared, sent or read; NOT_SAVED, the AI answered and our code could not file it. */
+/** 0268: IN_TURN, our code failed while the turn was prepared, sent or read; NOT_SAVED, the AI answered and our code could not file it. */
 export type RunTurnSkipCause = "IN_TURN" | "NOT_SAVED";
 
 export type RefusedPromptOutcome = Readonly<{ outcome: "STORED" | "COUNTED" | "FULL" | "NOT_LIVE"; refusalNo: number | null; promptId: string | null }>;
@@ -69,7 +69,7 @@ export class PostgresRunFailureRepository {
   }
 
   /**
-   * 0267: one skipped turn of a run (the debate went on without it), with the turn's call-site key, the error's code and the place in our
+   * 0268: one skipped turn of a run (the debate went on without it), with the turn's call-site key, the error's code and the place in our
    * program (`file:line function` frames, at most 8, together at most 2 KiB). The new row's number, or null when that turn already has its
    * row (a retry or a Continue that meets the same skip again). A work item of another run is refused (22023 RUN_TURN_SKIP_INPUT_INVALID).
    */

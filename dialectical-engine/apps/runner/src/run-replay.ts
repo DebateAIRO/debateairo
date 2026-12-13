@@ -829,8 +829,9 @@ export async function waiveCallsMadeAgain(pool: Pick<Pool, "query">, runId: stri
  * The site takes over every attempt of ONE TURN of a debate (0165's call waiver, as `waiveRedoneCalls`), when our own code skipped the
  * turn or could not save its answer (own-error-skip.ts): the turn's site under either seat marker, its structure repairs, and its panel's
  * calls (`PANEL:<site>` and the keys under it). Only attempts charged on this debate are taken, each once however often this is asked, so a
- * resumed copy that meets the same skip again writes nothing more. A path's grouped panel call grades several points at once and is
- * nobody's one turn: it is left as it was. How many were written now.
+ * resumed copy that meets the same skip again writes nothing more. A path's grouped panel call (`PANEL:path:…`) is not waived: that one
+ * shared grading call also graded answers the person got, so it stays in the person's quota (the owner's decision). How many were
+ * written now.
  */
 export async function waiveTurnCalls(pool: Pick<Pool, "query">, runId: string, subjectItemId: string, siteKey: string): Promise<number> {
   const repair = structureRepairCallSiteKey(siteKey);

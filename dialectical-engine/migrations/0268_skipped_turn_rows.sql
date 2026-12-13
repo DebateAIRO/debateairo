@@ -1,4 +1,4 @@
--- 0267 · A skipped turn on the team's list (migrations/lineage/README.md "A skipped turn on the team's list (0267)").
+-- 0268 · A skipped turn on the team's list (migrations/lineage/README.md "A skipped turn on the team's list (0268)").
 --
 -- Plain words. In a debate several AI turns run. When our own code fails on one turn (while the turn is prepared, sent or read, or
 -- after the AI answered, while its answer is filed), the runner skips only that turn and the debate goes on. Until this step such a

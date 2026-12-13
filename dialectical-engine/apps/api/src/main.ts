@@ -1425,8 +1425,7 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   // 0196: a public dig's last steps that failed, and another try (the Owner's, on the API's billing role, as the buyers' list).
   failedSteps: { repository: new PostgresFailedDigStepsRepository(pool) },
   // The Owner's AI cost reads, on the API's billing role, as the failed steps' list.
-  aiCost: { repository: new PostgresAiCostRepository(pool),
-    siteShare: (context: StaffContext, tokenHash: string, runIds: readonly string[]) => new PostgresLateWorkStaffRepository(pool).readSiteShare(context, tokenHash, runIds) },
+  aiCost: { repository: new PostgresAiCostRepository(pool) },
   // The AI problems read (0234, through 0235's door for the Owner or a reader) and every AI call of one debate (0236, the same door
   // rule), on the API's billing role, as the AI cost reads.
   aiProblems: { repository: new PostgresAiProblemsRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true",

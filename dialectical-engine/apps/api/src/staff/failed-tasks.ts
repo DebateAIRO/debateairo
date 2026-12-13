@@ -3,7 +3,7 @@ import * as contract from "@debateai/contract";
 import type { PostgresFailedTasksStaffRepository } from "@debateai/db";
 import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
 import type { StaffAlertIntentProducer } from "./alerts.js";
-import { endFailedTask, failedTasksPageOf, reopenAllWithCode, reopenFailedTask, type FailedTaskReopenPorts } from "../failed-tasks.js";
+import { endFailedTask, failedTasksPageOf, heldSetupMailKeys, reopenAllWithCode, reopenFailedTask, type FailedTaskReopenPorts } from "../failed-tasks.js";
 
 /**
  * FAILED DEBATES AND DIGS, over HTTP (migration 0257). The AI problems tab's group "Debates and digs that did not finish": every debate
@@ -17,14 +17,15 @@ import { endFailedTask, failedTasksPageOf, reopenAllWithCode, reopenFailedTask, 
  * with the independent alert. "Reopen all with this code" presses each debate waiting with that code, at most 20, each its own press.
  * Migration 0261: "End: cannot be continued", by the same people with the same unlock, one reason from a fixed list; each press that
  * ended a debate is in the staff audit trail the same way, with the reference "failed-run-end:<run>".
- * Migration 0267: the list's read also carries the AI turns skipped in the same days, through their own door under the same rule; they
+ * Migration 0268: the list's read also carries the AI turns skipped in the same days, through their own door under the same rule; they
  * offer no press.
  */
 export class FailedTasksHttpError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
 }
 export interface FailedTasksStaffService {
-  repository: Pick<PostgresFailedTasksStaffRepository, "readList" | "readSkippedTurns" | "readReopenFacts" | "reopen" | "end">;
+  repository: Pick<PostgresFailedTasksStaffRepository, "readList" | "readSkippedTurns" | "readReopenFacts" | "reopen" | "end">
+    & Partial<Pick<PostgresFailedTasksStaffRepository, "readSetupMailHeld">>;
   /** The server's setting IMPROVE_READING_OFFERED. */
   readingOffered: boolean;
   /** The room, the hand-over and the wake a press uses, as the person's Continue does. */
@@ -61,7 +62,12 @@ export function registerFailedTaskRoutes(route: Route, service: () => FailedTask
     try {
       const tokenHash = authentication.baseSession.tokenHash;
       const list = await value.repository.readList(authentication.context, tokenHash, query.days, value.readingOffered);
-      page = failedTasksPageOf(list, await value.repository.readSkippedTurns(authentication.context, tokenHash, query.days, value.readingOffered));
+      // 0267: which set-up failures the day's email share holds back; a read that fails shows them as plainly waiting.
+      const held = await value.repository.readSetupMailHeld?.(authentication.context, tokenHash, value.readingOffered)
+        .catch(() => []) ?? [];
+      // 0268: the AI turns skipped in the same days, through their own door under the same rule.
+      page = failedTasksPageOf(list, heldSetupMailKeys(held),
+        await value.repository.readSkippedTurns(authentication.context, tokenHash, query.days, value.readingOffered));
     } catch (error) {
       // A read the database stopped at its time limit is the server's fault; every other failure stays the staff routes' own to name.
       if ((error as { code?: unknown } | null)?.code === "57014") throw UNAVAILABLE();

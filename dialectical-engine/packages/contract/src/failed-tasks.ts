@@ -7,7 +7,7 @@ import { z } from "zod";
  * the team's Reopens. Ids, codes, positions, counts and times: never the account, the question, a page or a reply. Whoever may read the
  * list (`may_press`: the Owner, or a member given "may read AI work" while it is offered) may press Reopen, one debate at a time or every
  * one waiting with the same code (at most 20 a press). Migration 0261: they may also end one that cannot be continued ("End: cannot be
- * continued", with one reason from a fixed list), which is final. Migration 0267: the AI turns skipped because our own code failed on them
+ * continued", with one reason from a fixed list), which is final. Migration 0268: the AI turns skipped because our own code failed on them
  * while their debate went on, listed apart under "Turns skipped" (`skipped_turns`): a skipped turn is never a failed debate, so nothing
  * there offers Reopen or End.
  */
@@ -33,8 +33,13 @@ export const FailedTaskFailureSchema = z.object({
   call_site_key: z.string().min(1).max(200).nullable(),
   // The place in our program: at most eight frames of `file:line function`, one a line.
   place: z.string().max(2048),
-  mail_state: z.enum(["QUEUED", "SENT", "FAILED", "SKIPPED"]).nullable(),
-  mail_skipped_reason: z.enum(["BEFORE_STEP", "SET_ASIDE", "NOT_OURS", "NOT_RECORDED", "TOO_OLD"]).nullable()
+  // As stored, except a set-up failure's QUEUED, which reads SETUP_WAITING: set-up failures have their own share of the day's emails (0267).
+  mail_state: z.enum(["QUEUED", "SENT", "FAILED", "SKIPPED", "SETUP_WAITING"]).nullable(),
+  // As stored, except a set-up failure's NOT_OURS (RUN_SETUP_FAILED:…), which the API reads by its code: not a fault (SETUP_NOT_A_FAULT),
+  // a code that cannot tell a fault from a refusal (SETUP_UNCLEAR), a waiting debate's restart that failed (SETUP_STAND_IN), or a fault the older rule skipped (SETUP_OLDER_RULE: a row
+  // written before migration 0267, or by the release before while both ran).
+  mail_skipped_reason: z.enum(["BEFORE_STEP", "SET_ASIDE", "NOT_OURS", "NOT_RECORDED", "TOO_OLD", "SETUP_NOT_A_FAULT", "SETUP_UNCLEAR",
+    "SETUP_OLDER_RULE", "SETUP_STAND_IN"]).nullable()
 }).strict();
 export const FailedTaskReopenSchema = z.object({
   press_no: z.number().int().min(1).max(10_000), pressed_at: FailedTaskInstantSchema, staff_id: z.uuid(),
@@ -82,7 +87,7 @@ export const FailedTaskItemSchema = z.object({
 }).strict();
 export type FailedTaskItem = z.infer<typeof FailedTaskItemSchema>;
 /**
- * Migration 0267: one AI turn skipped because our own code failed on it, while its debate went on: which debate (and the debate a dig belongs
+ * Migration 0268: one AI turn skipped because our own code failed on it, while its debate went on: which debate (and the debate a dig belongs
  * to), the row's number, when, the step, the cause (IN_TURN: our code failed while the turn was prepared, sent or read; NOT_SAVED: the AI
  * answered and our code could not file its answer), the error's code, the path, the turn's call-site key and the place in our program.
  */
@@ -100,7 +105,7 @@ export const FailedTasksPageSchema = z.object({
   may_press: z.boolean(),
   // For "Reopen all with this code": each newest failure's code and how many failed debates and digs waiting for a Reopen carry it.
   codes: z.array(z.object({ code: RunCodeSchema, count: z.number().int().min(1).max(200) }).strict()).max(200),
-  // Migration 0267, last: the turns skipped in the same days, newest first (the API always sends it; absent from a server before it).
+  // Migration 0268, last: the turns skipped in the same days, newest first (the API always sends it; absent from a server before it).
   skipped_turns: z.array(SkippedTurnSchema).max(500).optional()
 }).strict();
 export type FailedTasksPage = z.infer<typeof FailedTasksPageSchema>;

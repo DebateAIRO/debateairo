@@ -12,7 +12,7 @@ import { guardedAuthorityQuery } from "./staff-access.js";
  *    email of each failure and the twelve months' retire.
  * Migration 0261: the team's End of a debate or a dig that cannot be continued (`end`), the ends by themselves (`endWaiting`) and the
  * email that it cannot be continued (`claimEnded`); each debate's facts carry its end.
- * Migration 0267: the AI turns the runner skipped because our own code failed on them while the debate went on (`readSkippedTurns`,
+ * Migration 0268: the AI turns the runner skipped because our own code failed on them while the debate went on (`readSkippedTurns`,
  * behind the list's own rule), and their twelve months' retire beside the failure rows'. A skipped turn is never a failed debate.
  */
 export type FailedTaskFailure = Readonly<{
@@ -46,7 +46,7 @@ export type FailedRunFactsWithOwner = FailedRunFacts & Readonly<{ owner_ref: str
 export type FailedTaskListed = FailedRunFacts & Readonly<{ newest_failure_at: string; failures: readonly FailedTaskFailure[] }>;
 export type FailedTaskList = Readonly<{ items: readonly FailedTaskListed[]; may_press: boolean }>;
 
-/** 0267: one skipped turn as the team's door lists it, with the debate it belongs to and whether its run is a dig of it. */
+/** 0268: one skipped turn as the team's door lists it, with the debate it belongs to and whether its run is a dig of it. */
 export type SkippedTurnListed = Readonly<{
   run_id: string; skip_no: number; work_item_id: string; skipped_at: string; outcome: "TURN_SKIPPED"; cause: "IN_TURN" | "NOT_SAVED";
   step: "MAKER_POSITION" | "EXPANSION" | "REVIEW"; code: string; path_ref: string | null; call_site_key: string; place: string;
@@ -103,7 +103,16 @@ export class PostgresFailedTasksStaffRepository {
   }
 
   /**
-   * 0267: the turns skipped in the last `days` UTC days (1 to 30), newest first, at most 500, under the list's own rule (`offered`:
+   * 0267: the set-up failures whose email the day's share holds back today (QUEUED, not claimed today, the share of 5 used), under the
+   * list's own rule; at most 500, newest first. Empty while the share has room.
+   */
+  async readSetupMailHeld(context: StaffContext, tokenHash: string, offered: boolean): Promise<readonly Readonly<{ run_id: string; failure_no: number }>[]> {
+    return (await guardedAuthorityQuery<{ held: { run_id: string; failure_no: number }[] }>(this.pool,
+      "SELECT staff.read_setup_mail_held($1::jsonb,$2,$3) AS held", [context, tokenHash, offered])).rows[0]!.held;
+  }
+
+  /**
+   * 0268: the turns skipped in the last `days` UTC days (1 to 30), newest first, at most 500, under the list's own rule (`offered`:
    * IMPROVE_READING_OFFERED).
    */
   async readSkippedTurns(context: StaffContext, tokenHash: string, days: number, offered: boolean): Promise<readonly SkippedTurnListed[]> {
@@ -248,10 +257,17 @@ export type RunFailureMailClaim = Readonly<{
 export class PostgresRunFailureMailRepository {
   constructor(private readonly pool: Pick<Pool, "query">) {}
 
-  /** `notOurs`: the codes of stops that are not ours (the API's own lists: the walls and the path lists refused for good), never mailed. */
-  async claim(limit: number, notOurs: readonly string[]): Promise<readonly RunFailureMailClaim[]> {
-    return (await this.pool.query<{ claimed: RunFailureMailClaim[] }>("SELECT core.claim_run_failure_mails($1,$2::text[]) AS claimed",
-      [limit, [...notOurs]])).rows[0]!.claimed
+  /**
+   * `notOurs`: the codes of stops that are not ours (the API's own lists: the walls and the path lists refused for good), never mailed.
+   * `setupFaults` (0267): the set-up codes (after RUN_SETUP_FAILED:) that are a fault of ours, mailed too; absent, 0257's claim, which
+   * mails no set-up failure.
+   */
+  async claim(limit: number, notOurs: readonly string[], setupFaults?: readonly string[]): Promise<readonly RunFailureMailClaim[]> {
+    const claimed = setupFaults === undefined
+      ? await this.pool.query<{ claimed: RunFailureMailClaim[] }>("SELECT core.claim_run_failure_mails($1,$2::text[]) AS claimed", [limit, [...notOurs]])
+      : await this.pool.query<{ claimed: RunFailureMailClaim[] }>("SELECT core.claim_run_failure_mails_v2($1,$2::text[],$3::text[]) AS claimed",
+        [limit, [...notOurs], [...setupFaults]]);
+    return claimed.rows[0]!.claimed
       .map((claim) => ({ ...claim, failed_at: instant(claim.failed_at), facts: claim.facts === null ? null : factsOf(claim.facts) }));
   }
 
@@ -262,7 +278,7 @@ export class PostgresRunFailureMailRepository {
   }
 
   /**
-   * Failure rows older than 12 months (and their emails), team presses as old, and (0267) skipped turns as old: at most `limit` of each a
+   * Failure rows older than 12 months (and their emails), team presses as old, and (0268) skipped turns as old: at most `limit` of each a
    * call. How many went.
    */
   async retire(limit: number): Promise<number> {

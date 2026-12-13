@@ -1,5 +1,5 @@
-// tests/integration/skipped-turn-rows-0267.test.ts
-// Migration 0267 on real PostgreSQL: a skipped turn on the team's list. When our own code fails on one AI turn, the runner skips only that
+// tests/integration/skipped-turn-rows-0268.test.ts
+// Migration 0268 on real PostgreSQL: a skipped turn on the team's list. When our own code fails on one AI turn, the runner skips only that
 // turn and the debate goes on; each such turn gets one row (core.run_turn_skip), written by the runner's login through its one writer, read
 // by the team through its own door under 0257's rule of who may read, and retired after 12 months beside the failure rows. A skipped turn is
 // never a failed debate: no failure row, no line on the failed list, no support email. Who may call what; the step applied again. Data is
@@ -115,7 +115,7 @@ afterAll(async () => {
   if (owner !== undefined) await releaseStoryEncryptedOwner(owner);
 });
 
-describe("0267: who may call what", () => {
+describe("0268: who may call what", () => {
   it("no login has any right on the table; each function is callable by its one role; the door is the staff owner's, the rest the failure rows' owner's", async () => {
     for (const role of [...ROLES, "debateai_staff_security_owner"]) {
       expect((await database.pool.query<{ ok: boolean }>("SELECT has_table_privilege($1,'core.run_turn_skip','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS ok",
@@ -145,7 +145,7 @@ describe("0267: who may call what", () => {
   });
 });
 
-describe("0267: the runner's writer", () => {
+describe("0268: the runner's writer", () => {
   it("one row per turn, numbered in order; the same turn again adds none; a work item of another run or a value out of its rule is refused", async () => {
     const at = await debate("writer");
     expect(await skip(at)).toBe(1);
@@ -181,7 +181,7 @@ describe("0267: the runner's writer", () => {
   });
 });
 
-describe("0267: a skipped turn is never a failed debate", () => {
+describe("0268: a skipped turn is never a failed debate", () => {
   it("no failure row, no line on the failed list, no support email; the team's door lists it with its debate, a dig's with the debate it was dug from", async () => {
     const root = await debate("root");
     const dig = await debate("dig");
@@ -215,14 +215,14 @@ describe("0267: a skipped turn is never a failed debate", () => {
     // Newest first.
     expect(turns.findIndex((turn) => turn.run_id === dig.runId)).toBeLessThan(turns.findIndex((turn) => turn.run_id === root.runId));
     // The page the route sends: the turns apart, never an item of the list.
-    const page = failedTasksPageOf(list, turns);
+    const page = failedTasksPageOf(list, new Set(), turns);
     expect(page.items.map((item) => item.run_id)).not.toContain(dig.runId);
     expect(page.skipped_turns!.find((turn) => turn.run_id === dig.runId)).toMatchObject({ debate_run_id: root.runId, dig: true, cause: "NOT_SAVED" });
     expect(JSON.stringify(page)).not.toContain(owner.ownerRef);
   });
 });
 
-describe("0267: the team's door", () => {
+describe("0268: the team's door", () => {
   it("the Owner always; a member given \"may read AI work\" only while it is offered; anyone else refused; the days are 0257's", async () => {
     const at = await debate("door");
     expect(await skip(at)).toBe(1);
@@ -240,7 +240,7 @@ describe("0267: the team's door", () => {
   });
 });
 
-describe("0267: twelve months", () => {
+describe("0268: twelve months", () => {
   it("the API's sweep retires rows older than 12 months with the failure rows' retire, oldest first, and leaves younger ones", async () => {
     const old = await debate("retire-old");
     const young = await debate("retire-young");
@@ -255,14 +255,14 @@ describe("0267: twelve months", () => {
   });
 });
 
-describe("0267 applied again", () => {
+describe("0268 applied again", () => {
   // As 0264's suite does: migrate() again replays each applied step by its receipt and postcondition; the SQL never runs twice.
   it("changes nothing", async () => {
     const at = await debate("again");
     expect(await skip(at)).toBe(1);
     const before = await listed(ownerStaff, 30);
     await migrate(database.pool);
-    expect((await database.pool.query("SELECT count(*)::int AS steps FROM public.debateai_schema_migration WHERE name=$1", ["0267_skipped_turn_rows.sql"])).rows)
+    expect((await database.pool.query("SELECT count(*)::int AS steps FROM public.debateai_schema_migration WHERE name=$1", ["0268_skipped_turn_rows.sql"])).rows)
       .toEqual([{ steps: 1 }]);
     expect(await listed(ownerStaff, 30)).toEqual(before);
   });

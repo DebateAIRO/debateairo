@@ -50,7 +50,7 @@ const WAITS_ON_TEAM: ReadonlySet<FailedTaskItem["state"]> = new Set(["WAITING_FO
  * a confirmation that says it cannot be undone; an ended line says so, by whom (or by itself), when and why, with no Reopen, and its door
  * still opens within its 30 days. An ended line no longer counts as waiting. A line that failed before failure records were written says
  * so, with its stored code; it has no door (the door needs a failure record).
- * Migration 0267: after the list, "Turns skipped": one line per AI turn the runner skipped because our own code failed on it while its
+ * Migration 0268: after the list, "Turns skipped": one line per AI turn the runner skipped because our own code failed on it while its
  * debate went on (which debate, when, the step, the turn's key, the code, the cause, the place in our program on demand). A skipped turn
  * is not a failed debate: it offers no Reopen, no End and no door, and does not count as waiting.
  * The server is the only judge of who may read and press: any failed read renders nothing at all.

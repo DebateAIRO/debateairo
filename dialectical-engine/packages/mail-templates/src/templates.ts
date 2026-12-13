@@ -692,12 +692,14 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     paragraphs: [when("failedNow", "owner.runFailure.failed", "owner.runFailure.stopped"), when("retrying", "owner.runFailure.retrying"),
       when("runningAgain", "owner.runFailure.runningAgain"), when("sinceFinished", "owner.runFailure.sinceFinished"),
       when("sinceDeleted", "owner.runFailure.sinceDeleted"),
-      when("canContinue", "owner.runFailure.canContinue"), when("waitsForReopen", "owner.runFailure.reopen"), "owner.runFailure.ids",
+      when("canContinue", "owner.runFailure.canContinue"), when("waitsForReopen", "owner.runFailure.reopen"),
+      // 0267: a debate whose set-up failed, before any AI was asked, can be neither continued nor reopened.
+      when("notStarted", "owner.runFailure.notStarted"), "owner.runFailure.ids",
       { ifParam: "keptUntil", test: "present", then: "owner.runFailure.kept", otherwise: null }, "owner.runFailure.open"],
     params: { kind: "text", code: "text", runId: "text", workItemId: "text", failureNo: "text", step: "text", path: "text", callSite: "text",
       firstFrame: "text", used: "count", teamUrl: "url", failedNow: "flag", retrying: "flag", runningAgain: "flag", sinceFinished: "flag",
       sinceDeleted: "flag", canContinue: "flag", waitsForReopen: "flag" },
-    optional: { keptUntil: "date" }
+    optional: { keptUntil: "date", notStarted: "flag" }
   }),
   TEAM_ALLOWANCE_YOURS: define({
     catalogue: "owner", subject: "owner.teamAllowance.yoursSubject",

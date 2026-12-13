@@ -1,5 +1,5 @@
 {
-  "version": "skipped-turn-rows-forward0267-v1",
+  "version": "setup-fault-mail-site-paid-forward0267-v1",
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
     "name": "0266_private_copy_review_revision.sql",
@@ -7,8 +7,8 @@
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
-    "name": "0267_skipped_turn_rows.sql",
-    "sha256": "abbd36a7edb1c86e3b5089518580e5de16f8e0759ba710f473492aee8c17af04"
+    "name": "0267_setup_fault_mail_and_site_paid.sql",
+    "sha256": "0048deae67cc51b3916277fcd48bead98a4ef8109756aab8a18a95e6a16cde3d"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",
