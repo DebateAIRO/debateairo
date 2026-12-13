@@ -11,8 +11,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
  * The landing's own top bar (build/landing/gen.js, the nav): the wordmark and its Beta mark, Method, Pricing, the
  * language and the theme, Log in, and "Ask a question". It sticks to the top of the window: clear over the hero, the
  * page's ground once the page has scrolled (motion.mjs startNav). On phones the links move to the bottom dock.
- * Owner, 28 Nov 2026: the language and the theme are this bar's at every width (the footers no longer hold them); on a
- * phone they draw as their marks alone and the button says "Ask".
+ * Language and theme remain in the header at every width. Only desktop repeats the hero's signup link here.
  * `pricingHref`: the pricing page while billing is on; while it is off (the pricing page is "not found"), the
  * closing's "Start free" line, which then carries the landing's plans id.
  */
@@ -35,10 +34,7 @@ export function LandingChrome({ catalog, pricingHref = "#pricing" }: { catalog: 
           />
           {/* The landing renders only without a session cookie, so the visitor is signed out. */}
           <AccountMenu catalog={catalog} authenticated={false} signInHref="/login" signInClassName="hideS" />
-          {/* On a phone "Ask", as the app's top bar says it (kit.top), so the bar keeps the language and the theme. */}
-          <a className="navCta" href="/sign-up?next=%2Fdebates">
-            <span className="hideS">{t(catalog, "chrome.startRound")}</span><span className="showS">{t(catalog, "chrome.askShort")}</span>
-          </a>
+          <a className="navCta" href="/sign-up?next=%2Fdebates">{t(catalog, "chrome.startRound")}</a>
         </nav>
       </div>
     </header>

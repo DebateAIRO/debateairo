@@ -112,11 +112,6 @@
 .de .replayFeedback strong{color:var(--pro);margin-top:0}
 .de .replayContext .replayText{font-size:.9375rem}
 .de .replaySum b,.de .replayCalc label b,.de .replaySum strong{font-variant-numeric:tabular-nums}
-@media(min-width:760px) and (max-width:849px){
-  .de:has(.replayIntro) .links .navCta .hideS{display:none}
-  .de:has(.replayIntro) .links .navCta .showS{display:inline}
-  .de:has(.replayIntro) .links{gap:12px}
-}
 @media(max-width:380px){
   .de .replaySteps button{font-size:.75rem;padding-inline:0}
   .de .replaySteps{margin-inline:-10px}
@@ -156,7 +151,6 @@
   .de .landingDock a[aria-current]>span{background:var(--con-bg)}
   .de .landingDock a:active>span{transform:scale(.94)}
   .de .landingDock a:focus-visible{outline:2px solid var(--con-text);outline-offset:-2px}
-  .de[data-de-root] .links a.navCta{display:none}
 }
 @media(max-width:370px){
   .de .landingDock{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.15fr)}
