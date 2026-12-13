@@ -373,3 +373,7 @@ tests/integration/preview-busy-model-run.test.ts
 # The AIs carry a path debate on to its report: a dig per path's top suggestion, then the report, on real migrations behind stand-in
 # gates whose pots are sized from a dig's own estimate, and the search stand-in (no network, no keys). About 18 minutes alone on the Mac.
 tests/integration/v2-carry-on.test.ts
+# An answer our code cannot save: a preview debate on real migrations behind stand-in gates, where a test rule of the database refuses
+# one reply's point, a review, or every reply: a cause that repeats leaves out that one turn (its calls the site's, its row on the team's
+# list), a passing one stops the debate naming the turn, and the next copy after the fix files the answer buying nothing again.
+tests/integration/unsaved-answer-run.test.ts

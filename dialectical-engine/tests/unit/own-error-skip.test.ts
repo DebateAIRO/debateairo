@@ -18,7 +18,8 @@ import {
   ONE_AI_SKIPPED_OWN_ERROR,
   alarmOwnErrorSkip,
   createOwnErrorSkipBook,
-  ownErrorSkipsOneAi
+  ownErrorSkipsOneAi,
+  saveFailureSkipsOneTurn
 } from "../../apps/runner/src/own-error-skip.js";
 import { OWN_ERROR_HALT_REASON } from "../../apps/runner/src/story-snapshot.js";
 import { monthPausedStop } from "../../apps/runner/src/month-pause.js";
@@ -388,5 +389,64 @@ describe("the runner asks for the skip exactly in the main steps that can go on 
     const rootZero = /const openFirstPosition = async[\s\S]*?\n {4}\};\n/u.exec(source)?.[0] ?? "";
     expect(rootZero).toContain("callSiteKey: FIRST_POSITION_CALL_SITE_KEY");
     expect(rootZero).not.toContain("ownErrorSkip");
+  });
+});
+
+/** A database driver's error as `pg` raises one: an untyped error with a five-character state. */
+const databaseError = (state: string): Error => Object.assign(new Error("test: the database refused"), { code: state });
+
+describe("an answer our code cannot save: which causes leave out that one turn (saveFailureSkipsOneTurn)", () => {
+  it("a cause that repeats: the row's data (22) and the schema's rules (23), and a typed error of ours that would skip a turn", () => {
+    for (const state of ["22001", "22P02", "22021", "23502", "23505", "23514", "23503"]) expect(saveFailureSkipsOneTurn(databaseError(state)), state).toBe(true);
+    expect(saveFailureSkipsOneTurn(new TypedDomainError("GRAPH_PARENT_NOT_FOUND", "test"))).toBe(true);
+    expect(saveFailureSkipsOneTurn(new TypedDomainError("COMPOSITION_UNRESOLVED", "test"))).toBe(false);
+  });
+
+  it("a cause that passes keeps today's path: the connection, a rollback or deadlock, resources, a stop, the system, a lock not had", () => {
+    for (const state of ["08006", "08003", "40001", "40P01", "53300", "57014", "57P01", "58030", "55P03"]) {
+      expect(saveFailureSkipsOneTurn(databaseError(state)), state).toBe(false);
+    }
+  });
+
+  it("anything else travels too: an error with no database state, another class, and every stop the turn rule keeps", () => {
+    expect(saveFailureSkipsOneTurn(Object.assign(new Error("socket"), { code: "ECONNRESET" }))).toBe(false);
+    expect(saveFailureSkipsOneTurn(new TypeError("test"))).toBe(false);
+    expect(saveFailureSkipsOneTurn(databaseError("55000"))).toBe(false);
+    expect(saveFailureSkipsOneTurn(databaseError("42501"))).toBe(false);
+    expect(saveFailureSkipsOneTurn(new TypedDomainError("DATABASE_POOL_FAILED", "test"))).toBe(false);
+    expect(saveFailureSkipsOneTurn(new TypedDomainError("RUNNER_CLAIM_LOST", "test"))).toBe(false);
+    expect(saveFailureSkipsOneTurn(new TypedDomainError("PRIVATE_CONTENT_ERASED", "test"))).toBe(false);
+    expect(saveFailureSkipsOneTurn(new MonthWallReachedError(new Date("2026-12-31T00:00:00.000Z")))).toBe(false);
+    expect(saveFailureSkipsOneTurn(null)).toBe(false);
+  });
+
+  it("the step's book: a turn counted as answered and then left out is taken back, so a step whose every save was refused stops", () => {
+    const book = createOwnErrorSkipBook();
+    const cover = { seats: ["SUPPORT_ATTACK#0", "SUPPORT_ATTACK#1"], firstRoundTurns: 0 };
+    book.ended("EXPANSION", "ANSWERED");
+    book.unanswered("EXPANSION");
+    book.note("EXPANSION", [0, 0, 2], databaseError("23514"), "SUPPORT_ATTACK#0");
+    expect(book.stopEarly("EXPANSION", cover)).toBeNull();
+    book.ended("EXPANSION", "ANSWERED");
+    book.unanswered("EXPANSION");
+    // The same class of the same state is one cause, however its detail differs.
+    book.note("EXPANSION", [0, 0, 3], databaseError("23505"), "SUPPORT_ATTACK#1");
+    expect(book.stopEarly("EXPANSION", cover)).not.toBeNull();
+  });
+
+  it("two different database classes are two faults, not one cause: the step does not stop early", () => {
+    const book = createOwnErrorSkipBook();
+    book.note("EXPANSION", [0, 0, 2], databaseError("23514"), "SUPPORT_ATTACK#0");
+    book.note("EXPANSION", [0, 0, 3], databaseError("22001"), "SUPPORT_ATTACK#1");
+    expect(book.stopEarly("EXPANSION", { seats: ["SUPPORT_ATTACK#0", "SUPPORT_ATTACK#1"], firstRoundTurns: 0 })).toBeNull();
+  });
+
+  it("the alarm of an answer not saved names the recorded code it is given and says the answer was not saved", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    alarmOwnErrorSkip(databaseError("23514"), { runId: "run", step: "EXPANSION", callSiteKey: "JUDGE:defender:root0:r1:p0", providerRef: null,
+      role: "SUPPORT_ATTACK", seatIndex: 0, code: "DEPENDENCY_SQL_23_INTEGRITY_CONSTRAINT", saved: false });
+    const line = JSON.parse(String(warn.mock.calls[0]![0])) as Record<string, unknown>;
+    expect(line).toMatchObject({ kind: TEAM_ALARM_KIND, alarm: ONE_AI_SKIPPED_OWN_ERROR, code: "DEPENDENCY_SQL_23_INTEGRITY_CONSTRAINT", saved: false });
+    expect(JSON.stringify(line)).not.toContain("refused");
   });
 });

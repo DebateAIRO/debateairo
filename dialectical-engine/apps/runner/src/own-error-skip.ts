@@ -54,6 +54,21 @@
  * back OK is read from the record, never bought again. But an error our gateway raises after a billed send, before the attempt
  * is recorded OK (PROVIDER_USAGE_INVALID, PROVIDER_THINKING_LEVEL_CHANGED), leaves that attempt FAILED, so each resumed copy
  * pays for that one attempt again, exactly as it did before this rule. A fix uploaded in between lets the turn go through.
+ *
+ * AN ANSWER OUR CODE CANNOT SAVE (`saveFailureSkipsOneTurn`). The same rule reaches past the turn, to the save that files an answered
+ * turn into the debate (its point, its marks, its review). The AI has answered and its reply is on record, so the cause decides:
+ *  - a cause that passes (the connection lost, a time-out, a lock or a deadlock, the database out of resources or stopped, any error
+ *    with no database state, and every stop and run-wide code kept above) keeps its old path: the debate stops for its one automatic
+ *    retry, then Continue, and each copy replays the paid answer from the record, free of charge;
+ *  - a cause that repeats (the database refuses the row: its data and integrity classes, 22 and 23; a typed error of ours that is not
+ *    kept above) would refuse the same answer on every copy, so that one turn is left out exactly as a turn skipped above is: the same
+ *    halt record and mark, the same alarm, nothing asked below it, a point already written for it set aside, and the step's book told.
+ * A debate's first answer and the final answer are never left out: there the debate still stops, under the real cause.
+ *
+ * WHO CARRIES THE CALL. A turn skipped or left out by our fault is the site's: its paid attempts (with its panel's, and those of replies
+ * already paid under it and dropped) are handed to the site through the per-call waiver, written once per attempt however often a copy
+ * meets the skip again. Each skipped turn also gets one row on the team's list of failures (core.run_turn_skip), which is no failure of
+ * the debate.
  */
 import { TypedDomainError, isRunLevelSpendStop, teamAlarm } from "@debateai/kernel";
 import { JudgeContentRefusedError, NodeReviewContentRefusedError } from "@debateai/judgement";
@@ -130,6 +145,25 @@ function staysAsItIs(error: unknown, depth: number): boolean {
   return staysAsItIs(cause, depth + 1);
 }
 
+/** Database states that pass: the connection (08), a transaction rollback such as a deadlock (40), resources (53), a stop (57), the system (58). */
+const PASSING_STATE_CLASSES: ReadonlySet<string> = new Set(["08", "40", "53", "57", "58"]);
+/** Single passing states of other classes: a lock that could not be had at once. */
+const PASSING_STATES: ReadonlySet<string> = new Set(["55P03"]);
+/** Database states that repeat on every copy: the row's data (22) and the schema's integrity rules (23). */
+const REPEATING_STATE_CLASSES: ReadonlySet<string> = new Set(["22", "23"]);
+
+/**
+ * Whether a failure while an answered turn is saved leaves out that one turn (the module comment, "An answer our code cannot save"): a
+ * database state of the data or integrity classes, or a typed error of ours that would skip a turn. Everything else travels as before.
+ */
+export function saveFailureSkipsOneTurn(error: unknown): boolean {
+  if (error instanceof TypedDomainError) return ownErrorSkipsOneAi(error);
+  const code = typeof error === "object" && error !== null ? (error as Readonly<{ code?: unknown }>).code : undefined;
+  if (typeof code !== "string" || !DATABASE_STATE.test(code)) return false;
+  if (PASSING_STATES.has(code) || PASSING_STATE_CLASSES.has(code.slice(0, 2))) return false;
+  return REPEATING_STATE_CLASSES.has(code.slice(0, 2));
+}
+
 /** Whether an error met in ONE AI's turn of a main step skips that AI (the module comment says which and why). */
 export function ownErrorSkipsOneAi(error: unknown): boolean {
   return error instanceof TypedDomainError && !staysAsItIs(error, 0);
@@ -143,6 +177,10 @@ export type OwnErrorSkipFacts = Readonly<{
   providerRef: string | null;
   role: string | null;
   seatIndex: number | null;
+  /** The recorded code, when the caller knows it better than the typed list does (a database state of an answer not saved). */
+  code?: string;
+  /** Present when the AI answered and our code could not save the answer. */
+  saved?: false;
 }>;
 
 /**
@@ -153,23 +191,29 @@ export type OwnErrorSkipFacts = Readonly<{
 export function alarmOwnErrorSkip(error: unknown, facts: OwnErrorSkipFacts): void {
   const place = failurePlaceOf(error)[0]?.split(" ")[0] ?? null;
   teamAlarm(ONE_AI_SKIPPED_OWN_ERROR, {
-    code: typedFailureCodeOf(error) ?? UNLISTED_CODE,
+    code: facts.code ?? typedFailureCodeOf(error) ?? UNLISTED_CODE,
     step: facts.step,
     runId: facts.runId,
     callSiteKey: facts.callSiteKey,
     providerRef: facts.providerRef,
     role: facts.role,
     seatIndex: facts.seatIndex,
-    place
+    place,
+    ...(facts.saved === false ? { saved: false } : {})
   });
 }
 
 /** A chain step's place in the serial debate's order, compared item by item (index.ts `ChainRank`). */
 type Rank = readonly number[];
 
-/** A typed error's own code, as the step's "same error" test compares them; none for anything else. */
+/**
+ * A failure's code, as the step's "same error" test compares them: a typed error's own code, else a database state's class (an answer
+ * not saved); none for anything else.
+ */
 function codeOf(error: unknown): string | null {
-  return error instanceof TypedDomainError ? error.code : null;
+  if (error instanceof TypedDomainError) return error.code;
+  const code = typeof error === "object" && error !== null ? (error as Readonly<{ code?: unknown }>).code : undefined;
+  return typeof code === "string" && DATABASE_STATE.test(code) ? `SQLSTATE_CLASS_${code.slice(0, 2)}` : null;
 }
 
 function compareRanks(left: Rank, right: Rank): number {
@@ -212,6 +256,8 @@ export type OwnErrorSkipBook = Readonly<{
   note(step: OwnErrorSkipStep, rank: Rank, error: unknown, seat: string, firstRound?: boolean): void;
   /** One turn of a main step that ended without a skip of ours: it answered, or it ended another way. */
   ended(step: OwnErrorSkipStep, end: OwnErrorTurnEnd): void;
+  /** A turn told as ended (it answered) whose answer our code then could not save: it is taken back before it is noted as skipped. */
+  unanswered(step: OwnErrorSkipStep): void;
   /** How many turns were skipped in a step. */
   skipped(step: OwnErrorSkipStep): number;
   /**
@@ -260,6 +306,10 @@ export function createOwnErrorSkipBook(): OwnErrorSkipBook {
     },
     ended: (step: OwnErrorSkipStep, _end: OwnErrorTurnEnd): void => {
       others.set(step, (others.get(step) ?? 0) + 1);
+    },
+    unanswered: (step: OwnErrorSkipStep): void => {
+      const count = others.get(step) ?? 0;
+      if (count > 0) others.set(step, count - 1);
     },
     skipped: (step: OwnErrorSkipStep): number => skips.filter((skip) => skip.step === step).length,
     stopEarly: (step: OwnErrorSkipStep, cover: OwnErrorStepCover) => {

@@ -68,8 +68,8 @@ describe("a call refused by the stopped lane leaves as it arrived", () => {
     expect(source).toMatch(/\} catch \(error\) \{\s*callLane\?\.stop\(\);\s*\/\/ Controller ruling T12-W/u);
     expect(source).toMatch(/if \(keepAliveStop\(error\)\) \{\s*bodyFailed = true;\s*callLane\?\.stop\(\);\s*keepAliveStopped\.resolve\(error\);/u);
     // Debate shape (plan Task 13): a root's turn also writes which answer it argued, after its node — never after a failure.
-    expect(source).toMatch(/nodeRecorder\.commit\(0, async \(\) => \{\s*if \(bodyFailed\) return null;\s*const saved = await saveAuthored\(0,/u);
-    expect(source).toMatch(/nodeRecorder\.commit\(rootIndex, async \(\) => \{\s*if \(bodyFailed\) return null;\s*const node = await saveAuthored\(rootIndex,/u);
+    expect(source).toMatch(/nodeRecorder\.commit\(0, async \(\) => \{\s*if \(bodyFailed\) return null;[^}]{0,300}const saved = await saveAuthored\(0,/u);
+    expect(source).toMatch(/nodeRecorder\.commit\(rootIndex, async \(\) => \{\s*if \(bodyFailed\) return null;[^}]{0,400}const node = await saveAuthored\(rootIndex,/u);
     expect(source).toContain("if (outcome.kind === \"STOPPED\" || bodyFailed) return;");
     expect(source).toContain("!(error instanceof TypedDomainError && error.code === CALL_LANE_STOPPED)");
   });
