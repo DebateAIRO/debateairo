@@ -13,7 +13,7 @@ import {
   schemaFailureLocator, withPreviewProviderCallPolicy, type ProviderCallRequest, type ProviderCallResult
 } from "@debateai/providers";
 import {
-  PATH_OUTCOME_SEALED_CONTRACTS, STORY_PATHS_CHECK_V6_CONTRACT_ID, STORY_PATHS_V6_CONTRACT_ID, pathOutcomeCallSiteKey,
+  PATH_OUTCOME_SEALED_CONTRACTS, STORY_PATHS_CHECK_V6_CONTRACT_ID, STORY_PATHS_V7_CONTRACT_ID, pathOutcomeCallSiteKey,
   type PathOutcomeSite
 } from "@debateai/story";
 import { engineContractHash, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
@@ -28,7 +28,7 @@ const SEALED_IDS = ["map.gap-paths.v1", "path.outcome.v1", "path.outcome-check.v
 const REMOVED_DRAFT_IDS = ["judge.path-root.unknown.v1", "judge.path-root.resolved.v1", "judge.path-root.unknown.sources.v1",
   "judge.path-root.resolved.sources.v1", "story.paths.v5", "story.paths-check.v5"];
 /** tests/unit/engine-contract-hash.test.ts's ENGINE_CONTRACT_HASH_SEALED: the engine seal the code gives. */
-const ENGINE_CONTRACT_HASH_SEALED = "c5d496d5a83bbc480d4b03ef455b64c0a81bdcf0adb49c618bd3861a97447ab1";
+const ENGINE_CONTRACT_HASH_SEALED = "ef084912e9db12653e5fd9c0abc192f4751823d1430ed11df49ee17d8afa28ef";
 const FIRST_GROUPS = [PATH_GAP_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS];
 /** Every answer-so-far call site: paths 1 to 8, the writer and the checker, rounds 1 and 2. */
 const OUTCOME_KEYS = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((pathNo) => ([1, 2] as const).flatMap((round) =>
@@ -152,22 +152,24 @@ async function attemptsThisCall(request: ProviderCallRequest): Promise<number | 
 }
 
 describe("the preview's one safe repair try on the path story", () => {
-  it("lists both of the path story's contracts, and no longer story v5's", () => {
-    expect(PREVIEW_STORY_REPAIR_CONTRACT_IDS).toEqual(expect.arrayContaining([STORY_PATHS_V6_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID]));
+  it("lists both of the path story's contracts, and no longer the storytellers it replaced", () => {
+    expect(PREVIEW_STORY_REPAIR_CONTRACT_IDS).toEqual(expect.arrayContaining([STORY_PATHS_V7_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID]));
+    expect(PREVIEW_STORY_REPAIR_CONTRACT_IDS).not.toEqual(expect.arrayContaining(["story.paths.v6"]));
     expect(PREVIEW_STORY_REPAIR_CONTRACT_IDS).not.toEqual(expect.arrayContaining(["story.paths.v5"]));
     expect(PREVIEW_STORY_REPAIR_CONTRACT_IDS).not.toEqual(expect.arrayContaining(["story.paths-check.v5"]));
   });
 
   it("keeps the try for each of its contracts on its own site only", async () => {
-    expect(await attemptsThisCall(storyRequest(STORY_PATHS_V6_CONTRACT_ID, "STORYTELLER"))).toBe(2);
-    expect(await attemptsThisCall(storyRequest(STORY_PATHS_V6_CONTRACT_ID, "CHECKER"))).toBe(1);
+    expect(await attemptsThisCall(storyRequest(STORY_PATHS_V7_CONTRACT_ID, "STORYTELLER"))).toBe(2);
+    expect(await attemptsThisCall(storyRequest(STORY_PATHS_V7_CONTRACT_ID, "CHECKER"))).toBe(1);
     expect(await attemptsThisCall(storyRequest(STORY_PATHS_CHECK_V6_CONTRACT_ID, "CHECKER"))).toBe(2);
     expect(await attemptsThisCall(storyRequest(STORY_PATHS_CHECK_V6_CONTRACT_ID, "STORYTELLER"))).toBe(1);
-    // Story v5, replaced and no longer asked, is off the list: it keeps none.
+    // The storytellers version 7 replaced, no longer asked, are off the list: they keep none. So does story v5's check.
+    expect(await attemptsThisCall(storyRequest("story.paths.v6", "STORYTELLER"))).toBe(1);
     expect(await attemptsThisCall(storyRequest("story.paths.v5", "STORYTELLER"))).toBe(1);
     expect(await attemptsThisCall(storyRequest("story.paths-check.v5", "CHECKER"))).toBe(1);
     // A version not on the list keeps none: the prefix alone is not enough.
-    expect(await attemptsThisCall(storyRequest("story.paths.v7", "STORYTELLER"))).toBe(1);
+    expect(await attemptsThisCall(storyRequest("story.paths.v8", "STORYTELLER"))).toBe(1);
     expect(await attemptsThisCall(storyRequest("story.paths-check.v7", "CHECKER"))).toBe(1);
   });
 });

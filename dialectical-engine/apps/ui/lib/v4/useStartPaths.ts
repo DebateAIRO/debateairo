@@ -189,6 +189,11 @@ type Reading = Readonly<{
   merging: boolean;
   menu: SignedStartMenu | null;
   plan: PathPlan | null;
+  /**
+   * How many paths the person asked for while the list was still being read (null: they did not, or it has landed). The list lands
+   * at this width, and the bar shows it until then; without it a press before the list is there would be lost.
+   */
+  wantedWidth: number | null;
   /** Every path key the plan held when it landed: late ideas count from here. */
   landedKeys: readonly string[];
   noneReason: StartStepNoneReason | null;
@@ -226,12 +231,15 @@ type Run = {
 };
 
 const WAITING: ReadonlySet<ReadingPhase> = new Set(["CHECKING", "READING", "MERGING"]);
+/** The phases in which a list may still land (a language offer goes back to the check when answered). */
+const MAY_STILL_LAND: ReadonlySet<ReadingPhase> = new Set(["CHECKING", "LANGUAGE_CHOICE", "READING", "MERGING"]);
 const NO_WRITTEN: readonly V4StartWritten[] = Object.freeze([]);
 
 function freshReading(line: string, choiceMade: boolean, level: ReadingLevel): Reading {
   return {
     line, phase: "CHECKING", progress: null, checkRef: null, checkedLine: null, originalLine: null, rewrite: null, choiceMade,
-    languageOffer: null, refusal: null, lists: [], late: [], merging: false, menu: null, plan: null, landedKeys: [], noneReason: null,
+    languageOffer: null, refusal: null, lists: [], late: [], merging: false, menu: null, plan: null, wantedWidth: null, landedKeys: [],
+    noneReason: null,
     noneLine: null, justLanded: false, level, language: null, seats: null, leftEarly: false, written: NO_WRITTEN
   };
 }
@@ -265,7 +273,7 @@ function keptReading(kept: V4StartKept, line: string, level: ReadingLevel, writt
   return {
     line, phase: ready ? "READY" : "NONE", progress: null, checkRef: kept.check.ref, checkedLine: kept.readLine, originalLine: original,
     rewrite: original === null ? null : { checkRef: null, original }, choiceMade: true, languageOffer: null, refusal: null,
-    lists: [...kept.lists], late: [...kept.lateLists], merging: false, menu: ready ? kept.menu : null, plan,
+    lists: [...kept.lists], late: [...kept.lateLists], merging: false, menu: ready ? kept.menu : null, plan, wantedWidth: null,
     landedKeys: plan === null ? [] : [...plan.paths, ...plan.more].map((path) => path.key),
     noneReason: ready || kept.end === "LEFT_EARLY" ? null : reason,
     noneLine: ready ? null : kept.end === "LEFT_EARLY" || reason === null ? "PASSING" : noneLineOf(reason),
@@ -378,6 +386,15 @@ function refusalOf(body: Readonly<Record<string, unknown>>): ContractHttpError {
 function pendingWidthOf(room: StartStepRoom | null, freePlan: boolean): number {
   const asked = room?.widths.default ?? START_STEP_LIMITS.freePathsMax;
   return freePlan ? Math.min(asked, START_STEP_LIMITS.freePathsMax) : asked;
+}
+
+/**
+ * How wide the list lands, and what the bar shows until then: the width the person pressed while it was being read, when the room
+ * still offers it; else the room's default. Free has one width, so a press never moves it.
+ */
+export function widthBeforeLanding(wanted: number | null, room: StartStepRoom | null, freePlan: boolean): number {
+  if (wanted !== null && !freePlan && room !== null && room.widths.options.includes(wanted)) return wanted;
+  return pendingWidthOf(room, freePlan);
 }
 
 /** The most paths the room allows now (Free 3); null without a room. */
@@ -552,11 +569,12 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     ask(1);
   }, [applyLate, endStale]);
 
-  /** The menu landed: the plan at How wide (the room's default; Free 3), "Your paths are ready ↓" for a few seconds. */
+  /** The menu landed: the plan at How wide (what the person pressed while it was read, else the room's default; Free 3), "Your paths are ready ↓" for a few seconds. */
   const land = useCallback((run: Run, menu: SignedStartMenu): void => {
     let plan: PathPlan;
     try {
-      plan = pathPlanFromMenu(menu.menu, pendingWidthOf(latest.current.room, latest.current.freePlan), latest.current.freePlan);
+      const width = widthBeforeLanding(readingRef.current?.wantedWidth ?? null, latest.current.room, latest.current.freePlan);
+      plan = pathPlanFromMenu(menu.menu, width, latest.current.freePlan);
     } catch {
       endNone(run, "UNREADABLE", "PASSING");
       return;
@@ -565,7 +583,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     if (run.merge !== null) clearTimeout(run.merge);
     run.merge = null;
     if (readingRef.current?.phase !== "MERGING" || runRef.current !== run) return;
-    commit(run, (current) => ({ ...current, phase: "READY", merging: false, menu, plan,
+    commit(run, (current) => ({ ...current, phase: "READY", merging: false, menu, plan, wantedWidth: null,
       landedKeys: [...plan.paths, ...plan.more].map((path) => path.key), justLanded: true }));
     run.landed = setTimeout(() => {
       run.landed = null;
@@ -759,7 +777,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
   const own = reading !== null && reading.line === questionLine ? reading : null;
   const phase: StartCardPhase = own !== null ? own.phase : listsOn ? "IDLE" : "OFF";
   const plan = own?.plan ?? null;
-  const width = plan?.width ?? pendingWidthOf(room, freePlan);
+  const width = plan?.width ?? widthBeforeLanding(own?.wantedWidth ?? null, room, freePlan);
   const sharePercent = startPathsShare(room, plan?.paths.length ?? width);
   const narrowedTo = narrowedToOf(plan, room, freePlan);
   const noneLine = own?.phase === "NONE" ? own.noneLine : null;
@@ -859,7 +877,15 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
   const dispatch = useCallback((action: PathPlanAction): PathPlanRefusal | null => {
     const run = runRef.current;
     const current = readingRef.current;
-    if (run === null || current === null || current.plan === null || current.line !== latest.current.questionLine) return null;
+    if (run === null || current === null || current.line !== latest.current.questionLine) return null;
+    if (current.plan === null) {
+      // The list is still being read: a press on "how many paths" is kept for its landing. Nothing else can change a list not there yet.
+      const { room, freePlan: free } = latest.current;
+      if (action.type === "SET_WIDTH" && MAY_STILL_LAND.has(current.phase) && widthBeforeLanding(action.width, room, free) === action.width) {
+        commit(run, (now) => (now.plan !== null || now.wantedWidth === action.width ? now : { ...now, wantedWidth: action.width }));
+      }
+      return null;
+    }
     const result = pathPlanReduce(current.plan, action);
     if (result.plan !== current.plan) {
       commit(run, (now) => ({ ...now, plan: result.plan }));

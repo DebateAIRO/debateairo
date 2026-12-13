@@ -15,7 +15,7 @@ import { cssRules, rulesFor, stylesheet } from "./kbd-r4-e-css.js";
  *    landing page.
  *  - A card's two threads move by transform. Their width was animated before, which laid the card out again on every
  *    frame of the hover.
- *  - The landing's 120 sorting marks share one layer, and the beam on a running surface turns a picture already drawn.
+ *  - The map no longer animates 120 individual marks. The beam on a running surface turns a picture already drawn.
  */
 const SCREENS = readdirSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens")).filter((name) => name.endsWith(".css")).sort();
 const SHEETS = ["design/tokens.css", "design/base.css", "design/shell.css", "design/app.css", ...SCREENS.map((name) => `design/screens/${name}`)];
@@ -109,10 +109,13 @@ describe("a card's two threads move without laying the card out", () => {
   });
 });
 
-describe("the landing's sorting marks and the beam", () => {
-  it("the marks share one layer: the field has it, a mark has none of its own", () => {
-    expect(rulesFor(landing, ".de .sfMarks")[0]?.body).toContain("will-change:transform");
-    expect(rulesFor(landing, ".de .sfm")[0]?.body).not.toContain("will-change");
+describe("the landing's map and the beam", () => {
+  it("keeps the answer visible at startup and removes the animated sorting field", () => {
+    expect(landing).not.toMatch(/\.sfMarks?\b|\.sfm\b/u);
+    const map = stylesheet("design/screens/argument-map.css");
+    expect(rulesFor(map, ".de .mapAnswer")[0]?.body).toContain("background:var(--map-card)");
+    expect(cssRules(landing).filter(rule => rule.selectors.some(selector => selector.includes(".boot")))
+      .flatMap(rule => rule.selectors)).toEqual([".de.boot .hv .c"]);
   });
 
   it("the beam turns a picture: its cone is drawn once, on a part of its own that turns", () => {

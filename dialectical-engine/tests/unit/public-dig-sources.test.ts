@@ -6,7 +6,8 @@ import { mergedPublicDebate, pathCopyOf, publicMaterialOf } from "../../apps/api
 import { digsInTreeOrder, dossierRefsOf } from "../../apps/runner/src/investigation-dossier.js";
 import { publicPointsOf, publicSourcesOf } from "../../apps/runner/src/path-climb.js";
 import type { PathRewriteDigPath } from "../../apps/runner/src/path-rewrite-material.js";
-import { citedCodesOf, publicDigSourcesOf } from "../../apps/runner/src/public-dig-sources.js";
+import { publicDigSourcesOf } from "../../apps/runner/src/public-dig-sources.js";
+import { citedCodesOf } from "../../packages/serve/src/web-sources.js";
 import { dossierFromMaterial, publicReportDossierOf } from "../../apps/runner/src/public-tree-sources.js";
 import { publicPathViews } from "../../apps/ui/lib/v4/publicPage.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -176,6 +177,16 @@ describe("the page, a later dig and the report", () => {
     expect(publicReportDossierOf(without).question.readingLevel).toBeNull();
     // A copy kept before the level was carried still parses.
     expect(PublicMaterialSchema.parse(JSON.parse(JSON.stringify(without)))).toEqual(without);
+  });
+
+  it("what the runner's AIs read of a first debate's point is the page its locator names, not a page only its words mention", () => {
+    const base = pageWithTwoDigs();
+    const pointId = base.story_short!.paths[0]!.node_refs.find((id) => id !== base.story_short!.paths[0]!.position_ref)!;
+    const page: PublicDebate = { ...base, answer: { ...base.answer, nodes: base.answer.nodes!.map((node) => node.node_id !== pointId ? node
+      : { ...node, claim: "Falls by a fifth (S1-1), as S1-2 also notes.", locator: "S1-1",
+        sources: [source("S1-1", "argued-from.example.org"), source("S1-2", "mentioned.example.org")] }) } };
+    const extracts = publicMaterialOf(page, { now: new Date("2026-11-22T00:00:00.000Z") }).paths[0]!.extracts.filter((extract) => extract.point_id === pointId);
+    expect(extracts.map((extract) => extract.site)).toEqual(["argued-from.example.org"]);
   });
 
   it("the report reads the digs' sources beside the first debate's: each dig's source is listed, as the page's own", () => {

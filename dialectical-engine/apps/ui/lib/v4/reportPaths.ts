@@ -1,4 +1,4 @@
-import type { TrustWord } from "@debateai/contract";
+import { mainAnswerTrustWordOf, type TrustWord } from "@debateai/contract";
 import { pathTrustWord } from "../report/pathTrust.js";
 import type { FinishedReportVersion } from "./load.js";
 
@@ -81,6 +81,16 @@ export function ownViewOf(path: VersionPath): OwnView | null {
 export function ownViewLineKey(view: OwnView): string | null {
   if (view.outcome === null) return null;
   return view.outcome === "NOT_SETTLED" ? "v4.view.NOT_SETTLED" : `v4.view.${view.outcome}.${view.scope}`;
+}
+
+/**
+ * The answer's own trust word as a version kept it: from the words its path debate's first-level paths had when it was written, by the
+ * rule the map's answer card reads (the contract's mainAnswerTrustWordOf), so a report's cover and the map say the same of one answer.
+ * Null: the version keeps no such path (not a path debate, or written before the paths kept their words), or none of them has a word;
+ * the cover then counts the points, as before.
+ */
+export function versionAnswerWord(paths: readonly VersionPath[] | undefined): TrustWord | null {
+  return mainAnswerTrustWordOf((paths ?? []).filter((path) => path.path_id !== undefined).map((path) => path.trust ?? null));
 }
 
 /** A row's one trust word: the stored word of a path debate's first-level path when it has one, else the evidence rule. */

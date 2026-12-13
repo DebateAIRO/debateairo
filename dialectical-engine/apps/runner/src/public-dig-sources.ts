@@ -3,7 +3,7 @@ import {
   PostgresPassageRetentionRepository, PostgresWebEvidenceRepository, WEB_EVIDENCE_CARRIERS, WEB_SHOWN_QUOTE_CARRIER, decryptLeasedContentForRun,
   prepareLeasedContentEncryptionForRun, type CryptoEnvelope, type Pool
 } from "@debateai/db";
-import { lookedUpChecked, serveWebEvidence } from "@debateai/serve";
+import { citedCodesOf, lookedUpChecked, serveWebEvidence } from "@debateai/serve";
 import { readPointTrustFacts, type PointTrustFacts } from "./trust-words.js";
 
 /**
@@ -19,14 +19,6 @@ import { readPointTrustFacts, type PointTrustFacts } from "./trust-words.js";
  *    never made up;
  *  - the quotes are the dig's shown quotes (kept for good), so the list is the same whenever it is made, before or after the passages go.
  */
-
-/** The codes the web step gives extracts, wherever they are written ("S2-3"; never part of a longer word or number). */
-const EXTRACT_CODES = /(?<![A-Za-z0-9])S[0-9]{1,4}-[0-9]{1,4}(?![0-9])/gu;
-
-/** The codes one point cites: its locator's first, then those its own words name, each once, in the order they are written. */
-export function citedCodesOf(point: Readonly<{ text: string; locator: string | null }>): readonly string[] {
-  return [...new Set([...(point.locator?.match(EXTRACT_CODES) ?? []), ...(point.text.match(EXTRACT_CODES) ?? [])])];
-}
 
 /** One of the dig's paths as the page shows it: its points in the page's order, each with the locator its point was argued with. */
 export type DigPathCitations = Readonly<{ positionRef: string; points: readonly Readonly<{ text: string; locator: string | null }>[] }>;

@@ -12,6 +12,7 @@ import {
   type PublicReportCopyRead, type PublicReportOutcomeRead, type WebSealed
 } from "@debateai/db";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
+import { locatorSourcesOf } from "@debateai/serve";
 import type { PoolClient } from "pg";
 import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, type DigPathIndex, type DigPickAuthor } from "./dig-admission.js";
 import { PUBLIC_DIG_UNMATCHED_SUGGESTION, type PublicDigPickKept } from "./question-check/typed-texts.js";
@@ -383,7 +384,9 @@ function firstPaths(debate: PublicDebate): readonly PublicMaterialPath[] {
     const ids = path.node_refs.filter((id) => id !== path.position_ref);
     const points = nodePoints(debate, ids);
     const extracts = points.flatMap((point) => {
-      const sources = nodes.find((node) => node.node_id === point.id)?.sources ?? [];
+      // What the runner's AIs read of a point is the pages it was argued from, not every page its words mention.
+      const node = nodes.find((candidate) => candidate.node_id === point.id);
+      const sources = node === undefined ? [] : locatorSourcesOf(node);
       return sources.map((source, at) => ({ point_id: point.id, label: `S${String(order + 1)}-${String(at + 1)}`, site: source.site, title: source.title ?? null, link: source.link ?? null,
         quote: cutQuoteAtWordEdge(source.quote), note: source.explanation?.text ?? null }));
     });

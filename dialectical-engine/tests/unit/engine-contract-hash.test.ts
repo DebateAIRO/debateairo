@@ -115,7 +115,10 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   "path.outcome.v2", "path-rewrite.writer.v5", "path-rewrite.climb-writer.v1",
   // The one check on a dig of a public debate, which names the texts that cannot be public and proposes a version of them; it replaces
   // public.contribution-check.v1 for a dig, which stays sealed, unused.
-  "public.dig-check.v1"];
+  "public.dig-check.v1",
+  // The first debate's story v7: version 6's words and the sentence that no text of the short version opens with a label for its own
+  // part. Its check stays version 6's; the v6 storyteller stays sealed, unused.
+  "story.paths.v7"];
 
 /**
  * R1d's seal: sha256 of the header text alone, no trailing newline. Printed once with
@@ -161,8 +164,9 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // (37e0b364cbd5d18b9d54a03dba66fe943bc262b512a9527943683ec4660a39f1, history). Then + path.outcome.v2, path-rewrite.writer.v5 and
 // path-rewrite.climb-writer.v1, last: the writers whose form says the rules code holds their reply to
 // (18292cc89b1821554c8b8b0db97428caf3391c8f5f9f7b4de8fe713470916348, history). Then + public.dig-check.v1, last: the one check on a dig of a
-// public debate, with its proposed version.
-const ENGINE_CONTRACT_HASH_SEALED = "c5d496d5a83bbc480d4b03ef455b64c0a81bdcf0adb49c618bd3861a97447ab1";
+// public debate, with its proposed version (c5d496d5a83bbc480d4b03ef455b64c0a81bdcf0adb49c618bd3861a97447ab1, history). Then
+// + story.paths.v7, last: the first debate's story, told that no text of its short version opens with a label for its own part.
+const ENGINE_CONTRACT_HASH_SEALED = "ef084912e9db12653e5fd9c0abc192f4751823d1430ed11df49ee17d8afa28ef";
 const SELECT = "SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2";
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-16T12:00:00.000Z" };
