@@ -40,13 +40,16 @@ export interface AiCostDebateLineAnswer {
   list_micros: number;
   listed_charge_micros: number;
   listed_charges: number;
+  /** 0267: the part of `charge_micros` the site paid instead of the person (the ledger's waivers), and how many charges. */
+  site_paid_micros: number;
+  site_paid_charges: number;
 }
 
-/** staff.read_ai_cost's answer. */
+/** staff.read_ai_cost_v2's answer (0207's, with what the site paid). */
 export interface AiCostSpanAnswer {
   from: string;
   to: string;
-  total: Readonly<{ charge_micros: number; charges: number }>;
+  total: Readonly<{ charge_micros: number; charges: number; site_paid_micros: number; site_paid_charges: number }>;
   debate_count: number;
   median_micros: number | null;
   ninetieth_micros: number | null;
@@ -66,7 +69,7 @@ export interface AiCostGroupAnswer extends AiCostSums {
   model_id: string | null;
 }
 
-/** staff.read_ai_cost_debate's answer: the debate's runs (the root first) and its charges grouped. */
+/** staff.read_ai_cost_debate_v2's answer: the debate's runs (the root first), its charges grouped, and what the site paid of them (0267). */
 export interface AiCostDebateAnswer {
   root_run_id: string;
   started_at: string | null;
@@ -74,6 +77,7 @@ export interface AiCostDebateAnswer {
   publication_ref: string | null;
   runs: readonly Readonly<{ run_id: string; parent_run_id: string | null; started_at: string | null; public_dig: boolean }>[];
   groups: readonly AiCostGroupAnswer[];
+  site_paid: Readonly<{ charge_micros: number; charges: number }>;
 }
 
 export type AiCostPart = Readonly<{ kind: "DEBATE" | "STORY" | "DIG"; run_id: string; started_at: string | null; public_dig: boolean }> & Readonly<AiCostSums>;
@@ -90,13 +94,14 @@ export interface AiCostDebateView {
   steps: readonly AiCostStepLine[];
   models: readonly AiCostModelLine[];
   unanswered: Readonly<{ charge_micros: number; charges: number }>;
+  site_paid: Readonly<{ charge_micros: number; charges: number }>;
 }
 
 export interface AiCostPageView {
   days: number;
   from: string;
   to: string;
-  total: Readonly<{ charge_micros: number; charges: number }>;
+  total: Readonly<{ charge_micros: number; charges: number; site_paid_micros: number; site_paid_charges: number }>;
   debates: Readonly<{ count: number; median_micros: number | null; ninetieth_micros: number | null; dearest: readonly AiCostDebateLineAnswer[] }>;
   outside: readonly Readonly<{ source: string; name: string | null; words: string | null; charge_micros: number; charges: number }>[];
   vendors: readonly Readonly<{ month: string; vendor: string; charge_micros: number; charges: number }>[];
@@ -224,9 +229,10 @@ export function buildAiCostDebate(answer: AiCostDebateAnswer): AiCostDebateView 
     parts.push(Object.freeze({ kind: "DIG" as const, run_id: dig.run_id, started_at: dig.started_at, public_dig: dig.public_dig, ...sumOf(dig.groups) }));
   }
   const unanswered = sumOf(answer.groups.filter((group) => UNANSWERED_SOURCES.has(group.spend_source)));
+  const total = sumOf(answer.groups);
   return Object.freeze({
     root_run_id: answer.root_run_id, started_at: answer.started_at, plan_tier: answer.plan_tier, publication_ref: answer.publication_ref,
-    total: sumOf(answer.groups),
+    total,
     parts: Object.freeze(parts),
     steps: linesBy(answer.groups, stepCodeOf, (group) => {
       const code = stepCodeOf(group);
@@ -234,12 +240,33 @@ export function buildAiCostDebate(answer: AiCostDebateAnswer): AiCostDebateView 
     }),
     models: linesBy(answer.groups, (group) => JSON.stringify([group.provider_ref, group.maker, group.model_id]),
       (group) => ({ provider_ref: group.provider_ref, maker: group.maker, model_id: group.model_id })),
-    unanswered: Object.freeze({ charge_micros: unanswered.charge_micros, charges: unanswered.charges })
+    unanswered: Object.freeze({ charge_micros: unanswered.charge_micros, charges: unanswered.charges }),
+    site_paid: sitePaidWithin(answer.site_paid?.charge_micros, answer.site_paid?.charges, total)
   });
+}
+
+/**
+ * What the site paid of a total (0267): the database reads it from the same charges in the same statement, so it is never above the
+ * total; an answer that says otherwise is refused, as any answer that does not add up.
+ */
+function sitePaidWithin(micros: unknown, charges: unknown, total: Readonly<{ charge_micros: number; charges: number }>):
+  Readonly<{ charge_micros: number; charges: number }> {
+  const paid = Object.freeze({ charge_micros: whole(micros, "site_paid_micros"), charges: whole(charges, "site_paid_charges") });
+  if (paid.charge_micros > total.charge_micros || paid.charges > total.charges) {
+    throw new TypedDomainError("AI_COST_ANSWER_INVALID", "What the site paid is above the total it is part of");
+  }
+  return paid;
 }
 
 function stepCodeOf(group: AiCostGroupAnswer): string {
   return costStepCode({ spendSource: group.spend_source, callSiteKey: group.call_site_key, providerRef: group.provider_ref });
+}
+
+/** The span's total and what the site paid of it (0267). */
+function spanTotalOf(total: AiCostSpanAnswer["total"]): AiCostPageView["total"] {
+  const sums = { charge_micros: whole(total.charge_micros, "charge_micros"), charges: whole(total.charges, "charges") };
+  const paid = sitePaidWithin(total.site_paid_micros, total.site_paid_charges, sums);
+  return { ...sums, site_paid_micros: paid.charge_micros, site_paid_charges: paid.charges };
 }
 
 /**
@@ -265,16 +292,20 @@ export function buildAiCostPage(answer: AiCostSpanAnswer, days: number, gateOf: 
   }
   return Object.freeze({
     days, from: answer.from, to: answer.to,
-    total: Object.freeze({ charge_micros: whole(answer.total.charge_micros, "charge_micros"), charges: whole(answer.total.charges, "charges") }),
+    total: Object.freeze(spanTotalOf(answer.total)),
     debates: Object.freeze({
       count: whole(answer.debate_count, "debate_count"),
       median_micros: rounded(answer.median_micros, "median_micros"),
       ninetieth_micros: rounded(answer.ninetieth_micros, "ninetieth_micros"),
-      dearest: Object.freeze(answer.dearest.map((line) => Object.freeze({
-        root_run_id: line.root_run_id, started_at: line.started_at, plan_tier: line.plan_tier, publication_ref: line.publication_ref,
-        digs: line.digs, charge_micros: line.charge_micros, charges: line.charges, list_micros: line.list_micros,
-        listed_charge_micros: line.listed_charge_micros, listed_charges: line.listed_charges
-      })))
+      dearest: Object.freeze(answer.dearest.map((line) => {
+        const paid = sitePaidWithin(line.site_paid_micros, line.site_paid_charges, line);
+        return Object.freeze({
+          root_run_id: line.root_run_id, started_at: line.started_at, plan_tier: line.plan_tier, publication_ref: line.publication_ref,
+          digs: line.digs, charge_micros: line.charge_micros, charges: line.charges, list_micros: line.list_micros,
+          listed_charge_micros: line.listed_charge_micros, listed_charges: line.listed_charges,
+          site_paid_micros: paid.charge_micros, site_paid_charges: paid.charges
+        });
+      }))
     }),
     outside: Object.freeze([...outside].map(([source, sums]) => Object.freeze({ source,
       name: Object.hasOwn(COST_STEP_NAMES, source) ? COST_STEP_NAMES[source]! : null,
