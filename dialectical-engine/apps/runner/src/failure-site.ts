@@ -52,7 +52,11 @@ export function logCodeOf(error: unknown): string {
 }
 
 const SITE = Symbol("debateai.failure-site");
-type SiteMarks = { callSiteKey?: string; step?: string; pathRef?: string; refusedPromptId?: string };
+type SiteMarks = {
+  callSiteKey?: string; step?: string; pathRef?: string; refusedPromptId?: string;
+  /** The recorded code and the place of the failure a general code of ours wraps (`markFailureCause`). */
+  causeCode?: string; causePlace?: readonly string[];
+};
 
 function marksOf(error: unknown): SiteMarks | undefined {
   if (typeof error !== "object" || error === null) return undefined;
@@ -81,6 +85,31 @@ function mark(error: unknown, facts: SiteMarks): void {
 /** The call a failure was on, by its call-site key; a key the records would not keep is not set. */
 export function markFailureCall(error: unknown, callSiteKey: string): void {
   if (typeof callSiteKey === "string" && CALL_SITE_KEY_PATTERN.test(callSiteKey)) mark(error, { callSiteKey });
+}
+
+/**
+ * A general code of ours that wraps a failure it cannot name (an untyped error inside a stage of the run) keeps what that failure was:
+ * its recorded code (`code`, from the runner's own list), the place in our program it came from, and the facts it carried (its call,
+ * its step and path, its refused prompt). The failure's row then names the real cause and place; the work item keeps the general code.
+ */
+export function markFailureCause(error: unknown, cause: unknown, code: string): void {
+  if (!FAILURE_CODE_PATTERN.test(code.replace(/:/gu, "_"))) return;
+  const site = failureSiteOf(cause);
+  const carried = failureCauseOf(cause);
+  mark(error, {
+    ...(site.callSiteKey === null ? {} : { callSiteKey: site.callSiteKey }),
+    ...(site.step === null ? {} : { step: site.step }),
+    ...(site.pathRef === null ? {} : { pathRef: site.pathRef }),
+    ...(site.refusedPromptId === null ? {} : { refusedPromptId: site.refusedPromptId }),
+    causeCode: carried?.code ?? code,
+    causePlace: Object.freeze([...(carried?.place ?? failurePlaceOf(cause))])
+  });
+}
+
+/** The cause a general code of ours wraps (`markFailureCause`), or null. */
+export function failureCauseOf(error: unknown): Readonly<{ code: string; place: readonly string[] }> | null {
+  const marks = marksOf(error);
+  return marks?.causeCode === undefined ? null : Object.freeze({ code: marks.causeCode, place: marks.causePlace ?? Object.freeze([]) });
 }
 
 /** The step the run was in and its path, as far as known. */

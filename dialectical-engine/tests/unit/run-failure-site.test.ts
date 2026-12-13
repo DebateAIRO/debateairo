@@ -7,7 +7,7 @@ import { RUN_STOPS_NOT_OURS } from "@debateai/battery";
 import { packetWithPageTexts, type PromptPacket } from "@debateai/providers";
 import { runFailureFactsOf, runnerFailureCodeOf, runnerTerminalFailureReason } from "../../apps/runner/src/index.js";
 import {
-  failurePlaceOf, failureSiteOf, logCodeOf, markFailureCall, markFailureStep, markRefusedPrompt,
+  failurePlaceOf, failureSiteOf, logCodeOf, markFailureCall, markFailureCause, markFailureStep, markRefusedPrompt,
   runFailureSteps, trackingPathMarks
 } from "../../apps/runner/src/failure-site.js";
 import { failedRunContinuable, stopIsOurs, type RunContinueFacts } from "../../apps/api/src/run-continue.js";
@@ -212,5 +212,23 @@ describe("each reader of terminal_reason, given a code it has never seen", () =>
     expect(runFailureKind(unseen)).toBe(runFailureKind(unrecognized));
     expect(runFailureKind(unseen)).toBe("STOPPED");
     expect(runFailureKind(runnerTerminalFailureReason(new TypedDomainError("PROVIDER_PAGE_TEXT_UNPLACED", "x")))).toBe("STOPPED");
+  });
+});
+
+describe("a general code of ours keeps the failure it wraps (markFailureCause)", () => {
+  it("the row names the wrapped failure's recorded code, its place and its turn; the work item keeps the general code", () => {
+    const cause = Object.assign(new Error("test: refused"), { code: "23514" });
+    markFailureCall(cause, "JUDGE:defender:root0:r1:p0");
+    const wrapped = new TypedDomainError("RUNNER_DISCLOSURE_PIPELINE_FAILED", "RUNNER_DISCLOSURE_PIPELINE_FAILED");
+    markFailureCause(wrapped, cause, runnerFailureCodeOf(cause));
+    const facts = runFailureFactsOf(wrapped);
+    expect(facts.code).toBe("DEPENDENCY_SQL_23_INTEGRITY_CONSTRAINT");
+    expect(facts.callSiteKey).toBe("JUDGE:defender:root0:r1:p0");
+    expect(facts.place).toEqual(failurePlaceOf(cause));
+    expect(runnerTerminalFailureReason(wrapped)).toBe("RUNNER_EXECUTION_FAILED:RUNNER_DISCLOSURE_PIPELINE_FAILED");
+    // A wrapper of a wrapper keeps the first cause.
+    const outer = new TypedDomainError("ANSWER_PERSIST_FAILED", "ANSWER_PERSIST_FAILED");
+    markFailureCause(outer, wrapped, runnerFailureCodeOf(wrapped));
+    expect(runFailureFactsOf(outer).code).toBe("DEPENDENCY_SQL_23_INTEGRITY_CONSTRAINT");
   });
 });
