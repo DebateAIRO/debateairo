@@ -22,7 +22,7 @@ import { aiCostGateOf } from "../../apps/api/src/staff/ai-cost.js";
 
 const FUNCTIONS: Readonly<Record<string, string | null>> = {
   "core.run_stop_told_to_support(text,text[],text[])": null,
-  "core.claim_run_failure_mails(integer,text[],text[])": "debateai_rls_all_accounts",
+  "core.claim_run_failure_mails_v2(integer,text[],text[])": "debateai_rls_all_accounts",
   "ledger.ai_cost_site_paid_runs(uuid[],date,date)": null,
   "ledger.read_ai_cost_span_v2(integer,integer)": null,
   "ledger.read_ai_cost_debate_v2(uuid)": null,

@@ -336,9 +336,13 @@ describe("0207: a span of days", () => {
   });
 });
 
+// The server reads 0267's two reads, 0207's with what the site paid beside each total.
 describe("0207: what the server makes of the two reads", () => {
   it("one debate: the database's answer fits the page's contract once arranged, and its parts, steps and models each add up to the total", async () => {
-    const page = contract.AiCostDebateSchema.parse(buildAiCostDebate((await debate(s.root)) as unknown as AiCostDebateAnswer));
+    const read = (await query("SELECT ledger.read_ai_cost_debate_v2($1) AS read", [s.root])).rows[0]!.read as AiCostDebateAnswer;
+    const page = contract.AiCostDebateSchema.parse(buildAiCostDebate(read));
+    // No run here has a charge scope, so no person's month counts any of it: the site paid it all.
+    expect(page.site_paid).toEqual({ charge_micros: page.total.charge_micros, charges: page.total.charges });
     expect(page.total).toMatchObject({ charge_micros: 305, charges: 7, list_micros: 265, listed_charge_micros: 230, listed_charges: 5, fallback_charges: 2 });
     expect(page.parts.map((part) => [part.kind, part.run_id, part.public_dig, part.charge_micros])).toEqual([
       ["DEBATE", s.root, false, 195], ["STORY", s.root, false, 70], ["DIG", s.privateDig, false, 25], ["DIG", s.publicDig, true, 15]]);
@@ -350,7 +354,7 @@ describe("0207: what the server makes of the two reads", () => {
   });
 
   it("a span of days: the database's answer fits the page's contract once arranged", async () => {
-    const read = (await query("SELECT ledger.read_ai_cost_span(7,50) AS read")).rows[0]!.read as AiCostSpanAnswer;
+    const read = (await query("SELECT ledger.read_ai_cost_span_v2(7,50) AS read")).rows[0]!.read as AiCostSpanAnswer;
     const page = contract.AiCostPageSchema.parse(buildAiCostPage(read, 7, () => undefined));
     expect(page.debates).toMatchObject({ count: 3, median_micros: 305, ninetieth_micros: 461 });
     expect(page.debates.dearest.map((line) => line.root_run_id)).toEqual([s.alone, s.root, s.small]);

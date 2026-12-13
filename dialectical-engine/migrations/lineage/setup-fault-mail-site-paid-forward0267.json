@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0267_setup_fault_mail_and_site_paid.sql",
-    "sha256": "60e0bc04e602ecb0031d2af11052181b03f5c62c58fd8836d6c16be2132403b2"
+    "sha256": "798d44fe95e1b3d938badd1eb9f41f2e7e8c3d07f15bf80474e90f81e963ef7e"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

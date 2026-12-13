@@ -4907,7 +4907,7 @@ And the Owner's AI cost tab shows, beside each total, what the site paid of it i
 - `core.run_stop_told_to_support(text,text[],text[])` (private, the owner of 0257's objects): 0257's `core.run_stop_is_ours` with the API's
   lists, or `RUN_SETUP_FAILED:<code>` with `<code>` on the API's list of set-up faults (`RUN_SETUP_FAULTS`, `apps/api/src/run-continue.ts`,
   where every code is classified and `stopToldToSupport` says the same).
-- `core.claim_run_failure_mails(integer,text[],text[])` (the cross-account marker, as 0257's): 0257's two-argument claim word for word, but a
+- `core.claim_run_failure_mails_v2(integer,text[],text[])` (the cross-account marker, as 0257's): 0257's two-argument claim word for word, but a
   failure is written SKIPPED (NOT_OURS) only when the rule above does not tell support of it. 0257's two-argument claim stays for the release
   before; both take the same lock. Rows already written are not written again.
 - `ledger.ai_cost_site_paid_runs(uuid[],date,date)` (a helper, the migration's owner, as 0207's reads): by run, the charges no person's

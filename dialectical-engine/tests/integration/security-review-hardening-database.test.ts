@@ -2280,6 +2280,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_dig_attempts(uuid)",
     // 0207: the Owner's two reads of the AI cost, a span of days and one debate, behind a staff privilege token.
     "staff.read_ai_cost(jsonb,text,integer,integer)", "staff.read_ai_cost_debate(jsonb,text,uuid)",
+    // 0267: the same two reads with what the site paid beside each total, behind a staff privilege token, as 0207's.
+    "staff.read_ai_cost_v2(jsonb,text,integer,integer)", "staff.read_ai_cost_debate_v2(jsonb,text,uuid)",
     // 0243: the Owner's comparison of what debates were expected to take and what they took, behind a staff privilege token.
     "staff.read_expected_comparison(jsonb,text,integer,integer)",
     // 0234: the Owner's read of the AI problems of a span of days, behind a staff privilege token.

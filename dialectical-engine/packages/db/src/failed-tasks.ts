@@ -237,7 +237,7 @@ export class PostgresRunFailureMailRepository {
   async claim(limit: number, notOurs: readonly string[], setupFaults?: readonly string[]): Promise<readonly RunFailureMailClaim[]> {
     const claimed = setupFaults === undefined
       ? await this.pool.query<{ claimed: RunFailureMailClaim[] }>("SELECT core.claim_run_failure_mails($1,$2::text[]) AS claimed", [limit, [...notOurs]])
-      : await this.pool.query<{ claimed: RunFailureMailClaim[] }>("SELECT core.claim_run_failure_mails($1,$2::text[],$3::text[]) AS claimed",
+      : await this.pool.query<{ claimed: RunFailureMailClaim[] }>("SELECT core.claim_run_failure_mails_v2($1,$2::text[],$3::text[]) AS claimed",
         [limit, [...notOurs], [...setupFaults]]);
     return claimed.rows[0]!.claimed
       .map((claim) => ({ ...claim, failed_at: instant(claim.failed_at), facts: claim.facts === null ? null : factsOf(claim.facts) }));

@@ -4840,7 +4840,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     // Seven new functions, no table, schema, index or trigger; its only EXECUTE gives the rule and the claim their owner, under one reviewed line.
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1])).toEqual(["core.run_stop_told_to_support",
-      "core.claim_run_failure_mails", "ledger.ai_cost_site_paid_runs", "ledger.read_ai_cost_span_v2", "ledger.read_ai_cost_debate_v2",
+      "core.claim_run_failure_mails_v2", "ledger.ai_cost_site_paid_runs", "ledger.read_ai_cost_span_v2", "ledger.read_ai_cost_debate_v2",
       "staff.read_ai_cost_v2", "staff.read_ai_cost_debate_v2"]);
     expect(statements).not.toMatch(/\bCREATE (?:TABLE|SCHEMA|INDEX|TRIGGER)\b|\bDROP\b|\bALTER TABLE\b/u);
     expect([...statements.matchAll(/^\s*EXECUTE\b[^\n]*/gimu)].map(([line]) => line.trim())).toEqual([

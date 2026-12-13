@@ -2469,6 +2469,23 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0266_private_copy_review_revision.sql",
   "grants": ["EXECUTE ON FUNCTION held_copy.read_own_text_revision(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea,integer)"]
+},
+// 0267: support hears of a set-up fault and what the site paid: the support email's three-argument claim on the cross-account marker; the
+// two AI cost reads with what the site paid to the staff owner, and the Owner's two doors to them on the billing role, as 0207's.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0267_setup_fault_mail_and_site_paid.sql",
+  "grants": ["EXECUTE ON FUNCTION core.claim_run_failure_mails_v2(integer,text[],text[])"]
+},
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0267_setup_fault_mail_and_site_paid.sql",
+  "grants": ["EXECUTE ON FUNCTION ledger.read_ai_cost_span_v2(integer,integer)", "EXECUTE ON FUNCTION ledger.read_ai_cost_debate_v2(uuid)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0267_setup_fault_mail_and_site_paid.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.read_ai_cost_v2(jsonb,text,integer,integer)", "EXECUTE ON FUNCTION staff.read_ai_cost_debate_v2(jsonb,text,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4265,6 +4282,23 @@ it("discloses exactly 0266's grants and its one revoke: the API's two new doors 
   expect(revoked).toEqual(["debateai_billing_runtime:EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea)"]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE).flatMap(({ roleName, revokes }) => revokes.map((revoke) => `${roleName}:${revoke}`)))
     .toEqual(revoked);
+});
+
+it("discloses exactly 0267's grants: the support email's claim to the cross-account marker, the AI cost reads to the staff owner, the Owner's doors to the billing role, no revoke", async () => {
+  const SOURCE = "migrations/0267_setup_fault_mail_and_site_paid.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION core.claim_run_failure_mails_v2(integer,text[],text[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION ledger.read_ai_cost_debate_v2(uuid) TO debateai_staff_security_owner;",
+    "GRANT EXECUTE ON FUNCTION ledger.read_ai_cost_span_v2(integer,integer) TO debateai_staff_security_owner;",
+    "GRANT EXECUTE ON FUNCTION staff.read_ai_cost_debate_v2(jsonb,text,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION staff.read_ai_cost_v2(jsonb,text,integer,integer) TO debateai_billing_runtime;"]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
 it("discloses no 0174 grant and records the one it takes back (0150's staff review door without a ground is no longer the runtime's)", async () => {

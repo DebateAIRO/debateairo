@@ -18,7 +18,7 @@
 --
 --   core.run_stop_told_to_support(text,text[],text[])  whether the support mailbox is told of a stop: 0257's run_stop_is_ours with the
 --                                      API's lists, or RUN_SETUP_FAILED:<code> with <code> on the API's list of set-up faults. Private.
---   core.claim_run_failure_mails(integer,text[],text[])  0257's two-argument claim, word for word, but rows are written SKIPPED
+--   core.claim_run_failure_mails_v2(integer,text[],text[])  0257's two-argument claim, word for word, but rows are written SKIPPED
 --                                      (NOT_OURS) by the rule above. The API's system login, outside any request. 0257's two-argument
 --                                      claim stays for the release before, and both take the same lock.
 --   ledger.ai_cost_site_paid_runs(uuid[],date,date)  what the site paid of some runs' charges, by run: the charges no person's month
@@ -57,7 +57,7 @@ $$;
 -- 2. The support email's claim, with that rule ----------------------------------------------------------------------------------
 -- 0257's claim, word for word, but a failure that has no email row yet is written SKIPPED (NOT_OURS) only when the rule above says
 -- support is not told of it. Every other clause, limit, lock and answer as 0257's.
-CREATE OR REPLACE FUNCTION core.claim_run_failure_mails(p_limit integer, p_not_ours text[], p_setup_faults text[]) RETURNS jsonb
+CREATE OR REPLACE FUNCTION core.claim_run_failure_mails_v2(p_limit integer, p_not_ours text[], p_setup_faults text[]) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_now timestamptz := pg_catalog.clock_timestamp();
@@ -232,18 +232,18 @@ DECLARE
   v_name text;
 BEGIN
   SELECT pg_catalog.pg_get_userbyid(c.relowner) INTO STRICT v_owner FROM pg_catalog.pg_class AS c WHERE c.oid = 'core.run_failure'::regclass;
-  FOREACH v_name IN ARRAY ARRAY['core.run_stop_told_to_support(text,text[],text[])', 'core.claim_run_failure_mails(integer,text[],text[])'] LOOP
+  FOREACH v_name IN ARRAY ARRAY['core.run_stop_told_to_support(text,text[],text[])', 'core.claim_run_failure_mails_v2(integer,text[],text[])'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
 END
 $setup_fault_mail_owner$;
 ALTER FUNCTION staff.read_ai_cost_v2(jsonb,text,integer,integer) OWNER TO debateai_staff_security_owner;
 ALTER FUNCTION staff.read_ai_cost_debate_v2(jsonb,text,uuid) OWNER TO debateai_staff_security_owner;
-REVOKE ALL ON FUNCTION core.run_stop_told_to_support(text,text[],text[]), core.claim_run_failure_mails(integer,text[],text[]),
+REVOKE ALL ON FUNCTION core.run_stop_told_to_support(text,text[],text[]), core.claim_run_failure_mails_v2(integer,text[],text[]),
   ledger.ai_cost_site_paid_runs(uuid[],date,date), ledger.read_ai_cost_span_v2(integer,integer), ledger.read_ai_cost_debate_v2(uuid),
   staff.read_ai_cost_v2(jsonb,text,integer,integer), staff.read_ai_cost_debate_v2(jsonb,text,uuid)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts;
-GRANT EXECUTE ON FUNCTION core.claim_run_failure_mails(integer,text[],text[]) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION core.claim_run_failure_mails_v2(integer,text[],text[]) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION ledger.read_ai_cost_span_v2(integer,integer) TO debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION ledger.read_ai_cost_debate_v2(uuid) TO debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION staff.read_ai_cost_v2(jsonb,text,integer,integer) TO debateai_billing_runtime;
@@ -260,7 +260,7 @@ DECLARE
   v_role text;
 BEGIN
   IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = 'core.run_stop_told_to_support(text,text[],text[])'::regprocedure) <> v_failure_owner
-    OR (SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = 'core.claim_run_failure_mails(integer,text[],text[])'::regprocedure) <> v_failure_owner
+    OR (SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = 'core.claim_run_failure_mails_v2(integer,text[],text[])'::regprocedure) <> v_failure_owner
     OR (SELECT p.prosecdef OR p.provolatile <> 'i' FROM pg_catalog.pg_proc AS p WHERE p.oid = 'core.run_stop_told_to_support(text,text[],text[])'::regprocedure)
     OR (SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = 'ledger.read_ai_cost_debate_v2(uuid)'::regprocedure) <> v_read_owner
     OR (SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = 'ledger.ai_cost_site_paid_runs(uuid[],date,date)'::regprocedure) <> v_read_owner
@@ -281,7 +281,7 @@ BEGIN
     OR NOT pg_catalog.has_function_privilege('debateai_staff_security_owner', 'staff.require_http_authority(jsonb,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='SETUP_FAULT_MAIL_SITE_PAID_0267_DRIFT';
   END IF;
-  FOREACH v_name IN ARRAY ARRAY['core.claim_run_failure_mails(integer,text[],text[])', 'ledger.ai_cost_site_paid_runs(uuid[],date,date)',
+  FOREACH v_name IN ARRAY ARRAY['core.claim_run_failure_mails_v2(integer,text[],text[])', 'ledger.ai_cost_site_paid_runs(uuid[],date,date)',
     'ledger.read_ai_cost_span_v2(integer,integer)',
     'ledger.read_ai_cost_debate_v2(uuid)', 'staff.read_ai_cost_v2(jsonb,text,integer,integer)', 'staff.read_ai_cost_debate_v2(jsonb,text,uuid)'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name)
@@ -293,7 +293,7 @@ BEGIN
   FOREACH v_role IN ARRAY ARRAY['public', 'debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime', 'debateai_erasure_runtime',
     'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
     IF pg_catalog.has_function_privilege(v_role, 'core.run_stop_told_to_support(text,text[],text[])', 'EXECUTE')
-      OR pg_catalog.has_function_privilege(v_role, 'core.claim_run_failure_mails(integer,text[],text[])', 'EXECUTE') <> (v_role = 'debateai_rls_all_accounts')
+      OR pg_catalog.has_function_privilege(v_role, 'core.claim_run_failure_mails_v2(integer,text[],text[])', 'EXECUTE') <> (v_role = 'debateai_rls_all_accounts')
       OR pg_catalog.has_function_privilege(v_role, 'ledger.ai_cost_site_paid_runs(uuid[],date,date)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(v_role, 'ledger.read_ai_cost_span_v2(integer,integer)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(v_role, 'ledger.read_ai_cost_debate_v2(uuid)', 'EXECUTE')
