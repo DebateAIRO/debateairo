@@ -10,6 +10,7 @@ import { isFinishedRewrite, rewriteDelayed, rewriteStateOf } from "@/lib/v4/mapM
 import { reportCoversChanges, type ReportStage } from "@/lib/v4/reportWriting";
 import { servedRewriteWords } from "@/lib/v4/trust";
 import { levelHref } from "@/lib/v4/storage";
+import { useIsOwnPrivateRow } from "@/lib/v4/privateCopy";
 import type { DigView, ReadingLevel, RewriteState, TrustWord, V4Map, V4Path, V4Point } from "@/lib/v4/types";
 import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { CitedText } from "./V4CitedText";
@@ -109,10 +110,12 @@ function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalo
 
 /**
  * A path a dig added on the public page, on the owner's map: when, as the page's day (a day, never a time: read in UTC), and who added it when
- * the page names them (their pseudonym, never AI text).
+ * the page names them (their pseudonym, never AI text). `own`: on the person's private copy, the path their own private dig added, which
+ * is said as theirs and never as added on the public page.
  */
-export function addedLine(added: NonNullable<V4Path["added"]>, catalog: MessageCatalog, locale: string): string {
+export function addedLine(added: NonNullable<V4Path["added"]>, catalog: MessageCatalog, locale: string, own = false): string {
   const date = formatDate(locale, `${added.on}T00:00:00.000Z`, { dateStyle: "long", timeZone: "UTC" });
+  if (own) return added.from === undefined ? t(catalog, "v4.privateCopy.addedBy", { date }) : t(catalog, `v4.privateCopy.addedPath.${added.from}`, { date });
   return added.by === null ? t(catalog, "v4.map.addedOnPublicPage", { date }) : t(catalog, "v4.map.addedOnPublicPageBy", { name: added.by, date });
 }
 
@@ -122,7 +125,9 @@ export function addedLine(added: NonNullable<V4Path["added"]>, catalog: MessageC
  */
 export function V4RewriteCardNote(props: Readonly<{ path: V4Path; catalog: MessageCatalog; locale: string; digs?: readonly DigView[] }>) {
   const { path, catalog } = props;
-  const line = path.added !== undefined ? addedLine(path.added, catalog, props.locale) : cardLine(path, props.digs ?? [], catalog, props.locale);
+  const isOwn = useIsOwnPrivateRow();
+  const line = path.added !== undefined ? addedLine(path.added, catalog, props.locale, isOwn(path.added.ref))
+    : cardLine(path, props.digs ?? [], catalog, props.locale);
   const below = path.rewrites?.changedBelow === true;
   if (line === null && !below) return null;
   const state = pathRewriteState(path);

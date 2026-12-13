@@ -37,7 +37,9 @@ describe("the public map's model", () => {
     const { map, subs } = publicMapOf(seeded(PUBLIC_REF_HOMEWORK));
     const added = map.paths.find((path) => path.id === "added:w")!;
     expect(added.added).toEqual({ place: "w", on: "2026-11-04", by: "Gentle Finch",
-      summary: "A dig looked for careful studies of homework in the first school years. The few it found saw no clear gain in what children learned." });
+      summary: "A dig looked for careful studies of homework in the first school years. The few it found saw no clear gain in what children learned.",
+      // The adding row and the card kind, so the person's private copy can say a path their own private dig added is theirs.
+      ref: "f4100000-0000-4000-8000-000000000002", from: "wouldChange" });
     // The card "what would change the answer" is gone from the map: its path stands in its place. The objection is still there.
     expect(map.open.map((question) => question.id)).toEqual(["o:0"]);
     // Both of its dig's own paths hang under it.
