@@ -446,7 +446,7 @@ import { answerNodeIds, type AnswerMapViewApplication } from "./map-views.js";
 import type { AccountErasureApplication } from "./account-erasure.js";
 import type { DataExportApplication } from "./data-export/service.js";
 import {
-  readOwnerRun, readOwnerRunAnswer, readOwnerAnswer, readOwnerInspection, unlessRemovedByCheck,
+  readOwnerRun, readOwnerRunAnswer, readOwnerAnswer, readOwnerInspection, unlessRemovedByCheck, hiddenByReview,
   readOwnerLedgerDigest, readOwnerStory, readOwnerDisclosure, readOwnerNode
 } from "./owner-read.js";
 import type { LegalAcceptanceApplication } from "./legal.js";
@@ -6332,7 +6332,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const mapRunId = await mapViews.findMapRun({ answerId: answerId.data, ownership });
     if (mapRunId === null) return reply.status(404).send({ error: "MAP_VIEW_NOT_FOUND" });
     const answer = await options.application.readAnswer(answerId.data, request.session, undefined, ownership);
-    if (answer === null || answer.run_ref !== mapRunId) return reply.status(404).send({ error: "MAP_VIEW_NOT_FOUND" });
+    if (answer === null || answer.run_ref !== mapRunId || await hiddenByReview(options, answer.run_ref)) return reply.status(404).send({ error: "MAP_VIEW_NOT_FOUND" });
     if (await (options.synthesisAnswerAccess ?? OPEN_SYNTHESIS_ANSWER_ACCESS).stateOf({
       runId: answer.run_ref, answerId: answer.answer_id, answerVersion: answer.answer_version
     }) !== "SHOW") return reply.status(404).send({ error: "MAP_VIEW_NOT_FOUND" });

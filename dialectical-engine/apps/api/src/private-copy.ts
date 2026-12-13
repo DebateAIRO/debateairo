@@ -94,7 +94,7 @@ export function privateCopyEraseOf(input: Readonly<{ erasurePool: Pool; auditCon
 }
 
 /** A dig on a private copy as the server's own rows name it: its owner, the page, its level and the copy's state. */
-export type PrivateCopyDig = Pick<HeldCopyDigForRunner, "owner_ref" | "publication_ref" | "dig_level" | "state" | "deleted">;
+export type PrivateCopyDig = Pick<HeldCopyDigForRunner, "owner_ref" | "publication_ref" | "dig_level" | "state" | "deleted" | "hidden_by_review">;
 
 /**
  * How long Start waits for the run reader (X43): the API's system login's own wait for a connection, the one limit the neighbouring
@@ -120,7 +120,7 @@ export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Poo
     digOfRun: async (runId: string) => {
       const dig = await withinLimit(runs.readDig(runId), PRIVATE_COPY_READ_LIMIT_MS);
       return dig === null ? null : Object.freeze({ owner_ref: dig.owner_ref, publication_ref: dig.publication_ref, dig_level: dig.dig_level, state: dig.state,
-        deleted: dig.deleted });
+        deleted: dig.deleted, hidden_by_review: dig.hidden_by_review === true });
     },
     copies: Object.freeze({ reserveDig: copies.reserveDig.bind(copies), joinReserved: copies.joinReserved.bind(copies),
       releaseReservation: copies.releaseReservation.bind(copies), recordPicks: copies.recordPicks.bind(copies),
@@ -365,7 +365,8 @@ export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Rea
   // Only what the copy's own read said: a copy that could not be read gives the page no moment, state or count rather than made-up ones.
   const state = copy?.state === "OPEN" || copy?.state === "UNDER_REVIEW" ? copy.state : undefined;
   return Object.freeze({ outcome: joined.outcome, copy: OwnPrivateCopySchema.parse({ private_copy: true, public_ref: input.publicationRef,
-    ...(copy === null ? {} : { as_of: new Date(copy.rests_on_at).toISOString() }), ...(copy === null || copy.digs.length === 0 ? {} : { dig_count: copy.digs.length }),
+    ...(copy === null ? {} : { as_of: new Date(copy.rests_on_at).toISOString() }),
+    ...(copy === null || shownDigsOf(copy).length === 0 ? {} : { dig_count: shownDigsOf(copy).length }),
     ...(state === undefined ? {} : { state }) }) });
 }
 

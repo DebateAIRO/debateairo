@@ -4907,10 +4907,18 @@ copy keeps and shows after the team reviews the public debate it rests on, and t
   may go only in the transaction that wrote its record. `held_copy.settle_copy_pages(integer)` (the runner's, at most 100 pages a call)
   drops every stale row of the copies of each owed page: all of them once the page is closed for good, and once a review that changed text
   has ended (the page OPEN again) every row whose known revision (its own `read_at_revision`, or a check's) is older than the page's; for a
-  row with no revision, by moment (`held_copy.material_stale`). Nothing while the review is open. A page is owed (`held_copy.page_owed`)
-  when its text revision or closed state moved since its newest `held_copy.page_seen` row, or a row of its copies is stale. 0266's
-  `dig_material_reviewed` and 0265's `read_newest_material` restated: a dig whose every material was dropped reads as reviewed.
-- What a review hid, computed at every read: `held_copy.hidden_digs`, `hidden_rows` and `hidden_answers` (helpers). 0256's `line_front`,
+  row with no revision, by moment (`held_copy.material_stale`). While a later review is open, only text stale against the reviews that
+  have ended (`held_copy.settled_revision`), and nobody is told until it ends. A page is owed (`held_copy.page_owed`, a cheap read) when its
+  text revision, closed state or closure moved since its newest `held_copy.page_seen` row, or material kept since that row
+  (`held_copy.page_material_stale`) is stale. Each page settles in a subtransaction of its own: one that throws is rolled back alone and
+  its code returned (`failures`), and the runner logs it. 0266's `dig_material_reviewed` restated: a dig a review hid, or one whose every
+  material was dropped, reads as reviewed, so every door that writes for it refuses it and its round ends with no retry used; 0265's
+  `read_newest_material` restated likewise.
+- What a review hid, computed at every read: `held_copy.hidden_digs` (a dig made on a public row the page itself no longer shows, 0150's
+  `public_review_row_off`, or on a hidden dig of the copy; a public dig merely held back during a review hides nothing), `hidden_rows`
+  (a hidden dig's turns, and every row built on or caused by one) and `hidden_answers` (helpers). 0256's `read_dig` says whether a
+  review hid the dig; the API serves no direct read of such a dig's run (its run, its answer and what hangs on them read as not found).
+  0262's `reserve_dig` also refuses a public row that is off (PARENT_UNKNOWN), before anything is reserved. 0256's `line_front`,
   `line_json` and `answers_json` leave out what a review hid; `digs_json` says which digs are hidden; `read_own_copy` carries the copy's
   review facts (`held_copy.review_facts`: hidden_by_review, changed_by_review, closed_at, delete_on). 0262's `reserve_dig` and 0265's
   `reopen_dig` answer HIDDEN_BY_REVIEW; 0265's `read_own_page` marks a hidden dig and never offers it again; 0265's `record_answer` builds on
@@ -4926,21 +4934,26 @@ copy keeps and shows after the team reviews the public debate it rests on, and t
   gains `reason` (SYNTHESIS_CHECK, every earlier row, or CLOSED_COPY) and 0126's `serve.run_removed_by_synthesis_check` counts only the
   first, so nothing of the check (its notice, its REMOVED state, its spend and export readers) ever applies to such a run.
   `held_copy.site_deletion` keeps one row per copy so deleted (no text, reason SITE_CLOSED_FOR_GOOD, twelve months, with the account).
-- Notices: `held_copy.notice`, in 0156's shape, queued by the sweep (COPY_CLOSED with the deletion day, COPY_PART_CHANGED with the number of
-  hidden digs, COPY_OPEN_AGAIN only after a COPY_CLOSED), one per person, page, kind and recorded state; `held_copy.claim_notices`,
-  `read_notice` and `complete_notice` are the cross-account marker's, asked by the API's mail loop on its system login, never a request
-  login's. A person's data export does not carry these notices (they hold a kind, a date and a count, and the copy itself is in the export).
+- Notices: `held_copy.notice`, in 0156's shape, queued by the sweep (COPY_CLOSED with the deletion day, once per closure;
+  COPY_PART_CHANGED with the number of hidden digs, also when a page closed by a review that changed text comes back; COPY_OPEN_AGAIN after
+  the COPY_CLOSED of that closure, and sent only once that one was delivered), one per person, page, kind and recorded state;
+  `held_copy.claim_notices`, `read_notice` and `complete_notice` are the cross-account marker's, asked by the API's mail loop on its
+  system login, never a request login's. `held_copy.notice_verdict` decides at send time: SEND, WAIT (the page under a new review, or the
+  closed notice not yet decided; no try used) or why not (ACCOUNT_GONE, COPY_GONE, OVERTAKEN, CLOSED_NOT_TOLD; the sender adds
+  ADDRESS_REFUSED, the twentieth failure MAIL_FAILED, kept in `dropped_reason`). A failed send waits from one minute, doubling, up to six
+  hours, so twenty tries span about three days; the give-up is logged. A crash between a send and its settle may send that mail twice, as
+  0156's notices. 0265's `mark_deleted` restated: the copy's notices go with the copy, by any Delete. A person's data export does not carry these notices (they hold a kind, a date and a count, and the copy itself is in the export).
 - Its closing `DO` block refuses to apply (`PRIVATE_COPY_AFTER_A_REVIEW_0267_DRIFT`) where a count, an owner, a definer flag, a search_path,
   a grant or a trigger is not as above, or the owner of 0256's objects could not read what the helpers read.
 - Where it is tested: `tests/integration/private-copy-after-a-review-0267.test.ts` (its last case replays the step by its receipt and
   postcondition) and `tests/integration/private-copy-runner.test.ts`.
 
 Its header declares `-- n1: drained` and `-- n1: keeps-verifier`, with one `-- n1: reviewed` line above the block that gives the new tables
-and functions their owner. It restates thirteen functions in place (0256's guard_record, line_front, line_json, answers_json, digs_json and
-read_own_copy; 0262's reserve_dig; 0264's list_own_copies; 0265's read_newest_material, reopen_dig, read_own_page and record_answer; 0266's
-dig_material_reviewed); every step whose postcondition digests one of them is named in its `amendsPostconditionsOf` (`function_definition`):
-0126 (with the binding's reason), 0256 (with record_answer), 0262 (with reopen_dig, read_own_page and prepare_copy_erasure), 0264, 0265
-(with dig_material_reviewed and prepare_copy_erasure) and 0266. The release before has private copies switched off and never runs
+and functions their owner. It restates seventeen functions in place (0126's run_removed_by_synthesis_check; 0256's guard_record, line_front,
+line_json, answers_json, digs_json, read_own_copy and read_dig; 0262's reserve_dig and prepare_copy_erasure; 0264's list_own_copies; 0265's
+read_newest_material, reopen_dig, read_own_page, record_answer and mark_deleted; 0266's dig_material_reviewed); every step whose postcondition digests one of them is named in its `amendsPostconditionsOf` (`function_definition`):
+0126 (with the binding's reason), 0256 (with record_answer, mark_deleted and read_dig), 0262 (with reopen_dig, read_own_page and prepare_copy_erasure), 0264, 0265
+(with dig_material_reviewed, prepare_copy_erasure and mark_deleted) and 0266. The release before has private copies switched off and never runs
 beside it. No billing relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
 `previous.verifierSha256` and its own. It has no `replayVerifierSql`: its check is its postcondition digest, which every later `migrate()`
 compares.

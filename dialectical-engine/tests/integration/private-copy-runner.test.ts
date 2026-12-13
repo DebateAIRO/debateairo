@@ -752,6 +752,35 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(await waivedOf(run)).toBe(0);
   }, 300_000);
 
+  it("the sweep deletes the page text first, the words the dig's AIs read are the same: its Try again seals the page again, and she pays nothing again for the steps redone", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    let hidden = false;
+    const world = vendors({ beforeReply: async (packet) => {
+      if (!hidden && isOwnWriter(packet)) { hidden = true; await reviewStep(debate, 1, "HIDE"); }
+    } });
+    const run = await heldDig(bo, debate, world);
+    const first = (await store().readNewestMaterial(run))!;
+    // The text revision moves (a report the page does not show is hidden), and nothing the dig reads changed.
+    await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
+      VALUES ($1,2,'HIDE_REPORT','REPORT',$2,$3,$4,$5)`, [debate.ref, randomUUID(), randomUUID(), randomUUID(), "d".repeat(64)]]]);
+    await reviewStep(debate, 3, "REPUBLISH");
+    // The sweep comes first: it deletes the page text, then ends the round as reviewed.
+    await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0 });
+    expect(await store().readNewestMaterial(run)).toEqual({ material_id: null, dropped: true, reviewed: true });
+    expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_REVIEWED" }]);
+    const charged = await personOf(run, "PATH_CLIMB");
+    const asked = world.sent.length;
+    const ports = copyPorts();
+    expect(await asOwner(bo, () => privateCopyRetry(ports, { ownerRef: bo.ownerRef, publicationRef: debate.ref, runId: run, now: new Date() }))).toEqual({ state: "REOPENED" });
+    expect((await store().readNewestMaterial(run))?.material_id).not.toBe(first.material_id);
+    expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("FINISHED");
+    // The redone rewrite is hers for nothing: the writer's and the checker's answers are replayed from the record (the words are the same),
+    // so no AI is asked again and nothing more is charged to her for it.
+    expect(world.sent.slice(asked).filter((packet) => isRewriteWriter(packet) || isChecker(packet))).toEqual([]);
+    expect(await personOf(run, "PATH_CLIMB")).toBe(charged);
+  }, 300_000);
+
   it("a review step landing while Try again reads the page: nothing is confirmed or re-opened, the answer is \"try again in a moment\", and the next read goes on", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);

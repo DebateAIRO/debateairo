@@ -21,12 +21,16 @@ export type CopyNoticeKind = "COPY_CLOSED" | "COPY_PART_CHANGED" | "COPY_OPEN_AG
 export type CopyNoticeClaim = Readonly<{ noticeId: string; claimToken: string }>;
 export type CopyNoticeMail = Readonly<{ userId: string; kind: CopyNoticeKind; happenedAt: string; mailLocale: string; emailCiphertext: CryptoEnvelope;
   publicationRef: string; deleteOn: string | null; hiddenCount: number | null }>;
-export type CopyNoticeOutcome = "SENT" | "RETRY" | "DROPPED";
-/** The database's three doors for these notices (0267's claim, read under a claim, and settle), asked on the API's system login. */
+export type CopyNoticeOutcome = "SENT" | "RETRY" | "DROPPED" | "WAIT";
+/**
+ * The database's three doors for these notices (0267's claim, read under a claim, and settle), asked on the API's system login. A read
+ * answers the mail, a wait (the page is under a new review, or the closed notice an open-again follows is not decided; no try is used), or
+ * null (nothing to send). Settling answers GAVE_UP for the twentieth failed send.
+ */
 export type CopyNoticeRepository = Readonly<{
   claim: (limit: number) => Promise<readonly CopyNoticeClaim[]>;
-  read: (claim: CopyNoticeClaim) => Promise<CopyNoticeMail | null>;
-  complete: (claim: CopyNoticeClaim, outcome: CopyNoticeOutcome) => Promise<boolean>;
+  read: (claim: CopyNoticeClaim) => Promise<CopyNoticeMail | Readonly<{ wait: true }> | null>;
+  complete: (claim: CopyNoticeClaim, outcome: CopyNoticeOutcome) => Promise<"DONE" | "GAVE_UP" | null>;
 }>;
 
 /** The mail's params for one notice: the copy's page, the Terms, and the date or the count its kind carries. Nothing else. */
@@ -48,20 +52,24 @@ export class CopyNoticeReconciler {
     private readonly channel: Pick<TemplatedMailChannel, "sendTemplated">, private readonly appUrl: string) {}
 
   /**
-   * One pass. A notice whose send failed is claimable again after its claim runs out; the database ends it after twenty tries. A settle that
-   * throws is logged by its marker alone and the pass goes on, so one claim never stops the others.
+   * One pass. A notice whose send failed is tried again later and later; the database ends it after twenty tries (about three days), which is
+   * logged by its marker. A settle that throws is logged by its marker alone and the pass goes on, so one claim never stops the others. A
+   * crash between a send and its settle sends that mail again when the claim runs out, as 0156's notices do.
    */
   async reconcile(limit = 100): Promise<void> {
     for (const claim of await this.repository.claim(limit)) {
       let outcome: CopyNoticeOutcome;
       try { outcome = await this.send(claim); } catch { outcome = "RETRY"; }
-      try { await this.repository.complete(claim, outcome); } catch { console.error("[COPY_NOTICE_COMPLETE_FAILED]"); }
+      try {
+        if (await this.repository.complete(claim, outcome) === "GAVE_UP") console.error("[COPY_NOTICE_GAVE_UP] MAIL_FAILED");
+      } catch { console.error("[COPY_NOTICE_COMPLETE_FAILED]"); }
     }
   }
 
   private async send(claim: CopyNoticeClaim): Promise<CopyNoticeOutcome> {
     const notice = await this.repository.read(claim);
     if (notice === null) return "DROPPED";
+    if ("wait" in notice) return "WAIT";
     let dek: Buffer | undefined, plain: Buffer | undefined;
     try {
       dek = await this.users.load(notice.userId);

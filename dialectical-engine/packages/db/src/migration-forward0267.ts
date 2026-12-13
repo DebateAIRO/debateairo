@@ -32,12 +32,17 @@ const LIST_OWN_COPIES = "held_copy.list_own_copies(uuid)";
 const READ_NEWEST_MATERIAL = "held_copy.read_newest_material(uuid)";
 const DIG_MATERIAL_REVIEWED = "held_copy.dig_material_reviewed(uuid)";
 const RUN_REMOVED_BY_CHECK = "serve.run_removed_by_synthesis_check(uuid)";
+const MARK_DELETED = "held_copy.mark_deleted(uuid)";
+const READ_DIG = "held_copy.read_dig(uuid)";
 const PREPARE_COPY_ERASURE = "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)";
 const CHECK_BINDING = "identity.synthesis_check_erasure_binding";
 /** The functions the step creates or restates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   GUARD, LINE_FRONT, LINE_JSON, ANSWERS_JSON, DIGS_JSON, READ_OWN_COPY, RECORD_ANSWER, RESERVE_DIG, REOPEN_DIG, READ_OWN_PAGE, LIST_OWN_COPIES,
-  READ_NEWEST_MATERIAL, DIG_MATERIAL_REVIEWED, RUN_REMOVED_BY_CHECK, PREPARE_COPY_ERASURE,
+  READ_NEWEST_MATERIAL, DIG_MATERIAL_REVIEWED, RUN_REMOVED_BY_CHECK, PREPARE_COPY_ERASURE, MARK_DELETED, READ_DIG,
+  "held_copy.settled_revision(uuid)",
+  "held_copy.page_material_stale(uuid,timestamp with time zone)",
+  "held_copy.notice_verdict(uuid)",
   "erasure_held_copy.copy_erasure_runs(uuid,uuid)",
   "erasure_held_copy.prepare_closed_copy_erasures(integer)",
   "held_copy.page_closed_at(uuid)",
@@ -65,11 +70,11 @@ const AMENDS: readonly PostconditionAmendment[] = Object.freeze([
   Object.freeze({ step: "0126_synthesis_check.sql", field: "function_definition" as const, functions: Object.freeze([RUN_REMOVED_BY_CHECK]),
     relations: Object.freeze([CHECK_BINDING]), columns: Object.freeze(["reason"]), constraints: Object.freeze(["synthesis_check_erasure_binding_reason_check"]) }),
   Object.freeze({ step: "0256_private_copy.sql", field: "function_definition" as const,
-    functions: Object.freeze([GUARD, LINE_FRONT, LINE_JSON, ANSWERS_JSON, DIGS_JSON, READ_OWN_COPY, RECORD_ANSWER]) }),
+    functions: Object.freeze([GUARD, LINE_FRONT, LINE_JSON, ANSWERS_JSON, DIGS_JSON, READ_OWN_COPY, RECORD_ANSWER, MARK_DELETED, READ_DIG]) }),
   Object.freeze({ step: "0262_private_copy_way_out.sql", field: "function_definition" as const, functions: Object.freeze([RESERVE_DIG, REOPEN_DIG, READ_OWN_PAGE, PREPARE_COPY_ERASURE]) }),
   Object.freeze({ step: "0264_private_copy_list.sql", field: "function_definition" as const, functions: Object.freeze([LIST_OWN_COPIES]) }),
   Object.freeze({ step: "0265_private_copy_closed_pages.sql", field: "function_definition" as const,
-    functions: Object.freeze([READ_NEWEST_MATERIAL, REOPEN_DIG, READ_OWN_PAGE, RECORD_ANSWER, DIG_MATERIAL_REVIEWED, PREPARE_COPY_ERASURE]) }),
+    functions: Object.freeze([READ_NEWEST_MATERIAL, REOPEN_DIG, READ_OWN_PAGE, RECORD_ANSWER, DIG_MATERIAL_REVIEWED, PREPARE_COPY_ERASURE, MARK_DELETED]) }),
   Object.freeze({ step: "0266_private_copy_review_revision.sql", field: "function_definition" as const, functions: Object.freeze([DIG_MATERIAL_REVIEWED]) })
 ]);
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0267_${detail}`); };

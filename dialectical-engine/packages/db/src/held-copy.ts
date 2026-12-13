@@ -264,6 +264,8 @@ export type HeldCopyDigForRunner = Readonly<{
   parent_run_id: string; parent_update_id: string | null; position_ref: string; dig_level: number; holds_private_text: boolean;
   copy_version: number; rests_on_seq: number; rests_on_update_id: string | null; rests_on_at: string; state: HeldCopyState; deleted: boolean;
   finished: boolean;
+  /** 0267: a review hid the dig (it was made on a part the page no longer shows, or on a dig of the copy so hidden). */
+  hidden_by_review?: boolean;
 }>;
 export type HeldCopyTurnRead = Readonly<{
   update_id: string; run_id: string; parent_run_id: string; position_ref: string; kind: "CLIMB" | "DIG"; climb_step: number; attempt: number;
@@ -440,8 +442,8 @@ export class PostgresHeldCopyRunnerRepository {
    * 0267: at most `limit` pages with live copies settled after a review or a closure: their stale page text dropped, their state recorded,
    * their owners' notices queued.
    */
-  async settleCopyPages(limit: number): Promise<Readonly<{ pages: number; dropped: number; queued: number }>> {
-    return (await this.pool.query<{ settled: { pages: number; dropped: number; queued: number } }>("SELECT held_copy.settle_copy_pages($1) AS settled", [limit])).rows[0]!.settled;
+  async settleCopyPages(limit: number): Promise<Readonly<{ pages: number; dropped: number; queued: number; failures: readonly string[] }>> {
+    return (await this.pool.query<{ settled: { pages: number; dropped: number; queued: number; failures: string[] } }>("SELECT held_copy.settle_copy_pages($1) AS settled", [limit])).rows[0]!.settled;
   }
 
   /** 0265: the digs on pages closed for good still owed their close, oldest first. */
@@ -507,7 +509,9 @@ export type CopyNoticeClaim = Readonly<{ noticeId: string; claimToken: string }>
 /** What the mail needs: the account's sealed address, the notice's facts, and the page's public reference for the copy's link. */
 export type CopyNoticeMail = Readonly<{ userId: string; kind: CopyNoticeKind; happenedAt: string; mailLocale: string; emailCiphertext: CryptoEnvelope;
   publicationRef: string; deleteOn: string | null; hiddenCount: number | null }>;
-export type CopyNoticeOutcome = "SENT" | "RETRY" | "DROPPED";
+export type CopyNoticeOutcome = "SENT" | "RETRY" | "DROPPED" | "WAIT";
+/** A notice read under its claim: the mail to send, a wait (no try used), or null (nothing to send). */
+export type CopyNoticeRead = CopyNoticeMail | Readonly<{ wait: true }> | null;
 
 /** 0267: the API's mail loop for notices to copy owners, on the API's own login. */
 export class PostgresCopyNoticeRepository {
@@ -519,13 +523,14 @@ export class PostgresCopyNoticeRepository {
   }
 
   /** Null: the claim ran out, the account is not active, the copy is gone, or the page no longer is as the notice says. */
-  async read(claim: CopyNoticeClaim): Promise<CopyNoticeMail | null> {
-    return (await this.pool.query<{ value: CopyNoticeMail | null }>("SELECT held_copy.read_notice($1::uuid,$2::uuid) AS value", [claim.noticeId, claim.claimToken])).rows[0]?.value ?? null;
+  async read(claim: CopyNoticeClaim): Promise<CopyNoticeRead> {
+    return (await this.pool.query<{ value: CopyNoticeRead }>("SELECT held_copy.read_notice($1::uuid,$2::uuid) AS value", [claim.noticeId, claim.claimToken])).rows[0]?.value ?? null;
   }
 
   /** False: the claim was no longer live, and nothing changed. */
-  async complete(claim: CopyNoticeClaim, outcome: CopyNoticeOutcome): Promise<boolean> {
-    return (await this.pool.query<{ value: boolean }>("SELECT held_copy.complete_notice($1::uuid,$2::uuid,$3) AS value", [claim.noticeId, claim.claimToken, outcome])).rows[0]?.value === true;
+  async complete(claim: CopyNoticeClaim, outcome: CopyNoticeOutcome): Promise<"DONE" | "GAVE_UP" | null> {
+    return (await this.pool.query<{ value: "DONE" | "GAVE_UP" | null }>("SELECT held_copy.complete_notice($1::uuid,$2::uuid,$3) AS value",
+      [claim.noticeId, claim.claimToken, outcome])).rows[0]?.value ?? null;
   }
 }
 

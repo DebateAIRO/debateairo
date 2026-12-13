@@ -1,24 +1,30 @@
--- 0267 · A private copy after a team review: the page text a copy keeps is deleted, a dig made on a removed part is hidden, and the
--- copy's owner is told (migrations/lineage/README.md "A private copy after a review (0267)").
+-- 0267 · A private copy after a team review: the page text a copy keeps is deleted, a dig made on a removed part is hidden, the copy's
+-- owner is told, and a copy closed for good is deleted by the site after 30 days (migrations/lineage/README.md "A private copy after a
+-- review (0267)").
 --
 -- Plain words. A person on a paid plan may keep their digs on a public debate private, on their own copy of that debate (0256 to 0266).
 -- This step decides what a copy keeps and shows after the team reviews the public debate.
 --   - The page text a copy keeps for its digs' AIs (each dig's material, and material sealed again after a review) is deleted when the
 --     public debate is closed for good, and when a review that changed text has ended and that text is older than the review. Nothing is
---     deleted while the review is still open. Each deletion writes a drop record first (which dig, when, why; no text), and the copy's
+--     deleted while that review is still open (text stale against an earlier, ended review goes even then). Each deletion writes a drop record first (which dig, when, why; no text), and the copy's
 --     guard lets a material row go only in the transaction that wrote its record. A dig left with no material ends its round as reviewed
 --     (no retry used); its "try again" builds new material from the page as it is now.
---   - A person's own dig made on a part a review removed (a public dig taken out, or a row the rule takes off after it), or made on one
---     of her own digs that is hidden, is hidden: computed at every read, never stored, so it comes back by itself when the part is put back.
+--   - A person's own dig made on a part a review removed (a public row the page itself no longer shows: a public dig taken out, or a row
+--     the rule takes off after it), or made on one of her own digs that is hidden, is hidden: computed at every read, never stored, so it comes back by itself when the part is put back.
 --     A hidden dig gives nothing to the copy's view or to any AI: each line of the copy (a path's line, the main answer) shows its newest
 --     version that was neither written by a hidden dig nor built on such a version (each row records what it was built on). No new dig is
---     reserved under a hidden dig and a hidden dig is not tried again (HIDDEN_BY_REVIEW).
+--     reserved under a hidden dig or a public row that is off, a hidden dig is not tried again (HIDDEN_BY_REVIEW), and every door that
+--     writes for a dig refuses a hidden one as reviewed (its round ends with no retry used).
 --   - The copy's reads say how many of her digs are hidden now, whether a text-changing review ended after her oldest dig was made, and,
 --     for a page closed for good, since when and the day the copy is due to be deleted (held_copy.closed_copy_keep_days, the one place
 --     that number lives).
 --   - A notice for the copy's owner, one per person, page and event: the copy is closed (with the deletion day), part of the public
---     debate changed after a review (with whether a dig of hers is hidden), the copy is open again (only after a closed notice). Never a
+--     debate changed after a review (with whether a dig of hers is hidden), the copy is open again (only after a closed notice that was
+--     delivered). A notice waits, with no try used, while a new review is open; a failed send is tried again later and later. Never a
 --     reason, a reporter, a team member or any word of the debate.
+--   - A copy whose public debate has stayed closed for good for 30 full days since its closure began is deleted by the site: the runs
+--     the person's own Delete would take, marked as 0126 marks a run the site erases (its binding says CLOSED_COPY, never the check's
+--     removal), finished by 0126's own finalize; one deletion record per copy, with no text, kept twelve months.
 --
 --   held_copy.material_drop                        a drop record per material row deleted: which material and dig, why, and its transaction.
 --   held_copy.guard_record()                       0256's, word for word, with one more branch: a material or fresh material row may go in the
@@ -44,13 +50,26 @@
 --   held_copy.claim_notices(integer),              the API's mail loop, on its system login: claim, read (the account's address and the
 --   read_notice(uuid,uuid),                        notice's facts only) and settle.
 --   complete_notice(uuid,uuid,text)
+--   held_copy.notice_verdict, settled_revision,    helpers: what to do with a notice now; the text revision of the ended reviews; whether
+--   page_material_stale, page_closed_at,           recent material is stale; when the page's closure began; the deletion day.
+--   copy_delete_on
+--   held_copy.mark_deleted, read_dig               0265's and 0256's, word for word: the copy's notices go with it; a dig's read says whether a
+--                                                  review hid it.
+--   held_copy.site_deletion                        one row per copy the site deleted (reason SITE_CLOSED_FOR_GOOD, no text, twelve months).
+--   erasure_held_copy.copy_erasure_runs,           the run set both Deletes take, moved out of 0265's prepare_copy_erasure (restated to call
+--   prepare_copy_erasure                           it, word for word otherwise).
+--   erasure_held_copy.prepare_closed_copy_erasures the site's deletion, on the erasure login.
+--   serve.run_removed_by_synthesis_check(uuid)     0126's, word for word, counting only bindings whose reason is SYNTHESIS_CHECK; 0126's
+--                                                  identity.synthesis_check_erasure_binding gains that reason.
 -- Codes, ids, numbers, dates and times only: no question, answer, path or page text is read or written in the clear here.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: drained
---   drained         it restates 0256's guard_record, line_front, line_json, answers_json, digs_json and read_own_copy, 0262's reserve_dig,
---                   0264's list_own_copies, 0265's read_newest_material, reopen_dig, read_own_page and record_answer, and 0266's
---                   dig_material_reviewed in place; their steps' postconditions digest them whole, so 0256, 0262, 0264, 0265 and 0266 are
+--   drained         it restates 0126's run_removed_by_synthesis_check (and adds a column to its erasure binding), 0256's guard_record,
+--                   line_front, line_json, answers_json, digs_json, read_own_copy, read_dig and mark_deleted, 0262's reserve_dig and
+--                   prepare_copy_erasure, 0264's list_own_copies, 0265's read_newest_material, reopen_dig, read_own_page, record_answer and
+--                   mark_deleted, and 0266's dig_material_reviewed in place; their steps' postconditions digest them whole, so 0126, 0256,
+--                   0262, 0264, 0265 and 0266 are
 --                   declared as amended (amendsPostconditionsOf), and a release that does not know this step refuses the database
 --                   (AMENDMENT_BINDING_DRIFT) and never runs beside it. The private copy is switched off (PRIVATE_COPY_OFFERED) in the
 --                   release before, and every row it could write still meets the rules.
@@ -99,8 +118,11 @@ SELECT core.install_truncate_guard('held_copy.page_seen');
 DROP TRIGGER IF EXISTS guard_record ON held_copy.page_seen;
 CREATE TRIGGER guard_record BEFORE UPDATE OR DELETE ON held_copy.page_seen FOR EACH ROW EXECUTE FUNCTION held_copy.guard_record();
 
--- The notices to copy owners, in 0156's shape: one row per person, page, kind and settled state; claimed for five minutes, settled once,
--- the twentieth failed send final. COPY_CLOSED carries the deletion day, COPY_PART_CHANGED how many of the person's digs are hidden.
+-- The notices to copy owners, in 0156's shape: one row per person, page, kind and settled state (a COPY_CLOSED once per closure), claimed
+-- for five minutes, settled once. A notice that must wait (its page under a new review, or the closed notice an open-again follows not yet
+-- decided) uses no try; a failed send is tried again later and later (next_try_at), the twentieth failure final. COPY_CLOSED carries the
+-- deletion day, COPY_PART_CHANGED how many of the person's digs are hidden, COPY_OPEN_AGAIN the closed notice it follows. A notice not
+-- sent says why (dropped_reason).
 CREATE TABLE IF NOT EXISTS held_copy.notice (
   notice_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_ref uuid NOT NULL REFERENCES identity."user"(owner_ref) ON DELETE CASCADE,
@@ -114,6 +136,10 @@ CREATE TABLE IF NOT EXISTS held_copy.notice (
   happened_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   attempts integer NOT NULL DEFAULT 0 CONSTRAINT notice_attempts_check CHECK (attempts BETWEEN 0 AND 20),
+  next_try_at timestamptz,
+  follows uuid REFERENCES held_copy.notice(notice_id) ON DELETE CASCADE,
+  dropped_reason text CONSTRAINT notice_dropped_reason_check CHECK (dropped_reason IN ('ACCOUNT_GONE','COPY_GONE','OVERTAKEN','CLOSED_NOT_TOLD',
+    'ADDRESS_REFUSED','MAIL_FAILED')),
   claim_token uuid,
   claim_expires_at timestamptz,
   delivered_at timestamptz,
@@ -121,9 +147,13 @@ CREATE TABLE IF NOT EXISTS held_copy.notice (
   CONSTRAINT notice_once UNIQUE (owner_ref, publication_ref, kind, seen_id),
   CONSTRAINT notice_facts_shape CHECK ((kind = 'COPY_CLOSED') = (delete_on IS NOT NULL) AND (kind = 'COPY_PART_CHANGED') = (hidden_count IS NOT NULL)),
   CONSTRAINT notice_claim_shape CHECK ((claim_token IS NULL) = (claim_expires_at IS NULL)),
-  CONSTRAINT notice_settled_once CHECK (NOT (delivered_at IS NOT NULL AND failed_at IS NOT NULL))
+  CONSTRAINT notice_settled_once CHECK (NOT (delivered_at IS NOT NULL AND failed_at IS NOT NULL)),
+  CONSTRAINT notice_dropped_shape CHECK ((failed_at IS NOT NULL) = (dropped_reason IS NOT NULL)),
+  CONSTRAINT notice_follows_shape CHECK ((kind = 'COPY_OPEN_AGAIN') = (follows IS NOT NULL))
 );
+CREATE UNIQUE INDEX IF NOT EXISTS notice_closed_once ON held_copy.notice (owner_ref, publication_ref, happened_at) WHERE kind = 'COPY_CLOSED';
 CREATE INDEX IF NOT EXISTS notice_open ON held_copy.notice (created_at, notice_id) WHERE delivered_at IS NULL AND failed_at IS NULL;
+CREATE INDEX IF NOT EXISTS notice_follows ON held_copy.notice (follows) WHERE follows IS NOT NULL;
 CREATE INDEX IF NOT EXISTS notice_owner ON held_copy.notice (owner_ref);
 CREATE INDEX IF NOT EXISTS notice_copy ON held_copy.notice (copy_id);
 SELECT core.install_truncate_guard('held_copy.notice');
@@ -195,18 +225,18 @@ END;
 $$;
 
 -- 3. What a review hid --------------------------------------------------------------------------------------------------------------
--- The person's digs on the copy that a review hid: made on a public dig the review took out, or on a page row the rule takes off after
--- such a dig (and nobody put back), or on one of her own digs that is hidden. Read at every call; nothing is stored. A helper no login runs.
+-- The person's digs on the copy that a review hid: made on a public row the page itself no longer shows (0150's public_review_row_off: a
+-- dig the review took out, or a row the rule takes off after it and nobody put back), or on one of her own digs that is hidden. A public
+-- dig merely held back while a review ran (detached) hides nothing. Read at every call; nothing is stored. A helper no login runs.
 CREATE OR REPLACE FUNCTION held_copy.hidden_digs(p_copy_id uuid) RETURNS TABLE (dig_run_id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH RECURSIVE hidden(dig_run_id) AS (
     SELECT dig.dig_run_id FROM held_copy.dig AS dig JOIN held_copy.copy AS copy ON copy.copy_id = dig.copy_id
     WHERE dig.copy_id = p_copy_id AND dig.parent_kind = 'PUBLIC' AND dig.parent_run_id <> copy.root_run_id
-      AND (identity.public_review_dig_out(dig.parent_run_id)
-        OR EXISTS (SELECT 1 FROM identity.public_debate_update AS update_row WHERE update_row.publication_ref = copy.publication_ref
-          AND (update_row.update_id = dig.parent_update_id OR (dig.parent_update_id IS NULL AND update_row.dig_run_id = dig.parent_run_id
-            AND update_row.kind = 'PATH'))
-          AND identity.public_review_row_off(copy.publication_ref, update_row.update_id, update_row.dig_run_id, update_row.update_seq)))
+      AND EXISTS (SELECT 1 FROM identity.public_debate_update AS update_row WHERE update_row.publication_ref = copy.publication_ref
+        AND (update_row.update_id = dig.parent_update_id OR (dig.parent_update_id IS NULL AND update_row.dig_run_id = dig.parent_run_id
+          AND update_row.kind = 'PATH'))
+        AND identity.public_review_row_off(copy.publication_ref, update_row.update_id, update_row.dig_run_id, update_row.update_seq))
     UNION
     SELECT child.dig_run_id FROM held_copy.dig AS child JOIN hidden ON child.held_parent_run_id = hidden.dig_run_id
     WHERE child.copy_id = p_copy_id
@@ -214,16 +244,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT hidden.dig_run_id FROM hidden
 $$;
 
--- The turns of the copy's line a review hid: every turn of a hidden dig, and every row built (through based_on_id) on a row so hidden. A
--- helper no login runs.
+-- The turns of the copy's line a review hid: every turn of a hidden dig, every row built (through based_on_id) on a row so hidden, and
+-- every turn caused (a climb's cause_id) by one. A helper no login runs.
 CREATE OR REPLACE FUNCTION held_copy.hidden_rows(p_copy_id uuid) RETURNS TABLE (update_id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH RECURSIVE gone(update_id) AS (
     SELECT turn.update_id FROM held_copy.turn AS turn
     WHERE turn.copy_id = p_copy_id AND turn.run_id IN (SELECT hidden.dig_run_id FROM held_copy.hidden_digs(p_copy_id) AS hidden)
     UNION
-    SELECT written.update_id FROM held_copy.line_update AS written JOIN gone ON written.based_on_kind = 'HELD' AND written.based_on_id = gone.update_id
-    WHERE written.copy_id = p_copy_id
+    SELECT turn.update_id FROM held_copy.turn AS turn LEFT JOIN held_copy.line_update AS written ON written.update_id = turn.update_id
+      JOIN gone ON (written.based_on_kind = 'HELD' AND written.based_on_id = gone.update_id)
+        OR (turn.cause_kind = 'PATH_UPDATE' AND turn.cause_id = gone.update_id)
+    WHERE turn.copy_id = p_copy_id
   )
   SELECT gone.update_id FROM gone
 $$;
@@ -340,6 +372,41 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     AND answer.update_id NOT IN (SELECT gone.update_id FROM held_copy.hidden_answers(p_copy_id) AS gone)
 $$;
 
+-- 0265's mark_deleted, word for word, and the copy's notices go with it.
+CREATE OR REPLACE FUNCTION held_copy.mark_deleted(p_copy_id uuid) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  UPDATE held_copy.copy SET deleted_at = pg_catalog.clock_timestamp(), deleted_xid = pg_catalog.pg_current_xact_id()
+  WHERE copy_id = p_copy_id AND deleted_at IS NULL;
+  DELETE FROM held_copy.answer WHERE copy_id = p_copy_id;
+  DELETE FROM held_copy.turn WHERE copy_id = p_copy_id;
+  DELETE FROM held_copy.input WHERE copy_id = p_copy_id;
+  DELETE FROM held_copy.material WHERE copy_id = p_copy_id;
+  DELETE FROM held_copy.fresh_material WHERE copy_id = p_copy_id;
+  DELETE FROM held_copy.material_check WHERE copy_id = p_copy_id;
+  DELETE FROM held_copy.notice WHERE copy_id = p_copy_id;
+  DELETE FROM held_copy.finished WHERE copy_id = p_copy_id;
+  PERFORM identity.open_forget_scope('dig_picks');
+  DELETE FROM identity.dig_pick_set AS picked WHERE picked.run_id IN (SELECT dig.dig_run_id FROM held_copy.dig AS dig WHERE dig.copy_id = p_copy_id);
+  PERFORM identity.close_forget_scope('dig_picks');
+END;
+$$;
+
+-- 0256's read_dig, word for word, with one more member: hidden_by_review (the runner's and the API's system read of a dig).
+CREATE OR REPLACE FUNCTION held_copy.read_dig(p_run_id uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT pg_catalog.jsonb_build_object('copy_id', dig.copy_id, 'publication_ref', copy.publication_ref, 'root_run_id', copy.root_run_id,
+    'owner_ref', dig.owner_ref, 'dig_order', dig.dig_order, 'parent_kind', dig.parent_kind, 'parent_run_id', dig.parent_run_id,
+    'parent_update_id', dig.parent_update_id, 'position_ref', dig.position_ref, 'dig_level', dig.dig_level,
+    'holds_private_text', dig.holds_private_text, 'copy_version', dig.copy_version, 'rests_on_seq', copy.rests_on_seq,
+    'rests_on_update_id', copy.rests_on_update_id, 'rests_on_at', copy.rests_on_at, 'state', held_copy.page_state(copy.publication_ref),
+    'deleted', copy.deleted_at IS NOT NULL,
+    'finished', EXISTS (SELECT 1 FROM held_copy.finished AS done WHERE done.run_id = dig.dig_run_id),
+    'hidden_by_review', dig.dig_run_id IN (SELECT hidden.dig_run_id FROM held_copy.hidden_digs(dig.copy_id) AS hidden))
+  FROM held_copy.dig AS dig JOIN held_copy.copy AS copy ON copy.copy_id = dig.copy_id
+  WHERE dig.dig_run_id = p_run_id
+$$;
+
 -- 0256's digs_json, word for word, with one more member: hidden_by_review.
 CREATE OR REPLACE FUNCTION held_copy.digs_json(p_copy_id uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -433,7 +500,8 @@ BEGIN
       JOIN identity.public_debate_update AS update_row ON update_row.update_id = reference.update_id
       JOIN identity.public_contribution AS contribution ON contribution.dig_run_id = update_row.dig_run_id
     WHERE reference.public_ref = p_parent_ref AND update_row.publication_ref = p_publication_ref AND update_row.kind = 'PATH'
-      AND update_row.dig_run_id = p_parent_run_id AND contribution.outcome = 'ALLOWED' AND NOT identity.public_review_dig_out(contribution.dig_run_id);
+      AND update_row.dig_run_id = p_parent_run_id AND contribution.outcome = 'ALLOWED' AND NOT identity.public_review_dig_out(contribution.dig_run_id)
+      AND NOT identity.public_review_row_off(p_publication_ref, update_row.update_id, update_row.dig_run_id, update_row.update_seq);
     IF NOT FOUND THEN RETURN QUERY SELECT 'PARENT_UNKNOWN'::text, NULL::uuid, NULL::integer; RETURN; END IF;
     v_kind := 'PUBLIC';
     v_step := p_parent_run_id;
@@ -692,6 +760,13 @@ $$;
 -- that changed text, or its page is closed for good): such a dig is out of date until new material is kept.
 CREATE OR REPLACE FUNCTION held_copy.dig_material_reviewed(p_run_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE
+    WHEN EXISTS (SELECT 1 FROM held_copy.dig AS dig CROSS JOIN LATERAL held_copy.hidden_digs(dig.copy_id) AS hidden
+      WHERE dig.dig_run_id = p_run_id AND hidden.dig_run_id = p_run_id) THEN true
+    WHEN NOT EXISTS (SELECT 1 FROM held_copy.material AS material WHERE material.run_id = p_run_id)
+      AND NOT EXISTS (SELECT 1 FROM held_copy.fresh_material AS fresh WHERE fresh.run_id = p_run_id)
+      THEN EXISTS (SELECT 1 FROM held_copy.material_drop AS dropped WHERE dropped.run_id = p_run_id)
+    ELSE (
   SELECT COALESCE((SELECT CASE WHEN known.revision IS NOT NULL THEN held_copy.text_revision(copy.publication_ref) > known.revision
       ELSE held_copy.material_reviewed(copy.publication_ref, known.at) END
     FROM held_copy.dig AS dig JOIN held_copy.copy AS copy ON copy.copy_id = dig.copy_id
@@ -699,8 +774,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
         SELECT material.recorded_at AS at, material.read_at_revision AS revision FROM held_copy.material AS material WHERE material.run_id = dig.dig_run_id
         UNION ALL SELECT fresh.recorded_at, fresh.read_at_revision FROM held_copy.fresh_material AS fresh WHERE fresh.run_id = dig.dig_run_id
         UNION ALL SELECT checked.checked_at, checked.read_at_revision FROM held_copy.material_check AS checked WHERE checked.run_id = dig.dig_run_id) AS sealed) AS known
-    WHERE dig.dig_run_id = p_run_id AND known.at IS NOT NULL),
-    EXISTS (SELECT 1 FROM held_copy.material_drop AS dropped WHERE dropped.run_id = p_run_id))
+    WHERE dig.dig_run_id = p_run_id AND known.at IS NOT NULL), false)
+    )
+  END
 $$;
 
 -- 0265's read_newest_material, word for word, but a dig whose every material was dropped reads {material_id: null, dropped: true,
@@ -724,46 +800,72 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
         AND EXISTS (SELECT 1 FROM held_copy.material_drop AS dropped WHERE dropped.run_id = p_run_id)))
 $$;
 
--- Whether a row of a dig's material is stale: its page is closed for good, or the page's newest text revision is greater than the newest
--- one the row is known to match (its own read_at_revision, or a check that found the page saying the same); for a row with no revision,
--- a review changed the page after the newest of its moments, as 0266's fallback. A helper no login runs.
+-- The newest text revision of a page whose review has ended: the page's text revision, but while a review is open only the steps taken
+-- before that review began (no dig runs during a review, so text stale against an ended review may go even then). A helper no login runs.
+CREATE OR REPLACE FUNCTION held_copy.settled_revision(p_publication_ref uuid) RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN held_copy.page_state(p_publication_ref) <> 'UNDER_REVIEW' THEN held_copy.text_revision(p_publication_ref)
+    ELSE COALESCE((SELECT pg_catalog.max(event.revision) FROM identity.public_review_event AS event WHERE event.publication_ref = p_publication_ref
+      AND event.action IN ('REMOVE_DIG','PUT_BACK','CORRECT','HIDE_REPORT')
+      AND event.revision < (SELECT pg_catalog.max(hide.revision) FROM identity.public_review_event AS hide
+        WHERE hide.publication_ref = p_publication_ref AND hide.action = 'HIDE')), 0) END
+$$;
+
+-- Whether a row of a dig's material is stale: its page is closed for good, or the page's settled text revision (held_copy.settled_revision)
+-- is greater than the newest one the row is known to match (its own read_at_revision, or a check that found the page saying the same);
+-- for a row with no revision, an ended review changed the page after the newest of its moments, as 0266's fallback. A helper no login runs.
 CREATE OR REPLACE FUNCTION held_copy.material_stale(p_publication_ref uuid, p_material_id uuid, p_read_at_revision integer, p_recorded_at timestamptz)
 RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT held_copy.page_state(p_publication_ref) = 'TAKEN_DOWN'
-    OR CASE WHEN known.revision IS NOT NULL THEN known.revision < held_copy.text_revision(p_publication_ref)
-      ELSE held_copy.material_reviewed(p_publication_ref, known.at) END
+    OR CASE WHEN known.revision IS NOT NULL THEN known.revision < held_copy.settled_revision(p_publication_ref)
+      ELSE EXISTS (SELECT 1 FROM identity.public_review_event AS event WHERE event.publication_ref = p_publication_ref
+        AND event.action IN ('REMOVE_DIG','PUT_BACK','CORRECT','HIDE_REPORT') AND event.recorded_at > known.at
+        AND event.revision <= held_copy.settled_revision(p_publication_ref)) END
   FROM (SELECT GREATEST(p_read_at_revision, (SELECT pg_catalog.max(checked.read_at_revision) FROM held_copy.material_check AS checked
         WHERE checked.material_id = p_material_id)) AS revision,
       GREATEST(p_recorded_at, (SELECT pg_catalog.max(checked.checked_at) FROM held_copy.material_check AS checked
         WHERE checked.material_id = p_material_id)) AS at) AS known
 $$;
 
--- Whether a page with live copies is owed a settle: its text revision or closed state moved since the newest held_copy.page_seen row
--- (or it has none), a closed page's closure began again, or a material row of its copies is stale. Never while the page is under review.
--- A helper no login runs.
-CREATE OR REPLACE FUNCTION held_copy.page_owed(p_publication_ref uuid) RETURNS boolean
+-- Whether any material row of the live copies of a page, kept at or after p_since (null: any), is stale. A helper no login runs.
+CREATE OR REPLACE FUNCTION held_copy.page_material_stale(p_publication_ref uuid, p_since timestamptz) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT held_copy.page_state(p_publication_ref) <> 'UNDER_REVIEW' AND (
-    seen.seen_id IS NULL OR seen.text_revision <> held_copy.text_revision(p_publication_ref)
-    OR seen.closed <> (held_copy.page_state(p_publication_ref) = 'TAKEN_DOWN')
-    OR (seen.closed AND seen.closed_since IS DISTINCT FROM COALESCE(held_copy.page_closed_at(p_publication_ref), seen.closed_since))
-    OR EXISTS (SELECT 1 FROM held_copy.copy AS copy JOIN held_copy.material AS material ON material.copy_id = copy.copy_id
-      WHERE copy.publication_ref = p_publication_ref AND copy.deleted_at IS NULL
+  SELECT EXISTS (SELECT 1 FROM held_copy.copy AS copy JOIN held_copy.material AS material ON material.copy_id = copy.copy_id
+      WHERE copy.publication_ref = p_publication_ref AND copy.deleted_at IS NULL AND (p_since IS NULL OR material.recorded_at >= p_since)
         AND held_copy.material_stale(p_publication_ref, material.material_id, material.read_at_revision, material.recorded_at))
     OR EXISTS (SELECT 1 FROM held_copy.copy AS copy JOIN held_copy.fresh_material AS fresh ON fresh.copy_id = copy.copy_id
-      WHERE copy.publication_ref = p_publication_ref AND copy.deleted_at IS NULL
-        AND held_copy.material_stale(p_publication_ref, fresh.material_id, fresh.read_at_revision, fresh.recorded_at)))
-  FROM (SELECT 1) AS one
-  LEFT JOIN LATERAL (SELECT newest.seen_id, newest.text_revision, newest.closed, newest.closed_since FROM held_copy.page_seen AS newest
+      WHERE copy.publication_ref = p_publication_ref AND copy.deleted_at IS NULL AND (p_since IS NULL OR fresh.recorded_at >= p_since)
+        AND held_copy.material_stale(p_publication_ref, fresh.material_id, fresh.read_at_revision, fresh.recorded_at))
+$$;
+
+-- Whether a page with live copies is owed a settle, read cheaply: its text revision, closed state or closure moved since the newest
+-- held_copy.page_seen row (or it has none), or material kept since that row (ten minutes' margin for a transaction still open then) is
+-- stale; every older row was settled then and can only go stale when one of those moves. While a review is open: only material stale
+-- against the ended reviews, looked at in full while the newest ended review is not yet settled. A helper no login runs.
+CREATE OR REPLACE FUNCTION held_copy.page_owed(p_publication_ref uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE
+    WHEN page.state = 'UNDER_REVIEW' THEN held_copy.page_material_stale(p_publication_ref,
+      CASE WHEN seen.seen_id IS NULL OR seen.text_revision < held_copy.settled_revision(p_publication_ref) THEN NULL
+        ELSE seen.seen_at - interval '10 minutes' END)
+    WHEN seen.seen_id IS NULL THEN true
+    ELSE seen.text_revision <> held_copy.text_revision(p_publication_ref)
+      OR seen.closed <> (page.state = 'TAKEN_DOWN')
+      OR (seen.closed AND seen.closed_since IS DISTINCT FROM COALESCE(held_copy.page_closed_at(p_publication_ref), seen.closed_since))
+      OR held_copy.page_material_stale(p_publication_ref, seen.seen_at - interval '10 minutes')
+  END
+  FROM (SELECT held_copy.page_state(p_publication_ref) AS state) AS page
+  LEFT JOIN LATERAL (SELECT newest.seen_id, newest.text_revision, newest.closed, newest.closed_since, newest.seen_at FROM held_copy.page_seen AS newest
     WHERE newest.publication_ref = p_publication_ref ORDER BY newest.seen_at DESC, newest.seen_id LIMIT 1) AS seen ON true
 $$;
 
 -- 6. The runner's sweep ---------------------------------------------------------------------------------------------------------
--- At most p_limit (1 to 100) owed pages, each under the lock of each of its live copies: every stale material row of their digs is
--- dropped (its drop record first), the page's text revision and closed state are recorded when they moved, and the notices that move
--- calls for are queued, once per person, page, kind and recorded state (ON CONFLICT nothing). Safe to run twice: a settled page is owed
--- nothing. {pages, dropped, queued}.
+-- At most p_limit (1 to 100) owed pages, each in a subtransaction of its own under the lock of each of its live copies: every stale
+-- material row of their digs is dropped (its drop record first); then, unless a review is open, the page's text revision, closed state
+-- and closure are recorded when they moved, and the notices that move calls for are queued, once per person, page, kind and recorded
+-- state (ON CONFLICT nothing). A page that throws is rolled back alone and its code returned; the pages after it still settle. Safe to
+-- run twice: a settled page is owed nothing. {pages, dropped, queued, failures: [code]}.
 CREATE OR REPLACE FUNCTION held_copy.settle_copy_pages(p_limit integer) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -771,6 +873,7 @@ DECLARE
   v_copy uuid;
   v_state text;
   v_revision integer;
+  v_open_revision integer;
   v_closed boolean;
   v_seen held_copy.page_seen%ROWTYPE;
   v_seen_id uuid;
@@ -780,16 +883,17 @@ DECLARE
   v_dropped integer := 0;
   v_queued integer := 0;
   v_count integer;
+  v_failures text[] := ARRAY[]::text[];
 BEGIN
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID'; END IF;
   FOR v_page IN SELECT pages.publication_ref FROM (SELECT DISTINCT copy.publication_ref FROM held_copy.copy AS copy WHERE copy.deleted_at IS NULL) AS pages
       WHERE held_copy.page_owed(pages.publication_ref) ORDER BY pages.publication_ref LIMIT p_limit LOOP
+  BEGIN
     FOR v_copy IN SELECT copy.copy_id FROM held_copy.copy AS copy WHERE copy.publication_ref = v_page AND copy.deleted_at IS NULL
         ORDER BY copy.copy_id LOOP
       PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('held_copy:copy:' || v_copy::text, 0));
     END LOOP;
     v_state := held_copy.page_state(v_page);
-    CONTINUE WHEN v_state = 'UNDER_REVIEW';
     v_pages := v_pages + 1;
     v_revision := held_copy.text_revision(v_page);
     v_closed := v_state = 'TAKEN_DOWN';
@@ -809,49 +913,64 @@ BEGIN
       WHERE dropped.drop_xid = pg_catalog.pg_current_xact_id() AND dropped.kind = 'FIRST');
     DELETE FROM held_copy.fresh_material AS fresh WHERE fresh.material_id IN (SELECT dropped.material_id FROM held_copy.material_drop AS dropped
       WHERE dropped.drop_xid = pg_catalog.pg_current_xact_id() AND dropped.kind = 'FRESH');
+    -- While a review is open the page's state is not settled and nobody is told: that waits for the review's end.
+    IF v_state <> 'UNDER_REVIEW' THEN
     -- The page's state as settled now, when it moved; and what that move tells each person who keeps a copy of it.
     SELECT * INTO v_seen FROM held_copy.page_seen AS seen WHERE seen.publication_ref = v_page ORDER BY seen.seen_at DESC, seen.seen_id LIMIT 1;
     -- The closure's own moment (when the page was taken down, or the team decided it stays hidden), not when this sweep saw it.
     v_since := CASE WHEN v_closed THEN COALESCE(held_copy.page_closed_at(v_page), v_seen.closed_since, pg_catalog.clock_timestamp()) END;
-    CONTINUE WHEN FOUND AND v_seen.text_revision = v_revision AND v_seen.closed = v_closed AND v_seen.closed_since IS NOT DISTINCT FROM v_since;
+    IF NOT (v_seen.seen_id IS NOT NULL AND v_seen.text_revision = v_revision AND v_seen.closed = v_closed
+        AND v_seen.closed_since IS NOT DISTINCT FROM v_since) THEN
+    -- The text revision the people with a copy last saw the page open at (the newest open row; the newest row when none is open).
+    v_open_revision := COALESCE((SELECT open.text_revision FROM held_copy.page_seen AS open WHERE open.publication_ref = v_page AND NOT open.closed
+      ORDER BY open.seen_at DESC, open.seen_id LIMIT 1), v_seen.text_revision);
     INSERT INTO held_copy.page_seen (publication_ref, text_revision, closed, closed_since) VALUES (v_page, v_revision, v_closed, v_since)
     RETURNING seen_id INTO v_seen_id;
     IF v_closed AND (v_seen.closed IS DISTINCT FROM true OR v_seen.closed_since IS DISTINCT FROM v_since) THEN
+      -- Closed: once per closure (held_copy.notice_closed_once), however many passes saw it.
       INSERT INTO held_copy.notice (owner_ref, copy_id, publication_ref, seen_id, kind, delete_on, mail_locale, happened_at)
       SELECT copy.owner_ref, copy.copy_id, v_page, v_seen_id, 'COPY_CLOSED',
         held_copy.copy_delete_on(v_since)::date,
         held_copy.notice_locale(copy.owner_ref), v_since
       FROM held_copy.copy AS copy WHERE copy.publication_ref = v_page AND copy.deleted_at IS NULL
-      ON CONFLICT (owner_ref, publication_ref, kind, seen_id) DO NOTHING;
+      ON CONFLICT DO NOTHING;
       GET DIAGNOSTICS v_count = ROW_COUNT;
       v_queued := v_queued + v_count;
     ELSIF NOT v_closed AND v_seen.closed THEN
-      -- Open again before its deletion: told only to the people who were told it was closed, for this closure.
-      INSERT INTO held_copy.notice (owner_ref, copy_id, publication_ref, seen_id, kind, mail_locale, happened_at)
-      SELECT copy.owner_ref, copy.copy_id, v_page, v_seen_id, 'COPY_OPEN_AGAIN', held_copy.notice_locale(copy.owner_ref), pg_catalog.clock_timestamp()
-      FROM held_copy.copy AS copy WHERE copy.publication_ref = v_page AND copy.deleted_at IS NULL
-        AND EXISTS (SELECT 1 FROM held_copy.notice AS told WHERE told.owner_ref = copy.owner_ref AND told.publication_ref = v_page
-          AND told.kind = 'COPY_CLOSED' AND told.happened_at = v_seen.closed_since)
-      ON CONFLICT (owner_ref, publication_ref, kind, seen_id) DO NOTHING;
+      -- Open again before its deletion: queued after the closed notice of this closure that is not dropped, and sent only once that one
+      -- was delivered (held_copy.notice_verdict).
+      INSERT INTO held_copy.notice (owner_ref, copy_id, publication_ref, seen_id, kind, mail_locale, happened_at, follows)
+      SELECT copy.owner_ref, copy.copy_id, v_page, v_seen_id, 'COPY_OPEN_AGAIN', held_copy.notice_locale(copy.owner_ref), pg_catalog.clock_timestamp(),
+        told.notice_id
+      FROM held_copy.copy AS copy JOIN held_copy.notice AS told ON told.owner_ref = copy.owner_ref AND told.publication_ref = v_page
+        AND told.kind = 'COPY_CLOSED' AND told.happened_at = v_seen.closed_since AND told.failed_at IS NULL
+      WHERE copy.publication_ref = v_page AND copy.deleted_at IS NULL
+      ON CONFLICT DO NOTHING;
       GET DIAGNOSTICS v_count = ROW_COUNT;
       v_queued := v_queued + v_count;
     END IF;
-    IF NOT v_closed AND v_seen.seen_id IS NOT NULL AND v_revision > v_seen.text_revision THEN
-      -- A review that changed text ended: told to each person with a dig on the copy made before it.
+    IF NOT v_closed AND v_seen.seen_id IS NOT NULL AND v_revision > v_open_revision THEN
+      -- A review that changed text ended (also one that ended in a closure the page has come back from): told to each person with a dig on
+      -- the copy made before it, after any open-again notice.
       SELECT pg_catalog.max(event.recorded_at) INTO v_changed_at FROM identity.public_review_event AS event
-      WHERE event.publication_ref = v_page AND event.action IN ('REMOVE_DIG','PUT_BACK','CORRECT','HIDE_REPORT') AND event.revision > v_seen.text_revision;
+      WHERE event.publication_ref = v_page AND event.action IN ('REMOVE_DIG','PUT_BACK','CORRECT','HIDE_REPORT') AND event.revision > v_open_revision;
       INSERT INTO held_copy.notice (owner_ref, copy_id, publication_ref, seen_id, kind, hidden_count, mail_locale, happened_at)
       SELECT copy.owner_ref, copy.copy_id, v_page, v_seen_id, 'COPY_PART_CHANGED',
         (SELECT pg_catalog.count(*)::integer FROM held_copy.hidden_digs(copy.copy_id) AS hidden), held_copy.notice_locale(copy.owner_ref),
         COALESCE(v_changed_at, pg_catalog.clock_timestamp())
       FROM held_copy.copy AS copy WHERE copy.publication_ref = v_page AND copy.deleted_at IS NULL
         AND EXISTS (SELECT 1 FROM held_copy.dig AS dig WHERE dig.copy_id = copy.copy_id AND dig.joined_at < COALESCE(v_changed_at, pg_catalog.clock_timestamp()))
-      ON CONFLICT (owner_ref, publication_ref, kind, seen_id) DO NOTHING;
+      ON CONFLICT DO NOTHING;
       GET DIAGNOSTICS v_count = ROW_COUNT;
       v_queued := v_queued + v_count;
     END IF;
+    END IF;
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    v_failures := v_failures || CASE WHEN SQLERRM ~ '^[A-Z][A-Z0-9_]{2,63}$' THEN SQLERRM ELSE SQLSTATE END;
+  END;
   END LOOP;
-  RETURN pg_catalog.jsonb_build_object('pages', v_pages, 'dropped', v_dropped, 'queued', v_queued);
+  RETURN pg_catalog.jsonb_build_object('pages', v_pages, 'dropped', v_dropped, 'queued', v_queued, 'failures', pg_catalog.to_jsonb(v_failures));
 END;
 $$;
 
@@ -866,7 +985,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- 7. The API's mail loop: claim, read, settle ----------------------------------------------------------------------------------
--- Oldest first, at most p_limit (1 to 100), each claimed for five minutes; a claim that runs out is claimable again.
+-- Oldest first, at most p_limit (1 to 100) notices whose next try is due, each claimed for five minutes; a claim that runs out is claimable
+-- again.
 CREATE OR REPLACE FUNCTION held_copy.claim_notices(p_limit integer) RETURNS TABLE (notice_id uuid, claim_token uuid)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -874,40 +994,75 @@ BEGIN
   RETURN QUERY WITH picked AS (
     SELECT n.notice_id FROM held_copy.notice AS n
     WHERE n.delivered_at IS NULL AND n.failed_at IS NULL AND (n.claim_expires_at IS NULL OR n.claim_expires_at <= pg_catalog.clock_timestamp())
+      AND (n.next_try_at IS NULL OR n.next_try_at <= pg_catalog.clock_timestamp())
     ORDER BY n.created_at, n.notice_id LIMIT p_limit FOR UPDATE SKIP LOCKED
   ) UPDATE held_copy.notice AS n SET claim_token = gen_random_uuid(), claim_expires_at = pg_catalog.clock_timestamp() + interval '5 minutes'
     FROM picked WHERE n.notice_id = picked.notice_id RETURNING n.notice_id, n.claim_token;
 END;
 $$;
 
--- What the sender needs, under a live claim: the account's own address (sealed under its key), the kind, the moment, the language, the
--- page's public reference (for the copy's link), the deletion day and the number of hidden digs. NULL: no live claim, the account is not
--- active, the copy is gone, or the page no longer is as the notice says (closed by the same closure for a COPY_CLOSED, public for the
--- others).
-CREATE OR REPLACE FUNCTION held_copy.read_notice(p_notice uuid, p_claim uuid) RETURNS jsonb
+-- What is to be done with a notice now: SEND; WAIT (its page is under a new review, which may last days, or the closed notice an
+-- open-again follows is not decided yet); or why it is not sent: ACCOUNT_GONE, COPY_GONE, OVERTAKEN (the page is no longer as the notice
+-- says: closed by another closure or open again for a COPY_CLOSED, closed for good for the others), CLOSED_NOT_TOLD (an open-again whose
+-- closed notice was never delivered). A helper no login runs.
+CREATE OR REPLACE FUNCTION held_copy.notice_verdict(p_notice uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT pg_catalog.jsonb_build_object('userId', account.user_id, 'kind', n.kind, 'happenedAt', n.happened_at, 'mailLocale', n.mail_locale,
-    'emailCiphertext', account.email_ciphertext, 'publicationRef', n.publication_ref, 'deleteOn', n.delete_on, 'hiddenCount', n.hidden_count)
-  FROM held_copy.notice AS n
-    JOIN identity."user" AS account ON account.owner_ref = n.owner_ref AND account.state = 'active'
-    JOIN held_copy.copy AS copy ON copy.copy_id = n.copy_id AND copy.deleted_at IS NULL
-  WHERE n.notice_id = p_notice AND n.claim_token = p_claim AND n.claim_expires_at > pg_catalog.clock_timestamp()
-    AND (held_copy.page_state(n.publication_ref) = 'TAKEN_DOWN') = (n.kind = 'COPY_CLOSED')
-    AND (n.kind <> 'COPY_CLOSED' OR n.happened_at = held_copy.page_closed_at(n.publication_ref))
-    AND held_copy.page_state(n.publication_ref) <> 'UNDER_REVIEW'
+  SELECT CASE
+    WHEN NOT EXISTS (SELECT 1 FROM identity."user" AS account WHERE account.owner_ref = n.owner_ref AND account.state = 'active') THEN 'ACCOUNT_GONE'
+    WHEN NOT EXISTS (SELECT 1 FROM held_copy.copy AS copy WHERE copy.copy_id = n.copy_id AND copy.deleted_at IS NULL) THEN 'COPY_GONE'
+    WHEN page.state = 'UNDER_REVIEW' THEN 'WAIT'
+    WHEN n.kind = 'COPY_CLOSED' THEN CASE WHEN page.state = 'TAKEN_DOWN' AND n.happened_at = held_copy.page_closed_at(n.publication_ref)
+      THEN 'SEND' ELSE 'OVERTAKEN' END
+    WHEN page.state = 'TAKEN_DOWN' THEN 'OVERTAKEN'
+    WHEN n.kind = 'COPY_OPEN_AGAIN' THEN COALESCE((SELECT CASE WHEN closed.delivered_at IS NOT NULL THEN 'SEND' WHEN closed.failed_at IS NULL THEN 'WAIT'
+      ELSE 'CLOSED_NOT_TOLD' END FROM held_copy.notice AS closed WHERE closed.notice_id = n.follows), 'CLOSED_NOT_TOLD')
+    ELSE 'SEND'
+  END
+  FROM held_copy.notice AS n CROSS JOIN LATERAL (SELECT held_copy.page_state(n.publication_ref) AS state) AS page
+  WHERE n.notice_id = p_notice
 $$;
 
--- SENT: delivered. RETRY: the transport failed; the twentieth failure is final. DROPPED: nothing to send (the read was NULL or the address
--- does not pass the mail guard); final at once. False: the claim was not live, nothing changed.
-CREATE OR REPLACE FUNCTION held_copy.complete_notice(p_notice uuid, p_claim uuid, p_outcome text) RETURNS boolean
+-- What the sender needs, under a live claim, when the notice is to be sent: the account's own address (sealed under its key), the kind,
+-- the moment, the language, the page's public reference (for the copy's link), the deletion day and the number of hidden digs.
+-- {wait: true} when it must wait; NULL when there is no live claim or the notice is not to be sent (held_copy.notice_verdict).
+CREATE OR REPLACE FUNCTION held_copy.read_notice(p_notice uuid, p_claim uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE verdict.value
+    WHEN 'WAIT' THEN pg_catalog.jsonb_build_object('wait', true)
+    WHEN 'SEND' THEN pg_catalog.jsonb_build_object('userId', account.user_id, 'kind', n.kind, 'happenedAt', n.happened_at, 'mailLocale', n.mail_locale,
+      'emailCiphertext', account.email_ciphertext, 'publicationRef', n.publication_ref, 'deleteOn', n.delete_on, 'hiddenCount', n.hidden_count)
+  END
+  FROM held_copy.notice AS n
+    CROSS JOIN LATERAL (SELECT held_copy.notice_verdict(n.notice_id) AS value) AS verdict
+    LEFT JOIN identity."user" AS account ON account.owner_ref = n.owner_ref AND account.state = 'active'
+  WHERE n.notice_id = p_notice AND n.claim_token = p_claim AND n.claim_expires_at > pg_catalog.clock_timestamp()
+$$;
+
+-- SENT: delivered. WAIT: released with no try used, looked at again in fifteen minutes. RETRY: the transport failed; tried again after a
+-- wait that doubles from one minute up to six hours, so the twenty tries span about three days; the twentieth failure is final.
+-- DROPPED: nothing to send; final at once, with the verdict's reason (ADDRESS_REFUSED when the notice was due but its address does not
+-- pass the mail guard). Answers DONE, GAVE_UP (the twentieth failure), or NULL (the claim was not live, nothing changed).
+CREATE OR REPLACE FUNCTION held_copy.complete_notice(p_notice uuid, p_claim uuid, p_outcome text) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_attempts integer;
+  v_verdict text;
 BEGIN
-  IF p_outcome IS NULL OR p_outcome NOT IN ('SENT','RETRY','DROPPED') THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID'; END IF;
-  UPDATE held_copy.notice AS n SET claim_token = NULL, claim_expires_at = NULL, attempts = LEAST(n.attempts + 1, 20),
+  IF p_outcome IS NULL OR p_outcome NOT IN ('SENT','RETRY','DROPPED','WAIT') THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID'; END IF;
+  SELECT n.attempts INTO v_attempts FROM held_copy.notice AS n
+  WHERE n.notice_id = p_notice AND n.claim_token = p_claim AND n.claim_expires_at > pg_catalog.clock_timestamp() FOR UPDATE;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  v_verdict := held_copy.notice_verdict(p_notice);
+  UPDATE held_copy.notice AS n SET claim_token = NULL, claim_expires_at = NULL,
+    attempts = CASE WHEN p_outcome = 'RETRY' THEN LEAST(n.attempts + 1, 20) ELSE n.attempts END,
+    next_try_at = CASE p_outcome WHEN 'WAIT' THEN pg_catalog.clock_timestamp() + interval '15 minutes'
+      WHEN 'RETRY' THEN pg_catalog.clock_timestamp() + pg_catalog.make_interval(mins => LEAST(pg_catalog.power(2, n.attempts)::integer, 360)) END,
     delivered_at = CASE WHEN p_outcome = 'SENT' THEN pg_catalog.clock_timestamp() END,
-    failed_at = CASE WHEN p_outcome = 'DROPPED' OR (p_outcome = 'RETRY' AND n.attempts >= 19) THEN pg_catalog.clock_timestamp() END
-  WHERE n.notice_id = p_notice AND n.claim_token = p_claim AND n.claim_expires_at > pg_catalog.clock_timestamp();
-  RETURN FOUND;
+    failed_at = CASE WHEN p_outcome = 'DROPPED' OR (p_outcome = 'RETRY' AND n.attempts >= 19) THEN pg_catalog.clock_timestamp() END,
+    dropped_reason = CASE WHEN p_outcome = 'DROPPED' THEN CASE WHEN v_verdict IN ('SEND','WAIT') OR v_verdict IS NULL THEN 'ADDRESS_REFUSED' ELSE v_verdict END
+      WHEN p_outcome = 'RETRY' AND n.attempts >= 19 THEN 'MAIL_FAILED' END
+  WHERE n.notice_id = p_notice;
+  RETURN CASE WHEN p_outcome = 'RETRY' AND v_attempts >= 19 THEN 'GAVE_UP' ELSE 'DONE' END;
 END;
 $$;
 
@@ -1163,7 +1318,7 @@ $$;
 -- The site's deletion of the copies whose public debate has been closed for good for held_copy.closed_copy_keep_days() full days since
 -- its closure began (held_copy.page_closed_at), on the erasure login, at most p_limit (1 to 100) copies a call, oldest closure first.
 -- For each, in a subtransaction of its own: the page's review lock (so a REPUBLISH or a team decision waits for this transaction), the
--- person's page lock and the copy's, then everything checked again under them (the copy live, the page still closed for good by the same
+-- person's page lock and the copy's, the debate's run shared (so its author's Publish waits too), then everything checked again under them (the copy live, the page still closed for good by the same
 -- closure, the days full, nothing running, the account active); then each run the person's Delete would take
 -- (erasure_held_copy.copy_erasure_runs, locked as 0247 locks digs) is marked as 0126 and 0247 mark a run the site erases: four refs in
 -- the tombstone registry, an erasure binding (reason CLOSED_COPY), its key-cleanup intent, its attestation secret deleted, which takes
@@ -1206,6 +1361,9 @@ BEGIN
       PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:public-tree:' || v_copy.publication_ref::text, 0));
       PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('held_copy:page:' || v_copy.owner_ref::text || ':' || v_copy.publication_ref::text, 0));
       PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('held_copy:copy:' || v_copy.copy_id::text, 0));
+      -- The debate's own run, shared: its author's Publish locks it for update before writing a visibility event, so no publish can land
+      -- between the check below and this transaction's end (a publish under way answers CONTENDED, and the next pass looks again).
+      PERFORM 1 FROM core.run AS root WHERE root.run_id = core.run_of_publication(v_copy.publication_ref) FOR SHARE NOWAIT;
       v_state := held_copy.page_state(v_copy.publication_ref);
       v_closed_at := held_copy.page_closed_at(v_copy.publication_ref);
       SELECT account.user_id INTO v_user_id FROM identity."user" AS account WHERE account.owner_ref = v_copy.owner_ref AND account.state = 'active';
@@ -1285,7 +1443,7 @@ $$;
 -- 8. One owner, then the grants ---------------------------------------------------------------------------------------------------
 -- The new tables and functions are the owner's of 0256's objects (the owner of 0137's contributions), who owns what they read and write.
 -- The restated functions keep their owners, definer flags, paths and grants (CREATE OR REPLACE keeps them).
--- n1: reviewed gives only this step's four new tables and fourteen new functions the owner of 0256's objects; the restated functions keep their owners
+-- n1: reviewed gives only this step's four new tables and seventeen new functions the owner of 0256's objects; the restated functions keep their owners
 DO $private_copy_after_a_review_owner$
 DECLARE
   v_owner name;
@@ -1299,7 +1457,8 @@ BEGIN
     'held_copy.closed_copy_keep_days()', 'held_copy.review_facts(uuid,text)', 'held_copy.material_stale(uuid,uuid,integer,timestamptz)',
     'held_copy.page_owed(uuid)', 'held_copy.settle_copy_pages(integer)', 'held_copy.notice_locale(uuid)', 'held_copy.claim_notices(integer)',
     'held_copy.read_notice(uuid,uuid)', 'held_copy.complete_notice(uuid,uuid,text)', 'held_copy.page_closed_at(uuid)',
-    'held_copy.copy_delete_on(timestamptz)'] LOOP
+    'held_copy.copy_delete_on(timestamptz)', 'held_copy.settled_revision(uuid)', 'held_copy.page_material_stale(uuid,timestamptz)',
+    'held_copy.notice_verdict(uuid)'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
 END
@@ -1314,6 +1473,7 @@ REVOKE ALL ON FUNCTION held_copy.hidden_digs(uuid), held_copy.hidden_rows(uuid),
   held_copy.review_facts(uuid,text), held_copy.material_stale(uuid,uuid,integer,timestamptz), held_copy.page_owed(uuid),
   held_copy.settle_copy_pages(integer), held_copy.notice_locale(uuid), held_copy.claim_notices(integer), held_copy.read_notice(uuid,uuid),
   held_copy.complete_notice(uuid,uuid,text), held_copy.page_closed_at(uuid), held_copy.copy_delete_on(timestamptz),
+  held_copy.settled_revision(uuid), held_copy.page_material_stale(uuid,timestamptz), held_copy.notice_verdict(uuid),
   erasure_held_copy.copy_erasure_runs(uuid,uuid), erasure_held_copy.prepare_closed_copy_erasures(integer)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION held_copy.settle_copy_pages(integer) TO debateai_rls_all_accounts;
@@ -1324,7 +1484,7 @@ GRANT EXECUTE ON FUNCTION held_copy.complete_notice(uuid,uuid,text) TO debateai_
 GRANT EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer) TO debateai_erasure_runtime;
 
 -- 9. What this step promises, checked when it applies ------------------------------------------------------------------------------
--- held_copy now holds 20 tables (0265's 16 and these 4) and 79 functions (0266's 65 and these 14); erasure_held_copy gains the site's
+-- held_copy now holds 20 tables (0265's 16 and these 4) and 82 functions (0266's 65 and these 17); erasure_held_copy gains the site's
 -- deletion (the erasure login's) and the run set both Deletes read (no login's); 0126's binding gains its reason.
 -- The new functions share 0256's owner, are definers with the pinned path, and only the cross-account marker may run the four doors; no login
 -- a helper or any right on a new table. The guard still refuses a material delete with no drop record (checked by the tests); the
@@ -1336,14 +1496,15 @@ DECLARE
   v_api text[] := ARRAY['held_copy.claim_notices(integer)', 'held_copy.read_notice(uuid,uuid)', 'held_copy.complete_notice(uuid,uuid,text)'];
   v_helpers text[] := ARRAY['held_copy.hidden_digs(uuid)', 'held_copy.hidden_rows(uuid)', 'held_copy.hidden_answers(uuid)', 'held_copy.closed_copy_keep_days()',
     'held_copy.review_facts(uuid,text)', 'held_copy.material_stale(uuid,uuid,integer,timestamptz)', 'held_copy.page_owed(uuid)', 'held_copy.notice_locale(uuid)',
-    'held_copy.page_closed_at(uuid)', 'held_copy.copy_delete_on(timestamptz)'];
+    'held_copy.page_closed_at(uuid)', 'held_copy.copy_delete_on(timestamptz)', 'held_copy.settled_revision(uuid)',
+    'held_copy.page_material_stale(uuid,timestamptz)', 'held_copy.notice_verdict(uuid)'];
   v_restated text[] := ARRAY['held_copy.line_front(uuid,uuid,text,timestamptz)', 'held_copy.line_json(uuid)', 'held_copy.answers_json(uuid)',
     'held_copy.digs_json(uuid)', 'held_copy.dig_material_reviewed(uuid)'];
   v_signature text;
   v_role text;
 BEGIN
   IF (SELECT pg_catalog.count(*) FROM pg_catalog.pg_class AS c WHERE c.relnamespace = pg_catalog.to_regnamespace('held_copy') AND c.relkind = 'r') <> 20
-    OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = pg_catalog.to_regnamespace('held_copy')) <> 79
+    OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = pg_catalog.to_regnamespace('held_copy')) <> 82
     OR EXISTS (SELECT 1 FROM pg_catalog.pg_class AS c WHERE c.relnamespace = pg_catalog.to_regnamespace('held_copy') AND c.relkind = 'r' AND c.relowner <> v_owner)
     OR NOT has_table_privilege(v_owner, 'legal.acceptance', 'SELECT')
     OR NOT has_table_privilege(v_owner, 'identity.public_debate_update', 'SELECT')

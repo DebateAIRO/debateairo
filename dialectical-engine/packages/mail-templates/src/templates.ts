@@ -555,6 +555,15 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
   }),
   // 0261: the person ticked "Email me when it has finished", and the team ended the debate or dig (or it ended by itself): one mail that it
   // cannot be continued, with the same button and the same small print. No words of the debate.
+  RUN_ENDED: define({
+    catalogue: "mail", subject: when("dig", "mail.runEnded.subjectDig", "mail.runEnded.subject"),
+    paragraphs: [
+      when("dig", "mail.runEnded.digDone", "mail.runEnded.done"),
+      { button: "debateUrl", label: "mail.runEnded.read" },
+      { small: "mail.runFinished.why" }
+    ],
+    params: { debateUrl: "url", dig: "flag" }
+  }),
   // 0267: what a team review did to a person's private copy of a public debate. What happened to the copy, the date where there is one, and
   // links to the copy's page and to the Terms: never why, never who reported or acted, never a word of the debate (not its question either).
   COPY_CLOSED: define({
@@ -572,15 +581,6 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     catalogue: "mail", subject: "mail.copyNotice.openAgainSubject",
     paragraphs: ["mail.copyNotice.openAgain", { button: "copyUrl", label: "mail.copyNotice.openButton" }, { small: "mail.M1.termsCurrent" }],
     params: { copyUrl: "url", termsUrl: "url" }
-  }),
-  RUN_ENDED: define({
-    catalogue: "mail", subject: when("dig", "mail.runEnded.subjectDig", "mail.runEnded.subject"),
-    paragraphs: [
-      when("dig", "mail.runEnded.digDone", "mail.runEnded.done"),
-      { button: "debateUrl", label: "mail.runEnded.read" },
-      { small: "mail.runFinished.why" }
-    ],
-    params: { debateUrl: "url", dig: "flag" }
   }),
   // Sign in with an emailed code: the six digits, to the account's sign-in address only. The code is never in the
   // subject (mail servers log subjects); it is in the preview line, so a phone's notification is enough to read it.

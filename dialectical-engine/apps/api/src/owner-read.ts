@@ -10,10 +10,21 @@ import { STORY_UNREADABLE, answerCarriesStoryLabel, buildAnswerStory, deriveStor
 import { apiOperationalErrorDiagnostic, type ApiOptions } from "./index.js";
 import { OPEN_SYNTHESIS_ANSWER_ACCESS } from "./synthesis-check/hold.js";
 
-export type OwnerReadDeps = Pick<ApiOptions, "application" | "stories" | "disclosures" | "storyClock" | "synthesisAnswerAccess">;
+export type OwnerReadDeps = Pick<ApiOptions, "application" | "stories" | "disclosures" | "storyClock" | "synthesisAnswerAccess" | "privateCopy">;
 type LogContext = Readonly<{ requestId: string; route: string }>;
 
+/**
+ * 0267: a dig of a private copy that a review hid (made on a part the public page no longer shows) is served by no direct read of its run
+ * while it is hidden: its run, its answer and what hangs on them read as not found. It comes back when the part is put back, and it is
+ * deleted with its copy as before. Only while the site offers copies.
+ */
+export async function hiddenByReview(d: Pick<OwnerReadDeps, "privateCopy">, runId: string): Promise<boolean> {
+  if (d.privateCopy === undefined || !d.privateCopy.offered) return false;
+  return (await d.privateCopy.digOfRun(runId))?.hidden_by_review === true;
+}
+
 async function answerIsShown(d: OwnerReadDeps, answer: Pick<Answer, "run_ref" | "answer_id" | "answer_version">): Promise<boolean> {
+  if (await hiddenByReview(d, answer.run_ref)) return false;
   return (await (d.synthesisAnswerAccess ?? OPEN_SYNTHESIS_ANSWER_ACCESS).stateOf({
     runId: answer.run_ref, answerId: answer.answer_id, answerVersion: answer.answer_version
   })) === "SHOW";
@@ -50,7 +61,7 @@ export async function readOwnerRun(
   d: OwnerReadDeps, runId: string, session: Session, ownership: RunOwnershipAccess
 ): Promise<RunProjection | null> {
   const run = await unlessRemovedByCheck(d, runId, () => d.application.readRun(runId, session, ownership));
-  if (run === null) return null;
+  if (run === null || await hiddenByReview(d, runId)) return null;
   const state = await (d.synthesisAnswerAccess ?? OPEN_SYNTHESIS_ANSWER_ACCESS).stateOf({ runId });
   if (state === "REMOVED") return null;
   return RunProjectionSchema.parse(state === "HELD" ? { ...run, synthesis_check: "CHECKING" } : run);
@@ -73,7 +84,7 @@ export async function readOwnerAnswer(
 export async function readOwnerInspection(
   d: OwnerReadDeps, answerId: string, version: number | undefined, session: Session, ownership: RunOwnershipAccess
 ): Promise<Inspection | null> {
-  if (d.synthesisAnswerAccess !== undefined) {
+  if (d.synthesisAnswerAccess !== undefined || d.privateCopy !== undefined) {
     const answer = await d.application.readAnswer(answerId, session, version, ownership);
     if (answer === null || !await answerIsShown(d, answer)) return null;
   }
@@ -84,7 +95,7 @@ export async function readOwnerInspection(
 export async function readOwnerLedgerDigest(
   d: OwnerReadDeps, answerId: string, session: Session, ownership: RunOwnershipAccess
 ): Promise<ExecutionLedgerDigest | null> {
-  if (d.synthesisAnswerAccess !== undefined) {
+  if (d.synthesisAnswerAccess !== undefined || d.privateCopy !== undefined) {
     const answer = await d.application.readAnswer(answerId, session, undefined, ownership);
     if (answer === null || !await answerIsShown(d, answer)) return null;
   }

@@ -824,7 +824,9 @@ export async function sweepHeldCopies(settings: PublicTreeRunnerSettings & Reado
     // could read it again, and the copy owners' notices are queued. A failure is logged with its code and the pass goes on.
     try {
       const settled = await held.settleCopyPages(HELD_COPY_SWEEP_DEFAULTS.pages);
-      if (settled.pages > 0) settings.log("HELD_COPY_PAGES_SETTLED", settled);
+      if (settled.pages > 0) settings.log("HELD_COPY_PAGES_SETTLED", { pages: settled.pages, dropped: settled.dropped, queued: settled.queued });
+      // A page whose settle threw was rolled back alone; each is logged by its code and tried again on the next pass.
+      for (const code of settled.failures ?? []) settings.log("HELD_COPY_PAGE_NOT_SETTLED", { code });
     } catch (error) {
       settings.log("HELD_COPY_PAGES_NOT_SETTLED", { code: codeOf(error) });
     }

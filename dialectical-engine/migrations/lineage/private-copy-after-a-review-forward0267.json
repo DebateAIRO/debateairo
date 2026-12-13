@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0267_private_copy_after_a_review.sql",
-    "sha256": "73b486474e5fd63b9f4d22f2b232f4bbffa3377d4c784ef601dd4fd80eb1b6c9"
+    "sha256": "fec885904b2b0e5f632884ed09c9295b1a8906885b8b1c329231e8f6723bb2d9"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",
@@ -41,7 +41,9 @@
         "held_copy.answers_json(uuid)",
         "held_copy.digs_json(uuid)",
         "held_copy.read_own_copy(uuid,uuid)",
-        "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)"
+        "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)",
+        "held_copy.mark_deleted(uuid)",
+        "held_copy.read_dig(uuid)"
       ]
     },
     {
@@ -70,7 +72,8 @@
         "held_copy.read_own_page(uuid,uuid)",
         "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)",
         "held_copy.dig_material_reviewed(uuid)",
-        "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"
+        "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)",
+        "held_copy.mark_deleted(uuid)"
       ]
     },
     {

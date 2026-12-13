@@ -4738,7 +4738,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
-  it("chains a private copy after a review 0267 after 0266 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
+  it("chains a private copy after a review 0267 after 0266 as a drained step that keeps 0130's verifier, declares its six amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     const at = names.indexOf("0267_private_copy_after_a_review.sql");
@@ -4750,12 +4750,14 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       { step: "0126_synthesis_check.sql", field: "function_definition", functions: ["serve.run_removed_by_synthesis_check(uuid)"],
         relations: ["identity.synthesis_check_erasure_binding"], columns: ["reason"], constraints: ["synthesis_check_erasure_binding_reason_check"] },
       { step: "0256_private_copy.sql", field: "function_definition", functions: ["held_copy.guard_record()", "held_copy.line_front(uuid,uuid,text,timestamp with time zone)",
-        "held_copy.line_json(uuid)", "held_copy.answers_json(uuid)", "held_copy.digs_json(uuid)", "held_copy.read_own_copy(uuid,uuid)", answer] },
+        "held_copy.line_json(uuid)", "held_copy.answers_json(uuid)", "held_copy.digs_json(uuid)", "held_copy.read_own_copy(uuid,uuid)", answer,
+        "held_copy.mark_deleted(uuid)", "held_copy.read_dig(uuid)"] },
       { step: "0262_private_copy_way_out.sql", field: "function_definition", functions: ["held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)",
         "held_copy.reopen_dig(uuid,uuid,uuid)", "held_copy.read_own_page(uuid,uuid)", prepareErasure] },
       { step: "0264_private_copy_list.sql", field: "function_definition", functions: ["held_copy.list_own_copies(uuid)"] },
       { step: "0265_private_copy_closed_pages.sql", field: "function_definition", functions: ["held_copy.read_newest_material(uuid)", "held_copy.reopen_dig(uuid,uuid,uuid)",
-        "held_copy.read_own_page(uuid,uuid)", answer, "held_copy.dig_material_reviewed(uuid)", prepareErasure] },
+        "held_copy.read_own_page(uuid,uuid)", answer, "held_copy.dig_material_reviewed(uuid)", prepareErasure,
+        "held_copy.mark_deleted(uuid)"] },
       { step: "0266_private_copy_review_revision.sql", field: "function_definition", functions: ["held_copy.dig_material_reviewed(uuid)"] }
     ];
     expect(JSON.parse((await bytesOf("lineage/private-copy-after-a-review-forward0267.json")).toString("utf8"))).toEqual({
@@ -4799,7 +4801,9 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       ["held_copy.answers_json", sql0256, null, /hidden_answers/u],
       ["held_copy.digs_json", sql0256, /'finished', EXISTS/u, /hidden_by_review/u],
       ["held_copy.read_own_copy", sql0256, /'answers', CASE/u, /review_facts/u],
-      ["held_copy.reserve_dig", sql0262, null, /HIDDEN_BY_REVIEW/u],
+      ["held_copy.reserve_dig", sql0262, /AND NOT identity\.public_review_dig_out\(contribution\.dig_run_id\);$/u, /HIDDEN_BY_REVIEW/u],
+      ["held_copy.mark_deleted", sql0265, null, /DELETE FROM held_copy\.notice WHERE copy_id = p_copy_id;/u],
+      ["held_copy.read_dig", sql0256, /'finished', EXISTS \(SELECT 1 FROM held_copy\.finished AS done WHERE done\.run_id = dig\.dig_run_id\)\)$/u, /hidden_by_review/u],
       ["held_copy.list_own_copies", sql0264, /ELSE \(SELECT pg_catalog\.count\(\*\)::integer FROM held_copy\.dig AS dig WHERE dig\.copy_id = live\.copy_id\) END,|'last_activity_at', page\.last_at\) ORDER BY/u, /hidden_digs|review_facts/u],
       ["held_copy.record_answer", sql0265, null, /hidden_answers/u],
       ["held_copy.reopen_dig", sql0265, null, /HIDDEN_BY_REVIEW/u],
@@ -4912,7 +4916,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
-  it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
+  it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its six amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // Found by name: a private dig's rewrite getting another try (0197) follows it.

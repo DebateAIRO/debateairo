@@ -255,6 +255,30 @@ async function answerOf(run: string, trigger: string, basedOn: string | null): P
   return updateId;
 }
 
+/**
+ * One pass of the mail loop over the notices of `debate`'s page, as the API's sender settles them: SENT for each notice to be sent (or the
+ * outcome `send` names), WAIT or DROPPED as the read says. Other pages' notices claimed meanwhile are released with no try used.
+ */
+async function mailPass(debate: Debate, send: (kind: string) => "SENT" | "RETRY" = () => "SENT"): Promise<Record<string, string>> {
+  const done: Record<string, string> = {};
+  for (const claim of (await sweep.query<{ notice_id: string; claim_token: string }>("SELECT * FROM held_copy.claim_notices(100)")).rows) {
+    const row = (await database.pool.query<{ kind: string; publication_ref: string }>("SELECT kind, publication_ref FROM held_copy.notice WHERE notice_id=$1",
+      [claim.notice_id])).rows[0]!;
+    const read = (await sweep.query<{ value: { wait?: true } | null }>("SELECT held_copy.read_notice($1::uuid,$2::uuid) AS value", [claim.notice_id, claim.claim_token])).rows[0]!.value;
+    const outcome = row.publication_ref !== debate.ref || read?.wait === true ? "WAIT" : read === null ? "DROPPED" : send(row.kind);
+    const settled = (await sweep.query<{ value: string | null }>("SELECT held_copy.complete_notice($1::uuid,$2::uuid,$3) AS value", [claim.notice_id, claim.claim_token, outcome])).rows[0]!.value;
+    if (row.publication_ref === debate.ref) done[row.kind] = settled === "GAVE_UP" ? "GAVE_UP" : outcome;
+  }
+  return done;
+}
+/** The page's notices as they stand: kind, whether delivered, and why not sent. */
+const sentOf = async (debate: Debate) => (await database.pool.query<{ kind: string; delivered: boolean; dropped_reason: string | null; attempts: number }>(
+  "SELECT kind, delivered_at IS NOT NULL AS delivered, dropped_reason, attempts FROM held_copy.notice WHERE publication_ref=$1 ORDER BY created_at, kind", [debate.ref])).rows;
+/** Every claimable notice of the page made due now (as if its wait were over). */
+const dueNow = (debate: Debate) => seeded([["UPDATE held_copy.notice SET next_try_at = NULL WHERE publication_ref=$1", [debate.ref]]]);
+const rowOff = async (debate: Debate, row: string, dig: string) => (await database.pool.query<{ off: boolean }>(
+  "SELECT identity.public_review_row_off($1,$2,$3,(SELECT update_seq FROM identity.public_debate_update WHERE update_id=$2)) AS off", [debate.ref, row, dig])).rows[0]!.off;
+
 describe("0267: the page text a copy keeps", () => {
   it("is deleted once a review that changed text has ended, never while it is open, and never without its drop record; then the dig reads as reviewed", async () => {
     const [ana, bo] = [await account(), await account()];
@@ -268,7 +292,7 @@ describe("0267: the page text a copy keeps", () => {
     // The review is open: nothing is deleted.
     await HIDE(debate, 1);
     await HIDE_REPORT(debate, 2);
-    expect(await settle()).toEqual({ pages: 0, dropped: 0, queued: 0 });
+    expect(await settle()).toEqual({ pages: 0, dropped: 0, queued: 0, failures: [] });
     expect(await count("held_copy.material", "run_id=$1", [run])).toBe(1);
     // The review ended: the old text goes, with its record (which dig, why), and nothing else of the copy.
     await REPUBLISH(debate, 3);
@@ -283,7 +307,7 @@ describe("0267: the page text a copy keeps", () => {
     await material(bo, run);
     expect(await store().readNewestMaterial(run)).toMatchObject({ reviewed: false });
     // Twice is the same as once.
-    expect(await settle()).toEqual({ pages: 0, dropped: 0, queued: 0 });
+    expect(await settle()).toEqual({ pages: 0, dropped: 0, queued: 0, failures: [] });
     expect(await count("held_copy.material", "run_id=$1", [run])).toBe(1);
   }, 300_000);
 
@@ -295,7 +319,7 @@ describe("0267: the page text a copy keeps", () => {
     await settle();
     await HIDE(debate, 1);
     await REPUBLISH(debate, 2);
-    expect(await settle()).toEqual({ pages: 0, dropped: 0, queued: 0 });
+    expect(await settle()).toEqual({ pages: 0, dropped: 0, queued: 0, failures: [] });
     expect(await count("held_copy.material", "run_id=$1", [run])).toBe(1);
     expect(await noticesOf(debate)).toEqual([]);
   }, 300_000);
@@ -318,12 +342,15 @@ describe("0267: the page text a copy keeps", () => {
     expect((await asOwner(bo, () => api().listOwnCopies(bo.ownerRef)))!.copies[0]).toMatchObject({ delete_on: due });
     // Rows stay until the deletion: the copy, its dig, its line.
     expect(await count("held_copy.copy", "owner_ref=$1 AND deleted_at IS NULL", [bo.ownerRef])).toBe(1);
-    expect(await settle()).toEqual({ pages: 0, dropped: 0, queued: 0 });
+    expect(await settle()).toEqual({ pages: 0, dropped: 0, queued: 0, failures: [] });
     expect(await noticesOf(debate)).toHaveLength(1);
-    // Public again before its deletion: nothing was deleted, its owner (told it was closed) is told it is open again, and no day stands.
+    // The closed notice is mailed. Public again before its deletion: nothing was deleted, its owner (told it was closed) is told it is open
+    // again, and no day stands.
+    expect(await mailPass(debate)).toEqual({ COPY_CLOSED: "SENT" });
     await PUBLISH_AGAIN(debate);
     expect(await settle()).toMatchObject({ pages: 1, queued: 1 });
     expect((await noticesOf(debate)).map((notice) => notice.kind)).toEqual(["COPY_CLOSED", "COPY_OPEN_AGAIN"]);
+    expect(await mailPass(debate)).toEqual({ COPY_OPEN_AGAIN: "SENT" });
     expect(await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref))).not.toHaveProperty("delete_on");
     expect(await count("held_copy.copy", "owner_ref=$1 AND deleted_at IS NULL", [bo.ownerRef])).toBe(1);
   }, 300_000);
@@ -525,6 +552,317 @@ describe("0267: the site deletes a copy closed for good for 30 days", () => {
     expect((await eraseCopy(bo, debate, run, grant)).outcome).toBe("PREPARED");
     expect(await count("core.run_content_attestation_secret", "run_id = ANY($1::uuid[])", [[run, stray, again]])).toBe(0);
     expect(await count("held_copy.stray", "owner_ref=$1", [bo.ownerRef])).toBe(0);
+  }, 300_000);
+});
+
+describe("0267: the site's deletion beside everything else", () => {
+  it("a finish that stops half-way is picked up by the next pass, and nothing is shown of the copy meanwhile", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    await visibilityAgo(debate, "PRIVATE", 31);
+    expect((await siteDeletes()).filter((row) => row.outcome === "PREPARED")).toHaveLength(1);
+    // Marked, its key not yet destroyed: the copy is gone from every read, the run is not removed by the check.
+    expect(await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref))).toBeNull();
+    expect((await asOwner(bo, () => api().listOwnCopies(bo.ownerRef)))!.copies).toEqual([]);
+    expect(await count("serve.private_run_erasure_tombstone", "run_id=$1", [run])).toBe(0);
+    // The first finish fails at the key; the next one ends it, and a third finds nothing.
+    let failed = false;
+    const flaky = new Proxy(runKeys, { get(target, name) {
+      const value = Reflect.get(target, name) as unknown;
+      if (name === "destroy" && typeof value === "function") {
+        return async (runId: string, ...rest: unknown[]) => {
+          if (runId === run && !failed) { failed = true; throw new Error("down"); }
+          return (value as (...args: unknown[]) => unknown).call(target, runId, ...rest);
+        };
+      }
+      return typeof value === "function" ? value.bind(target) : value;
+    } });
+    await new SynthesisCheckErasureCoordinator(new PostgresSynthesisCheckErasureRepository(erasure), flaky, publicationCipher, () => undefined).reconcile(100).catch(() => undefined);
+    expect(failed).toBe(true);
+    expect(await count("serve.private_run_erasure_tombstone", "run_id=$1", [run])).toBe(0);
+    const coordinator = new SynthesisCheckErasureCoordinator(new PostgresSynthesisCheckErasureRepository(erasure), runKeys, publicationCipher, () => undefined);
+    await coordinator.reconcile(100);
+    expect(await count("serve.private_run_erasure_tombstone", "run_id=$1", [run])).toBe(1);
+    expect(await runKeys.exists(run)).toBe(false);
+    await coordinator.reconcile(100);
+    expect(await count("serve.private_run_erasure_tombstone", "run_id=$1", [run])).toBe(1);
+  }, 300_000);
+
+  it("the person's Delete and the site's pass at once: the site waits for her Delete and finds the copy gone", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    await visibilityAgo(debate, "PRIVATE", 31);
+    const copyId = (await copyOf(bo, debate))!;
+    const grant = await deletionGrant(bo, run);
+    const hers = await erasure.connect();
+    try {
+      await hers.query("BEGIN");
+      expect((await hers.query<{ outcome: string }>("SELECT * FROM erasure_held_copy.prepare_copy_erasure($1,$2,$3,$4,$5,$6)",
+        [debate.ref, run, bo.userId, bo.ownerRef, bo.sessionId, hashToken("step-up-grant", grant)])).rows[0]!.outcome).toBe("PREPARED");
+      const site = siteDeletes();
+      await new Promise((done) => setTimeout(done, 500));
+      await hers.query("COMMIT");
+      expect((await site).find((row) => row.copy_id === copyId)).toMatchObject({ outcome: "GONE" });
+    } finally {
+      hers.release();
+    }
+    expect(await count("held_copy.site_deletion", "copy_id=$1", [copyId])).toBe(0);
+    expect(await count("identity.synthesis_check_erasure_binding", "run_id=$1", [run])).toBe(0);
+  }, 300_000);
+
+  it("a publish of the debate under way when the site's pass looks: the copy is not touched (CONTENDED), and a page public again is not due", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    await visibilityAgo(debate, "PRIVATE", 31);
+    const copyId = (await copyOf(bo, debate))!;
+    const publishing = await database.pool.connect();
+    try {
+      await publishing.query("BEGIN");
+      // What the author's Publish holds before it writes its visibility event.
+      await publishing.query("SELECT 1 FROM core.run WHERE run_id=$1 FOR UPDATE", [debate.root]);
+      expect((await siteDeletes()).find((row) => row.copy_id === copyId)).toMatchObject({ outcome: "CONTENDED" });
+      expect(await count("identity.synthesis_check_erasure_binding", "run_id=$1", [run])).toBe(0);
+    } finally {
+      await publishing.query("ROLLBACK");
+      publishing.release();
+    }
+    // The Publish lands: the page is public again, and the copy is no longer due.
+    await PUBLISH_AGAIN(debate);
+    expect((await siteDeletes()).filter((row) => row.copy_id === copyId)).toEqual([]);
+    expect(await copyOf(bo, debate)).toBe(copyId);
+  }, 300_000);
+
+  it("an account being closed is left to its own erasure; a closed notice never delivered does not hold the deletion back, and no mail is queued by it", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    const { run: other } = await reservedDig(cy, debate);
+    await finished(other);
+    await settle();
+    await visibilityAgo(debate, "PRIVATE", 31);
+    await settle();
+    // Cy's closed notice failed twenty times.
+    await seeded([["UPDATE held_copy.notice SET attempts = 20, failed_at = now(), dropped_reason = 'MAIL_FAILED' WHERE owner_ref=$1", [cy.ownerRef]]]);
+    await seeded([["UPDATE identity.\"user\" SET state = 'suspended' WHERE owner_ref=$1", [bo.ownerRef]]]);
+    try {
+      const answered = await siteDeletes();
+      expect(answered.find((row) => row.outcome === "ACCOUNT_CLOSING")).toBeTruthy();
+      expect(await copyOf(bo, debate)).not.toBeNull();
+      expect(answered.find((row) => row.outcome === "PREPARED")).toBeTruthy();
+      expect(await copyOf(cy, debate)).toBeNull();
+    } finally {
+      await seeded([["UPDATE identity.\"user\" SET state = 'active' WHERE owner_ref=$1", [bo.ownerRef]]]);
+    }
+    expect(await count("held_copy.notice", "owner_ref=$1", [cy.ownerRef])).toBe(0);
+  }, 300_000);
+});
+
+describe("0267: after the independent review", () => {
+  it("open again is never mailed to a person who was not told the copy was closed: both notices are dropped, each with its reason", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await material(bo, run);
+    await settle();
+    await TAKE_DOWN(debate);
+    await settle();
+    await PUBLISH_AGAIN(debate);
+    await settle();
+    // The closed notice is no longer true and goes (it comes first); then the open-again, whose closed notice was never delivered, goes too.
+    expect(await mailPass(debate)).toEqual({ COPY_CLOSED: "DROPPED", COPY_OPEN_AGAIN: "DROPPED" });
+    expect(await sentOf(debate)).toEqual([{ kind: "COPY_CLOSED", delivered: false, dropped_reason: "OVERTAKEN", attempts: 0 },
+      { kind: "COPY_OPEN_AGAIN", delivered: false, dropped_reason: "CLOSED_NOT_TOLD", attempts: 0 }]);
+  }, 300_000);
+
+  it("a public dig only held back while a review ran hides nothing; a dig on a removed part is refused by every writing door, ends as reviewed with no retry used, and can be tried again once put back", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const p = await publicDig(cy, debate);
+    const q = await publicDig(cy, debate);
+    const { run } = await reservedDig(bo, debate, q.run, PATH, q.publicRef);
+    await material(bo, run);
+    await settle();
+    // A HIDE as 0150 writes it for an allowed public dig still climbing: detached, then the page public again with nothing changed.
+    await HIDE(debate, 1);
+    await seeded([["INSERT INTO identity.public_review_detached (dig_run_id, publication_ref, revision) VALUES ($1,$2,1)", [q.run, debate.ref]]]);
+    await REPUBLISH(debate, 2);
+    expect(await rowOff(debate, q.pageRow, q.run)).toBe(false);
+    expect(await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref))).toMatchObject({ hidden_by_review: 0, changed_by_review: false });
+    expect(await settle()).toMatchObject({ dropped: 0, queued: 0 });
+    expect(await store().readNewestMaterial(run)).toMatchObject({ reviewed: false });
+    // P is taken out by a review, and with it Q's row after it: Bo's dig on Q is hidden, and nothing it would write is taken.
+    await reviewStep(debate, 3, "REMOVE_DIG", "DIG", p.run);
+    expect(await rowOff(debate, q.pageRow, q.run)).toBe(true);
+    expect(await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref))).toMatchObject({ hidden_by_review: 1 });
+    expect(await store().takeTurn({ ...turnOf(run), parentRunId: q.run })).toBe("REVIEWED");
+    expect((await store().recordAnswer({ updateId: randomUUID(), runId: run, basedOnUpdateId: null, triggerId: randomUUID(), outcome: "READY", failureCode: null,
+      writerLineage: {}, checkerLineage: {}, rounds: 1, artifactRefs: [], spentMicros: 0, content: await seal(run, "held_copy.answer", randomUUID(), { answer: "An answer." }) })).outcome)
+      .toBe("REVIEWED");
+    expect(await store().closeDig(run)).toMatchObject({ outcome: "CLOSED", failureCode: "HELD_COPY_PAGE_REVIEWED" });
+    expect(await asOwner(bo, () => api().reopenDig(bo.ownerRef, debate.ref, run))).toBe("HIDDEN_BY_REVIEW");
+    // The runner's and the API's read of the dig says it is hidden (no direct read of its run serves it meanwhile).
+    expect(await store().readDig(run)).toMatchObject({ hidden_by_review: true });
+    // Put back: no longer hidden, and Try again is offered (its old material is out of date, so it is read again).
+    await reviewStep(debate, 4, "PUT_BACK", "UPDATE", q.pageRow);
+    expect(await store().readDig(run)).toMatchObject({ hidden_by_review: false });
+    expect(await asOwner(bo, () => api().reopenDig(bo.ownerRef, debate.ref, run))).not.toBe("HIDDEN_BY_REVIEW");
+  }, 300_000);
+
+  it("Start refuses a public row the page's rule took off before anything is reserved", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const p = await publicDig(cy, debate);
+    const q = await publicDig(cy, debate);
+    await reviewStep(debate, 1, "REMOVE_DIG", "DIG", p.run);
+    expect(await rowOff(debate, q.pageRow, q.run)).toBe(true);
+    expect((await reserve(bo, debate, q.run, PATH, q.publicRef)).outcome).toBe("PARENT_UNKNOWN");
+    expect(await count("held_copy.reservation", "owner_ref=$1", [bo.ownerRef])).toBe(0);
+  }, 300_000);
+
+  it("the copy's notices go with it, by the person's Delete as by any other", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    await material(bo, run);
+    await settle();
+    await TAKE_DOWN(debate);
+    await settle();
+    expect(await count("held_copy.notice", "owner_ref=$1", [bo.ownerRef])).toBe(1);
+    const grant = await deletionGrant(bo, run);
+    expect((await eraseCopy(bo, debate, run, grant)).outcome).toBe("PREPARED");
+    expect(await count("held_copy.notice", "owner_ref=$1", [bo.ownerRef])).toBe(0);
+  }, 300_000);
+
+  it("the sweep's owed read skips settled pages, and a page that throws is rolled back alone while the pages after it settle", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const [first, second] = [await publishedDebate(ana), await publishedDebate(ana)];
+    await reservedDig(bo, first);
+    await reservedDig(bo, second);
+    await settle();
+    expect((await database.pool.query<{ owed: boolean }>("SELECT bool_or(held_copy.page_owed(publication_ref)) AS owed FROM held_copy.copy WHERE deleted_at IS NULL")).rows[0]!.owed).toBe(false);
+    await TAKE_DOWN(first);
+    await TAKE_DOWN(second);
+    const [failing] = [first, second].sort((a, b) => a.ref.localeCompare(b.ref));
+    await database.pool.query(`CREATE OR REPLACE FUNCTION public.refuse_0267() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.publication_ref = '${failing!.ref}'::uuid THEN RAISE EXCEPTION USING MESSAGE = 'SETTLE_PROBE_0267'; END IF; RETURN NEW; END $$`);
+    await database.pool.query("CREATE TRIGGER refuse_0267 BEFORE INSERT ON held_copy.page_seen FOR EACH ROW EXECUTE FUNCTION public.refuse_0267()");
+    try {
+      const settled = await settle() as unknown as { failures: string[] };
+      expect(settled.failures).toEqual(["SETTLE_PROBE_0267"]);
+    } finally {
+      await database.pool.query("DROP TRIGGER refuse_0267 ON held_copy.page_seen");
+      await database.pool.query("DROP FUNCTION public.refuse_0267()");
+    }
+    const other = failing === first ? second : first;
+    expect(await count("held_copy.page_seen", "publication_ref=$1 AND closed", [other.ref])).toBe(1);
+    expect(await count("held_copy.page_seen", "publication_ref=$1 AND closed", [failing!.ref])).toBe(0);
+    expect(await settle()).toMatchObject({ pages: 1, failures: [] });
+  }, 300_000);
+
+  it("a notice waits with no try used while a new review is open, is sent when it ends still due and dropped when overtaken; a failed send waits longer each time and its last try is logged", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const [kept, closed] = [await publishedDebate(ana), await publishedDebate(ana)];
+    for (const debate of [kept, closed]) {
+      const { run } = await reservedDig(bo, debate);
+      await material(bo, run);
+      await settle();
+      await HIDE(debate, 1);
+      await HIDE_REPORT(debate, 2);
+      await REPUBLISH(debate, 3);
+      await settle();
+      // A new review opens before the mail is sent.
+      await HIDE(debate, 4);
+      expect(await mailPass(debate)).toEqual({ COPY_PART_CHANGED: "WAIT" });
+      expect(await sentOf(debate)).toEqual([{ kind: "COPY_PART_CHANGED", delivered: false, dropped_reason: null, attempts: 0 }]);
+    }
+    await dueNow(kept);
+    await dueNow(closed);
+    // One review ends with the page public: still due, sent. The other ends closed for good: overtaken by the closed notice.
+    await REPUBLISH(kept, 5);
+    await DECIDE(closed, 5);
+    await settle();
+    expect(await mailPass(kept, () => "RETRY")).toEqual({ COPY_PART_CHANGED: "RETRY" });
+    expect((await database.pool.query<{ wait: boolean }>("SELECT next_try_at > now() + interval '50 seconds' AS wait FROM held_copy.notice WHERE publication_ref=$1", [kept.ref])).rows[0]!.wait).toBe(true);
+    await seeded([["UPDATE held_copy.notice SET attempts = 19, next_try_at = NULL WHERE publication_ref=$1", [kept.ref]]]);
+    expect(await mailPass(kept, () => "RETRY")).toEqual({ COPY_PART_CHANGED: "GAVE_UP" });
+    expect(await sentOf(kept)).toEqual([{ kind: "COPY_PART_CHANGED", delivered: false, dropped_reason: "MAIL_FAILED", attempts: 20 }]);
+    await dueNow(closed);
+    expect(await mailPass(closed)).toEqual({ COPY_PART_CHANGED: "DROPPED", COPY_CLOSED: "SENT" });
+    expect((await sentOf(closed)).find((notice) => notice.kind === "COPY_PART_CHANGED")).toMatchObject({ dropped_reason: "OVERTAKEN" });
+  }, 300_000);
+
+  it("text stale against an ended review goes even while a later review is open; nobody is told until that one ends", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await material(bo, run);
+    await settle();
+    await HIDE(debate, 1);
+    await HIDE_REPORT(debate, 2);
+    await REPUBLISH(debate, 3);
+    await HIDE(debate, 4);
+    expect(await settle()).toMatchObject({ pages: 1, dropped: 1, queued: 0 });
+    expect(await count("held_copy.material", "run_id=$1", [run])).toBe(0);
+    await REPUBLISH(debate, 5);
+    expect(await settle()).toMatchObject({ pages: 1, dropped: 0, queued: 1 });
+    expect((await noticesOf(debate)).map((notice) => notice.kind)).toEqual(["COPY_PART_CHANGED"]);
+  }, 300_000);
+
+  it("closed, opened and closed again between two passes: one closed notice, for the newest closure, and its 30 days from then", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    await reservedDig(bo, debate);
+    await settle();
+    await visibilityAgo(debate, "PRIVATE", 20);
+    await visibilityAgo(debate, "PUBLISHED", 15);
+    await visibilityAgo(debate, "PRIVATE", 10);
+    await settle();
+    const due = new Date(Date.now() + 20 * 24 * 60 * 60_000).toISOString().slice(0, 10);
+    expect(await noticesOf(debate)).toEqual([{ owner_ref: bo.ownerRef, kind: "COPY_CLOSED", delete_on: due, hidden_count: null }]);
+  }, 300_000);
+
+  it("a review that changed text and closed the page, then a reopen: the person is told it is open again and that part changed", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await material(bo, run);
+    await settle();
+    await HIDE(debate, 1);
+    await HIDE_REPORT(debate, 2);
+    await DECIDE(debate, 3);
+    await settle();
+    expect(await mailPass(debate)).toEqual({ COPY_CLOSED: "SENT" });
+    await REPUBLISH(debate, 4);
+    expect(await stateOf(debate)).toBe("OPEN");
+    await settle();
+    expect((await noticesOf(debate)).map((notice) => notice.kind)).toEqual(["COPY_CLOSED", "COPY_OPEN_AGAIN", "COPY_PART_CHANGED"]);
+    expect(await mailPass(debate)).toEqual({ COPY_OPEN_AGAIN: "SENT", COPY_PART_CHANGED: "SENT" });
+  }, 300_000);
+
+  it("a climb row caused by a row a review hid is hidden too, though built on a row still shown", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const p = await publicDig(cy, debate);
+    // Bo's dig on P climbs onto the debate's line; Bo's dig on the debate itself writes its row on that climb.
+    const { run: d1 } = await reservedDig(bo, debate, p.run, PATH, p.publicRef);
+    const r1 = await ownRewrite(d1, p.run);
+    await climbRow(d1, debate.root, r1);
+    const { run: d2 } = await reservedDig(bo, debate);
+    const r2 = await ownRewrite(d2, debate.root);
+    await reviewStep(debate, 1, "REMOVE_DIG", "DIG", p.run);
+    // d2 is not hidden, but its row is (built on d1's climb); its next climb is built on the page as shown now, and caused by that row.
+    const caused = await climbRow(d2, debate.root, r2);
+    const copy = (await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref)))!;
+    expect(copy.hidden_by_review).toBe(1);
+    expect(JSON.stringify(copy)).not.toContain(caused);
   }, 300_000);
 });
 

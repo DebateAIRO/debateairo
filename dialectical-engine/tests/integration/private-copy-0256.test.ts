@@ -527,7 +527,8 @@ describe("0256: a person's private copy of a public debate", () => {
     await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
       VALUES ($1,1,'REMOVE_DIG','DIG',$2,$3,$4,$5)`, [debate.ref, onPage.run, randomUUID(), randomUUID(), "c".repeat(64)]]]);
     expect((await joinCopy(bo, debate, await digRun(bo), onPage.run, PATH, onPage.pageRow)).outcome).toBe("PARENT_UNKNOWN");
-    expect(await climb(later, laterRow)).toBe("NOT_A_DIG");
+    // Since 0267 a dig under a part a review removed is hidden, and every writing door refuses it as reviewed before anything else.
+    expect(await climb(later, laterRow)).toBe("REVIEWED");
   }, 300_000);
 
   it("a dig of a copy is never also a public contribution: a public dig cannot join a copy, and the public join refuses a dig of a copy (0263)", async () => {

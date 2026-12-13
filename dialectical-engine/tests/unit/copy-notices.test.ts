@@ -1,9 +1,11 @@
 // tests/unit/copy-notices.test.ts
 // The notices to people who keep a private copy of a public debate (0267): what each mail says, that it says nothing of the debate, the
-// reviewer or the reporter, how a notice is settled, and that with PRIVATE_COPY_OFFERED off the API's loop asks nothing.
+// reviewer or the reporter, how a notice is settled, and that with PRIVATE_COPY_OFFERED off the API's loop asks nothing. And a dig a review
+// hid is served by no direct read of its run.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { renderMail } from "@debateai/mail-templates";
+import { hiddenByReview, readOwnerAnswer, readOwnerRun, type OwnerReadDeps } from "../../apps/api/src/owner-read.js";
 import { CopyNoticeReconciler, copyNoticeParams, type CopyNoticeClaim, type CopyNoticeOutcome, type CopyNoticeRepository } from "../../apps/api/src/copy-notices.js";
 
 const LINKS = { copyUrl: "https://dezbatere.ro/public/debate/11111111-1111-4111-8111-111111111111/private-copy", termsUrl: "https://dezbatere.ro/terms" };
@@ -25,10 +27,10 @@ describe("the notices to people who keep a private copy", () => {
   it("COPY_PART_CHANGED says part changed, and how many digs are hidden only when some are", () => {
     const none = renderMail("COPY_PART_CHANGED", "en", copyNoticeParams({ kind: "COPY_PART_CHANGED", deleteOn: null, hiddenCount: 0 }, LINKS));
     expect(none.subject).toBe("A public debate you have a private copy of has changed");
-    expect(none.text).toContain("Our team reviewed a public debate you keep a private copy of, and removed or corrected part of it.");
+    expect(none.text).toContain("Our team reviewed a public debate you keep a private copy of, and part of it changed.");
     expect(none.text).not.toContain("is hidden");
     const some = renderMail("COPY_PART_CHANGED", "en", copyNoticeParams({ kind: "COPY_PART_CHANGED", deleteOn: null, hiddenCount: 2 }, LINKS));
-    expect(some.text).toContain("2 of your digs was made on a part that was removed, so it is hidden.");
+    expect(some.text).toContain("Digs of yours made on a part that was removed are hidden: 2. They come back if that part is put back.");
     expect(some.text).toContain("Open your private copy");
     for (const mail of [none, some]) expect(mail.text).not.toMatch(NEVER);
   });
@@ -47,21 +49,30 @@ describe("the notices to people who keep a private copy", () => {
     expect(() => copyNoticeParams({ kind: "COPY_CLOSED", deleteOn: null, hiddenCount: null }, LINKS)).toThrow("COPY_NOTICE_DELETE_ON_INVALID");
   });
 
-  it("a notice with nothing to send is dropped, and a send that throws is tried again later", async () => {
+  it("a notice with nothing to send is dropped, one that must wait waits, a send that throws is tried again later, and the last try's end is logged", async () => {
     const settled: Array<readonly [string, CopyNoticeOutcome]> = [];
-    const claims: CopyNoticeClaim[] = [{ noticeId: "n1", claimToken: "c1" }, { noticeId: "n2", claimToken: "c2" }];
+    const claims: CopyNoticeClaim[] = [{ noticeId: "n1", claimToken: "c1" }, { noticeId: "n2", claimToken: "c2" }, { noticeId: "n3", claimToken: "c3" }];
     const repository: CopyNoticeRepository = {
       claim: async () => claims,
       read: async (claim) => {
         if (claim.noticeId === "n1") return null;
+        if (claim.noticeId === "n3") return { wait: true };
         throw new Error("down");
       },
-      complete: async (claim, outcome) => { settled.push([claim.noticeId, outcome]); return true; }
+      complete: async (claim, outcome) => { settled.push([claim.noticeId, outcome]); return claim.noticeId === "n2" ? "GAVE_UP" : "DONE"; }
     };
     const sent: unknown[] = [];
-    await new CopyNoticeReconciler(repository, { load: async () => Buffer.alloc(32) }, { sendTemplated: async (mail) => { sent.push(mail); } }, "https://dezbatere.ro").reconcile();
-    expect(settled).toEqual([["n1", "DROPPED"], ["n2", "RETRY"]]);
+    const lines: string[] = [];
+    const error = console.error;
+    console.error = (line: string) => { lines.push(line); };
+    try {
+      await new CopyNoticeReconciler(repository, { load: async () => Buffer.alloc(32) }, { sendTemplated: async (mail) => { sent.push(mail); } }, "https://dezbatere.ro").reconcile();
+    } finally {
+      console.error = error;
+    }
+    expect(settled).toEqual([["n1", "DROPPED"], ["n2", "RETRY"], ["n3", "WAIT"]]);
     expect(sent).toEqual([]);
+    expect(lines).toEqual(["[COPY_NOTICE_GAVE_UP] MAIL_FAILED"]);
   });
 
   it("with PRIVATE_COPY_OFFERED off the API builds no notice loop, so nothing is claimed or sent", () => {
@@ -76,5 +87,27 @@ describe("the notices to people who keep a private copy", () => {
     expect(main).toMatch(/const closedCopyErasure = environment\.PRIVATE_COPY_OFFERED === "true" \? closedCopyErasureOf\(erasurePool\) : null;/u);
     expect(main).toMatch(/if \(closedCopyErasure !== null\) \{ try \{ await closedCopyErasure\.run\(\);/u);
     expect(main.match(/closedCopyErasure\.run/gu)).toHaveLength(1);
+  });
+});
+
+describe("a dig of a private copy that a review hid", () => {
+  const RUN = "22222222-2222-4222-8222-222222222222";
+  const depsOf = (hidden: boolean, offered = true) => ({
+    application: {
+      readRun: async () => { throw new Error("a hidden dig's run is read only after the check"); },
+      readAnswer: async () => ({ run_ref: RUN, answer_id: "33333333-3333-4333-8333-333333333333", answer_version: 1 })
+    },
+    privateCopy: { offered, digOfRun: async (runId: string) => (runId === RUN ? { hidden_by_review: hidden } : null) }
+  }) as unknown as OwnerReadDeps;
+  const session = {} as never;
+  const ownership = {} as never;
+
+  it("its run and its answer read as not found while it is hidden, and only while the site offers copies is it asked", async () => {
+    expect(await hiddenByReview(depsOf(true), RUN)).toBe(true);
+    expect(await hiddenByReview(depsOf(true, false), RUN)).toBe(false);
+    expect(await hiddenByReview(depsOf(false), RUN)).toBe(false);
+    const hidden = { ...depsOf(true), application: { ...depsOf(true).application, readRun: async () => ({}) } } as unknown as OwnerReadDeps;
+    expect(await readOwnerRun(hidden, RUN, session, ownership)).toBeNull();
+    expect(await readOwnerAnswer(depsOf(true), "33333333-3333-4333-8333-333333333333", undefined, session, ownership)).toBeNull();
   });
 });
