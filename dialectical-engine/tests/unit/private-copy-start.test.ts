@@ -473,7 +473,7 @@ describe("the author's own map of their own public debate: the same box (parent.
   it.each([
     ["on a debate that is not public", { digModel: { level: 0 } }],
     ["on a run that is not the person's own", { parentInPublicTree: true, digModel: { level: null } }],
-    ["with no way to tell whose run it is", { parentInPublicTree: true }]
+    ["with no way to tell whose run it is", { parentInPublicTree: true }],
     ["on a dig in the public debate's tree (the person's own public dig), not the published debate itself",
       { parentInPublicTree: true, parentUnderDig: "f4100000-0000-4000-8000-000000000077", digModel: { level: 1 } }]
   ] as const)("ticked %s: refused with its own code (never MALFORMED_REQUEST, which the page sends again), nothing reserved, charged or joined",
