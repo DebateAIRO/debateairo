@@ -114,7 +114,7 @@ function apiOver(setup: Setup = {}) {
         releaseReservation: watch("releaseReservation", ports.copies.releaseReservation),
         recordPicks: watch("recordPicks", ports.copies.recordPicks), recordMaterial: watch("recordMaterial", ports.copies.recordMaterial),
         readOwnCopy: watch("readOwnCopy", ports.copies.readOwnCopy), readOwnPage: watch("readOwnPage", ports.copies.readOwnPage),
-        reopenDig: watch("reopenDig", ports.copies.reopenDig) } };
+        reopenDig: watch("reopenDig", ports.copies.reopenDig), listOwnCopies: watch("listOwnCopies", ports.copies.listOwnCopies) } };
   };
   const ports: PrivateCopyPorts = {
     offered: setup.offered ?? true, pool: {} as never,
@@ -138,7 +138,7 @@ function apiOver(setup: Setup = {}) {
         const order = join.digOrder ?? 1;
         if (join.outcome === "JOINED" && copy === null) copy = copyOf({ rests_on_at: "2026-12-12T10:00:00.000Z" });
         if (join.outcome === "JOINED" && copy !== null && reserved !== null) copy = { ...copy, digs: [...copy.digs, { dig_run_id: digRunId, dig_order: order, parent_kind: "PUBLIC",
-          parent_run_id: reserved.parentRunId, parent_update_id: null, position_ref: reserved.positionRef, dig_level: 1, holds_private_text: order > 1,
+          parent_run_id: reserved.parentRunId, parent_update_id: null, parent_public_ref: null, position_ref: reserved.positionRef, dig_level: 1, holds_private_text: order > 1,
           copy_version: 1, joined_at: MADE_AT, finished: false }] };
         return { outcome: join.outcome as never, copyId: join.outcome === "JOINED" ? COPY_ID : null, digOrder: join.outcome === "JOINED" ? order : null,
           digLevel: 1, holdsPrivateText: join.outcome === "JOINED" ? (join.holdsPrivateText ?? order > 1) : null };
@@ -151,6 +151,7 @@ function apiOver(setup: Setup = {}) {
       },
       readOwnPage: async () => null,
       reopenDig: async () => "NOT_FOUND",
+      listOwnCopies: async () => ({ copies: [], more: false }),
       recordPicks: async (owner, runId, picks, nothingTyped) => { stored.push(["recordPicks", runId, picks, nothingTyped]); return "RECORDED"; },
       recordMaterial: async (owner, materialId, runId, material) => { stored.push(["recordMaterial", runId, material]); return "RECORDED"; },
       readOwnCopy: async () => setup.copyUnread === true ? null : copy
@@ -373,7 +374,7 @@ describe("a dig asked to be kept private on a public debate (keep_private)", () 
       rounds: 1, artifact_refs: [], recorded_at: "2026-12-10T10:00:00.000Z",
       content: { sealed: { runId: HELD_RUN, carrier: "held_copy.line_update", id: "99999999-9999-4999-8999-999999999999",
         content: { text: { line: "PRIVATE-FIRST-DIG-LINE", summary: "Its summary.", fate: "HELD_UP" }, what_changed: ["It held up."] } } } as never };
-    const copy = copyOf({ digs: [{ dig_run_id: HELD_RUN, dig_order: 1, parent_kind: "PUBLIC", parent_run_id: PUBLIC_ROOT, parent_update_id: null, position_ref: "b1",
+    const copy = copyOf({ digs: [{ dig_run_id: HELD_RUN, dig_order: 1, parent_kind: "PUBLIC", parent_run_id: PUBLIC_ROOT, parent_update_id: null, parent_public_ref: null, position_ref: "b1",
       dig_level: 1, holds_private_text: false, copy_version: 1, joined_at: MADE_AT, finished: true }], line: [line] });
     const h = apiOver({ copy });
     const response = await h.post(keepPrivate());
@@ -529,7 +530,8 @@ describe("the join after Start: \"nothing typed\" is never kept for a dig that h
     readPublicDebate: async () => pageWith(), readPublicDebateAsOf: async () => pageWith(),
     copies: { reserveDig: async () => ({ outcome: "RESERVED", reservationId: RESERVATION, digLevel: 1 }),
       joinReserved: async () => ({ outcome: "JOINED", copyId: COPY_ID, digOrder: join.digOrder, digLevel: 1, holdsPrivateText: join.holdsPrivateText }),
-      releaseReservation: async () => "RELEASED", recordPicks, recordMaterial: async () => "RECORDED", readOwnCopy: async () => copyOf(), readOwnPage: async () => null, reopenDig: async () => "NOT_FOUND" }
+      releaseReservation: async () => "RELEASED", recordPicks, recordMaterial: async () => "RECORDED", readOwnCopy: async () => copyOf(), readOwnPage: async () => null, reopenDig: async () => "NOT_FOUND",
+      listOwnCopies: async () => ({ copies: [], more: false }) }
   });
   const input = { ownerRef: OWNER, childRunId: RUN_ID, publicationRef: PUBLIC_REF, reservationId: RESERVATION,
     picks: [], kept: [], nothingTyped: true, now: new Date("2026-12-12T10:00:00.000Z"), log: () => undefined };
@@ -615,7 +617,7 @@ describe("a dig's \"try again\" keeps missing material only once its re-open is 
   const portsAnswering = (reopen: string, order: string[]) => ({
     pool: {} as never,
     copies: { readOwnPage: async () => ({ page_state: "OPEN", copy: copyOf({ digs: [{ dig_run_id: RUN_ID, dig_order: 1, parent_kind: "PUBLIC", parent_run_id: PUBLIC_ROOT,
-        parent_update_id: null, position_ref: "pos-a", dig_level: 1, holds_private_text: false, copy_version: 1, joined_at: MADE_AT, finished: true }] }),
+        parent_update_id: null, parent_public_ref: null, position_ref: "pos-a", dig_level: 1, holds_private_text: false, copy_version: 1, joined_at: MADE_AT, finished: true }] }),
         ends: [unread], strays: [], reserved: false, delete_target: RUN_ID }),
       reopenDig: async () => { order.push("reopenDig"); return reopen; },
       recordMaterial: async () => { order.push("recordMaterial"); return "RECORDED"; } },

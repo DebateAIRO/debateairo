@@ -14,6 +14,8 @@ import { PrivateCopyDebateSchema, type PrivateCopyDebate } from "./index.js";
 // Migration 0250: the one check on the person's own dig of a public debate, and their version for a re-check.
 import { DigCheckVersionAcceptedSchema, DigCheckVersionRefusedSchema, DigCheckVersionRequestSchema, OwnDigCheckSchema, type DigCheckVersionAccepted,
   type DigCheckVersionRefused, type DigCheckVersionRequest, type OwnDigCheck } from "./web.js";
+// The list of the signed-in person's private copies of public debates, for "My questions".
+import { PrivateCopyListSchema, type PrivateCopyList } from "./web.js";
 import { ModerationStatementsSchema, type ModerationStatements, InvestigationCloseRequestSchema, PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicFlagAnswerSchema, PublicFlagRequestSchema, type PublicFlagAnswer, type PublicFlagRequest, PublicReportRequestSchema, ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, type PublicDebateRefused, type PublicReportAccepted, type ResearchedAddRequest, type ResearchedAdded, type ResearchedRefused } from "./web.js";
 import {
   InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
@@ -729,6 +731,8 @@ export interface ContractClient {
   retryPrivateCopyDig(publicationRef: string, runId: string): Promise<PrivateCopyRetryAnswer>;
   /** 0157 (D1): the signed-in person's own statements of reasons, newest first. */
   readModerationStatements(): Promise<ModerationStatements>;
+  /** The signed-in person's private copies of public debates, newest activity first (404 while the site does not offer private copies). */
+  readPrivateCopies(): Promise<PrivateCopyList>;
   readRun(runId: string): Promise<RunProjection>;
   readInspection(answerId: string, version?: number): Promise<Inspection>;
   readLedgerDigest(answerId: string): Promise<ExecutionLedgerDigest>;
@@ -1343,6 +1347,7 @@ export function createContractClient(
       }
     ),
     readModerationStatements: () => request("/v1/account/moderation-statements", ModerationStatementsSchema),
+    readPrivateCopies: () => request("/v1/account/private-copies", PrivateCopyListSchema),
     writePublicReport: (publicationRef: string) => requestJson<PublicReportAccepted | PublicDebateRefused>(
       root.href, fetchImplementation, `/v1/public/debates/${encodeURIComponent(publicationRef)}/report`, PublicReportAcceptedSchema,
       { method: "POST", body: JSON.stringify(PublicReportRequestSchema.parse({})) }, auth, 202,

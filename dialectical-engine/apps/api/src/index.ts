@@ -54,7 +54,7 @@ import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-f
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
-  joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyDelete, privateCopyHeldParentRefusal, privateCopyPageOf, privateCopyParentOf, privateCopyRefusedAnswer,
+  joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyDelete, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyPageOf, privateCopyParentOf, privateCopyRefusedAnswer,
   privateCopyReserve, privateCopyRetry, type PrivateCopyDig, type PrivateCopyPorts
 } from "./private-copy.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
@@ -1671,6 +1671,7 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "GET /v1/account/private-copy-offer", auth: "user", resource: "public-debate", action: "read-private-copy-offer" },
   { route: "DELETE /v1/account/private-copies/{id}", auth: "user", resource: "run-owner", action: "erase-private-copy" },
   { route: "POST /v1/account/private-copies/{id}/digs/{run_id}/retry", auth: "user", resource: "run-owner", action: "retry-private-copy-dig" },
+  { route: "GET /v1/account/private-copies", auth: "user", resource: "public-debate", action: "list-private-copies" },
   { route: "GET /v1/geo/availability", auth: "public", resource: "geo", action: "read-availability" },
   // Anonymous support writes require the exact first-party Origin.
   { route: "POST /v1/support/messages", auth: "public", origin: "trusted", session: "optional", resource: "support-message", action: "create" },
@@ -4609,9 +4610,20 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // A PRIVATE COPY OF A PUBLIC DEBATE, for its owner only (./private-copy.ts, 0256 and 0262). Every answer is the signed-in person's own,
   // read inside their own request, never stored by a proxy, and says nothing of anyone else's copy: a debate the person keeps nothing
   // private on answers exactly as one nobody does. While the site does not offer private copies (PRIVATE_COPY_OFFERED off, or no copy ports)
-  // the five routes are not there at all: each answers exactly as an unknown route does, to anyone, reading and charging nothing.
+  // the six routes are not there at all: each answers exactly as an unknown route does, to anyone, reading and charging nothing.
   if (options.privateCopy !== undefined && options.privateCopy.offered) {
     const ports: PrivateCopyPorts = options.privateCopy;
+    // The person's list for "My questions": one line per public debate they keep something private on, the question only while anyone may
+    // read that public debate now. A list that cannot be read is "try again" (503), never an empty list that would look like none.
+    api.get("/v1/account/private-copies", routePolicy("GET /v1/account/private-copies"), async (request, reply) => {
+      const authenticated = request.authenticatedSession;
+      if (authenticated === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+      if (!admitOrRefuse(reply, "publicVotes", "GET /v1/account/private-copies", authenticated.ownerRef)) return reply;
+      reply.header("Cache-Control", "no-store");
+      const list = await privateCopyListOf(ports, authenticated.ownerRef).catch(() => null);
+      if (list === null) return reply.status(503).send({ error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" });
+      return reply.send(list);
+    });
     api.get<{ Params: { id: string } }>("/v1/account/private-copies/:id", routePolicy("GET /v1/account/private-copies/{id}"), async (request, reply) => {
       const authenticated = request.authenticatedSession;
       if (authenticated === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
@@ -4619,7 +4631,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       reply.header("Cache-Control", "no-store");
       const publicationRef = ResourceIdSchema.safeParse(request.params.id);
       if (!publicationRef.success) return reply.status(404).send({ error: "NOT_FOUND" });
-      const page = await privateCopyPageOf(ports, authenticated.ownerRef, publicationRef.data);
+      // A read that fails is "try again", never "nothing here".
+      const page = await privateCopyPageOf(ports, authenticated.ownerRef, publicationRef.data).catch(() => undefined);
+      if (page === undefined) return reply.status(503).send({ error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" });
       return page === null ? reply.status(404).send({ error: "NOT_FOUND" }) : reply.send(page);
     });
     api.get<{ Params: { id: string } }>("/v1/account/private-copies/:id/debate", routePolicy("GET /v1/account/private-copies/{id}/debate"), async (request, reply) => {
@@ -4629,7 +4643,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       reply.header("Cache-Control", "no-store");
       const publicationRef = ResourceIdSchema.safeParse(request.params.id);
       if (!publicationRef.success) return reply.status(404).send({ error: "NOT_FOUND" });
-      const read = await privateCopyDebateOf(ports, authenticated.ownerRef, publicationRef.data);
+      const read = await privateCopyDebateOf(ports, authenticated.ownerRef, publicationRef.data).catch(() => Object.freeze({ kind: "UNREAD" as const }));
       if (read.kind === "NOT_FOUND") return reply.status(404).send({ error: "NOT_FOUND" });
       // Closed while its public debate is under review: nothing of it is shown until the review ends.
       if (read.kind === "UNDER_REVIEW") return reply.status(409).send({ error: "PRIVATE_COPY_UNDER_REVIEW", message: "PRIVATE_COPY_UNDER_REVIEW" });
