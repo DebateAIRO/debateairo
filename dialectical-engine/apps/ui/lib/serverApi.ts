@@ -138,7 +138,9 @@ export async function listDebatesPageServer(
   userAgent?: string,
   clientIp?: string,
   /** How many rows to ask for: the whole first page, or fewer where the list itself is not shown. */
-  pageSize: number = HOME_PAGE_SIZE
+  pageSize: number = HOME_PAGE_SIZE,
+  /** Where the page starts: 0 for the first page; further on only to read past a page of private-copy digs (lib/v4/homeList.ts). */
+  offset = 0
 ): Promise<DebateListPage> {
   const resolvedClient = client ?? createServerContractClient(fetch, token, userAgent, clientIp);
   // DL3-F2: exactly one upstream call for the whole page. This used to read the
@@ -146,7 +148,7 @@ export async function listDebatesPageServer(
   // decrypting projection reads per `GET /`, on routes with no per-user
   // admission budget and with no timeout on the SSR hop — to colour a model
   // dot. The index row carries its own lineage now (AnswerSummarySchema.models).
-  const index = await resolvedClient.readAnswerIndex(pageSize, 0);
+  const index = await resolvedClient.readAnswerIndex(pageSize, offset);
   return {
     summaries: await withWaitingStarts(debateSummariesFromIndex(index), resolvedClient),
     shown: index.items.length,
