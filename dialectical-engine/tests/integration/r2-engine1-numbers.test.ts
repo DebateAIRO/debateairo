@@ -29,6 +29,10 @@ afterEach(async () => { await Promise.all(stubClosers.splice(0).map((close) => c
 afterAll(async () => database?.stop());
 
 const GOLDEN = new URL("../fixtures/r2/engine1-numbers.json", import.meta.url);
+/**
+ * Recorded with R2_ENGINE1_PINS_WRITE=1. The scripted answers are drawn from each call's model name and prompt text, so a seat's new
+ * model name or a changed prompt moves these numbers: record again, and check the diff moves values only, never the debate's shape.
+ */
 const RECORD = process.env.R2_ENGINE1_PINS_WRITE === "1";
 /** admittedRun's own question form (a plain label, then digits only), fixed. */
 const QUESTION = "preview-busy-model-golden-20261015000000000000000000000000";
