@@ -15,12 +15,13 @@ import { ContractHttpError } from "@debateai/contract";
  * off nothing is read at all.
  */
 const EN = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
-const reads = vi.hoisted(() => ({ copies: vi.fn(async (): Promise<unknown> => ({ copies: [], more: false })) }));
+const reads = vi.hoisted(() => ({ copies: vi.fn(async (): Promise<unknown> => ({ copies: [], more: false })),
+  index: { items: [] as unknown[], open_runs: [], limit: 32, offset: 0, total: 0 } }));
 vi.mock("@/lib/api", () => ({
   COOKIE_SESSION_MARKER: "cookie-session",
   validateSession: async () => undefined,
   contractClient: {
-    readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
+    readAnswerIndex: async () => reads.index,
     readDigLinks: async () => ({ parent: null, children: [] }),
     listSavedQuestions: async () => ({ questions: [] }),
     readPrivateCopies: (...args: unknown[]) => reads.copies(...(args as []))
@@ -57,7 +58,15 @@ async function mount(on = true): Promise<HTMLDivElement> {
 }
 const cards = () => [...host!.querySelectorAll<HTMLElement>("[data-private-copy-card]")];
 
-beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); reads.copies = vi.fn(async (): Promise<unknown> => ({ copies: [], more: false })); });
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  reads.copies = vi.fn(async (): Promise<unknown> => ({ copies: [], more: false }));
+  reads.index = { items: [], open_runs: [], limit: 32, offset: 0, total: 0 };
+});
+/** One question of the person's own, as the answer list names it. */
+const OWN_QUESTION = { answer_id: "a0000000-0000-4000-8000-000000000001", run_ref: "00000000-0000-4000-8000-000000000001", answer_version: 1,
+  question_line: "Should our town build a second ferry pier?", verdict_state: null, abstention: null, serve_state: "COMPOSED", staleness_state: "FRESH",
+  builds_on_previous: false, created_at_sequence: 10 };
 afterEach(async () => {
   if (root !== null) await act(async () => root!.unmount());
   root = null;
@@ -122,6 +131,34 @@ describe("the person's private copies in My questions", () => {
     await act(async () => { failed.querySelector("button")!.click(); });
     await flush();
     expect(cards()).toHaveLength(2);
+  });
+
+  it("a person who HAS questions: the copies' list is read exactly once, and the cards stay as the questions arrive", async () => {
+    reads.index = { items: [OWN_QUESTION], open_runs: [], limit: 32, offset: 0, total: 1 };
+    reads.copies = vi.fn(listIn("TWO"));
+    await mount();
+    expect(host!.textContent).toContain("Should our town build a second ferry pier?");
+    expect(cards()).toHaveLength(2);
+    expect(reads.copies).toHaveBeenCalledTimes(1);
+  });
+
+  it("copies but no question of their own: the way to ask stays, without saying they have nothing", async () => {
+    reads.copies = vi.fn(listIn("TWO"));
+    await mount();
+    expect(cards()).toHaveLength(2);
+    expect(host!.textContent).not.toContain(EN["v4.maps.empty"]);
+    expect(host!.querySelector("[data-maps-ask-only] a")!.textContent).toBe(EN["v4.maps.ask"]);
+  });
+
+  it("no copies and no questions: the page's own empty statement, as today", async () => {
+    await mount();
+    expect(host!.textContent).toContain(EN["v4.maps.empty"]);
+  });
+
+  it("a list read that finds the session ended (401): nothing of the copies, no Try again", async () => {
+    reads.copies = vi.fn(async () => { throw new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"); });
+    await mount();
+    expect(host!.querySelector("[data-private-copies], [data-private-copies-failed]")).toBeNull();
   });
 
   it("the website's switch off: no request, no line, the page as today", async () => {

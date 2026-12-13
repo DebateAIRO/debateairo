@@ -106,7 +106,10 @@ export function useHasPrivateCopy(publicRef: string, offer: PrivateCopyOfferRead
   return answered && has !== null && has.publicRef === publicRef && has.has;
 }
 
-/** What reading the person's list of private copies gave: the list, nothing (404: the API does not offer them), or a read that failed. */
+/**
+ * What reading the person's list of private copies gave: the list, nothing (404: the API does not offer them; 401: the session ended, so
+ * nothing of them is shown), or a read that failed.
+ */
 export type PrivateCopyListRead = Readonly<{ kind: "READ"; list: PrivateCopyList }> | Readonly<{ kind: "ABSENT" }> | Readonly<{ kind: "FAILED" }>;
 
 /** GET /v1/account/private-copies through the typed client. Never throws. */
@@ -114,7 +117,7 @@ export async function readPrivateCopyList(client: Pick<ContractClient, "readPriv
   try {
     return { kind: "READ", list: await Promise.resolve().then(() => client.readPrivateCopies()) };
   } catch (failure) {
-    return failure instanceof ContractHttpError && failure.status === 404 ? { kind: "ABSENT" } : { kind: "FAILED" };
+    return failure instanceof ContractHttpError && (failure.status === 404 || failure.status === 401) ? { kind: "ABSENT" } : { kind: "FAILED" };
   }
 }
 

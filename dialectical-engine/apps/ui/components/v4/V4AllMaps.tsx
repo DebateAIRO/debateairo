@@ -238,10 +238,11 @@ function PrivateCopyCard({ entry, catalog, locale }: Readonly<{ entry: PrivateCo
 /**
  * The person's private copies, in one small group at the top of the list (the list of questions is read page by page, newest first, so
  * the copies are not mixed into it): one card each, a quiet line when there are older ones, and when the list could not be read, one
- * quiet line with Try again (the questions show as always). Nothing while the website does not offer private copies.
+ * quiet line with Try again (the questions show as always). Nothing while the website does not offer private copies, and nothing once the
+ * session has ended (as the copy's own page hides). The list is read once by the view that stays on screen and handed here.
  */
-function PrivateCopies({ on, catalog, locale }: Readonly<{ on: boolean; catalog: MessageCatalog; locale: string }>) {
-  const { read, retry } = usePrivateCopyList(on);
+function PrivateCopies({ copies, catalog, locale }: Readonly<{ copies: ReturnType<typeof usePrivateCopyList>; catalog: MessageCatalog; locale: string }>) {
+  const { read, retry } = copies;
   if (read === null || read.kind === "ABSENT") return null;
   if (read.kind === "FAILED") {
     return (
@@ -398,9 +399,12 @@ function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ cat
       go.push(pickUpHref(id));
     }} pickingUp={go.pending ? picked : null} onDelete={deleteSaved} />
   );
+  // Read once here, in the view that stays mounted whether or not the list sits beside the tray, so the cards never blink or read twice.
+  const copies = usePrivateCopyList(privateCopyOn);
+  const hasCopies = copies.read?.kind === "READ" && copies.read.list.copies.length > 0;
   const list = (
     <div className="stack g24">
-      <PrivateCopies on={privateCopyOn} catalog={catalog} locale={locale} />
+      <PrivateCopies copies={copies} catalog={catalog} locale={locale} />
       {load.status === "LOADING" ? <p className="t2" role="status">{t(catalog, "v4.common.loading")}</p> : null}
       {load.status === "FAILED" ? (
         <p className="t2" role="status">
@@ -408,7 +412,11 @@ function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ cat
           <button type="button" className="link" onClick={retry}>{t(catalog, "v4.common.retry")}</button>
         </p>
       ) : null}
-      {load.status === "READ" && maps.length === 0 ? (
+      {/* A person with private copies but no question of their own is not told they have nothing: only the way to ask. */}
+      {load.status === "READ" && maps.length === 0 && hasCopies ? (
+        <p data-maps-ask-only=""><Link className="btn cta" href="/debates">{t(catalog, "v4.maps.ask")}<PendingMark /></Link></p>
+      ) : null}
+      {load.status === "READ" && maps.length === 0 && !hasCopies ? (
         <div className="rise">
           <Says icon="chat" kind="ask" h="h-sec" title={t(catalog, "v4.maps.empty")}
             acts={<Link className="btn cta" href="/debates">{t(catalog, "v4.maps.ask")}<PendingMark /></Link>} />
