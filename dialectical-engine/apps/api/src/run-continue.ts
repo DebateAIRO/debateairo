@@ -69,9 +69,49 @@ const RUNNER_FAILURE_PREFIX = "RUNNER_EXECUTION_FAILED:";
  */
 export function stopIsOurs(terminalReason: string | null): boolean {
   if (terminalReason === null || terminalReason.trim() === "") return false;
-  if (stopIsSetAside(terminalReason) || terminalReason.startsWith("RUN_SETUP_FAILED:")) return false;
+  if (stopIsSetAside(terminalReason) || terminalReason.startsWith(RUN_SETUP_FAILED_PREFIX)) return false;
   const code = terminalReason.startsWith(RUNNER_FAILURE_PREFIX) ? terminalReason.slice(RUNNER_FAILURE_PREFIX.length) : terminalReason;
   return !RUN_STOPS_NOT_OURS.has(code) && !RUN_PATH_SET_REFUSALS.has(code);
+}
+
+/** The head of every reason a debate gets when it failed after Start and before its first job reached a runner. */
+export const RUN_SETUP_FAILED_PREFIX = "RUN_SETUP_FAILED:";
+
+/**
+ * Every code written after RUN_SETUP_FAILED: (the API's `#recordRunSetupFailure` and its dispatcher, the runner's preview gate), and
+ * whether the support mailbox is told of it. FAULT: our own bookkeeping failed (a write refused, an outage, a time-out, a queue or a
+ * runner that did not take the job, a process that died between two writes). NOT_A_FAULT: the debate did not start for a reason that
+ * is no fault (the plan ended while it waited, an upload removed a choice or retired the release that held it, its team funding ended,
+ * the private preview is the team's only). UNCLEAR: the recorded code cannot tell a fault from a deliberate refusal (MEMORY_QUESTION is
+ * also how the person's full private history is refused), so it sends no email. A code missing here reads as UNCLEAR.
+ */
+export const RUN_SETUP_CODES = Object.freeze({
+  ADMISSION_RELEASE: "FAULT", COST_RECORD: "FAULT", MODEL_ASSIGNMENT: "FAULT", ROLE_ROTATION: "FAULT", START_PATHS: "FAULT",
+  WAITING_LINE: "FAULT", ROOM_HOLD: "FAULT", WORK_QUEUE: "FAULT", DISPATCH: "FAULT", READMISSION: "FAULT",
+  MEMORY_QUESTION: "UNCLEAR",
+  PLAN_CHANGED: "NOT_A_FAULT", CHOICE_UNAVAILABLE: "NOT_A_FAULT", FUNDING_ENDED: "NOT_A_FAULT", RELEASE_NOT_SERVED: "NOT_A_FAULT",
+  PREVIEW_TEAM_ONLY: "NOT_A_FAULT"
+} as const satisfies Readonly<Record<string, "FAULT" | "NOT_A_FAULT" | "UNCLEAR">>);
+export type RunSetupCode = keyof typeof RUN_SETUP_CODES;
+
+/** The set-up codes the support mailbox is told of, in the order above: what the database's rule (0267) is handed. */
+export const RUN_SETUP_FAULTS: readonly string[] = Object.freeze(Object.entries(RUN_SETUP_CODES)
+  .filter(([, kind]) => kind === "FAULT").map(([code]) => code));
+
+/** How a set-up failure's reason reads (FAULT, NOT_A_FAULT or UNCLEAR); null for a reason that is not a set-up failure. */
+export function runSetupKindOf(terminalReason: string | null): "FAULT" | "NOT_A_FAULT" | "UNCLEAR" | null {
+  if (terminalReason === null || !terminalReason.startsWith(RUN_SETUP_FAILED_PREFIX)) return null;
+  const code = terminalReason.slice(RUN_SETUP_FAILED_PREFIX.length);
+  return Object.hasOwn(RUN_SETUP_CODES, code) ? RUN_SETUP_CODES[code as RunSetupCode] : "UNCLEAR";
+}
+
+/**
+ * Whether the support mailbox is told of a recorded stop: every stop that is ours (stopIsOurs, which Continue, Reopen and End read and
+ * which stays as it is), and also a set-up failure that is a fault of ours (RUN_SETUP_CODES), which nobody can continue. The database
+ * says the same in 0267's core.run_stop_told_to_support.
+ */
+export function stopToldToSupport(terminalReason: string | null): boolean {
+  return stopIsOurs(terminalReason) || runSetupKindOf(terminalReason) === "FAULT";
 }
 
 /**

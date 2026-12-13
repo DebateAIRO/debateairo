@@ -32,7 +32,11 @@ export const FailedTaskFailureSchema = z.object({
   // The place in our program: at most eight frames of `file:line function`, one a line.
   place: z.string().max(2048),
   mail_state: z.enum(["QUEUED", "SENT", "FAILED", "SKIPPED"]).nullable(),
-  mail_skipped_reason: z.enum(["BEFORE_STEP", "SET_ASIDE", "NOT_OURS", "NOT_RECORDED", "TOO_OLD"]).nullable()
+  // As stored, except a set-up failure's NOT_OURS (RUN_SETUP_FAILED:…), which the API reads by its code: not a fault (SETUP_NOT_A_FAULT),
+  // a code that cannot tell a fault from a refusal (SETUP_UNCLEAR), or a fault written down before such stops were emailed
+  // (SETUP_BEFORE_RULE, migration 0267).
+  mail_skipped_reason: z.enum(["BEFORE_STEP", "SET_ASIDE", "NOT_OURS", "NOT_RECORDED", "TOO_OLD", "SETUP_NOT_A_FAULT", "SETUP_UNCLEAR",
+    "SETUP_BEFORE_RULE"]).nullable()
 }).strict();
 export const FailedTaskReopenSchema = z.object({
   press_no: z.number().int().min(1).max(10_000), pressed_at: FailedTaskInstantSchema, staff_id: z.uuid(),
