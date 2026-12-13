@@ -38,10 +38,11 @@ const settingsClient = () => ({
 const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 const ENROLMENT_LINK = "enrolment link";
 const EXPIRED = "This confirmation expired. Please try again.";
-// The grant must still be valid when the resumed confirmation first renders (a slow CI runner with React 19.3 took
-// over 60 ms to mount SecuritySettings in StrictMode), and expired by the time the test looks again.
-const EXPIRES_MS = 400;
-const PAST_EXPIRY_MS = 600;
+// The grant must still be valid when the resumed confirmation first renders, and expired by the time the test looks
+// again. The first render of this file also pays for loading the components and both legal texts: a busy CI runner
+// took over 400 ms for it, so the grant lives two seconds.
+const EXPIRES_MS = 2000;
+const PAST_EXPIRY_MS = 2200;
 
 const mounted: Array<Awaited<ReturnType<typeof mount>>> = [];
 async function render(view: React.ReactNode) { const result = await mount(view); mounted.push(result); return result.host; }
