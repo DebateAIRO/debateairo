@@ -70,6 +70,11 @@ describe("a call refused by the stopped lane leaves as it arrived", () => {
     // Debate shape (plan Task 13): a root's turn also writes which answer it argued, after its node — never after a failure.
     expect(source).toMatch(/nodeRecorder\.commit\(0, async \(\) => \{\s*if \(bodyFailed\) return null;[^}]{0,300}const saved = await saveAuthored\(0,/u);
     expect(source).toMatch(/nodeRecorder\.commit\(rootIndex, async \(\) => \{\s*if \(bodyFailed\) return null;[^}]{0,400}const node = await saveAuthored\(rootIndex,/u);
+    // A path debate's later root, and every reply and cross-reply: no save after a failure either, before the save that may leave the
+    // turn out.
+    expect(source).toMatch(/nodeRecorder\.commit\(rootIndex, async \(\) => \{\s*if \(bodyFailed\) return null;[\s\S]{0,900}?const filed = await saveOrLeaveOut\(rootIndex,/u);
+    expect(source.match(/if \(bodyFailed\) return null;\s*if \((parent|authorRoot) === undefined( \|\| targetRoot === undefined)?\) \{[\s\S]{0,400}?const filed = await saveOrLeaveOut\(position,/gu) ?? [])
+      .toHaveLength(3);
     expect(source).toContain("if (outcome.kind === \"STOPPED\" || bodyFailed) return;");
     expect(source).toContain("!(error instanceof TypedDomainError && error.code === CALL_LANE_STOPPED)");
   });

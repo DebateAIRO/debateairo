@@ -6486,7 +6486,9 @@ export class WalkingSkeletonRunner {
       const skip: OwnErrorTurnSkip = Object.freeze({ error: input.error, seat: seatPlaceOf(input.seat), rank: Object.freeze([...input.rank]) });
       ownErrorSkipOf.set(record, skip);
       // As chains, the turn's end at its plan position becomes a skip (read by `ownErrorWatch`); one call at a time, the book is told here.
-      input.ends?.set(input.position, Object.freeze({ kind: "SKIPPED" as const, ...skip }));
+      // The serial review pass (position -1) runs only one call at a time (`reviewPendingAuthoredNodes` is called only where chains are
+      // off), so a position is always known when chains run.
+      if (input.position >= 0) input.ends?.set(input.position, Object.freeze({ kind: "SKIPPED" as const, ...skip }));
       if (!chainsRun) {
         ownErrorSkips.unanswered(input.step);
         ownErrorSkips.note(input.step, skip.rank, skip.error, skip.seat);

@@ -19,7 +19,8 @@ import {
   alarmOwnErrorSkip,
   createOwnErrorSkipBook,
   ownErrorSkipsOneAi,
-  saveFailureSkipsOneTurn
+  saveFailureSkipsOneTurn,
+  SAVE_STOPS
 } from "../../apps/runner/src/own-error-skip.js";
 import { OWN_ERROR_HALT_REASON } from "../../apps/runner/src/story-snapshot.js";
 import { monthPausedStop } from "../../apps/runner/src/month-pause.js";
@@ -398,7 +399,7 @@ const databaseError = (state: string): Error => Object.assign(new Error("test: t
 describe("an answer our code cannot save: which causes leave out that one turn (saveFailureSkipsOneTurn)", () => {
   it("a cause that repeats: the row's data (22) and the schema's rules (23), and a typed error of ours that would skip a turn", () => {
     for (const state of ["22001", "22P02", "22021", "23502", "23505", "23514", "23503"]) expect(saveFailureSkipsOneTurn(databaseError(state)), state).toBe(true);
-    expect(saveFailureSkipsOneTurn(new TypedDomainError("GRAPH_PARENT_NOT_FOUND", "test"))).toBe(true);
+    expect(saveFailureSkipsOneTurn(new TypedDomainError("GRAPH_CYCLE_WRITE_REJECTED", "test"))).toBe(true);
     expect(saveFailureSkipsOneTurn(new TypedDomainError("COMPOSITION_UNRESOLVED", "test"))).toBe(false);
   });
 
@@ -448,5 +449,37 @@ describe("an answer our code cannot save: which causes leave out that one turn (
     const line = JSON.parse(String(warn.mock.calls[0]![0])) as Record<string, unknown>;
     expect(line).toMatchObject({ kind: TEAM_ALARM_KIND, alarm: ONE_AI_SKIPPED_OWN_ERROR, code: "DEPENDENCY_SQL_23_INTEGRITY_CONSTRAINT", saved: false });
     expect(JSON.stringify(line)).not.toContain("refused");
+  });
+});
+
+describe("a typed error at a save: about this one answer, or the run's own state broken (SAVE_STOPS)", () => {
+  it("about this one answer leaves the turn out: a point's structure, an edge closing a cycle, a review's number out of range", () => {
+    for (const code of ["GRAPH_CHILD_STRUCTURE_INVALID", "GRAPH_ROOT_STRUCTURE_INVALID", "GRAPH_CYCLE_WRITE_REJECTED", "EDGE_BEARING_OUT_OF_RANGE"]) {
+      expect(saveFailureSkipsOneTurn(new TypedDomainError(code, "test")), code).toBe(true);
+    }
+  });
+
+  it("the run's own state broken stops the debate as before, though a turn's own error of that code would be skipped", () => {
+    expect([...SAVE_STOPS].sort()).toEqual(["EDGE_INTEGRITY_ERROR", "EDGE_MEASUREMENT_REFUSED", "EDGE_TARGET_MISSING", "GRAPH_PARENT_NOT_FOUND",
+      "GRAPH_RUN_MISMATCH", "SPAWN_SLOT_IDENTITY_CONFLICT"]);
+    for (const code of SAVE_STOPS) {
+      expect(saveFailureSkipsOneTurn(new TypedDomainError(code, "test")), code).toBe(false);
+      expect(ownErrorSkipsOneAi(new TypedDomainError(code, "test")), code).toBe(true);
+    }
+  });
+});
+
+describe("the site's waiver of a turn finds the turn's charges written: each is written in the attempt, before the turn ends", () => {
+  it("the gateway awaits the charge inside the attempt; the waivers run only after the turn's calls (and its panel) returned", async () => {
+    const gateway = await readFile(new URL("../../packages/providers/src/index.ts", import.meta.url), "utf8");
+    const charge = gateway.indexOf("await request.costEnvelope?.recordCall({");
+    expect(charge).toBeGreaterThan(0);
+    expect(gateway.indexOf("chargeWritten = true;", charge)).toBeGreaterThan(charge);
+    const runner = await readFile(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
+    // A turn skipped inside it: after its whole attempt loop returned.
+    expect(runner).toMatch(/outcome = await cooldownAttemptOnce\([\s\S]{0,900}await afterTurnSkipped\(input\.failureScope/u);
+    // An answer left out at its save: the save runs on what `authorAndPanel` returned, after the author call and its panel.
+    expect(runner).toMatch(/const childSelection = await runNodePanel\(/u);
+    expect(runner.indexOf("const childSelection = await runNodePanel(")).toBeLessThan(runner.indexOf("const saveOrLeaveOut = async"));
   });
 });

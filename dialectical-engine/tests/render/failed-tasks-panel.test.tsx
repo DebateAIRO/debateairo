@@ -197,7 +197,7 @@ describe("End and the rows that failed before failure records were written (0261
   });
 });
 
-// Migration 0267: the AI turns skipped because our own code failed on them while the debate went on, after the list.
+// Migration 0267: the AI turns skipped because our own code failed on them, after the list.
 describe("Turns skipped (0267)", () => {
   it("one line per skipped turn with its debate, when, step, key, code and cause, the place on demand; no press, no door, and it does not wait", async () => {
     const page: FailedTasksPage = { items: [], may_press: true, codes: [], skipped_turns: [

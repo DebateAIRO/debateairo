@@ -448,7 +448,7 @@ describe("0261: the email that it cannot be continued", () => {
   });
 });
 
-// Migration 0267: the AI turns skipped because our own code failed on them while the debate went on, listed apart beside the failed debates.
+// Migration 0267: the AI turns skipped because our own code failed on them, listed apart beside the failed debates.
 // The database's half is tests/integration/skipped-turn-rows-0267.test.ts.
 describe("0267: turns skipped beside the list", () => {
   const DIG = "55555555-5555-4555-8555-555555555555";
