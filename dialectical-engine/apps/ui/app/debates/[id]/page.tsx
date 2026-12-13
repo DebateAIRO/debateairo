@@ -9,6 +9,7 @@ import { loadNamespace } from "@/lib/i18n/server";
 import { createServerContractClient, readSessionChecks, readSessionCookie, readTrustedClientIp, settled } from "@/lib/serverApi";
 import { loadV4, type V4Load } from "@/lib/v4/load";
 import { parseReadingLevel } from "@/lib/v4/storage";
+import { selectionFromQuery } from "@/lib/v4/questionAddress";
 import { privateCopyOnInWebsite } from "@/lib/v4/privateCopySwitch";
 
 export const dynamic = "force-dynamic";
@@ -17,17 +18,9 @@ export const dynamic = "force-dynamic";
  * V4 initial (2026-10-28), D3/D4/D6/D7: the map page. Every read is asker-scoped, so the server only picks the
  * locale, the catalogues and the reading level from the address (fix wave 1, Decision A: `?level=`, nothing stored in
  * the browser); the client loads the debate behind AuthGate (as the classic page does). W4-6: `?path=` (a link back
- * from a dig, or a part of a dig's trail) names the path the panel opens at first. With the session cookie the server
+ * from a dig, or a part of a dig's trail), `?open=` and `?dig=` name the question the panel opens at first. With the session cookie the server
  * also answers the gates' checks and reads a finished debate, so the map shows without the browser waiting on them.
  */
-
-/** A path id as the map names it (a story position, "#2" on a repeat); anything else opens the question itself. */
-const PATH_PARAM = /^[A-Za-z0-9_.:#-]{1,160}$/u;
-
-function parsePath(value: string | string[] | undefined): string | null {
-  const raw = Array.isArray(value) ? value[0] : value;
-  return typeof raw === "string" && PATH_PARAM.test(raw) ? raw : null;
-}
 
 /**
  * The browser's own word that it is a phone: the client hint where it sends one, else "Mobi" in its description (what
@@ -92,7 +85,8 @@ export default async function V4DebatePage({ params, searchParams }: {
   const { id } = await params;
   const query = await searchParams;
   const initialLevel = parseReadingLevel(query.level);
-  const initialPath = parsePath(query.path);
+  // The question the address names, read as the browser reads it, so the page drawn here opens the one the browser opens first.
+  const initialSelection = selectionFromQuery(query);
   const cookieStore = await cookies();
   const requestedLocale = cookieStore.get(LOCALE_COOKIE)?.value;
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";
@@ -111,7 +105,7 @@ export default async function V4DebatePage({ params, searchParams }: {
     <>
       <V4DebateClient
         id={id}
-        initialPath={initialPath}
+        initialSelection={initialSelection}
         initialLevel={initialLevel}
         catalog={catalog}
         homeCatalog={homeCatalog}
