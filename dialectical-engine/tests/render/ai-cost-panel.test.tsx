@@ -68,7 +68,9 @@ function callsPage() {
     rows: [{ sequence: 7, run_id: DEBATE, started_at: "2026-11-30T10:01:00.000Z", finished_at: "2026-11-30T10:01:30.000Z", step: "PATH_WRITE",
       name: "Path: writing", words: "Writing the paths", site: "PATH_WRITE:1", model: "vendor-a:model-one", level: "high", outcome: "OK", kind: null,
       second_send: false, backup: false, repair: false, input_tokens: 1000, output_tokens: 200, thinking_tokens: 0, cached_tokens: 0,
-      cache_write_tokens: 0, limit: 8192, charge_micros: 412_308, reply_ref: null }]
+      cache_write_tokens: 0, limit: 8192, charge_micros: 412_308, reply_ref: null }],
+    // 0242's late repeats, which the AI problems tab shows; under the AI cost tab "Paid by the site" already covers them.
+    site: { charge_micros: 3_000, charges: 1 }
   };
 }
 /** What the debates of the last 30 days were expected to take and took (0243): one measured, one first estimate still running. */
@@ -188,6 +190,8 @@ describe("the Owner's AI cost", () => {
     expect(api.asked).toContain(`/v1/admin/ai-calls/${DEBATE}`);
     expect(shown.textContent).toContain("Every AI call");
     expect(text(`[data-ai-calls="${DEBATE}"] [data-ai-calls-count]`)).toBe("Showing 1 of 1 AI calls, in the order they ended.");
+    // One site figure only: the calls table's late-repeats line is left out here.
+    expect(host.querySelector("[data-ai-calls-site]")).toBeNull();
   });
 
   it("leaves the list-price line, the cache and the unanswered line out when there is nothing to say", async () => {

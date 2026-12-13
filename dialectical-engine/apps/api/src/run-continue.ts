@@ -83,23 +83,26 @@ export const RUN_SETUP_FAILED_PREFIX = "RUN_SETUP_FAILED:";
  * runner that did not take the job, a process that died between two writes). NOT_A_FAULT: the debate did not start for a reason that
  * is no fault (the plan ended while it waited, an upload removed a choice or retired the release that held it, its team funding ended,
  * the private preview is the team's only). UNCLEAR: the recorded code cannot tell a fault from a deliberate refusal (MEMORY_QUESTION is
- * also how the person's full private history is refused), so it sends no email. A code missing here reads as UNCLEAR.
+ * also how the person's full private history is refused), so it sends no email. STAND_IN: READMISSION names a stand-in run made to restart
+ * a waiting debate, which the person never sees; the waiting debate keeps its place, so no email, the team's list only. A code missing
+ * here reads as UNCLEAR.
  */
+export type RunSetupKind = "FAULT" | "NOT_A_FAULT" | "UNCLEAR" | "STAND_IN";
 export const RUN_SETUP_CODES = Object.freeze({
   ADMISSION_RELEASE: "FAULT", COST_RECORD: "FAULT", MODEL_ASSIGNMENT: "FAULT", ROLE_ROTATION: "FAULT", START_PATHS: "FAULT",
-  WAITING_LINE: "FAULT", ROOM_HOLD: "FAULT", WORK_QUEUE: "FAULT", DISPATCH: "FAULT", READMISSION: "FAULT",
+  WAITING_LINE: "FAULT", ROOM_HOLD: "FAULT", WORK_QUEUE: "FAULT", DISPATCH: "FAULT", READMISSION: "STAND_IN",
   MEMORY_QUESTION: "UNCLEAR",
   PLAN_CHANGED: "NOT_A_FAULT", CHOICE_UNAVAILABLE: "NOT_A_FAULT", FUNDING_ENDED: "NOT_A_FAULT", RELEASE_NOT_SERVED: "NOT_A_FAULT",
   PREVIEW_TEAM_ONLY: "NOT_A_FAULT"
-} as const satisfies Readonly<Record<string, "FAULT" | "NOT_A_FAULT" | "UNCLEAR">>);
+} as const satisfies Readonly<Record<string, RunSetupKind>>);
 export type RunSetupCode = keyof typeof RUN_SETUP_CODES;
 
 /** The set-up codes the support mailbox is told of, in the order above: what the database's rule (0267) is handed. */
 export const RUN_SETUP_FAULTS: readonly string[] = Object.freeze(Object.entries(RUN_SETUP_CODES)
   .filter(([, kind]) => kind === "FAULT").map(([code]) => code));
 
-/** How a set-up failure's reason reads (FAULT, NOT_A_FAULT or UNCLEAR); null for a reason that is not a set-up failure. */
-export function runSetupKindOf(terminalReason: string | null): "FAULT" | "NOT_A_FAULT" | "UNCLEAR" | null {
+/** How a set-up failure's reason reads (FAULT, NOT_A_FAULT, UNCLEAR or STAND_IN); null for a reason that is not a set-up failure. */
+export function runSetupKindOf(terminalReason: string | null): RunSetupKind | null {
   if (terminalReason === null || !terminalReason.startsWith(RUN_SETUP_FAILED_PREFIX)) return null;
   const code = terminalReason.slice(RUN_SETUP_FAILED_PREFIX.length);
   return Object.hasOwn(RUN_SETUP_CODES, code) ? RUN_SETUP_CODES[code as RunSetupCode] : "UNCLEAR";

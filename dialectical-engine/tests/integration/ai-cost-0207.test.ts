@@ -341,8 +341,8 @@ describe("0207: what the server makes of the two reads", () => {
   it("one debate: the database's answer fits the page's contract once arranged, and its parts, steps and models each add up to the total", async () => {
     const read = (await query("SELECT ledger.read_ai_cost_debate_v2($1) AS read", [s.root])).rows[0]!.read as AiCostDebateAnswer;
     const page = contract.AiCostDebateSchema.parse(buildAiCostDebate(read));
-    // No run here has a charge scope, so no person's month counts any of it: the site paid it all.
-    expect(page.site_paid).toEqual({ charge_micros: page.total.charge_micros, charges: page.total.charges });
+    // No run here has a charge scope, so no person's quota counted any of it and nothing was given back.
+    expect(page.site_paid).toEqual({ charge_micros: 0, charges: 0 });
     expect(page.total).toMatchObject({ charge_micros: 305, charges: 7, list_micros: 265, listed_charge_micros: 230, listed_charges: 5, fallback_charges: 2 });
     expect(page.parts.map((part) => [part.kind, part.run_id, part.public_dig, part.charge_micros])).toEqual([
       ["DEBATE", s.root, false, 195], ["STORY", s.root, false, 70], ["DIG", s.privateDig, false, 25], ["DIG", s.publicDig, true, 15]]);

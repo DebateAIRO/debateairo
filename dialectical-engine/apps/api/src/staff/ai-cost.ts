@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import * as contract from "@debateai/contract";
 import { buildAiCostDebate, buildAiCostPage, type AiCostDebateAnswer, type AiCostSpanAnswer } from "@debateai/budget";
 import type { PostgresAiCostRepository } from "@debateai/db";
+import { teamAlarm } from "@debateai/kernel";
 import { previewModelRowForRef } from "@debateai/providers";
 import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
 
@@ -19,13 +20,20 @@ export class AiCostHttpError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
 }
 /**
- * The repository's reads. Beside each total they carry what the site paid of it instead of the person (0267: every charge the ledger
- * waives for the person: End and an upload's set-aside, a call a Continue bought again, a late story's or report's later tries), read
- * in the same statement as the total. 0242's narrower share (late repeats only) is not shown here any more; "Every AI call" still reads it.
+ * The repository's reads. Beside each total they carry what the site paid of it instead of the person (0267: what a person's quota would
+ * have counted and the site gave back: End and an upload's set-aside, a call a Continue bought again, a late story's or report's later
+ * tries), read in the same statement as the total. 0242's narrower share (late repeats only) is not shown here any more; "Every AI call" still reads it.
  */
 export interface AiCostStaffService {
   repository: Pick<PostgresAiCostRepository, "readSpan" | "readDebate" | "readExpectedComparison">;
 }
+
+/**
+ * A figure of what the site paid that was above the total it is part of (it cannot be, as the database reads both in one snapshot): that
+ * figure alone is left out and the team is told which debate (null: the span's total line). Ids only.
+ */
+export const AI_COST_SITE_PAID_REFUSED = "AI_COST_SITE_PAID_ABOVE_TOTAL" as const;
+const sitePaidRefused = (rootRunId: string | null) => teamAlarm(AI_COST_SITE_PAID_REFUSED, { debate: rootRunId });
 
 /** How many of a span's dearest debates the page lists: the contract's most. */
 export const AI_COST_DEAREST_DEBATES = 50 as const;
@@ -87,7 +95,7 @@ export function registerAiCostRoutes(route: Route, service: () => AiCostStaffSer
     const { days } = parsed(contract.AiCostQuerySchema, request.query ?? {});
     const repository = present().repository;
     const answer = await read(() => repository.readSpan(authentication.context, authentication.baseSession.tokenHash, days, AI_COST_DEAREST_DEBATES));
-    return shaped(contract.AiCostPageSchema, () => buildAiCostPage(answer as AiCostSpanAnswer, days, aiCostGateOf));
+    return shaped(contract.AiCostPageSchema, () => buildAiCostPage(answer as AiCostSpanAnswer, days, aiCostGateOf, sitePaidRefused));
   });
   route("GET", "/v1/admin/ai-cost/debate/:ref", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
@@ -96,7 +104,7 @@ export function registerAiCostRoutes(route: Route, service: () => AiCostStaffSer
     const repository = present().repository;
     const answer = await read(() => repository.readDebate(authentication.context, authentication.baseSession.tokenHash, ref));
     if (answer === null || answer === undefined) throw new AiCostHttpError(404, "NOT_FOUND");
-    return shaped(contract.AiCostDebateSchema, () => buildAiCostDebate(answer as AiCostDebateAnswer));
+    return shaped(contract.AiCostDebateSchema, () => buildAiCostDebate(answer as AiCostDebateAnswer, sitePaidRefused));
   });
   route("GET", "/v1/admin/ai-cost/expected", async (request, reply) => {
     reply.header("Cache-Control", "no-store");

@@ -4910,10 +4910,10 @@ And the Owner's AI cost tab shows, beside each total, what the site paid of it i
 - `core.claim_run_failure_mails_v2(integer,text[],text[])` (the cross-account marker, as 0257's): 0257's two-argument claim word for word, but a
   failure is written SKIPPED (NOT_OURS) only when the rule above does not tell support of it. 0257's two-argument claim stays for the release
   before; both take the same lock. Rows already written are not written again.
-- `ledger.ai_cost_site_paid_runs(uuid[],date,date)` (a helper, the migration's owner, as 0207's reads): by run, the charges no person's
-  month counts, read as the two month readers read them (no charge scope, a source the month never counts such as an unanswered call,
-  0165's call waiver, a premium run its synthesis check removed, 0123's waiver within 0168's bound on a subscription, 0123's waiver on team
-  funding). `ledger.read_ai_cost_span_v2(integer,integer)` and `ledger.read_ai_cost_debate_v2(uuid)`: 0207's reads, then in the same
+- `ledger.ai_cost_site_paid_runs(uuid[],date,date)` (a helper, the migration's owner, as 0207's reads): by run, the charges a person's
+  quota would have counted and a give-back took out of it, read as the month readers read them (a source a quota counts on a run
+  with a charge scope, and 0165's call waiver, 0123's waiver within 0168's bound on either funding, or a premium run its synthesis
+  check removed on a subscription; never an unanswered call, a safety check, a public report its writer pays or a charge with no run). `ledger.read_ai_cost_span_v2(integer,integer)` and `ledger.read_ai_cost_debate_v2(uuid)`: 0207's reads, then in the same
   snapshot `site_paid_micros` and `site_paid_charges` in the span's total and each listed debate, and `site_paid` for one debate.
   `staff.read_ai_cost_v2` and `staff.read_ai_cost_debate_v2`: the Owner's doors, as 0207's (TEAM_GRANT before and after, the staff owner's,
   on `debateai_billing_runtime`). 0207's reads and doors stay for the release before.

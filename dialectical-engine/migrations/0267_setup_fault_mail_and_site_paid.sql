@@ -10,19 +10,20 @@
 --     the job). A set-up failure that is no fault (the plan ended while it waited, an upload removed a choice, funding ended) still
 --     sends none. Failures whose email row exists already keep it: nothing is written again.
 --   - The Owner's AI cost tab adds up what each debate's calls came to. It now also says how much of that the site paid instead of the
---     person: the charges no person's month counts, as the month readers decide it. That is every waiver the ledger holds (0123's
---     whole-run waiver within 0168's bound, so End, an upload's set-aside and the rest of 0123's reasons; and 0165's call waiver, so a
---     call a Continue bought again and the later tries of a late story or report, 0242), and also the calls sent and never answered,
---     which no person pays. The same rows, the same column and the same sums as the total beside it, read in the same statement, each
---     charge once, so it is never above that total, and the total less it is what counted for the person.
+--     person: only what a person's quota would have counted and the site gave back. That is a charge a waiver hands to the site: 0165's
+--     call waiver (a call a Continue bought again, the later tries of a late story or report, 0242), 0123's whole-run waiver within
+--     0168's bound on either funding (End, an upload's set-aside before its Continue), and a premium run its synthesis check removed from
+--     the person's quota. Calls never answered, the answer's safety checks, public reports their writer pays, runs with no charge scope
+--     and charges with no debate are not in it. The same rows, the same column and the same sums as the total beside it, read in the
+--     same statement, each charge once, so it is never above that total.
 --
 --   core.run_stop_told_to_support(text,text[],text[])  whether the support mailbox is told of a stop: 0257's run_stop_is_ours with the
 --                                      API's lists, or RUN_SETUP_FAILED:<code> with <code> on the API's list of set-up faults. Private.
 --   core.claim_run_failure_mails_v2(integer,text[],text[])  0257's two-argument claim, word for word, but rows are written SKIPPED
 --                                      (NOT_OURS) by the rule above. The API's system login, outside any request. 0257's two-argument
 --                                      claim stays for the release before, and both take the same lock.
---   ledger.ai_cost_site_paid_runs(uuid[],date,date)  what the site paid of some runs' charges, by run: the charges no person's month
---                                      counts. A helper of the two reads below.
+--   ledger.ai_cost_site_paid_runs(uuid[],date,date)  what the site paid of some runs' charges, by run: what a person's quota would
+--                                      have counted and a waiver gave back. A helper of the two reads below.
 --   ledger.read_ai_cost_span_v2(integer,integer)  0207's span read, with site_paid_micros and site_paid_charges in its total (the span's
 --                                      waived charges) and in each listed debate (its whole tree's waived charges).
 --   ledger.read_ai_cost_debate_v2(uuid)  0207's debate read, with site_paid {charge_micros, charges} over its whole tree.
@@ -55,14 +56,20 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
 $$;
 
 -- 2. The support email's claim, with that rule ----------------------------------------------------------------------------------
--- 0257's claim, word for word, but a failure that has no email row yet is written SKIPPED (NOT_OURS) only when the rule above says
--- support is not told of it. Every other clause, limit, lock and answer as 0257's.
+-- 0257's claim, word for word, with two changes. A failure that has no email row yet is written SKIPPED (NOT_OURS) only when the rule
+-- above says support is not told of it. And set-up failures (RUN_SETUP_FAILED:…) have their own share of 0257's 20 claims a UTC day, at
+-- most 5, counted from the same claims_that_day, so an outage in which every Start fails never holds back the other failures' emails:
+-- one over the share stays QUEUED for a later day (newest first, as every email; after 7 days TOO_OLD). Every other clause, limit, lock
+-- and answer as 0257's.
 CREATE OR REPLACE FUNCTION core.claim_run_failure_mails_v2(p_limit integer, p_not_ours text[], p_setup_faults text[]) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_now timestamptz := pg_catalog.clock_timestamp();
   v_day date := (pg_catalog.clock_timestamp() AT TIME ZONE 'UTC')::date;
   v_room integer;
+  v_setup_room integer;
+  v_taken integer := 0;
+  v_setup boolean;
   v_claimed jsonb := '[]'::jsonb;
   v_row core.run_failure_mail%ROWTYPE;
   v_failure core.run_failure%ROWTYPE;
@@ -90,11 +97,21 @@ BEGIN
   WHERE state = 'QUEUED' AND tries >= 8 AND claimed_until <= v_now;
   v_room := 20 - (SELECT COALESCE(pg_catalog.sum(mail.claims_that_day), 0)::integer FROM core.run_failure_mail AS mail WHERE mail.claim_day = v_day);
   IF v_room <= 0 THEN RETURN v_claimed; END IF;
+  v_setup_room := 5 - (SELECT COALESCE(pg_catalog.sum(mail.claims_that_day), 0)::integer FROM core.run_failure_mail AS mail
+    JOIN core.run_failure AS failure ON failure.run_id = mail.run_id AND failure.failure_no = mail.failure_no
+    WHERE mail.claim_day = v_day AND pg_catalog.starts_with(failure.code, 'RUN_SETUP_FAILED:'));
   FOR v_row IN SELECT mail.* FROM core.run_failure_mail AS mail
       JOIN core.run_failure AS failure ON failure.run_id = mail.run_id AND failure.failure_no = mail.failure_no
     WHERE mail.state = 'QUEUED' AND mail.tries < 8 AND mail.next_try_at <= v_now
       AND (mail.claimed_until IS NULL OR mail.claimed_until <= v_now)
-    ORDER BY failure.failed_at DESC, mail.run_id, mail.failure_no DESC LIMIT least(p_limit, v_room) FOR UPDATE OF mail SKIP LOCKED LOOP
+      AND (v_setup_room > 0 OR NOT pg_catalog.starts_with(failure.code, 'RUN_SETUP_FAILED:'))
+    ORDER BY failure.failed_at DESC, mail.run_id, mail.failure_no DESC FOR UPDATE OF mail SKIP LOCKED LOOP
+    EXIT WHEN v_taken >= least(p_limit, v_room);
+    SELECT pg_catalog.starts_with(failure.code, 'RUN_SETUP_FAILED:') INTO v_setup FROM core.run_failure AS failure
+    WHERE failure.run_id = v_row.run_id AND failure.failure_no = v_row.failure_no;
+    CONTINUE WHEN v_setup AND v_setup_room <= 0;
+    IF v_setup THEN v_setup_room := v_setup_room - 1; END IF;
+    v_taken := v_taken + 1;
     v_claim := pg_catalog.gen_random_uuid();
     UPDATE core.run_failure_mail SET claim = v_claim, claimed_until = v_now + interval '5 minutes', claimed_at = v_now, tries = v_row.tries + 1,
       next_try_at = v_now + interval '5 minutes',
@@ -111,14 +128,18 @@ END
 $$;
 
 -- 3. The AI cost reads, with what the site paid ---------------------------------------------------------------------------------
--- Each named run's charges that no person's month counts, added up by run (the runs of one debate's tree, or of a span's charges), only
--- the charges charged in [p_from, p_to] when the two days are given. A charge counts for a person exactly as the two month readers count
--- it: its run has a charge scope (0092), its source is one the person's month counts (packages/budget OWNER_SPEND_SOURCES: never a call
--- sent and never answered), 0165's call waiver does not name its attempt, and on a subscription the run was not removed by its synthesis
--- check and the charge is not inside 0123's waiver before 0168's bound (ledger.spend_waived_until: End makes that everything), on team
--- funding the run has no 0123 waiver (billing.read_internal_grant_spent). Every other charge the site paid: what End gave back, an
--- upload's set-aside, a call a Continue bought again, a late story's or report's later tries, an unanswered call. A helper only the reads
--- below call.
+-- Each named run's charges the site took over from a person's quota (given back), added up by run (the runs of one debate's tree, or of
+-- a span's charges), only the charges charged in [p_from, p_to] when the two days are given. A charge is in when it is one a person's
+-- quota counts and a give-back takes it out of that quota, both read exactly as the month readers read them:
+--   one a quota counts: its run has a charge scope (0092) and its source is RUN, STORY, PATH_REWRITE, INVESTIGATION_REPORT, PATH_CLIMB,
+--     ANSWER_UPDATE or CONTRIBUTION_CHECK (packages/budget OWNER_SPEND_SOURCES, and 0168's billing.read_internal_grant_spent);
+--   given back: 0165's call waiver names its attempt (a call bought again, a late item's later try), or it is inside 0123's waiver before
+--     0168's bound (ledger.spend_waived_until: End makes that everything; an upload's set-aside, what ran before its Continue) on either
+--     funding, or, on a subscription, its premium run was removed by its synthesis check (the subscription reader leaves the whole run out
+--     of the person's quota; the team's reader has no such rule).
+-- Never in: a call never answered, a safety check of the answer, a support or check call, a public report (its writer pays it, 0149), a
+-- run with no charge scope, a charge with no run. Every source of 0178's closed list is placed (the 0267 test walks them). A helper only
+-- the reads below call.
 CREATE OR REPLACE FUNCTION ledger.ai_cost_site_paid_runs(p_run_ids uuid[], p_from date, p_to date)
 RETURNS TABLE (run_id uuid, charge_micros bigint, charges bigint)
 LANGUAGE sql
@@ -140,12 +161,11 @@ AS $$
   FROM runs
   JOIN ledger.model_spend AS spend ON spend.run_id = runs.run_id
   WHERE (p_from IS NULL OR spend.charged_on BETWEEN p_from AND p_to)
-    AND NOT (runs.funding_kind IS NOT NULL
-      AND spend.spend_source IN ('RUN','STORY','PATH_REWRITE','INVESTIGATION_REPORT','PATH_CLIMB','ANSWER_UPDATE','CONTRIBUTION_CHECK')
-      AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waived WHERE waived.attempt_id = spend.attempt_id)
-      AND CASE runs.funding_kind
-        WHEN 'SUBSCRIPTION' THEN NOT runs.removed AND NOT (runs.waived AND spend.recorded_at < runs.waived_until)
-        ELSE NOT runs.waived END)
+    AND runs.funding_kind IS NOT NULL
+    AND spend.spend_source IN ('RUN','STORY','PATH_REWRITE','INVESTIGATION_REPORT','PATH_CLIMB','ANSWER_UPDATE','CONTRIBUTION_CHECK')
+    AND (EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waived WHERE waived.attempt_id = spend.attempt_id)
+      OR (runs.waived AND spend.recorded_at < runs.waived_until)
+      OR (runs.funding_kind = 'SUBSCRIPTION' AND runs.removed))
   GROUP BY runs.run_id
 $$;
 

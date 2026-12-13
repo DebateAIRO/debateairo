@@ -88,7 +88,10 @@ describe("a debate whose set-up failed: told to support when it is a fault of ou
 
   it("a fault of ours is told to support; a stop that is no fault and a code that cannot tell are not; Continue's rule says no to all", () => {
     expect(RUN_SETUP_FAULTS).toEqual(["ADMISSION_RELEASE", "COST_RECORD", "MODEL_ASSIGNMENT", "ROLE_ROTATION", "START_PATHS", "WAITING_LINE",
-      "ROOM_HOLD", "WORK_QUEUE", "DISPATCH", "READMISSION"]);
+      "ROOM_HOLD", "WORK_QUEUE", "DISPATCH"]);
+    // A waiting debate's stand-in whose restart failed: no email, the team's list only; the debate keeps its place.
+    expect(runSetupKindOf("RUN_SETUP_FAILED:READMISSION")).toBe("STAND_IN");
+    expect(stopToldToSupport("RUN_SETUP_FAILED:READMISSION")).toBe(false);
     for (const code of Object.keys(RUN_SETUP_CODES)) {
       const reason = `RUN_SETUP_FAILED:${code}`;
       expect(stopToldToSupport(reason), code).toBe(RUN_SETUP_FAULTS.includes(code));

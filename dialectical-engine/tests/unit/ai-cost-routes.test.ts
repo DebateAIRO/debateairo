@@ -3,9 +3,10 @@
 // asks the last 7 days by default and the 50 dearest debates; an id that names no debate answers 404, an absent service 404,
 // and a database answer that does not fit the contract 503. The expected figures' comparison (0243) is the last 30 days, the Owner's alone.
 // Data is made up.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { setTeamAlarmSink } from "@debateai/kernel";
 import type { AiCostDebateAnswer, AiCostSpanAnswer } from "@debateai/budget";
-import { AiCostHttpError, registerAiCostRoutes } from "../../apps/api/src/staff/ai-cost.js";
+import { AI_COST_SITE_PAID_REFUSED, AiCostHttpError, registerAiCostRoutes } from "../../apps/api/src/staff/ai-cost.js";
 
 const ROOT = "b1000000-0000-4000-8000-000000000001";
 const SPAN: AiCostSpanAnswer = {
@@ -113,13 +114,33 @@ describe("the Owner's AI cost", () => {
       .rejects.toEqual(unavailable);
     await expect(world({ debate: { ...DEBATE, groups: "none" } }).call("GET /v1/admin/ai-cost/debate/:ref", { params: { ref: ROOT } }))
       .rejects.toEqual(unavailable);
-    // 0267: what the site paid is never above the total it is part of, nor missing.
-    await expect(world({ debate: { ...DEBATE, site_paid: { charge_micros: 13, charges: 1 } } }).call("GET /v1/admin/ai-cost/debate/:ref", { params: { ref: ROOT } }))
-      .rejects.toEqual(unavailable);
+    // 0267: what the site paid, missing, refuses the answer.
     await expect(world({ debate: { ...DEBATE, site_paid: undefined } }).call("GET /v1/admin/ai-cost/debate/:ref", { params: { ref: ROOT } }))
       .rejects.toEqual(unavailable);
-    await expect(world({ span: { ...SPAN, total: { ...SPAN.total, site_paid_charges: 3 } } }).call("GET /v1/admin/ai-cost")).rejects.toEqual(unavailable);
-    await expect(world({ span: { ...SPAN, dearest: [{ ...SPAN.dearest[0]!, site_paid_micros: 13 }] } }).call("GET /v1/admin/ai-cost")).rejects.toEqual(unavailable);
+  });
+
+  it("a figure of what the site paid above its own total is left out alone: the page is served and the team is told which debate", async () => {
+    const alarms: Readonly<Record<string, unknown>>[] = [];
+    setTeamAlarmSink((line) => { alarms.push(line); });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const debate = await world({ debate: { ...DEBATE, site_paid: { charge_micros: 13, charges: 1 } } })
+        .call("GET /v1/admin/ai-cost/debate/:ref", { params: { ref: ROOT } }) as { site_paid: unknown; total: { charge_micros: number } };
+      expect(debate.site_paid).toBeNull();
+      expect(debate.total.charge_micros).toBe(12);
+      const page = await world({ span: { ...SPAN, dearest: [{ ...SPAN.dearest[0]!, site_paid_micros: 13 }] } }).call("GET /v1/admin/ai-cost") as
+        { total: { site_paid_micros: number | null }; debates: { dearest: { site_paid_micros: number | null }[] } };
+      expect(page.debates.dearest[0]!.site_paid_micros).toBeNull();
+      expect(page.total.site_paid_micros).toBe(5);
+      const total = await world({ span: { ...SPAN, total: { ...SPAN.total, site_paid_charges: 3 } } }).call("GET /v1/admin/ai-cost") as
+        { total: { site_paid_micros: number | null } };
+      expect(total.total.site_paid_micros).toBeNull();
+      expect(alarms.map((line) => [line["alarm"], line["debate"]])).toEqual([[AI_COST_SITE_PAID_REFUSED, ROOT], [AI_COST_SITE_PAID_REFUSED, ROOT],
+        [AI_COST_SITE_PAID_REFUSED, null]]);
+    } finally {
+      setTeamAlarmSink(null);
+      warn.mockRestore();
+    }
   });
 
   it("what the debates were expected to take: the last 30 days and at most 100 listed, for the Owner alone, never cached", async () => {

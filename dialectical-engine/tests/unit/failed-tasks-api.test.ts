@@ -9,7 +9,7 @@ import { setTeamAlarmSink, type TeamAlarmFact } from "@debateai/kernel";
 import {
   FAILED_RUN_ENDED_BY_ITSELF, FinishedMailReconciler, RUN_STOP_CODES_NOT_OURS, drainRunFailureMail, drainWaitingReopens, endFailedTask, endWaitingRuns,
   failedTaskStateOf, failedTasksPageOf, finishedMailParams, reopenAllCandidates, reopenAllWithCode, reopenFailedTask, runFailureMailParams,
-  mailSkippedReasonShown, runFailureStandsNow, storedCodeOf, sweepFailedTasksOnce, type FailedTaskRoom
+  mailSkippedReasonShown, mailStateShown, runFailureStandsNow, storedCodeOf, sweepFailedTasksOnce, type FailedTaskRoom
 } from "../../apps/api/src/failed-tasks.js";
 import { RUN_SETUP_FAULTS } from "../../apps/api/src/run-continue.js";
 
@@ -285,8 +285,12 @@ describe("one support email per failure", () => {
     expect(mailSkippedReasonShown("RUN_SETUP_FAILED:PLAN_CHANGED", "NOT_OURS")).toBe("SETUP_NOT_A_FAULT");
     expect(mailSkippedReasonShown("RUN_SETUP_FAILED:MEMORY_QUESTION", "NOT_OURS")).toBe("SETUP_UNCLEAR");
     expect(mailSkippedReasonShown("RUN_SETUP_FAILED:A_STEP_NOBODY_LISTED", "NOT_OURS")).toBe("SETUP_UNCLEAR");
-    expect(mailSkippedReasonShown("RUN_SETUP_FAILED:WORK_QUEUE", "NOT_OURS")).toBe("SETUP_BEFORE_RULE");
+    expect(mailSkippedReasonShown("RUN_SETUP_FAILED:WORK_QUEUE", "NOT_OURS")).toBe("SETUP_OLDER_RULE");
     expect(mailSkippedReasonShown("RUN_SETUP_FAILED:WORK_QUEUE", "TOO_OLD")).toBe("TOO_OLD");
+    expect(mailSkippedReasonShown("RUN_SETUP_FAILED:READMISSION", "NOT_OURS")).toBe("SETUP_STAND_IN");
+    expect(mailStateShown("RUN_SETUP_FAILED:WORK_QUEUE", "QUEUED")).toBe("SETUP_WAITING");
+    expect(mailStateShown("RUN_SETUP_FAILED:WORK_QUEUE", "SENT")).toBe("SENT");
+    expect(mailStateShown("PROVIDER_PAGE_TEXT_UNPLACED", "QUEUED")).toBe("QUEUED");
     expect(mailSkippedReasonShown("RUN_SETUP_FAILED:WORK_QUEUE", null)).toBeNull();
     expect(mailSkippedReasonShown("PERSON_ALLOWANCE_REACHED", "NOT_OURS")).toBe("NOT_OURS");
   });

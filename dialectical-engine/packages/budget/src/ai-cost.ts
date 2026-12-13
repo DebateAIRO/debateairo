@@ -94,15 +94,23 @@ export interface AiCostDebateView {
   steps: readonly AiCostStepLine[];
   models: readonly AiCostModelLine[];
   unanswered: Readonly<{ charge_micros: number; charges: number }>;
-  site_paid: Readonly<{ charge_micros: number; charges: number }>;
+  /** Null when the database's figure was above the total it is part of (refused for this figure alone, `onRefused` told). */
+  site_paid: Readonly<{ charge_micros: number; charges: number }> | null;
 }
+
+/** A listed debate as the page shows it: what the site paid is null when it was refused (above the line's own total). */
+export type AiCostDebateLineView = Readonly<Omit<AiCostDebateLineAnswer, "site_paid_micros" | "site_paid_charges"> & {
+  site_paid_micros: number | null; site_paid_charges: number | null }>;
+
+/** Told of each figure of what the site paid that was refused: the debate's root run, or null for the span's total. */
+export type AiCostRefused = (rootRunId: string | null) => void;
 
 export interface AiCostPageView {
   days: number;
   from: string;
   to: string;
-  total: Readonly<{ charge_micros: number; charges: number; site_paid_micros: number; site_paid_charges: number }>;
-  debates: Readonly<{ count: number; median_micros: number | null; ninetieth_micros: number | null; dearest: readonly AiCostDebateLineAnswer[] }>;
+  total: Readonly<{ charge_micros: number; charges: number; site_paid_micros: number | null; site_paid_charges: number | null }>;
+  debates: Readonly<{ count: number; median_micros: number | null; ninetieth_micros: number | null; dearest: readonly AiCostDebateLineView[] }>;
   outside: readonly Readonly<{ source: string; name: string | null; words: string | null; charge_micros: number; charges: number }>[];
   vendors: readonly Readonly<{ month: string; vendor: string; charge_micros: number; charges: number }>[];
 }
@@ -201,7 +209,7 @@ function byStart(left: Readonly<{ run_id: string; started_at: string | null }>, 
  * has none); DIG one line for each other run, oldest first. A charge booked to a run the answer does not list still
  * gets a DIG line, so the parts add up to the total.
  */
-export function buildAiCostDebate(answer: AiCostDebateAnswer): AiCostDebateView {
+export function buildAiCostDebate(answer: AiCostDebateAnswer, refused: AiCostRefused = () => undefined): AiCostDebateView {
   const root = answer.root_run_id.toLowerCase();
   const runs = new Map(answer.runs.map((run) => [run.run_id.toLowerCase(), run]));
   const rootRun = runs.get(root);
@@ -241,19 +249,21 @@ export function buildAiCostDebate(answer: AiCostDebateAnswer): AiCostDebateView 
     models: linesBy(answer.groups, (group) => JSON.stringify([group.provider_ref, group.maker, group.model_id]),
       (group) => ({ provider_ref: group.provider_ref, maker: group.maker, model_id: group.model_id })),
     unanswered: Object.freeze({ charge_micros: unanswered.charge_micros, charges: unanswered.charges }),
-    site_paid: sitePaidWithin(answer.site_paid?.charge_micros, answer.site_paid?.charges, total)
+    site_paid: sitePaidWithin(answer.site_paid?.charge_micros, answer.site_paid?.charges, total, () => refused(answer.root_run_id))
   });
 }
 
 /**
  * What the site paid of a total (0267): the database reads it from the same charges in the same statement, so it is never above the
- * total; an answer that says otherwise is refused, as any answer that does not add up.
+ * total. A figure that is above it is refused for itself alone: null, and `refused` is told which debate (the rest of the page stays).
+ * A value that is not a whole number refuses the whole answer, as any answer that does not add up.
  */
-function sitePaidWithin(micros: unknown, charges: unknown, total: Readonly<{ charge_micros: number; charges: number }>):
-  Readonly<{ charge_micros: number; charges: number }> {
+function sitePaidWithin(micros: unknown, charges: unknown, total: Readonly<{ charge_micros: number; charges: number }>,
+  refused: () => void): Readonly<{ charge_micros: number; charges: number }> | null {
   const paid = Object.freeze({ charge_micros: whole(micros, "site_paid_micros"), charges: whole(charges, "site_paid_charges") });
   if (paid.charge_micros > total.charge_micros || paid.charges > total.charges) {
-    throw new TypedDomainError("AI_COST_ANSWER_INVALID", "What the site paid is above the total it is part of");
+    refused();
+    return null;
   }
   return paid;
 }
@@ -263,17 +273,18 @@ function stepCodeOf(group: AiCostGroupAnswer): string {
 }
 
 /** The span's total and what the site paid of it (0267). */
-function spanTotalOf(total: AiCostSpanAnswer["total"]): AiCostPageView["total"] {
+function spanTotalOf(total: AiCostSpanAnswer["total"], refused: AiCostRefused): AiCostPageView["total"] {
   const sums = { charge_micros: whole(total.charge_micros, "charge_micros"), charges: whole(total.charges, "charges") };
-  const paid = sitePaidWithin(total.site_paid_micros, total.site_paid_charges, sums);
-  return { ...sums, site_paid_micros: paid.charge_micros, site_paid_charges: paid.charges };
+  const paid = sitePaidWithin(total.site_paid_micros, total.site_paid_charges, sums, () => refused(null));
+  return { ...sums, site_paid_micros: paid?.charge_micros ?? null, site_paid_charges: paid?.charges ?? null };
 }
 
 /**
  * A span of days: its total, its debates, the charges outside any debate by their source (with plain words where the
  * read-out has them) and each vendor's months, where the charges of every ref one vendor bills are added together.
  */
-export function buildAiCostPage(answer: AiCostSpanAnswer, days: number, gateOf: (providerRef: string) => string | undefined): AiCostPageView {
+export function buildAiCostPage(answer: AiCostSpanAnswer, days: number, gateOf: (providerRef: string) => string | undefined,
+  refused: AiCostRefused = () => undefined): AiCostPageView {
   const outside = new Map<string, { charge_micros: number; charges: number }>();
   for (const line of answer.outside) {
     const known = outside.get(line.spend_source) ?? { charge_micros: 0, charges: 0 };
@@ -292,18 +303,18 @@ export function buildAiCostPage(answer: AiCostSpanAnswer, days: number, gateOf: 
   }
   return Object.freeze({
     days, from: answer.from, to: answer.to,
-    total: Object.freeze(spanTotalOf(answer.total)),
+    total: Object.freeze(spanTotalOf(answer.total, refused)),
     debates: Object.freeze({
       count: whole(answer.debate_count, "debate_count"),
       median_micros: rounded(answer.median_micros, "median_micros"),
       ninetieth_micros: rounded(answer.ninetieth_micros, "ninetieth_micros"),
       dearest: Object.freeze(answer.dearest.map((line) => {
-        const paid = sitePaidWithin(line.site_paid_micros, line.site_paid_charges, line);
+        const paid = sitePaidWithin(line.site_paid_micros, line.site_paid_charges, line, () => refused(line.root_run_id));
         return Object.freeze({
           root_run_id: line.root_run_id, started_at: line.started_at, plan_tier: line.plan_tier, publication_ref: line.publication_ref,
           digs: line.digs, charge_micros: line.charge_micros, charges: line.charges, list_micros: line.list_micros,
           listed_charge_micros: line.listed_charge_micros, listed_charges: line.listed_charges,
-          site_paid_micros: paid.charge_micros, site_paid_charges: paid.charges
+          site_paid_micros: paid?.charge_micros ?? null, site_paid_charges: paid?.charges ?? null
         });
       }))
     }),

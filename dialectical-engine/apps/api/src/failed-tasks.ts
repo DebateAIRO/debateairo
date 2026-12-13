@@ -107,14 +107,20 @@ const REOPEN_ALL_MAX = 20;
 /**
  * Why no email went, as the team's list says it. A set-up failure (RUN_SETUP_FAILED:…) was skipped as NOT_OURS by 0257's rule; since 0267
  * one that is a fault of ours is emailed, so its NOT_OURS reads by its code: not a fault, a code that cannot tell a fault from a refusal,
- * or a fault written down before such stops were emailed (an older row, or the release before during an upload). Every other reason as
- * stored.
+ * a waiting debate's stand-in whose restart failed (the debate keeps its place), or a fault the older rule skipped (a row written before 0267, or by the release before's sweep while both ran: only 0257's rule ever
+ * writes NOT_OURS for a fault). Every other reason as stored.
  */
 export function mailSkippedReasonShown(code: string, stored: FailedTaskListed["failures"][number]["mail_skipped_reason"]):
   FailedTaskItem["failures"][number]["mail_skipped_reason"] {
   const kind = runSetupKindOf(code);
   if (stored !== "NOT_OURS" || kind === null) return stored;
-  return kind === "NOT_A_FAULT" ? "SETUP_NOT_A_FAULT" : kind === "UNCLEAR" ? "SETUP_UNCLEAR" : "SETUP_BEFORE_RULE";
+  return kind === "NOT_A_FAULT" ? "SETUP_NOT_A_FAULT" : kind === "UNCLEAR" ? "SETUP_UNCLEAR" : kind === "STAND_IN" ? "SETUP_STAND_IN"
+    : "SETUP_OLDER_RULE";
+}
+
+/** Whether its email went, as the list says it: a set-up failure's waiting email says set-up failures have their own share of the day. */
+export function mailStateShown(code: string, stored: FailedTaskListed["failures"][number]["mail_state"]): FailedTaskItem["failures"][number]["mail_state"] {
+  return stored === "QUEUED" && runSetupKindOf(code) !== null ? "SETUP_WAITING" : stored;
 }
 
 /** The list as the page reads it: each debate's state, whether Reopen is offered, and each waiting code with how many carry it. */
@@ -126,7 +132,8 @@ export function failedTasksPageOf(list: Readonly<{ items: readonly FailedTaskLis
       newest_failure_at: item.newest_failure_at,
       failures: item.failures.map((failure) => ({ failure_no: failure.failure_no, work_item_id: failure.work_item_id, failed_at: failure.failed_at,
         outcome: failure.outcome, code: failure.code, step: failure.step, path_ref: failure.path_ref, call_site_key: failure.call_site_key,
-        place: failure.place, mail_state: failure.mail_state, mail_skipped_reason: mailSkippedReasonShown(failure.code, failure.mail_skipped_reason) })),
+        place: failure.place, mail_state: mailStateShown(failure.code, failure.mail_state),
+        mail_skipped_reason: mailSkippedReasonShown(failure.code, failure.mail_skipped_reason) })),
       failed_continues: item.failed_continues, team_presses: item.team_presses, texts_kept_until: item.texts_kept_until,
       finished_mail: item.finished_mail,
       reopens: item.reopens.map((press) => ({ press_no: press.press_no, pressed_at: press.pressed_at, staff_id: press.staff_id, state: press.state,

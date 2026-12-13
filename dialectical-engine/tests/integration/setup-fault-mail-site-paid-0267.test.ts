@@ -10,12 +10,12 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PostgresRunFailureMailRepository, configureContentEncryption, contentCipherFor, createPool, migrate, type Pool } from "@debateai/db";
 import { RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS, WorkItemRepository } from "@debateai/battery";
-import { PostgresModelSpendStore, buildAiCostDebate, buildAiCostPage, type AiCostDebateAnswer, type AiCostSpanAnswer } from "@debateai/budget";
+import { OWNER_SPEND_SOURCES, PostgresModelSpendStore, buildAiCostDebate, buildAiCostPage, type AiCostDebateAnswer, type AiCostSpanAnswer } from "@debateai/budget";
 import { recordSetupFailureRow } from "@debateai/api";
 import { provisionRlsLogins, seedSessionAccount, type RlsLogins, type RlsTestAccount } from "../support/rls-logins.js";
 import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
-import { RUN_STOP_CODES_NOT_OURS, drainRunFailureMail, mailSkippedReasonShown } from "../../apps/api/src/failed-tasks.js";
+import { RUN_STOP_CODES_NOT_OURS, drainRunFailureMail, mailSkippedReasonShown, mailStateShown } from "../../apps/api/src/failed-tasks.js";
 import { MemoryTemplatedMailSender } from "../../apps/api/src/mail-channel.js";
 import { RUN_SETUP_CODES, RUN_SETUP_FAULTS, stopIsOurs, stopToldToSupport } from "../../apps/api/src/run-continue.js";
 import { aiCostGateOf } from "../../apps/api/src/staff/ai-cost.js";
@@ -158,7 +158,7 @@ describe("0267: the support email for a set-up failure", () => {
     expect(await mailRows(noFault)).toEqual([{ state: "SKIPPED", skipped_reason: "NOT_OURS" }]);
     expect(await mailRows(unclear)).toEqual([{ state: "SKIPPED", skipped_reason: "NOT_OURS" }]);
     // The team's list reads each one's reason by its code.
-    expect(mailSkippedReasonShown("RUN_SETUP_FAILED:WORK_QUEUE", "NOT_OURS")).toBe("SETUP_BEFORE_RULE");
+    expect(mailSkippedReasonShown("RUN_SETUP_FAILED:WORK_QUEUE", "NOT_OURS")).toBe("SETUP_OLDER_RULE");
     expect(mailSkippedReasonShown("RUN_SETUP_FAILED:PLAN_CHANGED", "NOT_OURS")).toBe("SETUP_NOT_A_FAULT");
     expect(mailSkippedReasonShown("RUN_SETUP_FAILED:MEMORY_QUESTION", "NOT_OURS")).toBe("SETUP_UNCLEAR");
     expect(mailSkippedReasonShown("PERSON_ALLOWANCE_REACHED", "NOT_OURS")).toBe("NOT_OURS");
@@ -174,6 +174,45 @@ describe("0267: the support email for a set-up failure", () => {
     await drainRunFailureMail({ repository: mail, mail: again, publicAppUrl: "https://dezbatere.ro", to: "support@dezbatere.ro" });
     expect(again.messages.filter((message) => [fault, dispatch].includes(message.mail.params.runId!))).toEqual([]);
   }, 180_000);
+
+  it("set-up faults have at most 5 of the day's 20 emails, so a burst never holds back another failure's; the rest wait, and the list says so", async () => {
+    const work = new WorkItemRepository(runner, { releaseKey: "legacy", workerId: WORKER });
+    const mail = new PostgresRunFailureMailRepository(system);
+    const failed = async (reason: string) => {
+      const runId = await createEncryptedStoryRun(database.pool, owner, `share ${reason} ${randomUUID()}`);
+      const workItemId = await work.recordSetupFailure({ runId, batteryRowId: "Q1", commandKey: `setup-fault-share:${randomUUID()}`, reason });
+      await recordSetupFailureRow(runner, { runId, workItemId: workItemId!, reason });
+      return runId;
+    };
+    const ordinary = await failed("PROVIDER_PAGE_TEXT_UNPLACED");
+    const burst: string[] = [];
+    for (let at = 0; at < 7; at += 1) burst.push(await failed("RUN_SETUP_FAILED:WORK_QUEUE"));
+    await query("UPDATE core.run_failure_mail SET claim_day = NULL, claims_that_day = 0");
+    const support = new MemoryTemplatedMailSender();
+    await drainRunFailureMail({ repository: mail, mail: support, publicAppUrl: "https://dezbatere.ro", to: "support@dezbatere.ro" });
+    const sentRuns = new Set(support.messages.map((message) => message.mail.params.runId));
+    // The burst is newer, so it comes first, but only five of it go; the older ordinary failure still gets its email the same day.
+    expect(sentRuns.has(ordinary)).toBe(true);
+    expect(burst.filter((runId) => sentRuns.has(runId))).toEqual(burst.slice(2));
+    const waiting = burst.slice(0, 2);
+    expect(waiting.some((runId) => sentRuns.has(runId))).toBe(false);
+    for (const runId of waiting) {
+      expect((await query("SELECT state FROM core.run_failure_mail WHERE run_id=$1", [runId])).rows).toEqual([{ state: "QUEUED" }]);
+    }
+    // Another pass the same day sends none of them: the share is used.
+    const later = new MemoryTemplatedMailSender();
+    await query("UPDATE core.run_failure_mail SET next_try_at = clock_timestamp() WHERE state = 'QUEUED'");
+    await drainRunFailureMail({ repository: mail, mail: later, publicAppUrl: "https://dezbatere.ro", to: "support@dezbatere.ro" });
+    expect(later.messages.filter((message) => waiting.includes(message.mail.params.runId!))).toEqual([]);
+    expect(mailStateShown("RUN_SETUP_FAILED:WORK_QUEUE", "QUEUED")).toBe("SETUP_WAITING");
+    expect(mailStateShown("PROVIDER_PAGE_TEXT_UNPLACED", "QUEUED")).toBe("QUEUED");
+    // The next UTC day they go.
+    await query("UPDATE core.run_failure_mail SET claim_day = NULL, claims_that_day = 0");
+    const next = new MemoryTemplatedMailSender();
+    await drainRunFailureMail({ repository: mail, mail: next, publicAppUrl: "https://dezbatere.ro", to: "support@dezbatere.ro" });
+    expect(next.messages.filter((message) => waiting.includes(message.mail.params.runId!)).map((message) => message.mail.params.runId).sort())
+      .toEqual([...waiting].sort());
+  }, 180_000);
 });
 
 /** The plain-text part of a message exactly as the mail program would receive it. */
@@ -184,8 +223,19 @@ function mailText(raw: string): string {
 }
 
 describe("0267: what the site paid, on the Owner's AI cost", () => {
-  /** A run of the account's, on a subscription, admitted an hour ago; its id. */
-  async function ownRun(account: RlsTestAccount, plan: "PLUS" | "FREE"): Promise<string> {
+  /** The run's charge scope as admission writes it: a subscription, the team's funding (a grant and its event), or none. */
+  function scopeOf(runId: string, account: RlsTestAccount, plan: "PLUS" | "FREE" | Readonly<{ grantId: string; eventId: string }> | null):
+    (readonly [string, readonly unknown[]])[] {
+    if (plan === null) return [];
+    if (typeof plan === "string") {
+      return [[`INSERT INTO billing.run_charge_scope (run_id, owner_ref, plan_id, entitlement_event_id, admitted_at, funding_kind)
+        VALUES ($1,$2,$3,$4,clock_timestamp() - interval '2 hours','SUBSCRIPTION')`, [runId, account.ownerRef, plan, randomUUID()]]];
+    }
+    return [[`INSERT INTO billing.run_charge_scope (run_id, owner_ref, admitted_at, funding_kind, internal_grant_id, internal_grant_event_id)
+      VALUES ($1,$2,clock_timestamp() - interval '2 hours','INTERNAL',$3,$4)`, [runId, account.ownerRef, plan.grantId, plan.eventId]]];
+  }
+  /** A run of the account's, on a subscription (or on the team's funding, a grant and its event), admitted two hours ago; its id. */
+  async function ownRun(account: RlsTestAccount, plan: "PLUS" | "FREE" | Readonly<{ grantId: string; eventId: string }> | null): Promise<string> {
     const runId = randomUUID();
     const seq = (await query("SELECT ledger.allocate_sequence() AS seq")).rows[0]!.seq as string;
     await seeded([[`INSERT INTO core.run
@@ -197,25 +247,29 @@ describe("0267: what the site paid, on the Owner's AI cost", () => {
          '{}'::jsonb,2,'[{},{}]'::jsonb,0,'{}'::jsonb,1,'fixture','{}'::jsonb,$4,1,1,NULL)`,
         [runId, `owner:${account.ownerRef}`, randomUUID(), seq]],
       ["INSERT INTO core.run_ownership_event(run_id,owner_ref,at_seq) VALUES ($1,$2,$3)", [runId, account.ownerRef, seq]],
-      [`INSERT INTO billing.run_charge_scope (run_id, owner_ref, plan_id, entitlement_event_id, admitted_at, funding_kind)
-        VALUES ($1,$2,$3,$4,clock_timestamp() - interval '2 hours','SUBSCRIPTION')`, [runId, account.ownerRef, plan, randomUUID()]]]);
+      ...scopeOf(runId, account, plan)]);
     return runId;
   }
   /** One charge, recorded `minutesAgo` minutes ago (charged today); its attempt id. */
-  async function charge(runId: string, source: string, micros: number, minutesAgo = 0): Promise<string> {
+  async function charge(runId: string, source: string, micros: number, minutesAgo = 0, spendId: string = randomUUID()): Promise<string> {
     const attemptId = randomUUID();
     await seeded([[`INSERT INTO ledger.model_spend (spend_id,spend_source,run_id,provider_ref,charged_on,charge_micros,input_tokens,output_tokens,attempt_id,recorded_at)
       VALUES ($1,$2,$3,'provider:alpha',(clock_timestamp() AT TIME ZONE 'UTC')::date,$4,10,5,$5,clock_timestamp() - make_interval(mins => $6))`,
-    [randomUUID(), source, runId, micros, attemptId, minutesAgo]]]);
+    [spendId, source, runId, micros, source === "SYNTHESIS_CHECK" ? null : attemptId, minutesAgo]]]);
     return attemptId;
   }
+  const window = () => [new Date(Date.now() - 86_400_000), new Date(Date.now() + 60_000)] as const;
+  const months = () => new PostgresModelSpendStore(database.pool);
+  const sitePaidOf = async (runId: string) =>
+    buildAiCostDebate((await query("SELECT ledger.read_ai_cost_debate_v2($1) AS cost", [runId])).rows[0]!.cost as AiCostDebateAnswer);
 
-  it("is the total less what the people's months count: a call bought again, an unanswered call, an ended dig, a set-aside's charges before its Continue", async () => {
+  it("is what a person's quota would have counted and the site gave back: a call bought again, an ended dig, a set-aside's charges before its Continue; never an unanswered call nor a run with no charge scope", async () => {
     const ana = await seedSessionAccount(database.pool, "site-paid-ana");
     const ben = await seedSessionAccount(database.pool, "site-paid-ben");
     const root = await ownRun(ana, "PLUS");
     const ended = await ownRun(ana, "PLUS");
     const aside = await ownRun(ben, "FREE");
+    const unscoped = await ownRun(ana, null);
     const investigationId = randomUUID();
     await seeded([
       ["INSERT INTO identity.investigation (investigation_id,owner_ref,root_run_id,state) VALUES ($1,$2,$3,'open')", [investigationId, ana.ownerRef, root]],
@@ -223,7 +277,9 @@ describe("0267: what the site paid, on the Owner's AI cost", () => {
       ["INSERT INTO identity.investigation_member (run_id,investigation_id,owner_ref,parent_run_id,places,mode) VALUES ($1,$2,$3,$4,'{b1}','quick')",
         [ended, investigationId, ana.ownerRef, root]],
       ["INSERT INTO identity.investigation_member (run_id,investigation_id,owner_ref,parent_run_id,places,mode) VALUES ($1,$2,$3,$4,'{b2}','quick')",
-        [aside, investigationId, ben.ownerRef, root]]]);
+        [aside, investigationId, ben.ownerRef, root]],
+      ["INSERT INTO identity.investigation_member (run_id,investigation_id,owner_ref,parent_run_id,places,mode) VALUES ($1,$2,$3,$4,'{b3}','quick')",
+        [unscoped, investigationId, ana.ownerRef, root]]]);
     // The debate: a call the person pays, a call an earlier copy was charged for and a Continue bought again (the site's), a call sent
     // and never answered (nobody's), its story.
     await charge(root, "RUN", 100);
@@ -236,7 +292,10 @@ describe("0267: what the site paid, on the Owner's AI cost", () => {
     // A dig an upload set aside and its person continued half an hour ago: before the Continue the site's, after it the person's.
     await charge(aside, "PATH_CLIMB", 15, 60);
     await charge(aside, "PATH_CLIMB", 12, 0);
+    // A dig with no charge scope whose call was bought again: no quota counted it, so nothing was given back.
+    const unscopedAgain = await charge(unscoped, "RUN", 6);
     await seeded([
+      ["INSERT INTO ledger.model_spend_call_waiver (attempt_id, run_id) VALUES ($1,$2)", [unscopedAgain, unscoped]],
       ["INSERT INTO ledger.model_spend_call_waiver (attempt_id, run_id) VALUES ($1,$2)", [boughtAgain, root]],
       ["INSERT INTO ledger.model_spend_waiver (run_id, reason) VALUES ($1,'RUN_ENDED')", [ended]],
       ["INSERT INTO ledger.run_end_waiver (run_id) VALUES ($1)", [ended]],
@@ -251,19 +310,17 @@ describe("0267: what the site paid, on the Owner's AI cost", () => {
 
     const debate = buildAiCostDebate((await query("SELECT ledger.read_ai_cost_debate_v2($1) AS cost", [ended])).rows[0]!.cost as AiCostDebateAnswer);
     expect(debate.root_run_id).toBe(root);
-    expect(debate.total).toMatchObject({ charge_micros: 276, charges: 8 });
-    expect(debate.site_paid).toEqual({ charge_micros: 40 + 9 + 25 + 5 + 15, charges: 5 });
-    // The proof: total less what the site paid is what counted for the people.
-    expect(debate.total.charge_micros - debate.site_paid.charge_micros).toBe(counted);
+    expect(debate.total).toMatchObject({ charge_micros: 282, charges: 9 });
+    // The call bought again, the ended dig's two calls and the set-aside's call before its Continue: each charge once.
+    expect(debate.site_paid).toEqual({ charge_micros: 40 + 25 + 5 + 15, charges: 4 });
     // 0207's read is as it was: no site_paid there.
     expect((await query("SELECT ledger.read_ai_cost_debate($1) ? 'site_paid' AS has", [root])).rows[0]!.has).toBe(false);
 
     const page = buildAiCostPage((await query("SELECT ledger.read_ai_cost_span_v2(1, 50) AS cost")).rows[0]!.cost as AiCostSpanAnswer, 1, aiCostGateOf);
     const line = page.debates.dearest.find((entry) => entry.root_run_id === root)!;
-    expect(line).toMatchObject({ charge_micros: 276, charges: 8, site_paid_micros: 94, site_paid_charges: 5 });
-    expect(line.charge_micros - line.site_paid_micros).toBe(counted);
-    // The span's total: every charge of the span, and the part the site paid (this file's only charges).
-    expect(page.total).toEqual({ charge_micros: 276, charges: 8, site_paid_micros: 94, site_paid_charges: 5 });
+    expect(line).toMatchObject({ charge_micros: 282, charges: 9, site_paid_micros: 85, site_paid_charges: 4 });
+    // The span's total line, by the same rule (this file's only charges so far).
+    expect(page.total).toEqual({ charge_micros: 282, charges: 9, site_paid_micros: 85, site_paid_charges: 4 });
     // A debate nothing was waived on shows zero, never null; a name that is nobody's debate is SQL NULL, as 0207's.
     const plain = await ownRun(ana, "PLUS");
     await charge(plain, "RUN", 3);
@@ -272,4 +329,70 @@ describe("0267: what the site paid, on the Owner's AI cost", () => {
     expect((await query("SELECT ledger.read_ai_cost_debate_v2($1) AS cost", [randomUUID()])).rows[0]!.cost).toBeNull();
     await expect(query("SELECT ledger.read_ai_cost_span_v2(0, 50)")).rejects.toMatchObject({ code: "22023" });
   }, 120_000);
+  it("on team funding the same bound holds: a set-aside's charges before its Continue are given back, what the Continue bought counts in the allowance and is not in", async () => {
+    const cy = await seedSessionAccount(database.pool, "site-paid-team");
+    const grant = { grantId: randomUUID(), eventId: randomUUID() };
+    const aside = await ownRun(cy, grant);
+    await charge(aside, "RUN", 15, 60);
+    await charge(aside, "RUN", 12, 0);
+    await seeded([["INSERT INTO ledger.model_spend_waiver (run_id, reason) VALUES ($1,'BACKSTOP')", [aside]],
+      ["INSERT INTO ledger.set_aside_continue (work_item_id, reopen_no, run_id, continued_at) VALUES ($1,1,$2,clock_timestamp() - interval '30 minutes')",
+        [randomUUID(), aside]]]);
+    const [from, to] = window();
+    const allowance = Number((await query("SELECT billing.read_internal_grant_spent($1,$2,$3,$4,$5,false) AS spent",
+      [cy.ownerRef, grant.grantId, grant.eventId, from, to])).rows[0]!.spent);
+    expect(allowance).toBe(12);
+    const debate = await sitePaidOf(aside);
+    expect(debate.total.charge_micros).toBe(27);
+    expect(debate.site_paid).toEqual({ charge_micros: 15, charges: 1 });
+  }, 120_000);
+
+  it("a report someone else asked on a public debate is its writer's: their month counts it and it is never in what the site paid", async () => {
+    const dana = await seedSessionAccount(database.pool, "site-paid-author");
+    const eli = await seedSessionAccount(database.pool, "site-paid-writer");
+    const root = await ownRun(dana, "PLUS");
+    await charge(root, "RUN", 100);
+    const spendId = randomUUID();
+    await charge(root, "PUBLIC_REPORT", 30, 0, spendId);
+    await seeded([[`INSERT INTO identity.public_report_charge (spend_id, owner_ref, investigation_id, report_version, charge_micros)
+      VALUES ($1,$2,$3,1,30)`, [spendId, eli.ownerRef, randomUUID()]]]);
+    expect(await months().readOwnerSpentMicros(eli.ownerRef, ...window())).toBe(30);
+    // Even when the debate itself is ended, the report stays its writer's: only Dana's call is given back.
+    await seeded([["INSERT INTO ledger.model_spend_waiver (run_id, reason) VALUES ($1,'RUN_ENDED')", [root]],
+      ["INSERT INTO ledger.run_end_waiver (run_id) VALUES ($1)", [root]]]);
+    const debate = await sitePaidOf(root);
+    expect(debate.total.charge_micros).toBe(130);
+    expect(debate.site_paid).toEqual({ charge_micros: 100, charges: 1 });
+  }, 120_000);
+
+  it("every spend source the ledger knows is placed: in when a person's quota could have counted it and a give-back took it out, never otherwise", async () => {
+    // Whether a person's quota counts each source of 0178's closed list (packages/budget OWNER_SPEND_SOURCES; a public report counts in its
+    // writer's quota but no give-back takes it; the language and question checks, 0144's and 0158's charges carry no run by their own CHECKs,
+    // so they are never in a debate's tree). A new source fails here until it is placed, here and in ledger.ai_cost_site_paid_runs.
+    const PLACED: Readonly<Record<string, "QUOTA" | "NEVER" | "NO_RUN">> = {
+      RUN: "QUOTA", STORY: "QUOTA", PATH_REWRITE: "QUOTA", INVESTIGATION_REPORT: "QUOTA", PATH_CLIMB: "QUOTA", ANSWER_UPDATE: "QUOTA",
+      CONTRIBUTION_CHECK: "QUOTA", PUBLIC_REPORT: "NEVER", RUN_UNANSWERED: "NEVER", STORY_UNANSWERED: "NEVER", SUPPORT: "NEVER",
+      SYNTHESIS_CHECK: "NEVER", LANGUAGE_CHECK: "NO_RUN", QUESTION_CHECK: "NO_RUN", ASK_CLARIFY: "NO_RUN", PRE_START: "NO_RUN"
+    };
+    const definition = (await query(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+      WHERE conrelid = 'ledger.model_spend'::regclass AND conname = 'model_spend_spend_source_check'`)).rows[0]!.def as string;
+    const sources = [...definition.matchAll(/'([A-Z_]+)'::text/gu)].map((match) => match[1]!).sort();
+    expect(sources).toEqual(Object.keys(PLACED).sort());
+    for (const source of OWNER_SPEND_SOURCES) expect(PLACED[source], source).toBe("QUOTA");
+    const fay = await seedSessionAccount(database.pool, "site-paid-sources");
+    for (const source of sources) {
+      const kept = await ownRun(fay, "PLUS");
+      const ended = await ownRun(fay, "PLUS");
+      await seeded([["INSERT INTO ledger.model_spend_waiver (run_id, reason) VALUES ($1,'RUN_ENDED')", [ended]],
+        ["INSERT INTO ledger.run_end_waiver (run_id) VALUES ($1)", [ended]]]);
+      if (PLACED[source] === "NO_RUN") {
+        await expect(charge(kept, source, 7), source).rejects.toMatchObject({ code: "23514" });
+        continue;
+      }
+      await charge(kept, source, 7);
+      await charge(ended, source, 7);
+      expect((await sitePaidOf(kept)).site_paid!.charge_micros, `${source} with nothing given back`).toBe(0);
+      expect((await sitePaidOf(ended)).site_paid!.charge_micros, `${source} on an ended debate`).toBe(PLACED[source] === "QUOTA" ? 7 : 0);
+    }
+  }, 300_000);
 });
