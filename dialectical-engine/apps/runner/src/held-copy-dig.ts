@@ -393,10 +393,12 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
     // A step bought again because what it reads changed (a review corrected the page): the earlier round's paid call is the site's (0165's
     // waiver), so the person pays for each step once.
     waiveCalls: (runId: string, attemptIds: readonly string[]) => waiveRedoneCalls(pool, runId, attemptIds).then(() => undefined),
-    // A step's give-up clock never counts the time a review of the page took (0265's read_round: the page's newest REPUBLISH).
+    // A step's give-up clock counts from no earlier than the current round's opening (a turn the next round takes up again keeps its first
+    // moment) and never counts the time a review of the page took (the page's newest REPUBLISH), both as read_round gives them.
     clockFloorOf: async () => {
-      const at = (await held.readRound(digRunId))?.review_ended_at ?? null;
-      return at === null ? null : Date.parse(at);
+      const round = await held.readRound(digRunId);
+      const moments = [round?.reopened_at ?? null, round?.review_ended_at ?? null].filter((at): at is string => at !== null).map((at) => Date.parse(at));
+      return moments.length === 0 ? null : Math.max(...moments);
     }
   });
 }
@@ -444,8 +446,8 @@ async function roundEndOf(held: PostgresHeldCopyRunnerRepository, digRunId: stri
   const line = ((await held.readLine(digRunId)) ?? []).filter((entry) => same(entry.run_id, digRunId));
   // Only this round's failures say how it ended (0265): a row an earlier round left, above all one with a page's code, never stands for a
   // failure of ours now; the round's own codes come before a page's, as the database's close orders them. A row belongs to the round it
-  // was written in: a turn left with no row is taken up again by the next round and keeps its first moment. A round that cannot be read
-  // ends nothing (null): without its opening, an earlier round's page code could pass for this round's.
+  // was written in: a turn left with no row is taken up again by the next round and keeps its first moment. A round whose read answers
+  // nothing ends nothing (null): without its opening, an earlier round's page code could pass for this round's.
   const round = await held.readRound(digRunId);
   if (round === null) return null;
   const opened = round.reopened_at;
@@ -634,9 +636,10 @@ async function endOf(settings: PublicTreeRunnerSettings, held: PostgresHeldCopyR
   const now = await held.readDig(digRunId);
   if (now === null) return "CLOSED";
   if (now.deleted || now.state === "TAKEN_DOWN") return closedOf(settings, held, digRunId, now.deleted);
-  const end = await roundEndOf(held, digRunId, code).catch(() => null);
+  const end = await roundEndOf(held, digRunId, code);
   if (end === null) {
-    // Its round could not be read: nothing is ended now, and the next pass looks again.
+    // Its round's read answered nothing: nothing is ended now, and the next pass looks again. A read that fails is the pass's own failure
+    // (its growing wait and its give-up clock), not this.
     settings.log("HELD_COPY_DIG_ROUND_UNREAD", { runId: digRunId });
     return "LEFT";
   }

@@ -58,7 +58,7 @@ export type PrivateCopyPorts = Readonly<{
     readOwnNewestMaterial?: PostgresHeldCopyRepository["readOwnNewestMaterial"];
     /** 0265: the page as it reads now gives the dig's newest material word for word. */
     confirmMaterial?: PostgresHeldCopyRepository["confirmMaterial"];
-    /** 0265: the page's text revision for the person's own dig, read before the page a material is built from. */
+    /** The page's text revision for the person's own dig, read before the page a material is built from, and kept with that material. */
     readOwnTextRevision: PostgresHeldCopyRepository["readOwnTextRevision"];
     readOwnCopy: PostgresHeldCopyRepository["readOwnCopy"];
     readOwnPage: PostgresHeldCopyRepository["readOwnPage"];
@@ -280,7 +280,7 @@ export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Rea
   try {
     copy = await ports.copies.readOwnCopy(input.ownerRef, input.publicationRef);
     if (copy === null) throw new Error("PRIVATE_COPY_UNREAD");
-    // The page's text revision first, then the page: a review step that lands after it makes the material out of date at once (0265).
+    // The page's text revision first, then the page: a review step that lands after it makes the material out of date at once.
     const revision = await ports.copies.readOwnTextRevision(input.ownerRef, input.childRunId);
     if (revision === null) throw new Error("PRIVATE_COPY_UNREAD");
     // The copy's first dig reads the page as it is now; a later one the page as of the copy's moment with the copy's rows on top.
@@ -290,8 +290,9 @@ export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Rea
     else {
       // The runner opens it as `PublicMaterialSchema` under the id the database gives back for the row (a uuid, in lower case).
       const materialId = input.childRunId.toLowerCase();
-      // The card's text from the same read as the rest of the material (the admission read the page a moment before).
-      const card = input.card === undefined ? undefined : await cardNowOf(page, input.card) ?? input.card;
+      // The card's text from the same read as the rest of the material (the admission read the page a moment before). A card that page no
+      // longer shows (a whole review ran meanwhile) is left out, so the dig ends with its final reason before any AI call on the copy.
+      const card = input.card === undefined ? undefined : await cardNowOf(page, input.card) ?? undefined;
       const material = publicMaterialOf(page, { now: input.now, ...(card === undefined ? {} : { card }) });
       const sealed = await withRunContentLease(ports.pool, [input.childRunId], () =>
         encryptAttestedContentForRun(ports.pool, input.childRunId, HELD_COPY_MATERIAL_CARRIER, materialId, material));

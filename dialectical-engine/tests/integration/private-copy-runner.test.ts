@@ -1066,6 +1066,67 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(await rowsOf("SELECT 1 FROM held_copy.reopen WHERE run_id=$1", [waiting])).toEqual([]);
   }, 300_000);
 
+  it("a turn the next round takes up again counts its give-up time from that round's opening: its first failure there waits, only one past the give-up time is final", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await joinedHeldDig(bo, debate);
+    await oneReadyPath(run);
+    await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    const dig = (await store().readDig(run))!;
+    // Round 0 took its own turn two days ago, wrote no row and gave up; its owner presses Try again.
+    await database.pool.query(`INSERT INTO held_copy.turn (update_id, run_id, copy_id, owner_ref, parent_run_id, position_ref, kind, climb_step, attempt, cause_kind,
+      cause_id, copy_version, taken_at) VALUES ($1,$2,$3,$4,$5,$6,'DIG',0,1,'DIG_SETTLED',NULL,1, now() - interval '2 days')`,
+      [pathUpdateIdOf(run, 0), run, dig.copy_id, bo.ownerRef, debate.root, debate.position]);
+    expect(await store().recordEnd(run, "UNWRITTEN", "HELD_COPY_DIG_GAVE_UP")).toBe("RECORDED");
+    expect(await asOwner(bo, () => heldApi().reopenDig(bo.ownerRef, debate.ref, run))).toBe("REOPENED");
+    // Round 1: its checker cannot answer, a failure of ours a later try may get past.
+    const failing = vendors({ rewriteCheckUnusable: () => true });
+    const day = 24 * 60 * 60_000;
+    expect(await advanceHeldDig({ ...failing.composed.publicTree, giveUpMs: day }, run)).toBe("LEFT");
+    expect((await lineRowsOf(run)).map((row) => row.outcome)).toEqual([null]);
+    expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_DIG_GAVE_UP" }]);
+    // Past the give-up time since the round opened: final.
+    const later = () => new Date(Date.now() + day + 60 * 60_000);
+    await alarmsWhile(async () => { await advanceHeldDig({ ...failing.composed.publicTree, giveUpMs: day, now: later }, run); });
+    expect((await lineRowsOf(run)).map((row) => row.outcome)).toEqual(["FAILED"]);
+    expect((await endsOf(run))[1]).toMatchObject({ round: 1, outcome: "UNWRITTEN" });
+    expect((await endsOf(run))[1]!.failure_code).toMatch(/^PATH_REWRITE_/u);
+  }, 300_000);
+
+  it.each([["fails", "the pass's own failure: its code logged, a growing wait"], ["answers nothing", "nothing ended, and the next pass looks again"]] as const)(
+    "a round whose read %s when the round is ended: %s", async (how, _why) => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await joinedHeldDig(bo, debate);
+    await oneReadyPath(run);
+    await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    const original = PostgresHeldCopyRunnerRepository.prototype.readRound;
+    // Only the read that ends the round answers so; the pass's other reads of its round are as always.
+    const reading = vi.spyOn(PostgresHeldCopyRunnerRepository.prototype, "readRound").mockImplementation(async function (this: PostgresHeldCopyRunnerRepository, runId: string) {
+      if (new Error().stack?.includes("roundEndOf") === true) {
+        if (how === "fails") throw Object.assign(new Error("HELD_COPY_ROUND_DOWN"), { code: "HELD_COPY_ROUND_DOWN" });
+        return null;
+      }
+      return original.call(this, runId);
+    });
+    const world = vendors();
+    try {
+      expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("LEFT");
+    } finally {
+      reading.mockRestore();
+    }
+    const events = world.logged.map(([event]) => event);
+    expect(await endsOf(run)).toEqual([]);
+    if (how === "fails") {
+      expect(events).toContain("HELD_COPY_DIG_NOT_ADVANCED");
+      expect(events).toContain("HELD_COPY_DIG_DELAYED");
+      expect(events).not.toContain("HELD_COPY_DIG_ROUND_UNREAD");
+    } else {
+      expect(events).toContain("HELD_COPY_DIG_ROUND_UNREAD");
+      expect(events).not.toContain("HELD_COPY_DIG_NOT_ADVANCED");
+    }
+  }, 300_000);
+
   it("sixty digs waiting on a hidden debate never keep a dig of another debate from its turn", async () => {
     const [ana, bo] = [await account(), await account()];
     const hiddenDebate = await publishedDebate(ana);

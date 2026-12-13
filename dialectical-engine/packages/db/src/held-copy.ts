@@ -88,7 +88,7 @@ export class PostgresHeldCopyRepository {
 
   /**
    * What the dig's AI reads, sealed under the dig's key and bound to `materialId`, with the page's text revision read before the page text it
-   * was built from (`readOwnTextRevision`, 0265), so a review step after that read makes it out of date at once.
+   * was built from (`readOwnTextRevision`), so a review step after that read makes it out of date at once.
    */
   async recordMaterial(ownerRef: string, materialId: string, runId: string, material: Sealed, readAtRevision: number):
     Promise<"RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_LIVE" | "TAKEN_DOWN"> {
@@ -97,7 +97,7 @@ export class PostgresHeldCopyRepository {
       [ownerRef, materialId, runId, JSON.stringify(material.envelope), material.attestation, readAtRevision])).rows[0]!.outcome;
   }
 
-  /** The page's text revision for the person's own dig of a live copy (0265), read before the page a material is built from; null: no such dig. */
+  /** The page's text revision for the person's own dig of a live copy, read before the page a material is built from; null: no such dig. */
   async readOwnTextRevision(ownerRef: string, runId: string): Promise<number | null> {
     return (await this.pool.query<{ revision: number | null }>("SELECT held_copy.read_own_text_revision($1,$2) AS revision", [ownerRef, runId])).rows[0]!.revision;
   }

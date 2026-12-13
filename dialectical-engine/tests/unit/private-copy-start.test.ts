@@ -224,7 +224,7 @@ describe("a dig asked to be kept private on a public debate (keep_private)", () 
     expect(runId).toBe(RUN_ID);
     expect(material.envelope.sealed).toMatchObject({ runId: RUN_ID, carrier: "held_copy.material", id: RUN_ID, content: { publication_ref: PUBLIC_REF } });
     expect(h.named("readPublicDebateAsOf")).toEqual([]);
-    // The page's text revision is read first, then the page, and kept with the material (0265).
+    // The page's text revision is read first, then the page, and kept with the material.
     const kinds = h.stored.map(([kind]) => kind);
     expect(kinds.indexOf("readOwnTextRevision")).toBeGreaterThanOrEqual(0);
     expect(kinds.indexOf("readOwnTextRevision")).toBeLessThan(kinds.lastIndexOf("readPublicDebate"));
@@ -632,6 +632,19 @@ describe("the join after Start: \"nothing typed\" is never kept for a dig that h
   const input = { ownerRef: OWNER, childRunId: RUN_ID, publicationRef: PUBLIC_REF, reservationId: RESERVATION,
     picks: [], kept: [], nothingTyped: true, now: new Date("2026-12-12T10:00:00.000Z"), log: () => undefined };
 
+  it("a card's text is taken from the page Start reads; a card that page no longer shows is left out, never sealed from the admission's read", async () => {
+    const kept: unknown[] = [];
+    const sealing = (page: PublicDebate): PrivateCopyPorts => ({ ...ports(async () => "RECORDED", { digOrder: 1, holdsPrivateText: false }),
+      readPublicDebate: async () => page,
+      copies: { ...ports(async () => "RECORDED", { digOrder: 1, holdsPrivateText: false }).copies,
+        recordMaterial: async (_owner, _id, _run, material) => { kept.push((material as unknown as { envelope: { sealed: { content: unknown } } }).envelope.sealed.content); return "RECORDED"; } } });
+    const shown = PublicDebateSchema.parse({ ...pageWith(), answer: { ...pageWith().answer, residual_objections: ["The corrected objection."] } });
+    await joinPrivateCopyAtStart(sealing(shown), { ...input, card: { place: "o:0", text: "The objection as admitted." } });
+    // A whole review ran while Start ran: the page it reads shows no such objection.
+    await joinPrivateCopyAtStart(sealing(pageWith()), { ...input, card: { place: "o:0", text: "The objection as admitted." } });
+    expect(kept.map((material) => (material as { card?: unknown }).card)).toEqual([{ place: "o:0", text: "The corrected objection." }, undefined]);
+  });
+
   it("the copy's first dig keeps Start's decision; a later one is kept as typed", async () => {
     const seen: boolean[] = [];
     const record: PrivateCopyPorts["copies"]["recordPicks"] = async (_owner, _run, _picks, nothingTyped) => { seen.push(nothingTyped); return "RECORDED"; };
@@ -722,7 +735,7 @@ describe("the run reader's time limit", () => {
   });
 });
 
-describe("a dig's \"try again\" keeps missing material before its re-open (0265)", () => {
+describe("a dig's \"try again\" keeps missing material before its re-open", () => {
   const unread = (reopenable: boolean) => ({ run_id: RUN_ID, round: 0, ended: true, outcome: "UNWRITTEN" as const, failure_code: "HELD_COPY_MATERIAL_UNREAD", reopenable });
   const portsAnswering = (reopen: string, order: string[], reopenable = true) => ({
     pool: {} as never,

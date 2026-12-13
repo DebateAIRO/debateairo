@@ -2212,7 +2212,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // each answers only inside the owner's own signed-in request (0130's context).
     "dig_check.read_own_rounds(uuid,uuid)", "dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)", "dig_check.open_own_waiting(uuid,uuid)",
     // 0256: a person's private copy of a public debate: the dig joined, its picks, the owner's read of the copy and its one Delete (its
-    // material's door is 0265's now); each answers only inside the owner's own signed-in request (0130's context).
+    // material's door with its revision is 0266's); each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.join_dig(uuid,uuid,uuid,uuid,uuid,text)", "held_copy.record_picks(uuid,uuid,jsonb,boolean)",
     "held_copy.read_own_copy(uuid,uuid)", "held_copy.delete_copy(uuid,uuid)",
     // 0257: the person's "Email me when it has finished" tick on their own debate or dig, written and read; each answers only inside the
@@ -2237,8 +2237,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0265: a dig's newest material for its owner's "try again" after a review, and the owner's confirmation that the page still gives it
     // word for word; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.read_own_newest_material(uuid,uuid)", "held_copy.confirm_material(uuid,uuid,uuid,integer)",
-    // 0265: a dig's first material with the page's text revision read before the page, and that revision for the person's own dig; each
-    // answers only inside the owner's own signed-in request (0130's context).
+    // 0266: a dig's first material kept with the page's text revision read before the page, and that revision for the person's own dig;
+    // each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.record_material(uuid,uuid,uuid,jsonb,bytea,integer)", "held_copy.read_own_text_revision(uuid,uuid)",
     // 0204: what the person's own lists need for a page of their debates; it asks identity.request_owner_matches and 0131's rule of each run.
     "identity.read_own_run_totals(uuid,uuid[])",
