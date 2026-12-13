@@ -330,12 +330,9 @@ describe("T9-C2 chrome labels & CTAs", () => {
     // CTAs remain T9-C4's contract.
     const document = await renderRoute(null);
     const chrome = document.querySelector('[data-landing-section="chrome"]');
-    // Owner, 28 Nov 2026: the button holds two whole phrases, "Ask a question" and on a phone "Ask" (as the app's top
-    // bar does); the wide one is its words on a computer.
-    const primary = [...chrome!.querySelectorAll("a")]
-      .find((candidate) => (candidate.querySelector(".hideS")?.textContent ?? candidate.textContent ?? "").replace("→", "").trim() === "Ask a question");
-
-    expect(primary).toBeDefined();
+    const primary = chrome!.querySelector("a.navCta");
+    expect(primary?.textContent).toBe("Ask a question");
+    expect(document.querySelector(".hero a.cta")?.getAttribute("href")).toBe("/sign-up?next=%2Fdebates");
     expect(primary?.getAttribute("href")).toBe("/sign-up?next=%2Fdebates");
     expect(primary?.getAttribute("href")).not.toBe("#");
     expect(primary?.getAttribute("href")).not.toBe("/debates");
