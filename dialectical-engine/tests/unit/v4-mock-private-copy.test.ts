@@ -66,6 +66,9 @@ describe("the private copy in the mock", () => {
   it("closes the copy under review (409 on its debate) and shows no text once taken down, keeping the Delete's target", () => {
     const review = mockIn("UNDER_REVIEW");
     expect(get(review, "debate")).toMatchObject({ status: 409, body: { error: "PRIVATE_COPY_UNDER_REVIEW" } });
+    // A Delete sent during the review deletes nothing.
+    expect(review.route("DELETE", ["private-copies", PUBLIC_REF], { step_up_grant: "g" }, yes, NOW)).toMatchObject({ status: 409, body: { state: "NOT_CONFIRMED" } });
+    expect(get(review)).toMatchObject({ status: 200 });
     const down = PrivateCopyPageSchema.parse(get(mockIn("TAKEN_DOWN"))!.body);
     expect([down.page_state, down.copy, down.delete_target]).toEqual(["TAKEN_DOWN", null, COPY_RUNS.first]);
     expect(down.digs[0]!.position_ref).toBeUndefined();

@@ -8,7 +8,8 @@
  *    the path the first one found), UNDER_PUBLIC (one written, and one not finished under the path a public dig found, named by that
  *    public dig's reference), RUNNING (one written dig and one still running, on "Free fares only for those who need them"),
  *    NOT_FINISHED (one written, one that did not finish and can be tried again), CANNOT_RETRY (the same, but it cannot be tried again),
- *    STRAY (one written dig and one that could not join the copy), UNDER_REVIEW (the public debate under review: the copy is closed),
+ *    STRAY (one written dig and one that could not join the copy), UNDER_REVIEW (the public debate under review: the copy is closed and
+ *    no Delete is offered; a Delete sent anyway deletes nothing),
  *    TAKEN_DOWN (the public debate taken down: no text, Delete kept), DELETE_WAITS (one written dig; the Delete answers that a dig is
  *    still running, as the server does for a dig just starting).
  *  - `/__mock/set?privatecopystart=…` picks what a kept-private Start gets once the scene allows it: ACCEPT (default: 202 with
@@ -221,6 +222,8 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
       const target = page(now).delete_target as string | null;
       const grant = (body as { step_up_grant?: unknown } | null)?.step_up_grant;
       if (target === null) return { status: 404, body: { state: "NOT_FOUND", dig_count: 0 }, schema: "PrivateCopyDeleteAnswerSchema" };
+      // During a team review nothing is deleted (the page offers no Delete then); the server's own answer for it is not in the contract yet.
+      if (copy.state === "UNDER_REVIEW") return { status: 409, body: { state: "NOT_CONFIRMED", dig_count: 0 }, schema: "PrivateCopyDeleteAnswerSchema" };
       if (scene === "DELETE_WAITS" || copy.digs.some((dig) => dig.state === "RUNNING" || dig.reopenedUntil !== undefined)) {
         return { status: 409, body: { state: "WAIT_RUNNING", dig_count: 0 }, schema: "PrivateCopyDeleteAnswerSchema" };
       }

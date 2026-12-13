@@ -635,14 +635,23 @@ describe("the copy's page", () => {
       .toBe("Digs that could not join this copy: 1. They are kept as your own debates, and Delete removes them too.");
   });
 
-  it("under a team review: closed, said plainly, nothing of the copy shown; Delete kept", async () => {
+  it("under a team review: closed, said plainly, nothing of the copy shown, and no Delete", async () => {
     const client = await copyPage("UNDER_REVIEW");
     expect(host!.querySelector("[data-private-copy-closed-line]")!.textContent).toBe(V4["v4.privateCopy.underReview"]);
     expect(host!.querySelector("[data-debate-head]")).toBeNull();
     expect(host!.textContent).not.toContain("night buses");
     expect(marks()).toHaveLength(1);
-    expect(host!.querySelector("[data-private-copy-delete-open]")).not.toBeNull();
+    expect(host!.querySelector("[data-private-copy-delete], [data-private-copy-delete-open]")).toBeNull();
     expect(client.readPrivateCopyDebate).not.toHaveBeenCalled();
+  });
+
+  it("the copy's debate read answers that a review began (409): the same sentence, and no Delete", async () => {
+    const client = copyClient("ONE_DIG");
+    client.readPrivateCopyDebate.mockRejectedValue(new ContractHttpError("HTTP_ERROR" as never, 409, "x", "PRIVATE_COPY_UNDER_REVIEW"));
+    await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
+      chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
+    expect(host!.querySelector("[data-private-copy-closed-line]")!.textContent).toBe(V4["v4.privateCopy.underReview"]);
+    expect(host!.querySelector("[data-private-copy-delete-open]")).toBeNull();
   });
 
   it("the public debate taken down: said plainly, no text, Delete kept", async () => {

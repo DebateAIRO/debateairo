@@ -75,7 +75,9 @@ describe("the private copy's one Delete", () => {
     ["NOT_CONFIRMED", async () => ({ state: "NOT_CONFIRMED", dig_count: 0 })],
     ["NOT_FOUND", async () => ({ state: "NOT_FOUND", dig_count: 0 })],
     ["NOT_ACCEPTED", async () => { throw new ContractHttpError("FORBIDDEN" as never, 403, "x", "CSRF_REQUIRED"); }],
-    ["UNCONFIRMED", async () => { throw new ContractHttpError("NETWORK_FAILURE", 0, "Network failure"); }]
+    ["UNCONFIRMED", async () => { throw new ContractHttpError("NETWORK_FAILURE", 0, "Network failure"); }],
+    // A 409 this page does not know yet (a newer server's answer, such as one for a review): nothing was deleted, the general sentence.
+    ["NOT_CONFIRMED", async () => { throw new ContractHttpError("INVALID_RESPONSE" as never, 409, "an answer this page does not know"); }]
   ] as const)("%s: said in the dialog, nothing handed to the page, the page told of the answer", async (answer, deleted) => {
     const { host, onDeleted, onRefused } = await shown(clientWith(deleted));
     await deleteIt(host);

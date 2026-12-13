@@ -23,7 +23,7 @@ import {
  * A person's private copy of a public debate: the same view as the public debate, with their private digs' changes in place and their digs
  * where digs show, marked once at the top, "Private copy · only you see this", with its one Delete beside the mark. Every dig started on it
  * is private. While the public debate is under review the copy is closed: it
- * says so and shows nothing of the copy. Once the public debate was taken down it says so, shows no text, and keeps Delete.
+ * says so and shows nothing of the copy, and offers no Delete. Once the public debate was taken down it says so, shows no text, and keeps Delete.
  *
  * Both reads are the person's own, made here in the browser with their session: what they keep private on the debate (its state, each
  * dig's state and place, the digs that could not join it, the debate the Delete's confirmation names), and the copy read as a debate. While
@@ -158,16 +158,19 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
   if (page.kind === "NONE" || read === null || debate?.kind === "NONE") {
     return <Note kind="none" line={t(v4Catalog, "v4.privateCopy.none")} acts={toPublic} focus={focusNone} />;
   }
-  const mark = (
-    <CopyMark page={read} publicRef={publicRef} catalog={v4Catalog} locale={locale} client={client} onDeleted={setDeleted}
-      onRefused={(answer) => { if (answer === "NOT_FOUND") setFocusNone(true); again(); }} />
-  );
   // Closed for a review, or the public debate taken down: one plain sentence, nothing of the copy, and its Delete. No copy but digs kept
   // apart with it (strays): only their line and Delete, with no sentence about the copy, since the page cannot tell a copy that went from
   // one never made (a first kept-private dig that could not join).
   const closed = read.page_state === "TAKEN_DOWN" ? "v4.privateCopy.takenDown"
     : read.page_state === "UNDER_REVIEW" || read.copy?.state === "UNDER_REVIEW" || debate?.kind === "UNDER_REVIEW" ? "v4.privateCopy.underReview"
       : null;
+  // During a team review the copy shows its one sentence and no Delete; Delete is offered again once the review ends or the debate is
+  // taken down for good.
+  const mark = (
+    <CopyMark page={read} publicRef={publicRef} catalog={v4Catalog} locale={locale} client={client} onDeleted={setDeleted}
+      deletable={closed !== "v4.privateCopy.underReview"}
+      onRefused={(answer) => { if (answer === "NOT_FOUND") setFocusNone(true); again(); }} />
+  );
   if (closed !== null || debate?.kind !== "READ") {
     return (
       <div className="main narrow" data-private-copy-page="" data-private-copy-closed={closed ?? "strays"} id="page-content" tabIndex={-1}>
@@ -218,8 +221,10 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
  * counting the digs that did not finish (each says so where it was dug), and one for the digs that could not join it, which its Delete
  * removes too.
  */
-function CopyMark({ page, publicRef, catalog, locale, client, onDeleted, onRefused }: Readonly<{
+function CopyMark({ page, publicRef, catalog, locale, client, onDeleted, onRefused, deletable }: Readonly<{
   page: PrivateCopyPage; publicRef: string; catalog: MessageCatalog; locale: string; client: Client; onDeleted: (state: "DELETED" | "DELETING") => void;
+  /** False while the public debate is under a team review: no Delete is drawn. */
+  deletable: boolean;
   /** The Delete found a dig still running, or nothing to delete: the copy is read again. */
   onRefused: (answer: "WAIT_RUNNING" | "NOT_FOUND") => void;
 }>) {
@@ -230,8 +235,10 @@ function CopyMark({ page, publicRef, catalog, locale, client, onDeleted, onRefus
     <div className="stack g8" data-private-copy-mark-row="">
       <div className="row g12">
         <p className="row g8 sm b" data-private-copy-mark=""><Tile icon="lock" size="sm" /><span>{t(catalog, "v4.privateCopy.mark")}</span></p>
-        <V4PrivateCopyDelete publicRef={publicRef} deleteTarget={page.delete_target} digRunning={running} catalog={catalog} client={client} onDeleted={onDeleted}
-          onRefused={(answer) => { if (answer === "WAIT_RUNNING" || answer === "NOT_FOUND") onRefused(answer); }} />
+        {deletable ? (
+          <V4PrivateCopyDelete publicRef={publicRef} deleteTarget={page.delete_target} digRunning={running} catalog={catalog} client={client} onDeleted={onDeleted}
+            onRefused={(answer) => { if (answer === "WAIT_RUNNING" || answer === "NOT_FOUND") onRefused(answer); }} />
+        ) : null}
       </div>
       {page.page_state !== "OPEN" ? null : (
         <p className="sm t2 row g8" data-private-copy-as-of-row="">

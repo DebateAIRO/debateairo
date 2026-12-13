@@ -98,6 +98,8 @@ describe("the typed client's private copy routes, through the page's readers", (
       expect(calls[0]).toMatchObject({ method: "DELETE", body: JSON.stringify({ step_up_grant: "g".repeat(43) }) });
     }
     expect(await deletePrivateCopy(REF, "g".repeat(43), clientAnswering(404, { error: "NOT_FOUND", message: "NOT_FOUND" }).client)).toBe("UNCONFIRMED");
+    // A 409 whose answer this page does not know (a newer server's): nothing was deleted, said with the general sentence.
+    expect(await deletePrivateCopy(REF, "g".repeat(43), clientAnswering(409, { state: "WAIT_SOMETHING_NEW", dig_count: 0 }).client)).toBe("NOT_CONFIRMED");
   });
   it("Try again: 202 and 409 answers come back as data, on the dig's own address", async () => {
     const { client, calls } = clientAnswering(202, { state: "REOPENED" });

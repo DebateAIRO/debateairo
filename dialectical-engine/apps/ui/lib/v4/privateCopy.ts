@@ -297,6 +297,8 @@ export async function deletePrivateCopy(publicRef: string, grant: string, client
   } catch (failure) {
     // A session or permission refusal is said by the route's policy before its handler runs: nothing was deleted.
     if (failure instanceof ContractHttpError && (failure.status === 401 || failure.status === 403)) return "NOT_ACCEPTED";
+    // Every 409 of the route says nothing was deleted; one this page does not know yet (a newer server's) is said as the general one.
+    if (failure instanceof ContractHttpError && failure.status === 409) return "NOT_CONFIRMED";
     return "UNCONFIRMED";
   }
 }
