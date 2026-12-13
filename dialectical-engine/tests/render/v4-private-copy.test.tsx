@@ -454,6 +454,23 @@ describe("the copy's page", () => {
     expect(state.querySelector("a")).toBeNull();
   });
 
+  it("a rewrite kept with the mark \"not checked\" on the copy shows the same mark the public page shows for such a row", async () => {
+    const client = copyClient("ONE_DIG");
+    const plain = client.readPrivateCopyDebate.getMockImplementation()!;
+    client.readPrivateCopyDebate.mockImplementation(async (ref: string) => {
+      const read = await plain(ref);
+      return PrivateCopyDebateSchema.parse({ ...read, debate: { ...read.debate, contributions: read.debate.contributions.map((row) => ({ ...row, not_checked: true })) } });
+    });
+    await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
+      chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
+    const path = await openPlace("path:p-service");
+    expect(path.querySelector("[data-rewrite-not-checked]")!.textContent).toBe(V4["v4.answer.notChecked"]);
+    await act(async () => root?.unmount());
+    host?.remove();
+    await copyPage("ONE_DIG");
+    expect((await openPlace("path:p-service")).querySelector("[data-rewrite-not-checked]")).toBeNull();
+  });
+
   it("on the copy, the person's own digs are named as their private digs; public digs keep their makers' names", async () => {
     await copyPage("UNDER_FINDING");
     const path = await openPlace("path:p-service");
