@@ -165,8 +165,32 @@ export const STORY_PATHS_V6_PROMPT_CONTRACT: PromptContract = Object.freeze({
 export const STORY_PATHS_CHECK_V6_PROMPT_CONTRACT: PromptContract = Object.freeze({
   contractId: STORY_PATHS_CHECK_V6_CONTRACT_ID, instruction: STORY_PATHS_CHECK_V6_INSTRUCTION, answerForm: STORY_PATHS_CHECK_V5_ANSWER_FORM
 });
-/** Version 6's two, the ones a path run's story asks, in the order engineSealedContracts() appends them. */
+/** Version 6's two, in the order engineSealedContracts() appends them: a path run's story asks the check; the storyteller's stays sealed, unused. */
 export const PATH_FINAL_V6_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([STORY_PATHS_V6_PROMPT_CONTRACT, STORY_PATHS_CHECK_V6_PROMPT_CONTRACT]);
+
+/**
+ * VERSION 7 of the first debate's story: v6's words, with one sentence more at the end of the paragraph that names the story's parts.
+ * The page shows each part of the short version under a heading of its own, and the storyteller was never told: about one story in five
+ * opened its "what would change it" text with a label of its own ("What would change this: …"), which the page then showed after its
+ * heading. The form is v5's, and the check stays version 6's: a label is not a fault worth a second round. SEALED, in the engine's seal.
+ */
+const STORY_PATHS_V6_PARTS_SENTENCE_END = "what would change it, and a longer account.";
+// OWNER WORDING — approved; sealed.
+export const STORY_PATHS_V7_NO_LABEL_SENTENCES = "No text of the short version opens with a label or a heading for its own part, such as "
+  + "\"What would change this:\". Each part is shown under its own heading.";
+function storyPathsV7Of(v6: string): string {
+  if (v6.split(STORY_PATHS_V6_PARTS_SENTENCE_END).length !== 2) {
+    throw new TypedDomainError("STORY_PATHS_V6_WORDS_MOVED", "story v6 no longer holds the sentence version 7 adds to");
+  }
+  return v6.replace(STORY_PATHS_V6_PARTS_SENTENCE_END, `${STORY_PATHS_V6_PARTS_SENTENCE_END} ${STORY_PATHS_V7_NO_LABEL_SENTENCES}`);
+}
+export const STORY_PATHS_V7_INSTRUCTION = storyPathsV7Of(STORY_PATHS_V6_INSTRUCTION);
+export const STORY_PATHS_V7_CONTRACT_ID = "story.paths.v7" as const;
+export const STORY_PATHS_V7_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: STORY_PATHS_V7_CONTRACT_ID, instruction: STORY_PATHS_V7_INSTRUCTION, answerForm: STORY_PATHS_V5_ANSWER_FORM
+});
+/** Version 7's one, the storyteller a path run's story asks, as engineSealedContracts() appends it. */
+export const PATH_FINAL_V7_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([STORY_PATHS_V7_PROMPT_CONTRACT]);
 
 /* ----------------------------------------------------------------- the input */
 
@@ -418,7 +442,7 @@ function atStep(input: StoryPathsMaterialInput, step: number): StoryPathsMateria
   const closing = (fields: readonly FramedMaterialField[]): readonly FramedMaterialField[] =>
     Object.freeze(withQuestionLanguageField(withReaderField(fields, input.readingLevel), input.language));
   const fields = closing(shared);
-  const bodyBytes = storyPathsBodyBytes(buildFramedPrompt({ contract: STORY_PATHS_V6_PROMPT_CONTRACT, material: fields }).packet);
+  const bodyBytes = storyPathsBodyBytes(buildFramedPrompt({ contract: STORY_PATHS_V7_PROMPT_CONTRACT, material: fields }).packet);
   return Object.freeze({
     fields,
     checkerOf: (candidate: StoryBody) => closing([...shared, field("candidate_story", storyDraftText(candidate))]),

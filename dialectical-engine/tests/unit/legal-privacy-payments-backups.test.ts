@@ -67,7 +67,7 @@ const ENGLISH_SENTENCES = [
   "| Payment records | 10 years, as Romanian accounting law requires | Deleted |",
   "Deleting your account destroys those keys in the live service, after which the encrypted records there cannot be read by us or anyone else without a copy of those keys from one of our backups, and we delete your account record.",
   "We describe this as deletion because that is its effect in the live service,",
-  "Four things to know:",
+  "Five things to know:",
   "and some of our backups hold the keys together with the records, so what a backup copy holds can be restored until that copy is removed, and the copies made when we upload a new version of the service are kept until we remove them (the row on backups above).",
   // Sections 8, 9 and 13, and Annex B.4.
   "nothing reviews it before it takes effect, and it cannot be undone, except by restoring the whole service from a backup that still holds the debate (section 6), so the promise in the paragraph above does not cover it.",
@@ -112,6 +112,7 @@ describe("Privacy Policy: NETOPIA, the consent record, the backups, unfinished s
     expect(text).not.toContain("| Acceptance and consent records | Life of the account plus 6 years");
     expect(text).not.toContain("Backups keep them for up to 8 weeks");
     expect(text).not.toContain("Three things to know");
+    expect(text).not.toContain("Four things to know");
     expect(text).not.toContain("and it cannot be restored. The first time");
     // Section 5 names NETOPIA in one paragraph only: the sentence on the Register does not name it.
     expect(section(text, 5).split("\n").filter((line) => line.includes("NETOPIA"))).toHaveLength(1);

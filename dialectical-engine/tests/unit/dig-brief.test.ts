@@ -5,7 +5,7 @@
 // gets no brief), then the clarifying call's refusals, each answered NONE. Made-up words and ids.
 import { describe, expect, it } from "vitest";
 import {
-  DIG_RESULT_REPORT_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS
+  DIG_RESULT_REPORT_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS
 } from "@debateai/story";
 import { buildApi, type AskApplication } from "@debateai/api";
 import { z } from "zod";
@@ -72,9 +72,10 @@ function gateway(...replies: readonly (string | Error)[]) {
 describe("the sealed contract", () => {
   it("version 1 is sealed right before what a dig gives back (the dig's own rewrite v4, the update's writers and check, the story v3); version 2, asked, after them", () => {
     const sealed = engineSealedContracts();
-    // Then the writers whose form says the rules code holds their reply to, and, last, the one check on a dig of a public debate.
+    // Then the writers whose form says the rules code holds their reply to, the one check on a dig of a public debate and, last, the
+    // first debate's story v7.
     const after = [...PATH_REWRITE_V4_SEALED_CONTRACTS, ...DIG_RESULT_REPORT_SEALED_CONTRACTS, DIG_BRIEF_PROMPT_CONTRACT,
-      ...PATH_OUTCOME_V2_SEALED_CONTRACTS, ...PATH_REWRITE_V5_SEALED_CONTRACTS, ...PUBLIC_DIG_CHECK_SEALED_CONTRACTS];
+      ...PATH_OUTCOME_V2_SEALED_CONTRACTS, ...PATH_REWRITE_V5_SEALED_CONTRACTS, ...PUBLIC_DIG_CHECK_SEALED_CONTRACTS, ...PATH_FINAL_V7_SEALED_CONTRACTS];
     expect(sealed.at(-after.length - 1)).toBe(DIG_BRIEF_V1_PROMPT_CONTRACT);
     expect(sealed.slice(-after.length)).toEqual(after);
     expect(sealed.filter((contract) => contract.contractId === DIG_BRIEF_CONTRACT_ID)).toHaveLength(1);
