@@ -4908,7 +4908,8 @@ And the Owner's AI cost tab shows, beside each total, what the site paid of it i
   lists, or `RUN_SETUP_FAILED:<code>` with `<code>` on the API's list of set-up faults (`RUN_SETUP_FAULTS`, `apps/api/src/run-continue.ts`,
   where every code is classified and `stopToldToSupport` says the same).
 - `core.claim_run_failure_mails_v2(integer,text[],text[])` (the cross-account marker, as 0257's): 0257's two-argument claim word for word, but a
-  failure is written SKIPPED (NOT_OURS) only when the rule above does not tell support of it. 0257's two-argument claim stays for the release
+  failure is written SKIPPED (NOT_OURS) only when the rule above does not tell support of it, and set-up failures have at most 5 of
+  the day's 20 claims (the rest stay QUEUED for a later day). 0257's two-argument claim stays for the release
   before; both take the same lock. Rows already written are not written again.
 - `ledger.ai_cost_site_paid_runs(uuid[],date,date)` (a helper, the migration's owner, as 0207's reads): by run, the charges a person's
   quota would have counted and a give-back took out of it, read as the month readers read them (a source a quota counts on a run
