@@ -1,6 +1,6 @@
--- 0267 · A private copy after a team review: the page text a copy keeps is deleted, a dig made on a removed part is hidden, the copy's
+-- 0268 · A private copy after a team review: the page text a copy keeps is deleted, a dig made on a removed part is hidden, the copy's
 -- owner is told, and a copy closed for good is deleted by the site after 30 days (migrations/lineage/README.md "A private copy after a
--- review (0267)").
+-- review (0268)").
 --
 -- Plain words. A person on a paid plan may keep their digs on a public debate private, on their own copy of that debate (0256 to 0266).
 -- This step decides what a copy keeps and shows after the team reviews the public debate.
@@ -1577,22 +1577,22 @@ BEGIN
         'debateai_rls_all_accounts', 'debateai_data_export_worker', 'debateai_erasure_runtime']) AS role(name)
       WHERE has_function_privilege(role.name, 'erasure_held_copy.copy_erasure_runs(uuid,uuid)', 'EXECUTE')
         OR (role.name <> 'debateai_erasure_runtime' AND has_function_privilege(role.name, 'erasure_held_copy.prepare_closed_copy_erasures(integer)', 'EXECUTE'))) THEN
-    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_AFTER_A_REVIEW_0267_DRIFT';
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_AFTER_A_REVIEW_0268_DRIFT';
   END IF;
   FOREACH v_signature IN ARRAY v_runner || v_api || v_helpers || v_restated LOOP
     IF pg_catalog.to_regprocedure(v_signature) IS NULL OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS procedure
         WHERE procedure.oid = pg_catalog.to_regprocedure(v_signature) AND procedure.proowner = v_owner AND procedure.prosecdef
           AND procedure.proconfig = ARRAY['search_path=pg_catalog, pg_temp']) THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_AFTER_A_REVIEW_0267_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_AFTER_A_REVIEW_0268_DRIFT';
     END IF;
     FOREACH v_role IN ARRAY ARRAY['public', 'debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime', 'debateai_erasure_runtime',
       'debateai_replay', 'debateai_staff_security_owner', 'debateai_data_export_worker'] LOOP
       IF has_function_privilege(v_role, v_signature, 'EXECUTE') THEN
-        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_AFTER_A_REVIEW_0267_DRIFT';
+        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_AFTER_A_REVIEW_0268_DRIFT';
       END IF;
     END LOOP;
     IF has_function_privilege('debateai_rls_all_accounts', v_signature, 'EXECUTE') IS DISTINCT FROM (v_signature = ANY(v_runner || v_api)) THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_AFTER_A_REVIEW_0267_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_AFTER_A_REVIEW_0268_DRIFT';
     END IF;
   END LOOP;
   FOREACH v_signature IN ARRAY ARRAY['held_copy.material_drop', 'held_copy.page_seen', 'held_copy.notice', 'held_copy.site_deletion'] LOOP
@@ -1600,12 +1600,12 @@ BEGIN
       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = pg_catalog.to_regclass(v_signature) AND t.tgname = 'reject_truncate' AND NOT t.tgisinternal)
       OR (v_signature <> 'held_copy.notice' AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = pg_catalog.to_regclass(v_signature)
         AND t.tgname = 'guard_record' AND t.tgfoid = 'held_copy.guard_record()'::regprocedure AND NOT t.tgisinternal AND t.tgenabled = 'O')) THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_AFTER_A_REVIEW_0267_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_AFTER_A_REVIEW_0268_DRIFT';
     END IF;
     FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime', 'debateai_erasure_runtime',
       'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts', 'debateai_staff_security_owner'] LOOP
       IF has_table_privilege(v_role, v_signature, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
-        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_AFTER_A_REVIEW_0267_DRIFT';
+        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_AFTER_A_REVIEW_0268_DRIFT';
       END IF;
     END LOOP;
   END LOOP;

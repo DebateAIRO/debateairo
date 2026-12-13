@@ -14,7 +14,7 @@ export type OwnerReadDeps = Pick<ApiOptions, "application" | "stories" | "disclo
 type LogContext = Readonly<{ requestId: string; route: string }>;
 
 /**
- * 0267: a dig of a private copy that a review hid (made on a part the public page no longer shows) is served by no direct read of its run
+ * 0268: a dig of a private copy that a review hid (made on a part the public page no longer shows) is served by no direct read of its run
  * while it is hidden: its run, its answer and what hangs on them read as not found. It comes back when the part is put back, and it is
  * deleted with its copy as before. Only while the site offers copies.
  */

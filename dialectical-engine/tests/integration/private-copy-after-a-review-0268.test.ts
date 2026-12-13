@@ -1,5 +1,5 @@
-// tests/integration/private-copy-after-a-review-0267.test.ts
-// Migration 0267 on real PostgreSQL, on the product's own logins: a private copy after a team review. The page text a copy keeps is
+// tests/integration/private-copy-after-a-review-0268.test.ts
+// Migration 0268 on real PostgreSQL, on the product's own logins: a private copy after a team review. The page text a copy keeps is
 // deleted once a review that changed text has ended or the page is closed for good, never while the review is open, and never without its
 // drop record; a dig made on a part a review removed is hidden at every read, with what it wrote and what was built on it, and comes back
 // when the part is put back; the copy's reads carry its review facts; each person who keeps a copy is told once per event. Debates and
@@ -279,7 +279,7 @@ const dueNow = (debate: Debate) => seeded([["UPDATE held_copy.notice SET next_tr
 const rowOff = async (debate: Debate, row: string, dig: string) => (await database.pool.query<{ off: boolean }>(
   "SELECT identity.public_review_row_off($1,$2,$3,(SELECT update_seq FROM identity.public_debate_update WHERE update_id=$2)) AS off", [debate.ref, row, dig])).rows[0]!.off;
 
-describe("0267: the page text a copy keeps", () => {
+describe("0268: the page text a copy keeps", () => {
   it("is deleted once a review that changed text has ended, never while it is open, and never without its drop record; then the dig reads as reviewed", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -356,7 +356,7 @@ describe("0267: the page text a copy keeps", () => {
   }, 300_000);
 });
 
-describe("0267: a dig made on a part a review removed", () => {
+describe("0268: a dig made on a part a review removed", () => {
   it("is hidden with everything it wrote and everything built on it; the copy shows the newest version not so built; it comes back when its row is put back", async () => {
     const [ana, bo, cy] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -431,7 +431,7 @@ async function strayOf(who: StoryEncryptedOwner, debate: Debate): Promise<string
   return reserved.runId;
 }
 
-describe("0267: the site deletes a copy closed for good for 30 days", () => {
+describe("0268: the site deletes a copy closed for good for 30 days", () => {
   it("day 29 nothing; day 30 the copy, its digs, its strays and their keys are gone, through the site's own deletion, with no word of the check", async () => {
     const [ana, bo] = [await account(), await account()];
     const early = await publishedDebate(ana);
@@ -556,7 +556,7 @@ describe("0267: the site deletes a copy closed for good for 30 days", () => {
   }, 300_000);
 });
 
-describe("0267: the site's deletion beside everything else", () => {
+describe("0268: the site's deletion beside everything else", () => {
   it("a finish that stops half-way is picked up by the next pass, and nothing is shown of the copy meanwhile", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -665,7 +665,7 @@ describe("0267: the site's deletion beside everything else", () => {
   }, 300_000);
 });
 
-describe("0267: after the independent review", () => {
+describe("0268: after the independent review", () => {
   it("open again is never mailed to a person who was not told the copy was closed: both notices are dropped, each with its reason", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -752,15 +752,15 @@ describe("0267: after the independent review", () => {
     await TAKE_DOWN(first);
     await TAKE_DOWN(second);
     const [failing] = [first, second].sort((a, b) => a.ref.localeCompare(b.ref));
-    await database.pool.query(`CREATE OR REPLACE FUNCTION public.refuse_0267() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-      IF NEW.publication_ref = '${failing!.ref}'::uuid THEN RAISE EXCEPTION USING MESSAGE = 'SETTLE_PROBE_0267'; END IF; RETURN NEW; END $$`);
-    await database.pool.query("CREATE TRIGGER refuse_0267 BEFORE INSERT ON held_copy.page_seen FOR EACH ROW EXECUTE FUNCTION public.refuse_0267()");
+    await database.pool.query(`CREATE OR REPLACE FUNCTION public.refuse_0268() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.publication_ref = '${failing!.ref}'::uuid THEN RAISE EXCEPTION USING MESSAGE = 'SETTLE_PROBE_0268'; END IF; RETURN NEW; END $$`);
+    await database.pool.query("CREATE TRIGGER refuse_0268 BEFORE INSERT ON held_copy.page_seen FOR EACH ROW EXECUTE FUNCTION public.refuse_0268()");
     try {
       const settled = await settle() as unknown as { failures: string[] };
-      expect(settled.failures).toEqual(["SETTLE_PROBE_0267"]);
+      expect(settled.failures).toEqual(["SETTLE_PROBE_0268"]);
     } finally {
-      await database.pool.query("DROP TRIGGER refuse_0267 ON held_copy.page_seen");
-      await database.pool.query("DROP FUNCTION public.refuse_0267()");
+      await database.pool.query("DROP TRIGGER refuse_0268 ON held_copy.page_seen");
+      await database.pool.query("DROP FUNCTION public.refuse_0268()");
     }
     const other = failing === first ? second : first;
     expect(await count("held_copy.page_seen", "publication_ref=$1 AND closed", [other.ref])).toBe(1);
@@ -878,7 +878,7 @@ async function publicAnswer(run: string, debate: Debate): Promise<string> {
 }
 const shownOf = async (who: StoryEncryptedOwner, debate: Debate) => JSON.stringify(await asOwner(who, () => api().readOwnCopy(who.ownerRef, debate.ref)));
 
-describe("0267: a row of hers built on a public row a review took off", () => {
+describe("0268: a row of hers built on a public row a review took off", () => {
   it("Dan's dig changed the path Ana dug on: once it is removed her dig is hidden with what grew from it; her dig on another path, and a new dig after the removal, stay shown", async () => {
     const [author, dan, ana] = [await account(), await account(), await account()];
     const debate = await publishedDebate(author);
@@ -937,7 +937,7 @@ describe("0267: a row of hers built on a public row a review took off", () => {
   }, 300_000);
 });
 
-describe("0267: what the step promises", () => {
+describe("0268: what the step promises", () => {
   it("its sweep and its notice doors are the cross-account marker's alone, and the step applied again changes nothing", async () => {
     // (The API's system login carries the cross-account marker the runner's has, as for 0265's runner doors.)
     const bo = await account();
@@ -958,6 +958,6 @@ describe("0267: what the step promises", () => {
       await expect(pool.query("SELECT held_copy.hidden_digs($1)", [randomUUID()])).rejects.toMatchObject({ code: "42501" });
     }
     await migrate(database.pool);
-    expect((await database.pool.query("SELECT count(*)::int AS steps FROM public.debateai_schema_migration WHERE name='0267_private_copy_after_a_review.sql'")).rows).toEqual([{ steps: 1 }]);
+    expect((await database.pool.query("SELECT count(*)::int AS steps FROM public.debateai_schema_migration WHERE name='0268_private_copy_after_a_review.sql'")).rows).toEqual([{ steps: 1 }]);
   }, 300_000);
 });

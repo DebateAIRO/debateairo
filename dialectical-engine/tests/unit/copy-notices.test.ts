@@ -1,5 +1,5 @@
 // tests/unit/copy-notices.test.ts
-// The notices to people who keep a private copy of a public debate (0267): what each mail says, that it says nothing of the debate, the
+// The notices to people who keep a private copy of a public debate (0268): what each mail says, that it says nothing of the debate, the
 // reviewer or the reporter, how a notice is settled, and that with PRIVATE_COPY_OFFERED off the API's loop asks nothing. And a dig a review
 // hid is served by no direct read of its run.
 import { readFileSync } from "node:fs";

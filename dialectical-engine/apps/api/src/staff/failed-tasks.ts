@@ -3,7 +3,7 @@ import * as contract from "@debateai/contract";
 import type { PostgresFailedTasksStaffRepository } from "@debateai/db";
 import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
 import type { StaffAlertIntentProducer } from "./alerts.js";
-import { endFailedTask, failedTasksPageOf, reopenAllWithCode, reopenFailedTask, type FailedTaskReopenPorts } from "../failed-tasks.js";
+import { endFailedTask, failedTasksPageOf, heldSetupMailKeys, reopenAllWithCode, reopenFailedTask, type FailedTaskReopenPorts } from "../failed-tasks.js";
 
 /**
  * FAILED DEBATES AND DIGS, over HTTP (migration 0257). The AI problems tab's group "Debates and digs that did not finish": every debate
@@ -22,7 +22,8 @@ export class FailedTasksHttpError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
 }
 export interface FailedTasksStaffService {
-  repository: Pick<PostgresFailedTasksStaffRepository, "readList" | "readReopenFacts" | "reopen" | "end">;
+  repository: Pick<PostgresFailedTasksStaffRepository, "readList" | "readReopenFacts" | "reopen" | "end">
+    & Partial<Pick<PostgresFailedTasksStaffRepository, "readSetupMailHeld">>;
   /** The server's setting IMPROVE_READING_OFFERED. */
   readingOffered: boolean;
   /** The room, the hand-over and the wake a press uses, as the person's Continue does. */
@@ -57,7 +58,11 @@ export function registerFailedTaskRoutes(route: Route, service: () => FailedTask
     const value = present();
     let page: contract.FailedTasksPage;
     try {
-      page = failedTasksPageOf(await value.repository.readList(authentication.context, authentication.baseSession.tokenHash, query.days, value.readingOffered));
+      const list = await value.repository.readList(authentication.context, authentication.baseSession.tokenHash, query.days, value.readingOffered);
+      // 0267: which set-up failures the day's email share holds back; a read that fails shows them as plainly waiting.
+      const held = await value.repository.readSetupMailHeld?.(authentication.context, authentication.baseSession.tokenHash, value.readingOffered)
+        .catch(() => []) ?? [];
+      page = failedTasksPageOf(list, heldSetupMailKeys(held));
     } catch (error) {
       // A read the database stopped at its time limit is the server's fault; every other failure stays the staff routes' own to name.
       if ((error as { code?: unknown } | null)?.code === "57014") throw UNAVAILABLE();

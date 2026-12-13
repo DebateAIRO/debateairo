@@ -13,7 +13,7 @@ import {
 import { addToResearched } from "./web-researched.js";
 import { continuePausedRun, monthPauseOf, type ContinuedRunWake, type MonthPausePort, type MonthRoomReader, type RunHandoverPort } from "./month-pause.js";
 // V4 start step, Task 57f: Continue also continues the person's own failed debate where it stopped.
-import { continueFailedRun, readFailedRunMark, type FailedRunContinueOptions } from "./run-continue.js";
+import { continueFailedRun, readFailedRunMark, RUN_SETUP_CODES, type FailedRunContinueOptions, type RunSetupCode } from "./run-continue.js";
 import {
   readInvestigationReports, reopenInvestigation, withPublicReports, writeInvestigationReport, type InvestigationReportPorts
 } from "./investigation-report.js";
@@ -7370,7 +7370,7 @@ export function createReleaseNotServedAlert(options: Readonly<{
 }
 
 /** The failure reason a refused send closes the run's first job with (plain failure sentences read it NOT_STARTED). */
-const RELEASE_NOT_SERVED_SETUP_FAILURE = "RUN_SETUP_FAILED:RELEASE_NOT_SERVED";
+const RELEASE_NOT_SERVED_SETUP_FAILURE = "RUN_SETUP_FAILED:RELEASE_NOT_SERVED" satisfies `RUN_SETUP_FAILED:${RunSetupCode}`;
 
 /** A setup failure whose job `recordSetupFailure` closed: the run, the closed job and the reason written. */
 export type SetupFailureRow = Readonly<{ runId: string; workItemId: string; reason: string }>;
@@ -8330,6 +8330,14 @@ type RunSetupStep =
   | "COST_RECORD" | "MODEL_ASSIGNMENT" | "ROLE_ROTATION" | "START_PATHS";
 
 /**
+ * Every code `#recordRunSetupFailure` writes, each classified in ./run-continue.ts (whether the support mailbox is told of it): a step
+ * added above and not classified there does not compile here.
+ */
+type RecordedSetupCode = RunSetupStep | "FUNDING_ENDED" | "CHOICE_UNAVAILABLE" | "READMISSION" | typeof PREVIEW_TEAM_ONLY;
+const SETUP_CODES_CLASSIFIED: Readonly<Record<RecordedSetupCode, unknown>> = RUN_SETUP_CODES;
+void SETUP_CODES_CLASSIFIED;
+
+/**
  * What `evaluateAskAdmission` admits an ask with. B8 keeps two inside
  * `#submitWithRoom` when the interim coarse fit swapped the roster: the swapped
  * ask's (a START runs on it) and the plan's own (a WAIT keeps it).
@@ -8817,7 +8825,7 @@ export class PostgresAskApplication implements AskApplication {
    * line that names it goes to the operator's log (ids and codes only).
    */
   async #recordRunSetupFailure(
-    runId: string, step: RunSetupStep | "FUNDING_ENDED" | "CHOICE_UNAVAILABLE" | "READMISSION" | typeof PREVIEW_TEAM_ONLY
+    runId: string, step: RecordedSetupCode
   ): Promise<void> {
     const reason = `RUN_SETUP_FAILED:${step}`;
     try {

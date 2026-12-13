@@ -31,7 +31,7 @@ const MLV = [
  * (tests/unit/moderation-mail-locale-writers.test.ts). Every other table keeps the 37-value rule.
  */
 // 0198's report by email keeps the 35 too: its writer stores one of them or English.
-// 0257's finished-mail wish and 0267's notices to private-copy owners (held_copy.notice) take the 35 site locales too.
+// 0257's finished-mail wish and 0268's notices to private-copy owners (held_copy.notice) take the 35 site locales too.
 const SITE_LOCALE_ONLY_CHECKS = ["finished_mail_wish_mail_locale_check", "moderation_notice_mail_locale_check", "moderation_statement_mail_locale_check",
   "notice_mail_locale_check", "report_mail_wish_mail_locale_check"] as const;
 const SITE_LOCALES = MLV.filter((value) => value !== "en-US" && value !== "en-GB");

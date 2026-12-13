@@ -10,7 +10,7 @@ import type {
 import { isSingleDeliverableRecipient, type TemplatedMailChannel } from "./mail-channel.js";
 import type { ContinuedRunWake, RunHandoverPort } from "./month-pause.js";
 import { gatedInterval, type ReleaseGate } from "./release-loops.js";
-import { failedRunReopenable, stopIsOurs, stopIsSetAside, type RunContinueFacts } from "./run-continue.js";
+import { failedRunReopenable, RUN_SETUP_FAULTS, runSetupKindOf, stopIsOurs, stopIsSetAside, stopToldToSupport, type RunContinueFacts } from "./run-continue.js";
 
 /**
  * FAILED DEBATES AND DIGS, AND REOPEN (migration 0257). The person's own Continue stays as it is (two tries, ./run-continue.ts). After that,
@@ -104,8 +104,37 @@ const BULK_STATES: ReadonlySet<FailedTaskItem["state"]> = new Set(["WAITING_FOR_
 /** "Reopen all with this code": at most this many a press, each its own press and its own audit row. */
 const REOPEN_ALL_MAX = 20;
 
+/**
+ * Why no email went, as the team's list says it. A set-up failure (RUN_SETUP_FAILED:…) was skipped as NOT_OURS by 0257's rule; since 0267
+ * one that is a fault of ours is emailed, so its NOT_OURS reads by its code: not a fault, a code that cannot tell a fault from a refusal,
+ * a waiting debate's stand-in whose restart failed (the debate keeps its place), or a fault the older rule skipped (a row written before 0267, or by the release before's sweep while both ran: only 0257's rule ever
+ * writes NOT_OURS for a fault). Every other reason as stored.
+ */
+export function mailSkippedReasonShown(code: string, stored: FailedTaskListed["failures"][number]["mail_skipped_reason"]):
+  FailedTaskItem["failures"][number]["mail_skipped_reason"] {
+  const kind = runSetupKindOf(code);
+  if (stored !== "NOT_OURS" || kind === null) return stored;
+  return kind === "NOT_A_FAULT" ? "SETUP_NOT_A_FAULT" : kind === "UNCLEAR" ? "SETUP_UNCLEAR" : kind === "STAND_IN" ? "SETUP_STAND_IN"
+    : "SETUP_OLDER_RULE";
+}
+
+/**
+ * Whether its email went, as the list says it. A set-up failure's QUEUED email reads SETUP_WAITING only when the database says the day's
+ * share holds it back now (`held`, 0267's staff.read_setup_mail_held); one just queued, waiting for a retry or being sent reads QUEUED.
+ */
+export function mailStateShown(code: string, stored: FailedTaskListed["failures"][number]["mail_state"], held: boolean):
+  FailedTaskItem["failures"][number]["mail_state"] {
+  return stored === "QUEUED" && held && runSetupKindOf(code) !== null ? "SETUP_WAITING" : stored;
+}
+
+/** The held set-up emails as keys `run_id:failure_no`, for `failedTasksPageOf`. */
+export function heldSetupMailKeys(held: readonly Readonly<{ run_id: string; failure_no: number }>[]): ReadonlySet<string> {
+  return new Set(held.map((row) => `${row.run_id.toLowerCase()}:${String(row.failure_no)}`));
+}
+
 /** The list as the page reads it: each debate's state, whether Reopen is offered, and each waiting code with how many carry it. */
-export function failedTasksPageOf(list: Readonly<{ items: readonly FailedTaskListed[]; may_press: boolean }>): FailedTasksPage {
+export function failedTasksPageOf(list: Readonly<{ items: readonly FailedTaskListed[]; may_press: boolean }>,
+  heldSetupMail: ReadonlySet<string> = new Set()): FailedTasksPage {
   const items: FailedTaskItem[] = list.items.map((item) => {
     const stood = failedTaskStateOf(item, list.may_press);
     return {
@@ -113,7 +142,9 @@ export function failedTasksPageOf(list: Readonly<{ items: readonly FailedTaskLis
       newest_failure_at: item.newest_failure_at,
       failures: item.failures.map((failure) => ({ failure_no: failure.failure_no, work_item_id: failure.work_item_id, failed_at: failure.failed_at,
         outcome: failure.outcome, code: failure.code, step: failure.step, path_ref: failure.path_ref, call_site_key: failure.call_site_key,
-        place: failure.place, mail_state: failure.mail_state, mail_skipped_reason: failure.mail_skipped_reason })),
+        place: failure.place,
+        mail_state: mailStateShown(failure.code, failure.mail_state, heldSetupMail.has(`${item.run_id.toLowerCase()}:${String(failure.failure_no)}`)),
+        mail_skipped_reason: mailSkippedReasonShown(failure.code, failure.mail_skipped_reason) })),
       failed_continues: item.failed_continues, team_presses: item.team_presses, texts_kept_until: item.texts_kept_until,
       finished_mail: item.finished_mail,
       reopens: item.reopens.map((press) => ({ press_no: press.press_no, pressed_at: press.pressed_at, staff_id: press.staff_id, state: press.state,
@@ -366,7 +397,8 @@ export function runFailureStandsNow(claim: RunFailureMailClaim): RunFailureStand
  * The support email's params for one claimed failure: ids, codes, the place's first frame and the team page's link; never the person.
  * The ids and codes are the failure's own; every other line says what is true when the email is written. Only while the debate or dig
  * is failed now: "marked failed", whether its person can still press Continue, and until when its texts are kept. Otherwise one plain
- * line: it is being tried again by itself, it is running again, it has since finished, or it has since been deleted.
+ * line: it is being tried again by itself, it is running again, it has since finished, or it has since been deleted. A debate whose
+ * set-up failed (RUN_SETUP_FAILED:…) can be neither continued nor reopened, so it says that instead of the Continue or Reopen line.
  */
 export function runFailureMailParams(claim: RunFailureMailClaim, publicAppUrl: string): Readonly<Record<string, string>> {
   const team = new URL("/admin/team", publicAppUrl);
@@ -375,6 +407,7 @@ export function runFailureMailParams(claim: RunFailureMailClaim, publicAppUrl: s
   const failedNow = now === "FAILED";
   const used = Math.min(Math.max(claim.facts?.failed_continues ?? 0, 0), 2);
   const kept = failedNow && claim.facts?.texts_kept_until != null ? claim.facts.texts_kept_until : null;
+  const notStarted = runSetupKindOf(claim.code) !== null;
   const flag = (on: boolean) => on ? "true" : "false";
   return Object.freeze({
     kind: claim.facts?.dig === true ? "dig" : "debate",
@@ -393,15 +426,17 @@ export function runFailureMailParams(claim: RunFailureMailClaim, publicAppUrl: s
     runningAgain: flag(now === "RUNNING"),
     sinceFinished: flag(now === "FINISHED"),
     sinceDeleted: flag(now === "DELETED"),
-    canContinue: flag(failedNow && used < 2),
-    waitsForReopen: flag(failedNow && used >= 2),
+    canContinue: flag(failedNow && !notStarted && used < 2),
+    waitsForReopen: flag(failedNow && !notStarted && used >= 2),
+    notStarted: flag(failedNow && notStarted),
     ...(kept === null ? {} : { keptUntil: kept })
   });
 }
 
 /**
  * The codes the database's restatement of the API's rule (0257's core.run_stop_is_ours) reads as not ours: the walls and the path lists
- * refused for good, the two lists ./run-continue.ts's stopIsOurs reads. A set-aside and a setup that did not finish it reads by their form.
+ * refused for good, the two lists ./run-continue.ts's stopIsOurs reads. A set-aside and a setup that did not finish it reads by their form;
+ * 0267's core.run_stop_told_to_support is also handed RUN_SETUP_FAULTS, the set-up codes the support mailbox is told of.
  */
 export const RUN_STOP_CODES_NOT_OURS: readonly string[] = Object.freeze([...RUN_STOPS_NOT_OURS, ...RUN_PATH_SET_REFUSALS]);
 
@@ -409,13 +444,14 @@ export const RUN_STOP_CODES_NOT_OURS: readonly string[] = Object.freeze([...RUN_
  * One pass of the support email: each failure of ours claimed (the claim counts as a try, at most 20 claims a UTC day), sent to the
  * team's support mailbox (LATE_WORK_NOTICE_TO) through the site's own mail program, in the late-work notices' class, and marked. The
  * newest failure goes first; one that could not be sent waits 2, 4, 8 … minutes before its next try, and one still waiting after 7
- * days is never sent. A stop that is not ours (stopIsOurs, the one rule) is never mailed. Never rejects for one mail. Returns how many went.
+ * days is never sent. A stop the support mailbox is not told of (stopToldToSupport: a stop that is not ours by stopIsOurs, unless it is a
+ * set-up failure that is a fault of ours) is never mailed. Never rejects for one mail. Returns how many went.
  */
 export async function drainRunFailureMail(input: Readonly<{ repository: Pick<PostgresRunFailureMailRepository, "claim" | "complete">;
   mail: Pick<TemplatedMailChannel, "sendTemplated">; publicAppUrl: string; to: string }>): Promise<number> {
   let sent = 0;
-  for (const claim of await input.repository.claim(20, RUN_STOP_CODES_NOT_OURS)) {
-    if (!stopIsOurs(claim.code) || claim.outcome === "NOT_RECORDED") {
+  for (const claim of await input.repository.claim(20, RUN_STOP_CODES_NOT_OURS, RUN_SETUP_FAULTS)) {
+    if (!stopToldToSupport(claim.code) || claim.outcome === "NOT_RECORDED") {
       await input.repository.complete(claim, "SKIPPED").catch(() => undefined);
       continue;
     }

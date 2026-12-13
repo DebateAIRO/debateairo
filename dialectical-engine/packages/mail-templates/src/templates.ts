@@ -564,7 +564,7 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     ],
     params: { debateUrl: "url", dig: "flag" }
   }),
-  // 0267: what a team review did to a person's private copy of a public debate. What happened to the copy, the date where there is one, and
+  // 0268: what a team review did to a person's private copy of a public debate. What happened to the copy, the date where there is one, and
   // links to the copy's page and to the Terms: never why, never who reported or acted, never a word of the debate (not its question either).
   COPY_CLOSED: define({
     catalogue: "mail", subject: "mail.copyNotice.closedSubject",
@@ -711,12 +711,14 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     paragraphs: [when("failedNow", "owner.runFailure.failed", "owner.runFailure.stopped"), when("retrying", "owner.runFailure.retrying"),
       when("runningAgain", "owner.runFailure.runningAgain"), when("sinceFinished", "owner.runFailure.sinceFinished"),
       when("sinceDeleted", "owner.runFailure.sinceDeleted"),
-      when("canContinue", "owner.runFailure.canContinue"), when("waitsForReopen", "owner.runFailure.reopen"), "owner.runFailure.ids",
+      when("canContinue", "owner.runFailure.canContinue"), when("waitsForReopen", "owner.runFailure.reopen"),
+      // 0267: a debate whose set-up failed, before any AI was asked, can be neither continued nor reopened.
+      when("notStarted", "owner.runFailure.notStarted"), "owner.runFailure.ids",
       { ifParam: "keptUntil", test: "present", then: "owner.runFailure.kept", otherwise: null }, "owner.runFailure.open"],
     params: { kind: "text", code: "text", runId: "text", workItemId: "text", failureNo: "text", step: "text", path: "text", callSite: "text",
       firstFrame: "text", used: "count", teamUrl: "url", failedNow: "flag", retrying: "flag", runningAgain: "flag", sinceFinished: "flag",
       sinceDeleted: "flag", canContinue: "flag", waitsForReopen: "flag" },
-    optional: { keptUntil: "date" }
+    optional: { keptUntil: "date", notStarted: "flag" }
   }),
   TEAM_ALLOWANCE_YOURS: define({
     catalogue: "owner", subject: "owner.teamAllowance.yoursSubject",

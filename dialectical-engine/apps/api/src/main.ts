@@ -1426,8 +1426,7 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   // 0196: a public dig's last steps that failed, and another try (the Owner's, on the API's billing role, as the buyers' list).
   failedSteps: { repository: new PostgresFailedDigStepsRepository(pool) },
   // The Owner's AI cost reads, on the API's billing role, as the failed steps' list.
-  aiCost: { repository: new PostgresAiCostRepository(pool),
-    siteShare: (context: StaffContext, tokenHash: string, runIds: readonly string[]) => new PostgresLateWorkStaffRepository(pool).readSiteShare(context, tokenHash, runIds) },
+  aiCost: { repository: new PostgresAiCostRepository(pool) },
   // The AI problems read (0234, through 0235's door for the Owner or a reader) and every AI call of one debate (0236, the same door
   // rule), on the API's billing role, as the AI cost reads.
   aiProblems: { repository: new PostgresAiProblemsRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true",
@@ -1717,7 +1716,7 @@ const publicFlagAnswers = new PublicFlagAnswerReconciler(publicFlagMailRepositor
   timeoutMs: authPolicy.channel.transportTimeoutMs,
   gate: outboundMailGate
 }), environment.PUBLIC_APP_URL);
-// 0267: the notices to people who keep a private copy of a public debate, mailed only while the site offers copies (PRIVATE_COPY_OFFERED):
+// 0268: the notices to people who keep a private copy of a public debate, mailed only while the site offers copies (PRIVATE_COPY_OFFERED):
 // with the switch off this loop asks nothing. Its doors are the cross-account marker's, so it asks them on the system login.
 const copyNotices = environment.PRIVATE_COPY_OFFERED === "true" ? new CopyNoticeReconciler(copyNoticeRepositoryOf(systemPool), dekStore, new TemplatedMailSender({
   executable: environment.MAIL_SENDMAIL_PATH,
@@ -1747,7 +1746,7 @@ const synthesisCheckErasure = new SynthesisCheckErasureCoordinator(
   new PostgresSynthesisCheckErasureRepository(erasurePool), runKeyStore, publicationCipher,
   (line) => console.error(line), new PostgresCheckDeletedPublicPageRepository(pool)
 );
-// 0267: the site's deletion of the private copies whose public debate stayed closed for good past their keep days, only while the site
+// 0268: the site's deletion of the private copies whose public debate stayed closed for good past their keep days, only while the site
 // offers copies (PRIVATE_COPY_OFFERED): with the switch off nothing of it runs. The synthesis-check erasures below then finish each run.
 const closedCopyErasure = environment.PRIVATE_COPY_OFFERED === "true" ? closedCopyErasureOf(erasurePool) : null;
 const erasureApplication=new PostgresAccountErasureApplication(

@@ -2280,6 +2280,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_dig_attempts(uuid)",
     // 0207: the Owner's two reads of the AI cost, a span of days and one debate, behind a staff privilege token.
     "staff.read_ai_cost(jsonb,text,integer,integer)", "staff.read_ai_cost_debate(jsonb,text,uuid)",
+    // 0267: the same two reads with what the site paid beside each total, behind a staff privilege token, as 0207's.
+    "staff.read_ai_cost_v2(jsonb,text,integer,integer)", "staff.read_ai_cost_debate_v2(jsonb,text,uuid)",
     // 0243: the Owner's comparison of what debates were expected to take and what they took, behind a staff privilege token.
     "staff.read_expected_comparison(jsonb,text,integer,integer)",
     // 0234: the Owner's read of the AI problems of a span of days, behind a staff privilege token.
@@ -2406,6 +2408,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0261: "End: cannot be continued", for the Owner or a member given "may read AI work"; gated as 0257's Reopen is, through
     // staff.ai_work_access_internal.
     "staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean)",
+    // 0267: the set-up failures the day's support email share holds back, for the team's list; gated as 0257's list is, through
+    // staff.ai_work_access_internal.
+    "staff.read_setup_mail_held(jsonb,text,boolean)",
     // 0245: a team member's note asking for the hour of unlocked team tools, and what the page shows, gated by the staff context and
     // session token they are handed through 0087's staff.read_current_context, as staff.require_http_authority is.
     "staff.request_tools_unlock(jsonb,text)", "staff.read_tools_unlock(jsonb,text)",
@@ -3976,7 +3981,7 @@ describe("F2: no dig is published, by the owner's decision", () => {
     // Five functions name it: the run's creation (writes it), the forget (deletes it), the question (reads it), since 0247 the
     // erasure's dig search, which only reads it (a run is taken with its debate only when it carries the mark) and no login may call,
     // and since 0248 the rule for the person's Delete, which only reads it (a marked run is a dig, deleted alone only when the rule allows it),
-    // and since 0262 the private copy's Delete, which only reads it (it marks only runs that carry the mark, as 0247 would); since 0267
+    // and since 0262 the private copy's Delete, which only reads it (it marks only runs that carry the mark, as 0247 would); since 0268
     // that reading is the run set both the person's Delete and the site's deletion of a closed copy read, which no login may run.
     expect((await database.pool.query<{ fn: string }>(`SELECT p.oid::regprocedure::text AS fn FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid=p.pronamespace
       WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND p.prosrc ~ 'identity\\.dig_run\\M' ORDER BY 1`)).rows.map(({ fn }) => fn))

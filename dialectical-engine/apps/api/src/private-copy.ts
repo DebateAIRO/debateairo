@@ -138,7 +138,7 @@ export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Poo
 const CLOSED_COPY_ERASURES_PER_PASS = 20;
 
 /**
- * The site's deletion of the private copies whose public debate stayed closed for good past their keep days (0267), on the erasure
+ * The site's deletion of the private copies whose public debate stayed closed for good past their keep days (0268), on the erasure
  * login, for the API's erasure loop. A copy that could not be taken now (busy, running, failed) stays due and is tried on the next pass;
  * each such answer is logged with its code and nothing else.
  */
@@ -157,7 +157,7 @@ export function closedCopyErasureOf(erasurePool: Pool, log: (line: string) => vo
   });
 }
 
-/** The API's mail loop's reads of the notices to copy owners (0267), on the API's system login. */
+/** The API's mail loop's reads of the notices to copy owners (0268), on the API's system login. */
 export const copyNoticeRepositoryOf = (pool: Pool): PostgresCopyNoticeRepository => new PostgresCopyNoticeRepository(pool);
 
 export type PrivateCopyRefusal = PrivateCopyStartRefused["error"];
@@ -395,7 +395,7 @@ function digPlacesOf(copy: OwnHeldCopy | null): (runId: string) => Readonly<{ po
 }
 
 /**
- * What a team review did to a copy, as its owner's reads give it (0267): how many of its digs are hidden, whether a text-changing review
+ * What a team review did to a copy, as its owner's reads give it (0268): how many of its digs are hidden, whether a text-changing review
  * ended after its oldest dig, and for a page closed for good when it was seen closed and the day it is due to be deleted. Only what the read
  * said; nothing for a read from before.
  */
@@ -591,7 +591,7 @@ async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, i
   if (readNewest === undefined || confirm === undefined || recordFresh === undefined) return "KEPT";
   try {
     const newest = await readNewest(input.ownerRef, input.runId);
-    // None left: its page text was deleted after a review or a closure (0267), so it is kept again from the page as it is now.
+    // None left: its page text was deleted after a review or a closure (0268), so it is kept again from the page as it is now.
     if (newest === null) return "NONE";
     if (!newest.reviewed) return "KEPT";
     const page = await pageNowOf(ports, copy, input.publicationRef, input.runId);

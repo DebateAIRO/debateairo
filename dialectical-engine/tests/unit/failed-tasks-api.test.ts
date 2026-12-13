@@ -9,8 +9,9 @@ import { setTeamAlarmSink, type TeamAlarmFact } from "@debateai/kernel";
 import {
   FAILED_RUN_ENDED_BY_ITSELF, FinishedMailReconciler, RUN_STOP_CODES_NOT_OURS, drainRunFailureMail, drainWaitingReopens, endFailedTask, endWaitingRuns,
   failedTaskStateOf, failedTasksPageOf, finishedMailParams, reopenAllCandidates, reopenAllWithCode, reopenFailedTask, runFailureMailParams,
-  runFailureStandsNow, storedCodeOf, sweepFailedTasksOnce, type FailedTaskRoom
+  heldSetupMailKeys, mailSkippedReasonShown, mailStateShown, runFailureStandsNow, storedCodeOf, sweepFailedTasksOnce, type FailedTaskRoom
 } from "../../apps/api/src/failed-tasks.js";
+import { RUN_SETUP_FAULTS } from "../../apps/api/src/run-continue.js";
 
 const RUN = "11111111-1111-4111-8111-111111111111";
 const ITEM = "22222222-2222-4222-8222-222222222222";
@@ -248,19 +249,53 @@ describe("one support email per failure", () => {
     expect(runFailureStandsNow(claim({ outcome: "PARKED", failure_no: 1, facts: listed({ ...open, reopened: false }) }))).toBe("RETRYING");
   });
 
-  it("sends each claimed failure of ours once to the support mailbox, and never one that is not ours", async () => {
+  it("sends each claimed failure of ours once to the support mailbox, and a set-up failure that is a fault of ours; never one that is not ours", async () => {
     const complete = vi.fn(async () => "RECORDED" as const);
     const sendTemplated = vi.fn(async () => undefined);
-    // The one rule, stopIsOurs: a wall, a path list refused for good and a debate never queued are not ours.
+    // stopToldToSupport: a wall, a path list refused for good, a set-up failure that is no fault and one whose code cannot tell are not
+    // mailed; a set-up failure that is a fault of ours is (0267).
     const claimed = [claim(), claim({ failure_no: 3, code: "INTERNAL_FUNDING_UNAVAILABLE" }), claim({ failure_no: 4, code: "PATHS_SET_MISSING" }),
-      claim({ failure_no: 5, code: "RUN_SETUP_FAILED:WORK_QUEUE" })];
-    const repository = { claim: vi.fn(async (_limit: number, _notOurs: readonly string[]) => claimed), complete };
-    expect(await drainRunFailureMail({ repository, mail: { sendTemplated }, publicAppUrl: "https://dezbatere.ro", to: "support@dezbatere.ro" })).toBe(1);
+      claim({ failure_no: 5, code: "RUN_SETUP_FAILED:WORK_QUEUE" }), claim({ failure_no: 6, code: "RUN_SETUP_FAILED:PLAN_CHANGED" }),
+      claim({ failure_no: 7, code: "RUN_SETUP_FAILED:MEMORY_QUESTION" })];
+    const repository = { claim: vi.fn(async (_limit: number, _notOurs: readonly string[], _faults?: readonly string[]) => claimed), complete };
+    expect(await drainRunFailureMail({ repository, mail: { sendTemplated }, publicAppUrl: "https://dezbatere.ro", to: "support@dezbatere.ro" })).toBe(2);
     expect(repository.claim.mock.calls[0]![1]).toEqual(RUN_STOP_CODES_NOT_OURS);
+    expect(repository.claim.mock.calls[0]![2]).toEqual(RUN_SETUP_FAULTS);
     expect(RUN_STOP_CODES_NOT_OURS).toEqual(expect.arrayContaining(["PERSON_ALLOWANCE_REACHED", "PATHS_SET_MISSING"]));
-    expect(sendTemplated).toHaveBeenCalledTimes(1);
+    expect(sendTemplated).toHaveBeenCalledTimes(2);
     expect(sendTemplated).toHaveBeenCalledWith(expect.objectContaining({ to: "support@dezbatere.ro", templateId: "RUN_FAILURE_NOTICE", locale: "en" }));
-    expect(complete.mock.calls.map((call) => (call as unknown[])[1])).toEqual(["SENT", "SKIPPED", "SKIPPED", "SKIPPED"]);
+    expect(complete.mock.calls.map((call) => (call as unknown[])[1])).toEqual(["SENT", "SKIPPED", "SKIPPED", "SENT", "SKIPPED", "SKIPPED"]);
+  });
+
+  it("a set-up failure's email says it can be neither continued nor reopened, and never offers Continue or Reopen", () => {
+    for (const used of [0, 2]) {
+      const params = runFailureMailParams(claim({ code: "RUN_SETUP_FAILED:WORK_QUEUE", facts: listed({ failed_continues: used }) }), "https://dezbatere.ro");
+      expect(params).toMatchObject({ failedNow: "true", canContinue: "false", waitsForReopen: "false", notStarted: "true" });
+      const text = renderTemplatedMail("RUN_FAILURE_NOTICE", "en", params).text;
+      expect(text).toContain("A debate stopped on our side and is marked failed.");
+      expect(text).toContain("It failed before any AI was asked, so it can be neither continued nor reopened.");
+      expect(text).not.toMatch(/press Continue|press Reopen/u);
+    }
+    // Any other failure never says it.
+    expect(runFailureMailParams(claim(), "https://dezbatere.ro")).toMatchObject({ notStarted: "false" });
+    expect(renderTemplatedMail("RUN_FAILURE_NOTICE", "en", runFailureMailParams(claim(), "https://dezbatere.ro")).text).not.toContain("before any AI was asked");
+  });
+
+  it("the team's list says why a set-up failure had no email, by its code; every other reason as stored", () => {
+    expect(mailSkippedReasonShown("RUN_SETUP_FAILED:PLAN_CHANGED", "NOT_OURS")).toBe("SETUP_NOT_A_FAULT");
+    expect(mailSkippedReasonShown("RUN_SETUP_FAILED:MEMORY_QUESTION", "NOT_OURS")).toBe("SETUP_UNCLEAR");
+    expect(mailSkippedReasonShown("RUN_SETUP_FAILED:A_STEP_NOBODY_LISTED", "NOT_OURS")).toBe("SETUP_UNCLEAR");
+    expect(mailSkippedReasonShown("RUN_SETUP_FAILED:WORK_QUEUE", "NOT_OURS")).toBe("SETUP_OLDER_RULE");
+    expect(mailSkippedReasonShown("RUN_SETUP_FAILED:WORK_QUEUE", "TOO_OLD")).toBe("TOO_OLD");
+    expect(mailSkippedReasonShown("RUN_SETUP_FAILED:READMISSION", "NOT_OURS")).toBe("SETUP_STAND_IN");
+    // SETUP_WAITING only for a set-up failure's queued email the day's share holds back now; every other queued one reads QUEUED.
+    expect(mailStateShown("RUN_SETUP_FAILED:WORK_QUEUE", "QUEUED", true)).toBe("SETUP_WAITING");
+    expect(mailStateShown("RUN_SETUP_FAILED:WORK_QUEUE", "QUEUED", false)).toBe("QUEUED");
+    expect(mailStateShown("RUN_SETUP_FAILED:WORK_QUEUE", "SENT", true)).toBe("SENT");
+    expect(mailStateShown("PROVIDER_PAGE_TEXT_UNPLACED", "QUEUED", true)).toBe("QUEUED");
+    expect([...heldSetupMailKeys([{ run_id: RUN.toUpperCase(), failure_no: 2 }])]).toEqual([`${RUN}:2`]);
+    expect(mailSkippedReasonShown("RUN_SETUP_FAILED:WORK_QUEUE", null)).toBeNull();
+    expect(mailSkippedReasonShown("PERSON_ALLOWANCE_REACHED", "NOT_OURS")).toBe("NOT_OURS");
   });
 });
 

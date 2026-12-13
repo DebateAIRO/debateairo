@@ -2470,18 +2470,41 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0266_private_copy_review_revision.sql",
   "grants": ["EXECUTE ON FUNCTION held_copy.read_own_text_revision(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea,integer)"]
 },
-// 0267: a private copy after a review: the runner's sweep that settles the pages of copies, and the API's three doors for the notices to
+// 0267: support hears of a set-up fault and what the site paid: the support email's three-argument claim on the cross-account marker; the
+// two AI cost reads with what the site paid to the staff owner, and the Owner's two doors to them on the billing role, as 0207's.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0267_setup_fault_mail_and_site_paid.sql",
+  "grants": ["EXECUTE ON FUNCTION core.claim_run_failure_mails_v2(integer,text[],text[])"]
+},
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0267_setup_fault_mail_and_site_paid.sql",
+  "grants": ["EXECUTE ON FUNCTION core.setup_mail_held_internal()"]
+},
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0267_setup_fault_mail_and_site_paid.sql",
+  "grants": ["EXECUTE ON FUNCTION ledger.read_ai_cost_span_v2(integer,integer)", "EXECUTE ON FUNCTION ledger.read_ai_cost_debate_v2(uuid)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0267_setup_fault_mail_and_site_paid.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.read_ai_cost_v2(jsonb,text,integer,integer)", "EXECUTE ON FUNCTION staff.read_ai_cost_debate_v2(jsonb,text,uuid)",
+    "EXECUTE ON FUNCTION staff.read_setup_mail_held(jsonb,text,boolean)"]
+},
+// 0268: a private copy after a review: the runner's sweep that settles the pages of copies, and the API's three doors for the notices to
 // copy owners (asked on its system login), all on the cross-account marker.
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0267_private_copy_after_a_review.sql",
+  "source": "migrations/0268_private_copy_after_a_review.sql",
   "grants": ["EXECUTE ON FUNCTION held_copy.settle_copy_pages(integer)", "EXECUTE ON FUNCTION held_copy.claim_notices(integer)",
     "EXECUTE ON FUNCTION held_copy.read_notice(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.complete_notice(uuid,uuid,text)"]
 },
-// 0267: the site's deletion of a copy whose public debate stayed closed for good past its keep days, on the erasure login.
+// 0268: the site's deletion of a copy whose public debate stayed closed for good past its keep days, on the erasure login.
 {
   "roleName": "debateai_erasure_runtime",
-  "source": "migrations/0267_private_copy_after_a_review.sql",
+  "source": "migrations/0268_private_copy_after_a_review.sql",
   "grants": ["EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer)"]
 }
 ]);
@@ -4281,8 +4304,27 @@ it("discloses exactly 0266's grants and its one revoke: the API's two new doors 
     .toEqual(revoked);
 });
 
-it("discloses exactly 0267's grants and takes none back: the runner's sweep and the API's three notice doors to the cross-account marker, the site's deletion to the erasure login", async () => {
-  const SOURCE = "migrations/0267_private_copy_after_a_review.sql";
+it("discloses exactly 0267's grants: the support email's claim to the cross-account marker, the AI cost reads to the staff owner, the Owner's doors to the billing role, no revoke", async () => {
+  const SOURCE = "migrations/0267_setup_fault_mail_and_site_paid.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION core.claim_run_failure_mails_v2(integer,text[],text[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.setup_mail_held_internal() TO debateai_staff_security_owner;",
+    "GRANT EXECUTE ON FUNCTION ledger.read_ai_cost_debate_v2(uuid) TO debateai_staff_security_owner;",
+    "GRANT EXECUTE ON FUNCTION ledger.read_ai_cost_span_v2(integer,integer) TO debateai_staff_security_owner;",
+    "GRANT EXECUTE ON FUNCTION staff.read_ai_cost_debate_v2(jsonb,text,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION staff.read_ai_cost_v2(jsonb,text,integer,integer) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION staff.read_setup_mail_held(jsonb,text,boolean) TO debateai_billing_runtime;"]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0268's grants and takes none back: the runner's sweep and the API's three notice doors to the cross-account marker, the site's deletion to the erasure login", async () => {
+  const SOURCE = "migrations/0268_private_copy_after_a_review.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
