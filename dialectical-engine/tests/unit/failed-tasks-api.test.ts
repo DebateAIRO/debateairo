@@ -3,7 +3,8 @@
 // waiting for room, the support email of each failure, and the person's "it has finished" mail. The database's half is
 // tests/integration/failed-tasks-0257.test.ts.
 import { describe, expect, it, vi } from "vitest";
-import type { FailedRunFactsWithOwner, FailedRunReopened, FailedTaskListed, RunFailureMailClaim, WaitingReopen } from "@debateai/db";
+import type { FailedRunFactsWithOwner, FailedRunReopened, FailedTaskListed, RunFailureMailClaim, SkippedTurnListed, WaitingReopen } from "@debateai/db";
+import { FailedTasksPageSchema } from "@debateai/contract";
 import { renderMail as renderTemplatedMail } from "@debateai/mail-templates";
 import { setTeamAlarmSink, type TeamAlarmFact } from "@debateai/kernel";
 import {
@@ -444,5 +445,32 @@ describe("0261: the email that it cannot be continued", () => {
     expect(dig.text).toContain("Unfortunately, the dig you asked us about cannot continue due to a problem on our side, but don't worry, we're working on "
       + "fixing it, and nothing has been taken from your quota. You can still write your report; it uses everything that finished.");
     expect(dig.text).not.toContain("starts a new debate");
+  });
+});
+
+// Migration 0267: the AI turns skipped because our own code failed on them while the debate went on, listed apart beside the failed debates.
+// The database's half is tests/integration/skipped-turn-rows-0267.test.ts.
+describe("0267: turns skipped beside the list", () => {
+  const DIG = "55555555-5555-4555-8555-555555555555";
+  const skipped = (extra: Partial<SkippedTurnListed> = {}): SkippedTurnListed => ({ run_id: DIG, skip_no: 1, work_item_id: ITEM,
+    skipped_at: "2026-12-12T10:00:00.000Z", outcome: "TURN_SKIPPED", cause: "NOT_SAVED", step: "REVIEW", code: "MAP_WRITE_REFUSED", path_ref: null,
+    call_site_key: "REVIEW:seat-2", place: "apps/runner/src/index.ts:10 fileReview", debate_run_id: RUN, dig: true, ...extra });
+
+  it("carries each skipped turn's ids, codes, key and place, and changes no item of the list: no Reopen, no End, no code to reopen", () => {
+    const alone = failedTasksPageOf({ items: [listed()], may_press: true });
+    const page = failedTasksPageOf({ items: [listed()], may_press: true }, [skipped(),
+      skipped({ run_id: RUN, skip_no: 2, cause: "IN_TURN", step: "EXPANSION", call_site_key: "EXPANSION:seat-1", debate_run_id: RUN, dig: false, place: "" })]);
+    expect(page.items).toEqual(alone.items);
+    expect(page.codes).toEqual(alone.codes);
+    expect(alone.skipped_turns).toEqual([]);
+    expect(page.skipped_turns).toEqual([
+      { run_id: DIG, debate_run_id: RUN, dig: true, skip_no: 1, skipped_at: "2026-12-12T10:00:00.000Z", step: "REVIEW", cause: "NOT_SAVED",
+        code: "MAP_WRITE_REFUSED", path_ref: null, call_site_key: "REVIEW:seat-2", place: "apps/runner/src/index.ts:10 fileReview" },
+      { run_id: RUN, debate_run_id: RUN, dig: false, skip_no: 2, skipped_at: "2026-12-12T10:00:00.000Z", step: "EXPANSION", cause: "IN_TURN",
+        code: "MAP_WRITE_REFUSED", path_ref: null, call_site_key: "EXPANSION:seat-1", place: "" }]);
+    // The dig with only a skipped turn is not an item (it did not fail), and the page the route sends passes the contract.
+    expect(page.items.map((item) => item.run_id)).toEqual([RUN]);
+    expect(FailedTasksPageSchema.safeParse(page).success).toBe(true);
+    expect(reopenAllCandidates(page, "MAP_WRITE_REFUSED")).toEqual([]);
   });
 });

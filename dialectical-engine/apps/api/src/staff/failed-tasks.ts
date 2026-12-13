@@ -17,12 +17,14 @@ import { endFailedTask, failedTasksPageOf, reopenAllWithCode, reopenFailedTask, 
  * with the independent alert. "Reopen all with this code" presses each debate waiting with that code, at most 20, each its own press.
  * Migration 0261: "End: cannot be continued", by the same people with the same unlock, one reason from a fixed list; each press that
  * ended a debate is in the staff audit trail the same way, with the reference "failed-run-end:<run>".
+ * Migration 0267: the list's read also carries the AI turns skipped in the same days, through their own door under the same rule; they
+ * offer no press.
  */
 export class FailedTasksHttpError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
 }
 export interface FailedTasksStaffService {
-  repository: Pick<PostgresFailedTasksStaffRepository, "readList" | "readReopenFacts" | "reopen" | "end">;
+  repository: Pick<PostgresFailedTasksStaffRepository, "readList" | "readSkippedTurns" | "readReopenFacts" | "reopen" | "end">;
   /** The server's setting IMPROVE_READING_OFFERED. */
   readingOffered: boolean;
   /** The room, the hand-over and the wake a press uses, as the person's Continue does. */
@@ -57,7 +59,9 @@ export function registerFailedTaskRoutes(route: Route, service: () => FailedTask
     const value = present();
     let page: contract.FailedTasksPage;
     try {
-      page = failedTasksPageOf(await value.repository.readList(authentication.context, authentication.baseSession.tokenHash, query.days, value.readingOffered));
+      const tokenHash = authentication.baseSession.tokenHash;
+      const list = await value.repository.readList(authentication.context, tokenHash, query.days, value.readingOffered);
+      page = failedTasksPageOf(list, await value.repository.readSkippedTurns(authentication.context, tokenHash, query.days, value.readingOffered));
     } catch (error) {
       // A read the database stopped at its time limit is the server's fault; every other failure stays the staff routes' own to name.
       if ((error as { code?: unknown } | null)?.code === "57014") throw UNAVAILABLE();

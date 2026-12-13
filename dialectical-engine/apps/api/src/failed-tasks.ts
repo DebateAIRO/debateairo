@@ -5,7 +5,7 @@ import type { FailedTaskEndReason, FailedTaskEndResponse, FailedTaskItem, Failed
 import { decrypt, type CryptoEnvelope, type ReadableUserDekStore } from "@debateai/crypto";
 import type {
   FailedRunEnded, FailedRunFacts, FailedRunReopened, FailedTaskListed, FinishedMailClaim, FinishedMailOutcome, PostgresFailedTasksStaffRepository,
-  PostgresFinishedMailSweepRepository, PostgresRunFailureMailRepository, PostgresWaitingReopenRepository, RunFailureMailClaim
+  PostgresFinishedMailSweepRepository, PostgresRunFailureMailRepository, PostgresWaitingReopenRepository, RunFailureMailClaim, SkippedTurnListed
 } from "@debateai/db";
 import { isSingleDeliverableRecipient, type TemplatedMailChannel } from "./mail-channel.js";
 import type { ContinuedRunWake, RunHandoverPort } from "./month-pause.js";
@@ -34,6 +34,10 @@ import { failedRunReopenable, stopIsOurs, stopIsSetAside, type RunContinueFacts 
  * set-aside). It ends by itself too, with no member, once its fifth Reopen failed or once it has waited with its failure records 12 months
  * old; the database writes each such end's team alarm row with it. A person who ticked "Email me when it has finished" gets one email that
  * it cannot be continued. A debate that failed before failure records were written is listed too, with no failures and its stored code.
+ *
+ * TURNS SKIPPED (migration 0267). When our own code fails on one AI turn, the runner skips only that turn and the debate goes on. Each such
+ * turn is listed apart, beside the list, read by the same route under the same rule of who may read: its debate, step, turn, code, cause
+ * and place. A skipped turn is never a failed debate, so it changes no item of the list and offers neither Reopen nor End.
  */
 
 /** 0257's facts read as 0168's are, for the one rule of ./run-continue.ts. */
@@ -104,8 +108,12 @@ const BULK_STATES: ReadonlySet<FailedTaskItem["state"]> = new Set(["WAITING_FOR_
 /** "Reopen all with this code": at most this many a press, each its own press and its own audit row. */
 const REOPEN_ALL_MAX = 20;
 
-/** The list as the page reads it: each debate's state, whether Reopen is offered, and each waiting code with how many carry it. */
-export function failedTasksPageOf(list: Readonly<{ items: readonly FailedTaskListed[]; may_press: boolean }>): FailedTasksPage {
+/**
+ * The list as the page reads it: each debate's state, whether Reopen is offered, and each waiting code with how many carry it; and
+ * (0267) the turns skipped in the same days, as they were read, each only with its ids, codes, keys and positions.
+ */
+export function failedTasksPageOf(list: Readonly<{ items: readonly FailedTaskListed[]; may_press: boolean }>,
+  skipped: readonly SkippedTurnListed[] = []): FailedTasksPage {
   const items: FailedTaskItem[] = list.items.map((item) => {
     const stood = failedTaskStateOf(item, list.may_press);
     return {
@@ -130,7 +138,14 @@ export function failedTasksPageOf(list: Readonly<{ items: readonly FailedTaskLis
     const code = item.failures[0]?.code;
     if (code !== undefined && item.may_reopen && BULK_STATES.has(item.state)) counts.set(code, (counts.get(code) ?? 0) + 1);
   }
-  return { items, may_press: list.may_press, codes: [...counts].map(([code, count]) => ({ code, count })).sort((a, b) => b.count - a.count || (a.code < b.code ? -1 : 1)) };
+  return { items, may_press: list.may_press, codes: [...counts].map(([code, count]) => ({ code, count })).sort((a, b) => b.count - a.count || (a.code < b.code ? -1 : 1)),
+    skipped_turns: skipped.map(skippedTurnOf) };
+}
+
+/** 0267: one skipped turn as the page reads it. */
+function skippedTurnOf(turn: SkippedTurnListed): NonNullable<FailedTasksPage["skipped_turns"]>[number] {
+  return { run_id: turn.run_id, debate_run_id: turn.debate_run_id, dig: turn.dig, skip_no: turn.skip_no, skipped_at: turn.skipped_at,
+    step: turn.step, cause: turn.cause, code: turn.code, path_ref: turn.path_ref, call_site_key: turn.call_site_key, place: turn.place };
 }
 
 /** A stored terminal reason as a code (after the runner's prefix), or null when it is not one. */
