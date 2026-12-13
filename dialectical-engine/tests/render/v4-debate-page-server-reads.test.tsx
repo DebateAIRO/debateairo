@@ -215,3 +215,27 @@ describe("the map page's server reads", () => {
     }
   });
 });
+
+describe("the question the address names, read on the server as the browser reads it", () => {
+  const selectionFor = async (query: Record<string, string | string[] | undefined>): Promise<unknown> => {
+    const tree = await V4DebatePage({ params: Promise.resolve({ id: RUN_ID }), searchParams: Promise.resolve(query) }) as
+      ReactElement<{ children: ReactElement<{ initialSelection: unknown; initialPath?: unknown }>[] }>;
+    const props = tree.props.children[0]!.props;
+    expect(props.initialPath).toBeUndefined();
+    return props.initialSelection;
+  };
+
+  it.each([
+    ["?path=", { path: "n-renew" }, "path:n-renew"],
+    ["?open=", { open: "w" }, "open:w"],
+    ["?open= naming a point", { open: "p:n-renew-storage" }, "open:p:n-renew-storage"],
+    ["?dig=", { dig: "f6100000-0000-4000-8000-000000000001" }, "dig:f6100000-0000-4000-8000-000000000001"],
+    ["no parameter", {}, null],
+    ["only the reading level", { level: "plain" }, null],
+    ["a repeated parameter (the browser takes the first)", { open: ["w", "o:0"] }, "open:w"],
+    ["a malformed path, then an open point (the browser falls through to it)", { path: "bad path", open: "w" }, "open:w"]
+  ] as const)("%s", async (_name, query, selection) => {
+    expect(await selectionFor(query as Record<string, string | string[]>)).toBe(selection);
+  });
+});
+

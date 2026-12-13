@@ -326,7 +326,7 @@ let host: HTMLDivElement | null = null;
  */
 export type MapWidth = 375 | 800 | 1280 | 1600;
 
-function stubWidth(width: MapWidth): void {
+export function stubWidth(width: MapWidth): void {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     value: (query: string) => {

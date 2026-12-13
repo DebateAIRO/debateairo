@@ -17,7 +17,7 @@ import type { V4DigDraft, V4DigPick, V4Map, V4Selection } from "./types.js";
 
 export const QUESTION_PARAMS = Object.freeze({ path: "path", open: "open", dig: "dig", pick: "pick" });
 
-/** A path id as the map names it (a story position, "#2" on a repeat); the server page reads `?path=` the same way. */
+/** A path id as the map names it (a story position, "#2" on a repeat); the server page reads the address with these same rules. */
 const PATH_ID = /^[A-Za-z0-9_.:#-]{1,160}$/u;
 /** An open question's id ("p:<point>", "o:<n>", "w"): printable characters without spaces, quotes or backslashes. */
 const OPEN_ID = /^[\x21\x23-\x5b\x5d-\x7e]{1,160}$/u;
@@ -48,6 +48,19 @@ export function selectionFromSearch(search: string): V4Selection | null {
   const dig = params.get(QUESTION_PARAMS.dig);
   if (dig !== null && DIG_ID.test(dig)) return `dig:${dig}`;
   return null;
+}
+
+/**
+ * The question a request's query names, as the server page has it (each parameter's value, or its values when repeated): put back into a
+ * search string, every value kept in order, and read by `selectionFromSearch`, so the server reads the address exactly as the browser
+ * does (a repeated parameter gives its first value) and the page it draws opens the question the browser opens first. Null: none.
+ */
+export function selectionFromQuery(query: Readonly<Record<string, string | readonly string[] | undefined>>): V4Selection | null {
+  const search = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    for (const one of typeof value === "string" ? [value] : value ?? []) search.append(name, one);
+  }
+  return selectionFromSearch(search.toString());
 }
 
 /** The ticks the address keeps, in order, each once; anything malformed is left out. */
