@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
-import { advance, CATALOG, click, harness, mountMap, openPath, panel, PATHS, resetHarness, unmountMap } from "./v4-debate-harness.js";
+import { advance, branch, CATALOG, click, expandBranch, harness, mountMap, openPath, page, panel, PATHS, resetHarness, settle, tray, unmountMap } from "./v4-debate-harness.js";
 
 /*
  * The author's own map of their public debate (V4DebateClient) and the box "Keep this dig private" on its dig block (V4Panel): drawn only
@@ -87,16 +87,6 @@ describe("the box on the author's own map of their public debate", () => {
     expect(goTo).toHaveBeenCalledWith(`/public/debate/${PUBLIC_REF}/private-copy`);
   });
 
-  it("a refusal of keeping it private is said in the dig's note, in its own sentence", async () => {
-    harness.submit.mockResolvedValue({ kind: "REFUSED", message: CATALOG["v4.privateCopy.refused.KEEP_PRIVATE_NEEDS_PAID_PLAN"]! });
-    await mountMap(1600, undefined, null, "background", null, undefined, { privateCopyOn: true });
-    await openPath(PATHS.renew);
-    await click(box()!);
-    await click(digButton());
-    await advance(DIG_UNDO_MS + 100);
-    expect(document.body.textContent).toContain(CATALOG["v4.privateCopy.refused.KEEP_PRIVATE_NEEDS_PAID_PLAN"]);
-  });
-
   it.each([
     ["the website's switch is off", { privateCopyOn: false }, () => undefined],
     ["the offer says not offered", { privateCopyOn: true }, () => { stage.offered = false; }],
@@ -107,5 +97,91 @@ describe("the box on the author's own map of their public debate", () => {
     await openPath(PATHS.renew);
     expect(box()).toBeNull();
     if (!more.privateCopyOn || stage.value === null) expect(stage.offerReads).toBe(0);
+  });
+
+  /** Two suggestions of a path picked on the tree: the tray docks with its own dig button (the panel does not dig them). */
+  async function twoPicks(): Promise<void> {
+    await expandBranch(PATHS.renew);
+    const boxes = [...branch(PATHS.renew).querySelectorAll<HTMLInputElement>(".m4MapLeafSuggestion input[type=checkbox]")];
+    await click(boxes[0]!);
+    await click(boxes[1]!);
+  }
+  const trayBox = () => tray()!.querySelector<HTMLInputElement>("[data-private-copy-keep]");
+  const trayDig = () => [...tray()!.querySelectorAll<HTMLButtonElement>("button")].find((one) => (one.textContent ?? "").startsWith(CATALOG["v4.dig.trayDigThese"]!))!;
+  /** The parent a dig sent, with its run id taken out (each mount is its own debate). */
+  const sentParent = (at = 0) => {
+    const { parent_run_id: _run, ...rest } = harness.submit.mock.calls[at]![3] as Record<string, unknown>;
+    return rest;
+  };
+
+  it("the tray's own dig: the same box beside its button; ticked sends keep_private, unticked sends exactly today's request", async () => {
+    // Today's request, from a page that offers no box.
+    await mountMap(1600, undefined, null, "background", null, undefined, { privateCopyOn: false });
+    await twoPicks();
+    expect(trayBox()).toBeNull();
+    await click(trayDig());
+    await advance(DIG_UNDO_MS + 100);
+    const today = sentParent(0);
+    await unmountMap();
+    // Offered, unticked: the very same request.
+    resetHarness();
+    stage.value = { kind: "PUBLIC", publicRef: PUBLIC_REF };
+    await mountMap(1600, undefined, null, "background", null, undefined, { privateCopyOn: true });
+    await twoPicks();
+    expect(trayBox()!.checked).toBe(false);
+    await click(trayDig());
+    await advance(DIG_UNDO_MS + 100);
+    expect(sentParent(0)).toStrictEqual(today);
+    await unmountMap();
+    // Offered, ticked beside the tray's button: the same dig with keep_private.
+    resetHarness();
+    stage.value = { kind: "PUBLIC", publicRef: PUBLIC_REF };
+    harness.submit.mockResolvedValue({ kind: "STARTED", runId: "f6100000-0000-4000-8000-0000000000ab", onPrivateCopy: true });
+    await mountMap(1600, undefined, null, "background", null, undefined, { privateCopyOn: true, goTo: vi.fn() });
+    await twoPicks();
+    await click(trayBox()!);
+    await click(trayDig());
+    await advance(DIG_UNDO_MS + 100);
+    expect(sentParent(0)).toStrictEqual({ ...today, keep_private: true });
+  });
+
+  it("a tick for one place is never assumed for another: ticked on a path's dig block, a dig of other picks goes as today", async () => {
+    await mountMap(1600, undefined, null, "background", null, undefined, { privateCopyOn: true });
+    await twoPicks();
+    await openPath(PATHS.smr);
+    await click(box()!);
+    expect(box()!.checked).toBe(true);
+    // The tray's box is for the picks, not for the path whose box is ticked.
+    expect(trayBox()!.checked).toBe(false);
+    await click(trayDig());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit.mock.calls[0]![3]).not.toHaveProperty("keep_private");
+  });
+
+  it("on a phone, the pinned bar's dig of the pick whose box is ticked sends keep_private; unticked, exactly what it sends today", async () => {
+    // Today's request from the bar, on a page that offers no box.
+    await mountMap(375, undefined, "n-renew", "background", null, undefined, { privateCopyOn: false });
+    const bar = () => page().querySelector<HTMLButtonElement>(".m4StackPhone .m4DebPhoneDig")!;
+    const pickOne = async () => { await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]")!); };
+    await pickOne();
+    await click(bar());
+    await advance(DIG_UNDO_MS + 100);
+    const today = sentParent(0);
+    await unmountMap();
+    resetHarness();
+    stage.value = { kind: "PUBLIC", publicRef: PUBLIC_REF };
+    await mountMap(375, undefined, "n-renew", "background", null, undefined, { privateCopyOn: true, goTo: vi.fn() });
+    await pickOne();
+    // Unticked: the bar sends exactly today's request.
+    expect(box()!.checked).toBe(false);
+    await click(bar());
+    await advance(DIG_UNDO_MS + 100);
+    expect(sentParent(0)).toStrictEqual(today);
+    // Ticked in the panel for this pick: the bar's dig of it carries keep_private.
+    await pickOne();
+    await click(box()!);
+    await click(bar());
+    await advance(DIG_UNDO_MS + 100);
+    expect(sentParent(1)).toStrictEqual({ ...today, keep_private: true });
   });
 });

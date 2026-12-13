@@ -83,7 +83,7 @@ import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { panelDigsPicks, trayShows } from "@/lib/v4/digDock";
 import { askAgainHref } from "@/lib/v4/failedRun";
 import { digLinksFor, digParentOf, mergeIndex, readQuestionIndex, type IndexEntry } from "@/lib/v4/digIndex";
-import { DIG_UNDO_MS, useClaimDigNotes, waitingDigFor } from "@/lib/v4/digUndo";
+import { DIG_UNDO_MS, digTargetKey, useClaimDigNotes, waitingDigFor } from "@/lib/v4/digUndo";
 import { isPathsParent } from "@/lib/v4/digPathPlan";
 import { startedThisVisit, useDigQueue } from "@/lib/v4/useDigQueue";
 import { useFailedDigs } from "@/lib/v4/useFailedDigs";
@@ -1326,6 +1326,16 @@ function V4Debate({
   const authorPublicMap = publicRef !== null && served !== null && served.answer.contribution === undefined;
   const copyOffer = usePrivateCopyOfferRead(privateCopyOn && authorPublicMap, true);
   const keepPrivateOffered = authorPublicMap && copyOffer?.kind === "ANSWERED" && copyOffer.offered;
+  // The one tick of the box "Keep this dig private", for one place (its dig's key); every box for that place shows it, every press reads it.
+  const [privateTick, setPrivateTick] = useState<string | null>(null);
+  const privateTickRef = useRef(privateTick);
+  privateTickRef.current = privateTick;
+  const keepPrivateOfferedRef = useRef(keepPrivateOffered);
+  keepPrivateOfferedRef.current = keepPrivateOffered;
+  const keepPrivateBox = useMemo(() => (!keepPrivateOffered ? undefined : {
+    tickedFor: (target: DigTarget) => privateTick === digTargetKey(target),
+    onTick: (target: DigTarget, on: boolean) => setPrivateTick(on ? digTargetKey(target) : null)
+  }), [keepPrivateOffered, privateTick]);
   useOwnerPublicChanges(publicStage?.kind === "PUBLIC" && !isDigMap && served !== null && served.answer.contribution === undefined ? servedRunId : null,
     `${String(answerVersion)}/${String(served?.answer.main_answer?.current?.version ?? 0)}`, onPublicRead);
   // Where the person types something that may go public (lib/v4/publicNotes.ts): the debate's own state decides, never the
@@ -1406,6 +1416,10 @@ function V4Debate({
   const lastOpenedRef = useRef<V4Selection | null>(null);
   const near = drawn === null ? null : resolveSelectionNear(drawn, digs, selected, lastPathRef.current);
   const shownSelection: V4Selection = near === null ? "root" : selectionIdOf(near.resolved);
+  // Another place shown: the box is unticked (a tick is for the place it was ticked on, never carried to another).
+  useEffect(() => {
+    setPrivateTick(null);
+  }, [shownSelection]);
   const movedShown = near !== null && near.moved && lastOpenedRef.current === selected;
   useEffect(() => {
     if (near === null || near.moved) return;
@@ -1562,7 +1576,12 @@ function V4Debate({
   const { startPathsFor, ownWords: digRowWords } = digPathPlan;
   const startPicksDig = digQueue.startDig;
   const offerCrisisHelp = ask.offerCrisisHelp;
-  const startDig = useCallback((target: DigTarget, brief?: DigBriefChoice, keepPrivate?: true): void => {
+  const startDig = useCallback((target: DigTarget, brief?: DigBriefChoice): void => {
+    // The box "Keep this dig private" on the author's map of their public debate: the page's one tick, for the very place this press digs,
+    // whichever button pressed it (the dig block, the tray, the phone's bar, a chosen path's dig, "+ N more"). Read at the press, then
+    // unticked: what the person saw ticked for this place is what is sent, and a dig of any other place goes as today.
+    const keepPrivate = keepPrivateOfferedRef.current && privateTickRef.current === digTargetKey(target) ? true as const : undefined;
+    setPrivateTick(null);
     // The crisis check answers within the press when its script is here, so the dig starts within the press, as before. Only
     // when the script is still on its way (lib/crisisCheck.ts) does the dig wait for the check's answer on the person's words.
     void (async (): Promise<void> => {
@@ -2407,6 +2426,7 @@ function V4Debate({
       withDig={!(panelDigsPicks(shownSelection, draft, rootPanelOpen(view, digs), view.paths)
         || (shownSelection === "root" && mainQuestionTarget(rootPanelOpen(view, digs), mainQuestionPicks, draft, view.paths) !== null))}
       onDig={() => startDig(picksTarget)}
+      {...(keepPrivateBox === undefined ? {} : { keepPrivate: { checked: keepPrivateBox.tickedFor(picksTarget), onChange: (on: boolean) => keepPrivateBox.onTick(picksTarget, on) } })}
       onClear={clearPicks}
       clearRef={trayClearRef}
       catalog={catalog}
@@ -2729,7 +2749,7 @@ function V4Debate({
                 onDigMode={setDigMode}
                 showDigModes={planTier !== "free"}
                 onDig={startDig}
-                keepPrivateOffered={keepPrivateOffered}
+                {...(keepPrivateBox === undefined ? {} : { keepPrivate: keepPrivateBox })}
                 // The dig brief before a dig of one point; Free never searches the web, so its brief may say a point needs facts.
                 {...(digBriefOf === undefined ? {} : { digBrief: digBriefOf })}
                 {...(digBriefWide === undefined ? {} : { digBriefWide })}
