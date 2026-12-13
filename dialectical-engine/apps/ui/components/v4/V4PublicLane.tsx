@@ -92,6 +92,8 @@ export type V4PublicLaneConfig = Readonly<{
    * Only true draws the box "Keep this dig private".
    */
   privateCopyOffered?: boolean;
+  /** A dig kept private was started from this page: the page reads the person's own copy again (its quiet line to it). */
+  onPrivateDigStarted?: () => void;
 }>;
 
 /** A press that could not be put in its Undo window: nothing was built to send (the plain line). */
@@ -541,6 +543,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
                       readOnly={locked}
                       aria-describedby={`${ids}-public`}
                       maxLength={WEB_CONTRACT_LIMITS.pickTextMaxChars}
+                      data-own-words=""
                       onChange={(event) => setViews(views.map((other) => (other.id === view.id ? { ...other, text: event.target.value } : other)))}
                     />
                     {notes.has(view.id) ? (

@@ -16,8 +16,11 @@ import type { ReadingLevel } from "@/lib/v4/types";
  * Each dig keeps its own debate, which the link opens.
  */
 
-/** The sentence for each answer of Try again but REOPENED (which reads the copy again and shows the dig as running). */
-const RETRIED_KEY: Readonly<Record<Exclude<CopyRetried, "REOPENED">, string>> = {
+/**
+ * The sentence for each answer of Try again but REOPENED (which reads the copy again and shows the dig as running) and NOT_FOUND (the copy
+ * went: the page reads it again and says there is none).
+ */
+const RETRIED_KEY: Readonly<Record<Exclude<CopyRetried, "REOPENED" | "NOT_FOUND">, string>> = {
   NOT_ENDED: "v4.privateCopy.retried.NOT_ENDED",
   WRITTEN: "v4.privateCopy.retried.WRITTEN",
   NOT_REOPENABLE: "v4.privateCopy.retried.NOT_REOPENABLE",
@@ -42,7 +45,7 @@ export function V4PrivateCopyDigState({ dig, catalog, openHref, onRetry }: Reado
     setSaid(null);
     const answer = await onRetry(dig.run_ref);
     setPressing(false);
-    if (answer !== "REOPENED") setSaid(t(catalog, RETRIED_KEY[answer]));
+    if (answer !== "REOPENED" && answer !== "NOT_FOUND") setSaid(t(catalog, RETRIED_KEY[answer]));
   };
   return (
     <div className="fact stack g8" data-private-copy-dig={dig.run_ref} data-private-copy-dig-state={dig.state}>

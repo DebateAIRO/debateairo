@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PublicDebate } from "@debateai/contract";
 import { AiNotice } from "@/components/AiNotice";
 import { PublicAnswerDisclosure } from "@/components/PublicAnswerDisclosure";
@@ -115,9 +115,12 @@ function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCat
   // Private copies, only while the website offers them: the offer is read once for the page; the person's own copy (the one quiet line to
   // it) only once the offer route answered, whatever it said. A 404 offer reads nothing more for the life of the page.
   const offer = usePrivateCopyOfferRead(privateCopyOn, signedIn);
-  const hasCopy = useHasPrivateCopy(debate.public_ref, offer);
+  // After a dig kept private is started from this page, the own copy is read again, so the line shows even once the dig's note has gone.
+  const [copyRound, setCopyRound] = useState(0);
+  const hasCopy = useHasPrivateCopy(debate.public_ref, offer, copyRound);
   const offered = offer?.kind === "ANSWERED" && offer.offered;
-  const lane = useMemo<V4PublicLaneConfig>(() => ({ ...baseLane, privateCopyOffered: offered }), [baseLane, offered]);
+  const lane = useMemo<V4PublicLaneConfig>(() => ({ ...baseLane, privateCopyOffered: offered, onPrivateDigStarted: () => setCopyRound((at) => at + 1) }),
+    [baseLane, offered]);
   const ownRunId = ownRead.runId;
   // One lane for the head's report button and the body's presses (PublicDebateOverview's own provider then adds nothing).
   return (

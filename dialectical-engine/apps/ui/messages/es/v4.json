@@ -1429,7 +1429,6 @@
   "v4.privateCopy.couldNotLoad": "We couldn't load your private copy just now.",
   "v4.privateCopy.underReview": "Our team is reviewing the public debate. Your private copy is closed until the review ends.",
   "v4.privateCopy.takenDown": "The public debate was taken down, so your private copy is no longer shown. You can still delete it.",
-  "v4.privateCopy.gone": "Your private copy is no longer there. What is left of it can still be deleted.",
   "v4.privateCopy.digRunning": "Your private dig is still being written.",
   "v4.privateCopy.digNotFinished": "This private dig did not finish.",
   "v4.privateCopy.digCannotRetry": "It cannot be tried again.",

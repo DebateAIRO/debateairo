@@ -89,9 +89,11 @@ export async function readPrivateCopyDebate(publicRef: string, client: Pick<Cont
 /**
  * Whether the signed-in person keeps something private on this public debate (their own read answered): the public page's one quiet line
  * to it. Read only once the offer route answered (`offer` ANSWERED, whatever it said: a person whose plan ended still has their copy);
- * false for a visitor, while it is read, after an ABSENT offer, and for any read that does not answer with their copy.
+ * false for a visitor, while it is read, after an ABSENT offer, and for any read that does not answer with their copy. `round`: read again
+ * each time it changes (a dig kept private was started from the page).
  */
-export function useHasPrivateCopy(publicRef: string, offer: PrivateCopyOfferRead | null, client: Pick<ContractClient, "readPrivateCopy"> = contractClient): boolean {
+export function useHasPrivateCopy(publicRef: string, offer: PrivateCopyOfferRead | null, round = 0,
+  client: Pick<ContractClient, "readPrivateCopy"> = contractClient): boolean {
   const answered = offer?.kind === "ANSWERED";
   const [has, setHas] = useState<Readonly<{ publicRef: string; has: boolean }> | null>(null);
   useEffect(() => {
@@ -99,7 +101,7 @@ export function useHasPrivateCopy(publicRef: string, offer: PrivateCopyOfferRead
     let active = true;
     void readPrivateCopyPage(publicRef, client).then((read) => { if (active) setHas({ publicRef, has: read.kind === "READ" }); });
     return () => { active = false; };
-  }, [publicRef, answered, client]);
+  }, [publicRef, answered, round, client]);
   return answered && has !== null && has.publicRef === publicRef && has.has;
 }
 
@@ -201,11 +203,12 @@ export function unfinishedDigs(page: PrivateCopyPage): number {
 
 /**
  * Whether the person is typing in another dig box than the one a dig was sent from (`origin`, the box's `data-public-dig-place`): a box on
- * the page with text in one of its fields. Then a dig kept private does not take them away to the copy's page.
+ * the page with words in one of its own-words fields (`data-own-words`). Then a dig kept private does not take them away to the copy's page.
  */
 export function typingInAnotherDigBox(origin: string, root: ParentNode = document): boolean {
+  // Only the person's own-words fields count (they start empty): a field the page fills in itself, such as the brief's question, never does.
   return [...root.querySelectorAll<HTMLElement>("[data-public-dig]")].some((box) => box.getAttribute("data-public-dig-place") !== origin
-    && [...box.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>("textarea, input[type='text']")].some((field) => field.value.trim() !== ""));
+    && [...box.querySelectorAll<HTMLTextAreaElement>("textarea[data-own-words]")].some((field) => field.value.trim() !== ""));
 }
 
 /** The digs that have something to say where they show: still running, or not finished. A written dig shows as its changes. */
@@ -213,16 +216,19 @@ export function digNeedsAWord(dig: PrivateCopyDigState): boolean {
   return dig.state !== "WRITTEN";
 }
 
-/** What a press of Try again came to: the server's answer, or a press whose outcome is not known. */
-export type CopyRetried = PrivateCopyRetryAnswer["state"] | "FAILED";
+/**
+ * What a press of Try again came to: the server's answer, NOT_FOUND when nothing of the copy (or that dig) is there any more (deleted
+ * elsewhere), or FAILED for a press whose outcome is not known.
+ */
+export type CopyRetried = PrivateCopyRetryAnswer["state"] | "NOT_FOUND" | "FAILED";
 
 /** POST …/digs/{run}/retry once. Never throws. */
 export async function retryPrivateCopyDig(publicRef: string, runId: string, client: Pick<ContractClient, "retryPrivateCopyDig"> = contractClient):
   Promise<CopyRetried> {
   try {
     return (await Promise.resolve().then(() => client.retryPrivateCopyDig(publicRef, runId))).state;
-  } catch {
-    return "FAILED";
+  } catch (failure) {
+    return failure instanceof ContractHttpError && failure.status === 404 ? "NOT_FOUND" : "FAILED";
   }
 }
 

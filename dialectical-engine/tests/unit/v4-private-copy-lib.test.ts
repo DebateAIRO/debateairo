@@ -105,6 +105,8 @@ describe("the typed client's private copy routes, through the page's readers", (
     expect(calls[0]).toMatchObject({ method: "POST", url: `https://api.debateai.test/v1/account/private-copies/${REF}/digs/${RUN}/retry` });
     expect(await retryPrivateCopyDig(REF, RUN, clientAnswering(409, { state: "NO_MORE" }).client)).toBe("NO_MORE");
     expect(await retryPrivateCopyDig(REF, RUN, clientAnswering(500, { error: "X" }).client)).toBe("FAILED");
+    // The copy deleted elsewhere: nothing to try again, which the page reads again to show.
+    expect(await retryPrivateCopyDig(REF, RUN, clientAnswering(404, { error: "NOT_FOUND" }).client)).toBe("NOT_FOUND");
   });
   it("the copy's address", () => {
     expect(privateCopyHref(REF)).toBe(`/public/debate/${REF}/private-copy`);

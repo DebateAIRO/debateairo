@@ -45,12 +45,14 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
   // Read through a ref: the router is used only after a Start, and the presses are not made again because of it.
   const router = useRouter();
   const routerRef = useRef(router);
+  const laneRef = useRef(lane);
   // On the person's private copy every dig started here is private; on the public page, the box decides, for a person it is offered to.
   const copy = usePrivateCopyLane();
   const copyRef = useRef(copy);
   useEffect(() => {
     copyRef.current = copy;
     routerRef.current = router;
+    laneRef.current = lane;
   });
   // The page's one offer read decides the box, on the public page only (inside the copy there is no box).
   const privateCopyOffered = copy === null && lane.privateCopyOffered === true;
@@ -220,6 +222,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
           inCopy.onStarted();
           return { kind: "STARTED", childRunId: outcome.runId, startedAt };
         }
+        laneRef.current.onPrivateDigStarted?.();
         const href = privateCopyHref(publicRef);
         if (mounted.current && !typingInAnotherDigBox(placeKeyOf(path))) {
           routerRef.current.push(href);

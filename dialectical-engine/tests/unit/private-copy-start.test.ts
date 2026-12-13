@@ -666,12 +666,9 @@ describe("the owner's read says where each dig sits on the open copy, by ids and
     ends: [end(RUN_ID, true), end(UNDER_RUN, false), end(WAITING_RUN, false)], strays: [], reserved: false, delete_target: RUN_ID }) } }) as unknown as PrivateCopyPorts;
 
   it("a public dig's row is never named by its internal id; a private parent names its written rewrite, one not written yet nothing", async () => {
-    // The page's public reference of that row is another uuid than its internal id, and this read does not have it yet: it names neither.
-    const ROW_PUBLIC_REF = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-    expect(ROW_PUBLIC_REF).not.toBe(PAGE_ROW);
+    // The row's internal id is in the copy's own rows (the dig's parent); the answer never names it.
     const page = await privateCopyPageOf(portsOf("OPEN"), OWNER, PUBLIC_REF);
     expect(JSON.stringify(page)).not.toContain(PAGE_ROW);
-    expect(JSON.stringify(page)).not.toContain(ROW_PUBLIC_REF);
     expect(page!.digs).toEqual([
       { run_ref: RUN_ID, state: "WRITTEN", can_retry: false, position_ref: "pos-a", dig_ref: LINE_ROW },
       { run_ref: UNDER_RUN, state: "RUNNING", can_retry: false, position_ref: "x1", under_ref: LINE_ROW },

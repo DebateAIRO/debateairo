@@ -192,31 +192,64 @@ describe("the box \"Keep this dig private\" on the public page's Dig press", () 
     expect(lane.push).toHaveBeenCalledWith(privateCopyHref(PUBLIC_REF));
   });
 
-  it("ticked, while the person types in another dig box: no move away; the site's note offers the way to the copy", async () => {
-    vi.useFakeTimers();
-    await mount(publicPage());
+  /** Starts a ticked dig on "Free fares for everyone", then opens the dig box of "Better service first" while the Undo window counts. */
+  async function startThenOpenAnother(): Promise<HTMLTextAreaElement> {
     await openPlace("path:p-fares");
     await click(digOpen());
     await click(panel().querySelector<HTMLInputElement>("[data-private-copy-keep]")!);
     await click(startButton());
-    // Another dig box on the page, with words in it, when the Undo window ends.
-    const other = document.createElement("div");
-    other.setAttribute("data-public-dig", "");
-    other.setAttribute("data-public-dig-place", "|path:p-service");
-    const field = document.createElement("textarea");
-    field.value = "Half written.";
-    other.append(field);
-    document.body.append(other);
-    try {
-      await undoRunsOut();
-      expect(lane.submit).toHaveBeenCalledTimes(1);
-      expect(lane.push).not.toHaveBeenCalled();
-      const link = host!.querySelector<HTMLAnchorElement>("[data-private-copy-note-link]")!;
-      expect(link.getAttribute("href")).toBe(privateCopyHref(PUBLIC_REF));
-      expect(link.closest(".m4Undo, .pd-notes")!.textContent).toContain(V4["v4.privateCopy.startedNote"]);
-    } finally {
-      other.remove();
-    }
+    await openPlace("path:p-service");
+    await click(digOpen());
+    // A real box, its brief in the no-brief state: the brief's question field is filled in by the page.
+    expect(panel().querySelector("[data-public-dig]")!.getAttribute("data-public-dig-place")).toBe("|path:p-service");
+    return panel().querySelector<HTMLTextAreaElement>("[data-public-dig] textarea[data-own-words]")!;
+  }
+
+  it("ticked, while the person types their own words in another dig box: no move away; the site's note offers the way to the copy", async () => {
+    vi.useFakeTimers();
+    await mount(publicPage());
+    const view = await startThenOpenAnother();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(view, "Half written.");
+      view.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await undoRunsOut();
+    expect(lane.submit).toHaveBeenCalledTimes(1);
+    expect(lane.push).not.toHaveBeenCalled();
+    const link = host!.querySelector<HTMLAnchorElement>("[data-private-copy-note-link]")!;
+    expect(link.getAttribute("href")).toBe(privateCopyHref(PUBLIC_REF));
+    expect(link.closest(".m4Undo, .pd-notes")!.textContent).toContain(V4["v4.privateCopy.startedNote"]);
+  });
+
+  it("ticked, with another dig box open but nothing of the person's in it (its brief's words are the page's): the person goes to the copy", async () => {
+    vi.useFakeTimers();
+    await mount(publicPage());
+    const view = await startThenOpenAnother();
+    // In the no-brief state the brief's question editor is open, filled by the page with the place's own words: not the person typing.
+    expect(panel().querySelector("[data-dig-brief-none]")).not.toBeNull();
+    expect(panel().querySelector<HTMLTextAreaElement>("[data-public-dig] textarea[data-dig-brief-edit]")!.value.trim()).not.toBe("");
+    expect(view.value).toBe("");
+    await undoRunsOut();
+    expect(lane.push).toHaveBeenCalledWith(privateCopyHref(PUBLIC_REF));
+  });
+
+  it("no copy when the page loaded, then a kept-private Start: the quiet line to the copy shows", async () => {
+    vi.useFakeTimers();
+    const mock = createPrivateCopyMock({ runSeconds: 10, publicPage: seedPage });
+    mock.setScene("ONE_DIG");
+    lane.ownCopy = vi.fn()
+      .mockRejectedValueOnce(new ContractHttpError("NOT_FOUND", 404, "x", "NOT_FOUND"))
+      .mockResolvedValue(mock.route("GET", ["private-copies", PUBLIC_REF], null, () => true)!.body) as typeof lane.ownCopy;
+    await mount(publicPage());
+    expect(host!.querySelector("[data-private-copy-line]")).toBeNull();
+    await openPlace("path:p-fares");
+    await click(digOpen());
+    await click(panel().querySelector<HTMLInputElement>("[data-private-copy-keep]")!);
+    await click(startButton());
+    await undoRunsOut();
+    await arrive();
+    expect(lane.ownCopy).toHaveBeenCalledTimes(2);
+    expect(host!.querySelector("[data-private-copy-line]")).not.toBeNull();
   });
 
   it("unticked: the dig is public, exactly as before", async () => {
@@ -226,7 +259,7 @@ describe("the box \"Keep this dig private\" on the public page's Dig press", () 
     await click(digOpen());
     await click(startButton());
     await undoRunsOut();
-    expect(lane.submit.mock.calls[0]![3]).toEqual({ public_ref: PUBLIC_REF, places: ["path:p-fares"], mode: "quick" });
+    expect(lane.submit.mock.calls[0]![3]).toStrictEqual({ public_ref: PUBLIC_REF, places: ["path:p-fares"], mode: "quick" });
     expect(lane.push).not.toHaveBeenCalled();
   });
 
@@ -311,6 +344,8 @@ async function copyPage(scene: PrivateCopyScene) {
   return client;
 }
 const marks = () => [...host!.querySelectorAll("[data-private-copy-mark]")];
+/** The tab comes back to the front: the copy is read again. */
+const visible = async (): Promise<void> => { await act(async () => { document.dispatchEvent(new Event("visibilitychange")); }); await arrive(); };
 
 describe("the copy's page", () => {
   it("the same view as the public debate, marked once at the top, with its Delete and the date it was made from; no Report a problem", async () => {
@@ -459,35 +494,71 @@ describe("the copy's page", () => {
     if (question !== null && panel().getAttribute("data-public-panel") !== "root") await click(question);
     expect(panel().getAttribute("data-public-panel")).toBe("root");
     expect(panel().querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)).not.toBeNull();
+    // Its link names the debate's own level, as the cards in a path's box do.
+    expect(panel().querySelector(`[data-private-copy-dig='${COPY_RUNS.third}'] [data-private-copy-dig-open]`)!.getAttribute("href"))
+      .toBe(`/debates/${COPY_RUNS.third}?level=background`);
     expect((await openPlace("path:p-targeted")).querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)).toBeNull();
   });
 
-  it("a re-read that fails keeps the copy on screen and what the person typed in an open dig box; a session that ended stops the re-reads", async () => {
+  it("a re-read that fails keeps the copy and what the person typed on screen, and the next re-read shows the copy as it is then", async () => {
     const client = await copyPage("RUNNING");
     await openPlace("path:p-fares");
     await click(digOpen());
-    const view = panel().querySelector<HTMLTextAreaElement>("[data-public-dig] textarea[aria-describedby$='-public']")!;
+    const view = () => panel().querySelector<HTMLTextAreaElement>("[data-public-dig] textarea[data-own-words]")!;
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(view, "My half-written view.");
-      view.dispatchEvent(new Event("input", { bubbles: true }));
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(view(), "My half-written view.");
+      view().dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const visible = async () => { await act(async () => { document.dispatchEvent(new Event("visibilitychange")); }); await arrive(); };
     client.readPrivateCopy.mockRejectedValueOnce(new Error("lost"));
     await visible();
     expect(host!.querySelector("[data-private-copy-note]")).toBeNull();
     expect(marks()).toHaveLength(1);
-    expect(panel().querySelector<HTMLTextAreaElement>("[data-public-dig] textarea[aria-describedby$='-public']")!.value).toBe("My half-written view.");
-    client.readPrivateCopy.mockRejectedValueOnce(new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"));
+    expect(view().value).toBe("My half-written view.");
+    // Nothing stays stopped: the next read shows what the copy is now (here, a dig kept apart with it).
+    client.mock.setScene("STRAY");
+    const before = client.readPrivateCopy.mock.calls.length;
     await visible();
-    expect(marks()).toHaveLength(1);
-    const after = client.readPrivateCopy.mock.calls.length;
-    await visible();
-    expect(client.readPrivateCopy.mock.calls.length).toBe(after);
-    expect(panel().querySelector<HTMLTextAreaElement>("[data-public-dig] textarea[aria-describedby$='-public']")!.value).toBe("My half-written view.");
+    expect(client.readPrivateCopy.mock.calls.length).toBe(before + 1);
+    expect(host!.querySelector("[data-private-copy-strays]")).not.toBeNull();
   });
 
-  it("Delete that deletes: the page says so, with focus on that sentence", async () => {
-    const client = Object.assign(copyClient("ONE_DIG"), {
+  it("a re-read that finds the session ended hides the copy behind the sign-in note; signed in again, the next read shows it", async () => {
+    const client = await copyPage("ONE_DIG");
+    client.readPrivateCopy.mockRejectedValueOnce(new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"));
+    await visible();
+    expect(host!.querySelector("[data-private-copy-note='signed-out']")!.textContent).toContain(V4["v4.privateCopy.signedOut"]);
+    expect(marks()).toEqual([]);
+    expect(host!.textContent).not.toContain("night buses");
+    await visible();
+    expect(marks()).toHaveLength(1);
+  });
+
+  it("Try again on a copy deleted elsewhere (404): the page reads again and says there is none", async () => {
+    const client = await copyPage("NOT_FINISHED");
+    await openPlace("path:p-targeted");
+    client.retryPrivateCopyDig.mockRejectedValueOnce(new ContractHttpError("NOT_FOUND", 404, "x", "NOT_FOUND"));
+    client.mock.setScene("OFFERED");
+    await click(panel().querySelector<HTMLButtonElement>(`[data-private-copy-dig='${COPY_RUNS.third}'] [data-private-copy-retry]`)!);
+    await arrive();
+    expect(host!.querySelector("[data-private-copy-note='none']")).not.toBeNull();
+  });
+
+  it("only digs kept apart, and no copy (a first kept-private dig that could not join): their line and Delete, no sentence about a copy", async () => {
+    const client = copyClient("STRAY");
+    client.readPrivateCopy.mockImplementation(async () => ({ page_state: "OPEN" as const, copy: null, digs: [], strays: [{ run_ref: COPY_RUNS.stray }],
+      waiting: false, delete_target: COPY_RUNS.stray }));
+    await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
+      chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
+    expect(host!.querySelector("[data-private-copy-closed-line]")).toBeNull();
+    expect(host!.querySelector("[data-private-copy-strays]")!.textContent).toContain("Digs that could not join this copy: 1.");
+    expect(host!.querySelector("[data-private-copy-delete-open]")).not.toBeNull();
+    expect(host!.textContent).not.toContain("no longer there");
+    expect(client.readPrivateCopyDebate).not.toHaveBeenCalled();
+  });
+
+  /** The page's Delete, pressed through the security check (a password and code), with the stand-in's sign-in pieces. */
+  async function deleteThroughPage(client: ReturnType<typeof copyClient>): Promise<void> {
+    Object.assign(client, {
       authMethods: vi.fn(async () => ({ methods: [], recovery_codes_remaining: 0, available_step_up_methods: ["password_totp"], step_up_providers: [] })),
       stepUp: vi.fn(async () => ({ status: "step_up_complete", csrf_token: "c".repeat(43),
         step_up_grant: { action: "DELETE_PRIVATE_DEBATE", target_run_id: COPY_RUNS.first, token: "g".repeat(43), expires_at: new Date(Date.now() + 300_000).toISOString() } }))
@@ -507,8 +578,21 @@ describe("the copy's page", () => {
       });
     }
     await arrive();
+  }
+
+  it("Delete that deletes: the page says so, with focus on that sentence", async () => {
+    await deleteThroughPage(copyClient("ONE_DIG"));
     const note = host!.querySelector("[data-private-copy-note='deleted']")!;
     expect(note.textContent).toContain(V4["v4.privateCopy.delete.DELETED"]);
+    expect(document.activeElement).toBe(note.querySelector("h1"));
+  });
+
+  it("Delete that finds nothing to delete (deleted elsewhere): the page reads again, says there is none, with focus on that sentence", async () => {
+    const client = copyClient("ONE_DIG");
+    client.deletePrivateCopy.mockImplementation(async () => { client.mock.setScene("OFFERED"); return { state: "NOT_FOUND", dig_count: 0 } as never; });
+    await deleteThroughPage(client);
+    const note = host!.querySelector("[data-private-copy-note='none']")!;
+    expect(note.textContent).toContain(V4["v4.privateCopy.none"]);
     expect(document.activeElement).toBe(note.querySelector("h1"));
   });
 
