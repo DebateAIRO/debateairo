@@ -28,7 +28,7 @@ import {
   PATH_REWRITE_V3_VERDICT_SENTENCE, PATH_REWRITE_WRITER_V3_INSTRUCTION, REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT, REPORT_PLAIN_SEALED_CONTRACTS, REPORT_REPLY_ISSUES,
   REPORT_STORY_CHECKER_V2_INSTRUCTION, REPORT_STORY_WRITER_V2_INSTRUCTION, REPORT_WRITER_FOLLOW_UPS_LINES, REPORT_WRITER_INVESTIGATION_LINES,
   REPORT_WRITER_LATER_VERSION_LINE, REPORT_WRITER_ONE_DEBATE_LINES, PATH_FINAL_V6_SEALED_CONTRACTS, STORY_PATHS_CHECK_V6_INSTRUCTION, STORY_PATHS_INSTRUCTION,
-  STORY_PATHS_V6_INSTRUCTION, WRITER_ADDRESS_SENTENCE, WRITER_PLACE_SENTENCE, pathRewriteReplyIssues,
+  STORY_PATHS_V7_INSTRUCTION, WRITER_ADDRESS_SENTENCE, WRITER_PLACE_SENTENCE, pathRewriteReplyIssues,
   reportAnswerIssues, reportAnswerV6Contract, reportStoryIssues, shortAnswerRepeatsTheAnswer, type PathRewriteDraft, type ReportAnswerDraft
 } from "@debateai/story";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
@@ -127,7 +127,7 @@ describe("A and B: the writers' new words", () => {
 
   it("no writer is told to weigh the person's view, to say what an earlier report changed, or what the question does not give", () => {
     const writers = [...REPORT_PLAIN_SEALED_CONTRACTS.map((contract) => contract.instruction), PATH_REWRITE_WRITER_V3_INSTRUCTION, JUDGE_PATH_ROOT_V2_DIRECTIVE,
-      STORY_PATHS_V6_INSTRUCTION];
+      STORY_PATHS_V7_INSTRUCTION];
     for (const words of writers) {
       expect(words).not.toContain("weigh it");
       expect(words).not.toContain("weigh them");
@@ -177,7 +177,7 @@ describe("A and B: the writers' new words", () => {
       expect(words).toContain("familiar form");
       expect(words).not.toContain("polite form");
     }
-    for (const words of [JUDGE_PATH_ROOT_V2_DIRECTIVE, STORY_PATHS_V6_INSTRUCTION]) expect(words).not.toContain("familiar form");
+    for (const words of [JUDGE_PATH_ROOT_V2_DIRECTIVE, STORY_PATHS_V7_INSTRUCTION]) expect(words).not.toContain("familiar form");
     expect(ADDRESS_FORM_SENTENCE).toBe("Where a text speaks to the person who asked, use the familiar form of \u201Cyou\u201D that their language uses "
       + "between people who know each other (in Romanian, \u201Ctu\u201D), and keep that one form.");
     // No character JSON escapes: the directive appears on the wire byte for byte.
@@ -185,8 +185,8 @@ describe("A and B: the writers' new words", () => {
     expect(questionLanguageSentence(ROMANIAN).endsWith(` ${ADDRESS_FORM_SENTENCE}`)).toBe(true);
     expect(argumentLanguageDirective("Romanian").endsWith(` ${ADDRESS_FORM_SENTENCE}`)).toBe(true);
     // The first debate's story: its summary ends with the purpose too, and its check's last criterion says so.
-    expect(STORY_PATHS_V6_INSTRUCTION).toContain("end the summary with what the findings mean for that purpose");
-    expect(STORY_PATHS_V6_INSTRUCTION).toContain(WRITER_PLACE_SENTENCE);
+    expect(STORY_PATHS_V7_INSTRUCTION).toContain("end the summary with what the findings mean for that purpose");
+    expect(STORY_PATHS_V7_INSTRUCTION).toContain(WRITER_PLACE_SENTENCE);
     expect(STORY_PATHS_CHECK_V6_INSTRUCTION).toContain("the summary ends with what the findings mean for that purpose");
     expect(STORY_PATHS_INSTRUCTION).toContain("weigh them");
   });
