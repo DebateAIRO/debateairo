@@ -15,7 +15,7 @@ vi.mock("next/link", () => ({
 
 import { DebatesBuffer } from "../../apps/ui/components/DebatesBuffer.js";
 import { debateSummariesFromIndex } from "../../apps/ui/lib/v3/adapter.js";
-import { homeListOf } from "../../apps/ui/lib/v4/homeList.js";
+import { homeListOf, onlyPrivateCopyDigs } from "../../apps/ui/lib/v4/homeList.js";
 import { shelfOfIndex } from "../../apps/ui/lib/v4/mapShelf.js";
 
 /*
@@ -124,5 +124,26 @@ describe("the home page's 'Your debates' lays out the person's digs as 'My quest
     expect(flat(card.querySelector(".mq-digT"))).toBe("Aprofundare: Shops lose trade.");
     expect(flat(host.querySelector("[data-shelf-dig-on]"))).toBe(`Din dezbaterea publică: ${PUBLIC_QUESTION}`);
     expect(flat(card.querySelector("[data-v4-totals]"))).toContain("prima dezbatere fără verificare pe web");
+  });
+
+  it("a dig of the person's private copy has no card; rows without the member are untouched; only such rows: the empty sentence says where they are", () => {
+    const COPY_DIG = id(9);
+    const COPY_REF = "f1000000-0000-4000-8000-000000000009";
+    const withCopyDig = AnswerIndexSchema.parse({ ...INDEX, items: [
+      row(COPY_DIG, 60, "Look deeper into this part of the answer: Night buses.", { dug_on_public: false, dug_from: QUESTION, private_copy_of: COPY_REF }),
+      ...INDEX.items], total: 6 });
+    const words = v4("en");
+    const before = homeListOf(debateSummariesFromIndex(INDEX), INDEX, words);
+    const after = homeListOf(debateSummariesFromIndex(withCopyDig), withCopyDig, words);
+    expect(after).toEqual(before);
+    expect(JSON.stringify(after)).not.toContain(COPY_DIG);
+    expect(onlyPrivateCopyDigs(after, withCopyDig)).toBe(false);
+    const onlyCopy = AnswerIndexSchema.parse({ items: [row(COPY_DIG, 60, "Look deeper into this part of the answer: Night buses.",
+      { dug_on_public: false, private_copy_of: COPY_REF })], open_runs: [], limit: 50, offset: 0, total: 1 });
+    const none = homeListOf(debateSummariesFromIndex(onlyCopy), onlyCopy, words);
+    expect(none).toEqual([]);
+    expect(onlyPrivateCopyDigs(none, onlyCopy)).toBe(true);
+    expect(onlyPrivateCopyDigs([], AnswerIndexSchema.parse({ items: [], open_runs: [], limit: 50, offset: 0, total: 0 }))).toBe(false);
+    expect(catalog("en", "home")["home.onlyCopyDigs"]).toBe("Your digs on private copies of public debates are in My questions, with their copies.");
   });
 });

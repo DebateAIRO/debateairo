@@ -30,7 +30,7 @@ import { formatMoney, placeClosedForPayment, pricedTax, type PricedTax } from "@
 import { availablePaymentMarks, netopiaLogoAddress } from "@/lib/billing/paymentMarks";
 import type { SiteFooterBilling } from "@/lib/billing/footerBilling";
 import { signInHref } from "@/lib/returnPath";
-import { homeListOf } from "@/lib/v4/homeList";
+import { homeListOf, onlyPrivateCopyDigs } from "@/lib/v4/homeList";
 import { I } from "@/components/ui/kit";
 
 const WarnIcon = I.warn;
@@ -217,6 +217,9 @@ export default async function HomePage({
   const debates: DebateSummary[] = !ownRead.ok || tab !== "yours" ? []
     : ownRead.value.index === undefined ? ownRead.value.summaries
       : homeListOf(ownRead.value.summaries, ownRead.value.index, await loadNamespace(locale, "v4"));
+  // The digs of a private copy have no card here (the copy is listed in My questions): a person whose rows are only those is not told they
+  // have no questions.
+  const onlyCopyDigs = tab === "yours" && ownRead.ok && onlyPrivateCopyDigs(debates, ownRead.value.index);
   if (sessionConfirmed && ageRead.ok && ageRead.value.status === "required") {
     const authCatalog = await loadNamespace(locale, "auth");
     return <AgeConfirmationFlow catalog={authCatalog} />;
@@ -308,7 +311,8 @@ export default async function HomePage({
             <>
               <SynthesisHoldRefresher active={debates.some((debate) => debate.synthesis_check === "CHECKING")} />
               <DebatesBuffer debates={debates} catalog={catalog} timeCatalog={timeCatalog} locale={locale} cardWords={cardWords}
-                checkingLabel={t(publicCatalog, "public.publication.checkingDebate")} />
+                checkingLabel={t(publicCatalog, "public.publication.checkingDebate")}
+                {...(onlyCopyDigs ? { emptyText: t(catalog, "home.onlyCopyDigs") } : {})} />
             </>
           ) : (
             <p className="t2">{t(catalog, "home.signInHint")}</p>

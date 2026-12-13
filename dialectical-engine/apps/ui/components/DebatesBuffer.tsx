@@ -97,7 +97,8 @@ export function DebatesBuffer({
   timeCatalog,
   locale,
   checkingLabel,
-  cardWords = {}
+  cardWords = {},
+  emptyText
 }: {
   readonly debates: readonly DebateSummary[];
   catalog: MessageCatalog;
@@ -106,9 +107,11 @@ export function DebatesBuffer({
   checkingLabel: string;
   /** The v4 words the cards share with the V4 pages ("Open the map", "You can leave this page. It keeps going."). */
   cardWords?: MessageCatalog;
+  /** With no card to show: the sentence instead of "No questions yet" (a person whose only runs are digs of their private copies). */
+  emptyText?: string;
 }) {
   if (debates.length === 0) {
-    return <EmptyList text={t(catalog, "home.noDebates")} />;
+    return <EmptyList text={emptyText ?? t(catalog, "home.noDebates")} />;
   }
   return (
     <ul className="cards two rise">

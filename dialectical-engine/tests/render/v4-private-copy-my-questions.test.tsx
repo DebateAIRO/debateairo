@@ -177,6 +177,28 @@ describe("the person's private copies in My questions", () => {
     expect(host!.textContent).toContain(EN["v4.maps.empty"]);
   });
 
+  it("a dig of a private copy has no card of its own: the copy's card stands for it; other rows keep theirs", async () => {
+    reads.index = { items: [{ ...OWN_QUESTION, answer_id: "a0000000-0000-4000-8000-000000000009", run_ref: "00000000-0000-4000-8000-000000000009",
+      question_line: "Look deeper into this part of the answer: Night buses.", private_copy_of: PUBLIC_REF }, OWN_QUESTION],
+      open_runs: [], limit: 32, offset: 0, total: 2 };
+    reads.copies = vi.fn(listIn("TWO"));
+    await mount();
+    expect(host!.textContent).toContain("Should our town build a second ferry pier?");
+    expect(host!.textContent).not.toContain("Night buses");
+    expect(host!.querySelectorAll("[data-maps-list] > li")).toHaveLength(1);
+    expect(cards()).toHaveLength(2);
+  });
+
+  it("only digs of private copies, the copies' list failing: not told they have nothing; the way to ask stays", async () => {
+    reads.index = { items: [{ ...OWN_QUESTION, question_line: "Look deeper into this part of the answer: Night buses.", private_copy_of: PUBLIC_REF }],
+      open_runs: [], limit: 32, offset: 0, total: 1 };
+    reads.copies = vi.fn(async () => { throw new ContractHttpError("SERVER_FAILURE", 500, "x", "SERVER_FAILURE"); });
+    await mount();
+    expect(host!.textContent).not.toContain("Night buses");
+    expect(host!.textContent).not.toContain(EN["v4.maps.empty"]);
+    expect(host!.querySelector("[data-maps-ask-only] a")!.textContent).toBe(EN["v4.maps.ask"]);
+  });
+
   it("the website's switch off, no questions: the empty statement at once, as today", async () => {
     await mount(false);
     expect(host!.textContent).toContain(EN["v4.maps.empty"]);

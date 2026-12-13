@@ -204,5 +204,6 @@
   "home.landing.topBy": "Paling banyak dipilih pembaca",
   "home.landing.topVotes": "Suara: {count}",
   "home.landing.aiNote": "Dialectical Engine adalah sistem AI. Teks yang dibuat diberi penanda yang dapat dibaca mesin dan mungkin tidak akurat. Nilailah, jangan mengandalkannya.",
-  "home.landing.aboutSite": "Tentang situs ini"
+  "home.landing.aboutSite": "Tentang situs ini",
+  "home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies."
 }

@@ -216,5 +216,6 @@
   "home.landing.topBy": "Na cinn is mó vótaí ó léitheoirí",
   "home.landing.topVotes": "Vótaí: {count}",
   "home.landing.aiNote": "Is córas IS é Dialectical Engine. Tá an téacs ginte marcáilte ar bhealach atá inléite ag meaisín agus d’fhéadfadh sé a bheith míchruinn. Déan breithiúnas air, ná bí ag brath air.",
-  "home.landing.aboutSite": "Faoin suíomh seo"
+  "home.landing.aboutSite": "Faoin suíomh seo",
+  "home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies."
 }

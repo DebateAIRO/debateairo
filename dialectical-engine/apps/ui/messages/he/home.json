@@ -210,5 +210,6 @@
   "home.landing.topBy": "הכי הרבה הצבעות מהקוראים",
   "home.landing.topVotes": "הצבעות: {count}",
   "home.landing.aiNote": "Dialectical Engine היא מערכת בינה מלאכותית. טקסט שנוצר מסומן באופן קריא למכונה ועלול להיות לא מדויק. העריכו אותו, אל תסתמכו עליו.",
-  "home.landing.aboutSite": "על האתר הזה"
+  "home.landing.aboutSite": "על האתר הזה",
+  "home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies."
 }

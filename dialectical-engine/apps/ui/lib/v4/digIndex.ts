@@ -74,7 +74,15 @@ function sorted(byRun: ReadonlyMap<string, IndexEntry>): readonly IndexEntry[] {
 }
 
 /**
- * The account's questions, newest first: served answers and open runs together, one entry per run. Without
+ * A row of the person's runs list that is a dig of their private copy of a public debate (`private_copy_of`): part of the copy, never a debate
+ * of its own, so no list of the person's runs shows it as a card or an entry; the copy's own card stands for it.
+ */
+export function isPrivateCopyDigRow(row: Readonly<{ private_copy_of?: string | undefined }>): boolean {
+  return row.private_copy_of !== undefined;
+}
+
+/**
+ * The account's questions, newest first: served answers and open runs together, one entry per run (a private copy's digs left out). Without
  * `untilRunId` one page is read; with it, pages are read until that run has been seen (plus `extraPages`), the list
  * ends, or `maxPages` is reached. A failed read is the caller's to handle (it throws).
  */
@@ -94,11 +102,11 @@ export async function readQuestionIndex(
     const page = await client.readAnswerIndex(limit, offset);
     pages += 1;
     const rows: IndexEntry[] = [
-      ...page.items.map((item) => ({
+      ...page.items.filter((item) => !isPrivateCopyDigRow(item)).map((item) => ({
         runId: item.run_ref, questionLine: item.question_line,
         createdAtSequence: item.created_at_sequence, firstSequence: item.created_at_sequence
       })),
-      ...page.open_runs.map((run) => ({
+      ...page.open_runs.filter((run) => !isPrivateCopyDigRow(run)).map((run) => ({
         runId: run.run_ref, questionLine: run.question_line,
         createdAtSequence: run.created_at_sequence, firstSequence: run.created_at_sequence
       }))
@@ -108,7 +116,8 @@ export async function readQuestionIndex(
     if (pagesAfterSeen !== null) pagesAfterSeen += 1;
     else if (byRun.has(until)) pagesAfterSeen = 0;
     offset += limit;
-    const listEnded = rows.length === 0 || offset >= page.total;
+    // The list ends by what the page held, not by what is left once a private copy's digs are left out (a page of only those goes on).
+    const listEnded = page.items.length + page.open_runs.length === 0 || offset >= page.total;
     const enoughAfter = pagesAfterSeen !== null && pagesAfterSeen >= extraPages;
     if (listEnded || enoughAfter || pages >= maxPages) break;
   }

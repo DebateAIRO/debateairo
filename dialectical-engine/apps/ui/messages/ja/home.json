@@ -204,5 +204,6 @@
   "home.landing.topBy": "読者の投票が多い順",
   "home.landing.topVotes": "投票数：{count}",
   "home.landing.aiNote": "Dialectical EngineはAIシステムです。生成テキストには機械可読の印が付きますが、不正確な場合があります。依存せず、ご自身で評価してください。",
-  "home.landing.aboutSite": "このサイトについて"
+  "home.landing.aboutSite": "このサイトについて",
+  "home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies."
 }

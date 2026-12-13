@@ -207,5 +207,6 @@
   "home.landing.topBy": "С най-много гласове от читателите",
   "home.landing.topVotes": "Гласове: {count}",
   "home.landing.aiNote": "Dialectical Engine е система с ИИ. Генерираният текст е обозначен в машинночетим вид и може да е неточен. Преценявайте го, не разчитайте на него.",
-  "home.landing.aboutSite": "За този сайт"
+  "home.landing.aboutSite": "За този сайт",
+  "home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies."
 }
