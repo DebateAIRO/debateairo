@@ -45,7 +45,7 @@ import {
 } from "./public-seed.js";
 import { KEPT_OFF_MODES, ON_OFF, REFUSAL_MODES, reasonOfMode, withMockRefusals, type KeptOffMode, type OnOff, type RefusalMode } from "./refusal-reasons.js";
 import { createDigCheckMock, DIG_CHECK_SCENES, DIG_CHECK_SENDS, digCheckSamples } from "./dig-check-seed.js";
-import { COPY_RUNS, createPrivateCopyMock, PRIVATE_COPY_SCENES, PRIVATE_COPY_STARTS, privateCopySamples } from "./private-copy-seed.js";
+import { COPY_RUNS, createPrivateCopyMock, PRIVATE_COPY_LISTS, PRIVATE_COPY_SCENES, PRIVATE_COPY_STARTS, privateCopySamples } from "./private-copy-seed.js";
 import { digProgressAt, DraftDigProgressSchema, LIVE_MODES, type LiveMode } from "./live-seed.js";
 import { climbAt, CLIMB_MODES, CLIMB_STEP_MS, type ClimbParts } from "./climb-seed.js";
 import { FAILED_DIGS, FAILED_DIGS_PARENT, mockContinueStep, RUN_FAILED_KEEPS_FAILING, RUN_FAILED_SET_ASIDE, RUN_FAILED_SOME } from "./failed-seed.js";
@@ -1891,8 +1891,16 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   // A dig kept private (private-copy-seed.ts): the box ticked on the public page, or a dig under a place one of the copy's digs found. It is
   // refused as the API's Start refuses it, or runs as the person's own dig, on their copy and never on the public page.
   {
+    // The box ticked on a map (`parent.keep_private`): only the author's own map of their public debate, as the API decides it; anywhere
+    // else a malformed request.
+    const authorKeepsPrivate = parent !== null && (parent as { keep_private?: boolean }).keep_private === true;
+    if (authorKeepsPrivate && (publicParent !== undefined || !ownRunIsPublic(parent!.parent_run_id))) {
+      log("REFUSED_MALFORMED", null);
+      sendJson(req, res, 400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+      return;
+    }
     const heldRunRef = randomUUID();
-    const copyStart = privateCopyMock.startOf({ ...(publicParent === undefined ? {} : { publicParent }),
+    const copyStart = privateCopyMock.startOf({ ...(publicParent === undefined ? {} : { publicParent }), ...(authorKeepsPrivate ? { authorKeepsPrivate: true as const } : {}),
       ...(parent === null ? {} : { parentRunId: parent.parent_run_id, parentPlaces: parent.places, ...(parent.picks === undefined ? {} : { parentPicks: parent.picks }) }) }, heldRunRef);
     if (copyStart !== null) {
       if (copyStart.kind === "REFUSED") {
@@ -2234,6 +2242,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (privateCopySetting !== null) privateCopyMock.setScene(choice("privatecopy", privateCopySetting, PRIVATE_COPY_SCENES, "OFF"));
         const privateCopyStartSetting = url.searchParams.get("privatecopystart");
         if (privateCopyStartSetting !== null) privateCopyMock.setStart(choice("privatecopystart", privateCopyStartSetting, PRIVATE_COPY_STARTS, "ACCEPT"));
+        const privateCopyListSetting = url.searchParams.get("privatecopylist");
+        if (privateCopyListSetting !== null) privateCopyMock.setList(choice("privatecopylist", privateCopyListSetting, PRIVATE_COPY_LISTS, "AUTO"));
         const editedSetting = url.searchParams.get("edited");
         if (editedSetting !== null) editedMode = choice("edited", editedSetting, ON_OFF, editedMode);
         if (publishSetting === "RESET") {
@@ -2269,7 +2279,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2280,7 +2290,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----

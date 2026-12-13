@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ContractHttpError } from "@debateai/contract";
+
+/*
+ * "My questions" and the person's private copies (GET /v1/account/private-copies), from the stand-in's own list scenes: one small group at
+ * the top, each copy a card like a question's with the public debate's question as its title (a plain title when the list has none), the
+ * copy's one mark, what state it is in when it is not open, the working mark while a dig of it runs; it opens the copy's page. Older ones
+ * are named by one quiet line; a failed read leaves the questions as they are, with one quiet line and Try again. With the website's switch
+ * off nothing is read at all.
+ */
+const EN = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
+const reads = vi.hoisted(() => ({ copies: vi.fn(async (): Promise<unknown> => ({ copies: [], more: false })) }));
+vi.mock("@/lib/api", () => ({
+  COOKIE_SESSION_MARKER: "cookie-session",
+  validateSession: async () => undefined,
+  contractClient: {
+    readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
+    readDigLinks: async () => ({ parent: null, children: [] }),
+    listSavedQuestions: async () => ({ questions: [] }),
+    readPrivateCopies: (...args: unknown[]) => reads.copies(...(args as []))
+  }
+}));
+vi.mock("@/components/AuthGate", () => ({ AuthGate: ({ children }: { children: (marker: string) => React.ReactNode }) => children("cookie-session") }));
+
+import { V4AllMaps } from "../../apps/ui/components/v4/V4AllMaps.js";
+import { privateCopyHref } from "../../apps/ui/lib/v4/privateCopy.js";
+import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { createPrivateCopyMock, type PrivateCopyListScene } from "../../tools/v4-mock-api/private-copy-seed.js";
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+const flush = async () => { for (let i = 0; i < 6; i += 1) await act(async () => { await new Promise((done) => setTimeout(done, 0)); }); };
+/** The stand-in's list in a scene, as the API answers it. */
+function listIn(scene: PrivateCopyListScene) {
+  const mock = createPrivateCopyMock({ runSeconds: 10, publicPage: () => seedPublicDebates().find((one) => one.public_ref === PUBLIC_REF) });
+  mock.setScene("ONE_DIG");
+  mock.setList(scene);
+  return async () => {
+    const answer = mock.route("GET", ["private-copies"], null, () => true)!;
+    if (answer.status !== 200) throw new ContractHttpError("SERVER_FAILURE", answer.status, "x", (answer.body as { error: string }).error);
+    return answer.body;
+  };
+}
+async function mount(on = true): Promise<HTMLDivElement> {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(<V4AllMaps catalog={EN} newDebateCatalog={{}} locale="en" privateCopyOn={on} />));
+  await flush();
+  return host;
+}
+const cards = () => [...host!.querySelectorAll<HTMLElement>("[data-private-copy-card]")];
+
+beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); reads.copies = vi.fn(async (): Promise<unknown> => ({ copies: [], more: false })); });
+afterEach(async () => {
+  if (root !== null) await act(async () => root!.unmount());
+  root = null;
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+describe("the person's private copies in My questions", () => {
+  it("two copies: a card each, at the top, the public debate's question as its title, the one mark, and it opens the copy's page", async () => {
+    reads.copies = vi.fn(listIn("TWO"));
+    await mount();
+    expect(cards()).toHaveLength(2);
+    const first = cards()[0]!;
+    expect(first.querySelector("[data-private-copy-card-link]")!.textContent).toBe("Should cities make public transport free?");
+    expect(first.querySelector("[data-private-copy-card-link]")!.getAttribute("href")).toBe(privateCopyHref(PUBLIC_REF));
+    expect(first.querySelector("[data-private-copy-mark]")!.textContent).toBe("Private copy · only you see this");
+    expect(first.classList.contains("mq-card")).toBe(true);
+    expect(first.querySelector("[data-private-copy-card-state]")).toBeNull();
+    expect(host!.querySelector("[data-private-copies-more]")).toBeNull();
+    expect(reads.copies).toHaveBeenCalledTimes(1);
+  });
+
+  it("a dig still being written: the working mark the other cards use", async () => {
+    reads.copies = vi.fn(listIn("RUNNING"));
+    await mount();
+    expect(cards()[0]!.querySelector("[data-state='WORKING']")).not.toBeNull();
+  });
+
+  it("under review, with no question: a plain title and the copy page's own sentence for that state", async () => {
+    reads.copies = vi.fn(listIn("UNDER_REVIEW"));
+    await mount();
+    expect(cards()[0]!.querySelector("[data-private-copy-card-link]")!.textContent).toBe(EN["v4.privateCopy.listTitle"]);
+    expect(cards()[0]!.querySelector("[data-private-copy-card-state]")!.textContent).toBe(EN["v4.privateCopy.underReview"]);
+  });
+
+  it("no copy left, only digs kept apart: the card says something of it is left, and still opens the copy's page", async () => {
+    reads.copies = vi.fn(listIn("GONE"));
+    await mount();
+    expect(cards()[0]!.querySelector("[data-private-copy-card-state]")!.textContent).toBe(EN["v4.privateCopy.listGone"]);
+    expect(cards()[0]!.querySelector("a")!.getAttribute("href")).toBe(privateCopyHref(PUBLIC_REF));
+  });
+
+  it("older ones: one quiet line", async () => {
+    reads.copies = vi.fn(listIn("MORE"));
+    await mount();
+    expect(host!.querySelector("[data-private-copies-more]")!.textContent).toBe(EN["v4.privateCopy.listMore"]);
+  });
+
+  it("none: nothing", async () => {
+    reads.copies = vi.fn(listIn("NONE"));
+    await mount();
+    expect(host!.querySelector("[data-private-copies], [data-private-copies-failed]")).toBeNull();
+  });
+
+  it("a failed read: the questions as always, one quiet line with Try again, which reads again", async () => {
+    reads.copies = vi.fn(listIn("FAILED"));
+    await mount();
+    const failed = host!.querySelector("[data-private-copies-failed]")!;
+    expect(failed.textContent).toContain(EN["v4.privateCopy.listFailed"]);
+    expect(host!.querySelector("h1")!.textContent).toBe(EN["v4.maps.title"]);
+    reads.copies = vi.fn(listIn("TWO"));
+    await act(async () => { failed.querySelector("button")!.click(); });
+    await flush();
+    expect(cards()).toHaveLength(2);
+  });
+
+  it("the website's switch off: no request, no line, the page as today", async () => {
+    reads.copies = vi.fn(listIn("TWO"));
+    await mount(false);
+    expect(reads.copies).not.toHaveBeenCalled();
+    expect(host!.querySelector("[data-private-copies], [data-private-copies-failed], [data-private-copy-card]")).toBeNull();
+  });
+});

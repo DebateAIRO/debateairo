@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PrivateCopyDebateSchema, PrivateCopyPageSchema } from "../../packages/contract/src/index.js";
+import { PrivateCopyDebateSchema, PrivateCopyListSchema, PrivateCopyPageSchema } from "../../packages/contract/src/index.js";
 import { PUBLIC_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import {
-  COPY_DIG_REFS, COPY_RUNS, createPrivateCopyMock, PRIVATE_COPY_SCENES, PRIVATE_COPY_STARTS, privateCopySamples
+  COPY_DIG_REFS, COPY_RUNS, createPrivateCopyMock, PRIVATE_COPY_LISTS, PRIVATE_COPY_SCENES, PRIVATE_COPY_STARTS, privateCopySamples
 } from "../../tools/v4-mock-api/private-copy-seed.js";
 
 /*
@@ -124,12 +124,38 @@ describe("the private copy in the mock", () => {
     expect(get(mock)).toMatchObject({ status: 404 });
   });
 
+  it("lists the person's copies for My questions in each list scene, 404 with the switch off, 503 when the read fails", () => {
+    const mock = mockIn("ONE_DIG");
+    const listed = (scene: (typeof PRIVATE_COPY_LISTS)[number]) => { mock.setList(scene); return mock.route("GET", ["private-copies"], null, yes, NOW)!; };
+    expect(PrivateCopyListSchema.parse(listed("AUTO").body).copies).toMatchObject([{ public_ref: PUBLIC_REF, copy: "LIVE", page_state: "OPEN",
+      question: "Should cities make public transport free?" }]);
+    expect(PrivateCopyListSchema.parse(listed("NONE").body)).toEqual({ copies: [], more: false });
+    expect(PrivateCopyListSchema.parse(listed("TWO").body).copies).toHaveLength(2);
+    expect(PrivateCopyListSchema.parse(listed("RUNNING").body).copies[0]!.running).toBe(true);
+    const review = PrivateCopyListSchema.parse(listed("UNDER_REVIEW").body).copies[0]!;
+    expect([review.page_state, review.question]).toEqual(["UNDER_REVIEW", undefined]);
+    expect(PrivateCopyListSchema.parse(listed("GONE").body).copies[0]).toMatchObject({ copy: "GONE", stray_count: 1 });
+    expect(PrivateCopyListSchema.parse(listed("MORE").body).more).toBe(true);
+    expect(listed("FAILED")).toMatchObject({ status: 503, body: { error: "PRIVATE_COPY_UNAVAILABLE" } });
+    expect(mockIn("OFF").route("GET", ["private-copies"], null, yes)).toMatchObject({ status: 404 });
+  });
+
+  it("the author's own map with the box: a dig on the author's copy at the place the map named", () => {
+    const mock = mockIn("OFFERED");
+    expect(mock.startOf({ authorKeepsPrivate: true, parentRunId: "f3100000-0000-4000-8000-000000000001", parentPlaces: ["path:p-service"] }, COPY_RUNS.third, NOW))
+      .toMatchObject({ kind: "ACCEPTED", extra: { on_private_copy: { private_copy: true, public_ref: PUBLIC_REF } } });
+    const read = PrivateCopyPageSchema.parse(mock.route("GET", ["private-copies", PUBLIC_REF], null, yes, NOW)!.body);
+    expect(read.digs[0]).toMatchObject({ run_ref: COPY_RUNS.third, state: "RUNNING", position_ref: "p-service", under_ref: null });
+    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(server).toContain("if (authorKeepsPrivate && (publicParent !== undefined || !ownRunIsPublic(parent!.parent_run_id))) {");
+  });
+
   it("is wired into the server, its switches checked at the start and named in the README", () => {
     const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
     expect(server).toContain("for (const sample of privateCopySamples(publicDebates.get(PUBLIC_REF))) check(sample.label, sample.schema, sample.body);");
     expect(server).toContain("privateCopyMock.startOf(");
     expect(server).toContain("parts[2] === \"private-copies\"");
     const readme = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/README.md"), "utf8");
-    for (const word of ["privatecopy=", "privatecopystart=", "private-copy-seed.ts"]) expect(readme).toContain(word);
+    for (const word of ["privatecopy=", "privatecopystart=", "privatecopylist=", "private-copy-seed.ts", "PRIVATE_COPY_OFFERED=true"]) expect(readme).toContain(word);
   });
 });
