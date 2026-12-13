@@ -22,7 +22,8 @@ import { V4PrivateCopyDigsHere } from "./V4PrivateCopyDigState";
 import { howSureSentence } from "./V4TrustBar";
 import { V4CallsFold, V4PublicDigCalls } from "./V4Calls";
 import { V4DigGaveBack } from "./V4DigGaveBack";
-import { V4PanelHeading } from "./V4AnswerTeasers";
+import { V4PanelHeading, V4PointTeasers } from "./V4AnswerTeasers";
+import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { resultWordKey } from "@/lib/v4/digResult";
 
 /*
@@ -84,17 +85,24 @@ function sourcesLine(sources: readonly WebSource[], catalog: MessageCatalog, loc
   return t(catalog, "v4.web.sourcesFrom", { sites: named });
 }
 
-/** One point: its text (AI), its basis line, the second AI's reasons (Expert), what answered it (Expert, Didn't hold), and its sources folded. */
-function PublicPoint({ point, word, level, catalog, locale }: Readonly<{ point: V4Point; word: TrustWordName; level: ReadingLevel; catalog: MessageCatalog; locale: string }>) {
+/**
+ * What is listed under one point's words: its basis line, the second AI's reasons (Expert), what answered it (Expert, Didn't hold), and its
+ * sources folded, each card with the code the words cite it by (`scope` gives the cards the ids the codes link to). Null when nothing is.
+ */
+function publicPointMore({ point, word, level, scope, catalog, locale }: Readonly<{
+  point: V4Point; word: TrustWordName; level: ReadingLevel; scope: string; catalog: MessageCatalog; locale: string;
+}>): ReactNode {
   const basis = level === "plain" ? null : basisLine(point, catalog, locale);
   const sources = point.sources ?? [];
   const ownKnowledge = level === "plain" && sources.length === 0 && point.basis !== null && SECOND_AI_CHECKED.has(point.basis)
     ? basisLine(point, catalog, locale)
     : null;
   const reasons = level === "expert" ? point.reasons.filter((reason) => reason.trim().length > 0) : [];
+  const answeredBy = level === "expert" && word === "DIDNT_HOLD" && point.answeredBy !== null ? point.answeredBy : null;
+  if (basis === null && reasons.length === 0 && sources.length === 0 && ownKnowledge === null && answeredBy === null) return null;
+  const targets = pointSourceTargets(scope, sources);
   return (
-    <div className="pd-pt" data-public-point={point.id}>
-      <p data-ai-generated="true" dir="auto">{point.text}</p>
+    <>
       {basis === null ? null : <p className="sm t2" data-public-basis="">{basis}</p>}
       {reasons.length === 0 ? null : (
         <div className="sm t2"><span className="b">{t(catalog, "v4.panel.reasons")}</span>{" "}
@@ -105,7 +113,8 @@ function PublicPoint({ point, word, level, catalog, locale }: Readonly<{ point: 
         <Fold className="pd-mini pd-miniS" head={sourcesLine(sources, catalog, locale)}>
           <div className="cards">
             {sources.map((source) => (
-              <PublicSourceCard key={source.extract_id} catalog={catalog} site={source.site} link={source.link} title={source.title ?? null}
+              <PublicSourceCard key={source.extract_id} code={source.extract_id} anchorId={targets.get(source.extract_id)} catalog={catalog}
+                site={source.site} link={source.link} title={source.title ?? null}
                 about={source.explanation?.text ?? null} aboutLang={source.explanation?.language} quote={cutQuoteAtWordEdge(source.quote)}
                 date={source.published_on === null || source.published_on === undefined ? null : pageDate(locale, source.published_on)}
                 flags={[
@@ -121,10 +130,10 @@ function PublicPoint({ point, word, level, catalog, locale }: Readonly<{ point: 
           <p className="sm t2">{ownKnowledge}</p>
         </Fold>
       )}
-      {level === "expert" && word === "DIDNT_HOLD" && point.answeredBy !== null ? (
-        <p className="sm t2"><span className="b">{t(catalog, "v4.panel.answeredBy")}</span>{" "}<span data-ai-generated="true">{point.answeredBy}</span></p>
-      ) : null}
-    </div>
+      {answeredBy === null ? null : (
+        <p className="sm t2"><span className="b">{t(catalog, "v4.panel.answeredBy")}</span>{" "}<span data-ai-generated="true">{answeredBy}</span></p>
+      )}
+    </>
   );
 }
 
@@ -143,7 +152,15 @@ export function PublicFound({ points, level, catalog, locale }: Readonly<{ point
         {groups.map((group) => (
           <Fold key={group.word} defaultOpen={group.word === opened} className={`pd-grp pd-grp-${group.word}`}
             head={<TrustWord kind={TRUST_KIND[group.word]}>{t(catalog, `v4.trust.${group.word}`)}</TrustWord>}>
-            {group.points.map((point) => <PublicPoint key={point.id} point={point} word={group.word} level={level} catalog={catalog} locale={locale} />)}
+            {/* V 2026-12-13: each point a numbered teaser (the answer's design); its codes link to its source cards. */}
+            <V4PointTeasers className="m4PanelTz" points={group.points.map((point) => {
+              const scope = `pp-${point.id}`;
+              return {
+                key: point.id, text: point.text, targets: pointSourceTargets(scope, point.sources),
+                more: publicPointMore({ point, word: group.word, level, scope, catalog, locale }),
+                marks: { "data-public-point": point.id }
+              };
+            })} />
           </Fold>
         ))}
       </div>

@@ -9,7 +9,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { AnswerMainAnswer } from "../../packages/contract/src/index.js";
 import { V4AnswerCard } from "../../apps/ui/components/v4/V4AnswerCard.js";
 import { V4AnswerTeasers, V4PanelHeading } from "../../apps/ui/components/v4/V4AnswerTeasers.js";
-import type { TrustCounts, V4Map } from "../../apps/ui/lib/v4/types.js";
+import { PublicFound } from "../../apps/ui/components/v4/V4PublicPanel.js";
+import { sourceItemId } from "../../apps/ui/lib/v4/sourceCodes.js";
+import type { TrustCounts, V4Map, V4Point } from "../../apps/ui/lib/v4/types.js";
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 
 /*
@@ -207,7 +209,9 @@ describe("the teasers' rules in the map's stylesheet", () => {
   it("closed, the rest keeps one line in view (the peek) and unfolds from there; the number is the stylesheet's counter", () => {
     expect(rule(".m4TzBody")).toContain("grid-template-rows:0fr");
     expect(rule(".m4TzOpen > .m4TzBody")).toBe("grid-template-rows:1fr");
-    expect(rule(".m4TzClip")).toBe("display:block;min-height:1lh;overflow:hidden");
+    // Clipped, never scrollable (V 2026-12-13): a code's link that brings its source into view must not scroll the words up under the
+    // first sentence, which a box cut off with hidden allows; hidden stays first for a browser without clip.
+    expect(rule(".m4TzClip")).toBe("display:block;min-height:1lh;overflow:hidden;overflow:clip");
     expect(rule(".m4TzList")).toContain("counter-reset:m4tz");
     expect(rule(".m4TzNum::before")).toContain("content:counter(m4tz,decimal-leading-zero)");
   });
@@ -280,5 +284,91 @@ describe("a panel's heading that is a whole answer", () => {
     const sheet = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
     expect(sheet).toMatch(/\.m4PanelTz\{--slab-ink:var\(--ink\);--slab-2:var\(--text-2\);--slab-3:var\(--muted\)/);
     expect(sheet).toMatch(/\.m4PanelTz \.m4TzHead\{grid-template-columns:minmax\(0,1fr\) 32px/);
+  });
+});
+
+/*
+ * V 2026-12-13: the points under a trust word ("Sure for the case named", "Still argued") were printed in full when the word was opened,
+ * with their basis lines and sources: too much at once. Each point is now a teaser in the same design, and the codes its words cite its
+ * sources by ("[S1-1]") are links to those sources, which open at the quoted words.
+ */
+describe("the points under a trust word, as teasers", () => {
+  const FIRST = "Painted lanes on busy roads added only a handful of riders a day [S1-1]. ";
+  const LONG = `${FIRST}Protected lanes, by contrast, drew new riders within the first year in most of the cities counted. `
+    + "The studies looked mostly at large cities, so small towns may differ.";
+  const SHORT_POINT = "Most riders come back when service is frequent.";
+  const point = (id: string, text: string, extra: Partial<V4Point> = {}): V4Point => ({
+    id, text, trust: "SURE_FOR_CASE", basis: null, reasons: [], answeredBy: null, asOf: null, ...extra
+  });
+  const sourced = point("n-lanes", LONG, {
+    basis: "LOOKED_UP_AND_AGREED",
+    sources: [{ extract_id: "S1-1", quote: "Painted lanes on arterial roads added fewer than ten cyclists a day in most of the cities counted.",
+      title: "A made-up count of bike lanes", site: "example.org", link: "https://example.org/made-up-lanes", read_depth: "WHOLE",
+      explanation: { text: "A made-up page for the test.", language: "en" }, published_on: "2026-03-01" }] as V4Point["sources"]
+  });
+  const mountFound = async (points: readonly V4Point[]): Promise<HTMLDivElement> => {
+    host ??= document.body.appendChild(document.createElement("div"));
+    root ??= createRoot(host);
+    await act(async () => root!.render(<PublicFound points={points} level="background" catalog={catalog} locale="en" />));
+    return host;
+  };
+
+  it("each point is a numbered item: its first sentence, its marks, and the rest closed and out of reach", async () => {
+    const page = await mountFound([sourced, point("n-short", SHORT_POINT)]);
+    const items = [...page.querySelectorAll<HTMLElement>("[data-public-found] ul.m4TzList.m4TzPoints > li.m4Tz")];
+    expect(items.map((item) => item.getAttribute("data-public-point"))).toEqual(["n-lanes", "n-short"]);
+    const [long, short] = items;
+    const first = long!.querySelector<HTMLElement>(":scope > .m4TzHead > .m4TzFirst[data-ai-generated='true'][dir='auto']")!;
+    expect(first.textContent).toBe(FIRST);
+    const ring = long!.querySelector<HTMLButtonElement>(":scope > .m4TzHead > button.m4TzGo")!;
+    expect(ring.getAttribute("aria-expanded")).toBe("false");
+    // The ring is named by the first sentence; the link in it is not inside the button.
+    expect(ring.getAttribute("aria-labelledby")).toBe(first.id);
+    expect(ring.querySelector("a")).toBeNull();
+    const body = long!.querySelector<HTMLElement>(":scope > .m4TzBody")!;
+    expect(ring.getAttribute("aria-controls")).toBe(body.id);
+    expect(body.hasAttribute("inert")).toBe(true);
+    // Two sentences inside, and one mark for what is listed under them (the basis line and the sources).
+    expect(long!.querySelectorAll(".m4TzKnots > i")).toHaveLength(3);
+    // The words to the letter, first sentence and rest.
+    expect(`${first.textContent ?? ""}${body.querySelector(".m4TzWords")!.textContent ?? ""}`).toBe(LONG);
+    expect(body.querySelector(".m4TzMore [data-public-basis]")!.textContent).toBe(catalog["v4.basis.LOOKED_UP_AND_AGREED"]);
+    // A point with nothing more to show is its number and its words.
+    expect(short!.classList.contains("m4TzPlain")).toBe(true);
+    expect(short!.querySelector("button, .m4TzBody")).toBeNull();
+    expect(short!.querySelector(".m4TzFirst")!.textContent).toBe(SHORT_POINT);
+  });
+
+  it("the ring opens a point and lets the keyboard into it; one point is open at a time", async () => {
+    const other = point("n-other", `${LONG} One more sentence to make it two.`);
+    const page = await mountFound([sourced, other]);
+    const rings = [...page.querySelectorAll<HTMLButtonElement>("button.m4TzGo")];
+    await press(rings[0]!);
+    const open = (): boolean[] => rings.map((ring) => ring.closest(".m4Tz")!.classList.contains("m4TzOpen"));
+    expect(open()).toEqual([true, false]);
+    expect(rings[0]!.getAttribute("aria-expanded")).toBe("true");
+    expect(rings[0]!.closest(".m4Tz")!.querySelector(".m4TzBody")!.hasAttribute("inert")).toBe(false);
+    expect(page.querySelector(".m4TzPoints")!.classList.contains("m4TzHasOpen")).toBe(true);
+    await press(rings[1]!);
+    expect(open()).toEqual([false, true]);
+    await press(rings[1]!);
+    expect(open()).toEqual([false, false]);
+  });
+
+  it("a code in the words is a link to its source: pressed on a closed point, the point and its sources open and focus lands on the source", async () => {
+    const page = await mountFound([sourced]);
+    const link = page.querySelector<HTMLAnchorElement>(".m4TzFirst a[data-source-code-link]")!;
+    expect(link.textContent).toBe("S1-1");
+    const id = sourceItemId("pp-n-lanes", "S1-1");
+    expect(link.getAttribute("href")).toBe(`#${id}`);
+    const card = page.querySelector<HTMLElement>(`#${id}`)!;
+    expect(card.getAttribute("data-source-code")).toBe("S1-1");
+    // The card shows the code the words cite, and its link opens the page at the quoted words.
+    expect(card.querySelector("[data-public-source-code]")!.textContent).toBe("S1-1");
+    expect(card.querySelector("a")!.getAttribute("href")).toMatch(/^https:\/\/example\.org\/made-up-lanes#:~:text=Painted%20lanes/);
+    await act(async () => { link.click(); await new Promise((done) => setTimeout(done, 10)); });
+    expect(link.closest(".m4Tz")!.classList.contains("m4TzOpen")).toBe(true);
+    expect(card.closest(".fold")!.classList.contains("open")).toBe(true);
+    expect(document.activeElement).toBe(card);
   });
 });

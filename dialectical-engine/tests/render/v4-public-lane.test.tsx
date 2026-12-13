@@ -1705,7 +1705,8 @@ describe("a public debate at its own reading level", () => {
   const firstOpen = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>("[data-public-path-dig] [data-public-dig-open]")!;
   // A point's open basis line (the start-step branch's question 27 A also gives Plain words a folded own-knowledge line, which
   // is not one: it sits inside its fold).
-  const basisLines = (): number => host!.querySelectorAll("[data-public-found] [data-public-point] > [data-public-basis]").length;
+  // Since V 2026-12-13 it is what a point's teaser opens (.m4TzMore).
+  const basisLines = (): number => host!.querySelectorAll("[data-public-found] [data-public-point] .m4TzMore > [data-public-basis]").length;
 
   it("a dig asked there is asked and priced at the debate's level, and its card opens the dig at that level", async () => {
     vi.useFakeTimers();

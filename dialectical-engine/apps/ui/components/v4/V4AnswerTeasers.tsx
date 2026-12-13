@@ -1,8 +1,9 @@
 "use client";
 
-import { useId, useState, type Ref } from "react";
-import { followShift, headingCutOf, teaserOf, type Edges } from "@/lib/v4/answerTeasers";
+import { useId, useState, type ReactNode, type Ref } from "react";
+import { followShift, headingCutOf, teaserOf, TEASER_MARKS_MAX, type Edges } from "@/lib/v4/answerTeasers";
 import { I } from "@/components/ui/kit";
+import { CitedText } from "./V4CitedText";
 
 /*
  * V 2026-12-09 (canvas "C. Focus: ring, knots and peek"): the answer is not shown all at once. Each long paragraph shows its
@@ -187,5 +188,103 @@ export function V4PanelHeading(props: Readonly<{
         </div>
       )}
     </>
+  );
+}
+
+/** One point of "What we found", as V4PointTeasers draws it. */
+export type PointTeaser = Readonly<{
+  key: string;
+  /** The point's words (AI text). */
+  text: string;
+  /** The codes in its words whose sources are listed under it, each to its item's id (lib/v4/sourceCodes): they are links. */
+  targets: ReadonlyMap<string, string>;
+  /** What is listed under its words (the basis line, the reasons, the sources); null when nothing is. */
+  more: ReactNode;
+  /** The item's own classes and marks (the caller's, kept from before), and its words' class. */
+  className?: string;
+  marks?: Readonly<Record<string, string>>;
+  textClassName?: string;
+  /** The language of its words, when the page knows it. */
+  lang?: string;
+}>;
+
+/**
+ * V 2026-12-13: the points under a trust word ("Sure for the case named", "Still argued") in the answer's design. Opened, a trust word
+ * printed every point in full with its basis line and its sources, a wall of text. Now each point is a numbered item: its first sentence,
+ * its knots and its ring, and one fading line of what is inside; pressing it opens the rest of its words and what is listed under them.
+ * One point is open at a time. A point with nothing more to show is its number and its words.
+ * Unlike a paragraph of the answer, a point carries links (the codes its words cite its sources by): so the item is not one button. The
+ * ring is the button, named by the first sentence, and its cover takes a press anywhere on the closed item; the links stand above it.
+ * Closed, what is inside is out of reach (inert): no key lands on a link that cannot be seen. A code's link opens the point it is in.
+ */
+export function V4PointTeasers(props: Readonly<{ points: readonly PointTeaser[]; className?: string }>) {
+  const id = useId();
+  const [opened, setOpened] = useState<string | null>(null);
+  const openKey = opened !== null && props.points.some((point) => point.key === opened) ? opened : null;
+  return (
+    <ul className={`m4TzList m4TzPoints${openKey === null ? "" : " m4TzHasOpen"}${props.className === undefined ? "" : ` ${props.className}`}`}>
+      {props.points.map((point, at) => {
+        const hasMore = point.more !== null && point.more !== undefined && point.more !== false;
+        const cut = teaserOf(point.text, hasMore ? TEASER_MARKS_MAX - 1 : TEASER_MARKS_MAX);
+        const first = cut === null ? point.text : cut.first;
+        const rest = cut?.rest ?? [];
+        const words = { "data-ai-generated": "true", dir: "auto", ...(point.lang === undefined ? {} : { lang: point.lang }) };
+        const firstId = `${id}-${String(at)}-first`;
+        const bodyId = `${id}-${String(at)}-body`;
+        const itemClass = point.className === undefined ? "" : ` ${point.className}`;
+        const textClass = point.textClassName === undefined ? "" : ` ${point.textClassName}`;
+        if (rest.length === 0 && !hasMore) {
+          return (
+            <li key={point.key} className={`m4Tz m4TzPlain${itemClass}`} {...point.marks}>
+              <div className="m4TzHead">
+                <span className="m4TzNum" aria-hidden="true" />
+                <span className={`m4TzFirst${textClass}`} {...words}><CitedText text={point.text} targets={point.targets} /></span>
+              </div>
+            </li>
+          );
+        }
+        const open = openKey === point.key;
+        return (
+          <li key={point.key} className={`m4Tz${open ? " m4TzOpen" : ""}${itemClass}`} {...point.marks}>
+            <div className="m4TzHead">
+              <span className="m4TzNum" aria-hidden="true">
+                <span className="m4TzKnots">{[...rest, ...(hasMore ? [null] : [])].map((_, part) => <i key={part} />)}</span>
+              </span>
+              <span className={`m4TzFirst${textClass}`} id={firstId} {...words}><CitedText text={first} targets={point.targets} /></span>
+              <button
+                type="button"
+                className="m4TzGo"
+                aria-expanded={open}
+                aria-controls={bodyId}
+                aria-labelledby={firstId}
+                onClick={(event) => {
+                  if (open) {
+                    setOpened(null);
+                    return;
+                  }
+                  setOpened(point.key);
+                  const item = event.currentTarget.closest<HTMLElement>(".m4Tz");
+                  if (item !== null) followOpening(item);
+                }}
+              >
+                <Ring parts={rest.length + (hasMore ? 1 : 0)} />
+              </button>
+            </div>
+            <div className="m4TzBody" id={bodyId} inert={!open}>
+              <div className="m4TzClip">
+                <div className="m4TzRest">
+                  {rest.length === 0 ? null : (
+                    <p className={`m4TzWords${textClass}`} {...words}>
+                      {rest.map((part, index) => <span key={index} className="m4TzS"><CitedText text={part} targets={point.targets} /></span>)}
+                    </p>
+                  )}
+                  {hasMore ? <div className="m4TzS m4TzMore">{point.more}</div> : null}
+                </div>
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
