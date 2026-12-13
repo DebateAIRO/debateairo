@@ -213,6 +213,5 @@
   "home.landing.topBy": "Nejvíce hlasů od čtenářů",
   "home.landing.topVotes": "Hlasy: {count}",
   "home.landing.aiNote": "Dialectical Engine je systém umělé inteligence. Vygenerovaný text je strojově čitelně označen a může být nepřesný. Posuďte jej, nespoléhejte na něj.",
-  "home.landing.aboutSite": "O tomto webu",
-  "home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies."
+  "home.landing.aboutSite": "O tomto webu"
 }

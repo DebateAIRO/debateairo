@@ -1432,5 +1432,6 @@
   "v4.privateCopy.end.PAGE_REVIEWED_FINAL": "Our team reviewed the public debate while this dig was waiting.",
   "v4.privateCopy.end.PAGE_CLOSED": "This dig stopped while the public debate was closed. Press Try again to finish it.",
   "v4.privateCopy.end.PAGE_CLOSED_FINAL": "This dig stopped while the public debate was closed.",
-  "v4.privateCopy.retried.UNAVAILABLE": "We could not get your dig ready just now. Nothing was used up. Please try again in a moment."
+  "v4.privateCopy.retried.UNAVAILABLE": "We could not get your dig ready just now. Nothing was used up. Please try again in a moment.",
+  "v4.home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies."
 }

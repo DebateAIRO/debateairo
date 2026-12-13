@@ -207,6 +207,5 @@
   "home.landing.topBy": "Με τις περισσότερες ψήφους αναγνωστών",
   "home.landing.topVotes": "Ψήφοι: {count}",
   "home.landing.aiNote": "Το Dialectical Engine είναι σύστημα ΤΝ. Το παραγόμενο κείμενο επισημαίνεται με μηχανικώς αναγνώσιμο τρόπο και μπορεί να είναι ανακριβές. Κρίνετέ το, μην βασίζεστε σε αυτό.",
-  "home.landing.aboutSite": "Σχετικά με τον ιστότοπο",
-  "home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies."
+  "home.landing.aboutSite": "Σχετικά με τον ιστότοπο"
 }

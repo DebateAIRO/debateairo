@@ -210,6 +210,5 @@
   "home.landing.topBy": "Visvairāk lasītāju balsu",
   "home.landing.topVotes": "Balsis: {count}",
   "home.landing.aiNote": "Dialectical Engine ir MI sistēma. Ģenerētais teksts ir mašīnlasāmi marķēts un var būt neprecīzs. Vērtējiet to, nepaļaujieties uz to.",
-  "home.landing.aboutSite": "Par šo vietni",
-  "home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies."
+  "home.landing.aboutSite": "Par šo vietni"
 }

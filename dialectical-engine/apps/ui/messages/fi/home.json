@@ -207,6 +207,5 @@
   "home.landing.topBy": "Eniten lukijoiden ääniä",
   "home.landing.topVotes": "Äänet: {count}",
   "home.landing.aiNote": "Dialectical Engine on tekoälyjärjestelmä. Tuotettu teksti on merkitty koneellisesti luettavalla tavalla ja voi olla virheellistä. Arvioi sitä, älä luota siihen.",
-  "home.landing.aboutSite": "Tietoa sivustosta",
-  "home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies."
+  "home.landing.aboutSite": "Tietoa sivustosta"
 }

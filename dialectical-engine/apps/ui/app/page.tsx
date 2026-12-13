@@ -312,7 +312,7 @@ export default async function HomePage({
               <SynthesisHoldRefresher active={debates.some((debate) => debate.synthesis_check === "CHECKING")} />
               <DebatesBuffer debates={debates} catalog={catalog} timeCatalog={timeCatalog} locale={locale} cardWords={cardWords}
                 checkingLabel={t(publicCatalog, "public.publication.checkingDebate")}
-                {...(onlyCopyDigs ? { emptyText: t(catalog, "home.onlyCopyDigs") } : {})} />
+                {...(onlyCopyDigs ? { emptyText: t(v4Catalog, "v4.home.onlyCopyDigs") } : {})} />
             </>
           ) : (
             <p className="t2">{t(catalog, "home.signInHint")}</p>

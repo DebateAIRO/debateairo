@@ -144,6 +144,6 @@ describe("the home page's 'Your debates' lays out the person's digs as 'My quest
     expect(none).toEqual([]);
     expect(onlyPrivateCopyDigs(none, onlyCopy)).toBe(true);
     expect(onlyPrivateCopyDigs([], AnswerIndexSchema.parse({ items: [], open_runs: [], limit: 50, offset: 0, total: 0 }))).toBe(false);
-    expect(catalog("en", "home")["home.onlyCopyDigs"]).toBe("Your digs on private copies of public debates are in My questions, with their copies.");
+    expect(catalog("en", "v4")["v4.home.onlyCopyDigs"]).toBe("Your digs on private copies of public debates are in My questions, with their copies.");
   });
 });

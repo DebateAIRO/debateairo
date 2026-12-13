@@ -207,6 +207,5 @@
   "home.landing.topBy": "Flest röster från läsarna",
   "home.landing.topVotes": "Röster: {count}",
   "home.landing.aiNote": "Dialectical Engine är ett AI-system. Genererad text är maskinläsbart märkt och kan vara felaktig. Bedöm den, förlita dig inte på den.",
-  "home.landing.aboutSite": "Om webbplatsen",
-  "home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies."
+  "home.landing.aboutSite": "Om webbplatsen"
 }
