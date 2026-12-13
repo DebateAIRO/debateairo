@@ -38,16 +38,16 @@ describe("upvotes on public debates, in the Privacy Policy and the Terms of Serv
     const collect = rows("PRIVACY", "en", 2);
     // Privacy 1.5: the reports by email row follows the upvotes row, in section 2 and in section 7.
     // Section 2 gains the row on emails when a debate finishes, after the reports by email row, and the row on debates
-    // we could not continue, after that one.
-    expect(collect).toHaveLength(22);
+    // we could not continue, after that one, then the row on AI calls and the allowance.
+    expect(collect).toHaveLength(23);
     expect([AT.collect - 1, AT.collect + 1].map((index) => cells(collect[index]!)[0])).toEqual(["**Support**", "**Reports by email**"]);
     // Privacy 1.6: the row on emailing the report follows the upvotes row in section 4; section 7 gains two rows on
     // signing in, after "Session records".
     // Section 4 gains the row on saving help-chat conversations, after "Answering support requests", and the row on
     // our team's reading of the AIs' work and of a debate that stopped, after that one, then the row on giving back the
-    // calls of a debate we could not continue.
+    // calls of a debate we could not continue, then the two rows on AI calls and the allowance.
     const purpose = rows("PRIVACY", "en", 4);
-    expect(purpose).toHaveLength(22);
+    expect(purpose).toHaveLength(24);
     expect(purpose[AT.purpose - 1]!.startsWith("| Making a debate public")).toBe(true);
     expect(purpose[AT.purpose + 1]!.startsWith("| Emailing you your report as a PDF when you ask for it |")).toBe(true);
     expect(purpose[AT.purpose + 2]!.startsWith("| Checking the synthesis of each finished debate")).toBe(true);
@@ -55,8 +55,8 @@ describe("upvotes on public debates, in the Privacy Policy and the Terms of Serv
     // Privacy 1.8 (folded into 1.0 on 4 December 2026): section 7 gains the row on remembered browsers.
     // Section 7 gains five rows: an AI's answer kept for an hour, a message our checks stopped, the records of failures,
     // the team alarms, and the emails when a debate finishes (after the reports by email row); then the row on debates
-    // we could not continue, after the emails row.
-    expect(retain).toHaveLength(44);
+    // we could not continue, after the emails row, and the four rows on AI calls and the allowance, after that one.
+    expect(retain).toHaveLength(48);
     expect([AT.retain - 1, AT.retain + 1].map((index) => cells(retain[index]!)[0]))
       .toEqual(["A debate our check deletes (section 6)", "Reports by email"]);
     // A newer sentence may follow it in the Access row; the upvotes sentence stays, once.
