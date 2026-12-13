@@ -7,7 +7,8 @@ export type FailedTasksClient = ReturnType<typeof createFailedTasksClient>;
 /**
  * Failed debates and digs (migration 0257) on the Team page: every debate and dig that stopped on our side in the last days, and every one
  * still waiting for a Reopen or for room, with its failures and state; Reopen, one at a time or every one waiting with a code. Ids and
- * codes only. Migration 0261: "End: cannot be continued", one at a time, with one reason from the fixed list.
+ * codes only. Migration 0261: "End: cannot be continued", one at a time, with one reason from the fixed list. Migration 0267: the read also
+ * carries the AI turns skipped in the same days (`skipped_turns`), which offer no press.
  */
 export function createFailedTasksClient({ fetchImplementation = fetch, apiBase = API_BASE }: { fetchImplementation?: typeof fetch; apiBase?: string } = {}) {
   const transport = createSameOriginFetch(apiBase, fetchImplementation);

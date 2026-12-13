@@ -197,6 +197,38 @@ describe("End and the rows that failed before failure records were written (0261
   });
 });
 
+// Migration 0267: the AI turns skipped because our own code failed on them while the debate went on, after the list.
+describe("Turns skipped (0267)", () => {
+  it("one line per skipped turn with its debate, when, step, key, code and cause, the place on demand; no press, no door, and it does not wait", async () => {
+    const page: FailedTasksPage = { items: [], may_press: true, codes: [], skipped_turns: [
+      { run_id: DIG, debate_run_id: RUN, dig: true, skip_no: 1, skipped_at: "2026-12-12T10:00:00.000Z", step: "REVIEW", cause: "NOT_SAVED",
+        code: "MAP_WRITE_REFUSED", path_ref: "b1", call_site_key: "REVIEW:seat-2", place: "apps/runner/src/index.ts:10 fileReview\napps/runner/src/index.ts:20 run" },
+      { run_id: RUN, debate_run_id: RUN, dig: false, skip_no: 2, skipped_at: "2026-12-12T09:00:00.000Z", step: "EXPANSION", cause: "IN_TURN",
+        code: "PROVIDER_PAGE_TEXT_UNPLACED", path_ref: null, call_site_key: "EXPANSION:seat-1", place: "" }] };
+    const host = await mount(createElement(FailedTasksPanel, { client: client(page) }));
+    const section = host.querySelector("[data-skipped-turns]")!;
+    expect(section.textContent).toContain(S["staff.failedTasks.skipped.title"]);
+    const [dig, debate] = [...section.querySelectorAll("[data-skipped-turn]")];
+    expect(dig!.textContent).toContain(`${S["staff.failedTasks.skipped.label"]} · Dig ${DIG} of debate ${RUN}`);
+    expect(dig!.textContent).toContain(S["staff.failedTasks.skipped.cause.NOT_SAVED"]);
+    for (const fact of ["REVIEW", "REVIEW:seat-2", "MAP_WRITE_REFUSED", "b1"]) expect(dig!.textContent).toContain(fact);
+    expect(dig!.querySelector("[data-skipped-turn-place] pre")?.textContent).toBe("apps/runner/src/index.ts:10 fileReview\napps/runner/src/index.ts:20 run");
+    expect(debate!.textContent).toContain(`${S["staff.failedTasks.skipped.label"]} · Debate ${RUN}`);
+    expect(debate!.textContent).toContain(S["staff.failedTasks.skipped.cause.IN_TURN"]);
+    expect(debate!.querySelector("[data-skipped-turn-place]")).toBeNull();
+    expect(section.querySelectorAll("button")).toHaveLength(0);
+    expect([...host.querySelectorAll("button")].map((candidate) => candidate.textContent ?? "")
+      .filter((text) => text.startsWith("Reopen") || text === S["staff.failedTasks.end"] || text === S["staff.failedTaskDoor.button"])).toEqual([]);
+  });
+
+  it("says when none was skipped, and draws no section for a server that sends none", async () => {
+    const none = await mount(createElement(FailedTasksPanel, { client: client({ items: [item()], may_press: true, codes: [], skipped_turns: [] }) }));
+    expect(none.querySelector("[data-skipped-turns-empty]")?.textContent).toBe(S["staff.failedTasks.skipped.empty"]);
+    const before = await mount(createElement(FailedTasksPanel, { client: client({ items: [item()], may_press: true, codes: [] }) }));
+    expect(before.querySelector("[data-skipped-turns]")).toBeNull();
+  });
+});
+
 describe("Email me when it has finished", () => {
   it("ticked and saved, it says the email will come; a save that did not go through says so and the box goes back", async () => {
     const save = vi.fn(async (_run: string, on: boolean) => on);
