@@ -446,21 +446,18 @@ describe("T9-C4 landing content", () => {
   });
 
   it("shows one example of an answer in the hero, labelled as an example, with the map's trust words", async () => {
-    // PROPERTY: the hero's example (build/landing: the map that builds itself) is marked "Example", shows a question,
-    // its paths and the answer, and each path carries one of the map's own trust words; it shows no scores, turns or
-    // model codes.
     const document = await renderRoute(null);
     const examples = document.querySelectorAll('[data-landing-section="hero"] [data-landing-example]');
     expect(examples).toHaveLength(1);
     const example = examples[0]!;
-    expect(example.querySelector(".ex")?.textContent).toBe("Example");
-    expect(example.querySelector(".qCard .q")?.textContent)
-      .toBe("Should my city build a new metro line, or spend the money on buses?");
-    expect(example.querySelector(".ans .aLbl")?.textContent).toBe("The answer");
-    expect(example.querySelector("#ansText")?.textContent).toMatch(/^Start with bus lanes now/u);
-    const paths = [...example.querySelectorAll(".paths > li")];
-    expect(paths.map((path) => [path.getAttribute("data-trust"), path.querySelector(".trustBox .tw:not(.t-check)")?.textContent]))
-      .toEqual([["argued", "Still argued"], ["sure", "Sure"], ["case", "Sure, for the case named"], ["failed", "Didn't hold"]]);
+    expect(example.querySelector(".mapExample")?.textContent).toBe("Illustrative example");
+    expect(example.querySelector("#map-question")?.textContent).toBe("Metro or bus lanes?");
+    expect(example.querySelector(".mapAnswer .mapKicker")?.textContent).toBe("The answer");
+    expect(example.querySelector("#ansText")?.textContent).toMatch(/^Start with dedicated bus lanes/u);
+    const paths = [...example.querySelectorAll("button.mapRoute")];
+    expect(paths.map(path => [path.getAttribute("data-trust"), path.querySelector("small")?.textContent]))
+      .toEqual([["sure", "Sure"], ["argued", "Still argued"], ["case", "Sure, for the case named"], ["failed", "Didn't hold"]]);
+    expect(example.querySelector("#sorter, .sfMarks")).toBeNull();
     expect(example.textContent).not.toMatch(/%|BASE|FINAL|claude|gpt|gemini/iu);
   });
 

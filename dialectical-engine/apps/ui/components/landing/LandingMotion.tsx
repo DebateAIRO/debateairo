@@ -18,7 +18,7 @@ function usePart(start: (root: HTMLElement) => () => void): void {
     try {
       stop = start(root);
     } catch {
-      // the part stays as the markup drew it; the hero's root lets the drawn map show
+      // the part stays as the markup drew it; release the headline as well
       root.classList.remove("boot");
     }
     return () => stop();

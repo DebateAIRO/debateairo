@@ -1,4 +1,4 @@
-/* Signed-out home. Keep the existing map and its motion independent of the replay. */
+/* Signed-out home. The replay and the argument map have separate controls. */
 .de .replayIntro,.de .replayLayout{
   display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;
   gap:clamp(28px,6vw,88px);text-align:start;overflow-wrap:anywhere;
@@ -23,8 +23,8 @@
 .de .replayLine,.de .replaySum,.de .replayControls{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .de .replayLine{margin-bottom:14px}
 .de .replayLine span{color:var(--con-text);font-weight:600;white-space:nowrap}
-.de .replayGame h2,.de .replayMap h2{font-size:clamp(1.5rem,2.35vw,2rem);line-height:1.14;text-wrap:pretty}
-.de .replayBody p,.de .replayMap p{margin:10px 0 0;color:var(--text-2)}
+.de .replayGame h2{font-size:clamp(1.5rem,2.35vw,2rem);line-height:1.14;text-wrap:pretty}
+.de .replayBody p{margin:10px 0 0;color:var(--text-2)}
 .de .replayBody strong,.de .replayLayout strong{display:block;margin-top:12px;color:var(--con-text);font-weight:600}
 .de .replayControls,.de .replayChoices{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
 .de .replayControls{justify-content:space-between}
@@ -79,8 +79,6 @@
 .de .replaySum strong{margin:0;font:600 1.5rem/1.1 var(--f-head)}
 .de .replayCalc output{display:block;font-weight:600}
 .de .replayCalc .replayNote{margin-bottom:0}
-.de .replayMap{background:var(--bg);padding:12px;border-radius:14px;max-width:680px;margin:auto}
-.de .replayMap+.strip{margin-top:18px}
 @media(max-width:759px){
   .de .replayIntro,.de .replayLayout{grid-template-columns:minmax(0,1fr);gap:22px}
   .de .replayIntro{padding:0 0 36px;max-width:520px;margin:auto;text-align:center;gap:14px}

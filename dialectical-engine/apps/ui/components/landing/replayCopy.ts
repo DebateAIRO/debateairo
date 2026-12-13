@@ -91,8 +91,6 @@ const en = {
   action: "What decision are you facing?",
   plans: "Explore private research",
   alternate: "Try the other example",
-  map: "Explore the bigger question",
-  mapNote: "A separate example shows how the models weigh a new metro line against citywide bus investment.",
   jump: "Review the evidence",
   close: "Close walkthrough"
 };
@@ -188,8 +186,6 @@ const ro: ReplayCopy = {
   action: "Ce decizie aveți de luat?",
   plans: "Explorați cercetarea privată",
   alternate: "Încercați celălalt exemplu",
-  map: "Explorați întrebarea mai largă",
-  mapNote: "Un exemplu separat arată cum compară modelele o linie nouă de metrou cu investițiile în autobuze în tot orașul.",
   jump: "Revedeți dovezile",
   close: "Închideți prezentarea"
 };

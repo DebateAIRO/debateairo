@@ -789,6 +789,7 @@ apps/ui/components/debateReferenceDesign.source-test.mjs
 apps/ui/components/debateReferenceDesign.views.source-test.mjs
 apps/ui/components/debateTextLang.tsx
 apps/ui/components/dialogSurface.ts
+apps/ui/components/landing/ArgumentMap.tsx
 apps/ui/components/landing/LandingChrome.tsx
 apps/ui/components/landing/LandingCta.tsx
 apps/ui/components/landing/LandingHero.tsx
@@ -803,8 +804,10 @@ apps/ui/components/landing/LandingThemeToggle.tsx
 apps/ui/components/landing/LandingTwice.tsx
 apps/ui/components/landing/PlansMotion.tsx
 apps/ui/components/landing/ReplayEvidence.tsx
+apps/ui/components/landing/RushHour.tsx
 apps/ui/components/landing/TransitScene.tsx
 apps/ui/components/landing/cards.ts
+apps/ui/components/landing/mapCopy.ts
 apps/ui/components/landing/motion.d.mts
 apps/ui/components/landing/motion.mjs
 apps/ui/components/landing/replayCopy.ts
