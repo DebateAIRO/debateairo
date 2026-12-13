@@ -86,11 +86,20 @@ export class PostgresHeldCopyRepository {
       "SELECT held_copy.record_picks($1,$2,$3::jsonb,$4) AS outcome", [ownerRef, runId, JSON.stringify(picks), nothingTyped])).rows[0]!.outcome;
   }
 
-  /** What the dig's AI reads, sealed under the dig's key and bound to `materialId`. */
-  async recordMaterial(ownerRef: string, materialId: string, runId: string, material: Sealed): Promise<"RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_LIVE" | "TAKEN_DOWN"> {
+  /**
+   * What the dig's AI reads, sealed under the dig's key and bound to `materialId`, with the page's text revision read before the page text it
+   * was built from (`readOwnTextRevision`, 0265), so a review step after that read makes it out of date at once.
+   */
+  async recordMaterial(ownerRef: string, materialId: string, runId: string, material: Sealed, readAtRevision: number):
+    Promise<"RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_LIVE" | "TAKEN_DOWN"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_A_DIG" | "NOT_LIVE" | "TAKEN_DOWN" }>(
-      "SELECT held_copy.record_material($1,$2,$3,$4::jsonb,$5) AS outcome",
-      [ownerRef, materialId, runId, JSON.stringify(material.envelope), material.attestation])).rows[0]!.outcome;
+      "SELECT held_copy.record_material($1,$2,$3,$4::jsonb,$5,$6) AS outcome",
+      [ownerRef, materialId, runId, JSON.stringify(material.envelope), material.attestation, readAtRevision])).rows[0]!.outcome;
+  }
+
+  /** The page's text revision for the person's own dig of a live copy (0265), read before the page a material is built from; null: no such dig. */
+  async readOwnTextRevision(ownerRef: string, runId: string): Promise<number | null> {
+    return (await this.pool.query<{ revision: number | null }>("SELECT held_copy.read_own_text_revision($1,$2) AS revision", [ownerRef, runId])).rows[0]!.revision;
   }
 
   /**
@@ -266,7 +275,7 @@ export type HeldCopyAnswerRecord = Readonly<{
   failureCode: string | null; writerLineage: Record<string, unknown> | null; checkerLineage: Record<string, unknown> | null; rounds: number;
   artifactRefs: readonly unknown[]; spentMicros: number; content: Sealed | null;
 }>;
-/** 0262: a dig's current round: 0 its first, 1 or 2 after a re-open; `open` while it has not ended. */
+/** 0262: a dig's current round: 0 its first, 1 to 6 after each re-open (0265); `open` while it has not ended. */
 export type HeldCopyRound = Readonly<{ round: number; open: boolean; reopened_at: string | null; first_failed_at: string | null;
   outcome: "WRITTEN" | "PARTLY" | "UNWRITTEN" | null; failure_code: string | null;
   /** 0265: when the copy's page was last put back after a review (null: never); a give-up clock starts no earlier. */

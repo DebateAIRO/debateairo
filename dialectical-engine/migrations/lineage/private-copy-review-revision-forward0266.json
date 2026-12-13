@@ -1,0 +1,57 @@
+{
+  "version": "private-copy-review-revision-forward0266-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0265_private_copy_closed_pages.sql",
+    "manifestSha256": "fd206e471d8e39dfec8fca363914d945b6d5e5b60177e3329c2934e72555b609",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0266_private_copy_review_revision.sql",
+    "sha256": "dc3d7bb4e488cd1bf1898d193bdde6f6d71b8dbd96a60e8c38e386c4de2c0513"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": [
+    {
+      "step": "0256_private_copy.sql",
+      "field": "function_definition",
+      "functions": [],
+      "relations": [
+        "held_copy.material"
+      ],
+      "columns": [
+        "read_at_revision"
+      ],
+      "constraints": [
+        "material_read_at_revision_check"
+      ],
+      "revokes": [
+        "EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea) FROM debateai_billing_runtime"
+      ]
+    },
+    {
+      "step": "0265_private_copy_closed_pages.sql",
+      "field": "function_definition",
+      "functions": [
+        "held_copy.dig_material_reviewed(uuid)",
+        "held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea,integer)",
+        "held_copy.confirm_material(uuid,uuid,uuid,integer)",
+        "held_copy.close_dig(uuid)"
+      ],
+      "relations": [
+        "held_copy.fresh_material",
+        "held_copy.material_check"
+      ],
+      "columns": [
+        "read_at_revision"
+      ],
+      "constraints": [
+        "fresh_material_read_at_revision_check",
+        "material_check_read_at_revision_check"
+      ]
+    }
+  ]
+}

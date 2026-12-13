@@ -204,7 +204,8 @@ const turnOf = (run: string, updateId = randomUUID()) => ({ updateId, runId: run
 async function material(who: StoryEncryptedOwner, run: string): Promise<string> {
   const materialId = randomUUID();
   const sealed = await seal(run, "held_copy.material", materialId, { page: "as of the copy" });
-  expect(await asOwner(who, () => api().recordMaterial(who.ownerRef, materialId, run, sealed))).toBe("RECORDED");
+  const revision = (await asOwner(who, () => api().readOwnTextRevision(who.ownerRef, run)))!;
+  expect(await asOwner(who, () => api().recordMaterial(who.ownerRef, materialId, run, sealed, revision))).toBe("RECORDED");
   return materialId;
 }
 

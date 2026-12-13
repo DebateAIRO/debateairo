@@ -4573,6 +4573,14 @@
         "EXECUTE ON FUNCTION held_copy.take_dig_hold(uuid,uuid)",
         "EXECUTE ON FUNCTION held_copy.release_dig_hold(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0266_private_copy_review_revision.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION held_copy.read_own_text_revision(uuid,uuid)",
+        "EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea,integer)"
+      ]
     }
   ],
   "privilegeRevocations": [
@@ -4766,6 +4774,13 @@
       "source": "migrations/0265_private_copy_closed_pages.sql",
       "revokes": [
         "EXECUTE ON FUNCTION held_copy.take_down(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0266_private_copy_review_revision.sql",
+      "revokes": [
+        "EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea)"
       ]
     }
   ],

@@ -2462,6 +2462,13 @@ describe("P3-01 production database-principal manifest", () => {
   "grants": ["EXECUTE ON FUNCTION held_copy.record_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,text)",
     "EXECUTE ON FUNCTION held_copy.read_newest_material(uuid)", "EXECUTE ON FUNCTION held_copy.close_dig(uuid)", "EXECUTE ON FUNCTION held_copy.read_closed_owed(integer)",
     "EXECUTE ON FUNCTION held_copy.take_dig_hold(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.release_dig_hold(uuid,uuid)"]
+},
+// 0266: a private copy's material by review revision: the API's reader of the page's text revision for the person's own dig, and the first
+// material kept with it, on the billing role.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0266_private_copy_review_revision.sql",
+  "grants": ["EXECUTE ON FUNCTION held_copy.read_own_text_revision(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea,integer)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -2654,6 +2661,11 @@ describe("P3-01 production database-principal manifest", () => {
         roleName: "debateai_rls_all_accounts",
         source: "migrations/0265_private_copy_closed_pages.sql",
         revokes: ["EXECUTE ON FUNCTION held_copy.take_down(uuid)"]
+      },
+      {
+        roleName: "debateai_billing_runtime",
+        source: "migrations/0266_private_copy_review_revision.sql",
+        revokes: ["EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea)"]
       }
     ]);
     expect(manifest.deploymentObligations.map(({ id, ownerTicket }) => ({ id, ownerTicket })))
@@ -4235,6 +4247,22 @@ it("discloses exactly 0265's grants and its one revoke: the API's four doors to 
   expect(actual.every((grant) => grant.endsWith(" TO debateai_billing_runtime;") || grant.endsWith(" TO debateai_rls_all_accounts;"))).toBe(true);
   const revoked = [...sql.matchAll(/^REVOKE (EXECUTE ON FUNCTION \S+) FROM (debateai_[a-z_]+);$/gmu)].map(([, revoke, role]) => `${role!}:${revoke!}`);
   expect(revoked).toEqual(["debateai_rls_all_accounts:EXECUTE ON FUNCTION held_copy.take_down(uuid)"]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE).flatMap(({ roleName, revokes }) => revokes.map((revoke) => `${roleName}:${revoke}`)))
+    .toEqual(revoked);
+});
+
+it("discloses exactly 0266's grants and its one revoke: the API's two new doors to the billing role, 0256's five-argument record_material taken back from it", async () => {
+  const SOURCE = "migrations/0266_private_copy_review_revision.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION held_copy.read_own_text_revision(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea,integer) TO debateai_billing_runtime;"]);
+  const revoked = [...sql.matchAll(/^REVOKE (EXECUTE ON FUNCTION \S+) FROM (debateai_[a-z_]+);$/gmu)].map(([, revoke, role]) => `${role!}:${revoke!}`);
+  expect(revoked).toEqual(["debateai_billing_runtime:EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea)"]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE).flatMap(({ roleName, revokes }) => revokes.map((revoke) => `${roleName}:${revoke}`)))
     .toEqual(revoked);
 });

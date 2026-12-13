@@ -58,6 +58,8 @@ export type PrivateCopyPorts = Readonly<{
     readOwnNewestMaterial?: PostgresHeldCopyRepository["readOwnNewestMaterial"];
     /** 0265: the page as it reads now gives the dig's newest material word for word. */
     confirmMaterial?: PostgresHeldCopyRepository["confirmMaterial"];
+    /** 0265: the page's text revision for the person's own dig, read before the page a material is built from. */
+    readOwnTextRevision: PostgresHeldCopyRepository["readOwnTextRevision"];
     readOwnCopy: PostgresHeldCopyRepository["readOwnCopy"];
     readOwnPage: PostgresHeldCopyRepository["readOwnPage"];
     reopenDig: PostgresHeldCopyRepository["reopenDig"];
@@ -123,7 +125,8 @@ export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Poo
     copies: Object.freeze({ reserveDig: copies.reserveDig.bind(copies), joinReserved: copies.joinReserved.bind(copies),
       releaseReservation: copies.releaseReservation.bind(copies), recordPicks: copies.recordPicks.bind(copies),
       recordMaterial: copies.recordMaterial.bind(copies), recordFreshMaterial: copies.recordFreshMaterial.bind(copies),
-      readOwnNewestMaterial: copies.readOwnNewestMaterial.bind(copies), confirmMaterial: copies.confirmMaterial.bind(copies), readOwnCopy: copies.readOwnCopy.bind(copies), readOwnPage: copies.readOwnPage.bind(copies),
+      readOwnNewestMaterial: copies.readOwnNewestMaterial.bind(copies), confirmMaterial: copies.confirmMaterial.bind(copies),
+      readOwnTextRevision: copies.readOwnTextRevision.bind(copies), readOwnCopy: copies.readOwnCopy.bind(copies), readOwnPage: copies.readOwnPage.bind(copies),
       reopenDig: copies.reopenDig.bind(copies), listOwnCopies: copies.listOwnCopies.bind(copies),
       readOwnCopyDigs: copies.readOwnCopyDigs.bind(copies) }),
     readPublicDebate: input.readPublicDebate, readPublicDebateAsOf: input.readPublicDebateAsOf, isUnderReview: input.isUnderReview,
@@ -277,6 +280,9 @@ export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Rea
   try {
     copy = await ports.copies.readOwnCopy(input.ownerRef, input.publicationRef);
     if (copy === null) throw new Error("PRIVATE_COPY_UNREAD");
+    // The page's text revision first, then the page: a review step that lands after it makes the material out of date at once (0265).
+    const revision = await ports.copies.readOwnTextRevision(input.ownerRef, input.childRunId);
+    if (revision === null) throw new Error("PRIVATE_COPY_UNREAD");
     // The copy's first dig reads the page as it is now; a later one the page as of the copy's moment with the copy's rows on top.
     const page = joined.digOrder === 1 ? await ports.readPublicDebate(input.publicationRef)
       : await ports.readPublicDebateAsOf(input.publicationRef, asOfOf(copy), await privateCopyRowsOf(ports.pool, copy));
@@ -284,12 +290,14 @@ export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Rea
     else {
       // The runner opens it as `PublicMaterialSchema` under the id the database gives back for the row (a uuid, in lower case).
       const materialId = input.childRunId.toLowerCase();
-      const material = publicMaterialOf(page, { now: input.now, ...(input.card === undefined ? {} : { card: input.card }) });
+      // The card's text from the same read as the rest of the material (the admission read the page a moment before).
+      const card = input.card === undefined ? undefined : await cardNowOf(page, input.card) ?? input.card;
+      const material = publicMaterialOf(page, { now: input.now, ...(card === undefined ? {} : { card }) });
       const sealed = await withRunContentLease(ports.pool, [input.childRunId], () =>
         encryptAttestedContentForRun(ports.pool, input.childRunId, HELD_COPY_MATERIAL_CARRIER, materialId, material));
       if (sealed === null) say("PRIVATE_COPY_NOT_SEALED");
       else {
-        const recorded = await ports.copies.recordMaterial(input.ownerRef, materialId, input.childRunId, sealed);
+        const recorded = await ports.copies.recordMaterial(input.ownerRef, materialId, input.childRunId, sealed, revision);
         if (recorded !== "RECORDED" && recorded !== "ALREADY") say(`PRIVATE_COPY_MATERIAL_${recorded}`);
       }
     }
@@ -506,9 +514,21 @@ function cardOfMaterial(material: unknown): PublicCard | undefined {
 }
 
 /**
+ * A card's text as the page reads now: what would change the answer ("w") and an objection ("o:<n>") are read again from the page, as a
+ * review may have corrected them; a path left out before Start has no public text, so the text kept for it stands. Null: the page no longer
+ * shows that card.
+ */
+async function cardNowOf(page: PublicDebate, card: PublicCard): Promise<PublicCard | null> {
+  if (card.place !== "w" && !card.place.startsWith("o:")) return card;
+  const text = await cardTextOf(page, card.place, undefined);
+  return text.length === 0 ? null : Object.freeze({ place: card.place, text });
+}
+
+/**
  * 0265: before a "try again" re-opens a dig, what its AIs read is brought up to the page as it reads now, only when the database says a
  * review changed the page after the dig's newest material (otherwise nothing is read). The page is then built as Start builds it, with the
- * card the material already carries (a dig on a card keeps its card), and compared, words only, with that material opened: the same words are
+ * dig's card as the page reads now (`cardNowOf`; a card the page no longer shows is left out, so the dig ends with its final reason, the card
+ * unread), and compared, words only, with that material opened: the same words are
  * confirmed (the next round replays what is already paid for), other words are sealed again as fresh material beside the old. Both are
  * written with the page's text revision the page was read at, so a review step landing meanwhile makes the door refuse (READ_AGAIN). KEPT
  * when nothing was needed or it is done; FAILED when it could not be done (nothing re-opened then, so no retry is used up).
@@ -524,8 +544,9 @@ async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, i
     if (page === null) return "FAILED";
     const kept = await withRunContentLease(ports.pool, [input.runId], () => decryptContentForRun<unknown>(ports.pool, input.runId,
       newest.fresh ? HELD_COPY_FRESH_MATERIAL_CARRIER : HELD_COPY_MATERIAL_CARRIER, newest.material_id, newest.content, null));
-    const card = cardOfMaterial(kept);
-    const material = publicMaterialOf(page, { now: input.now, ...(card === undefined ? {} : { card }) });
+    const keptCard = cardOfMaterial(kept);
+    const card = keptCard === undefined ? null : await cardNowOf(page, keptCard);
+    const material = publicMaterialOf(page, { now: input.now, ...(card === null ? {} : { card }) });
     if (materialWordsOf(kept) === materialWordsOf(material)) {
       const confirmed = await confirm(input.ownerRef, input.runId, newest.material_id, newest.text_revision);
       return confirmed === "CONFIRMED" || confirmed === "NOT_REVIEWED" ? "KEPT" : "FAILED";
@@ -542,47 +563,62 @@ async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, i
 }
 
 /**
- * A dig's "try again", for its owner: re-opened by 0262's door, which decides whether a later try can get past what stopped it (since 0265 a
- * round the page ended uses up none of the person's retries). Before the re-open, what its AIs read is brought up to the page as it reads now
- * when a review changed it (`materialAfterReview`); when that cannot be done just now, nothing is re-opened and the answer is UNAVAILABLE
- * (try again later). After the re-open, a dig that stopped because what its AIs read was never kept gets it kept, as Start keeps it.
+ * The first material of a dig whose round ended because it was never kept, built and kept before its "try again" re-opens it, as Start
+ * builds it: the page's text revision first, then the page, then the card (a dig on a card under the main question): read from the page for
+ * "w" and "o:<n>", from the debate's owner's own list for a path left out before Start (`leftOutText`, the reader Start uses). KEPT: kept, or
+ * nothing to keep (the door decides); FAILED: a read or the seal failed, which may pass (nothing re-opened). A card that can never be read (the
+ * page or the owner's list no longer has it) is left out of the material, so the dig ends with its final reason, the card unread.
  */
-export async function privateCopyRetry(ports: PrivateCopyPorts, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string; now: Date }>):
-  Promise<PrivateCopyRetryAnswer | "NOT_FOUND" | "UNAVAILABLE"> {
+async function firstMaterial(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string;
+  now: Date; leftOutText?: (rootRunId: string, place: string) => Promise<string | null> }>): Promise<"KEPT" | "FAILED"> {
+  try {
+    const revision = await ports.copies.readOwnTextRevision(input.ownerRef, input.runId);
+    if (revision === null) return "KEPT";
+    const page = await pageNowOf(ports, copy, input.publicationRef, input.runId);
+    if (page === null) return "FAILED";
+    const dig = copy.digs.find((one) => one.dig_run_id.toLowerCase() === input.runId.toLowerCase());
+    const place = dig === undefined ? null : publicAddedPathPlaceOf(dig.position_ref);
+    let card: PublicCard | null = null;
+    if (place !== null) {
+      const text = place === "w" || place.startsWith("o:") ? await cardTextOf(page, place, undefined)
+        : (await input.leftOutText?.(copy.root_run_id, place))?.trim() ?? "";
+      card = text.length === 0 ? null : Object.freeze({ place, text });
+    }
+    const material = publicMaterialOf(page, { now: input.now, ...(card === null ? {} : { card }) });
+    // The first material is bound to the dig's own id, as Start binds it.
+    const materialId = input.runId.toLowerCase();
+    const sealed = await withRunContentLease(ports.pool, [input.runId], () =>
+      encryptAttestedContentForRun(ports.pool, input.runId, HELD_COPY_MATERIAL_CARRIER, materialId, material));
+    if (sealed === null) return "FAILED";
+    const recorded = await ports.copies.recordMaterial(input.ownerRef, materialId, input.runId, sealed, revision);
+    return recorded === "NOT_LIVE" ? "FAILED" : "KEPT";
+  } catch {
+    return "FAILED";
+  }
+}
+
+/**
+ * A dig's "try again", for its owner: re-opened by 0262's door, which decides whether a later try can get past what stopped it (since 0265 a
+ * round the page ended uses up none of the person's retries). Before the re-open, what its AIs read is made ready: kept for the first time
+ * when it never was (`firstMaterial`), else brought up to the page as it reads now when a review changed it (`materialAfterReview`). When
+ * that cannot be done just now, nothing is re-opened, no retry is used, and the answer is UNAVAILABLE (try again in a moment); a page or
+ * public read that keeps failing keeps that answer. `leftOutText`: the reader of the debate's owner's own list, as Start's.
+ */
+export async function privateCopyRetry(ports: PrivateCopyPorts, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string; now: Date;
+  leftOutText?: (rootRunId: string, place: string) => Promise<string | null> }>): Promise<PrivateCopyRetryAnswer | "NOT_FOUND" | "UNAVAILABLE"> {
   const page = await ports.copies.readOwnPage(input.ownerRef, input.publicationRef);
   const end = page?.ends.find((one) => one.run_id.toLowerCase() === input.runId.toLowerCase());
   const copy = page?.copy ?? null;
   if (page === null || end === undefined || copy === null) return "NOT_FOUND";
-  const first = end.failure_code === "HELD_COPY_MATERIAL_UNREAD";
-  if (!first && end.ended && end.reopenable && copy.state === "OPEN" && await materialAfterReview(ports, copy, input) === "FAILED") {
-    console.error(JSON.stringify({ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" }));
-    return "UNAVAILABLE";
+  if (end.ended && end.reopenable && copy.state === "OPEN") {
+    const ready = end.failure_code === "HELD_COPY_MATERIAL_UNREAD" ? await firstMaterial(ports, copy, input) : await materialAfterReview(ports, copy, input);
+    if (ready === "FAILED") {
+      console.error(JSON.stringify({ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" }));
+      return "UNAVAILABLE";
+    }
   }
   const reopened = await ports.copies.reopenDig(input.ownerRef, input.publicationRef, input.runId);
   if (reopened === "NOT_FOUND") return "NOT_FOUND";
-  if (reopened === "REOPENED" && first && copy.state === "OPEN") {
-    try {
-      const page = await pageNowOf(ports, copy, input.publicationRef, input.runId);
-      // A dig on a card under the main question keeps its card, read from the page as Start reads it; a card the page no longer shows (or
-      // a path left out before Start, which only the debate's owner may read) seals nothing, so the round ends again as unread, re-openable,
-      // never as a card that cannot be read.
-      const dig = copy.digs.find((one) => one.dig_run_id.toLowerCase() === input.runId.toLowerCase());
-      const place = dig === undefined ? null : publicAddedPathPlaceOf(dig.position_ref);
-      const cardText = page === null || place === null ? null : await cardTextOf(page, place, undefined);
-      const material = page === null || (place !== null && (cardText === null || cardText.length === 0)) ? null
-        : publicMaterialOf(page, { now: input.now, ...(place === null || cardText === null ? {} : { card: { place, text: cardText } }) });
-      if (material !== null) {
-        // The first material is bound to the dig's own id, as Start binds it.
-        const materialId = input.runId.toLowerCase();
-        const sealed = await withRunContentLease(ports.pool, [input.runId], () =>
-          encryptAttestedContentForRun(ports.pool, input.runId, HELD_COPY_MATERIAL_CARRIER, materialId, material));
-        if (sealed !== null) await ports.copies.recordMaterial(input.ownerRef, materialId, input.runId, sealed);
-      }
-    } catch {
-      // The re-open stands: the round ends again with the same code, and may be tried again.
-      console.error(JSON.stringify({ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" }));
-    }
-  }
   return PrivateCopyRetryAnswerSchema.parse({ state: reopened });
 }
 

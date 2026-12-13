@@ -346,6 +346,10 @@ tests/integration/private-copy-list-0264.test.ts
 # account still takes it; a dig on a page closed for good is closed cleanly so the Delete is never held up; material sealed again after a
 # review; one runner's hold on a dig; a dig's own rewrite kept marked not checked; who may call what; applied twice.
 tests/integration/private-copy-closed-pages-0265.test.ts
+# A private copy's material by review revision (0266): a material read before a review step is out of date however the moments fall, a row
+# with no revision is judged by its moment, 0256's five-argument door is the API's no more; a turn one round left with no row and the next
+# round failed is ended with that round's own code; who may call what; applied twice.
+tests/integration/private-copy-review-revision-0266.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts
