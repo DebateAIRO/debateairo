@@ -135,7 +135,7 @@ export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Poo
 }
 
 /** How many copies one pass of the site's deletion of copies closed for good looks at. */
-export const CLOSED_COPY_ERASURES_PER_PASS = 20;
+const CLOSED_COPY_ERASURES_PER_PASS = 20;
 
 /**
  * The site's deletion of the private copies whose public debate stayed closed for good past their keep days (0267), on the erasure

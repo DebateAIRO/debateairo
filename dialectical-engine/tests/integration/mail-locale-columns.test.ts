@@ -31,7 +31,9 @@ const MLV = [
  * (tests/unit/moderation-mail-locale-writers.test.ts). Every other table keeps the 37-value rule.
  */
 // 0198's report by email keeps the 35 too: its writer stores one of them or English.
-const SITE_LOCALE_ONLY_CHECKS = ["moderation_notice_mail_locale_check", "moderation_statement_mail_locale_check", "report_mail_wish_mail_locale_check"] as const;
+// 0257's finished-mail wish and 0267's notices to private-copy owners (held_copy.notice) take the 35 site locales too.
+const SITE_LOCALE_ONLY_CHECKS = ["finished_mail_wish_mail_locale_check", "moderation_notice_mail_locale_check", "moderation_statement_mail_locale_check",
+  "notice_mail_locale_check", "report_mail_wish_mail_locale_check"] as const;
 const SITE_LOCALES = MLV.filter((value) => value !== "en-US" && value !== "en-GB");
 const hash = (seed: string): string => `sha256:${seed.repeat(64).slice(0, 64)}`;
 
@@ -54,6 +56,7 @@ it("A-9: the five queued-mail tables have mail_locale NOT NULL with no default, 
     { table_name: "email_confirm_code", is_nullable: "NO", column_default: null },
     // 0200: the emailed sign-in code's mails (the code and the "new sign-in" notice), the language written by its own functions.
     { table_name: "email_sign_in_mail", is_nullable: "NO", column_default: null },
+    { table_name: "finished_mail_wish", is_nullable: "NO", column_default: null },
     { table_name: "mfa_recovery_notice", is_nullable: "NO", column_default: null },
     { table_name: "moderation_notice", is_nullable: "NO", column_default: null },
     { table_name: "moderation_statement", is_nullable: "NO", column_default: null },
@@ -75,9 +78,11 @@ it("the CHECKs name the 37 values on every table but the two moderation-mail tab
     "consumer_security_notice_mail_locale_check",
     "email_confirm_code_mail_locale_check",
     "email_sign_in_mail_mail_locale_check",
+    "finished_mail_wish_mail_locale_check",
     "mfa_recovery_notice_mail_locale_check",
     "moderation_notice_mail_locale_check",
     "moderation_statement_mail_locale_check",
+    "notice_mail_locale_check",
     "password_reset_notice_mail_locale_check",
     "recovery_permit_mail_locale_check",
     "report_mail_wish_mail_locale_check",
