@@ -18,6 +18,7 @@ import { openKindWords, rootPanelOpen, shortText, viaKeyboard } from "./V4MapTre
 import { digFromWords, useDigMakers, V4EditedByAuthor, V4PublicDigBox, V4PublicPathNote } from "./V4PublicLane";
 import { PublicSourceCard } from "./V4PublicSource";
 import { V4PublicFlag } from "./V4PublicFlag";
+import { V4PrivateCopyDigsHere } from "./V4PrivateCopyDigState";
 import { howSureSentence } from "./V4TrustBar";
 import { V4CallsFold, V4PublicDigCalls } from "./V4Calls";
 import { V4DigGaveBack } from "./V4DigGaveBack";
@@ -288,13 +289,18 @@ function OpenRow({ question, onSelect, catalog, storyLocale, pointer = false }: 
 /** The question's own panel: where to dig from here (the cards under the question, and the star when it sits on a path). */
 function RootBody(props: PublicPanelProps) {
   const open = rootPanelOpen(props.map, []);
-  if (open.length === 0) return null;
+  // On a person's private copy, a dig whose place the view cannot show anywhere else says how it stands here.
+  const copyDigs = <V4PrivateCopyDigsHere place="ROOT" catalog={props.catalog} />;
+  if (open.length === 0) return copyDigs;
   return (
-    <Section title={t(props.catalog, "v4.panel.whereToDig")}>
-      <ul className="stack g8" aria-label={t(props.catalog, "v4.panel.whereToDig")}>
-        {open.map((question) => <OpenRow key={question.id} question={question} onSelect={props.onSelect} catalog={props.catalog} storyLocale={props.storyLocale} />)}
-      </ul>
-    </Section>
+    <>
+      {copyDigs}
+      <Section title={t(props.catalog, "v4.panel.whereToDig")}>
+        <ul className="stack g8" aria-label={t(props.catalog, "v4.panel.whereToDig")}>
+          {open.map((question) => <OpenRow key={question.id} question={question} onSelect={props.onSelect} catalog={props.catalog} storyLocale={props.storyLocale} />)}
+        </ul>
+      </Section>
+    </>
   );
 }
 

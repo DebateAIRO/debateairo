@@ -9,6 +9,7 @@ import { loadNamespace } from "@/lib/i18n/server";
 import { createServerContractClient, readSessionChecks, readSessionCookie, readTrustedClientIp, settled } from "@/lib/serverApi";
 import { loadV4, type V4Load } from "@/lib/v4/load";
 import { parseReadingLevel } from "@/lib/v4/storage";
+import { privateCopyOnInWebsite } from "@/lib/v4/privateCopySwitch";
 
 export const dynamic = "force-dynamic";
 
@@ -123,6 +124,7 @@ export default async function V4DebatePage({ params, searchParams }: {
         initialLoad={firstScreen.load}
         phoneFirst={saysItIsAPhone(headerStore)}
         initialTotals={firstScreen.totals}
+        privateCopyOn={privateCopyOnInWebsite()}
       />
       <SupportWidget />
     </>

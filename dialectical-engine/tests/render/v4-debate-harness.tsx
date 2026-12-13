@@ -358,7 +358,9 @@ export async function advance(ms: number): Promise<void> {
  */
 export async function mountMap(width: MapWidth = 1600, runId: string = crypto.randomUUID(), initialPath: string | null = null,
   initialLevel: ReadingLevel | null = "background", initialLoad: V4Load | null = null,
-  leavePage?: (href: string) => void): Promise<string> {
+  leavePage?: (href: string) => void,
+  /** More of the page's own props (the website's private-copy switch, where it goes after a dig kept private). */
+  more: Readonly<{ privateCopyOn?: boolean; goTo?: (href: string) => void }> = {}): Promise<string> {
   stubWidth(width);
   // The page reads (and writes) its question and picks in the address: each test starts from its own page address.
   const query = harness.search !== "" ? harness.search : initialPath === null ? "" : `?path=${encodeURIComponent(initialPath)}`;
@@ -370,7 +372,7 @@ export async function mountMap(width: MapWidth = 1600, runId: string = crypto.ra
   root = createRoot(host);
   await act(async () => root?.render(
     <V4DebateClient id={runId} initialPath={initialPath} initialLevel={initialLevel} catalog={CATALOG} homeCatalog={{}} newDebateCatalog={{}}
-      billingCatalog={{}} locale="en" crisisCountryHint={null} initialLoad={initialLoad} {...(leavePage === undefined ? {} : { leavePage })} />
+      billingCatalog={{}} locale="en" crisisCountryHint={null} initialLoad={initialLoad} {...(leavePage === undefined ? {} : { leavePage })} {...more} />
   ));
   await settle();
   return runId;

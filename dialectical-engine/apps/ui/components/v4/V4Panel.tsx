@@ -41,6 +41,7 @@ import {
 import { cardLabel, digQuestionIsAi } from "@/lib/v4/mapLooks";
 import { briefFallbackOf } from "@/lib/v4/digBrief";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
+import { V4KeepPrivateBox } from "@/components/v4/V4KeepPrivateBox";
 import { V4TypedTextNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import { openPointPathOf, type DigBriefRequest } from "@debateai/contract";
@@ -155,6 +156,15 @@ type PanelProps = Readonly<{
   showDigModes?: boolean;
   /** A dig of `target`; `brief`: started from its brief, whose question it then asks. */
   onDig: (target: DigTarget, brief?: DigBriefChoice) => void;
+  /**
+   * The author's map of their public debate, offered to keep a dig private: the page's one tick per place, which the dig block's box shows
+   * and sets (the page reads it at every press). Absent: no box.
+   */
+  keepPrivate?: Readonly<{
+    tickedFor: (target: DigTarget) => boolean; onTick: (target: DigTarget, on: boolean) => void;
+    /** The key of the dig a box is for, and holding it while the box shows it (V4KeepPrivateBox `hold`). */
+    keyOf: (target: DigTarget) => string; hold: (key: string) => () => void;
+  }>;
   /**
    * The dig brief: which point the server reads for a dig of `target` (null: none, the dig goes as before). Present: "Dig here" on one
    * point shows the brief first (components/v4/V4DigBrief.tsx), and the dig starts only from its Start. Absent: no brief anywhere.
@@ -745,6 +755,12 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           catalog={panel.catalog} disabled={panel.choice.onUseQuestionRewrite === undefined}
           onUse={(text) => panel.choice?.onUseQuestionRewrite?.(text)} />
       )}
+      {/* The author's map of their public debate: the same box as the public page's Dig press, for a person it is offered to. Ticked, the
+          dig goes on their private copy, and the block says so. */}
+      {panel.keepPrivate !== undefined && starting === null ? (
+        <V4KeepPrivateBox checked={panel.keepPrivate.tickedFor(props.target)} disabled={waiting || resting} catalog={panel.catalog}
+          onChange={(on) => panel.keepPrivate?.onTick(props.target, on)} hold={{ key: panel.keepPrivate.keyOf(props.target), on: panel.keepPrivate.hold }} />
+      ) : null}
       {briefOpen ? (
         <V4DigBrief
           key={subject}
@@ -1617,6 +1633,10 @@ export function V4Panel(props: PanelProps) {
   const { map, catalog } = props;
   const resolved = resolveSelection(map, props.digs, props.selected);
   const heading = headingOf(resolved, map, catalog);
+  // On a phone the pinned bar is the dig button of the question, a path or an open question (the panel's own is hidden, mp-pBarDigs), so
+  // the box "Keep this dig private" sits beside the bar, for the bar's own dig, and the panel draws none: a box is never beside no button.
+  const barDigs = props.digStartingAtTop === true && (resolved.kind === "root" || resolved.kind === "path" || resolved.kind === "open");
+  const body: PanelProps = barDigs && props.keepPrivate !== undefined ? (({ keepPrivate: _box, ...rest }) => rest)(props) : props;
   return (
     // The design's panel (`.mp-panel`, `pathPanel` / `digPanel`): its body, then the dig block as its foot. The page's column
     // around it is the region ("This question"), so the panel itself is no second landmark.
@@ -1625,7 +1645,7 @@ export function V4Panel(props: PanelProps) {
     <div className={cx(
       `mp-panel m4Panel m4Panel-${resolved.kind}`,
       props.digStartingAtTop === true && "mp-pPhone",
-      props.digStartingAtTop === true && (resolved.kind === "root" || resolved.kind === "path" || resolved.kind === "open") && "mp-pBarDigs"
+      barDigs && "mp-pBarDigs"
     )}>
       <div className="mp-pBody">
         <div className="stack g8">
@@ -1641,11 +1661,11 @@ export function V4Panel(props: PanelProps) {
             marks={{ "data-ai-generated": heading.ai ? "true" : undefined }}
           />
         </div>
-        {resolved.kind === "root" ? <RootBody panel={props} /> : null}
-        {resolved.kind === "path" ? <PathBody panel={props} resolved={resolved} /> : null}
-        {resolved.kind === "open" ? <OpenBody panel={props} resolved={resolved} /> : null}
-        {resolved.kind === "dig" ? <DigBody panel={props} resolved={resolved} /> : null}
-        {resolved.kind === "more" ? <MoreBody panel={props} resolved={resolved} /> : null}
+        {resolved.kind === "root" ? <RootBody panel={body} /> : null}
+        {resolved.kind === "path" ? <PathBody panel={body} resolved={resolved} /> : null}
+        {resolved.kind === "open" ? <OpenBody panel={body} resolved={resolved} /> : null}
+        {resolved.kind === "dig" ? <DigBody panel={body} resolved={resolved} /> : null}
+        {resolved.kind === "more" ? <MoreBody panel={body} resolved={resolved} /> : null}
       </div>
     </div>
   );

@@ -621,6 +621,8 @@ apps/ui/app/public/debate/[id]/PublicDebatePageClient.tsx
 apps/ui/app/public/debate/[id]/PublicPageNote.tsx
 apps/ui/app/public/debate/[id]/loading.tsx
 apps/ui/app/public/debate/[id]/page.tsx
+apps/ui/app/public/debate/[id]/private-copy/PrivateCopyPageClient.tsx
+apps/ui/app/public/debate/[id]/private-copy/page.tsx
 apps/ui/app/public/debate/[id]/report/page.tsx
 apps/ui/app/public/debate/[id]/report/pdf/route.ts
 apps/ui/app/recover-authenticator/page.tsx
@@ -894,6 +896,7 @@ apps/ui/components/v4/V4DigUndo.tsx
 apps/ui/components/v4/V4FailedScreen.tsx
 apps/ui/components/v4/V4FinishedMailTick.tsx
 apps/ui/components/v4/V4Header.tsx
+apps/ui/components/v4/V4KeepPrivateBox.tsx
 apps/ui/components/v4/V4LeaveQuestion.tsx
 apps/ui/components/v4/V4LevelTabs.tsx
 apps/ui/components/v4/V4LevelTrail.tsx
@@ -918,6 +921,8 @@ apps/ui/components/v4/V4PendingMap.tsx
 apps/ui/components/v4/V4PendingMapLazy.tsx
 apps/ui/components/v4/V4PicksClearedNote.tsx
 apps/ui/components/v4/V4PointAngles.tsx
+apps/ui/components/v4/V4PrivateCopyDelete.tsx
+apps/ui/components/v4/V4PrivateCopyDigState.tsx
 apps/ui/components/v4/V4PublicDig.tsx
 apps/ui/components/v4/V4PublicFlag.tsx
 apps/ui/components/v4/V4PublicLane.tsx
@@ -1265,6 +1270,8 @@ apps/ui/lib/v4/monthPause.ts
 apps/ui/lib/v4/openNow.ts
 apps/ui/lib/v4/pathPlan.ts
 apps/ui/lib/v4/personalDetailsRefusal.ts
+apps/ui/lib/v4/privateCopy.ts
+apps/ui/lib/v4/privateCopySwitch.ts
 apps/ui/lib/v4/publicDig.ts
 apps/ui/lib/v4/publicMap.ts
 apps/ui/lib/v4/publicNotes.ts

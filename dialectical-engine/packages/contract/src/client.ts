@@ -7,6 +7,10 @@ import { FinishedMailRequestSchema, FinishedMailResponseSchema, type FinishedMai
 // Upvotes on public debates (spec 2026-11-26): the press's request and answer, and the own-votes read.
 import { OwnPublicDebateSchema, OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, type OwnPublicDebate, type OwnPublicVotes, type PublicVoteAnswer } from "./web.js";
 import { OwnerPublicChangesSchema, type OwnerPublicChanges } from "./web.js";
+// A person's private copy of a public debate: the offer, their copy's state and its debate, its one Delete and a dig's Try again.
+import { PrivateCopyDeleteAnswerSchema, PrivateCopyDeleteRequestSchema, PrivateCopyOfferSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
+  type PrivateCopyDeleteAnswer, type PrivateCopyOffer, type PrivateCopyPage, type PrivateCopyRetryAnswer } from "./web.js";
+import { PrivateCopyDebateSchema, type PrivateCopyDebate } from "./index.js";
 // Migration 0250: the one check on the person's own dig of a public debate, and their version for a re-check.
 import { DigCheckVersionAcceptedSchema, DigCheckVersionRefusedSchema, DigCheckVersionRequestSchema, OwnDigCheckSchema, type DigCheckVersionAccepted,
   type DigCheckVersionRefused, type DigCheckVersionRequest, type OwnDigCheck } from "./web.js";
@@ -715,6 +719,16 @@ export interface ContractClient {
   readOwnPublicVotes(publicationRefs: readonly string[]): Promise<OwnPublicVotes>;
   /** Whether the public debate at this reference is the signed-in person's own, and which of their debates it is (null: not theirs, or no such page). */
   readOwnPublicDebate(publicationRef: string): Promise<OwnPublicDebate>;
+  /** Whether the signed-in person may keep a dig on a public debate private (404 while the site does not offer private copies). */
+  readPrivateCopyOffer(): Promise<PrivateCopyOffer>;
+  /** What the signed-in person keeps private on one public debate: 404 when nothing (or while private copies are not offered). */
+  readPrivateCopy(publicationRef: string): Promise<PrivateCopyPage>;
+  /** Their private copy read as a debate; 409 PRIVATE_COPY_UNDER_REVIEW while the public debate is under review. */
+  readPrivateCopyDebate(publicationRef: string): Promise<PrivateCopyDebate>;
+  /** The copy's one Delete under a DELETE_PRIVATE_DEBATE grant: every answer of the route (200, 202, 404, 409) comes back as data. */
+  deletePrivateCopy(publicationRef: string, stepUpGrant: string): Promise<PrivateCopyDeleteAnswer>;
+  /** A dig of the copy tried again: 202 REOPENED, or why not (409), as data. */
+  retryPrivateCopyDig(publicationRef: string, runId: string): Promise<PrivateCopyRetryAnswer>;
   /** 0157 (D1): the signed-in person's own statements of reasons, newest first. */
   readModerationStatements(): Promise<ModerationStatements>;
   /** The signed-in person's private copies of public debates, newest activity first (404 while the site does not offer private copies). */
@@ -1311,6 +1325,27 @@ export function createContractClient(
       `/v1/account/public-debate-votes?${new URLSearchParams({ refs: publicationRefs.join(",") }).toString()}`, OwnPublicVotesSchema
     ),
     readOwnPublicDebate: (publicationRef: string) => request(`/v1/account/own-public-debates/${encodeURIComponent(publicationRef)}`, OwnPublicDebateSchema),
+    readPrivateCopyOffer: () => request("/v1/account/private-copy-offer", PrivateCopyOfferSchema),
+    readPrivateCopy: (publicationRef: string) => request(`/v1/account/private-copies/${encodeURIComponent(publicationRef)}`, PrivateCopyPageSchema),
+    readPrivateCopyDebate: (publicationRef: string) => request(`/v1/account/private-copies/${encodeURIComponent(publicationRef)}/debate`, PrivateCopyDebateSchema),
+    deletePrivateCopy: (publicationRef: string, stepUpGrant: string) => requestJson<PrivateCopyDeleteAnswer>(
+      root.href, fetchImplementation, `/v1/account/private-copies/${encodeURIComponent(publicationRef)}`, PrivateCopyDeleteAnswerSchema,
+      { method: "DELETE", body: JSON.stringify(PrivateCopyDeleteRequestSchema.parse({ step_up_grant: stepUpGrant })) }, auth, undefined,
+      (status, body) => {
+        if (status !== 404 && status !== 409) return null;
+        const answered = PrivateCopyDeleteAnswerSchema.safeParse(body);
+        return answered.success ? answered.data : null;
+      }
+    ),
+    retryPrivateCopyDig: (publicationRef: string, runId: string) => requestJson<PrivateCopyRetryAnswer>(
+      root.href, fetchImplementation, `/v1/account/private-copies/${encodeURIComponent(publicationRef)}/digs/${encodeURIComponent(runId)}/retry`,
+      PrivateCopyRetryAnswerSchema, { method: "POST" }, auth, undefined,
+      (status, body) => {
+        if (status !== 409) return null;
+        const answered = PrivateCopyRetryAnswerSchema.safeParse(body);
+        return answered.success ? answered.data : null;
+      }
+    ),
     readModerationStatements: () => request("/v1/account/moderation-statements", ModerationStatementsSchema),
     readPrivateCopies: () => request("/v1/account/private-copies", PrivateCopyListSchema),
     writePublicReport: (publicationRef: string) => requestJson<PublicReportAccepted | PublicDebateRefused>(

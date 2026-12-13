@@ -4649,7 +4649,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (read.kind === "UNDER_REVIEW") return reply.status(409).send({ error: "PRIVATE_COPY_UNDER_REVIEW", message: "PRIVATE_COPY_UNDER_REVIEW" });
       if (read.kind !== "DEBATE") return reply.status(503).send({ error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" });
       // The debate says it is the person's private copy: its own facts beside it, in one strict answer.
-      return reply.send(PrivateCopyDebateSchema.parse({ private_copy: read.copy, debate: read.debate }));
+      return reply.send(PrivateCopyDebateSchema.parse({ private_copy: read.copy, debate: read.debate,
+        ...(read.ownRefs.length === 0 ? {} : { own_refs: read.ownRefs }) }));
     });
     api.get("/v1/account/private-copy-offer", routePolicy("GET /v1/account/private-copy-offer"), async (request, reply) => {
       const authenticated = request.authenticatedSession;
@@ -5137,7 +5138,23 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // While the switch is off nothing of the copy is read at all and Start is exactly as before: no run can be a dig on a copy, since
     // nothing joins one (only this route calls 0256's join, and only while the switch is on).
     const copyOffered = options.privateCopy !== undefined && options.privateCopy.offered ? options.privateCopy : null;
-    const keepPrivate = publicParentRef !== null && ask.public_parent?.keep_private === true;
+    // The box ticked on the author's own map (`parent.keep_private`): honoured only when the server itself found the parent is the person's
+    // own published debate on a public page (publicParentOf resolved it to the debate itself, not to a dig in its tree, and the run is theirs).
+    // Anywhere else it is refused with its own code before anything is reserved or charged: never ignored, never made public instead. When
+    // whether the run is theirs could not be read just now, nothing starts and the page may try again.
+    if (ask.parent?.keep_private === true) {
+      const placed = owner !== null && ask.public_parent === undefined && publicParentRef !== null && (publicParentRef.dig_ref ?? null) === null
+        && options.digModel !== undefined;
+      if (!placed) return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_PLACE_INVALID"));
+      let level: Awaited<ReturnType<NonNullable<typeof options.digModel>["readDigLevel"]>>;
+      try {
+        level = await options.digModel!.readDigLevel(owner.ownerRef, ask.parent.parent_run_id);
+      } catch {
+        return refusedWith(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
+      }
+      if (level === null) return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_PLACE_INVALID"));
+    }
+    const keepPrivate = publicParentRef !== null && (ask.public_parent?.keep_private === true || ask.parent?.keep_private === true);
     let heldParent: PrivateCopyDig | null = null;
     // A parent in the public tree is never a dig on a copy (0256 refuses to join one), so only a parent the public tree does not hold is asked.
     if (copyOffered !== null && owner !== null && ask.parent !== undefined && publicParentRef === null) {
@@ -5177,8 +5194,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (keepPrivate && owner !== null) {
         // A place a public dig found is named by the page's public reference of that dig, as the page and the admission name it; the copy's
         // reservation below resolves it. Whether the place may be kept on the copy is decided there, once, before anything is paid for.
+        // The dig the place belongs to, by the page's public reference: the one the page named, or the one the server found for the author's map.
         held = Object.freeze({ publicationRef: publicAdmission.publicationRef, parentRunId: publicAdmission.parentRunId,
-          parentRef: ask.public_parent?.dig_ref ?? null, positionRef: publicAdmission.positionRef });
+          parentRef: publicParentRef.dig_ref ?? null, positionRef: publicAdmission.positionRef });
       }
     }
     if (heldParent !== null && ask.parent !== undefined && owner !== null) {

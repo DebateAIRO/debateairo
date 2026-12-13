@@ -8,6 +8,7 @@ import { contractClient, validateSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { I, Spot, Tile } from "@/components/ui/kit";
 import { usePublicSignedIn } from "@/components/v4/V4PublicSession";
+import { usePrivateCopyLane } from "@/lib/v4/privateCopy";
 
 /**
  * Decision 35: "Report a problem" on a public page (r2-14). Signed in: what is wrong and where, then one line back, never who else reported or why a
@@ -71,6 +72,8 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
 }>) {
   const ids = useId();
   const signedIn = usePublicSignedIn(readSession);
+  // A private copy is the person's own: nothing of it goes to the team from a report, so its view offers none.
+  const inPrivateCopy = usePrivateCopyLane() !== null;
   const [open, setOpen] = useState(false);
   const [where, setWhere] = useState(() => (whereShown ?? "").slice(0, 300));
   const [claim, setClaim] = useState("");
@@ -163,6 +166,7 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
   );
   // In the page's head the link is the quiet button beside "Copy link"; at the foot of a question it is one underlined line. Its quiet line follows it.
   const Place = placement === "top" ? "span" : "div";
+  if (inPrivateCopy) return null;
   return (
     <Place className={placement === "top" ? "pd-flagAt" : "sm pd-flagAt pd-flagFoot"} data-public-flag data-placement={placement} onKeyDown={onKeyDown}>
       <button ref={toggle} className={placement === "top" ? "btn quiet sm" : "pd-plain link"} type="button" data-public-report aria-expanded={open}

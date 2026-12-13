@@ -12,9 +12,10 @@ import { loadNamespace } from "@/lib/i18n/server";
 
 /**
  * The words the site-wide dig note uses: the catalogue's "undo", "dig" and "digMode" groups only (v4.<group>.…), so the
- * layout does not send the whole catalogue a second time.
+ * layout does not send the whole catalogue a second time; and "privateCopy", for a dig kept private whose note offers the
+ * way to the person's copy.
  */
-const HOST_GROUPS: ReadonlySet<string> = new Set(["undo", "dig", "digMode"]);
+const HOST_GROUPS: ReadonlySet<string> = new Set(["undo", "dig", "digMode", "privateCopy"]);
 
 /*
  * V4 UX fixes (owner pick dig-d3, 3 Nov): the layout stays mounted while the person moves between V4 pages, so it holds

@@ -61,6 +61,7 @@ describe("Support catalog route coverage", () => {
       "/privacy/versions/[sha256]",
       "/providers",
       "/public/debate/[id]",
+      "/public/debate/[id]/private-copy",
       "/public/debate/[id]/report",
       "/recover",
       "/recover-authenticator",

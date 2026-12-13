@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { V4ShareChange } from "@/components/v4/V4ShareChange";
+import { V4KeepPrivateBox } from "@/components/v4/V4KeepPrivateBox";
 import { I } from "@/components/ui/kit";
 import { noArrow, unDot } from "@/components/v4/V4MapUndoNote";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -37,7 +38,9 @@ export type V4BarJob =
    * (journey-f14: a visible line next to it), and pressing the button shows the panel's same line. `share` (journey-f8):
    * the button's share, for its grey change mark.
    */
-  | Readonly<{ kind: "dig"; label: string; onDig: () => void; waiting?: boolean; reason?: string; share?: number | null; place?: string }>
+  | Readonly<{ kind: "dig"; label: string; onDig: () => void; waiting?: boolean; reason?: string; share?: number | null; place?: string;
+    /** The author's map of their public debate, offered to keep a dig private: the box beside this button, for the very dig it starts. */
+    keepPrivate?: Readonly<{ checked: boolean; onChange: (on: boolean) => void; hold?: Readonly<{ key: string; on: (key: string) => () => void }> }> }>
   /** dig-f31: with nothing picked, "Choose what to dig ›" takes the person to the choices instead of digging at once. */
   | Readonly<{ kind: "choose"; label: string; onChoose: () => void }>
   /**
@@ -284,6 +287,12 @@ export function V4BottomStack(props: Readonly<{
         <p key={whyReplay} id={reasonId} className={`sm t2 mp-sWhy m4PanelHint m4Muted m4DebPhoneWhy${whyReplay > 0 ? " v4Highlight" : ""}`} data-bar-why="">
           {why}
         </p>
+      ) : null}
+      {job.kind === "dig" && job.keepPrivate !== undefined ? (
+        <div className="m4DebPhoneKeep" data-phone-keep-private="">
+          <V4KeepPrivateBox checked={job.keepPrivate.checked} onChange={job.keepPrivate.onChange} disabled={job.waiting === true} catalog={catalog}
+            {...(job.keepPrivate.hold === undefined ? {} : { hold: job.keepPrivate.hold })} />
+        </div>
       ) : null}
       <div className="mp-sBar m4DebPhoneBar">
         <button ref={props.mapButtonRef} type="button" className="btn out m4Btn m4DebPhoneMap" onClick={props.onMap} aria-haspopup="dialog">

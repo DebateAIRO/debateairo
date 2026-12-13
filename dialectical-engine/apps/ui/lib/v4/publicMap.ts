@@ -178,7 +178,8 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     const adding = view.additions.find((addition) => addition.from !== undefined);
     paths.push({ id: view.ref, fate: view.fate, line: view.line, points: [], counts: emptyCounts(), unchecked: 0, open: [], positionRef: view.ref,
       trust: view.fate === "FELL" ? "DIDNT_HOLD" : null,
-      ...(place === null || adding === undefined ? {} : { added: { place, on: adding.on, by: adding.contributor, summary: view.summary ?? "" } }),
+      ...(place === null || adding === undefined ? {} : { added: { place, on: adding.on, by: adding.contributor, summary: view.summary ?? "",
+        ...(adding.ref === undefined ? {} : { ref: adding.ref }), ...(adding.from === undefined ? {} : { from: adding.from }) } }),
       ...(view.result === undefined ? {} : { result: view.result }) });
   }
   // The debate's mix, by the contract's one public rule: the public list's row shows exactly this one (owner, 30 Nov 2026).

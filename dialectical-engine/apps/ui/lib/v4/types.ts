@@ -1,5 +1,6 @@
 import { TRUST_WORDS, type OpenNow, type TrustWord } from "@debateai/contract";
 import type { V4CardResult, V4DigResultView } from "./digResult.js";
+import type { PublicAddedFrom } from "./publicPage.js";
 import type {
   AnswerBranchViewpoint,
   AnswerDig,
@@ -186,9 +187,10 @@ export type V4Path = Readonly<{
   /**
    * On the owner's map of a public debate: this path a dig added from a card under the main question, as the page shows it: the card's
    * place ("w", "o:<n>", "more-<id>"), the day it was added, who added it (null: the name went) and the page's summary of it, said under
-   * its line on the card. Absent on every other path.
+   * its line on the card. Absent on every other path. On a public page's map also the adding row's reference and the card kind it was dug
+   * from, so the person's private copy can say a path their own private dig added is theirs.
    */
-  added?: Readonly<{ place: string; on: string; by: string | null; summary: string }>;
+  added?: Readonly<{ place: string; on: string; by: string | null; summary: string; ref?: string; from?: PublicAddedFrom }>;
   /**
    * On a public page's map: a path debate's path title (chosen before Start), and whether the person wrote it (then never marked as AI
    * text). The owner's map reads it from `branch`; absent on every other path.
@@ -526,4 +528,6 @@ export type DigBriefChoice = Readonly<{ question: string; answers: readonly Purp
  */
 export type PendingDig = Readonly<{ target: DigTarget; mode: DigMode; sendsAt: number; paths?: StartPaths; brief?: DigBriefChoice;
   /** A failed dig asked again word for word: its own question line, sent as it is. */
-  questionLine?: string }>;
+  questionLine?: string;
+  /** The box "Keep this dig private" ticked on the author's map of their public debate: the dig goes on their private copy. */
+  keepPrivate?: true }>;
