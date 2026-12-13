@@ -392,7 +392,12 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
     trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base),
     // A step bought again because what it reads changed (a review corrected the page): the earlier round's paid call is the site's (0165's
     // waiver), so the person pays for each step once.
-    waiveCalls: (runId: string, attemptIds: readonly string[]) => waiveRedoneCalls(pool, runId, attemptIds).then(() => undefined)
+    waiveCalls: (runId: string, attemptIds: readonly string[]) => waiveRedoneCalls(pool, runId, attemptIds).then(() => undefined),
+    // A step's give-up clock never counts the time a review of the page took (0265's read_round: the page's newest REPUBLISH).
+    clockFloorOf: async () => {
+      const at = (await held.readRound(digRunId))?.review_ended_at ?? null;
+      return at === null ? null : Date.parse(at);
+    }
   });
 }
 
@@ -437,13 +442,20 @@ function ownRowOf(line: readonly HeldCopyLineEntry[], digRunId: string): HeldCop
 async function roundEndOf(held: PostgresHeldCopyRunnerRepository, digRunId: string, code: string | null):
   Promise<Readonly<{ outcome: "WRITTEN" | "PARTLY" | "UNWRITTEN"; code: string | null }>> {
   const line = ((await held.readLine(digRunId)) ?? []).filter((entry) => same(entry.run_id, digRunId));
+  // Only this round's failures say how it ended (0265): a row an earlier round left, above all one with a page's code, never stands for a
+  // failure of ours now; the round's own codes come before a page's, as the database's close orders them.
+  const opened = (await held.readRound(digRunId))?.reopened_at ?? null;
+  const ofRound = opened === null ? line : line.filter((entry) => Date.parse(entry.taken_at) >= Date.parse(opened));
+  const pageCaused = (entry: HeldCopyLineEntry): boolean => PAGE_CODES.has(entry.failure_code ?? "");
+  const ownFirst = (entries: readonly HeldCopyLineEntry[]): readonly HeldCopyLineEntry[] =>
+    [...entries.filter((entry) => !pageCaused(entry)), ...entries.filter(pageCaused)];
   if (ownRowOf(line, digRunId) === null) {
-    const failed = line.filter((entry) => entry.kind === "DIG" && entry.state === "FAILED").at(-1);
+    const failed = ownFirst(ofRound.filter((entry) => entry.kind === "DIG" && entry.state === "FAILED").reverse())[0];
     return Object.freeze({ outcome: "UNWRITTEN" as const, code: code ?? failed?.failure_code ?? "HELD_COPY_DIG_NOT_WRITTEN" });
   }
   // Its rewrite is there, and something stopped the round after it.
   if (code !== null) return Object.freeze({ outcome: "PARTLY" as const, code });
-  const stuck = line.find((entry) => entry.state === "FAILED"
+  const stuck = ownFirst(ofRound).find((entry) => entry.state === "FAILED"
     && !line.some((later) => later.climb_step === entry.climb_step && finished(later.state) && later.taken_at >= entry.taken_at));
   if (stuck !== undefined) return Object.freeze({ outcome: "PARTLY" as const, code: stuck.failure_code ?? "HELD_COPY_STEP_NOT_WRITTEN" });
   const answers = ((await held.readAnswers(digRunId)) ?? []).filter((answer) => same(answer.run_id, digRunId));
@@ -453,6 +465,9 @@ async function roundEndOf(held: PostgresHeldCopyRunnerRepository, digRunId: stri
   }
   return Object.freeze({ outcome: "WRITTEN" as const, code: null });
 }
+
+/** The codes of a round the page ended (0265): it never had its try, so it uses up none of the person's retries. */
+const PAGE_CODES: ReadonlySet<string> = new Set(["HELD_COPY_PAGE_CLOSED", "HELD_COPY_PAGE_REVIEWED"]);
 
 /** One dig of a copy from wherever it stands: its rewrite, the climb on the copy, the copy's main answer. Never rejects. */
 export async function advanceHeldDig(settings: PublicTreeRunnerSettings, digRunId: string, lease: StepLease = BARE_STEP): Promise<HeldAdvance> {
@@ -577,9 +592,11 @@ async function delayed(settings: PublicTreeRunnerSettings, digRunId: string, now
  */
 async function closedOf(settings: PublicTreeRunnerSettings, held: PostgresHeldCopyRunnerRepository, digRunId: string, deleted: boolean): Promise<HeldAdvance> {
   settings.log("HELD_COPY_DIG_CLOSED", { runId: digRunId, deleted });
-  if (!deleted) await held.closeDig(digRunId);
   settings.delays?.cleared(digRunId);
-  return "CLOSED";
+  if (deleted) return "CLOSED";
+  const closed = await held.closeDig(digRunId);
+  // A page put back between the read and the close (OPEN), or one hidden again (HIDDEN): nothing was closed, and the next pass looks again.
+  return closed.outcome === "CLOSED" || closed.outcome === "ALREADY" || closed.outcome === "DELETED" || closed.outcome === "NOT_A_DIG" ? "CLOSED" : "LEFT";
 }
 
 /**

@@ -4816,6 +4816,9 @@ copy of a public debate while the team reviews the debate and once the debate is
   widened. A page closed for good and opened again lets the person try such a dig again (reopen_dig still asks for an OPEN page).
 - The sweep: 0256's `read_unfinished` and 0262's `read_reopened` restated to leave out the digs of a page under review.
 - 0256's `held_copy.take_down(uuid)` is no longer the runner's login's to run (the function stays; nothing calls it).
+- Review time: 0262's `note_trouble` and `read_round` restated so a round's give-up clock, and a step's own clock in the runner, start no
+  earlier than the page's newest REPUBLISH (`held_copy.review_ended_at`, a helper). The doors that seal or confirm material take the page's
+  text revision the API read it at (`held_copy.text_revision`, a helper) and answer READ_AGAIN when a review step came after it.
 - Material after a review: `held_copy.fresh_material` (insert only, under 0256's guard, 0132's content check, carrier
   `held_copy.fresh_material`) keeps material sealed again beside the dig's first, which stays; `held_copy.record_fresh_material` (the API's,
   inside the person's own request) writes it only when a review step that changes what the page shows (CORRECT, REMOVE_DIG, PUT_BACK,
@@ -4841,10 +4844,10 @@ copy of a public debate while the team reviews the debate and once the debate is
   mid-step, two runners at once, a rewrite kept unchecked) and `tests/integration/private-copy-0256.test.ts`.
 
 Its header declares `-- n1: drained` and `-- n1: keeps-verifier`, with one `-- n1: reviewed` line above the block that gives the new tables
-and functions their owner. It restates seven functions of 0256 and four of 0262 in place, takes back one grant of 0256 and changes CHECKs
+and functions their owner. It restates seven functions of 0256 and six of 0262 in place, takes back one grant of 0256 and changes CHECKs
 and a column of 0256's and 0262's tables, which their postconditions digest, so its `amendsPostconditionsOf` names 0256
 (`function_definition`: the seven functions, with `relations`, `columns`, `constraints` and `revokes`) and 0262 (`function_definition`:
-the four functions, with `relations` and `constraints`). The release before has private copies switched off and never runs beside it. No billing relation or function, so its manifest names
+the six functions, with `relations` and `constraints`). The release before has private copies switched off and never runs beside it. No billing relation or function, so its manifest names
 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It has no `replayVerifierSql`: its
 check is its postcondition digest, which every later `migrate()` compares.
 

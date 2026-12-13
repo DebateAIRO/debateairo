@@ -254,7 +254,7 @@ describe("0265: a dig on a page closed for good is closed cleanly", () => {
     const waiting = randomUUID();
     expect(await store().takeTurn({ ...turnOf(run, waiting), parentRunId: debate.root })).toBe("TAKEN");
     await TAKE_DOWN(debate);
-    // Today's defect: the row can no longer be written, and the turn holds the copy "running" for good.
+    // The row can no longer be written; until the close, the turn holds the copy "running" (before 0265's close, for good).
     expect(await store().recordUpdate({ updateId: waiting, basedOnKind: "PAGE", basedOnId: null, outcome: "READY", failureCode: null, changed: true,
       fateBefore: "SET_ASIDE", fateAfter: "HELD_UP", writerLineage: {}, checkerLineage: {}, rounds: 1, artifactRefs: [],
       content: await seal(run, "held_copy.line_update", waiting, { line: "x" }) })).toBe("TAKEN_DOWN");
@@ -279,17 +279,28 @@ describe("0265: a dig on a page closed for good is closed cleanly", () => {
     expect((await eraseCopy(bo, debate, run, await deletionGrant(bo, run))).outcome).toBe("PREPARED");
   }, 300_000);
 
-  it("a dig marked finished with no end before this step is listed and closed, as WRITTEN when all its work is on the copy", async () => {
+  it("a dig marked finished with no end before this step is listed and closed: PARTLY while a step above is owed, WRITTEN once its work is whole", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const { run } = await reservedDig(bo, debate);
     await finished(run);
-    await ownRewrite(run, debate.root);
+    const own = await ownRewrite(run, debate.root);
+    // A second dig whose own rewrite and main answer are both on the copy: its work is whole.
+    const { run: whole } = await reservedDig(bo, debate, debate.root, "c2");
+    const wholeRow = await ownRewrite(whole, debate.root, "c2");
+    const answerId = randomUUID();
+    expect((await store().recordAnswer({ updateId: answerId, runId: whole, basedOnUpdateId: null, triggerId: wholeRow, outcome: "READY", failureCode: null,
+      writerLineage: {}, checkerLineage: {}, rounds: 1, artifactRefs: [], spentMicros: 0, content: await seal(whole, "held_copy.answer", answerId, { answer: "x" }) })).outcome)
+      .toBe("RECORDED");
     await TAKE_DOWN(debate);
     // As 0256's runner left it: its end mark and no end.
     expect(await store().markFinished(run)).toBe("RECORDED");
     expect(await store().readClosedOwed(500)).toContain(run);
-    expect(await store().closeDig(run)).toEqual({ outcome: "CLOSED", failureCode: null, ended: "WRITTEN" });
+    // Its own rewrite changed its path and nothing above it is on the copy: the climb and the main answer are owed, so the page's close
+    // ends it PARTLY with the page's code (re-openable once the page is back, no retry used), never WRITTEN half-way.
+    expect(await store().closeDig(run)).toEqual({ outcome: "CLOSED", failureCode: "HELD_COPY_PAGE_CLOSED", ended: "PARTLY" });
+    expect(own).toBeTruthy();
+    expect(await store().closeDig(whole)).toEqual({ outcome: "CLOSED", failureCode: null, ended: "WRITTEN" });
     // On an open page whose material is up to date the close writes nothing.
     const other = await publishedDebate(ana);
     const { run: open } = await reservedDig(bo, other);
@@ -366,6 +377,26 @@ describe("0265: a round the page ended uses up none of the person's retries", ()
   }, 300_000);
 });
 
+describe("0265: the time a review takes never counts toward giving up", () => {
+  it("a round's give-up clock answers no earlier than the page's newest REPUBLISH, and the round read names that moment", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    const copyId = (await store().readDig(run))!.copy_id;
+    // A clock started two days ago, before a hide and its put-back.
+    await database.pool.query(`INSERT INTO held_copy.trouble (run_id, round, copy_id, owner_ref, first_failed_at) VALUES ($1, 0, $2, $3, now() - interval '2 days')`,
+      [run, copyId, bo.ownerRef]);
+    const old = (await store().noteTrouble(run))!;
+    expect(Date.now() - old.getTime()).toBeGreaterThan(24 * 60 * 60_000);
+    expect((await store().readRound(run))?.review_ended_at).toBeNull();
+    await HIDE(debate, 1);
+    await REPUBLISH(debate, 2);
+    const restarted = (await store().noteTrouble(run))!;
+    expect(Date.now() - restarted.getTime()).toBeLessThan(60_000);
+    expect(Date.parse((await store().readRound(run))!.review_ended_at!)).toBe(restarted.getTime());
+  }, 300_000);
+});
+
 describe("0265: a write built from material a review made out of date is refused at the door", () => {
   it("take_turn, the row and the main answer answer REVIEWED; once the page is found to say the same, they write again", async () => {
     const [ana, bo] = [await account(), await account()];
@@ -386,12 +417,16 @@ describe("0265: a write built from material a review made out of date is refused
       writerLineage: {}, checkerLineage: {}, rounds: 1, artifactRefs: [], spentMicros: 0, content: null })).outcome).toBe("REVIEWED");
     expect(await count("held_copy.line_update", "run_id=$1", [run])).toBe(0);
     // The owner's check finds the page says the same: the material counts as read now, and the row is written.
-    expect(await asOwner(bo, () => api().readOwnNewestMaterial(bo.ownerRef, run))).toMatchObject({ material_id: materialId, fresh: false, reviewed: true });
+    const newest = await asOwner(bo, () => api().readOwnNewestMaterial(bo.ownerRef, run));
+    expect(newest).toMatchObject({ material_id: materialId, fresh: false, reviewed: true, text_revision: 2 });
     const [cy] = [await account()];
-    expect(await asOwner(cy, () => api().confirmMaterial(cy.ownerRef, run, materialId))).toBe("NOT_A_DIG");
-    expect(await asOwner(bo, () => api().confirmMaterial(bo.ownerRef, run, randomUUID()))).toBe("NOT_NEWEST");
-    expect(await asOwner(bo, () => api().confirmMaterial(bo.ownerRef, run, materialId))).toBe("CONFIRMED");
-    expect(await asOwner(bo, () => api().confirmMaterial(bo.ownerRef, run, materialId))).toBe("NOT_REVIEWED");
+    expect(await asOwner(cy, () => api().confirmMaterial(cy.ownerRef, run, materialId, 2))).toBe("NOT_A_DIG");
+    expect(await asOwner(bo, () => api().confirmMaterial(bo.ownerRef, run, randomUUID(), 2))).toBe("NOT_NEWEST");
+    // A review step that can change text lands after the page was read at revision 2: the confirmation is refused, read again.
+    await HIDE_REPORT(debate, 4);
+    expect(await asOwner(bo, () => api().confirmMaterial(bo.ownerRef, run, materialId, 2))).toBe("READ_AGAIN");
+    expect(await asOwner(bo, () => api().confirmMaterial(bo.ownerRef, run, materialId, 4))).toBe("CONFIRMED");
+    expect(await asOwner(bo, () => api().confirmMaterial(bo.ownerRef, run, materialId, 4))).toBe("NOT_REVIEWED");
     expect(await asOwner(bo, () => api().readOwnNewestMaterial(bo.ownerRef, run))).toMatchObject({ material_id: materialId, reviewed: false });
     expect(await api().readOwnNewestMaterial(bo.ownerRef, run)).toBeNull();
     expect(await store().recordUpdate(row)).toBe("RECORDED");
@@ -463,10 +498,10 @@ describe("0265: material sealed again after a review", () => {
     const fresh = randomUUID();
     const sealedFresh = await seal(run, "held_copy.fresh_material" as never, fresh, { page: "as it reads now" });
     // Nothing changed yet: nothing is written.
-    expect(await asOwner(bo, () => api().recordFreshMaterial(bo.ownerRef, fresh, run, sealedFresh))).toBe("NOT_REVIEWED");
+    expect(await asOwner(bo, () => api().recordFreshMaterial(bo.ownerRef, fresh, run, sealedFresh, 0))).toBe("NOT_REVIEWED");
     // A hide and its REPUBLISH change nothing a dig's AI reads.
     await HIDE(debate, 1);
-    expect(await asOwner(bo, () => api().recordFreshMaterial(bo.ownerRef, fresh, run, sealedFresh))).toBe("HIDDEN");
+    expect(await asOwner(bo, () => api().recordFreshMaterial(bo.ownerRef, fresh, run, sealedFresh, 0))).toBe("HIDDEN");
     await REPUBLISH(debate, 2);
     expect(await store().readNewestMaterial(run)).toMatchObject({ material_id: first, reviewed: false });
     // A report hidden by the review changes what the page shows.
@@ -476,20 +511,22 @@ describe("0265: material sealed again after a review", () => {
     expect((await database.pool.query<{ open: boolean }>("SELECT held_copy.end_reopenable('UNWRITTEN','HELD_COPY_PAGE_REVIEWED',0::smallint) AS open")).rows[0]!.open).toBe(true);
     // Another person cannot keep material for it; a used id is refused; the owner's new material is kept beside the first, which stays.
     const [cy] = [await account()];
-    expect(await asOwner(cy, () => api().recordFreshMaterial(cy.ownerRef, fresh, run, sealedFresh))).toBe("NOT_A_DIG");
-    expect(await asOwner(bo, () => api().recordFreshMaterial(bo.ownerRef, first, run, sealedFresh))).toBe("ALREADY");
-    expect(await asOwner(bo, () => api().recordFreshMaterial(bo.ownerRef, fresh, run, sealedFresh))).toBe("RECORDED");
+    expect(await asOwner(cy, () => api().recordFreshMaterial(cy.ownerRef, fresh, run, sealedFresh, 3))).toBe("NOT_A_DIG");
+    expect(await asOwner(bo, () => api().recordFreshMaterial(bo.ownerRef, first, run, sealedFresh, 3))).toBe("ALREADY");
+    // Read at an older text revision than the page's newest: refused, read again.
+    expect(await asOwner(bo, () => api().recordFreshMaterial(bo.ownerRef, fresh, run, sealedFresh, 2))).toBe("READ_AGAIN");
+    expect(await asOwner(bo, () => api().recordFreshMaterial(bo.ownerRef, fresh, run, sealedFresh, 3))).toBe("RECORDED");
     expect(await store().readNewestMaterial(run)).toMatchObject({ material_id: fresh, fresh: true, reviewed: false });
     expect(await count("held_copy.material", "run_id=$1", [run])).toBe(1);
     // A second one is refused until the page changes again.
     const again = randomUUID();
     const sealedAgain = await seal(run, "held_copy.fresh_material" as never, again, { page: "x" });
-    expect(await asOwner(bo, () => api().recordFreshMaterial(bo.ownerRef, again, run, sealedAgain))).toBe("NOT_REVIEWED");
+    expect(await asOwner(bo, () => api().recordFreshMaterial(bo.ownerRef, again, run, sealedAgain, 3))).toBe("NOT_REVIEWED");
     // Insert only, as the first material.
     await expect(database.pool.query("UPDATE held_copy.fresh_material SET recorded_at = now() WHERE material_id=$1", [fresh])).rejects.toMatchObject({ message: "HELD_COPY_APPEND_ONLY" });
     await expect(database.pool.query("DELETE FROM held_copy.fresh_material WHERE material_id=$1", [fresh])).rejects.toMatchObject({ message: "HELD_COPY_APPEND_ONLY" });
     // Outside the person's own request the door refuses.
-    await expect(api().recordFreshMaterial(bo.ownerRef, randomUUID(), run, sealedFresh)).rejects.toMatchObject({ message: "REQUEST_OWNER_MISMATCH" });
+    await expect(api().recordFreshMaterial(bo.ownerRef, randomUUID(), run, sealedFresh, 3)).rejects.toMatchObject({ message: "REQUEST_OWNER_MISMATCH" });
     // The copy's Delete takes it with the rest.
     expect((await eraseCopy(bo, debate, run, await deletionGrant(bo, run))).outcome).toBe("PREPARED");
     expect(await count("held_copy.fresh_material", "run_id=$1", [run])).toBe(0);
@@ -608,9 +645,9 @@ describe("0265: what the step promises", () => {
       }
     }
     for (const pool of [runner, exporter, erasure]) {
-      await expect(pool.query("SELECT held_copy.record_fresh_material($1,$2,$3,'{}'::jsonb,'\\x00'::bytea)", [bo.ownerRef, randomUUID(), run])).rejects.toMatchObject({ code: "42501" });
+      await expect(pool.query("SELECT held_copy.record_fresh_material($1,$2,$3,'{}'::jsonb,'\\x00'::bytea,0)", [bo.ownerRef, randomUUID(), run])).rejects.toMatchObject({ code: "42501" });
       await expect(pool.query("SELECT held_copy.read_own_newest_material($1,$2)", [bo.ownerRef, run])).rejects.toMatchObject({ code: "42501" });
-      await expect(pool.query("SELECT held_copy.confirm_material($1,$2,$3)", [bo.ownerRef, run, randomUUID()])).rejects.toMatchObject({ code: "42501" });
+      await expect(pool.query("SELECT held_copy.confirm_material($1,$2,$3,0)", [bo.ownerRef, run, randomUUID()])).rejects.toMatchObject({ code: "42501" });
       await expect(pool.query("SELECT held_copy.take_down($1)", [randomUUID()])).rejects.toMatchObject({ code: "42501" });
     }
     await expect(database.pool.query("SELECT held_copy.material_reviewed($1, now())", [debate.ref]).then(() => runner.query("SELECT held_copy.material_reviewed($1, now())", [debate.ref])))

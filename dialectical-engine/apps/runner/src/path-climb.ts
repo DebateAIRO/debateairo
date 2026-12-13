@@ -176,6 +176,11 @@ export type TreeUpdatePorts = Readonly<{
    */
   waiveCalls?: (runId: string, attemptIds: readonly string[]) => Promise<void>;
   /**
+   * The earliest moment a step's give-up clock may count from (ms), or null: a private copy's page put back after a review, so the time the
+   * review took never makes a step fail for good at its first failure after it. Absent: the clock counts from the turn or its cause.
+   */
+  clockFloorOf?: (runId: string) => Promise<number | null>;
+  /**
    * 0196: the dig's current attempt (1 when it has had no later one) and, for an attempt the Owner opened, the writer and checker chosen.
    * Absent (a private dig): attempt 1, the roles as configured.
    */
@@ -689,7 +694,9 @@ async function turnTakenAt(settings: TreeUpdateSettings, level: Level, updateId:
   const entry = ((await settings.ports.tree.readLine(level.parentRunId).catch(() => null)) ?? []).find((candidate) => candidate.source === "PATH_UPDATE"
     && candidate.entry_id?.toLowerCase() === updateId.toLowerCase());
   const taken = entry === undefined ? Number.NaN : Date.parse(entry.taken_at);
-  return Number.isFinite(taken) ? taken : settings.delays?.since(level.digRunId) ?? nowOf(settings);
+  const since = Number.isFinite(taken) ? taken : settings.delays?.since(level.digRunId) ?? nowOf(settings);
+  const floor = await settings.ports.clockFloorOf?.(level.digRunId).catch(() => null) ?? null;
+  return floor === null ? since : Math.max(since, floor);
 }
 
 /** This try's subject for a step, and the book of every call its earlier tries got answered. */
@@ -953,7 +960,9 @@ async function answerCauseAt(settings: TreeUpdateSettings, update: AnswerUpdate)
   const entry = ((await settings.ports.tree.readLine(update.rootRunId).catch(() => null)) ?? [])
     .find((candidate) => candidate.entry_id?.toLowerCase() === update.cause.id.toLowerCase());
   const at = entry === undefined ? Number.NaN : Date.parse(entry.recorded_at ?? entry.taken_at);
-  return Number.isFinite(at) ? at : settings.delays?.since(update.digRunId) ?? nowOf(settings);
+  const since = Number.isFinite(at) ? at : settings.delays?.since(update.digRunId) ?? nowOf(settings);
+  const floor = await settings.ports.clockFloorOf?.(update.digRunId).catch(() => null) ?? null;
+  return floor === null ? since : Math.max(since, floor);
 }
 
 async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate, updateId: string, newest: MainAnswerUpdateRead | null, log: Log,

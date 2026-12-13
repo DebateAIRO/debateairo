@@ -1,5 +1,5 @@
 import {
-  DIG_LEVEL_MAX, OwnPrivateCopySchema, PrivateCopyDeleteAnswerSchema, PrivateCopyListSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
+  DIG_LEVEL_MAX, OwnPrivateCopySchema, publicAddedPathPlaceOf, PrivateCopyDeleteAnswerSchema, PrivateCopyListSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
   PrivateCopyStartRefusedSchema, type DigPick, type OwnPrivateCopy, type PrivateCopyDeleteAnswer, type PrivateCopyList, type PrivateCopyPage, type PrivateCopyRetryAnswer,
   type PrivateCopyStartRefused, type PublicDebate, WEB_CONTRACT_LIMITS
 } from "@debateai/contract";
@@ -14,7 +14,7 @@ import {
   PostgresHeldCopyRunnerRepository, type HeldCopyDigForRunner, type HeldCopyPick, type OwnHeldCopy
 } from "../../../packages/db/src/held-copy.js";
 import type { DigPickAuthor } from "./dig-admission.js";
-import { pathCopyOf, publicAnswerCopyOf, publicMaterialOf, type AddedPageUpdate, type PublicCard } from "./public-tree.js";
+import { cardTextOf, pathCopyOf, publicAnswerCopyOf, publicMaterialOf, type AddedPageUpdate, type PublicCard } from "./public-tree.js";
 import type { PublicPageAsOf } from "./publications.js";
 
 /**
@@ -460,23 +460,31 @@ function materialWordsOf(material: unknown): string {
   return createHash("sha256").update(JSON.stringify(ordered(words))).digest("hex");
 }
 
-/** The page as it reads now, as Start builds a dig's material: as of the copy's moment, with the rows of the digs made on the copy before it. */
-async function materialNowOf(ports: PrivateCopyPorts, copy: OwnHeldCopy, publicationRef: string, runId: string, now: Date): Promise<ReturnType<typeof publicMaterialOf> | null> {
+/** The page as it reads now, as Start reads it for a dig's material: as of the copy's moment, with the rows of the digs made on the copy before it. */
+async function pageNowOf(ports: PrivateCopyPorts, copy: OwnHeldCopy, publicationRef: string, runId: string): Promise<PublicDebate | null> {
   const dig = copy.digs.find((one) => one.dig_run_id.toLowerCase() === runId.toLowerCase());
   if (dig === undefined) return null;
   const before = new Set(copy.digs.filter((one) => one.dig_order < dig.dig_order).map((one) => one.dig_run_id.toLowerCase()));
   const earlier: OwnHeldCopy = { ...copy, line: copy.line.filter((entry) => before.has(entry.run_id.toLowerCase())),
     answers: copy.answers.filter((answer) => before.has(answer.run_id.toLowerCase())) };
-  const page = await ports.readPublicDebateAsOf(publicationRef, asOfOf(copy), dig.dig_order === 1 ? [] : await privateCopyRowsOf(ports.pool, earlier));
-  return page === null ? null : publicMaterialOf(page, { now });
+  return ports.readPublicDebateAsOf(publicationRef, asOfOf(copy), dig.dig_order === 1 ? [] : await privateCopyRowsOf(ports.pool, earlier));
+}
+
+/** The card a dig's material carries (a dig on a card under the main question), read from that material; undefined for any other dig. */
+function cardOfMaterial(material: unknown): PublicCard | undefined {
+  const card = material !== null && typeof material === "object" ? (material as { card?: unknown }).card : undefined;
+  if (card === null || typeof card !== "object") return undefined;
+  const { place, text } = card as { place?: unknown; text?: unknown };
+  return typeof place === "string" && typeof text === "string" ? Object.freeze({ place, text }) : undefined;
 }
 
 /**
  * 0265: before a "try again" re-opens a dig, what its AIs read is brought up to the page as it reads now, only when the database says a
- * review changed the page after the dig's newest material (otherwise nothing is read). The page is then built as Start builds it and
- * compared, words only, with that material opened: the same words are confirmed (the next round replays what is already paid for), other
- * words are sealed again as fresh material beside the old. KEPT when nothing was needed or it is done; FAILED when it could not be done
- * (nothing re-opened then, so no retry is used up).
+ * review changed the page after the dig's newest material (otherwise nothing is read). The page is then built as Start builds it, with the
+ * card the material already carries (a dig on a card keeps its card), and compared, words only, with that material opened: the same words are
+ * confirmed (the next round replays what is already paid for), other words are sealed again as fresh material beside the old. Both are
+ * written with the page's text revision the page was read at, so a review step landing meanwhile makes the door refuse (READ_AGAIN). KEPT
+ * when nothing was needed or it is done; FAILED when it could not be done (nothing re-opened then, so no retry is used up).
  */
 async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string; now: Date }>):
   Promise<"KEPT" | "FAILED"> {
@@ -485,19 +493,21 @@ async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, i
   try {
     const newest = await readNewest(input.ownerRef, input.runId);
     if (newest === null || !newest.reviewed) return "KEPT";
-    const material = await materialNowOf(ports, copy, input.publicationRef, input.runId, input.now);
-    if (material === null) return "FAILED";
+    const page = await pageNowOf(ports, copy, input.publicationRef, input.runId);
+    if (page === null) return "FAILED";
     const kept = await withRunContentLease(ports.pool, [input.runId], () => decryptContentForRun<unknown>(ports.pool, input.runId,
       newest.fresh ? HELD_COPY_FRESH_MATERIAL_CARRIER : HELD_COPY_MATERIAL_CARRIER, newest.material_id, newest.content, null));
+    const card = cardOfMaterial(kept);
+    const material = publicMaterialOf(page, { now: input.now, ...(card === undefined ? {} : { card }) });
     if (materialWordsOf(kept) === materialWordsOf(material)) {
-      const confirmed = await confirm(input.ownerRef, input.runId, newest.material_id);
+      const confirmed = await confirm(input.ownerRef, input.runId, newest.material_id, newest.text_revision);
       return confirmed === "CONFIRMED" || confirmed === "NOT_REVIEWED" ? "KEPT" : "FAILED";
     }
     const materialId = randomUUID();
     const sealed = await withRunContentLease(ports.pool, [input.runId], () =>
       encryptAttestedContentForRun(ports.pool, input.runId, HELD_COPY_FRESH_MATERIAL_CARRIER, materialId, material));
     if (sealed === null) return "FAILED";
-    const recorded = await recordFresh(input.ownerRef, materialId, input.runId, sealed);
+    const recorded = await recordFresh(input.ownerRef, materialId, input.runId, sealed, newest.text_revision);
     return recorded === "RECORDED" || recorded === "NOT_REVIEWED" ? "KEPT" : "FAILED";
   } catch {
     return "FAILED";
@@ -525,7 +535,15 @@ export async function privateCopyRetry(ports: PrivateCopyPorts, input: Readonly<
   if (reopened === "NOT_FOUND") return "NOT_FOUND";
   if (reopened === "REOPENED" && first && copy.state === "OPEN") {
     try {
-      const material = await materialNowOf(ports, copy, input.publicationRef, input.runId, input.now);
+      const page = await pageNowOf(ports, copy, input.publicationRef, input.runId);
+      // A dig on a card under the main question keeps its card, read from the page as Start reads it; a card the page no longer shows (or
+      // a path left out before Start, which only the debate's owner may read) seals nothing, so the round ends again as unread, re-openable,
+      // never as a card that cannot be read.
+      const dig = copy.digs.find((one) => one.dig_run_id.toLowerCase() === input.runId.toLowerCase());
+      const place = dig === undefined ? null : publicAddedPathPlaceOf(dig.position_ref);
+      const cardText = page === null || place === null ? null : await cardTextOf(page, place, undefined);
+      const material = page === null || (place !== null && (cardText === null || cardText.length === 0)) ? null
+        : publicMaterialOf(page, { now: input.now, ...(place === null || cardText === null ? {} : { card: { place, text: cardText } }) });
       if (material !== null) {
         // The first material is bound to the dig's own id, as Start binds it.
         const materialId = input.runId.toLowerCase();
