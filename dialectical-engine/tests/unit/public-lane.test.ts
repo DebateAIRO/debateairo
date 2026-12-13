@@ -120,7 +120,7 @@ describe("a path at its newest text", () => {
     const [fares, service] = publicPathViews(debate());
     expect(fares!.line).toContain("also in small towns");
     expect(fares!.summary).toContain("A dig looked at small towns");
-    expect(fares!.additions).toEqual([{ contributor: "Quiet Heron", on: "2026-10-28", whatChanged: expect.any(Array) }]);
+    expect(fares!.additions).toEqual([{ contributor: "Quiet Heron", on: "2026-10-28", whatChanged: expect.any(Array), ref: PUBLIC_UPDATE_REF }]);
     expect(fares!.digs[0]!.paths[0]).toMatchObject({ ref: "p-towns", digRef: PUBLIC_UPDATE_REF, canDig: true });
     // A path nobody touched keeps its first text and no name.
     expect(service!.summary).toBeNull();
@@ -167,7 +167,8 @@ describe("a path at its newest text", () => {
     expect(views.map((view) => view.ref)).toEqual(["p-fares", "p-service", "p-targeted", "added:o:0"]);
     const path = views[3]!;
     expect(path).toMatchObject({ digRef: null, canDig: true, line: "Small towns, studied at last: partly held.", fate: "PARTLY_HELD", summary: "A dig took up the objection.", title: null, ownWords: [] });
-    expect(path.additions).toEqual([{ contributor: "Gentle Finch", on: "2026-11-04", whatChanged: ["A new path."], from: "objection" }]);
+    expect(path.additions).toEqual([{ contributor: "Gentle Finch", on: "2026-11-04", whatChanged: ["A new path."], from: "objection",
+      ref: "f2000000-0000-4000-8000-000000000004" }]);
     expect(path.digs[0]!.paths[0]).toMatchObject({ ref: "p-fares", digRef: "f2000000-0000-4000-8000-000000000004", line: "Deeper.", fate: "FELL" });
     // The debate's own path of that name keeps the first contribution only.
     expect(views[0]!.additions).toHaveLength(1);

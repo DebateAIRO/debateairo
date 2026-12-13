@@ -21,6 +21,8 @@ import { refusalWhyKey } from "@/lib/v4/refusalWords";
 import { whenText } from "@/lib/v4/stateWords";
 import type { ReadingLevel, TrustCounts } from "@/lib/v4/types";
 import { useSavedDeletes } from "@/lib/v4/useSavedQuestion";
+import { privateCopyHref, usePrivateCopyList } from "@/lib/v4/privateCopy";
+import type { PrivateCopyListEntry } from "@debateai/contract";
 
 /*
  * "My questions" (owner pick ask-d5 B, 3 Nov 2026, then named "All my maps"): the person's maps further back than the
@@ -203,6 +205,64 @@ function QuestionCard({ map, lead, catalog, locale, kept = null }: Readonly<{
 }
 
 /**
+ * One public debate the person keeps a private copy of, drawn as a question's card: the public debate's question as its title (a plain
+ * title when the list could not say it: the debate under review, taken down, or not read in time), the copy's one mark, what state it is in
+ * when it is not open, the working mark while a dig of it runs, and it opens the copy's page. A dig is never a card of its own.
+ */
+function PrivateCopyCard({ entry, catalog, locale }: Readonly<{ entry: PrivateCopyListEntry; catalog: MessageCatalog; locale: string }>) {
+  const working = entry.running || entry.waiting;
+  const state = entry.page_state === "UNDER_REVIEW" ? "v4.privateCopy.underReview" : entry.page_state === "TAKEN_DOWN" ? "v4.privateCopy.takenDown"
+    : entry.copy === "GONE" ? "v4.privateCopy.listGone" : null;
+  return (
+    <li className="card mq-card" data-private-copy-card={entry.public_ref}>
+      {working ? <Beam /> : null}
+      <div className="mq-head">
+        {/* The public debate's question is its author's own words, never marked as AI text. */}
+        <h2 className="q" dir="auto">
+          <Link className="cardLink" href={privateCopyHref(entry.public_ref)} data-private-copy-card-link="">
+            {entry.question ?? t(catalog, "v4.privateCopy.listTitle")}<PendingMark />
+          </Link>
+        </h2>
+        <CardGo />
+      </div>
+      <p className="row g8 sm b" data-private-copy-mark=""><Tile icon="lock" size="sm" /><span>{t(catalog, "v4.privateCopy.mark")}</span></p>
+      {state === null ? null : <p className="sm t2" data-private-copy-card-state="">{t(catalog, state)}</p>}
+      <div className="mq-end">
+        {working ? <StateLine state="WORKING" startedAt={null} pause={null} catalog={catalog} locale={locale} /> : <span />}
+        <span className="mq-when"><span className="cardMore sm b">{t(catalog, "v4.phone.openMap")}</span></span>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * The person's private copies, in one small group at the top of the list (the list of questions is read page by page, newest first, so
+ * the copies are not mixed into it): one card each, a quiet line when there are older ones, and when the list could not be read, one
+ * quiet line with Try again (the questions show as always). Nothing while the website does not offer private copies.
+ */
+function PrivateCopies({ on, catalog, locale }: Readonly<{ on: boolean; catalog: MessageCatalog; locale: string }>) {
+  const { read, retry } = usePrivateCopyList(on);
+  if (read === null || read.kind === "ABSENT") return null;
+  if (read.kind === "FAILED") {
+    return (
+      <p className="t2" role="status" data-private-copies-failed="">
+        {t(catalog, "v4.privateCopy.listFailed")}{" "}
+        <button type="button" className="link" onClick={retry}>{t(catalog, "v4.common.retry")}</button>
+      </p>
+    );
+  }
+  if (read.list.copies.length === 0) return null;
+  return (
+    <div className="stack g8" data-private-copies="">
+      <ul className="cards rise" aria-label={t(catalog, "v4.privateCopy.mark")}>
+        {read.list.copies.map((entry) => <PrivateCopyCard key={entry.public_ref} entry={entry} catalog={catalog} locale={locale} />)}
+      </ul>
+      {read.list.more ? <p className="sm t2" data-private-copies-more="">{t(catalog, "v4.privateCopy.listMore")}</p> : null}
+    </div>
+  );
+}
+
+/**
  * The day a question was last saved, in the page's language ("22 Oct"); nothing for a date the page cannot read (as the ask
  * page's "Not started yet" writes it).
  */
@@ -284,7 +344,8 @@ function DeletedLine({ news, catalog }: Readonly<{ news: DeletedNews; catalog: M
   );
 }
 
-function AllMapsView({ catalog, locale, deleted }: Readonly<{ catalog: MessageCatalog; locale: string; deleted: DeletedNews | null }>) {
+function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ catalog: MessageCatalog; locale: string; deleted: DeletedNews | null;
+  privateCopyOn: boolean }>) {
   const [want, setWant] = useState(ALL_MAPS_STEP);
   const { load, busy, retry } = useMapShelf({ enabled: true, want, catalog });
   const go = useGo();
@@ -339,6 +400,7 @@ function AllMapsView({ catalog, locale, deleted }: Readonly<{ catalog: MessageCa
   );
   const list = (
     <div className="stack g24">
+      <PrivateCopies on={privateCopyOn} catalog={catalog} locale={locale} />
       {load.status === "LOADING" ? <p className="t2" role="status">{t(catalog, "v4.common.loading")}</p> : null}
       {load.status === "FAILED" ? (
         <p className="t2" role="status">
@@ -389,14 +451,16 @@ function AllMapsView({ catalog, locale, deleted }: Readonly<{ catalog: MessageCa
   );
 }
 
-export function V4AllMaps({ catalog, newDebateCatalog, locale, deleted = null }: Readonly<{
+export function V4AllMaps({ catalog, newDebateCatalog, locale, deleted = null, privateCopyOn = false }: Readonly<{
   catalog: MessageCatalog; newDebateCatalog: MessageCatalog; locale: string;
   /** A private debate the person just deleted from its page: the sentence that it is gone (or still being deleted). */
   deleted?: DeletedNews | null;
   /** Accepted and unused (the 5 Nov reading-level ruling). */
   initialLevel?: ReadingLevel | null;
+  /** The website's own switch for private copies: on, the person's private copies are read and shown at the top. Absent: nothing. */
+  privateCopyOn?: boolean;
 }>) {
   return (
-    <AuthGate catalog={newDebateCatalog}>{() => <AllMapsView catalog={catalog} locale={locale} deleted={deleted} />}</AuthGate>
+    <AuthGate catalog={newDebateCatalog}>{() => <AllMapsView catalog={catalog} locale={locale} deleted={deleted} privateCopyOn={privateCopyOn} />}</AuthGate>
   );
 }

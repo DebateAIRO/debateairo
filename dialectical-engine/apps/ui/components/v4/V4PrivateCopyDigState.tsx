@@ -1,19 +1,16 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import type { PrivateCopyDigState } from "@debateai/contract";
 import { State } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { digNeedsAWord, digShowsAt, usePrivateCopyLane, type CopyPlace, type CopyRetried } from "@/lib/v4/privateCopy";
-import { levelHref } from "@/lib/v4/storage";
-import type { ReadingLevel } from "@/lib/v4/types";
+import { digNeedsAWord, digShowsAt, privateCopyEndReasonKey, usePrivateCopyLane, type CopyPlace, type CopyRetried } from "@/lib/v4/privateCopy";
 
 /*
  * A dig of the person's private copy that has something to say where it was dug: still being written, or not finished (nothing of it, or
  * only part of it, is on the copy). A dig that did not finish offers Try again when the server says a later try can get past what stopped
- * it; the press goes on from what is already written and paid for. A written dig says nothing here: it shows as its changes, like any dig.
- * Each dig keeps its own debate, which the link opens.
+ * it; the press goes on from what is already written and paid for. A dig that did not finish says why in plain words (never a code). A
+ * written dig says nothing here: it shows as its changes, like any dig. A private dig has no page of its own to open.
  */
 
 /**
@@ -30,10 +27,8 @@ const RETRIED_KEY: Readonly<Record<Exclude<CopyRetried, "REOPENED" | "NOT_FOUND"
   FAILED: "v4.privateCopy.retried.FAILED"
 };
 
-export function V4PrivateCopyDigState({ dig, catalog, openHref, onRetry }: Readonly<{
+export function V4PrivateCopyDigState({ dig, catalog, onRetry }: Readonly<{
   dig: PrivateCopyDigState; catalog: MessageCatalog;
-  /** The dig's own debate. */
-  openHref: string;
   onRetry: (runId: string) => Promise<CopyRetried>;
 }>) {
   const [pressing, setPressing] = useState(false);
@@ -52,15 +47,15 @@ export function V4PrivateCopyDigState({ dig, catalog, openHref, onRetry }: Reado
       {running
         ? <p className="sm row g8"><State kind="run">{t(catalog, "v4.privateCopy.digRunning")}</State></p>
         : <p className="sm" data-private-copy-dig-unfinished="">{t(catalog, "v4.privateCopy.digNotFinished")}</p>}
+      {running ? null : <p className="sm t2" data-private-copy-dig-why="">{t(catalog, privateCopyEndReasonKey(dig.code))}</p>}
       {!running && !dig.can_retry ? <p className="sm t2" data-private-copy-dig-final="">{t(catalog, "v4.privateCopy.digCannotRetry")}</p> : null}
-      <p className="row g12 sm">
-        {!running && dig.can_retry ? (
+      {!running && dig.can_retry ? (
+        <p className="row g12 sm">
           <button type="button" className="btn out sm" aria-busy={pressing ? "true" : undefined} onClick={() => void retry()} data-private-copy-retry="">
             {t(catalog, "v4.privateCopy.tryAgain")}
           </button>
-        ) : null}
-        <Link className="link" href={openHref} data-private-copy-dig-open="">{t(catalog, "v4.privateCopy.openDig")}</Link>
-      </p>
+        </p>
+      ) : null}
       <p className="sm t2" role="status" data-private-copy-retried="">{said ?? ""}</p>
     </div>
   );
@@ -70,7 +65,7 @@ export function V4PrivateCopyDigState({ dig, catalog, openHref, onRetry }: Reado
  * On the person's private copy, the digs that have something to say here: those whose home (lib/v4/privateCopy.ts copyDigHomes) is this
  * dig box's place, or the question's panel (`ROOT`). Nothing on any other page.
  */
-export function V4PrivateCopyDigsHere({ place, catalog, level = null }: Readonly<{ place: CopyPlace | "ROOT"; catalog: MessageCatalog; level?: ReadingLevel | null }>) {
+export function V4PrivateCopyDigsHere({ place, catalog }: Readonly<{ place: CopyPlace | "ROOT"; catalog: MessageCatalog }>) {
   const copy = usePrivateCopyLane();
   if (copy === null) return null;
   const here = copy.digs.filter((dig) => digNeedsAWord(dig)
@@ -79,8 +74,7 @@ export function V4PrivateCopyDigsHere({ place, catalog, level = null }: Readonly
   return (
     <>
       {here.map((dig) => (
-        <V4PrivateCopyDigState key={dig.run_ref} dig={dig} catalog={catalog} onRetry={copy.retry}
-          openHref={levelHref(`/debates/${encodeURIComponent(dig.run_ref)}`, level)} />
+        <V4PrivateCopyDigState key={dig.run_ref} dig={dig} catalog={catalog} onRetry={copy.retry} />
       ))}
     </>
   );

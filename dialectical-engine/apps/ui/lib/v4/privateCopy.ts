@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import {
   ContractHttpError, PRIVATE_COPY_START_REFUSALS, publicAddedPathPlaceOf, publicAddedPathRefOf, type AskParent, type ContractClient, type PrivateCopyDebate,
-  type PrivateCopyDeleteAnswer, type PrivateCopyDigState, type PrivateCopyPage, type PrivateCopyRetryAnswer, type PublicDebate, type PublicDigParent
+  type PrivateCopyDeleteAnswer, type PrivateCopyDigState, type PrivateCopyList, type PrivateCopyPage, type PrivateCopyRetryAnswer, type PublicDebate, type PublicDigParent
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import { RUN_FAILURE_CODES, RUN_FAILURE_FULL_CODES, runFailureKind, type RunFailureKind } from "../v3/runFailure.js";
 
 /*
  * A person's private copy of a public debate, as the pages read and press it. A dig kept private changes nothing on the public page: it
@@ -103,6 +104,35 @@ export function useHasPrivateCopy(publicRef: string, offer: PrivateCopyOfferRead
     return () => { active = false; };
   }, [publicRef, answered, round, client]);
   return answered && has !== null && has.publicRef === publicRef && has.has;
+}
+
+/** What reading the person's list of private copies gave: the list, nothing (404: the API does not offer them), or a read that failed. */
+export type PrivateCopyListRead = Readonly<{ kind: "READ"; list: PrivateCopyList }> | Readonly<{ kind: "ABSENT" }> | Readonly<{ kind: "FAILED" }>;
+
+/** GET /v1/account/private-copies through the typed client. Never throws. */
+export async function readPrivateCopyList(client: Pick<ContractClient, "readPrivateCopies"> = contractClient): Promise<PrivateCopyListRead> {
+  try {
+    return { kind: "READ", list: await Promise.resolve().then(() => client.readPrivateCopies()) };
+  } catch (failure) {
+    return failure instanceof ContractHttpError && failure.status === 404 ? { kind: "ABSENT" } : { kind: "FAILED" };
+  }
+}
+
+/**
+ * The person's list of private copies for "My questions": read once (and again on `retry`) only while the website's switch is on (`on`);
+ * null while it is read and while nothing is read.
+ */
+export function usePrivateCopyList(on: boolean, client: Pick<ContractClient, "readPrivateCopies"> = contractClient):
+  Readonly<{ read: PrivateCopyListRead | null; retry: () => void }> {
+  const [read, setRead] = useState<PrivateCopyListRead | null>(null);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (!on) return undefined;
+    let active = true;
+    void readPrivateCopyList(client).then((answer) => { if (active) setRead(answer); });
+    return () => { active = false; };
+  }, [on, client, round]);
+  return { read: on ? read : null, retry: () => { setRead(null); setRound((at) => at + 1); } };
 }
 
 /** The catalogue key of the sentence for a Start refused while keeping a dig private (each code has its own); null for any other failure. */
@@ -211,6 +241,30 @@ export function typingInAnotherDigBox(origin: string, root: ParentNode = documen
     && [...box.querySelectorAll<HTMLTextAreaElement>("textarea[data-own-words]")].some((field) => field.value.trim() !== ""));
 }
 
+/**
+ * The codes a dig of the copy can end with that say something of the dig itself, by the reason group whose sentence the site already shows
+ * for a dig that did not finish (`v4.digFailed.reason.*`): its own debate gave nothing to write (it stopped partway).
+ */
+const COPY_END_GROUPS: Readonly<Record<string, RunFailureKind>> = Object.freeze({ HELD_COPY_DIG_INPUT_EMPTY: "STOPPED", PATH_REWRITE_INPUT_EMPTY: "STOPPED" });
+
+/**
+ * The catalogue key of the plain reason for a dig of the copy that did not finish, from its end code; never the code. A code of the dig's
+ * own debate the site already names (lib/v3/runFailure.ts) gets that group's dig sentence; every other code, the copy's own problems (what
+ * the dig read could not be kept or read, its rewrite, a path above or the main answer could not be written, the dig waited too long, it
+ * was taken up again by a new release) and an unknown or absent code, gets the one sentence that a problem on our side kept it off the copy
+ * and nothing written is lost.
+ */
+export function privateCopyEndReasonKey(code: string | undefined): string {
+  if (code !== undefined) {
+    if (Object.hasOwn(COPY_END_GROUPS, code)) return `v4.digFailed.reason.${COPY_END_GROUPS[code]!}`;
+    const unwrapped = code.startsWith("RUNNER_EXECUTION_FAILED:") ? code.slice("RUNNER_EXECUTION_FAILED:".length) : code;
+    if (Object.hasOwn(RUN_FAILURE_FULL_CODES, unwrapped) || Object.hasOwn(RUN_FAILURE_CODES, unwrapped.split(":", 1)[0]!)) {
+      return `v4.digFailed.reason.${runFailureKind(code)}`;
+    }
+  }
+  return "v4.privateCopy.notWritten";
+}
+
 /** The digs that have something to say where they show: still running, or not finished. A written dig shows as its changes. */
 export function digNeedsAWord(dig: PrivateCopyDigState): boolean {
   return dig.state !== "WRITTEN";
@@ -258,6 +312,8 @@ export type PrivateCopyLane = Readonly<{
   digs: readonly PrivateCopyDigState[];
   /** Where each dig's state is drawn (copyDigHomes). */
   homes: ReadonlyMap<string, CopyDigHome>;
+  /** The references of the copy's own rows (its private digs' rewrites and the paths above they changed), lower case: named as the person's. */
+  ownRefs: ReadonlySet<string>;
   runOfDigRef: (digRef: string) => string | null;
   retry: (runId: string) => Promise<CopyRetried>;
   onStarted: () => void;
@@ -271,4 +327,10 @@ export const PrivateCopyProvider = PrivateCopyContext.Provider;
 /** The private copy this view is, or null on any other page (the public page itself, a publication review). */
 export function usePrivateCopyLane(): PrivateCopyLane | null {
   return useContext(PrivateCopyContext);
+}
+
+/** Whether a contribution's reference is one of the person's own private digs' rows on the copy this view is (never on any other page). */
+export function useIsOwnPrivateRow(): (ref: string | null | undefined) => boolean {
+  const own = usePrivateCopyLane()?.ownRefs ?? null;
+  return (ref) => own !== null && typeof ref === "string" && own.has(ref.toLowerCase());
 }

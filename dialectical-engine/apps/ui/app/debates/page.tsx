@@ -9,6 +9,7 @@ import { deletedNewsOf } from "@/lib/v4/allMaps";
 import { askAgainRunId } from "@/lib/v4/failedRun";
 import { pickUpIdOf } from "@/lib/v4/savedQuestion";
 import { parseReadingLevel } from "@/lib/v4/storage";
+import { privateCopyOnInWebsite } from "@/lib/v4/privateCopySwitch";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ export default async function V4AskPage({
   // links carry none, and the map still uses the account's level until the run read names the debate's own.
   // A private debate deleted from its page lands here with one sentence that it is gone (`&deleted=`), which names no debate.
   if (firstParam(query.maps) === "all") {
-    return <><V4AllMaps catalog={catalog} newDebateCatalog={newDebateCatalog} locale={locale}
+    return <><V4AllMaps catalog={catalog} newDebateCatalog={newDebateCatalog} locale={locale} privateCopyOn={privateCopyOnInWebsite()}
       deleted={deletedNewsOf(firstParam(query.deleted))} /><SupportWidget /></>;
   }
   const topic = firstParam(query.topic);

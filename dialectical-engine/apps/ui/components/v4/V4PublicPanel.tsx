@@ -5,7 +5,7 @@ import { cutQuoteAtWordEdge, type PublicDebate, type WebSource } from "@debateai
 import { cx, I, Mix, TrustWord, HowSure, type Trust } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
-import { publicDebateLevel, readingLevelOf } from "@/lib/v4/debateLevel";
+import { publicDebateLevel } from "@/lib/v4/debateLevel";
 import { answerSureKey, cardLabel } from "@/lib/v4/mapLooks";
 import { findOpenQuestion } from "@/lib/v4/mapModel";
 import { pathSureOf, pointPointer, type PublicSub } from "@/lib/v4/publicMap";
@@ -290,7 +290,7 @@ function OpenRow({ question, onSelect, catalog, storyLocale, pointer = false }: 
 function RootBody(props: PublicPanelProps) {
   const open = rootPanelOpen(props.map, []);
   // On a person's private copy, a dig whose place the view cannot show anywhere else says how it stands here.
-  const copyDigs = <V4PrivateCopyDigsHere place="ROOT" catalog={props.catalog} level={readingLevelOf(props.debate)} />;
+  const copyDigs = <V4PrivateCopyDigsHere place="ROOT" catalog={props.catalog} />;
   if (open.length === 0) return copyDigs;
   return (
     <>

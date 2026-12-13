@@ -119,6 +119,9 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
     open: read.page_state === "OPEN" && read.copy?.state === "OPEN",
     digs: read.digs,
     homes: copyDigHomes(read.digs, debate?.kind === "READ" ? debate.read.debate : null),
+    // The copy's own rows, by the debate's word, and each dig's own rewrite, by the person's page of it.
+    ownRefs: new Set([...(debate?.kind === "READ" ? debate.read.own_refs ?? [] : []), ...read.digs.flatMap((dig) => (dig.dig_ref === undefined ? [] : [dig.dig_ref]))]
+      .map((ref) => ref.toLowerCase())),
     runOfDigRef: runOfDigRefIn(read),
     retry: async (runId: string) => {
       const answer = await retryPrivateCopyDig(publicRef, runId, client);

@@ -153,8 +153,13 @@ type PanelProps = Readonly<{
   onDigMode: (mode: DigMode) => void;
   /** Owner N13: false on Free, which has no Quick look / Thorough choice (every Free dig is a quick look). */
   showDigModes?: boolean;
-  /** A dig of `target`; `brief`: started from its brief, whose question it then asks. */
-  onDig: (target: DigTarget, brief?: DigBriefChoice) => void;
+  /**
+   * A dig of `target`; `brief`: started from its brief, whose question it then asks; `keepPrivate`: the box "Keep this dig private" was
+   * ticked (the author's map of their public debate), so the dig goes on their private copy.
+   */
+  onDig: (target: DigTarget, brief?: DigBriefChoice, keepPrivate?: true) => void;
+  /** The server offers this person to keep a dig private and the debate is public: the dig block shows the box. Absent or false: none. */
+  keepPrivateOffered?: boolean;
   /**
    * The dig brief: which point the server reads for a dig of `target` (null: none, the dig goes as before). Present: "Dig here" on one
    * point shows the brief first (components/v4/V4DigBrief.tsx), and the dig starts only from its Start. Absent: no brief anywhere.
@@ -644,6 +649,17 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
   const block = useRef<HTMLElement | null>(null);
   // The dig brief, open for the place it was asked for (another place's block starts closed).
   const [briefOf, setBriefOf] = useState<string | null>(null);
+  // The box "Keep this dig private" (the author's map of their public debate): unticked for every place and after every press.
+  const [keepPrivate, setKeepPrivate] = useState(false);
+  const boxPlace = placeOf(props.target);
+  useEffect(() => {
+    setKeepPrivate(false);
+  }, [boxPlace]);
+  const kept = (): true | undefined => {
+    const ticked = panel.keepPrivateOffered === true && keepPrivate;
+    setKeepPrivate(false);
+    return ticked ? true : undefined;
+  };
   // Cancel gives focus back to the dig button once it is drawn again.
   const refocus = useRef(false);
   useEffect(() => {
@@ -745,6 +761,18 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           catalog={panel.catalog} disabled={panel.choice.onUseQuestionRewrite === undefined}
           onUse={(text) => panel.choice?.onUseQuestionRewrite?.(text)} />
       )}
+      {/* The author's map of their public debate: the same box as the public page's Dig press, for a person it is offered to. Ticked, the
+          dig goes on their private copy, and the block says so. */}
+      {panel.keepPrivateOffered === true && starting === null ? (
+        <div className="stack g4" data-private-copy-map-box="">
+          <label className="row g8 sm" data-private-copy-box="">
+            <input type="checkbox" checked={keepPrivate} disabled={waiting || resting} onChange={(event) => setKeepPrivate(event.target.checked)}
+              data-private-copy-keep="" />
+            <span>{t(panel.catalog, "v4.privateCopy.dig.keepPrivate")}</span>
+          </label>
+          {keepPrivate ? <p className="sm t2" data-private-copy-dig-terms="">{t(panel.catalog, "v4.privateCopy.dig.terms")}</p> : null}
+        </div>
+      ) : null}
       {briefOpen ? (
         <V4DigBrief
           key={subject}
@@ -759,7 +787,9 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
             // Focus goes back to the dig button, as after a press of it: the dig's note returns focus there after an Undo.
             refocus.current = true;
             setBriefOf(null);
-            panel.onDig(props.target, choice);
+            const ticked = kept();
+            if (ticked === undefined) panel.onDig(props.target, choice);
+            else panel.onDig(props.target, choice, ticked);
           }}
           onCancel={() => {
             refocus.current = true;
@@ -783,7 +813,11 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
             // public-d4 A: pressing a greyed button explains why: its line takes the highlight again.
             if (waiting || resting) setReplay((count) => count + 1);
             else if (starting === null && briefRequest !== null) setBriefOf(subject);
-            else if (starting === null) panel.onDig(props.target);
+            else if (starting === null) {
+              const ticked = kept();
+              if (ticked === undefined) panel.onDig(props.target);
+              else panel.onDig(props.target, undefined, ticked);
+            }
           }}
         >
           <DigButtonWords label={label} />
@@ -1135,7 +1169,8 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
   const deeper = branch === undefined ? undefined : panel.onDigDeeper;
   const digPanel: PanelProps = deeper === undefined
     ? panel
-    : { ...panel, onDig: (target: DigTarget, brief?: DigBriefChoice) => (target.kind === "path" ? deeper(target.path.id, brief) : panel.onDig(target, brief)) };
+    : { ...panel, onDig: (target: DigTarget, brief?: DigBriefChoice, keepPrivate?: true) => (target.kind === "path" && keepPrivate !== true
+      ? deeper(target.path.id, brief) : panel.onDig(target, brief, keepPrivate)) };
   // Design Document v2: the path's bar and its "How sure" line close the card of "The answer here so far".
   const answerBar = found ? <PanelBar counts={path.counts} catalog={panel.catalog} /> : null;
   // A chosen path's AI calls, one folded line, once the debate is done (the count still grows while it runs).
@@ -1284,7 +1319,8 @@ function StillOpenBody(props: Readonly<{ panel: PanelProps; question: V4OpenQues
   const deeper = path?.branch === undefined ? undefined : panel.onDigDeeper;
   const digPanel: PanelProps = deeper === undefined
     ? panel
-    : { ...panel, onDig: (target: DigTarget, brief?: DigBriefChoice) => (target.kind === "path" ? deeper(target.path.id, brief) : panel.onDig(target, brief)) };
+    : { ...panel, onDig: (target: DigTarget, brief?: DigBriefChoice, keepPrivate?: true) => (target.kind === "path" && keepPrivate !== true
+      ? deeper(target.path.id, brief) : panel.onDig(target, brief, keepPrivate)) };
   return (
     <>
       <StillOpenAbout panel={panel} question={question} />

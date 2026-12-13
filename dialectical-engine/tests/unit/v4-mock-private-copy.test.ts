@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PrivateCopyDebateSchema, PrivateCopyPageSchema } from "../../packages/contract/src/index.js";
-import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { PUBLIC_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import {
   COPY_DIG_REFS, COPY_RUNS, createPrivateCopyMock, PRIVATE_COPY_SCENES, PRIVATE_COPY_STARTS, privateCopySamples
 } from "../../tools/v4-mock-api/private-copy-seed.js";
@@ -52,14 +52,14 @@ describe("the private copy in the mock", () => {
     expect(debate.debate.contributions!.filter((one) => one.contributor === null).map((one) => one.update_ref)).toEqual([COPY_DIG_REFS.first, COPY_DIG_REFS.under]);
   });
 
-  it("a dig under a public dig's path is named with no dig above it, as the API names it today; under a private finding it is named", () => {
+  it("a dig under a public dig's path is named by that public dig's reference, as the API names it; under a private finding by its rewrite", () => {
     const seeded = PrivateCopyPageSchema.parse(get(mockIn("UNDER_PUBLIC"))!.body);
-    expect(seeded.digs[1]).toEqual({ run_ref: COPY_RUNS.third, state: "NOT_WRITTEN", code: "HELD_COPY_DIG_GAVE_UP", can_retry: true, position_ref: "p-towns" });
+    expect(seeded.digs[1]).toEqual({ run_ref: COPY_RUNS.third, state: "NOT_WRITTEN", code: "HELD_COPY_DIG_GAVE_UP", can_retry: true, position_ref: "p-towns",
+      under_ref: PUBLIC_UPDATE_REF });
     const mock = mockIn("ONE_DIG");
-    mock.startOf({ publicParent: { public_ref: PUBLIC_REF, dig_ref: "f2000000-0000-4000-8000-000000000001", places: ["path:p-towns"], keep_private: true } }, COPY_RUNS.under, NOW);
+    mock.startOf({ publicParent: { public_ref: PUBLIC_REF, dig_ref: PUBLIC_UPDATE_REF, places: ["path:p-towns"], keep_private: true } }, COPY_RUNS.under, NOW);
     const started = PrivateCopyPageSchema.parse(mock.route("GET", ["private-copies", PUBLIC_REF], null, yes, NOW)!.body).digs.at(-1)!;
-    expect(started.position_ref).toBe("p-towns");
-    expect("under_ref" in started).toBe(false);
+    expect([started.position_ref, started.under_ref]).toEqual(["p-towns", PUBLIC_UPDATE_REF]);
     expect(PrivateCopyPageSchema.parse(get(mockIn("UNDER_FINDING"))!.body).digs[1]!.under_ref).toBe(COPY_DIG_REFS.first);
   });
 

@@ -35,6 +35,8 @@ export function publicAddedFromOf(ref: string): PublicAddedFrom | null {
  * itself, dug from that kind of card under the main question; absent on every other addition.
  */
 export type PublicAddition = Readonly<{ contributor: string | null; on: string; whatChanged: readonly string[]; from?: PublicAddedFrom;
+  /** The contribution's reference (`update_ref`), when it has one: a person's private copy names its own rows by it. */
+  ref?: string;
   /** The places (from 0) of `whatChanged` the contribution's author edited (`authorEdits`); absent when none. */
   whatChangedEdited?: readonly number[] }>;
 
@@ -237,7 +239,7 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     if (result !== null) path.result = result;
     const whatChangedEdited = contribution.what_changed.flatMap((_, at) => (edits.has(`what_changed/${String(at)}`) ? [at] : []));
     path.additions.unshift({ contributor: contribution.contributor, on: contribution.contributed_on, whatChanged: contribution.what_changed, ...(from === null ? {} : { from }),
-      ...(whatChangedEdited.length === 0 ? {} : { whatChangedEdited }) });
+      ...(whatChangedEdited.length === 0 ? {} : { whatChangedEdited }), ...(contribution.update_ref === undefined ? {} : { ref: contribution.update_ref }) });
   }
   return paths;
 }

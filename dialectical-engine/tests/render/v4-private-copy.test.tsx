@@ -420,7 +420,8 @@ describe("the copy's page", () => {
     expect(state.getAttribute("data-private-copy-dig-state")).toBe("RUNNING");
     expect(state.textContent).toContain("Your private dig is still being written.");
     expect(state.querySelector("[data-private-copy-retry]")).toBeNull();
-    expect(state.querySelector("a")!.getAttribute("href")).toContain(`/debates/${COPY_RUNS.third}`);
+    // A private dig has no page of its own: nothing to open from its state.
+    expect(state.querySelector("a")).toBeNull();
     await click(host!.querySelector<HTMLButtonElement>("[data-private-copy-delete-open]")!);
     expect(document.querySelector("[data-private-copy-delete-running]")!.textContent).toBe(V4["v4.privateCopy.delete.digRunning"]);
     expect(document.querySelector("[data-private-copy-delete-press]")).toBeNull();
@@ -443,6 +444,26 @@ describe("the copy's page", () => {
     const state = (await openPlace("path:p-targeted")).querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)!;
     expect(state.querySelector("[data-private-copy-dig-final]")!.textContent).toBe("It cannot be tried again.");
     expect(state.querySelector("[data-private-copy-retry]")).toBeNull();
+  });
+
+  it("a dig that did not finish says why in plain words, never its code, and has no link to a page of its own", async () => {
+    await copyPage("NOT_FINISHED");
+    const state = (await openPlace("path:p-targeted")).querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)!;
+    expect(state.querySelector("[data-private-copy-dig-why]")!.textContent).toBe(V4["v4.privateCopy.notWritten"]);
+    expect(state.textContent).not.toContain("HELD_COPY");
+    expect(state.querySelector("a")).toBeNull();
+  });
+
+  it("on the copy, the person's own digs are named as their private digs; public digs keep their makers' names", async () => {
+    await copyPage("UNDER_FINDING");
+    const path = await openPlace("path:p-service");
+    expect(path.querySelector("[data-private-copy-own-added]")!.textContent).toBe("Your private dig added to this on 4 December");
+    expect(path.textContent).not.toContain("A contributor added");
+    expect([...host!.querySelectorAll("[data-public-dig-from]")].map((one) => one.textContent)).toContain("From your private dig");
+    const sub = await openSubSaying("Night buses every 15 minutes");
+    expect(sub.querySelector("[data-public-dig-from]")!.textContent).toBe("From your private dig");
+    const towns = await openSubSaying("Small towns behave like large cities");
+    expect(towns.querySelector("[data-public-dig-from]")!.textContent).toBe("From Quiet Heron's dig");
   });
 
   it.each([["NOT_ENDED"], ["WRITTEN"], ["NOT_REOPENABLE"], ["NO_MORE"], ["RUNNING"], ["HIDDEN"], ["FAILED"]] as const)(
@@ -473,12 +494,26 @@ describe("the copy's page", () => {
     expect(host!.querySelector("[data-private-copy-unfinished]")).toBeNull();
   });
 
-  it("a dig under a public dig's path, named with no dig above it: it shows in the box of the debate's own path it hangs under", async () => {
+  it("a dig under a public dig's path, named by that public dig: it shows in that path's own box, not in the path above it", async () => {
     await copyPage("UNDER_PUBLIC");
-    const path = await openPlace("path:p-fares");
-    const state = path.querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)!;
+    const sub = await openSubSaying("Small towns behave like large cities");
+    const state = sub.querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)!;
     expect(state.getAttribute("data-private-copy-dig-state")).toBe("NOT_WRITTEN");
     expect(state.querySelector("[data-private-copy-retry]")).not.toBeNull();
+    expect((await openPlace("path:p-fares")).querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)).toBeNull();
+  });
+
+  it("the same dig when the dig above it cannot be named: it shows in the box of the debate's own path it hangs under", async () => {
+    const client = copyClient("UNDER_PUBLIC");
+    const read = client.readPrivateCopy.getMockImplementation()!;
+    client.readPrivateCopy.mockImplementation(async (ref: string) => {
+      const page = await read(ref);
+      return { ...page, digs: page.digs.map(({ under_ref: _under, ...dig }) => dig) };
+    });
+    await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
+      chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
+    const state = (await openPlace("path:p-fares")).querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)!;
+    expect(state.getAttribute("data-private-copy-dig-state")).toBe("NOT_WRITTEN");
   });
 
   it("a dig whose place the view does not draw at all: it shows at the question's panel", async () => {
@@ -494,9 +529,7 @@ describe("the copy's page", () => {
     if (question !== null && panel().getAttribute("data-public-panel") !== "root") await click(question);
     expect(panel().getAttribute("data-public-panel")).toBe("root");
     expect(panel().querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)).not.toBeNull();
-    // Its link names the debate's own level, as the cards in a path's box do.
-    expect(panel().querySelector(`[data-private-copy-dig='${COPY_RUNS.third}'] [data-private-copy-dig-open]`)!.getAttribute("href"))
-      .toBe(`/debates/${COPY_RUNS.third}?level=background`);
+    expect(panel().querySelector(`[data-private-copy-dig='${COPY_RUNS.third}'] a`)).toBeNull();
     expect((await openPlace("path:p-targeted")).querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)).toBeNull();
   });
 

@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { ContractHttpError, createContractClient, PRIVATE_COPY_START_REFUSALS, type PrivateCopyDigState } from "@debateai/contract";
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import {
-  copyDigHomes, copyDigParent, deletePrivateCopy, digIsAt, digShowsAt, keptPrivate, privateCopyHref, privateCopyRefusalKey, readPrivateCopyOffer,
-  readPrivateCopyPage, retryPrivateCopyDig, runOfDigRefIn
+  copyDigHomes, copyDigParent, deletePrivateCopy, digIsAt, digShowsAt, keptPrivate, privateCopyEndReasonKey, privateCopyHref, privateCopyRefusalKey,
+  readPrivateCopyList, readPrivateCopyOffer, readPrivateCopyPage, retryPrivateCopyDig, runOfDigRefIn
 } from "../../apps/ui/lib/v4/privateCopy.js";
 import { PRIVATE_COPY_SETTING, privateCopyOnInWebsite } from "../../apps/ui/lib/v4/privateCopySwitch.js";
 import { PUBLIC_REF as SEED_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -149,5 +149,30 @@ describe("where a dig's state is drawn when its place cannot be matched", () => 
     expect(homeOf(dig({ position_ref: "p-nowhere" }))).toEqual({ kind: "ROOT" });
     expect(homeOf(dig({}))).toEqual({ kind: "ROOT" });
     expect(copyDigHomes([dig({ position_ref: "p-fares", under_ref: null })], null).get(RUN)).toEqual({ kind: "ROOT" });
+  });
+});
+
+describe("why a dig of the copy did not finish, in plain words", () => {
+  it("its own debate gave nothing to write: the site's sentence for a dig that stopped partway", () => {
+    for (const code of ["HELD_COPY_DIG_INPUT_EMPTY", "PATH_REWRITE_INPUT_EMPTY"]) expect(privateCopyEndReasonKey(code), code).toBe("v4.digFailed.reason.STOPPED");
+  });
+  it("a code of the dig's own debate the site already names gets that group's dig sentence", () => {
+    expect(privateCopyEndReasonKey("RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM")).toBe("v4.digFailed.reason.MODELS_UNAVAILABLE");
+    expect(privateCopyEndReasonKey("RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:x")).toBe("v4.digFailed.reason.SET_ASIDE");
+    expect(privateCopyEndReasonKey("RUN_SETUP_FAILED:PLAN_CHANGED")).toBe("v4.digFailed.reason.PLAN_ENDED");
+  });
+  it("the copy's own problems, an unknown code and no code: the one sentence that it was a problem on our side and nothing is lost", () => {
+    for (const code of ["HELD_COPY_MATERIAL_UNREAD", "HELD_COPY_MATERIAL_MALFORMED", "HELD_COPY_CARD_UNREAD", "HELD_COPY_DIG_GAVE_UP", "HELD_COPY_DIG_READMITTED",
+      "HELD_COPY_DIG_NOT_WRITTEN", "HELD_COPY_STEP_NOT_WRITTEN", "MAIN_ANSWER_NOT_WRITTEN", "MAIN_ANSWER_COMPOSE_FAILED", "PATH_REWRITE_COMPOSE_FAILED",
+      "CLAIM_GATEWAY_UNRESOLVED", "SOMETHING_NEW", undefined]) expect(privateCopyEndReasonKey(code), String(code)).toBe("v4.privateCopy.notWritten");
+    expect(C["v4.privateCopy.notWritten"]).toBe("A problem on our side kept this dig from being written onto your copy. Nothing that was already written is lost.");
+  });
+});
+
+describe("the person's list of private copies", () => {
+  it("read as data; a 404 (the API does not offer it) is absent; anything else failed", async () => {
+    expect(await readPrivateCopyList(clientAnswering(200, { copies: [], more: false }).client)).toEqual({ kind: "READ", list: { copies: [], more: false } });
+    expect(await readPrivateCopyList(clientAnswering(404, { error: "NOT_FOUND", message: "NOT_FOUND" }).client)).toEqual({ kind: "ABSENT" });
+    expect(await readPrivateCopyList(clientAnswering(503, { error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" }).client)).toEqual({ kind: "FAILED" });
   });
 });

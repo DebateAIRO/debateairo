@@ -38,7 +38,7 @@ import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { V4PublicDigCalls } from "./V4Calls";
 import { SignedInActions } from "@/components/v4/V4PublicLaneSignedInLazy";
 import { V4PrivateCopyDigsHere } from "@/components/v4/V4PrivateCopyDigState";
-import { usePrivateCopyLane } from "@/lib/v4/privateCopy";
+import { useIsOwnPrivateRow, usePrivateCopyLane } from "@/lib/v4/privateCopy";
 
 /*
  * Decisions 13, 16 and 22 of 31 Oct on a public page. Under each path: who added to it and when, the digs on it with their own paths, and "Dig into this";
@@ -179,6 +179,9 @@ const LaneContext = createContext<LaneActions | null>(null);
 /** public-f23: who made each dig on the page, by the dig's reference, so a deeper level can say "From Quiet Heron's dig". */
 const DigMakersContext = createContext<ReadonlyMap<string, string | null>>(new Map());
 
+/** In the makers' list, a dig that is the person's own private dig on the copy this view is ("From your private dig"). */
+export const OWN_PRIVATE_DIG = "\u0000own-private-dig";
+
 /** Who made each dig on the page, by the dig's reference (the page's one list). */
 export function useDigMakers(): ReadonlyMap<string, string | null> {
   return useContext(DigMakersContext);
@@ -190,13 +193,20 @@ export function V4PublicLaneProvider({ debate, lane, children }: Readonly<{ deba
   const outer = useContext(LaneContext);
   const signedIn = usePublicSignedIn();
   const returnPath = useCallback((path: PublicPathView | null) => publicDigReturnPath(debate.public_ref, path), [debate.public_ref]);
+  // On the person's private copy, their own digs are named as theirs; public digs keep their makers' names.
+  const isOwn = useIsOwnPrivateRow();
+  const ownRefs = usePrivateCopyLane()?.ownRefs ?? null;
   const makers = useMemo(() => {
     const byDig = new Map<string, string | null>();
     for (const contribution of debate.contributions ?? []) {
-      if (contribution.update_ref !== undefined && !byDig.has(contribution.update_ref)) byDig.set(contribution.update_ref, contribution.contributor);
+      if (contribution.update_ref !== undefined && !byDig.has(contribution.update_ref)) {
+        byDig.set(contribution.update_ref, isOwn(contribution.update_ref) ? OWN_PRIVATE_DIG : contribution.contributor);
+      }
     }
     return byDig;
-  }, [debate.contributions]);
+    // `isOwn` reads `ownRefs`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debate.contributions, ownRefs]);
   // Signed in, until the presses are ready the places are held, as while the session is read.
   const quiet = useMemo<LaneActions>(() => ({
     signedIn: signedIn === true ? null : signedIn, returnPath, planTier: "free", busy: false, publicRef: debate.public_ref, level: null, share: null, periodLine: null, suggestionsFor: () => [],
@@ -234,6 +244,15 @@ export function V4EditedByAuthor({ catalog }: Readonly<{ catalog: MessageCatalog
 function Addition({ addition, catalog, locale }: Readonly<{ addition: PublicAddition; catalog: MessageCatalog; locale: string }>) {
   const day = useDayWords(locale);
   const date = day(addition.on);
+  // On the person's private copy, their own private dig says so.
+  const own = useIsOwnPrivateRow()(addition.ref);
+  if (own) {
+    return (
+      <p className="sm mut" data-public-added-by data-private-copy-own-added="" {...(addition.from === undefined ? {} : { "data-public-added-path": addition.from })}>
+        {addition.from !== undefined ? t(catalog, `v4.privateCopy.addedPath.${addition.from}`, { date }) : t(catalog, "v4.privateCopy.addedBy", { date })}
+      </p>
+    );
+  }
   return (
     <p className="sm mut" data-public-added-by {...(addition.from === undefined ? {} : { "data-public-added-path": addition.from })}>
       {/* The addition that added the path itself says so, and from which kind of card under the main question it was dug. */}
@@ -430,7 +449,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   // On the copy, a dig of it still running or not finished says so here, where it was dug; the cards of public digs started on the public
   // page are that page's, never the copy's.
   const cards = copy !== null
-    ? <V4PrivateCopyDigsHere place={path} catalog={catalog} level={actions.level} />
+    ? <V4PrivateCopyDigsHere place={path} catalog={catalog} />
     : startedDigs.map((dig) => (
       <PublicDigCard key={dig.childRunId} dig={dig} catalog={catalog} locale={locale}
         openHref={levelHref(`/debates/${encodeURIComponent(dig.childRunId)}`, actions.level)} />
@@ -635,6 +654,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
 export function digFromWords(makers: ReadonlyMap<string, string | null>, digRef: string | null, catalog: MessageCatalog): string {
   if (digRef === null || !makers.has(digRef)) return t(catalog, "v4.public.digFromAnother");
   const maker = makers.get(digRef)!;
+  if (maker === OWN_PRIVATE_DIG) return t(catalog, "v4.privateCopy.digFromYours");
   return maker === null ? t(catalog, "v4.public.digFromGone") : t(catalog, "v4.public.digFrom", { name: maker });
 }
 
