@@ -28,6 +28,7 @@ export const MAIL_TEMPLATE_IDS = Object.freeze([
   "RUN_FAILURE_NOTICE",
   "RUN_FINISHED",
   "RUN_ENDED",
+  "COPY_CLOSED", "COPY_PART_CHANGED", "COPY_OPEN_AGAIN",
   "SIGN_IN_CODE",
   "CONFIRM_CODE"
 ] as const);
@@ -554,6 +555,24 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
   }),
   // 0261: the person ticked "Email me when it has finished", and the team ended the debate or dig (or it ended by itself): one mail that it
   // cannot be continued, with the same button and the same small print. No words of the debate.
+  // 0267: what a team review did to a person's private copy of a public debate. What happened to the copy, the date where there is one, and
+  // links to the copy's page and to the Terms: never why, never who reported or acted, never a word of the debate (not its question either).
+  COPY_CLOSED: define({
+    catalogue: "mail", subject: "mail.copyNotice.closedSubject",
+    paragraphs: ["mail.copyNotice.closed", { button: "copyUrl", label: "mail.copyNotice.closedButton" }, { small: "mail.M1.termsCurrent" }],
+    params: { deleteOn: "date", copyUrl: "url", termsUrl: "url" }
+  }),
+  COPY_PART_CHANGED: define({
+    catalogue: "mail", subject: "mail.copyNotice.changedSubject",
+    paragraphs: ["mail.copyNotice.changed", { ifParam: "hiddenCount", test: "present", then: "mail.copyNotice.hidden", otherwise: null },
+      { button: "copyUrl", label: "mail.copyNotice.openButton" }, { small: "mail.M1.termsCurrent" }],
+    params: { copyUrl: "url", termsUrl: "url" }, optional: { hiddenCount: "count" }
+  }),
+  COPY_OPEN_AGAIN: define({
+    catalogue: "mail", subject: "mail.copyNotice.openAgainSubject",
+    paragraphs: ["mail.copyNotice.openAgain", { button: "copyUrl", label: "mail.copyNotice.openButton" }, { small: "mail.M1.termsCurrent" }],
+    params: { copyUrl: "url", termsUrl: "url" }
+  }),
   RUN_ENDED: define({
     catalogue: "mail", subject: when("dig", "mail.runEnded.subjectDig", "mail.runEnded.subject"),
     paragraphs: [

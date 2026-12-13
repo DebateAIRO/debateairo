@@ -2469,6 +2469,14 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0266_private_copy_review_revision.sql",
   "grants": ["EXECUTE ON FUNCTION held_copy.read_own_text_revision(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea,integer)"]
+},
+// 0267: a private copy after a review: the runner's sweep that settles the pages of copies, and the API's three doors for the notices to
+// copy owners (asked on its system login), all on the cross-account marker.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0267_private_copy_after_a_review.sql",
+  "grants": ["EXECUTE ON FUNCTION held_copy.settle_copy_pages(integer)", "EXECUTE ON FUNCTION held_copy.claim_notices(integer)",
+    "EXECUTE ON FUNCTION held_copy.read_notice(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.complete_notice(uuid,uuid,text)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4265,6 +4273,22 @@ it("discloses exactly 0266's grants and its one revoke: the API's two new doors 
   expect(revoked).toEqual(["debateai_billing_runtime:EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea)"]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE).flatMap(({ roleName, revokes }) => revokes.map((revoke) => `${roleName}:${revoke}`)))
     .toEqual(revoked);
+});
+
+it("discloses exactly 0267's grants and takes none back: the runner's sweep and the API's three notice doors to the cross-account marker", async () => {
+  const SOURCE = "migrations/0267_private_copy_after_a_review.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION held_copy.claim_notices(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION held_copy.complete_notice(uuid,uuid,text) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION held_copy.read_notice(uuid,uuid) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION held_copy.settle_copy_pages(integer) TO debateai_rls_all_accounts;"]);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
 it("discloses no 0174 grant and records the one it takes back (0150's staff review door without a ground is no longer the runtime's)", async () => {

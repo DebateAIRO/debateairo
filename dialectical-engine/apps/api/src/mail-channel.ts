@@ -458,6 +458,8 @@ const TEMPLATED_MAIL_PURPOSE: Readonly<Record<MailTemplateId, MailPurpose>> = Ob
   RUN_FINISHED: "report-mail",
   // 0261: the person's "it cannot be continued" mail, in the same class as the finished one.
   RUN_ENDED: "report-mail",
+  // 0267: what a team review did to a person's private copy, in the moderation notices' class.
+  COPY_CLOSED: "moderation-notice", COPY_PART_CHANGED: "moderation-notice", COPY_OPEN_AGAIN: "moderation-notice",
   RUN_FAILURE_NOTICE: "late-work-notice",
   SIGN_IN_CODE: "sign-in-code",
   CONFIRM_CODE: "confirm-code"

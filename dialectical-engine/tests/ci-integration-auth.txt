@@ -350,6 +350,11 @@ tests/integration/private-copy-closed-pages-0265.test.ts
 # with no revision is judged by its moment, 0256's five-argument door is the API's no more; a turn one round left with no row and the next
 # round failed is ended with that round's own code; who may call what; applied twice.
 tests/integration/private-copy-review-revision-0266.test.ts
+# A private copy after a review (0267): its page text deleted once a review that changed text ends or the page closes for good, never while
+# the review is open nor without its drop record; a dig on a removed part hidden at every read with what it wrote and what was built on it,
+# back when its row is put back; the copy's review facts; one notice per person per event, none for a review that changed nothing; who may
+# call what; applied twice.
+tests/integration/private-copy-after-a-review-0267.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

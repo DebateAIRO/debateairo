@@ -4581,6 +4581,16 @@
         "EXECUTE ON FUNCTION held_copy.read_own_text_revision(uuid,uuid)",
         "EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea,integer)"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0267_private_copy_after_a_review.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION held_copy.settle_copy_pages(integer)",
+        "EXECUTE ON FUNCTION held_copy.claim_notices(integer)",
+        "EXECUTE ON FUNCTION held_copy.read_notice(uuid,uuid)",
+        "EXECUTE ON FUNCTION held_copy.complete_notice(uuid,uuid,text)"
+      ]
     }
   ],
   "privilegeRevocations": [

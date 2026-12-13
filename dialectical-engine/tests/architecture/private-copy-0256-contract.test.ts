@@ -17,10 +17,11 @@ const STEP = "0256_private_copy.sql";
  * adds the API's two reads of the person's own copies (their list, and the public references of the page rows their copy's digs hang under);
  * 0265 restates the copy's own doors for a debate hidden for a review or closed for good and adds the material sealed again, the clean close
  * of a dig and the runner's hold on a dig; 0266 keeps the page's review revision with each material and restates 0265's material doors and
- * close.
+ * close; 0267 drops the page text a copy keeps after a review or a closure, hides at read time what a review removed, and queues its owner's
+ * notices.
  */
 const LATER_STEPS = new Set(["0262_private_copy_way_out.sql", "0263_public_join_refuses_a_private_dig.sql", "0264_private_copy_list.sql",
-  "0265_private_copy_closed_pages.sql", "0266_private_copy_review_revision.sql"]);
+  "0265_private_copy_closed_pages.sql", "0266_private_copy_review_revision.sql", "0267_private_copy_after_a_review.sql"]);
 const NAMES = /held_copy|held-copy|HeldCopy/u;
 /** The only files outside the migration and the tests that may name the copy: since Start keeps a dig on it, the API's own module of it too. */
 const ALLOWED = new Set([
@@ -31,6 +32,7 @@ const ALLOWED = new Set([
   "packages/db/src/migration-forward0264.ts",
   "packages/db/src/migration-forward0265.ts",
   "packages/db/src/migration-forward0266.ts",
+  "packages/db/src/migration-forward0267.ts",
   "packages/db/src/migration-forward-chain.ts",
   // The erasure login's witness, which counts and pins the copy's one Delete (erasure_held_copy, 0262) with 0247's and 0248's.
   "packages/db/src/account-erasure.ts",

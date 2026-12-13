@@ -86,9 +86,11 @@ const finished = (state: string): boolean => state === "READY" || state === "REA
  * store that cannot be read throws.
  */
 export async function readHeldMaterial(pool: Pool, digRunId: string):
-  Promise<Readonly<{ kind: "READ"; material: PublicMaterial; reviewed: boolean }> | Readonly<{ kind: "NONE" | "MALFORMED" }>> {
+  Promise<Readonly<{ kind: "READ"; material: PublicMaterial; reviewed: boolean }> | Readonly<{ kind: "NONE" | "MALFORMED" | "DROPPED" }>> {
   const row = await new PostgresHeldCopyRunnerRepository(pool).readNewestMaterial(digRunId);
   if (row === null) return Object.freeze({ kind: "NONE" as const });
+  // Its page text was deleted after a review or a closure (0267): out of date, as a reviewed material is.
+  if (row.material_id === null) return Object.freeze({ kind: "DROPPED" as const });
   const carrier = row.fresh ? HELD_COPY_FRESH_MATERIAL_CARRIER : HELD_COPY_MATERIAL_CARRIER;
   const opened = await withRunContentLease(pool, [digRunId], () => decryptContentForRun<unknown>(pool, digRunId, carrier, row.material_id, row.content, null));
   const parsed = PublicMaterialSchema.safeParse(opened);
@@ -498,9 +500,11 @@ export async function advanceHeldDig(settings: PublicTreeRunnerSettings, digRunI
     // moment's wait, not an end.
     const reopenedJustNow = round !== null && round.round > 0 && round.reopened_at !== null
       && nowMs() - new Date(round.reopened_at).getTime() < HELD_COPY_SWEEP_DEFAULTS.materialWaitMs;
-    if ((read.kind === "NONE" || (read.kind === "READ" && read.reviewed)) && reopenedJustNow) {
+    if ((read.kind === "NONE" || read.kind === "DROPPED" || (read.kind === "READ" && read.reviewed)) && reopenedJustNow) {
       return delayed(settings, digRunId, nowMs(), "HELD_COPY_MATERIAL_NOT_YET", dig, held, progress);
     }
+    // Its page text was deleted after a review that changed text (or a closure): the round ends as reviewed, so no retry is used.
+    if (read.kind === "DROPPED") return await reviewedOf(settings, held, digRunId);
     if (read.kind !== "READ") return await endUnwritten(settings, held, digRunId, dig, read.kind === "NONE" ? "HELD_COPY_MATERIAL_UNREAD" : "HELD_COPY_MATERIAL_MALFORMED");
     // A review changed the page after the material was sealed: never written from the old text.
     if (read.reviewed) return await reviewedOf(settings, held, digRunId);
@@ -794,7 +798,9 @@ export const HELD_COPY_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, li
   /** How long after its reservation the sweep leaves a run's join to the Start that made it. */
   boundGraceMs: 60_000,
   /** How long a re-opened round waits for the material its owner's "try again" keeps, before it ends without it. */
-  materialWaitMs: 2 * 60_000 });
+  materialWaitMs: 2 * 60_000,
+  /** The pages with live copies settled in one pass after a review or a closure (0267). */
+  pages: 20 });
 
 /**
  * THE HELD SWEEP. First the runs owed a place on a copy (0262's list: a Start that stopped before its join, a join that failed, a
@@ -814,6 +820,14 @@ export async function sweepHeldCopies(settings: PublicTreeRunnerSettings & Reado
   let listed: readonly string[] = [];
   let advanced = 0;
   try {
+    // Pages settled first (0267): the page text a copy keeps is dropped after a review that changed text or a closure, before any dig
+    // could read it again, and the copy owners' notices are queued. A failure is logged with its code and the pass goes on.
+    try {
+      const settled = await held.settleCopyPages(HELD_COPY_SWEEP_DEFAULTS.pages);
+      if (settled.pages > 0) settings.log("HELD_COPY_PAGES_SETTLED", settled);
+    } catch (error) {
+      settings.log("HELD_COPY_PAGES_NOT_SETTLED", { code: codeOf(error) });
+    }
     // Runs owed a place (their Start stopped between making the run and joining it, or its join failed, or a re-admission): placed first, on
     // their copy or as strays, once the API has had a minute to join them itself.
     const owed = await held.readBound(new Date(now.getTime() - HELD_COPY_SWEEP_DEFAULTS.boundGraceMs), HELD_COPY_SWEEP_DEFAULTS.listed);

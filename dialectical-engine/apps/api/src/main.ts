@@ -221,7 +221,8 @@ import { createStaffRuntime } from "./staff/runtime.js";
 import { PostgresPublicationApplication, buildPublicDebateBody, type FreeEndCheck } from "./publications.js";
 import { PUBLIC_REVIEW_PURGE_EVERY_MS, sweepPublicReviewPurge } from "./public-flag.js";
 import { FREE_PUBLICATION_STORY_WAIT_MS, PUBLIC_PAGE_SWEEP_DEFAULTS, backedOffContentCheck, checksInTurn, freeSweepCursor, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage } from "./public-tree.js";
-import { privateCopyEraseOf, privateCopyPortsOf } from "./private-copy.js";
+import { copyNoticeRepositoryOf, privateCopyEraseOf, privateCopyPortsOf } from "./private-copy.js";
+import { CopyNoticeReconciler } from "./copy-notices.js";
 import { createPublicationReviewStaffService } from "./publication-review/staff.js";
 import { createPublicationContentCheck } from "./publication-check/check.js";
 import { composeQuestionCheck } from "./question-check/compose.js";
@@ -1716,10 +1717,19 @@ const publicFlagAnswers = new PublicFlagAnswerReconciler(publicFlagMailRepositor
   timeoutMs: authPolicy.channel.transportTimeoutMs,
   gate: outboundMailGate
 }), environment.PUBLIC_APP_URL);
+// 0267: the notices to people who keep a private copy of a public debate, mailed only while the site offers copies (PRIVATE_COPY_OFFERED):
+// with the switch off this loop asks nothing. Its doors are the cross-account marker's, so it asks them on the system login.
+const copyNotices = environment.PRIVATE_COPY_OFFERED === "true" ? new CopyNoticeReconciler(copyNoticeRepositoryOf(systemPool), dekStore, new TemplatedMailSender({
+  executable: environment.MAIL_SENDMAIL_PATH,
+  from: environment.MAIL_FROM,
+  timeoutMs: authPolicy.channel.transportTimeoutMs,
+  gate: outboundMailGate
+}), environment.PUBLIC_APP_URL) : null;
 // M5 (owner, 10 Nov 2026): the statements and the reporters' answers each in their own try, so one failing (its claim, a settle) never skips the other.
 const moderationNoticesTimer = gatedInterval(releaseWatcher, createSingleFlightErasureReconciler(async () => {
   try { await moderationStatements.reconcile(100); } catch { console.error("[MODERATION_STATEMENT_PENDING]"); }
   try { await publicFlagAnswers.reconcile(100); } catch { console.error("[PUBLIC_FLAG_ANSWER_PENDING]"); }
+  if (copyNotices !== null) { try { await copyNotices.reconcile(100); } catch { console.error("[COPY_NOTICE_PENDING]"); } }
   await publicFlagMailRepository.settleStuck();
   await moderationStatementRepository.deleteWordsDue();
 }, () => console.error("[MODERATION_STATEMENT_PENDING]")), 30_000);

@@ -689,10 +689,12 @@ describe("a dig kept private lands on the person's own copy of the public debate
     const ports = copyPorts();
     expect(await asOwner(bo, () => privateCopyPageOf(ports, bo.ownerRef, debate.ref))).toMatchObject({
       digs: [{ run_ref: run, state: "NOT_WRITTEN", code: "HELD_COPY_PAGE_REVIEWED", can_retry: true }] });
-    // Try again: re-opened, and what its AIs read sealed again from the page as it reads now, beside the first material.
+    // The sweep deleted the page text the dig kept (it was read before the review), with its drop record (0267).
+    expect(await rowsOf("SELECT kind, reason FROM held_copy.material_drop WHERE run_id=$1", [run])).toEqual([{ kind: "FIRST", reason: "PAGE_REVIEWED" }]);
+    // Try again: what its AIs read is kept again from the page as it reads now, then the dig is re-opened.
     expect(await asOwner(bo, () => privateCopyRetry(ports, { ownerRef: bo.ownerRef, publicationRef: debate.ref, runId: run, now: new Date() }))).toEqual({ state: "REOPENED" });
     const fresh = (await store().readNewestMaterial(run))!;
-    expect(fresh).toMatchObject({ fresh: true, reviewed: false });
+    expect(fresh).toMatchObject({ fresh: false, reviewed: false });
     expect(fresh.material_id).not.toBe(first.material_id);
     expect(await rowsOf("SELECT 1 FROM held_copy.material WHERE run_id=$1", [run])).toHaveLength(1);
     expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("FINISHED");
@@ -732,7 +734,8 @@ describe("a dig kept private lands on the person's own copy of the public debate
     await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
       VALUES ($1,2,'HIDE_REPORT','REPORT',$2,$3,$4,$5)`, [debate.ref, randomUUID(), randomUUID(), randomUUID(), "d".repeat(64)]]]);
     await reviewStep(debate, 3, "REPUBLISH");
-    await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0 });
+    // Ended by the dig's own pass, before the sweep could delete its page text: the Try again compares, as it does after a review.
+    await advanceHeldDig(world.composed.publicTree, run);
     expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_REVIEWED" }]);
     const asked = world.sent.length;
     const ports = copyPorts();
@@ -761,7 +764,8 @@ describe("a dig kept private lands on the person's own copy of the public debate
       operation_id,request_sha256) VALUES ($1,$2,'HIDE_REPORT','REPORT',$3,$4,$5,$6)`, [debate.ref, revision, randomUUID(), randomUUID(), randomUUID(), "d".repeat(64)]]]);
     await hideReport(2);
     await reviewStep(debate, 3, "REPUBLISH");
-    await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0 });
+    // Ended by the dig's own pass, before the sweep could delete its page text: the Try again compares, as it does after a review.
+    await advanceHeldDig(world.composed.publicTree, run);
     const ports = copyPorts();
     let landed = false;
     const racing = { ...ports, readPublicDebateAsOf: async (...args: Parameters<typeof ports.readPublicDebateAsOf>) => {
@@ -839,7 +843,8 @@ describe("a dig kept private lands on the person's own copy of the public debate
     await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
       VALUES ($1,2,'HIDE_REPORT','REPORT',$2,$3,$4,$5)`, [debate.ref, randomUUID(), randomUUID(), randomUUID(), "d".repeat(64)]]]);
     await reviewStep(debate, 3, "REPUBLISH");
-    await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0 });
+    // Ended by the dig's own pass, before the sweep could delete its page text: the Try again compares, as it does after a review.
+    await advanceHeldDig(world.composed.publicTree, run);
     expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_REVIEWED" }]);
     const asked = world.sent.length;
     expect(await asOwner(bo, () => privateCopyRetry(copyPorts(), { ownerRef: bo.ownerRef, publicationRef: debate.ref, runId: run, now: new Date() }))).toEqual({ state: "REOPENED" });

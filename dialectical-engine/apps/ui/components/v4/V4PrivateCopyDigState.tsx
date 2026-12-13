@@ -24,6 +24,8 @@ const RETRIED_KEY: Readonly<Record<Exclude<CopyRetried, "REOPENED" | "NOT_FOUND"
   NO_MORE: "v4.privateCopy.retried.NO_MORE",
   RUNNING: "v4.privateCopy.retried.RUNNING",
   HIDDEN: "v4.privateCopy.retried.HIDDEN",
+  // A dig a team review hid is never listed on the page, so this answer only comes from a page read before the review: it cannot be tried.
+  HIDDEN_BY_REVIEW: "v4.privateCopy.retried.NOT_REOPENABLE",
   UNAVAILABLE: "v4.privateCopy.retried.UNAVAILABLE",
   FAILED: "v4.privateCopy.retried.FAILED"
 };

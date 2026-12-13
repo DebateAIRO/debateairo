@@ -145,6 +145,10 @@ const SAMPLE: Readonly<Record<string, string>> = Object.freeze({
   keptUntil: "2027-01-11T08:30:00.000Z",
   debateUrl: "https://dezbatere.ro/debates/11111111-1111-4111-8111-111111111111",
   dig: "false",
+  // 0267: the notices to people who keep a private copy: the deletion day, the copy's page and how many of their digs are hidden.
+  deleteOn: "2027-01-12",
+  copyUrl: "https://dezbatere.ro/public/debate/11111111-1111-4111-8111-111111111111/private-copy",
+  hiddenCount: "2",
   refundList: `- charge 0123456789abcdef0123456789abcdef, NETOPIA payment ntp-1: refund 12.10 USD (part of the payment)\n  ${HOST_REFUND_DONE}`,
   nextSteps: "SmartBill never confirmed it: look for it in SmartBill; if it is there, record it with the --record command"
     + " below; run the command as root on the server:\n"

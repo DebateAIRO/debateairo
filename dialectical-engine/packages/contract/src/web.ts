@@ -1264,6 +1264,20 @@ export const PrivateCopyStartRefusedSchema = z.object({
 export type PrivateCopyStartRefused = z.infer<typeof PrivateCopyStartRefusedSchema>;
 
 /**
+ * What a team review did to a person's private copy, for its owner only, with no word of what was removed. `hidden_by_review`: how many of
+ * their digs on it are hidden now because each was made on a part a review removed (or on one of their own digs so hidden); a hidden dig
+ * comes back by itself if the team puts the part back. `changed_by_review`: a review that changed the public debate's text ended after the
+ * oldest of their digs on it was made. For a public debate closed for good: `closed_at`, when it was seen closed, and `delete_on`, the day
+ * the copy and every dig on it are due to be deleted (YYYY-MM-DD). Absent: a server from before, or nothing to say.
+ */
+export const PrivateCopyReviewFacts = {
+  hidden_by_review: z.number().int().min(0).max(100000).optional(),
+  changed_by_review: z.boolean().optional(),
+  closed_at: z.iso.datetime().optional(),
+  delete_on: z.iso.date().optional()
+} as const;
+
+/**
  * For its owner only: this debate is their private copy of a public debate, as the public page was at `as_of`, with their own digs on it.
  * `state` OPEN, or UNDER_REVIEW while the public debate is hidden for a review (the copy is closed: no new dig, nothing shown).
  * `dig_count`: the digs made on the copy. Never a run id, and nothing of another person. `as_of`, `state` and `dig_count` are only what the
@@ -1274,7 +1288,8 @@ export const OwnPrivateCopySchema = z.object({
   public_ref: z.uuid(),
   as_of: z.iso.datetime().optional(),
   state: z.enum(["OPEN", "UNDER_REVIEW"]).optional(),
-  dig_count: z.number().int().min(1).max(100000).optional()
+  dig_count: z.number().int().min(1).max(100000).optional(),
+  ...PrivateCopyReviewFacts
 }).strict();
 export type OwnPrivateCopy = z.infer<typeof OwnPrivateCopySchema>;
 
@@ -1326,7 +1341,7 @@ export type PrivateCopyDigState = z.infer<typeof PrivateCopyDigStateSchema>;
  * debate's state (`page_state`: TAKEN_DOWN once it is no longer public, when nothing of the copy is shown but it can still be deleted), their
  * copy (`copy`, null when they have none live or the page is taken down), each dig on it in order, the digs that could not join their copy
  * (`strays`, their own debates, deleted with the copy's Delete), whether a dig is just starting (`waiting`), and the debate the Delete's one
- * confirmation names (`delete_target`). Nothing of anyone else, and nothing that says whether anyone else keeps a copy.
+ * confirmation names (`delete_target`). A dig a team review hid is not in `digs` (it is counted in `hidden_by_review`). Nothing of anyone else, and nothing that says whether anyone else keeps a copy.
  */
 export const PrivateCopyPageSchema = z.object({
   page_state: z.enum(["OPEN", "UNDER_REVIEW", "TAKEN_DOWN"]),
@@ -1334,7 +1349,8 @@ export const PrivateCopyPageSchema = z.object({
   digs: z.array(PrivateCopyDigStateSchema).max(100000),
   strays: z.array(z.object({ run_ref: z.uuid() }).strict()).max(100000),
   waiting: z.boolean(),
-  delete_target: z.uuid().nullable()
+  delete_target: z.uuid().nullable(),
+  ...PrivateCopyReviewFacts
 }).strict();
 export type PrivateCopyPage = z.infer<typeof PrivateCopyPageSchema>;
 
@@ -1346,10 +1362,11 @@ export type PrivateCopyOffer = z.infer<typeof PrivateCopyOfferSchema>;
  * The person's "try again" for a dig of their copy (POST .../digs/{run_id}/retry). REOPENED: it is taken up again from what is already
  * written and paid for. NOT_ENDED: it is still being written. WRITTEN: nothing is missing. NOT_REOPENABLE: a later try cannot get past what
  * stopped it. NO_MORE: it was tried again twice already. RUNNING: its own debate is running again; try once it ends. HIDDEN: the public
- * debate is under review and the copy is closed until the review ends.
+ * debate is under review and the copy is closed until the review ends. HIDDEN_BY_REVIEW: a team review hid this dig (it was made on a part
+ * the review removed); nothing was re-opened or used.
  */
 export const PrivateCopyRetryAnswerSchema = z.object({
-  state: z.enum(["REOPENED", "NOT_ENDED", "WRITTEN", "NOT_REOPENABLE", "NO_MORE", "RUNNING", "HIDDEN"])
+  state: z.enum(["REOPENED", "NOT_ENDED", "WRITTEN", "NOT_REOPENABLE", "NO_MORE", "RUNNING", "HIDDEN", "HIDDEN_BY_REVIEW"])
 }).strict();
 export type PrivateCopyRetryAnswer = z.infer<typeof PrivateCopyRetryAnswerSchema>;
 
@@ -1375,7 +1392,8 @@ export const PrivateCopyListEntrySchema = z.object({
   stray_count: z.number().int().min(0).max(100000),
   left_count: z.number().int().min(0).max(100000),
   last_activity_at: z.iso.datetime(),
-  question: z.string().trim().min(1).optional()
+  question: z.string().trim().min(1).optional(),
+  ...PrivateCopyReviewFacts
 }).strict();
 export type PrivateCopyListEntry = z.infer<typeof PrivateCopyListEntrySchema>;
 
