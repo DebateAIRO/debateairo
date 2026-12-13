@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PublicDebateSchema, PublicMaterialSchema, type AskRequest, type PublicDebate } from "@debateai/contract";
 import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek } from "../../packages/crypto/src/index.js";
 import {
-  PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository,
+  PostgresDigModelRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository,
   PostgresPublicTreeRunnerRepository, PostgresPublicationRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, decryptContentForRun,
   encryptAttestedContentForRun, migrate, withRunContentLease, type Pool
 } from "@debateai/db";
@@ -139,7 +139,7 @@ const publications = () => {
 const page = async (ref: string): Promise<PublicDebate> => (await publications().readPublicDebate(ref))!;
 
 /** The site as main.ts composes it for these routes: the request pool, its system target for X43, the page's own reads. */
-function site(who: Person, input: Readonly<{ offered?: boolean; runs: string[] }>) {
+function site(who: Person, input: Readonly<{ offered?: boolean; runs: string[]; digModel?: true }>) {
   const submitted: string[] = [];
   const billing: AskBilling = Object.freeze({ plans: PLANS, coarseFit: {} as never, clock: () => new Date(),
     entitlements: { current: async () => ({ planId: who.plan, eventId: "3c1d5e7f-9a2b-4c6d-8e0f-1a3b5c7d9e2f" }) } });
@@ -158,6 +158,8 @@ function site(who: Person, input: Readonly<{ offered?: boolean; runs: string[] }
     askBilling: billing, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, publications: reads as never,
     publicTree: { pool: request, tree: new PostgresPublicTreeRepository(request), contributions: new PostgresPublicDebateRepository(request),
       readPublicDebate: (ref) => reads.readPublicDebate(ref) },
+    // The author's own map reads whose a parent run is through the dig model's own reader, as main.ts composes it.
+    ...(input.digModel === true ? { digModel: new PostgresDigModelRepository(request) as never } : {}),
     privateCopy: privateCopyPortsOf({ offered: input.offered ?? true, pool: request, systemTarget: crossAccountPool(request, "X43"),
       readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicDebateAsOf: (ref, asOf, added) => reads.readPublicDebateAsOf(ref, asOf, added),
       isUnderReview: (ref) => reads.isUnderReview(ref) })
@@ -337,6 +339,31 @@ describe("Start keeps a dig on the person's private copy of a public debate", ()
     expect(await store().readDig(under)).toMatchObject({ parent_kind: "HELD", parent_run_id: first, position_ref: "x1", dig_level: 2, dig_order: 2 });
     expect(await count("identity.public_contribution", "dig_run_id=$1", [under])).toBe(0);
     await http.close();
+  }, 300_000);
+});
+
+describe("the author's own map of their own public debate: the same box", () => {
+  it("ticked: a dig of the author's own copy, under the public debate, nothing public; on another person's run or a private debate: refused, nothing made", async () => {
+    const [ana, bo] = [await person("PLUS"), await person("PLUS")];
+    const debate = await publishedDebate(ana);
+    const fromMap = (root: string, keepPrivate: boolean) => ({ parent: { parent_run_id: root, places: ["path:b1"], mode: "quick" as const,
+      picks: [{ kind: "OWN_VIEW" as const, suggestion_id: null, place: "path:b1", text: "Storms close it for days." }], keep_private: keepPrivate } });
+    const author = site(ana, { runs: [], digModel: true });
+    const answer = await author.ask(fromMap(debate.root, true));
+    expect(answer.statusCode, answer.body).toBe(202);
+    const run = author.submitted[0]!;
+    expect(answer.json()).toMatchObject({ run_ref: run, on_private_copy: { private_copy: true, public_ref: debate.ref } });
+    expect(await store().readDig(run)).toMatchObject({ publication_ref: debate.ref, owner_ref: ana.owner.ownerRef, parent_kind: "PUBLIC", parent_run_id: debate.root,
+      position_ref: "b1" });
+    expect(await count("identity.public_contribution", "dig_run_id=$1", [run])).toBe(0);
+    // Another person naming the author's run with the box: refused with its own code, nothing reserved or made.
+    const stranger = site(bo, { runs: [await digRun(bo)], digModel: true });
+    const refused = await stranger.ask(fromMap(debate.root, true));
+    expect([refused.statusCode, refused.json()]).toEqual([400, { error: "KEEP_PRIVATE_PLACE_INVALID", message: "KEEP_PRIVATE_PLACE_INVALID" }]);
+    expect(stranger.submitted).toEqual([]);
+    expect(await count("held_copy.reservation", "owner_ref=$1", [bo.owner.ownerRef])).toBe(0);
+    await author.http.close();
+    await stranger.http.close();
   }, 300_000);
 });
 

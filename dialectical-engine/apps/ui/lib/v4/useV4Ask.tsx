@@ -7,7 +7,7 @@ import {
   type QuestionCheckTypedText, type QuestionLanguageChoice, type QuestionNotStarted, type RunQuotaExpected
 } from "@debateai/contract";
 import { crisisWordsOf } from "./askText.js";
-import { createDebate } from "@/lib/askApi";
+import { createDebate, type AskStarted } from "@/lib/askApi";
 import { COOKIE_SESSION_MARKER, contractClient } from "@/lib/contractClient";
 import { readAskRoom, useAskRoom, waitingRoomOf, type AskRoom } from "@/lib/billing/room";
 import {
@@ -27,6 +27,7 @@ import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { effectiveDigMode, v4AskConfig, v4RoomQuery, type V4AskSettings } from "./askConfig";
 import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "./personalDetailsRefusal";
 import { ownMapPublicDigRefusalWords, publicDigRefusalWords } from "./publicPage";
+import { privateCopyRefusalKey } from "./privateCopy";
 import type { DigMode, ReadingLevel, V4StartHandOver } from "./types";
 
 /*
@@ -45,7 +46,11 @@ const QUESTION_MIN_LENGTH = 7;
 
 export type V4AskOutcome =
   /** `expected`: what the debate is expected to take of the month, as stored with it at Start (the ask's `quota_expected`). */
-  | Readonly<{ kind: "STARTED"; runId: string; notJoined?: boolean; expected?: RunQuotaExpected }>
+  | Readonly<{ kind: "STARTED"; runId: string; notJoined?: boolean; expected?: RunQuotaExpected;
+    /** A dig kept private: it is on the person's private copy of the public debate (the server's `on_private_copy`). */
+    onPrivateCopy?: true;
+    /** A dig kept private that could not join the copy: it runs as the person's own debate, never public (`private_copy_not_joined`). */
+    privateCopyNotJoined?: true }>
   /**
    * A pop-up took over (or nothing was sent). `acceptedQuestion`: as on REFUSED, a rewrite accepted before the question check's screen.
    * V4 start step, Task 68 (ask-f2): `noticeNeeded`, the server held a Free question for its notice; the notice now shows above Start
@@ -405,7 +410,7 @@ export function useV4Ask(input: Readonly<{
       let offerShown = false;
       let rechecked = false;
       let settingsRetried = false;
-      let debate: { id: string; public_dig_not_joined?: boolean; quota_expected?: RunQuotaExpected } | null = null;
+      let debate: AskStarted | null = null;
       while (debate === null) {
         // Rebuilt on every pass: the one retry after a 409 settings-changed (ASK-7) sends the adopted switches.
         const config = v4AskConfig(askMode, now.readingLevel, askSettings, new Date(), now.newDebateCatalog);
@@ -490,8 +495,14 @@ export function useV4Ask(input: Readonly<{
         }
       }
       return { kind: "STARTED", runId: debate.id, ...(debate.public_dig_not_joined === true ? { notJoined: true } : {}),
-        ...(debate.quota_expected === undefined ? {} : { expected: debate.quota_expected }) };
+        ...(debate.quota_expected === undefined ? {} : { expected: debate.quota_expected }),
+        ...(debate.on_private_copy === undefined ? {} : { onPrivateCopy: true as const }),
+        ...(debate.private_copy_not_joined === true ? { privateCopyNotJoined: true as const } : {}) };
     } catch (exc) {
+      // A dig asked to be kept private (on a public page with the box ticked, or inside the person's private copy): each refusal of
+      // keeping it private has its own sentence; nothing started and nothing was made public instead.
+      const privateRefusal = dig ? privateCopyRefusalKey(exc) : null;
+      if (privateRefusal !== null) return refused(t(now.catalog, privateRefusal));
       // Decision 13: a public page's dig says its refusals in its own words: no level, no count, no code.
       const publicRefusal = parent !== null && "public_ref" in parent ? publicDigRefusalWords(exc, now.catalog, now.room, now.pageLocale, now.publicReportWaits)
         : null;

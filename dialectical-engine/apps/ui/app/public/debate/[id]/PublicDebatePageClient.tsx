@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PublicDebate } from "@debateai/contract";
 import { AiNotice } from "@/components/AiNotice";
 import { PublicAnswerDisclosure } from "@/components/PublicAnswerDisclosure";
@@ -15,6 +15,8 @@ import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { usePublicOwnRead } from "@/lib/v4/publicOwner";
+import { privateCopyHref, useHasPrivateCopy, usePrivateCopyOfferRead } from "@/lib/v4/privateCopy";
+import Link from "next/link";
 import chromeEnglish from "@/messages/en/chrome.json";
 import v4English from "@/messages/en/v4.json";
 import { focusIsLost } from "@/lib/focusGuard";
@@ -53,7 +55,8 @@ export function PublicDebatePageClient({
   v4Catalog = v4English,
   newDebateCatalog,
   crisisCountryHint = null,
-  plansHref
+  plansHref,
+  privateCopyOn = false
 }: {
   debate: PublicDebate;
   locale: LocaleCode;
@@ -77,21 +80,25 @@ export function PublicDebatePageClient({
   crisisCountryHint?: string | null;
   /** The plans page's address while paid plans are sold; none while billing is off. */
   plansHref?: string;
+  /** The website's own switch for private copies (lib/v4/privateCopySwitch.ts): off, nothing of them is read or drawn. */
+  privateCopyOn?: boolean;
 }) {
   const lane: V4PublicLaneConfig = { catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint };
   return (
     <V4PublicSessionProvider>
       <PublicDebatePage debate={debate} locale={locale} storyLocale={storyLocale} storyCatalog={storyCatalog} publicCatalog={publicCatalog}
-        homeCatalog={homeCatalog} chromeCatalog={chromeCatalog} v4Catalog={v4Catalog} lane={lane} {...(plansHref === undefined ? {} : { plansHref })} />
+        homeCatalog={homeCatalog} chromeCatalog={chromeCatalog} v4Catalog={v4Catalog} lane={lane} privateCopyOn={privateCopyOn}
+        {...(plansHref === undefined ? {} : { plansHref })} />
       <SupportWidget />
     </V4PublicSessionProvider>
   );
 }
 
 /** The page inside the session's one read, so the owner's own read can follow it. */
-function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCatalog, homeCatalog, chromeCatalog, v4Catalog, lane, plansHref }: Readonly<{
+function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCatalog, homeCatalog, chromeCatalog, v4Catalog, lane: baseLane, plansHref,
+  privateCopyOn }: Readonly<{
   debate: PublicDebate; locale: LocaleCode; storyLocale: LocaleCode; storyCatalog: MessageCatalog; publicCatalog: MessageCatalog;
-  homeCatalog: MessageCatalog; chromeCatalog: MessageCatalog; v4Catalog: MessageCatalog; lane: V4PublicLaneConfig; plansHref?: string;
+  homeCatalog: MessageCatalog; chromeCatalog: MessageCatalog; v4Catalog: MessageCatalog; lane: V4PublicLaneConfig; plansHref?: string; privateCopyOn: boolean;
 }>) {
   // Decision 13: the first author's account is gone: the name went, and the page says so in its own words.
   const author = debate.author_name_gone === true ? t(v4Catalog, "v4.public.aContributor") : debate.author_pseudonym;
@@ -103,7 +110,17 @@ function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCat
   }, []);
   // The owner of this page, signed in, sees their own controls on it; the public read says nothing of who owns it, so their own read does.
   // One read of the person's own: whether this page is theirs, and their reports its check kept off it (the report bar's line).
-  const ownRead = usePublicOwnRead(debate.public_ref, usePublicSignedIn());
+  const signedIn = usePublicSignedIn();
+  const ownRead = usePublicOwnRead(debate.public_ref, signedIn);
+  // Private copies, only while the website offers them: the offer is read once for the page; the person's own copy (the one quiet line to
+  // it) only once the offer route answered, whatever it said. A 404 offer reads nothing more for the life of the page.
+  const offer = usePrivateCopyOfferRead(privateCopyOn, signedIn);
+  // After a dig kept private is started from this page, the own copy is read again, so the line shows even once the dig's note has gone.
+  const [copyRound, setCopyRound] = useState(0);
+  const hasCopy = useHasPrivateCopy(debate.public_ref, offer, copyRound);
+  const offered = offer?.kind === "ANSWERED" && offer.offered;
+  const lane = useMemo<V4PublicLaneConfig>(() => ({ ...baseLane, privateCopyOffered: offered, onPrivateDigStarted: () => setCopyRound((at) => at + 1) }),
+    [baseLane, offered]);
   const ownRunId = ownRead.runId;
   // One lane for the head's report button and the body's presses (PublicDebateOverview's own provider then adds nothing).
   return (
@@ -130,6 +147,12 @@ function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCat
               homeCatalog={homeCatalog}
               locale={locale}
             />
+            {hasCopy ? (
+              <p className="sm t2 row g8" data-private-copy-line="">
+                <span>{t(v4Catalog, "v4.privateCopy.publicLine")}</span>
+                <Link className="link" href={privateCopyHref(debate.public_ref)} data-private-copy-open="">{t(v4Catalog, "v4.privateCopy.openCopy")}</Link>
+              </p>
+            ) : null}
             <AiNotice catalog={{ ...homeCatalog, ...chromeCatalog }} />
           </div>
           <PublicDebateOverview

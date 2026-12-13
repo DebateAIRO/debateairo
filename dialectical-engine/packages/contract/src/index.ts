@@ -2270,7 +2270,12 @@ export type PublicDebate = z.infer<typeof PublicDebateSchema>;
  */
 export const PrivateCopyDebateSchema = z.object({
   private_copy: OwnPrivateCopySchema,
-  debate: PublicDebateSchema
+  debate: PublicDebateSchema,
+  /**
+   * The references (`PublicContribution.update_ref`) of the contributions on this debate that are the person's own private digs' rows (their
+   * rewrites and the paths above that changed), so the page names them as theirs. Absent: none, or a server from before.
+   */
+  own_refs: z.array(z.uuid()).max(WEB_CONTRACT_LIMITS.publicContributionsMax).optional()
 }).strict();
 export type PrivateCopyDebate = z.infer<typeof PrivateCopyDebateSchema>;
 

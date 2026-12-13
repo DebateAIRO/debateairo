@@ -145,7 +145,10 @@ export function V4DigNotes(props: V4DigNotesProps) {
       const result = entry.result;
       const started = result?.kind === "STARTED" ? result : null;
       const here = props.hereRunId !== undefined && props.hereRunId !== null && entry.parentRunId === props.hereRunId;
-      const seeIt = started === null || (here && props.viewingDig === `dig:${started.childRunId}`)
+      // A dig kept private, whose page did not take the person to their copy (they were typing elsewhere): the way to the copy.
+      const toCopy = started?.privateCopyHref ?? null;
+      const seeIt = toCopy !== null ? <Link className="m4UndoLink" href={toCopy} data-private-copy-note-link="">{t(catalog, "v4.privateCopy.openCopy")}</Link>
+        : started === null || (here && props.viewingDig === `dig:${started.childRunId}`)
         ? null
         : here && props.onSeeIt !== undefined
           ? (
@@ -154,7 +157,8 @@ export function V4DigNotes(props: V4DigNotesProps) {
             </button>
           )
           : <Link className="m4UndoLink" href={mapHrefOf(entry, started.childRunId)}>{t(catalog, "v4.dig.seeIt")}</Link>;
-      const doneWords = started !== null
+      const doneWords = toCopy !== null ? t(catalog, "v4.privateCopy.startedNote")
+        : started !== null
         ? unDot(t(catalog, "v4.dig.started", { time: clock(started.startedAt, locale) }))
         : result?.kind === "REFUSED" ? result.message : "";
       return (

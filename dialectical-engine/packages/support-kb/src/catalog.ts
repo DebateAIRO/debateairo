@@ -544,7 +544,9 @@ export const SUPPORT_PAGE_ROUTES: readonly string[] = Object.freeze(
     "/admin/invitation", "/admin/reviews", "/admin/team", "/social/complete", "/recover", "/settings/security", "/verify-recovery-email", "/reset-password", "/recover-authenticator", "/recover/help", "/verify-backup-email", "/export", "/settings/notices",
     "/debates", "/debates/[id]", "/debates/[id]/report",
     // A public debate's full report, for every visitor: known here with no support action.
-    "/public/debate/[id]/report"
+    "/public/debate/[id]/report",
+    // A person's private copy of a public debate, their own only: known here with no support action.
+    "/public/debate/[id]/private-copy"
   ])].sort(),
 );
 

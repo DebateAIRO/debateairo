@@ -15,6 +15,7 @@ import {
   type RunTotals
 } from "@debateai/contract";
 import { AuthGate, type ServerSessionChecks } from "@/components/AuthGate";
+import { privateCopyHref, usePrivateCopyOfferRead } from "@/lib/v4/privateCopy";
 import { startThreads } from "@/components/ui/threads.mjs";
 import { TAB_PREFIX_ATTRIBUTE } from "@/components/DocumentTitle";
 import { focusIsLost, isFocusParked } from "@/lib/focusGuard";
@@ -82,7 +83,7 @@ import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { panelDigsPicks, trayShows } from "@/lib/v4/digDock";
 import { askAgainHref } from "@/lib/v4/failedRun";
 import { digLinksFor, digParentOf, mergeIndex, readQuestionIndex, type IndexEntry } from "@/lib/v4/digIndex";
-import { DIG_UNDO_MS, useClaimDigNotes, waitingDigFor } from "@/lib/v4/digUndo";
+import { DIG_UNDO_MS, digTargetKey, useClaimDigNotes, waitingDigFor } from "@/lib/v4/digUndo";
 import { isPathsParent } from "@/lib/v4/digPathPlan";
 import { startedThisVisit, useDigQueue } from "@/lib/v4/useDigQueue";
 import { useFailedDigs } from "@/lib/v4/useFailedDigs";
@@ -291,11 +292,23 @@ export type V4DebateClientProps = Readonly<{
    * deleted debate is not one Back away. Absent: the browser's own replace (tests hand in their own).
    */
   leavePage?: (href: string) => void;
+  /**
+   * The website's own switch for private copies (lib/v4/privateCopySwitch.ts). On, the author's map of their public debate reads the offer
+   * once and, when offered, shows the box "Keep this dig private" on its dig block. Absent or false: nothing of it is read or drawn.
+   */
+  privateCopyOn?: boolean;
+  /** Where the page goes after a dig kept private started (the author's private copy). Absent: the browser goes there. */
+  goTo?: (href: string) => void;
 }>;
 
 /** Replaces this page with another, leaving nothing of it in the tab's history. */
 function replacePage(href: string): void {
   window.location.replace(href);
+}
+
+/** Goes to another page, as a link does. */
+function goToPage(href: string): void {
+  window.location.assign(href);
 }
 
 /**
@@ -305,6 +318,11 @@ function replacePage(href: string): void {
  * box of its own (`.m4DebBehind`), so on the screens before the map it holds the header alone.
  */
 const HEADER_FRAME = "header-frame";
+
+/** The dig the box's tick is for: its place, and for picks the very picks it digs. */
+function privateTickKeyOf(target: DigTarget): string {
+  return target.kind === "picks" ? `${digTargetKey(target)}|${target.picks.map((pick) => pick.key).sort().join(",")}` : digTargetKey(target);
+}
 
 /** Every V3 read is asker-scoped, so the page waits for a session first (the classic page does the same). */
 export function V4DebateClient(props: V4DebateClientProps) {
@@ -453,7 +471,9 @@ function V4Debate({
   initialLoad = null,
   phoneFirst = false,
   initialTotals = null,
-  leavePage = replacePage
+  leavePage = replacePage,
+  privateCopyOn = false,
+  goTo = goToPage
 }: V4DebateClientProps & Readonly<{ handOff: StartHandOff | null }>) {
   const layout = useLayout(phoneFirst ? "phone" : "desktop");
   const [digMode, setDigMode] = useState<DigMode>("quick");
@@ -1306,6 +1326,49 @@ function V4Debate({
   // names the debate above it, so it keeps its own line).
   const publicRef = publicStage?.kind === "PUBLIC" && !isDigMap ? publicStage.publicRef : null;
   const publicCopy = usePublicCopy(publicRef);
+  // The author's own map of their public debate (not a dig's map, not a dig made on someone else's page): while the website offers private
+  // copies, the offer is read once; offered, the dig block shows the box "Keep this dig private".
+  const authorPublicMap = publicRef !== null && served !== null && served.answer.contribution === undefined;
+  const copyOffer = usePrivateCopyOfferRead(privateCopyOn && authorPublicMap, true);
+  // Not before the page knows whether this is a dig's map: an answer that does not say its dig level waits for the dig records' read.
+  const digMapKnown = mapLevel !== null || isDigPage || recordsSettled;
+  const keepPrivateOffered = authorPublicMap && digMapKnown && copyOffer?.kind === "ANSWERED" && copyOffer.offered;
+  // The one tick of the box "Keep this dig private", for one dig (its place and, for picks, exactly those picks); every box for that dig shows
+  // it, every press reads it. A different set of picks under the same place (a "+ N more" item, a pick added after the tick) is another dig.
+  const [privateTick, setPrivateTick] = useState<string | null>(null);
+  const privateTickRef = useRef(privateTick);
+  privateTickRef.current = privateTick;
+  const keepPrivateOfferedRef = useRef(keepPrivateOffered);
+  keepPrivateOfferedRef.current = keepPrivateOffered;
+  // Which digs a box shows now (by key, with how many boxes show each). Once no box shows the dig a tick was made for (a pick added or
+  // removed, a point's angles changed, the box gone), the tick is dropped, so it never comes back by itself when that dig shows again.
+  // Checked once every box of the render has said what it shows (a box moving to another place in the same render keeps the tick).
+  const tickHolds = useRef(new Map<string, number>());
+  const holdTickKey = useCallback((key: string): (() => void) => {
+    tickHolds.current.set(key, (tickHolds.current.get(key) ?? 0) + 1);
+    return () => {
+      const left = (tickHolds.current.get(key) ?? 1) - 1;
+      if (left > 0) {
+        tickHolds.current.set(key, left);
+        return;
+      }
+      tickHolds.current.delete(key);
+      queueMicrotask(() => {
+        if (!tickHolds.current.has(key) && privateTickRef.current === key) setPrivateTick(null);
+      });
+    };
+  }, []);
+  const keepPrivateBox = useMemo(() => (!keepPrivateOffered ? undefined : {
+    tickedFor: (target: DigTarget) => privateTick === privateTickKeyOf(target),
+    onTick: (target: DigTarget, on: boolean) => setPrivateTick(on ? privateTickKeyOf(target) : null),
+    keyOf: privateTickKeyOf,
+    hold: holdTickKey
+  }), [keepPrivateOffered, privateTick, holdTickKey]);
+  /** The box beside a button that digs `target` (the tray, the phone's bar): the page's tick for that very dig. */
+  const keepPrivateFor = (target: DigTarget) => (keepPrivateBox === undefined ? undefined : {
+    checked: keepPrivateBox.tickedFor(target), onChange: (on: boolean) => keepPrivateBox.onTick(target, on),
+    hold: { key: privateTickKeyOf(target), on: holdTickKey }
+  });
   useOwnerPublicChanges(publicStage?.kind === "PUBLIC" && !isDigMap && served !== null && served.answer.contribution === undefined ? servedRunId : null,
     `${String(answerVersion)}/${String(served?.answer.main_answer?.current?.version ?? 0)}`, onPublicRead);
   // Where the person types something that may go public (lib/v4/publicNotes.ts): the debate's own state decides, never the
@@ -1386,6 +1449,10 @@ function V4Debate({
   const lastOpenedRef = useRef<V4Selection | null>(null);
   const near = drawn === null ? null : resolveSelectionNear(drawn, digs, selected, lastPathRef.current);
   const shownSelection: V4Selection = near === null ? "root" : selectionIdOf(near.resolved);
+  // Another place shown: the box is unticked (a tick is for the place it was ticked on, never carried to another).
+  useEffect(() => {
+    setPrivateTick(null);
+  }, [shownSelection]);
   const movedShown = near !== null && near.moved && lastOpenedRef.current === selected;
   useEffect(() => {
     if (near === null || near.moved) return;
@@ -1525,6 +1592,8 @@ function V4Debate({
     debateLanguage: served?.language ?? served?.story?.language ?? null,
     // Once this debate is public its digs go public too: they say the page reads a refusal named text by text.
     digsGoPublic: publicStage?.kind === "PUBLIC",
+    // A dig kept private from the author's map: the author goes to their private copy of the public debate, where it shows.
+    onKeptPrivate: () => { if (publicRef !== null) goTo(privateCopyHref(publicRef)); },
     // A new send starts the check again: the notes of the last refusal go, and its picks are the ones a new note is about.
     onSending: (keys) => {
       sentPickKeys.current = keys;
@@ -1541,6 +1610,11 @@ function V4Debate({
   const startPicksDig = digQueue.startDig;
   const offerCrisisHelp = ask.offerCrisisHelp;
   const startDig = useCallback((target: DigTarget, brief?: DigBriefChoice): void => {
+    // The box "Keep this dig private" on the author's map of their public debate: the page's one tick, for the very place this press digs,
+    // whichever button pressed it (the dig block, the tray, the phone's bar, a chosen path's dig, "+ N more"). Read at the press, then
+    // unticked: what the person saw ticked for this place is what is sent, and a dig of any other place goes as today.
+    const keepPrivate = keepPrivateOfferedRef.current && privateTickRef.current === privateTickKeyOf(target) ? true as const : undefined;
+    setPrivateTick(null);
     // The crisis check answers within the press when its script is here, so the dig starts within the press, as before. Only
     // when the script is still on its way (lib/crisisCheck.ts) does the dig wait for the check's answer on the person's words.
     void (async (): Promise<void> => {
@@ -1551,7 +1625,8 @@ function V4Debate({
       }
       const paths = startPathsFor(target);
       if (paths === undefined) {
-        startPicksDig(target, brief);
+        if (keepPrivate === true) startPicksDig(target, brief, keepPrivate);
+        else startPicksDig(target, brief);
         return;
       }
       const written = digRowWords();
@@ -1559,7 +1634,8 @@ function V4Debate({
         const inCrisis = offerCrisisHelp(written);
         if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
       }
-      queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, paths, ...(brief === undefined ? {} : { brief }) });
+      queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, paths, ...(brief === undefined ? {} : { brief }),
+        ...(keepPrivate === true ? { keepPrivate } : {}) });
     })();
   }, [startPathsFor, digRowWords, startPicksDig, offerCrisisHelp, queueDig, sentDigMode]);
   // The phone's pinned bar opens a point's brief in the panel (V4Panel's dig block answers it once per request).
@@ -2239,6 +2315,9 @@ function V4Debate({
       showChoices(panelColRef.current, "dig");
     }, (place) => showChoices(panelColRef.current, place), digRest)
     : null;
+  // On a phone the bar is the dig button (the panel's own is hidden and draws no box): the box sits beside it, for the bar's own dig.
+  const phoneKeep = phoneDig?.kind === "dig" && phoneTarget !== null ? keepPrivateFor(phoneTarget.target) : undefined;
+  const phoneDigJob: V4BarJob | null = phoneDig !== null && phoneDig.kind === "dig" && phoneKeep !== undefined ? { ...phoneDig, keepPrivate: phoneKeep } : phoneDig;
   // Task 62 (wait-d1 A, answer Q15): during the wait the bar holds "Map" and one quiet line for the whole question: the waiting
   // card's state word while any path works, then "Writing your answer" once every path is filled and the run still runs. Each
   // path's step stays on its card; no dig button until the answer.
@@ -2253,14 +2332,14 @@ function V4Debate({
     // A dig with a page of its own: no dig and no report from here, so the bar holds the map alone.
     : apart.kind !== "NONE"
     ? { kind: "none" }
-    : digRest !== null && phoneDig !== null
-    ? phoneDig
+    : digRest !== null && phoneDigJob !== null
+    ? phoneDigJob
     : report.barStatus !== null
       ? { kind: "status", ...report.barStatus }
       : pausedBar !== null
         ? pausedBar
         : phoneTarget !== null
-          ? phoneDig ?? { kind: "none" }
+          ? phoneDigJob ?? { kind: "none" }
           // Task 56c: a report that waits for the reset keeps its place in the bar, greyed, with the line that says when.
           : goodTime ? { kind: "report", href: reportHref, ...(report.waitLine === null ? {} : { waiting: true, reason: report.waitLine }) }
             : { kind: "none" };
@@ -2383,6 +2462,7 @@ function V4Debate({
       withDig={!(panelDigsPicks(shownSelection, draft, rootPanelOpen(view, digs), view.paths)
         || (shownSelection === "root" && mainQuestionTarget(rootPanelOpen(view, digs), mainQuestionPicks, draft, view.paths) !== null))}
       onDig={() => startDig(picksTarget)}
+      {...(keepPrivateBox === undefined ? {} : { keepPrivate: keepPrivateFor(picksTarget)! })}
       onClear={clearPicks}
       clearRef={trayClearRef}
       catalog={catalog}
@@ -2705,6 +2785,7 @@ function V4Debate({
                 onDigMode={setDigMode}
                 showDigModes={planTier !== "free"}
                 onDig={startDig}
+                {...(keepPrivateBox === undefined ? {} : { keepPrivate: keepPrivateBox })}
                 // The dig brief before a dig of one point; Free never searches the web, so its brief may say a point needs facts.
                 {...(digBriefOf === undefined ? {} : { digBrief: digBriefOf })}
                 {...(digBriefWide === undefined ? {} : { digBriefWide })}

@@ -328,7 +328,13 @@ export const AskParentSchema = z.object({
   parent_run_id: z.uuid(),
   places: z.array(DigLinkPlaceSchema).max(ACCOUNT_MEMORY_LIMITS.digPlacesMax),
   mode: DigLinkModeSchema,
-  picks: z.array(DigPickSchema).min(1).max(WEB_CONTRACT_LIMITS.digPicksMax).optional()
+  picks: z.array(DigPickSchema).min(1).max(WEB_CONTRACT_LIMITS.digPicksMax).optional(),
+  /**
+   * The box "Keep this dig private" ticked on the author's own map of their own public debate: the dig goes on the author's private copy
+   * of it, as a public page's `keep_private` does. Only for a parent the server itself finds is the author's own run on a public debate;
+   * anywhere else it is refused as a malformed request (never ignored, never made public instead). Absent or false: today's dig.
+   */
+  keep_private: z.boolean().optional()
 }).strict();
 export type AskParent = z.infer<typeof AskParentSchema>;
 
@@ -1231,8 +1237,9 @@ export const PublicDigParentSchema = z.object({
   mode: DigLinkModeSchema,
   picks: z.array(DigPickSchema).min(1).max(WEB_CONTRACT_LIMITS.digPicksMax).optional(),
   /**
-   * The box "Make this dig public" left unticked: the dig goes on the person's private copy of this debate instead of its page (paid plans
-   * only, decided by the server at Start). Absent or false: the dig is public, as a page from before the box sends it.
+   * The box "Keep this dig private" ticked (it starts unticked every time the dig box opens): true sends the dig to the person's private
+   * copy of this debate instead of its page (paid plans only, decided by the server at Start). Absent or false: the dig is public, as a
+   * page from before the box sends it.
    */
   keep_private: z.boolean().optional()
 }).strict();
@@ -1243,12 +1250,13 @@ export type PublicDigParent = z.infer<typeof PublicDigParentSchema>;
  * public instead. KEEP_PRIVATE_NEEDS_PAID_PLAN: keeping a dig private is for paid plans. KEEP_PRIVATE_PLACE_NEWER: the place changed on
  * the public page after the person's private copy was made, so it can be dug publicly but not on the copy. KEEP_PRIVATE_DEBATE_HIDDEN: the
  * public debate is hidden for a review, and its private copies are closed until the review ends. KEEP_PRIVATE_TOO_DEEP: the dig would go
- * past DIG_LEVEL_MAX. KEEP_PRIVATE_NOT_OFFERED: the site does not offer private copies yet (its switch is off). PRIVATE_COPY_UNAVAILABLE
- * (503): whether the dig's parent is a dig on the person's private copy, or the dig's place on the copy, could not be decided just now, so
- * nothing started; the page may try again.
+ * past DIG_LEVEL_MAX. KEEP_PRIVATE_NOT_OFFERED: the site does not offer private copies yet (its switch is off). KEEP_PRIVATE_PLACE_INVALID
+ * (400): `keep_private` on an own debate's dig (AskParent) whose parent is not the person's own published debate on a public page, so there
+ * is no private copy for it to go on. PRIVATE_COPY_UNAVAILABLE (503): whether the dig's parent is a dig on the person's private copy, whether
+ * the parent run is the person's own, or the dig's place on the copy, could not be decided just now, so nothing started; the page may try again.
  */
 export const PRIVATE_COPY_START_REFUSALS = ["KEEP_PRIVATE_NEEDS_PAID_PLAN", "KEEP_PRIVATE_PLACE_NEWER", "KEEP_PRIVATE_DEBATE_HIDDEN",
-  "KEEP_PRIVATE_TOO_DEEP", "KEEP_PRIVATE_NOT_OFFERED", "PRIVATE_COPY_UNAVAILABLE"] as const;
+  "KEEP_PRIVATE_TOO_DEEP", "KEEP_PRIVATE_NOT_OFFERED", "KEEP_PRIVATE_PLACE_INVALID", "PRIVATE_COPY_UNAVAILABLE"] as const;
 export const PrivateCopyStartRefusedSchema = z.object({
   error: z.enum(PRIVATE_COPY_START_REFUSALS),
   message: z.string()
@@ -1297,12 +1305,19 @@ export type PrivateCopyDeleteAnswer = z.infer<typeof PrivateCopyDeleteAnswerSche
  * work on the copy stands. RUNNING: still being written. WRITTEN: its rewrite and everything above it are on the copy. PARTLY: its rewrite
  * is there and a step above it is not. NOT_WRITTEN: nothing of it is on the copy. `code`: what stopped it (PARTLY, NOT_WRITTEN). `can_retry`:
  * the person may try it again (POST .../retry), which goes on from what is already written and paid for.
+ * Where the dig sits on the copy's debate, only while the copy is open, so the page can show its state where the dig shows and dig on under
+ * a place it found: `position_ref`, the path or card it was dug on; `under_ref`, the reference (`PublicContribution.update_ref`) of the dig
+ * whose path that is, a public dig's or one of the person's private digs', null on the debate's own paths, absent when it cannot be told yet;
+ * `dig_ref`, its own rewrite's reference on the copy's debate, once written (a dig under a place it found names it as its parent).
  */
 export const PrivateCopyDigStateSchema = z.object({
   run_ref: z.uuid(),
   state: z.enum(["RUNNING", "WRITTEN", "PARTLY", "NOT_WRITTEN"]),
   code: z.string().regex(/^[A-Z][A-Z0-9_]{0,95}$/u).optional(),
-  can_retry: z.boolean()
+  can_retry: z.boolean(),
+  position_ref: PositionRefSchema.optional(),
+  under_ref: z.uuid().nullable().optional(),
+  dig_ref: z.uuid().optional()
 }).strict();
 export type PrivateCopyDigState = z.infer<typeof PrivateCopyDigStateSchema>;
 

@@ -55,8 +55,11 @@ export type DigQueue = Readonly<{
   waitingDigs: readonly DigUndoEntry[];
   /** Puts a dig in its Undo window (a dig pressed here, or a failed dig tried again). */
   queueDig: (dig: PendingDig) => void;
-  /** A dig of this place, in the page's Quick look / Thorough choice; `brief`: started from its brief, which then gives its question. */
-  startDig: (target: DigTarget, brief?: DigBriefChoice) => void;
+  /**
+   * A dig of this place, in the page's Quick look / Thorough choice; `brief`: started from its brief, which then gives its question;
+   * `keepPrivate`: the box was ticked on the author's map of their public debate.
+   */
+  startDig: (target: DigTarget, brief?: DigBriefChoice, keepPrivate?: true) => void;
   undoDig: (id: number) => void;
 }>;
 
@@ -102,11 +105,20 @@ export function useDigQueue(input: Readonly<{
   onSending?: (pickKeys: readonly string[]) => void;
   /** The debate is public, so its digs go public too (they read a refusal named text by text). Absent or false: a private debate. */
   digsGoPublic?: boolean;
+  /**
+   * A dig kept private (the box ticked on the author's map of their public debate) started: the page takes the author to their private
+   * copy, where it shows. Nothing of it is kept as a dig of this map.
+   */
+  onKeptPrivate?: () => void;
 }>): DigQueue {
   const {
     map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, sentDigMode, draftRef, commitDraft,
     setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage, onSending, digsGoPublic
   } = input;
+  const keptPrivateRef = useRef(input.onKeptPrivate);
+  useEffect(() => {
+    keptPrivateRef.current = input.onKeptPrivate;
+  });
   const restRef = useRef(digsRest);
   useEffect(() => {
     restRef.current = digsRest;
@@ -134,7 +146,9 @@ export function useDigQueue(input: Readonly<{
       // A dig started from its brief asks the brief's question (as the person left it); else it is written from the point.
       // A failed dig asked again word for word goes with its own question line.
       const question = dig.questionLine ?? digQuestion(dig.target, parentQuestionLine, catalog, digLanguageOf(debateLanguage, locale), dig.brief);
-      const parent = askParentOf(parentRunId, dig.target, dig.mode);
+      // The box ticked on the author's map: the same dig, asked to go on their private copy (never public, decided by the server).
+      const asked = askParentOf(parentRunId, dig.target, dig.mode);
+      const parent = asked !== null && dig.keepPrivate === true ? { ...asked, keep_private: true } : asked;
       // Where each pick sent sits on the tray, so a note about the n-th one goes under it.
       onSending?.(digPickKeysOf(dig.target));
       // The brief's signed lines go with it, so the check can tell the ones the person kept from the ones they wrote.
@@ -147,6 +161,12 @@ export function useDigQueue(input: Readonly<{
           ...(digsGoPublic === true ? { digOnPublic: true as const } : {}) }));
     } catch {
       outcome = { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
+    }
+    if (outcome.kind === "STARTED" && dig.keepPrivate === true) {
+      // On the author's private copy, not a dig of this map: nothing of it is kept here; the author goes to their copy.
+      const started: DigUndoResult = { kind: "STARTED", childRunId: outcome.runId, startedAt: new Date().toISOString() };
+      if (mounted.current) keptPrivateRef.current?.();
+      return started;
     }
     if (outcome.kind === "STARTED") {
       const startedAt = new Date().toISOString();
@@ -241,10 +261,10 @@ export function useDigQueue(input: Readonly<{
     });
   }, [map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, catalog, clickCheck, digsRest]);
 
-  const startDig = useCallback((target: DigTarget, brief?: DigBriefChoice): void => {
+  const startDig = useCallback((target: DigTarget, brief?: DigBriefChoice, keepPrivate?: true): void => {
     // How wide, one path for each candidate: the brief's signed candidates go as the dig's paths (DIG_PICKS), each the AI's.
     queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, ...(brief === undefined ? {} : { brief }),
-      ...(brief?.paths === undefined ? {} : { paths: brief.paths }) });
+      ...(brief?.paths === undefined ? {} : { paths: brief.paths }), ...(keepPrivate === true ? { keepPrivate } : {}) });
   }, [queueDig, sentDigMode]);
 
   const undoDig = useCallback((id: number): void => {
