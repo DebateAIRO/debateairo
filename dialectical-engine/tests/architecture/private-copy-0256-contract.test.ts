@@ -13,9 +13,10 @@ const ROOT = new URL("../../", import.meta.url);
 const STEP = "0256_private_copy.sql";
 /**
  * The later steps that may name the schema, each for its own reason: 0262 adds to it (the reservation, the round's end, the re-open, the
- * stray) and gives the erasure login the copy's one Delete; 0263's public join only refuses a run that is a dig of a copy or a stray.
+ * stray) and gives the erasure login the copy's one Delete; 0263's public join only refuses a run that is a dig of a copy or a stray; 0264
+ * adds the API's two reads of the person's own copies (their list, and the public references of the page rows their copy's digs hang under).
  */
-const LATER_STEPS = new Set(["0262_private_copy_way_out.sql", "0263_public_join_refuses_a_private_dig.sql"]);
+const LATER_STEPS = new Set(["0262_private_copy_way_out.sql", "0263_public_join_refuses_a_private_dig.sql", "0264_private_copy_list.sql"]);
 const NAMES = /held_copy|held-copy|HeldCopy/u;
 /** The only files outside the migration and the tests that may name the copy: since Start keeps a dig on it, the API's own module of it too. */
 const ALLOWED = new Set([
@@ -23,6 +24,7 @@ const ALLOWED = new Set([
   "apps/api/src/private-copy.ts",
   "packages/db/src/migration-forward0256.ts",
   "packages/db/src/migration-forward0262.ts",
+  "packages/db/src/migration-forward0264.ts",
   "packages/db/src/migration-forward-chain.ts",
   // The erasure login's witness, which counts and pins the copy's one Delete (erasure_held_copy, 0262) with 0247's and 0248's.
   "packages/db/src/account-erasure.ts",
@@ -97,6 +99,22 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
     expect(eraseBody).toContain("FROM erasure_digs.prepare_private_run_erasure_with_digs(p_run_id,p_user_id,p_owner_ref,p_session_id,p_grant_token_hash)");
     expect(eraseBody).toContain("erasure_digs.private_erasure_lock_digs(v_chain,v_digs,p_owner_ref)");
     expect(eraseBody).not.toMatch(/core\.(?:prepare|finalize|resume)_private_run_erasure|serve\.private_run_erasure_tombstone/u);
+  });
+
+  it("0264's grants are its own two reads' only, the billing role's, each asking for the person's own request and reading no text of a copy", async () => {
+    const sql = await readFile(new URL("migrations/0264_private_copy_list.sql", ROOT), "utf8");
+    const statements = sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    const grants = [...statements.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement);
+    expect(grants).toEqual(["GRANT EXECUTE ON FUNCTION held_copy.list_own_copies(uuid) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION held_copy.read_own_parent_refs(uuid,uuid) TO debateai_billing_runtime;"]);
+    expect(statements).not.toContain("current_setting");
+    for (const name of ["list_own_copies", "read_own_parent_refs"]) {
+      const body = sql.slice(sql.indexOf(`CREATE OR REPLACE FUNCTION held_copy.${name}(`));
+      const text = body.slice(0, body.indexOf("$$;"));
+      expect(text, name).toContain("rls.context_owner_ref() = p_owner_ref");
+      // No table that holds a copy's text or a sealed envelope, and no envelope column, is read.
+      expect(text, name).not.toMatch(/held_copy\.(?:turn|line_update|answer|input|material|finished)\b|content_ciphertext|line_json|answers_json/u);
+    }
   });
 
   it("no module of the API, the runner, the website or the packages names it but its repository, its loader, the carrier list and the runner's own branch", async () => {

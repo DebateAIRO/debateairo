@@ -25,10 +25,18 @@ export const HELD_COPY_MATERIAL_CARRIER = "held_copy.material" as const;
 
 /** OPEN; UNDER_REVIEW (the public debate is hidden for a review: the copy is closed); TAKEN_DOWN (no longer public: the copy goes). */
 export type HeldCopyState = "OPEN" | "UNDER_REVIEW" | "TAKEN_DOWN";
+/**
+ * A dig of the person's copy as their own reads give it. `parent_update_id` is the page row's own id (0149 keeps it on the server: it is
+ * worked out from the digger's run id); it never leaves the server. `parent_public_ref` is that row's public reference (0264), the only
+ * name the pages show for it: null when the dig hangs under the debate itself or a dig of the copy, or when the row has no public name.
+ */
 export type HeldCopyDigRead = Readonly<{
   dig_run_id: string; dig_order: number; parent_kind: "PUBLIC" | "HELD"; parent_run_id: string; parent_update_id: string | null;
-  position_ref: string; dig_level: number; holds_private_text: boolean; copy_version: number; joined_at: string; finished: boolean;
+  parent_public_ref: string | null; position_ref: string; dig_level: number; holds_private_text: boolean; copy_version: number;
+  joined_at: string; finished: boolean;
 }>;
+/** A dig as 0256's read gives it, before 0264's public reference of its parent row is added. */
+type HeldCopyDigStored = Omit<HeldCopyDigRead, "parent_public_ref">;
 /** A turn of the copy's own line with its row when written, in the shape of 0138's public line. */
 export type HeldCopyLineEntry = Readonly<{
   update_id: string; run_id: string; parent_run_id: string; position_ref: string; kind: "CLIMB" | "DIG"; climb_step: number; attempt: number;
@@ -49,6 +57,7 @@ export type OwnHeldCopy = Readonly<{
   rests_on_at: string; version: number; state: HeldCopyState; digs: readonly HeldCopyDigRead[]; line: readonly HeldCopyLineEntry[];
   answers: readonly HeldCopyAnswerEntry[];
 }>;
+type OwnHeldCopyStored = Omit<OwnHeldCopy, "digs"> & Readonly<{ digs: readonly HeldCopyDigStored[] }>;
 export type HeldCopyJoinOutcome = "JOINED" | "ALREADY" | "NOT_OWNED" | "NOT_PUBLIC" | "HIDDEN" | "CONFLICT" | "NOT_A_DIG" | "NOT_FRESH"
   | "PARENT_UNKNOWN" | "NEWER_THAN_COPY" | "TOO_DEEP" | "NOT_LIVE";
 export type HeldCopyJoin = Readonly<{ outcome: HeldCopyJoinOutcome; copyId: string | null; digOrder: number | null; digLevel: number | null;
@@ -85,7 +94,28 @@ export class PostgresHeldCopyRepository {
 
   /** The person's live copy of the public debate; null when none, and outside their own request. */
   async readOwnCopy(ownerRef: string, publicationRef: string): Promise<OwnHeldCopy | null> {
-    return (await this.pool.query<{ copy: OwnHeldCopy | null }>("SELECT held_copy.read_own_copy($1,$2) AS copy", [ownerRef, publicationRef])).rows[0]?.copy ?? null;
+    const copy = (await this.pool.query<{ copy: OwnHeldCopyStored | null }>("SELECT held_copy.read_own_copy($1,$2) AS copy", [ownerRef, publicationRef])).rows[0]?.copy ?? null;
+    return copy === null ? null : this.withParentRefs(ownerRef, publicationRef, copy);
+  }
+
+  /**
+   * The copy with each dig's `parent_public_ref` (0264's read_own_parent_refs), asked only when a dig hangs under a public dig's row. A
+   * dig the read does not name (joined after it, or a row with no public name) gets null.
+   */
+  private async withParentRefs(ownerRef: string, publicationRef: string, copy: OwnHeldCopyStored): Promise<OwnHeldCopy> {
+    const asked = copy.digs.some((dig) => dig.parent_kind === "PUBLIC" && dig.parent_update_id !== null);
+    const refs = !asked ? [] : (await this.pool.query<{ refs: Readonly<{ dig_run_id: string; parent_public_ref: string }>[] | null }>(
+      "SELECT held_copy.read_own_parent_refs($1,$2) AS refs", [ownerRef, publicationRef])).rows[0]?.refs ?? [];
+    const byRun = new Map(refs.map((ref) => [ref.dig_run_id.toLowerCase(), ref.parent_public_ref]));
+    return { ...copy, digs: copy.digs.map((dig) => ({ ...dig, parent_public_ref: byRun.get(dig.dig_run_id.toLowerCase()) ?? null })) };
+  }
+
+  /**
+   * 0264: the public debates the person keeps something private on, for "My questions": ids, states, counts and times, newest activity
+   * first, at most 50 (`more` when there are more); null outside their own request.
+   */
+  async listOwnCopies(ownerRef: string): Promise<OwnHeldCopyList | null> {
+    return (await this.pool.query<{ list: OwnHeldCopyList | null }>("SELECT held_copy.list_own_copies($1) AS list", [ownerRef])).rows[0]?.list ?? null;
   }
 
   /**
@@ -130,7 +160,10 @@ export class PostgresHeldCopyRepository {
 
   /** 0262: everything the person keeps private on one public debate, for them only; null when nothing, and outside their own request. */
   async readOwnPage(ownerRef: string, publicationRef: string): Promise<OwnHeldPage | null> {
-    return (await this.pool.query<{ page: OwnHeldPage | null }>("SELECT held_copy.read_own_page($1,$2) AS page", [ownerRef, publicationRef])).rows[0]?.page ?? null;
+    const page = (await this.pool.query<{ page: (Omit<OwnHeldPage, "copy"> & Readonly<{ copy: OwnHeldCopyStored | null }>) | null }>(
+      "SELECT held_copy.read_own_page($1,$2) AS page", [ownerRef, publicationRef])).rows[0]?.page ?? null;
+    if (page === null) return null;
+    return { ...page, copy: page.copy === null ? null : await this.withParentRefs(ownerRef, publicationRef, page.copy) };
   }
 }
 
@@ -153,6 +186,14 @@ export type OwnHeldPage = Readonly<{
   copy: OwnHeldCopy | null; ends: readonly HeldCopyDigEnd[]; strays: readonly Readonly<{ run_id: string; reason: HeldCopyStrayReason; recorded_at: string }>[];
   reserved: boolean; delete_target: string | null; page_state: HeldCopyState;
 }>;
+
+/** One public debate the person keeps something private on (0264): LIVE, their copy is there; GONE, only things to delete are left. */
+export type OwnHeldCopyListEntry = Readonly<{
+  publication_ref: string; page_state: HeldCopyState; copy: "LIVE" | "GONE"; made_at: string | null; rests_on_at: string | null; dig_count: number;
+  running: boolean; waiting: boolean; stray_count: number; left_count: number; last_activity_at: string;
+}>;
+/** The person's list (0264): at most 50, newest activity first; `more` when older ones are not listed. */
+export type OwnHeldCopyList = Readonly<{ copies: readonly OwnHeldCopyListEntry[]; more: boolean }>;
 
 export type HeldCopyDigForRunner = Readonly<{
   copy_id: string; publication_ref: string; root_run_id: string; owner_ref: string; dig_order: number; parent_kind: "PUBLIC" | "HELD";

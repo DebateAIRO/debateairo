@@ -79,7 +79,9 @@ export const WEB_CONTRACT_LIMITS = Object.freeze({
   /** The sources listed under one of a public dig's paths: the extracts its points cite, each once. */
   publicDigPathSourcesMax: 64,
   /** A public debate's report versions served with it (decisions 13, 16). */
-  publicReportsMax: 200
+  publicReportsMax: 200,
+  /** The public debates the list of a person's private copies names at most (0264); past it the list says there are more. */
+  privateCopyListMax: 50
 });
 
 /** Owner answer Q19: Free's cap on the picks one dig combines (WEB_CONTRACT_LIMITS.freeDigPicksMax). */
@@ -1334,6 +1336,42 @@ export const PrivateCopyRetryAnswerSchema = z.object({
   state: z.enum(["REOPENED", "NOT_ENDED", "WRITTEN", "NOT_REOPENABLE", "NO_MORE", "RUNNING", "HIDDEN"])
 }).strict();
 export type PrivateCopyRetryAnswer = z.infer<typeof PrivateCopyRetryAnswerSchema>;
+
+/**
+ * One public debate the signed-in person keeps something private on, for their list in "My questions"
+ * (GET /v1/account/private-copies). `page_state`: the public debate's state now (TAKEN_DOWN once it is no longer public). `copy`: LIVE, their
+ * copy is there; GONE, no copy is left and only debates to delete remain (`stray_count`, `left_count`; GET …/{id} names the one Delete).
+ * `made_at`: when the copy was made from the public debate; `as_of`: the moment of the public page it rests on (both only while LIVE).
+ * `dig_count`: the digs on the copy. `running`: a dig of it (or a stray) is being worked on now. `waiting`: a dig is just starting.
+ * `stray_count`: the digs that could not join the copy. `left_count`: other debates the Delete would also take. `last_activity_at`: the
+ * newest of these. `question`: the public debate's question, only while anyone can read the public page right now (never under review
+ * or taken down) and only when it could be read in time. Never a text of the copy, a run id or anything of another person.
+ */
+export const PrivateCopyListEntrySchema = z.object({
+  public_ref: z.uuid(),
+  page_state: z.enum(["OPEN", "UNDER_REVIEW", "TAKEN_DOWN"]),
+  copy: z.enum(["LIVE", "GONE"]),
+  made_at: z.iso.datetime().optional(),
+  as_of: z.iso.datetime().optional(),
+  dig_count: z.number().int().min(0).max(100000),
+  running: z.boolean(),
+  waiting: z.boolean(),
+  stray_count: z.number().int().min(0).max(100000),
+  left_count: z.number().int().min(0).max(100000),
+  last_activity_at: z.iso.datetime(),
+  question: z.string().trim().min(1).optional()
+}).strict();
+export type PrivateCopyListEntry = z.infer<typeof PrivateCopyListEntrySchema>;
+
+/**
+ * The signed-in person's private copies (GET /v1/account/private-copies): newest activity first, at most WEB_CONTRACT_LIMITS.privateCopyListMax. `more`:
+ * there are older ones this list does not name (each is still read and deleted from its own public debate).
+ */
+export const PrivateCopyListSchema = z.object({
+  copies: z.array(PrivateCopyListEntrySchema).max(WEB_CONTRACT_LIMITS.privateCopyListMax),
+  more: z.boolean()
+}).strict();
+export type PrivateCopyList = z.infer<typeof PrivateCopyListSchema>;
 
 /**
  * `Answer.contribution`, on a dig made on a public debate, for the digger: CHECKING (the AI check on it is running), ON_THE_PAGE (it changed
