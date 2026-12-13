@@ -221,7 +221,7 @@ import { createStaffRuntime } from "./staff/runtime.js";
 import { PostgresPublicationApplication, buildPublicDebateBody, type FreeEndCheck } from "./publications.js";
 import { PUBLIC_REVIEW_PURGE_EVERY_MS, sweepPublicReviewPurge } from "./public-flag.js";
 import { FREE_PUBLICATION_STORY_WAIT_MS, PUBLIC_PAGE_SWEEP_DEFAULTS, backedOffContentCheck, checksInTurn, freeSweepCursor, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage } from "./public-tree.js";
-import { copyNoticeRepositoryOf, privateCopyEraseOf, privateCopyPortsOf } from "./private-copy.js";
+import { closedCopyErasureOf, copyNoticeRepositoryOf, privateCopyEraseOf, privateCopyPortsOf } from "./private-copy.js";
 import { CopyNoticeReconciler } from "./copy-notices.js";
 import { createPublicationReviewStaffService } from "./publication-review/staff.js";
 import { createPublicationContentCheck } from "./publication-check/check.js";
@@ -1747,6 +1747,9 @@ const synthesisCheckErasure = new SynthesisCheckErasureCoordinator(
   new PostgresSynthesisCheckErasureRepository(erasurePool), runKeyStore, publicationCipher,
   (line) => console.error(line), new PostgresCheckDeletedPublicPageRepository(pool)
 );
+// 0267: the site's deletion of the private copies whose public debate stayed closed for good past their keep days, only while the site
+// offers copies (PRIVATE_COPY_OFFERED): with the switch off nothing of it runs. The synthesis-check erasures below then finish each run.
+const closedCopyErasure = environment.PRIVATE_COPY_OFFERED === "true" ? closedCopyErasureOf(erasurePool) : null;
 const erasureApplication=new PostgresAccountErasureApplication(
   accountErasureRepository,privateErasure
 );
@@ -1778,6 +1781,7 @@ const reconcileErasure = async ():Promise<void> => {
     // debates' outcomes, as before.
     { stage:"private-run-erasure", work:async()=>{
       let outcomes: Awaited<ReturnType<typeof privateErasure.reconcile>> = [];
+      if (closedCopyErasure !== null) { try { await closedCopyErasure.run(); } catch { console.error('[CLOSED_COPY_ERASURE_PENDING]'); } }
       try { await synthesisCheckErasure.reconcile(100); } catch { console.error('[SYNTHESIS_CHECK_ERASURE_PENDING]'); } await privateErasure.reconcile(reconciliationSource(),100).then((found)=>{ outcomes = found; });
       return outcomes;
     } },

@@ -70,4 +70,11 @@ describe("the notices to people who keep a private copy", () => {
     expect(main).toMatch(/if \(copyNotices !== null\) \{ try \{ await copyNotices\.reconcile\(100\);/u);
     expect(main.match(/copyNotices\.reconcile/gu)).toHaveLength(1);
   });
+
+  it("with PRIVATE_COPY_OFFERED off the API builds no deletion of closed copies, so the erasure loop never asks for one", () => {
+    const main = readFileSync("apps/api/src/main.ts", "utf8");
+    expect(main).toMatch(/const closedCopyErasure = environment\.PRIVATE_COPY_OFFERED === "true" \? closedCopyErasureOf\(erasurePool\) : null;/u);
+    expect(main).toMatch(/if \(closedCopyErasure !== null\) \{ try \{ await closedCopyErasure\.run\(\);/u);
+    expect(main.match(/closedCopyErasure\.run/gu)).toHaveLength(1);
+  });
 });

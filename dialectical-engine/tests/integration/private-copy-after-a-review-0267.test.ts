@@ -13,7 +13,8 @@ import { PublicDebateSchema } from "@debateai/contract";
 import {
   ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, hashToken, loadKek
 } from "../../packages/crypto/src/index.js";
-import { configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun, migrate, type Pool } from "@debateai/db";
+import { configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun, migrate, PostgresSynthesisCheckErasureRepository, SynthesisCheckErasureCoordinator,
+  type Pool } from "@debateai/db";
 import { PostgresHeldCopyRepository, PostgresHeldCopyRunnerRepository } from "../../packages/db/src/held-copy.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
@@ -384,6 +385,146 @@ describe("0267: a dig made on a part a review removed", () => {
     expect((await shown()).hidden).toEqual([d1, d2].sort());
     expect(r2).toBeTruthy();
     expect(a4).toBeTruthy();
+  }, 300_000);
+});
+
+/** The page's visibility moved `days` ago (a take-down, or published again), as its event's own moment. */
+const visibilityAgo = (debate: Debate, state: "PRIVATE" | "PUBLISHED", days: number) => seeded([[`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
+  VALUES ($1,$2,$3,$4,$5,2,$6,now() - make_interval(days => $7::integer),ledger.allocate_sequence())`,
+  [randomUUID(), debate.root, debate.ref, state, randomUUID(), state === "PRIVATE" ? "COPIES_MAY_PERSIST_V1" : "PUBLIC_INDEXED_V1", days]]]);
+const siteDeletes = async () => (await erasure.query<{ outcome: string; copy_id: string; failure_code: string | null }>(
+  "SELECT * FROM erasure_held_copy.prepare_closed_copy_erasures(100)")).rows;
+const copyOf = async (who: StoryEncryptedOwner, debate: Debate) => (await database.pool.query<{ copy_id: string }>(
+  "SELECT copy_id FROM held_copy.copy WHERE owner_ref=$1 AND publication_ref=$2 AND deleted_at IS NULL", [who.ownerRef, debate.ref])).rows[0]?.copy_id ?? null;
+/** A run of the person's kept as a stray of the page: reserved, then the page closed before its join. */
+async function strayOf(who: StoryEncryptedOwner, debate: Debate): Promise<string> {
+  const reserved = await reserve(who, debate, debate.root, "c9");
+  expect(reserved.outcome).toBe("RESERVED");
+  return reserved.runId;
+}
+
+describe("0267: the site deletes a copy closed for good for 30 days", () => {
+  it("day 29 nothing; day 30 the copy, its digs, its strays and their keys are gone, through the site's own deletion, with no word of the check", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const early = await publishedDebate(ana);
+    const due = await publishedDebate(ana);
+    const { run: earlyDig } = await reservedDig(bo, early);
+    await finished(earlyDig);
+    const { run: dig } = await reservedDig(bo, due);
+    await finished(dig);
+    await material(bo, dig);
+    const strayRun = await strayOf(bo, due);
+    await visibilityAgo(early, "PRIVATE", 29);
+    await visibilityAgo(due, "PRIVATE", 31);
+    const stray = await madeRun(bo, strayRun);
+    const reservation = (await database.pool.query<{ reservation_id: string }>("SELECT reservation_id FROM held_copy.reservation WHERE run_id=$1", [strayRun])).rows[0]!.reservation_id;
+    expect((await joinReserved(bo, reservation, stray)).outcome).toBe("STRAYED");
+    await finished(stray);
+    // The copy's read gives the closing day and the deletion day from the take-down's own moment.
+    const closed = new Date(Date.now() - 31 * 24 * 60 * 60_000);
+    expect((await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, due.ref)))?.delete_on)
+      .toBe(new Date(closed.getTime() + 30 * 24 * 60 * 60_000).toISOString().slice(0, 10));
+    // Day 29: nothing. Day 31: the copy goes, its rows by cascade at once, its runs marked as the site's.
+    const earlyCopy = await copyOf(bo, early);
+    const answered = await siteDeletes();
+    expect(answered.filter((row) => row.copy_id === earlyCopy)).toEqual([]);
+    expect(await copyOf(bo, early)).not.toBeNull();
+    const dueCopy = answered.find((row) => row.outcome === "PREPARED");
+    expect(dueCopy).toBeTruthy();
+    expect(await copyOf(bo, due)).toBeNull();
+    for (const table of ["held_copy.dig", "held_copy.stray", "held_copy.material", "held_copy.turn"]) {
+      expect(await count(table, "owner_ref=$1 AND " + (table === "held_copy.stray" ? "publication_ref=$2" : "copy_id=$2"), [bo.ownerRef, table === "held_copy.stray" ? due.ref : dueCopy!.copy_id]), table).toBe(0);
+    }
+    expect((await database.pool.query("SELECT reason FROM identity.synthesis_check_erasure_binding WHERE run_id = ANY($1::uuid[]) ORDER BY run_id", [[dig, stray]])).rows)
+      .toEqual([{ reason: "CLOSED_COPY" }, { reason: "CLOSED_COPY" }]);
+    expect((await database.pool.query("SELECT reason, run_count FROM held_copy.site_deletion WHERE copy_id=$1", [dueCopy!.copy_id])).rows)
+      .toEqual([{ reason: "SITE_CLOSED_FOR_GOOD", run_count: 2 }]);
+    // Nothing of the check: neither run reads as removed by it, no removal notice and no statement of reasons for the person.
+    for (const run of [dig, stray]) {
+      expect((await database.pool.query<{ removed: boolean }>("SELECT serve.run_removed_by_synthesis_check($1) AS removed", [run])).rows[0]!.removed).toBe(false);
+    }
+    expect(await count("serve.synthesis_check_removal_notice", "owner_ref=$1", [bo.ownerRef])).toBe(0);
+    expect(await count("identity.moderation_statement", "owner_ref=$1", [bo.ownerRef])).toBe(0);
+    // The site's erasure loop finishes each run: its key destroyed, a tombstone, the site's audit row.
+    const coordinator = new SynthesisCheckErasureCoordinator(new PostgresSynthesisCheckErasureRepository(erasure), runKeys, publicationCipher, () => undefined);
+    await coordinator.reconcile(100);
+    expect(await count("serve.private_run_erasure_tombstone", "run_id = ANY($1::uuid[])", [[dig, stray]])).toBe(2);
+    expect(await runKeys.exists(dig)).toBe(false);
+    expect(await runKeys.exists(stray)).toBe(false);
+    for (const run of [dig, stray]) {
+      expect((await database.pool.query<{ removed: boolean }>("SELECT serve.run_removed_by_synthesis_check($1) AS removed", [run])).rows[0]!.removed).toBe(false);
+    }
+    // The page and the list show nothing of it; a second pass finds nothing.
+    expect(await asOwner(bo, () => api().readOwnPage(bo.ownerRef, due.ref))).toBeNull();
+    expect((await asOwner(bo, () => api().listOwnCopies(bo.ownerRef)))!.copies.map((line) => line.publication_ref)).toEqual([early.ref]);
+    expect((await siteDeletes()).filter((row) => row.outcome === "PREPARED")).toEqual([]);
+  }, 300_000);
+
+  it("a page opened again on day 10 and closed again on day 20 counts its 30 days from the new closure", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    await visibilityAgo(debate, "PRIVATE", 40);
+    await visibilityAgo(debate, "PUBLISHED", 30);
+    await visibilityAgo(debate, "PRIVATE", 20);
+    const copy = (await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref)))!;
+    expect(copy.delete_on).toBe(new Date(Date.now() + 10 * 24 * 60 * 60_000).toISOString().slice(0, 10));
+    expect((await siteDeletes()).filter((row) => row.copy_id === copy.copy_id)).toEqual([]);
+    expect(await copyOf(bo, debate)).toBe(copy.copy_id);
+  }, 300_000);
+
+  it("the person's own Delete on day 5 goes as today, and the site's pass later finds nothing; a busy run makes the site wait and try again", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    await visibilityAgo(debate, "PRIVATE", 35);
+    const grant = await deletionGrant(bo, run);
+    expect((await eraseCopy(bo, debate, run, grant)).outcome).toBe("PREPARED");
+    expect(await copyOf(bo, debate)).toBeNull();
+    expect((await siteDeletes()).filter((row) => row.outcome === "PREPARED")).toEqual([]);
+    expect(await count("held_copy.site_deletion", "owner_ref=$1", [bo.ownerRef])).toBe(0);
+    // Cy's copy of another closed page: its dig's run is held by other work, so the site's pass answers CONTENDED and changes nothing.
+    const other = await publishedDebate(ana);
+    const { run: busy } = await reservedDig(cy, other);
+    await finished(busy);
+    await visibilityAgo(other, "PRIVATE", 35);
+    const holder = await database.pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM core.run WHERE run_id=$1 FOR UPDATE", [busy]);
+      const copyId = (await copyOf(cy, other))!;
+      expect((await siteDeletes()).find((row) => row.copy_id === copyId)).toMatchObject({ outcome: "CONTENDED" });
+      expect(await copyOf(cy, other)).toBe(copyId);
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+    expect((await siteDeletes()).find((row) => row.outcome === "PREPARED")).toBeTruthy();
+    expect(await copyOf(cy, other)).toBeNull();
+  }, 300_000);
+
+  it("the person's own Delete takes a stray whose run was taken up again by a new run, with both runs", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    const strayRun = await strayOf(bo, debate);
+    await TAKE_DOWN(debate);
+    const stray = await madeRun(bo, strayRun);
+    const reservation = (await database.pool.query<{ reservation_id: string }>("SELECT reservation_id FROM held_copy.reservation WHERE run_id=$1", [strayRun])).rows[0]!.reservation_id;
+    expect((await joinReserved(bo, reservation, stray)).outcome).toBe("STRAYED");
+    await finished(stray);
+    // The stray's run was re-admitted: a new run of the person's takes its place.
+    const again = await createEncryptedStoryRun(database.pool, bo, "Would winter ridership fill it?", undefined, { digRun: true });
+    await seeded([["UPDATE identity.run_execution_binding SET readmitted_from_run_id=$2 WHERE run_id=$1", [again, stray]],
+      ["INSERT INTO core.run_supersession (old_run_id, new_run_id, reason) VALUES ($1,$2,'READMITTED')", [stray, again]]]);
+    await finished(again);
+    const grant = await deletionGrant(bo, run);
+    expect((await eraseCopy(bo, debate, run, grant)).outcome).toBe("PREPARED");
+    expect(await count("core.run_content_attestation_secret", "run_id = ANY($1::uuid[])", [[run, stray, again]])).toBe(0);
+    expect(await count("held_copy.stray", "owner_ref=$1", [bo.ownerRef])).toBe(0);
   }, 300_000);
 });
 

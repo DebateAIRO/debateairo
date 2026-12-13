@@ -8,13 +8,29 @@
   },
   "migration": {
     "name": "0267_private_copy_after_a_review.sql",
-    "sha256": "547ce17738f4e3c29516c3a9c25fb8b49335094c8dc9e1422be2442ba1f74b0d"
+    "sha256": "73b486474e5fd63b9f4d22f2b232f4bbffa3377d4c784ef601dd4fd80eb1b6c9"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",
     "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "amendsPostconditionsOf": [
+    {
+      "step": "0126_synthesis_check.sql",
+      "field": "function_definition",
+      "functions": [
+        "serve.run_removed_by_synthesis_check(uuid)"
+      ],
+      "relations": [
+        "identity.synthesis_check_erasure_binding"
+      ],
+      "columns": [
+        "reason"
+      ],
+      "constraints": [
+        "synthesis_check_erasure_binding_reason_check"
+      ]
+    },
     {
       "step": "0256_private_copy.sql",
       "field": "function_definition",
@@ -34,7 +50,8 @@
       "functions": [
         "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)",
         "held_copy.reopen_dig(uuid,uuid,uuid)",
-        "held_copy.read_own_page(uuid,uuid)"
+        "held_copy.read_own_page(uuid,uuid)",
+        "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"
       ]
     },
     {
@@ -52,7 +69,8 @@
         "held_copy.reopen_dig(uuid,uuid,uuid)",
         "held_copy.read_own_page(uuid,uuid)",
         "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)",
-        "held_copy.dig_material_reviewed(uuid)"
+        "held_copy.dig_material_reviewed(uuid)",
+        "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"
       ]
     },
     {

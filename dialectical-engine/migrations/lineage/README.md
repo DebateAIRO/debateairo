@@ -4915,7 +4915,17 @@ copy keeps and shows after the team reviews the public debate it rests on, and t
   review facts (`held_copy.review_facts`: hidden_by_review, changed_by_review, closed_at, delete_on). 0262's `reserve_dig` and 0265's
   `reopen_dig` answer HIDDEN_BY_REVIEW; 0265's `read_own_page` marks a hidden dig and never offers it again; 0265's `record_answer` builds on
   the newest version a review did not hide; 0264's `list_own_copies` counts no hidden dig and carries each live copy's review facts.
-- The days a closed copy is kept: `held_copy.closed_copy_keep_days()` (30), the one place the number lives.
+- The days a closed copy is kept: `held_copy.closed_copy_keep_days()` (30), the one place the number lives. They count from the
+  closure's own moment (`held_copy.page_closed_at`: the first visibility event since the page was last published, or the first team
+  decision that it stays hidden during the newest hide), never from when a sweep saw it; `held_copy.copy_delete_on` gives the day.
+- The site's deletion of a copy closed for good past those days: `erasure_held_copy.prepare_closed_copy_erasures(integer)` (the erasure
+  login's, called by the API's erasure loop only while copies are offered). Under the page's review lock, the person's page lock and the
+  copy's, it checks everything again, then marks each run the person's Delete would take (the run set both read,
+  `erasure_held_copy.copy_erasure_runs`, moved out of 0265's `prepare_copy_erasure`, which is restated to call it) as 0126 marks a run
+  the site erases; 0126's own finalize then destroys each key (`debate.system.erased`). 0126's `identity.synthesis_check_erasure_binding`
+  gains `reason` (SYNTHESIS_CHECK, every earlier row, or CLOSED_COPY) and 0126's `serve.run_removed_by_synthesis_check` counts only the
+  first, so nothing of the check (its notice, its REMOVED state, its spend and export readers) ever applies to such a run.
+  `held_copy.site_deletion` keeps one row per copy so deleted (no text, reason SITE_CLOSED_FOR_GOOD, twelve months, with the account).
 - Notices: `held_copy.notice`, in 0156's shape, queued by the sweep (COPY_CLOSED with the deletion day, COPY_PART_CHANGED with the number of
   hidden digs, COPY_OPEN_AGAIN only after a COPY_CLOSED), one per person, page, kind and recorded state; `held_copy.claim_notices`,
   `read_notice` and `complete_notice` are the cross-account marker's, asked by the API's mail loop on its system login, never a request
@@ -4929,7 +4939,8 @@ Its header declares `-- n1: drained` and `-- n1: keeps-verifier`, with one `-- n
 and functions their owner. It restates thirteen functions in place (0256's guard_record, line_front, line_json, answers_json, digs_json and
 read_own_copy; 0262's reserve_dig; 0264's list_own_copies; 0265's read_newest_material, reopen_dig, read_own_page and record_answer; 0266's
 dig_material_reviewed); every step whose postcondition digests one of them is named in its `amendsPostconditionsOf` (`function_definition`):
-0256 (with record_answer), 0262 (with reopen_dig and read_own_page), 0264, 0265 (with dig_material_reviewed) and 0266. The release before has private copies switched off and never runs
+0126 (with the binding's reason), 0256 (with record_answer), 0262 (with reopen_dig, read_own_page and prepare_copy_erasure), 0264, 0265
+(with dig_material_reviewed and prepare_copy_erasure) and 0266. The release before has private copies switched off and never runs
 beside it. No billing relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
 `previous.verifierSha256` and its own. It has no `replayVerifierSql`: its check is its postcondition digest, which every later `migrate()`
 compares.

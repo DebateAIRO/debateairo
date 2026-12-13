@@ -4745,14 +4745,17 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(names[at - 1]).toBe("0266_private_copy_review_revision.sql");
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     const answer = "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)";
+    const prepareErasure = "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)";
     const amendments = [
+      { step: "0126_synthesis_check.sql", field: "function_definition", functions: ["serve.run_removed_by_synthesis_check(uuid)"],
+        relations: ["identity.synthesis_check_erasure_binding"], columns: ["reason"], constraints: ["synthesis_check_erasure_binding_reason_check"] },
       { step: "0256_private_copy.sql", field: "function_definition", functions: ["held_copy.guard_record()", "held_copy.line_front(uuid,uuid,text,timestamp with time zone)",
         "held_copy.line_json(uuid)", "held_copy.answers_json(uuid)", "held_copy.digs_json(uuid)", "held_copy.read_own_copy(uuid,uuid)", answer] },
       { step: "0262_private_copy_way_out.sql", field: "function_definition", functions: ["held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)",
-        "held_copy.reopen_dig(uuid,uuid,uuid)", "held_copy.read_own_page(uuid,uuid)"] },
+        "held_copy.reopen_dig(uuid,uuid,uuid)", "held_copy.read_own_page(uuid,uuid)", prepareErasure] },
       { step: "0264_private_copy_list.sql", field: "function_definition", functions: ["held_copy.list_own_copies(uuid)"] },
       { step: "0265_private_copy_closed_pages.sql", field: "function_definition", functions: ["held_copy.read_newest_material(uuid)", "held_copy.reopen_dig(uuid,uuid,uuid)",
-        "held_copy.read_own_page(uuid,uuid)", answer, "held_copy.dig_material_reviewed(uuid)"] },
+        "held_copy.read_own_page(uuid,uuid)", answer, "held_copy.dig_material_reviewed(uuid)", prepareErasure] },
       { step: "0266_private_copy_review_revision.sql", field: "function_definition", functions: ["held_copy.dig_material_reviewed(uuid)"] }
     ];
     expect(JSON.parse((await bytesOf("lineage/private-copy-after-a-review-forward0267.json")).toString("utf8"))).toEqual({
@@ -4771,8 +4774,10 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.amendsPostconditionsOf).toEqual(amendments);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["held_copy.material_drop", "held_copy.page_seen",
-      "held_copy.notice"]);
-    expect(statements).not.toMatch(/\bCREATE SCHEMA\b|\bDROP (?:TABLE|FUNCTION|SCHEMA|INDEX)\b|\bbilling\.|^ALTER TABLE/mu);
+      "held_copy.notice", "held_copy.site_deletion"]);
+    expect(statements).not.toMatch(/\bCREATE SCHEMA\b|\bDROP (?:TABLE|FUNCTION|SCHEMA|INDEX)\b|\bbilling\./u);
+    // Its only ALTER of an earlier table: the reason on 0126's erasure binding.
+    expect([...new Set([...statements.matchAll(/^ALTER TABLE ([a-z_.]+) /gmu)].map((match) => match[1]))]).toEqual(["identity.synthesis_check_erasure_binding"]);
     expect([...statements.matchAll(/^\s*EXECUTE\b[^\n]*/gimu)].map(([line]) => line.trim())).toEqual([
       "EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);", "EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);"]);
     expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
@@ -4800,11 +4805,19 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       ["held_copy.reopen_dig", sql0265, null, /HIDDEN_BY_REVIEW/u],
       ["held_copy.read_own_page", sql0265, /'reopenable', ended\.run_id IS NOT NULL AND current\.round|WHERE reopen\.run_id = dig\.dig_run_id\), 0\)::smallint AS round$/u, /hidden/u],
       ["held_copy.read_newest_material", sql0265, /SELECT pg_catalog\.jsonb_build_object\(|<> 'TAKEN_DOWN'$/u, /dropped/u],
-      ["held_copy.dig_material_reviewed", sql0266, /known\.at IS NOT NULL\), false\)/u, /material_drop/u]] as const) {
+      ["held_copy.dig_material_reviewed", sql0266, /known\.at IS NOT NULL\), false\)/u, /material_drop/u],
+      ["serve.run_removed_by_synthesis_check", (await bytesOf("0126_synthesis_check.sql")).toString("utf8"), /synthesis_check_erasure_binding WHERE run_id=p_run_id\)$/u, /reason='SYNTHESIS_CHECK'/u]] as const) {
       const [before, after] = [body(source, name), body(step.sql, name)];
       const gone = before.filter((line) => !after.includes(line));
       for (const line of gone) expect(dropped !== null && dropped.test(line), `${name}: ${line}`).toBe(true);
       expect(after.filter((line) => !before.includes(line)).join("\n"), name).toMatch(added);
+    }
+    // The person's Delete: every line it lost is in the run-set helper both Deletes read, word for word.
+    const [delete0265, delete0267, helper] = [body(sql0265, "erasure_held_copy.prepare_copy_erasure"), body(step.sql, "erasure_held_copy.prepare_copy_erasure"),
+      body(step.sql, "erasure_held_copy.copy_erasure_runs")];
+    for (const line of delete0265.filter((line) => !delete0267.includes(line))) {
+      const plain = line.trim().replace(/ THEN$/u, "");
+      expect(helper.some((moved) => moved.trim().replace(/\);$/u, "") === plain || moved.trim() === plain) || /IF EXISTS \(SELECT 1 FROM unnest\(v_runs\)|^\s+THEN$/u.test(line), line).toBe(true);
     }
     const loader = await readFile(new URL("migration-forward0267.ts", DB_SOURCE), "utf8");
     expect(loader).toContain(`const PREVIOUS = "${previous.name}";`);

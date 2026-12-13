@@ -2477,6 +2477,12 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0267_private_copy_after_a_review.sql",
   "grants": ["EXECUTE ON FUNCTION held_copy.settle_copy_pages(integer)", "EXECUTE ON FUNCTION held_copy.claim_notices(integer)",
     "EXECUTE ON FUNCTION held_copy.read_notice(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.complete_notice(uuid,uuid,text)"]
+},
+// 0267: the site's deletion of a copy whose public debate stayed closed for good past its keep days, on the erasure login.
+{
+  "roleName": "debateai_erasure_runtime",
+  "source": "migrations/0267_private_copy_after_a_review.sql",
+  "grants": ["EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4275,7 +4281,7 @@ it("discloses exactly 0266's grants and its one revoke: the API's two new doors 
     .toEqual(revoked);
 });
 
-it("discloses exactly 0267's grants and takes none back: the runner's sweep and the API's three notice doors to the cross-account marker", async () => {
+it("discloses exactly 0267's grants and takes none back: the runner's sweep and the API's three notice doors to the cross-account marker, the site's deletion to the erasure login", async () => {
   const SOURCE = "migrations/0267_private_copy_after_a_review.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
@@ -4283,7 +4289,8 @@ it("discloses exactly 0267's grants and takes none back: the runner's sweep and 
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION held_copy.claim_notices(integer) TO debateai_rls_all_accounts;",
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer) TO debateai_erasure_runtime;",
+    "GRANT EXECUTE ON FUNCTION held_copy.claim_notices(integer) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION held_copy.complete_notice(uuid,uuid,text) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION held_copy.read_notice(uuid,uuid) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION held_copy.settle_copy_pages(integer) TO debateai_rls_all_accounts;"]);

@@ -528,3 +528,20 @@ export class PostgresCopyNoticeRepository {
     return (await this.pool.query<{ value: boolean }>("SELECT held_copy.complete_notice($1::uuid,$2::uuid,$3) AS value", [claim.noticeId, claim.claimToken, outcome])).rows[0]?.value === true;
   }
 }
+
+/** 0267: what the site's deletion of one copy closed for good answered. */
+export type ClosedCopyErasureOutcome = "PREPARED" | "GONE" | "NOT_DUE" | "RUNNING" | "ACCOUNT_CLOSING" | "CONTENDED" | "FAILED";
+
+/**
+ * 0267: the site's deletion of the private copies whose public debate stayed closed for good past their keep days, on the erasure login:
+ * each copy's runs marked as 0126 marks a run the site erases (0126's finalize, run by the API's erasure loop, then destroys their keys).
+ */
+export class PostgresClosedCopyErasureRepository {
+  constructor(private readonly pool: Executor) {}
+
+  async prepare(limit: number): Promise<readonly Readonly<{ outcome: ClosedCopyErasureOutcome; copyId: string; failureCode: string | null }>[]> {
+    return (await this.pool.query<{ outcome: ClosedCopyErasureOutcome; copy_id: string; failure_code: string | null }>(
+      "SELECT * FROM erasure_held_copy.prepare_closed_copy_erasures($1)", [limit])).rows
+      .map((row) => Object.freeze({ outcome: row.outcome, copyId: row.copy_id, failureCode: row.failure_code }));
+  }
+}

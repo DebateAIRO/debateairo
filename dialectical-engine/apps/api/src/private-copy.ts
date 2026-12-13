@@ -11,7 +11,7 @@ import {
 } from "@debateai/db";
 import {
   HELD_COPY_ANSWER_CARRIER, HELD_COPY_FRESH_MATERIAL_CARRIER, HELD_COPY_LINE_CARRIER, HELD_COPY_MATERIAL_CARRIER, PostgresHeldCopyErasureRepository, PostgresHeldCopyRepository,
-  PostgresCopyNoticeRepository, PostgresHeldCopyRunnerRepository, type HeldCopyDigForRunner, type HeldCopyPick, type OwnHeldCopy
+  PostgresClosedCopyErasureRepository, PostgresCopyNoticeRepository, PostgresHeldCopyRunnerRepository, type HeldCopyDigForRunner, type HeldCopyPick, type OwnHeldCopy
 } from "../../../packages/db/src/held-copy.js";
 import type { DigPickAuthor } from "./dig-admission.js";
 import { cardTextOf, pathCopyOf, publicAnswerCopyOf, publicMaterialOf, type AddedPageUpdate, type PublicCard } from "./public-tree.js";
@@ -134,7 +134,30 @@ export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Poo
   });
 }
 
-/** The API's mail loop's reads of the notices to copy owners (0267), on the API's own login. */
+/** How many copies one pass of the site's deletion of copies closed for good looks at. */
+export const CLOSED_COPY_ERASURES_PER_PASS = 20;
+
+/**
+ * The site's deletion of the private copies whose public debate stayed closed for good past their keep days (0267), on the erasure
+ * login, for the API's erasure loop. A copy that could not be taken now (busy, running, failed) stays due and is tried on the next pass;
+ * each such answer is logged with its code and nothing else.
+ */
+export function closedCopyErasureOf(erasurePool: Pool, log: (line: string) => void = (line) => console.error(line)): Readonly<{ run: () => Promise<number> }> {
+  const repository = new PostgresClosedCopyErasureRepository(erasurePool);
+  return Object.freeze({
+    run: async () => {
+      const outcomes = await repository.prepare(CLOSED_COPY_ERASURES_PER_PASS);
+      for (const found of outcomes) {
+        if (found.outcome === "RUNNING" || found.outcome === "CONTENDED" || found.outcome === "FAILED") {
+          log(`[CLOSED_COPY_ERASURE_${found.outcome}]${found.failureCode === null ? "" : ` ${found.failureCode}`}`);
+        }
+      }
+      return outcomes.filter((found) => found.outcome === "PREPARED").length;
+    }
+  });
+}
+
+/** The API's mail loop's reads of the notices to copy owners (0267), on the API's system login. */
 export const copyNoticeRepositoryOf = (pool: Pool): PostgresCopyNoticeRepository => new PostgresCopyNoticeRepository(pool);
 
 export type PrivateCopyRefusal = PrivateCopyStartRefused["error"];

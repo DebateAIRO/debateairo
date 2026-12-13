@@ -128,6 +128,34 @@ CREATE INDEX IF NOT EXISTS notice_owner ON held_copy.notice (owner_ref);
 CREATE INDEX IF NOT EXISTS notice_copy ON held_copy.notice (copy_id);
 SELECT core.install_truncate_guard('held_copy.notice');
 
+-- The site's deletion of a copy whose public debate stayed closed for good past held_copy.closed_copy_keep_days(): one row per copy, no
+-- text, written in the transaction that marks its runs. reason SITE_CLOSED_FOR_GOOD tells it from the person's own Delete, which writes
+-- none. Kept twelve months (the sweep removes older rows), gone with the account; no login reads it.
+CREATE TABLE IF NOT EXISTS held_copy.site_deletion (
+  deletion_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  copy_id uuid NOT NULL,
+  owner_ref uuid NOT NULL REFERENCES identity."user"(owner_ref) ON DELETE CASCADE,
+  publication_ref uuid NOT NULL,
+  closed_at timestamptz NOT NULL,
+  deleted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  reason text NOT NULL CONSTRAINT site_deletion_reason_check CHECK (reason = 'SITE_CLOSED_FOR_GOOD'),
+  run_count integer NOT NULL CONSTRAINT site_deletion_run_count_check CHECK (run_count BETWEEN 0 AND 100000),
+  CONSTRAINT site_deletion_once UNIQUE (copy_id)
+);
+CREATE INDEX IF NOT EXISTS site_deletion_owner ON held_copy.site_deletion (owner_ref);
+CREATE INDEX IF NOT EXISTS site_deletion_kept ON held_copy.site_deletion (deleted_at);
+SELECT core.install_truncate_guard('held_copy.site_deletion');
+DROP TRIGGER IF EXISTS guard_record ON held_copy.site_deletion;
+CREATE TRIGGER guard_record BEFORE UPDATE OR DELETE ON held_copy.site_deletion FOR EACH ROW EXECUTE FUNCTION held_copy.guard_record();
+
+-- 0126's erasure binding says why the site erased a run: SYNTHESIS_CHECK (the end-of-debate check removed the debate; every row before
+-- this step) or CLOSED_COPY (a private copy's run, deleted after its public debate stayed closed for good). Only the first means the
+-- check removed it (serve.run_removed_by_synthesis_check, restated below).
+ALTER TABLE identity.synthesis_check_erasure_binding ADD COLUMN IF NOT EXISTS reason text NOT NULL DEFAULT 'SYNTHESIS_CHECK';
+ALTER TABLE identity.synthesis_check_erasure_binding DROP CONSTRAINT IF EXISTS synthesis_check_erasure_binding_reason_check;
+ALTER TABLE identity.synthesis_check_erasure_binding ADD CONSTRAINT synthesis_check_erasure_binding_reason_check
+  CHECK (reason IN ('SYNTHESIS_CHECK','CLOSED_COPY'));
+
 -- 2. The copy's guard ------------------------------------------------------------------------------------------------------------
 -- 0256's guard_record, word for word, with one more branch before its refusal: a row of held_copy.material or held_copy.fresh_material
 -- may be deleted only in the transaction that wrote its drop record. A delete with no such record is still refused.
@@ -156,6 +184,10 @@ BEGIN
   -- A dig's material, or one sealed again, goes only in the transaction that wrote its drop record (held_copy.material_drop).
   IF TG_TABLE_NAME IN ('material','fresh_material') AND EXISTS (SELECT 1 FROM held_copy.material_drop AS dropped
       WHERE dropped.material_id = (v_old->>'material_id')::uuid AND dropped.drop_xid = pg_catalog.pg_current_xact_id()) THEN
+    RETURN OLD;
+  END IF;
+  -- A site deletion record goes once its twelve months are over.
+  IF TG_TABLE_NAME = 'site_deletion' AND (v_old->>'deleted_at')::timestamptz < pg_catalog.clock_timestamp() - interval '12 months' THEN
     RETURN OLD;
   END IF;
   RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='HELD_COPY_APPEND_ONLY';
@@ -218,9 +250,35 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS
   SELECT 30
 $$;
 
+-- When the page's current closure for good began, from the rows that closed it: the first visibility event since the page was last
+-- published (a take-down), else the first team decision that it stays hidden, taken during the newest hide. Null when the page is not
+-- closed for good. The 30 days, every delete_on and the mailed date count from this moment, so a sweep that ran late moves none of them.
+-- A helper no login runs.
+CREATE OR REPLACE FUNCTION held_copy.page_closed_at(p_publication_ref uuid) RETURNS timestamptz
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE
+    WHEN held_copy.page_state(p_publication_ref) <> 'TAKEN_DOWN' THEN NULL
+    WHEN NOT COALESCE((SELECT newest.state = 'PUBLISHED' AND newest.publication_ref = p_publication_ref FROM core.run_visibility_event AS newest
+        WHERE newest.run_id = root.run_id ORDER BY newest.at_seq DESC LIMIT 1), false)
+      THEN (SELECT pg_catalog.min(event.occurred_at) FROM core.run_visibility_event AS event WHERE event.run_id = root.run_id
+        AND event.at_seq > COALESCE((SELECT pg_catalog.max(published.at_seq) FROM core.run_visibility_event AS published
+          WHERE published.run_id = root.run_id AND published.state = 'PUBLISHED' AND published.publication_ref = p_publication_ref), 0))
+    ELSE (SELECT pg_catalog.min(decision.recorded_at) FROM identity.moderation_decision AS decision WHERE decision.publication_ref = p_publication_ref
+      AND decision.revision >= (SELECT pg_catalog.max(event.revision) FROM identity.public_review_event AS event
+        WHERE event.publication_ref = p_publication_ref AND event.action = 'HIDE'))
+  END
+  FROM (SELECT core.run_of_publication(p_publication_ref) AS run_id) AS root
+$$;
+
+-- The day a copy of a page closed at p_closed_at is deleted (UTC, YYYY-MM-DD): the day its keep days end. A helper no login runs.
+CREATE OR REPLACE FUNCTION held_copy.copy_delete_on(p_closed_at timestamptz) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT pg_catalog.to_char((p_closed_at AT TIME ZONE 'UTC') + pg_catalog.make_interval(days => held_copy.closed_copy_keep_days()), 'YYYY-MM-DD')
+$$;
+
 -- A copy's review facts for its owner's reads: hidden_by_review (how many of the copy's digs are hidden now), changed_by_review (a review
--- step that can change text came after the oldest of its digs was made), and for a page closed for good closed_at (when the sweep saw it
--- closed) and delete_on (the day the copy is due for deletion). A helper no login runs.
+-- step that can change text came after the oldest of its digs was made), and for a page closed for good closed_at (when its closure
+-- began, held_copy.page_closed_at) and delete_on (the day the site deletes the copy). A helper no login runs.
 CREATE OR REPLACE FUNCTION held_copy.review_facts(p_copy_id uuid, p_state text) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT pg_catalog.jsonb_build_object(
@@ -228,12 +286,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       'changed_by_review', EXISTS (SELECT 1 FROM identity.public_review_event AS event
         WHERE event.publication_ref = copy.publication_ref AND event.action IN ('REMOVE_DIG','PUT_BACK','CORRECT','HIDE_REPORT')
           AND event.recorded_at > (SELECT pg_catalog.min(dig.joined_at) FROM held_copy.dig AS dig WHERE dig.copy_id = p_copy_id)))
-    || CASE WHEN p_state = 'TAKEN_DOWN' AND seen.closed THEN pg_catalog.jsonb_build_object('closed_at', seen.closed_since,
-        'delete_on', pg_catalog.to_char((seen.closed_since AT TIME ZONE 'UTC') + pg_catalog.make_interval(days => held_copy.closed_copy_keep_days()), 'YYYY-MM-DD'))
-      ELSE '{}'::jsonb END
+    || CASE WHEN p_state = 'TAKEN_DOWN' AND closure.at IS NOT NULL THEN pg_catalog.jsonb_build_object('closed_at', closure.at,
+        'delete_on', held_copy.copy_delete_on(closure.at)) ELSE '{}'::jsonb END
   FROM held_copy.copy AS copy
-  LEFT JOIN LATERAL (SELECT seen.closed, seen.closed_since FROM held_copy.page_seen AS seen WHERE seen.publication_ref = copy.publication_ref
-    ORDER BY seen.seen_at DESC, seen.seen_id LIMIT 1) AS seen ON true
+  CROSS JOIN LATERAL (SELECT held_copy.page_closed_at(copy.publication_ref) AS at) AS closure
   WHERE copy.copy_id = p_copy_id
 $$;
 
@@ -684,12 +740,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- Whether a page with live copies is owed a settle: its text revision or closed state moved since the newest held_copy.page_seen row
--- (or it has none), or a material row of its copies is stale. Never while the page is under review. A helper no login runs.
+-- (or it has none), a closed page's closure began again, or a material row of its copies is stale. Never while the page is under review.
+-- A helper no login runs.
 CREATE OR REPLACE FUNCTION held_copy.page_owed(p_publication_ref uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT held_copy.page_state(p_publication_ref) <> 'UNDER_REVIEW' AND (
     seen.seen_id IS NULL OR seen.text_revision <> held_copy.text_revision(p_publication_ref)
     OR seen.closed <> (held_copy.page_state(p_publication_ref) = 'TAKEN_DOWN')
+    OR (seen.closed AND seen.closed_since IS DISTINCT FROM COALESCE(held_copy.page_closed_at(p_publication_ref), seen.closed_since))
     OR EXISTS (SELECT 1 FROM held_copy.copy AS copy JOIN held_copy.material AS material ON material.copy_id = copy.copy_id
       WHERE copy.publication_ref = p_publication_ref AND copy.deleted_at IS NULL
         AND held_copy.material_stale(p_publication_ref, material.material_id, material.read_at_revision, material.recorded_at))
@@ -697,7 +755,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       WHERE copy.publication_ref = p_publication_ref AND copy.deleted_at IS NULL
         AND held_copy.material_stale(p_publication_ref, fresh.material_id, fresh.read_at_revision, fresh.recorded_at)))
   FROM (SELECT 1) AS one
-  LEFT JOIN LATERAL (SELECT newest.seen_id, newest.text_revision, newest.closed FROM held_copy.page_seen AS newest
+  LEFT JOIN LATERAL (SELECT newest.seen_id, newest.text_revision, newest.closed, newest.closed_since FROM held_copy.page_seen AS newest
     WHERE newest.publication_ref = p_publication_ref ORDER BY newest.seen_at DESC, newest.seen_id LIMIT 1) AS seen ON true
 $$;
 
@@ -753,14 +811,15 @@ BEGIN
       WHERE dropped.drop_xid = pg_catalog.pg_current_xact_id() AND dropped.kind = 'FRESH');
     -- The page's state as settled now, when it moved; and what that move tells each person who keeps a copy of it.
     SELECT * INTO v_seen FROM held_copy.page_seen AS seen WHERE seen.publication_ref = v_page ORDER BY seen.seen_at DESC, seen.seen_id LIMIT 1;
-    CONTINUE WHEN FOUND AND v_seen.text_revision = v_revision AND v_seen.closed = v_closed;
-    v_since := CASE WHEN NOT v_closed THEN NULL WHEN v_seen.closed THEN v_seen.closed_since ELSE pg_catalog.clock_timestamp() END;
+    -- The closure's own moment (when the page was taken down, or the team decided it stays hidden), not when this sweep saw it.
+    v_since := CASE WHEN v_closed THEN COALESCE(held_copy.page_closed_at(v_page), v_seen.closed_since, pg_catalog.clock_timestamp()) END;
+    CONTINUE WHEN FOUND AND v_seen.text_revision = v_revision AND v_seen.closed = v_closed AND v_seen.closed_since IS NOT DISTINCT FROM v_since;
     INSERT INTO held_copy.page_seen (publication_ref, text_revision, closed, closed_since) VALUES (v_page, v_revision, v_closed, v_since)
     RETURNING seen_id INTO v_seen_id;
-    IF v_closed AND v_seen.closed IS DISTINCT FROM true THEN
+    IF v_closed AND (v_seen.closed IS DISTINCT FROM true OR v_seen.closed_since IS DISTINCT FROM v_since) THEN
       INSERT INTO held_copy.notice (owner_ref, copy_id, publication_ref, seen_id, kind, delete_on, mail_locale, happened_at)
       SELECT copy.owner_ref, copy.copy_id, v_page, v_seen_id, 'COPY_CLOSED',
-        ((v_since AT TIME ZONE 'UTC') + pg_catalog.make_interval(days => held_copy.closed_copy_keep_days()))::date,
+        held_copy.copy_delete_on(v_since)::date,
         held_copy.notice_locale(copy.owner_ref), v_since
       FROM held_copy.copy AS copy WHERE copy.publication_ref = v_page AND copy.deleted_at IS NULL
       ON CONFLICT (owner_ref, publication_ref, kind, seen_id) DO NOTHING;
@@ -823,7 +882,8 @@ $$;
 
 -- What the sender needs, under a live claim: the account's own address (sealed under its key), the kind, the moment, the language, the
 -- page's public reference (for the copy's link), the deletion day and the number of hidden digs. NULL: no live claim, the account is not
--- active, the copy is gone, or the page no longer is as the notice says (closed for a COPY_CLOSED, public for the others).
+-- active, the copy is gone, or the page no longer is as the notice says (closed by the same closure for a COPY_CLOSED, public for the
+-- others).
 CREATE OR REPLACE FUNCTION held_copy.read_notice(p_notice uuid, p_claim uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT pg_catalog.jsonb_build_object('userId', account.user_id, 'kind', n.kind, 'happenedAt', n.happened_at, 'mailLocale', n.mail_locale,
@@ -833,6 +893,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     JOIN held_copy.copy AS copy ON copy.copy_id = n.copy_id AND copy.deleted_at IS NULL
   WHERE n.notice_id = p_notice AND n.claim_token = p_claim AND n.claim_expires_at > pg_catalog.clock_timestamp()
     AND (held_copy.page_state(n.publication_ref) = 'TAKEN_DOWN') = (n.kind = 'COPY_CLOSED')
+    AND (n.kind <> 'COPY_CLOSED' OR n.happened_at = held_copy.page_closed_at(n.publication_ref))
     AND held_copy.page_state(n.publication_ref) <> 'UNDER_REVIEW'
 $$;
 
@@ -850,23 +911,395 @@ BEGIN
 END;
 $$;
 
+-- 7b. The site's deletion of a copy closed for good -----------------------------------------------------------------------------
+-- 0126's run_removed_by_synthesis_check, word for word, but a run the site erased only because its private copy's page stayed closed
+-- (reason CLOSED_COPY) was not removed by the check: the check's notice, its REMOVED state and every reader of that test pass it by.
+CREATE OR REPLACE FUNCTION serve.run_removed_by_synthesis_check(p_run_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+  SELECT EXISTS(SELECT 1 FROM serve.synthesis_check_removal_request WHERE run_id=p_run_id)
+    OR EXISTS(SELECT 1 FROM identity.synthesis_check_erasure_binding WHERE run_id=p_run_id AND reason='SYNTHESIS_CHECK')
+$$;
+
+-- The runs a copy's Delete takes, and whether one of them still works: 0265's prepare_copy_erasure's own lines, moved here unchanged so the
+-- person's Delete and the site's deletion take exactly the same runs (each dig of every copy of the person's on the page, each stray,
+-- each run made for a reservation, their re-admission chains and the digs made from them, kept only as 0247 would erase them).
+-- base: the runs before the chains; runs: what is erased; running: a run still works, a turn of the line has no row, or a reservation is
+-- under an hour old. A helper no login runs.
+CREATE OR REPLACE FUNCTION erasure_held_copy.copy_erasure_runs(p_owner_ref uuid, p_publication_ref uuid)
+RETURNS TABLE(base uuid[], runs uuid[], running boolean)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_base uuid[];
+  v_runs uuid[];
+BEGIN
+  v_base := ARRAY(
+    SELECT listed.run_id FROM (
+      SELECT dig.dig_run_id AS run_id, copy.made_at AS at, dig.dig_order AS position FROM held_copy.dig AS dig
+        JOIN held_copy.copy AS copy ON copy.copy_id=dig.copy_id
+      WHERE copy.owner_ref=p_owner_ref AND copy.publication_ref=p_publication_ref AND dig.owner_ref=p_owner_ref
+      UNION ALL
+      SELECT stray.run_id, stray.recorded_at, 0 FROM held_copy.stray AS stray
+      WHERE stray.owner_ref=p_owner_ref AND stray.publication_ref=p_publication_ref
+      UNION ALL
+      SELECT reservation.run_id, reservation.reserved_at, 0 FROM held_copy.reservation AS reservation
+      WHERE reservation.owner_ref=p_owner_ref AND reservation.publication_ref=p_publication_ref
+        AND EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id=reservation.run_id)
+    ) AS listed ORDER BY listed.at, listed.position, listed.run_id);
+  v_runs := ARRAY(SELECT DISTINCT expanded.run_id FROM (
+      SELECT base.run_id FROM unnest(v_base) AS base(run_id)
+      UNION SELECT chained.run_id FROM unnest(v_base) AS base(run_id) CROSS JOIN LATERAL unnest(core.private_erasure_run_chain(base.run_id)) AS chained(run_id)
+    ) AS expanded ORDER BY expanded.run_id);
+  v_runs := ARRAY(SELECT DISTINCT expanded.run_id FROM unnest(v_runs || erasure_digs.private_erasure_dig_runs(v_runs,p_owner_ref)) AS expanded(run_id)
+    ORDER BY expanded.run_id);
+  -- Only what 0247 itself would erase as a dig: a run marked a dig, never published, no public contribution, the person's from its first
+  -- ownership event to its last. Anything else is never reached through the copy's Delete.
+  v_runs := ARRAY(SELECT listed.run_id FROM unnest(v_runs) AS listed(run_id)
+    WHERE EXISTS (SELECT 1 FROM identity.dig_run AS mark WHERE mark.run_id=listed.run_id)
+      AND NOT EXISTS (SELECT 1 FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id=listed.run_id)
+      AND NOT EXISTS (SELECT 1 FROM serve.publication_snapshot AS snapshot WHERE snapshot.run_id=listed.run_id)
+      AND NOT EXISTS (SELECT 1 FROM core.run_visibility_event AS event WHERE event.run_id=listed.run_id AND event.state='PUBLISHED')
+      AND p_owner_ref=(SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id=listed.run_id ORDER BY event.at_seq ASC LIMIT 1)
+      AND p_owner_ref=(SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id=listed.run_id ORDER BY event.at_seq DESC LIMIT 1)
+    ORDER BY listed.run_id);
+  RETURN QUERY SELECT v_base, v_runs, (EXISTS (SELECT 1 FROM unnest(v_runs) AS listed(run_id)
+        WHERE (EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id=listed.run_id AND work.state NOT IN ('DONE','FAILED'))
+            AND NOT COALESCE((SELECT pause.kind='PAUSED' FROM identity.run_pause_event AS pause WHERE pause.run_id=listed.run_id
+              ORDER BY pause.event_no DESC LIMIT 1), false)
+            AND NOT EXISTS (SELECT 1 FROM core.run_supersession AS superseded WHERE superseded.old_run_id=listed.run_id))
+          OR EXISTS (SELECT 1 FROM held_copy.turn AS turn WHERE turn.run_id=listed.run_id
+            AND NOT EXISTS (SELECT 1 FROM held_copy.line_update AS written WHERE written.update_id=turn.update_id)))
+      OR EXISTS (SELECT 1 FROM held_copy.reservation AS waiting WHERE waiting.owner_ref=p_owner_ref AND waiting.publication_ref=p_publication_ref
+        AND waiting.reserved_at>clock_timestamp()-interval '1 hour'));
+END;
+$$;
+
+-- 0265's prepare_copy_erasure, word for word, but its run set and its RUNNING test are erasure_held_copy.copy_erasure_runs.
+CREATE OR REPLACE FUNCTION erasure_held_copy.prepare_copy_erasure(p_publication_ref uuid, p_run_id uuid, p_user_id uuid, p_owner_ref uuid,
+  p_session_id uuid, p_grant_token_hash text)
+RETURNS TABLE(outcome text, erasure_id uuid, failure_code text)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  v_now timestamptz := clock_timestamp();
+  v_chain uuid[];
+  v_base uuid[];
+  v_runs uuid[];
+  v_copy uuid;
+  v_outcome text;
+  v_erasure_id uuid;
+  v_grant_id uuid;
+  v_marked_at timestamptz;
+  v_audit_token uuid;
+  v_digs uuid[];
+  v_dig uuid;
+  v_attempt integer;
+  v_request_ref uuid;
+  v_audit_id uuid;
+  v_audit_actor_ref uuid;
+  v_audit_target_ref uuid;
+  v_cleanup_publication_refs uuid[];
+  v_failure text;
+  v_running boolean;
+BEGIN
+  IF p_publication_ref IS NULL OR p_run_id IS NULL OR p_owner_ref IS NULL THEN
+    RETURN QUERY SELECT 'NOT_FOUND'::text,NULL::uuid,NULL::text; RETURN;
+  END IF;
+  v_chain := core.private_erasure_run_chain(p_run_id);
+  -- 0178's preauthorization (0178:1329-1361), as 0247 and 0248 repeat it: nothing is locked before it answers.
+  IF NOT EXISTS (
+    SELECT 1
+    FROM identity."user" AS account
+    JOIN identity.session AS session
+      ON session.user_id=account.user_id
+     AND session.session_id=p_session_id
+    JOIN identity.step_up_grant AS step_grant
+      ON step_grant.user_id=account.user_id
+     AND step_grant.session_id=session.session_id
+    WHERE account.user_id=p_user_id
+      AND account.owner_ref=p_owner_ref
+      AND account.state='active'
+      AND session.revoked_at IS NULL
+      AND session.idle_expires_at>v_now
+      AND LEAST(session.absolute_expires_at,session.created_at+interval '720 hours')>GREATEST(v_now,clock_timestamp())
+      AND step_grant.token_hash=p_grant_token_hash
+      AND step_grant.action='DELETE_PRIVATE_DEBATE'
+      AND step_grant.target_run_id=ANY(v_chain)
+      AND step_grant.target_account_id IS NULL
+      AND step_grant.consumed_at IS NULL
+      AND step_grant.issued_at<=v_now
+      AND step_grant.expires_at>v_now
+      AND p_owner_ref=(
+        SELECT ownership.owner_ref FROM core.run_ownership_event AS ownership
+        WHERE ownership.run_id=p_run_id ORDER BY ownership.at_seq ASC LIMIT 1
+      )
+      AND p_owner_ref=(
+        SELECT ownership.owner_ref FROM core.run_ownership_event AS ownership
+        WHERE ownership.run_id=p_run_id ORDER BY ownership.at_seq DESC LIMIT 1
+      )
+  ) THEN
+    RETURN QUERY SELECT 'NOT_FOUND'::text,NULL::uuid,NULL::text; RETURN;
+  END IF;
+  -- The person's lock on the page, then each copy's, as every door of the copy takes them.
+  PERFORM pg_advisory_xact_lock(hashtextextended('held_copy:page:'||p_owner_ref::text||':'||p_publication_ref::text,0));
+  FOR v_copy IN SELECT copy.copy_id FROM held_copy.copy AS copy WHERE copy.owner_ref=p_owner_ref AND copy.publication_ref=p_publication_ref
+      ORDER BY copy.copy_id LOOP
+    PERFORM pg_advisory_xact_lock(hashtextextended('held_copy:copy:'||v_copy::text,0));
+  END LOOP;
+  -- Every debate that hangs on the person's copies of the page: each dig of every copy of theirs on it (live, or marked and still waiting
+  -- for its runs), each stray, each run made for a reservation of theirs on it; then, as 0247 would take them for each, its re-admission
+  -- chain and every dig made from any of them (an ordinary or carry-on dig made under a copy's dig too), at every level.
+  SELECT found.base, found.runs, found.running INTO v_base, v_runs, v_running
+  FROM erasure_held_copy.copy_erasure_runs(p_owner_ref, p_publication_ref) AS found;
+  IF NOT EXISTS (SELECT 1 FROM unnest(v_chain) AS chain(run_id) WHERE chain.run_id=ANY(v_base)) THEN
+    RETURN QUERY SELECT 'NOT_FOUND'::text,NULL::uuid,NULL::text; RETURN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM unnest(v_chain) AS chain(run_id) WHERE chain.run_id=ANY(v_runs)) THEN
+    RETURN QUERY SELECT 'NOT_FOUND'::text,NULL::uuid,NULL::text; RETURN;
+  END IF;
+  -- UNDER_REVIEW, and nothing marked: the public debate is hidden for a review, so the copy's Delete is not offered until the review ends
+  -- (0256's page_state; a debate closed for good is no longer under review, and its copy may be deleted).
+  IF held_copy.page_state(p_publication_ref)='UNDER_REVIEW' THEN
+    RETURN QUERY SELECT 'UNDER_REVIEW'::text,NULL::uuid,NULL::text; RETURN;
+  END IF;
+  -- RUNNING, and nothing marked: a run of any of them still working (its work not ended, not paused at the month wall, not superseded by
+  -- a re-admission), a turn of the copy's line with no row yet, or a reservation of the page less than an hour old.
+  IF v_running THEN
+    RETURN QUERY SELECT 'RUNNING'::text,NULL::uuid,NULL::text; RETURN;
+  END IF;
+  BEGIN
+    SELECT delegated.outcome,delegated.erasure_id INTO v_outcome,v_erasure_id
+    FROM erasure_digs.prepare_private_run_erasure_with_digs(p_run_id,p_user_id,p_owner_ref,p_session_id,p_grant_token_hash) AS delegated;
+    IF v_outcome='PREPARED' THEN
+      BEGIN
+        -- The grant that prepare consumed and the instant it marked the named debate, read from the binding it just wrote.
+        SELECT binding.grant_id,binding.created_at INTO v_grant_id,v_marked_at
+        FROM identity.private_erasure_audit_binding AS binding
+        WHERE binding.request_ref=v_erasure_id AND binding.user_id=p_user_id AND binding.session_id=p_session_id
+          AND binding.consumed_at IS NULL AND binding.run_id=ANY(v_chain);
+        IF NOT FOUND THEN
+          RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_ERASURE_BINDING_UNRESOLVED';
+        END IF;
+        SELECT account.audit_token INTO v_audit_token FROM identity."user" AS account WHERE account.user_id=p_user_id;
+        -- 0247's prepare marked the confirmed debate's chain and the digs made from it; the rest are marked here, each once.
+        v_digs := ARRAY(SELECT listed.run_id FROM unnest(v_runs) AS listed(run_id) WHERE listed.run_id<>ALL(v_chain)
+          AND EXISTS (SELECT 1 FROM core.run_content_attestation_secret AS secret WHERE secret.run_id=listed.run_id));
+        v_digs := erasure_digs.private_erasure_lock_digs(v_chain,v_digs,p_owner_ref);
+        FOREACH v_dig IN ARRAY v_digs LOOP
+          SELECT COALESCE(array_agg(snapshot.publication_ref ORDER BY snapshot.publication_ref),ARRAY[]::uuid[])
+          INTO v_cleanup_publication_refs
+          FROM serve.publication_snapshot AS snapshot WHERE snapshot.run_id=v_dig;
+          v_attempt := 0;
+          LOOP
+            v_attempt := v_attempt+1;
+            IF v_attempt>8 THEN
+              RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_ERASURE_REFS_EXHAUSTED';
+            END IF;
+            v_request_ref := gen_random_uuid();
+            v_audit_id := gen_random_uuid();
+            v_audit_actor_ref := gen_random_uuid();
+            v_audit_target_ref := gen_random_uuid();
+            CONTINUE WHEN (SELECT count(DISTINCT value) FROM unnest(ARRAY[
+              v_request_ref,v_audit_id,v_audit_actor_ref,v_audit_target_ref
+            ]) AS value)<>4 OR ARRAY[
+              v_request_ref,v_audit_id,v_audit_actor_ref,v_audit_target_ref
+            ] && (ARRAY[
+              p_run_id,p_user_id,p_owner_ref,p_session_id,v_grant_id,v_audit_token
+            ]||v_chain||v_runs);
+            BEGIN
+              INSERT INTO core.publication_ref_tombstone(ref,ref_kind,created_at) VALUES
+                (v_request_ref,'private_erasure_request',v_marked_at),
+                (v_audit_id,'private_erasure_audit_id',v_marked_at),
+                (v_audit_actor_ref,'private_erasure_audit_actor',v_marked_at),
+                (v_audit_target_ref,'private_erasure_audit_target',v_marked_at);
+              INSERT INTO identity.private_erasure_audit_binding(
+                request_ref,user_id,session_id,run_id,grant_id,audit_id,
+                audit_actor_ref,audit_target_ref,created_at
+              ) VALUES (
+                v_request_ref,p_user_id,p_session_id,v_dig,v_grant_id,v_audit_id,
+                v_audit_actor_ref,v_audit_target_ref,v_marked_at
+              );
+              INSERT INTO serve.private_run_key_cleanup_intent(
+                request_ref,user_id,run_id,requested_at,cleanup_publication_refs
+              ) VALUES (v_request_ref,p_user_id,v_dig,v_marked_at,v_cleanup_publication_refs);
+              DELETE FROM core.run_content_attestation_secret WHERE run_id=v_dig;
+              IF NOT FOUND THEN
+                RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='CONTENT_ATTESTATION_SECRET_UNRESOLVED';
+              END IF;
+              EXIT;
+            EXCEPTION WHEN unique_violation THEN
+              NULL;
+            END;
+          END LOOP;
+        END LOOP;
+        -- The page's reservations whose run exists go with it (their runs are marked above). One whose run is not made yet stays until its
+        -- week is out, so a run made late still finds it and is kept as a stray rather than on nothing.
+        DELETE FROM held_copy.reservation AS waiting WHERE waiting.owner_ref=p_owner_ref AND waiting.publication_ref=p_publication_ref
+          AND (EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id=waiting.run_id)
+            OR waiting.reserved_at<clock_timestamp()-interval '7 days');
+      EXCEPTION
+        WHEN lock_not_available THEN RAISE;
+        WHEN deadlock_detected OR serialization_failure THEN
+          RAISE EXCEPTION USING ERRCODE='lock_not_available', MESSAGE='PRIVATE_COPY_ERASURE_CLASH';
+        WHEN OTHERS THEN
+          v_failure := CASE WHEN SQLERRM ~ '^[A-Z][A-Z0-9_]{2,63}$' THEN SQLERRM ELSE SQLSTATE END;
+      END;
+      IF v_failure IS NOT NULL THEN
+        RAISE EXCEPTION USING ERRCODE='DG257', MESSAGE=v_failure;
+      END IF;
+    END IF;
+  EXCEPTION
+    WHEN lock_not_available THEN
+      RETURN QUERY SELECT 'CONTENDED'::text,NULL::uuid,NULL::text; RETURN;
+    WHEN SQLSTATE 'DG257' THEN
+      RETURN QUERY SELECT 'DIGS_UNRESOLVED'::text,NULL::uuid,SQLERRM; RETURN;
+  END;
+  RETURN QUERY SELECT v_outcome,v_erasure_id,NULL::text;
+END;
+$$;
+
+-- The site's deletion of the copies whose public debate has been closed for good for held_copy.closed_copy_keep_days() full days since
+-- its closure began (held_copy.page_closed_at), on the erasure login, at most p_limit (1 to 100) copies a call, oldest closure first.
+-- For each, in a subtransaction of its own: the page's review lock (so a REPUBLISH or a team decision waits for this transaction), the
+-- person's page lock and the copy's, then everything checked again under them (the copy live, the page still closed for good by the same
+-- closure, the days full, nothing running, the account active); then each run the person's Delete would take
+-- (erasure_held_copy.copy_erasure_runs, locked as 0247 locks digs) is marked as 0126 and 0247 mark a run the site erases: four refs in
+-- the tombstone registry, an erasure binding (reason CLOSED_COPY), its key-cleanup intent, its attestation secret deleted, which takes
+-- the copy's rows with it. The page's reservations go, a copy left with no run is marked deleted, and its deletion record is written.
+-- 0126's finalize then destroys each run's key on the API's erasure loop and writes debate.system.erased. Rows of
+-- held_copy.site_deletion older than twelve months go first. Answers one row per copy looked at: PREPARED, GONE (deleted meanwhile),
+-- NOT_DUE (opened again, or a new closure), RUNNING, ACCOUNT_CLOSING, CONTENDED (busy: the next pass tries again), FAILED (with a code);
+-- nothing of a copy that did not answer PREPARED was changed.
+CREATE OR REPLACE FUNCTION erasure_held_copy.prepare_closed_copy_erasures(p_limit integer)
+RETURNS TABLE(outcome text, copy_id uuid, failure_code text)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_copy held_copy.copy%ROWTYPE;
+  v_closed_at timestamptz;
+  v_user_id uuid;
+  v_state text;
+  v_base uuid[];
+  v_runs uuid[];
+  v_running boolean;
+  v_run uuid;
+  v_now timestamptz;
+  v_attempt integer;
+  v_request_ref uuid;
+  v_audit_id uuid;
+  v_audit_actor_ref uuid;
+  v_audit_target_ref uuid;
+  v_cleanup_publication_refs uuid[];
+  v_outcome text;
+  v_code text;
+BEGIN
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID'; END IF;
+  DELETE FROM held_copy.site_deletion AS kept WHERE kept.deleted_at < pg_catalog.clock_timestamp() - interval '12 months';
+  FOR v_copy IN SELECT due.* FROM held_copy.copy AS due
+      WHERE due.deleted_at IS NULL AND held_copy.page_state(due.publication_ref) = 'TAKEN_DOWN'
+        AND held_copy.page_closed_at(due.publication_ref) <= pg_catalog.clock_timestamp() - pg_catalog.make_interval(days => held_copy.closed_copy_keep_days())
+      ORDER BY held_copy.page_closed_at(due.publication_ref), due.copy_id LIMIT p_limit LOOP
+    v_outcome := NULL;
+    v_code := NULL;
+    BEGIN
+      PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:public-tree:' || v_copy.publication_ref::text, 0));
+      PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('held_copy:page:' || v_copy.owner_ref::text || ':' || v_copy.publication_ref::text, 0));
+      PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('held_copy:copy:' || v_copy.copy_id::text, 0));
+      v_state := held_copy.page_state(v_copy.publication_ref);
+      v_closed_at := held_copy.page_closed_at(v_copy.publication_ref);
+      SELECT account.user_id INTO v_user_id FROM identity."user" AS account WHERE account.owner_ref = v_copy.owner_ref AND account.state = 'active';
+      IF NOT EXISTS (SELECT 1 FROM held_copy.copy AS live WHERE live.copy_id = v_copy.copy_id AND live.deleted_at IS NULL) THEN
+        v_outcome := 'GONE';
+      ELSIF v_state <> 'TAKEN_DOWN' OR v_closed_at IS NULL
+          OR v_closed_at > pg_catalog.clock_timestamp() - pg_catalog.make_interval(days => held_copy.closed_copy_keep_days()) THEN
+        v_outcome := 'NOT_DUE';
+      ELSIF v_user_id IS NULL THEN
+        -- The account is closing: its own erasure takes the copy and every run of it.
+        v_outcome := 'ACCOUNT_CLOSING';
+      ELSE
+        SELECT found.base, found.runs, found.running INTO v_base, v_runs, v_running
+        FROM erasure_held_copy.copy_erasure_runs(v_copy.owner_ref, v_copy.publication_ref) AS found;
+        IF v_running THEN
+          v_outcome := 'RUNNING';
+        ELSE
+          IF NOT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('identity:account:' || v_user_id::text, 0)) THEN
+            RAISE EXCEPTION USING ERRCODE='lock_not_available', MESSAGE='CLOSED_COPY_ERASURE_ACCOUNT_BUSY';
+          END IF;
+          v_runs := erasure_digs.private_erasure_lock_digs(ARRAY[]::uuid[], v_runs, v_copy.owner_ref);
+          v_now := pg_catalog.clock_timestamp();
+          FOREACH v_run IN ARRAY v_runs LOOP
+            SELECT COALESCE(pg_catalog.array_agg(snapshot.publication_ref ORDER BY snapshot.publication_ref), ARRAY[]::uuid[])
+            INTO v_cleanup_publication_refs FROM serve.publication_snapshot AS snapshot WHERE snapshot.run_id = v_run;
+            v_attempt := 0;
+            LOOP
+              v_attempt := v_attempt + 1;
+              IF v_attempt > 8 THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='CLOSED_COPY_ERASURE_REFS_EXHAUSTED'; END IF;
+              v_request_ref := gen_random_uuid();
+              v_audit_id := gen_random_uuid();
+              v_audit_actor_ref := gen_random_uuid();
+              v_audit_target_ref := gen_random_uuid();
+              CONTINUE WHEN (SELECT pg_catalog.count(DISTINCT value) FROM unnest(ARRAY[v_request_ref, v_audit_id, v_audit_actor_ref, v_audit_target_ref]) AS value) <> 4
+                OR ARRAY[v_request_ref, v_audit_id, v_audit_actor_ref, v_audit_target_ref] && (ARRAY[v_copy.copy_id, v_user_id, v_copy.owner_ref] || v_runs);
+              BEGIN
+                INSERT INTO core.publication_ref_tombstone(ref, ref_kind, created_at) VALUES
+                  (v_request_ref, 'synthesis_check_erasure_request', v_now),
+                  (v_audit_id, 'synthesis_check_erasure_audit_id', v_now),
+                  (v_audit_actor_ref, 'synthesis_check_erasure_audit_actor', v_now),
+                  (v_audit_target_ref, 'synthesis_check_erasure_audit_target', v_now);
+                INSERT INTO identity.synthesis_check_erasure_binding(request_ref, run_id, owner_ref, audit_id, audit_actor_ref, audit_target_ref, created_at, reason)
+                VALUES (v_request_ref, v_run, v_copy.owner_ref, v_audit_id, v_audit_actor_ref, v_audit_target_ref, v_now, 'CLOSED_COPY');
+                INSERT INTO serve.private_run_key_cleanup_intent(request_ref, user_id, run_id, requested_at, cleanup_publication_refs)
+                VALUES (v_request_ref, v_user_id, v_run, v_now, v_cleanup_publication_refs);
+                DELETE FROM core.run_content_attestation_secret AS secret WHERE secret.run_id = v_run;
+                IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='CONTENT_ATTESTATION_SECRET_UNRESOLVED'; END IF;
+                EXIT;
+              EXCEPTION WHEN unique_violation THEN
+                NULL;
+              END;
+            END LOOP;
+          END LOOP;
+          DELETE FROM held_copy.reservation AS waiting WHERE waiting.owner_ref = v_copy.owner_ref AND waiting.publication_ref = v_copy.publication_ref
+            AND (EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id = waiting.run_id) OR waiting.reserved_at < pg_catalog.clock_timestamp() - interval '7 days');
+          -- A copy none of whose runs could be taken (none left to erase) is marked deleted, so it is never looked at again.
+          IF EXISTS (SELECT 1 FROM held_copy.copy AS live WHERE live.copy_id = v_copy.copy_id AND live.deleted_at IS NULL) THEN
+            PERFORM held_copy.mark_deleted(v_copy.copy_id);
+          END IF;
+          INSERT INTO held_copy.site_deletion (copy_id, owner_ref, publication_ref, closed_at, reason, run_count)
+          VALUES (v_copy.copy_id, v_copy.owner_ref, v_copy.publication_ref, v_closed_at, 'SITE_CLOSED_FOR_GOOD', pg_catalog.cardinality(v_runs));
+          v_outcome := 'PREPARED';
+        END IF;
+      END IF;
+    EXCEPTION
+      WHEN lock_not_available OR deadlock_detected OR serialization_failure THEN
+        v_outcome := 'CONTENDED';
+      WHEN OTHERS THEN
+        v_outcome := 'FAILED';
+        v_code := CASE WHEN SQLERRM ~ '^[A-Z][A-Z0-9_]{2,63}$' THEN SQLERRM ELSE SQLSTATE END;
+    END;
+    RETURN QUERY SELECT v_outcome, v_copy.copy_id, v_code;
+  END LOOP;
+END;
+$$;
+
 -- 8. One owner, then the grants ---------------------------------------------------------------------------------------------------
 -- The new tables and functions are the owner's of 0256's objects (the owner of 0137's contributions), who owns what they read and write.
 -- The restated functions keep their owners, definer flags, paths and grants (CREATE OR REPLACE keeps them).
--- n1: reviewed gives only this step's three new tables and twelve new functions the owner of 0256's objects; the restated functions keep their owners
+-- n1: reviewed gives only this step's four new tables and fourteen new functions the owner of 0256's objects; the restated functions keep their owners
 DO $private_copy_after_a_review_owner$
 DECLARE
   v_owner name;
   v_name text;
 BEGIN
   SELECT pg_catalog.pg_get_userbyid(c.relowner) INTO STRICT v_owner FROM pg_catalog.pg_class AS c WHERE c.oid = 'held_copy.copy'::regclass;
-  FOREACH v_name IN ARRAY ARRAY['held_copy.material_drop', 'held_copy.page_seen', 'held_copy.notice'] LOOP
+  FOREACH v_name IN ARRAY ARRAY['held_copy.material_drop', 'held_copy.page_seen', 'held_copy.notice', 'held_copy.site_deletion'] LOOP
     EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['held_copy.hidden_digs(uuid)', 'held_copy.hidden_rows(uuid)', 'held_copy.hidden_answers(uuid)',
     'held_copy.closed_copy_keep_days()', 'held_copy.review_facts(uuid,text)', 'held_copy.material_stale(uuid,uuid,integer,timestamptz)',
     'held_copy.page_owed(uuid)', 'held_copy.settle_copy_pages(integer)', 'held_copy.notice_locale(uuid)', 'held_copy.claim_notices(integer)',
-    'held_copy.read_notice(uuid,uuid)', 'held_copy.complete_notice(uuid,uuid,text)'] LOOP
+    'held_copy.read_notice(uuid,uuid)', 'held_copy.complete_notice(uuid,uuid,text)', 'held_copy.page_closed_at(uuid)',
+    'held_copy.copy_delete_on(timestamptz)'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
 END
@@ -875,20 +1308,24 @@ $private_copy_after_a_review_owner$;
 -- Grants. The tables are no login's, and neither are the helpers. The runner's sweep and the API's three notice doors are the
 -- cross-account marker's: the API asks them on its system login, which holds the marker, and no request login does, so no person's request
 -- can claim or read another person's notice.
-REVOKE ALL ON held_copy.material_drop, held_copy.page_seen, held_copy.notice
+REVOKE ALL ON held_copy.material_drop, held_copy.page_seen, held_copy.notice, held_copy.site_deletion
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION held_copy.hidden_digs(uuid), held_copy.hidden_rows(uuid), held_copy.hidden_answers(uuid), held_copy.closed_copy_keep_days(),
   held_copy.review_facts(uuid,text), held_copy.material_stale(uuid,uuid,integer,timestamptz), held_copy.page_owed(uuid),
   held_copy.settle_copy_pages(integer), held_copy.notice_locale(uuid), held_copy.claim_notices(integer), held_copy.read_notice(uuid,uuid),
-  held_copy.complete_notice(uuid,uuid,text)
+  held_copy.complete_notice(uuid,uuid,text), held_copy.page_closed_at(uuid), held_copy.copy_delete_on(timestamptz),
+  erasure_held_copy.copy_erasure_runs(uuid,uuid), erasure_held_copy.prepare_closed_copy_erasures(integer)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION held_copy.settle_copy_pages(integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION held_copy.claim_notices(integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION held_copy.read_notice(uuid,uuid) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION held_copy.complete_notice(uuid,uuid,text) TO debateai_rls_all_accounts;
+-- The site's deletion of a copy closed for good is the erasure login's, as the person's Delete and 0126's deletions are.
+GRANT EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer) TO debateai_erasure_runtime;
 
 -- 9. What this step promises, checked when it applies ------------------------------------------------------------------------------
--- held_copy now holds 19 tables (0265's 16 and these 3) and 77 functions (0266's 65 and these 12).
+-- held_copy now holds 20 tables (0265's 16 and these 4) and 79 functions (0266's 65 and these 14); erasure_held_copy gains the site's
+-- deletion (the erasure login's) and the run set both Deletes read (no login's); 0126's binding gains its reason.
 -- The new functions share 0256's owner, are definers with the pinned path, and only the cross-account marker may run the four doors; no login
 -- a helper or any right on a new table. The guard still refuses a material delete with no drop record (checked by the tests); the
 -- restated functions keep their owners, grants, definer flags and paths; the owner may read what the helpers read.
@@ -898,21 +1335,31 @@ DECLARE
   v_runner text[] := ARRAY['held_copy.settle_copy_pages(integer)'];
   v_api text[] := ARRAY['held_copy.claim_notices(integer)', 'held_copy.read_notice(uuid,uuid)', 'held_copy.complete_notice(uuid,uuid,text)'];
   v_helpers text[] := ARRAY['held_copy.hidden_digs(uuid)', 'held_copy.hidden_rows(uuid)', 'held_copy.hidden_answers(uuid)', 'held_copy.closed_copy_keep_days()',
-    'held_copy.review_facts(uuid,text)', 'held_copy.material_stale(uuid,uuid,integer,timestamptz)', 'held_copy.page_owed(uuid)', 'held_copy.notice_locale(uuid)'];
+    'held_copy.review_facts(uuid,text)', 'held_copy.material_stale(uuid,uuid,integer,timestamptz)', 'held_copy.page_owed(uuid)', 'held_copy.notice_locale(uuid)',
+    'held_copy.page_closed_at(uuid)', 'held_copy.copy_delete_on(timestamptz)'];
   v_restated text[] := ARRAY['held_copy.line_front(uuid,uuid,text,timestamptz)', 'held_copy.line_json(uuid)', 'held_copy.answers_json(uuid)',
     'held_copy.digs_json(uuid)', 'held_copy.dig_material_reviewed(uuid)'];
   v_signature text;
   v_role text;
 BEGIN
-  IF (SELECT pg_catalog.count(*) FROM pg_catalog.pg_class AS c WHERE c.relnamespace = pg_catalog.to_regnamespace('held_copy') AND c.relkind = 'r') <> 19
-    OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = pg_catalog.to_regnamespace('held_copy')) <> 77
+  IF (SELECT pg_catalog.count(*) FROM pg_catalog.pg_class AS c WHERE c.relnamespace = pg_catalog.to_regnamespace('held_copy') AND c.relkind = 'r') <> 20
+    OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = pg_catalog.to_regnamespace('held_copy')) <> 79
     OR EXISTS (SELECT 1 FROM pg_catalog.pg_class AS c WHERE c.relnamespace = pg_catalog.to_regnamespace('held_copy') AND c.relkind = 'r' AND c.relowner <> v_owner)
     OR NOT has_table_privilege(v_owner, 'legal.acceptance', 'SELECT')
     OR NOT has_table_privilege(v_owner, 'identity.public_debate_update', 'SELECT')
     OR NOT has_function_privilege(v_owner, 'identity.public_review_row_off(uuid,uuid,uuid,integer)', 'EXECUTE')
     OR NOT has_function_privilege(v_owner, 'identity.public_review_dig_out(uuid)', 'EXECUTE')
     OR pg_catalog.pg_get_functiondef('held_copy.guard_record()'::regprocedure) NOT LIKE '%material_drop%'
-    OR held_copy.closed_copy_keep_days() <> 30 THEN
+    OR held_copy.closed_copy_keep_days() <> 30
+    OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS k WHERE k.conrelid = 'identity.synthesis_check_erasure_binding'::regclass
+      AND k.conname = 'synthesis_check_erasure_binding_reason_check' AND k.convalidated)
+    OR pg_catalog.pg_get_functiondef('serve.run_removed_by_synthesis_check(uuid)'::regprocedure) NOT LIKE '%reason=''SYNTHESIS_CHECK''%'
+    OR NOT has_function_privilege('debateai_erasure_runtime', 'erasure_held_copy.prepare_closed_copy_erasures(integer)', 'EXECUTE')
+    OR NOT has_function_privilege('debateai_erasure_runtime', 'erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)', 'EXECUTE')
+    OR EXISTS (SELECT 1 FROM unnest(ARRAY['public', 'debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime', 'debateai_replay',
+        'debateai_rls_all_accounts', 'debateai_data_export_worker', 'debateai_erasure_runtime']) AS role(name)
+      WHERE has_function_privilege(role.name, 'erasure_held_copy.copy_erasure_runs(uuid,uuid)', 'EXECUTE')
+        OR (role.name <> 'debateai_erasure_runtime' AND has_function_privilege(role.name, 'erasure_held_copy.prepare_closed_copy_erasures(integer)', 'EXECUTE'))) THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_AFTER_A_REVIEW_0267_DRIFT';
   END IF;
   FOREACH v_signature IN ARRAY v_runner || v_api || v_helpers || v_restated LOOP
@@ -931,7 +1378,7 @@ BEGIN
       RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PRIVATE_COPY_AFTER_A_REVIEW_0267_DRIFT';
     END IF;
   END LOOP;
-  FOREACH v_signature IN ARRAY ARRAY['held_copy.material_drop', 'held_copy.page_seen', 'held_copy.notice'] LOOP
+  FOREACH v_signature IN ARRAY ARRAY['held_copy.material_drop', 'held_copy.page_seen', 'held_copy.notice', 'held_copy.site_deletion'] LOOP
     IF (SELECT c.relrowsecurity FROM pg_catalog.pg_class AS c WHERE c.oid = pg_catalog.to_regclass(v_signature))
       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = pg_catalog.to_regclass(v_signature) AND t.tgname = 'reject_truncate' AND NOT t.tgisinternal)
       OR (v_signature <> 'held_copy.notice' AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = pg_catalog.to_regclass(v_signature)

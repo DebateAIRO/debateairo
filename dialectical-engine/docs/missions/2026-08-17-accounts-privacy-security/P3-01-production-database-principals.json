@@ -4591,6 +4591,13 @@
         "EXECUTE ON FUNCTION held_copy.read_notice(uuid,uuid)",
         "EXECUTE ON FUNCTION held_copy.complete_notice(uuid,uuid,text)"
       ]
+    },
+    {
+      "roleName": "debateai_erasure_runtime",
+      "source": "migrations/0267_private_copy_after_a_review.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer)"
+      ]
     }
   ],
   "privilegeRevocations": [
