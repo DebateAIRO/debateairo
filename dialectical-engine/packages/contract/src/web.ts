@@ -328,7 +328,13 @@ export const AskParentSchema = z.object({
   parent_run_id: z.uuid(),
   places: z.array(DigLinkPlaceSchema).max(ACCOUNT_MEMORY_LIMITS.digPlacesMax),
   mode: DigLinkModeSchema,
-  picks: z.array(DigPickSchema).min(1).max(WEB_CONTRACT_LIMITS.digPicksMax).optional()
+  picks: z.array(DigPickSchema).min(1).max(WEB_CONTRACT_LIMITS.digPicksMax).optional(),
+  /**
+   * The box "Keep this dig private" ticked on the author's own map of their own public debate: the dig goes on the author's private copy
+   * of it, as a public page's `keep_private` does. Only for a parent the server itself finds is the author's own run on a public debate;
+   * anywhere else it is refused as a malformed request (never ignored, never made public instead). Absent or false: today's dig.
+   */
+  keep_private: z.boolean().optional()
 }).strict();
 export type AskParent = z.infer<typeof AskParentSchema>;
 

@@ -325,9 +325,9 @@ export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Rea
 /**
  * Where each dig sits on the copy's debate, by its run, while the copy is open (ids and places only, never text): the place it was dug on,
  * the reference of the dig whose path that is, and its own rewrite's reference once written. Nothing while the copy is closed or gone.
- * `under_ref` is null on the debate's own paths, and a private parent's own rewrite once written. Under a public dig's path it is left out:
- * the dig keeps only that row's internal id, which must never reach the browser, and the page's public reference of the row is not
- * available to this read yet (the page then shows the dig on the debate's own path its place names).
+ * `under_ref` is null on the debate's own paths, and a private parent's own rewrite once written. Under a public dig's path it is that row's
+ * public reference as the page names it (`parent_public_ref`), never the row's internal id, which must never reach the browser; left out
+ * when the reference is not known (the page then shows the dig on the debate's own path its place names).
  */
 function digPlacesOf(copy: OwnHeldCopy | null): (runId: string) => Readonly<{ position_ref?: string; under_ref?: string | null; dig_ref?: string }> {
   if (copy === null || copy.state !== "OPEN") return () => ({});
@@ -338,7 +338,8 @@ function digPlacesOf(copy: OwnHeldCopy | null): (runId: string) => Readonly<{ po
     const dig = digs.get(runId.toLowerCase());
     const own = ownRow.get(runId.toLowerCase());
     if (dig === undefined) return own === undefined ? {} : { dig_ref: own };
-    const under = dig.parent_kind === "PUBLIC" ? (dig.parent_update_id === null ? null : undefined) : ownRow.get(dig.parent_run_id.toLowerCase());
+    // Under a public dig's row: the page's public reference of that row (0264), never its internal id; left out while it is not known.
+    const under = dig.parent_kind === "PUBLIC" ? (dig.parent_update_id === null ? null : dig.parent_public_ref ?? undefined) : ownRow.get(dig.parent_run_id.toLowerCase());
     return { position_ref: dig.position_ref, ...(under === undefined ? {} : { under_ref: under }), ...(own === undefined ? {} : { dig_ref: own }) };
   };
 }
@@ -428,13 +429,16 @@ export async function privateCopyListOf(ports: PrivateCopyPorts, ownerRef: strin
  * could not be read just now.
  */
 export async function privateCopyDebateOf(ports: PrivateCopyPorts, ownerRef: string, publicationRef: string):
-  Promise<Readonly<{ kind: "DEBATE"; copy: OwnPrivateCopy; debate: PublicDebate }> | Readonly<{ kind: "NOT_FOUND" | "UNDER_REVIEW" | "UNREAD" }>> {
+  Promise<Readonly<{ kind: "DEBATE"; copy: OwnPrivateCopy; debate: PublicDebate; ownRefs: readonly string[] }> | Readonly<{ kind: "NOT_FOUND" | "UNDER_REVIEW" | "UNREAD" }>> {
   const copy = await ports.copies.readOwnCopy(ownerRef, publicationRef);
   const facts = ownPrivateCopyOf(copy);
   if (copy === null || facts === null) return Object.freeze({ kind: "NOT_FOUND" as const });
   if (copy.state === "UNDER_REVIEW") return Object.freeze({ kind: "UNDER_REVIEW" as const });
-  const debate = await ports.readPublicDebateAsOf(publicationRef, asOfOf(copy), await privateCopyRowsOf(ports.pool, copy));
-  return debate === null ? Object.freeze({ kind: "UNREAD" as const }) : Object.freeze({ kind: "DEBATE" as const, copy: facts, debate });
+  const rows = await privateCopyRowsOf(ports.pool, copy);
+  const debate = await ports.readPublicDebateAsOf(publicationRef, asOfOf(copy), rows);
+  // The copy's own path rows, by the reference the debate names them with: the page says they are the person's private digs.
+  const ownRefs = Object.freeze(rows.filter((row) => row.update.kind === "PATH").map((row) => row.update.update_id));
+  return debate === null ? Object.freeze({ kind: "UNREAD" as const }) : Object.freeze({ kind: "DEBATE" as const, copy: facts, debate, ownRefs });
 }
 
 /**
