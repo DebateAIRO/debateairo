@@ -161,6 +161,27 @@ describe("the person's private copies in My questions", () => {
     expect(host!.querySelector("[data-private-copies], [data-private-copies-failed]")).toBeNull();
   });
 
+  it("no questions and the copies' read still on its way: no empty statement until it answers, then the cards; a failed read lets it show", async () => {
+    let answer: (list: unknown) => void = () => undefined;
+    reads.copies = vi.fn(() => new Promise<unknown>((resolve) => { answer = resolve; }));
+    await mount();
+    expect(host!.textContent).not.toContain(EN["v4.maps.empty"]);
+    await act(async () => { answer(await listIn("TWO")()); });
+    await flush();
+    expect(cards()).toHaveLength(2);
+    expect(host!.textContent).not.toContain(EN["v4.maps.empty"]);
+    await act(async () => root!.unmount());
+    host!.remove();
+    reads.copies = vi.fn(async () => { throw new Error("lost"); });
+    await mount();
+    expect(host!.textContent).toContain(EN["v4.maps.empty"]);
+  });
+
+  it("the website's switch off, no questions: the empty statement at once, as today", async () => {
+    await mount(false);
+    expect(host!.textContent).toContain(EN["v4.maps.empty"]);
+  });
+
   it("the website's switch off: no request, no line, the page as today", async () => {
     reads.copies = vi.fn(listIn("TWO"));
     await mount(false);

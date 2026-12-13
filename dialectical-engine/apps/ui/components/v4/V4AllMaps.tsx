@@ -402,6 +402,8 @@ function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ cat
   // Read once here, in the view that stays mounted whether or not the list sits beside the tray, so the cards never blink or read twice.
   const copies = usePrivateCopyList(privateCopyOn);
   const hasCopies = copies.read?.kind === "READ" && copies.read.list.copies.length > 0;
+  // While the copies' read has not answered, the empty statement waits: a person with copies is never told, even briefly, they have nothing.
+  const copiesAnswered = !privateCopyOn || copies.read !== null;
   const list = (
     <div className="stack g24">
       <PrivateCopies copies={copies} catalog={catalog} locale={locale} />
@@ -416,7 +418,7 @@ function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ cat
       {load.status === "READ" && maps.length === 0 && hasCopies ? (
         <p data-maps-ask-only=""><Link className="btn cta" href="/debates">{t(catalog, "v4.maps.ask")}<PendingMark /></Link></p>
       ) : null}
-      {load.status === "READ" && maps.length === 0 && !hasCopies ? (
+      {load.status === "READ" && maps.length === 0 && !hasCopies && copiesAnswered ? (
         <div className="rise">
           <Says icon="chat" kind="ask" h="h-sec" title={t(catalog, "v4.maps.empty")}
             acts={<Link className="btn cta" href="/debates">{t(catalog, "v4.maps.ask")}<PendingMark /></Link>} />
