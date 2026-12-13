@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0265_private_copy_closed_pages.sql",
-    "sha256": "5fe8854684491d80294eaa1075e062b47bbb68c3ce151bcfce4cda0fab89fb34"
+    "sha256": "b703167a1c0f56ac749c7d6438796db2d9232dcccd60f330f0193557e99efb25"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",
@@ -50,6 +50,8 @@
         "held_copy.read_reopened(timestamp with time zone,integer)",
         "held_copy.reopen_dig(uuid,uuid,uuid)",
         "held_copy.read_own_page(uuid,uuid)",
+        "held_copy.note_trouble(uuid)",
+        "held_copy.read_round(uuid)",
         "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"
       ],
       "relations": [

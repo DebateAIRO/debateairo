@@ -500,7 +500,7 @@ function wouldChangeTextOf(debate: PublicDebate): string {
  * ("w") and an objection ("o:<n>", by its place in the page's whole list, as the page numbers them); the debate's owner's own list for a path
  * left out before Start ("more-<id>"), which only `leftOutText` reads, and only for the owner. Empty: the page does not show that card.
  */
-async function cardTextOf(debate: PublicDebate, place: string, leftOutText: ((place: string) => Promise<string | null>) | undefined): Promise<string> {
+export async function cardTextOf(debate: PublicDebate, place: string, leftOutText: ((place: string) => Promise<string | null>) | undefined): Promise<string> {
   if (place === "w") return wouldChangeTextOf(debate);
   if (place.startsWith("o:")) return debate.answer.residual_objections[Number(place.slice("o:".length))]?.trim() ?? "";
   return (await leftOutText?.(place).catch(() => null))?.trim() ?? "";

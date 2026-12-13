@@ -31,19 +31,23 @@ const TAKE_DOWN = "held_copy.take_down(uuid)";
 const READ_REOPENED = "held_copy.read_reopened(timestamp with time zone,integer)";
 const REOPEN_DIG = "held_copy.reopen_dig(uuid,uuid,uuid)";
 const READ_OWN_PAGE = "held_copy.read_own_page(uuid,uuid)";
+const NOTE_TROUBLE = "held_copy.note_trouble(uuid)";
+const READ_ROUND = "held_copy.read_round(uuid)";
 const PREPARE_ERASURE = "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)";
 /** The functions the step creates or restates (and take_down, whose grant it takes back), each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   PAGE_STATE, MARK_DELETED, TAKE_TURN, RECORD_UPDATE, RECORD_ANSWER, RECORD_INPUT, READ_UNFINISHED, TAKE_DOWN, READ_REOPENED, REOPEN_DIG, READ_OWN_PAGE,
-  PREPARE_ERASURE,
+  NOTE_TROUBLE, READ_ROUND, PREPARE_ERASURE,
+  "held_copy.text_revision(uuid)",
+  "held_copy.review_ended_at(uuid)",
   "held_copy.material_reviewed(uuid,timestamp with time zone)",
   "held_copy.dig_material_reviewed(uuid)",
   "held_copy.retries_used(uuid,smallint)",
   "held_copy.record_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,text)",
-  "held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea)",
+  "held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea,integer)",
   "held_copy.read_newest_material(uuid)",
   "held_copy.read_own_newest_material(uuid,uuid)",
-  "held_copy.confirm_material(uuid,uuid,uuid)",
+  "held_copy.confirm_material(uuid,uuid,uuid,integer)",
   "held_copy.close_dig(uuid)",
   "held_copy.read_closed_owed(integer)",
   "held_copy.take_dig_hold(uuid,uuid)",
@@ -65,7 +69,7 @@ const AMENDS: readonly PostconditionAmendment[] = Object.freeze([
     constraints: Object.freeze(["line_update_not_checked_check", "line_update_outcome_shape", "turn_attempt_check"]),
     revokes: Object.freeze([`EXECUTE ON FUNCTION ${TAKE_DOWN} FROM debateai_rls_all_accounts`]) }),
   Object.freeze({ step: "0262_private_copy_way_out.sql", field: "function_definition" as const,
-    functions: Object.freeze([READ_REOPENED, REOPEN_DIG, READ_OWN_PAGE, PREPARE_ERASURE]),
+    functions: Object.freeze([READ_REOPENED, REOPEN_DIG, READ_OWN_PAGE, NOTE_TROUBLE, READ_ROUND, PREPARE_ERASURE]),
     relations: Object.freeze(["held_copy.dig_end", "held_copy.reopen", "held_copy.trouble"]),
     constraints: Object.freeze(["dig_end_round_check", "reopen_round_check", "trouble_round_check"]) })
 ]);

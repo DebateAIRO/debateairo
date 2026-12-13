@@ -4659,7 +4659,8 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
         columns: ["not_checked"], constraints: ["line_update_not_checked_check", "line_update_outcome_shape", "turn_attempt_check"],
         revokes: ["EXECUTE ON FUNCTION held_copy.take_down(uuid) FROM debateai_rls_all_accounts"] },
       { step: "0262_private_copy_way_out.sql", field: "function_definition", functions: ["held_copy.read_reopened(timestamp with time zone,integer)",
-        "held_copy.reopen_dig(uuid,uuid,uuid)", "held_copy.read_own_page(uuid,uuid)", "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"],
+        "held_copy.reopen_dig(uuid,uuid,uuid)", "held_copy.read_own_page(uuid,uuid)", "held_copy.note_trouble(uuid)", "held_copy.read_round(uuid)",
+        "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"],
         relations: ["held_copy.dig_end", "held_copy.reopen", "held_copy.trouble"], constraints: ["dig_end_round_check", "reopen_round_check", "trouble_round_check"] }
     ];
     const manifest = JSON.parse((await bytesOf("lineage/private-copy-closed-pages-forward0265.json")).toString("utf8")) as { previous: { name: string } };
@@ -4683,11 +4684,12 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     // 0262's tables, and the owners.
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1])).toEqual(["held_copy.page_state",
-      "held_copy.material_reviewed", "held_copy.dig_material_reviewed", "held_copy.retries_used", "held_copy.mark_deleted", "held_copy.record_input",
+      "held_copy.material_reviewed", "held_copy.text_revision", "held_copy.dig_material_reviewed", "held_copy.retries_used", "held_copy.mark_deleted", "held_copy.record_input",
       "held_copy.take_turn", "held_copy.record_update_with_check", "held_copy.record_update", "held_copy.record_answer", "held_copy.record_fresh_material",
       "held_copy.read_newest_material", "held_copy.read_own_newest_material", "held_copy.confirm_material", "held_copy.close_dig", "held_copy.read_closed_owed",
       "held_copy.take_dig_hold", "held_copy.release_dig_hold", "held_copy.read_own_copy_digs", "held_copy.read_unfinished", "held_copy.read_reopened",
-      "held_copy.reopen_dig", "held_copy.read_own_page", "erasure_held_copy.prepare_copy_erasure"]);
+      "held_copy.reopen_dig", "held_copy.read_own_page", "held_copy.review_ended_at", "held_copy.note_trouble", "held_copy.read_round",
+      "erasure_held_copy.prepare_copy_erasure"]);
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["held_copy.fresh_material", "held_copy.dig_hold",
       "held_copy.material_check"]);
     expect(statements).not.toMatch(/\bCREATE SCHEMA\b|\bDROP (?:TABLE|FUNCTION|SCHEMA|INDEX)\b|\bbilling\./u);
@@ -4711,6 +4713,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       ["held_copy.mark_deleted", sql0256, null, /fresh_material|material_check/u], ["held_copy.read_unfinished", sql0256, null, /UNDER_REVIEW/u],
       ["held_copy.read_reopened", sql0262, /<> 'TAKEN_DOWN'/u, /UNDER_REVIEW/u], ["held_copy.reopen_dig", sql0262, /v_round >= 2|end_reopenable/u, /retries_used|v_used/u],
       ["held_copy.read_own_page", sql0262, /'reopenable'/u, /retries_used|reopenable|HELD_COPY_PAGE/u],
+      ["held_copy.note_trouble", sql0262, /RETURN v_at;/u, /review_ended_at/u], ["held_copy.read_round", sql0262, /'outcome', ended\.outcome|FROM \(SELECT dig\.dig_run_id, COALESCE/u, /review_ended_at|dig\.copy_id/u],
       ["erasure_held_copy.prepare_copy_erasure", sql0262, null, /UNDER_REVIEW/u]] as const) {
       const [before, after] = [body(source, name), body(step.sql, name)];
       const gone = before.filter((line) => !after.includes(line));

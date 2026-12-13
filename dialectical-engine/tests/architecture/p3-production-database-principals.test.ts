@@ -2453,8 +2453,8 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0265_private_copy_closed_pages.sql",
-  "grants": ["EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea)", "EXECUTE ON FUNCTION held_copy.read_own_copy_digs(uuid,uuid[])",
-    "EXECUTE ON FUNCTION held_copy.read_own_newest_material(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.confirm_material(uuid,uuid,uuid)"]
+  "grants": ["EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea,integer)", "EXECUTE ON FUNCTION held_copy.read_own_copy_digs(uuid,uuid[])",
+    "EXECUTE ON FUNCTION held_copy.read_own_newest_material(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.confirm_material(uuid,uuid,uuid,integer)"]
 },
 {
   "roleName": "debateai_rls_all_accounts",
@@ -4228,10 +4228,10 @@ it("discloses exactly 0265's grants and its one revoke: the API's four doors to 
   expect(actual).toEqual(declared);
   expect(actual).toHaveLength(10);
   expect(actual.filter((grant) => grant.endsWith(" TO debateai_billing_runtime;"))).toEqual([
-    "GRANT EXECUTE ON FUNCTION held_copy.confirm_material(uuid,uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION held_copy.confirm_material(uuid,uuid,uuid,integer) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION held_copy.read_own_copy_digs(uuid,uuid[]) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION held_copy.read_own_newest_material(uuid,uuid) TO debateai_billing_runtime;",
-    "GRANT EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea) TO debateai_billing_runtime;"]);
+    "GRANT EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea,integer) TO debateai_billing_runtime;"]);
   expect(actual.every((grant) => grant.endsWith(" TO debateai_billing_runtime;") || grant.endsWith(" TO debateai_rls_all_accounts;"))).toBe(true);
   const revoked = [...sql.matchAll(/^REVOKE (EXECUTE ON FUNCTION \S+) FROM (debateai_[a-z_]+);$/gmu)].map(([, revoke, role]) => `${role!}:${revoke!}`);
   expect(revoked).toEqual(["debateai_rls_all_accounts:EXECUTE ON FUNCTION held_copy.take_down(uuid)"]);

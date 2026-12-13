@@ -47,7 +47,11 @@
 --   held_copy.retries_used(uuid,smallint)
 --   held_copy.material_check                       the API's checks that the page still gives a dig's newest material word for word.
 --   held_copy.read_own_newest_material(uuid,uuid), the API's, inside the person's own request: the dig's newest material to compare, and the
---   confirm_material(uuid,uuid,uuid)               confirmation that the page gives it word for word.
+--   confirm_material(uuid,uuid,uuid,integer)       confirmation that the page gives it word for word; both doors that seal or confirm
+--                                                  material refuse when a review step came after the page was read (text_revision).
+--   held_copy.text_revision(uuid),                 helpers: the page's newest review step that can change text, and its newest REPUBLISH.
+--   review_ended_at(uuid)
+--   held_copy.note_trouble, read_round             0262's, word for word, but a round's give-up clock never counts the time a review took.
 --   held_copy.close_dig(uuid)                      the runner's: a dig closed cleanly when its page is closed for good, or when a review
 --                                                  changed the page after its material.
 --   held_copy.read_closed_owed(integer)            the runner's: the digs on pages closed for good still owed that close.
@@ -61,7 +65,8 @@
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: drained
 --   drained         it restates seven functions of 0256 (page_state, take_turn, record_update, record_answer, record_input, mark_deleted,
---                   read_unfinished) and four of 0262 (read_reopened, reopen_dig, read_own_page, erasure_held_copy.prepare_copy_erasure) in
+--                   read_unfinished) and six of 0262 (read_reopened, reopen_dig, read_own_page, note_trouble, read_round,
+--                   erasure_held_copy.prepare_copy_erasure) in
 --                   place, takes 0256's take_down from the runner's login, adds a column with its CHECK to 0256's held_copy.line_update,
 --                   swaps its line_update_outcome_shape for a looser one and widens four round and attempt CHECKs of 0256's and 0262's tables;
 --                   0256's and 0262's postconditions digest those objects whole, so both are declared as amended (amendsPostconditionsOf), and a release that does not know this
@@ -122,7 +127,7 @@ ALTER TABLE held_copy.line_update ADD CONSTRAINT line_update_outcome_shape CHECK
 -- A round that ended because of the page (closed for good, or reviewed after the dig's material) never had its try, so it uses up none of
 -- the person's two retries (held_copy.reopen_dig). Each re-open is one more attempt at a step, so a dig may now run seven rounds at most
 -- (rounds 0 to 6, attempts 1 to 7) instead of three; every other rule of the four CHECKs stays. Validated: every stored row is within the
--- old, narrower bounds.
+-- old, narrower bounds. 0262's note above held_copy.dig_end ("round n (1 or 2)") now reads: round n (1 to 6) is the one its n-th re-open began.
 ALTER TABLE held_copy.turn DROP CONSTRAINT IF EXISTS turn_attempt_check;
 ALTER TABLE held_copy.turn ADD CONSTRAINT turn_attempt_check CHECK (attempt BETWEEN 1 AND 7);
 ALTER TABLE held_copy.dig_end DROP CONSTRAINT IF EXISTS dig_end_round_check;
@@ -197,6 +202,14 @@ CREATE OR REPLACE FUNCTION held_copy.material_reviewed(p_publication_ref uuid, p
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT 1 FROM identity.public_review_event AS event WHERE event.publication_ref = p_publication_ref
     AND event.action IN ('REMOVE_DIG','PUT_BACK','CORRECT','HIDE_REPORT') AND event.recorded_at > p_since)
+$$;
+
+-- The newest review step of a page that can change what it shows (its revision; 0 when none): what the API read the page at, so a door that
+-- seals or confirms material after a later such step refuses it. A helper no login runs.
+CREATE OR REPLACE FUNCTION held_copy.text_revision(p_publication_ref uuid) RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT COALESCE(pg_catalog.max(event.revision), 0) FROM identity.public_review_event AS event WHERE event.publication_ref = p_publication_ref
+    AND event.action IN ('REMOVE_DIG','PUT_BACK','CORRECT','HIDE_REPORT')
 $$;
 
 -- Whether a dig's material is out of date: a review changed the page after the newest of its material's moments (its first material, one
@@ -447,17 +460,20 @@ $$;
 
 -- 5. Material after a review ---------------------------------------------------------------------------------------------------------
 -- The API's, on the billing role, inside the person's own signed-in request: what the dig's AI reads, sealed again under the dig's key
--- from the page as it reads now and bound to p_material_id, once a review changed the page after the dig's newest material. RECORDED;
--- NOT_REVIEWED (no review changed the page since: nothing written); NO_MATERIAL (the dig has none yet: 0256's record_material keeps the
--- first); ALREADY (this id is used); NOT_A_DIG; NOT_LIVE; TAKEN_DOWN; HIDDEN (the debate is hidden for a review: nothing written).
-CREATE OR REPLACE FUNCTION held_copy.record_fresh_material(p_owner_ref uuid, p_material_id uuid, p_run_id uuid, p_content jsonb, p_attestation bytea) RETURNS text
+-- from the page as it reads now and bound to p_material_id, once a review changed the page after the dig's newest material.
+-- p_read_at_revision: the page's text revision (held_copy.text_revision) the API read the page at. RECORDED; READ_AGAIN (a review step that
+-- can change text came after that read: nothing written); NOT_REVIEWED (no review changed the page since: nothing written); NO_MATERIAL (the
+-- dig has none yet: 0256's record_material keeps the first); ALREADY (this id is used); NOT_A_DIG; NOT_LIVE; TAKEN_DOWN; HIDDEN (the debate
+-- is hidden for a review: nothing written).
+CREATE OR REPLACE FUNCTION held_copy.record_fresh_material(p_owner_ref uuid, p_material_id uuid, p_run_id uuid, p_content jsonb, p_attestation bytea,
+  p_read_at_revision integer) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   v_dig held_copy.dig%ROWTYPE;
   v_page uuid;
   v_state text;
 BEGIN
-  IF p_owner_ref IS NULL OR p_material_id IS NULL OR p_run_id IS NULL OR p_content IS NULL OR p_attestation IS NULL THEN
+  IF p_owner_ref IS NULL OR p_material_id IS NULL OR p_run_id IS NULL OR p_content IS NULL OR p_attestation IS NULL OR p_read_at_revision IS NULL THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID';
   END IF;
   IF NOT COALESCE(rls.context_owner_ref() = p_owner_ref, false) THEN RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='REQUEST_OWNER_MISMATCH'; END IF;
@@ -467,6 +483,8 @@ BEGIN
   SELECT copy.publication_ref INTO v_page FROM held_copy.copy AS copy WHERE copy.copy_id = v_dig.copy_id AND copy.deleted_at IS NULL;
   IF NOT FOUND THEN RETURN 'NOT_A_DIG'; END IF;
   IF identity.web_evidence_run_owner(p_run_id) IS DISTINCT FROM p_owner_ref THEN RETURN 'NOT_LIVE'; END IF;
+  -- A review step that can change text came after the page was read: the material may miss it.
+  IF held_copy.text_revision(v_page) > p_read_at_revision THEN RETURN 'READ_AGAIN'; END IF;
   v_state := held_copy.page_state(v_page);
   IF v_state = 'TAKEN_DOWN' THEN RETURN 'TAKEN_DOWN'; END IF;
   IF v_state = 'UNDER_REVIEW' THEN RETURN 'HIDDEN'; END IF;
@@ -501,14 +519,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- The API's, on the billing role, inside the person's own signed-in request: the dig's newest material, so the "try again" after a review
--- can compare it, opened, with the page as it reads now: {material_id, fresh, content, reviewed}. Asked first: when `reviewed` is false no
--- page is read. Null when none, outside the person's request, for another person's dig, a copy deleted or a page closed for good.
+-- can compare it, opened, with the page as it reads now: {material_id, fresh, content, reviewed, text_revision (the page's newest review step
+-- that can change text, which the API passes back with what it seals or confirms)}. Asked first: when `reviewed` is false no page is read. Null when none, outside the person's request, for another person's dig, a copy deleted or a page closed for good.
 CREATE OR REPLACE FUNCTION held_copy.read_own_newest_material(p_owner_ref uuid, p_run_id uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF p_owner_ref IS NULL OR p_run_id IS NULL OR NOT COALESCE(rls.context_owner_ref() = p_owner_ref, false) THEN RETURN NULL; END IF;
   RETURN (SELECT pg_catalog.jsonb_build_object('material_id', newest.material_id, 'fresh', newest.fresh, 'content', newest.content_ciphertext,
-      'reviewed', held_copy.dig_material_reviewed(dig.dig_run_id))
+      'reviewed', held_copy.dig_material_reviewed(dig.dig_run_id), 'text_revision', held_copy.text_revision(copy.publication_ref))
     FROM held_copy.dig AS dig JOIN held_copy.copy AS copy ON copy.copy_id = dig.copy_id
     CROSS JOIN LATERAL (
       SELECT sealed.material_id, sealed.recorded_at, sealed.content_ciphertext, sealed.fresh FROM (
@@ -523,17 +541,20 @@ END;
 $$;
 
 -- The API's, on the billing role, inside the person's own signed-in request: the page as it reads now gives the dig's newest material
--- (p_material_id) word for word, as the API found by comparing the two opened. CONFIRMED (the material counts as read now: nothing is
--- sealed again and the next round replays what is already paid for); NOT_NEWEST (another material is newer); NOT_REVIEWED (no review since:
+-- (p_material_id) word for word, as the API found by comparing the two opened at the page's text revision p_read_at_revision. CONFIRMED (the
+-- material counts as read now: nothing is sealed again and the next round replays what is already paid for); READ_AGAIN (a review step that
+-- can change text came after that read: nothing written); NOT_NEWEST (another material is newer); NOT_REVIEWED (no review since:
 -- nothing to confirm); NOT_A_DIG; TAKEN_DOWN; HIDDEN.
-CREATE OR REPLACE FUNCTION held_copy.confirm_material(p_owner_ref uuid, p_run_id uuid, p_material_id uuid) RETURNS text
+CREATE OR REPLACE FUNCTION held_copy.confirm_material(p_owner_ref uuid, p_run_id uuid, p_material_id uuid, p_read_at_revision integer) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   v_dig held_copy.dig%ROWTYPE;
   v_page uuid;
   v_state text;
 BEGIN
-  IF p_owner_ref IS NULL OR p_run_id IS NULL OR p_material_id IS NULL THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID'; END IF;
+  IF p_owner_ref IS NULL OR p_run_id IS NULL OR p_material_id IS NULL OR p_read_at_revision IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID';
+  END IF;
   IF NOT COALESCE(rls.context_owner_ref() = p_owner_ref, false) THEN RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='REQUEST_OWNER_MISMATCH'; END IF;
   SELECT * INTO v_dig FROM held_copy.dig AS dig WHERE dig.dig_run_id = p_run_id AND dig.owner_ref = p_owner_ref;
   IF NOT FOUND THEN RETURN 'NOT_A_DIG'; END IF;
@@ -543,6 +564,7 @@ BEGIN
   v_state := held_copy.page_state(v_page);
   IF v_state = 'TAKEN_DOWN' THEN RETURN 'TAKEN_DOWN'; END IF;
   IF v_state = 'UNDER_REVIEW' THEN RETURN 'HIDDEN'; END IF;
+  IF held_copy.text_revision(v_page) > p_read_at_revision THEN RETURN 'READ_AGAIN'; END IF;
   IF (SELECT sealed.material_id FROM (
         SELECT material.material_id, material.recorded_at, false AS fresh FROM held_copy.material AS material WHERE material.run_id = p_run_id
         UNION ALL SELECT fresh.material_id, fresh.recorded_at, true FROM held_copy.fresh_material AS fresh WHERE fresh.run_id = p_run_id) AS sealed
@@ -561,8 +583,10 @@ $$;
 -- code (on the copy's text that turn found, its fate before that text's fate when the copy wrote it, else set aside; nothing written,
 -- nothing paid), its current round gets its end unless it already has one, its end mark is written, and the round's give-up clock is
 -- cleared. The end says what the rows say, as the runner's own end does: UNWRITTEN when the dig's own rewrite is not on the copy, PARTLY
--- when a step of this round failed and was not written later or its main answer failed, else WRITTEN; its code is the round's own failure
--- when one came before (the page's code only when the page is the reason). Under the copy's lock. outcome: CLOSED (something was written),
+-- when a step of this round failed and was not written later or its main answer failed, PARTLY with the page's code when the work is not
+-- shown to be whole (no main answer of the dig, and its newest written row changed its path, so a step above is owed), else WRITTEN; its
+-- code is the round's own failure when one came before (the page's code only when the page is the reason). A FAILED row for a turn on the
+-- page's own text records "set aside": that text's fate is sealed under the page's key, which the database cannot open. Under the copy's lock. outcome: CLOSED (something was written),
 -- ALREADY (nothing was owed), OPEN (the page is open and its material is not out of date: nothing written), HIDDEN (the debate is hidden for
 -- a review: nothing written), NOT_A_DIG, DELETED; failure_code: the round's end's code (or the page's code when nothing was owed);
 -- ended: the round's end outcome when one is there.
@@ -639,6 +663,14 @@ BEGIN
     ELSIF v_answer IS NOT NULL THEN
       v_end := 'PARTLY';
       v_end_code := v_answer;
+    -- The page stopped the dig: WRITTEN only when its work is shown to be whole (its main answer is on the copy, or its newest written
+    -- row changed nothing, so nothing above it is owed); else the steps above are owed, PARTLY with the page's code, re-openable.
+    ELSIF NOT EXISTS (SELECT 1 FROM held_copy.answer AS done WHERE done.run_id = p_run_id AND done.outcome IN ('READY','READY_WITH_RESERVATION'))
+      AND COALESCE((SELECT written.changed FROM held_copy.turn AS turn JOIN held_copy.line_update AS written ON written.update_id = turn.update_id
+        WHERE turn.run_id = p_run_id AND written.outcome IN ('READY','READY_WITH_RESERVATION')
+        ORDER BY turn.climb_step DESC, turn.taken_at DESC LIMIT 1), true) THEN
+      v_end := 'PARTLY';
+      v_end_code := v_code;
     ELSE
       v_end := 'WRITTEN';
       v_end_code := NULL;
@@ -856,6 +888,50 @@ $$;
 -- held_copy.take_down wipes every text of every copy of a page and no code calls it; since this step it would also act after a decision the
 -- team may still undo. The runner's login no longer may run it (the function itself stays).
 REVOKE EXECUTE ON FUNCTION held_copy.take_down(uuid) FROM debateai_rls_all_accounts;
+
+-- 7d. Review time never counts toward giving up --------------------------------------------------------------------------------------
+-- When the page of a copy was last put back after a review (its newest REPUBLISH), or null. A helper no login runs.
+CREATE OR REPLACE FUNCTION held_copy.review_ended_at(p_copy_id uuid) RETURNS timestamptz
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT pg_catalog.max(event.recorded_at) FROM held_copy.copy AS copy JOIN identity.public_review_event AS event
+    ON event.publication_ref = copy.publication_ref AND event.action = 'REPUBLISH'
+  WHERE copy.copy_id = p_copy_id
+$$;
+
+-- 0262's note_trouble, word for word, but the round's give-up clock answers no earlier than the page's newest REPUBLISH, so the days a review
+-- lasted never make the dig give up at its first failure after it.
+CREATE OR REPLACE FUNCTION held_copy.note_trouble(p_run_id uuid) RETURNS timestamptz
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_dig held_copy.dig%ROWTYPE;
+  v_round smallint;
+  v_at timestamptz;
+BEGIN
+  IF p_run_id IS NULL THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='HELD_COPY_INVALID'; END IF;
+  SELECT dig.* INTO v_dig FROM held_copy.dig AS dig JOIN held_copy.copy AS copy ON copy.copy_id = dig.copy_id
+  WHERE dig.dig_run_id = p_run_id AND copy.deleted_at IS NULL;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT COALESCE(pg_catalog.max(reopen.round), 0)::smallint INTO v_round FROM held_copy.reopen AS reopen WHERE reopen.run_id = p_run_id;
+  INSERT INTO held_copy.trouble (run_id, round, copy_id, owner_ref) VALUES (p_run_id, v_round, v_dig.copy_id, v_dig.owner_ref)
+  ON CONFLICT (run_id, round) DO NOTHING;
+  SELECT trouble.first_failed_at INTO v_at FROM held_copy.trouble AS trouble WHERE trouble.run_id = p_run_id AND trouble.round = v_round;
+  -- The time a review of the page took never counts: the clock starts again at the page's newest REPUBLISH.
+  RETURN GREATEST(v_at, held_copy.review_ended_at(v_dig.copy_id));
+END;
+$$;
+
+-- 0262's read_round, word for word, with one more member, review_ended_at (the page's newest REPUBLISH, or null), from which the runner also
+-- counts a step's own give-up clock.
+CREATE OR REPLACE FUNCTION held_copy.read_round(p_run_id uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT pg_catalog.jsonb_build_object('round', current.round, 'open', ended.run_id IS NULL,
+    'reopened_at', (SELECT reopen.reopened_at FROM held_copy.reopen AS reopen WHERE reopen.run_id = current.dig_run_id AND reopen.round = current.round),
+    'first_failed_at', (SELECT trouble.first_failed_at FROM held_copy.trouble AS trouble WHERE trouble.run_id = current.dig_run_id AND trouble.round = current.round),
+    'outcome', ended.outcome, 'failure_code', ended.failure_code, 'review_ended_at', held_copy.review_ended_at(current.copy_id))
+  FROM (SELECT dig.dig_run_id, dig.copy_id, COALESCE((SELECT pg_catalog.max(reopen.round) FROM held_copy.reopen AS reopen WHERE reopen.run_id = dig.dig_run_id), 0)::smallint AS round
+      FROM held_copy.dig AS dig WHERE dig.dig_run_id = p_run_id) AS current
+    LEFT JOIN held_copy.dig_end AS ended ON ended.run_id = current.dig_run_id AND ended.round = current.round
+$$;
 
 -- 8. The copy's Delete while the debate is hidden for a review ----------------------------------------------------------------------
 -- 0262's prepare_copy_erasure, word for word, with one more answer, UNDER_REVIEW, after the person's confirmation is checked (not spent) and
@@ -1084,7 +1160,7 @@ $$;
 -- 9. One owner, then the grants ---------------------------------------------------------------------------------------------------
 -- The new tables and functions are the owner's of 0256's objects (the owner of 0137's contributions), who owns what they read and write.
 -- The restated functions keep their owners, definer flags, paths and grants (CREATE OR REPLACE keeps them).
--- n1: reviewed gives only this step's three new tables and thirteen new held_copy functions the owner of 0256's objects; the restated functions keep their owners
+-- n1: reviewed gives only this step's three new tables and fifteen new held_copy functions the owner of 0256's objects; the restated functions keep their owners
 DO $private_copy_closed_pages_owner$
 DECLARE
   v_owner name;
@@ -1096,30 +1172,32 @@ BEGIN
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['held_copy.material_reviewed(uuid,timestamptz)',
     'held_copy.record_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,text)',
-    'held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea)', 'held_copy.read_newest_material(uuid)', 'held_copy.close_dig(uuid)',
+    'held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea,integer)', 'held_copy.read_newest_material(uuid)', 'held_copy.close_dig(uuid)',
     'held_copy.read_closed_owed(integer)', 'held_copy.take_dig_hold(uuid,uuid)', 'held_copy.release_dig_hold(uuid,uuid)',
     'held_copy.read_own_copy_digs(uuid,uuid[])', 'held_copy.dig_material_reviewed(uuid)', 'held_copy.retries_used(uuid,smallint)',
-    'held_copy.read_own_newest_material(uuid,uuid)', 'held_copy.confirm_material(uuid,uuid,uuid)'] LOOP
+    'held_copy.read_own_newest_material(uuid,uuid)', 'held_copy.confirm_material(uuid,uuid,uuid,integer)', 'held_copy.text_revision(uuid)',
+    'held_copy.review_ended_at(uuid)'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
 END
 $private_copy_closed_pages_owner$;
 
--- Grants. The tables are no login's, and neither are the three helpers. The API's four new doors are the billing role's, asked on the
+-- Grants. The tables are no login's, and neither are the five helpers. The API's four new doors are the billing role's, asked on the
 -- request login and answering only inside the person's own signed-in request; the runner's six are the cross-account marker's.
 REVOKE ALL ON held_copy.fresh_material, held_copy.dig_hold, held_copy.material_check
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION held_copy.material_reviewed(uuid,timestamptz),
   held_copy.record_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,text),
-  held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea), held_copy.read_newest_material(uuid), held_copy.close_dig(uuid),
+  held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea,integer), held_copy.read_newest_material(uuid), held_copy.close_dig(uuid),
   held_copy.read_closed_owed(integer), held_copy.take_dig_hold(uuid,uuid), held_copy.release_dig_hold(uuid,uuid),
   held_copy.read_own_copy_digs(uuid,uuid[]), held_copy.dig_material_reviewed(uuid), held_copy.retries_used(uuid,smallint),
-  held_copy.read_own_newest_material(uuid,uuid), held_copy.confirm_material(uuid,uuid,uuid)
+  held_copy.read_own_newest_material(uuid,uuid), held_copy.confirm_material(uuid,uuid,uuid,integer), held_copy.text_revision(uuid),
+  held_copy.review_ended_at(uuid)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
-GRANT EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea) TO debateai_billing_runtime;
+GRANT EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea,integer) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION held_copy.read_own_copy_digs(uuid,uuid[]) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION held_copy.read_own_newest_material(uuid,uuid) TO debateai_billing_runtime;
-GRANT EXECUTE ON FUNCTION held_copy.confirm_material(uuid,uuid,uuid) TO debateai_billing_runtime;
+GRANT EXECUTE ON FUNCTION held_copy.confirm_material(uuid,uuid,uuid,integer) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION held_copy.record_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,text) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION held_copy.read_newest_material(uuid) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION held_copy.close_dig(uuid) TO debateai_rls_all_accounts;
@@ -1128,7 +1206,7 @@ GRANT EXECUTE ON FUNCTION held_copy.take_dig_hold(uuid,uuid) TO debateai_rls_all
 GRANT EXECUTE ON FUNCTION held_copy.release_dig_hold(uuid,uuid) TO debateai_rls_all_accounts;
 
 -- 10. What this step promises, checked when it applies ------------------------------------------------------------------------------
--- held_copy now holds 16 tables (0256's 8, 0262's 5 and these 3) and 61 functions (0256's 28, 0262's 18, 0264's 2 and these 13). The
+-- held_copy now holds 16 tables (0256's 8, 0262's 5 and these 3) and 63 functions (0256's 28, 0262's 18, 0264's 2 and these 15). The
 -- new functions share 0256's owner, are definers with the pinned path, and that owner may read what page_state and the helpers now read;
 -- the billing role may run the API's four, the cross-account marker the runner's six, no other login any of them, and no login a helper or
 -- any right on a new table; the runner's login no longer may run take_down. Each new table carries its truncate guard and its guard; the material its content check. The restated functions
@@ -1138,24 +1216,25 @@ DO $private_copy_closed_pages_contract$
 DECLARE
   v_owner oid := (SELECT c.relowner FROM pg_catalog.pg_class AS c WHERE c.oid = 'held_copy.copy'::regclass);
   v_executor oid := (SELECT role.oid FROM pg_catalog.pg_roles AS role WHERE role.rolname = current_user);
-  v_api text[] := ARRAY['held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea)', 'held_copy.read_own_copy_digs(uuid,uuid[])',
-    'held_copy.read_own_newest_material(uuid,uuid)', 'held_copy.confirm_material(uuid,uuid,uuid)'];
+  v_api text[] := ARRAY['held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea,integer)', 'held_copy.read_own_copy_digs(uuid,uuid[])',
+    'held_copy.read_own_newest_material(uuid,uuid)', 'held_copy.confirm_material(uuid,uuid,uuid,integer)'];
   v_runner text[] := ARRAY['held_copy.record_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,text)',
     'held_copy.read_newest_material(uuid)', 'held_copy.close_dig(uuid)', 'held_copy.read_closed_owed(integer)', 'held_copy.take_dig_hold(uuid,uuid)',
     'held_copy.release_dig_hold(uuid,uuid)'];
-  v_helpers text[] := ARRAY['held_copy.material_reviewed(uuid,timestamptz)', 'held_copy.dig_material_reviewed(uuid)', 'held_copy.retries_used(uuid,smallint)'];
+  v_helpers text[] := ARRAY['held_copy.material_reviewed(uuid,timestamptz)', 'held_copy.dig_material_reviewed(uuid)', 'held_copy.retries_used(uuid,smallint)',
+    'held_copy.text_revision(uuid)', 'held_copy.review_ended_at(uuid)'];
   v_restated_api text[] := ARRAY['held_copy.reopen_dig(uuid,uuid,uuid)', 'held_copy.read_own_page(uuid,uuid)'];
   v_restated_runner text[] := ARRAY['held_copy.take_turn(uuid,uuid,uuid,text,text,smallint,text,uuid,smallint)',
     'held_copy.record_update(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea)',
     'held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)', 'held_copy.record_input(uuid,text,jsonb,bytea)',
-    'held_copy.read_unfinished(timestamptz,integer)', 'held_copy.read_reopened(timestamptz,integer)'];
+    'held_copy.read_unfinished(timestamptz,integer)', 'held_copy.read_reopened(timestamptz,integer)', 'held_copy.note_trouble(uuid)', 'held_copy.read_round(uuid)'];
   v_restated_helpers text[] := ARRAY['held_copy.page_state(uuid)', 'held_copy.mark_deleted(uuid)', 'held_copy.take_down(uuid)'];
   v_entry text := 'erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)';
   v_signature text;
   v_role text;
 BEGIN
   IF (SELECT pg_catalog.count(*) FROM pg_catalog.pg_class AS c WHERE c.relnamespace = pg_catalog.to_regnamespace('held_copy') AND c.relkind = 'r') <> 16
-    OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = pg_catalog.to_regnamespace('held_copy')) <> 61
+    OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = pg_catalog.to_regnamespace('held_copy')) <> 63
     OR EXISTS (SELECT 1 FROM pg_catalog.pg_class AS c WHERE c.relnamespace = pg_catalog.to_regnamespace('held_copy') AND c.relkind = 'r' AND c.relowner <> v_owner)
     OR NOT has_table_privilege(v_owner, 'identity.public_review_event', 'SELECT')
     OR NOT has_table_privilege(v_owner, 'identity.moderation_decision', 'SELECT')

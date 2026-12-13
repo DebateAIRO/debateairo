@@ -95,28 +95,31 @@ export class PostgresHeldCopyRepository {
 
   /**
    * 0265: what the dig's AI reads, sealed again under the dig's key from the page as it reads now, once a review changed the page after its
-   * newest material. NOT_REVIEWED: nothing changed since, nothing written; NO_MATERIAL: it has none yet (`recordMaterial` keeps the first);
-   * HIDDEN: the debate is under review, nothing written.
+   * newest material. `readAtRevision`: the page's text revision the page was read at (`readOwnNewestMaterial`'s `text_revision`). READ_AGAIN:
+   * a review step came after that read, nothing written; NOT_REVIEWED: nothing changed since, nothing written; NO_MATERIAL: it has none yet
+   * (`recordMaterial` keeps the first); HIDDEN: the debate is under review, nothing written.
    */
-  async recordFreshMaterial(ownerRef: string, materialId: string, runId: string, material: Sealed): Promise<HeldCopyFreshMaterialOutcome> {
+  async recordFreshMaterial(ownerRef: string, materialId: string, runId: string, material: Sealed, readAtRevision: number): Promise<HeldCopyFreshMaterialOutcome> {
     return (await this.pool.query<{ outcome: HeldCopyFreshMaterialOutcome }>(
-      "SELECT held_copy.record_fresh_material($1,$2,$3,$4::jsonb,$5) AS outcome",
-      [ownerRef, materialId, runId, JSON.stringify(material.envelope), material.attestation])).rows[0]!.outcome;
+      "SELECT held_copy.record_fresh_material($1,$2,$3,$4::jsonb,$5,$6) AS outcome",
+      [ownerRef, materialId, runId, JSON.stringify(material.envelope), material.attestation, readAtRevision])).rows[0]!.outcome;
   }
 
   /**
    * 0265: the dig's newest material, for the "try again" after a review to compare with the page as it reads now; `reviewed` false means no
    * review since, and no page need be read. Null when none, and outside the person's own request.
    */
-  async readOwnNewestMaterial(ownerRef: string, runId: string): Promise<Readonly<{ material_id: string; fresh: boolean; content: CryptoEnvelope; reviewed: boolean }> | null> {
-    return (await this.pool.query<{ material: { material_id: string; fresh: boolean; content: CryptoEnvelope; reviewed: boolean } | null }>(
+  async readOwnNewestMaterial(ownerRef: string, runId: string): Promise<Readonly<{ material_id: string; fresh: boolean; content: CryptoEnvelope; reviewed: boolean;
+    text_revision: number }> | null> {
+    return (await this.pool.query<{ material: { material_id: string; fresh: boolean; content: CryptoEnvelope; reviewed: boolean; text_revision: number } | null }>(
       "SELECT held_copy.read_own_newest_material($1,$2) AS material", [ownerRef, runId])).rows[0]?.material ?? null;
   }
 
   /** 0265: the page gives the dig's newest material word for word, as the API found by comparing the two opened. */
-  async confirmMaterial(ownerRef: string, runId: string, materialId: string): Promise<"CONFIRMED" | "NOT_NEWEST" | "NOT_REVIEWED" | "NOT_A_DIG" | "TAKEN_DOWN" | "HIDDEN"> {
-    return (await this.pool.query<{ outcome: "CONFIRMED" | "NOT_NEWEST" | "NOT_REVIEWED" | "NOT_A_DIG" | "TAKEN_DOWN" | "HIDDEN" }>(
-      "SELECT held_copy.confirm_material($1,$2,$3) AS outcome", [ownerRef, runId, materialId])).rows[0]!.outcome;
+  async confirmMaterial(ownerRef: string, runId: string, materialId: string, readAtRevision: number):
+    Promise<"CONFIRMED" | "READ_AGAIN" | "NOT_NEWEST" | "NOT_REVIEWED" | "NOT_A_DIG" | "TAKEN_DOWN" | "HIDDEN"> {
+    return (await this.pool.query<{ outcome: "CONFIRMED" | "READ_AGAIN" | "NOT_NEWEST" | "NOT_REVIEWED" | "NOT_A_DIG" | "TAKEN_DOWN" | "HIDDEN" }>(
+      "SELECT held_copy.confirm_material($1,$2,$3,$4) AS outcome", [ownerRef, runId, materialId, readAtRevision])).rows[0]!.outcome;
   }
 
   /** The person's live copy of the public debate; null when none, and outside their own request. */
@@ -215,7 +218,7 @@ export type HeldCopyReservation = Readonly<{ outcome: "RESERVED" | "NOT_PUBLIC" 
 export type HeldCopyReservedJoin = Readonly<{ outcome: "JOINED" | "ALREADY" | "STRAYED" | "ELSEWHERE" | "NOT_RESERVED" | "NOT_YET" | "GONE" | "NOT_OWNED";
   copyId: string | null; digOrder: number | null; digLevel: number | null; holdsPrivateText: boolean | null }>;
 /** 0265's answer to material sealed again after a review. */
-export type HeldCopyFreshMaterialOutcome = "RECORDED" | "NOT_REVIEWED" | "NO_MATERIAL" | "ALREADY" | "NOT_A_DIG" | "NOT_LIVE" | "TAKEN_DOWN" | "HIDDEN";
+export type HeldCopyFreshMaterialOutcome = "RECORDED" | "READ_AGAIN" | "NOT_REVIEWED" | "NO_MATERIAL" | "ALREADY" | "NOT_A_DIG" | "NOT_LIVE" | "TAKEN_DOWN" | "HIDDEN";
 export type HeldCopyReopen = "REOPENED" | "NOT_FOUND" | "HIDDEN" | "NOT_ENDED" | "WRITTEN" | "NOT_REOPENABLE" | "NO_MORE" | "RUNNING";
 /** Why a dig is kept as a stray of its page (0262). */
 export type HeldCopyStrayReason = "COPY_GONE" | "PAGE_TAKEN_DOWN" | "READMITTED";
@@ -265,7 +268,9 @@ export type HeldCopyAnswerRecord = Readonly<{
 }>;
 /** 0262: a dig's current round: 0 its first, 1 or 2 after a re-open; `open` while it has not ended. */
 export type HeldCopyRound = Readonly<{ round: number; open: boolean; reopened_at: string | null; first_failed_at: string | null;
-  outcome: "WRITTEN" | "PARTLY" | "UNWRITTEN" | null; failure_code: string | null }>;
+  outcome: "WRITTEN" | "PARTLY" | "UNWRITTEN" | null; failure_code: string | null;
+  /** 0265: when the copy's page was last put back after a review (null: never); a give-up clock starts no earlier. */
+  review_ended_at?: string | null }>;
 /**
  * 0265: the dig's newest material (its first, or one sealed again after a review): `fresh` when sealed again (opened as
  * HELD_COPY_FRESH_MATERIAL_CARRIER); `reviewed` when a review changed the page after it, so it is not to be read.

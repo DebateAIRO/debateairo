@@ -4556,10 +4556,10 @@
       "roleName": "debateai_billing_runtime",
       "source": "migrations/0265_private_copy_closed_pages.sql",
       "grants": [
-        "EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea)",
+        "EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea,integer)",
         "EXECUTE ON FUNCTION held_copy.read_own_copy_digs(uuid,uuid[])",
         "EXECUTE ON FUNCTION held_copy.read_own_newest_material(uuid,uuid)",
-        "EXECUTE ON FUNCTION held_copy.confirm_material(uuid,uuid,uuid)"
+        "EXECUTE ON FUNCTION held_copy.confirm_material(uuid,uuid,uuid,integer)"
       ]
     },
     {
