@@ -115,6 +115,7 @@ function apiOver(setup: Setup = {}) {
       copies: { reserveDig: watch("reserveDig", ports.copies.reserveDig), joinReserved: watch("joinReserved", ports.copies.joinReserved),
         releaseReservation: watch("releaseReservation", ports.copies.releaseReservation),
         recordPicks: watch("recordPicks", ports.copies.recordPicks), recordMaterial: watch("recordMaterial", ports.copies.recordMaterial),
+        readOwnTextRevision: watch("readOwnTextRevision", ports.copies.readOwnTextRevision),
         readOwnCopy: watch("readOwnCopy", ports.copies.readOwnCopy), readOwnPage: watch("readOwnPage", ports.copies.readOwnPage),
         reopenDig: watch("reopenDig", ports.copies.reopenDig), listOwnCopies: watch("listOwnCopies", ports.copies.listOwnCopies) } };
   };
@@ -155,7 +156,8 @@ function apiOver(setup: Setup = {}) {
       reopenDig: async () => "NOT_FOUND",
       listOwnCopies: async () => ({ copies: [], more: false }),
       recordPicks: async (owner, runId, picks, nothingTyped) => { stored.push(["recordPicks", runId, picks, nothingTyped]); return "RECORDED"; },
-      recordMaterial: async (owner, materialId, runId, material) => { stored.push(["recordMaterial", runId, material]); return "RECORDED"; },
+      recordMaterial: async (owner, materialId, runId, material, revision) => { stored.push(["recordMaterial", runId, material, revision]); return "RECORDED"; },
+      readOwnTextRevision: async (owner, runId) => { stored.push(["readOwnTextRevision", runId]); return 4; },
       readOwnCopy: async () => setup.copyUnread === true ? null : copy
     },
     readPublicDebate: async (ref) => { stored.push(["readPublicDebate", ref]); return ref === PUBLIC_REF ? setup.now ?? pageWith() : null; },
@@ -222,6 +224,12 @@ describe("a dig asked to be kept private on a public debate (keep_private)", () 
     expect(runId).toBe(RUN_ID);
     expect(material.envelope.sealed).toMatchObject({ runId: RUN_ID, carrier: "held_copy.material", id: RUN_ID, content: { publication_ref: PUBLIC_REF } });
     expect(h.named("readPublicDebateAsOf")).toEqual([]);
+    // The page's text revision is read first, then the page, and kept with the material.
+    const kinds = h.stored.map(([kind]) => kind);
+    expect(kinds.indexOf("readOwnTextRevision")).toBeGreaterThanOrEqual(0);
+    expect(kinds.indexOf("readOwnTextRevision")).toBeLessThan(kinds.lastIndexOf("readPublicDebate"));
+    expect(h.named("readOwnTextRevision")).toEqual([[RUN_ID]]);
+    expect((h.named("recordMaterial")[0] as unknown[])[2]).toBe(4);
     await h.api.close();
   });
 
@@ -618,11 +626,24 @@ describe("the join after Start: \"nothing typed\" is never kept for a dig that h
     readPublicDebate: async () => pageWith(), readPublicDebateAsOf: async () => pageWith(),
     copies: { reserveDig: async () => ({ outcome: "RESERVED", reservationId: RESERVATION, digLevel: 1 }),
       joinReserved: async () => ({ outcome: "JOINED", copyId: COPY_ID, digOrder: join.digOrder, digLevel: 1, holdsPrivateText: join.holdsPrivateText }),
-      releaseReservation: async () => "RELEASED", recordPicks, recordMaterial: async () => "RECORDED", readOwnCopy: async () => copyOf(), readOwnPage: async () => null, reopenDig: async () => "NOT_FOUND",
+      releaseReservation: async () => "RELEASED", recordPicks, recordMaterial: async () => "RECORDED", readOwnTextRevision: async () => 0, readOwnCopy: async () => copyOf(), readOwnPage: async () => null, reopenDig: async () => "NOT_FOUND",
       listOwnCopies: async () => ({ copies: [], more: false }) }
   });
   const input = { ownerRef: OWNER, childRunId: RUN_ID, publicationRef: PUBLIC_REF, reservationId: RESERVATION,
     picks: [], kept: [], nothingTyped: true, now: new Date("2026-12-12T10:00:00.000Z"), log: () => undefined };
+
+  it("a card's text is taken from the page Start reads; a card that page no longer shows is left out, never sealed from the admission's read", async () => {
+    const kept: unknown[] = [];
+    const sealing = (page: PublicDebate): PrivateCopyPorts => ({ ...ports(async () => "RECORDED", { digOrder: 1, holdsPrivateText: false }),
+      readPublicDebate: async () => page,
+      copies: { ...ports(async () => "RECORDED", { digOrder: 1, holdsPrivateText: false }).copies,
+        recordMaterial: async (_owner, _id, _run, material) => { kept.push((material as unknown as { envelope: { sealed: { content: unknown } } }).envelope.sealed.content); return "RECORDED"; } } });
+    const shown = PublicDebateSchema.parse({ ...pageWith(), answer: { ...pageWith().answer, residual_objections: ["The corrected objection."] } });
+    await joinPrivateCopyAtStart(sealing(shown), { ...input, card: { place: "o:0", text: "The objection as admitted." } });
+    // A whole review ran while Start ran: the page it reads shows no such objection.
+    await joinPrivateCopyAtStart(sealing(pageWith()), { ...input, card: { place: "o:0", text: "The objection as admitted." } });
+    expect(kept.map((material) => (material as { card?: unknown }).card)).toEqual([{ place: "o:0", text: "The corrected objection." }, undefined]);
+  });
 
   it("the copy's first dig keeps Start's decision; a later one is kept as typed", async () => {
     const seen: boolean[] = [];
@@ -714,31 +735,36 @@ describe("the run reader's time limit", () => {
   });
 });
 
-describe("a dig's \"try again\" keeps missing material only once its re-open is granted", () => {
-  const unread = { run_id: RUN_ID, round: 0, ended: true, outcome: "UNWRITTEN" as const, failure_code: "HELD_COPY_MATERIAL_UNREAD", reopenable: true };
-  const portsAnswering = (reopen: string, order: string[]) => ({
+describe("a dig's \"try again\" keeps missing material before its re-open", () => {
+  const unread = (reopenable: boolean) => ({ run_id: RUN_ID, round: 0, ended: true, outcome: "UNWRITTEN" as const, failure_code: "HELD_COPY_MATERIAL_UNREAD", reopenable });
+  const portsAnswering = (reopen: string, order: string[], reopenable = true) => ({
     pool: {} as never,
     copies: { readOwnPage: async () => ({ page_state: "OPEN", copy: copyOf({ digs: [{ dig_run_id: RUN_ID, dig_order: 1, parent_kind: "PUBLIC", parent_run_id: PUBLIC_ROOT,
         parent_update_id: null, parent_public_ref: null, position_ref: "pos-a", dig_level: 1, holds_private_text: false, copy_version: 1, joined_at: MADE_AT, finished: true }] }),
-        ends: [unread], strays: [], reserved: false, delete_target: RUN_ID }),
+        ends: [unread(reopenable)], strays: [], reserved: false, delete_target: RUN_ID }),
       reopenDig: async () => { order.push("reopenDig"); return reopen; },
+      readOwnTextRevision: async () => { order.push("readOwnTextRevision"); return 0; },
       recordMaterial: async () => { order.push("recordMaterial"); return "RECORDED"; } },
     readPublicDebateAsOf: async () => { order.push("readPublicDebateAsOf"); return pageWith(); }
   }) as unknown as PrivateCopyPorts;
 
-  it.each(["RUNNING", "NO_MORE", "HIDDEN", "NOT_REOPENABLE"])("a re-open refused (%s): nothing is read or kept", async (refused) => {
+  it.each(["RUNNING", "NO_MORE", "HIDDEN", "NOT_REOPENABLE"])("a round that may not be re-opened (%s): nothing is read or kept, the door answers", async (refused) => {
     const order: string[] = [];
-    expect(await privateCopyRetry(portsAnswering(refused, order), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() }))
+    expect(await privateCopyRetry(portsAnswering(refused, order, false), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() }))
       .toEqual({ state: refused });
     expect(order).toEqual(["reopenDig"]);
   });
 
-  it("a re-open granted: the re-open first, then the page read for the material", async () => {
+  it("the revision, then the page, then the material, then the re-open; a page that cannot be read re-opens nothing and answers \"try again in a moment\"", async () => {
     const order: string[] = [];
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(await privateCopyRetry(portsAnswering("REOPENED", order), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() }))
       .toEqual({ state: "REOPENED" });
-    expect(order.slice(0, 2)).toEqual(["reopenDig", "readPublicDebateAsOf"]);
+    expect(order).toEqual(["readOwnTextRevision", "readPublicDebateAsOf", "recordMaterial", "reopenDig"]);
+    const failing: string[] = [];
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const unreadPage = { ...portsAnswering("REOPENED", failing), readPublicDebateAsOf: async () => { failing.push("readPublicDebateAsOf"); return null; } } as PrivateCopyPorts;
+    expect(await privateCopyRetry(unreadPage, { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() })).toBe("UNAVAILABLE");
+    expect(failing).toEqual(["readOwnTextRevision", "readPublicDebateAsOf"]);
   });
 });
 

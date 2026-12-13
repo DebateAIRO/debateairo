@@ -251,7 +251,7 @@ describe("0256: a person's private copy of a public debate", () => {
     // The material and the input, each under the dig's own key.
     const materialId = randomUUID();
     const material = await seal(first, "held_copy.material", materialId, { page: "as of the copy" });
-    expect(await asOwner(bo, () => api().recordMaterial(bo.ownerRef, materialId, first, material))).toBe("RECORDED");
+    expect(await asOwner(bo, () => api().recordMaterial(bo.ownerRef, materialId, first, material, 0))).toBe("RECORDED");
     expect((await store().readMaterial(first))?.material_id).toBe(materialId);
     expect(await store().recordInput(first, "work-1", await seal(first, "held_copy.input", first, { paths: [] }))).toBe("RECORDED");
     expect((await store().readInput(first))?.work_item_id).toBe("work-1");
@@ -556,7 +556,7 @@ describe("0256: a person's private copy of a public debate", () => {
     expect((await joinCopy(bo, debate, second, debate.root, "c2")).outcome).toBe("JOINED");
     const materialId = randomUUID();
     const material = await seal(first, "held_copy.material", materialId, { page: "as of the copy" });
-    expect(await asOwner(bo, () => api().recordMaterial(bo.ownerRef, materialId, first, material))).toBe("RECORDED");
+    expect(await asOwner(bo, () => api().recordMaterial(bo.ownerRef, materialId, first, material, 0))).toBe("RECORDED");
     const waiting = randomUUID();
     expect(await store().takeTurn({ updateId: waiting, runId: first, parentRunId: debate.root, positionRef: PATH, kind: "DIG", climbStep: 0,
       causeKind: "DIG_SETTLED", causeId: null, attempt: 1 })).toBe("TAKEN");
@@ -571,7 +571,7 @@ describe("0256: a person's private copy of a public debate", () => {
     expect(await store().recordInput(second, "work-1", await seal(second, "held_copy.input", second, { paths: [] }))).toBe("TAKEN_DOWN");
     const secondMaterial = randomUUID();
     const sealedSecond = await seal(second, "held_copy.material", secondMaterial, { page: "x" });
-    expect(await asOwner(bo, () => api().recordMaterial(bo.ownerRef, secondMaterial, second, sealedSecond))).toBe("TAKEN_DOWN");
+    expect(await asOwner(bo, () => api().recordMaterial(bo.ownerRef, secondMaterial, second, sealedSecond, 0))).toBe("TAKEN_DOWN");
     expect(await asOwner(bo, () => api().recordPicks(bo.ownerRef, second, [], false))).toBe("TAKEN_DOWN");
     expect(await count("held_copy.line_update", "copy_id=(SELECT copy_id FROM held_copy.dig WHERE dig_run_id=$1)", [first])).toBe(0);
   }, 300_000);

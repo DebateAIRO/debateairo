@@ -4684,7 +4684,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const publicationRef = ResourceIdSchema.safeParse(request.params.id);
         const runId = ResourceIdSchema.safeParse(request.params.run_id);
         if (!publicationRef.success || !runId.success) return reply.status(404).send({ error: "NOT_FOUND" });
-        const answer = await privateCopyRetry(ports, { ownerRef: authenticated.ownerRef, publicationRef: publicationRef.data, runId: runId.data, now: new Date() });
+        // A dig on a path left out before Start reads its question from the debate's owner's own stored answer, with the person's own access
+        // (anyone else reads nothing), as Start reads it.
+        const leftOutText = async (rootRunId: string, place: string): Promise<string | null> =>
+          (await options.application.readRunAnswer(rootRunId, request.session, ownershipFor(request)))?.branches?.more.find((item) => item.more_id === place)?.question ?? null;
+        const answer = await privateCopyRetry(ports, { ownerRef: authenticated.ownerRef, publicationRef: publicationRef.data, runId: runId.data, now: new Date(),
+          leftOutText });
         if (answer === "NOT_FOUND") return reply.status(404).send({ error: "NOT_FOUND" });
         if (answer === "UNAVAILABLE") {
           const refused = privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE");

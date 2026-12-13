@@ -4738,6 +4738,81 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
+  it("chains a private copy's material by review revision 0266 after 0265 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0266_private_copy_review_revision.sql");
+    expect(names[at - 1]).toBe("0265_private_copy_closed_pages.sql");
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const amendments = [
+      { step: "0256_private_copy.sql", field: "function_definition", functions: [], relations: ["held_copy.material"], columns: ["read_at_revision"],
+        constraints: ["material_read_at_revision_check"], revokes: ["EXECUTE ON FUNCTION held_copy.record_material(uuid,uuid,uuid,jsonb,bytea) FROM debateai_billing_runtime"] },
+      { step: "0265_private_copy_closed_pages.sql", field: "function_definition", functions: ["held_copy.dig_material_reviewed(uuid)",
+        "held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea,integer)", "held_copy.confirm_material(uuid,uuid,uuid,integer)", "held_copy.close_dig(uuid)"],
+        relations: ["held_copy.fresh_material", "held_copy.material_check"], columns: ["read_at_revision"],
+        constraints: ["fresh_material_read_at_revision_check", "material_check_read_at_revision_check"] }
+    ];
+    expect(JSON.parse((await bytesOf("lineage/private-copy-review-revision-forward0266.json")).toString("utf8"))).toEqual({
+      version: "private-copy-review-revision-forward0266-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: previous.name, manifestSha256: previous.manifestSha256, verifierSha256: previous.verifierSha256 },
+      migration: { name: "0266_private_copy_review_revision.sql", sha256: sha256(await bytesOf("0266_private_copy_review_revision.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: amendments
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/private-copy-review-revision-forward0266.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: false, drained: true, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf).toEqual(amendments);
+    // The functions it restates or creates, no table, and its only ALTERs: the revision's columns and CHECKs, and the owners.
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1])).toEqual(["held_copy.dig_material_reviewed",
+      "held_copy.read_own_text_revision", "held_copy.record_material", "held_copy.record_fresh_material", "held_copy.confirm_material", "held_copy.close_dig"]);
+    expect(statements).not.toMatch(/\bCREATE (?:TABLE|SCHEMA|INDEX)\b|\bDROP (?:TABLE|FUNCTION|SCHEMA|INDEX)\b|\bbilling\./u);
+    expect([...new Set([...statements.matchAll(/^ALTER TABLE ([a-z_.]+) /gmu)].map((match) => match[1]))]).toEqual(["held_copy.material", "held_copy.fresh_material",
+      "held_copy.material_check"]);
+    expect([...statements.matchAll(/^\s*EXECUTE\b[^\n]*/gimu)].map(([line]) => line.trim())).toEqual(["EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);"]);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    expect(statements).toContain("PRIVATE_COPY_REVIEW_REVISION_0266_DRIFT");
+    // Each restated body is the earlier one word for word with only its new lines added.
+    const body = (sql: string, name: string, from = 0) => {
+      const start = sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`, from);
+      return sql.slice(start, sql.indexOf("$$;", sql.indexOf("$$", start) + 2)).split("\n");
+    };
+    const sql0256 = (await bytesOf("0256_private_copy.sql")).toString("utf8");
+    const sql0265 = (await bytesOf("0265_private_copy_closed_pages.sql")).toString("utf8");
+    for (const [name, source, dropped, added] of [
+      ["held_copy.dig_material_reviewed", sql0265, /material_reviewed\(copy\.publication_ref, moment\.at\)|AS at FROM|recorded_at AS at FROM|fresh\.recorded_at FROM|checked\.checked_at FROM|AS moment|moment\.at IS NOT NULL/u, /read_at_revision|text_revision|known/u],
+      ["held_copy.record_material", sql0256, /p_attestation bytea\) RETURNS text|p_attestation IS NULL THEN|content_attestation\)|p_attestation\);/u, /p_read_at_revision/u],
+      ["held_copy.record_fresh_material", sql0265, /content_attestation\)|p_attestation\);/u, /read_at_revision/u],
+      ["held_copy.confirm_material", sql0265, /INSERT INTO held_copy\.material_check/u, /read_at_revision/u],
+      ["held_copy.close_dig", sql0265, /taken_at >= v_since|later\.taken_at >= turn\.taken_at|turn\.taken_at LIMIT 1|A step of this round that failed/u, /recorded_at/u]] as const) {
+      const [before, after] = [body(source, name), body(step.sql, name)];
+      const gone = before.filter((line) => !after.includes(line));
+      for (const line of gone) expect(dropped.test(line), `${name}: ${line}`).toBe(true);
+      expect(after.filter((line) => !before.includes(line)).join("\n"), name).toMatch(added);
+    }
+    const loader = await readFile(new URL("migration-forward0266.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain(`const PREVIOUS = "${previous.name}";`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A private copy's material by review revision (0266)"));
+    expect(section.startsWith("## A private copy's material by review revision (0266)")).toBe(true);
+    for (const needle of ["0265", "0266_private_copy_review_revision.sql", "private-copy-review-revision-forward0266.json", "packages/db/src/migration-forward0266.ts",
+      "MIGRATION_FORWARD0266_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf", "PRIVATE_COPY_REVIEW_REVISION_0266_DRIFT",
+      "tests/integration/private-copy-review-revision-0266.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a private copy's material by review revision \(0266, below\) the one hundred and fifty-fourth[.,]/u);
+    if (names.at(-1) === "0266_private_copy_review_revision.sql") {
+      expect(flat).toContain("(0266, below) the one hundred and fifty-fourth. A step is added");
+      for (const needle of ["(after 0266: 0266, `private-copy-review-revision-forward0266.json`, and", "0131 to 0266 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
