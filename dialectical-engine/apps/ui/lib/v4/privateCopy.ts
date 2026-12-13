@@ -251,13 +251,30 @@ export function typingInAnotherDigBox(origin: string, root: ParentNode = documen
 const COPY_END_GROUPS: Readonly<Record<string, RunFailureKind>> = Object.freeze({ HELD_COPY_DIG_INPUT_EMPTY: "STOPPED", PATH_REWRITE_INPUT_EMPTY: "STOPPED" });
 
 /**
+ * The ends the public debate itself caused, each with its own sentence: HELD_COPY_PAGE_REVIEWED, a review changed the page while the dig
+ * waited; HELD_COPY_PAGE_CLOSED, the dig stopped while the page was closed (seen once it is open again). Where Try again is offered the
+ * sentence says to press it; elsewhere its first sentence alone.
+ */
+const PAGE_ENDS: Readonly<Record<string, string>> = Object.freeze({
+  HELD_COPY_PAGE_REVIEWED: "v4.privateCopy.end.PAGE_REVIEWED", HELD_COPY_PAGE_CLOSED: "v4.privateCopy.end.PAGE_CLOSED"
+});
+
+/** The sentence of an end the public debate caused (PAGE_ENDS), or null for any other end. */
+export function privateCopyPageEndKey(code: string | undefined, canRetry: boolean): string | null {
+  if (code === undefined || !Object.hasOwn(PAGE_ENDS, code)) return null;
+  return canRetry ? PAGE_ENDS[code]! : `${PAGE_ENDS[code]!}_FINAL`;
+}
+
+/**
  * The catalogue key of the plain reason for a dig of the copy that did not finish, from its end code; never the code. A code of the dig's
  * own debate the site already names (lib/v3/runFailure.ts) gets that group's dig sentence; every other code, the copy's own problems (what
  * the dig read could not be kept or read, its rewrite, a path above or the main answer could not be written, the dig waited too long, it
  * was taken up again by a new release) and an unknown or absent code, gets the one sentence that a problem on our side kept it off the copy
  * and nothing written is lost.
  */
-export function privateCopyEndReasonKey(code: string | undefined): string {
+export function privateCopyEndReasonKey(code: string | undefined, canRetry = true): string {
+  const pageEnd = privateCopyPageEndKey(code, canRetry);
+  if (pageEnd !== null) return pageEnd;
   if (code !== undefined) {
     if (Object.hasOwn(COPY_END_GROUPS, code)) return `v4.digFailed.reason.${COPY_END_GROUPS[code]!}`;
     const unwrapped = code.startsWith("RUNNER_EXECUTION_FAILED:") ? code.slice("RUNNER_EXECUTION_FAILED:".length) : code;
@@ -275,9 +292,10 @@ export function digNeedsAWord(dig: PrivateCopyDigState): boolean {
 
 /**
  * What a press of Try again came to: the server's answer, NOT_FOUND when nothing of the copy (or that dig) is there any more (deleted
- * elsewhere), or FAILED for a press whose outcome is not known.
+ * elsewhere), UNAVAILABLE when the server could not get the dig ready just now (503 PRIVATE_COPY_UNAVAILABLE: nothing re-opened, nothing
+ * used up), or FAILED for a press whose outcome is not known.
  */
-export type CopyRetried = PrivateCopyRetryAnswer["state"] | "NOT_FOUND" | "FAILED";
+export type CopyRetried = PrivateCopyRetryAnswer["state"] | "NOT_FOUND" | "UNAVAILABLE" | "FAILED";
 
 /** POST …/digs/{run}/retry once. Never throws. */
 export async function retryPrivateCopyDig(publicRef: string, runId: string, client: Pick<ContractClient, "retryPrivateCopyDig"> = contractClient):
@@ -285,7 +303,9 @@ export async function retryPrivateCopyDig(publicRef: string, runId: string, clie
   try {
     return (await Promise.resolve().then(() => client.retryPrivateCopyDig(publicRef, runId))).state;
   } catch (failure) {
-    return failure instanceof ContractHttpError && failure.status === 404 ? "NOT_FOUND" : "FAILED";
+    if (failure instanceof ContractHttpError && failure.status === 404) return "NOT_FOUND";
+    if (failure instanceof ContractHttpError && failure.status === 503 && failure.serverCode === "PRIVATE_COPY_UNAVAILABLE") return "UNAVAILABLE";
+    return "FAILED";
   }
 }
 

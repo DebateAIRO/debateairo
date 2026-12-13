@@ -466,11 +466,12 @@ describe("the copy's page", () => {
     expect(towns.querySelector("[data-public-dig-from]")!.textContent).toBe("From Quiet Heron's dig");
   });
 
-  it.each([["NOT_ENDED"], ["WRITTEN"], ["NOT_REOPENABLE"], ["NO_MORE"], ["RUNNING"], ["HIDDEN"], ["FAILED"]] as const)(
-    "Try again answered %s: its own sentence where the dig shows; the copy is read again unless the answer was lost", async (answer) => {
+  it.each([["NOT_ENDED"], ["WRITTEN"], ["NOT_REOPENABLE"], ["NO_MORE"], ["RUNNING"], ["HIDDEN"], ["UNAVAILABLE"], ["FAILED"]] as const)(
+    "Try again answered %s: its own sentence where the dig shows; the copy is read again unless nothing could have changed", async (answer) => {
       const client = copyClient("NOT_FINISHED");
       client.retryPrivateCopyDig.mockImplementation(async () => {
         if (answer === "FAILED") throw new Error("lost");
+        if (answer === "UNAVAILABLE") throw new ContractHttpError("SERVER_FAILURE", 503, "x", "PRIVATE_COPY_UNAVAILABLE");
         return { state: answer } as never;
       });
       await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
@@ -481,8 +482,28 @@ describe("the copy's page", () => {
       await click(state().querySelector<HTMLButtonElement>("[data-private-copy-retry]")!);
       await arrive();
       expect(state().querySelector("[data-private-copy-retried]")!.textContent).toBe(V4[`v4.privateCopy.retried.${answer}`]);
-      expect(client.readPrivateCopy.mock.calls.length).toBe(answer === "FAILED" ? reads : reads + 1);
+      expect(client.readPrivateCopy.mock.calls.length).toBe(answer === "FAILED" || answer === "UNAVAILABLE" ? reads : reads + 1);
     });
+
+  it("Try again that could not get the dig ready (503): its own sentence, not the lost one, and the button can be pressed again", async () => {
+    const client = copyClient("NOT_FINISHED");
+    client.retryPrivateCopyDig.mockImplementationOnce(async () => { throw new ContractHttpError("SERVER_FAILURE", 503, "x", "PRIVATE_COPY_UNAVAILABLE"); });
+    await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
+      chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
+    await openPlace("path:p-targeted");
+    const state = () => panel().querySelector(`[data-private-copy-dig='${COPY_RUNS.third}']`)!;
+    await click(state().querySelector<HTMLButtonElement>("[data-private-copy-retry]")!);
+    await arrive();
+    expect(state().querySelector("[data-private-copy-retried]")!.textContent)
+      .toBe("We could not get your dig ready just now. Nothing was used up. Please try again in a moment.");
+    expect(V4["v4.privateCopy.retried.UNAVAILABLE"]).not.toBe(V4["v4.privateCopy.retried.FAILED"]);
+    const button = state().querySelector<HTMLButtonElement>("[data-private-copy-retry]")!;
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("aria-busy")).toBeNull();
+    await click(button);
+    await arrive();
+    expect(client.retryPrivateCopyDig).toHaveBeenCalledTimes(2);
+  });
 
   it("digs that did not finish: one count line at the mark", async () => {
     await copyPage("NOT_FINISHED");
