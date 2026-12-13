@@ -305,7 +305,9 @@
 .de .lang svg{width:16px;height:16px;flex:none;color:var(--muted)}
 .de .lang .chev{width:14px;height:14px}
 .de .links a.navCta,.de .links a.navCta:hover{color:var(--on-cta);text-decoration:none}
-.de .navCta{position:relative;overflow:hidden;display:inline-flex;align-items:center;height:40px;padding:0 18px;border-radius:999px;background:var(--cta);font-weight:600;line-height:1.2;white-space:nowrap;transition:filter .2s var(--ease), transform .2s var(--ease)}
+/* Keep the hero as the only signup action above the fold on phones and tablets. */
+.de .navCta{position:relative;overflow:hidden;display:none;align-items:center;height:40px;padding:0 18px;border-radius:999px;background:var(--cta);font-weight:600;line-height:1.2;white-space:nowrap;transition:filter .2s var(--ease), transform .2s var(--ease)}
+@media (min-width:960px){.de .navCta{display:inline-flex}}
 .de .navCta:hover{filter:brightness(1.05)}
 .de .navCta:active{transform:scale(.98)}
 .de .navCta:focus-visible{outline-color:var(--ink);border-radius:999px}
@@ -385,7 +387,6 @@
 .de .twBasis{font-size:.875rem;line-height:1.45;color:var(--tw-2)}
 .de .twBasis a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 .de .twEnd{margin-top:auto;color:var(--tw-2)}
-.de .twPaid .go{min-width:0;height:44px;padding:0 20px}
 .de .tray{--in:calc(28px - 8px - 1px);padding:8px;border:1px solid var(--line);border-radius:28px;background:var(--bg)}
 .de .place{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;padding:10px 12px 18px}
 .de .place label{font-size:.875rem;font-weight:500;line-height:1.45;color:var(--muted)}
@@ -478,6 +479,11 @@
 .de .pFeat{display:flex;gap:12px;margin:0;max-width:54ch;color:var(--slab-2)}
 .de .pFeat svg{flex:none;width:14px;height:14px;margin-top:5px;color:var(--slab-ink)}
 .de .go{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;height:52px;min-width:208px;padding:0 28px;border-radius:999px;background:var(--cta);color:var(--on-cta);font-weight:600;line-height:1.2;text-decoration:none;white-space:nowrap}
+/* Long translations wrap inside the Free and paid comparison cards. */
+.de .twCard :is(.btn2,.go){
+  min-width:0;max-width:100%;min-height:44px;height:auto;padding:11px 18px;
+  white-space:normal;overflow-wrap:anywhere;line-height:1.25;text-align:center;text-wrap:balance
+}
 .de .go::after{content:"";position:absolute;top:0;bottom:0;left:0;width:60%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent);transform:translateX(-130%) skewX(-20deg);pointer-events:none}
 .de .go:hover::after{animation:sheen .7s linear}
 .de .go:focus-visible{outline:2px solid var(--slab-ink);outline-offset:3px;border-radius:999px}
@@ -616,8 +622,6 @@
   .de .topLead{grid-row:auto}
 }
 @media (max-width:759px){
-  .de .links a.navCta{display:inline-flex}
-  .de .navCta{height:40px;padding:0 16px}
   .de h2{font-size:2.25rem;line-height:1.1}
   .de .sec{padding:72px 0}
   .de .mStep{padding:18px 20px 20px 18px;gap:2px 16px}
@@ -712,14 +716,12 @@ html:has(.de){scroll-behavior:smooth}
 @media (max-width:759px){.de.plansPanel .pl-place{padding-bottom:14px}}
 
 
-/* Owner, 28 Nov 2026: on a phone the top bar keeps the language as its mark alone (the footers no
-   longer hold it; the theme switch is a mark at every width), and its button says "Ask", so the bar holds on one line down to 320px. */
+/* The phone header keeps the language and theme switches as icons. */
 @media (max-width:759px){
   .de .links{gap:6px}
   .de .lang{width:36px;height:36px;padding:0;justify-content:center}
   .de .lang .languageSwitcherCode,.de .lang .languageSwitcherCaret{display:none}
   .de .lang > .srOnly{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-  .de .links a.navCta{margin-left:4px}
 }
 @media (max-width:759px){
   .de .twGrid{grid-template-columns:minmax(0,1fr)}
