@@ -53,7 +53,8 @@ const DEBATE: AiCostDebateAnswer = {
     group({ run_id: DIG_NEW, spend_source: "PATH_CLIMB", call_site_key: "PATH_CLIMB:CHECKER", charge_micros: 13, list_micros: 0, listed_charge_micros: 0, listed_charges: 0 }),
     group({ run_id: DIG_NEW, spend_source: "BRAND_NEW_SOURCE", call_site_key: "SOMETHING:new", charge_micros: 2 }),
     group({ run_id: STRAY, spend_source: "PATH_REWRITE", charge_micros: 1 })
-  ]
+  ],
+  site_paid: { charge_micros: 50, charges: 5 }
 };
 
 describe("one debate's AI cost", () => {
@@ -111,13 +112,29 @@ describe("one debate's AI cost", () => {
     expect(() => buildAiCostDebate({ ...DEBATE, groups: [group({ run_id: ROOT, spend_source: "RUN", charge_micros: 1.5 })] }))
       .toThrowError(expect.objectContaining({ code: "AI_COST_ANSWER_INVALID" }));
   });
+
+  it("what the site paid (0267): as the database sent it; above the total it is left out alone and the debate is named; not a number refuses", () => {
+    expect(view.site_paid).toEqual({ charge_micros: 50, charges: 5 });
+    expect(buildAiCostDebate({ ...DEBATE, site_paid: { charge_micros: 0, charges: 0 } }).site_paid).toEqual({ charge_micros: 0, charges: 0 });
+    for (const site_paid of [{ charge_micros: view.total.charge_micros + 1, charges: 1 }, { charge_micros: 1, charges: view.total.charges + 1 }]) {
+      const refused: (string | null)[] = [];
+      const above = buildAiCostDebate({ ...DEBATE, site_paid }, (root) => refused.push(root));
+      expect(above.site_paid).toBeNull();
+      expect(above.total).toEqual(view.total);
+      expect(refused).toEqual([ROOT]);
+      expect(AiCostDebateSchema.safeParse(above).success).toBe(true);
+    }
+    for (const site_paid of [{ charge_micros: -1, charges: 0 }, { charge_micros: 0.5, charges: 0 }]) {
+      expect(() => buildAiCostDebate({ ...DEBATE, site_paid })).toThrowError(expect.objectContaining({ code: "AI_COST_ANSWER_INVALID" }));
+    }
+  });
 });
 
 const SPAN: AiCostSpanAnswer = {
-  from: "2026-11-27", to: "2026-12-03", total: { charge_micros: 500, charges: 60 },
+  from: "2026-11-27", to: "2026-12-03", total: { charge_micros: 500, charges: 60, site_paid_micros: 70, site_paid_charges: 9 },
   debate_count: 3, median_micros: 120.5, ninetieth_micros: 300,
   dearest: [{ root_run_id: ROOT, started_at: "2026-11-20T10:00:00.000Z", plan_tier: "PAID", publication_ref: null, digs: 2,
-    charge_micros: 300, charges: 30, list_micros: 350, listed_charge_micros: 280, listed_charges: 28 }],
+    charge_micros: 300, charges: 30, list_micros: 350, listed_charge_micros: 280, listed_charges: 28, site_paid_micros: 60, site_paid_charges: 8 }],
   outside: [
     { spend_source: "PRE_START", charge_micros: 40, charges: 8 },
     { spend_source: "QUESTION_CHECK", charge_micros: 15, charges: 5 },
@@ -175,6 +192,23 @@ describe("a span's AI cost", () => {
   it("the debates: their count, a rounded median, and the dearest as sent", () => {
     expect(page.debates).toEqual({ count: 3, median_micros: 121, ninetieth_micros: 300, dearest: SPAN.dearest });
     expect(page).toMatchObject({ days: 7, from: SPAN.from, to: SPAN.to, total: SPAN.total });
+  });
+
+  it("what the site paid (0267): beside the span's total and each debate's, never above it", () => {
+    expect(page.total).toEqual({ charge_micros: 500, charges: 60, site_paid_micros: 70, site_paid_charges: 9 });
+    expect(page.debates.dearest[0]).toMatchObject({ charge_micros: 300, site_paid_micros: 60, site_paid_charges: 8 });
+    // Above its own total: that figure alone is left out, the line and the page stay, and the debate (or the span's line) is named.
+    const refused: (string | null)[] = [];
+    const total = buildAiCostPage({ ...SPAN, total: { ...SPAN.total, site_paid_micros: 501 } }, 7, aiCostGateOf, (root) => refused.push(root));
+    expect(total.total).toEqual({ charge_micros: 500, charges: 60, site_paid_micros: null, site_paid_charges: null });
+    expect(total.debates.dearest[0]).toMatchObject({ site_paid_micros: 60 });
+    const line = buildAiCostPage({ ...SPAN, dearest: [{ ...SPAN.dearest[0]!, site_paid_charges: 31 }] }, 7, aiCostGateOf, (root) => refused.push(root));
+    expect(line.debates.dearest[0]).toMatchObject({ charge_micros: 300, site_paid_micros: null, site_paid_charges: null });
+    expect(line.total.site_paid_micros).toBe(70);
+    expect(refused).toEqual([null, ROOT]);
+    expect(AiCostPageSchema.safeParse(line).success).toBe(true);
+    expect(() => buildAiCostPage({ ...SPAN, total: { ...SPAN.total, site_paid_micros: -1 } }, 7, aiCostGateOf))
+      .toThrowError(expect.objectContaining({ code: "AI_COST_ANSWER_INVALID" }));
   });
 
   it("names the vendor of a ref from its gate, and of a web search", () => {

@@ -17,6 +17,9 @@ const SPANS = [7, 30, 90] as const;
 type Looked = Readonly<{ kind: "none" }> | Readonly<{ kind: "noId" }> | Readonly<{ kind: "busy"; ref: string }> | Readonly<{ kind: "notFound"; ref: string }>
   | Readonly<{ kind: "failed"; ref: string }> | Readonly<{ kind: "shown"; ref: string; debate: AiCostDebate }>;
 
+/** What the site paid, or a dash where the server left the figure out (it was above its own total). */
+const sitePaidShown = (cost: (micros: number) => string) => (micros: number | null): string => micros === null ? "—" : cost(micros);
+
 /** A small table of the staff pages: named columns, then one row per line. */
 function Table({ head, rows, attrs = {} }: { head: readonly ReactNode[]; rows: readonly (readonly [string, readonly ReactNode[]])[]; attrs?: Record<`data-${string}`, string> }) {
   return <div className="tblWrap sf-audit"><table className="tbl" {...attrs}>
@@ -111,6 +114,7 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
   }
 
   const cost = (micros: number) => formatCost(locale, micros);
+  const paid = sitePaidShown(cost);
   const count = (value: number) => formatCount(locale, value);
   const day = (at: string) => formatDate(locale, at, { dateStyle: "medium", timeZone: "UTC" });
   const when = (at: string) => formatDate(locale, at, { dateStyle: "medium", timeStyle: "short" });
@@ -147,20 +151,23 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
         </div>
         <dl className="sf-figs" data-ai-cost-figures>
           <div data-ai-cost-figure="total"><dt>{t(catalog, `${K}.recent.total`)}</dt><dd>{cost(page.total.charge_micros)}</dd></div>
+          <div data-ai-cost-figure="sitePaid"><dt title={t(catalog, `${K}.sitePaidHint`)}>{t(catalog, `${K}.sitePaid`)}</dt><dd>{paid(page.total.site_paid_micros)}</dd></div>
           <div data-ai-cost-figure="charges"><dt>{t(catalog, `${K}.charges`)}</dt><dd>{count(page.total.charges)}</dd></div>
           <div data-ai-cost-figure="debates"><dt>{t(catalog, `${K}.recent.count`)}</dt><dd>{count(page.debates.count)}</dd></div>
           {page.debates.median_micros === null ? null : <div data-ai-cost-figure="usual"><dt>{t(catalog, `${K}.recent.usual`)}</dt><dd>{cost(page.debates.median_micros)}</dd></div>}
           {page.debates.ninetieth_micros === null ? null : <div data-ai-cost-figure="dear"><dt>{t(catalog, `${K}.recent.dear`)}</dt><dd>{cost(page.debates.ninetieth_micros)}</dd></div>}
         </dl>
+        <p className="sm t2" data-ai-cost-site-paid-hint>{t(catalog, `${K}.sitePaidHint`)}</p>
         <Hd icon="doc"><h3 className="sf-h">{t(catalog, `${K}.recent.dearest`)}</h3></Hd>
         {page.debates.dearest.length === 0 ? <None data-ai-cost-dearest-none="">{t(catalog, `${K}.recent.none`)}</None>
           : <Table attrs={{ "data-ai-cost-dearest": "" }} head={[t(catalog, `${K}.recent.started`), t(catalog, `${K}.recent.debate`), t(catalog, `${K}.recent.plan`), t(catalog, `${K}.recent.digs`),
-            t(catalog, `${K}.cost`), t(catalog, `${K}.chargesShort`), ""]}
+            t(catalog, `${K}.cost`),
+            <span key="sitePaid" title={t(catalog, `${K}.sitePaidHint`)}>{t(catalog, `${K}.sitePaid`)}</span>, t(catalog, `${K}.chargesShort`), ""]}
             rows={page.debates.dearest.map((line) => [line.root_run_id, [
               line.started_at === null ? "" : day(line.started_at),
               <span className="sf-id" key="id">{shortId(line.root_run_id)}</span>,
               planWords(line.plan_tier, catalog) ?? "",
-              count(line.digs), cost(line.charge_micros), count(line.charges),
+              count(line.digs), cost(line.charge_micros), paid(line.site_paid_micros), count(line.charges),
               <Plain key="open" cls="out sm" aria-label={t(catalog, `${K}.recent.openLabel`, { id: line.root_run_id })} data-ai-cost-open={line.root_run_id}
                 onClick={() => lookFromRow(line.root_run_id)}>{t(catalog, `${K}.recent.open`)}</Plain>
             ]] as const)}/>}
@@ -231,6 +238,7 @@ function ExpectedRows({ expected, catalog, locale, cost, day, open }: { expected
  */
 function DebateCost({ debate, catalog, locale, cost, count, when, calls }: { debate: AiCostDebate; catalog: MessageCatalog; locale: string;
   cost: (micros: number) => string; count: (value: number) => string; when: (at: string) => string; calls: AiCallsClient }) {
+  const paid = sitePaidShown(cost);
   const total = debate.total;
   const share = (micros: number) => formatShare(locale, micros, total.charge_micros) ?? "";
   const plan = planWords(debate.plan_tier, catalog);
@@ -243,6 +251,7 @@ function DebateCost({ debate, catalog, locale, cost, count, when, calls }: { deb
       {debate.started_at === null ? null : <div><dt>{t(catalog, `${K}.debate.started`)}</dt><dd>{when(debate.started_at)}</dd></div>}
       {plan === null ? null : <div data-ai-cost-plan><dt>{t(catalog, `${K}.debate.plan`)}</dt><dd>{plan}</dd></div>}
       <div data-ai-cost-total><dt>{t(catalog, `${K}.debate.total`)}</dt><dd>{cost(total.charge_micros)}</dd></div>
+      <div data-ai-cost-site-paid><dt title={t(catalog, `${K}.sitePaidHint`)}>{t(catalog, `${K}.sitePaid`)}</dt><dd>{paid(debate.site_paid?.charge_micros ?? null)}</dd></div>
       <div><dt>{t(catalog, `${K}.charges`)}</dt><dd>{count(total.charges)}</dd></div>
     </dl>
     {debate.publication_ref === null ? null
@@ -267,10 +276,8 @@ function DebateCost({ debate, catalog, locale, cost, count, when, calls }: { deb
       share: formatShare(locale, total.cached_input_tokens, total.input_tokens)!, reported: count(total.cached_reported_charges), charges: count(total.charges) })}</p> : null}
     {debate.unanswered.charges > 0 ? <p className="sm" data-ai-cost-unanswered>{t(catalog, `${K}.unanswered`, {
       count: count(debate.unanswered.charges), cost: cost(debate.unanswered.charge_micros) })}</p> : null}
-    {debate.site !== undefined && debate.site.charges > 0 ? <p className="sm" data-ai-cost-site>{t(catalog, `${K}.site`, {
-      count: count(debate.site.charges), cost: cost(debate.site.charge_micros) })}</p> : null}
     <h4 className="b">{t(catalog, "staff.aiCalls.title")}</h4>
     <p className="sm t2">{t(catalog, "staff.aiCalls.hint")}</p>
-    <AiCallsTable key={debate.root_run_id} debateRef={debate.root_run_id} client={calls} catalog={catalog} locale={locale}/>
+    <AiCallsTable key={debate.root_run_id} debateRef={debate.root_run_id} client={calls} catalog={catalog} locale={locale} siteLine={false}/>
   </div>;
 }

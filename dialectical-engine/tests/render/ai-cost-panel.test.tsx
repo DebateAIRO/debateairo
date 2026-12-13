@@ -28,12 +28,13 @@ const sums = (charge_micros: number, charges: number, listed = charges) => ({
 });
 const line = (root_run_id: string, charge_micros: number, plan_tier: string | null, digs: number) => ({
   root_run_id, started_at: "2026-11-30T10:00:00.000Z", plan_tier, publication_ref: null, digs, charge_micros, charges: 9,
-  list_micros: charge_micros, listed_charge_micros: charge_micros, listed_charges: 9
+  list_micros: charge_micros, listed_charge_micros: charge_micros, listed_charges: 9,
+  site_paid_micros: digs > 0 ? 12_345 : 0, site_paid_charges: digs > 0 ? 2 : 0
 });
 function spanPage(days: number) {
   return {
     days, from: days === 30 ? "2026-11-04" : "2026-11-27", to: "2026-12-03",
-    total: { charge_micros: days === 30 ? 7_654_321 : 1_234_567, charges: 120 },
+    total: { charge_micros: days === 30 ? 7_654_321 : 1_234_567, charges: 120, site_paid_micros: 45_600, site_paid_charges: 7 },
     debates: { count: 2, median_micros: 41_000, ninetieth_micros: 380_000, dearest: [line(DEBATE, 412_345, "premium", 2), line(OTHER, 25_000, "classroom", 0)] },
     outside: [{ source: "START_LISTS", name: "Debate: start lists", words: "The small AIs before Start", charge_micros: 3_100, charges: 4 }, { source: "PUBLICATION_CHECK", name: null, words: null, charge_micros: 900, charges: 1 }],
     vendors: [{ month: "2026-11", vendor: "vendor-a", charge_micros: 1_000_000, charges: 80 }, { month: "2026-12", vendor: "vendor-b", charge_micros: 234_567, charges: 40 }]
@@ -55,7 +56,8 @@ function debate(listed: boolean) {
       { code: "PATH_CHECK:TINY", name: null, words: null, ...sums(37, 1, 0) }
     ],
     models: [{ provider_ref: "vendor-a:model-one", maker: "Maker One", model_id: "model-one", ...sums(412_308, 29, 0) }],
-    unanswered: { charge_micros: listed ? 1_500 : 0, charges: listed ? 1 : 0 }
+    unanswered: { charge_micros: listed ? 1_500 : 0, charges: listed ? 1 : 0 },
+    site_paid: { charge_micros: listed ? 100_000 : 0, charges: listed ? 8 : 0 }
   };
 }
 /** The debate's one AI call, as GET /v1/admin/ai-calls/{ref} answers the Owner. */
@@ -66,7 +68,9 @@ function callsPage() {
     rows: [{ sequence: 7, run_id: DEBATE, started_at: "2026-11-30T10:01:00.000Z", finished_at: "2026-11-30T10:01:30.000Z", step: "PATH_WRITE",
       name: "Path: writing", words: "Writing the paths", site: "PATH_WRITE:1", model: "vendor-a:model-one", level: "high", outcome: "OK", kind: null,
       second_send: false, backup: false, repair: false, input_tokens: 1000, output_tokens: 200, thinking_tokens: 0, cached_tokens: 0,
-      cache_write_tokens: 0, limit: 8192, charge_micros: 412_308, reply_ref: null }]
+      cache_write_tokens: 0, limit: 8192, charge_micros: 412_308, reply_ref: null }],
+    // 0242's late repeats, which the AI problems tab shows; under the AI cost tab "Paid by the site" already covers them.
+    site: { charge_micros: 3_000, charges: 1 }
   };
 }
 /** What the debates of the last 30 days were expected to take and took (0243): one measured, one first estimate still running. */
@@ -139,11 +143,15 @@ describe("the Owner's AI cost", () => {
     expect(host.textContent).toContain("Recent debates");
     expect(text("[data-ai-cost-figure=total]")).toContain("$1.23");
     expect(text("[data-ai-cost-figure=charges]")).toBe("AI calls and web searches120");
+    expect(text("[data-ai-cost-figure=sitePaid]")).toBe("Paid by the site$0.0456");
+    const hint = "What would have counted in a person's quota and the site took over: calls given back when a debate was ended or set aside, calls bought or tried again, and an answer removed after its safety check.";
+    expect(text("[data-ai-cost-site-paid-hint]")).toBe(hint);
+    expect(host.querySelector<HTMLElement>("[data-ai-cost-figure=sitePaid] dt")!.title).toBe(hint);
     expect(text("[data-ai-cost-figure=usual]")).toBe("A usual debate$0.0410");
     expect(text("[data-ai-cost-figure=dear]")).toBe("A dear one (9 in 10 cost less)$0.3800");
     expect(cells("[data-ai-cost-dearest]")).toEqual([
-      ["30 Nov 2026", "c1000000", "Paid", "2", "$0.4123", "9", "Show"],
-      ["30 Nov 2026", "c5000000", "classroom", "0", "$0.0250", "9", "Show"]
+      ["30 Nov 2026", "c1000000", "Paid", "2", "$0.4123", "$0.0123", "9", "Show"],
+      ["30 Nov 2026", "c5000000", "classroom", "0", "$0.0250", "$0.00", "9", "Show"]
     ]);
     expect(host.textContent).toContain("These charges belong to a person, not to one debate.");
     // A step's cell: its short name, then its long words for a screen reader; the words are its hover hint too.
@@ -163,6 +171,7 @@ describe("the Owner's AI cost", () => {
     expect(shown.textContent).toContain(`Debate ${DEBATE}`);
     expect(text("[data-ai-cost-plan]")).toBe("PlanPaid");
     expect(text("[data-ai-cost-total]")).toBe("Total$0.4123");
+    expect(text("[data-ai-cost-site-paid]")).toBe("Paid by the site$0.1000");
     expect(host.querySelector<HTMLAnchorElement>("[data-ai-cost-public]")!.getAttribute("href")).toBe(`/public/debate/${PUBLIC}`);
     const list = text("[data-ai-cost-list]");
     expect(list).toContain("At list price these AI calls and web searches would have cost $0.5000. They were charged $0.4000, 20% less.");
@@ -184,6 +193,8 @@ describe("the Owner's AI cost", () => {
     expect(api.asked).toContain(`/v1/admin/ai-calls/${DEBATE}`);
     expect(shown.textContent).toContain("Every AI call");
     expect(text(`[data-ai-calls="${DEBATE}"] [data-ai-calls-count]`)).toBe("Showing 1 of 1 AI calls, in the order they ended.");
+    // One site figure only: the calls table's late-repeats line is left out here.
+    expect(host.querySelector("[data-ai-calls-site]")).toBeNull();
   });
 
   it("leaves the list-price line, the cache and the unanswered line out when there is nothing to say", async () => {
@@ -194,6 +205,8 @@ describe("the Owner's AI cost", () => {
     expect(host.querySelector("[data-ai-cost-cache]")).toBeNull();
     expect(host.querySelector("[data-ai-cost-unanswered]")).toBeNull();
     expect(host.querySelector("[data-ai-cost-public]")).toBeNull();
+    // What the site paid is always shown beside the total, zero as any other zero amount.
+    expect(text("[data-ai-cost-site-paid]")).toBe("Paid by the site$0.00");
   });
 
   it("says so in a plain sentence when no debate has the id, and when the pasted text holds no id", async () => {

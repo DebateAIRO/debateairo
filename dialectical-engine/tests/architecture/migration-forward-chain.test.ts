@@ -4813,6 +4813,58 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
+  it("chains support hearing of a set-up fault and what the site paid 0267 after 0266 as an expand step, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step (or a re-chaining at merge) leaves the step's own checks as they are.
+    const at = names.indexOf("0267_setup_fault_mail_and_site_paid.sql");
+    expect(at).toBeGreaterThan(0);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const manifest = JSON.parse((await bytesOf("lineage/setup-fault-mail-site-paid-forward0267.json")).toString("utf8")) as { previous: { name: string } };
+    expect(manifest.previous.name).toBe(previous.name);
+    expect(manifest).toEqual({
+      version: "setup-fault-mail-site-paid-forward0267-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: previous.name, manifestSha256: previous.manifestSha256, verifierSha256: previous.verifierSha256 },
+      migration: { name: "0267_setup_fault_mail_and_site_paid.sql", sha256: sha256(await bytesOf("0267_setup_fault_mail_and_site_paid.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/setup-fault-mail-site-paid-forward0267.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Nine new functions, no table, schema, index or trigger; its only EXECUTE gives the rule, the claim and the held list their owner, under one reviewed line.
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1])).toEqual(["core.run_stop_told_to_support",
+      "core.claim_run_failure_mails_v2", "core.setup_mail_held_internal", "staff.read_setup_mail_held", "ledger.ai_cost_site_paid_runs",
+      "ledger.read_ai_cost_span_v2", "ledger.read_ai_cost_debate_v2", "staff.read_ai_cost_v2", "staff.read_ai_cost_debate_v2"]);
+    expect(statements).not.toMatch(/\bCREATE (?:TABLE|SCHEMA|INDEX|TRIGGER)\b|\bDROP\b|\bALTER TABLE\b/u);
+    expect([...statements.matchAll(/^\s*EXECUTE\b[^\n]*/gimu)].map(([line]) => line.trim())).toEqual([
+      "EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);"]);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    expect(statements).toContain("SETUP_FAULT_MAIL_SITE_PAID_0267_DRIFT");
+    const loader = await readFile(new URL("migration-forward0267.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain(`const PREVIOUS = "${previous.name}";`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## Support hears of a set-up fault, and what the site paid (0267)"));
+    expect(section.startsWith("## Support hears of a set-up fault, and what the site paid (0267)")).toBe(true);
+    for (const needle of ["0266", "0267_setup_fault_mail_and_site_paid.sql", "setup-fault-mail-site-paid-forward0267.json",
+      "packages/db/src/migration-forward0267.ts", "MIGRATION_FORWARD0267_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
+      "SETUP_FAULT_MAIL_SITE_PAID_0267_DRIFT", "tests/integration/setup-fault-mail-site-paid-0267.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and support hearing of a set-up fault and what the site paid \(0267, below\) the one hundred and fifty-fifth[.,]/u);
+    if (names.at(-1) === "0267_setup_fault_mail_and_site_paid.sql") {
+      expect(flat).toContain("(0267, below) the one hundred and fifty-fifth. A step is added");
+      for (const needle of ["(after 0267: 0267, `setup-fault-mail-site-paid-forward0267.json`, and", "0131 to 0267 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

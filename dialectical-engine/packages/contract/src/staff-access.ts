@@ -520,12 +520,19 @@ export const AiCostTotalsSchema = z.object({
     fallback_charges: AiCostCountSchema
 }).strict();
 export type AiCostTotals = z.infer<typeof AiCostTotalsSchema>;
-/** One debate in the list: the debate, its digs and its story added together, over all its days. */
+/**
+ * One debate in the list: the debate, its digs and its story added together, over all its days. `site_paid_micros` and
+ * `site_paid_charges` (migration 0267): the part of those same charges a person's quota would have counted and the site gave back (the
+ * ledger's give-backs: End, an upload's set-aside, a call a Continue bought again, a late story's or report's later tries), never above
+ * the total.
+ */
 export const AiCostDebateLineSchema = z.object({
     root_run_id: z.uuid(), started_at: AiCostInstantSchema.nullable(), plan_tier: z.string().max(40).nullable(),
     publication_ref: z.uuid().nullable(), digs: AiCostCountSchema,
     charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema,
-    list_micros: AiCostMicrosSchema, listed_charge_micros: AiCostMicrosSchema, listed_charges: AiCostCountSchema
+    list_micros: AiCostMicrosSchema, listed_charge_micros: AiCostMicrosSchema, listed_charges: AiCostCountSchema,
+    // Null: the figure the database gave was above the line's total, so it is not shown (the team is alarmed which debate).
+    site_paid_micros: AiCostMicrosSchema.nullable(), site_paid_charges: AiCostCountSchema.nullable()
 }).strict();
 export type AiCostDebateLine = z.infer<typeof AiCostDebateLineSchema>;
 export const AiCostQuerySchema = z.object({ days: z.coerce.number().int().min(1).max(90).default(7) }).strict();
@@ -536,7 +543,9 @@ export const AiCostQuerySchema = z.object({ days: z.coerce.number().int().min(1)
  */
 export const AiCostPageSchema = z.object({
     days: z.number().int().min(1).max(90), from: AiCostDaySchema, to: AiCostDaySchema,
-    total: z.object({ charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict(),
+    // site_paid_*: the span's charges the site paid instead of the person, as each debate's (0267).
+    total: z.object({ charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema, site_paid_micros: AiCostMicrosSchema.nullable(),
+        site_paid_charges: AiCostCountSchema.nullable() }).strict(),
     debates: z.object({
         count: AiCostCountSchema, median_micros: AiCostMicrosSchema.nullable(), ninetieth_micros: AiCostMicrosSchema.nullable(),
         dearest: z.array(AiCostDebateLineSchema).max(50)
@@ -565,10 +574,11 @@ export const AiCostDebateSchema = z.object({
         ...AiCostLineShape }).strict()).max(200),
     unanswered: z.object({ charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict(),
     /**
-     * Migration 0242: the charges the site took over, which no person's month counts (a later try's call at a step the first write
-     * already paid for, and a call a Continue bought again); in every sum above too. Absent when it could not be read.
+     * Migration 0267: the part of the total a person's quota would have counted and the site gave back (the ledger's give-backs: End, an
+     * upload's set-aside, a call a Continue bought again, a late story's or report's later tries); in the total too, never above it. Null:
+     * the database's figure was above the total, so it is not shown.
      */
-    site: z.object({ charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict().optional()
+    site_paid: z.object({ charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict().nullable()
 }).strict();
 export type AiCostDebate = z.infer<typeof AiCostDebateSchema>;
 

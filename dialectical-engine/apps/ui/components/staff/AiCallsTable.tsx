@@ -33,9 +33,11 @@ type State = Readonly<{ kind: "busy" }> | Readonly<{ kind: "notFound" }> | Reado
  *
  * `reading` and `onRead` let the page hold one reading panel for all its lists; without them the table holds its own.
  */
-export function AiCallsTable({ debateRef, client, catalog, locale, reading, onRead }: {
+export function AiCallsTable({ debateRef, client, catalog, locale, reading, onRead, siteLine = true }: {
   debateRef: string; client: AiCallsClient; catalog: MessageCatalog; locale: string;
   reading?: ReplyRow | null; onRead?: (row: ReplyRow | null) => void;
+  /** The late repeats' "charged to the site" line (0242). False under the AI cost tab, whose "Paid by the site" already covers it. */
+  siteLine?: boolean;
 }) {
   const [problems, setProblems] = useState(false);
   const [state, setState] = useState<State>({ kind: "busy" });
@@ -135,7 +137,7 @@ export function AiCallsTable({ debateRef, client, catalog, locale, reading, onRe
     </div>
     <p className="sm t2" data-ai-calls-count>{t(catalog, page.only_problems ? `${K}.shownProblems` : `${K}.shown`, { shown: count(rows.length), total: count(total) })}
       {partial ? ` ${t(catalog, `${K}.partial`)}` : ""}</p>
-    {page.money && page.site !== undefined && page.site.charges > 0 ? <p className="sm" data-ai-calls-site>{t(catalog, `${K}.site`, {
+    {siteLine && page.money && page.site !== undefined && page.site.charges > 0 ? <p className="sm" data-ai-calls-site>{t(catalog, `${K}.site`, {
       count: count(page.site.charges), cost: formatCost(locale, page.site.charge_micros) })}</p> : null}
     {total === 0 ? <None data-ai-calls-none="">{t(catalog, page.only_problems ? `${K}.noProblems` : `${K}.none`)}</None>
       : listed.length === 0 ? <None data-ai-calls-none="">{t(catalog, `${K}.noMatch`)}</None>

@@ -206,11 +206,13 @@ export {
   buildAiCostPage,
   type AiCostDebateAnswer,
   type AiCostDebateLineAnswer,
+  type AiCostDebateLineView,
   type AiCostDebateView,
   type AiCostGroupAnswer,
   type AiCostModelLine,
   type AiCostPageView,
   type AiCostPart,
+  type AiCostRefused,
   type AiCostSpanAnswer,
   type AiCostStepLine,
   type AiCostSums

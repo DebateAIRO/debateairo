@@ -20,8 +20,8 @@ import { buildFramedPrompt, type PromptContract, type ProviderCallRequest, type 
 import { runFailureRetriesOnce, runnerTerminalFailureReason } from "@debateai/runner";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import {
-  continueFailedRun, continueRoomOf, failedRunContinuable, failedRunKeepsFailing, readFailedRunMark, stopIsOurs, stopIsSetAside,
-  type FailedRunContinuePort, type RunContinueFacts,
+  continueFailedRun, continueRoomOf, failedRunContinuable, failedRunKeepsFailing, readFailedRunMark, RUN_SETUP_CODES, RUN_SETUP_FAULTS, runSetupKindOf,
+  stopIsOurs, stopIsSetAside, stopToldToSupport, type FailedRunContinuePort, type RunContinueFacts,
   type RunReopenOutcome
 } from "../../apps/api/src/run-continue.js";
 import { PATHS_RUN_CODES } from "../../apps/runner/src/paths-run.js";
@@ -71,6 +71,45 @@ describe("which stops are ours (the runner's one-retry rule, read from the recor
     const untyped = new Error("socket hang up");
     expect(stopIsOurs(runnerTerminalFailureReason(untyped))).toBe(runFailureRetriesOnce(untyped));
     expect(runFailureRetriesOnce(untyped)).toBe(true);
+  });
+});
+
+describe("a debate whose set-up failed: told to support when it is a fault of ours, never continued (0267)", () => {
+  it("every code the API and the runner write after RUN_SETUP_FAILED: is classified, and nothing else is", () => {
+    const api = readFileSync(new URL("../../apps/api/src/index.ts", import.meta.url), "utf8");
+    const union = /type RunSetupStep =([^;]+);/u.exec(api)![1]!;
+    const written = new Set([...union.matchAll(/"([A-Z_]+)"/gu)].map((match) => match[1]!));
+    for (const match of api.matchAll(/#recordRunSetupFailure\([^,]+,\s*"([A-Z_]+)"\)/gu)) written.add(match[1]!);
+    for (const match of api.matchAll(/"RUN_SETUP_FAILED:([A-Z_]+)"/gu)) written.add(match[1]!);
+    // The runner's preview gate writes the providers' PREVIEW_TEAM_ONLY, as the API's waker does.
+    written.add("PREVIEW_TEAM_ONLY");
+    expect([...written].sort()).toEqual(Object.keys(RUN_SETUP_CODES).sort());
+  });
+
+  it("a fault of ours is told to support; a stop that is no fault and a code that cannot tell are not; Continue's rule says no to all", () => {
+    expect(RUN_SETUP_FAULTS).toEqual(["ADMISSION_RELEASE", "COST_RECORD", "MODEL_ASSIGNMENT", "ROLE_ROTATION", "START_PATHS", "WAITING_LINE",
+      "ROOM_HOLD", "WORK_QUEUE", "DISPATCH"]);
+    // A waiting debate's stand-in whose restart failed: no email, the team's list only; the debate keeps its place.
+    expect(runSetupKindOf("RUN_SETUP_FAILED:READMISSION")).toBe("STAND_IN");
+    expect(stopToldToSupport("RUN_SETUP_FAILED:READMISSION")).toBe(false);
+    for (const code of Object.keys(RUN_SETUP_CODES)) {
+      const reason = `RUN_SETUP_FAILED:${code}`;
+      expect(stopToldToSupport(reason), code).toBe(RUN_SETUP_FAULTS.includes(code));
+      expect(stopIsOurs(reason), code).toBe(false);
+      expect(failedRunContinuable({ ...STOPPED, terminal_reason: reason }, false), code).toBe(false);
+    }
+    for (const code of ["PLAN_CHANGED", "CHOICE_UNAVAILABLE", "FUNDING_ENDED", "RELEASE_NOT_SERVED", "PREVIEW_TEAM_ONLY"]) {
+      expect(runSetupKindOf(`RUN_SETUP_FAILED:${code}`), code).toBe("NOT_A_FAULT");
+    }
+    expect(runSetupKindOf("RUN_SETUP_FAILED:MEMORY_QUESTION")).toBe("UNCLEAR");
+    expect(runSetupKindOf("RUN_SETUP_FAILED:A_STEP_NOBODY_LISTED")).toBe("UNCLEAR");
+    expect(stopToldToSupport("RUN_SETUP_FAILED:A_STEP_NOBODY_LISTED")).toBe(false);
+    expect(runSetupKindOf("PROVIDER_CALL_FAILED")).toBeNull();
+    // Every stop that is ours is still told, exactly as before.
+    for (const reason of ["RUNNER_EXECUTION_FAILED:PROVIDER_CALL_FAILED", "UNRECOGNIZED_DOMAIN_ERROR", null, "", "RUN_SET_ASIDE:BACKSTOP",
+      ...[...RUN_STOPS_NOT_OURS, ...RUN_PATH_SET_REFUSALS]]) {
+      expect(stopToldToSupport(reason), String(reason)).toBe(stopIsOurs(reason));
+    }
   });
 });
 

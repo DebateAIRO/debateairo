@@ -93,6 +93,15 @@ export class PostgresFailedTasksStaffRepository {
     return { ...list, items: list.items.map(listedOf) };
   }
 
+  /**
+   * 0267: the set-up failures whose email the day's share holds back today (QUEUED, not claimed today, the share of 5 used), under the
+   * list's own rule; at most 500, newest first. Empty while the share has room.
+   */
+  async readSetupMailHeld(context: StaffContext, tokenHash: string, offered: boolean): Promise<readonly Readonly<{ run_id: string; failure_no: number }>[]> {
+    return (await guardedAuthorityQuery<{ held: { run_id: string; failure_no: number }[] }>(this.pool,
+      "SELECT staff.read_setup_mail_held($1::jsonb,$2,$3) AS held", [context, tokenHash, offered])).rows[0]!.held;
+  }
+
   /** One debate's facts before a press, with its owner for the room check (never shown); null for a run with no work item. */
   async readReopenFacts(context: StaffContext, tokenHash: string, runId: string, offered: boolean): Promise<FailedRunFactsWithOwner | null> {
     const facts = (await guardedAuthorityQuery<{ facts: FailedRunFactsWithOwner | null }>(this.pool,
@@ -229,10 +238,17 @@ export type RunFailureMailClaim = Readonly<{
 export class PostgresRunFailureMailRepository {
   constructor(private readonly pool: Pick<Pool, "query">) {}
 
-  /** `notOurs`: the codes of stops that are not ours (the API's own lists: the walls and the path lists refused for good), never mailed. */
-  async claim(limit: number, notOurs: readonly string[]): Promise<readonly RunFailureMailClaim[]> {
-    return (await this.pool.query<{ claimed: RunFailureMailClaim[] }>("SELECT core.claim_run_failure_mails($1,$2::text[]) AS claimed",
-      [limit, [...notOurs]])).rows[0]!.claimed
+  /**
+   * `notOurs`: the codes of stops that are not ours (the API's own lists: the walls and the path lists refused for good), never mailed.
+   * `setupFaults` (0267): the set-up codes (after RUN_SETUP_FAILED:) that are a fault of ours, mailed too; absent, 0257's claim, which
+   * mails no set-up failure.
+   */
+  async claim(limit: number, notOurs: readonly string[], setupFaults?: readonly string[]): Promise<readonly RunFailureMailClaim[]> {
+    const claimed = setupFaults === undefined
+      ? await this.pool.query<{ claimed: RunFailureMailClaim[] }>("SELECT core.claim_run_failure_mails($1,$2::text[]) AS claimed", [limit, [...notOurs]])
+      : await this.pool.query<{ claimed: RunFailureMailClaim[] }>("SELECT core.claim_run_failure_mails_v2($1,$2::text[],$3::text[]) AS claimed",
+        [limit, [...notOurs], [...setupFaults]]);
+    return claimed.rows[0]!.claimed
       .map((claim) => ({ ...claim, failed_at: instant(claim.failed_at), facts: claim.facts === null ? null : factsOf(claim.facts) }));
   }
 

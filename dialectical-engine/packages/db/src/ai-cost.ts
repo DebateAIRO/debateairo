@@ -3,8 +3,9 @@ import type { StaffContext } from "@debateai/kernel";
 
 /**
  * The Owner's AI cost page on the Team page: the spend ledger's charges added up by the database's staff doors,
- * staff.read_ai_cost (a span of days), staff.read_ai_cost_debate (one debate, asked by the id of the debate, of one
- * of its digs or of its public page) and staff.read_expected_comparison (what the debates were expected to take, 0243).
+ * staff.read_ai_cost_v2 (a span of days), staff.read_ai_cost_debate_v2 (one debate, asked by the id of the debate, of one
+ * of its digs or of its public page), each with what the site paid of those charges (0267), and staff.read_expected_comparison
+ * (what the debates were expected to take, 0243).
  * Each asks TEAM_GRANT inside the database. Run on the API's billing role, as the
  * failed steps' list is. Ids, codes, counts and amounts only. The answers come back as the database wrote them; the
  * API arranges them (`@debateai/budget`'s buildAiCostPage and buildAiCostDebate) and checks them against the contract.
@@ -38,15 +39,15 @@ export async function reportQuery<T extends QueryResultRow>(pool: Pool, sql: str
 export class PostgresAiCostRepository {
   constructor(private readonly pool: Pool) {}
 
-  /** The last `days` UTC days, with at most `limit` of the dearest debates. */
+  /** The last `days` UTC days, with at most `limit` of the dearest debates, and what the site paid (0267). */
   async readSpan(context: StaffContext, tokenHash: string, days: number, limit: number): Promise<unknown> {
-    return (await reportQuery<{ cost: unknown }>(this.pool, "SELECT staff.read_ai_cost($1::jsonb,$2,$3,$4) AS cost",
+    return (await reportQuery<{ cost: unknown }>(this.pool, "SELECT staff.read_ai_cost_v2($1::jsonb,$2,$3,$4) AS cost",
       [context, tokenHash, days, limit]))?.cost ?? null;
   }
 
-  /** One debate's charges; null when the id names no debate, dig or public page. */
+  /** One debate's charges and what the site paid of them (0267); null when the id names no debate, dig or public page. */
   async readDebate(context: StaffContext, tokenHash: string, ref: string): Promise<unknown> {
-    return (await reportQuery<{ cost: unknown }>(this.pool, "SELECT staff.read_ai_cost_debate($1::jsonb,$2,$3::uuid) AS cost",
+    return (await reportQuery<{ cost: unknown }>(this.pool, "SELECT staff.read_ai_cost_debate_v2($1::jsonb,$2,$3::uuid) AS cost",
       [context, tokenHash, ref]))?.cost ?? null;
   }
 
