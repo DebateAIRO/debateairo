@@ -2282,8 +2282,6 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "staff.read_ai_cost(jsonb,text,integer,integer)", "staff.read_ai_cost_debate(jsonb,text,uuid)",
     // 0267: the same two reads with what the site paid beside each total, behind a staff privilege token, as 0207's.
     "staff.read_ai_cost_v2(jsonb,text,integer,integer)", "staff.read_ai_cost_debate_v2(jsonb,text,uuid)",
-    // 0267: the set-up failures the day's email share holds back, for the team's list, under 0257's list rule.
-    "staff.read_setup_mail_held(jsonb,text,boolean)",
     // 0243: the Owner's comparison of what debates were expected to take and what they took, behind a staff privilege token.
     "staff.read_expected_comparison(jsonb,text,integer,integer)",
     // 0234: the Owner's read of the AI problems of a span of days, behind a staff privilege token.
@@ -2410,6 +2408,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0261: "End: cannot be continued", for the Owner or a member given "may read AI work"; gated as 0257's Reopen is, through
     // staff.ai_work_access_internal.
     "staff.end_failed_run(jsonb,text,uuid,text,text[],text,uuid,jsonb,boolean)",
+    // 0267: the set-up failures the day's support email share holds back, for the team's list; gated as 0257's list is, through
+    // staff.ai_work_access_internal.
+    "staff.read_setup_mail_held(jsonb,text,boolean)",
     // 0245: a team member's note asking for the hour of unlocked team tools, and what the page shows, gated by the staff context and
     // session token they are handed through 0087's staff.read_current_context, as staff.require_http_authority is.
     "staff.request_tools_unlock(jsonb,text)", "staff.read_tools_unlock(jsonb,text)",
