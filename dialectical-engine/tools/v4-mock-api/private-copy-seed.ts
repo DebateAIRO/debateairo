@@ -5,7 +5,8 @@
  *  - `/__mock/set?privatecopy=…` picks the scene (and starts it afresh): OFF (default: the site does not offer private copies, so every
  *    route answers 404 as an unknown route, exactly today's site), OFFERED (offered, no copy yet), FREE (the person is on the Free plan: not
  *    offered, no copy), ONE_DIG (a copy with one written dig on "Better service first"), UNDER_FINDING (that, and a second written dig under
- *    the path the first one found), RUNNING (one written dig and one still running, on "Free fares only for those who need them"),
+ *    the path the first one found), UNDER_PUBLIC (one written, and one not finished under the path a public dig found, with no `under_ref`
+ *    as the API sends it today), RUNNING (one written dig and one still running, on "Free fares only for those who need them"),
  *    NOT_FINISHED (one written, one that did not finish and can be tried again), CANNOT_RETRY (the same, but it cannot be tried again),
  *    STRAY (one written dig and one that could not join the copy), UNDER_REVIEW (the public debate under review: the copy is closed),
  *    TAKEN_DOWN (the public debate taken down: no text, Delete kept), DELETE_WAITS (one written dig; the Delete answers that a dig is
@@ -27,8 +28,8 @@ import {
 } from "../../packages/contract/src/index.js";
 import { PUBLIC_REF } from "./public-seed.js";
 
-export const PRIVATE_COPY_SCENES = ["OFF", "OFFERED", "FREE", "ONE_DIG", "UNDER_FINDING", "RUNNING", "NOT_FINISHED", "CANNOT_RETRY", "STRAY",
-  "UNDER_REVIEW", "TAKEN_DOWN", "DELETE_WAITS"] as const;
+export const PRIVATE_COPY_SCENES = ["OFF", "OFFERED", "FREE", "ONE_DIG", "UNDER_FINDING", "UNDER_PUBLIC", "RUNNING", "NOT_FINISHED", "CANNOT_RETRY",
+  "STRAY", "UNDER_REVIEW", "TAKEN_DOWN", "DELETE_WAITS"] as const;
 export type PrivateCopyScene = (typeof PRIVATE_COPY_SCENES)[number];
 export const PRIVATE_COPY_STARTS = ["ACCEPT", "NEEDS_PAID_PLAN", "PLACE_NEWER", "DEBATE_HIDDEN", "TOO_DEEP", "NOT_OFFERED", "UNAVAILABLE", "NOT_JOINED"] as const;
 export type PrivateCopyStart = (typeof PRIVATE_COPY_STARTS)[number];
@@ -42,7 +43,8 @@ export const COPY_DIG_REFS = Object.freeze({ first: "f6200000-0000-4000-8000-000
 const AS_OF = "2026-12-03T09:00:00.000Z";
 const ON = "2026-12-04";
 
-type Dig = { run_ref: string; state: PrivateCopyDigState["state"]; code?: string; can_retry: boolean; position_ref: string; under_ref: string | null;
+/** `under_ref` absent: under a public dig's path, which the API's read does not name yet (it never sends that row's internal id). */
+type Dig = { run_ref: string; state: PrivateCopyDigState["state"]; code?: string; can_retry: boolean; position_ref: string; under_ref?: string | null;
   dig_ref?: string; writtenAt?: number; reopenedUntil?: number; view?: string };
 type Copy = { state: "OPEN" | "UNDER_REVIEW" | "TAKEN_DOWN"; digs: Dig[]; strays: string[]; contributions: Record<string, unknown>[] };
 
@@ -75,6 +77,10 @@ function copyOfScene(scene: PrivateCopyScene): Copy | null {
     case "OFF": case "OFFERED": case "FREE": return null;
     case "ONE_DIG": case "DELETE_WAITS": return open([first], [FIRST_ROW]);
     case "UNDER_FINDING": return open([first, written(COPY_RUNS.under, "p-night", COPY_DIG_REFS.first, COPY_DIG_REFS.under)], [FIRST_ROW, UNDER_ROW]);
+    // A dig under the path a public dig found ("Small towns…", under "Free fares for everyone"), not finished: named as the API names it
+    // today (no `under_ref`), so the page shows it in the box of the debate's own path it hangs under.
+    case "UNDER_PUBLIC": return open([first, { run_ref: COPY_RUNS.third, state: "NOT_WRITTEN", code: "HELD_COPY_DIG_GAVE_UP", can_retry: true,
+      position_ref: "p-towns" }], [FIRST_ROW]);
     case "RUNNING": return open([first, { run_ref: COPY_RUNS.third, state: "RUNNING", can_retry: false, position_ref: "p-targeted", under_ref: null }], [FIRST_ROW]);
     case "NOT_FINISHED": return open([first, { run_ref: COPY_RUNS.third, state: "NOT_WRITTEN", code: "HELD_COPY_DIG_GAVE_UP", can_retry: true,
       position_ref: "p-targeted", under_ref: null }], [FIRST_ROW]);
@@ -116,7 +122,7 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
         dig.dig_ref = ref;
         delete dig.writtenAt;
         copy!.contributions.push({ position_ref: dig.position_ref, contributor: null, contributed_on: new Date(now).toISOString().slice(0, 10), fate: "HELD_UP",
-          update_ref: ref, own_rewrite: true, on_ref: dig.under_ref,
+          update_ref: ref, own_rewrite: true, on_ref: dig.under_ref ?? null,
           line: "This path, as your private dig left it: held up.",
           summary: dig.view === undefined ? "A private dig looked at this path again." : `A private dig looked at this: ${dig.view}`,
           what_changed: ["Your private dig is now part of this path on your copy."],
@@ -138,7 +144,8 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
     return { page_state: c.state, copy: ownCopy(),
       digs: c.digs.map((dig) => ({ run_ref: dig.run_ref, state: dig.reopenedUntil !== undefined ? "RUNNING" : dig.state,
         ...(dig.code === undefined || dig.reopenedUntil !== undefined ? {} : { code: dig.code }), can_retry: dig.can_retry && c.state === "OPEN" && dig.reopenedUntil === undefined,
-        ...(placed ? { position_ref: dig.position_ref, under_ref: dig.under_ref, ...(dig.dig_ref === undefined ? {} : { dig_ref: dig.dig_ref }) } : {}) })),
+        ...(placed ? { position_ref: dig.position_ref, ...(dig.under_ref === undefined ? {} : { under_ref: dig.under_ref }),
+          ...(dig.dig_ref === undefined ? {} : { dig_ref: dig.dig_ref }) } : {}) })),
       strays: c.strays.map((run) => ({ run_ref: run })), waiting: false, delete_target: c.digs[0]?.run_ref ?? c.strays[0] ?? null };
   };
   const debate = (): Record<string, unknown> | null => {
@@ -215,8 +222,9 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
     if (copy === null) copy = { state: "OPEN", digs: [], strays: [], contributions: [] };
     const places = underCopyDig !== null ? ask.parentPlaces ?? [] : ask.publicParent!.places;
     const picks = underCopyDig !== null ? ask.parentPicks : ask.publicParent!.picks;
-    copy.digs.push({ run_ref: runRef, state: "RUNNING", can_retry: false, position_ref: positionOf(places[0]),
-      under_ref: underCopyDig !== null ? underCopyDig.dig_ref ?? null : ask.publicParent!.dig_ref ?? null, writtenAt: now + input.runSeconds * 1000,
+    // Under a public dig's path the API's read names no dig above it yet, so neither does the mock.
+    const under = underCopyDig !== null ? { under_ref: underCopyDig.dig_ref ?? null } : ask.publicParent!.dig_ref === undefined ? { under_ref: null } : {};
+    copy.digs.push({ run_ref: runRef, state: "RUNNING", can_retry: false, position_ref: positionOf(places[0]), ...under, writtenAt: now + input.runSeconds * 1000,
       ...(picks?.[0] === undefined ? {} : { view: picks[0].text }) });
     return { kind: "ACCEPTED", extra: { on_private_copy: ownCopy() } };
   }

@@ -665,13 +665,24 @@ describe("the owner's read says where each dig sits on the open copy, by ids and
     line: state === "OPEN" ? [lineRow(RUN_ID, LINE_ROW, "READY"), lineRow(UNDER_RUN, LATER_ROW, "WRITING")] : [] }),
     ends: [end(RUN_ID, true), end(UNDER_RUN, false), end(WAITING_RUN, false)], strays: [], reserved: false, delete_target: RUN_ID }) } }) as unknown as PrivateCopyPorts;
 
-  it("a public parent names its page row, a private parent its written rewrite, one not written yet nothing; a written dig its own rewrite", async () => {
+  it("a public dig's row is never named by its internal id; a private parent names its written rewrite, one not written yet nothing", async () => {
+    // The page's public reference of that row is another uuid than its internal id, and this read does not have it yet: it names neither.
+    const ROW_PUBLIC_REF = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    expect(ROW_PUBLIC_REF).not.toBe(PAGE_ROW);
     const page = await privateCopyPageOf(portsOf("OPEN"), OWNER, PUBLIC_REF);
+    expect(JSON.stringify(page)).not.toContain(PAGE_ROW);
+    expect(JSON.stringify(page)).not.toContain(ROW_PUBLIC_REF);
     expect(page!.digs).toEqual([
-      { run_ref: RUN_ID, state: "WRITTEN", can_retry: false, position_ref: "pos-a", under_ref: PAGE_ROW, dig_ref: LINE_ROW },
+      { run_ref: RUN_ID, state: "WRITTEN", can_retry: false, position_ref: "pos-a", dig_ref: LINE_ROW },
       { run_ref: UNDER_RUN, state: "RUNNING", can_retry: false, position_ref: "x1", under_ref: LINE_ROW },
       { run_ref: WAITING_RUN, state: "RUNNING", can_retry: false, position_ref: "y1" }
     ]);
+  });
+
+  it("a dig on the debate's own path names no dig above it (null)", async () => {
+    const ports = { copies: { readOwnPage: async () => ({ page_state: "OPEN", copy: copyOf({ digs: [digRow(RUN_ID, {})], line: [] }),
+      ends: [end(RUN_ID, false)], strays: [], reserved: false, delete_target: RUN_ID }) } } as unknown as PrivateCopyPorts;
+    expect((await privateCopyPageOf(ports, OWNER, PUBLIC_REF))!.digs).toEqual([{ run_ref: RUN_ID, state: "RUNNING", can_retry: false, position_ref: "pos-a", under_ref: null }]);
   });
 
   it("a copy closed for a review says no places", async () => {

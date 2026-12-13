@@ -52,6 +52,17 @@ describe("the private copy in the mock", () => {
     expect(debate.debate.contributions!.filter((one) => one.contributor === null).map((one) => one.update_ref)).toEqual([COPY_DIG_REFS.first, COPY_DIG_REFS.under]);
   });
 
+  it("a dig under a public dig's path is named with no dig above it, as the API names it today; under a private finding it is named", () => {
+    const seeded = PrivateCopyPageSchema.parse(get(mockIn("UNDER_PUBLIC"))!.body);
+    expect(seeded.digs[1]).toEqual({ run_ref: COPY_RUNS.third, state: "NOT_WRITTEN", code: "HELD_COPY_DIG_GAVE_UP", can_retry: true, position_ref: "p-towns" });
+    const mock = mockIn("ONE_DIG");
+    mock.startOf({ publicParent: { public_ref: PUBLIC_REF, dig_ref: "f2000000-0000-4000-8000-000000000001", places: ["path:p-towns"], keep_private: true } }, COPY_RUNS.under, NOW);
+    const started = PrivateCopyPageSchema.parse(mock.route("GET", ["private-copies", PUBLIC_REF], null, yes, NOW)!.body).digs.at(-1)!;
+    expect(started.position_ref).toBe("p-towns");
+    expect("under_ref" in started).toBe(false);
+    expect(PrivateCopyPageSchema.parse(get(mockIn("UNDER_FINDING"))!.body).digs[1]!.under_ref).toBe(COPY_DIG_REFS.first);
+  });
+
   it("closes the copy under review (409 on its debate) and shows no text once taken down, keeping the Delete's target", () => {
     const review = mockIn("UNDER_REVIEW");
     expect(get(review, "debate")).toMatchObject({ status: 409, body: { error: "PRIVATE_COPY_UNDER_REVIEW" } });

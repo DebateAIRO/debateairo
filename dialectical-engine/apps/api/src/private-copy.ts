@@ -317,11 +317,12 @@ export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Rea
 
 /* ------------------------------------------------------------------------------------------------ the owner's reads and presses */
 
-/** The copy's own state as its owner reads it: its moment, OPEN or UNDER_REVIEW and how many digs; none once its page is taken down. */
 /**
  * Where each dig sits on the copy's debate, by its run, while the copy is open (ids and places only, never text): the place it was dug on,
- * the reference of the dig whose path that is (a public dig's page row, or a private dig's own rewrite; null on the debate's own paths; left
- * out while a private parent's rewrite is not written), and its own rewrite's reference once written. Nothing while the copy is closed or gone.
+ * the reference of the dig whose path that is, and its own rewrite's reference once written. Nothing while the copy is closed or gone.
+ * `under_ref` is null on the debate's own paths, and a private parent's own rewrite once written. Under a public dig's path it is left out:
+ * the dig keeps only that row's internal id, which must never reach the browser, and the page's public reference of the row is not
+ * available to this read yet (the page then shows the dig on the debate's own path its place names).
  */
 function digPlacesOf(copy: OwnHeldCopy | null): (runId: string) => Readonly<{ position_ref?: string; under_ref?: string | null; dig_ref?: string }> {
   if (copy === null || copy.state !== "OPEN") return () => ({});
@@ -332,11 +333,12 @@ function digPlacesOf(copy: OwnHeldCopy | null): (runId: string) => Readonly<{ po
     const dig = digs.get(runId.toLowerCase());
     const own = ownRow.get(runId.toLowerCase());
     if (dig === undefined) return own === undefined ? {} : { dig_ref: own };
-    const under = dig.parent_kind === "PUBLIC" ? dig.parent_update_id : ownRow.get(dig.parent_run_id.toLowerCase());
+    const under = dig.parent_kind === "PUBLIC" ? (dig.parent_update_id === null ? null : undefined) : ownRow.get(dig.parent_run_id.toLowerCase());
     return { position_ref: dig.position_ref, ...(under === undefined ? {} : { under_ref: under }), ...(own === undefined ? {} : { dig_ref: own }) };
   };
 }
 
+/** The copy's own state as its owner reads it: its moment, OPEN or UNDER_REVIEW and how many digs; none once its page is taken down. */
 function ownPrivateCopyOf(copy: OwnHeldCopy | null): OwnPrivateCopy | null {
   if (copy === null || copy.state === "TAKEN_DOWN") return null;
   return OwnPrivateCopySchema.parse({ private_copy: true, public_ref: copy.publication_ref, as_of: new Date(copy.rests_on_at).toISOString(), state: copy.state,

@@ -1229,8 +1229,9 @@ export const PublicDigParentSchema = z.object({
   mode: DigLinkModeSchema,
   picks: z.array(DigPickSchema).min(1).max(WEB_CONTRACT_LIMITS.digPicksMax).optional(),
   /**
-   * The box "Make this dig public" left unticked: the dig goes on the person's private copy of this debate instead of its page (paid plans
-   * only, decided by the server at Start). Absent or false: the dig is public, as a page from before the box sends it.
+   * The box "Keep this dig private" ticked (it starts unticked every time the dig box opens): true sends the dig to the person's private
+   * copy of this debate instead of its page (paid plans only, decided by the server at Start). Absent or false: the dig is public, as a
+   * page from before the box sends it.
    */
   keep_private: z.boolean().optional()
 }).strict();
