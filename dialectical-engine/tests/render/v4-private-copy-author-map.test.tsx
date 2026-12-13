@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
-import { advance, branch, CATALOG, click, expandBranch, harness, mountMap, openPath, page, panel, PATHS, resetHarness, settle, tray, unmountMap } from "./v4-debate-harness.js";
+import { AnswerSchema, type DigSuggestion } from "../../packages/contract/src/index.js";
+import { advance, branch, CATALOG, click, expandBranch, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, settle, tray, unmountMap } from "./v4-debate-harness.js";
 
 /*
  * The author's own map of their public debate (V4DebateClient) and the box "Keep this dig private" on its dig block (V4Panel): drawn only
@@ -158,7 +160,7 @@ describe("the box on the author's own map of their public debate", () => {
     expect(harness.submit.mock.calls[0]![3]).not.toHaveProperty("keep_private");
   });
 
-  it("a tick is for exactly the picks it was ticked beside: a pick added afterwards unticks it, and the dig goes as today", async () => {
+  it("a tick is for exactly the picks it was ticked beside: a pick added afterwards unticks it, removing the pick does not tick it again, and the dig goes as today", async () => {
     await mountMap(1600, undefined, null, "background", null, undefined, { privateCopyOn: true });
     await twoPicks();
     await click(trayBox()!);
@@ -167,35 +169,98 @@ describe("the box on the author's own map of their public debate", () => {
     const third = branch(PATHS.renew).querySelector<HTMLInputElement>(".m4MapLeafOpen input[type=checkbox]")!;
     await click(third);
     expect(trayBox()!.checked).toBe(false);
+    // Removing that pick shows the ticked picks again, but the tick was dropped: it never comes back by itself.
+    await click(third);
+    expect(trayBox()!.checked).toBe(false);
     await click(trayDig());
     await advance(DIG_UNDO_MS + 100);
     expect(harness.submit.mock.calls[0]![3]).not.toHaveProperty("keep_private");
   });
 
-  it("on a phone, the pinned bar's dig of the pick whose box is ticked sends keep_private; unticked, exactly what it sends today", async () => {
-    // Today's request from the bar, on a page that offers no box.
-    await mountMap(375, undefined, "n-renew", "background", null, undefined, { privateCopyOn: false });
-    const bar = () => page().querySelector<HTMLButtonElement>(".m4StackPhone .m4DebPhoneDig")!;
-    const pickOne = async () => { await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]")!); };
-    await pickOne();
-    await click(bar());
+  it("a point's angles changed after the tick untick it, and changing them back does not tick it again", async () => {
+    const runId = crypto.randomUUID();
+    const angle = (id: string, text: string): DigSuggestion =>
+      ({ suggestion_id: id, kind: "UNDOCUMENTED", side: null, text, places: ["path:n-renew"], points: ["n-renew-storage"] });
+    const seeded = seededAnswer(runId);
+    harness.answer = AnswerSchema.parse({ ...seeded, web: { ...seeded.web!, paths: seeded.web!.paths.map((path) => (path.position_ref !== "n-renew" ? path
+      : { ...path, suggestions: [angle("s-a", "How long can storage carry a calm week?"), angle("s-b", "What does storage cost per stored hour?")] })) } });
+    await mountMap(1600, runId, null, "background", null, undefined, { privateCopyOn: true });
+    await expandBranch(PATHS.renew);
+    await click(branch(PATHS.renew).querySelector<HTMLElement>(".m4MapLeafOpen .m4MapOpenMain")!);
+    expect(panel().classList.contains("m4Panel-open")).toBe(true);
+    const angles = () => [...panel().querySelectorAll<HTMLInputElement>(".m4PointAngles input[type=checkbox]")];
+    await click(box()!);
+    expect(box()!.checked).toBe(true);
+    await click(angles()[1]!);
+    expect(box()!.checked).toBe(false);
+    await click(angles()[1]!);
+    expect(box()!.checked).toBe(false);
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
     await advance(DIG_UNDO_MS + 100);
-    const today = sentParent(0);
-    await unmountMap();
+    expect(harness.submit.mock.calls[0]![3]).not.toHaveProperty("keep_private");
+  });
+
+  it("no box before the page knows whether this is a dig's map: an answer without its dig level waits for the dig records' read", async () => {
+    let release: (links: unknown) => void = () => undefined;
+    harness.records = new Promise((resolve) => { release = resolve; }) as never;
+    await mountMap(1600, undefined, null, "background", null, undefined, { privateCopyOn: true });
+    await openPath(PATHS.smr);
+    expect(box()).toBeNull();
+    await act(async () => { release({ parent: null, children: [] }); await Promise.resolve(); });
+    await settle();
+    expect(box()).not.toBeNull();
+  });
+
+  // On a phone the bar is the one dig button of the question, a path or an open point (the panel's own is hidden): the box sits beside the
+  // bar, for the bar's own dig, and the panel draws none.
+  const bar = () => page().querySelector<HTMLButtonElement>(".m4StackPhone .m4DebPhoneDig")!;
+  const barBox = () => page().querySelector<HTMLInputElement>("[data-phone-keep-private] [data-private-copy-keep]");
+  const pickOne = async () => { await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]")!); };
+  /** From the Map sheet, the path at `index` in the outline. */
+  const openFromSheet = async (index: number) => {
+    const mapButton = [...page().querySelectorAll<HTMLButtonElement>("button")].find((one) => (one.textContent ?? "").trim() === CATALOG["v4.debate.mapButton"]);
+    if (mapButton !== undefined) await click(mapButton);
+    await click(page().querySelectorAll<HTMLElement>(".m4OutPath")[index]!);
+  };
+  /** Mounts the phone map on a path, runs the same steps, presses the bar, and gives back what it sent. */
+  async function phoneRun(on: boolean, steps: () => Promise<void>, tick = false): Promise<Record<string, unknown>> {
     resetHarness();
     stage.value = { kind: "PUBLIC", publicRef: PUBLIC_REF };
-    await mountMap(375, undefined, "n-renew", "background", null, undefined, { privateCopyOn: true, goTo: vi.fn() });
-    await pickOne();
-    // Unticked: the bar sends exactly today's request.
-    expect(box()!.checked).toBe(false);
+    await mountMap(375, undefined, "n-renew", "background", null, undefined, { privateCopyOn: on, goTo: vi.fn() });
+    await steps();
+    expect(panel().querySelector("[data-private-copy-keep]")).toBeNull();
+    if (on) {
+      expect(barBox()!.checked).toBe(false);
+      if (tick) await click(barBox()!);
+    } else expect(barBox()).toBeNull();
     await click(bar());
     await advance(DIG_UNDO_MS + 100);
-    expect(sentParent(0)).toStrictEqual(today);
-    // Ticked in the panel for this pick: the bar's dig of it carries keep_private.
-    await pickOne();
-    await click(box()!);
-    await click(bar());
-    await advance(DIG_UNDO_MS + 100);
-    expect(sentParent(1)).toStrictEqual({ ...today, keep_private: true });
+    const sent = sentParent(0);
+    await unmountMap();
+    return sent;
+  }
+
+  it.each([
+    ["the bar digs picks of the path whose panel is open", async () => { await pickOne(); }],
+    ["picks of one path, the panel open on another path (the bar still digs the picks)", async () => { await pickOne(); await openFromSheet(PATHS.nuclear); }]
+  ] as const)("phone, %s: no box in the panel; the bar's box unticked sends exactly today's request, ticked adds keep_private", async (_name, steps) => {
+    const today = await phoneRun(false, steps);
+    expect(await phoneRun(true, steps)).toStrictEqual(today);
+    expect(await phoneRun(true, steps, true)).toStrictEqual({ ...today, keep_private: true });
+  });
+
+  it("phone, an open point with picks waiting on its path: no box in the panel; the bar's box governs what the bar digs", async () => {
+    const steps = async () => {
+      await pickOne();
+      const mapButton = [...page().querySelectorAll<HTMLButtonElement>("button")].find((one) => (one.textContent ?? "").trim() === CATALOG["v4.debate.mapButton"]);
+      if (mapButton !== undefined) await click(mapButton);
+      const point = () => page().querySelector<HTMLButtonElement>(".m4OutOpen .m4OutMain[data-parent=\"path:n-renew\"]");
+      for (const fold of [...page().querySelectorAll<HTMLButtonElement>(".m4OutFold[aria-expanded=false]")]) if (point() === null) await click(fold);
+      await click(point()!);
+      expect(panel().className).toContain("m4Panel-open");
+    };
+    const today = await phoneRun(false, steps);
+    expect(await phoneRun(true, steps)).toStrictEqual(today);
+    expect(await phoneRun(true, steps, true)).toStrictEqual({ ...today, keep_private: true });
   });
 });
