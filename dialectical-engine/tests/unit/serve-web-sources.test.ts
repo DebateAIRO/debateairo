@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Pool } from "pg";
 import { AnswerSchema, WEB_CONTRACT_LIMITS, type Node } from "@debateai/contract";
 import {
-  serveWebEvidence, webPathRefOfPosition, webPathRootsOf, webPathsAtRoots, webPlanReasonOf, withWebSources,
+  citedCodesOf, locatorSourcesOf, serveWebEvidence, webPathRefOfPosition, webPathRootsOf, webPathsAtRoots, webPlanReasonOf, withWebSources,
   type WebPlanPathRecord, type WebServeEvidence
 } from "../../packages/serve/src/web-sources.js";
 import { ServeRepository } from "../../packages/serve/src/index.js";
@@ -112,6 +112,28 @@ describe("W3-3 · each point's sources, from the stored extracts", () => {
       serveWebEvidence({ evidence: evidence(), plan: null }));
     expect(top!.sources![0]).not.toHaveProperty("fewer_readers");
     expect(other!.sources![0]).not.toHaveProperty("fewer_readers");
+  });
+
+  it("lists a kept source the point's own words name as well as its locator's, the locator's first, each once", () => {
+    const served = serveWebEvidence({ evidence: evidence(), plan: null })!;
+    const words = (node: Node, claim: string): Node => ({ ...node, claim });
+    const [both, wordsOnly, argued] = withWebSources([
+      words(point("a", "LOOKED_UP", "S1-1", "agree"), "Pay is higher (S1-1) but rent takes more of it (S1-2)."),
+      words(point("b", "LOOKED_UP", null, "agree"), "Rent rose, as S1-2 and S1-2 again say; S9-9 names nothing kept."),
+      words(point("c", "REASONING", null, "agree"), "So the move pays only with a flat-share (S1-2).")
+    ], served);
+    expect(both!.sources!.map((source) => source.extract_id)).toEqual(["S1-1", "S1-2"]);
+    expect(wordsOnly!.sources!.map((source) => source.extract_id)).toEqual(["S1-2"]);
+    expect(argued!.sources!.map((source) => source.extract_id)).toEqual(["S1-2"]);
+    // "Sure" still needs the page the locator names: a page only the words mention checks nothing.
+    expect(both!.looked_up_checked).toBe(true);
+    expect(wordsOnly!.looked_up_checked).toBe(false);
+    parses([both!, wordsOnly!, argued!], served.web);
+    // The pages a point was argued from are its locator's alone: what an AI is given, and whether a point has a source of its own.
+    expect(locatorSourcesOf(both!).map((source) => source.extract_id)).toEqual(["S1-1"]);
+    expect(locatorSourcesOf(wordsOnly!)).toEqual([]);
+    expect(locatorSourcesOf(argued!)).toEqual([]);
+    expect(citedCodesOf({ locator: "S1-2", text: "Queues are long (S1-22; S3-4), as S1-2 says." })).toEqual(["S1-2", "S1-22", "S3-4"]);
   });
 
   it("gives no source for a locator that names no extract of this debate, and leaves a point without a locator alone", () => {

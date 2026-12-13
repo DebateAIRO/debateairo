@@ -27,6 +27,14 @@ describe("W4-3 the suggestions code finds", () => {
     expect(AnswerWebSchema.safeParse(out).success).toBe(true);
     expect(webWithDigSuggestions(web(), NODES, EDGES, 1)).toEqual(out);
   });
+  it("a point resting on reasoning whose words mention a kept page is still offered: only a page its locator names is a source of its own", () => {
+    const page = { extract_id: "S1-2", quote: "A made-up quote.", title: "A made-up page", site: "pages.example.org", link: "https://pages.example.org/a",
+      read_depth: "WHOLE", published_on: null } as never;
+    const kinds = (n2: Partial<Node>) => webWithDigSuggestions(web(), NODES.map((one) => one.node_id === "n2" ? { ...one, ...n2 } : one), EDGES, 1)
+      .paths[0]!.suggestions.map((entry) => entry.kind);
+    expect(kinds({ claim: "Point n2, as S1-2 says.", locator: null, sources: [page] })).toEqual(["CONTRADICTING", "UNDOCUMENTED"]);
+    expect(kinds({ claim: "Point n2, as S1-2 says.", locator: "S1-2", sources: [page] })).toEqual(["CONTRADICTING"]);
+  });
   it("nothing invented: a path with nothing to offer offers nothing", () => {
     expect(digPointSuggestions("root", [node("n3")])).toEqual([]);
   });
