@@ -336,6 +336,11 @@ tests/integration/private-copy-routes-e2e.test.ts
 # with strays still listed; under review and taken down listed with their state and no text; the public references of the page rows a
 # copy's digs hang under; who may call what; applied twice.
 tests/integration/private-copy-list-0264.test.ts
+# A private copy while its public debate is hidden for a review and once it is closed for good (0265): the team's decision closes it for good
+# and a later REPUBLISH opens it again; under review no runner door writes and the copy's Delete waits with nothing spent, while closing the
+# account still takes it; a dig on a page closed for good is closed cleanly so the Delete is never held up; material sealed again after a
+# review; one runner's hold on a dig; a dig's own rewrite kept marked not checked; who may call what; applied twice.
+tests/integration/private-copy-closed-pages-0265.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

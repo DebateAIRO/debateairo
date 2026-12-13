@@ -1289,12 +1289,13 @@ export const PrivateCopyDeleteRequestSchema = z.object({
 /**
  * DELETED: the copy and every dig debate on it are gone. DELETING: they are all marked and some are still being finished; nothing of them can
  * be read any more, and the deletion ends by itself. WAIT_RUNNING: a dig on the copy is still running (or one is just starting); nothing was
- * deleted and the confirmation was not used, and the person may press again once it ends. NOT_CONFIRMED: the deletion could not be confirmed
+ * deleted and the confirmation was not used, and the person may press again once it ends. WAIT_REVIEW: the public debate is hidden while our
+ * team reviews it; nothing was deleted and the confirmation was not used, and the person may delete once the review ends. NOT_CONFIRMED: the deletion could not be confirmed
  * just now; nothing was deleted, and the person may try again. NOT_FOUND: nothing of this debate is kept private for them. `dig_count`: the
  * dig debates deleted (0 when nothing was).
  */
 export const PrivateCopyDeleteAnswerSchema = z.object({
-  state: z.enum(["DELETED", "DELETING", "WAIT_RUNNING", "NOT_CONFIRMED", "NOT_FOUND"]),
+  state: z.enum(["DELETED", "DELETING", "WAIT_RUNNING", "WAIT_REVIEW", "NOT_CONFIRMED", "NOT_FOUND"]),
   dig_count: z.number().int().min(0).max(100000)
 }).strict();
 export type PrivateCopyDeleteAnswer = z.infer<typeof PrivateCopyDeleteAnswerSchema>;

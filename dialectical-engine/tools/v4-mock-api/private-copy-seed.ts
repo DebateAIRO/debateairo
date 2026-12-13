@@ -11,7 +11,12 @@
  *    STRAY (one written dig and one that could not join the copy), UNDER_REVIEW (the public debate under review: the copy is closed and
  *    no Delete is offered; a Delete sent anyway deletes nothing),
  *    TAKEN_DOWN (the public debate taken down: no text, Delete kept), DELETE_WAITS (one written dig; the Delete answers that a dig is
- *    still running, as the server does for a dig just starting).
+ *    still running, as the server does for a dig just starting), PAGE_REVIEWED (one written, one a team review stopped while it waited:
+ *    HELD_COPY_PAGE_REVIEWED, Try again offered), PAGE_CLOSED (the same with HELD_COPY_PAGE_CLOSED, the debate open again), RETRY_UNAVAILABLE
+ *    (as NOT_FINISHED, but Try again answers 503 PRIVATE_COPY_UNAVAILABLE: the page could not be read or sealed, nothing re-opened).
+ *    In UNDER_REVIEW a Delete answers WAIT_REVIEW (409), as the server does for a page read just before the review began.
+ *  - The seeded digs on the copy (not the stray) and every dig a kept-private Start makes are listed in GET /v1/answers with
+ *    `private_copy_of` (the first public page) while the scene is not OFF, as the API lists them, so no list draws them as cards.
  *  - `/__mock/set?privatecopystart=…` picks what a kept-private Start gets once the scene allows it: ACCEPT (default: 202 with
  *    `on_private_copy`; the dig runs MOCK_RUN_SECONDS, then is written on the copy), NEEDS_PAID_PLAN, PLACE_NEWER, DEBATE_HIDDEN, TOO_DEEP,
  *    NOT_OFFERED, UNAVAILABLE (each refusal with its status and code), NOT_JOINED (202 with `private_copy_not_joined`, which the server no
@@ -30,7 +35,7 @@ import {
 import { PUBLIC_REF, PUBLIC_REF_BIKES, PUBLIC_UPDATE_REF } from "./public-seed.js";
 
 export const PRIVATE_COPY_SCENES = ["OFF", "OFFERED", "FREE", "ONE_DIG", "UNDER_FINDING", "UNDER_PUBLIC", "RUNNING", "NOT_FINISHED", "CANNOT_RETRY",
-  "STRAY", "UNDER_REVIEW", "TAKEN_DOWN", "DELETE_WAITS"] as const;
+  "STRAY", "UNDER_REVIEW", "TAKEN_DOWN", "DELETE_WAITS", "PAGE_REVIEWED", "PAGE_CLOSED", "RETRY_UNAVAILABLE"] as const;
 export type PrivateCopyScene = (typeof PRIVATE_COPY_SCENES)[number];
 /**
  * What the person's list of private copies says (GET /v1/account/private-copies): AUTO (default: their one copy of the first public page as
@@ -90,8 +95,11 @@ function copyOfScene(scene: PrivateCopyScene): Copy | null {
     case "UNDER_PUBLIC": return open([first, { run_ref: COPY_RUNS.third, state: "NOT_WRITTEN", code: "HELD_COPY_DIG_GAVE_UP", can_retry: true,
       position_ref: "p-towns", under_ref: PUBLIC_UPDATE_REF }], [FIRST_ROW]);
     case "RUNNING": return open([first, { run_ref: COPY_RUNS.third, state: "RUNNING", can_retry: false, position_ref: "p-targeted", under_ref: null }], [FIRST_ROW]);
-    case "NOT_FINISHED": return open([first, { run_ref: COPY_RUNS.third, state: "NOT_WRITTEN", code: "HELD_COPY_DIG_GAVE_UP", can_retry: true,
-      position_ref: "p-targeted", under_ref: null }], [FIRST_ROW]);
+    case "NOT_FINISHED": case "RETRY_UNAVAILABLE": return open([first, { run_ref: COPY_RUNS.third, state: "NOT_WRITTEN", code: "HELD_COPY_DIG_GAVE_UP",
+      can_retry: true, position_ref: "p-targeted", under_ref: null }], [FIRST_ROW]);
+    // Ends the public debate caused (0265): a team review while the dig waited, or a close the debate is open again after; Try again offered.
+    case "PAGE_REVIEWED": case "PAGE_CLOSED": return open([first, { run_ref: COPY_RUNS.third, state: "NOT_WRITTEN", code: `HELD_COPY_${scene}`,
+      can_retry: true, position_ref: "p-targeted", under_ref: null }], [FIRST_ROW]);
     case "CANNOT_RETRY": return open([first, { run_ref: COPY_RUNS.third, state: "NOT_WRITTEN", code: "HELD_COPY_MATERIAL_MALFORMED", can_retry: false,
       position_ref: "p-targeted", under_ref: null }], [FIRST_ROW]);
     case "STRAY": return open([first], [FIRST_ROW], [COPY_RUNS.stray]);
@@ -103,7 +111,8 @@ function copyOfScene(scene: PrivateCopyScene): Copy | null {
 
 export type MockAnswer = Readonly<{ status: number; body: unknown; schema?: string }>;
 const notFound: MockAnswer = Object.freeze({ status: 404, body: { error: "NOT_FOUND", message: "NOT_FOUND" } });
-const refusedWith = (code: string): MockAnswer => ({ status: code === "KEEP_PRIVATE_NEEDS_PAID_PLAN" ? 403 : code === "PRIVATE_COPY_UNAVAILABLE" ? 503 : 409,
+const refusedWith = (code: string): MockAnswer => ({ status: code === "KEEP_PRIVATE_NEEDS_PAID_PLAN" ? 403 : code === "KEEP_PRIVATE_PLACE_INVALID" ? 400
+  : code === "PRIVATE_COPY_UNAVAILABLE" ? 503 : 409,
   body: { error: code, message: code }, schema: "PrivateCopyStartRefusedSchema" });
 
 /** What Start is asked to keep private: the page's dig with the box ticked, or a dig under a place one of the copy's digs found. */
@@ -125,6 +134,8 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
   let start: PrivateCopyStart = "ACCEPT";
   let listScene: PrivateCopyListScene = "AUTO";
   let copy: Copy | null = null;
+  /** The digs kept-private Starts made on the copy (listed with `private_copy_of`, as the seeded ones). */
+  const madeDigs = new Set<string>();
   const settle = (now: number): void => {
     for (const dig of copy?.digs ?? []) {
       if (dig.state === "RUNNING" && dig.writtenAt !== undefined && now >= dig.writtenAt) {
@@ -222,8 +233,8 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
       const target = page(now).delete_target as string | null;
       const grant = (body as { step_up_grant?: unknown } | null)?.step_up_grant;
       if (target === null) return { status: 404, body: { state: "NOT_FOUND", dig_count: 0 }, schema: "PrivateCopyDeleteAnswerSchema" };
-      // During a team review nothing is deleted (the page offers no Delete then); the server's own answer for it is not in the contract yet.
-      if (copy.state === "UNDER_REVIEW") return { status: 409, body: { state: "NOT_CONFIRMED", dig_count: 0 }, schema: "PrivateCopyDeleteAnswerSchema" };
+      // During a team review nothing is deleted (the page offers no Delete then; one sent from a page read just before gets WAIT_REVIEW).
+      if (copy.state === "UNDER_REVIEW") return { status: 409, body: { state: "WAIT_REVIEW", dig_count: 0 }, schema: "PrivateCopyDeleteAnswerSchema" };
       if (scene === "DELETE_WAITS" || copy.digs.some((dig) => dig.state === "RUNNING" || dig.reopenedUntil !== undefined)) {
         return { status: 409, body: { state: "WAIT_RUNNING", dig_count: 0 }, schema: "PrivateCopyDeleteAnswerSchema" };
       }
@@ -241,6 +252,8 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
       if (dig.state === "RUNNING" || dig.reopenedUntil !== undefined) return answer("NOT_ENDED");
       if (dig.state === "WRITTEN") return answer("WRITTEN");
       if (!dig.can_retry) return answer("NOT_REOPENABLE");
+      // The page could not be read or sealed again just now: nothing re-opened, nothing used up.
+      if (scene === "RETRY_UNAVAILABLE") return refusedWith("PRIVATE_COPY_UNAVAILABLE");
       dig.reopenedUntil = now + input.runSeconds * 1000;
       return answer("REOPENED");
     }
@@ -277,6 +290,7 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
     const picks = fromParent ? ask.parentPicks : ask.publicParent!.picks;
     // Under a public dig's path: named by that public dig's reference, as the API names it.
     const under = underCopyDig !== null ? { under_ref: underCopyDig.dig_ref ?? null } : { under_ref: ask.publicParent?.dig_ref ?? null };
+    madeDigs.add(runRef);
     copy.digs.push({ run_ref: runRef, state: "RUNNING", can_retry: false, position_ref: positionOf(places[0]), ...under, writtenAt: now + input.runSeconds * 1000,
       ...(picks?.[0] === undefined ? {} : { view: picks[0].text }) });
     return { kind: "ACCEPTED", extra: { on_private_copy: ownCopy() } };
@@ -289,6 +303,15 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
     setScene(next: PrivateCopyScene) { scene = next; copy = copyOfScene(next); },
     setStart(next: PrivateCopyStart) { start = next; },
     setList(next: PrivateCopyListScene) { listScene = next; },
+    /**
+     * The public debate a run of the person's runs list is a dig of their private copy of (GET /v1/answers `private_copy_of`), or null: the
+     * copy's seeded digs (not the stray, which is a debate of its own) and the digs kept-private Starts made, while the site offers copies.
+     */
+    copyOfRun(runRef: string): string | null {
+      if (scene === "OFF") return null;
+      const run = runRef.toLowerCase();
+      return run === COPY_RUNS.first || run === COPY_RUNS.under || run === COPY_RUNS.third || madeDigs.has(run) ? PUBLIC_REF : null;
+    },
     state: () => ({ scene, start, list: listScene, digs: copy?.digs.map((dig) => ({ run_ref: dig.run_ref, state: dig.state })) ?? null, strays: copy?.strays.length ?? 0 })
   });
 }
@@ -307,7 +330,9 @@ export function privateCopySamples(publicPage: Record<string, unknown>): readonl
     const debate = mock.route("GET", ["private-copies", PUBLIC_REF, "debate"], null, grant);
     if (debate !== null && debate.status === 200) samples.push({ label: `GET /v1/account/private-copies/{id}/debate (${scene})`, schema: PrivateCopyDebateSchema, body: debate.body });
     const retry = mock.route("POST", ["private-copies", PUBLIC_REF, "digs", COPY_RUNS.third, "retry"], null, grant);
-    if (retry !== null && retry.status !== 404) samples.push({ label: `POST …/retry (${scene})`, schema: PrivateCopyRetryAnswerSchema, body: retry.body });
+    if (retry !== null && retry.status !== 404) {
+      samples.push({ label: `POST …/retry (${scene})`, schema: retry.status === 503 ? PrivateCopyStartRefusedSchema : PrivateCopyRetryAnswerSchema, body: retry.body });
+    }
     const deleted = mock.route("DELETE", ["private-copies", PUBLIC_REF], { step_up_grant: "x".repeat(43) }, grant);
     if (deleted !== null && deleted.schema !== undefined) samples.push({ label: `DELETE /v1/account/private-copies/{id} (${scene})`, schema: PrivateCopyDeleteAnswerSchema, body: deleted.body });
   }

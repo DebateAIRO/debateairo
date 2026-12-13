@@ -1,6 +1,7 @@
 import type { AnswerIndex } from "@debateai/contract";
 import type { MessageCatalog } from "../i18n/translate.js";
 import type { DebateSummary } from "../types.js";
+import { isPrivateCopyDigRow } from "./digIndex.js";
 import { shelfCardHref, shelfOfIndex } from "./mapShelf.js";
 
 /*
@@ -23,4 +24,12 @@ export function homeListOf(summaries: readonly DebateSummary[], index: Pick<Answ
       kind: map.kind, runRef, title: map.question, href: shelfCardHref(map), mainQuestion: map.mainQuestion, totals: map.totals, digs: map.digs
     }) }];
   });
+}
+
+/**
+ * Whether the home list shows no card only because every row it read is a dig of the person's private copies (no card of its own: the copy
+ * is listed in My questions); then its empty sentence says so, not that the person has no questions.
+ */
+export function onlyPrivateCopyDigs(cards: readonly DebateSummary[], index: Pick<AnswerIndex, "items" | "open_runs"> | undefined): boolean {
+  return cards.length === 0 && index !== undefined && [...index.items, ...index.open_runs].some(isPrivateCopyDigRow);
 }

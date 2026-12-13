@@ -19,7 +19,7 @@ import { Note, State, Tile } from "@/components/ui/kit";
  * alone. It is the same kind of confirmation as deleting a private debate: a warning with its acknowledgement, then the security check for
  * DELETE_PRIVATE_DEBATE, given for the debate the server names (`deleteTarget`), then the delete itself. While a dig on the copy is known to
  * be running the dialog says to wait and offers no Delete; the server also refuses while one runs or is just starting (WAIT_RUNNING), and
- * nothing is deleted then. DELETED and DELETING are handed to the page; every other answer is said in the dialog in a plain sentence.
+ * while the public debate is under a team review (WAIT_REVIEW, for a page read just before the review began), and nothing is deleted then. DELETED and DELETING are handed to the page; every other answer is said in the dialog in a plain sentence.
  */
 
 type Client = Pick<ContractClient, "deletePrivateCopy"> & SecurityConfirmationClient;
@@ -33,6 +33,7 @@ type Phase =
 
 const REFUSED_KEY: Readonly<Record<Exclude<CopyDeleted, "DELETED" | "DELETING">, string>> = {
   WAIT_RUNNING: "v4.privateCopy.delete.WAIT_RUNNING",
+  WAIT_REVIEW: "v4.privateCopy.delete.WAIT_REVIEW",
   NOT_CONFIRMED: "v4.privateCopy.delete.NOT_CONFIRMED",
   NOT_FOUND: "v4.privateCopy.delete.NOT_FOUND",
   UNCONFIRMED: "v4.privateCopy.delete.UNCONFIRMED",

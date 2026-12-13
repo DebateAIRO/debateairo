@@ -1969,6 +1969,14 @@ function publicDigRowMembers() {
     dig_public_place: z.string().trim().min(1).max(ANSWER_ROW_LIMITS.publicPlaceMaxChars).optional()
   };
 }
+/**
+ * Migration 0265: a row of GET /v1/answers whose run is a dig kept on the person's private copy of a public debate (or reserved for one)
+ * names that public debate (`private_copy_of`, its `public_ref`). Such a dig is part of the copy, never a debate of its own: the list
+ * draws it with the copy. Absent on every other row, while the site offers no private copies, and when it could not be read. Last.
+ */
+function privateCopyRowMembers() {
+  return { private_copy_of: z.uuid().optional() };
+}
 function publicDigRowCheck(row: Readonly<{ dug_on_public?: boolean | undefined; dig_pick?: string | undefined; dig_public_ref?: string | undefined;
   dig_public_place?: string | undefined }>, context: z.RefinementCtx): void {
   for (const member of ["dig_pick", "dig_public_ref", "dig_public_place"] as const) {
@@ -2020,7 +2028,8 @@ export const AnswerSummarySchema = z.object({
   dig_root: z.uuid().optional(),
   // The debate's totals line, as its own page counts it (RunCalls.totals): the debate and every dig below it. Absent on a dig's row, and
   // when the list could not count it: the card then shows no line.
-  totals: RunTotalsSchema.optional()
+  totals: RunTotalsSchema.optional(),
+  ...privateCopyRowMembers()
 }).strict().superRefine(publicDigRowCheck);
 export const OpenRunSummarySchema = z.object({
   run_ref: z.string().min(1),
@@ -2033,7 +2042,8 @@ export const OpenRunSummarySchema = z.object({
   // The run this one was dug from and whether its first place is a path's, as on a served row; a run still open has no totals line.
   dug_from: z.uuid().nullable().optional(),
   dig_path_first: z.boolean().optional(),
-  dig_root: z.uuid().optional()
+  dig_root: z.uuid().optional(),
+  ...privateCopyRowMembers()
 }).strict().superRefine((run, context) => {
   if ((run.state === "FAILED") !== (run.terminal_reason !== null)) {
     context.addIssue({

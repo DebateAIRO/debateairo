@@ -100,7 +100,7 @@ function uuidOf(seed: string): string {
 
 /** 0196: the most attempts a dig's last step has (0196's identity.path_update_turn_attempt_check), and their numbers, the first one first. */
 export const DIG_STEP_ATTEMPTS = Object.freeze({ most: 3 });
-const attemptNumbers = (upTo: number): readonly number[] => Array.from({ length: Math.max(1, Math.min(upTo, DIG_STEP_ATTEMPTS.most)) }, (_, at) => at + 1);
+const attemptNumbers = (upTo: number, most: number = DIG_STEP_ATTEMPTS.most): readonly number[] => Array.from({ length: Math.max(1, Math.min(upTo, most)) }, (_, at) => at + 1);
 
 /** 0196: a dig's current attempt at its last step, and the roles the Owner chose for it (null: today's order). */
 export type DigStepAttempt = Readonly<{ attempt: number; writerRef: string | null; checkerRef: string | null }>;
@@ -170,6 +170,17 @@ export type TreeUpdatePorts = Readonly<{
   /** The subjects the run already has model calls under for the step whose own subject is `base`: that one and its tries. Absent: none read. */
   trySubjectsOf?: (runId: string, base: string) => Promise<readonly string[]>;
   /**
+   * 0165's call waiver: when a step buys a call again that an earlier try or round of the same dig paid for and cannot hand back (its answer
+   * no longer answers the request, because what the step reads changed), the earlier call's charged attempts are the site's, so the person
+   * pays each call once. Absent: such a call is bought again as before.
+   */
+  waiveCalls?: (runId: string, attemptIds: readonly string[]) => Promise<void>;
+  /**
+   * The earliest moment a step's give-up clock may count from (ms), or null: a private copy's page put back after a review, so the time the
+   * review took never makes a step fail for good at its first failure after it. Absent: the clock counts from the turn or its cause.
+   */
+  clockFloorOf?: (runId: string) => Promise<number | null>;
+  /**
    * 0196: the dig's current attempt (1 when it has had no later one) and, for an attempt the Owner opened, the writer and checker chosen.
    * Absent (a private dig): attempt 1, the roles as configured.
    */
@@ -225,10 +236,15 @@ export type TreeUpdateSettings = Readonly<{
   now?: () => Date;
   /**
    * Migration 0260: a public dig's own rewrite whose checker could never be asked is served with the mark (its row and its sealed text),
-   * and the one check still reads it. Only the public lane sets it: its writer stores the mark. Absent (a private copy's lane, whose line
-   * table keeps no mark): such a rewrite ends FAILED, as before.
+   * and the one check still reads it. The public lane sets it, and since 0265 a private copy's lane, whose line keeps the mark too. Absent:
+   * such a rewrite ends FAILED, as before.
    */
   ownRewriteNotChecked?: boolean;
+  /**
+   * How many attempts a step may have (each later round of a dig is one more). Absent: DIG_STEP_ATTEMPTS.most, as the public lane's
+   * attempts. A private copy's lane has more, because a round its page ended does not use up one of the person's retries.
+   */
+  stepAttemptsMost?: number;
 }>;
 
 /** A level's rewrite as `afterLevel` reads it: the path's new text and its points, the climb's own subject, writer and calls. */
@@ -574,7 +590,8 @@ async function roundTurnOf(settings: TreeUpdateSettings, digRunId: string, paren
  * one, when the current attempt takes a turn of its own (at the end of the line). No turn yet: the current attempt's.
  */
 async function levelTurnOf(settings: TreeUpdateSettings, level: Level, current: number): Promise<Readonly<{ updateId: string; attempt: number }>> {
-  const ids = attemptNumbers(DIG_STEP_ATTEMPTS.most).map((attempt) => Object.freeze({ attempt, updateId: pathUpdateIdOf(level.digRunId, level.step, attempt) }));
+  const most = settings.stepAttemptsMost ?? DIG_STEP_ATTEMPTS.most;
+  const ids = attemptNumbers(most, most).map((attempt) => Object.freeze({ attempt, updateId: pathUpdateIdOf(level.digRunId, level.step, attempt) }));
   if (current === 1) return ids[0]!;
   const mine = ((await settings.ports.tree.readLine(level.parentRunId)) ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.entry_id !== null
     && ids.some((id) => id.updateId === entry.entry_id!.toLowerCase()));
@@ -677,7 +694,9 @@ async function turnTakenAt(settings: TreeUpdateSettings, level: Level, updateId:
   const entry = ((await settings.ports.tree.readLine(level.parentRunId).catch(() => null)) ?? []).find((candidate) => candidate.source === "PATH_UPDATE"
     && candidate.entry_id?.toLowerCase() === updateId.toLowerCase());
   const taken = entry === undefined ? Number.NaN : Date.parse(entry.taken_at);
-  return Number.isFinite(taken) ? taken : settings.delays?.since(level.digRunId) ?? nowOf(settings);
+  const since = Number.isFinite(taken) ? taken : settings.delays?.since(level.digRunId) ?? nowOf(settings);
+  const floor = await settings.ports.clockFloorOf?.(level.digRunId).catch(() => null) ?? null;
+  return floor === null ? since : Math.max(since, floor);
 }
 
 /** This try's subject for a step, and the book of every call its earlier tries got answered. */
@@ -752,11 +771,11 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     const checker = settings.roles.resolveProvider?.(roleRefs.checkerRoleRef) ?? null;
     if (writer === null || checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
     // A round of a re-opened dig (0250) is written from another version: no earlier attempt's calls are its own.
-    const earlierAttempts = level.round !== undefined ? [] : attemptNumbers(levelAttempt - 1).filter((other) => other < levelAttempt)
+    const earlierAttempts = level.round !== undefined ? [] : attemptNumbers(levelAttempt - 1, settings.stepAttemptsMost).filter((other) => other < levelAttempt)
       .map((other) => pathClimbSubjectOf(pathUpdateIdOf(runId, level.step, other)));
     const { subject, book } = await tryOf(ports, runId, pathClimbSubjectOf(updateId), level.lease, earlierAttempts);
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
-      const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider);
+      const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
       return level.lease(() => gateway.call(request));
     };
     const question = level.dig.question;
@@ -903,7 +922,7 @@ async function updateMainAnswer(settings: TreeUpdateSettings, update: AnswerUpda
     const trigger = update.cause.kind satisfies MainAnswerTriggerKind;
     // 0196: each attempt's version names its own trigger; any finished one of them is the dig's, and a FAILED one is history.
     const current = await attemptOf(settings, update.digRunId);
-    const triggers = attemptNumbers(current.attempt).map((attempt) => mainAnswerTriggerOf(update.cause.id, attempt));
+    const triggers = attemptNumbers(current.attempt, settings.stepAttemptsMost).map((attempt) => mainAnswerTriggerOf(update.cause.id, attempt));
     const triggerId = triggers.at(-1)!;
     const updateId = mainAnswerUpdateIdOf(update.rootRunId, trigger, triggerId);
     // A rebuild on a newer version is written once more; a third version arriving meanwhile is left to the sweep.
@@ -941,7 +960,9 @@ async function answerCauseAt(settings: TreeUpdateSettings, update: AnswerUpdate)
   const entry = ((await settings.ports.tree.readLine(update.rootRunId).catch(() => null)) ?? [])
     .find((candidate) => candidate.entry_id?.toLowerCase() === update.cause.id.toLowerCase());
   const at = entry === undefined ? Number.NaN : Date.parse(entry.recorded_at ?? entry.taken_at);
-  return Number.isFinite(at) ? at : settings.delays?.since(update.digRunId) ?? nowOf(settings);
+  const since = Number.isFinite(at) ? at : settings.delays?.since(update.digRunId) ?? nowOf(settings);
+  const floor = await settings.ports.clockFloorOf?.(update.digRunId).catch(() => null) ?? null;
+  return floor === null ? since : Math.max(since, floor);
 }
 
 async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate, updateId: string, newest: MainAnswerUpdateRead | null, log: Log,
@@ -978,7 +999,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     if (writer === null || checker === null) return await failed("MAIN_ANSWER_ROLE_UNAVAILABLE", 0, []);
     const { subject, book } = await tryOf(ports, runId, mainAnswerSubjectOf(updateId), update.lease, before);
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
-      const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider);
+      const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
       return update.lease(() => gateway.call(request));
     };
     const language = read.input.question.language;

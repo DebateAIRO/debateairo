@@ -2512,7 +2512,9 @@ export const CONTENT_CARRIERS = Object.freeze([
   "held_copy.line_update",
   "held_copy.answer",
   "held_copy.input",
-  "held_copy.material"
+  "held_copy.material",
+  // 0265: what a dig of a copy reads, sealed again under the dig's key after a review changed the public debate, bound to its own id.
+  "held_copy.fresh_material"
 ] as const);
 
 export type ContentCarrier = typeof CONTENT_CARRIERS[number];

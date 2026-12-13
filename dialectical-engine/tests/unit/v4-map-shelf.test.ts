@@ -315,7 +315,7 @@ describe("readMapShelf", () => {
 
   it("an account with no debate at all is a first visit; the dig links read once are kept for the next read", async () => {
     const empty = await readMapShelf(5, CATALOG, { client: client(answerList([]), digLinks({})) });
-    expect(empty).toEqual({ maps: [], more: false, anyRows: false });
+    expect(empty).toEqual({ maps: [], more: false, anyRows: false, copyDigs: false });
     const cache = new Map();
     const readDigLinks = digLinks({});
     const readAnswerIndex = answerList([{ run: id(2), seq: 20 }, { run: id(1), seq: 10 }]);
@@ -497,3 +497,44 @@ describe("the used-up line above the box (ask-f18, ask-d4 C)", () => {
     expect(usedUpLine(full as never, "en")?.key).toBe("v4.ask.usedUp.PERSON_DAY");
   });
 });
+
+describe("a dig of the person's private copy (private_copy_of) is no row of the shelf", () => {
+  const COPY_REF = "f1000000-0000-4000-8000-000000000009";
+  const copyDig = (n: number, seq: number, extra: Record<string, unknown> = {}): Item =>
+    ({ run: id(n), seq, line: `Look deeper into this part of the answer: Copy dig ${String(n)}.`, extra: { private_copy_of: COPY_REF, ...extra } });
+
+  it("no card and never placed under a question (even one dug from the person's own question); the other rows as before", async () => {
+    const plain: Item[] = [{ run: id(1), seq: 10 }, { run: id(2), seq: 20 }];
+    const without = await readMapShelf(5, CATALOG, { client: client(answerList(plain), digLinks({})) });
+    const readDigLinks = digLinks({ [id(50)]: id(1) });
+    const withCopy = await readMapShelf(5, CATALOG, { client: client(answerList([copyDig(50, 30, { dug_from: id(1) }), ...plain]), readDigLinks) });
+    expect(withCopy.maps).toEqual(without.maps);
+    expect(JSON.stringify(withCopy.maps)).not.toContain(id(50));
+    expect(readDigLinks).not.toHaveBeenCalledWith(id(50));
+    expect([withCopy.copyDigs, without.copyDigs]).toEqual([true, false]);
+    expect(mergeShelfRows([], pageOf([copyDig(51, 5)], [{ ...copyDig(52, 6), state: "RUNNING" }], 32, 0))).toEqual([]);
+  });
+
+  it("a whole page of them: the next page is still read, and its questions are cards", async () => {
+    const copies = Array.from({ length: 40 }, (_, at) => copyDig(100 + at, 1000 - at));
+    const readAnswerIndex = answerList([...copies, { run: id(3), seq: 5, line: "Should our town plant more trees?" }]);
+    const shelf = await readMapShelf(5, CATALOG, { client: client(readAnswerIndex, digLinks({})) });
+    expect(readAnswerIndex.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(shelf.maps.map((map) => map.runId)).toEqual([id(3)]);
+  });
+
+  it("a person whose only runs are such digs: no card, but not a first visit and not nothing", async () => {
+    const shelf = await readMapShelf(5, CATALOG, { client: client(answerList([copyDig(60, 9)]), digLinks({})) });
+    expect(shelf.maps).toEqual([]);
+    expect(shelf.anyRows).toBe(true);
+    expect(shelf.copyDigs).toBe(true);
+  });
+
+  it("only pages of such digs up to the read's limit: More stays offered, so the next page can be loaded", async () => {
+    const copies = Array.from({ length: 200 }, (_, at) => copyDig(1000 + at, 5000 - at));
+    const shelf = await readMapShelf(5, CATALOG, { client: client(answerList([...copies, { run: id(4), seq: 1 }]), digLinks({})), maxPages: 2 });
+    expect(shelf.maps).toEqual([]);
+    expect(shelf.more).toBe(true);
+  });
+});
+

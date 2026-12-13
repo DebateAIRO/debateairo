@@ -685,6 +685,9 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 .mp-sPausedJob{flex:1 1 auto;min-width:0}
 .mp-sPausedJob > .btn{flex:1 1 auto;min-width:0}
 .mp-sWhy{padding:6px var(--gut) 0;overflow-wrap:anywhere}
+/* The box "Keep this dig private" above the bar: inset as the bar's own content, a little space above, and a tap target as tall as the bar's buttons. */
+.mp-sKeep{padding:8px var(--gut) 0}
+.mp-sKeep label{min-height:44px;align-items:center}
 /* dig-f17: "Good time to write your report." with its × on the first row, the button on the next */
 .note.mp-sGood{grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:8px 8px 10px 14px}
 .mp-sGood > .mp-sGoodReport{grid-column:2 / -1;justify-self:start}

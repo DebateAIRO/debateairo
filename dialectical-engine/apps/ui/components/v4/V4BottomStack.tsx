@@ -289,7 +289,7 @@ export function V4BottomStack(props: Readonly<{
         </p>
       ) : null}
       {job.kind === "dig" && job.keepPrivate !== undefined ? (
-        <div className="m4DebPhoneKeep" data-phone-keep-private="">
+        <div className="mp-sKeep m4DebPhoneKeep" data-phone-keep-private="">
           <V4KeepPrivateBox checked={job.keepPrivate.checked} onChange={job.keepPrivate.onChange} disabled={job.waiting === true} catalog={catalog}
             {...(job.keepPrivate.hold === undefined ? {} : { hold: job.keepPrivate.hold })} />
         </div>

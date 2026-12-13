@@ -378,11 +378,12 @@ describe("the contract's rows name the two members (Task 79c)", () => {
   const OPEN = { run_ref: PUBLIC_DIG_RUNNING, question_line: "Look deeper.", state: "RUNNING", terminal_reason: null, created_at_sequence: 10 };
 
   it("both row shapes end with them, optional: an old row parses unchanged", () => {
-    // The list's own members follow them: the run a row was dug from, and on a served row its totals line.
-    expect(Object.keys(AnswerSummarySchema.shape).slice(-8)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place", "dug_from",
-      "dig_path_first", "dig_root", "totals"]);
-    expect(Object.keys(OpenRunSummarySchema.shape).slice(-7)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place", "dug_from",
-      "dig_path_first", "dig_root"]);
+    // The list's own members follow them: the run a row was dug from, on a served row its totals line, and last the private copy a dig
+    // belongs to (0265).
+    expect(Object.keys(AnswerSummarySchema.shape).slice(-9)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place", "dug_from",
+      "dig_path_first", "dig_root", "totals", "private_copy_of"]);
+    expect(Object.keys(OpenRunSummarySchema.shape).slice(-8)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place", "dug_from",
+      "dig_path_first", "dig_root", "private_copy_of"]);
     for (const schema of [AnswerSummarySchema, OpenRunSummarySchema]) {
       const json = z.toJSONSchema(schema, { unrepresentable: "any" }) as { required: string[] };
       expect(json.required).not.toContain("dug_on_public");

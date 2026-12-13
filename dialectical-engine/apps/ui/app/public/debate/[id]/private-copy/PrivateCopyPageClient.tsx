@@ -16,7 +16,7 @@ import type { LocaleCode } from "@/lib/i18n/locales";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import {
   copyDigHomes, PrivateCopyProvider, privateCopyHref, unfinishedDigs, readPrivateCopyDebate, readPrivateCopyPage, retryPrivateCopyDig, runOfDigRefIn, type PrivateCopyDebateRead,
-  type PrivateCopyLane, type PrivateCopyRead
+  type CopyDeleted, type PrivateCopyLane, type PrivateCopyRead
 } from "@/lib/v4/privateCopy";
 
 /*
@@ -125,9 +125,9 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
     runOfDigRef: runOfDigRefIn(read),
     retry: async (runId: string) => {
       const answer = await retryPrivateCopyDig(publicRef, runId, client);
-      // Every answer but a lost one says something about the dig now (NOT_FOUND: the copy went, deleted elsewhere): the copy is read
-      // again, so what the page shows is today's.
-      if (answer !== "FAILED") again();
+      // Every answer but a lost one, or one that could not get the dig ready (nothing changed then), says something about the dig now
+      // (NOT_FOUND: the copy went, deleted elsewhere): the copy is read again, so what the page shows is today's.
+      if (answer !== "FAILED" && answer !== "UNAVAILABLE") again();
       return answer;
     },
     onStarted: again
@@ -225,8 +225,8 @@ function CopyMark({ page, publicRef, catalog, locale, client, onDeleted, onRefus
   page: PrivateCopyPage; publicRef: string; catalog: MessageCatalog; locale: string; client: Client; onDeleted: (state: "DELETED" | "DELETING") => void;
   /** False while the public debate is under a team review: no Delete is drawn. */
   deletable: boolean;
-  /** The Delete found a dig still running, or nothing to delete: the copy is read again. */
-  onRefused: (answer: "WAIT_RUNNING" | "NOT_FOUND") => void;
+  /** Any refusal of the Delete (a dig still running, a review begun, nothing to delete): the copy is read again. */
+  onRefused: (answer: Exclude<CopyDeleted, "DELETED" | "DELETING">) => void;
 }>) {
   const asOf = page.copy?.as_of;
   const running = page.page_state !== "TAKEN_DOWN" && runningIn(page);
