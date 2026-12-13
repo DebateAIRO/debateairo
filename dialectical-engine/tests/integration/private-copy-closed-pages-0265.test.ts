@@ -269,15 +269,17 @@ describe("0265: a dig on a page closed for good is closed cleanly", () => {
       .toEqual([{ outcome: "FAILED", failure_code: "HELD_COPY_PAGE_CLOSED", fate_before: "SET_ASIDE", content_ciphertext: null }]);
     expect(await count("held_copy.finished", "run_id=$1", [run])).toBe(1);
     expect(await runningOf(run)).toBe(false);
-    // The owner reads it as not written, with the code and no Try again; the list does not say "running".
+    // The owner reads it as not written, with the code; the list does not say "running". It uses up no retry, and it is not tried again
+    // while the page is closed: the door asks for an open page.
     const page = await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref));
-    expect(page?.ends).toEqual([{ run_id: run, round: 0, ended: true, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_CLOSED", reopenable: false }]);
+    expect(page?.ends).toEqual([{ run_id: run, round: 0, ended: true, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_CLOSED", reopenable: true }]);
+    expect(await asOwner(bo, () => api().reopenDig(bo.ownerRef, debate.ref, run))).toBe("NOT_FOUND");
     expect((await asOwner(bo, () => api().listOwnCopies(bo.ownerRef)))?.copies).toEqual([expect.objectContaining({ publication_ref: debate.ref, running: false })]);
     // And the Delete goes through.
     expect((await eraseCopy(bo, debate, run, await deletionGrant(bo, run))).outcome).toBe("PREPARED");
   }, 300_000);
 
-  it("a dig marked finished with no end before this step is listed and closed; its rewrite on the copy makes it PARTLY; the code is never re-opened", async () => {
+  it("a dig marked finished with no end before this step is listed and closed, as WRITTEN when all its work is on the copy", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const { run } = await reservedDig(bo, debate);
@@ -287,18 +289,112 @@ describe("0265: a dig on a page closed for good is closed cleanly", () => {
     // As 0256's runner left it: its end mark and no end.
     expect(await store().markFinished(run)).toBe("RECORDED");
     expect(await store().readClosedOwed(500)).toContain(run);
-    expect(await store().closeDig(run)).toEqual({ outcome: "CLOSED", failureCode: "HELD_COPY_PAGE_CLOSED", ended: "PARTLY" });
-    expect((await database.pool.query<{ open: boolean }>("SELECT held_copy.end_reopenable('PARTLY','HELD_COPY_PAGE_CLOSED',0::smallint) AS open")).rows[0]!.open).toBe(false);
-    // Even if the page were to open again, the close is final.
-    await REPUBLISH(debate, 1);
-    await seeded([[`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
-      VALUES ($1,$2,$3,'PUBLISHED',$4,2,'PUBLIC_INDEXED_V1',now(),ledger.allocate_sequence())`, [randomUUID(), debate.root, debate.ref, randomUUID()]]]);
-    expect(await stateOf(debate)).toBe("OPEN");
-    expect(await asOwner(bo, () => api().reopenDig(bo.ownerRef, debate.ref, run))).toBe("NOT_REOPENABLE");
+    expect(await store().closeDig(run)).toEqual({ outcome: "CLOSED", failureCode: null, ended: "WRITTEN" });
     // On an open page whose material is up to date the close writes nothing.
-    const { run: other } = await reservedDig(bo, debate, debate.root, "c2");
-    await material(bo, other);
-    expect((await store().closeDig(other)).outcome).toBe("OPEN");
+    const other = await publishedDebate(ana);
+    const { run: open } = await reservedDig(bo, other);
+    await material(bo, open);
+    expect((await store().closeDig(open)).outcome).toBe("OPEN");
+  }, 300_000);
+
+  it("the close keeps what happened: the round's own earlier failure's code, and the fate of the text a turn was written on", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    // A dig whose own rewrite is on the copy and whose climb above failed for a reason of its own.
+    const { run: first } = await reservedDig(bo, debate);
+    const own = await ownRewrite(first, debate.root);
+    const climb = randomUUID();
+    expect(await store().takeTurn({ updateId: climb, runId: first, parentRunId: debate.root, positionRef: "a1", kind: "CLIMB", climbStep: 1, causeKind: "PATH_UPDATE",
+      causeId: own, attempt: 1 })).toBe("TAKEN");
+    expect(await store().recordUpdate({ updateId: climb, basedOnKind: "PAGE", basedOnId: null, outcome: "FAILED", failureCode: "PATH_REWRITE_TRANSPORT_DEATH",
+      changed: null, fateBefore: "HELD_UP", fateAfter: null, writerLineage: null, checkerLineage: null, rounds: 0, artifactRefs: [], content: null })).toBe("RECORDED");
+    // A second dig on the same path, whose turn waits on the first's row (written HELD_UP) when the page is taken down.
+    const { run: second } = await reservedDig(bo, debate);
+    const waiting = randomUUID();
+    expect(await store().takeTurn({ ...turnOf(second, waiting), parentRunId: debate.root })).toBe("TAKEN");
+    await TAKE_DOWN(debate);
+    expect(await store().closeDig(first)).toEqual({ outcome: "CLOSED", failureCode: "PATH_REWRITE_TRANSPORT_DEATH", ended: "PARTLY" });
+    expect(await store().closeDig(second)).toEqual({ outcome: "CLOSED", failureCode: "HELD_COPY_PAGE_CLOSED", ended: "UNWRITTEN" });
+    expect((await database.pool.query("SELECT based_on_kind, based_on_id, fate_before FROM held_copy.line_update WHERE update_id=$1", [waiting])).rows)
+      .toEqual([{ based_on_kind: "HELD", based_on_id: own, fate_before: "HELD_UP" }]);
+  }, 300_000);
+
+  it("a decision later undone: the dig closed while the page was closed is tried again once it is open, and uses up no retry", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await material(bo, run);
+    expect(await store().takeTurn({ ...turnOf(run), parentRunId: debate.root })).toBe("TAKEN");
+    await HIDE(debate, 1);
+    await DECIDE(debate, 1);
+    expect(await store().closeDig(run)).toMatchObject({ outcome: "CLOSED", failureCode: "HELD_COPY_PAGE_CLOSED", ended: "UNWRITTEN" });
+    expect(await asOwner(bo, () => api().reopenDig(bo.ownerRef, debate.ref, run))).toBe("NOT_FOUND");
+    await REPUBLISH(debate, 2);
+    expect(await asOwner(bo, () => api().reopenDig(bo.ownerRef, debate.ref, run))).toBe("REOPENED");
+    expect((await database.pool.query<{ used: number }>("SELECT held_copy.retries_used($1, 1::smallint) AS used", [run])).rows[0]!.used).toBe(0);
+  }, 300_000);
+});
+
+describe("0265: a round the page ended uses up none of the person's retries", () => {
+  it("two reviews in a row, then a real failure: both retries are still there; seven rounds at most", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    const reopen = () => asOwner(bo, () => api().reopenDig(bo.ownerRef, debate.ref, run));
+    const endsWith = async (code: string) => { expect(await store().recordEnd(run, "UNWRITTEN", code)).toBe("RECORDED"); };
+    await endsWith("HELD_COPY_PAGE_REVIEWED");
+    expect(await reopen()).toBe("REOPENED");
+    await endsWith("HELD_COPY_PAGE_REVIEWED");
+    expect(await reopen()).toBe("REOPENED");
+    // Now the dig's own failures: the two retries.
+    await endsWith("PATH_REWRITE_TRANSPORT_DEATH");
+    expect((await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref)))?.ends[0]).toMatchObject({ round: 2, reopenable: true });
+    expect(await reopen()).toBe("REOPENED");
+    await endsWith("PATH_REWRITE_TRANSPORT_DEATH");
+    expect(await reopen()).toBe("REOPENED");
+    await endsWith("PATH_REWRITE_TRANSPORT_DEATH");
+    expect((await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref)))?.ends[0]).toMatchObject({ round: 4, reopenable: false });
+    expect(await reopen()).toBe("NO_MORE");
+    // Page-ended rounds still stop at the seventh round.
+    const { run: many } = await reservedDig(bo, debate, debate.root, "c2");
+    for (let round = 0; round < 6; round += 1) {
+      expect(await store().recordEnd(many, "UNWRITTEN", "HELD_COPY_PAGE_REVIEWED")).toBe("RECORDED");
+      expect(await asOwner(bo, () => api().reopenDig(bo.ownerRef, debate.ref, many))).toBe("REOPENED");
+    }
+    expect(await store().recordEnd(many, "UNWRITTEN", "HELD_COPY_PAGE_REVIEWED")).toBe("RECORDED");
+    expect(await asOwner(bo, () => api().reopenDig(bo.ownerRef, debate.ref, many))).toBe("NO_MORE");
+  }, 300_000);
+});
+
+describe("0265: a write built from material a review made out of date is refused at the door", () => {
+  it("take_turn, the row and the main answer answer REVIEWED; once the page is found to say the same, they write again", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    const materialId = await material(bo, run);
+    const taken = randomUUID();
+    expect(await store().takeTurn({ ...turnOf(run, taken), parentRunId: debate.root })).toBe("TAKEN");
+    // A hide, a change and the put-back while the row was being written.
+    await HIDE(debate, 1);
+    await HIDE_REPORT(debate, 2);
+    await REPUBLISH(debate, 3);
+    const row = { updateId: taken, basedOnKind: "PAGE" as const, basedOnId: null, outcome: "READY" as const, failureCode: null, changed: true, fateBefore: "SET_ASIDE",
+      fateAfter: "HELD_UP", writerLineage: {}, checkerLineage: {}, rounds: 1, artifactRefs: [], content: await seal(run, "held_copy.line_update", taken, { line: "x" }) };
+    expect(await store().recordUpdate(row)).toBe("REVIEWED");
+    expect(await store().takeTurn({ ...turnOf(run), parentRunId: debate.root })).toBe("REVIEWED");
+    expect((await store().recordAnswer({ updateId: randomUUID(), runId: run, basedOnUpdateId: null, triggerId: taken, outcome: "READY", failureCode: null,
+      writerLineage: {}, checkerLineage: {}, rounds: 1, artifactRefs: [], spentMicros: 0, content: null })).outcome).toBe("REVIEWED");
+    expect(await count("held_copy.line_update", "run_id=$1", [run])).toBe(0);
+    // The owner's check finds the page says the same: the material counts as read now, and the row is written.
+    expect(await asOwner(bo, () => api().readOwnNewestMaterial(bo.ownerRef, run))).toMatchObject({ material_id: materialId, fresh: false, reviewed: true });
+    const [cy] = [await account()];
+    expect(await asOwner(cy, () => api().confirmMaterial(cy.ownerRef, run, materialId))).toBe("NOT_A_DIG");
+    expect(await asOwner(bo, () => api().confirmMaterial(bo.ownerRef, run, randomUUID()))).toBe("NOT_NEWEST");
+    expect(await asOwner(bo, () => api().confirmMaterial(bo.ownerRef, run, materialId))).toBe("CONFIRMED");
+    expect(await asOwner(bo, () => api().confirmMaterial(bo.ownerRef, run, materialId))).toBe("NOT_REVIEWED");
+    expect(await asOwner(bo, () => api().readOwnNewestMaterial(bo.ownerRef, run))).toMatchObject({ material_id: materialId, reviewed: false });
+    expect(await api().readOwnNewestMaterial(bo.ownerRef, run)).toBeNull();
+    expect(await store().recordUpdate(row)).toBe("RECORDED");
   }, 300_000);
 });
 
@@ -513,6 +609,9 @@ describe("0265: what the step promises", () => {
     }
     for (const pool of [runner, exporter, erasure]) {
       await expect(pool.query("SELECT held_copy.record_fresh_material($1,$2,$3,'{}'::jsonb,'\\x00'::bytea)", [bo.ownerRef, randomUUID(), run])).rejects.toMatchObject({ code: "42501" });
+      await expect(pool.query("SELECT held_copy.read_own_newest_material($1,$2)", [bo.ownerRef, run])).rejects.toMatchObject({ code: "42501" });
+      await expect(pool.query("SELECT held_copy.confirm_material($1,$2,$3)", [bo.ownerRef, run, randomUUID()])).rejects.toMatchObject({ code: "42501" });
+      await expect(pool.query("SELECT held_copy.take_down($1)", [randomUUID()])).rejects.toMatchObject({ code: "42501" });
     }
     await expect(database.pool.query("SELECT held_copy.material_reviewed($1, now())", [debate.ref]).then(() => runner.query("SELECT held_copy.material_reviewed($1, now())", [debate.ref])))
       .rejects.toMatchObject({ code: "42501" });

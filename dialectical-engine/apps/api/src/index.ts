@@ -4685,6 +4685,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         if (!publicationRef.success || !runId.success) return reply.status(404).send({ error: "NOT_FOUND" });
         const answer = await privateCopyRetry(ports, { ownerRef: authenticated.ownerRef, publicationRef: publicationRef.data, runId: runId.data, now: new Date() });
         if (answer === "NOT_FOUND") return reply.status(404).send({ error: "NOT_FOUND" });
+        if (answer === "UNAVAILABLE") {
+          const refused = privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE");
+          return reply.status(refused.status).send(refused.body);
+        }
         return reply.status(answer.state === "REOPENED" ? 202 : 409).send(answer);
       });
   }

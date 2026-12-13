@@ -641,31 +641,42 @@ describe("a dig's \"try again\" keeps missing material only once its re-open is 
 });
 
 describe("a dig's \"try again\" after a review reads the page as it reads now (0265)", () => {
-  const reviewed = { run_id: RUN_ID, round: 0, ended: true, outcome: "UNWRITTEN" as const, failure_code: "HELD_COPY_PAGE_REVIEWED", reopenable: true };
-  const portsAnswering = (order: string[], fresh: boolean) => ({
+  const reviewedEnd = { run_id: RUN_ID, round: 0, ended: true, outcome: "UNWRITTEN" as const, failure_code: "HELD_COPY_PAGE_REVIEWED", reopenable: true };
+  const portsAnswering = (order: string[], doors: Readonly<{ reviewed?: boolean; pageFails?: boolean }> | null) => ({
     pool: {} as never,
     copies: { readOwnPage: async () => ({ page_state: "OPEN", copy: copyOf({ digs: [{ dig_run_id: RUN_ID, dig_order: 1, parent_kind: "PUBLIC", parent_run_id: PUBLIC_ROOT,
         parent_update_id: null, parent_public_ref: null, position_ref: "pos-a", dig_level: 1, holds_private_text: false, copy_version: 1, joined_at: MADE_AT, finished: true }] }),
-        ends: [reviewed], strays: [], reserved: false, delete_target: RUN_ID }),
+        ends: [reviewedEnd], strays: [], reserved: false, delete_target: RUN_ID }),
       reopenDig: async () => { order.push("reopenDig"); return "REOPENED"; },
       recordMaterial: async () => { order.push("recordMaterial"); return "RECORDED"; },
-      ...(fresh ? { recordFreshMaterial: async () => { order.push("recordFreshMaterial"); return "RECORDED"; } } : {}) },
-    readPublicDebateAsOf: async () => { order.push("readPublicDebateAsOf"); return pageWith(); }
+      ...(doors === null ? {} : {
+        readOwnNewestMaterial: async () => { order.push("readOwnNewestMaterial"); return { material_id: RUN_ID, fresh: false, content: {} as never, reviewed: doors.reviewed === true }; },
+        confirmMaterial: async () => { order.push("confirmMaterial"); return "CONFIRMED"; },
+        recordFreshMaterial: async () => { order.push("recordFreshMaterial"); return "RECORDED"; } }) },
+    readPublicDebateAsOf: async () => { order.push("readPublicDebateAsOf"); if (doors?.pageFails === true) throw new Error("page unread"); return pageWith(); }
   }) as unknown as PrivateCopyPorts;
+  const retry = (ports: PrivateCopyPorts) => privateCopyRetry(ports, { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() });
 
-  it("a re-open granted for a dig that kept its material: the re-open first, then the page read to seal it again, never as its first material", async () => {
+  it("asks the database first: with no review since the dig's newest material, no page is read and the dig is re-opened", async () => {
     const order: string[] = [];
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    expect(await privateCopyRetry(portsAnswering(order, true), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() }))
-      .toEqual({ state: "REOPENED" });
-    expect(order.slice(0, 2)).toEqual(["reopenDig", "readPublicDebateAsOf"]);
-    expect(order).not.toContain("recordMaterial");
+    expect(await retry(portsAnswering(order, { reviewed: false }))).toEqual({ state: "REOPENED" });
+    expect(order).toEqual(["readOwnNewestMaterial", "reopenDig"]);
   });
 
-  it("with no door for material sealed again, nothing is read: only material never kept is kept, as before", async () => {
+  it("after a review, the page is read before the re-open; when it cannot be read or sealed, nothing is re-opened and the answer is UNAVAILABLE", async () => {
     const order: string[] = [];
-    expect(await privateCopyRetry(portsAnswering(order, false), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() }))
-      .toEqual({ state: "REOPENED" });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await retry(portsAnswering(order, { reviewed: true, pageFails: true }))).toBe("UNAVAILABLE");
+    expect(order).toEqual(["readOwnNewestMaterial", "readPublicDebateAsOf"]);
+    // A page read but material that cannot be opened (no key here) is the same: nothing re-opened, no retry used.
+    const sealing: string[] = [];
+    expect(await retry(portsAnswering(sealing, { reviewed: true }))).toBe("UNAVAILABLE");
+    expect(sealing).not.toContain("reopenDig");
+  });
+
+  it("with no door for material after a review, only material never kept is kept, as before", async () => {
+    const order: string[] = [];
+    expect(await retry(portsAnswering(order, null))).toEqual({ state: "REOPENED" });
     expect(order).toEqual(["reopenDig"]);
   });
 });

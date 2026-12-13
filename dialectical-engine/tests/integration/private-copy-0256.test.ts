@@ -401,7 +401,7 @@ describe("0256: a person's private copy of a public debate", () => {
     expect(await count("held_copy.dig", "copy_id=$1", [copyId])).toBe(0);
   }, 300_000);
 
-  it("a dig's rows go with its run, the whole copy with the account, and every copy with a take-down of the page", async () => {
+  it("a dig's rows go with its run, the whole copy with the account, and a copy of a page taken down stays for its owner's Delete", async () => {
     const [ana, bo, cy] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
     const first = await digRun(bo);
@@ -423,19 +423,19 @@ describe("0256: a person's private copy of a public debate", () => {
     await database.pool.query('DELETE FROM identity."user" WHERE owner_ref=$1', [cy.ownerRef]);
     expect(await count("held_copy.copy", "copy_id=$1", [cyCopy])).toBe(0);
     expect(await count("held_copy.line_update", "copy_id=$1", [cyCopy])).toBe(0);
-    // A take-down: refused while the page is public; once it is not, every copy is marked, its texts taken, its dig runs named.
-    const take = () => new PostgresHeldCopyRunnerRepository(sweep).takeDown(debate.ref);
-    expect(await take()).toEqual({ outcome: "NOT_TAKEN_DOWN", copies: [] });
-    expect(await count("held_copy.line_update", "copy_id=$1", [copyId])).toBe(1);
+    // A take-down: since 0265 no login may run held_copy.take_down (it would wipe every copy at once); the copy stays, closed, with its texts,
+    // for its owner to delete.
+    for (const pool of [runner, sweep]) {
+      await expect(pool.query("SELECT held_copy.take_down($1)", [debate.ref])).rejects.toMatchObject({ code: "42501" });
+    }
     await seeded([[`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
       VALUES ($1,$2,$3,'PRIVATE',$4,2,'COPIES_MAY_PERSIST_V1',now(),ledger.allocate_sequence())`, [randomUUID(), debate.root, debate.ref, randomUUID()]]]);
-    expect(await take()).toEqual({ outcome: "TAKEN_DOWN", copies: [{ copy_id: copyId, owner_ref: bo.ownerRef, digs: [first] }] });
+    expect(await count("held_copy.line_update", "copy_id=$1", [copyId])).toBe(1);
+    expect(await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref))).toMatchObject({ state: "TAKEN_DOWN", line: [], answers: [] });
+    expect((await joinCopy(bo, debate, await digRun(bo))).outcome).toBe("NOT_PUBLIC");
+    expect(await asOwner(bo, () => api().deleteCopy(bo.ownerRef, debate.ref))).toEqual({ outcome: "DELETED", digs: [first] });
     expect(await count("held_copy.line_update", "copy_id=$1", [copyId])).toBe(0);
     expect(await count("identity.dig_pick_set", "run_id=$1", [first])).toBe(0);
-    expect(await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref))).toBeNull();
-    // Asked again, it names the copy still waiting for its runs' deletion, and changes nothing.
-    expect(await take()).toEqual({ outcome: "TAKEN_DOWN", copies: [{ copy_id: copyId, owner_ref: bo.ownerRef, digs: [first] }] });
-    expect((await joinCopy(bo, debate, await digRun(bo))).outcome).toBe("NOT_PUBLIC");
   }, 300_000);
 
   it("while the debate is hidden for a review the copy is closed: no new dig joins, its rows are not served, and since 0265 no runner door writes on it", async () => {
@@ -458,8 +458,6 @@ describe("0256: a person's private copy of a public debate", () => {
     expect(await store().recordInput(first, "work-1", await seal(first, "held_copy.input", first, { paths: [] }))).toBe("HIDDEN");
     expect(await count("held_copy.turn", "run_id=$1", [first])).toBe(0);
     expect(await count("held_copy.input", "run_id=$1", [first])).toBe(0);
-    // Not taken down: the take-down sweep changes nothing.
-    expect((await new PostgresHeldCopyRunnerRepository(sweep).takeDown(debate.ref)).outcome).toBe("NOT_TAKEN_DOWN");
     await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,actor_staff_id,operation_id,request_sha256)
       VALUES ($1,2,'REPUBLISH',$2,$3,$4)`, [debate.ref, randomUUID(), randomUUID(), "b".repeat(64)]]]);
     expect((await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref)))?.state).toBe("OPEN");

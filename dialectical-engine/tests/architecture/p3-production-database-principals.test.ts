@@ -2453,7 +2453,8 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0265_private_copy_closed_pages.sql",
-  "grants": ["EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea)", "EXECUTE ON FUNCTION held_copy.read_own_copy_digs(uuid,uuid[])"]
+  "grants": ["EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea)", "EXECUTE ON FUNCTION held_copy.read_own_copy_digs(uuid,uuid[])",
+    "EXECUTE ON FUNCTION held_copy.read_own_newest_material(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.confirm_material(uuid,uuid,uuid)"]
 },
 {
   "roleName": "debateai_rls_all_accounts",
@@ -2648,6 +2649,11 @@ describe("P3-01 production database-principal manifest", () => {
         revokes: [
           "EXECUTE ON FUNCTION staff.public_review_act(jsonb,uuid,jsonb,jsonb,jsonb,jsonb)"
         ]
+      },
+      {
+        roleName: "debateai_rls_all_accounts",
+        source: "migrations/0265_private_copy_closed_pages.sql",
+        revokes: ["EXECUTE ON FUNCTION held_copy.take_down(uuid)"]
       }
     ]);
     expect(manifest.deploymentObligations.map(({ id, ownerTicket }) => ({ id, ownerTicket })))
@@ -4212,7 +4218,7 @@ it("discloses exactly 0264's grants: the list of a person's private copies and t
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0265's grants: the API's two doors to the billing role, the runner's six to the cross-account marker, nothing to any other login", async () => {
+it("discloses exactly 0265's grants and its one revoke: the API's four doors to the billing role, the runner's six to the cross-account marker, take_down taken from the runner", async () => {
   const SOURCE = "migrations/0265_private_copy_closed_pages.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
@@ -4220,12 +4226,17 @@ it("discloses exactly 0265's grants: the API's two doors to the billing role, th
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  expect(actual).toHaveLength(8);
+  expect(actual).toHaveLength(10);
   expect(actual.filter((grant) => grant.endsWith(" TO debateai_billing_runtime;"))).toEqual([
+    "GRANT EXECUTE ON FUNCTION held_copy.confirm_material(uuid,uuid,uuid) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION held_copy.read_own_copy_digs(uuid,uuid[]) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION held_copy.read_own_newest_material(uuid,uuid) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea) TO debateai_billing_runtime;"]);
   expect(actual.every((grant) => grant.endsWith(" TO debateai_billing_runtime;") || grant.endsWith(" TO debateai_rls_all_accounts;"))).toBe(true);
-  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+  const revoked = [...sql.matchAll(/^REVOKE (EXECUTE ON FUNCTION \S+) FROM (debateai_[a-z_]+);$/gmu)].map(([, revoke, role]) => `${role!}:${revoke!}`);
+  expect(revoked).toEqual(["debateai_rls_all_accounts:EXECUTE ON FUNCTION held_copy.take_down(uuid)"]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE).flatMap(({ roleName, revokes }) => revokes.map((revoke) => `${roleName}:${revoke}`)))
+    .toEqual(revoked);
 });
 
 it("discloses no 0174 grant and records the one it takes back (0150's staff review door without a ground is no longer the runtime's)", async () => {

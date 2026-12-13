@@ -267,12 +267,13 @@ describe("0264: the list of a person's private copies", () => {
     await expectListMatchesPages(bo, [debate.ref]);
   }, 300_000);
 
-  it("a take-down marks the copies deleted: listed as TAKEN_DOWN and GONE, its dig debates left to delete", async () => {
+  it("a copy of a page taken down and then marked deleted: listed as TAKEN_DOWN and GONE, its dig debates left to delete", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     await reservedDig(bo, debate);
     await takeDown(debate);
-    expect((await store().takeDown(debate.ref)).outcome).toBe("TAKEN_DOWN");
+    // 0265 took held_copy.take_down from the runner's login; the copy is marked deleted as its owner's own Delete mark leaves it.
+    expect(await asOwner(bo, () => api().deleteCopy(bo.ownerRef, debate.ref))).toMatchObject({ outcome: "DELETED" });
     expect((await listOf(bo))!.copies).toEqual([expect.objectContaining({ publication_ref: debate.ref, page_state: "TAKEN_DOWN", copy: "GONE", dig_count: 0,
       left_count: 1 })]);
     await expectListMatchesPages(bo, [debate.ref]);

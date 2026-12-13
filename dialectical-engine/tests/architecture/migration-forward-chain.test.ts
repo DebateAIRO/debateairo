@@ -4652,12 +4652,15 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     const restated0256 = ["held_copy.page_state(uuid)", "held_copy.mark_deleted(uuid)", "held_copy.take_turn(uuid,uuid,uuid,text,text,smallint,text,uuid,smallint)",
       "held_copy.record_update(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea)",
-      "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)", "held_copy.record_input(uuid,text,jsonb,bytea)"];
+      "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)", "held_copy.record_input(uuid,text,jsonb,bytea)",
+      "held_copy.read_unfinished(timestamp with time zone,integer)"];
     const amendments = [
-      { step: "0256_private_copy.sql", field: "function_definition", functions: restated0256, relations: ["held_copy.line_update"], columns: ["not_checked"],
-        constraints: ["line_update_not_checked_check", "line_update_outcome_shape"] },
-      { step: "0262_private_copy_way_out.sql", field: "function_definition", functions: ["held_copy.end_reopenable(text,text,smallint)",
-        "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"] }
+      { step: "0256_private_copy.sql", field: "function_definition", functions: restated0256, relations: ["held_copy.line_update", "held_copy.turn"],
+        columns: ["not_checked"], constraints: ["line_update_not_checked_check", "line_update_outcome_shape", "turn_attempt_check"],
+        revokes: ["EXECUTE ON FUNCTION held_copy.take_down(uuid) FROM debateai_rls_all_accounts"] },
+      { step: "0262_private_copy_way_out.sql", field: "function_definition", functions: ["held_copy.read_reopened(timestamp with time zone,integer)",
+        "held_copy.reopen_dig(uuid,uuid,uuid)", "held_copy.read_own_page(uuid,uuid)", "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"],
+        relations: ["held_copy.dig_end", "held_copy.reopen", "held_copy.trouble"], constraints: ["dig_end_round_check", "reopen_round_check", "trouble_round_check"] }
     ];
     const manifest = JSON.parse((await bytesOf("lineage/private-copy-closed-pages-forward0265.json")).toString("utf8")) as { previous: { name: string } };
     expect(manifest.previous.name).toBe(previous.name);
@@ -4676,33 +4679,43 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.n1).toEqual({ expand: false, drained: true, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
     expect(step.replayVerifierSql).toBeUndefined();
     expect(step.amendsPostconditionsOf).toEqual(amendments);
-    // The functions it restates or creates, its two tables in 0256's schema, and its only ALTERs: the row's column and CHECKs, and the owners.
+    // The functions it restates or creates, its three tables in 0256's schema, and its only ALTERs: the CHECKs and column of 0256's and
+    // 0262's tables, and the owners.
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1])).toEqual(["held_copy.page_state",
-      "held_copy.end_reopenable", "held_copy.material_reviewed", "held_copy.mark_deleted", "held_copy.record_input", "held_copy.take_turn",
-      "held_copy.record_update_with_check", "held_copy.record_update", "held_copy.record_answer", "held_copy.record_fresh_material",
-      "held_copy.read_newest_material", "held_copy.close_dig", "held_copy.read_closed_owed", "held_copy.take_dig_hold", "held_copy.release_dig_hold",
-      "held_copy.read_own_copy_digs", "erasure_held_copy.prepare_copy_erasure"]);
-    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["held_copy.fresh_material", "held_copy.dig_hold"]);
+      "held_copy.material_reviewed", "held_copy.dig_material_reviewed", "held_copy.retries_used", "held_copy.mark_deleted", "held_copy.record_input",
+      "held_copy.take_turn", "held_copy.record_update_with_check", "held_copy.record_update", "held_copy.record_answer", "held_copy.record_fresh_material",
+      "held_copy.read_newest_material", "held_copy.read_own_newest_material", "held_copy.confirm_material", "held_copy.close_dig", "held_copy.read_closed_owed",
+      "held_copy.take_dig_hold", "held_copy.release_dig_hold", "held_copy.read_own_copy_digs", "held_copy.read_unfinished", "held_copy.read_reopened",
+      "held_copy.reopen_dig", "held_copy.read_own_page", "erasure_held_copy.prepare_copy_erasure"]);
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["held_copy.fresh_material", "held_copy.dig_hold",
+      "held_copy.material_check"]);
     expect(statements).not.toMatch(/\bCREATE SCHEMA\b|\bDROP (?:TABLE|FUNCTION|SCHEMA|INDEX)\b|\bbilling\./u);
-    expect([...statements.matchAll(/^ALTER TABLE ([a-z_.]+) /gmu)].every((match) => match[1] === "held_copy.line_update")).toBe(true);
+    expect([...new Set([...statements.matchAll(/^ALTER TABLE ([a-z_.]+) /gmu)].map((match) => match[1]))]).toEqual(["held_copy.line_update", "held_copy.turn",
+      "held_copy.dig_end", "held_copy.reopen", "held_copy.trouble"]);
     expect([...statements.matchAll(/^\s*EXECUTE\b[^\n]*/gimu)].map(([line]) => line.trim())).toEqual([
       "EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);", "EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);"]);
     expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
     expect(statements).toContain("PRIVATE_COPY_CLOSED_PAGES_0265_DRIFT");
-    // Each restated body is the earlier one word for word with only its new lines added.
+    // Each restated body is the earlier one word for word with only its new lines added (take_turn also widens its attempt bound, the retry
+    // doors their retry count).
     const body = (sql: string, name: string) => {
       const start = sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
       return sql.slice(start, sql.indexOf("$$;", sql.indexOf("$$", start) + 2)).split("\n");
     };
-    const only = (before: readonly string[], after: readonly string[]) => after.filter((line) => !before.includes(line));
     const sql0256 = (await bytesOf("0256_private_copy.sql")).toString("utf8");
     const sql0262 = (await bytesOf("0262_private_copy_way_out.sql")).toString("utf8");
-    for (const [name, source] of [["held_copy.take_turn", sql0256], ["held_copy.record_input", sql0256], ["held_copy.record_answer", sql0256],
-      ["held_copy.mark_deleted", sql0256], ["erasure_held_copy.prepare_copy_erasure", sql0262]] as const) {
+    for (const [name, source, dropped, added] of [
+      ["held_copy.take_turn", sql0256, /BETWEEN 1 AND 3/u, /UNDER_REVIEW|REVIEWED|BETWEEN 1 AND 7/u],
+      ["held_copy.record_input", sql0256, null, /UNDER_REVIEW/u], ["held_copy.record_answer", sql0256, null, /UNDER_REVIEW|REVIEWED/u],
+      ["held_copy.mark_deleted", sql0256, null, /fresh_material|material_check/u], ["held_copy.read_unfinished", sql0256, null, /UNDER_REVIEW/u],
+      ["held_copy.read_reopened", sql0262, /<> 'TAKEN_DOWN'/u, /UNDER_REVIEW/u], ["held_copy.reopen_dig", sql0262, /v_round >= 2|end_reopenable/u, /retries_used|v_used/u],
+      ["held_copy.read_own_page", sql0262, /'reopenable'/u, /retries_used|reopenable|HELD_COPY_PAGE/u],
+      ["erasure_held_copy.prepare_copy_erasure", sql0262, null, /UNDER_REVIEW/u]] as const) {
       const [before, after] = [body(source, name), body(step.sql, name)];
-      expect(before.filter((line) => !after.includes(line)), name).toEqual([]);
-      expect(only(before, after).join("\n"), name).toMatch(/UNDER_REVIEW|fresh_material/u);
+      const gone = before.filter((line) => !after.includes(line));
+      for (const line of gone) expect(dropped !== null && dropped.test(line), `${name}: ${line}`).toBe(true);
+      expect(after.filter((line) => !before.includes(line)).join("\n"), name).toMatch(added);
     }
     const loader = await readFile(new URL("migration-forward0265.ts", DB_SOURCE), "utf8");
     expect(loader).toContain(`const PREVIOUS = "${previous.name}";`);

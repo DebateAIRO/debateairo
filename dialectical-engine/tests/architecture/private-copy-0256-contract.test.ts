@@ -121,18 +121,20 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
     }
   });
 
-  it("0265's grants are its own doors' only: the API's two to the billing role inside the person's request, the runner's six to the marker; it restates only the copy's own functions and 0262's Delete", async () => {
+  it("0265's grants are its own doors' only: the API's four to the billing role inside the person's request, the runner's six to the marker; it restates only the copy's own functions and 0262's Delete", async () => {
     const sql = await readFile(new URL("migrations/0265_private_copy_closed_pages.sql", ROOT), "utf8");
     const statements = sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     const grants = [...statements.matchAll(/^GRANT EXECUTE ON FUNCTION ([a-z_.]+)\(.* TO ([a-z_]+);$/gmu)].map((match) => [match[1], match[2]]);
     expect(grants.filter(([, role]) => role === "debateai_billing_runtime").map(([name]) => name)).toEqual(["held_copy.record_fresh_material",
-      "held_copy.read_own_copy_digs"]);
+      "held_copy.read_own_copy_digs", "held_copy.read_own_newest_material", "held_copy.confirm_material"]);
     expect(grants.filter(([, role]) => role === "debateai_rls_all_accounts").map(([name]) => name)).toEqual(["held_copy.record_update_with_check",
       "held_copy.read_newest_material", "held_copy.close_dig", "held_copy.read_closed_owed", "held_copy.take_dig_hold", "held_copy.release_dig_hold"]);
-    expect(grants).toHaveLength(8);
+    expect(grants).toHaveLength(10);
+    // Its one revoke takes held_copy.take_down from the runner's login.
+    expect([...statements.matchAll(/^REVOKE EXECUTE [^\n]+;$/gmu)].map(([line]) => line)).toEqual(["REVOKE EXECUTE ON FUNCTION held_copy.take_down(uuid) FROM debateai_rls_all_accounts;"]);
     expect(statements).not.toMatch(/^GRANT USAGE/mu);
     expect(statements).not.toContain("current_setting");
-    for (const name of ["record_fresh_material", "read_own_copy_digs"]) {
+    for (const name of ["record_fresh_material", "read_own_copy_digs", "read_own_newest_material", "confirm_material"]) {
       const body = sql.slice(sql.indexOf(`CREATE OR REPLACE FUNCTION held_copy.${name}(`));
       expect(body.slice(0, body.indexOf("$$;")), name).toContain("rls.context_owner_ref() = p_owner_ref");
     }
@@ -142,7 +144,8 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
     // Every function it writes is the copy's own, but 0262's Delete, restated in its own schema.
     expect([...sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gmu)].map((match) => match[1]).filter((name) => !name!.startsWith("held_copy.")))
       .toEqual(["erasure_held_copy.prepare_copy_erasure"]);
-    expect([...sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["held_copy.fresh_material", "held_copy.dig_hold"]);
+    expect([...sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["held_copy.fresh_material", "held_copy.dig_hold",
+      "held_copy.material_check"]);
   });
 
   it("no module of the API, the runner, the website or the packages names it but its repository, its loader, the carrier list and the runner's own branch", async () => {

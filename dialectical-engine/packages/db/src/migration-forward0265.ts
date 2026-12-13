@@ -26,34 +26,48 @@ const TAKE_TURN = "held_copy.take_turn(uuid,uuid,uuid,text,text,smallint,text,uu
 const RECORD_UPDATE = "held_copy.record_update(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea)";
 const RECORD_ANSWER = "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)";
 const RECORD_INPUT = "held_copy.record_input(uuid,text,jsonb,bytea)";
-const END_REOPENABLE = "held_copy.end_reopenable(text,text,smallint)";
+const READ_UNFINISHED = "held_copy.read_unfinished(timestamp with time zone,integer)";
+const TAKE_DOWN = "held_copy.take_down(uuid)";
+const READ_REOPENED = "held_copy.read_reopened(timestamp with time zone,integer)";
+const REOPEN_DIG = "held_copy.reopen_dig(uuid,uuid,uuid)";
+const READ_OWN_PAGE = "held_copy.read_own_page(uuid,uuid)";
 const PREPARE_ERASURE = "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)";
-/** The functions the step creates or restates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The functions the step creates or restates (and take_down, whose grant it takes back), each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
-  PAGE_STATE, MARK_DELETED, TAKE_TURN, RECORD_UPDATE, RECORD_ANSWER, RECORD_INPUT, END_REOPENABLE, PREPARE_ERASURE,
+  PAGE_STATE, MARK_DELETED, TAKE_TURN, RECORD_UPDATE, RECORD_ANSWER, RECORD_INPUT, READ_UNFINISHED, TAKE_DOWN, READ_REOPENED, REOPEN_DIG, READ_OWN_PAGE,
+  PREPARE_ERASURE,
   "held_copy.material_reviewed(uuid,timestamp with time zone)",
+  "held_copy.dig_material_reviewed(uuid)",
+  "held_copy.retries_used(uuid,smallint)",
   "held_copy.record_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,text)",
   "held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea)",
   "held_copy.read_newest_material(uuid)",
+  "held_copy.read_own_newest_material(uuid,uuid)",
+  "held_copy.confirm_material(uuid,uuid,uuid)",
   "held_copy.close_dig(uuid)",
   "held_copy.read_closed_owed(integer)",
   "held_copy.take_dig_hold(uuid,uuid)",
   "held_copy.release_dig_hold(uuid,uuid)",
   "held_copy.read_own_copy_digs(uuid,uuid[])"
 ];
-/** The two tables the step creates, each digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
-const TABLES: readonly string[] = ["held_copy.dig_hold", "held_copy.fresh_material"];
-/** The mark's column and the two CHECKs it adds or swaps on 0256's row. */
+/** The three tables the step creates, each digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
+const TABLES: readonly string[] = ["held_copy.dig_hold", "held_copy.fresh_material", "held_copy.material_check"];
+/** The mark's column on 0256's row, and the CHECKs it adds or swaps on 0256's and 0262's tables. */
 const COLUMNS: readonly (readonly [string, string])[] = [["held_copy.line_update", "not_checked"]];
-const CONSTRAINTS: readonly (readonly [string, string])[] = [["held_copy.line_update", "line_update_not_checked_check"],
-  ["held_copy.line_update", "line_update_outcome_shape"]];
+const CONSTRAINTS: readonly (readonly [string, string])[] = [["held_copy.dig_end", "dig_end_round_check"], ["held_copy.line_update", "line_update_not_checked_check"],
+  ["held_copy.line_update", "line_update_outcome_shape"], ["held_copy.reopen", "reopen_round_check"], ["held_copy.trouble", "trouble_round_check"],
+  ["held_copy.turn", "turn_attempt_check"]];
 /** The earlier steps whose digests this step changes. The manifest carries the same list. */
 const AMENDS: readonly PostconditionAmendment[] = Object.freeze([
   Object.freeze({ step: "0256_private_copy.sql", field: "function_definition" as const,
-    functions: Object.freeze([PAGE_STATE, MARK_DELETED, TAKE_TURN, RECORD_UPDATE, RECORD_ANSWER, RECORD_INPUT]),
-    relations: Object.freeze(["held_copy.line_update"]), columns: Object.freeze(["not_checked"]),
-    constraints: Object.freeze(["line_update_not_checked_check", "line_update_outcome_shape"]) }),
-  Object.freeze({ step: "0262_private_copy_way_out.sql", field: "function_definition" as const, functions: Object.freeze([END_REOPENABLE, PREPARE_ERASURE]) })
+    functions: Object.freeze([PAGE_STATE, MARK_DELETED, TAKE_TURN, RECORD_UPDATE, RECORD_ANSWER, RECORD_INPUT, READ_UNFINISHED]),
+    relations: Object.freeze(["held_copy.line_update", "held_copy.turn"]), columns: Object.freeze(["not_checked"]),
+    constraints: Object.freeze(["line_update_not_checked_check", "line_update_outcome_shape", "turn_attempt_check"]),
+    revokes: Object.freeze([`EXECUTE ON FUNCTION ${TAKE_DOWN} FROM debateai_rls_all_accounts`]) }),
+  Object.freeze({ step: "0262_private_copy_way_out.sql", field: "function_definition" as const,
+    functions: Object.freeze([READ_REOPENED, REOPEN_DIG, READ_OWN_PAGE, PREPARE_ERASURE]),
+    relations: Object.freeze(["held_copy.dig_end", "held_copy.reopen", "held_copy.trouble"]),
+    constraints: Object.freeze(["dig_end_round_check", "reopen_round_check", "trouble_round_check"]) })
 ]);
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0265_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");

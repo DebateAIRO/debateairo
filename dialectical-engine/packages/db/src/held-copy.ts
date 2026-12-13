@@ -6,8 +6,7 @@ import { PostgresPrivateRunErasureRepository, type PrivateRunErasureOutcome } fr
  * A person's private copy of a public debate (migration 0256), through 0256's definers only. One copy per person and public debate holds
  * every dig the person kept to themselves there; on the copy each dig rewrites its path, climbs and writes a new main answer, on the copy
  * only. `PostgresHeldCopyRepository` runs on the API's request login and answers only inside the person's own signed-in request;
- * `PostgresHeldCopyRunnerRepository` on a login that holds the cross-account marker (the runner's, and the API's system pool for the
- * take-down sweep); `PostgresHeldCopyExportRepository` on the export worker's login; `PostgresHeldCopyErasureRepository` (0262) on the
+ * `PostgresHeldCopyRunnerRepository` on a login that holds the cross-account marker (the runner's); `PostgresHeldCopyExportRepository` on the export worker's login; `PostgresHeldCopyErasureRepository` (0262) on the
  * erasure login, for the copy's one Delete. The package's index does not export them (its bytes are pinned by the migration audit): a
  * caller imports this module directly.
  */
@@ -103,6 +102,21 @@ export class PostgresHeldCopyRepository {
     return (await this.pool.query<{ outcome: HeldCopyFreshMaterialOutcome }>(
       "SELECT held_copy.record_fresh_material($1,$2,$3,$4::jsonb,$5) AS outcome",
       [ownerRef, materialId, runId, JSON.stringify(material.envelope), material.attestation])).rows[0]!.outcome;
+  }
+
+  /**
+   * 0265: the dig's newest material, for the "try again" after a review to compare with the page as it reads now; `reviewed` false means no
+   * review since, and no page need be read. Null when none, and outside the person's own request.
+   */
+  async readOwnNewestMaterial(ownerRef: string, runId: string): Promise<Readonly<{ material_id: string; fresh: boolean; content: CryptoEnvelope; reviewed: boolean }> | null> {
+    return (await this.pool.query<{ material: { material_id: string; fresh: boolean; content: CryptoEnvelope; reviewed: boolean } | null }>(
+      "SELECT held_copy.read_own_newest_material($1,$2) AS material", [ownerRef, runId])).rows[0]?.material ?? null;
+  }
+
+  /** 0265: the page gives the dig's newest material word for word, as the API found by comparing the two opened. */
+  async confirmMaterial(ownerRef: string, runId: string, materialId: string): Promise<"CONFIRMED" | "NOT_NEWEST" | "NOT_REVIEWED" | "NOT_A_DIG" | "TAKEN_DOWN" | "HIDDEN"> {
+    return (await this.pool.query<{ outcome: "CONFIRMED" | "NOT_NEWEST" | "NOT_REVIEWED" | "NOT_A_DIG" | "TAKEN_DOWN" | "HIDDEN" }>(
+      "SELECT held_copy.confirm_material($1,$2,$3) AS outcome", [ownerRef, runId, materialId])).rows[0]!.outcome;
   }
 
   /** The person's live copy of the public debate; null when none, and outside their own request. */
@@ -263,9 +277,8 @@ export type HeldCopyNewestMaterial = Readonly<{ material_id: string; recorded_at
  */
 export type HeldCopyClose = Readonly<{ outcome: "CLOSED" | "ALREADY" | "OPEN" | "HIDDEN" | "NOT_A_DIG" | "DELETED"; failureCode: string | null;
   ended: "WRITTEN" | "PARTLY" | "UNWRITTEN" | null }>;
-export type HeldCopyTakeDown = Readonly<{ outcome: "TAKEN_DOWN" | "NOT_TAKEN_DOWN"; copies: readonly Readonly<{ copy_id: string; owner_ref: string; digs: readonly string[] }>[] }>;
 
-/** The runner's, and the take-down sweep's: on the cross-account marker. */
+/** The runner's: on the cross-account marker. */
 export class PostgresHeldCopyRunnerRepository {
   constructor(private readonly pool: Executor) {}
 
@@ -308,9 +321,9 @@ export class PostgresHeldCopyRunnerRepository {
       "SELECT held_copy.read_climb_next($1) AS next", [runId])).rows[0]?.next ?? null;
   }
 
-  /** HIDDEN (0265): the debate is under review, no turn taken and none answered ALREADY. */
-  async takeTurn(turn: HeldCopyTurnTake): Promise<"TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_CAUSE" | "DELETED" | "TAKEN_DOWN" | "HIDDEN"> {
-    return (await this.pool.query<{ outcome: "TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_CAUSE" | "DELETED" | "TAKEN_DOWN" | "HIDDEN" }>(
+  /** HIDDEN (0265): the debate is under review, no turn taken and none answered ALREADY. REVIEWED: the dig's material is out of date. */
+  async takeTurn(turn: HeldCopyTurnTake): Promise<"TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_CAUSE" | "DELETED" | "TAKEN_DOWN" | "HIDDEN" | "REVIEWED"> {
+    return (await this.pool.query<{ outcome: "TAKEN" | "ALREADY" | "CONFLICT" | "NOT_LIVE" | "NOT_A_DIG" | "NO_CAUSE" | "DELETED" | "TAKEN_DOWN" | "HIDDEN" | "REVIEWED" }>(
       "SELECT held_copy.take_turn($1,$2,$3,$4,$5,$6,$7,$8,$9) AS outcome",
       [turn.updateId, turn.runId, turn.parentRunId, turn.positionRef, turn.kind, turn.climbStep, turn.causeKind, turn.causeId, turn.attempt])).rows[0]!.outcome;
   }
@@ -320,8 +333,8 @@ export class PostgresHeldCopyRunnerRepository {
   }
 
   /** Through 0265's writer, which takes the mark of a dig's own rewrite served not checked. HIDDEN: the debate is under review, nothing written. */
-  async recordUpdate(record: HeldCopyUpdateRecord): Promise<"RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "DELETED" | "TAKEN_DOWN" | "WAIT_TURN" | "BASE_MOVED" | "HIDDEN"> {
-    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "DELETED" | "TAKEN_DOWN" | "WAIT_TURN" | "BASE_MOVED" | "HIDDEN" }>(
+  async recordUpdate(record: HeldCopyUpdateRecord): Promise<"RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "DELETED" | "TAKEN_DOWN" | "WAIT_TURN" | "BASE_MOVED" | "HIDDEN" | "REVIEWED"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NO_TURN" | "DELETED" | "TAKEN_DOWN" | "WAIT_TURN" | "BASE_MOVED" | "HIDDEN" | "REVIEWED" }>(
       "SELECT held_copy.record_update_with_check($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12::jsonb,$13::jsonb,$14,$15) AS outcome",
       [record.updateId, record.basedOnKind, record.basedOnId, record.outcome, record.failureCode, record.changed, record.fateBefore, record.fateAfter,
         record.writerLineage === null ? null : JSON.stringify(record.writerLineage), record.checkerLineage === null ? null : JSON.stringify(record.checkerLineage),
@@ -330,8 +343,8 @@ export class PostgresHeldCopyRunnerRepository {
   }
 
   /** HIDDEN (0265): the debate is under review, nothing written. */
-  async recordAnswer(record: HeldCopyAnswerRecord): Promise<Readonly<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED" | "TAKEN_DOWN" | "NO_CAUSE" | "BASE_MOVED" | "HIDDEN"; answerSeq: number | null }>> {
-    const row = (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED" | "TAKEN_DOWN" | "NO_CAUSE" | "BASE_MOVED" | "HIDDEN"; answer_seq: number | null }>(
+  async recordAnswer(record: HeldCopyAnswerRecord): Promise<Readonly<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED" | "TAKEN_DOWN" | "NO_CAUSE" | "BASE_MOVED" | "HIDDEN" | "REVIEWED"; answerSeq: number | null }>> {
+    const row = (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED" | "TAKEN_DOWN" | "NO_CAUSE" | "BASE_MOVED" | "HIDDEN" | "REVIEWED"; answer_seq: number | null }>(
       "SELECT * FROM held_copy.record_answer($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10::jsonb,$11,$12::jsonb,$13)",
       [record.updateId, record.runId, record.basedOnUpdateId, record.triggerId, record.outcome, record.failureCode,
         record.writerLineage === null ? null : JSON.stringify(record.writerLineage), record.checkerLineage === null ? null : JSON.stringify(record.checkerLineage),
@@ -411,11 +424,6 @@ export class PostgresHeldCopyRunnerRepository {
   /** 0265: the hold given back; true when `holder` held it. */
   async releaseDigHold(runId: string, holder: string): Promise<boolean> {
     return (await this.pool.query<{ released: boolean }>("SELECT held_copy.release_dig_hold($1,$2) AS released", [runId, holder])).rows[0]!.released;
-  }
-
-  /** Every copy of a page no longer public marked and its texts taken; the copies and dig runs still owed their deletion. */
-  async takeDown(publicationRef: string): Promise<HeldCopyTakeDown> {
-    return (await this.pool.query<{ answer: HeldCopyTakeDown }>("SELECT held_copy.take_down($1) AS answer", [publicationRef])).rows[0]!.answer;
   }
 }
 

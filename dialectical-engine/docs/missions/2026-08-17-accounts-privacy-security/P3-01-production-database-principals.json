@@ -4557,7 +4557,9 @@
       "source": "migrations/0265_private_copy_closed_pages.sql",
       "grants": [
         "EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea)",
-        "EXECUTE ON FUNCTION held_copy.read_own_copy_digs(uuid,uuid[])"
+        "EXECUTE ON FUNCTION held_copy.read_own_copy_digs(uuid,uuid[])",
+        "EXECUTE ON FUNCTION held_copy.read_own_newest_material(uuid,uuid)",
+        "EXECUTE ON FUNCTION held_copy.confirm_material(uuid,uuid,uuid)"
       ]
     },
     {
@@ -4757,6 +4759,13 @@
       "source": "migrations/0174_public_review_ungrounded_door.sql",
       "revokes": [
         "EXECUTE ON FUNCTION staff.public_review_act(jsonb,uuid,jsonb,jsonb,jsonb,jsonb)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0265_private_copy_closed_pages.sql",
+      "revokes": [
+        "EXECUTE ON FUNCTION held_copy.take_down(uuid)"
       ]
     }
   ],

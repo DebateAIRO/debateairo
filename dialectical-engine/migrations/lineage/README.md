@@ -4808,13 +4808,23 @@ copy of a public debate while the team reviews the debate and once the debate is
   before it is spent. Closing the account is not affected: its rows go by cascade whatever the page's state.
 - A dig closed cleanly: `held_copy.close_dig(uuid)` gives each turn of the dig left with no row a FAILED row (code HELD_COPY_PAGE_CLOSED on a
   page closed for good, HELD_COPY_PAGE_REVIEWED when a review made its material out of date), the round its end and its end mark, and
-  clears the round's give-up clock; `held_copy.read_closed_owed(integer)` lists the digs on pages closed for good still owed it. 0262's
-  `held_copy.end_reopenable` gains HELD_COPY_PAGE_CLOSED among the codes no later try gets past.
+  clears the round's give-up clock; the round's end says what the rows say and keeps the round's own earlier failure's code;
+  `held_copy.read_closed_owed(integer)` lists the digs on pages closed for good still owed it.
+- Retries: a round the page ended (HELD_COPY_PAGE_CLOSED, HELD_COPY_PAGE_REVIEWED) uses up none of the person's two retries: 0262's
+  `held_copy.reopen_dig` and `held_copy.read_own_page` restated to count them with `held_copy.retries_used` (a helper), within seven rounds;
+  0256's `turn_attempt_check` (1 to 7) and 0262's `dig_end_round_check`, `reopen_round_check` and `trouble_round_check` (rounds 0 to 6)
+  widened. A page closed for good and opened again lets the person try such a dig again (reopen_dig still asks for an OPEN page).
+- The sweep: 0256's `read_unfinished` and 0262's `read_reopened` restated to leave out the digs of a page under review.
+- 0256's `held_copy.take_down(uuid)` is no longer the runner's login's to run (the function stays; nothing calls it).
 - Material after a review: `held_copy.fresh_material` (insert only, under 0256's guard, 0132's content check, carrier
   `held_copy.fresh_material`) keeps material sealed again beside the dig's first, which stays; `held_copy.record_fresh_material` (the API's,
   inside the person's own request) writes it only when a review step that changes what the page shows (CORRECT, REMOVE_DIG, PUT_BACK,
   HIDE_REPORT) came after the dig's newest material (`held_copy.material_reviewed`, a helper); `held_copy.read_newest_material(uuid)` (the
-  runner's) gives the newest and whether it is out of date. 0256's `mark_deleted` takes it with the copy.
+  runner's) gives the newest and whether it is out of date (`held_copy.dig_material_reviewed`, a helper). The copy's doors `take_turn`,
+  `record_update` and `record_answer` answer REVIEWED for a dig whose material is out of date. On a "try again" the API asks
+  `held_copy.read_own_newest_material` first, and only after a review compares the page as it reads now with that material, opened: the
+  same words are confirmed (`held_copy.confirm_material`, a row of `held_copy.material_check`), other words sealed again. 0256's
+  `mark_deleted` takes both with the copy.
 - One runner per dig: `held_copy.dig_hold` with `held_copy.take_dig_hold(uuid,uuid)` and `held_copy.release_dig_hold(uuid,uuid)`, a hold for
   two hours at most under the dig's own lock, never changed in place (0262's guard).
 - The person's list: `held_copy.read_own_copy_digs(uuid,uuid[])` (the API's, inside the person's own request, at most 1,000 run ids): each
@@ -4831,10 +4841,10 @@ copy of a public debate while the team reviews the debate and once the debate is
   mid-step, two runners at once, a rewrite kept unchecked) and `tests/integration/private-copy-0256.test.ts`.
 
 Its header declares `-- n1: drained` and `-- n1: keeps-verifier`, with one `-- n1: reviewed` line above the block that gives the new tables
-and functions their owner. It restates six functions of 0256 and two of 0262 in place and changes a CHECK and a column of 0256's
-`held_copy.line_update`, which 0256's and 0262's postconditions digest, so its `amendsPostconditionsOf` names 0256 (`function_definition`:
-the six functions, with `relations`, `columns` and `constraints` for the row) and 0262 (`function_definition`: `end_reopenable` and the
-Delete). The release before has private copies switched off and never runs beside it. No billing relation or function, so its manifest names
+and functions their owner. It restates seven functions of 0256 and four of 0262 in place, takes back one grant of 0256 and changes CHECKs
+and a column of 0256's and 0262's tables, which their postconditions digest, so its `amendsPostconditionsOf` names 0256
+(`function_definition`: the seven functions, with `relations`, `columns`, `constraints` and `revokes`) and 0262 (`function_definition`:
+the four functions, with `relations` and `constraints`). The release before has private copies switched off and never runs beside it. No billing relation or function, so its manifest names
 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It has no `replayVerifierSql`: its
 check is its postcondition digest, which every later `migrate()` compares.
 

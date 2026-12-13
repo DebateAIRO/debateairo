@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0265_private_copy_closed_pages.sql",
-    "sha256": "de0f36251e6b7721c1182e209beb136e73afabac3ebd20b5451d68204df50e3f"
+    "sha256": "5fe8854684491d80294eaa1075e062b47bbb68c3ce151bcfce4cda0fab89fb34"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",
@@ -24,25 +24,43 @@
         "held_copy.take_turn(uuid,uuid,uuid,text,text,smallint,text,uuid,smallint)",
         "held_copy.record_update(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea)",
         "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)",
-        "held_copy.record_input(uuid,text,jsonb,bytea)"
+        "held_copy.record_input(uuid,text,jsonb,bytea)",
+        "held_copy.read_unfinished(timestamp with time zone,integer)"
       ],
       "relations": [
-        "held_copy.line_update"
+        "held_copy.line_update",
+        "held_copy.turn"
       ],
       "columns": [
         "not_checked"
       ],
       "constraints": [
         "line_update_not_checked_check",
-        "line_update_outcome_shape"
+        "line_update_outcome_shape",
+        "turn_attempt_check"
+      ],
+      "revokes": [
+        "EXECUTE ON FUNCTION held_copy.take_down(uuid) FROM debateai_rls_all_accounts"
       ]
     },
     {
       "step": "0262_private_copy_way_out.sql",
       "field": "function_definition",
       "functions": [
-        "held_copy.end_reopenable(text,text,smallint)",
+        "held_copy.read_reopened(timestamp with time zone,integer)",
+        "held_copy.reopen_dig(uuid,uuid,uuid)",
+        "held_copy.read_own_page(uuid,uuid)",
         "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"
+      ],
+      "relations": [
+        "held_copy.dig_end",
+        "held_copy.reopen",
+        "held_copy.trouble"
+      ],
+      "constraints": [
+        "dig_end_round_check",
+        "reopen_round_check",
+        "trouble_round_check"
       ]
     }
   ]

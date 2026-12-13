@@ -224,6 +224,13 @@ const seal = (run: string, carrier: "held_copy.material" | "identity.dig_pick", 
 const rowsOf = async <T extends Record<string, unknown>>(sql: string, params: readonly unknown[]): Promise<T[]> => (await database.pool.query<T>(sql, [...params])).rows;
 const spentOf = async (runId: string, source: string): Promise<number> => Number((await rowsOf<{ total: string }>(
   "SELECT coalesce(sum(charge_micros),0)::text AS total FROM ledger.model_spend WHERE run_id=$1 AND spend_source=$2", [runId, source]))[0]!.total);
+/** What the person pays for a run's calls of one spend source: every charge but those the site took over (0165's call waiver). */
+const personOf = async (runId: string, source: string): Promise<number> => Number((await rowsOf<{ total: string }>(
+  `SELECT coalesce(sum(spend.charge_micros),0)::text AS total FROM ledger.model_spend AS spend WHERE spend.run_id=$1 AND spend.spend_source=$2
+    AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waiver WHERE waiver.attempt_id = spend.attempt_id)`, [runId, source]))[0]!.total);
+/** The charged attempts of a run the site took over. */
+const waivedOf = async (runId: string): Promise<number> => Number((await rowsOf<{ n: string }>(
+  "SELECT count(*)::text AS n FROM ledger.model_spend_call_waiver WHERE run_id=$1", [runId]))[0]!.n);
 const chargesOf = async (runId: string): Promise<number> => Number((await rowsOf<{ n: string }>("SELECT count(*)::text AS n FROM ledger.model_spend WHERE run_id=$1", [runId]))[0]!.n);
 /** A row of the copy's line, opened under the key of the dig that wrote it. */
 async function textOfRow(run: string, updateId: string): Promise<string> {
@@ -608,6 +615,7 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(logged.filter(([event]) => event === "HELD_COPY_DIG_WAITS_FOR_REVIEW").map(([, detail]) => detail.runId)).toContain(run);
     expect(logged.filter(([event]) => event === "HELD_COPY_DIG_DELAYED" || event === "HELD_COPY_DIG_ENDED_UNWRITTEN")).toEqual([]);
     const paid = await chargesOf(run);
+    const paidSteps = await spentOf(run, "PATH_CLIMB");
     const asked = world.sent.length;
     // While the review lasts the held sweep buys nothing and writes nothing, however often it passes.
     for (let pass = 0; pass < 2; pass += 1) await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0 });
@@ -623,7 +631,14 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(await endsOf(run)).toEqual([{ round: 0, outcome: "WRITTEN", failure_code: null }]);
     expect(world.sent.filter(isOwnWriter)).toHaveLength(1);
     expect(world.sent.slice(asked).filter(isRewriteWriter)).toEqual([]);
-    expect(await chargesOf(run)).toBeGreaterThan(paid);
+    // The checker's answer too was replayed, never asked again.
+    expect(world.sent.filter((packet) => isChecker(packet))).toHaveLength(1);
+    expect(world.sent.slice(asked).filter((packet) => isChecker(packet))).toEqual([]);
+    // Exactly: the rewrite's charges are what they were, and the only new charges are the main answer's calls just sent.
+    expect(await spentOf(run, "PATH_CLIMB")).toBe(paidSteps);
+    expect(world.sent.length - asked).toBeGreaterThan(0);
+    expect(await chargesOf(run)).toBe(paid + (world.sent.length - asked));
+    expect(await waivedOf(run)).toBe(0);
     expect(world.checks).toEqual([]);
   }, 300_000);
 
@@ -637,6 +652,8 @@ describe("a dig kept private lands on the person's own copy of the public debate
     } }, logged);
     const run = await heldDig(bo, debate, world);
     const first = (await store().readNewestMaterial(run))!;
+    const personBefore = await personOf(run, "PATH_CLIMB");
+    expect(personBefore).toBeGreaterThan(0);
     // The review corrects the line of the path the dig was dug on, then puts the debate back: what the dig's AIs read is out of date.
     await lineCorrected(debate, 2, "Yes: CORRECTED-LINE of the second pier.");
     await reviewStep(debate, 3, "REPUBLISH");
@@ -669,6 +686,115 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(writers[0]).toContain(PATH_LINE);
     expect(writers[1]).toContain("CORRECTED-LINE");
     expect(writers[1]).not.toContain(PATH_LINE);
+    // The step bought again is the site's (0165's call waiver): the earlier round's paid calls are taken over, so the person pays for the
+    // step once, as before the review, and the site carries the repeat.
+    expect(await waivedOf(run)).toBeGreaterThan(0);
+    expect(await personOf(run, "PATH_CLIMB")).toBe(personBefore);
+    expect(await spentOf(run, "PATH_CLIMB")).toBeGreaterThan(personBefore);
+    // The round the review ended used up none of the person's retries.
+    expect((await rowsOf<{ used: number }>("SELECT held_copy.retries_used($1, 2::smallint) AS used", [run]))[0]!.used).toBe(0);
+  }, 300_000);
+
+  it("a review that changed nothing the dig reads: its Try again finds the page says the same, seals nothing, and replays what was paid", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    let hidden = false;
+    const world = vendors({ beforeReply: async (packet) => {
+      if (!hidden && isOwnWriter(packet)) { hidden = true; await reviewStep(debate, 1, "HIDE"); }
+    } });
+    const run = await heldDig(bo, debate, world);
+    const first = (await store().readNewestMaterial(run))!;
+    // A report the page does not show is hidden: a review step that can change text, but nothing the dig reads changed.
+    await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
+      VALUES ($1,2,'HIDE_REPORT','REPORT',$2,$3,$4,$5)`, [debate.ref, randomUUID(), randomUUID(), randomUUID(), "d".repeat(64)]]]);
+    await reviewStep(debate, 3, "REPUBLISH");
+    await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0 });
+    expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_REVIEWED" }]);
+    const asked = world.sent.length;
+    const ports = copyPorts();
+    expect(await asOwner(bo, () => privateCopyRetry(ports, { ownerRef: bo.ownerRef, publicationRef: debate.ref, runId: run, now: new Date() }))).toEqual({ state: "REOPENED" });
+    // No fresh material: the page was checked and found the same; the material counts as read now.
+    expect(await store().readNewestMaterial(run)).toMatchObject({ material_id: first.material_id, fresh: false, reviewed: false });
+    expect(await rowsOf("SELECT 1 FROM held_copy.fresh_material WHERE run_id=$1", [run])).toEqual([]);
+    expect(await rowsOf("SELECT 1 FROM held_copy.material_check WHERE run_id=$1", [run])).toHaveLength(1);
+    expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("FINISHED");
+    expect((await lineRowsOf(run)).map((row) => row.outcome)).toEqual(["FAILED", "READY"]);
+    // The writer's and the checker's answers are replayed; only the main answer is bought.
+    expect(world.sent.slice(asked).filter(isRewriteWriter)).toEqual([]);
+    expect(world.sent.slice(asked).filter((packet) => isChecker(packet))).toEqual([]);
+    expect(await waivedOf(run)).toBe(0);
+  }, 300_000);
+
+  it("a hide, a correction and the put-back during one composition: the row is refused at the door and the round ends as reviewed", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const logged: Logged = [];
+    let changed = false;
+    // Between the writer's answer and the row: hidden, corrected, put back; the runner never sees the hide at a door.
+    const world = vendors({ beforeReply: async (packet) => {
+      if (!changed && isChecker(packet)) {
+        changed = true;
+        await reviewStep(debate, 1, "HIDE");
+        await lineCorrected(debate, 2, "Yes: CORRECTED-LINE while it was being written.");
+        await reviewStep(debate, 3, "REPUBLISH");
+      }
+    } }, logged);
+    const run = await heldDig(bo, debate, world);
+    expect(await lineRowsOf(run)).toEqual([expect.objectContaining({ outcome: "FAILED", changed: null })]);
+    expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_REVIEWED" }]);
+    expect(logged.filter(([event]) => event === "HELD_COPY_DIG_PAGE_REVIEWED").map(([, detail]) => detail.runId)).toEqual([run]);
+    expect(await rowsOf("SELECT 1 FROM held_copy.line_update WHERE run_id=$1 AND outcome <> 'FAILED'", [run])).toEqual([]);
+  }, 300_000);
+
+  it("closed by the team's decision while its rewrite was being written, then opened again: Try again places the paid work and buys nothing twice", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    let decided = false;
+    const world = vendors({ beforeReply: async (packet) => {
+      if (!decided && isChecker(packet)) {
+        decided = true;
+        await reviewStep(debate, 1, "HIDE");
+        await seeded([[`INSERT INTO identity.moderation_decision (publication_ref,revision,grounds,source,facts_sha256,facts_ciphertext,facts_deleted_at,actor_staff_id,
+          operation_id,request_sha256) VALUES ($1,1,ARRAY['PERSONAL_DATA'],'OWN_INITIATIVE',$2,NULL,now(),$3,$4,$2)`, [debate.ref, "c".repeat(64), randomUUID(), randomUUID()]]]);
+      }
+    } });
+    const run = await heldDig(bo, debate, world);
+    expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_CLOSED" }]);
+    const ports = copyPorts();
+    expect(await asOwner(bo, () => privateCopyPageOf(ports, bo.ownerRef, debate.ref))).toMatchObject({ digs: [{ run_ref: run, can_retry: false }] });
+    const asked = world.sent.length;
+    const paid = await spentOf(run, "PATH_CLIMB");
+    await reviewStep(debate, 2, "REPUBLISH");
+    expect(await asOwner(bo, () => privateCopyPageOf(ports, bo.ownerRef, debate.ref))).toMatchObject({ digs: [{ run_ref: run, can_retry: true }] });
+    expect(await asOwner(bo, () => privateCopyRetry(ports, { ownerRef: bo.ownerRef, publicationRef: debate.ref, runId: run, now: new Date() }))).toEqual({ state: "REOPENED" });
+    expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("FINISHED");
+    expect((await lineRowsOf(run)).map((row) => row.outcome)).toEqual(["FAILED", "READY"]);
+    expect(world.sent.slice(asked).filter(isRewriteWriter)).toEqual([]);
+    expect(world.sent.slice(asked).filter((packet) => isChecker(packet))).toEqual([]);
+    expect(await spentOf(run, "PATH_CLIMB")).toBe(paid);
+    expect((await rowsOf<{ used: number }>("SELECT held_copy.retries_used($1, 1::smallint) AS used", [run]))[0]!.used).toBe(0);
+  }, 300_000);
+
+  it("sixty digs waiting on a hidden debate never keep a dig of another debate from its turn", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const hiddenDebate = await publishedDebate(ana);
+    const waitingDigs: string[] = [];
+    for (let at = 0; at < 60; at += 1) {
+      const waiting = await joinedHeldDig(bo, hiddenDebate);
+      await persistTerminalRun({ pool: database.pool, runId: waiting, fixtureKey: randomUUID(), factBundle: FACTS });
+      waitingDigs.push(waiting);
+    }
+    await reviewStep(hiddenDebate, 1, "HIDE");
+    const other = await publishedDebate(ana);
+    const runnable = await joinedHeldDig(bo, other);
+    await oneReadyPath(runnable);
+    await persistTerminalRun({ pool: database.pool, runId: runnable, fixtureKey: randomUUID(), factBundle: FACTS });
+    const world = vendors();
+    await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0 });
+    expect((await lineRowsOf(runnable)).map((row) => row.outcome)).toEqual(["READY"]);
+    // The waiting digs are not on the sweep's list at all while the review lasts.
+    const listed = (await rowsOf<{ runs: string[] }>("SELECT held_copy.read_unfinished(now(), 500) AS runs", []))[0]!.runs;
+    expect(listed.filter((runId) => waitingDigs.includes(runId))).toEqual([]);
   }, 300_000);
 
   it("a copy whose page was taken down: nothing is written or bought for its dig, and the held sweep leaves it", async () => {
