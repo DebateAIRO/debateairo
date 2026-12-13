@@ -86,11 +86,14 @@ function sizePrice(
   const whole = { amount: formatPlanMoney(locale, total, currency), vat: null };
   if (!included) return { ...whole, line: t(catalog, "billing.pricing.noTaxAdded", { country: countryName(locale, tax.country) }) };
   const taxAmount = taxInPrice(total, net);
-  const vat = taxAmount === null ? null : formatTaxAdded(locale, taxAmount, tax.tax_name);
+  const taxName = locale === "ro" && tax.tax_name === "VAT" ? "TVA" : tax.tax_name;
+  // Distinguish the VAT amount from the rate, especially on Plus where both happen to be 21.
+  const taxLabel = locale === "ro" && taxName === "TVA" ? `${currency} ${taxName}` : taxName;
+  const vat = taxAmount === null ? null : formatTaxAdded(locale, taxAmount, taxLabel);
   if (vat === null) return { ...whole, line: null };
   return {
     amount: formatPlanMoney(locale, net, currency), vat,
-    line: t(catalog, "billing.pricing.totalWithTax", { total: formatPlanMoney(locale, total, currency), taxName: tax.tax_name })
+    line: t(catalog, "billing.pricing.totalWithTax", { total: formatPlanMoney(locale, total, currency), taxName })
   };
 }
 

@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import type { PublicDebateSummary } from "@debateai/contract";
-import { LandingChrome } from "./LandingChrome";
+import { LandingChrome, LandingDock } from "./LandingChrome";
 import { LandingHero, LandingNotice } from "./LandingHero";
 import { LandingMethod } from "./LandingMethod";
 import { LandingMotion } from "./LandingMotion";
@@ -12,6 +12,7 @@ import type { SiteFooterBilling } from "@/lib/billing/footerBilling";
 import type { PricedTax } from "@/lib/billing/format";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import "@/app/design/screens/landing.css";
+import "@/app/design/screens/landing-replay.css";
 
 /*
  * The signed-out home page (build/landing): its own top bar, the hero with the map that builds itself, the band that
@@ -47,7 +48,8 @@ export function LandingPage({
       {/* "Pricing" leads to the pricing page, or while billing is off (and the pricing page is "not found") to the
           closing's "Start free" line, which then carries the id. */}
       <LandingChrome catalog={catalog} pricingHref={billingOn ? "/pricing" : `#${PLANS_ID}`} />
-      <LandingHero catalog={catalog} locale={locale} />
+      <LandingDock catalog={catalog} locale={locale} plansHref={`#${PLANS_ID}`} />
+      <LandingHero catalog={catalog} locale={locale} plansHref={billingOn ? `#${PLANS_ID}` : undefined} />
       <LandingNotice catalog={catalog} />
       <LandingMethod catalog={catalog} />
       <LandingTwice catalog={catalog} locale={locale} plansHref={`#${PLANS_ID}`} billingOn={billingOn} />

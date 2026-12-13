@@ -101,8 +101,9 @@ describe("T9-C1 route split & chrome", () => {
     const document = await renderRoute(null);
     const hero = document.querySelector('[data-landing-section="hero"]');
 
-    // build/landing (2026-11-27): the hero's headline is the line the closing used to carry.
-    expect(hero?.querySelector("h1 .sr")?.textContent).toBe("Good questions deserve more than one answer.");
+    // The benefit and signup precede both the playable example and the full map.
+    expect(Array.from(hero!.querySelectorAll("#cta, .replayGame, #map"), el => el.id)).toEqual(["cta", "example", "map"]);
+    expect(hero?.querySelector("h1 .sr")?.textContent).toBe("Make a decision you can defend.");
     expect(document.querySelector('.lb-page .tabs[aria-label="Debate library"]')).toBeNull();
   });
 
@@ -115,7 +116,8 @@ describe("T9-C1 route split & chrome", () => {
       document.querySelector('.lb-page .tabs[aria-label="Debate library"]'),
       "signed-in library discriminator"
     ).not.toBeNull();
-    expect(document.body.textContent).not.toContain("Good questions deserve more than one answer.");
+    expect(document.body.textContent).not.toContain("Make a decision you can defend.");
+    expect(document.querySelector(".landingDock")).toBeNull();
   });
 
   it("renders an accessibly named mode control on the anonymous document", async () => {
@@ -304,11 +306,21 @@ describe("T9-C2 chrome labels & CTAs", () => {
         .find((candidate) => candidate.textContent?.trim() === "Pricing");
     const on = await renderRoute(null);
     expect(pricingLink(on)?.getAttribute("href")).toBe("/pricing");
+    // On mobile the visitor can return to the same demo without a page load.
+    const dock = on.querySelector(".landingDock")!;
+    expect([...dock.querySelectorAll("a")].map(link => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["Demo", "#example"], ["Method", "#method"], ["Pricing", "#pricing"], ["Log in", "/login"]
+    ]);
+    expect(dock.querySelector('a[href="/login"]')?.hasAttribute("data-passkey-first")).toBe(true);
+    for (const link of dock.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
+      expect(on.querySelectorAll(link.hash)).toHaveLength(1);
+    }
     // The plans still stand on the landing, under their own id, for the closing's links.
     expect(on.querySelector("#pricing")?.getAttribute("data-landing-section")).toBe("pricing");
     expect(on.querySelectorAll("#pricing")).toHaveLength(1);
     const off = await renderRoute(null);
     expect(pricingLink(off)?.getAttribute("href")).toBe("#pricing");
+    expect(off.querySelector('.landingDock a[href="#pricing"]')).not.toBeNull();
     expect(off.querySelector("#pricing")?.closest("[data-landing-section]")?.getAttribute("data-landing-section")).toBe("closing");
     expect(off.querySelector("#pricing")?.textContent).toBe("Start free. No card needed.");
   });
@@ -797,13 +809,11 @@ describe("T9-C4 landing content", () => {
     const method = document.querySelector('[data-landing-section="method"]');
     const closing = document.querySelector('[data-landing-section="closing"]');
 
-    // The hero lede is the first two sentences of the V4 ask page's promise (v4.ask.promise) with
-    // "Ask a question." in front, and what the visitor gets. It is the hero's only paragraph beside the example.
     expect(hero?.querySelector(".row > .lede")?.textContent).toBe(
-      "Ask a question. Several AIs from different companies argue it from all sides. You get a plain answer."
+      "Ask one question. Several AI models challenge each other’s arguments. See what they recommend, where they disagree and what could change the answer."
     );
     // The headline is read once: its letters are drawn for sight only.
-    expect(hero?.querySelector("h1 .sr")?.textContent).toBe("Good questions deserve more than one answer.");
+    expect(hero?.querySelector("h1 .sr")?.textContent).toBe("Make a decision you can defend.");
     for (const drawn of hero?.querySelectorAll("h1 > :not(.sr)") ?? []) expect(drawn.getAttribute("aria-hidden")).toBe("true");
     for (const gone of ["Several AIs, one plain answer", "Each point shows whether a second AI agreed"]) {
       expect(hero?.textContent, gone).not.toContain(gone);
@@ -838,7 +848,7 @@ describe("T9-C4 landing content", () => {
     // The CTA carries its three states' labels (build/landing ctaHtml), so compare the one it shows at rest.
     const label = (link: Element): string =>
       (link.querySelector('.lbl[data-s="idle"]')?.textContent ?? link.textContent ?? "").replace("→", "").trim();
-    const primary = links.find((link) => label(link) === "Ask a question");
+    const primary = links.find((link) => label(link) === "Create free account");
 
     expect(primary).toBeDefined();
     expect(primary?.getAttribute("href")).toBe("/sign-up?next=%2Fdebates");
