@@ -54,7 +54,7 @@ import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-f
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
-  joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyDelete, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyPageOf, privateCopyParentOf, privateCopyRefusedAnswer,
+  joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyDelete, privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyPageOf, privateCopyParentOf, privateCopyRefusedAnswer,
   privateCopyReserve, privateCopyRetry, type PrivateCopyDig, type PrivateCopyPorts
 } from "./private-copy.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
@@ -6186,9 +6186,16 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const mark = waitMarks.get(runRef.toLowerCase());
       return mark === undefined ? {} : { publish_wait: mark };
     };
+    // Migration 0265: a run that is a dig of the person's private copy names the public debate it belongs to, so the list never draws it as
+    // a debate of its own. One read for the page, only while copies are offered.
+    const copyDigs = authenticatedOwner === undefined ? new Map<string, string>() : await privateCopyDigsOf(options.privateCopy, authenticatedOwner.ownerRef, runRefs);
+    const copyPart = (runRef: string) => {
+      const page = copyDigs.get(runRef.toLowerCase());
+      return page === undefined ? {} : { private_copy_of: page };
+    };
     return reply.send(AnswerIndexSchema.parse({ ...index,
-      items: items.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, true), ...waitPart(row.run_ref) })),
-      open_runs: index.open_runs.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, false) })) }));
+      items: items.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, true), ...waitPart(row.run_ref), ...copyPart(row.run_ref) })),
+      open_runs: index.open_runs.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, false), ...copyPart(row.run_ref) })) }));
   });
 
   api.get<{ Params: { id: string }; Querystring: { version?: string } }>("/v1/answers/:id", routePolicy("GET /v1/answers/{id}"), async (request, reply) => {

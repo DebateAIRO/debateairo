@@ -14,7 +14,7 @@ import { buildApi, type AskApplication } from "@debateai/api";
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
 import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
-import { PRIVATE_COPY_READ_LIMIT_MS, joinPrivateCopyAtStart, privateCopyPageOf, privateCopyPortsOf, privateCopyRetry, privateCopyRowsOf, type PrivateCopyDig, type PrivateCopyPorts } from "../../apps/api/src/private-copy.js";
+import { PRIVATE_COPY_READ_LIMIT_MS, joinPrivateCopyAtStart, privateCopyDelete, privateCopyPageOf, privateCopyPortsOf, privateCopyRetry, privateCopyRowsOf, type PrivateCopyDig, type PrivateCopyPorts } from "../../apps/api/src/private-copy.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 // Sealing and opening under a run's key are stand-ins: what is sealed is kept as it is, so what each store is handed can be read.
@@ -637,6 +637,55 @@ describe("a dig's \"try again\" keeps missing material only once its re-open is 
     expect(await privateCopyRetry(portsAnswering("REOPENED", order), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() }))
       .toEqual({ state: "REOPENED" });
     expect(order.slice(0, 2)).toEqual(["reopenDig", "readPublicDebateAsOf"]);
+  });
+});
+
+describe("a dig's \"try again\" after a review reads the page as it reads now (0265)", () => {
+  const reviewed = { run_id: RUN_ID, round: 0, ended: true, outcome: "UNWRITTEN" as const, failure_code: "HELD_COPY_PAGE_REVIEWED", reopenable: true };
+  const portsAnswering = (order: string[], fresh: boolean) => ({
+    pool: {} as never,
+    copies: { readOwnPage: async () => ({ page_state: "OPEN", copy: copyOf({ digs: [{ dig_run_id: RUN_ID, dig_order: 1, parent_kind: "PUBLIC", parent_run_id: PUBLIC_ROOT,
+        parent_update_id: null, parent_public_ref: null, position_ref: "pos-a", dig_level: 1, holds_private_text: false, copy_version: 1, joined_at: MADE_AT, finished: true }] }),
+        ends: [reviewed], strays: [], reserved: false, delete_target: RUN_ID }),
+      reopenDig: async () => { order.push("reopenDig"); return "REOPENED"; },
+      recordMaterial: async () => { order.push("recordMaterial"); return "RECORDED"; },
+      ...(fresh ? { recordFreshMaterial: async () => { order.push("recordFreshMaterial"); return "RECORDED"; } } : {}) },
+    readPublicDebateAsOf: async () => { order.push("readPublicDebateAsOf"); return pageWith(); }
+  }) as unknown as PrivateCopyPorts;
+
+  it("a re-open granted for a dig that kept its material: the re-open first, then the page read to seal it again, never as its first material", async () => {
+    const order: string[] = [];
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await privateCopyRetry(portsAnswering(order, true), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() }))
+      .toEqual({ state: "REOPENED" });
+    expect(order.slice(0, 2)).toEqual(["reopenDig", "readPublicDebateAsOf"]);
+    expect(order).not.toContain("recordMaterial");
+  });
+
+  it("with no door for material sealed again, nothing is read: only material never kept is kept, as before", async () => {
+    const order: string[] = [];
+    expect(await privateCopyRetry(portsAnswering(order, false), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date() }))
+      .toEqual({ state: "REOPENED" });
+    expect(order).toEqual(["reopenDig"]);
+  });
+});
+
+describe("the copy's Delete while its public debate is hidden for a review (0265)", () => {
+  const input = { ownerRef: OWNER, userId: "4a3f6c2e-8b1d-4e7a-9c5f-2d8e6b4a1c3f", sessionId: "5b4e7d3f-9c2e-4f8b-8d6a-3e9f7c5b2d4a", publicationRef: PUBLIC_REF,
+    grantToken: "g".repeat(43), source: { ip: "192.0.2.1", userAgent: "test", requestId: "request-1" } };
+  const portsWith = (pageState: "OPEN" | "UNDER_REVIEW" | "TAKEN_DOWN", erased: string, asked: string[]) => ({
+    copies: { readOwnPage: async () => ({ page_state: pageState, copy: copyOf({ state: pageState }), ends: [], strays: [], reserved: false, delete_target: RUN_ID }) },
+    erase: async () => { asked.push("erase"); return erased; }
+  }) as unknown as PrivateCopyPorts;
+
+  it("answers WAIT_REVIEW before the confirmation is looked at, and passes the database's own refusal on as the same answer", async () => {
+    const asked: string[] = [];
+    expect(await privateCopyDelete(portsWith("UNDER_REVIEW", "PREPARED", asked), input)).toEqual({ state: "WAIT_REVIEW", dig_count: 0 });
+    expect(asked).toEqual([]);
+    expect(await privateCopyDelete(portsWith("OPEN", "UNDER_REVIEW", asked), input)).toEqual({ state: "WAIT_REVIEW", dig_count: 0 });
+    expect(asked).toEqual(["erase"]);
+    // A page closed for good is no longer under review: its copy may be deleted.
+    expect(await privateCopyDelete(portsWith("TAKEN_DOWN", "CLEANED", asked), input)).toEqual({ state: "DELETED", dig_count: 0 });
   });
 });
 

@@ -438,7 +438,7 @@ describe("0256: a person's private copy of a public debate", () => {
     expect((await joinCopy(bo, debate, await digRun(bo))).outcome).toBe("NOT_PUBLIC");
   }, 300_000);
 
-  it("while the debate is hidden for a review the copy is closed: no new dig joins, its rows are not served, a running dig still writes", async () => {
+  it("while the debate is hidden for a review the copy is closed: no new dig joins, its rows are not served, and since 0265 no runner door writes on it", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const first = await digRun(bo);
@@ -450,12 +450,21 @@ describe("0256: a person's private copy of a public debate", () => {
     expect(own!.digs).toHaveLength(1);
     expect((await store().readDig(first))?.state).toBe("UNDER_REVIEW");
     expect((await joinCopy(bo, debate, await digRun(bo))).outcome).toBe("HIDDEN");
-    await ownRewrite(first, debate.root);
+    // 0265: no work goes on for the copy during the review. A turn is not taken, and none taken before the hide is answered ALREADY or
+    // written; nothing of the dig's own paths is stored either.
+    const turn = { updateId: randomUUID(), runId: first, parentRunId: debate.root, positionRef: PATH, kind: "DIG" as const, climbStep: 0,
+      causeKind: "DIG_SETTLED" as const, causeId: null, attempt: 1 };
+    expect(await store().takeTurn(turn)).toBe("HIDDEN");
+    expect(await store().recordInput(first, "work-1", await seal(first, "held_copy.input", first, { paths: [] }))).toBe("HIDDEN");
+    expect(await count("held_copy.turn", "run_id=$1", [first])).toBe(0);
+    expect(await count("held_copy.input", "run_id=$1", [first])).toBe(0);
     // Not taken down: the take-down sweep changes nothing.
     expect((await new PostgresHeldCopyRunnerRepository(sweep).takeDown(debate.ref)).outcome).toBe("NOT_TAKEN_DOWN");
     await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,actor_staff_id,operation_id,request_sha256)
       VALUES ($1,2,'REPUBLISH',$2,$3,$4)`, [debate.ref, randomUUID(), randomUUID(), "b".repeat(64)]]]);
     expect((await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref)))?.state).toBe("OPEN");
+    // Once the review ends the dig goes on.
+    await ownRewrite(first, debate.root);
   }, 300_000);
 
   it("the export reader lists only the leased account's copies and the rows its digs wrote, behind the lease gate", async () => {
@@ -541,7 +550,7 @@ describe("0256: a person's private copy of a public debate", () => {
     expect(await count("identity.public_contribution", "dig_run_id=$1", [copyFirst])).toBe(0);
   }, 300_000);
 
-  it("once the page is no longer public nothing more is written on a copy and its material is not read; while it is only hidden a running dig still writes", async () => {
+  it("once the page is no longer public nothing more is written on a copy and its material is not read", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const [first, second] = [await digRun(bo), await digRun(bo)];

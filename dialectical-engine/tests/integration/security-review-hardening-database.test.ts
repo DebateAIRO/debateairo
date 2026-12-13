@@ -2228,6 +2228,12 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0264: the list of the person's own private copies and the public references of the page rows their copy's digs hang under; each
     // answers only inside the owner's own signed-in request (0130's context).
     "held_copy.list_own_copies(uuid)", "held_copy.read_own_parent_refs(uuid,uuid)",
+    // 0265: what a dig of the person's copy reads, sealed again after a review changed the public debate; it answers only inside the owner's
+    // own signed-in request (0130's context).
+    "held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea)",
+    // 0265: which runs of a page of the person's own list are digs of a copy of theirs; it answers only inside the owner's own signed-in
+    // request (0130's context).
+    "held_copy.read_own_copy_digs(uuid,uuid[])",
     // 0204: what the person's own lists need for a page of their debates; it asks identity.request_owner_matches and 0131's rule of each run.
     "identity.read_own_run_totals(uuid,uuid[])",
     "identity.read_path_line_of_run(uuid)", "identity.read_path_rewrites_of_run(uuid)", "identity.read_path_suggestions_of_run(uuid)",

@@ -4551,6 +4551,26 @@
         "EXECUTE ON FUNCTION held_copy.list_own_copies(uuid)",
         "EXECUTE ON FUNCTION held_copy.read_own_parent_refs(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0265_private_copy_closed_pages.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea)",
+        "EXECUTE ON FUNCTION held_copy.read_own_copy_digs(uuid,uuid[])"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0265_private_copy_closed_pages.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION held_copy.record_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,text)",
+        "EXECUTE ON FUNCTION held_copy.read_newest_material(uuid)",
+        "EXECUTE ON FUNCTION held_copy.close_dig(uuid)",
+        "EXECUTE ON FUNCTION held_copy.read_closed_owed(integer)",
+        "EXECUTE ON FUNCTION held_copy.take_dig_hold(uuid,uuid)",
+        "EXECUTE ON FUNCTION held_copy.release_dig_hold(uuid,uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

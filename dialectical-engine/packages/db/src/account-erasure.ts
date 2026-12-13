@@ -210,7 +210,9 @@ export type PrivateRunErasureOutcome =
   /** 0248: the rule for a dig could not be read just now; nothing was deleted or spent, and the person may try again. */
   | "DIG_RULE_UNREAD"
   /** 0262: a dig of the private copy being deleted still runs; nothing was deleted or spent, and the person may press again. */
-  | "RUNNING";
+  | "RUNNING"
+  /** 0265: the public debate of the private copy being deleted is hidden for a review; nothing was deleted or spent, and the person may press again once it ends. */
+  | "UNDER_REVIEW";
 
 type PrivateRunErasureManifest = Readonly<{
   runId: string;

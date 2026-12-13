@@ -1,0 +1,49 @@
+{
+  "version": "private-copy-closed-pages-forward0265-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0264_private_copy_list.sql",
+    "manifestSha256": "497cd5af047768c97d4605516e4eaeeb50c235f1afe29b38b5d3f37ce8e6e792",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0265_private_copy_closed_pages.sql",
+    "sha256": "de0f36251e6b7721c1182e209beb136e73afabac3ebd20b5451d68204df50e3f"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": [
+    {
+      "step": "0256_private_copy.sql",
+      "field": "function_definition",
+      "functions": [
+        "held_copy.page_state(uuid)",
+        "held_copy.mark_deleted(uuid)",
+        "held_copy.take_turn(uuid,uuid,uuid,text,text,smallint,text,uuid,smallint)",
+        "held_copy.record_update(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea)",
+        "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)",
+        "held_copy.record_input(uuid,text,jsonb,bytea)"
+      ],
+      "relations": [
+        "held_copy.line_update"
+      ],
+      "columns": [
+        "not_checked"
+      ],
+      "constraints": [
+        "line_update_not_checked_check",
+        "line_update_outcome_shape"
+      ]
+    },
+    {
+      "step": "0262_private_copy_way_out.sql",
+      "field": "function_definition",
+      "functions": [
+        "held_copy.end_reopenable(text,text,smallint)",
+        "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"
+      ]
+    }
+  ]
+}

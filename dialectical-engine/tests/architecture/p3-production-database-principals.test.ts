@@ -2446,6 +2446,21 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0264_private_copy_list.sql",
   "grants": ["EXECUTE ON FUNCTION held_copy.list_own_copies(uuid)", "EXECUTE ON FUNCTION held_copy.read_own_parent_refs(uuid,uuid)"]
+},
+// 0265: a private copy when its public debate is hidden or closed: the API's doors for material sealed again after a review and for which
+// runs of the person's list are digs of a copy, on the billing role; the runner's writer of a row with the not-checked mark, the newest material, the clean close of a dig, its list, and the hold on a
+// dig, on the cross-account marker.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0265_private_copy_closed_pages.sql",
+  "grants": ["EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea)", "EXECUTE ON FUNCTION held_copy.read_own_copy_digs(uuid,uuid[])"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0265_private_copy_closed_pages.sql",
+  "grants": ["EXECUTE ON FUNCTION held_copy.record_update_with_check(uuid,text,uuid,text,text,boolean,text,text,jsonb,jsonb,smallint,jsonb,jsonb,bytea,text)",
+    "EXECUTE ON FUNCTION held_copy.read_newest_material(uuid)", "EXECUTE ON FUNCTION held_copy.close_dig(uuid)", "EXECUTE ON FUNCTION held_copy.read_closed_owed(integer)",
+    "EXECUTE ON FUNCTION held_copy.take_dig_hold(uuid,uuid)", "EXECUTE ON FUNCTION held_copy.release_dig_hold(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4194,6 +4209,22 @@ it("discloses exactly 0264's grants: the list of a person's private copies and t
   expect(actual).toEqual(declared);
   expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION held_copy.list_own_copies(uuid) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION held_copy.read_own_parent_refs(uuid,uuid) TO debateai_billing_runtime;"]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0265's grants: the API's two doors to the billing role, the runner's six to the cross-account marker, nothing to any other login", async () => {
+  const SOURCE = "migrations/0265_private_copy_closed_pages.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toHaveLength(8);
+  expect(actual.filter((grant) => grant.endsWith(" TO debateai_billing_runtime;"))).toEqual([
+    "GRANT EXECUTE ON FUNCTION held_copy.read_own_copy_digs(uuid,uuid[]) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION held_copy.record_fresh_material(uuid,uuid,uuid,jsonb,bytea) TO debateai_billing_runtime;"]);
+  expect(actual.every((grant) => grant.endsWith(" TO debateai_billing_runtime;") || grant.endsWith(" TO debateai_rls_all_accounts;"))).toBe(true);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
