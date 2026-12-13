@@ -1250,12 +1250,13 @@ export type PublicDigParent = z.infer<typeof PublicDigParentSchema>;
  * public instead. KEEP_PRIVATE_NEEDS_PAID_PLAN: keeping a dig private is for paid plans. KEEP_PRIVATE_PLACE_NEWER: the place changed on
  * the public page after the person's private copy was made, so it can be dug publicly but not on the copy. KEEP_PRIVATE_DEBATE_HIDDEN: the
  * public debate is hidden for a review, and its private copies are closed until the review ends. KEEP_PRIVATE_TOO_DEEP: the dig would go
- * past DIG_LEVEL_MAX. KEEP_PRIVATE_NOT_OFFERED: the site does not offer private copies yet (its switch is off). PRIVATE_COPY_UNAVAILABLE
- * (503): whether the dig's parent is a dig on the person's private copy, or the dig's place on the copy, could not be decided just now, so
- * nothing started; the page may try again.
+ * past DIG_LEVEL_MAX. KEEP_PRIVATE_NOT_OFFERED: the site does not offer private copies yet (its switch is off). KEEP_PRIVATE_PLACE_INVALID
+ * (400): `keep_private` on an own debate's dig (AskParent) whose parent is not the person's own published debate on a public page, so there
+ * is no private copy for it to go on. PRIVATE_COPY_UNAVAILABLE (503): whether the dig's parent is a dig on the person's private copy, whether
+ * the parent run is the person's own, or the dig's place on the copy, could not be decided just now, so nothing started; the page may try again.
  */
 export const PRIVATE_COPY_START_REFUSALS = ["KEEP_PRIVATE_NEEDS_PAID_PLAN", "KEEP_PRIVATE_PLACE_NEWER", "KEEP_PRIVATE_DEBATE_HIDDEN",
-  "KEEP_PRIVATE_TOO_DEEP", "KEEP_PRIVATE_NOT_OFFERED", "PRIVATE_COPY_UNAVAILABLE"] as const;
+  "KEEP_PRIVATE_TOO_DEEP", "KEEP_PRIVATE_NOT_OFFERED", "KEEP_PRIVATE_PLACE_INVALID", "PRIVATE_COPY_UNAVAILABLE"] as const;
 export const PrivateCopyStartRefusedSchema = z.object({
   error: z.enum(PRIVATE_COPY_START_REFUSALS),
   message: z.string()

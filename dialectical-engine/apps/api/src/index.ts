@@ -5139,12 +5139,20 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // nothing joins one (only this route calls 0256's join, and only while the switch is on).
     const copyOffered = options.privateCopy !== undefined && options.privateCopy.offered ? options.privateCopy : null;
     // The box ticked on the author's own map (`parent.keep_private`): honoured only when the server itself found the parent is the person's
-    // own run on a public debate (publicParentOf resolved it, and the run is theirs). Anywhere else it is a malformed request, refused before
-    // anything is reserved or charged: never ignored, never made public instead.
+    // own published debate on a public page (publicParentOf resolved it to the debate itself, not to a dig in its tree, and the run is theirs).
+    // Anywhere else it is refused with its own code before anything is reserved or charged: never ignored, never made public instead. When
+    // whether the run is theirs could not be read just now, nothing starts and the page may try again.
     if (ask.parent?.keep_private === true) {
-      const owned = owner !== null && ask.public_parent === undefined && publicParentRef !== null && options.digModel !== undefined
-        && (await options.digModel.readDigLevel(owner.ownerRef, ask.parent.parent_run_id).catch(() => null)) !== null;
-      if (!owned) return refusedWith({ status: 400, body: { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" } });
+      const placed = owner !== null && ask.public_parent === undefined && publicParentRef !== null && (publicParentRef.dig_ref ?? null) === null
+        && options.digModel !== undefined;
+      if (!placed) return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_PLACE_INVALID"));
+      let level: Awaited<ReturnType<NonNullable<typeof options.digModel>["readDigLevel"]>>;
+      try {
+        level = await options.digModel!.readDigLevel(owner.ownerRef, ask.parent.parent_run_id);
+      } catch {
+        return refusedWith(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
+      }
+      if (level === null) return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_PLACE_INVALID"));
     }
     const keepPrivate = publicParentRef !== null && (ask.public_parent?.keep_private === true || ask.parent?.keep_private === true);
     let heldParent: PrivateCopyDig | null = null;

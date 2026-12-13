@@ -1511,5 +1511,8 @@
   "v4.privateCopy.listTitle": "A private copy of a public debate",
   "v4.privateCopy.listGone": "Something of your private copy is left. Open it to see it or delete it.",
   "v4.privateCopy.listMore": "Older private copies open from their public debate.",
-  "v4.privateCopy.listFailed": "We couldn't load your private copies just now."
+  "v4.privateCopy.listFailed": "We couldn't load your private copies just now.",
+  "v4.privateCopy.refused.KEEP_PRIVATE_PLACE_INVALID": "This dig cannot be kept private from here. Nothing was started.",
+  "v4.privateCopy.notWrittenPart": "A problem on our side stopped part of this dig from being written onto your copy. What was written stays, and Try again goes on from there.",
+  "v4.privateCopy.notWrittenPartFinal": "A problem on our side stopped part of this dig from being written onto your copy. What was written stays."
 }

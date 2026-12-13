@@ -71,7 +71,9 @@ const copyOf = (extra: Partial<Copy> = {}): Copy => ({ copy_id: COPY_ID, publica
 type Setup = Readonly<{
   plan?: PlanId; offered?: boolean; wired?: false; hidden?: boolean; level?: number; copy?: Copy | null; now?: PublicDebate; then?: PublicDebate;
   join?: Readonly<{ outcome: string; digOrder?: number; holdsPrivateText?: boolean }>; digs?: Readonly<Record<string, PrivateCopyDig>>;
-  digOfRunFails?: boolean; digModel?: Readonly<{ level: number | null }>; parentInPublicTree?: true; copyUnread?: true;
+  digOfRunFails?: boolean; digModel?: Readonly<{ level: number | null; throws?: true }>; parentInPublicTree?: true; copyUnread?: true;
+  /** The parent run sits in the public tree under this dig (its dig reference), not as the published debate itself. */
+  parentUnderDig?: string;
   /** What 0262's reservation answers (RESERVED unless the copy is closed, or a place in `newer` is asked); "THROWS": its read fails. */
   reserve?: string; newer?: readonly string[]; joinThrowsOnce?: true; checkRefuses?: true;
   /** A throw after the reservation: from the question check, or from `submit` before any run is made. */
@@ -167,14 +169,18 @@ function apiOver(setup: Setup = {}) {
       pool: {} as never,
       tree: {
         readDigParent: async (ref: string) => ref === PUBLIC_REF ? { root_run_id: PUBLIC_ROOT, parent_run_id: PUBLIC_ROOT, level: setup.level ?? 1, writing: false } : null,
-        readTreeOfRun: async (runId: string) => setup.parentInPublicTree === true && runId === HELD_RUN ? { publication_ref: PUBLIC_REF, dig_update_id: null } : null,
+        readTreeOfRun: async (runId: string) => setup.parentInPublicTree === true && runId === HELD_RUN
+          ? { publication_ref: PUBLIC_REF, dig_update_id: setup.parentUnderDig ?? null } : null,
         join: async (input: unknown) => { stored.push(["publicJoin", input]); return { outcome: "JOINED" as const, digLevel: 1 }; },
         recordMaterial: async (...args: unknown[]) => { stored.push(["publicMaterial", ...args]); return "RECORDED"; }
       } as never,
       contributions: { recordFreeNotice: async () => "RECORDED", recordPicks: async (...args: unknown[]) => { stored.push(["publicPicks", ...args]); return "RECORDED"; } } as never,
       readPublicDebate: async (ref: string) => ref === PUBLIC_REF ? setup.now ?? pageWith() : null
     },
-    ...(setup.digModel === undefined ? {} : { digModel: { readDigLevel: async () => setup.digModel!.level } }),
+    ...(setup.digModel === undefined ? {} : { digModel: { readDigLevel: async () => {
+      if (setup.digModel!.throws === true) throw new Error("the run's level could not be read");
+      return setup.digModel!.level;
+    } } }),
     ...(setup.wired === false ? {} : { privateCopy: watched(ports) })
   } as never);
   const post = (payload: AskRequest) => api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload });
@@ -468,11 +474,14 @@ describe("the author's own map of their own public debate: the same box (parent.
     ["on a debate that is not public", { digModel: { level: 0 } }],
     ["on a run that is not the person's own", { parentInPublicTree: true, digModel: { level: null } }],
     ["with no way to tell whose run it is", { parentInPublicTree: true }]
-  ] as const)("ticked %s: refused as a malformed request, nothing reserved, charged or joined", async (_name, setup) => {
+    ["on a dig in the public debate's tree (the person's own public dig), not the published debate itself",
+      { parentInPublicTree: true, parentUnderDig: "f4100000-0000-4000-8000-000000000077", digModel: { level: 1 } }]
+  ] as const)("ticked %s: refused with its own code (never MALFORMED_REQUEST, which the page sends again), nothing reserved, charged or joined",
+    async (_name, setup) => {
     const h = apiOver(setup as Setup);
     const response = await h.post(askOf({ parent: authorParent({ keep_private: true }) }));
     expect(response.statusCode, response.body).toBe(400);
-    expect(response.json()).toEqual({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    expect(response.json()).toEqual({ error: "KEEP_PRIVATE_PLACE_INVALID", message: "KEEP_PRIVATE_PLACE_INVALID" });
     expect([h.submitted, h.calls, h.named("reserveDig"), h.named("joinReserved"), h.named("publicJoin")]).toEqual([[], [], [], [], []]);
     await h.api.close();
   });
@@ -483,6 +492,29 @@ describe("the author's own map of their own public debate: the same box (parent.
     expect(response.statusCode).toBe(400);
     expect(h.named("reserveDig")).toEqual([]);
     await h.api.close();
+  });
+
+  it("ticked, and whose run it is could not be read just now: try again (503), not a refusal; nothing reserved, charged or joined", async () => {
+    const h = apiOver({ parentInPublicTree: true, digModel: { level: 0, throws: true } });
+    const response = await h.post(askOf({ parent: authorParent({ keep_private: true }) }));
+    expect(response.statusCode, response.body).toBe(503);
+    expect(response.json()).toEqual({ error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" });
+    expect([h.submitted, h.calls, h.named("reserveDig"), h.named("joinReserved"), h.named("publicJoin")]).toEqual([[], [], [], [], []]);
+    await h.api.close();
+  });
+
+  it("keep_private sent as false: exactly the request with no box (public, no copy asked)", async () => {
+    const without = apiOver({ parentInPublicTree: true, digModel: { level: 0 } });
+    const today = await without.post(askOf({ parent: authorParent() }));
+    const h = apiOver({ parentInPublicTree: true, digModel: { level: 0 } });
+    const response = await h.post(askOf({ parent: authorParent({ keep_private: false }) }));
+    expect(response.statusCode, response.body).toBe(today.statusCode);
+    expect(AskAcceptedSchema.parse(response.json()).on_private_copy).toBeUndefined();
+    expect(h.named("reserveDig")).toEqual([]);
+    expect(h.named("publicJoin")).toEqual(without.named("publicJoin").map((call) => call.map((one) => (typeof one === "string" && one === today.json().run_id
+      ? response.json().run_id : one))));
+    expect(h.named("publicJoin")).toHaveLength(1);
+    await Promise.all([h.api.close(), without.api.close()]);
   });
 
   it("unticked: exactly today's dig from the author's map (public, no copy asked)", async () => {

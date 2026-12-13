@@ -69,7 +69,7 @@ describe("Start's refusals of keeping a dig private", () => {
       const key = privateCopyRefusalKey(new ContractHttpError("SERVER_FAILURE", 409, "x", code))!;
       expect(C[key], code).toMatch(/\.$/u);
     }
-    expect(new Set(PRIVATE_COPY_START_REFUSALS.map((code) => privateCopyRefusalKey(new ContractHttpError("SERVER_FAILURE", 409, "x", code)))).size).toBe(6);
+    expect(new Set(PRIVATE_COPY_START_REFUSALS.map((code) => privateCopyRefusalKey(new ContractHttpError("SERVER_FAILURE", 409, "x", code)))).size).toBe(7);
     expect(privateCopyRefusalKey(new ContractHttpError("SERVER_FAILURE", 409, "x", "DIG_TOO_DEEP"))).toBeNull();
     expect(privateCopyRefusalKey(new Error("x"))).toBeNull();
   });

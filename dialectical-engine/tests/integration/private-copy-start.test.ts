@@ -356,10 +356,10 @@ describe("the author's own map of their own public debate: the same box", () => 
     expect(await store().readDig(run)).toMatchObject({ publication_ref: debate.ref, owner_ref: ana.owner.ownerRef, parent_kind: "PUBLIC", parent_run_id: debate.root,
       position_ref: "b1" });
     expect(await count("identity.public_contribution", "dig_run_id=$1", [run])).toBe(0);
-    // Another person naming the author's run with the box: refused as malformed, nothing reserved or made.
+    // Another person naming the author's run with the box: refused with its own code, nothing reserved or made.
     const stranger = site(bo, { runs: [await digRun(bo)], digModel: true });
     const refused = await stranger.ask(fromMap(debate.root, true));
-    expect([refused.statusCode, refused.json()]).toEqual([400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" }]);
+    expect([refused.statusCode, refused.json()]).toEqual([400, { error: "KEEP_PRIVATE_PLACE_INVALID", message: "KEEP_PRIVATE_PLACE_INVALID" }]);
     expect(stranger.submitted).toEqual([]);
     expect(await count("held_copy.reservation", "owner_ref=$1", [bo.owner.ownerRef])).toBe(0);
     await author.http.close();

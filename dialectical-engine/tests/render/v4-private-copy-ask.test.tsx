@@ -39,7 +39,10 @@ const CATALOG = messages("v4");
 const PUBLIC_REF = "f1000000-0000-4000-8000-000000000001";
 const KEPT: PublicDigParent = { public_ref: PUBLIC_REF, places: ["path:p-fares"], mode: "quick", keep_private: true };
 const UNDER_FINDING: AskParent = { parent_run_id: "f6100000-0000-4000-8000-000000000001", places: ["path:p-night"], mode: "quick" };
-const STATUS = (code: string) => (code === "KEEP_PRIVATE_NEEDS_PAID_PLAN" ? 403 : code === "PRIVATE_COPY_UNAVAILABLE" ? 503 : 409);
+const STATUS = (code: string) => (code === "KEEP_PRIVATE_NEEDS_PAID_PLAN" ? 403 : code === "KEEP_PRIVATE_PLACE_INVALID" ? 400
+  : code === "PRIVATE_COPY_UNAVAILABLE" ? 503 : 409);
+/** The author's own map of their public debate, the box ticked: a dig of their own run, asked to be kept private. */
+const AUTHOR_MAP: AskParent = { parent_run_id: "f6100000-0000-4000-8000-0000000000a1", places: ["path:p-fares"], mode: "quick", keep_private: true };
 
 /** The sentence the owner approves for each refusal, as the catalogue holds it. */
 const SENTENCES: Readonly<Record<(typeof PRIVATE_COPY_START_REFUSALS)[number], string>> = {
@@ -48,6 +51,7 @@ const SENTENCES: Readonly<Record<(typeof PRIVATE_COPY_START_REFUSALS)[number], s
   KEEP_PRIVATE_DEBATE_HIDDEN: "Our team is reviewing this debate, so private copies of it are closed until the review ends. Nothing was started.",
   KEEP_PRIVATE_TOO_DEEP: "This dig would go deeper than digs can go. Nothing was started.",
   KEEP_PRIVATE_NOT_OFFERED: "Keeping a dig private is not offered yet. Nothing was started.",
+  KEEP_PRIVATE_PLACE_INVALID: "This dig cannot be kept private from here. Nothing was started.",
   PRIVATE_COPY_UNAVAILABLE: "We couldn't reach your private copy just now. Nothing was started. Please try again."
 };
 
@@ -92,6 +96,13 @@ describe("a dig kept private, as the one ask hook says it", () => {
     // Sent as a dig of the private dig's own debate (`parent`), never as a public page's dig.
     expect(server.createDebate.mock.calls[0]![5]).toEqual(UNDER_FINDING);
     expect(server.createDebate.mock.calls[0]![7]).toBeUndefined();
+  });
+
+  it.each(PRIVATE_COPY_START_REFUSALS.map((code) => [code]))("%s on the author's own map with the box ticked: the same sentence, asked once", async (code) => {
+    server.createDebate.mockRejectedValue(new ContractHttpError(code === "KEEP_PRIVATE_PLACE_INVALID" ? "MALFORMED_REQUEST" : "SERVER_FAILURE", STATUS(code), code, code));
+    expect(await press(AUTHOR_MAP)).toEqual({ kind: "REFUSED", message: SENTENCES[code] });
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.createDebate.mock.calls[0]![5]).toEqual(AUTHOR_MAP);
   });
 
   it("a Start the server put on the person's copy says so; one that could not join it says that, and neither reads as a public dig", async () => {

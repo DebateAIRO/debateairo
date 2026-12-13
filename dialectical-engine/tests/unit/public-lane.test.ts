@@ -448,6 +448,14 @@ describe("the ask on the wire", () => {
       }
     });
 
+    it("the author's map's kept-private dig refused with its own code (KEEP_PRIVATE_PLACE_INVALID, 400): sent once, never again as to an older server", async () => {
+      const wire = client();
+      const failure = new ContractHttpError("MALFORMED_REQUEST", 400, "KEEP_PRIVATE_PLACE_INVALID", "KEEP_PRIVATE_PLACE_INVALID");
+      wire.submitAsk.mockRejectedValueOnce(failure);
+      await expect(dig(wire, undefined, { ...ownParent, keep_private: true } as typeof ownParent, { digOnPublic: true })).rejects.toBe(failure);
+      expect(wire.submitAsk).toHaveBeenCalledTimes(1);
+    });
+
     it("the brief: asked with its signed lines; refused as malformed, asked once more without, in the older shape", async () => {
       const read = vi.fn(async (asked: Record<string, unknown>) => {
         if (asked.reads_words_ref === true) throw malformed();

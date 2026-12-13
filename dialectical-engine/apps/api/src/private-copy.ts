@@ -123,11 +123,11 @@ export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Poo
 export type PrivateCopyRefusal = PrivateCopyStartRefused["error"];
 
 /**
- * The plain HTTP answer of each refusal: a plan matter is 403; the copy's reader not answering in time is 503 (try again); the rest are 409
- * (the page may dig publicly, or later).
+ * The plain HTTP answer of each refusal: a plan matter is 403; a request that asks to keep private a dig with no copy to go on is 400; the
+ * copy's reader not answering in time is 503 (try again); the rest are 409 (the page may dig publicly, or later).
  */
-export function privateCopyRefusedAnswer(code: PrivateCopyRefusal): Readonly<{ status: 403 | 409 | 503; body: PrivateCopyStartRefused }> {
-  const status = code === "KEEP_PRIVATE_NEEDS_PAID_PLAN" ? 403 : code === "PRIVATE_COPY_UNAVAILABLE" ? 503 : 409;
+export function privateCopyRefusedAnswer(code: PrivateCopyRefusal): Readonly<{ status: 400 | 403 | 409 | 503; body: PrivateCopyStartRefused }> {
+  const status = code === "KEEP_PRIVATE_NEEDS_PAID_PLAN" ? 403 : code === "KEEP_PRIVATE_PLACE_INVALID" ? 400 : code === "PRIVATE_COPY_UNAVAILABLE" ? 503 : 409;
   return Object.freeze({ status, body: PrivateCopyStartRefusedSchema.parse({ error: code, message: code }) });
 }
 
@@ -146,7 +146,7 @@ export async function privateCopyParentOf(ports: PrivateCopyPorts, ownerRef: str
 
 /** What Start does with a reservation: the reservation to join after the run is made, or the refusal to answer now (nothing charged). */
 export type PrivateCopyReserved = Readonly<{ kind: "RESERVED"; reservationId: string }>
-  | Readonly<{ kind: "REFUSED"; answer: Readonly<{ status: 403 | 404 | 409 | 503; body: Readonly<Record<string, unknown>> }> }>;
+  | Readonly<{ kind: "REFUSED"; answer: Readonly<{ status: 400 | 403 | 404 | 409 | 503; body: Readonly<Record<string, unknown>> }> }>;
 
 /**
  * The dig's place on the person's copy, decided once before the run is made (0262's reservation): the debate public and not hidden, the
