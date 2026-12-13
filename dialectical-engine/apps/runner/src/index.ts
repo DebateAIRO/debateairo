@@ -5443,10 +5443,14 @@ async function runnerStage<T>(code: string, operation: () => Promise<T>): Promis
     return await operation();
   } catch (error) {
     if (error instanceof TypedDomainError) throw error;
-    const wrapped = new TypedDomainError(code, code);
-    markFailureCause(wrapped, error, runnerFailureCodeOf(error));
-    throw wrapped;
+    throw keepingCause(error, new TypedDomainError(code, code));
   }
+}
+
+/** A general code of ours, keeping the recorded code, place and marks of the failure it wraps (failure-site.ts `markFailureCause`). */
+function keepingCause(cause: unknown, wrapped: TypedDomainError): TypedDomainError {
+  markFailureCause(wrapped, cause, runnerFailureCodeOf(cause));
+  return wrapped;
 }
 
 /** What the claim-time gates read: a debate's settings (its version's members) and this process's claim time. */
@@ -14223,13 +14227,11 @@ export class WalkingSkeletonRunner {
     });
     } catch (error) {
       if (error instanceof TypedDomainError) throw error;
-      const wrapped = new TypedDomainError(
+      // The failure's row names what really failed, where, and on which turn (a save the database refused, say).
+      throw keepingCause(error, new TypedDomainError(
         "RUNNER_DISCLOSURE_PIPELINE_FAILED",
         "The runner failed inside its private-content disclosure lease"
-      );
-      // The failure's row names what really failed, where, and on which turn (a save the database refused, say).
-      markFailureCause(wrapped, error, runnerFailureCodeOf(error));
-      throw wrapped;
+      ));
     } finally {
       replayBookInLease.close();
     }
