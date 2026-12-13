@@ -142,6 +142,7 @@ const SAMPLE: Readonly<Record<string, string>> = Object.freeze({
   sinceDeleted: "false",
   canContinue: "false",
   waitsForReopen: "true",
+  notStarted: "false",
   keptUntil: "2027-01-11T08:30:00.000Z",
   debateUrl: "https://dezbatere.ro/debates/11111111-1111-4111-8111-111111111111",
   dig: "false",
