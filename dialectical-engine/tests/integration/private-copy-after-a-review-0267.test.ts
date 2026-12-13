@@ -219,7 +219,7 @@ const reviewStep = (debate: Debate, revision: number, action: "REMOVE_DIG" | "PU
   `INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [debate.ref, revision, action, pieceKind, pieceId, randomUUID(), randomUUID(), "e".repeat(64)]]]);
 /** An allowed public dig of `who`'s on the page at PATH, with its page row and the row's public reference. */
-async function publicDig(who: StoryEncryptedOwner, debate: Debate): Promise<Readonly<{ run: string; pageRow: string; publicRef: string }>> {
+async function publicDig(who: StoryEncryptedOwner, debate: Debate, position = PATH): Promise<Readonly<{ run: string; pageRow: string; publicRef: string }>> {
   const run = await createEncryptedStoryRun(database.pool, who, "Would a night ferry pay?");
   const pageRow = randomUUID();
   const publicRef = randomUUID();
@@ -229,9 +229,9 @@ async function publicDig(who: StoryEncryptedOwner, debate: Debate): Promise<Read
     [`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,check_ref,checked_at)
       VALUES ($1,$2,$3,$4,$4,$5,'ALLOWED',$6,clock_timestamp())`, [run, who.ownerRef, debate.ref, debate.root, PATH, randomUUID()]],
     [`INSERT INTO identity.path_update_turn (update_id,run_id,owner_ref,parent_run_id,position_ref,kind,climb_step,cause_kind,cause_id,taken_at)
-      VALUES ($1,$2,$3,$4,$5,'PUBLIC_DIG',0,'DIG_SETTLED',NULL,clock_timestamp())`, [pageRow, run, who.ownerRef, debate.root, PATH]],
+      VALUES ($1,$2,$3,$4,$5,'PUBLIC_DIG',0,'DIG_SETTLED',NULL,clock_timestamp())`, [pageRow, run, who.ownerRef, debate.root, position]],
     [`INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext)
-      VALUES ($1,$2,$3,'PATH',$4,$5,$6::jsonb)`, [debate.ref, seq, pageRow, PATH, run, JSON.stringify(envelope)]],
+      VALUES ($1,$2,$3,'PATH',$4,$5,$6::jsonb)`, [debate.ref, seq, pageRow, position, run, JSON.stringify(envelope)]],
     ["INSERT INTO identity.public_update_ref (update_id, public_ref) VALUES ($1,$2)", [pageRow, publicRef]]]);
   return { run, pageRow, publicRef };
 }
@@ -360,9 +360,10 @@ describe("0267: a dig made on a part a review removed", () => {
   it("is hidden with everything it wrote and everything built on it; the copy shows the newest version not so built; it comes back when its row is put back", async () => {
     const [ana, bo, cy] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
-    // Two public digs on the page before Bo's copy: P, then Q (a row after P's, which the rule takes off with P).
-    const p = await publicDig(cy, debate);
-    const q = await publicDig(cy, debate);
+    // Two public digs on the page before Bo's copy: P, then Q (a row after P's, which the rule takes off with P), both on another path of
+    // the debate than the one Bo's own rows are built on, so only the digs made on them are hidden by being made there.
+    const p = await publicDig(cy, debate, "b8");
+    const q = await publicDig(cy, debate, "b8");
     // Bo's dig on the debate's own path: its rewrite, the first main-answer version.
     const { run: d3 } = await reservedDig(bo, debate);
     const r3 = await ownRewrite(d3, debate.root);
@@ -863,6 +864,76 @@ describe("0267: after the independent review", () => {
     const copy = (await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref)))!;
     expect(copy.hidden_by_review).toBe(1);
     expect(JSON.stringify(copy)).not.toContain(caused);
+  }, 300_000);
+});
+
+/** A public main-answer row written by the public dig `run` on `debate`'s page (the next update). */
+async function publicAnswer(run: string, debate: Debate): Promise<string> {
+  const updateId = randomUUID();
+  const envelope = { v: "1", keyId: `publication-snapshot:${debate.ref}:v1`, nonce: "bm9uY2U=", ct: "Y3Q=", tag: "dGFn" };
+  const seq = Number((await database.pool.query<{ n: number }>("SELECT count(*)::int AS n FROM identity.public_debate_update WHERE publication_ref=$1", [debate.ref])).rows[0]!.n) + 1;
+  await seeded([[`INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext)
+    VALUES ($1,$2,$3,'MAIN_ANSWER',NULL,$4,$5::jsonb)`, [debate.ref, seq, updateId, run, JSON.stringify(envelope)]]]);
+  return updateId;
+}
+const shownOf = async (who: StoryEncryptedOwner, debate: Debate) => JSON.stringify(await asOwner(who, () => api().readOwnCopy(who.ownerRef, debate.ref)));
+
+describe("0267: a row of hers built on a public row a review took off", () => {
+  it("Dan's dig changed the path Ana dug on: once it is removed her dig is hidden with what grew from it; her dig on another path, and a new dig after the removal, stay shown", async () => {
+    const [author, dan, ana] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(author);
+    // Dan's public dig rewrote the debate's path at PATH ("Air quality") and wrote the public main answer.
+    const danDig = await publicDig(dan, debate);
+    await publicAnswer(danDig.run, debate);
+    // Ana's copy: a dig on that path, built on Dan's version, and a climb caused by it; a dig on another path, which writes no answer.
+    const { run: onAir } = await reservedDig(ana, debate);
+    const rewrite = await ownRewrite(onAir, debate.root);
+    const { run: elsewhere } = await reservedDig(ana, debate, debate.root, "b2");
+    const other = await ownRewrite(elsewhere, debate.root, "b2");
+    expect((await database.pool.query("SELECT page_base_id FROM held_copy.line_update WHERE update_id = ANY($1::uuid[]) ORDER BY update_id = $2 DESC", [[rewrite, other], rewrite])).rows)
+      .toEqual([{ page_base_id: danDig.pageRow }, { page_base_id: null }]);
+    expect(await asOwner(ana, () => api().readOwnCopy(ana.ownerRef, debate.ref))).toMatchObject({ hidden_by_review: 0 });
+    // The team removes Dan's dig.
+    await reviewStep(debate, 1, "REMOVE_DIG", "DIG", danDig.run);
+    expect(await asOwner(ana, () => api().readOwnCopy(ana.ownerRef, debate.ref))).toMatchObject({ hidden_by_review: 1 });
+    expect(await shownOf(ana, debate)).not.toContain(rewrite);
+    expect(await shownOf(ana, debate)).toContain(other);
+    expect(await store().readDig(onAir)).toMatchObject({ hidden_by_review: true });
+    expect(await store().readDig(elsewhere)).toMatchObject({ hidden_by_review: false });
+    // A new dig on the same path after the removal is built on the page as it is now (no public row of Dan's), and stays shown.
+    const { run: later } = await reservedDig(ana, debate);
+    const fresh = await ownRewrite(later, debate.root);
+    expect((await database.pool.query("SELECT page_base_id FROM held_copy.line_update WHERE update_id=$1", [fresh])).rows).toEqual([{ page_base_id: null }]);
+    expect(await shownOf(ana, debate)).toContain(fresh);
+    expect(await asOwner(ana, () => api().readOwnCopy(ana.ownerRef, debate.ref))).toMatchObject({ hidden_by_review: 1 });
+  }, 300_000);
+
+  it("a main-answer version built on the public answer a removed dig wrote hides its dig, and a version built on it goes too", async () => {
+    const [author, dan, ana] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(author);
+    const danDig = await publicDig(dan, debate);
+    const danAnswer = await publicAnswer(danDig.run, debate);
+    const { run } = await reservedDig(ana, debate, debate.root, "b2");
+    const row = await ownRewrite(run, debate.root, "b2");
+    const first = await answerOf(run, row, null);
+    expect((await database.pool.query("SELECT page_base_id FROM held_copy.answer WHERE update_id=$1", [first])).rows).toEqual([{ page_base_id: danAnswer }]);
+    await reviewStep(debate, 1, "REMOVE_DIG", "DIG", danDig.run);
+    expect(await asOwner(ana, () => api().readOwnCopy(ana.ownerRef, debate.ref))).toMatchObject({ hidden_by_review: 1, answers: [] });
+  }, 300_000);
+
+  it("a row the rule took off after a removed dig hides the dig built on it, and putting that row back shows it again", async () => {
+    const [author, dan, cy, ana] = [await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(author);
+    const p = await publicDig(dan, debate);
+    const q = await publicDig(cy, debate);
+    const { run } = await reservedDig(ana, debate);
+    const rewrite = await ownRewrite(run, debate.root);
+    expect((await database.pool.query("SELECT page_base_id FROM held_copy.line_update WHERE update_id=$1", [rewrite])).rows).toEqual([{ page_base_id: q.pageRow }]);
+    await reviewStep(debate, 1, "REMOVE_DIG", "DIG", p.run);
+    expect(await asOwner(ana, () => api().readOwnCopy(ana.ownerRef, debate.ref))).toMatchObject({ hidden_by_review: 1 });
+    await reviewStep(debate, 2, "PUT_BACK", "UPDATE", q.pageRow);
+    expect(await asOwner(ana, () => api().readOwnCopy(ana.ownerRef, debate.ref))).toMatchObject({ hidden_by_review: 0 });
+    expect(await shownOf(ana, debate)).toContain(rewrite);
   }, 300_000);
 });
 

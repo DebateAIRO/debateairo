@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0267_private_copy_after_a_review.sql",
-    "sha256": "fec885904b2b0e5f632884ed09c9295b1a8906885b8b1c329231e8f6723bb2d9"
+    "sha256": "612e90472fbe05a1aacfaad32152baea2a2260b1c80d61a45145360df9468061"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",
@@ -44,6 +44,13 @@
         "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)",
         "held_copy.mark_deleted(uuid)",
         "held_copy.read_dig(uuid)"
+      ],
+      "relations": [
+        "held_copy.answer",
+        "held_copy.line_update"
+      ],
+      "columns": [
+        "page_base_id"
       ]
     },
     {

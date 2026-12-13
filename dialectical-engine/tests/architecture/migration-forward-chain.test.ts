@@ -4751,7 +4751,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
         relations: ["identity.synthesis_check_erasure_binding"], columns: ["reason"], constraints: ["synthesis_check_erasure_binding_reason_check"] },
       { step: "0256_private_copy.sql", field: "function_definition", functions: ["held_copy.guard_record()", "held_copy.line_front(uuid,uuid,text,timestamp with time zone)",
         "held_copy.line_json(uuid)", "held_copy.answers_json(uuid)", "held_copy.digs_json(uuid)", "held_copy.read_own_copy(uuid,uuid)", answer,
-        "held_copy.mark_deleted(uuid)", "held_copy.read_dig(uuid)"] },
+        "held_copy.mark_deleted(uuid)", "held_copy.read_dig(uuid)"], relations: ["held_copy.answer", "held_copy.line_update"], columns: ["page_base_id"] },
       { step: "0262_private_copy_way_out.sql", field: "function_definition", functions: ["held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)",
         "held_copy.reopen_dig(uuid,uuid,uuid)", "held_copy.read_own_page(uuid,uuid)", prepareErasure] },
       { step: "0264_private_copy_list.sql", field: "function_definition", functions: ["held_copy.list_own_copies(uuid)"] },
@@ -4778,8 +4778,9 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["held_copy.material_drop", "held_copy.page_seen",
       "held_copy.notice", "held_copy.site_deletion"]);
     expect(statements).not.toMatch(/\bCREATE SCHEMA\b|\bDROP (?:TABLE|FUNCTION|SCHEMA|INDEX)\b|\bbilling\./u);
-    // Its only ALTER of an earlier table: the reason on 0126's erasure binding.
-    expect([...new Set([...statements.matchAll(/^ALTER TABLE ([a-z_.]+) /gmu)].map((match) => match[1]))]).toEqual(["identity.synthesis_check_erasure_binding"]);
+    // Its only ALTERs of earlier tables: the reason on 0126's erasure binding, and the public row 0256's line rows and answers were built on.
+    expect([...new Set([...statements.matchAll(/^ALTER TABLE ([a-z_.]+) /gmu)].map((match) => match[1]))]).toEqual(["identity.synthesis_check_erasure_binding",
+      "held_copy.line_update", "held_copy.answer"]);
     expect([...statements.matchAll(/^\s*EXECUTE\b[^\n]*/gimu)].map(([line]) => line.trim())).toEqual([
       "EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);", "EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);"]);
     expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);

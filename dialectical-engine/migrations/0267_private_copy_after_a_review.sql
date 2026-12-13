@@ -53,6 +53,9 @@
 --   held_copy.notice_verdict, settled_revision,    helpers: what to do with a notice now; the text revision of the ended reviews; whether
 --   page_material_stale, page_closed_at,           recent material is stale; when the page's closure began; the deletion day.
 --   copy_delete_on
+--   held_copy.fill_page_base(), page_base_id       which public row a copy row or main-answer version was built on (0256's line_update and
+--                                                  answer gain the column and a trigger that sets it on insert): such a row taken off the
+--                                                  page hides its dig.
 --   held_copy.mark_deleted, read_dig               0265's and 0256's, word for word: the copy's notices go with it; a dig's read says whether a
 --                                                  review hid it.
 --   held_copy.site_deletion                        one row per copy the site deleted (reason SITE_CLOSED_FOR_GOOD, no text, twelve months).
@@ -65,7 +68,8 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: drained
---   drained         it restates 0126's run_removed_by_synthesis_check (and adds a column to its erasure binding), 0256's guard_record,
+--   drained         it restates 0126's run_removed_by_synthesis_check (and adds a column to its erasure binding), adds a column and an
+--                   insert trigger to 0256's line_update and answer, restates 0256's guard_record,
 --                   line_front, line_json, answers_json, digs_json, read_own_copy, read_dig and mark_deleted, 0262's reserve_dig and
 --                   prepare_copy_erasure, 0264's list_own_copies, 0265's read_newest_material, reopen_dig, read_own_page, record_answer and
 --                   mark_deleted, and 0266's dig_material_reviewed in place; their steps' postconditions digest them whole, so 0126, 0256,
@@ -225,9 +229,48 @@ END;
 $$;
 
 -- 3. What a review hid --------------------------------------------------------------------------------------------------------------
+-- Which public row a copy row was built on, kept for the copy's own reads and never sent anywhere: for a line row on the page (based_on_kind
+-- PAGE), the newest row of the public page on that path (on the debate's own path any public dig's; on a public dig's path that dig's own)
+-- that the copy rests on (update_seq at most its rests_on_seq) and that the page shows when the row is written; for a main-answer version
+-- built on the public answer (based_on_update_id null), the newest public main-answer row so shown. Null: built on the public debate's
+-- own text. Set once, on insert, by held_copy.fill_page_base, whatever the writer passed. A row written before this step carries none and
+-- is never hidden by it: which rows the page showed at its moment cannot be read back.
+ALTER TABLE held_copy.line_update ADD COLUMN IF NOT EXISTS page_base_id uuid;
+ALTER TABLE held_copy.answer ADD COLUMN IF NOT EXISTS page_base_id uuid;
+
+-- At the moment a row is written its doors have already refused a dig whose material a review made out of date, so the page as it shows
+-- now is the page the dig's AIs read: the row it shows on that path is the row the new row was built on. A helper no login runs.
+CREATE OR REPLACE FUNCTION held_copy.fill_page_base() RETURNS trigger
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_copy held_copy.copy%ROWTYPE;
+BEGIN
+  SELECT * INTO v_copy FROM held_copy.copy AS copy WHERE copy.copy_id = NEW.copy_id;
+  IF TG_TABLE_NAME = 'line_update' THEN
+    NEW.page_base_id := CASE WHEN NEW.based_on_kind = 'PAGE' THEN (SELECT update_row.update_id FROM identity.public_debate_update AS update_row
+      WHERE update_row.publication_ref = v_copy.publication_ref AND update_row.kind = 'PATH' AND update_row.position_ref = NEW.position_ref
+        AND update_row.update_seq <= v_copy.rests_on_seq
+        AND (NEW.parent_run_id = v_copy.root_run_id OR update_row.dig_run_id = NEW.parent_run_id)
+        AND NOT identity.public_review_row_off(v_copy.publication_ref, update_row.update_id, update_row.dig_run_id, update_row.update_seq)
+      ORDER BY update_row.update_seq DESC LIMIT 1) END;
+  ELSE
+    NEW.page_base_id := CASE WHEN NEW.based_on_update_id IS NULL THEN (SELECT update_row.update_id FROM identity.public_debate_update AS update_row
+      WHERE update_row.publication_ref = v_copy.publication_ref AND update_row.kind = 'MAIN_ANSWER' AND update_row.update_seq <= v_copy.rests_on_seq
+        AND NOT identity.public_review_row_off(v_copy.publication_ref, update_row.update_id, update_row.dig_run_id, update_row.update_seq)
+      ORDER BY update_row.update_seq DESC LIMIT 1) END;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS fill_page_base ON held_copy.line_update;
+CREATE TRIGGER fill_page_base BEFORE INSERT ON held_copy.line_update FOR EACH ROW EXECUTE FUNCTION held_copy.fill_page_base();
+DROP TRIGGER IF EXISTS fill_page_base ON held_copy.answer;
+CREATE TRIGGER fill_page_base BEFORE INSERT ON held_copy.answer FOR EACH ROW EXECUTE FUNCTION held_copy.fill_page_base();
+
 -- The person's digs on the copy that a review hid: made on a public row the page itself no longer shows (0150's public_review_row_off: a
--- dig the review took out, or a row the rule takes off after it and nobody put back), or on one of her own digs that is hidden. A public
--- dig merely held back while a review ran (detached) hides nothing. Read at every call; nothing is stored. A helper no login runs.
+-- dig the review took out, or a row the rule takes off after it and nobody put back), or with a row or a main-answer version of its own
+-- built on such a row (page_base_id), or made on one of her own digs that is hidden. A public dig merely held back while a review ran
+-- (detached) hides nothing, and neither does public text a dig's AIs only read as background. Read at every call; nothing is stored. A helper no login runs.
 CREATE OR REPLACE FUNCTION held_copy.hidden_digs(p_copy_id uuid) RETURNS TABLE (dig_run_id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH RECURSIVE hidden(dig_run_id) AS (
@@ -237,6 +280,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
         AND (update_row.update_id = dig.parent_update_id OR (dig.parent_update_id IS NULL AND update_row.dig_run_id = dig.parent_run_id
           AND update_row.kind = 'PATH'))
         AND identity.public_review_row_off(copy.publication_ref, update_row.update_id, update_row.dig_run_id, update_row.update_seq))
+    UNION
+    SELECT written.run_id FROM held_copy.line_update AS written JOIN held_copy.copy AS copy ON copy.copy_id = written.copy_id
+      JOIN identity.public_debate_update AS update_row ON update_row.update_id = written.page_base_id
+    WHERE written.copy_id = p_copy_id AND written.outcome <> 'FAILED'
+      AND identity.public_review_row_off(copy.publication_ref, update_row.update_id, update_row.dig_run_id, update_row.update_seq)
+    UNION
+    SELECT version.run_id FROM held_copy.answer AS version JOIN held_copy.copy AS copy ON copy.copy_id = version.copy_id
+      JOIN identity.public_debate_update AS update_row ON update_row.update_id = version.page_base_id
+    WHERE version.copy_id = p_copy_id AND version.outcome <> 'FAILED'
+      AND identity.public_review_row_off(copy.publication_ref, update_row.update_id, update_row.dig_run_id, update_row.update_seq)
     UNION
     SELECT child.dig_run_id FROM held_copy.dig AS child JOIN hidden ON child.held_parent_run_id = hidden.dig_run_id
     WHERE child.copy_id = p_copy_id
@@ -1443,7 +1496,7 @@ $$;
 -- 8. One owner, then the grants ---------------------------------------------------------------------------------------------------
 -- The new tables and functions are the owner's of 0256's objects (the owner of 0137's contributions), who owns what they read and write.
 -- The restated functions keep their owners, definer flags, paths and grants (CREATE OR REPLACE keeps them).
--- n1: reviewed gives only this step's four new tables and seventeen new functions the owner of 0256's objects; the restated functions keep their owners
+-- n1: reviewed gives only this step's four new tables and eighteen new functions the owner of 0256's objects; the restated functions keep their owners
 DO $private_copy_after_a_review_owner$
 DECLARE
   v_owner name;
@@ -1458,7 +1511,7 @@ BEGIN
     'held_copy.page_owed(uuid)', 'held_copy.settle_copy_pages(integer)', 'held_copy.notice_locale(uuid)', 'held_copy.claim_notices(integer)',
     'held_copy.read_notice(uuid,uuid)', 'held_copy.complete_notice(uuid,uuid,text)', 'held_copy.page_closed_at(uuid)',
     'held_copy.copy_delete_on(timestamptz)', 'held_copy.settled_revision(uuid)', 'held_copy.page_material_stale(uuid,timestamptz)',
-    'held_copy.notice_verdict(uuid)'] LOOP
+    'held_copy.notice_verdict(uuid)', 'held_copy.fill_page_base()'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
 END
@@ -1473,7 +1526,7 @@ REVOKE ALL ON FUNCTION held_copy.hidden_digs(uuid), held_copy.hidden_rows(uuid),
   held_copy.review_facts(uuid,text), held_copy.material_stale(uuid,uuid,integer,timestamptz), held_copy.page_owed(uuid),
   held_copy.settle_copy_pages(integer), held_copy.notice_locale(uuid), held_copy.claim_notices(integer), held_copy.read_notice(uuid,uuid),
   held_copy.complete_notice(uuid,uuid,text), held_copy.page_closed_at(uuid), held_copy.copy_delete_on(timestamptz),
-  held_copy.settled_revision(uuid), held_copy.page_material_stale(uuid,timestamptz), held_copy.notice_verdict(uuid),
+  held_copy.settled_revision(uuid), held_copy.page_material_stale(uuid,timestamptz), held_copy.notice_verdict(uuid), held_copy.fill_page_base(),
   erasure_held_copy.copy_erasure_runs(uuid,uuid), erasure_held_copy.prepare_closed_copy_erasures(integer)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION held_copy.settle_copy_pages(integer) TO debateai_rls_all_accounts;
@@ -1484,7 +1537,7 @@ GRANT EXECUTE ON FUNCTION held_copy.complete_notice(uuid,uuid,text) TO debateai_
 GRANT EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer) TO debateai_erasure_runtime;
 
 -- 9. What this step promises, checked when it applies ------------------------------------------------------------------------------
--- held_copy now holds 20 tables (0265's 16 and these 4) and 82 functions (0266's 65 and these 17); erasure_held_copy gains the site's
+-- held_copy now holds 20 tables (0265's 16 and these 4) and 83 functions (0266's 65 and these 18); erasure_held_copy gains the site's
 -- deletion (the erasure login's) and the run set both Deletes read (no login's); 0126's binding gains its reason.
 -- The new functions share 0256's owner, are definers with the pinned path, and only the cross-account marker may run the four doors; no login
 -- a helper or any right on a new table. The guard still refuses a material delete with no drop record (checked by the tests); the
@@ -1497,14 +1550,14 @@ DECLARE
   v_helpers text[] := ARRAY['held_copy.hidden_digs(uuid)', 'held_copy.hidden_rows(uuid)', 'held_copy.hidden_answers(uuid)', 'held_copy.closed_copy_keep_days()',
     'held_copy.review_facts(uuid,text)', 'held_copy.material_stale(uuid,uuid,integer,timestamptz)', 'held_copy.page_owed(uuid)', 'held_copy.notice_locale(uuid)',
     'held_copy.page_closed_at(uuid)', 'held_copy.copy_delete_on(timestamptz)', 'held_copy.settled_revision(uuid)',
-    'held_copy.page_material_stale(uuid,timestamptz)', 'held_copy.notice_verdict(uuid)'];
+    'held_copy.page_material_stale(uuid,timestamptz)', 'held_copy.notice_verdict(uuid)', 'held_copy.fill_page_base()'];
   v_restated text[] := ARRAY['held_copy.line_front(uuid,uuid,text,timestamptz)', 'held_copy.line_json(uuid)', 'held_copy.answers_json(uuid)',
     'held_copy.digs_json(uuid)', 'held_copy.dig_material_reviewed(uuid)'];
   v_signature text;
   v_role text;
 BEGIN
   IF (SELECT pg_catalog.count(*) FROM pg_catalog.pg_class AS c WHERE c.relnamespace = pg_catalog.to_regnamespace('held_copy') AND c.relkind = 'r') <> 20
-    OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = pg_catalog.to_regnamespace('held_copy')) <> 82
+    OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = pg_catalog.to_regnamespace('held_copy')) <> 83
     OR EXISTS (SELECT 1 FROM pg_catalog.pg_class AS c WHERE c.relnamespace = pg_catalog.to_regnamespace('held_copy') AND c.relkind = 'r' AND c.relowner <> v_owner)
     OR NOT has_table_privilege(v_owner, 'legal.acceptance', 'SELECT')
     OR NOT has_table_privilege(v_owner, 'identity.public_debate_update', 'SELECT')
@@ -1512,6 +1565,9 @@ BEGIN
     OR NOT has_function_privilege(v_owner, 'identity.public_review_dig_out(uuid)', 'EXECUTE')
     OR pg_catalog.pg_get_functiondef('held_copy.guard_record()'::regprocedure) NOT LIKE '%material_drop%'
     OR held_copy.closed_copy_keep_days() <> 30
+    OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_trigger AS t WHERE t.tgname = 'fill_page_base' AND NOT t.tgisinternal
+      AND t.tgrelid IN ('held_copy.line_update'::regclass, 'held_copy.answer'::regclass)
+      AND t.tgfoid = 'held_copy.fill_page_base()'::regprocedure) <> 2
     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS k WHERE k.conrelid = 'identity.synthesis_check_erasure_binding'::regclass
       AND k.conname = 'synthesis_check_erasure_binding_reason_check' AND k.convalidated)
     OR pg_catalog.pg_get_functiondef('serve.run_removed_by_synthesis_check(uuid)'::regprocedure) NOT LIKE '%reason=''SYNTHESIS_CHECK''%'

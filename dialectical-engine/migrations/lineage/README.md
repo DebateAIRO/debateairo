@@ -4914,8 +4914,15 @@ copy keeps and shows after the team reviews the public debate it rests on, and t
   its code returned (`failures`), and the runner logs it. 0266's `dig_material_reviewed` restated: a dig a review hid, or one whose every
   material was dropped, reads as reviewed, so every door that writes for it refuses it and its round ends with no retry used; 0265's
   `read_newest_material` restated likewise.
+- Which public row a copy row was built on: 0256's `held_copy.line_update` and `held_copy.answer` gain `page_base_id` (internal, never in a
+  read), set on insert by `held_copy.fill_page_base()` (a trigger on both): for a line row on the page, the newest public row on that path
+  the copy rests on that the page shows when the row is written (at that moment the doors have already refused a dig whose material a
+  review made out of date, so it is the row the dig's AIs read); for a main-answer version built on the public answer, the newest public
+  main-answer row so shown; null for the public debate's own text. Rows written before this step carry none and are never hidden by it
+  (no copy rows exist anywhere, and which rows the page showed at a past moment cannot be read back).
 - What a review hid, computed at every read: `held_copy.hidden_digs` (a dig made on a public row the page itself no longer shows, 0150's
-  `public_review_row_off`, or on a hidden dig of the copy; a public dig merely held back during a review hides nothing), `hidden_rows`
+  `public_review_row_off`, or with a row or main-answer version of its own built on such a row, or made on a hidden dig of the copy; a
+  public dig merely held back during a review hides nothing, and neither does public text a dig's AIs only read as background), `hidden_rows`
   (a hidden dig's turns, and every row built on or caused by one) and `hidden_answers` (helpers). 0256's `read_dig` says whether a
   review hid the dig; the API serves no direct read of such a dig's run (its run, its answer and what hangs on them read as not found).
   0262's `reserve_dig` also refuses a public row that is off (PARENT_UNKNOWN), before anything is reserved. 0256's `line_front`,
@@ -4952,7 +4959,8 @@ Its header declares `-- n1: drained` and `-- n1: keeps-verifier`, with one `-- n
 and functions their owner. It restates seventeen functions in place (0126's run_removed_by_synthesis_check; 0256's guard_record, line_front,
 line_json, answers_json, digs_json, read_own_copy and read_dig; 0262's reserve_dig and prepare_copy_erasure; 0264's list_own_copies; 0265's
 read_newest_material, reopen_dig, read_own_page, record_answer and mark_deleted; 0266's dig_material_reviewed); every step whose postcondition digests one of them is named in its `amendsPostconditionsOf` (`function_definition`):
-0126 (with the binding's reason), 0256 (with record_answer, mark_deleted and read_dig), 0262 (with reopen_dig, read_own_page and prepare_copy_erasure), 0264, 0265
+0126 (with the binding's reason), 0256 (with record_answer, mark_deleted, read_dig, and the page_base_id column and trigger on its line_update
+and answer), 0262 (with reopen_dig, read_own_page and prepare_copy_erasure), 0264, 0265
 (with dig_material_reviewed, prepare_copy_erasure and mark_deleted) and 0266. The release before has private copies switched off and never runs
 beside it. No billing relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
 `previous.verifierSha256` and its own. It has no `replayVerifierSql`: its check is its postcondition digest, which every later `migrate()`
