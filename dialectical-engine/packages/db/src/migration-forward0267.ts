@@ -5,7 +5,7 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 
 /**
  * 0267, support hears of a set-up fault and the Owner's AI cost shows what the site paid (expand; migrations/lineage/README.md
- * "Support hears of a set-up fault, and what the site paid (0267)"): seven new functions. The support email's rule (told to support: a
+ * "Support hears of a set-up fault, and what the site paid (0267)"): nine new functions. The support email's rule (told to support: a
  * stop that is ours by 0257's rule, or a set-up failure whose code the API lists as a fault of ours) and its new claim (claim_run_failure_mails_v2), on the
  * cross-account marker beside 0257's two-argument one; the AI cost tab's two reads and their two Owner doors, each with what the site paid
  * of the total beside it, and their helper. No CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps
@@ -16,8 +16,9 @@ const VERSION = "setup-fault-mail-site-paid-forward0267-v1";
 const MANIFEST_PATH = "lineage/setup-fault-mail-site-paid-forward0267.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0266_private_copy_review_revision.sql";
-/** The seven functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The nine functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = ["core.run_stop_told_to_support(text,text[],text[])", "core.claim_run_failure_mails_v2(integer,text[],text[])",
+  "core.setup_mail_held_internal()", "staff.read_setup_mail_held(jsonb,text,boolean)",
   "ledger.ai_cost_site_paid_runs(uuid[],date,date)", "ledger.read_ai_cost_span_v2(integer,integer)", "ledger.read_ai_cost_debate_v2(uuid)",
   "staff.read_ai_cost_v2(jsonb,text,integer,integer)", "staff.read_ai_cost_debate_v2(jsonb,text,uuid)"];
 const AMENDS: readonly never[] = [];

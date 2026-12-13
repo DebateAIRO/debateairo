@@ -151,16 +151,18 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
         </div>
         <dl className="sf-figs" data-ai-cost-figures>
           <div data-ai-cost-figure="total"><dt>{t(catalog, `${K}.recent.total`)}</dt><dd>{cost(page.total.charge_micros)}</dd></div>
-          <div data-ai-cost-figure="sitePaid"><dt>{t(catalog, `${K}.sitePaid`)}</dt><dd>{paid(page.total.site_paid_micros)}</dd></div>
+          <div data-ai-cost-figure="sitePaid"><dt title={t(catalog, `${K}.sitePaidHint`)}>{t(catalog, `${K}.sitePaid`)}</dt><dd>{paid(page.total.site_paid_micros)}</dd></div>
           <div data-ai-cost-figure="charges"><dt>{t(catalog, `${K}.charges`)}</dt><dd>{count(page.total.charges)}</dd></div>
           <div data-ai-cost-figure="debates"><dt>{t(catalog, `${K}.recent.count`)}</dt><dd>{count(page.debates.count)}</dd></div>
           {page.debates.median_micros === null ? null : <div data-ai-cost-figure="usual"><dt>{t(catalog, `${K}.recent.usual`)}</dt><dd>{cost(page.debates.median_micros)}</dd></div>}
           {page.debates.ninetieth_micros === null ? null : <div data-ai-cost-figure="dear"><dt>{t(catalog, `${K}.recent.dear`)}</dt><dd>{cost(page.debates.ninetieth_micros)}</dd></div>}
         </dl>
+        <p className="sm t2" data-ai-cost-site-paid-hint>{t(catalog, `${K}.sitePaidHint`)}</p>
         <Hd icon="doc"><h3 className="sf-h">{t(catalog, `${K}.recent.dearest`)}</h3></Hd>
         {page.debates.dearest.length === 0 ? <None data-ai-cost-dearest-none="">{t(catalog, `${K}.recent.none`)}</None>
           : <Table attrs={{ "data-ai-cost-dearest": "" }} head={[t(catalog, `${K}.recent.started`), t(catalog, `${K}.recent.debate`), t(catalog, `${K}.recent.plan`), t(catalog, `${K}.recent.digs`),
-            t(catalog, `${K}.cost`), t(catalog, `${K}.sitePaid`), t(catalog, `${K}.chargesShort`), ""]}
+            t(catalog, `${K}.cost`),
+            <span key="sitePaid" title={t(catalog, `${K}.sitePaidHint`)}>{t(catalog, `${K}.sitePaid`)}</span>, t(catalog, `${K}.chargesShort`), ""]}
             rows={page.debates.dearest.map((line) => [line.root_run_id, [
               line.started_at === null ? "" : day(line.started_at),
               <span className="sf-id" key="id">{shortId(line.root_run_id)}</span>,
@@ -249,7 +251,7 @@ function DebateCost({ debate, catalog, locale, cost, count, when, calls }: { deb
       {debate.started_at === null ? null : <div><dt>{t(catalog, `${K}.debate.started`)}</dt><dd>{when(debate.started_at)}</dd></div>}
       {plan === null ? null : <div data-ai-cost-plan><dt>{t(catalog, `${K}.debate.plan`)}</dt><dd>{plan}</dd></div>}
       <div data-ai-cost-total><dt>{t(catalog, `${K}.debate.total`)}</dt><dd>{cost(total.charge_micros)}</dd></div>
-      <div data-ai-cost-site-paid><dt>{t(catalog, `${K}.sitePaid`)}</dt><dd>{paid(debate.site_paid?.charge_micros ?? null)}</dd></div>
+      <div data-ai-cost-site-paid><dt title={t(catalog, `${K}.sitePaidHint`)}>{t(catalog, `${K}.sitePaid`)}</dt><dd>{paid(debate.site_paid?.charge_micros ?? null)}</dd></div>
       <div><dt>{t(catalog, `${K}.charges`)}</dt><dd>{count(total.charges)}</dd></div>
     </dl>
     {debate.publication_ref === null ? null

@@ -2480,12 +2480,18 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_staff_security_owner",
   "source": "migrations/0267_setup_fault_mail_and_site_paid.sql",
+  "grants": ["EXECUTE ON FUNCTION core.setup_mail_held_internal()"]
+},
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0267_setup_fault_mail_and_site_paid.sql",
   "grants": ["EXECUTE ON FUNCTION ledger.read_ai_cost_span_v2(integer,integer)", "EXECUTE ON FUNCTION ledger.read_ai_cost_debate_v2(uuid)"]
 },
 {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0267_setup_fault_mail_and_site_paid.sql",
-  "grants": ["EXECUTE ON FUNCTION staff.read_ai_cost_v2(jsonb,text,integer,integer)", "EXECUTE ON FUNCTION staff.read_ai_cost_debate_v2(jsonb,text,uuid)"]
+  "grants": ["EXECUTE ON FUNCTION staff.read_ai_cost_v2(jsonb,text,integer,integer)", "EXECUTE ON FUNCTION staff.read_ai_cost_debate_v2(jsonb,text,uuid)",
+    "EXECUTE ON FUNCTION staff.read_setup_mail_held(jsonb,text,boolean)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4294,10 +4300,12 @@ it("discloses exactly 0267's grants: the support email's claim to the cross-acco
   expect(actual).toEqual(declared);
   expect(actual).toEqual([
     "GRANT EXECUTE ON FUNCTION core.claim_run_failure_mails_v2(integer,text[],text[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.setup_mail_held_internal() TO debateai_staff_security_owner;",
     "GRANT EXECUTE ON FUNCTION ledger.read_ai_cost_debate_v2(uuid) TO debateai_staff_security_owner;",
     "GRANT EXECUTE ON FUNCTION ledger.read_ai_cost_span_v2(integer,integer) TO debateai_staff_security_owner;",
     "GRANT EXECUTE ON FUNCTION staff.read_ai_cost_debate_v2(jsonb,text,uuid) TO debateai_billing_runtime;",
-    "GRANT EXECUTE ON FUNCTION staff.read_ai_cost_v2(jsonb,text,integer,integer) TO debateai_billing_runtime;"]);
+    "GRANT EXECUTE ON FUNCTION staff.read_ai_cost_v2(jsonb,text,integer,integer) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION staff.read_setup_mail_held(jsonb,text,boolean) TO debateai_billing_runtime;"]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

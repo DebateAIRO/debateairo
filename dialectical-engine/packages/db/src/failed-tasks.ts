@@ -93,6 +93,15 @@ export class PostgresFailedTasksStaffRepository {
     return { ...list, items: list.items.map(listedOf) };
   }
 
+  /**
+   * 0267: the set-up failures whose email the day's share holds back today (QUEUED, not claimed today, the share of 5 used), under the
+   * list's own rule; at most 500, newest first. Empty while the share has room.
+   */
+  async readSetupMailHeld(context: StaffContext, tokenHash: string, offered: boolean): Promise<readonly Readonly<{ run_id: string; failure_no: number }>[]> {
+    return (await guardedAuthorityQuery<{ held: { run_id: string; failure_no: number }[] }>(this.pool,
+      "SELECT staff.read_setup_mail_held($1::jsonb,$2,$3) AS held", [context, tokenHash, offered])).rows[0]!.held;
+  }
+
   /** One debate's facts before a press, with its owner for the room check (never shown); null for a run with no work item. */
   async readReopenFacts(context: StaffContext, tokenHash: string, runId: string, offered: boolean): Promise<FailedRunFactsWithOwner | null> {
     const facts = (await guardedAuthorityQuery<{ facts: FailedRunFactsWithOwner | null }>(this.pool,

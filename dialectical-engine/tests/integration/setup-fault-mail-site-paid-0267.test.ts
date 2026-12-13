@@ -27,7 +27,9 @@ const FUNCTIONS: Readonly<Record<string, string | null>> = {
   "ledger.read_ai_cost_span_v2(integer,integer)": null,
   "ledger.read_ai_cost_debate_v2(uuid)": null,
   "staff.read_ai_cost_v2(jsonb,text,integer,integer)": "debateai_billing_runtime",
-  "staff.read_ai_cost_debate_v2(jsonb,text,uuid)": "debateai_billing_runtime"
+  "staff.read_ai_cost_debate_v2(jsonb,text,uuid)": "debateai_billing_runtime",
+  "core.setup_mail_held_internal()": null,
+  "staff.read_setup_mail_held(jsonb,text,boolean)": "debateai_billing_runtime"
 };
 const ROLES = ["debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay",
   "debateai_data_export_worker", "debateai_rls_all_accounts"] as const;
@@ -204,15 +206,43 @@ describe("0267: the support email for a set-up failure", () => {
     await query("UPDATE core.run_failure_mail SET next_try_at = clock_timestamp() WHERE state = 'QUEUED'");
     await drainRunFailureMail({ repository: mail, mail: later, publicAppUrl: "https://dezbatere.ro", to: "support@dezbatere.ro" });
     expect(later.messages.filter((message) => waiting.includes(message.mail.params.runId!))).toEqual([]);
-    expect(mailStateShown("RUN_SETUP_FAILED:WORK_QUEUE", "QUEUED")).toBe("SETUP_WAITING");
-    expect(mailStateShown("PROVIDER_PAGE_TEXT_UNPLACED", "QUEUED")).toBe("QUEUED");
+    // The team's list: exactly the two held back are said to wait for the day's share; any other queued email reads as waiting.
+    const held = (await query("SELECT core.setup_mail_held_internal() AS held")).rows[0]!.held as { run_id: string; failure_no: number }[];
+    expect(held.map((row) => row.run_id).sort()).toEqual([...waiting].sort());
+    expect(mailStateShown("RUN_SETUP_FAILED:WORK_QUEUE", "QUEUED", true)).toBe("SETUP_WAITING");
+    expect(mailStateShown("RUN_SETUP_FAILED:WORK_QUEUE", "QUEUED", false)).toBe("QUEUED");
+    expect(mailStateShown("PROVIDER_PAGE_TEXT_UNPLACED", "QUEUED", true)).toBe("QUEUED");
     // The next UTC day they go.
     await query("UPDATE core.run_failure_mail SET claim_day = NULL, claims_that_day = 0");
+    expect((await query("SELECT core.setup_mail_held_internal() AS held")).rows[0]!.held).toEqual([]);
     const next = new MemoryTemplatedMailSender();
     await drainRunFailureMail({ repository: mail, mail: next, publicAppUrl: "https://dezbatere.ro", to: "support@dezbatere.ro" });
     expect(next.messages.filter((message) => waiting.includes(message.mail.params.runId!)).map((message) => message.mail.params.runId).sort())
       .toEqual([...waiting].sort());
   }, 180_000);
+
+  it("a sweep looks at the 200 newest due emails at most, and an older failure behind more than 200 waiting set-up faults is mailed by the next sweep", async () => {
+    const work = new WorkItemRepository(runner, { releaseKey: "legacy", workerId: WORKER });
+    const mail = new PostgresRunFailureMailRepository(system);
+    const failed = async (reason: string) => {
+      const runId = await createEncryptedStoryRun(database.pool, owner, `bound ${reason} ${randomUUID()}`);
+      const workItemId = await work.recordSetupFailure({ runId, batteryRowId: "Q1", commandKey: `setup-fault-bound:${randomUUID()}`, reason });
+      await recordSetupFailureRow(runner, { runId, workItemId: workItemId!, reason });
+      return runId;
+    };
+    const ordinary = await failed("PROVIDER_PAGE_TEXT_UNPLACED");
+    for (let at = 0; at < 205; at += 1) await failed("RUN_SETUP_FAILED:WORK_QUEUE");
+    await query("UPDATE core.run_failure_mail SET claim_day = NULL, claims_that_day = 0");
+    const sent: string[] = [];
+    for (let sweep = 0; sweep < 3 && !sent.includes(ordinary); sweep += 1) {
+      const support = new MemoryTemplatedMailSender();
+      await drainRunFailureMail({ repository: mail, mail: support, publicAppUrl: "https://dezbatere.ro", to: "support@dezbatere.ro" });
+      sent.push(...support.messages.map((message) => message.mail.params.runId!));
+    }
+    // The first sweep takes the day's five set-up faults from the newest 200; the next one no longer looks at set-up faults and reaches it.
+    expect(sent).toContain(ordinary);
+    expect(sent.filter((runId) => runId !== ordinary)).toHaveLength(5);
+  }, 300_000);
 });
 
 /** The plain-text part of a message exactly as the mail program would receive it. */
@@ -235,7 +265,8 @@ describe("0267: what the site paid, on the Owner's AI cost", () => {
       VALUES ($1,$2,clock_timestamp() - interval '2 hours','INTERNAL',$3,$4)`, [runId, account.ownerRef, plan.grantId, plan.eventId]]];
   }
   /** A run of the account's, on a subscription (or on the team's funding, a grant and its event), admitted two hours ago; its id. */
-  async function ownRun(account: RlsTestAccount, plan: "PLUS" | "FREE" | Readonly<{ grantId: string; eventId: string }> | null): Promise<string> {
+  async function ownRun(account: RlsTestAccount, plan: "PLUS" | "FREE" | Readonly<{ grantId: string; eventId: string }> | null,
+    tier: "premium" | null = null): Promise<string> {
     const runId = randomUUID();
     const seq = (await query("SELECT ledger.allocate_sequence() AS seq")).rows[0]!.seq as string;
     await seeded([[`INSERT INTO core.run
@@ -244,8 +275,8 @@ describe("0267: what the site paid, on the Owner's AI cost", () => {
          stranger_sample_rate,envelope_basis,register_version,battery_version,ask_contract,created_at_seq,
          question_blind_index_version,content_encryption_version,plan_tier)
         VALUES ($1,'A question only a person wrote',$2,$3,'ASKER',clock_timestamp() - interval '2 hours','standard','standard','ASKER','fixture','low',
-         '{}'::jsonb,2,'[{},{}]'::jsonb,0,'{}'::jsonb,1,'fixture','{}'::jsonb,$4,1,1,NULL)`,
-        [runId, `owner:${account.ownerRef}`, randomUUID(), seq]],
+         '{}'::jsonb,2,'[{},{}]'::jsonb,0,'{}'::jsonb,1,'fixture','{}'::jsonb,$4,1,1,$5)`,
+        [runId, `owner:${account.ownerRef}`, randomUUID(), seq, tier]],
       ["INSERT INTO core.run_ownership_event(run_id,owner_ref,at_seq) VALUES ($1,$2,$3)", [runId, account.ownerRef, seq]],
       ...scopeOf(runId, account, plan)]);
     return runId;
@@ -363,6 +394,35 @@ describe("0267: what the site paid, on the Owner's AI cost", () => {
     const debate = await sitePaidOf(root);
     expect(debate.total.charge_micros).toBe(130);
     expect(debate.site_paid).toEqual({ charge_micros: 100, charges: 1 });
+  }, 120_000);
+
+  it("a premium answer removed after its safety check is given back on a subscription (in), and on team funding it still counts (out)", async () => {
+    const gil = await seedSessionAccount(database.pool, "site-paid-premium");
+    const grant = { grantId: randomUUID(), eventId: randomUUID() };
+    const removed = async (plan: "PLUS" | Readonly<{ grantId: string; eventId: string }>) => {
+      const run = await ownRun(gil, plan, "premium");
+      await charge(run, "RUN", 9);
+      // The check's result and the removal it asked for, as 0126's own writers leave them (serve.run_removed_by_synthesis_check reads these).
+      const resultId = randomUUID();
+      await seeded([
+        [`INSERT INTO serve.synthesis_check_result (result_id, attempt_id, run_id, answer_id, answer_version, synthesis_origin_version, final,
+            failure_code, policy_version, content) VALUES ($1,$2,$3,$4,1,1,true,NULL,'synthesis.content-check.v1@0123456789abcdef','{}'::jsonb)`,
+          [resultId, randomUUID(), run, randomUUID()]],
+        ["INSERT INTO serve.synthesis_check_removal_request (request_id, result_id, run_id) VALUES ($1,$2,$3)", [randomUUID(), resultId, run]]]);
+      expect((await query("SELECT serve.run_removed_by_synthesis_check($1) AS removed", [run])).rows[0]!.removed).toBe(true);
+      return run;
+    };
+    const before = await months().readOwnerSpentMicros(gil.ownerRef, ...window());
+    const subscribed = await removed("PLUS");
+    // The subscription reader leaves the removed run out of the person's quota: a give-back, so it is in.
+    expect(await months().readOwnerSpentMicros(gil.ownerRef, ...window())).toBe(before);
+    expect((await sitePaidOf(subscribed)).site_paid).toEqual({ charge_micros: 9, charges: 1 });
+    // The team's reader has no such rule: the allowance still counts it, so it is out.
+    const funded = await removed(grant);
+    const [from, to] = window();
+    expect(Number((await query("SELECT billing.read_internal_grant_spent($1,$2,$3,$4,$5,false) AS spent",
+      [gil.ownerRef, grant.grantId, grant.eventId, from, to])).rows[0]!.spent)).toBe(9);
+    expect((await sitePaidOf(funded)).site_paid).toEqual({ charge_micros: 0, charges: 0 });
   }, 120_000);
 
   it("every spend source the ledger knows is placed: in when a person's quota could have counted it and a give-back took it out, never otherwise", async () => {

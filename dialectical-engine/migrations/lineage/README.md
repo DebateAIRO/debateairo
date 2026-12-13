@@ -4909,7 +4909,10 @@ And the Owner's AI cost tab shows, beside each total, what the site paid of it i
   where every code is classified and `stopToldToSupport` says the same).
 - `core.claim_run_failure_mails_v2(integer,text[],text[])` (the cross-account marker, as 0257's): 0257's two-argument claim word for word, but a
   failure is written SKIPPED (NOT_OURS) only when the rule above does not tell support of it, and set-up failures have at most 5 of
-  the day's 20 claims (the rest stay QUEUED for a later day). 0257's two-argument claim stays for the release
+  the day's 20 claims (the rest stay QUEUED for a later day); a call looks at the 200 newest due rows at most.
+- `core.setup_mail_held_internal()` (the owner of 0257's objects, for the staff owner) and `staff.read_setup_mail_held(jsonb,text,boolean)`
+  (the team's door under 0257's list rule, on `debateai_billing_runtime`): the set-up failures held back today because the day's share
+  is used, so the team's list says so only of those. 0257's two-argument claim stays for the release
   before; both take the same lock. Rows already written are not written again.
 - `ledger.ai_cost_site_paid_runs(uuid[],date,date)` (a helper, the migration's owner, as 0207's reads): by run, the charges a person's
   quota would have counted and a give-back took out of it, read as the month readers read them (a source a quota counts on a run
@@ -4926,7 +4929,7 @@ And the Owner's AI cost tab shows, beside each total, what the site paid of it i
 Its header declares `-- n1: expand` and `-- n1: keeps-verifier`, with one `-- n1: reviewed` line above the block that gives the rule and
 the claim their owner. Nothing earlier changes, so it amends no postcondition. No billing relation or function is added, so its manifest
 names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It has no
-`replayVerifierSql`: its check is its postcondition digest (the seven functions whole), which every later `migrate()` compares.
+`replayVerifierSql`: its check is its postcondition digest (the nine functions whole), which every later `migrate()` compares.
 
 Its `previous` is 0266, so its `previous.manifestSha256` is the SHA-256 of `private-copy-review-revision-forward0266.json`. Until the step
 is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the one-liner of 0184's

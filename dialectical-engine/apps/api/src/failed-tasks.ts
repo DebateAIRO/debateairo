@@ -118,13 +118,23 @@ export function mailSkippedReasonShown(code: string, stored: FailedTaskListed["f
     : "SETUP_OLDER_RULE";
 }
 
-/** Whether its email went, as the list says it: a set-up failure's waiting email says set-up failures have their own share of the day. */
-export function mailStateShown(code: string, stored: FailedTaskListed["failures"][number]["mail_state"]): FailedTaskItem["failures"][number]["mail_state"] {
-  return stored === "QUEUED" && runSetupKindOf(code) !== null ? "SETUP_WAITING" : stored;
+/**
+ * Whether its email went, as the list says it. A set-up failure's QUEUED email reads SETUP_WAITING only when the database says the day's
+ * share holds it back now (`held`, 0267's staff.read_setup_mail_held); one just queued, waiting for a retry or being sent reads QUEUED.
+ */
+export function mailStateShown(code: string, stored: FailedTaskListed["failures"][number]["mail_state"], held: boolean):
+  FailedTaskItem["failures"][number]["mail_state"] {
+  return stored === "QUEUED" && held && runSetupKindOf(code) !== null ? "SETUP_WAITING" : stored;
+}
+
+/** The held set-up emails as keys `run_id:failure_no`, for `failedTasksPageOf`. */
+export function heldSetupMailKeys(held: readonly Readonly<{ run_id: string; failure_no: number }>[]): ReadonlySet<string> {
+  return new Set(held.map((row) => `${row.run_id.toLowerCase()}:${String(row.failure_no)}`));
 }
 
 /** The list as the page reads it: each debate's state, whether Reopen is offered, and each waiting code with how many carry it. */
-export function failedTasksPageOf(list: Readonly<{ items: readonly FailedTaskListed[]; may_press: boolean }>): FailedTasksPage {
+export function failedTasksPageOf(list: Readonly<{ items: readonly FailedTaskListed[]; may_press: boolean }>,
+  heldSetupMail: ReadonlySet<string> = new Set()): FailedTasksPage {
   const items: FailedTaskItem[] = list.items.map((item) => {
     const stood = failedTaskStateOf(item, list.may_press);
     return {
@@ -132,7 +142,8 @@ export function failedTasksPageOf(list: Readonly<{ items: readonly FailedTaskLis
       newest_failure_at: item.newest_failure_at,
       failures: item.failures.map((failure) => ({ failure_no: failure.failure_no, work_item_id: failure.work_item_id, failed_at: failure.failed_at,
         outcome: failure.outcome, code: failure.code, step: failure.step, path_ref: failure.path_ref, call_site_key: failure.call_site_key,
-        place: failure.place, mail_state: mailStateShown(failure.code, failure.mail_state),
+        place: failure.place,
+        mail_state: mailStateShown(failure.code, failure.mail_state, heldSetupMail.has(`${item.run_id.toLowerCase()}:${String(failure.failure_no)}`)),
         mail_skipped_reason: mailSkippedReasonShown(failure.code, failure.mail_skipped_reason) })),
       failed_continues: item.failed_continues, team_presses: item.team_presses, texts_kept_until: item.texts_kept_until,
       finished_mail: item.finished_mail,

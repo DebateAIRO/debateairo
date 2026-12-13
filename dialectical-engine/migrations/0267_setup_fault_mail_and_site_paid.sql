@@ -22,6 +22,8 @@
 --   core.claim_run_failure_mails_v2(integer,text[],text[])  0257's two-argument claim, word for word, but rows are written SKIPPED
 --                                      (NOT_OURS) by the rule above. The API's system login, outside any request. 0257's two-argument
 --                                      claim stays for the release before, and both take the same lock.
+--   core.setup_mail_held_internal(), staff.read_setup_mail_held(jsonb,text,boolean)  which set-up failures wait for the day's share,
+--                                      for the team's list (the door under 0257's list rule, on the billing role).
 --   ledger.ai_cost_site_paid_runs(uuid[],date,date)  what the site paid of some runs' charges, by run: what a person's quota would
 --                                      have counted and a waiver gave back. A helper of the two reads below.
 --   ledger.read_ai_cost_span_v2(integer,integer)  0207's span read, with site_paid_micros and site_paid_charges in its total (the span's
@@ -32,7 +34,7 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: seven new functions, which the release before never calls. No earlier table, column, CHECK,
+--   expand          additive only: nine new functions, which the release before never calls. No earlier table, column, CHECK,
 --                   function or grant changes: 0257's run_stop_is_ours, 0207's two reads and tree walk, 0168's spend_waived_until
 --                   and 0126's run_removed_by_synthesis_check are called, not changed; 0257's two-argument claim stays; no stored
 --                   email row is written again.
@@ -59,8 +61,9 @@ $$;
 -- 0257's claim, word for word, with two changes. A failure that has no email row yet is written SKIPPED (NOT_OURS) only when the rule
 -- above says support is not told of it. And set-up failures (RUN_SETUP_FAILED:…) have their own share of 0257's 20 claims a UTC day, at
 -- most 5, counted from the same claims_that_day, so an outage in which every Start fails never holds back the other failures' emails:
--- one over the share stays QUEUED for a later day (newest first, as every email; after 7 days TOO_OLD). Every other clause, limit, lock
--- and answer as 0257's.
+-- one over the share stays QUEUED for a later day (newest first, as every email; after 7 days TOO_OLD). A call looks at no more than
+-- the 200 newest due rows; once the day's share is used set-up failures are not among them, so an older failure behind any number of
+-- waiting set-up failures is reached by the next sweep at the latest. Every other clause, limit, lock and answer as 0257's.
 CREATE OR REPLACE FUNCTION core.claim_run_failure_mails_v2(p_limit integer, p_not_ours text[], p_setup_faults text[]) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -105,7 +108,7 @@ BEGIN
     WHERE mail.state = 'QUEUED' AND mail.tries < 8 AND mail.next_try_at <= v_now
       AND (mail.claimed_until IS NULL OR mail.claimed_until <= v_now)
       AND (v_setup_room > 0 OR NOT pg_catalog.starts_with(failure.code, 'RUN_SETUP_FAILED:'))
-    ORDER BY failure.failed_at DESC, mail.run_id, mail.failure_no DESC FOR UPDATE OF mail SKIP LOCKED LOOP
+    ORDER BY failure.failed_at DESC, mail.run_id, mail.failure_no DESC LIMIT 200 FOR UPDATE OF mail SKIP LOCKED LOOP
     EXIT WHEN v_taken >= least(p_limit, v_room);
     SELECT pg_catalog.starts_with(failure.code, 'RUN_SETUP_FAILED:') INTO v_setup FROM core.run_failure AS failure
     WHERE failure.run_id = v_row.run_id AND failure.failure_no = v_row.failure_no;
@@ -126,6 +129,39 @@ BEGIN
   RETURN v_claimed;
 END
 $$;
+
+-- 2b. Which set-up failures wait for the day's share, for the team's list ------------------------------------------------------------
+-- The set-up failures (RUN_SETUP_FAILED:…) whose email is QUEUED, not claimed this UTC day, while this day's share of 5 claims is used:
+-- exactly the ones the claim above holds back today. [{run_id, failure_no}], at most 500, newest first; empty while the share has room.
+CREATE OR REPLACE FUNCTION core.setup_mail_held_internal() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  WITH today AS (SELECT (pg_catalog.clock_timestamp() AT TIME ZONE 'UTC')::date AS day),
+  used AS (SELECT COALESCE(pg_catalog.sum(mail.claims_that_day), 0) AS claims FROM core.run_failure_mail AS mail
+      JOIN core.run_failure AS failure ON failure.run_id = mail.run_id AND failure.failure_no = mail.failure_no
+      CROSS JOIN today
+    WHERE mail.claim_day = today.day AND pg_catalog.starts_with(failure.code, 'RUN_SETUP_FAILED:'))
+  SELECT COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', held.run_id, 'failure_no', held.failure_no)
+      ORDER BY held.failed_at DESC, held.run_id, held.failure_no DESC)
+    FROM (SELECT mail.run_id, mail.failure_no, failure.failed_at FROM core.run_failure_mail AS mail
+        JOIN core.run_failure AS failure ON failure.run_id = mail.run_id AND failure.failure_no = mail.failure_no
+        CROSS JOIN today
+      WHERE (SELECT used.claims FROM used) >= 5 AND mail.state = 'QUEUED' AND mail.claim_day IS DISTINCT FROM today.day
+        AND pg_catalog.starts_with(failure.code, 'RUN_SETUP_FAILED:')
+      ORDER BY failure.failed_at DESC, mail.run_id, mail.failure_no DESC LIMIT 500) AS held), '[]'::jsonb)
+$$;
+
+-- The team's door to it, under the failed tasks list's own rule (0257's staff.read_failed_tasks): the Owner, or a reader where reading is
+-- offered; asked before and after.
+CREATE OR REPLACE FUNCTION staff.read_setup_mail_held(p_context jsonb, p_token text, p_offered boolean) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_access text; v_result jsonb;
+BEGIN
+ v_access := staff.ai_work_access_internal(p_context, p_token);
+ IF v_access IS NULL OR (v_access = 'READER' AND p_offered IS DISTINCT FROM true) THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID'; END IF;
+ v_result := core.setup_mail_held_internal();
+ IF staff.ai_work_access_internal(p_context, p_token) IS DISTINCT FROM v_access THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID'; END IF;
+ RETURN v_result;
+END $$;
 
 -- 3. The AI cost reads, with what the site paid ---------------------------------------------------------------------------------
 -- Each named run's charges the site took over from a person's quota (given back), added up by run (the runs of one debate's tree, or of
@@ -252,18 +288,23 @@ DECLARE
   v_name text;
 BEGIN
   SELECT pg_catalog.pg_get_userbyid(c.relowner) INTO STRICT v_owner FROM pg_catalog.pg_class AS c WHERE c.oid = 'core.run_failure'::regclass;
-  FOREACH v_name IN ARRAY ARRAY['core.run_stop_told_to_support(text,text[],text[])', 'core.claim_run_failure_mails_v2(integer,text[],text[])'] LOOP
+  FOREACH v_name IN ARRAY ARRAY['core.run_stop_told_to_support(text,text[],text[])', 'core.claim_run_failure_mails_v2(integer,text[],text[])',
+    'core.setup_mail_held_internal()'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
 END
 $setup_fault_mail_owner$;
 ALTER FUNCTION staff.read_ai_cost_v2(jsonb,text,integer,integer) OWNER TO debateai_staff_security_owner;
+ALTER FUNCTION staff.read_setup_mail_held(jsonb,text,boolean) OWNER TO debateai_staff_security_owner;
 ALTER FUNCTION staff.read_ai_cost_debate_v2(jsonb,text,uuid) OWNER TO debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION core.run_stop_told_to_support(text,text[],text[]), core.claim_run_failure_mails_v2(integer,text[],text[]),
+  core.setup_mail_held_internal(), staff.read_setup_mail_held(jsonb,text,boolean),
   ledger.ai_cost_site_paid_runs(uuid[],date,date), ledger.read_ai_cost_span_v2(integer,integer), ledger.read_ai_cost_debate_v2(uuid),
   staff.read_ai_cost_v2(jsonb,text,integer,integer), staff.read_ai_cost_debate_v2(jsonb,text,uuid)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION core.claim_run_failure_mails_v2(integer,text[],text[]) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION core.setup_mail_held_internal() TO debateai_staff_security_owner;
+GRANT EXECUTE ON FUNCTION staff.read_setup_mail_held(jsonb,text,boolean) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION ledger.read_ai_cost_span_v2(integer,integer) TO debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION ledger.read_ai_cost_debate_v2(uuid) TO debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION staff.read_ai_cost_v2(jsonb,text,integer,integer) TO debateai_billing_runtime;
@@ -281,6 +322,9 @@ DECLARE
 BEGIN
   IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = 'core.run_stop_told_to_support(text,text[],text[])'::regprocedure) <> v_failure_owner
     OR (SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = 'core.claim_run_failure_mails_v2(integer,text[],text[])'::regprocedure) <> v_failure_owner
+    OR (SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = 'core.setup_mail_held_internal()'::regprocedure) <> v_failure_owner
+    OR NOT pg_catalog.has_function_privilege('debateai_staff_security_owner', 'core.setup_mail_held_internal()', 'EXECUTE')
+    OR NOT pg_catalog.has_function_privilege('debateai_staff_security_owner', 'staff.ai_work_access_internal(jsonb,text)', 'EXECUTE')
     OR (SELECT p.prosecdef OR p.provolatile <> 'i' FROM pg_catalog.pg_proc AS p WHERE p.oid = 'core.run_stop_told_to_support(text,text[],text[])'::regprocedure)
     OR (SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = 'ledger.read_ai_cost_debate_v2(uuid)'::regprocedure) <> v_read_owner
     OR (SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = 'ledger.ai_cost_site_paid_runs(uuid[],date,date)'::regprocedure) <> v_read_owner
@@ -301,7 +345,8 @@ BEGIN
     OR NOT pg_catalog.has_function_privilege('debateai_staff_security_owner', 'staff.require_http_authority(jsonb,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='SETUP_FAULT_MAIL_SITE_PAID_0267_DRIFT';
   END IF;
-  FOREACH v_name IN ARRAY ARRAY['core.claim_run_failure_mails_v2(integer,text[],text[])', 'ledger.ai_cost_site_paid_runs(uuid[],date,date)',
+  FOREACH v_name IN ARRAY ARRAY['core.claim_run_failure_mails_v2(integer,text[],text[])', 'core.setup_mail_held_internal()',
+    'staff.read_setup_mail_held(jsonb,text,boolean)', 'ledger.ai_cost_site_paid_runs(uuid[],date,date)',
     'ledger.read_ai_cost_span_v2(integer,integer)',
     'ledger.read_ai_cost_debate_v2(uuid)', 'staff.read_ai_cost_v2(jsonb,text,integer,integer)', 'staff.read_ai_cost_debate_v2(jsonb,text,uuid)'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name)
@@ -315,6 +360,8 @@ BEGIN
     IF pg_catalog.has_function_privilege(v_role, 'core.run_stop_told_to_support(text,text[],text[])', 'EXECUTE')
       OR pg_catalog.has_function_privilege(v_role, 'core.claim_run_failure_mails_v2(integer,text[],text[])', 'EXECUTE') <> (v_role = 'debateai_rls_all_accounts')
       OR pg_catalog.has_function_privilege(v_role, 'ledger.ai_cost_site_paid_runs(uuid[],date,date)', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(v_role, 'core.setup_mail_held_internal()', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(v_role, 'staff.read_setup_mail_held(jsonb,text,boolean)', 'EXECUTE') <> (v_role = 'debateai_billing_runtime')
       OR pg_catalog.has_function_privilege(v_role, 'ledger.read_ai_cost_span_v2(integer,integer)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(v_role, 'ledger.read_ai_cost_debate_v2(uuid)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(v_role, 'staff.read_ai_cost_v2(jsonb,text,integer,integer)', 'EXECUTE') <> (v_role = 'debateai_billing_runtime')

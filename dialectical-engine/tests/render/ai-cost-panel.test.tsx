@@ -144,6 +144,9 @@ describe("the Owner's AI cost", () => {
     expect(text("[data-ai-cost-figure=total]")).toContain("$1.23");
     expect(text("[data-ai-cost-figure=charges]")).toBe("AI calls and web searches120");
     expect(text("[data-ai-cost-figure=sitePaid]")).toBe("Paid by the site$0.0456");
+    const hint = "What would have counted in a person's quota and the site took over: calls given back when a debate was ended or set aside, calls bought or tried again, and an answer removed after its safety check.";
+    expect(text("[data-ai-cost-site-paid-hint]")).toBe(hint);
+    expect(host.querySelector<HTMLElement>("[data-ai-cost-figure=sitePaid] dt")!.title).toBe(hint);
     expect(text("[data-ai-cost-figure=usual]")).toBe("A usual debate$0.0410");
     expect(text("[data-ai-cost-figure=dear]")).toBe("A dear one (9 in 10 cost less)$0.3800");
     expect(cells("[data-ai-cost-dearest]")).toEqual([

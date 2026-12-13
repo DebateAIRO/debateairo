@@ -9,7 +9,7 @@ import { setTeamAlarmSink, type TeamAlarmFact } from "@debateai/kernel";
 import {
   FAILED_RUN_ENDED_BY_ITSELF, FinishedMailReconciler, RUN_STOP_CODES_NOT_OURS, drainRunFailureMail, drainWaitingReopens, endFailedTask, endWaitingRuns,
   failedTaskStateOf, failedTasksPageOf, finishedMailParams, reopenAllCandidates, reopenAllWithCode, reopenFailedTask, runFailureMailParams,
-  mailSkippedReasonShown, mailStateShown, runFailureStandsNow, storedCodeOf, sweepFailedTasksOnce, type FailedTaskRoom
+  heldSetupMailKeys, mailSkippedReasonShown, mailStateShown, runFailureStandsNow, storedCodeOf, sweepFailedTasksOnce, type FailedTaskRoom
 } from "../../apps/api/src/failed-tasks.js";
 import { RUN_SETUP_FAULTS } from "../../apps/api/src/run-continue.js";
 
@@ -288,9 +288,12 @@ describe("one support email per failure", () => {
     expect(mailSkippedReasonShown("RUN_SETUP_FAILED:WORK_QUEUE", "NOT_OURS")).toBe("SETUP_OLDER_RULE");
     expect(mailSkippedReasonShown("RUN_SETUP_FAILED:WORK_QUEUE", "TOO_OLD")).toBe("TOO_OLD");
     expect(mailSkippedReasonShown("RUN_SETUP_FAILED:READMISSION", "NOT_OURS")).toBe("SETUP_STAND_IN");
-    expect(mailStateShown("RUN_SETUP_FAILED:WORK_QUEUE", "QUEUED")).toBe("SETUP_WAITING");
-    expect(mailStateShown("RUN_SETUP_FAILED:WORK_QUEUE", "SENT")).toBe("SENT");
-    expect(mailStateShown("PROVIDER_PAGE_TEXT_UNPLACED", "QUEUED")).toBe("QUEUED");
+    // SETUP_WAITING only for a set-up failure's queued email the day's share holds back now; every other queued one reads QUEUED.
+    expect(mailStateShown("RUN_SETUP_FAILED:WORK_QUEUE", "QUEUED", true)).toBe("SETUP_WAITING");
+    expect(mailStateShown("RUN_SETUP_FAILED:WORK_QUEUE", "QUEUED", false)).toBe("QUEUED");
+    expect(mailStateShown("RUN_SETUP_FAILED:WORK_QUEUE", "SENT", true)).toBe("SENT");
+    expect(mailStateShown("PROVIDER_PAGE_TEXT_UNPLACED", "QUEUED", true)).toBe("QUEUED");
+    expect([...heldSetupMailKeys([{ run_id: RUN.toUpperCase(), failure_no: 2 }])]).toEqual([`${RUN}:2`]);
     expect(mailSkippedReasonShown("RUN_SETUP_FAILED:WORK_QUEUE", null)).toBeNull();
     expect(mailSkippedReasonShown("PERSON_ALLOWANCE_REACHED", "NOT_OURS")).toBe("NOT_OURS");
   });
