@@ -111,7 +111,7 @@ const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
   "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)",
   // 0269: the site's deletion of a private copy whose public debate stayed closed for good past its keep days, in the same schema; 0126's
   // finalize then finishes each run.
-  "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)"
+  "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamp with time zone,uuid)"
 ] as const);
 const ERASURE_ATTESTED_FUNCTION_SIGNATURES = Object.freeze([
   ...ERASURE_FUNCTION_SIGNATURES, ...ERASURE_RECONCILE_FUNCTION_SIGNATURES
