@@ -11,7 +11,8 @@ import {
 } from "@debateai/db";
 import {
   HELD_COPY_ANSWER_CARRIER, HELD_COPY_FRESH_MATERIAL_CARRIER, HELD_COPY_LINE_CARRIER, HELD_COPY_MATERIAL_CARRIER, PostgresHeldCopyErasureRepository, PostgresHeldCopyRepository,
-  PostgresClosedCopyErasureRepository, PostgresCopyNoticeRepository, PostgresHeldCopyRunnerRepository, type HeldCopyDigForRunner, type HeldCopyPick, type OwnHeldCopy
+  PostgresClosedCopyErasureRepository, PostgresCopyNoticeRepository, PostgresHeldCopyRunnerRepository, type HeldCopyDigForRunner, type HeldCopyPick, type HeldCopyReviewFacts,
+  type OwnHeldCopy, type OwnHeldPage
 } from "../../../packages/db/src/held-copy.js";
 import type { DigPickAuthor } from "./dig-admission.js";
 import { cardTextOf, pathCopyOf, publicAnswerCopyOf, publicMaterialOf, type AddedPageUpdate, type PublicCard } from "./public-tree.js";
@@ -424,6 +425,10 @@ function reviewFactsOf(facts: Readonly<{ hidden_by_review?: number; changed_by_r
     ...(facts.delete_on === undefined ? {} : { delete_on: facts.delete_on }) };
 }
 
+/** The closure facts a page with no copy carries itself: only those two, as nothing of a copy is left to count. */
+const closureFactsOf = (page: OwnHeldPage): HeldCopyReviewFacts => ({ ...(page.closed_at === undefined ? {} : { closed_at: page.closed_at }),
+  ...(page.delete_on === undefined ? {} : { delete_on: page.delete_on }) });
+
 /** The digs of a copy a team review did not hide: the only ones its owner's page draws or counts. */
 const shownDigsOf = (copy: OwnHeldCopy): OwnHeldCopy["digs"] => copy.digs.filter((dig) => dig.hidden_by_review !== true);
 
@@ -457,7 +462,8 @@ export async function privateCopyPageOf(ports: PrivateCopyPorts, ownerRef: strin
       ...(end.ended && end.failure_code !== null ? { code: end.failure_code } : {}), can_retry: end.reopenable && copy?.state === "OPEN",
       ...placeOf(end.run_id) })),
     strays: page.strays.map((stray) => ({ run_ref: stray.run_id })), waiting: page.reserved, delete_target: page.delete_target,
-    ...reviewFactsOf(page.copy) });
+    // With no copy left (only digs kept apart, or one being reserved), the closure's moment and deletion day are the page's own.
+    ...reviewFactsOf(page.copy ?? closureFactsOf(page)) });
 }
 
 /** The most run ids 0265's read of the person's copy digs takes at once (held_copy.read_own_copy_digs refuses more). */
@@ -507,6 +513,15 @@ export async function hiddenCopyDigsOf(ports: PrivateCopyPorts | undefined, runI
   };
   await Promise.all(Array.from({ length: Math.min(LIST_READS_AT_ONCE, asked.length) }, reader));
   return hidden;
+}
+
+/**
+ * The one code line for a check of whether a run is a dig a review hid that could not be made: the failure's own code when it is one (as
+ * PRIVATE_COPY_READ_LIMIT when the read ran past its limit), else UNREAD, never the failure's text.
+ */
+export function logHiddenDigUnread(error: unknown): void {
+  const code = error instanceof Error && /^[A-Z][A-Z0-9_]{0,63}$/u.test(error.message) ? error.message : "UNREAD";
+  console.error(JSON.stringify({ event: "api.private_copy.hidden_dig_unread", code }));
 }
 
 /** How many public debates' questions the list reads at once, as the public list of debates reads its pages. */

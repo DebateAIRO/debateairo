@@ -14,7 +14,7 @@
  *    still running, as the server does for a dig just starting), PAGE_REVIEWED (one written, one a team review stopped while it waited:
  *    HELD_COPY_PAGE_REVIEWED, Try again offered), PAGE_CLOSED (the same with HELD_COPY_PAGE_CLOSED, the debate open again), RETRY_UNAVAILABLE
  *    (as NOT_FINISHED, but Try again answers 503 PRIVATE_COPY_UNAVAILABLE: the page could not be read or sealed, nothing re-opened).
- *    After a team review (0268): REVIEW_CHANGED (the public debate changed after the digs were made: `changed_by_review`), REVIEW_HIDDEN
+ *    After a team review of the public debate: REVIEW_CHANGED (the public debate changed after the digs were made: `changed_by_review`), REVIEW_HIDDEN
  *    (two digs hidden with what they changed: `hidden_by_review` 2), REVIEW_BOTH (both), CLOSED_DATED (closed for good with `closed_at`
  *    and `delete_on` 2027-01-31, a month's end), RETRY_HIDDEN (as NOT_FINISHED, but Try again answers HIDDEN_BY_REVIEW and the dig leaves the
  *    reads, counted as hidden). `privatecopylist=CLOSED_AND_CHANGED` lists a closed card with its deletion day and a card a review changed.
@@ -64,7 +64,7 @@ const ON = "2026-12-04";
 /** `under_ref` absent: a dig above it the API's read cannot name (a public dig's row whose public reference is not known). */
 type Dig = { run_ref: string; state: PrivateCopyDigState["state"]; code?: string; can_retry: boolean; position_ref: string; under_ref?: string | null;
   dig_ref?: string; writtenAt?: number; reopenedUntil?: number; view?: string };
-/** What a team review did to the copy (0268): digs hidden, the public debate changed after the digs, the day a closed copy is deleted. */
+/** What a team review did to the copy, as its reads carry it: digs hidden, the public debate changed after the digs, the day a closed copy is deleted. */
 type Review = { hidden?: number; changed?: true; closedAt?: string; deleteOn?: string };
 type Copy = { state: "OPEN" | "UNDER_REVIEW" | "TAKEN_DOWN"; digs: Dig[]; strays: string[]; contributions: Record<string, unknown>[]; review?: Review };
 /** A closed copy's moments in the dated scenes: closed on 1 January, deleted on the last day of that month (a month's end, for the date). */
@@ -122,7 +122,7 @@ function copyOfScene(scene: PrivateCopyScene): Copy | null {
     case "STRAY": return open([first], [FIRST_ROW], [COPY_RUNS.stray]);
     case "UNDER_REVIEW": return { state: "UNDER_REVIEW", digs: [first], strays: [], contributions: [FIRST_ROW] };
     case "TAKEN_DOWN": return { state: "TAKEN_DOWN", digs: [first], strays: [], contributions: [] };
-    // After a team review (0268): the public debate changed after the digs were made; two digs hidden with what they changed; both.
+    // After a team review of the public debate: it changed after the digs were made; two digs hidden with what they changed; both.
     case "REVIEW_CHANGED": return { ...open([first], [FIRST_ROW]), review: { changed: true } };
     case "REVIEW_HIDDEN": return { ...open([first], [FIRST_ROW]), review: { hidden: 2 } };
     case "REVIEW_BOTH": return { ...open([first], [FIRST_ROW]), review: { hidden: 2, changed: true } };

@@ -54,7 +54,7 @@ import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-f
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
-  hiddenCopyDigsOf, joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyDelete, privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyPageOf, privateCopyParentOf, privateCopyRefusedAnswer,
+  hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyDebateOf, privateCopyDelete, privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyPageOf, privateCopyParentOf, privateCopyRefusedAnswer,
   privateCopyReserve, privateCopyRetry, type PrivateCopyDig, type PrivateCopyPorts
 } from "./private-copy.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
@@ -3442,14 +3442,21 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * answers that route's not found before its handler runs, so nothing of the run is read, streamed, reserved, charged or consumed. It
    * comes after the session hook, so a signed-out request is refused as before, and another person's id answers the same not found as
    * any run of theirs. The id is the one the page holds; the run and answer reads also check the run an old id resolves to. Only while
-   * the site offers copies: with the switch off nothing is asked.
+   * the site offers copies: with the switch off nothing is asked. A check that cannot be made (its read failed or ran past its limit)
+   * serves nothing either: the person is asked to try again (503), and one code line says why.
    */
   api.addHook("preHandler", async (request, reply) => {
     if (request.is404 || options.privateCopy === undefined || !options.privateCopy.offered) return;
     const route = request.routeOptions.url ?? "";
     if (route !== "/v1/runs/:id" && !route.startsWith("/v1/runs/:id/")) return;
     const runId = ResourceIdSchema.safeParse((request.params as Readonly<{ id?: unknown }>).id);
-    if (!runId.success || !await hiddenByReview(options, runId.data)) return;
+    if (!runId.success) return;
+    const hidden = await hiddenByReview(options, runId.data).catch((error: unknown) => {
+      logHiddenDigUnread(error);
+      return null;
+    });
+    if (hidden === null) return reply.status(503).send({ error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" });
+    if (!hidden) return;
     return reply.status(404).send({ error: route === "/v1/runs/:id/answer" ? "ANSWER_NOT_SERVED" : "RUN_NOT_FOUND" });
   });
   /**
@@ -6888,7 +6895,19 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const memory = accountMemoryOrRefuse(reply);
     if (memory === null) return reply;
     const links = await memory.readDigLinks(target.ownerRef, target.runId);
-    return links === null ? reply.status(404).send({ error: "RUN_NOT_FOUND" }) : reply.send(DigLinksSchema.parse(links));
+    if (links === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    // A child that is a dig of the person's copy a review hid is left out, its run and its places with it, as every read of its run
+    // answers not found. A check that cannot be made lists no child: try again, never a child that may be hidden.
+    const childRuns = links.children.map((child) => child.child_run_id);
+    const hiddenChildren = await privateCopyDigsOf(options.privateCopy, target.ownerRef, childRuns)
+      .then((named) => hiddenCopyDigsOf(options.privateCopy, childRuns, named))
+      .catch((error: unknown) => {
+        logHiddenDigUnread(error);
+        return null;
+      });
+    if (hiddenChildren === null) return reply.status(503).send({ error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" });
+    return reply.send(DigLinksSchema.parse(hiddenChildren.size === 0 ? links
+      : { ...links, children: links.children.filter((child) => !hiddenChildren.has(child.child_run_id.toLowerCase())) }));
   });
   // How many AI calls the debate's paths made, and what for (packages/serve run-calls.ts): after the owner's own read of the
   // run, so another account's debate, a malformed id and one the check removed all read as the one not found.

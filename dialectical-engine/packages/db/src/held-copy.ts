@@ -246,13 +246,20 @@ export type HeldCopyBoundJoin = "JOINED" | "ALREADY" | "STRAYED" | "ELSEWHERE" |
 /** How a dig's current round on the copy ended (0262); `ended` false while it runs. */
 export type HeldCopyDigEnd = Readonly<{ run_id: string; round: number; ended: boolean; outcome: "WRITTEN" | "PARTLY" | "UNWRITTEN" | null;
   failure_code: string | null; reopenable: boolean; /** 0269: a review hid it; never re-openable while it is. */ hidden_by_review?: boolean }>;
-/** The person's private things on one public debate (0262): the copy as 0256 reads it, each dig's end, the strays, the Delete's target. */
+/**
+ * The person's private things on one public debate (0262): the copy as 0256 reads it, each dig's end, the strays, the Delete's target. With
+ * no copy (only strays or a reserved dig left) on a page closed for good, the page itself says when the closure began (`closed_at`) and, once
+ * its owner was told, the deletion day (`delete_on`), as a copy's own read does (HeldCopyReviewFacts).
+ */
 export type OwnHeldPage = Readonly<{
   copy: OwnHeldCopy | null; ends: readonly HeldCopyDigEnd[]; strays: readonly Readonly<{ run_id: string; reason: HeldCopyStrayReason; recorded_at: string }>[];
-  reserved: boolean; delete_target: string | null; page_state: HeldCopyState;
+  reserved: boolean; delete_target: string | null; page_state: HeldCopyState; closed_at?: string; delete_on?: string;
 }>;
 
-/** One public debate the person keeps something private on (0264): LIVE, their copy is there; GONE, only things to delete are left. */
+/**
+ * One public debate the person keeps something private on (0264): LIVE, their copy is there; GONE, only things to delete are left. A GONE
+ * entry on a page closed for good says the closure's moment and the deletion day itself (`closed_at`, `delete_on`), as a LIVE entry does.
+ */
 export type OwnHeldCopyListEntry = Readonly<{
   publication_ref: string; page_state: HeldCopyState; copy: "LIVE" | "GONE"; made_at: string | null; rests_on_at: string | null; dig_count: number;
   running: boolean; waiting: boolean; stray_count: number; left_count: number; last_activity_at: string;

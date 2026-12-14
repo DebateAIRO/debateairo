@@ -681,6 +681,23 @@ describe("the copy's page", () => {
     expect(client.readPrivateCopyDebate).not.toHaveBeenCalled();
   });
 
+  it("only digs kept apart, or a dig being reserved, on a debate closed for good: the day they are deleted is said, with their line and Delete", async () => {
+    for (const left of [{ strays: [{ run_ref: COPY_RUNS.stray }], waiting: false }, { strays: [], waiting: true }]) {
+      const client = copyClient("STRAY");
+      client.readPrivateCopy.mockImplementation(async () => ({ page_state: "TAKEN_DOWN" as const, copy: null, digs: [], ...left,
+        delete_target: COPY_RUNS.stray, closed_at: "2027-01-01T08:00:00.000Z", delete_on: "2027-01-31" }));
+      await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
+        chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
+      expect(host!.querySelector("[data-private-copy-closed-line]")!.textContent)
+        .toBe("The public debate is no longer public, so your private copy is closed. We will delete it, with every dig on it, on 31 January 2027. You can delete it sooner.");
+      expect(host!.querySelector("[data-private-copy-strays]") !== null).toBe(left.strays.length > 0);
+      expect(host!.querySelector("[data-private-copy-delete-open]")).not.toBeNull();
+      expect(client.readPrivateCopyDebate).not.toHaveBeenCalled();
+      await act(async () => root?.unmount());
+      host?.remove();
+    }
+  });
+
   /** The page's Delete, pressed through the security check (a password and code), with the stand-in's sign-in pieces. */
   async function deleteThroughPage(client: ReturnType<typeof copyClient>): Promise<void> {
     Object.assign(client, {

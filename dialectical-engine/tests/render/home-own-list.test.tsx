@@ -192,6 +192,49 @@ describe("the home page's 'Your debates' lays out the person's digs as 'My quest
       failing.read.mockRejectedValueOnce(new Error("lost"));
       expect(await homeCardsOf(failing.first, failing.read, v4("en"))).toEqual({ cards: [], onlyCopyDigs: true });
     });
+
+    /** As `pagesOf`, but the API leaves the `hidden` rows out of each page (digs a review hid) while `total` still counts them. */
+    const hiddenPagesOf = (rows: ReturnType<typeof row>[], hidden: ReadonlySet<string>, size: number) => {
+      const at = (offset: number) => {
+        const index = AnswerIndexSchema.parse({ items: rows.slice(offset, offset + size).filter((one) => !hidden.has(one.run_ref)), open_runs: [],
+          limit: size, offset, total: rows.length });
+        return { summaries: debateSummariesFromIndex(index), index };
+      };
+      return { first: at(0), read: vi.fn(async (offset: number) => at(offset)) };
+    };
+    const hiddenRow = (n: number, seq: number) => row(id(200 + n), seq, "Look deeper into this part of the answer: Night buses.", { dug_on_public: false });
+
+    it("a page the API emptied (only digs a review hid) is not the list's end: the next page's debate is its card", async () => {
+      const hidden = [hiddenRow(1, 90), hiddenRow(2, 80)];
+      const { first, read } = hiddenPagesOf([...hidden, row(PLAIN, 10, "Should our library open on Sundays?", { dug_on_public: false })],
+        new Set(hidden.map((one) => one.run_ref)), 2);
+      expect(first.index.items).toEqual([]);
+      const home = await homeCardsOf(first, read, v4("en"));
+      expect(home.cards.map((card) => card.run_ref ?? card.id)).toEqual([PLAIN]);
+      expect(home.onlyCopyDigs).toBe(false);
+      expect(read.mock.calls).toEqual([[2]]);
+    });
+
+    it("past a page of copy digs and then an emptied page, to the debate after them; and no read past the list's count", async () => {
+      const hidden = [hiddenRow(1, 70), hiddenRow(2, 60)];
+      const rows = [copyRow(1, 90), copyRow(2, 80), ...hidden, row(PLAIN, 10, "Should our library open on Sundays?", { dug_on_public: false })];
+      const { first, read } = hiddenPagesOf(rows, new Set(hidden.map((one) => one.run_ref)), 2);
+      const home = await homeCardsOf(first, read, v4("en"));
+      expect(home.cards.map((card) => card.run_ref ?? card.id)).toEqual([PLAIN]);
+      expect(read.mock.calls).toEqual([[2], [4]]);
+      const onlyHidden = hiddenPagesOf(hidden, new Set(hidden.map((one) => one.run_ref)), 1);
+      expect(await homeCardsOf(onlyHidden.first, onlyHidden.read, v4("en"))).toEqual({ cards: [], onlyCopyDigs: false });
+      expect(onlyHidden.read.mock.calls).toEqual([[1]]);
+    });
+
+    it("a page that does not move the read on ends the look, so an emptied list never reads for ever", async () => {
+      const hidden = [hiddenRow(1, 90), hiddenRow(2, 80), hiddenRow(3, 70)];
+      const { first } = hiddenPagesOf(hidden, new Set(hidden.map((one) => one.run_ref)), 1);
+      // A server that answers the first page whatever is asked.
+      const stuck = vi.fn(async () => first);
+      expect(await homeCardsOf(first, stuck, v4("en"))).toEqual({ cards: [], onlyCopyDigs: false });
+      expect(stuck).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

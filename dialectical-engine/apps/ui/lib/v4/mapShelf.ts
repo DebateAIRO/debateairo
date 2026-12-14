@@ -521,7 +521,9 @@ export async function readMapShelf(want: number, catalog: MessageCatalog, option
     rows = mergeShelfRows(rows, page);
     if ([...page.items, ...page.open_runs].some(isPrivateCopyDigRow)) copyDigs = true;
     offset += SHELF_PAGE;
-    ended = page.items.length === 0 || offset >= page.total;
+    // The list ends by its count, never by what a page held: the API leaves a dig a review hid out of its page while `total` still counts
+    // it, so a page may arrive empty with more after it. `maxPages` bounds a count that never runs out.
+    ended = offset >= page.total;
     for (const item of page.items) frontier = Math.min(frontier, item.created_at_sequence);
     // Place rows newest first, a few dig-link reads at a time, until one more question than wanted is placed (so the
     // page knows whether there are more) or every row read so far is placed.

@@ -530,6 +530,28 @@ describe("a dig of the person's private copy (private_copy_of) is no row of the 
     expect(shelf.copyDigs).toBe(true);
   });
 
+  // The API leaves a dig a review hid out of its page after paging, while the list's count still counts it.
+  const emptiedList = (items: readonly Item[], hidden: ReadonlySet<string>) => vi.fn(async (limit: number, offset: number) => {
+    const page = pageOf(items, [], limit, offset);
+    return { ...page, items: page.items.filter((item) => !hidden.has(item.run_ref)) } as AnswerIndex;
+  });
+
+  it("a page the API emptied (only digs a review hid) is not the list's end: the next page is read, and its questions are cards", async () => {
+    const hidden = Array.from({ length: 32 }, (_, at) => copyDig(300 + at, 3000 - at));
+    const readAnswerIndex = emptiedList([...hidden, { run: id(5), seq: 5, line: "Should our town plant more trees?" }], new Set(hidden.map((dig) => dig.run)));
+    const shelf = await readMapShelf(5, CATALOG, { client: client(readAnswerIndex, digLinks({})) });
+    expect(readAnswerIndex.mock.calls.map(([limit, offset]) => [limit, offset])).toEqual([[32, 0], [32, 32]]);
+    expect(shelf.maps.map((map) => map.runId)).toEqual([id(5)]);
+    expect(shelf.more).toBe(false);
+  });
+
+  it("a list whose count goes on but whose every page arrives empty is read only up to the read's limit, with More offered", async () => {
+    const readAnswerIndex = vi.fn(async (limit: number, offset: number) => ({ items: [], open_runs: [], limit, offset, total: 10_000 }) as unknown as AnswerIndex);
+    const shelf = await readMapShelf(5, CATALOG, { client: client(readAnswerIndex, digLinks({})), maxPages: 3 });
+    expect(readAnswerIndex).toHaveBeenCalledTimes(3);
+    expect([shelf.maps, shelf.more]).toEqual([[], true]);
+  });
+
   it("only pages of such digs up to the read's limit: More stays offered, so the next page can be loaded", async () => {
     const copies = Array.from({ length: 200 }, (_, at) => copyDig(1000 + at, 5000 - at));
     const shelf = await readMapShelf(5, CATALOG, { client: client(answerList([...copies, { run: id(4), seq: 1 }]), digLinks({})), maxPages: 2 });
