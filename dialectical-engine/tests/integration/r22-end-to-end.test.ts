@@ -19,6 +19,8 @@ import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import { pathPlanCombineMembers, pathPlanFromMenu, pathPlanReduce, pathPlanToStartPaths, type PathPlan, type PathPlanAction } from "../../apps/ui/lib/v4/pathPlan.js";
 import type { DigTarget, V4Path } from "../../apps/ui/lib/v4/types.js";
 import { stubJudgement, type GateRequest } from "../support/preview-gate-stubs.js";
+import { readPromptFrame, type PromptPacket } from "@debateai/providers";
+import { wirePacket } from "../support/framed-packet.js";
 import { driveStartStep, topPathsChoice, type StartStepDrive } from "../support/start-step-cases.js";
 import { publicDigAsk, publicPathViews } from "../../apps/ui/lib/v4/publicPage.js";
 import { composeQuestion, purposeLinesOfGoal } from "../../apps/ui/lib/v4/askText.js";
@@ -442,7 +444,16 @@ describe("R22 on the real API", () => {
     expect(await spendOf(allowed.id)).toBeGreaterThan(0);
     const contributions = shown.contributions!.length;
     // A check that refuses: the dig stays the digger's own, the page does not move.
-    world.setScript(both((contract) => contract === "public.dig-check.v1" ? { content: JSON.stringify({ verdict: "NOT_ALLOWED", reason: "CONTENT", problem_texts: ["line"], proposal: null }) } : null, changes, panelAgrees));
+    // The check reads one kind of text a call and takes only an answer bound to its own call that names its own texts: the call holding
+    // the rewritten line refuses it, every other call allows its texts, and one refusal refuses the dig.
+    world.setScript(both((contract, _request, chat, field) => {
+      if (contract !== "public.dig-check.v1") return null;
+      const call = /[0-9a-f]{32}/u.exec(readPromptFrame(wirePacket(chat) as unknown as PromptPacket).fence)?.[0] ?? "";
+      const texts = (JSON.parse(field("would_be_public") ?? "{}") as { texts?: { pointer: string }[] }).texts ?? [];
+      return { content: JSON.stringify(texts.some((text) => text.pointer === "line")
+        ? { call, verdict: "NOT_ALLOWED", reason: "CONTENT", problem_texts: ["line"], proposal: null, possibly_illegal: false }
+        : { call, verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null, possibly_illegal: false }) };
+    }, changes, panelAgrees));
     const refused = await send("A refused contribution with REFUSED-WORDS.");
     await world.settle();
     const unchanged = await world.stranger.readPublicDebate(publicRef);

@@ -217,8 +217,9 @@ describe("map arm C: the angle map", () => {
   it("records the same map whatever order the parallel lists finish in", async () => {
     const plain = scripted(normal);
     const plainResult = await mapRunAngleMap(input(plain.caller));
-    // The four lists hold plan positions 1-4; the later the position, the sooner the reply.
-    const reversed = scripted(normal, (request) => (request.step === "LIST" ? 10 * (5 - request.order) : 0));
+    // The four lists hold plan positions 1-4; the later the position, the sooner the reply. The replies are 100 ms apart: on a busy
+    // machine the four calls start several milliseconds after one another, and a smaller gap let an earlier list finish first.
+    const reversed = scripted(normal, (request) => (request.step === "LIST" ? 100 * (5 - request.order) : 0));
     const reversedResult = await mapRunAngleMap(input(reversed.caller));
     const listOrders = (orders: readonly number[]) => orders.filter((order) => order >= 1 && order <= 4);
     expect(listOrders(plain.finished)).toEqual([1, 2, 3, 4]);
