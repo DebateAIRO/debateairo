@@ -78,7 +78,10 @@ vi.mock("@/components/v4/V4AskGate", () => ({
 }));
 // The real top bar (its brand link, and the page's onBrandClick it calls); its quota ring and the old account button read the
 // account, stood in.
-vi.mock("@/components/v4/V4QuotaPill", () => ({ V4QuotaPill: () => null }));
+// The pill itself stays out; its window helpers are real (the start step's "no estimate" line reads the fullest window with them).
+vi.mock("@/components/v4/V4QuotaPill", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../apps/ui/components/v4/V4QuotaPill.js")>()), V4QuotaPill: () => null
+}));
 vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
   useSensitiveDataConsent: () => ({ ensureConsent: async () => consent.yes, declined: false, dialog: null })

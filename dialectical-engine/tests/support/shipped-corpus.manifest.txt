@@ -950,6 +950,7 @@ apps/ui/components/v4/V4Sources.tsx
 apps/ui/components/v4/V4StartBar.tsx
 apps/ui/components/v4/V4StartCard.tsx
 apps/ui/components/v4/V4StartCombineBar.tsx
+apps/ui/components/v4/V4StartImpact.tsx
 apps/ui/components/v4/V4StartMore.tsx
 apps/ui/components/v4/V4StartRow.tsx
 apps/ui/components/v4/V4StartSuggest.tsx
@@ -1291,6 +1292,7 @@ apps/ui/lib/v4/reportWriting.ts
 apps/ui/lib/v4/runCalls.ts
 apps/ui/lib/v4/runTotals.ts
 apps/ui/lib/v4/savedQuestion.ts
+apps/ui/lib/v4/shareMeter.ts
 apps/ui/lib/v4/siteVersion.ts
 apps/ui/lib/v4/sourceCodes.ts
 apps/ui/lib/v4/startHandOff.ts
@@ -1659,6 +1661,7 @@ packages/db/src/migration-forward0266.ts
 packages/db/src/migration-forward0267.ts
 packages/db/src/migration-forward0268.ts
 packages/db/src/migration-forward0269.ts
+packages/db/src/migration-forward0270.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts

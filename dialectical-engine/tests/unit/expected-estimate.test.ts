@@ -10,12 +10,14 @@ import {
   PostgresCallChargeSource,
   PostgresExpectedRunSampleSource,
   RecentChargesExpectedEstimator,
+  RecentRunsReadyEstimator,
   callCostTableOf,
   expectedCallKindOf,
   expectedFamilyKey,
   expectedFigureOf,
   expectedKindKey,
   plannedCallsOfPathDebate,
+  readyMinutesOf,
   typicalRunCostFromSamples,
   typicalStartPerPathMicros,
   type CallCharge,
@@ -400,5 +402,46 @@ describe("RecentChargesExpectedEstimator", () => {
       samples: { readExpectedRunSamples: async () => new Map() }, calls: { readCallCharges: async () => [] }, maximumMicros: MAX
     });
     expect(await estimator.expectedCost({ kind, plan: null })).toMatchObject({ typicalMicros: PREMIUM_START * 2, basis: "FIRST" });
+  });
+});
+
+describe("how long a debate usually takes until its answer is ready (finding 22, design C)", () => {
+  it("from five runs of a width: the 10th percentile rounded down and the 90th rounded up, in whole minutes; fewer runs say nothing", () => {
+    // 200 s to 700 s: the 10th percentile is the first (3 min 20 s → 3), the 90th the last (11 min 40 s → 12).
+    expect(readyMinutesOf([700, 600, 500, 400, 300, 200])).toEqual({ lowMinutes: 3, highMinutes: 12, measuredRuns: 6 });
+    expect(readyMinutesOf([400, 300, 200, 100])).toBeNull();
+    expect(readyMinutesOf([])).toBeNull();
+  });
+
+  it("never under a minute, never a high below its low, never above six hours", () => {
+    expect(readyMinutesOf([5, 10, 20, 30, 40])).toEqual({ lowMinutes: 1, highMinutes: 1, measuredRuns: 5 });
+    expect(readyMinutesOf([60, 60, 60, 60, 60])).toEqual({ lowMinutes: 1, highMinutes: 1, measuredRuns: 5 });
+    expect(readyMinutesOf(Array.from({ length: 5 }, () => 30_000))).toEqual({ lowMinutes: 360, highMinutes: 360, measuredRuns: 5 });
+  });
+
+  it("refuses a time that is not a whole number of seconds of at least one", () => {
+    for (const bad of [[0, 60, 60, 60, 60], [1.5, 60, 60, 60, 60], [-1, 60, 60, 60, 60]]) expect(() => readyMinutesOf(bad)).toThrow();
+  });
+
+  it("reads every width of a family in one read, once a minute; a width short of runs has none", async () => {
+    let reads = 0;
+    let now = new Date("2026-12-14T10:00:00Z");
+    const kind: ExpectedRunKind = { planTier: "premium", panel: "plus", depth: 1, ...STANDARD, web: false, origin: "START", paths: 3 };
+    let byWidth = new Map<number, number[]>([[3, [240, 300, 360, 420, 480]], [5, [600, 660]]]);
+    const estimator = new RecentRunsReadyEstimator({
+      samples: { readExpectedReadySamples: async ({ family }) => { reads += 1; expect(family).not.toHaveProperty("paths"); return byWidth; } },
+      clock: () => now
+    });
+    expect(await estimator.readyMinutes(kind)).toEqual({ lowMinutes: 4, highMinutes: 8, measuredRuns: 5 });
+    expect(await estimator.readyMinutes({ ...kind, paths: 5 })).toBeNull();
+    expect(await estimator.readyMinutes({ ...kind, paths: 1 })).toBeNull();
+    expect(reads).toBe(1);
+    byWidth = new Map([[5, [600, 660, 720, 780, 840]]]);
+    now = new Date(now.getTime() + 61_000);
+    // Past its minute: the last good sample at once, while one read refreshes it behind; then the fresh one.
+    expect(await estimator.readyMinutes({ ...kind, paths: 5 })).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await estimator.readyMinutes({ ...kind, paths: 5 })).toEqual({ lowMinutes: 10, highMinutes: 14, measuredRuns: 5 });
+    expect(reads).toBe(2);
   });
 });

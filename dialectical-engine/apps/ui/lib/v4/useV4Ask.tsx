@@ -157,6 +157,12 @@ export function useV4Ask(input: Readonly<{
    */
   roomReads?: boolean;
   /**
+   * UX review finding 22 (design C, 14 Dec 2026): also read the same question's room at the other depth (Quick look / Thorough), for
+   * the one meter's ring. Read only for a new question on a plan known to have the choice (never Free, a team grant or a dig).
+   * Absent: false.
+   */
+  otherDepthRoom?: boolean;
+  /**
    * What the page does with a wording the question check offered instead of a refused text that would be public (details that could
    * identify a person): puts it where the person typed it (`dig` false: the question box; true: the dig's one own view) and moves
    * focus there. Absent: the wording is not offered.
@@ -200,6 +206,17 @@ export function useV4Ask(input: Readonly<{
    */
   readsAsCrisisNow(text: string): boolean | null;
   room: AskRoom | null;
+  /**
+   * Finding 22 (design C): with `otherDepthRoom`, the same question's room at `otherDepthMode` (the depth `mode` is not); null until
+   * read, when it could not be read, or when the plan has no depth choice.
+   */
+  otherDepthRoom: AskRoom | null;
+  otherDepthMode: DigMode;
+  /**
+   * Finding 22 (design C): the room of each depth at the page's level, as last read under exactly that query (a new question only;
+   * `thorough` only where the plan has the choice). Null while not yet read.
+   */
+  depthRooms: Readonly<{ quick: AskRoom | null; thorough: AskRoom | null }>;
   /** Task 70b (read-f3, 4 Nov night): the room read again (useAskRoom's own re-read); null when it could not be read. */
   refreshRoom: () => Promise<AskRoom | null>;
   planTier: "free" | "premium";
@@ -295,7 +312,7 @@ export function useV4Ask(input: Readonly<{
     ...(digPicks > 0 ? { dig_picks: digPicks } : {})
   };
   const roomReads = input.roomReads !== false;
-  const [room, setRoom, refreshRoom, roomRead] = useAskRoom(contractClient, roomQuery, { enabled: roomReads });
+  const [room, setRoom, refreshRoom, roomRead, roomAnswered] = useAskRoom(contractClient, roomQuery, { enabled: roomReads });
   // Task 70b (ask-f2): a read that answered makes the plan known; while it is still unknown, a failed read is tried once
   // more, and only that second failure makes it FAILED. A later failed read never forgets a plan once known.
   const planRetried = React.useRef(false);
@@ -316,6 +333,25 @@ export function useV4Ask(input: Readonly<{
       if (value === null) setPlanState((now) => (now === "LOADING" ? "FAILED" : now));
     });
   }, [roomRead, planState, refreshRoom, roomReads]);
+  // Finding 22 (design C): the other depth's room, for the one meter's ring, once the plan is known to have the choice.
+  const otherDepthMode: DigMode = mode === "quick" ? "thorough" : "quick";
+  const otherDepthReads = roomReads && input.otherDepthRoom === true && digParent === null && planState === "KNOWN" && !planIsFree
+    && internalFunding === null;
+  const [otherDepthRoom, , , , otherDepthAnswered] = useAskRoom(contractClient,
+    v4RoomQuery(otherDepthMode, readingLevel, settingsFor(planTier, shapeSettings, lengthSettings)), { enabled: otherDepthReads });
+  // Each read kept under the query it answered, so a press of a depth or a level finds the room it names at once, before (and
+  // while) that query is read again; a room stays while a new query is read, so it is never filed under the new query.
+  const [depthRoomsByQuery, setDepthRoomsByQuery] = React.useState<ReadonlyMap<string, AskRoom>>(() => new Map());
+  React.useEffect(() => {
+    const add: Array<readonly [string, AskRoom]> = [];
+    if (digParent === null && room !== null && roomAnswered !== null) add.push([roomAnswered, room]);
+    if (otherDepthReads && otherDepthRoom !== null && otherDepthAnswered !== null) add.push([otherDepthAnswered, otherDepthRoom]);
+    if (add.length === 0) return;
+    setDepthRoomsByQuery((now) => add.every(([key, value]) => now.get(key) === value) ? now : new Map([...now, ...add]));
+  }, [digParent, room, roomAnswered, otherDepthReads, otherDepthRoom, otherDepthAnswered]);
+  const depthRoomOf = (depth: DigMode): AskRoom | null => digParent !== null ? null
+    : depthRoomsByQuery.get(JSON.stringify(v4RoomQuery(depth, readingLevel, settingsFor(planTier, shapeSettings, lengthSettings)))) ?? null;
+  const depthRooms = { quick: depthRoomOf("quick"), thorough: otherDepthReads ? depthRoomOf("thorough") : null };
 
   /** Ruling R51: a read from another version is authoritative — its switches apply as they are (they may turn off). */
   const adoptSettingsRead = React.useCallback((read: AskRoom) => {
@@ -626,6 +662,7 @@ export function useV4Ask(input: Readonly<{
   const showRefusal = React.useCallback((error: unknown) => live.current.questionRefusal.offer(error), []);
   return {
     submit, showRefusal, ensureConsent, flagsCrisis, readsAsCrisisNow, offerCrisisHelp, room, refreshRoom, planTier, planState, planIsFree, freePublicNotice,
-    submitting, dialogs
+    submitting, dialogs, otherDepthRoom: otherDepthReads ? otherDepthRoom : null, otherDepthMode,
+    depthRooms
   };
 }

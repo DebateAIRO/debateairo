@@ -1497,7 +1497,11 @@ describe("V4 start step, Task 82: the choosing card's drafts use plain words", (
   it("no line of the start step's families says allowance, what is left after, 'let the AIs choose', 'starting as soon as' or 'usually'", () => {
     // Every family has lines, so the check reads real words.
     expect(START_STEP_FAMILIES.filter((family) => !covered.some((key) => key.startsWith(family)))).toEqual([]);
-    expect(covered.filter((key) => START_STEP_NOT_PLAIN.test(catalog[key]!)).map((key) => `${key}: ${catalog[key]}`)).toEqual([]);
+    // Finding 22 (design C, the owner's pick): "Usually ready in {low} to {high} minutes" is 0270's measured figure (the 90th
+    // percentile of at least five finished runs of the same kind), shown only when there is one; Task 82 banned an unmeasured one.
+    const measured = /^v4\.start\.ready\.(?:range|about)\./u;
+    expect(covered.filter((key) => !measured.test(key) && START_STEP_NOT_PLAIN.test(catalog[key]!)).map((key) => `${key}: ${catalog[key]}`))
+      .toEqual([]);
   });
 
   it("the drafts of the later families (waves 15-17 among them) name no score, model, checker or vote either", () => {

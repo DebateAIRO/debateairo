@@ -274,3 +274,38 @@ html:has(.ap-start:not([data-aside])):not(:has(.appShell .consentBar)){scroll-pa
 .a4NotStartedList:has(:focus-visible) .ak-q2{-webkit-line-clamp:unset;overflow:visible}
 /* the suggestions' list takes the focus after a press: no ring for a pointer, the ring for a keyboard */
 .ap-suggest:focus:not(:focus-visible){outline:none}
+/* UX review finding 22, design C (owner, 14 Dec 2026): ONE meter, the same on step 1 and in the start bar. The fill is this choice,
+   the fainter part up to what it rarely goes past, the marks How wide's widths, the ring the other depth. It moves along one scale
+   whenever a level, a width or a depth is pressed (V4StartImpact.tsx, lib/v4/shareMeter.ts). Page colours on step 1, slab colours
+   in the bar; positions from the line's start, so a right-to-left page draws it from the right. */
+.a4Impact{--a4m-ink:var(--ink);--a4m-tile:var(--line);--a4m-soft:color-mix(in srgb,var(--ink) 24%,transparent);--a4m-mut:var(--muted);--a4m-bg:var(--bg);--a4m-ring:var(--cta);--a4m-ring-words:var(--con-text);--a4m-half:-50%}
+.slab .a4Impact,.a4Impact--slab{--a4m-ink:var(--slab-ink);--a4m-tile:var(--slab-tile);--a4m-soft:color-mix(in srgb,var(--slab-ink) 30%,transparent);--a4m-mut:var(--slab-3);--a4m-bg:var(--slab);--a4m-ring:var(--cta);--a4m-ring-words:var(--cta)}
+[dir="rtl"] .a4Impact{--a4m-half:50%}
+.a4ImpactLine{display:flex;align-items:flex-start;gap:10px;margin:0}
+.a4ImpactIcon{flex:none;display:inline-flex;width:16px;height:16px;margin-block-start:2px;color:var(--a4m-mut)}
+.a4ImpactIcon svg{width:16px;height:16px}
+.a4ImpactNone{margin:0}
+.a4ImpactQuota{display:flex;align-items:center;gap:10px;margin:0}
+.a4ImpactQuotaBar{flex:none;display:inline-block;width:72px;height:6px;border-radius:3px;background:var(--a4m-tile);overflow:hidden}
+.a4ImpactQuotaBar i{display:block;height:100%;background:var(--a4m-ink)}
+.a4Meter{position:relative;max-width:400px}
+.a4MeterPicture{display:block;position:relative}
+.a4Meter[data-ring] .a4MeterPicture{padding-block-start:20px}
+.a4MeterTrack{position:relative;display:block;height:10px;border-radius:5px;background:var(--a4m-tile)}
+.a4MeterHigh,.a4MeterFill{position:absolute;inset-block:0;inset-inline-start:0;border-radius:5px;transition:width .45s var(--ease)}
+.a4MeterHigh{width:var(--a4-high,0%);background:var(--a4m-soft)}
+.a4MeterFill{width:var(--a4-fill,0%);background:var(--a4m-ink)}
+.a4MeterRing{position:absolute;top:50%;inset-inline-start:var(--a4-ring,0%);width:14px;height:14px;margin-block-start:-7px;margin-inline-start:-7px;border-radius:50%;border:2.5px solid var(--a4m-ring);background:var(--a4m-bg);transition:inset-inline-start .45s var(--ease)}
+.a4MeterRingWords{position:absolute;top:0;inset-inline-start:var(--a4-ring,0%);transform:translateX(var(--a4m-half));font-size:.75rem;line-height:1.2;font-weight:500;color:var(--a4m-ring-words);white-space:nowrap;font-variant-numeric:tabular-nums;transition:inset-inline-start .45s var(--ease)}
+.a4Meter[data-ring="start"] .a4MeterRingWords{transform:none;margin-inline-start:-7px}
+.a4Meter[data-ring="end"] .a4MeterRingWords{transform:translateX(calc(var(--a4m-half) * 2));margin-inline-start:7px}
+.a4MeterMarks{position:relative;display:block;height:26px}
+.a4MeterMark{position:absolute;top:3px;inset-inline-start:var(--a4-at,0%);transform:translateX(var(--a4m-half));display:flex;flex-direction:column;align-items:center;gap:1px;font-size:.75rem;line-height:1.2;color:var(--a4m-mut);font-variant-numeric:tabular-nums;white-space:nowrap;transition:inset-inline-start .45s var(--ease)}
+.a4MeterMark::before{content:"";width:2px;height:5px;border-radius:1px;background:currentColor}
+.a4MeterMark.on{color:var(--a4m-ink);font-weight:700}
+.a4MeterKey{display:block;margin-block-start:2px;font-size:.75rem;line-height:1.35;color:var(--a4m-mut)}
+.a4Meter:not(:has(.a4MeterMarks)) .a4MeterKey{margin-block-start:8px}
+.a4StartBarInfo .a4Impact{margin-block-start:2px}
+.a4AskImpact{margin-block-start:14px}
+@media (max-width:759px){.a4Meter{max-width:none}}
+@media (prefers-reduced-motion: reduce){.a4MeterHigh,.a4MeterFill,.a4MeterRing,.a4MeterRingWords,.a4MeterMark{transition:none}}

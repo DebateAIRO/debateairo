@@ -1,0 +1,18 @@
+{
+  "version": "run-ready-minutes-forward0270-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0269_private_copy_after_a_review.sql",
+    "manifestSha256": "54559dab8b45743bfe369ca11cdac9b93ab47e9a6ef6eff3d1697e55ab0fb0e6",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0270_run_ready_minutes.sql",
+    "sha256": "792b0ba76aba98ec0e54b177429b243e807cd2e2a77c6374cc69a5a150fb6477"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

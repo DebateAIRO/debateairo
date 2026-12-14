@@ -1067,14 +1067,34 @@ function mockTypicalShare(plan_id: string | null, paths: number, scale = 1) {
   };
 }
 
-/** The start step with its typical share per path count (one per count up to the widest), at the read's depth. */
-function withTypicalShares(step: ReturnType<typeof startStepRoomPart>, plan_id: string | null, depth: number) {
-  return { ...step, typical_share_by_paths: Array.from({ length: Math.max(...step.widths.options) }, (_, index) => mockTypicalShare(plan_id, index + 1, depth)) };
+/** Finding 22 (design C): a longer answer takes a little more; made-up factors per answer length. */
+const LENGTH_SCALE: Readonly<Record<string, number>> = Object.freeze({ short: 1, standard: 1.2, detailed: 1.45 });
+
+/**
+ * Finding 22 (design C, 14 Dec 2026): how long a debate of 1, 2, … paths usually takes until its answer is ready, made-up whole minutes
+ * (deeper and longer take more). None with a first estimate or none at all (MOCK_EXPECTED=FIRST or NONE): "we can't say yet".
+ */
+function mockReadyMinutes(paths: number, depth: number, answerLength: string | undefined) {
+  const extra = answerLength === "detailed" ? 2 : answerLength === "standard" ? 1 : 0;
+  const low = Math.min(360, 2 + paths * depth + extra - 1);
+  return { low, high: Math.min(360, low + 2 + paths * depth) };
+}
+
+/** The start step with its typical share per path count (one per count up to the widest), at the read's depth and answer length. */
+function withTypicalShares(step: ReturnType<typeof startStepRoomPart>, plan_id: string | null, depth: number, answerLength?: string) {
+  const widest = Math.max(...step.widths.options);
+  const scale = depth * (LENGTH_SCALE[answerLength ?? "short"] ?? 1);
+  return {
+    ...step,
+    typical_share_by_paths: Array.from({ length: widest }, (_, index) => mockTypicalShare(plan_id, index + 1, scale)),
+    ...(expectedMode === "FIRST" || expectedMode === "NONE" ? {}
+      : { ready_minutes_by_paths: Array.from({ length: widest }, (_, index) => mockReadyMinutes(index + 1, depth, answerLength)) })
+  };
 }
 
 function roomRead(
   mode: RoomMode, now = Date.now(), plan_id: PlanMode = planMode, reserveKept = anyInvestigationOpen(),
-  digMode: "quick" | "thorough" | null = null, depth = 1
+  digMode: "quick" | "thorough" | null = null, depth = 1, answerLength?: string
 ) {
   // Draft words: the person's one reserve is KEPT while an investigation is open; BLOCKED is a FULL day until its reset.
   const reserve = mode === "BLOCKED" ? { reserve: "BLOCKED" as const } : reserveKept ? { reserve: "KEPT" as const } : {};
@@ -1089,7 +1109,8 @@ function roomRead(
       dig_typical_share_by_paths: Array.from({ length: digWidest }, (_, index) => mockTypicalShare(plan_id, index + 1, digMode === "thorough" ? 2 : 1)) }
     : publicDigShareMode === "ON" ? { dig_share_percent: DIG_SHARE_PERCENT.quick, dig_typical_share: mockTypicalShare(plan_id, 1) }
       : { start_share_percent: START_SHARE_PERCENT,
-        start_typical_share: mockTypicalShare(plan_id, startStepRoomPart(plan_id, depth, now).widths.default, depth) };
+        start_typical_share: mockTypicalShare(plan_id, startStepRoomPart(plan_id, depth, now).widths.default,
+          depth * (LENGTH_SCALE[answerLength ?? "short"] ?? 1)) };
   const plan = {
     plan_id,
     // shape_settings is left out on purpose: the contract allows only `true` or absent, and absent means "off".
@@ -1101,8 +1122,17 @@ function roomRead(
     ...share,
     // V4 start step, Task 80: the step before Start (How wide and each path count's share at this depth), on a new question's read
     // only; a dig's read carries its own share instead (the contract allows one estimate per read).
-    ...("start_share_percent" in share ? { start_step: withTypicalShares(startStepRoomPart(plan_id, depth, now), plan_id, depth) } : {})
+    ...("start_share_percent" in share ? { start_step: withTypicalShares(startStepRoomPart(plan_id, depth, now), plan_id, depth, answerLength) } : {})
   };
+  // Finding 22 (design C): with no figure stored (MOCK_EXPECTED=NONE), a new question's read carries no share at all, as a team-funded
+  // person's does, so the start step says it cannot estimate and shows the quota now.
+  if (expectedMode === "NONE" && "start_share_percent" in plan) {
+    const loose = plan as Record<string, unknown>;
+    delete loose.start_share_percent;
+    delete loose.start_typical_share;
+    const { share_by_paths: _shares, typical_share_by_paths: _typical, ready_minutes_by_paths: _minutes, ...bare } = loose.start_step as Record<string, unknown>;
+    loose.start_step = bare;
+  }
   // One builder per room word (a table: the source law wants a default and an exhaustive fall-through in any switch).
   const rooms: Readonly<Record<RoomMode, () => Record<string, unknown>>> = {
     FITS: () => ({ room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, ...plan }),
@@ -2549,7 +2579,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // A dig of the person's own debate, or of a public page (named by the page): a dig's read either way.
     const digMode = dig.data.dig_parent === undefined && dig.data.dig_public_ref === undefined ? null : dig.data.dig_mode ?? "quick";
     // V4 start step, Task 80: the read's depth sets each path count's share in its start step.
-    return sendDraftable(withShareScope(roomRead(roomMode, Date.now(), planMode, anyInvestigationOpen(), digMode, query.data.depth), draftView),
+    return sendDraftable(withShareScope(roomRead(roomMode, Date.now(), planMode, anyInvestigationOpen(), digMode, query.data.depth,
+      query.data.answer_length), draftView),
       C.AskRoomResponseSchema, stripRoom, issuesOf(DraftRoomPartSchema));
   }
   if (path === "/v1/asks" && method === "POST") return postAsk(req, res);

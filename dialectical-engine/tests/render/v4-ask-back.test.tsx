@@ -44,7 +44,10 @@ const abortable = (signal: AbortSignal | undefined, reject: (error: unknown) => 
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/debates", useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: "IN") => ReactNode }) => children("IN") }));
 // The real header (its brand link and the page's onBrandClick); its quota pill and account button read the account, stood in.
-vi.mock("@/components/v4/V4QuotaPill", () => ({ V4QuotaPill: () => null }));
+// The pill itself stays out; its window helpers are real (the start step's "no estimate" line reads the fullest window with them).
+vi.mock("@/components/v4/V4QuotaPill", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../apps/ui/components/v4/V4QuotaPill.js")>()), V4QuotaPill: () => null
+}));
 vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
   useSensitiveDataConsent: () => ({ ensureConsent: async () => true, declined: false, dialog: null })

@@ -7,6 +7,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { V4StartBar, type StartBarState } from "../../apps/ui/components/v4/V4StartBar.js";
+import { V4StartImpact } from "../../apps/ui/components/v4/V4StartImpact.js";
+import type { ShareMeterModel } from "../../apps/ui/lib/v4/shareMeter.js";
 import { typicalShareLine } from "../../apps/ui/lib/v4/money.js";
 import { boxLine, boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
 import { pathPlanFromMenu } from "../../apps/ui/lib/v4/pathPlan.js";
@@ -531,5 +533,60 @@ describe("job NEXT: step 1's Next in the same bar (Task 75b)", () => {
     expect(onNext).toHaveBeenCalledTimes(1);
     await press(justLink()!);
     expect(calls.onJust).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("finding 22, design C: how long it usually takes and the one meter, under the share's words", () => {
+  const METER: ShareMeterModel = { fill: 20, high: 30, marks: [{ paths: 3, at: 12, on: false }, { paths: 5, at: 20, on: true }, { paths: 7, at: 28, on: false }],
+    ring: { mode: "thorough", at: 40, permille: 21 } };
+  const impact = (over: Partial<Parameters<typeof V4StartImpact>[0]> = {}) => (
+    <V4StartImpact catalog={CATALOG} locale="en" tone="slab" meter={METER} ready={{ kind: "RANGE", low: 4, high: 7 }} noEstimate={false} {...over} />
+  );
+
+  it("the time line, then one meter: the fill, the fainter part, the widths as marks (the chosen one bold), the other depth as a ring", async () => {
+    await mount(props({ impact: impact() }));
+    const info = bar().querySelector(".a4StartBarInfo")!;
+    expect(info.querySelector(".a4StartBarMeter")).toBeNull();
+    expect(info.querySelector(".a4ImpactReady")!.textContent).toBe("Usually ready in 4 to 7 minutes.");
+    expect(follows(info.querySelector(".a4StartBarShare")!, info.querySelector(".a4ImpactReady")!)).toBe(true);
+    const meters = info.querySelectorAll(".a4Meter");
+    expect(meters).toHaveLength(1);
+    const meter = meters[0] as HTMLElement;
+    expect(meter.style.getPropertyValue("--a4-fill")).toBe("20%");
+    expect(meter.style.getPropertyValue("--a4-high")).toBe("30%");
+    expect(meter.style.getPropertyValue("--a4-ring")).toBe("40%");
+    expect([...meter.querySelectorAll(".a4MeterMark")].map((mark) => [mark.textContent, mark.classList.contains("on")]))
+      .toEqual([["3", false], ["5", true], ["7", false]]);
+    expect(meter.querySelector(".a4MeterRingWords")!.textContent).toBe("Thorough 2.1%");
+    expect(meter.querySelector(".a4MeterKey")!.textContent)
+      .toBe("Solid: this choice. Faint: up to what it rarely goes past. Marks: 3, 5 and 7 paths. Ring: Thorough instead.");
+    // The picture is hidden from a screen reader; what only it holds is said once in words.
+    expect(meter.querySelector(".a4MeterPicture")!.getAttribute("aria-hidden")).toBe("true");
+    expect(meter.querySelector(".sr")!.textContent).toBe("With Thorough: usually about 2.1% of this month.");
+  });
+
+  it("about one figure when both ends meet; never a guess when no finished debate of the kind says it", async () => {
+    await mount(props({ impact: impact({ ready: { kind: "ABOUT", minutes: 1 } }) }));
+    expect(bar().querySelector(".a4ImpactReady")!.textContent).toBe("Usually ready in about 1 minute.");
+    await rerender(props({ impact: impact({ ready: { kind: "UNKNOWN" } }) }));
+    expect(bar().querySelector(".a4ImpactReady")!.textContent).toBe("We can't say yet how long it takes.");
+  });
+
+  it("Free: no marks and no ring, the key says only what the picture has", async () => {
+    await mount(props({ freePlan: true, impact: impact({ meter: { fill: 40, high: 60, marks: [], ring: null } }) }));
+    const meter = bar().querySelector<HTMLElement>(".a4Meter")!;
+    expect(meter.querySelector(".a4MeterMarks")).toBeNull();
+    expect(meter.querySelector(".a4MeterRing")).toBeNull();
+    expect(meter.hasAttribute("data-ring")).toBe(false);
+    expect(meter.querySelector(".a4MeterKey")!.textContent).toBe("Solid: this choice. Faint: up to what it rarely goes past.");
+  });
+
+  it("no estimate: it says so first; the meter's CSS moves along the line's start, with no motion when less is asked", async () => {
+    await mount(props({ sharePercent: null, impact: impact({ meter: null, noEstimate: true, ready: { kind: "UNKNOWN" } }) }));
+    expect(bar().querySelector(".a4ImpactNone")!.textContent).toBe("We can't estimate this debate yet. Your quota now:");
+    const own = CSS.slice(CSS.indexOf(".a4Impact{"));
+    expect(own).toMatch(/\.a4MeterFill\{[^}]*transition:width/u);
+    expect(own).toMatch(/\.a4MeterRing\{[^}]*inset-inline-start:var\(--a4-ring/u);
+    expect(own).toMatch(/prefers-reduced-motion: reduce\)\{\.a4MeterHigh,\.a4MeterFill,\.a4MeterRing,\.a4MeterRingWords,\.a4MeterMark\{transition:none\}/u);
   });
 });
