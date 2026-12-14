@@ -48,6 +48,7 @@ const FUNCTIONS: readonly string[] = [
   "held_copy.page_owners(uuid)",
   "held_copy.copy_delete_day(timestamp with time zone)",
   "held_copy.copy_due_at(timestamp with time zone)",
+  "held_copy.person_page_facts(uuid,uuid)",
   "erasure_held_copy.copy_erasure_runs(uuid,uuid)",
   "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamp with time zone,uuid)",
   "held_copy.page_closed_at(uuid)",
@@ -66,7 +67,7 @@ const FUNCTIONS: readonly string[] = [
   "held_copy.complete_notice(uuid,uuid,text)"
 ];
 /** The four tables the step creates, each digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
-const TABLES: readonly string[] = ["held_copy.material_drop", "held_copy.notice", "held_copy.page_seen", "held_copy.site_deletion"];
+const TABLES: readonly string[] = ["held_copy.material_drop", "held_copy.notice", "held_copy.page_seen", "held_copy.site_deletion", "held_copy.page_attempt"];
 /** The reason's column on 0126's erasure binding, and its CHECK. */
 const COLUMNS: readonly (readonly [string, string])[] = [[CHECK_BINDING, "reason"]];
 const CONSTRAINTS: readonly (readonly [string, string])[] = [[CHECK_BINDING, "synthesis_check_erasure_binding_reason_check"]];

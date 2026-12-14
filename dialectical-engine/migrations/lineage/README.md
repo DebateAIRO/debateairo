@@ -5018,8 +5018,15 @@ copy keeps and shows after the team reviews the public debate it rests on, and t
   is due. `held_copy.copy_delete_day` gives the day shown, D (the UTC day of that moment plus the keep days and twelve hours), and
   `held_copy.copy_due_at` the moment it is due (12:00 UTC on D: at least the keep days in full after she was told, at most a day more,
   never before D has begun anywhere), in UTC whatever the session's zone. The closure (`held_copy.page_closed_at`) is the unbroken stretch
-  the page has been closed for good: the earlier of a take-down since it was last published and a team decision during the newest hide,
-  so a take-down after a decision moves nothing and sends no second mail. Those told are everyone in `held_copy.page_owners`: each owner
+  the page has been closed for good, found by walking back through every take-down (until the page is published again) and every team
+  decision (until that hide's REPUBLISH, which 0150's step allows while a take-down holds): a take-down after a decision, or a decision
+  lifted while a take-down holds, moves nothing; one closure, one mail, one day. `held_copy.person_page_facts` gives `closed_at` and
+  `delete_on` by person and page, so a person with only strays or a reserved run sees them on her page and in her list too. The closed
+  notices of a closure that ended are marked (`ended_at`) and never looked at again; after the site's deletion her closed notice stays
+  marked done (`site_deleted_at`), so she is never told of that closure again, and anything of hers seen there later is taken by the next
+  pass with no new mail and no new 30 days. Something of hers the run set cannot take (a run not marked a dig, or one that changed
+  hands) is refused with CLOSED_COPY_ERASURE_LEFT_BEHIND and nothing is deleted. The runner's sweep takes owed pages least recently looked
+  at first (`held_copy.page_attempt`), so a page that throws every time keeps no other waiting. Those told are everyone in `held_copy.page_owners`: each owner
   of a live copy, and each person with a stray or a reservation whose run was made and no copy; one not yet told (a stray that joined
   after the closure, or a first switch-on) is told by the next sweep.
 - The site's deletion once those days are over: `erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)` (the erasure

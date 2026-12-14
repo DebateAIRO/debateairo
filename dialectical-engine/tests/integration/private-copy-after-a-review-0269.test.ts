@@ -422,10 +422,10 @@ const visibilityAgo = (debate: Debate, state: "PRIVATE" | "PUBLISHED", days: num
   VALUES ($1,$2,$3,$4,$5,2,$6,now() - make_interval(days => $7::integer),ledger.allocate_sequence())`,
   [randomUUID(), debate.root, debate.ref, state, randomUUID(), state === "PRIVATE" ? "COPIES_MAY_PERSIST_V1" : "PUBLIC_INDEXED_V1", days]]]);
 /** One pass of the site's deletion as the API runs it: calls until no candidate is left, each from the last candidate looked at. */
-type SiteRow = { outcome: string; copy_id: string | null; failure_code: string | null; notice_id: string | null; notice_at: Date | null };
+type SiteRow = { outcome: string; copy_id: string | null; failure_code: string | null; notice_id: string | null; notice_at: string | null };
 async function siteDeletes(look = 200): Promise<SiteRow[]> {
   const all: SiteRow[] = [];
-  let after: { at: Date; id: string } | null = null;
+  let after: { at: string; id: string } | null = null;
   for (let call = 0; call < 50; call += 1) {
     const rows: SiteRow[] = (await erasure.query<SiteRow>(
       "SELECT * FROM erasure_held_copy.prepare_closed_copy_erasures($1,$2,$3)", [look, after?.at ?? null, after?.id ?? null])).rows;
@@ -660,6 +660,8 @@ describe("0269: the site's deletion beside everything else", () => {
     }
     // The Publish lands: the page is public again, and the copy is no longer due.
     await PUBLISH_AGAIN(debate);
+    // Its closed notice is history now: marked ended once, never looked at again.
+    expect((await siteDeletes()).filter((row) => row.copy_id === copyId).map((row) => row.outcome)).toEqual(["ENDED"]);
     expect((await siteDeletes()).filter((row) => row.copy_id === copyId)).toEqual([]);
     expect(await copyOf(bo, debate)).toBe(copyId);
   }, 300_000);
@@ -687,7 +689,8 @@ describe("0269: the site's deletion beside everything else", () => {
     } finally {
       await seeded([["UPDATE identity.\"user\" SET state = 'active' WHERE owner_ref=$1", [bo.ownerRef]]]);
     }
-    expect(await count("held_copy.notice", "owner_ref=$1", [cy.ownerRef])).toBe(0);
+    // Her notices of the page are gone but the closed one, which stays marked done: no mail is queued by the deletion.
+    expect(await count("held_copy.notice", "owner_ref=$1 AND (kind <> 'COPY_CLOSED' OR site_deleted_at IS NULL)", [cy.ownerRef])).toBe(0);
   }, 300_000);
 });
 
@@ -1100,11 +1103,104 @@ describe("0269: the site deletes only what it told the person about, 30 days aft
     await settle();
     expect((await noticesOf(debate)).map((notice) => [notice.owner_ref, notice.kind]).sort()).toEqual([[bo.ownerRef, "COPY_CLOSED"], [cy.ownerRef, "COPY_CLOSED"]].sort());
     await toldAgo(debate, 31);
+    // Her page and her list give the closing day and the deletion day, by person and page, though she keeps no copy there.
+    const page = (await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref)))! as unknown as { closed_at?: string; delete_on?: string; copy: unknown };
+    expect(page.copy).toBeNull();
+    expect(page).toMatchObject({ delete_on: dayFor(31) });
+    expect(page.closed_at).toBeTruthy();
+    expect((await asOwner(bo, () => api().listOwnCopies(bo.ownerRef)))!.copies.find((entry) => entry.publication_ref === debate.ref)).toMatchObject({ delete_on: dayFor(31) });
     expect((await siteDeletes()).filter((row) => row.outcome === "PREPARED")).toHaveLength(2);
     expect(await count("core.run_content_attestation_secret", "run_id = ANY($1::uuid[])", [[stray, reserved]])).toBe(0);
-    expect(await count("held_copy.notice", "publication_ref=$1", [debate.ref])).toBe(0);
+    // Their closed notices stay, marked done: neither is told of this closure again.
+    expect(await count("held_copy.notice", "publication_ref=$1 AND site_deleted_at IS NULL", [debate.ref])).toBe(0);
     expect((await database.pool.query("SELECT copy_id, run_count FROM held_copy.site_deletion WHERE publication_ref=$1 ORDER BY owner_ref", [debate.ref])).rows)
       .toEqual([{ copy_id: null, run_count: 1 }, { copy_id: null, run_count: 1 }]);
+  }, 300_000);
+
+  it("after the site's deletion she is never told of the same closure again: a run of hers that turns up later is taken at once, with no new mail and no new 30 days; one the run set cannot take is refused with its code, not deleted over and over", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    const later = await reserve(bo, debate, debate.root, "c6");
+    expect(later.outcome).toBe("RESERVED");
+    const { run: cyRun } = await reservedDig(cy, debate);
+    await finished(cyRun);
+    await closedFor(debate, 31);
+    // (Reserved over an hour ago: a younger reservation may still be joining, and holds its deletion back.)
+    await seeded([["UPDATE held_copy.reservation SET reserved_at = now() - interval '2 hours' WHERE owner_ref=$1", [bo.ownerRef]]]);
+    expect((await siteDeletes()).filter((row) => row.outcome === "PREPARED")).toHaveLength(2);
+    expect(await copyOf(bo, debate)).toBeNull();
+    // Her reserved run is made only now, after the deletion, and kept as a stray.
+    const stray = await madeRun(bo, later.runId);
+    expect((await joinReserved(bo, later.reservationId!, stray)).outcome).toBe("STRAYED");
+    await finished(stray);
+    await seeded([["UPDATE held_copy.reservation SET reserved_at = now() - interval '2 hours' WHERE owner_ref=$1", [bo.ownerRef]]]);
+    await settle();
+    const closedOf = async (who: StoryEncryptedOwner) => count("held_copy.notice", "owner_ref=$1 AND kind='COPY_CLOSED'", [who.ownerRef]);
+    expect(await closedOf(bo)).toBe(1);
+    expect((await siteDeletes()).filter((row) => row.outcome === "PREPARED")).toHaveLength(1);
+    expect(await count("core.run_content_attestation_secret", "run_id=$1", [stray])).toBe(0);
+    await settle();
+    expect(await closedOf(bo)).toBe(1);
+    // Cy's next run on the page changes hands, so the run set cannot take it: refused with its code, nothing deleted, and no loop.
+    const kept = await createEncryptedStoryRun(database.pool, cy, "Would a ferry pay later?", undefined, { digRun: true });
+    await seeded([[`INSERT INTO held_copy.stray (run_id, owner_ref, publication_ref, reason, recorded_at) VALUES ($1,$2,$3,'PAGE_TAKEN_DOWN',now())`, [kept, cy.ownerRef, debate.ref]],
+      ["INSERT INTO core.run_ownership_event (run_id, owner_ref, at_seq) VALUES ($1,$2,ledger.allocate_sequence())", [kept, randomUUID()]]]);
+    await settle();
+    expect(await closedOf(cy)).toBe(1);
+    const refused = (await siteDeletes()).filter((row) => row.outcome !== "NOT_DUE" && row.outcome !== "ACCOUNT_CLOSING");
+    expect(refused.filter((row) => row.outcome === "PREPARED")).toEqual([]);
+    expect(refused.some((row) => row.failure_code === "CLOSED_COPY_ERASURE_LEFT_BEHIND")).toBe(true);
+    expect(await count("held_copy.stray", "run_id=$1", [kept])).toBe(1);
+    expect(await count("held_copy.site_deletion", "owner_ref=$1", [cy.ownerRef])).toBe(1);
+  }, 300_000);
+
+  it("a team decision lifted while a take-down holds keeps the first start: one closure, one mail, one day; a page that throws goes behind the others", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    await settle();
+    await hideAgo(debate, 1, "HIDE", 40);
+    await decisionAgo(debate, 1, 35);
+    await settle();
+    const first = (await noticesOf(debate)).filter((notice) => notice.kind === "COPY_CLOSED");
+    expect(first).toHaveLength(1);
+    await visibilityAgo(debate, "PRIVATE", 20);
+    await hideAgo(debate, 2, "REPUBLISH", 10);
+    expect(await stateOf(debate)).toBe("TAKEN_DOWN");
+    await settle();
+    expect((await noticesOf(debate)).filter((notice) => notice.kind === "COPY_CLOSED")).toEqual(first);
+    expect(await count("held_copy.notice", "publication_ref=$1 AND kind='COPY_CLOSED' AND ended_at IS NULL", [debate.ref])).toBe(1);
+  }, 300_000);
+
+  it("the runner's sweep takes the page looked at longest ago first, so a page that throws every time keeps no other waiting", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const [first, second] = [await publishedDebate(ana), await publishedDebate(ana)];
+    await reservedDig(bo, first);
+    await reservedDig(bo, second);
+    await settle();
+    await TAKE_DOWN(first);
+    await TAKE_DOWN(second);
+    await database.pool.query(`CREATE OR REPLACE FUNCTION public.refuse_page_0269() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.publication_ref = '${first.ref}'::uuid THEN RAISE EXCEPTION USING MESSAGE = 'SETTLE_PROBE_0269'; END IF; RETURN NEW; END $$`);
+    await database.pool.query("CREATE TRIGGER refuse_page_0269 BEFORE INSERT ON held_copy.page_seen FOR EACH ROW EXECUTE FUNCTION public.refuse_page_0269()");
+    try {
+      // Settle everything else first, so only these two are owed.
+      await settle();
+      await seeded([["UPDATE held_copy.page_attempt SET attempted_at = now() - interval '1 hour' WHERE publication_ref=$1", [first.ref]],
+        ["UPDATE held_copy.page_attempt SET attempted_at = now() - interval '1 minute' WHERE publication_ref=$1", [second.ref]]]);
+      const one = async () => (await runner.query<{ settled: { failures: string[]; pages: number } }>("SELECT held_copy.settle_copy_pages(1) AS settled")).rows[0]!.settled;
+      expect(await one()).toMatchObject({ failures: ["SETTLE_PROBE_0269"] });
+      // The page that threw was looked at last: the next pass of one page takes the other, owed again.
+      await PUBLISH_AGAIN(second);
+      await seeded([["UPDATE held_copy.page_attempt SET attempted_at = now() - interval '1 minute' WHERE publication_ref=$1", [second.ref]]]);
+      expect((await one()).failures).toEqual([]);
+    } finally {
+      await database.pool.query("DROP TRIGGER refuse_page_0269 ON held_copy.page_seen");
+      await database.pool.query("DROP FUNCTION public.refuse_page_0269()");
+    }
   }, 300_000);
 
   it("copies it cannot act on never fill a pass: a closing account is left out and named once, a running copy is passed by, and the one after is deleted", async () => {
@@ -1144,7 +1240,8 @@ describe("0269: the site deletes only what it told the person about, 30 days aft
       RAISE EXCEPTION USING MESSAGE = 'DELETION_PROBE_0269'; END $$`);
     await database.pool.query("CREATE TRIGGER refuse_deletion_0269 BEFORE INSERT ON held_copy.site_deletion FOR EACH ROW EXECUTE FUNCTION public.refuse_deletion_0269()");
     try {
-      expect((await siteDeletes()).find((row) => row.outcome === "FAILED")).toMatchObject({ failure_code: "DELETION_PROBE_0269" });
+      const mine = await copyOf(bo, debate);
+      expect((await siteDeletes()).find((row) => row.outcome === "FAILED" && row.copy_id === mine)).toMatchObject({ failure_code: "DELETION_PROBE_0269" });
       expect(await copyOf(bo, debate)).not.toBeNull();
       expect(await count("identity.synthesis_check_erasure_binding", "run_id=$1", [run])).toBe(0);
     } finally {

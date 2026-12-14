@@ -543,7 +543,7 @@ export class PostgresCopyNoticeRepository {
 }
 
 /** 0269: what the site's deletion of one copy closed for good answered. */
-export type ClosedCopyErasureOutcome = "PREPARED" | "GONE" | "NOT_DUE" | "RUNNING" | "ACCOUNT_CLOSING" | "CONTENDED" | "FAILED";
+export type ClosedCopyErasureOutcome = "PREPARED" | "ENDED" | "GONE" | "NOT_DUE" | "RUNNING" | "ACCOUNT_CLOSING" | "CONTENDED" | "FAILED";
 
 /**
  * 0269: the site's deletion of the private copies whose public debate stayed closed for good past their keep days, on the erasure login:
@@ -556,10 +556,10 @@ export class PostgresClosedCopyErasureRepository {
    * One call: at most `look` candidates after `after` (null: from the oldest), at most one copy deleted. Each row's notice is the cursor
    * for the next call; an ACCOUNT_CLOSING row with no notice comes first on a first call, its code the number of such people.
    */
-  async prepare(look: number, after: Readonly<{ at: Date; noticeId: string }> | null): Promise<readonly Readonly<{ outcome: ClosedCopyErasureOutcome;
-    copyId: string | null; failureCode: string | null; cursor: Readonly<{ at: Date; noticeId: string }> | null }>[]> {
+  async prepare(look: number, after: Readonly<{ at: string; noticeId: string }> | null): Promise<readonly Readonly<{ outcome: ClosedCopyErasureOutcome;
+    copyId: string | null; failureCode: string | null; cursor: Readonly<{ at: string; noticeId: string }> | null }>[]> {
     return (await this.pool.query<{ outcome: ClosedCopyErasureOutcome; copy_id: string | null; failure_code: string | null; notice_id: string | null;
-      notice_at: Date | null }>("SELECT * FROM erasure_held_copy.prepare_closed_copy_erasures($1,$2,$3)", [look, after?.at ?? null, after?.noticeId ?? null])).rows
+      notice_at: string | null }>("SELECT * FROM erasure_held_copy.prepare_closed_copy_erasures($1,$2,$3)", [look, after?.at ?? null, after?.noticeId ?? null])).rows
       .map((row) => Object.freeze({ outcome: row.outcome, copyId: row.copy_id, failureCode: row.failure_code,
         cursor: row.notice_id === null || row.notice_at === null ? null : Object.freeze({ at: row.notice_at, noticeId: row.notice_id }) }));
   }

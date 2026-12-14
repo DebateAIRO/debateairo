@@ -4776,7 +4776,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.amendsPostconditionsOf).toEqual(amendments);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["held_copy.material_drop", "held_copy.page_seen",
-      "held_copy.notice", "held_copy.site_deletion"]);
+      "held_copy.notice", "held_copy.site_deletion", "held_copy.page_attempt"]);
     expect(statements).not.toMatch(/\bCREATE SCHEMA\b|\bDROP (?:TABLE|FUNCTION|SCHEMA|INDEX)\b|\bbilling\./u);
     // Its only ALTERs of earlier tables: the reason on 0126's erasure binding, and the public row 0256's line rows and answers were built on.
     expect([...new Set([...statements.matchAll(/^ALTER TABLE ([a-z_.]+) /gmu)].map((match) => match[1]))]).toEqual(["identity.synthesis_check_erasure_binding",
@@ -4808,7 +4808,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       ["held_copy.list_own_copies", sql0264, /ELSE \(SELECT pg_catalog\.count\(\*\)::integer FROM held_copy\.dig AS dig WHERE dig\.copy_id = live\.copy_id\) END,|'last_activity_at', page\.last_at\) ORDER BY/u, /hidden_digs|review_facts/u],
       ["held_copy.record_answer", sql0265, null, /hidden_answers/u],
       ["held_copy.reopen_dig", sql0265, null, /HIDDEN_BY_REVIEW/u],
-      ["held_copy.read_own_page", sql0265, /'reopenable', ended\.run_id IS NOT NULL AND current\.round|WHERE reopen\.run_id = dig\.dig_run_id\), 0\)::smallint AS round$/u, /hidden/u],
+      ["held_copy.read_own_page", sql0265, /'reopenable', ended\.run_id IS NOT NULL AND current\.round|WHERE reopen\.run_id = dig\.dig_run_id\), 0\)::smallint AS round$|'delete_target', v_target\);$/u, /hidden/u],
       ["held_copy.read_newest_material", sql0265, /SELECT pg_catalog\.jsonb_build_object\(|<> 'TAKEN_DOWN'$/u, /dropped/u],
       ["held_copy.dig_material_reviewed", sql0266, /known\.at IS NOT NULL\), false\)/u, /material_drop/u],
       ["serve.run_removed_by_synthesis_check", (await bytesOf("0126_synthesis_check.sql")).toString("utf8"), /synthesis_check_erasure_binding WHERE run_id=p_run_id\)$/u, /reason='SYNTHESIS_CHECK'/u]] as const) {

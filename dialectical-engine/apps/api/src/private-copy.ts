@@ -140,34 +140,64 @@ const CLOSED_COPY_ERASURES_PER_PASS = 20;
 /** How many candidates one call looks at, and one pass at most, so copies that cannot be acted on now never fill a pass. */
 const CLOSED_COPY_CANDIDATES_PER_CALL = 50;
 const CLOSED_COPY_CANDIDATES_PER_PASS = 200;
+/** How often a state of the site's deletion that lasts is logged again. */
+const CLOSED_COPY_LOG_EVERY_MS = 60 * 60_000;
 
 /**
  * The site's deletion of the private copies whose public debate stayed closed for good past their keep days (0269), on the erasure
  * login, for the API's erasure loop. A copy that could not be taken now (busy, running, failed) stays due and is tried on the next pass;
  * each such answer is logged with its code and nothing else.
  */
-export function closedCopyErasureOf(erasurePool: Pool, log: (line: string) => void = (line) => console.error(line)): Readonly<{ run: () => Promise<number> }> {
+export function closedCopyErasureOf(erasurePool: Pool, log: (line: string) => void = (line) => console.error(line),
+  now: () => number = () => Date.now()): Readonly<{ run: () => Promise<number> }> {
   const repository = new PostgresClosedCopyErasureRepository(erasurePool);
+  // Kept from one pass to the next, so a pass starts where the last one stopped and wraps at the end: candidates that cannot be acted on
+  // never keep the newer ones waiting.
+  let after: Readonly<{ at: string; noticeId: string }> | null = null;
+  // Each state is logged when it starts, then at most once an hour while it lasts, not on every pass.
+  const lastSaid = new Map<string, number>();
+  const say = (key: string, line: string) => {
+    const at = lastSaid.get(key);
+    if (at !== undefined && now() - at < CLOSED_COPY_LOG_EVERY_MS) return;
+    lastSaid.set(key, now());
+    log(line);
+  };
   return Object.freeze({
     run: async () => {
-      // Each call deletes at most one copy and holds only its locks; the pass goes on from the last candidate looked at until enough copies
-      // were deleted, enough candidates were looked at, or none is left. Each line names the site's reason, so support tells these from
-      // the check's own deletions.
-      let after: Readonly<{ at: Date; noticeId: string }> | null = null;
+      // Each call deletes at most one copy and holds only its locks; each line names the site's reason, so support tells these from the
+      // check's own deletions.
       let prepared = 0;
       let looked = 0;
+      let wrapped = false;
+      let whole = false;
+      const fromTop = after === null;
+      const seen = new Set<string>();
       while (prepared < CLOSED_COPY_ERASURES_PER_PASS && looked < CLOSED_COPY_CANDIDATES_PER_PASS) {
         const outcomes = await repository.prepare(CLOSED_COPY_CANDIDATES_PER_CALL, after);
         const candidates = outcomes.filter((found) => found.cursor !== null);
         for (const found of outcomes) {
           if (found.outcome === "PREPARED") prepared += 1;
-          if (found.outcome !== "PREPARED" && found.outcome !== "GONE" && found.outcome !== "NOT_DUE") {
-            log(`[CLOSED_COPY_ERASURE_${found.outcome}] SITE_CLOSED_FOR_GOOD${found.failureCode === null ? "" : ` ${found.failureCode}`}`);
-          }
+          if (found.outcome === "PREPARED" || found.outcome === "ENDED" || found.outcome === "GONE" || found.outcome === "NOT_DUE") continue;
+          const key = `${found.outcome}:${found.failureCode ?? ""}:${found.copyId ?? found.cursor?.noticeId ?? ""}`;
+          seen.add(key);
+          say(key, `[CLOSED_COPY_ERASURE_${found.outcome}] SITE_CLOSED_FOR_GOOD${found.failureCode === null ? "" : ` ${found.failureCode}`}`);
         }
-        if (candidates.length === 0) break;
+        if (candidates.length === 0) {
+          // The end: back to the oldest, once a pass. Reaching it having looked at every candidate since the top means the pass saw them all.
+          if (fromTop || wrapped || after === null) { whole = true; break; }
+          after = null;
+          wrapped = true;
+          continue;
+        }
         looked += candidates.length;
         after = candidates[candidates.length - 1]!.cursor;
+      }
+      // A state not seen again by a pass that saw every candidate has ended: said once, and forgotten.
+      for (const key of [...lastSaid.keys()]) {
+        if (whole && !seen.has(key)) {
+          lastSaid.delete(key);
+          log(`[CLOSED_COPY_ERASURE_${key.split(":")[0]}_ENDED] SITE_CLOSED_FOR_GOOD`);
+        }
       }
       if (prepared > 0) log(`[CLOSED_COPY_ERASURE_PREPARED] SITE_CLOSED_FOR_GOOD ${prepared}`);
       return prepared;

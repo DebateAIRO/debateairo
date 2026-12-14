@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0269_private_copy_after_a_review.sql",
-    "sha256": "29633a0b60e1f83c8fb6038e374b9fc0429ad7b30fd4412fc62557a56d8a1a83"
+    "sha256": "5e6e4078a2232be4451f05bc9f3c91e0cb3bf48537f0a3fe53e4884f6625d8a9"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",
