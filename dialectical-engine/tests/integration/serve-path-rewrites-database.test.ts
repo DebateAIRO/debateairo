@@ -241,9 +241,10 @@ describe("W4-5 the rewrites served from the real store", () => {
       picks: [{ kind: "NEEDS_MORE_WEB", place: `path:${root.position}`, text: SUGGESTED, by: "AI_SUGGESTION" },
         { kind: "OWN_VIEW", place: `path:${root.position}`, text: OWN_WORDS, by: "PERSON_OWN_VIEW" }],
       rewrite: rootAnswer.path_rewrites!.paths[0]!.history[0] });
+    // Every writer failing is not a failure a later attempt can get past, so the person reads that no further try will come.
     expect(oneAnswer.path_rewrites!.paths).toEqual([{ position_ref: one.position, current: null, changed_below: true,
       history: [{ rewrite_id: expect.any(String), dig_run_id: two.runId, dig_level: 2, dig_finished_at: expect.any(String),
-        state: "FAILED", failed_at: expect.any(String) }] }]);
+        state: "FAILED", failed_at: expect.any(String), retry: "NOT_FINISHED" }] }]);
     expect(oneAnswer.path_rewrites!.changed_since).toEqual({ count: 0, since_report_version: null });
     // Its points and answer text serve as usual (Q-D13).
     expect(oneAnswer.reversal_point).toBe("none");

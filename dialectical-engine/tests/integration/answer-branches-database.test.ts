@@ -113,7 +113,7 @@ async function root(runId: string, label: string): Promise<string> {
   return nodeId;
 }
 
-/** b1's web step as a path debate stores it, under its path id: the planner's decision and one FOUND search with its page. */
+/** b1's web step as a path debate stores it, under its path id: the planner's decision, one FOUND search, its page and reader 1's reading of it. */
 async function searchedB1(runId: string): Promise<void> {
   const ports = await postgresWebStepPorts(database.pool, runId);
   try {
@@ -127,6 +127,11 @@ async function searchedB1(runId: string): Promise<void> {
     expect(await store.recordPage({ runId, pageId, searchId, rank: 1, readDepth: "whole", text: null,
       about: cipher.seal(WEB_EVIDENCE_CARRIERS.page, pageId, { url: "https://news.example.org/t58-queues", site: "news.example.org",
         title: "Ferry queues", date: "2026-10-30" }) })).toBe("RECORDED");
+    // Reader 1 read the page: a path whose found pages no reader 1 read went on without the web and is served FAILED, not SEARCHED.
+    const readingId = webStepRowId(runId, "reading", pageId, "1");
+    expect(await store.recordReading({ runId, readingId, pageId, reader: 1, maker: "anthropic", outcome: "READ", grade: 2,
+      settingsVersion: null, line: cipher.seal(WEB_EVIDENCE_CARRIERS.reading, readingId, { line: "It counts the ferry queues.", language: "en" }) }))
+      .toBe("RECORDED");
   } finally {
     await ports.close();
   }
