@@ -79,6 +79,27 @@ describe('the release key in the narrowed environment',()=>{
   for(const value of ['1','123456','000000000001'])expect(env.isNetopiaLogoId(value),value).toBe(true);
   for(const value of ['','12a',' 1','1 ','-1','1234567890123',undefined,123456])expect(env.isNetopiaLogoId(value),String(value)).toBe(false);
  });
+ // Private copies: one switch name in all three programs. The website's comes from the UI list; the API's and the runner's from their own shapes,
+ // which refuse any value but true or false. The website checks its own value at start; the strict form is release-env's check too.
+ it('admits PRIVATE_COPY_OFFERED on the website, the API and the runner',()=>{
+  const ui=(value:string)=>({NODE_ENV:'production',PUBLIC_APP_URL:'https://v3-preview.dezbatere.ro',PORT:'3100',DIALECTICAL_UI_HOST:'127.0.0.1',DIALECTICAL_API_BASE:'http://127.0.0.1:3101',NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON:env.PREVIEW_FREE_MODEL_IDS_JSON,RELEASE_KEY:KEY,PRIVATE_COPY_OFFERED:value});
+  const built={builtModelRosterFlag:env.PREVIEW_FREE_MODEL_IDS_JSON};
+  for(const value of ['false','true']){
+   expect(env.narrowEnvironment('ui',ui(value),built,pin,plan).environment.PRIVATE_COPY_OFFERED,value).toBe(value);
+   expect(env.narrowEnvironment('api',{...api(KEY),PRIVATE_COPY_OFFERED:value},runtime,pin,plan).environment.PRIVATE_COPY_OFFERED,value).toBe(value);
+   expect(env.narrowEnvironment('runner',runner({PRIVATE_COPY_OFFERED:value}),runtime,pin,plan).environment.PRIVATE_COPY_OFFERED,value).toBe(value);
+  }
+  for(const value of ['yes','TRUE','1',' true']){
+   expect(()=>env.narrowEnvironment('api',{...api(KEY),PRIVATE_COPY_OFFERED:value},runtime,pin,plan),value).toThrow(/^PREVIEW_ENVIRONMENT_REFUSED$/);
+   expect(()=>env.narrowEnvironment('runner',runner({PRIVATE_COPY_OFFERED:value}),runtime,pin,plan),value).toThrow(/^PREVIEW_ENVIRONMENT_REFUSED$/);
+  }
+ });
+ it('isPrivateCopySwitch takes exactly true or false, the same rule as the website\'s start check',()=>{
+  for(const value of ['true','false'])expect(env.isPrivateCopySwitch(value),value).toBe(true);
+  for(const value of ['','yes','TRUE','False','1','0',' true','true ',undefined,true,false])expect(env.isPrivateCopySwitch(value),String(value)).toBe(false);
+  const server=readFileSync(resolve(import.meta.dirname,'../../apps/ui/server.mjs'),'utf8');
+  expect(server).toContain('if (privateCopyOffered !== undefined && privateCopyOffered !== "true" && privateCopyOffered !== "false") throw refuse("PRIVATE_COPY_OFFERED_INVALID");');
+ });
  it('isPaymentMarksList takes only the strict form',()=>{
   expect(env.PAYMENT_MARK_NAMES).toEqual(['netopia','visa','mastercard']);
   expect(Object.isFrozen(env.PAYMENT_MARK_NAMES)).toBe(true);

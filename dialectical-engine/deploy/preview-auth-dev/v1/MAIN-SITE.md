@@ -5153,6 +5153,35 @@ exit 0
 Expect `the help chat is switched off …` and a `written:` line, or `… off already; nothing changed`, then
 `SUPPORTOFF_DONE`. On `the help chat is still on: ask at once`, the gate's brakes (6.5) stop it meanwhile.
 
+### 5.12 Private copies of public debates: three switches, all off
+
+**What they are.** A person who digs on a public debate may keep the dig private: it then goes on their own private
+copy of that debate, which only they see. Three programs each have a switch named `PRIVATE_COPY_OFFERED`, one line in
+each of the current release's own files: the runner's (`runner-<label>.env`: it writes a kept dig onto the copy), the
+API's (`api-<label>.env`: Start takes such a dig, and the copy's reads, its Delete and its notices work) and the
+website's (`ui-<label>.env`: it shows the box "Keep this dig private" and the copy's page). Each is off unless its line
+says `true`; a line absent or `false` is off. Today none of the files holds the line, so all three are off.
+
+**The order.** On: the runner first, then the API, then the website. The website's box needs an API that takes such a
+dig, and the API must not take one before a runner can write it. Off again: the other way round, the website first,
+then the API, then the runner. A program reads its line only when it starts, so each change needs that program
+restarted before the next one changes. A dig the API took while the runner's switch is off waits, written by nothing,
+until that switch is on again.
+
+**A wrong value.** Each program refuses to start on a value other than `true` or `false`. The website's journal then
+says `PREVIEW_UI_STARTUP_REFUSED PRIVATE_COPY_OFFERED_INVALID`; the API and the runner refuse through their own
+settings check (`PREVIEW_API_STARTUP_REFUSED`, `PREVIEW_RUNNER_STARTUP_REFUSED`), without the setting's name. The
+release guide's SAME checks print `UI_PRIVATE_COPY_OFFERED:<label>` for the website's line.
+
+**Releases.** The website of a release before this code lets through only the settings it lists, so it refuses the
+name (`PREVIEW_UI_STARTUP_REFUSED`): the line goes only into the files of a release that knows it, never into `ui.env`
+or an older release's file. Each upload derives the new release's files from the old one's, byte for byte, so once a
+release's files hold the lines every later release carries them. Never change one during an upload.
+
+**Before it goes on.** The release being served must carry private copies and the Terms and the Privacy Policy that
+describe them. No key, no secret and no database step is needed beyond that release's own. No step of this document
+turns the switches on yet: ask.
+
 
 ---
 

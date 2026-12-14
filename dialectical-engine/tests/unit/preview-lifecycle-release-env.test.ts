@@ -216,6 +216,18 @@ describe('sameChecks', () => {
     expect(sameChecks([older, funded(newer)]).map(result => result.check).filter(check => check.includes('INTERNAL_ALLOWANCE'))).toEqual([]);
   });
 
+  it('checks each release\'s private copies switch on the website: absent, true or false, right after its NETOPIA logo id', () => {
+    const older = release('old-v1', 'A', OLD_KEY), newer = release('new-v1', 'B', NEW_KEY);
+    const results = sameChecks([older, newer]);
+    expect(bad(results)).toEqual([]);
+    const checks = results.map(result => result.check);
+    for (const label of ['old-v1', 'new-v1']) expect(checks.indexOf(`UI_PRIVATE_COPY_OFFERED:${label}`)).toBe(checks.indexOf(`UI_NETOPIA_LOGO_ID:${label}`) + 1);
+    // A release may turn it on or off on purpose: no cross-release check.
+    const copy = (value: string) => ({ ...newer, ui: { ...newer.ui, PRIVATE_COPY_OFFERED: value } });
+    for (const value of ['false', 'true']) expect(bad(sameChecks([older, copy(value)])), value).toEqual([]);
+    for (const value of ['yes', 'TRUE', ' true', '']) expect(bad(sameChecks([older, copy(value)])), JSON.stringify(value)).toEqual(['UI_PRIVATE_COPY_OFFERED:new-v1']);
+  });
+
   it('NV-07: two releases on one host name one restore fence file, or the newer names one the older does not know', () => {
     const older = release('old-v1', 'A', OLD_KEY), newer = release('new-v1', 'B', NEW_KEY);
     const fence = (base: typeof older, path: string) => ({ ...base, api: { ...base.api, RESTORE_FENCE_PATH: path } });
