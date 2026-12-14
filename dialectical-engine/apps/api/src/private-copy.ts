@@ -177,6 +177,10 @@ export function closedCopyErasureOf(erasurePool: Pool, log: (line: string) => vo
         const candidates = outcomes.filter((found) => found.cursor !== null);
         for (const found of outcomes) {
           if (found.outcome === "PREPARED") prepared += 1;
+          // Deleted, with runs the site could not take left where they are: said once, with how many and why.
+          if (found.outcome === "PREPARED" && found.failureCode !== null) {
+            log(`[CLOSED_COPY_ERASURE_LEFT_BEHIND] SITE_CLOSED_FOR_GOOD ${found.failureCode}`);
+          }
           if (found.outcome === "PREPARED" || found.outcome === "ENDED" || found.outcome === "GONE" || found.outcome === "NOT_DUE") continue;
           const key = `${found.outcome}:${found.failureCode ?? ""}:${found.copyId ?? found.cursor?.noticeId ?? ""}`;
           seen.add(key);

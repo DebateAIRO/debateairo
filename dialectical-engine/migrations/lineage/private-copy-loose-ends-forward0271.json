@@ -1,0 +1,49 @@
+{
+  "version": "private-copy-loose-ends-forward0271-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0270_run_ready_minutes.sql",
+    "manifestSha256": "5b3e9fc317c4b07878040e9905f60520e42938ede178ba506cb2a6c501e95650",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0271_private_copy_loose_ends.sql",
+    "sha256": "9fcd98272df9704a1922d2722e4debcb774af7431768fc9fad52bec050bdc450"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": [
+    {
+      "step": "0256_private_copy.sql",
+      "field": "function_definition",
+      "functions": [
+        "held_copy.mark_deleted(uuid)"
+      ]
+    },
+    {
+      "step": "0265_private_copy_closed_pages.sql",
+      "field": "function_definition",
+      "functions": [
+        "held_copy.mark_deleted(uuid)"
+      ]
+    },
+    {
+      "step": "0269_private_copy_after_a_review.sql",
+      "field": "function_definition",
+      "functions": [
+        "held_copy.page_owed(uuid)",
+        "held_copy.settle_copy_pages(integer)",
+        "held_copy.mark_deleted(uuid)",
+        "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamp with time zone,uuid)"
+      ],
+      "relations": [
+        "held_copy.notice"
+      ],
+      "constraints": [
+        "notice_dropped_reason_check"
+      ]
+    }
+  ]
+}

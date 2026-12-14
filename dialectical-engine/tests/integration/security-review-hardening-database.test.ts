@@ -3985,11 +3985,13 @@ describe("F2: no dig is published, by the owner's decision", () => {
     // erasure's dig search, which only reads it (a run is taken with its debate only when it carries the mark) and no login may call,
     // and since 0248 the rule for the person's Delete, which only reads it (a marked run is a dig, deleted alone only when the rule allows it),
     // and since 0262 the private copy's Delete, which only reads it (it marks only runs that carry the mark, as 0247 would); since 0269
-    // that reading is the run set both the person's Delete and the site's deletion of a closed copy read, which no login may run.
+    // that reading is the run set both the person's Delete and the site's deletion of a closed copy read, which no login may run; since
+    // 0271 the site's deletion also reads the mark to say why a run it could not take was left behind.
     expect((await database.pool.query<{ fn: string }>(`SELECT p.oid::regprocedure::text AS fn FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid=p.pronamespace
       WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND p.prosrc ~ 'identity\\.dig_run\\M' ORDER BY 1`)).rows.map(({ fn }) => fn))
       .toEqual(["core.create_encrypted_run(jsonb,uuid,uuid,jsonb)", "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)",
         "erasure_digs.private_erasure_dig_runs(uuid[],uuid)", "erasure_held_copy.copy_erasure_runs(uuid,uuid)",
+        "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamp with time zone,uuid)",
         "identity.forget_erased_debate_page_memory(uuid)", "identity.run_is_dig(uuid)"]);
     // Neither Delete writes the mark: no write names it.
     for (const signature of ["erasure_held_copy.copy_erasure_runs(uuid,uuid)", "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)",
