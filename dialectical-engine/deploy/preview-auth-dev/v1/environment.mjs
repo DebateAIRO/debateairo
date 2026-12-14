@@ -188,11 +188,14 @@ export function isPaymentMarksList(value) {
 }
 /** The website's NETOPIA logo id form (apps/ui/lib/billing/paymentMarks.ts NETOPIA_LOGO_ID_FORM; a unit test pins the two equal), for the test site's tools: 1 to 12 digits. */
 export function isNetopiaLogoId(value) { return typeof value==='string'&&/^[0-9]{1,12}$/.test(value); }
+/** The website's private copies switch (apps/ui/server.mjs PRIVATE_COPY_OFFERED_INVALID; a unit test pins the two equal), for the test site's tools: exactly true or false. */
+export function isPrivateCopySwitch(value) { return value==='true'||value==='false'; }
 // RELEASE_KEY: the website refuses to start without its release key (side-by-side spec §1, §7; apps/ui/release-edge.mjs).
 // PAYMENT_MARKS_AVAILABLE: the website's payment marks list (deploy/vps/README.md §14.7); a release before T+1 refuses it, so it goes only into the ui file of a release that lists it here.
 // DIALECTICAL_UI_API_PROOF_PATH: the UI-to-API proof (NV-03); a release before NV-03 refuses it, so it goes only into the ui file of a release that lists it here (SB5c).
 // NETOPIA_LOGO_ID: the shop id of NETOPIA's hosted logo; the website refuses another form at start (NETOPIA_LOGO_ID_INVALID); a release before this code refuses the name, so it goes only into the ui file of a release that lists it here.
-const UI=['NODE_ENV','PUBLIC_APP_URL','PORT','DIALECTICAL_UI_HOST','DIALECTICAL_API_BASE','DIALECTICAL_UI_TRUSTED_PROXIES','DIALECTICAL_UI_EDGE_SECRET_PATH','NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON','TURNSTILE_SITE_KEY','RELEASE_KEY','PAYMENT_MARKS_AVAILABLE','DIALECTICAL_UI_API_PROOF_PATH','NETOPIA_LOGO_ID'];
+// PRIVATE_COPY_OFFERED: the website's switch for private copies of public debates, "true" or "false" (absent: off); the website refuses another value at start (PRIVATE_COPY_OFFERED_INVALID). The API's and the runner's switches of the same name come from their own settings shapes. A release from before private copies refuses the name in all three programs (the website: a release before it is listed here), and none of them names it in the refusal, so the line goes only into the files of a release that knows it, never into api.env, runner.env, ui.env or an older release's file.
+const UI=['NODE_ENV','PUBLIC_APP_URL','PORT','DIALECTICAL_UI_HOST','DIALECTICAL_API_BASE','DIALECTICAL_UI_TRUSTED_PROXIES','DIALECTICAL_UI_EDGE_SECRET_PATH','NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON','TURNSTILE_SITE_KEY','RELEASE_KEY','PAYMENT_MARKS_AVAILABLE','DIALECTICAL_UI_API_PROOF_PATH','NETOPIA_LOGO_ID','PRIVATE_COPY_OFFERED'];
 /**
  * Side-by-side spec §1 (O1): a preview process starts only as its plan's release. Its RELEASE_KEY must be exactly
  * r<plan register pin>-<first 12 hex of the plan's source revision>, so an env file of another release (another

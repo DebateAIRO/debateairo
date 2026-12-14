@@ -565,7 +565,8 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     params: { debateUrl: "url", dig: "flag" }
   }),
   // 0269: what a team review did to a person's private copy of a public debate. What happened to the copy, the date where there is one, and
-  // links to the copy's page and to the Terms: never why, never who reported or acted, never a word of the debate (not its question either).
+  // links to the copy's page and to the Terms. The closed notice gives only the general reason (content the Terms don't allow, the catalogue's
+  // fixed words); never which rule or what the content was, never who reported or decided, never a word of the debate (not its question either).
   COPY_CLOSED: define({
     catalogue: "mail", subject: "mail.copyNotice.closedSubject",
     paragraphs: ["mail.copyNotice.closed", { button: "copyUrl", label: "mail.copyNotice.closedButton" }, { small: "mail.M1.termsCurrent" }],

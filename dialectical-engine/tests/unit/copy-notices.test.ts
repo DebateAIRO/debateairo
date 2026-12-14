@@ -13,19 +13,40 @@ import { hiddenByReview, readOwnerAnswer, readOwnerRun, type OwnerReadDeps } fro
 import { CopyNoticeReconciler, copyNoticeParams, type CopyNoticeClaim, type CopyNoticeOutcome, type CopyNoticeRepository } from "../../apps/api/src/copy-notices.js";
 
 const LINKS = { copyUrl: "https://dezbatere.ro/public/debate/11111111-1111-4111-8111-111111111111/private-copy", termsUrl: "https://dezbatere.ro/terms" };
-/** Words that must never reach these mails: a reason, a reporter, a team member, the debate's question. */
-const NEVER = /reason|report(?:ed|er)|staff|team member|hate|personal data|ferry|pier/iu;
+/**
+ * Words that must never reach these mails: a reason beyond the closed notice's one general sentence, a rule or its category, a reporter, a
+ * team member or a decision, a person's pseudonym, the debate's question.
+ */
+const NEVER = new RegExp([
+  "reason", "report(?:ed|er|s)?", "flag(?:ged)?", "complain", "staff", "team member", "moderat", "decid", "decision", "admin",
+  "hate", "harass", "threat", "violen", "sexual", "spam", "copyright", "illegal", "misinformation", "personal data", "privacy",
+  "rule", "section", "clause", "§", "Quiet Heron", "Gentle Finch", "Steady Lark", "ferry", "pier"
+].join("|"), "iu");
+/** The closed notice's one general reason, the same for every copy (the catalogue's fixed words). */
+const GENERAL_REASON = "was taken off the site because it contained content our Terms don't allow.";
 
 describe("the notices to people who keep a private copy", () => {
   it("COPY_CLOSED says the copy is closed and the day it will be deleted, and links to the copy's page and the Terms", () => {
     const mail = renderMail("COPY_CLOSED", "en", copyNoticeParams({ kind: "COPY_CLOSED", deleteOn: "2027-01-12", hiddenCount: null }, LINKS));
     expect(mail.subject).toBe("Your private copy of a public debate is closed");
-    expect(mail.text).toContain("A public debate you kept a private copy of is no longer public, so your copy is closed.");
-    expect(mail.text).toContain("We will delete the copy and every dig on it on 12 January 2027.");
+    expect(mail.text).toContain("A public debate you kept a private copy of was taken off the site because it contained content our Terms don't allow. "
+      + "Your copy is built on that debate, so it is closed too: nobody can read it, and nothing more can be written on it. "
+      + "This is about the public debate, not about anything you wrote. We will delete the copy and every dig on it on 12 January 2027. "
+      + "You can delete it sooner from the copy's page.");
+    // The general reason is said once, and nothing more of why.
+    expect(mail.text.split(GENERAL_REASON)).toHaveLength(2);
     expect(mail.text).toContain("Open the copy's page");
     expect(mail.text).toContain(LINKS.copyUrl);
     expect(mail.text).toContain(LINKS.termsUrl);
     expect(mail.text).not.toMatch(NEVER);
+  });
+
+  it("only the closed notice gives the general reason; the other two give none", () => {
+    for (const kind of ["COPY_PART_CHANGED", "COPY_OPEN_AGAIN"] as const) {
+      const mail = renderMail(kind, "en", copyNoticeParams({ kind, deleteOn: null, hiddenCount: 1 }, LINKS));
+      expect(mail.text).not.toContain(GENERAL_REASON);
+      expect(mail.text).not.toMatch(/don't allow|not allowed|because/iu);
+    }
   });
 
   it("COPY_PART_CHANGED says part changed, and how many digs are hidden only when some are", () => {

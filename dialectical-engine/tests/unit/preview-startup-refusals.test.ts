@@ -26,10 +26,11 @@ describe("named startup refusals", () => {
     for (const code of [
       "PREVIEW_ORIGIN_NOT_LISTED", "PREVIEW_MAIN_ORIGIN_NOT_HOSTED", "PREVIEW_STAFF_ORIGIN_MISMATCH",
       "PREVIEW_ASKS_OPEN_TO_INVALID", "PREVIEW_MAIL_ORIGIN_MISMATCH", "PREVIEW_LIVE_PAYMENTS_REFUSED:netopia-base",
-      // The website's own start refusal (apps/ui/server.mjs): the journal names the setting, never its value.
-      "NETOPIA_LOGO_ID_INVALID"
+      // The website's own start refusals (apps/ui/server.mjs): the journal names the setting, never its value.
+      "NETOPIA_LOGO_ID_INVALID", "PRIVATE_COPY_OFFERED_INVALID"
     ]) expect(isNamedRefusal(code)).toBe(true);
-    for (const code of ["NETOPIA_LOGO_ID_INVALID:12a", "NETOPIA_LOGO_ID_INVALIDX", "netopia_logo_id_invalid"]) expect(isNamedRefusal(code)).toBe(false);
+    for (const code of ["NETOPIA_LOGO_ID_INVALID:12a", "NETOPIA_LOGO_ID_INVALIDX", "netopia_logo_id_invalid",
+      "PRIVATE_COPY_OFFERED_INVALID:yes", "PRIVATE_COPY_OFFERED_INVALIDX", "private_copy_offered_invalid"]) expect(isNamedRefusal(code)).toBe(false);
     for (const code of [
       "PREVIEW_ENVIRONMENT_REFUSED", "PREVIEW_MAIL_REFUSED https://dezbatere.ro", "PREVIEW_ORIGIN_NOT_LISTED:https://evil.test",
       "PREVIEW_MAIL_", "preview_mail_origin_mismatch", "PREVIEW_ORIGIN_NOT_LISTED\nx", "PREVIEW_LIVE_PAYMENTS_REFUSED:Secret1",
@@ -46,6 +47,8 @@ describe("named startup refusals", () => {
     const logo = Object.assign(new TypeError("NETOPIA_LOGO_ID_INVALID"), { code: "NETOPIA_LOGO_ID_INVALID" });
     expect(namedRefusal(logo)).toBe("NETOPIA_LOGO_ID_INVALID");
     expect(startupRefusedLine("PREVIEW_UI_STARTUP_REFUSED", logo)).toBe("PREVIEW_UI_STARTUP_REFUSED NETOPIA_LOGO_ID_INVALID");
+    const copy = Object.assign(new TypeError("PRIVATE_COPY_OFFERED_INVALID"), { code: "PRIVATE_COPY_OFFERED_INVALID" });
+    expect(startupRefusedLine("PREVIEW_UI_STARTUP_REFUSED", copy)).toBe("PREVIEW_UI_STARTUP_REFUSED PRIVATE_COPY_OFFERED_INVALID");
     expect(namedRefusal(new TypeError("anything", { cause: "password=hunter2" }))).toBeUndefined();
     expect(namedRefusal(undefined)).toBeUndefined();
   });
