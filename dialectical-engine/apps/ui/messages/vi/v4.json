@@ -1447,5 +1447,6 @@
   "v4.privateCopy.closedDeleteOn": "The public debate was taken off the site because it contained content our Terms don't allow. Your private copy is built on that debate, so it is closed too. This is about the public debate, not about anything you wrote. We will delete your copy, with every dig on it, on {date}. You can delete it sooner.",
   "v4.privateCopy.listClosedDeleteOn": "Closed. It will be deleted on {date}.",
   "v4.privateCopy.listChangedByReview": "Part of the public debate changed after a review.",
-  "v4.privateCopy.retried.HIDDEN_BY_REVIEW": "This dig is hidden because the part it was made on was removed after a review. Nothing was started."
+  "v4.privateCopy.retried.HIDDEN_BY_REVIEW": "This dig is hidden because the part it was made on was removed after a review. Nothing was started.",
+  "v4.privateCopy.listClosed": "Closed. The public debate was taken off the site."
 }
