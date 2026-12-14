@@ -14,6 +14,11 @@ import { I } from "@/components/ui/kit";
  * "Read it all" button is laid over the card as its dots are: the line keeps the button's room under it (.m4LineRoom), and
  * the button sits on that room, at the same distance from the card's foot, which never changes height while the line moves.
  * The whole line stays in the page, so a screen reader reads all of it, folded or not.
+ *
+ * V 2026-12-14 (design B, "On the fold", ui_designs/path-line-read-draft.html): the pill became the card's fold line. The line
+ * fades over its last line and a half only, and a thin rule under it carries the words and an arrow; pressed, the words slide to
+ * the other ones on the same spot and the fade goes as the line opens. The rule takes a row of 20 px; the button laid over it is
+ * a finger's height, its middle on the row's middle.
  */
 
 /** Below this many letters a line is taken to fit in four lines until it is measured (keeps the first paint still). */
@@ -55,13 +60,17 @@ export function usePathLineFold(props: Readonly<{
   const [moving, setMoving] = useState(false);
   const [height, setHeight] = useState<string | undefined>(undefined);
 
-  // The button rides on its room: as far from the card's bottom as the room is (the foot under it keeps its height).
+  // The button rides on its room, as far from the card's bottom as the room is (the foot under it keeps its height). It is
+  // taller than the room's row, so its middle sits on the row's middle.
   const place = useCallback(() => {
     const host = hostRef.current;
     const room = roomRef.current;
     const toggle = toggleRef.current;
     if (host === null || room === null || toggle === null) return;
-    const gap = host.getBoundingClientRect().bottom - room.getBoundingClientRect().bottom;
+    const row = room.getBoundingClientRect();
+    // `bottom` counts from inside the host's border: the card's own box has a 1 px border, a host around the card has none.
+    const border = host.offsetHeight - host.clientHeight - host.clientTop;
+    const gap = host.getBoundingClientRect().bottom - border - row.bottom - (toggle.offsetHeight - row.height) / 2;
     toggle.style.bottom = `${Math.max(0, Math.round(gap))}px`;
   }, []);
 
@@ -109,7 +118,8 @@ export function usePathLineFold(props: Readonly<{
     if (open) setHeight("none");
   };
 
-  const faded = long && !(open && !moving);
+  // The fade goes as the line opens and comes back as it closes (12-map.css animates its depth with the height).
+  const faded = long && !open;
   const line = (
     <>
       <span
@@ -138,8 +148,15 @@ export function usePathLineFold(props: Readonly<{
       aria-controls={lineId}
       onClick={press}
     >
-      <span>{t(catalog, open ? "v4.paths.lineLess" : "v4.paths.lineAll")}</span>
-      <I.chev />
+      {/* The rule's two halves are the button's ::before and ::after. Both labels share one spot, so the words slide in place
+          and the arrow never moves; the one not shown is left out of the button's name. */}
+      <span className="m4LineTab">
+        <span className="m4LineWords">
+          <span className="m4LineAll" aria-hidden={open ? "true" : undefined}>{t(catalog, "v4.paths.lineAll")}</span>
+          <span className="m4LineLess" aria-hidden={open ? undefined : "true"}>{t(catalog, "v4.paths.lineLess")}</span>
+        </span>
+        <I.chev />
+      </span>
     </button>
   ) : null;
   return { hostRef, line, toggle };

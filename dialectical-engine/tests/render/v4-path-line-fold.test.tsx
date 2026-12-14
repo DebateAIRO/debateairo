@@ -12,6 +12,8 @@ import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
  * V 2026-12-07 (canvas option A with its animation): a path card's line stops after four lines and fades out; "Read it all" opens
  * the rest. The button cannot sit inside the card's own button, so it is laid over the room the line keeps under it. A line that
  * fits has no fade, no room and no button. The whole line stays in the page for a screen reader.
+ * V 2026-12-14 (design B, "On the fold"): the button is the card's fold line, a rule with the words and an arrow in its middle; both
+ * labels share one spot so the words slide in place, and the one not shown is left out of the button's name.
  */
 
 const catalog = v4English as Readonly<Record<string, string>>;
@@ -48,7 +50,13 @@ describe("a path card's long line folds to four lines", () => {
     expect(line.textContent).toBe(LONG);
     expect(line.nextElementSibling?.matches(".m4LineRoom[aria-hidden='true']")).toBe(true);
     const toggle = root.querySelector<HTMLButtonElement>("button.m4LineToggle")!;
-    expect(toggle.textContent).toBe(catalog["v4.paths.lineAll"]);
+    const shown = toggle.querySelector<HTMLElement>(".m4LineTab .m4LineWords > .m4LineAll")!;
+    const hidden = toggle.querySelector<HTMLElement>(".m4LineTab .m4LineWords > .m4LineLess")!;
+    expect(shown.textContent).toBe(catalog["v4.paths.lineAll"]);
+    expect(shown.getAttribute("aria-hidden")).toBeNull();
+    expect(hidden.textContent).toBe(catalog["v4.paths.lineLess"]);
+    expect(hidden.getAttribute("aria-hidden")).toBe("true");
+    expect(toggle.querySelector(".m4LineTab > svg")).not.toBeNull();
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.getAttribute("aria-controls")).toBe(line.id);
     // Never inside the card's own button: beside it, in the card's box, as a row under its path on the map's keys.
@@ -84,18 +92,44 @@ describe("a path card's long line folds to four lines", () => {
     expect(root.querySelector(".m4LineToggle")).toBeNull();
   });
 
-  it("the stylesheet folds to four lines, animates the height, fades with a mask and keeps still for reduced motion", () => {
+  it("the stylesheet folds to four lines, animates the height and the fade, and keeps still for reduced motion", () => {
     const css = readFileSync(resolve(__dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
-    expect(css).toMatch(/\.m4PathLine\{[^}]*max-height:4lh[^}]*transition:max-height/);
+    expect(css).toMatch(/\.m4PathLine\{[^}]*max-height:4lh[^}]*transition:max-height[^}]*--m4fade/);
     // Browsers without the lh unit drop the lh value: an em value of the same height comes first, so the line still folds there.
     expect(css).toMatch(/\.m4PathLine\{[^}]*max-height:5\.8em;max-height:4lh;/);
-    expect(css).toMatch(/\.m4PathLineFaded\{-webkit-mask-image:[^;]*3\.77em[^;]*;mask-image:[^;]*3\.77em[^;]*;-webkit-mask-image:[^;]*2\.6lh/);
-    // The em values are counted in .sm's line-height: if it changes, they must change with it.
+    // The em value is counted in .sm's line-height: if it changes, it must change with it.
     const app = readFileSync(resolve(__dirname, "../../apps/ui/app/design/app.css"), "utf8");
     expect(app).toMatch(/\n\.sm\{font-size:\.875rem;line-height:1\.45\}/);
-    expect(css).toMatch(/\.m4PathLineFaded\{[^}]*mask-image:linear-gradient/);
-    expect(css).toMatch(/\.m4LineToggle\{[^}]*position:absolute[^}]*min-height:44px/);
+    // B: a long line's mask fades its last line and a half to 22%, the depth a registered length so it animates.
+    expect(css).toMatch(/@property --m4fade\{syntax:"<length>"/);
+    expect(css).toMatch(/\.m4PathLine\[data-line-open\]\{[^}]*mask-image:linear-gradient\(to bottom,#000 calc\(100% - var\(--m4fade\)\),rgba\(0,0,0,\.22\)\)/);
+    expect(css).toMatch(/\.m4PathLineFaded\{--m4fade:2\.2em\}/);
+    expect(css).toMatch(/\.m4LineRoom\{display:block;height:20px\}/);
     expect(css).toMatch(/prefers-reduced-motion: reduce\)\{\.m4PathLine[^}]*transition:none/);
+  });
+
+  it("the fold line is laid over the card, never laid out as one of its rows", () => {
+    const css = readFileSync(resolve(__dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+    const app = readFileSync(resolve(__dirname, "../../apps/ui/app/design/app.css"), "utf8");
+    // app.css makes every button in a card position:relative with a selector worth one class, one pseudo-class and one type
+    // (0,2,1). The fold line's own rule must be worth more, or the button sits in the card's flow: as wide as the card, out of it
+    // on the right, and an empty band left at its foot (the bug V saw on 2026-12-14).
+    expect(app).toMatch(/\n\.card :is\(button,a,label\):not\(\.cardLink\)\{position:relative;z-index:1\}/);
+    expect(css).toMatch(/\n:is\(\.card\.mp-cb,\.m4PathCardHost\) > \.m4LineToggle\{position:absolute;[^}]*height:44px/);
+    // Its two ends line up with the text: the card's 18 px padding inside the card, plus its 1 px border from a host outside it.
+    expect(css).toMatch(/\n\.card\.mp-cb > \.m4LineToggle\{inset-inline:18px\}/);
+    expect(css).toMatch(/\n\.m4PathCardHost > \.m4LineToggle\{inset-inline:19px\}/);
+    expect(css).not.toMatch(/\n\.m4LineToggle\{[^}]*position:/);
+  });
+
+  it("the keyboard's ring goes round the words, never round the whole strip", () => {
+    const css = readFileSync(resolve(__dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+    // The button is one of the map's roving rows, so the rows' ring (0,3,0) would draw round all 44 px of it, across the text
+    // above. The strip's own rule is worth more (0,4,0) and draws nothing; the ring moves to the words, in the rows' own style.
+    expect(css).toMatch(/\n\.m4MapCanvas \[data-rove\]:focus-visible,\.m4OutTree \[data-rove\]:focus-visible\{outline:3px solid var\(--ink\)/);
+    expect(css).toMatch(/\n:is\(\.card\.mp-cb,\.m4PathCardHost\) > \.m4LineToggle:focus-visible\{outline:none;box-shadow:none\}/);
+    expect(css).toMatch(/\n\.m4LineToggle:focus-visible \.m4LineTab\{outline:2px solid var\(--pro\)/);
+    expect(css).toMatch(/\n:is\(\.m4MapCanvas,\.m4OutTree\) \.m4LineToggle:focus-visible \.m4LineTab\{outline:3px solid var\(--ink\);outline-offset:2px;box-shadow:0 0 0 2px var\(--surface\)\}/);
   });
 
   it("both labels exist in every language", () => {
