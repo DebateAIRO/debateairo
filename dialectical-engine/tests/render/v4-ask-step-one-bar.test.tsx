@@ -182,14 +182,15 @@ describe("on a phone: the same row in the page as on a computer (no pinned bar)"
     expect(bar().contains(notice)).toBe(false);
   });
 
-  it("the share line and the room notice come after it, outside it", async () => {
+  it("the share line sits under the level choice, before the row (finding 22, design C); the room notice comes after it; neither inside it", async () => {
     await mount();
     const share = [...host!.querySelectorAll("p")].find((line) => line.textContent === "This question uses about 9% of today.")!;
     const notice = host!.querySelector(".made-up-room")!;
-    for (const line of [share, notice]) {
-      expect(bar().contains(line)).toBe(false);
-      expect(follows(bar(), line)).toBe(true);
-    }
+    for (const line of [share, notice]) expect(bar().contains(line)).toBe(false);
+    expect(share.closest(".a4AskImpact")).not.toBeNull();
+    expect(follows(host!.querySelector(".a4AskLevels")!, share)).toBe(true);
+    expect(follows(share, bar())).toBe(true);
+    expect(follows(bar(), notice)).toBe(true);
   });
 
   it("it steps aside while the question box has focus, and comes back when it loses it", async () => {

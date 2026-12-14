@@ -156,6 +156,67 @@ describe("the room read on the expected figure", () => {
   });
 });
 
+describe("the room read on how long a debate usually takes (finding 22, design C)", () => {
+  /** Made-up minutes: 2 to 4 a path from 2 paths; one path not measured yet. */
+  const timed = (asked: ExpectedQuestion[] = []): ExpectedRoomEstimator => ({
+    ...expectedEstimator(),
+    ready: async (question) => {
+      asked.push(question);
+      return question.paths < 2 ? null : { lowMinutes: question.paths * 2, highMinutes: question.paths * 4, measuredRuns: 5 };
+    }
+  });
+
+  it("one entry per width up to the widest, each asked as the expected figure asks it; a width not measured is null", async () => {
+    const asked: ExpectedQuestion[] = [];
+    const answer = await roomWith({ windows: [PAID_DAY, PAID_MONTH], expected: async () => timed(asked) }).readRoom(READ);
+    expect(answer.startReadyByPaths).toEqual([null, ...[2, 3, 4, 5].map((paths) => ({ lowMinutes: paths * 2, highMinutes: paths * 4, measuredRuns: 5 }))]);
+    expect(Object.isFrozen(answer.startReadyByPaths)).toBe(true);
+    expect(asked.map((question) => question.paths)).toEqual([1, 2, 3, 4, 5]);
+    expect(asked[2]).toEqual({ settingsClass: PLUS_CLASS, paths: 3, web: "QUICK", origin: "START", pathsSource: "MENU", digLevel: 1 });
+  });
+
+  it("time is not money: a team-funded person is told it too", async () => {
+    const answer = await roomWith({ windows: [PAID_DAY, PAID_MONTH], expected: async () => timed(), grant: true }).readRoom(READ);
+    expect(answer.startReadyByPaths?.[2]).toEqual({ lowMinutes: 6, highMinutes: 12, measuredRuns: 5 });
+    expect(answer).not.toHaveProperty("startTypicalShare");
+  });
+
+  it("nothing when no width is measured, the version cannot say it, a read fails, or the read is a dig's", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      for (const expected of [
+        async () => ({ ...expectedEstimator(), ready: async () => null }),
+        async () => expectedEstimator(),
+        async () => null,
+        async () => ({ ...expectedEstimator(), ready: async () => { throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_UNREPRESENTABLE"); } })
+      ] satisfies Array<NonNullable<AskRoomOptions["expectedEstimatorFor"]>>) {
+        expect(await roomWith({ windows: [PAID_DAY, PAID_MONTH], expected }).readRoom(READ)).not.toHaveProperty("startReadyByPaths");
+      }
+      expect(said).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(said.mock.calls[0]![0]))).toEqual({ kind: "DEBATEAI_READY_MINUTES", code: "READY_MINUTES_UNAVAILABLE",
+        cause: "EXPECTED_ESTIMATE_SAMPLE_UNREPRESENTABLE" });
+      expect(await roomWith({ windows: [PAID_DAY, PAID_MONTH], expected: async () => timed() }).readRoom(DIG_READ)).not.toHaveProperty("startReadyByPaths");
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it("the room builds the minutes from the estimator it is given, the kind the expected figure measures", async () => {
+    const kinds: unknown[] = [];
+    const estimator = expectedRoomEstimatorOf({
+      estimator: { expectedCost: async () => ({ typicalMicros: 1, lowMicros: 1, highMicros: 1, basis: "FIRST", measuredRuns: 0 }) },
+      ready: { readyMinutes: async (kind) => { kinds.push(kind); return { lowMinutes: 3, highMinutes: 5, measuredRuns: 7 }; } },
+      shapePolicy: debateShapePolicyStartValues(), enginePolicy: null, previewConfig: undefined
+    });
+    const question = expectedQuestionOf(READ, 3)!;
+    expect(await estimator.ready!(question)).toEqual({ lowMinutes: 3, highMinutes: 5, measuredRuns: 7 });
+    expect(kinds).toEqual([{ planTier: "premium", panel: "plus", depth: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
+      web: true, origin: "START", paths: 3 }]);
+    expect(expectedRoomEstimatorOf({ estimator: { expectedCost: async () => { throw new Error("not asked"); } },
+      shapePolicy: debateShapePolicyStartValues(), enginePolicy: null, previewConfig: undefined })).not.toHaveProperty("ready");
+  });
+});
+
 describe("the read and the ask agree", () => {
   it("an ask with the same choices asks the same question, and the decision holds and hands over the figure the read showed", async () => {
     const view = { engineVersionPolicy: engineVersionPolicyStartValues() };

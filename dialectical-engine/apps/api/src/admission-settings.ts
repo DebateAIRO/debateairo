@@ -46,8 +46,10 @@ import {
   PostgresRecentRunUsageSource,
   PostgresCallChargeSource,
   PostgresExpectedRunSampleSource,
+  PostgresExpectedReadySampleSource,
   PostgresTypicalRunSampleSource,
   RecentChargesExpectedEstimator,
+  RecentRunsReadyEstimator,
   RecentChargesTypicalEstimator,
   RecentRunsCostEstimator,
   assertRunCeilingCoversOneCall,
@@ -387,7 +389,9 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
         calls: new PostgresCallChargeSource(pool, expectedModelOfProviderRef),
         maximumMicros: mostOneRunMaySpendMicros(guardPolicy),
         start: site.costEstimateStart
-      })
+      }),
+      // Finding 22 (design C): how long the same finished runs took until their answer was ready (0270).
+      readyEstimator: site.recentRunUsage === null ? null : new RecentRunsReadyEstimator({ samples: new PostgresExpectedReadySampleSource(pool) })
     });
   });
   const costEnvelope = money?.costEnvelope ?? null;
@@ -522,7 +526,8 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
     estimator: money?.estimator ?? null,
     typicalEstimator: money?.typicalEstimator ?? null,
     expectedEstimator: money === null || money.expectedCostEstimator === null ? null : expectedRoomEstimatorOf({
-      estimator: money.expectedCostEstimator, shapePolicy: debateShapeInForcePolicy, enginePolicy: engineInForcePolicy, previewConfig
+      estimator: money.expectedCostEstimator, ready: money.readyEstimator, shapePolicy: debateShapeInForcePolicy, enginePolicy: engineInForcePolicy,
+      previewConfig
     }),
     previewConfig,
     previewBudgetGate,

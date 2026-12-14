@@ -6051,7 +6051,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         lists: options.startStep?.route === "PREVIEW" ? "ON" as const : "OFF" as const,
         widths: { options: [...startWidths.options], default: startWidths.default },
         ...(answer.startShareByPaths === undefined ? {} : { share_by_paths: [...answer.startShareByPaths] }),
-        ...(answer.startTypicalShareByPaths === undefined ? {} : { typical_share_by_paths: answer.startTypicalShareByPaths.map(typicalShareBody) })
+        ...(answer.startTypicalShareByPaths === undefined ? {} : { typical_share_by_paths: answer.startTypicalShareByPaths.map(typicalShareBody) }),
+        // Finding 22 (design C): how long a debate of each width usually takes until its answer is ready, when measured.
+        ...(answer.startReadyByPaths === undefined ? {} : { ready_minutes_by_paths: answer.startReadyByPaths
+          .map((figure) => figure === null ? null : { low: figure.lowMinutes, high: figure.highMinutes }) })
       } }),
       // V4 start step, Task 79b (owner answer Q19): a path debate's dig's share for each number of paths, when the room gave it (a dig's
       // read where the start step runs, under the money rule). Absent: today's body, byte for byte.
