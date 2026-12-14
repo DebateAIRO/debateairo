@@ -4627,7 +4627,7 @@
       "roleName": "debateai_erasure_runtime",
       "source": "migrations/0268_private_copy_after_a_review.sql",
       "grants": [
-        "EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer)"
+        "EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)"
       ]
     }
   ],

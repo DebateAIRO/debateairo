@@ -4958,13 +4958,15 @@ copy keeps and shows after the team reviews the public debate it rests on, and t
   material was dropped, reads as reviewed, so every door that writes for it refuses it and its round ends with no retry used; 0265's
   `read_newest_material` restated likewise.
 - Which public row a copy row was built on: 0256's `held_copy.line_update` and `held_copy.answer` gain `page_base_id` (internal, never in a
-  read), set on insert by `held_copy.fill_page_base()` (a trigger on both): for a line row on the page, the newest public row on that path
-  the copy rests on that the page shows when the row is written (at that moment the doors have already refused a dig whose material a
+  read), set on insert by `held_copy.fill_page_base()` (a trigger on both): for a line row on the page, the newest public row of that path
+  as 0256's newer-than-copy rule finds a path's rows (a row whose turn wrote that path, as a public dig's or a sub-dig's rewrite of it; on
+  a public dig's path also that dig's own row there) the copy rests on that the page shows when the row is written (at that moment the doors have already refused a dig whose material a
   review made out of date, so it is the row the dig's AIs read); for a main-answer version built on the public answer, the newest public
   main-answer row so shown; null for the public debate's own text. Rows written before this step carry none and are never hidden by it
   (no copy rows exist anywhere, and which rows the page showed at a past moment cannot be read back).
 - What a review hid, computed at every read: `held_copy.hidden_digs` (a dig made on a public row the page itself no longer shows, 0150's
-  `public_review_row_off`, or with a row or main-answer version of its own built on such a row, or made on a hidden dig of the copy; a
+  `public_review_row_off`, or with a row or main-answer version of its own built on such a row, or made on a hidden dig of the copy, or
+  whose own rewrite is hidden; digs and rows found together in `held_copy.hidden_set` until nothing more is; a
   public dig merely held back during a review hides nothing, and neither does public text a dig's AIs only read as background), `hidden_rows`
   (a hidden dig's turns, and every row built on or caused by one) and `hidden_answers` (helpers). 0256's `read_dig` says whether a
   review hid the dig; the API serves no direct read of such a dig's run (its run, its answer and what hangs on them read as not found).
@@ -4973,17 +4975,28 @@ copy keeps and shows after the team reviews the public debate it rests on, and t
   review facts (`held_copy.review_facts`: hidden_by_review, changed_by_review, closed_at, delete_on). 0262's `reserve_dig` and 0265's
   `reopen_dig` answer HIDDEN_BY_REVIEW; 0265's `read_own_page` marks a hidden dig and never offers it again; 0265's `record_answer` builds on
   the newest version a review did not hide; 0264's `list_own_copies` counts no hidden dig and carries each live copy's review facts.
-- The days a closed copy is kept: `held_copy.closed_copy_keep_days()` (30), the one place the number lives. They count from the
-  closure's own moment (`held_copy.page_closed_at`: the first visibility event since the page was last published, or the first team
-  decision that it stays hidden during the newest hide), never from when a sweep saw it; `held_copy.copy_delete_on` gives the day.
-- The site's deletion of a copy closed for good past those days: `erasure_held_copy.prepare_closed_copy_erasures(integer)` (the erasure
-  login's, called by the API's erasure loop only while copies are offered). Under the page's review lock, the person's page lock and the
-  copy's, it checks everything again, then marks each run the person's Delete would take (the run set both read,
+- The days a closed copy is kept: `held_copy.closed_copy_keep_days()` (30), the one place the number lives. They count from the moment the
+  person was told: the moment her closed notice for this closure was queued (whatever became of its delivery); with no such notice nothing
+  is due. `held_copy.copy_delete_day` gives the day shown, D (the UTC day of that moment plus the keep days and twelve hours), and
+  `held_copy.copy_due_at` the moment it is due (12:00 UTC on D: at least the keep days in full after she was told, at most a day more,
+  never before D has begun anywhere), in UTC whatever the session's zone. The closure (`held_copy.page_closed_at`) is the unbroken stretch
+  the page has been closed for good: the earlier of a take-down since it was last published and a team decision during the newest hide,
+  so a take-down after a decision moves nothing and sends no second mail. Those told are everyone in `held_copy.page_owners`: each owner
+  of a live copy, and each person with a stray or a reservation whose run was made and no copy; one not yet told (a stray that joined
+  after the closure, or a first switch-on) is told by the next sweep.
+- The site's deletion once those days are over: `erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)` (the erasure
+  login's, called by the API's erasure loop only while copies are offered). Its candidates are the closed notices of the closure in force
+  queued at least the keep days ago, people whose account is not active left out (named once a pass); it looks at a bounded number of
+  them after a cursor and deletes at most one copy a call, so a pass goes on past what it cannot act on and one call holds one copy's
+  locks only. Every lock is tried at once (the page's review lock, the person's page lock, the copy's, the debate's run shared, so neither
+  a REPUBLISH nor its author's Publish can land meanwhile), any other wait is two seconds at most, and every answer but a deletion rolls
+  its part back, locks with it. Under those locks it checks everything again, then marks each run the person's Delete would take (the run set both read,
   `erasure_held_copy.copy_erasure_runs`, moved out of 0265's `prepare_copy_erasure`, which is restated to call it) as 0126 marks a run
   the site erases; 0126's own finalize then destroys each key (`debate.system.erased`). 0126's `identity.synthesis_check_erasure_binding`
   gains `reason` (SYNTHESIS_CHECK, every earlier row, or CLOSED_COPY) and 0126's `serve.run_removed_by_synthesis_check` counts only the
   first, so nothing of the check (its notice, its REMOVED state, its spend and export readers) ever applies to such a run.
-  `held_copy.site_deletion` keeps one row per copy so deleted (no text, reason SITE_CLOSED_FOR_GOOD, twelve months, with the account).
+  `held_copy.site_deletion` keeps one row per deletion (no text, reason SITE_CLOSED_FOR_GOOD, copy_id null for strays only, twelve months:
+  the runner's sweep removes older rows too, so they go also while the API's deletion is off; with the account).
 - Notices: `held_copy.notice`, in 0156's shape, queued by the sweep (COPY_CLOSED with the deletion day, once per closure;
   COPY_PART_CHANGED with the number of hidden digs, also when a page closed by a review that changed text comes back; COPY_OPEN_AGAIN after
   the COPY_CLOSED of that closure, and sent only once that one was delivered), one per person, page, kind and recorded state;

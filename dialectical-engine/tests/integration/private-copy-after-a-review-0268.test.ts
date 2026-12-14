@@ -334,7 +334,8 @@ describe("0268: the page text a copy keeps", () => {
     expect(await settle()).toMatchObject({ pages: 1, dropped: 1, queued: 1 });
     expect((await database.pool.query("SELECT reason FROM held_copy.material_drop WHERE run_id=$1", [run])).rows).toEqual([{ reason: "PAGE_CLOSED" }]);
     const [seen] = (await database.pool.query<{ closed_since: Date }>("SELECT closed_since FROM held_copy.page_seen WHERE publication_ref=$1 AND closed", [debate.ref])).rows;
-    const due = new Date(seen!.closed_since.getTime() + 30 * 24 * 60 * 60_000).toISOString().slice(0, 10);
+    const told = (await database.pool.query<{ created_at: Date }>("SELECT created_at FROM held_copy.notice WHERE publication_ref=$1 AND kind='COPY_CLOSED'", [debate.ref])).rows[0]!.created_at;
+    const due = new Date(told.getTime() + 30 * 24 * 60 * 60_000 + 12 * 60 * 60_000).toISOString().slice(0, 10);
     expect(await noticesOf(debate)).toEqual([{ owner_ref: bo.ownerRef, kind: "COPY_CLOSED", delete_on: due, hidden_count: null }]);
     const copy = (await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref)))!;
     expect(copy).toMatchObject({ state: "TAKEN_DOWN", delete_on: due, hidden_by_review: 0 });
@@ -420,8 +421,28 @@ describe("0268: a dig made on a part a review removed", () => {
 const visibilityAgo = (debate: Debate, state: "PRIVATE" | "PUBLISHED", days: number) => seeded([[`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
   VALUES ($1,$2,$3,$4,$5,2,$6,now() - make_interval(days => $7::integer),ledger.allocate_sequence())`,
   [randomUUID(), debate.root, debate.ref, state, randomUUID(), state === "PRIVATE" ? "COPIES_MAY_PERSIST_V1" : "PUBLIC_INDEXED_V1", days]]]);
-const siteDeletes = async () => (await erasure.query<{ outcome: string; copy_id: string; failure_code: string | null }>(
-  "SELECT * FROM erasure_held_copy.prepare_closed_copy_erasures(100)")).rows;
+/** One pass of the site's deletion as the API runs it: calls until no candidate is left, each from the last candidate looked at. */
+type SiteRow = { outcome: string; copy_id: string | null; failure_code: string | null; notice_id: string | null; notice_at: Date | null };
+async function siteDeletes(look = 200): Promise<SiteRow[]> {
+  const all: SiteRow[] = [];
+  let after: { at: Date; id: string } | null = null;
+  for (let call = 0; call < 50; call += 1) {
+    const rows: SiteRow[] = (await erasure.query<SiteRow>(
+      "SELECT * FROM erasure_held_copy.prepare_closed_copy_erasures($1,$2,$3)", [look, after?.at ?? null, after?.id ?? null])).rows;
+    all.push(...rows);
+    const looked: SiteRow[] = rows.filter((row: SiteRow) => row.notice_id !== null);
+    if (looked.length === 0) break;
+    after = { at: looked[looked.length - 1]!.notice_at!, id: looked[looked.length - 1]!.notice_id! };
+  }
+  return all;
+}
+/** The page's closed notices queued `days` ago: she was told then. */
+const toldAgo = (debate: Debate, days: number) => seeded([["UPDATE held_copy.notice SET created_at = now() - make_interval(days => $2::integer) WHERE publication_ref=$1 AND kind='COPY_CLOSED'",
+  [debate.ref, days]]]);
+/** The page taken down `days` ago, its people told by the sweep, and that told moment moved back as far. */
+const closedFor = async (debate: Debate, days: number) => { await visibilityAgo(debate, "PRIVATE", days); await settle(); await toldAgo(debate, days); };
+/** D for a person told `days` ago: the UTC day of that moment plus 30 days and 12 hours. */
+const dayFor = (days: number) => new Date(Date.now() - days * 24 * 60 * 60_000 + 30 * 24 * 60 * 60_000 + 12 * 60 * 60_000).toISOString().slice(0, 10);
 const copyOf = async (who: StoryEncryptedOwner, debate: Debate) => (await database.pool.query<{ copy_id: string }>(
   "SELECT copy_id FROM held_copy.copy WHERE owner_ref=$1 AND publication_ref=$2 AND deleted_at IS NULL", [who.ownerRef, debate.ref])).rows[0]?.copy_id ?? null;
 /** A run of the person's kept as a stray of the page: reserved, then the page closed before its join. */
@@ -442,16 +463,14 @@ describe("0268: the site deletes a copy closed for good for 30 days", () => {
     await finished(dig);
     await material(bo, dig);
     const strayRun = await strayOf(bo, due);
-    await visibilityAgo(early, "PRIVATE", 29);
-    await visibilityAgo(due, "PRIVATE", 31);
+    await closedFor(early, 29);
+    await closedFor(due, 31);
     const stray = await madeRun(bo, strayRun);
     const reservation = (await database.pool.query<{ reservation_id: string }>("SELECT reservation_id FROM held_copy.reservation WHERE run_id=$1", [strayRun])).rows[0]!.reservation_id;
     expect((await joinReserved(bo, reservation, stray)).outcome).toBe("STRAYED");
     await finished(stray);
-    // The copy's read gives the closing day and the deletion day from the take-down's own moment.
-    const closed = new Date(Date.now() - 31 * 24 * 60 * 60_000);
-    expect((await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, due.ref)))?.delete_on)
-      .toBe(new Date(closed.getTime() + 30 * 24 * 60 * 60_000).toISOString().slice(0, 10));
+    // The copy's read gives the deletion day from the moment she was told.
+    expect((await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, due.ref)))?.delete_on).toBe(dayFor(31));
     // Day 29: nothing. Day 31: the copy goes, its rows by cascade at once, its runs marked as the site's.
     const earlyCopy = await copyOf(bo, early);
     const answered = await siteDeletes();
@@ -488,7 +507,7 @@ describe("0268: the site deletes a copy closed for good for 30 days", () => {
     expect((await siteDeletes()).filter((row) => row.outcome === "PREPARED")).toEqual([]);
   }, 300_000);
 
-  it("a page opened again on day 10 and closed again on day 20 counts its 30 days from the new closure", async () => {
+  it("a page opened again and closed again: its 30 days count from when she was told of the new closure, and none before she was told", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const { run } = await reservedDig(bo, debate);
@@ -496,8 +515,13 @@ describe("0268: the site deletes a copy closed for good for 30 days", () => {
     await visibilityAgo(debate, "PRIVATE", 40);
     await visibilityAgo(debate, "PUBLISHED", 30);
     await visibilityAgo(debate, "PRIVATE", 20);
+    // Never told: no deletion day, never due, however long it has been closed.
+    expect(await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref))).not.toHaveProperty("delete_on");
+    const liveCopy = await copyOf(bo, debate);
+    expect((await siteDeletes()).filter((row) => row.copy_id === liveCopy)).toEqual([]);
+    await settle();
     const copy = (await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref)))!;
-    expect(copy.delete_on).toBe(new Date(Date.now() + 10 * 24 * 60 * 60_000).toISOString().slice(0, 10));
+    expect(copy.delete_on).toBe(dayFor(0));
     expect((await siteDeletes()).filter((row) => row.copy_id === copy.copy_id)).toEqual([]);
     expect(await copyOf(bo, debate)).toBe(copy.copy_id);
   }, 300_000);
@@ -507,7 +531,7 @@ describe("0268: the site deletes a copy closed for good for 30 days", () => {
     const debate = await publishedDebate(ana);
     const { run } = await reservedDig(bo, debate);
     await finished(run);
-    await visibilityAgo(debate, "PRIVATE", 35);
+    await closedFor(debate, 35);
     const grant = await deletionGrant(bo, run);
     expect((await eraseCopy(bo, debate, run, grant)).outcome).toBe("PREPARED");
     expect(await copyOf(bo, debate)).toBeNull();
@@ -517,7 +541,7 @@ describe("0268: the site deletes a copy closed for good for 30 days", () => {
     const other = await publishedDebate(ana);
     const { run: busy } = await reservedDig(cy, other);
     await finished(busy);
-    await visibilityAgo(other, "PRIVATE", 35);
+    await closedFor(other, 35);
     const holder = await database.pool.connect();
     try {
       await holder.query("BEGIN");
@@ -562,7 +586,7 @@ describe("0268: the site's deletion beside everything else", () => {
     const debate = await publishedDebate(ana);
     const { run } = await reservedDig(bo, debate);
     await finished(run);
-    await visibilityAgo(debate, "PRIVATE", 31);
+    await closedFor(debate, 31);
     expect((await siteDeletes()).filter((row) => row.outcome === "PREPARED")).toHaveLength(1);
     // Marked, its key not yet destroyed: the copy is gone from every read, the run is not removed by the check.
     expect(await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref))).toBeNull();
@@ -591,12 +615,12 @@ describe("0268: the site's deletion beside everything else", () => {
     expect(await count("serve.private_run_erasure_tombstone", "run_id=$1", [run])).toBe(1);
   }, 300_000);
 
-  it("the person's Delete and the site's pass at once: the site waits for her Delete and finds the copy gone", async () => {
+  it("the person's Delete and the site's pass at once: the site waits for nothing, leaves the copy to her Delete, and finds nothing after", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const { run } = await reservedDig(bo, debate);
     await finished(run);
-    await visibilityAgo(debate, "PRIVATE", 31);
+    await closedFor(debate, 31);
     const copyId = (await copyOf(bo, debate))!;
     const grant = await deletionGrant(bo, run);
     const hers = await erasure.connect();
@@ -604,11 +628,12 @@ describe("0268: the site's deletion beside everything else", () => {
       await hers.query("BEGIN");
       expect((await hers.query<{ outcome: string }>("SELECT * FROM erasure_held_copy.prepare_copy_erasure($1,$2,$3,$4,$5,$6)",
         [debate.ref, run, bo.userId, bo.ownerRef, bo.sessionId, hashToken("step-up-grant", grant)])).rows[0]!.outcome).toBe("PREPARED");
-      const site = siteDeletes();
-      await new Promise((done) => setTimeout(done, 500));
+      expect((await siteDeletes()).find((row) => row.copy_id === copyId)).toMatchObject({ outcome: "CONTENDED" });
       await hers.query("COMMIT");
-      expect((await site).find((row) => row.copy_id === copyId)).toMatchObject({ outcome: "GONE" });
+      expect((await siteDeletes()).filter((row) => row.copy_id === copyId)).toEqual([]);
+
     } finally {
+      await hers.query("ROLLBACK").catch(() => undefined);
       hers.release();
     }
     expect(await count("held_copy.site_deletion", "copy_id=$1", [copyId])).toBe(0);
@@ -620,7 +645,7 @@ describe("0268: the site's deletion beside everything else", () => {
     const debate = await publishedDebate(ana);
     const { run } = await reservedDig(bo, debate);
     await finished(run);
-    await visibilityAgo(debate, "PRIVATE", 31);
+    await closedFor(debate, 31);
     const copyId = (await copyOf(bo, debate))!;
     const publishing = await database.pool.connect();
     try {
@@ -649,6 +674,7 @@ describe("0268: the site's deletion beside everything else", () => {
     await settle();
     await visibilityAgo(debate, "PRIVATE", 31);
     await settle();
+    await toldAgo(debate, 31);
     // Cy's closed notice failed twenty times.
     await seeded([["UPDATE held_copy.notice SET attempts = 20, failed_at = now(), dropped_reason = 'MAIL_FAILED' WHERE owner_ref=$1", [cy.ownerRef]]]);
     await seeded([["UPDATE identity.\"user\" SET state = 'suspended' WHERE owner_ref=$1", [bo.ownerRef]]]);
@@ -665,7 +691,7 @@ describe("0268: the site's deletion beside everything else", () => {
   }, 300_000);
 });
 
-describe("0268: after the independent review", () => {
+describe("0268: notices, hiding and the sweep, rule by rule", () => {
   it("open again is never mailed to a person who was not told the copy was closed: both notices are dropped, each with its reason", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -779,9 +805,9 @@ describe("0268: after the independent review", () => {
       await HIDE_REPORT(debate, 2);
       await REPUBLISH(debate, 3);
       await settle();
-      // A new review opens before the mail is sent.
+      // A new review opens before the mail is sent: the notice is not even claimed until it ends.
       await HIDE(debate, 4);
-      expect(await mailPass(debate)).toEqual({ COPY_PART_CHANGED: "WAIT" });
+      expect(await mailPass(debate)).toEqual({});
       expect(await sentOf(debate)).toEqual([{ kind: "COPY_PART_CHANGED", delivered: false, dropped_reason: null, attempts: 0 }]);
     }
     await dueNow(kept);
@@ -817,7 +843,7 @@ describe("0268: after the independent review", () => {
     expect((await noticesOf(debate)).map((notice) => notice.kind)).toEqual(["COPY_PART_CHANGED"]);
   }, 300_000);
 
-  it("closed, opened and closed again between two passes: one closed notice, for the newest closure, and its 30 days from then", async () => {
+  it("closed, opened and closed again between two passes: one closed notice, for the newest closure, its 30 days from when she is told", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     await reservedDig(bo, debate);
@@ -826,8 +852,8 @@ describe("0268: after the independent review", () => {
     await visibilityAgo(debate, "PUBLISHED", 15);
     await visibilityAgo(debate, "PRIVATE", 10);
     await settle();
-    const due = new Date(Date.now() + 20 * 24 * 60 * 60_000).toISOString().slice(0, 10);
-    expect(await noticesOf(debate)).toEqual([{ owner_ref: bo.ownerRef, kind: "COPY_CLOSED", delete_on: due, hidden_count: null }]);
+    // Its deletion day counts from now, when she is told.
+    expect(await noticesOf(debate)).toEqual([{ owner_ref: bo.ownerRef, kind: "COPY_CLOSED", delete_on: dayFor(0), hidden_count: null }]);
   }, 300_000);
 
   it("a review that changed text and closed the page, then a reopen: the person is told it is open again and that part changed", async () => {
@@ -848,7 +874,7 @@ describe("0268: after the independent review", () => {
     expect(await mailPass(debate)).toEqual({ COPY_OPEN_AGAIN: "SENT", COPY_PART_CHANGED: "SENT" });
   }, 300_000);
 
-  it("a climb row caused by a row a review hid is hidden too, though built on a row still shown", async () => {
+  it("a dig whose own rewrite was built on a row a review hid is hidden itself, and its climb caused by that rewrite goes with it", async () => {
     const [ana, bo, cy] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
     const p = await publicDig(cy, debate);
@@ -859,11 +885,14 @@ describe("0268: after the independent review", () => {
     const { run: d2 } = await reservedDig(bo, debate);
     const r2 = await ownRewrite(d2, debate.root);
     await reviewStep(debate, 1, "REMOVE_DIG", "DIG", p.run);
-    // d2 is not hidden, but its row is (built on d1's climb); its next climb is built on the page as shown now, and caused by that row.
-    const caused = await climbRow(d2, debate.root, r2);
+    // d2's own rewrite was built on d1's climb: d2 is a hidden dig too, counted, refused by the doors and by Try again, not served.
     const copy = (await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref)))!;
-    expect(copy.hidden_by_review).toBe(1);
-    expect(JSON.stringify(copy)).not.toContain(caused);
+    expect(copy.hidden_by_review).toBe(2);
+    expect(JSON.stringify(copy.line)).not.toContain(r2);
+    expect(await store().readDig(d2)).toMatchObject({ hidden_by_review: true });
+    expect(await store().takeTurn({ updateId: randomUUID(), runId: d2, parentRunId: debate.root, positionRef: PATH, kind: "CLIMB", climbStep: 1,
+      causeKind: "PATH_UPDATE", causeId: r2, attempt: 1 })).toBe("REVIEWED");
+    expect(await asOwner(bo, () => api().reopenDig(bo.ownerRef, debate.ref, d2))).toBe("HIDDEN_BY_REVIEW");
   }, 300_000);
 });
 
@@ -934,6 +963,209 @@ describe("0268: a row of hers built on a public row a review took off", () => {
     await reviewStep(debate, 2, "PUT_BACK", "UPDATE", q.pageRow);
     expect(await asOwner(ana, () => api().readOwnCopy(ana.ownerRef, debate.ref))).toMatchObject({ hidden_by_review: 0 });
     expect(await shownOf(ana, debate)).toContain(rewrite);
+  }, 300_000);
+});
+
+/** A public row of `dig` on `debate`'s page at `position`, its turn written on `parent`'s path there (a rewrite of that path). */
+async function publicRewrite(who: StoryEncryptedOwner, debate: Debate, dig: string, parent: string, position: string, withTurn = true): Promise<string> {
+  const row = randomUUID();
+  const envelope = { v: "1", keyId: `publication-snapshot:${debate.ref}:v1`, nonce: "bm9uY2U=", ct: "Y3Q=", tag: "dGFn" };
+  const seq = Number((await database.pool.query<{ n: number }>("SELECT count(*)::int AS n FROM identity.public_debate_update WHERE publication_ref=$1", [debate.ref])).rows[0]!.n) + 1;
+  await seeded([
+    [`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,check_ref,checked_at)
+      VALUES ($1,$2,$3,$4,$5,$6,'ALLOWED',$7,clock_timestamp()) ON CONFLICT DO NOTHING`, [dig, who.ownerRef, debate.ref, debate.root, parent, position, randomUUID()]],
+    ...(withTurn ? [[`INSERT INTO identity.path_update_turn (update_id,run_id,owner_ref,parent_run_id,position_ref,kind,climb_step,cause_kind,cause_id,taken_at)
+      VALUES ($1,$2,$3,$4,$5,'PUBLIC_DIG',0,'DIG_SETTLED',NULL,clock_timestamp())`, [row, dig, who.ownerRef, parent, position]] as const] : []),
+    [`INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext)
+      VALUES ($1,$2,$3,'PATH',$4,$5,$6::jsonb)`, [debate.ref, seq, row, position, dig, JSON.stringify(envelope)]],
+    ["INSERT INTO identity.public_update_ref (update_id, public_ref) VALUES ($1,$2)", [row, randomUUID()]]]);
+  return row;
+}
+const baseOf = async (update: string) => (await database.pool.query<{ page_base_id: string | null }>("SELECT page_base_id FROM held_copy.line_update WHERE update_id=$1", [update])).rows[0]!.page_base_id;
+const decisionAgo = (debate: Debate, revision: number, days: number) => seeded([[`INSERT INTO identity.moderation_decision (publication_ref,revision,grounds,source,facts_sha256,facts_ciphertext,
+  facts_deleted_at,actor_staff_id,operation_id,request_sha256,recorded_at) VALUES ($1,$2,ARRAY['PERSONAL_DATA'],'OWN_INITIATIVE',$3,NULL,now(),$4,$5,$3,now() - make_interval(days => $6::integer))`,
+  [debate.ref, revision, "c".repeat(64), randomUUID(), randomUUID(), days]]]);
+const hideAgo = (debate: Debate, revision: number, action: string, days: number) => seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,actor_staff_id,operation_id,request_sha256,recorded_at)
+  VALUES ($1,$2,$3,$4,$5,$6,now() - make_interval(days => $7::integer))`, [debate.ref, revision, action, randomUUID(), randomUUID(), "a".repeat(64), days]]]);
+
+describe("0268: which public row a copy row was built on, path by path", () => {
+  it("a dig's own path, a sub-dig's rewrite of it (hidden once that sub-dig is removed), and a public row newer than the copy, which never counts", async () => {
+    const [author, dan, eve, bo, cy] = [await account(), await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(author);
+    const d = await publicDig(dan, debate, "d0");
+    // Dan's own row on his own new path d1; then Eve's dig rewrites that path.
+    // (Its own new path's row, which the page holds under Dan's dig.)
+    const dOwn = await publicRewrite(dan, debate, d.run, debate.root, "d1", false);
+    const e = await createEncryptedStoryRun(database.pool, eve, "Would a night ferry pay at d1?");
+    const eRow = await publicRewrite(eve, debate, e, d.run, "d1");
+    // Bo's dig on Dan's path d1 is built on Eve's rewrite (what the page shows there); Cy's dig on Dan's path d2, which nobody rewrote, on nothing public.
+    const { run: onD1 } = await reservedDig(bo, debate, d.run, "d1", d.publicRef);
+    const r1 = await ownRewrite(onD1, d.run, "d1");
+    expect(await baseOf(r1)).toBe(eRow);
+    const { run: onOwn } = await reservedDig(cy, debate, d.run, "d1", d.publicRef);
+    // A public row written after Cy's copy was made never counts: Cy's row is still built on Eve's.
+    await publicRewrite(eve, debate, await createEncryptedStoryRun(database.pool, eve, "Would a later ferry pay at d1?"), d.run, "d1");
+    expect(await baseOf(await ownRewrite(onOwn, d.run, "d1"))).toBe(eRow);
+    expect(dOwn).not.toBe(eRow);
+    await reviewStep(debate, 1, "REMOVE_DIG", "DIG", e);
+    expect(await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref))).toMatchObject({ hidden_by_review: 1 });
+    expect(JSON.stringify((await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref)))!.line)).not.toContain(r1);
+  }, 300_000);
+
+  it("two public rows on one path: the newer removed hides a row built on it; a row built on the older, before the newer existed, stays", async () => {
+    const [author, dan, eve, bo, cy] = [await account(), await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(author);
+    const older = await publicDig(dan, debate);
+    const { run: early } = await reservedDig(cy, debate);
+    const onOlder = await ownRewrite(early, debate.root);
+    expect(await baseOf(onOlder)).toBe(older.pageRow);
+    const newer = await publicDig(eve, debate);
+    const { run: late } = await reservedDig(bo, debate);
+    const onNewer = await ownRewrite(late, debate.root);
+    expect(await baseOf(onNewer)).toBe(newer.pageRow);
+    await reviewStep(debate, 1, "REMOVE_DIG", "DIG", newer.run);
+    expect(await asOwner(bo, () => api().readOwnCopy(bo.ownerRef, debate.ref))).toMatchObject({ hidden_by_review: 1 });
+    expect(await asOwner(cy, () => api().readOwnCopy(cy.ownerRef, debate.ref))).toMatchObject({ hidden_by_review: 0 });
+  }, 300_000);
+});
+
+describe("0268: the site deletes only what it told the person about, 30 days after", () => {
+  it("the due moment: D is the UTC day of the told moment plus 30 days and 12 hours, due at 12:00 UTC on D, in any session time zone", async () => {
+    const client = await database.pool.connect();
+    try {
+      await client.query("SET TIME ZONE 'Pacific/Kiritimati'");
+      const edge = (await client.query<{ d1: string; due1: Date; d2: string; due2: Date }>(`SELECT held_copy.copy_delete_on('2026-01-01T11:59:59Z') AS d1,
+        held_copy.copy_due_at('2026-01-01T11:59:59Z') AS due1, held_copy.copy_delete_on('2026-01-01T12:00:00Z') AS d2, held_copy.copy_due_at('2026-01-01T12:00:00Z') AS due2`)).rows[0]!;
+      expect(edge).toMatchObject({ d1: "2026-01-31", d2: "2026-02-01" });
+      expect(edge.due1.toISOString()).toBe("2026-01-31T12:00:00.000Z");
+      expect(edge.due2.toISOString()).toBe("2026-02-01T12:00:00.000Z");
+    } finally {
+      await client.query("RESET TIME ZONE");
+      client.release();
+    }
+    // One second before the due moment nothing; at it, gone.
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    await visibilityAgo(debate, "PRIVATE", 40);
+    await settle();
+    const toldFor = (offsetMs: number) => seeded([[`UPDATE held_copy.notice SET created_at = (SELECT t FROM (SELECT now() + make_interval(secs => $2::double precision / 1000)
+      - interval '30 days 12 hours' AS base) AS b, LATERAL (SELECT (((date_trunc('day', b.base AT TIME ZONE 'UTC') + interval '12 hours') AT TIME ZONE 'UTC')) AS t) AS x)
+      WHERE publication_ref=$1 AND kind='COPY_CLOSED'`, [debate.ref, offsetMs]]]);
+    await toldFor(2_000);
+    const told = (await database.pool.query<{ due: Date }>("SELECT held_copy.copy_due_at(created_at) AS due FROM held_copy.notice WHERE publication_ref=$1 AND kind='COPY_CLOSED'", [debate.ref])).rows[0]!.due;
+    expect(told.getTime()).toBeGreaterThan(Date.now());
+    expect(told.getTime() - Date.now()).toBeLessThan(25 * 60 * 60_000);
+    expect((await siteDeletes()).filter((row) => row.outcome === "PREPARED" && row.copy_id === null)).toEqual([]);
+    expect(await copyOf(bo, debate)).not.toBeNull();
+    await seeded([["UPDATE held_copy.notice SET created_at = created_at - interval '1 day' WHERE publication_ref=$1 AND kind='COPY_CLOSED'", [debate.ref]]]);
+    expect((await siteDeletes()).some((row) => row.outcome === "PREPARED")).toBe(true);
+    expect(await copyOf(bo, debate)).toBeNull();
+  }, 300_000);
+
+  it("a closure by the team's decision: deleted 30 days after she was told; a take-down inside the same stretch moves nothing and sends no second mail", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    await settle();
+    await hideAgo(debate, 1, "HIDE", 40);
+    await decisionAgo(debate, 1, 35);
+    await settle();
+    await visibilityAgo(debate, "PRIVATE", 1);
+    await settle();
+    expect((await noticesOf(debate)).map((notice) => notice.kind)).toEqual(["COPY_CLOSED"]);
+    await toldAgo(debate, 31);
+    expect((await siteDeletes()).some((row) => row.outcome === "PREPARED")).toBe(true);
+    expect(await copyOf(bo, debate)).toBeNull();
+  }, 300_000);
+
+  it("a person with only a stray, or only a reserved run that never joined, is told and deleted like a copy owner", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const strayRun = await strayOf(bo, debate);
+    const waiting = await reserve(cy, debate, debate.root, "c8");
+    expect(waiting.outcome).toBe("RESERVED");
+    await visibilityAgo(debate, "PRIVATE", 60);
+    const stray = await madeRun(bo, strayRun);
+    const reservation = (await database.pool.query<{ reservation_id: string }>("SELECT reservation_id FROM held_copy.reservation WHERE run_id=$1", [strayRun])).rows[0]!.reservation_id;
+    expect((await joinReserved(bo, reservation, stray)).outcome).toBe("STRAYED");
+    await finished(stray);
+    const reserved = await madeRun(cy, waiting.runId);
+    await finished(reserved);
+    // Reserved over an hour ago (a younger reservation may still be joining, and holds its deletion back).
+    await seeded([["UPDATE held_copy.reservation SET reserved_at = now() - interval '2 hours' WHERE run_id=$1", [waiting.runId]]]);
+    expect(await count("held_copy.copy", "publication_ref=$1", [debate.ref])).toBe(0);
+    await settle();
+    expect((await noticesOf(debate)).map((notice) => [notice.owner_ref, notice.kind]).sort()).toEqual([[bo.ownerRef, "COPY_CLOSED"], [cy.ownerRef, "COPY_CLOSED"]].sort());
+    await toldAgo(debate, 31);
+    expect((await siteDeletes()).filter((row) => row.outcome === "PREPARED")).toHaveLength(2);
+    expect(await count("core.run_content_attestation_secret", "run_id = ANY($1::uuid[])", [[stray, reserved]])).toBe(0);
+    expect(await count("held_copy.notice", "publication_ref=$1", [debate.ref])).toBe(0);
+    expect((await database.pool.query("SELECT copy_id, run_count FROM held_copy.site_deletion WHERE publication_ref=$1 ORDER BY owner_ref", [debate.ref])).rows)
+      .toEqual([{ copy_id: null, run_count: 1 }, { copy_id: null, run_count: 1 }]);
+  }, 300_000);
+
+  it("copies it cannot act on never fill a pass: a closing account is left out and named once, a running copy is passed by, and the one after is deleted", async () => {
+    const [ana, bo, cy, dee] = [await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run: closing } = await reservedDig(bo, debate);
+    await finished(closing);
+    const { run: cyDig } = await reservedDig(cy, debate);
+    await finished(cyDig);
+    // Cy's second dig was reserved a moment ago and may still be joining: her copy is running.
+    expect((await reserve(cy, debate, debate.root, "c7")).outcome).toBe("RESERVED");
+    const { run: last } = await reservedDig(dee, debate);
+    await finished(last);
+    await closedFor(debate, 31);
+    await seeded([["UPDATE identity.\"user\" SET state = 'suspended' WHERE owner_ref=$1", [bo.ownerRef]]]);
+    try {
+      const first = await erasure.query<{ outcome: string; copy_id: string | null; failure_code: string | null }>("SELECT * FROM erasure_held_copy.prepare_closed_copy_erasures(1, NULL, NULL)");
+      expect(first.rows[0]).toMatchObject({ outcome: "ACCOUNT_CLOSING", copy_id: null });
+      const answered = await siteDeletes(1);
+      expect(answered.filter((row) => row.outcome === "ACCOUNT_CLOSING")).toHaveLength(1);
+      expect(answered.find((row) => row.copy_id === (null as unknown) && row.outcome === "RUNNING") ?? answered.find((row) => row.outcome === "RUNNING")).toBeTruthy();
+      expect(await copyOf(dee, debate)).toBeNull();
+      expect(await copyOf(cy, debate)).not.toBeNull();
+      expect(await copyOf(bo, debate)).not.toBeNull();
+    } finally {
+      await seeded([["UPDATE identity.\"user\" SET state = 'active' WHERE owner_ref=$1", [bo.ownerRef]]]);
+    }
+  }, 300_000);
+
+  it("a deletion that fails is logged with its code, changes nothing, and is finished by the next pass; a skipped copy keeps no lock", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    await closedFor(debate, 31);
+    await database.pool.query(`CREATE OR REPLACE FUNCTION public.refuse_deletion_0268() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      RAISE EXCEPTION USING MESSAGE = 'DELETION_PROBE_0268'; END $$`);
+    await database.pool.query("CREATE TRIGGER refuse_deletion_0268 BEFORE INSERT ON held_copy.site_deletion FOR EACH ROW EXECUTE FUNCTION public.refuse_deletion_0268()");
+    try {
+      expect((await siteDeletes()).find((row) => row.outcome === "FAILED")).toMatchObject({ failure_code: "DELETION_PROBE_0268" });
+      expect(await copyOf(bo, debate)).not.toBeNull();
+      expect(await count("identity.synthesis_check_erasure_binding", "run_id=$1", [run])).toBe(0);
+    } finally {
+      await database.pool.query("DROP TRIGGER refuse_deletion_0268 ON held_copy.site_deletion");
+      await database.pool.query("DROP FUNCTION public.refuse_deletion_0268()");
+    }
+    expect((await siteDeletes()).some((row) => row.outcome === "PREPARED")).toBe(true);
+    expect(await copyOf(bo, debate)).toBeNull();
+    // A lock taken inside a part rolled back is given back at once (what lets one call pass by a copy it cannot act on).
+    const holder = await database.pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SAVEPOINT part");
+      await holder.query("SELECT pg_advisory_xact_lock(hashtextextended('probe-0268', 0))");
+      await holder.query("ROLLBACK TO SAVEPOINT part");
+      expect((await database.pool.query<{ got: boolean }>("SELECT pg_try_advisory_lock(hashtextextended('probe-0268', 0)) AS got")).rows[0]!.got).toBe(true);
+      await database.pool.query("SELECT pg_advisory_unlock_all()");
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
   }, 300_000);
 });
 

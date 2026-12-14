@@ -3990,7 +3990,7 @@ describe("F2: no dig is published, by the owner's decision", () => {
         "identity.forget_erased_debate_page_memory(uuid)", "identity.run_is_dig(uuid)"]);
     // Neither Delete writes the mark: no write names it.
     for (const signature of ["erasure_held_copy.copy_erasure_runs(uuid,uuid)", "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)",
-      "erasure_held_copy.prepare_closed_copy_erasures(integer)"]) {
+      "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)"]) {
       const copyDelete = (await database.pool.query<{ src: string }>("SELECT prosrc AS src FROM pg_proc WHERE oid=$1::regprocedure", [signature])).rows[0]!.src;
       expect(copyDelete, signature).not.toMatch(/\b(?:INSERT\s+INTO|DELETE\s+FROM|UPDATE)\s+identity\.dig_run\b/u);
     }

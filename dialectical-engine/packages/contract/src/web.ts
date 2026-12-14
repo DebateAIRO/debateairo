@@ -1267,8 +1267,9 @@ export type PrivateCopyStartRefused = z.infer<typeof PrivateCopyStartRefusedSche
  * What a team review did to a person's private copy, for its owner only, with no word of what was removed. `hidden_by_review`: how many of
  * their digs on it are hidden now because each was made on a part a review removed (or on one of their own digs so hidden); a hidden dig
  * comes back by itself if the team puts the part back. `changed_by_review`: a review that changed the public debate's text ended after the
- * oldest of their digs on it was made. For a public debate closed for good: `closed_at`, when it was seen closed, and `delete_on`, the day
- * the copy and every dig on it are due to be deleted (YYYY-MM-DD). Absent: a server from before, or nothing to say.
+ * oldest of their digs on it was made. For a public debate closed for good: `closed_at`, when its closure began, and, once the person was
+ * told of it, `delete_on`, the day the copy and every dig on it are deleted (YYYY-MM-DD, counted from the moment she was told: the UTC day
+ * of that moment plus 30 days and 12 hours; deleted at 12:00 UTC that day). Absent: a server from before, or nothing to say.
  */
 export const PrivateCopyReviewFacts = {
   hidden_by_review: z.number().int().min(0).max(100000).optional(),

@@ -8,6 +8,7 @@ import { buildApi, type AskApplication } from "@debateai/api";
 import { AnswerIndexSchema, contractInventory, type AnswerIndex } from "@debateai/contract";
 import { renderMail } from "@debateai/mail-templates";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
+import { closedCopyErasureOf } from "../../apps/api/src/private-copy.js";
 import { hiddenByReview, readOwnerAnswer, readOwnerRun, type OwnerReadDeps } from "../../apps/api/src/owner-read.js";
 import { CopyNoticeReconciler, copyNoticeParams, type CopyNoticeClaim, type CopyNoticeOutcome, type CopyNoticeRepository } from "../../apps/api/src/copy-notices.js";
 
@@ -269,5 +270,27 @@ describe("a dig of a private copy that a review hid", () => {
     const main = readFileSync("apps/api/src/main.ts", "utf8");
     expect(main).toMatch(/const ownerDeps = \{ application, stories: ownerStories, disclosures: ownerDisclosures, synthesisAnswerAccess \};/u);
     expect(main).toMatch(/ownerView: new OwnerViewAdapter\(ownerDeps,/u);
+  });
+});
+
+describe("the site's deletion of copies closed for good, one pass", () => {
+  it("goes on from the last candidate looked at, past copies it cannot act on, names the site's reason in every line, and says the closing accounts once", async () => {
+    const at = new Date("2026-11-01T00:00:00.000Z");
+    const calls: unknown[][] = [];
+    const answers = [
+      [{ outcome: "ACCOUNT_CLOSING", copy_id: null, failure_code: "2", notice_id: null, notice_at: null },
+        { outcome: "RUNNING", copy_id: "c1", failure_code: null, notice_id: "n1", notice_at: at },
+        { outcome: "FAILED", copy_id: "c2", failure_code: "SOME_CODE", notice_id: "n2", notice_at: at },
+        { outcome: "PREPARED", copy_id: "c3", failure_code: null, notice_id: "n3", notice_at: at }],
+      [{ outcome: "PREPARED", copy_id: "c4", failure_code: null, notice_id: "n4", notice_at: at }],
+      []
+    ];
+    const pool = { query: async (_sql: string, values: unknown[]) => { calls.push(values); return { rows: answers.shift() ?? [] }; } };
+    const lines: string[] = [];
+    const prepared = await closedCopyErasureOf(pool as never, (line) => lines.push(line)).run();
+    expect(prepared).toBe(2);
+    expect(calls.map((values) => values.slice(1))).toEqual([[null, null], [at, "n3"], [at, "n4"]]);
+    expect(lines).toEqual(["[CLOSED_COPY_ERASURE_ACCOUNT_CLOSING] SITE_CLOSED_FOR_GOOD 2", "[CLOSED_COPY_ERASURE_RUNNING] SITE_CLOSED_FOR_GOOD",
+      "[CLOSED_COPY_ERASURE_FAILED] SITE_CLOSED_FOR_GOOD SOME_CODE", "[CLOSED_COPY_ERASURE_PREPARED] SITE_CLOSED_FOR_GOOD 2"]);
   });
 });

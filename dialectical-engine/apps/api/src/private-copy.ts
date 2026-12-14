@@ -136,6 +136,9 @@ export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Poo
 
 /** How many copies one pass of the site's deletion of copies closed for good looks at. */
 const CLOSED_COPY_ERASURES_PER_PASS = 20;
+/** How many candidates one call looks at, and one pass at most, so copies that cannot be acted on now never fill a pass. */
+const CLOSED_COPY_CANDIDATES_PER_CALL = 50;
+const CLOSED_COPY_CANDIDATES_PER_PASS = 200;
 
 /**
  * The site's deletion of the private copies whose public debate stayed closed for good past their keep days (0268), on the erasure
@@ -146,13 +149,27 @@ export function closedCopyErasureOf(erasurePool: Pool, log: (line: string) => vo
   const repository = new PostgresClosedCopyErasureRepository(erasurePool);
   return Object.freeze({
     run: async () => {
-      const outcomes = await repository.prepare(CLOSED_COPY_ERASURES_PER_PASS);
-      for (const found of outcomes) {
-        if (found.outcome === "RUNNING" || found.outcome === "CONTENDED" || found.outcome === "FAILED") {
-          log(`[CLOSED_COPY_ERASURE_${found.outcome}]${found.failureCode === null ? "" : ` ${found.failureCode}`}`);
+      // Each call deletes at most one copy and holds only its locks; the pass goes on from the last candidate looked at until enough copies
+      // were deleted, enough candidates were looked at, or none is left. Each line names the site's reason, so support tells these from
+      // the check's own deletions.
+      let after: Readonly<{ at: Date; noticeId: string }> | null = null;
+      let prepared = 0;
+      let looked = 0;
+      while (prepared < CLOSED_COPY_ERASURES_PER_PASS && looked < CLOSED_COPY_CANDIDATES_PER_PASS) {
+        const outcomes = await repository.prepare(CLOSED_COPY_CANDIDATES_PER_CALL, after);
+        const candidates = outcomes.filter((found) => found.cursor !== null);
+        for (const found of outcomes) {
+          if (found.outcome === "PREPARED") prepared += 1;
+          if (found.outcome !== "PREPARED" && found.outcome !== "GONE" && found.outcome !== "NOT_DUE") {
+            log(`[CLOSED_COPY_ERASURE_${found.outcome}] SITE_CLOSED_FOR_GOOD${found.failureCode === null ? "" : ` ${found.failureCode}`}`);
+          }
         }
+        if (candidates.length === 0) break;
+        looked += candidates.length;
+        after = candidates[candidates.length - 1]!.cursor;
       }
-      return outcomes.filter((found) => found.outcome === "PREPARED").length;
+      if (prepared > 0) log(`[CLOSED_COPY_ERASURE_PREPARED] SITE_CLOSED_FOR_GOOD ${prepared}`);
+      return prepared;
     }
   });
 }

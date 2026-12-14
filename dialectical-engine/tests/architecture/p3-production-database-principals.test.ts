@@ -2505,7 +2505,7 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_erasure_runtime",
   "source": "migrations/0268_private_copy_after_a_review.sql",
-  "grants": ["EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer)"]
+  "grants": ["EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4331,7 +4331,7 @@ it("discloses exactly 0268's grants and takes none back: the runner's sweep and 
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer) TO debateai_erasure_runtime;",
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid) TO debateai_erasure_runtime;",
     "GRANT EXECUTE ON FUNCTION held_copy.claim_notices(integer) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION held_copy.complete_notice(uuid,uuid,text) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION held_copy.read_notice(uuid,uuid) TO debateai_rls_all_accounts;",

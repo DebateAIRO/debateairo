@@ -228,6 +228,10 @@ const spentOf = async (runId: string, source: string): Promise<number> => Number
 const personOf = async (runId: string, source: string): Promise<number> => Number((await rowsOf<{ total: string }>(
   `SELECT coalesce(sum(spend.charge_micros),0)::text AS total FROM ledger.model_spend AS spend WHERE spend.run_id=$1 AND spend.spend_source=$2
     AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waiver WHERE waiver.attempt_id = spend.attempt_id)`, [runId, source]))[0]!.total);
+/** What the person pays for all of a run's calls: every charge but those the site took over. */
+const personAllOf = async (runId: string): Promise<number> => Number((await rowsOf<{ total: string }>(
+  `SELECT coalesce(sum(spend.charge_micros),0)::text AS total FROM ledger.model_spend AS spend WHERE spend.run_id=$1
+    AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waiver WHERE waiver.attempt_id = spend.attempt_id)`, [runId]))[0]!.total);
 /** The charged attempts of a run the site took over. */
 const waivedOf = async (runId: string): Promise<number> => Number((await rowsOf<{ n: string }>(
   "SELECT count(*)::text AS n FROM ledger.model_spend_call_waiver WHERE run_id=$1", [runId]))[0]!.n);
@@ -770,6 +774,7 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(await store().readNewestMaterial(run)).toEqual({ material_id: null, dropped: true, reviewed: true });
     expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_REVIEWED" }]);
     const charged = await personOf(run, "PATH_CLIMB");
+    const whole = await personAllOf(run);
     const asked = world.sent.length;
     const ports = copyPorts();
     expect(await asOwner(bo, () => privateCopyRetry(ports, { ownerRef: bo.ownerRef, publicationRef: debate.ref, runId: run, now: new Date() }))).toEqual({ state: "REOPENED" });
@@ -779,6 +784,8 @@ describe("a dig kept private lands on the person's own copy of the public debate
     // so no AI is asked again and nothing more is charged to her for it.
     expect(world.sent.slice(asked).filter((packet) => isRewriteWriter(packet) || isChecker(packet))).toEqual([]);
     expect(await personOf(run, "PATH_CLIMB")).toBe(charged);
+    // Her whole spend for the dig grew only by the main answer, which the first round never reached: nothing redone is charged again.
+    expect(await personAllOf(run) - whole).toBe(await personOf(run, "ANSWER_UPDATE"));
   }, 300_000);
 
   it("a review step landing while Try again reads the page: nothing is confirmed or re-opened, the answer is \"try again in a moment\", and the next read goes on", async () => {

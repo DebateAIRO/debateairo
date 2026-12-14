@@ -62,8 +62,9 @@ export type OwnHeldCopy = Readonly<{
 } & HeldCopyReviewFacts>;
 /**
  * 0268: what a team review did to a copy, for its owner's reads. `hidden_by_review`: how many of its digs are hidden now;
- * `changed_by_review`: a review step that can change text came after its oldest dig was made; for a page closed for good, `closed_at` (when it
- * was seen closed) and `delete_on` (the day the copy is due to be deleted, YYYY-MM-DD).
+ * `changed_by_review`: a review step that can change text came after its oldest dig was made; for a page closed for good, `closed_at` (when
+ * its closure began) and, once its owner was told of that closure, `delete_on` (YYYY-MM-DD: the UTC day of the moment her closed notice
+ * was queued plus 30 days and 12 hours; the copy is due at 12:00 UTC that day).
  */
 export type HeldCopyReviewFacts = Readonly<{ hidden_by_review?: number; changed_by_review?: boolean; closed_at?: string; delete_on?: string }>;
 type OwnHeldCopyStored = Omit<OwnHeldCopy, "digs"> & Readonly<{ digs: readonly HeldCopyDigStored[] }>;
@@ -544,9 +545,15 @@ export type ClosedCopyErasureOutcome = "PREPARED" | "GONE" | "NOT_DUE" | "RUNNIN
 export class PostgresClosedCopyErasureRepository {
   constructor(private readonly pool: Executor) {}
 
-  async prepare(limit: number): Promise<readonly Readonly<{ outcome: ClosedCopyErasureOutcome; copyId: string; failureCode: string | null }>[]> {
-    return (await this.pool.query<{ outcome: ClosedCopyErasureOutcome; copy_id: string; failure_code: string | null }>(
-      "SELECT * FROM erasure_held_copy.prepare_closed_copy_erasures($1)", [limit])).rows
-      .map((row) => Object.freeze({ outcome: row.outcome, copyId: row.copy_id, failureCode: row.failure_code }));
+  /**
+   * One call: at most `look` candidates after `after` (null: from the oldest), at most one copy deleted. Each row's notice is the cursor
+   * for the next call; an ACCOUNT_CLOSING row with no notice comes first on a first call, its code the number of such people.
+   */
+  async prepare(look: number, after: Readonly<{ at: Date; noticeId: string }> | null): Promise<readonly Readonly<{ outcome: ClosedCopyErasureOutcome;
+    copyId: string | null; failureCode: string | null; cursor: Readonly<{ at: Date; noticeId: string }> | null }>[]> {
+    return (await this.pool.query<{ outcome: ClosedCopyErasureOutcome; copy_id: string | null; failure_code: string | null; notice_id: string | null;
+      notice_at: Date | null }>("SELECT * FROM erasure_held_copy.prepare_closed_copy_erasures($1,$2,$3)", [look, after?.at ?? null, after?.noticeId ?? null])).rows
+      .map((row) => Object.freeze({ outcome: row.outcome, copyId: row.copy_id, failureCode: row.failure_code,
+        cursor: row.notice_id === null || row.notice_at === null ? null : Object.freeze({ at: row.notice_at, noticeId: row.notice_id }) }));
   }
 }
