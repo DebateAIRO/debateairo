@@ -61,5 +61,21 @@ describe("the private copies switch is known to the upload tooling, and off ever
     expect(section).toContain("Off again: the other way round, the website first, then the API, then the runner.");
     expect(section).toContain("Today none of the files holds the line, so all three are off.");
     expect(section).toContain("No step of this document turns the switches on yet: ask.");
+    // An older release refuses the name in all three programs, without naming it; the one order SAME refuses.
+    expect(section).toContain("A release from before private copies refuses the name in all three programs, even as `false`");
+    expect(section).toContain("never into `api.env`, `runner.env`, `ui.env` or an older release's file");
+    expect(section).toContain("`BAD ORDER_API_RUNNER_PRIVATE_COPY_OFFERED:<label>` (a line absent counts as off)");
+  });
+
+  it("part 10 of the owner's runbook has a row for each code of the switch, and of the logo id beside it", () => {
+    const runbook = read("deploy/preview-auth-dev/v1/MAIN-SITE.md");
+    const part10 = runbook.slice(runbook.indexOf("## 10. Every named refusal code of these locks"));
+    for (const code of ["PRIVATE_COPY_OFFERED_INVALID", "NETOPIA_LOGO_ID_INVALID", "BAD UI_PRIVATE_COPY_OFFERED:<label>",
+      "BAD UI_NETOPIA_LOGO_ID:<label>", "BAD ORDER_API_RUNNER_PRIVATE_COPY_OFFERED:<label>"]) expect(part10, code).toContain(`| \`${code}\` |`);
+    // The rows sit above the last five, the per-request and per-mail rows.
+    const rows = part10.split("\n").filter((line) => line.startsWith("| `") || line.startsWith("| bare ") || line.startsWith("| a plain "));
+    const last = rows.findIndex((line) => line.startsWith("| `PREVIEW_TEAM_ONLY`"));
+    expect(rows.length - last).toBe(5);
+    expect(rows.findIndex((line) => line.startsWith("| `BAD ORDER_API_RUNNER_PRIVATE_COPY_OFFERED:"))).toBeLessThan(last);
   });
 });
