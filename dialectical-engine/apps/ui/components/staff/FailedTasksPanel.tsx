@@ -50,6 +50,9 @@ const WAITS_ON_TEAM: ReadonlySet<FailedTaskItem["state"]> = new Set(["WAITING_FO
  * a confirmation that says it cannot be undone; an ended line says so, by whom (or by itself), when and why, with no Reopen, and its door
  * still opens within its 30 days. An ended line no longer counts as waiting. A line that failed before failure records were written says
  * so, with its stored code; it has no door (the door needs a failure record).
+ * Migration 0268: after the list, "Turns skipped": one line per AI turn the runner skipped because our own code failed on it while its
+ * debate went on (which debate, when, the step, the turn's key, the code, the cause, the place in our program on demand). A skipped turn
+ * is not a failed debate: it offers no Reopen, no End and no door, and does not count as waiting.
  * The server is the only judge of who may read and press: any failed read renders nothing at all.
  */
 export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, locale = "en" }: {
@@ -226,6 +229,28 @@ export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, l
           </li>;
         })}
       </ul>}
+      {page.skipped_turns === undefined ? null : <div className="stack g8" data-skipped-turns>
+        <p className="b">{t(catalog, `${K}.skipped.title`)}</p>
+        {page.skipped_turns.length === 0 ? <p className="t2" data-skipped-turns-empty>{t(catalog, `${K}.skipped.empty`)}</p> : <ul className="rows" data-skipped-turns-list>
+          {page.skipped_turns.map((turn) => <li className="stack g8 sf-step" key={`${turn.run_id}:${turn.skip_no}`} data-skipped-turn={`${turn.run_id}:${turn.skip_no}`}
+            data-skipped-turn-cause={turn.cause}>
+            <p className="b">{t(catalog, `${K}.skipped.label`)}{" · "}{turn.dig === true && turn.debate_run_id !== undefined
+              ? t(catalog, `${K}.kind.dig`, { dig: turn.run_id, debate: turn.debate_run_id }) : t(catalog, `${K}.kind.debate`, { debate: turn.run_id })}</p>
+            <p className="sm t2">{t(catalog, `${K}.skipped.cause.${turn.cause}`)}</p>
+            <dl className="sm t2 sf-facts">
+              <dt>{t(catalog, `${K}.col.when`)}</dt><dd>{when(turn.skipped_at)}</dd>
+              <dt>{t(catalog, `${K}.col.step`)}</dt><dd>{turn.step}</dd>
+              <dt>{t(catalog, `${K}.col.call`)}</dt><dd>{turn.call_site_key}</dd>
+              <dt>{t(catalog, `${K}.col.code`)}</dt><dd><code className="sf-id">{turn.code}</code></dd>
+              <dt>{t(catalog, `${K}.col.path`)}</dt><dd>{turn.path_ref ?? "-"}</dd>
+            </dl>
+            {turn.place === "" ? null : <details className="sm t2" data-skipped-turn-place>
+              <summary>{t(catalog, `${K}.col.where`)}</summary>
+              <pre className="sf-id">{turn.place}</pre>
+            </details>}
+          </li>)}
+        </ul>}
+      </div>}
     </div>
   </Tray>;
 }

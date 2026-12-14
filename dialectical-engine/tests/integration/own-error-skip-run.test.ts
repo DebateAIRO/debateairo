@@ -495,7 +495,7 @@ describe("a path debate whose arguing failed is argued again with every path, on
 });
 
 describe("an error of ours after the vendor answered and the reply was billed", () => {
-  it("the turn is skipped and the charge stays; a resumed copy buys that one failed attempt again, as before the rule, and nothing else", async () => {
+  it("the turn is skipped and its charge is the site's; a resumed copy buys that one failed attempt again (the site's too), and nothing else", async () => {
     const debate = await harness.admittedRun("own-error-after-billed", { panelRefs: TWO_MAKERS, depth: 2 });
     const scripted = scriptedAnswers(debate.question);
     // One call at a time: the request `reword` sees is the next one the gate answers. The reply to root 0's support reply reports a
@@ -523,7 +523,8 @@ describe("an error of ours after the vendor answered and the reply was billed", 
     expect(first.holdRecords.filter((record) => record.callSiteKey === REPLY_SITE)).toEqual([
       expect.objectContaining({ state: "EXPANSION_HALTED", transportOutcome: "FAILED", attemptsSpent: 1 })
     ]);
-    // The billed attempt stays on the ledger, FAILED: the charge is not taken back.
+    // The billed attempt stays on the ledger, FAILED: the money was spent. The site carries it (0165's call waiver; the person's month
+    // leaving it out is shown in unsaved-answer-run.test.ts, whose debates are charged).
     expect((await callsAt(debate.runId, (key) => key === REPLY_SITE)).map((call) => call.outcome)).toEqual(["FAILED"]);
     const lostAt = Number((await rows<{ s: string }>(
       `SELECT coalesce(max(sequence), 0)::text AS s FROM ledger.ledger_entry WHERE run_id=$1`, [debate.runId]))[0]!.s);

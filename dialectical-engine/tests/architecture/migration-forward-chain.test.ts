@@ -4865,6 +4865,71 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
+  it("chains a skipped turn on the team's list 0268 after 0267 as an expand step that adds one table and five functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step (or a re-chaining at merge) leaves the step's own checks as they are.
+    const at = names.indexOf("0268_skipped_turn_rows.sql");
+    expect(at).toBeGreaterThan(0);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const manifest = JSON.parse((await bytesOf("lineage/skipped-turn-rows-forward0268.json")).toString("utf8")) as { previous: { name: string } };
+    expect(manifest.previous.name).toBe(previous.name);
+    expect(manifest).toEqual({
+      version: "skipped-turn-rows-forward0268-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: previous.name, manifestSha256: previous.manifestSha256, verifierSha256: previous.verifierSha256 },
+      migration: { name: "0268_skipped_turn_rows.sql", sha256: sha256(await bytesOf("0268_skipped_turn_rows.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/skipped-turn-rows-forward0268.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects: one table, its guard, the writer, the list, the door and the retire sweep; no earlier function replaced.
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1])).toEqual([
+      "core.reject_run_turn_skip_change", "core.record_run_turn_skip", "core.skipped_turns_list_internal", "staff.read_skipped_turns",
+      "core.retire_run_turn_skips"]);
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["core.run_turn_skip"]);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION core.record_run_turn_skip(uuid,uuid,text,text,text,text,text,text) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION core.retire_run_turn_skips(integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION core.skipped_turns_list_internal(integer) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION staff.read_skipped_turns(jsonb,text,integer,boolean) TO debateai_billing_runtime;"]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP (?!TRIGGER IF EXISTS reject_change ON core\.run_turn_skip;)/u);
+    // Its ALTERs give its own table and four functions the owner of 0254's failure rows, under one reviewed line, and its door the staff
+    // owner; nothing else.
+    expect([...statements.matchAll(/^\s*(?:EXECUTE pg_catalog\.format\('ALTER|ALTER)\b[^\n]*/gmu)].map(([line]) => line.trim())).toEqual([
+      "EXECUTE pg_catalog.format('ALTER TABLE core.run_turn_skip OWNER TO %I', v_owner);",
+      "EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);",
+      "ALTER FUNCTION staff.read_skipped_turns(jsonb,text,integer,boolean) OWNER TO debateai_staff_security_owner;"]);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    // No earlier reader of the failure rows is restated: a skipped turn never reads as a failed debate.
+    expect(statements).not.toMatch(/\bcore\.run_failure\b(?!'::regclass)/u);
+    for (const needle of ["SKIPPED_TURN_ROWS_OWNER_UNABLE", "SKIPPED_TURN_ROWS_CONTRACT"]) expect(statements).toContain(needle);
+    const loader = await readFile(new URL("migration-forward0268.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain(`const PREVIOUS = "${previous.name}";`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A skipped turn on the team's list (0268)"));
+    expect(section.startsWith("## A skipped turn on the team's list (0268)")).toBe(true);
+    for (const needle of ["0267", "0268_skipped_turn_rows.sql", "skipped-turn-rows-forward0268.json", "packages/db/src/migration-forward0268.ts",
+      "MIGRATION_FORWARD0268_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "SKIPPED_TURN_ROWS_CONTRACT",
+      "tests/integration/skipped-turn-rows-0268.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a skipped turn on the team's list \(0268, below\) the one hundred and fifty-sixth[.,]/u);
+    if (names.at(-1) === "0268_skipped_turn_rows.sql") {
+      expect(flat).toContain("(0268, below) the one hundred and fifty-sixth. A step is added");
+      for (const needle of ["(after 0268: 0268, `skipped-turn-rows-forward0268.json`, and", "0131 to 0268 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

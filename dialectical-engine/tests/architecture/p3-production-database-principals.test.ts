@@ -2492,6 +2492,23 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0267_setup_fault_mail_and_site_paid.sql",
   "grants": ["EXECUTE ON FUNCTION staff.read_ai_cost_v2(jsonb,text,integer,integer)", "EXECUTE ON FUNCTION staff.read_ai_cost_debate_v2(jsonb,text,uuid)",
     "EXECUTE ON FUNCTION staff.read_setup_mail_held(jsonb,text,boolean)"]
+},
+// 0268: a skipped turn on the team's list: the runner's writer and the API's twelve months' sweep on the cross-account marker, the list to
+// the staff owner the team's door runs as, the door to the API's billing role; the table and its guard are no login's.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0268_skipped_turn_rows.sql",
+  "grants": ["EXECUTE ON FUNCTION core.record_run_turn_skip(uuid,uuid,text,text,text,text,text,text)", "EXECUTE ON FUNCTION core.retire_run_turn_skips(integer)"]
+},
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0268_skipped_turn_rows.sql",
+  "grants": ["EXECUTE ON FUNCTION core.skipped_turns_list_internal(integer)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0268_skipped_turn_rows.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.read_skipped_turns(jsonb,text,integer,boolean)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4306,6 +4323,22 @@ it("discloses exactly 0267's grants: the support email's claim to the cross-acco
     "GRANT EXECUTE ON FUNCTION staff.read_ai_cost_debate_v2(jsonb,text,uuid) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION staff.read_ai_cost_v2(jsonb,text,integer,integer) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION staff.read_setup_mail_held(jsonb,text,boolean) TO debateai_billing_runtime;"]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0268's grants: the runner's writer and the retire sweep to the cross-account marker, the list to the staff owner, the team's door to the billing role, nothing else", async () => {
+  const SOURCE = "migrations/0268_skipped_turn_rows.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION core.record_run_turn_skip(uuid,uuid,text,text,text,text,text,text) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.retire_run_turn_skips(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.skipped_turns_list_internal(integer) TO debateai_staff_security_owner;",
+    "GRANT EXECUTE ON FUNCTION staff.read_skipped_turns(jsonb,text,integer,boolean) TO debateai_billing_runtime;"]);
+  expect(sql).not.toMatch(/GRANT [^;]* ON (?:TABLE )?core\.run_turn_skip /u);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

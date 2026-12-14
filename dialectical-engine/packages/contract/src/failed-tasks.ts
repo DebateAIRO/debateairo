@@ -7,7 +7,9 @@ import { z } from "zod";
  * the team's Reopens. Ids, codes, positions, counts and times: never the account, the question, a page or a reply. Whoever may read the
  * list (`may_press`: the Owner, or a member given "may read AI work" while it is offered) may press Reopen, one debate at a time or every
  * one waiting with the same code (at most 20 a press). Migration 0261: they may also end one that cannot be continued ("End: cannot be
- * continued", with one reason from a fixed list), which is final.
+ * continued", with one reason from a fixed list), which is final. Migration 0268: the AI turns skipped because our own code failed on them
+ * while their debate went on, listed apart under "Turns skipped" (`skipped_turns`): a skipped turn is never a failed debate, so nothing
+ * there offers Reopen or End.
  */
 const FailedTaskInstantSchema = z.iso.datetime({ offset: true });
 const RunCodeSchema = z.string().regex(/^[0-9A-Z_]{1,64}(:[0-9A-Z_]{1,64}){0,2}$/u);
@@ -84,11 +86,27 @@ export const FailedTaskItemSchema = z.object({
   stored_code: RunCodeSchema.nullable().optional()
 }).strict();
 export type FailedTaskItem = z.infer<typeof FailedTaskItemSchema>;
+/**
+ * Migration 0268: one AI turn skipped because our own code failed on it, while its debate went on: which debate (and the debate a dig belongs
+ * to), the row's number, when, the step, the cause (IN_TURN: our code failed while the turn was prepared, sent or read; NOT_SAVED: the AI
+ * answered and our code could not file its answer), the error's code, the path, the turn's call-site key and the place in our program.
+ */
+export const SkippedTurnSchema = z.object({
+  run_id: z.uuid(), debate_run_id: z.uuid().optional(), dig: z.boolean().optional(),
+  skip_no: z.number().int().min(1).max(10_000), skipped_at: FailedTaskInstantSchema,
+  step: z.enum(["MAKER_POSITION", "EXPANSION", "REVIEW"]), cause: z.enum(["IN_TURN", "NOT_SAVED"]), code: RunCodeSchema,
+  path_ref: z.string().min(1).max(150).nullable(), call_site_key: z.string().min(1).max(200),
+  // The place in our program: at most eight frames of `file:line function`, one a line.
+  place: z.string().max(2048)
+}).strict();
+export type SkippedTurn = z.infer<typeof SkippedTurnSchema>;
 export const FailedTasksPageSchema = z.object({
   items: z.array(FailedTaskItemSchema).max(200),
   may_press: z.boolean(),
   // For "Reopen all with this code": each newest failure's code and how many failed debates and digs waiting for a Reopen carry it.
-  codes: z.array(z.object({ code: RunCodeSchema, count: z.number().int().min(1).max(200) }).strict()).max(200)
+  codes: z.array(z.object({ code: RunCodeSchema, count: z.number().int().min(1).max(200) }).strict()).max(200),
+  // Migration 0268, last: the turns skipped in the same days, newest first (the API always sends it; absent from a server before it).
+  skipped_turns: z.array(SkippedTurnSchema).max(500).optional()
 }).strict();
 export type FailedTasksPage = z.infer<typeof FailedTasksPageSchema>;
 export const FailedTasksQuerySchema = z.object({

@@ -346,6 +346,26 @@ export class GraphWriter {
 
   /** See GraphRepository.retireNodes. */
   async retireNodes(keepNodeIds: readonly string[], claim: RetireClaimFence): Promise<number> {
+    await this.assertClaimHeld(claim);
+    const retired = await this.client.query(
+      `UPDATE core.node SET generation_status='stale'
+       WHERE run_id=$1 AND generation_status <> 'stale' AND NOT (node_id = ANY($2::uuid[]))`,
+      [this.runId, [...keepNodeIds]]
+    );
+    return retired.rowCount ?? 0;
+  }
+
+  /** See GraphRepository.retireNode. */
+  async retireNode(nodeId: string, claim: RetireClaimFence): Promise<number> {
+    await this.assertClaimHeld(claim);
+    const retired = await this.client.query(
+      `UPDATE core.node SET generation_status='stale' WHERE run_id=$1 AND node_id=$2 AND generation_status <> 'stale'`,
+      [this.runId, nodeId]
+    );
+    return retired.rowCount ?? 0;
+  }
+
+  private async assertClaimHeld(claim: RetireClaimFence): Promise<void> {
     // The claim fence, under a share lock (a concurrent claim of the item waits for this transaction): the item is
     // still CLAIMED by this worker, its deadline is in the future, and it is the deadline this copy set or the one its
     // own renewal set since (a later claim by another copy can only start after that deadline passed, so its own
@@ -362,12 +382,6 @@ export class GraphWriter {
     if (held.rowCount !== 1) {
       throw new TypedDomainError("RUNNER_CLAIM_LOST", "Another copy of this debate holds its work item");
     }
-    const retired = await this.client.query(
-      `UPDATE core.node SET generation_status='stale'
-       WHERE run_id=$1 AND generation_status <> 'stale' AND NOT (node_id = ANY($2::uuid[]))`,
-      [this.runId, [...keepNodeIds]]
-    );
-    return retired.rowCount ?? 0;
   }
 
   async addEdge(input: AddEdgeInput): Promise<string> {
@@ -580,6 +594,14 @@ export class GraphRepository {
    */
   async retireNodes(runId: string, keepNodeIds: readonly string[], claim: RetireClaimFence): Promise<number> {
     return this.withGraphWrite(runId, async (writer) => writer.retireNodes(keepNodeIds, claim));
+  }
+
+  /**
+   * Sets aside ONE node of the run (generation_status 'stale'), under the same lock and claim fence as `retireNodes`: a point whose
+   * graph write committed but whose answer could not be saved whole, so no reader takes it while the debate goes on without it.
+   */
+  async retireNode(runId: string, nodeId: string, claim: RetireClaimFence): Promise<number> {
+    return this.withGraphWrite(runId, async (writer) => writer.retireNode(nodeId, claim));
   }
 
   async readNodeLifecycleEvents(runId: string, signal?: AbortSignal): Promise<readonly NodeLifecycleEvent[]> {

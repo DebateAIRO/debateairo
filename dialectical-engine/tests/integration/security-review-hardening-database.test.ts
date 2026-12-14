@@ -2411,6 +2411,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0267: the set-up failures the day's support email share holds back, for the team's list; gated as 0257's list is, through
     // staff.ai_work_access_internal.
     "staff.read_setup_mail_held(jsonb,text,boolean)",
+    // 0268: the AI turns skipped because our own code failed on them, for the Owner or a member given "may read AI work"; gated as 0257's
+    // list is, through staff.ai_work_access_internal.
+    "staff.read_skipped_turns(jsonb,text,integer,boolean)",
     // 0245: a team member's note asking for the hour of unlocked team tools, and what the page shows, gated by the staff context and
     // session token they are handed through 0087's staff.read_current_context, as staff.require_http_authority is.
     "staff.request_tools_unlock(jsonb,text)", "staff.read_tools_unlock(jsonb,text)",

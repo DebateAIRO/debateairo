@@ -12,6 +12,8 @@ import { guardedAuthorityQuery } from "./staff-access.js";
  *    email of each failure and the twelve months' retire.
  * Migration 0261: the team's End of a debate or a dig that cannot be continued (`end`), the ends by themselves (`endWaiting`) and the
  * email that it cannot be continued (`claimEnded`); each debate's facts carry its end.
+ * Migration 0268: the AI turns the runner skipped because our own code failed on them while the debate went on (`readSkippedTurns`,
+ * behind the list's own rule), and their twelve months' retire beside the failure rows'. A skipped turn is never a failed debate.
  */
 export type FailedTaskFailure = Readonly<{
   failure_no: number; work_item_id: string; failed_at: string; outcome: "PARKED" | "FAILED" | "NOT_RECORDED"; code: string;
@@ -43,6 +45,13 @@ export type FailedRunFacts = Readonly<{
 export type FailedRunFactsWithOwner = FailedRunFacts & Readonly<{ owner_ref: string | null }>;
 export type FailedTaskListed = FailedRunFacts & Readonly<{ newest_failure_at: string; failures: readonly FailedTaskFailure[] }>;
 export type FailedTaskList = Readonly<{ items: readonly FailedTaskListed[]; may_press: boolean }>;
+
+/** 0268: one skipped turn as the team's door lists it, with the debate it belongs to and whether its run is a dig of it. */
+export type SkippedTurnListed = Readonly<{
+  run_id: string; skip_no: number; work_item_id: string; skipped_at: string; outcome: "TURN_SKIPPED"; cause: "IN_TURN" | "NOT_SAVED";
+  step: "MAKER_POSITION" | "EXPANSION" | "REVIEW"; code: string; path_ref: string | null; call_site_key: string; place: string;
+  debate_run_id: string; dig: boolean;
+}>;
 
 export type FailedRunReopenOutcome = "REOPENED" | "WAITING" | "ALREADY" | "RUNNING" | "NOT_FAILED" | "NOT_CONTINUABLE" | "CHANGED"
   | "CAN_CONTINUE" | "USED_UP" | "BULK_FULL" | "SWITCHING" | "ENDED";
@@ -100,6 +109,16 @@ export class PostgresFailedTasksStaffRepository {
   async readSetupMailHeld(context: StaffContext, tokenHash: string, offered: boolean): Promise<readonly Readonly<{ run_id: string; failure_no: number }>[]> {
     return (await guardedAuthorityQuery<{ held: { run_id: string; failure_no: number }[] }>(this.pool,
       "SELECT staff.read_setup_mail_held($1::jsonb,$2,$3) AS held", [context, tokenHash, offered])).rows[0]!.held;
+  }
+
+  /**
+   * 0268: the turns skipped in the last `days` UTC days (1 to 30), newest first, at most 500, under the list's own rule (`offered`:
+   * IMPROVE_READING_OFFERED).
+   */
+  async readSkippedTurns(context: StaffContext, tokenHash: string, days: number, offered: boolean): Promise<readonly SkippedTurnListed[]> {
+    const read = (await guardedAuthorityQuery<{ read: { items: SkippedTurnListed[] } }>(this.pool,
+      "SELECT staff.read_skipped_turns($1::jsonb,$2,$3,$4) AS read", [context, tokenHash, days, offered])).rows[0]!.read;
+    return read.items.map((item) => ({ ...item, skipped_at: instant(item.skipped_at) }));
   }
 
   /** One debate's facts before a press, with its owner for the room check (never shown); null for a run with no work item. */
@@ -258,8 +277,13 @@ export class PostgresRunFailureMailRepository {
       [claim.run_id, claim.failure_no, claim.claim, result === "SENT", result === "SKIPPED"])).rows[0]!.outcome;
   }
 
-  /** Failure rows older than 12 months (and their emails), and team presses as old: at most `limit` of each a call. How many went. */
+  /**
+   * Failure rows older than 12 months (and their emails), team presses as old, and (0268) skipped turns as old: at most `limit` of each a
+   * call. How many went.
+   */
   async retire(limit: number): Promise<number> {
-    return (await this.pool.query<{ retired: number }>("SELECT core.retire_run_failures($1) AS retired", [limit])).rows[0]!.retired;
+    const failures = (await this.pool.query<{ retired: number }>("SELECT core.retire_run_failures($1) AS retired", [limit])).rows[0]!.retired;
+    const skips = (await this.pool.query<{ retired: number }>("SELECT core.retire_run_turn_skips($1) AS retired", [limit])).rows[0]!.retired;
+    return failures + skips;
   }
 }
