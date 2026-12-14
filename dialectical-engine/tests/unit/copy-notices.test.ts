@@ -305,6 +305,15 @@ describe("the site's deletion of copies closed for good, pass by pass", () => {
       "[CLOSED_COPY_ERASURE_PREPARED] SITE_CLOSED_FOR_GOOD 1"]);
   });
 
+  it("a pass that found only runs it could not take says so too, although nothing was deleted", async () => {
+    const answers: unknown[][] = [[{ outcome: "GONE", copy_id: null, failure_code: "CLOSED_COPY_ERASURE_LEFT_BEHIND_0_NOT_A_DIG_1_OWNER_CHANGED_0_PUBLIC",
+      notice_id: "n1", notice_at: "2026-11-01 00:00:00+00" }], []];
+    const pool = { query: async () => ({ rows: answers.shift() ?? [] }) };
+    const lines: string[] = [];
+    expect(await closedCopyErasureOf(pool as never, (line) => lines.push(line), () => 0).run()).toBe(0);
+    expect(lines).toEqual(["[CLOSED_COPY_ERASURE_LEFT_BEHIND] SITE_CLOSED_FOR_GOOD CLOSED_COPY_ERASURE_LEFT_BEHIND_0_NOT_A_DIG_1_OWNER_CHANGED_0_PUBLIC"]);
+  });
+
   it("goes on from where the last pass stopped and wraps at the end, names the site's reason, and says a lasting state once, then once when it ends", async () => {
     const at = "2026-11-01 00:00:00.123456+00";
     const calls: unknown[][] = [];
