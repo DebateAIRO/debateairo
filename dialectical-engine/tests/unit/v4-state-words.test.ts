@@ -83,8 +83,11 @@ describe("the shared state words (journey-f22)", () => {
 
   it("no V4 line promises an unmeasured time (journey-f16, wait-f3): no \"usually\", no \"about N\" or \"N to M minutes\"", () => {
     // The typical share before a start ("Usually about 1.2% of this month …") says a share of the quota measured from finished runs,
-    // never a time, so its "usually" is not this rule's.
-    const lines = Object.entries(CATALOG).filter(([key]) => !key.startsWith("v4.share.typical."));
+    // never a time, so its "usually" is not this rule's; the meter's other mode says the same share (v4.meter.otherSr).
+    // The measured time is not unmeasured: finding 22's "Usually ready in {low} to {high} minutes" (v4.start.ready.*) is 0270's
+    // 90th percentile of at least five finished runs of the same kind; with no measured figure the line is not shown.
+    const MEASURED = /^v4\.(?:share\.typical\.|start\.ready\.(?:range|about)\.|meter\.otherSr$)/u;
+    const lines = Object.entries(CATALOG).filter(([key]) => !MEASURED.test(key));
     expect(lines.filter(([, line]) => /\busually\b|\babout \d|\d+\s*(?:to|-|–)\s*\d+\s*(?:minutes?|hours?)/iu.test(line)).map(([key]) => key)).toEqual([]);
     expect(Object.keys(CATALOG).filter((key) => key.startsWith("v4.share.typical."))
       .every((key) => !/minutes?|hours?|seconds?/iu.test(CATALOG[key]!))).toBe(true);
