@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import { replayHighlight } from "@/lib/v4/highlight";
 import { citedParts } from "@/lib/v4/sourceCodes";
 
@@ -47,8 +48,8 @@ function whenSettled(item: HTMLElement, done: () => void): void {
 
 /**
  * Opens the closed point it sits in (V4PointTeasers: a `.m4Tz` whose `.m4TzGo` ring opens it) and every closed fold (kit.fold: a `.fold`
- * whose `.foldH` button opens it) around it, then moves focus to the item. The point is opened first, and the folds on the next turn: a
- * closed point's inside is inert until the page has drawn it open. Once all have finished opening, the item is scrolled into view
+ * whose `.foldH` button opens it) around it, then moves focus to the item on the next turn. The point is drawn open at once (flushSync),
+ * before the folds inside it are pressed: a closed point's inside is inert. Once all have finished opening, the item is scrolled into view
  * (scrolled earlier, it would end below the screen while they still grow) and gets the app's one soft highlight (lib/v4/highlight), for a
  * mouse as for the keyboard: two cards can carry the same title. Without script the "#" link still goes to the item.
  */
@@ -56,27 +57,20 @@ export function goToSourceItem(event: MouseEvent<HTMLAnchorElement>, id: string)
   const item = document.getElementById(id);
   if (item === null) return;
   event.preventDefault();
-  let pointOpened = false;
   for (let point = item.closest(".m4Tz"); point !== null; point = point.parentElement?.closest(".m4Tz") ?? null) {
     const ring = point.classList.contains("m4TzOpen") ? null : point.querySelector<HTMLButtonElement>(":scope > .m4TzHead > .m4TzGo");
-    if (ring === null || ring === undefined) continue;
-    ring.click();
-    pointOpened = true;
+    if (ring !== null && ring !== undefined) flushSync(() => ring.click());
   }
-  const openAndLand = (): void => {
-    for (let fold = item.closest(".fold"); fold !== null; fold = fold.parentElement?.closest(".fold") ?? null) {
-      if (!fold.classList.contains("open")) fold.querySelector<HTMLButtonElement>(":scope > .foldH")?.click();
-    }
-    setTimeout(() => {
-      item.focus({ preventScroll: true });
-      whenSettled(item, () => {
-        item.scrollIntoView?.({ block: "nearest" });
-        replayHighlight(item);
-      });
-    }, 0);
-  };
-  if (pointOpened) setTimeout(openAndLand, 0);
-  else openAndLand();
+  for (let fold = item.closest(".fold"); fold !== null; fold = fold.parentElement?.closest(".fold") ?? null) {
+    if (!fold.classList.contains("open")) fold.querySelector<HTMLButtonElement>(":scope > .foldH")?.click();
+  }
+  setTimeout(() => {
+    item.focus({ preventScroll: true });
+    whenSettled(item, () => {
+      item.scrollIntoView?.({ block: "nearest" });
+      replayHighlight(item);
+    });
+  }, 0);
 }
 
 /**
