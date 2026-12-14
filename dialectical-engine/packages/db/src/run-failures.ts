@@ -9,6 +9,8 @@ import type { CryptoEnvelope } from "@debateai/crypto";
  *   below and bound to its prompt id. The first five of a run keep the prompt; later ones up to 200 the code and the call-site key;
  *   past 200 nothing. It goes with the debate's page texts (`wipe`, from the passage sweep) and with the debate (its attestation
  *   secret's cascade). Never a record of the AI calls: ledger.call_prompt keeps none of it.
+ * - `core.run_turn_skip` (migration 0268): one row per AI turn the runner skipped because our own code failed on it, while the debate
+ *   went on (`recordTurnSkip`). It is not a failure of the debate: no reader of `core.run_failure` reads it.
  * Ids, codes, keys and positions only in plain columns: the prompt itself stands only sealed.
  */
 type Executor = Pick<Pool, "query"> | PoolClient;
@@ -39,6 +41,11 @@ export function runFailureValues(runId: string, workItemId: string, outcome: Run
   return [runId, workItemId, outcome, facts.code, facts.step, facts.pathRef, facts.callSiteKey, facts.place.join("\n"), facts.refusedPromptId];
 }
 
+/** 0268: the step a skipped turn was in. */
+export type RunTurnSkipStep = "MAKER_POSITION" | "EXPANSION" | "REVIEW";
+/** 0268: IN_TURN, our code failed while the turn was prepared, sent or read; NOT_SAVED, the AI answered and our code could not file it. */
+export type RunTurnSkipCause = "IN_TURN" | "NOT_SAVED";
+
 export type RefusedPromptOutcome = Readonly<{ outcome: "STORED" | "COUNTED" | "FULL" | "NOT_LIVE"; refusalNo: number | null; promptId: string | null }>;
 export type SealedRefusedPrompt = Readonly<{ envelope: CryptoEnvelope; attestation: Buffer }>;
 
@@ -59,6 +66,17 @@ export class PostgresRunFailureRepository {
       [input.runId, input.promptId, input.code, input.callSiteKey, input.sealed === null ? null : JSON.stringify(input.sealed.envelope),
         input.sealed?.attestation ?? null])).rows[0]!.answer;
     return Object.freeze({ outcome: row.outcome, refusalNo: row.refusal_no, promptId: row.prompt_id });
+  }
+
+  /**
+   * 0268: one skipped turn of a run (the debate went on without it), with the turn's call-site key, the error's code and the place in our
+   * program (`file:line function` frames, at most 8, together at most 2 KiB). The new row's number, or null when that turn already has its
+   * row (a retry or a Continue that meets the same skip again). A work item of another run is refused (22023 RUN_TURN_SKIP_INPUT_INVALID).
+   */
+  async recordTurnSkip(input: Readonly<{ runId: string; workItemId: string; step: RunTurnSkipStep; cause: RunTurnSkipCause; code: string;
+    pathRef: string | null; callSiteKey: string; place: readonly string[] }>): Promise<number | null> {
+    return (await this.pool.query<{ skip_no: number | null }>("SELECT core.record_run_turn_skip($1,$2,$3,$4,$5,$6,$7,$8) AS skip_no",
+      [input.runId, input.workItemId, input.step, input.cause, input.code, input.pathRef, input.callSiteKey, input.place.join("\n")])).rows[0]!.skip_no;
   }
 
   /**

@@ -693,7 +693,7 @@ describe("a dig kept private lands on the person's own copy of the public debate
     const ports = copyPorts();
     expect(await asOwner(bo, () => privateCopyPageOf(ports, bo.ownerRef, debate.ref))).toMatchObject({
       digs: [{ run_ref: run, state: "NOT_WRITTEN", code: "HELD_COPY_PAGE_REVIEWED", can_retry: true }] });
-    // The sweep deleted the page text the dig kept (it was read before the review), with its drop record (0268).
+    // The sweep deleted the page text the dig kept (it was read before the review), with its drop record (0269).
     expect(await rowsOf("SELECT kind, reason FROM held_copy.material_drop WHERE run_id=$1", [run])).toEqual([{ kind: "FIRST", reason: "PAGE_REVIEWED" }]);
     // Try again: what its AIs read is kept again from the page as it reads now, then the dig is re-opened.
     expect(await asOwner(bo, () => privateCopyRetry(ports, { ownerRef: bo.ownerRef, publicationRef: debate.ref, runId: run, now: new Date() }))).toEqual({ state: "REOPENED" });

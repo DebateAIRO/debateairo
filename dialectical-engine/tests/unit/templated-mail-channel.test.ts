@@ -162,7 +162,7 @@ describe("P17 TemplatedMailSender over the dev sendmail capture", { concurrent: 
     // 0200 adds the emailed sign-in code (SIGN_IN_CODE): 60. 0201 the emailed code that confirms an everyday action (CONFIRM_CODE): 61.
     // 0242 the team's notice of a story or a report still not written after a day of tries (LATE_WORK_STUCK): 62. 0257 the support
     // notice of one failure (RUN_FAILURE_NOTICE) and the person's "it has finished" mail (RUN_FINISHED): 64. 0261 the person's "it cannot be
-    // continued" mail (RUN_ENDED): 65. 0268 the three notices of what a review did to a private copy: 68.
+    // continued" mail (RUN_ENDED): 65. 0269 the three notices of what a review did to a private copy: 68.
     expect(MAIL_TEMPLATE_IDS).toHaveLength(68);
     expect(MAIL_TEMPLATE_IDS.filter((id) => !id.startsWith("MODERATION_STATEMENT_") && !id.startsWith("PUBLIC_FLAG_ANSWER_") && !["DATA_EXPORT", "TEAM_LIMIT_CHANGED", "TEAM_LIMIT_PARTNER_CHANGED", "TEAM_ALLOWANCE_CHANGED", "TEAM_ALLOWANCE_YOURS", "PUBLIC_REVIEW_CHANGED", "PUBLIC_FLAG_HIDDEN", "PUBLIC_FLAG_WAITING", "MODERATION_MAIL_FAILED", "LATE_WORK_STUCK",
       "MODERATION_DEBATE_HIDDEN", "MODERATION_CONTRIBUTION_REMOVED", "MODERATION_REPORT_REMOVED",

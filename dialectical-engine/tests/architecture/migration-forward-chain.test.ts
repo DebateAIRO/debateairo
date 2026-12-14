@@ -4738,11 +4738,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
-  it("chains a private copy after a review 0268 after 0267 as a drained step that keeps 0130's verifier, declares its six amendments, and documents it", async () => {
+  it("chains a private copy after a review 0269 after 0268 as a drained step that keeps 0130's verifier, declares its six amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    const at = names.indexOf("0268_private_copy_after_a_review.sql");
-    expect(names[at - 1]).toBe("0267_setup_fault_mail_and_site_paid.sql");
+    const at = names.indexOf("0269_private_copy_after_a_review.sql");
+    expect(names[at - 1]).toBe("0268_skipped_turn_rows.sql");
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     const answer = "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)";
     const prepareErasure = "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)";
@@ -4760,15 +4760,15 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
         "held_copy.mark_deleted(uuid)"] },
       { step: "0266_private_copy_review_revision.sql", field: "function_definition", functions: ["held_copy.dig_material_reviewed(uuid)"] }
     ];
-    expect(JSON.parse((await bytesOf("lineage/private-copy-after-a-review-forward0268.json")).toString("utf8"))).toEqual({
-      version: "private-copy-after-a-review-forward0268-v1",
+    expect(JSON.parse((await bytesOf("lineage/private-copy-after-a-review-forward0269.json")).toString("utf8"))).toEqual({
+      version: "private-copy-after-a-review-forward0269-v1",
       baseRecipeSha256: plan.recipeSha256,
       previous: { name: previous.name, manifestSha256: previous.manifestSha256, verifierSha256: previous.verifierSha256 },
-      migration: { name: "0268_private_copy_after_a_review.sql", sha256: sha256(await bytesOf("0268_private_copy_after_a_review.sql")) },
+      migration: { name: "0269_private_copy_after_a_review.sql", sha256: sha256(await bytesOf("0269_private_copy_after_a_review.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
       amendsPostconditionsOf: amendments
     });
-    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/private-copy-after-a-review-forward0268.json")));
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/private-copy-after-a-review-forward0269.json")));
     expect(step.previousName).toBe(previous.name);
     expect(step.verifierSha256).toBe(previous.verifierSha256);
     expect(step.n1).toEqual({ expand: false, drained: true, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
@@ -4784,7 +4784,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect([...statements.matchAll(/^\s*EXECUTE\b[^\n]*/gimu)].map(([line]) => line.trim())).toEqual([
       "EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);", "EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);"]);
     expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
-    expect(statements).toContain("PRIVATE_COPY_AFTER_A_REVIEW_0268_DRIFT");
+    expect(statements).toContain("PRIVATE_COPY_AFTER_A_REVIEW_0269_DRIFT");
     // Each restated body is the latest earlier one with only new lines added (a joined read where a new member is added to one).
     const body = (sql: string, name: string) => {
       const start = sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
@@ -4818,27 +4818,27 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       expect(after.filter((line) => !before.includes(line)).join("\n"), name).toMatch(added);
     }
     // The person's Delete: every line it lost is in the run-set helper both Deletes read, word for word.
-    const [delete0265, delete0268, helper] = [body(sql0265, "erasure_held_copy.prepare_copy_erasure"), body(step.sql, "erasure_held_copy.prepare_copy_erasure"),
+    const [delete0265, delete0269, helper] = [body(sql0265, "erasure_held_copy.prepare_copy_erasure"), body(step.sql, "erasure_held_copy.prepare_copy_erasure"),
       body(step.sql, "erasure_held_copy.copy_erasure_runs")];
-    for (const line of delete0265.filter((line) => !delete0268.includes(line))) {
+    for (const line of delete0265.filter((line) => !delete0269.includes(line))) {
       const plain = line.trim().replace(/ THEN$/u, "");
       expect(helper.some((moved) => moved.trim().replace(/\);$/u, "") === plain || moved.trim() === plain) || /IF EXISTS \(SELECT 1 FROM unnest\(v_runs\)|^\s+THEN$/u.test(line), line).toBe(true);
     }
-    const loader = await readFile(new URL("migration-forward0268.ts", DB_SOURCE), "utf8");
+    const loader = await readFile(new URL("migration-forward0269.ts", DB_SOURCE), "utf8");
     expect(loader).toContain(`const PREVIOUS = "${previous.name}";`);
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
-    const section = readme.slice(readme.indexOf("## A private copy after a review (0268)"));
-    expect(section.startsWith("## A private copy after a review (0268)")).toBe(true);
-    for (const needle of ["0267", "setup-fault-mail-site-paid-forward0267.json", "0268_private_copy_after_a_review.sql", "private-copy-after-a-review-forward0268.json", "packages/db/src/migration-forward0268.ts",
-      "MIGRATION_FORWARD0268_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
-      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf", "PRIVATE_COPY_AFTER_A_REVIEW_0268_DRIFT",
-      "tests/integration/private-copy-after-a-review-0268.test.ts"
+    const section = readme.slice(readme.indexOf("## A private copy after a review (0269)"));
+    expect(section.startsWith("## A private copy after a review (0269)")).toBe(true);
+    for (const needle of ["0268", "skipped-turn-rows-forward0268.json", "0269_private_copy_after_a_review.sql", "private-copy-after-a-review-forward0269.json", "packages/db/src/migration-forward0269.ts",
+      "MIGRATION_FORWARD0269_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf", "PRIVATE_COPY_AFTER_A_REVIEW_0269_DRIFT",
+      "tests/integration/private-copy-after-a-review-0269.test.ts"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and a private copy after a review \(0268, below\) the one hundred and fifty-sixth[.,]/u);
-    if (names.at(-1) === "0268_private_copy_after_a_review.sql") {
-      expect(flat).toContain("(0268, below) the one hundred and fifty-sixth. A step is added");
-      for (const needle of ["(after 0268: 0268, `private-copy-after-a-review-forward0268.json`, and", "0131 to 0268 keep 0130's"]) expect(flat, needle).toContain(needle);
+    expect(flat).toMatch(/and a private copy after a review \(0269, below\) the one hundred and fifty-seventh[.,]/u);
+    if (names.at(-1) === "0269_private_copy_after_a_review.sql") {
+      expect(flat).toContain("(0269, below) the one hundred and fifty-seventh. A step is added");
+      for (const needle of ["(after 0269: 0269, `private-copy-after-a-review-forward0269.json`, and", "0131 to 0269 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
 
@@ -4966,6 +4966,71 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     if (names.at(-1) === "0267_setup_fault_mail_and_site_paid.sql") {
       expect(flat).toContain("(0267, below) the one hundred and fifty-fifth. A step is added");
       for (const needle of ["(after 0267: 0267, `setup-fault-mail-site-paid-forward0267.json`, and", "0131 to 0267 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
+  it("chains a skipped turn on the team's list 0268 after 0267 as an expand step that adds one table and five functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step (or a re-chaining at merge) leaves the step's own checks as they are.
+    const at = names.indexOf("0268_skipped_turn_rows.sql");
+    expect(at).toBeGreaterThan(0);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const manifest = JSON.parse((await bytesOf("lineage/skipped-turn-rows-forward0268.json")).toString("utf8")) as { previous: { name: string } };
+    expect(manifest.previous.name).toBe(previous.name);
+    expect(manifest).toEqual({
+      version: "skipped-turn-rows-forward0268-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: previous.name, manifestSha256: previous.manifestSha256, verifierSha256: previous.verifierSha256 },
+      migration: { name: "0268_skipped_turn_rows.sql", sha256: sha256(await bytesOf("0268_skipped_turn_rows.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/skipped-turn-rows-forward0268.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects: one table, its guard, the writer, the list, the door and the retire sweep; no earlier function replaced.
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1])).toEqual([
+      "core.reject_run_turn_skip_change", "core.record_run_turn_skip", "core.skipped_turns_list_internal", "staff.read_skipped_turns",
+      "core.retire_run_turn_skips"]);
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["core.run_turn_skip"]);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION core.record_run_turn_skip(uuid,uuid,text,text,text,text,text,text) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION core.retire_run_turn_skips(integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION core.skipped_turns_list_internal(integer) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION staff.read_skipped_turns(jsonb,text,integer,boolean) TO debateai_billing_runtime;"]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP (?!TRIGGER IF EXISTS reject_change ON core\.run_turn_skip;)/u);
+    // Its ALTERs give its own table and four functions the owner of 0254's failure rows, under one reviewed line, and its door the staff
+    // owner; nothing else.
+    expect([...statements.matchAll(/^\s*(?:EXECUTE pg_catalog\.format\('ALTER|ALTER)\b[^\n]*/gmu)].map(([line]) => line.trim())).toEqual([
+      "EXECUTE pg_catalog.format('ALTER TABLE core.run_turn_skip OWNER TO %I', v_owner);",
+      "EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);",
+      "ALTER FUNCTION staff.read_skipped_turns(jsonb,text,integer,boolean) OWNER TO debateai_staff_security_owner;"]);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    // No earlier reader of the failure rows is restated: a skipped turn never reads as a failed debate.
+    expect(statements).not.toMatch(/\bcore\.run_failure\b(?!'::regclass)/u);
+    for (const needle of ["SKIPPED_TURN_ROWS_OWNER_UNABLE", "SKIPPED_TURN_ROWS_CONTRACT"]) expect(statements).toContain(needle);
+    const loader = await readFile(new URL("migration-forward0268.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain(`const PREVIOUS = "${previous.name}";`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A skipped turn on the team's list (0268)"));
+    expect(section.startsWith("## A skipped turn on the team's list (0268)")).toBe(true);
+    for (const needle of ["0267", "0268_skipped_turn_rows.sql", "skipped-turn-rows-forward0268.json", "packages/db/src/migration-forward0268.ts",
+      "MIGRATION_FORWARD0268_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "SKIPPED_TURN_ROWS_CONTRACT",
+      "tests/integration/skipped-turn-rows-0268.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a skipped turn on the team's list \(0268, below\) the one hundred and fifty-sixth[.,]/u);
+    if (names.at(-1) === "0268_skipped_turn_rows.sql") {
+      expect(flat).toContain("(0268, below) the one hundred and fifty-sixth. A step is added");
+      for (const needle of ["(after 0268: 0268, `skipped-turn-rows-forward0268.json`, and", "0131 to 0268 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
 

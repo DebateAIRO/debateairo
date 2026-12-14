@@ -825,6 +825,29 @@ export async function waiveCallsMadeAgain(pool: Pick<Pool, "query">, runId: stri
   return waived;
 }
 
+/**
+ * The site takes over every attempt of ONE TURN of a debate (0165's call waiver, as `waiveRedoneCalls`), when our own code skipped the
+ * turn or could not save its answer (own-error-skip.ts): the turn's site under either seat marker, its structure repairs, and its panel's
+ * calls (`PANEL:<site>` and the keys under it). Only attempts charged on this debate are taken, each once however often this is asked, so a
+ * resumed copy that meets the same skip again writes nothing more. A path's grouped panel call (`PANEL:path:…`) is not waived: that one
+ * shared grading call also graded answers the person got, so it stays in the person's quota (the owner's decision). How many were
+ * written now.
+ */
+export async function waiveTurnCalls(pool: Pick<Pool, "query">, runId: string, subjectItemId: string, siteKey: string): Promise<number> {
+  const repair = structureRepairCallSiteKey(siteKey);
+  const rows = await pool.query<{ attempt_id: string }>(
+    `SELECT DISTINCT entry.attempt_id::text AS attempt_id FROM ledger.ledger_entry AS entry
+      WHERE entry.run_id = $1 AND entry.subject_item_id = $2 AND entry.action_kind = 'MODEL_CALL' AND entry.attempt_id IS NOT NULL
+        AND (entry.call_site_key IN ($3, $4, $5, $6) OR starts_with(entry.call_site_key, $3 || ':seat:')
+          OR starts_with(entry.call_site_key, $4 || ':seat:') OR starts_with(entry.call_site_key, $5 || ':')
+          OR starts_with(entry.call_site_key, $6 || ':'))`,
+    [runId, subjectItemId, siteKey, repair, `PANEL:${siteKey}`, structureRepairCallSiteKey(`PANEL:${siteKey}`)]);
+  const ids = rows.rows.map((row) => row.attempt_id);
+  let waived = 0;
+  for (let at = 0; at < ids.length; at += 1000) waived += await waiveRedoneCalls(pool, runId, ids.slice(at, at + 1000));
+  return waived;
+}
+
 /** The reply a structure-repair call's recorded prompt asked to be copied (its `broken_reply` field), or null when it cannot be read. */
 export function copiedReplyOf(promptText: string | null): string | null {
   if (promptText === null) return null;

@@ -157,7 +157,7 @@ describe("every account mail passes the outbound mail gate before the sendmail s
     // allowance, public-review and public-flag notices, the moderation statements and the answers to people who report.
     // (The threat-report alert's sender went with the threat reports, 2026-11-19.) And the report by email (0198), and the
     // emailed sign-in code's mail (0200), and the team's notice of a story or a report still not written after a day (0242). And
-    // 0257's one sender for the person's "it has finished" mail and the support email of each failure. And 0268's one for the notices to
+    // 0257's one sender for the person's "it has finished" mail and the support email of each failure. And 0269's one for the notices to
     // people who keep a private copy.
     expect(constructions).toHaveLength(21);
     for (const construction of constructions) {

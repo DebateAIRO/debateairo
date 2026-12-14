@@ -109,7 +109,7 @@ const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
   // 0262: the one Delete of a person's private copy of a public debate, every dig debate of it under one confirmation, in its own schema,
   // erasure_held_copy, which the release before (counting those and erasure_dig_rule) does not attest; this release counts and pins it.
   "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)",
-  // 0268: the site's deletion of a private copy whose public debate stayed closed for good past its keep days, in the same schema; 0126's
+  // 0269: the site's deletion of a private copy whose public debate stayed closed for good past its keep days, in the same schema; 0126's
   // finalize then finishes each run.
   "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)"
 ] as const);

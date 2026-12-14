@@ -1,0 +1,18 @@
+{
+  "version": "skipped-turn-rows-forward0268-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0267_setup_fault_mail_and_site_paid.sql",
+    "manifestSha256": "08b24cb9252f71eeb36e8469cc11fcd819445fcc495802415a3bda59bc20e3a9",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0268_skipped_turn_rows.sql",
+    "sha256": "bd5031fd118c78f1a1d238dc833ec6136d459fc6abb952c86c0196d8e02e27c9"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

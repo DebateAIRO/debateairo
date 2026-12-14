@@ -564,7 +564,7 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     ],
     params: { debateUrl: "url", dig: "flag" }
   }),
-  // 0268: what a team review did to a person's private copy of a public debate. What happened to the copy, the date where there is one, and
+  // 0269: what a team review did to a person's private copy of a public debate. What happened to the copy, the date where there is one, and
   // links to the copy's page and to the Terms: never why, never who reported or acted, never a word of the debate (not its question either).
   COPY_CLOSED: define({
     catalogue: "mail", subject: "mail.copyNotice.closedSubject",

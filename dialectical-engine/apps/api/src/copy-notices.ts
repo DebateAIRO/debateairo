@@ -3,7 +3,7 @@ import type { MailTemplateId } from "@debateai/mail-templates";
 import { isSingleDeliverableRecipient, type TemplatedMailChannel } from "./mail-channel.js";
 
 /**
- * THE NOTICES TO PEOPLE WHO KEEP A PRIVATE COPY OF A PUBLIC DEBATE (migration 0268). The runner's sweep queues one per person, page and event
+ * THE NOTICES TO PEOPLE WHO KEEP A PRIVATE COPY OF A PUBLIC DEBATE (migration 0269). The runner's sweep queues one per person, page and event
  * when a team review touches the public debate the copy rests on: the copy is closed (the debate is no longer public; with the day the copy
  * is due to be deleted), part of the debate changed after a review (with whether a dig of theirs is now hidden), or the copy is open again
  * (only after a closed notice). This mails each once, to the account's address as it is now, in the language the person last accepted the
@@ -23,7 +23,7 @@ export type CopyNoticeMail = Readonly<{ userId: string; kind: CopyNoticeKind; ha
   publicationRef: string; deleteOn: string | null; hiddenCount: number | null }>;
 export type CopyNoticeOutcome = "SENT" | "RETRY" | "DROPPED" | "WAIT";
 /**
- * The database's three doors for these notices (0268's claim, read under a claim, and settle), asked on the API's system login. A read
+ * The database's three doors for these notices (0269's claim, read under a claim, and settle), asked on the API's system login. A read
  * answers the mail, a wait (the page is under a new review, or the closed notice an open-again follows is not decided; no try is used), or
  * null (nothing to send). Settling answers GAVE_UP for the twentieth failed send.
  */

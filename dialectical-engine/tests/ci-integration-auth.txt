@@ -354,11 +354,15 @@ tests/integration/private-copy-review-revision-0266.test.ts
 # set-up fault is emailed without the Continue or Reopen lines, no fault, an unclear code and an older row are not; what the site paid of a
 # debate's total is the total less what the people's months count; who may call what; applied twice.
 tests/integration/setup-fault-mail-site-paid-0267.test.ts
-# A private copy after a review (0268): its page text deleted once a review that changed text ends or the page closes for good, never while
+# A skipped turn on the team's list (0268): one row per turn our own code failed on, the same turn again adds none,
+# never a failure row, a failed-list line or a support email; the team's door under 0257's rule, a dig's with its debate; kept 12 months;
+# who may call what; applied twice.
+tests/integration/skipped-turn-rows-0268.test.ts
+# A private copy after a review (0269): its page text deleted once a review that changed text ends or the page closes for good, never while
 # the review is open nor without its drop record; a dig on a removed part hidden at every read with what it wrote and what was built on it,
 # back when its row is put back; the copy's review facts; one notice per person per event, none for a review that changed nothing; who may
 # call what; applied twice.
-tests/integration/private-copy-after-a-review-0268.test.ts
+tests/integration/private-copy-after-a-review-0269.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts
@@ -378,3 +382,7 @@ tests/integration/preview-busy-model-run.test.ts
 # The AIs carry a path debate on to its report: a dig per path's top suggestion, then the report, on real migrations behind stand-in
 # gates whose pots are sized from a dig's own estimate, and the search stand-in (no network, no keys). About 18 minutes alone on the Mac.
 tests/integration/v2-carry-on.test.ts
+# An answer our code cannot save: a preview debate on real migrations behind stand-in gates, where a test rule of the database refuses
+# one reply's point, a review, or every reply: a cause that repeats leaves out that one turn (its calls the site's, its row on the team's
+# list), a passing one stops the debate naming the turn, and the next copy after the fix files the answer buying nothing again.
+tests/integration/unsaved-answer-run.test.ts

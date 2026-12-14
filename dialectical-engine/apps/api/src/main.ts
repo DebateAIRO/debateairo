@@ -1716,7 +1716,7 @@ const publicFlagAnswers = new PublicFlagAnswerReconciler(publicFlagMailRepositor
   timeoutMs: authPolicy.channel.transportTimeoutMs,
   gate: outboundMailGate
 }), environment.PUBLIC_APP_URL);
-// 0268: the notices to people who keep a private copy of a public debate, mailed only while the site offers copies (PRIVATE_COPY_OFFERED):
+// 0269: the notices to people who keep a private copy of a public debate, mailed only while the site offers copies (PRIVATE_COPY_OFFERED):
 // with the switch off this loop asks nothing. Its doors are the cross-account marker's, so it asks them on the system login.
 const copyNotices = environment.PRIVATE_COPY_OFFERED === "true" ? new CopyNoticeReconciler(copyNoticeRepositoryOf(systemPool), dekStore, new TemplatedMailSender({
   executable: environment.MAIL_SENDMAIL_PATH,
@@ -1746,7 +1746,7 @@ const synthesisCheckErasure = new SynthesisCheckErasureCoordinator(
   new PostgresSynthesisCheckErasureRepository(erasurePool), runKeyStore, publicationCipher,
   (line) => console.error(line), new PostgresCheckDeletedPublicPageRepository(pool)
 );
-// 0268: the site's deletion of the private copies whose public debate stayed closed for good past their keep days, only while the site
+// 0269: the site's deletion of the private copies whose public debate stayed closed for good past their keep days, only while the site
 // offers copies (PRIVATE_COPY_OFFERED): with the switch off nothing of it runs. The synthesis-check erasures below then finish each run.
 const closedCopyErasure = environment.PRIVATE_COPY_OFFERED === "true" ? closedCopyErasureOf(erasurePool) : null;
 const erasureApplication=new PostgresAccountErasureApplication(

@@ -1,0 +1,94 @@
+{
+  "version": "private-copy-after-a-review-forward0269-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0268_skipped_turn_rows.sql",
+    "manifestSha256": "9a7f6e30817dfc43338ed3e5e9913fdd9a0eb1616cb03c8ef6a0d1a58422fa63",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0269_private_copy_after_a_review.sql",
+    "sha256": "29633a0b60e1f83c8fb6038e374b9fc0429ad7b30fd4412fc62557a56d8a1a83"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": [
+    {
+      "step": "0126_synthesis_check.sql",
+      "field": "function_definition",
+      "functions": [
+        "serve.run_removed_by_synthesis_check(uuid)"
+      ],
+      "relations": [
+        "identity.synthesis_check_erasure_binding"
+      ],
+      "columns": [
+        "reason"
+      ],
+      "constraints": [
+        "synthesis_check_erasure_binding_reason_check"
+      ]
+    },
+    {
+      "step": "0256_private_copy.sql",
+      "field": "function_definition",
+      "functions": [
+        "held_copy.guard_record()",
+        "held_copy.line_front(uuid,uuid,text,timestamp with time zone)",
+        "held_copy.line_json(uuid)",
+        "held_copy.answers_json(uuid)",
+        "held_copy.digs_json(uuid)",
+        "held_copy.read_own_copy(uuid,uuid)",
+        "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)",
+        "held_copy.mark_deleted(uuid)",
+        "held_copy.read_dig(uuid)"
+      ],
+      "relations": [
+        "held_copy.answer",
+        "held_copy.line_update"
+      ],
+      "columns": [
+        "page_base_id"
+      ]
+    },
+    {
+      "step": "0262_private_copy_way_out.sql",
+      "field": "function_definition",
+      "functions": [
+        "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)",
+        "held_copy.reopen_dig(uuid,uuid,uuid)",
+        "held_copy.read_own_page(uuid,uuid)",
+        "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)"
+      ]
+    },
+    {
+      "step": "0264_private_copy_list.sql",
+      "field": "function_definition",
+      "functions": [
+        "held_copy.list_own_copies(uuid)"
+      ]
+    },
+    {
+      "step": "0265_private_copy_closed_pages.sql",
+      "field": "function_definition",
+      "functions": [
+        "held_copy.read_newest_material(uuid)",
+        "held_copy.reopen_dig(uuid,uuid,uuid)",
+        "held_copy.read_own_page(uuid,uuid)",
+        "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)",
+        "held_copy.dig_material_reviewed(uuid)",
+        "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)",
+        "held_copy.mark_deleted(uuid)"
+      ]
+    },
+    {
+      "step": "0266_private_copy_review_revision.sql",
+      "field": "function_definition",
+      "functions": [
+        "held_copy.dig_material_reviewed(uuid)"
+      ]
+    }
+  ]
+}

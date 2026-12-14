@@ -193,7 +193,7 @@ async function expectListMatchesPages(who: StoryEncryptedOwner, refs: readonly s
     expect(listed.has(ref), ref).toBe(holds);
   }
 }
-// 0268 adds a live copy's review facts (closed_at and delete_on only for a page closed for good).
+// 0269 adds a live copy's review facts (closed_at and delete_on only for a page closed for good).
 const ENTRY_KEYS = ["changed_by_review", "copy", "dig_count", "hidden_by_review", "last_activity_at", "left_count", "made_at", "page_state", "publication_ref", "rests_on_at",
   "running", "stray_count", "waiting"];
 const work = async (run: string, state: "READY" | "DONE"): Promise<void> => {

@@ -3,6 +3,7 @@ import { createHash, randomBytes as cryptoRandomBytes, randomUUID } from "node:c
 import { z } from "zod";
 import type { Pool } from "pg";
 import {
+  PostgresRunFailureRepository,
   ProviderProbeRepository,
   RunCostSubstitutionRepository,
   RunRepository,
@@ -346,7 +347,7 @@ import {
 } from "./paths-run.js";
 import { pathProgressMarksOf, type PathProgressMarks } from "./path-progress.js";
 import {
-  failurePlaceOf, failureSiteOf, markFailureCall, markFailureStep, markRefusedPrompt, runFailureSteps, trackingPathMarks, typedFailureCodeOf
+  failureCauseOf, failurePlaceOf, failureSiteOf, logCodeOf, markFailureCall, markFailureCause, markFailureStep, markRefusedPrompt, runFailureSteps, trackingPathMarks, typedFailureCodeOf
 } from "./failure-site.js";
 import { refusedPromptNotes, refusedPromptRecordOf, type RefusedPromptNotes } from "./refused-prompt.js";
 import {
@@ -356,12 +357,15 @@ import {
 import { purposeLinesOf } from "./path-rewrite-sources.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
-import { EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, waiveCallsMadeAgain, waiveRedoneCalls, type ReplayBook } from "./run-replay.js";
+import {
+  callWaiverAlarm, EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, waiveCallsMadeAgain, waiveRedoneCalls, waiveTurnCalls,
+  type ReplayBook
+} from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
 import {
-  alarmOwnErrorSkip, createOwnErrorSkipBook, isOwnErrorStepStop, ownErrorSkipsOneAi, seatPlaceOf, type OwnErrorStepCover, type OwnErrorTurnRecord,
-  type OwnErrorTurnSkip
+  alarmOwnErrorSkip, createOwnErrorSkipBook, isOwnErrorStepStop, ownErrorSkipsOneAi, saveFailureSkipsOneTurn, seatPlaceOf, type OwnErrorSkipStep,
+  type OwnErrorStepCover, type OwnErrorTurnRecord, type OwnErrorTurnSkip
 } from "./own-error-skip.js";
 import type { RunInFlight } from "./run-in-flight.js";
 import {
@@ -5430,13 +5434,23 @@ export function applyPanelDegradedBandStepDown(input: {
   });
 }
 
+/**
+ * One stage of the answer's end: a typed error travels as it is, any other leaves under the stage's code, which keeps the cause's recorded
+ * code and place (`markFailureCause`), so the failure's row says what really failed and where.
+ */
 async function runnerStage<T>(code: string, operation: () => Promise<T>): Promise<T> {
   try {
     return await operation();
   } catch (error) {
     if (error instanceof TypedDomainError) throw error;
-    throw new TypedDomainError(code, code);
+    throw keepingCause(error, new TypedDomainError(code, code));
   }
+}
+
+/** A general code of ours, keeping the recorded code, place and marks of the failure it wraps (failure-site.ts `markFailureCause`). */
+function keepingCause(cause: unknown, wrapped: TypedDomainError): TypedDomainError {
+  markFailureCause(wrapped, cause, runnerFailureCodeOf(cause));
+  return wrapped;
 }
 
 /** What the claim-time gates read: a debate's settings (its version's members) and this process's claim time. */
@@ -6187,6 +6201,8 @@ export class WalkingSkeletonRunner {
     /** When the arguing runs as chains: how each plan position's reply turn, and each node's review turn, ended (`ownErrorWatch`). */
     const ownErrorReplyEnds = new Map<number, OwnErrorTurnRecord>();
     const ownErrorReviewEnds = new Map<number, OwnErrorTurnRecord>();
+    /** The plan positions whose answered turn our code could not save and left out (`unsavedTurnLeftOut`), and replies dropped under them. */
+    const leftOutPositions = new Set<number>();
     /** What covers a step for its early stop (set once the plan is known, below); null while a stop has ended the arguing. */
     let ownErrorCover: ((step: "EXPANSION" | "REVIEW") => OwnErrorStepCover | null) | null = null;
     /** An assigned site's attempts: both of its seat keys, counted off the ledger. */
@@ -6375,7 +6391,10 @@ export class WalkingSkeletonRunner {
         throw error;
       }
       const skip = skipped.value;
-      if (outcome.kind === "HALTED" && outcome.record.haltedBy === "OWN_ERROR" && skip !== null) ownErrorSkipOf.set(outcome.record, skip);
+      if (outcome.kind === "HALTED" && outcome.record.haltedBy === "OWN_ERROR" && skip !== null) {
+        ownErrorSkipOf.set(outcome.record, skip);
+        await afterTurnSkipped(input.failureScope, seatBaseCallSiteKey(input.callSiteKey), skip.error);
+      }
       if (chainsRun) return outcome;
       if (outcome.kind === "AUTHORED") ownErrorSkips.ended(input.failureScope, "ANSWERED");
       else if (skip === null || outcome.record.haltedBy !== "OWN_ERROR") ownErrorSkips.ended(input.failureScope, "OTHER");
@@ -6399,6 +6418,88 @@ export class WalkingSkeletonRunner {
           const skip = ownErrorSkipOf.get(ended.record);
           return skip === undefined ? Object.freeze({ kind: "OTHER" as const }) : Object.freeze({ kind: "SKIPPED" as const, ...skip });
         })();
+    /**
+     * A turn our fault skipped or left out is the site's (own-error-skip.ts, "Who carries the call"): every attempt of the turn is waived,
+     * once each. A waiver that could not be written raises its alarm and never fails the debate.
+     */
+    const waiveTurn = async (siteKey: string): Promise<void> => {
+      try {
+        await waiveTurnCalls(this.pool, run.runId, claimed.workItemId, siteKey);
+      } catch (error) {
+        callWaiverAlarm("CALL_WAIVER_NOT_WRITTEN", { runId: run.runId, subjectItemId: claimed.workItemId, callSiteKey: siteKey }, error);
+      }
+    };
+    /** The skipped turn's row on the team's list (core.run_turn_skip), once per turn; a row that could not be written leaves one line. */
+    const recordTurnSkip = async (step: OwnErrorSkipStep, cause: "IN_TURN" | "NOT_SAVED", siteKey: string, error: unknown): Promise<void> => {
+      const code = runnerFailureCodeOf(error);
+      try {
+        await new PostgresRunFailureRepository(this.pool).recordTurnSkip({ runId: run.runId, workItemId: claimed.workItemId, step, cause, code,
+          pathRef: failureSteps.at(siteKey).pathRef, callSiteKey: siteKey, place: failurePlaceOf(error) });
+      } catch (writeError) {
+        console.warn(JSON.stringify({ kind: "DEBATEAI_RUN_FAILURE", event: "TURN_SKIP_ROW_NOT_WRITTEN", runId: run.runId,
+          workItemId: claimed.workItemId, callSiteKey: siteKey, code, state: logCodeOf(writeError) }));
+      }
+    };
+    /** After a turn skipped for an error of ours inside it: the site carries what it bought, and the team's list gets its row. */
+    const afterTurnSkipped = async (step: OwnErrorSkipStep, siteKey: string, error: unknown): Promise<void> => {
+      await waiveTurn(siteKey);
+      await recordTurnSkip(step, "IN_TURN", siteKey, error);
+    };
+    /**
+     * AN ANSWERED TURN WHOSE SAVE FAILED (own-error-skip.ts, "An answer our code cannot save"). The failure is marked with the turn's
+     * call-site key, so a debate that stops on it names the turn. A cause that repeats (`saveFailureSkipsOneTurn`) leaves the turn out as a
+     * turn skipped for an error of ours is: a point its graph write already minted is set aside, the halt record is written
+     * (`ledger.could_not_do`, FAILED, `haltedBy` OWN_ERROR), the team is alarmed and gets its row, the turn's paid calls are the site's,
+     * and the step's book is told (one call at a time: the turn counted as answered is taken back, then noted as skipped, and the step's
+     * early stop is asked and thrown when met; as chains: the turn's end at its plan position becomes a skip, read by `ownErrorWatch`).
+     * Returns its halt record; null when the failure must travel as before (a passing cause, or a run with no run-death policy).
+     */
+    const unsavedTurnLeftOut = async (input: Readonly<{
+      error: unknown; step: OwnErrorSkipStep; callSiteKey: string; parentNodeId: string | null; plannedLegCount: number; seat: RunSeat;
+      member: SeatMember | null; rank: readonly number[]; mintedNodeId: string | null; ends: Map<number, OwnErrorTurnRecord> | null; position: number;
+    }>): Promise<HaltedExpansionRecord | null> => {
+      const siteKey = seatBaseCallSiteKey(input.callSiteKey);
+      markFailureCall(input.error, siteKey);
+      const policy = settings.runDeathPolicy;
+      const hold = runHoldRecorder;
+      if (policy === undefined || hold === undefined || !saveFailureSkipsOneTurn(input.error)) return null;
+      if (input.mintedNodeId !== null) await this.#graph.retireNode(run.runId, input.mintedNodeId, retireClaim());
+      const attemptsSpent = seatBook.assigned ? await seatSiteAttemptsOffLedger(siteKey) : await this.#ledger.countModelAttempts({
+        runId: run.runId, workItemId: claimed.workItemId, contractHash: settings.judgeContractHash, callSiteKey: siteKey });
+      const record: HaltedExpansionRecord = Object.freeze({
+        callSiteKey: siteKey, parentNodeId: input.parentNodeId, plannedLegCount: input.plannedLegCount, terminalTransportOutcome: "FAILED" as const,
+        lastLedgerEntryRef: OWN_ERROR_LEDGER_ENTRY_REF, haltedBy: "OWN_ERROR" as const
+      });
+      await hold.record({
+        kind: "ledger.could_not_do",
+        state: input.step === "EXPANSION" ? "EXPANSION_HALTED" : input.step === "REVIEW" ? "REVIEW_HALTED" : "MAKER_POSITION_HALTED",
+        runId: run.runId, callSiteKey: siteKey, parentNodeId: input.parentNodeId, holdMs: policy.cooldownMs, holdUntil: null, attemptsSpent,
+        transportOutcome: "FAILED", plannedLegCount: input.plannedLegCount
+      });
+      const code = runnerFailureCodeOf(input.error);
+      alarmOwnErrorSkip(input.error, { runId: run.runId, step: input.step, callSiteKey: siteKey, providerRef: input.member?.providerRef ?? null,
+        role: input.seat.role, seatIndex: input.seat.pinnedSeatIndex, code, saved: false });
+      await recordTurnSkip(input.step, "NOT_SAVED", siteKey, input.error);
+      await waiveTurn(siteKey);
+      // A review left out leaves its point standing (unreviewed); any other turn's point is no point of the debate.
+      if (input.step !== "REVIEW") leftOutPositions.add(input.position);
+      const skip: OwnErrorTurnSkip = Object.freeze({ error: input.error, seat: seatPlaceOf(input.seat), rank: Object.freeze([...input.rank]) });
+      ownErrorSkipOf.set(record, skip);
+      // As chains, the turn's end at its plan position becomes a skip (read by `ownErrorWatch`); one call at a time, the book is told here.
+      // The serial review pass (position -1) runs only one call at a time (`reviewPendingAuthoredNodes` is called only where chains are
+      // off), so a position is always known when chains run.
+      if (input.position >= 0) input.ends?.set(input.position, Object.freeze({ kind: "SKIPPED" as const, ...skip }));
+      if (!chainsRun) {
+        ownErrorSkips.unanswered(input.step);
+        ownErrorSkips.note(input.step, skip.rank, skip.error, skip.seat);
+        const cover = input.step === "MAKER_POSITION" ? null : ownErrorCover?.(input.step) ?? null;
+        const stop = cover === null || input.step === "MAKER_POSITION" ? null : ownErrorSkips.stopEarly(input.step, cover);
+        if (stop !== null) throw stop.error;
+      }
+      return record;
+    };
+    /** The chain's place in the serial order now (empty in the serial engine's own loops), for a turn left out at its save. */
+    const rankNow = (): readonly number[] => Object.freeze([...(chainStageScope.getStore()?.rank ?? [])]);
     let envelopeBasis: ReturnType<typeof parseCostEnvelopeBasis>;
     try {
       envelopeBasis = parseCostEnvelopeBasis(run.envelopeBasis);
@@ -9389,7 +9490,9 @@ export class WalkingSkeletonRunner {
       const rootIndex = position < rootCount ? position : shapeLegAt(position)?.rootIndex;
       return rootIndex === undefined ? null : pathsRunPaths[rootIndex]?.pathId ?? null;
     };
-    const saveAuthored = async (position: number, input: SaveInput, authored: AuthoredPosition): Promise<AuthoredDebateNode> => {
+    const saveAuthored = async (position: number, input: SaveInput, authored: AuthoredPosition,
+      /** Told the node's id once its graph write committed, so a save that fails after it can set that point aside. */
+      minted?: { nodeId: string | null }): Promise<AuthoredDebateNode> => {
       const { judged: childJudged, reduced: childReduced, selection: childSelection, author } = authored;
       const { created: childNodeId, minted: childSourcedEdges } = await this.#graph.withGraphWrite(run.runId, async (writer) => {
         const created = await writer.addNode({
@@ -9433,22 +9536,7 @@ export class WalkingSkeletonRunner {
         }
         return { created, minted: Object.freeze(minted) };
       });
-      // Reclaim resume: an earlier copy's node with this author reply is this node; its recorded review is this one's.
-      replayBook.adopt(childNodeId, childJudged.provenanceRef);
-      if (childJudged.wayOfKnowingDowngrade !== null) {
-        wayOfKnowingDowngrades.push(bindWayOfKnowingDowngrade(childJudged.wayOfKnowingDowngrade, childNodeId));
-      }
-      // S2-2 / J13(b): one record per node whose panel degraded, bound to the node the graph minted.
-      for (const mark of childSelection.marks) {
-        panelDegradations.push(Object.freeze({
-          subjectRef: childNodeId,
-          mark,
-          reason: childSelection.panelFailureReason ?? "Every non-author panel member failed"
-        }));
-      }
-      if (childSelection.closeCallAdded > 0) {
-        closeCallExtensions.push(Object.freeze({ nodeId: childNodeId, added: childSelection.closeCallAdded }));
-      }
+      if (minted !== undefined) minted.nodeId = childNodeId;
       const childReducedJudgementId = await this.#judgements.recordReduced({
         runId: run.runId,
         nodeId: childNodeId,
@@ -9469,6 +9557,23 @@ export class WalkingSkeletonRunner {
         panelContractHashes: childSelection.panelContractHashes,
         disagreement: childSelection.disagreement
       });
+      // Only once every write of the node took: a node whose save failed has no record here (it may be left out and set aside).
+      // Reclaim resume: an earlier copy's node with this author reply is this node; its recorded review is this one's.
+      replayBook.adopt(childNodeId, childJudged.provenanceRef);
+      if (childJudged.wayOfKnowingDowngrade !== null) {
+        wayOfKnowingDowngrades.push(bindWayOfKnowingDowngrade(childJudged.wayOfKnowingDowngrade, childNodeId));
+      }
+      // S2-2 / J13(b): one record per node whose panel degraded, bound to the node the graph minted.
+      for (const mark of childSelection.marks) {
+        panelDegradations.push(Object.freeze({
+          subjectRef: childNodeId,
+          mark,
+          reason: childSelection.panelFailureReason ?? "Every non-author panel member failed"
+        }));
+      }
+      if (childSelection.closeCallAdded > 0) {
+        closeCallExtensions.push(Object.freeze({ nodeId: childNodeId, added: childSelection.closeCallAdded }));
+      }
       const node: AuthoredDebateNode = Object.freeze({
         nodeId: childNodeId,
         sourcedEdges: childSourcedEdges,
@@ -9499,6 +9604,41 @@ export class WalkingSkeletonRunner {
      * saved in its plan position. Serially, every earlier position is already saved or never will be, so they are
      * given up first and the save never waits.
      */
+    /**
+     * One answered turn's save, as `saveAuthored` (and `after`, a path root's own row), or the turn left out when the save failed for a
+     * cause that repeats (`unsavedTurnLeftOut`): its point set aside, out of `authoredNodes`. Any other failure travels, marked with its turn.
+     */
+    const saveOrLeaveOut = async (position: number, input: SaveInput & Readonly<{ callSiteKey: string; seat: RunSeat; plannedLegCount: number }>,
+      authored: AuthoredPosition, at: Readonly<{ step: OwnErrorSkipStep; rank: readonly number[]; ends: Map<number, OwnErrorTurnRecord> | null }>,
+      after?: (node: AuthoredDebateNode) => Promise<void>):
+      Promise<Readonly<{ kind: "SAVED"; node: AuthoredDebateNode } | { kind: "LEFT_OUT"; record: HaltedExpansionRecord }>> => {
+      const minted: { nodeId: string | null } = { nodeId: null };
+      try {
+        const node = await saveAuthored(position, input, authored, minted);
+        try {
+          await after?.(node);
+        } catch (error) {
+          // The point is saved but its root row is not: it is taken back out of everything this copy keeps for it.
+          authoredNodes.delete(position);
+          pointPathIds.delete(node.nodeId);
+          const keepOthers = <T>(list: T[], of: (entry: T) => string | null): void => {
+            for (let index = list.length - 1; index >= 0; index -= 1) if (of(list[index]!) === node.nodeId) list.splice(index, 1);
+          };
+          keepOthers(wayOfKnowingDowngrades, (entry) => entry.subjectRef);
+          keepOthers(panelDegradations, (entry) => entry.subjectRef);
+          keepOthers(closeCallExtensions, (entry) => entry.nodeId);
+          throw error;
+        }
+        return Object.freeze({ kind: "SAVED" as const, node });
+      } catch (error) {
+        const record = await unsavedTurnLeftOut({ error, step: at.step, callSiteKey: input.callSiteKey, parentNodeId: input.parentNodeId,
+          plannedLegCount: input.plannedLegCount, seat: input.seat, member: authored.member, rank: at.rank, mintedNodeId: minted.nodeId,
+          ends: at.ends, position });
+        if (record === null) throw error;
+        return Object.freeze({ kind: "LEFT_OUT" as const, record });
+      }
+    };
+
     const authorPosition = async (input: AuthorPositionInput, position: number): Promise<
       | { readonly kind: "AUTHORED"; readonly value: AuthoredDebateNode }
       | { readonly kind: "HALTED"; readonly record: HaltedExpansionRecord }
@@ -9506,7 +9646,10 @@ export class WalkingSkeletonRunner {
       const authored = await authorAndPanel(input);
       if (authored.kind === "HALTED") return authored;
       nodeRecorder.skipBelow(position);
-      return { kind: "AUTHORED", value: await nodeRecorder.commit(position, () => saveAuthored(position, input, authored.value)) };
+      const rank = rankNow();
+      const saved = await nodeRecorder.commit(position, () => saveOrLeaveOut(position, input, authored.value,
+        { step: input.parentNodeId === null ? "MAKER_POSITION" : "EXPANSION", rank, ends: null }));
+      return saved.kind === "SAVED" ? { kind: "AUTHORED", value: saved.node } : { kind: "HALTED", record: saved.record };
     };
 
     /**
@@ -9717,7 +9860,9 @@ export class WalkingSkeletonRunner {
     /** How one node's review call ended (nothing recorded yet): `recordReviewOutcome` records it in review order. */
     type ReviewCallOutcome =
       // V4 start step, Task 53b: `reviewerMaker` is the maker of the member that ANSWERED (the one the ledger names as its reviewer).
-      | { readonly kind: "REVIEWED"; readonly review: Awaited<ReturnType<Judge["review"]>>; readonly callSiteKey: string; readonly reviewerMaker: string }
+      | { readonly kind: "REVIEWED"; readonly review: Awaited<ReturnType<Judge["review"]>>; readonly callSiteKey: string; readonly reviewerMaker: string;
+          /** The reviewer's seat and the member that answered, for a review whose save fails (`unsavedTurnLeftOut`). */
+          readonly seat: RunSeat; readonly member: SeatMember }
       | { readonly kind: "HIDDEN"; readonly record: HaltedExpansionRecord }
       /**
        * The reviewer itself sat out during the call, or its reply was refused after every repair
@@ -9789,7 +9934,7 @@ export class WalkingSkeletonRunner {
         }
         // A15: the key the ledger holds for this review, seat marker included.
         return { kind: "REVIEWED", review: reviewAttempt.value.value, callSiteKey: reviewAttempt.value.callSiteKey,
-          reviewerMaker: reviewAttempt.value.member.maker };
+          reviewerMaker: reviewAttempt.value.member.maker, seat: reviewer.seat, member: reviewAttempt.value.member };
       } catch (error) {
         if (allowanceSpentByRefusedReply(authoredNode, error)) return reviewGivenUp(authoredNode);
         const refusedEarlier = await refusedInAnEarlierCopy(authoredNode, error, asked.member);
@@ -9813,11 +9958,13 @@ export class WalkingSkeletonRunner {
     /** Records one node's landed review (or its hidden one); called in review order. */
     const recordReviewOutcome = async (
       authoredNode: AuthoredDebateNode,
-      outcome: Extract<ReviewCallOutcome, { readonly kind: "REVIEWED" | "HIDDEN" }>
-    ): Promise<void> => {
+      outcome: Extract<ReviewCallOutcome, { readonly kind: "REVIEWED" | "HIDDEN" }>,
+      /** The node's plan position and the chain's place in the serial order, for a review whose save fails. */
+      at: Readonly<{ position: number; rank: readonly number[] }>
+    ): Promise<"RECORDED" | "LEFT_OUT"> => {
       if (outcome.kind === "HIDDEN") {
         hiddenReviewRecords.push({ nodeId: authoredNode.nodeId, record: outcome.record });
-        return;
+        return "RECORDED";
       }
       const review = outcome.review;
       try {
@@ -9835,12 +9982,19 @@ export class WalkingSkeletonRunner {
           measurements: review.edgeMeasurements
         });
       } catch (error) {
-        // As the review call's own catch: our refusals leave as they arrived; anything else is this node's review lost.
-        if (reviewFailureOutcome(error).kind === "RETHROW") throw error;
-        throw new TypedDomainError(
-          "NODE_REVIEW_UNAVAILABLE",
-          `No valid cross-maker review was recorded for node ${authoredNode.nodeId}`
-        );
+        // As the review call's own catch: our refusals leave as they arrived. A cause that repeats leaves this point's review out, as a
+        // reviewer that could not answer does: the point is disclosed as unreviewed and the debate goes on. Any other cause travels as
+        // itself, naming the review's turn, so the debate's failure says what really failed and where.
+        if (reviewFailureOutcome(error).kind === "RETHROW") {
+          markFailureCall(error, seatBaseCallSiteKey(outcome.callSiteKey));
+          throw error;
+        }
+        const record = await unsavedTurnLeftOut({ error, step: "REVIEW", callSiteKey: outcome.callSiteKey, parentNodeId: authoredNode.nodeId,
+          plannedLegCount: 1, seat: outcome.seat, member: outcome.member, rank: at.rank, mintedNodeId: null, ends: ownErrorReviewEnds,
+          position: at.position });
+        if (record === null) throw error;
+        hiddenReviewRecords.push({ nodeId: authoredNode.nodeId, record });
+        return "LEFT_OUT";
       }
       // V4 start step, Task 53 (item wait-d1): a path's point is CHECKED once its review is recorded.
       const pointPath = pointPathIds.get(authoredNode.nodeId);
@@ -9852,6 +10006,7 @@ export class WalkingSkeletonRunner {
           nodeId: authoredNode.nodeId, callSiteKey: outcome.callSiteKey, outcome: review.outcome
         });
       }
+      return "RECORDED";
     };
     /**
      * The serial review pass (the expansion and cross-exchange phases; Task 11 makes them chains): every saved node
@@ -9885,7 +10040,7 @@ export class WalkingSkeletonRunner {
           reviewerSatOut = true;
           continue;
         }
-        await recordReviewOutcome(authoredNode, outcome);
+        await recordReviewOutcome(authoredNode, outcome, { position: -1, rank: rankNow() });
       }
       // Each pass that gives a node back marks one more member as sitting out, or sets one more maker aside for that
       // node (`refusedReviewers`), so this ends.
@@ -10019,9 +10174,9 @@ export class WalkingSkeletonRunner {
           gaveBack();
           return;
         }
-        await recordReviewOutcome(authoredNode, outcome);
+        const recorded = await recordReviewOutcome(authoredNode, outcome, { position: slot.position, rank: slot.rank });
         // V4 start step, Task 53b: the path's own turn ledger, in its review order: who reviewed this author's node, as the ledger says.
-        if (slot.batch.path !== null && outcome.kind === "REVIEWED") pathLatestReviewers[slot.batch.path]!.set(authoredNode.maker, outcome.reviewerMaker);
+        if (slot.batch.path !== null && outcome.kind === "REVIEWED" && recorded === "RECORDED") pathLatestReviewers[slot.batch.path]!.set(authoredNode.maker, outcome.reviewerMaker);
       });
     };
     /**
@@ -10219,11 +10374,17 @@ export class WalkingSkeletonRunner {
       // Spec §2.3: once a failure ends the debate, nothing more is saved (its turn still passes, so no later save waits).
       const authoredRoot = await nodeRecorder.commit(0, async () => {
         if (bodyFailed) return null;
-        const saved = await saveAuthored(0, { ...ROOT_SAVE, authorIndex: 0 }, {
-          judged, reduced, selection, author: rootAuthor, member: primaryMaker
-        });
-        await writeMapPosition(0, saved);
-        return saved;
+        // The debate's first answer is never left out: a save that fails stops the debate as before, naming the turn.
+        try {
+          const saved = await saveAuthored(0, { ...ROOT_SAVE, authorIndex: 0 }, {
+            judged, reduced, selection, author: rootAuthor, member: primaryMaker
+          });
+          await writeMapPosition(0, saved);
+          return saved;
+        } catch (error) {
+          markFailureCall(error, "JUDGE");
+          throw error;
+        }
       });
       savedNodes[0]!.resolve(authoredRoot);
       if (authoredRoot === null || !chainsRun) return;
@@ -10323,11 +10484,26 @@ export class WalkingSkeletonRunner {
       }
       if (spareRoots.has(rootIndex)) spareAnswers += 1;
       const authoredValue = authoredRoot.value;
+      const rank = rankNow();
       const saved = await nodeRecorder.commit(rootIndex, async () => {
         if (bodyFailed) return null;
-        const node = await saveAuthored(rootIndex, input, authoredValue);
-        await writeMapPosition(rootIndex, node);
-        return node;
+        // A path's later root whose answer our code cannot save drops its path, as a root whose AI could not answer does; any other
+        // debate cannot do without the root, and stops as before, naming the turn.
+        if (pathsRunPaths === null) {
+          try {
+            const node = await saveAuthored(rootIndex, input, authoredValue);
+            await writeMapPosition(rootIndex, node);
+            return node;
+          } catch (error) {
+            markFailureCall(error, input.callSiteKey);
+            throw error;
+          }
+        }
+        const filed = await saveOrLeaveOut(rootIndex, input, authoredValue, { step: "MAKER_POSITION", rank, ends: null },
+          (node) => writeMapPosition(rootIndex, node));
+        if (filed.kind === "SAVED") return filed.node;
+        satOutDuringRun.add(rootIndex);
+        return null;
       });
       savedNodes[rootIndex]!.resolve(saved);
       if (saved === null || !chainsRun) return;
@@ -10687,6 +10863,8 @@ export class WalkingSkeletonRunner {
         if (parentStatement === null || (stoppedByAdaptiveRule && leg.round <= expansionDepth)) return;
         if (haltedIndices.has(leg.parentIndex) || haltedIndices.has(leg.childIndex)
           || frozenIndices.has(leg.parentIndex) || frozenIndices.has(leg.childIndex)) return;
+        // A parent whose answer our code could not save is no point to reply to: nothing is asked under it.
+        if (leftOutPositions.has(leg.parentIndex)) return;
         // Spec §2.3 (O6): right before the reply's author call.
         if (arguingStopped()) return;
         const shapeLeg = shapeLegAt(leg.childIndex);
@@ -10761,17 +10939,34 @@ export class WalkingSkeletonRunner {
           return;
         }
         const authoredValue = authored.value;
+        const rank = rankNow();
+        let droppedUnderLeftOut = false;
         const saved = await nodeRecorder.commit(position, async () => {
           // Saved after its parent (plan order). Spec §2.3: nothing is saved after a failure, and a reply whose parent
           // was never minted has nothing to attach to: paid, and dropped.
           const parent = authoredNodes.get(leg.parentIndex);
-          if (bodyFailed || parent === undefined) return null;
-          return saveAuthored(position, {
+          if (bodyFailed) return null;
+          if (parent === undefined) {
+            // Under a parent our code left out, the reply's call is the site's too, and it is no turn of the step's book.
+            if (leftOutPositions.has(leg.parentIndex)) {
+              leftOutPositions.add(position);
+              ownErrorReplyEnds.delete(position);
+              droppedUnderLeftOut = true;
+            }
+            return null;
+          }
+          const filed = await saveOrLeaveOut(position, {
             ...call,
             parentNodeId: parent.nodeId,
             edges: [{ targetNodeId: parent.nodeId, targetStatement: parent.statement, polarity: leg.polarity }]
-          }, authoredValue);
+          }, authoredValue, { step: "EXPANSION", rank, ends: ownErrorReplyEnds });
+          if (filed.kind === "SAVED") return filed.node;
+          // Left out as a halted reply is: nothing beneath it is asked, and its halt is recorded in plan order.
+          plannedSubtreeIndices.forEach((index) => haltedIndices.add(index));
+          haltedExpansionRecords.push({ ...filed.record, plannedLegCount });
+          return null;
         });
+        if (droppedUnderLeftOut) await waiveTurn(seatBaseCallSiteKey(call.callSiteKey));
         savedNodes[position]!.resolve(saved);
         if (saved === null) return;
         stage.rank = reviewRank(position);
@@ -10790,8 +10985,9 @@ export class WalkingSkeletonRunner {
         const target = shapeLeg.targetRootIndex;
         if (target === null) return;
         const [ownPosition, otherMakersPosition] = await Promise.all([statements[shapeLeg.rootIndex]!.promise, statements[target]!.promise]);
-        // As today: a dropped root neither defends nor is attacked, and a root never written has no cross-reply.
+        // As today: a dropped root neither defends nor is attacked, and a root never written has no cross-reply (nor one left out).
         if (ownPosition === null || otherMakersPosition === null || arguingStopped()) return;
+        if (leftOutPositions.has(shapeLeg.rootIndex) || leftOutPositions.has(target)) return;
         // Controller ruling T15-S (owner principle: positions argued by different AIs): after a SHARE hand-over two
         // positions can have one maker, and a maker never replies to itself — that cross-reply is skipped, never sent
         // (so it stays within the price). Read from who REALLY wrote each root (`answeredMakers`).
@@ -10852,19 +11048,33 @@ export class WalkingSkeletonRunner {
           return;
         }
         const authoredValue = authored.value;
+        const rank = rankNow();
+        let droppedUnderLeftOut = false;
         const saved = await nodeRecorder.commit(position, async () => {
           const authorRoot = authoredNodes.get(shapeLeg.rootIndex);
           const targetRoot = authoredNodes.get(target);
-          if (bodyFailed || authorRoot === undefined || targetRoot === undefined) return null;
-          return saveAuthored(position, {
+          if (bodyFailed) return null;
+          if (authorRoot === undefined || targetRoot === undefined) {
+            if (leftOutPositions.has(shapeLeg.rootIndex) || leftOutPositions.has(target)) {
+              leftOutPositions.add(position);
+              ownErrorReplyEnds.delete(position);
+              droppedUnderLeftOut = true;
+            }
+            return null;
+          }
+          const filed = await saveOrLeaveOut(position, {
             ...call,
             parentNodeId: authorRoot.nodeId,
             edges: [
               { targetNodeId: authorRoot.nodeId, targetStatement: authorRoot.statement, polarity: "support" },
               { targetNodeId: targetRoot.nodeId, targetStatement: targetRoot.statement, polarity: "attack" }
             ]
-          }, authoredValue);
+          }, authoredValue, { step: "EXPANSION", rank, ends: ownErrorReplyEnds });
+          if (filed.kind === "SAVED") return filed.node;
+          haltedExpansionRecords.push(filed.record);
+          return null;
         });
+        if (droppedUnderLeftOut) await waiveTurn(seatBaseCallSiteKey(call.callSiteKey));
         savedNodes[position]!.resolve(saved);
         if (saved === null) return;
         noteOwnReplyEdges(saved);
@@ -10880,6 +11090,7 @@ export class WalkingSkeletonRunner {
         ]);
         // As today: a dropped root neither defends nor is attacked (fix (d)), and a root never written has no exchange.
         if (ownPosition === null || otherMakersPosition === null) return;
+        if (leftOutPositions.has(exchange.authorRootIndex) || leftOutPositions.has(exchange.targetRootIndex)) return;
         // Spec §2.3 (O6): right before the exchange's author call.
         if (arguingStopped()) return;
         const call = {
@@ -10916,19 +11127,33 @@ export class WalkingSkeletonRunner {
           return;
         }
         const authoredValue = authored.value;
+        const rank = rankNow();
+        let droppedUnderLeftOut = false;
         const saved = await nodeRecorder.commit(position, async () => {
           const authorRoot = authoredNodes.get(exchange.authorRootIndex);
           const targetRoot = authoredNodes.get(exchange.targetRootIndex);
-          if (bodyFailed || authorRoot === undefined || targetRoot === undefined) return null;
-          return saveAuthored(position, {
+          if (bodyFailed) return null;
+          if (authorRoot === undefined || targetRoot === undefined) {
+            if (leftOutPositions.has(exchange.authorRootIndex) || leftOutPositions.has(exchange.targetRootIndex)) {
+              leftOutPositions.add(position);
+              ownErrorReplyEnds.delete(position);
+              droppedUnderLeftOut = true;
+            }
+            return null;
+          }
+          const filed = await saveOrLeaveOut(position, {
             ...call,
             parentNodeId: authorRoot.nodeId,
             edges: [
               { targetNodeId: authorRoot.nodeId, targetStatement: authorRoot.statement, polarity: "support" },
               { targetNodeId: targetRoot.nodeId, targetStatement: targetRoot.statement, polarity: "attack" }
             ]
-          }, authoredValue);
+          }, authoredValue, { step: "EXPANSION", rank, ends: ownErrorReplyEnds });
+          if (filed.kind === "SAVED") return filed.node;
+          haltedExpansionRecords.push(filed.record);
+          return null;
         });
+        if (droppedUnderLeftOut) await waiveTurn(seatBaseCallSiteKey(call.callSiteKey));
         savedNodes[position]!.resolve(saved);
         if (saved === null) return;
         noteOwnReplyEdges(saved);
@@ -13714,6 +13939,7 @@ export class WalkingSkeletonRunner {
       ...(answerCarriesLabel && comparingJudges !== null ? { judgesDerivation: verdictLabel } : {}),
       // V4 start step, Task 54: a path debate's label record (its main trust word's) rides the same way, with no ladder basis.
       ...(pathOutcomes === null ? {} : { verdictLabelBasis: null, ...(answerCarriesLabel ? { judgesDerivation: verdictLabel } : {}) })
+      // The final answer is never left out; a save that fails stops the debate, its row naming the real cause and place.
     }));
     // Task M3 (spec §14.4.5): the owner-side disclosure row, once, after the
     // sealed persist, for every answer. It can never change the answer: the
@@ -14003,10 +14229,11 @@ export class WalkingSkeletonRunner {
     });
     } catch (error) {
       if (error instanceof TypedDomainError) throw error;
-      throw new TypedDomainError(
+      // The failure's row names what really failed, where, and on which turn (a save the database refused, say).
+      throw keepingCause(error, new TypedDomainError(
         "RUNNER_DISCLOSURE_PIPELINE_FAILED",
         "The runner failed inside its private-content disclosure lease"
-      );
+      ));
     } finally {
       replayBookInLease.close();
     }
@@ -15217,9 +15444,11 @@ export function runnerTerminalFailureReason(error: unknown): string {
  */
 export function runFailureFactsOf(error: unknown): RunFailureFacts {
   const site = failureSiteOf(error);
+  // A general code of ours that wrapped a failure it could not name keeps that failure's code and place (failure-site.ts).
+  const cause = failureCauseOf(error);
   return Object.freeze({
-    code: runnerFailureCodeOf(error), step: site.step, pathRef: site.pathRef, callSiteKey: site.callSiteKey,
-    place: failurePlaceOf(error), refusedPromptId: site.refusedPromptId
+    code: cause?.code ?? runnerFailureCodeOf(error), step: site.step, pathRef: site.pathRef, callSiteKey: site.callSiteKey,
+    place: cause?.place ?? failurePlaceOf(error), refusedPromptId: site.refusedPromptId
   });
 }
 

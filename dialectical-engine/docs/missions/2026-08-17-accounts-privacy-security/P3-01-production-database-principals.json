@@ -4615,7 +4615,29 @@
     },
     {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0268_private_copy_after_a_review.sql",
+      "source": "migrations/0268_skipped_turn_rows.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.record_run_turn_skip(uuid,uuid,text,text,text,text,text,text)",
+        "EXECUTE ON FUNCTION core.retire_run_turn_skips(integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0268_skipped_turn_rows.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.skipped_turns_list_internal(integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0268_skipped_turn_rows.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.read_skipped_turns(jsonb,text,integer,boolean)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0269_private_copy_after_a_review.sql",
       "grants": [
         "EXECUTE ON FUNCTION held_copy.settle_copy_pages(integer)",
         "EXECUTE ON FUNCTION held_copy.claim_notices(integer)",
@@ -4625,7 +4647,7 @@
     },
     {
       "roleName": "debateai_erasure_runtime",
-      "source": "migrations/0268_private_copy_after_a_review.sql",
+      "source": "migrations/0269_private_copy_after_a_review.sql",
       "grants": [
         "EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)"
       ]

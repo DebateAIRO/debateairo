@@ -2411,6 +2411,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0267: the set-up failures the day's support email share holds back, for the team's list; gated as 0257's list is, through
     // staff.ai_work_access_internal.
     "staff.read_setup_mail_held(jsonb,text,boolean)",
+    // 0268: the AI turns skipped because our own code failed on them, for the Owner or a member given "may read AI work"; gated as 0257's
+    // list is, through staff.ai_work_access_internal.
+    "staff.read_skipped_turns(jsonb,text,integer,boolean)",
     // 0245: a team member's note asking for the hour of unlocked team tools, and what the page shows, gated by the staff context and
     // session token they are handed through 0087's staff.read_current_context, as staff.require_http_authority is.
     "staff.request_tools_unlock(jsonb,text)", "staff.read_tools_unlock(jsonb,text)",
@@ -3981,7 +3984,7 @@ describe("F2: no dig is published, by the owner's decision", () => {
     // Five functions name it: the run's creation (writes it), the forget (deletes it), the question (reads it), since 0247 the
     // erasure's dig search, which only reads it (a run is taken with its debate only when it carries the mark) and no login may call,
     // and since 0248 the rule for the person's Delete, which only reads it (a marked run is a dig, deleted alone only when the rule allows it),
-    // and since 0262 the private copy's Delete, which only reads it (it marks only runs that carry the mark, as 0247 would); since 0268
+    // and since 0262 the private copy's Delete, which only reads it (it marks only runs that carry the mark, as 0247 would); since 0269
     // that reading is the run set both the person's Delete and the site's deletion of a closed copy read, which no login may run.
     expect((await database.pool.query<{ fn: string }>(`SELECT p.oid::regprocedure::text AS fn FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid=p.pronamespace
       WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND p.prosrc ~ 'identity\\.dig_run\\M' ORDER BY 1`)).rows.map(({ fn }) => fn))
