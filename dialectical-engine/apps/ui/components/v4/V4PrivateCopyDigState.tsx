@@ -24,6 +24,9 @@ const RETRIED_KEY: Readonly<Record<Exclude<CopyRetried, "REOPENED" | "NOT_FOUND"
   NO_MORE: "v4.privateCopy.retried.NO_MORE",
   RUNNING: "v4.privateCopy.retried.RUNNING",
   HIDDEN: "v4.privateCopy.retried.HIDDEN",
+  // A dig a team review hid is never listed on the page, so this answer only comes from a page read before the review: the page then reads
+  // the copy again (the dig goes) and says it at the mark too.
+  HIDDEN_BY_REVIEW: "v4.privateCopy.retried.HIDDEN_BY_REVIEW",
   UNAVAILABLE: "v4.privateCopy.retried.UNAVAILABLE",
   FAILED: "v4.privateCopy.retried.FAILED"
 };

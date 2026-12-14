@@ -28,6 +28,7 @@ export const MAIL_TEMPLATE_IDS = Object.freeze([
   "RUN_FAILURE_NOTICE",
   "RUN_FINISHED",
   "RUN_ENDED",
+  "COPY_CLOSED", "COPY_PART_CHANGED", "COPY_OPEN_AGAIN",
   "SIGN_IN_CODE",
   "CONFIRM_CODE"
 ] as const);
@@ -562,6 +563,24 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
       { small: "mail.runFinished.why" }
     ],
     params: { debateUrl: "url", dig: "flag" }
+  }),
+  // 0269: what a team review did to a person's private copy of a public debate. What happened to the copy, the date where there is one, and
+  // links to the copy's page and to the Terms: never why, never who reported or acted, never a word of the debate (not its question either).
+  COPY_CLOSED: define({
+    catalogue: "mail", subject: "mail.copyNotice.closedSubject",
+    paragraphs: ["mail.copyNotice.closed", { button: "copyUrl", label: "mail.copyNotice.closedButton" }, { small: "mail.M1.termsCurrent" }],
+    params: { deleteOn: "date", copyUrl: "url", termsUrl: "url" }
+  }),
+  COPY_PART_CHANGED: define({
+    catalogue: "mail", subject: "mail.copyNotice.changedSubject",
+    paragraphs: ["mail.copyNotice.changed", { ifParam: "hiddenCount", test: "present", then: "mail.copyNotice.hidden", otherwise: null },
+      { button: "copyUrl", label: "mail.copyNotice.openButton" }, { small: "mail.M1.termsCurrent" }],
+    params: { copyUrl: "url", termsUrl: "url" }, optional: { hiddenCount: "count" }
+  }),
+  COPY_OPEN_AGAIN: define({
+    catalogue: "mail", subject: "mail.copyNotice.openAgainSubject",
+    paragraphs: ["mail.copyNotice.openAgain", { button: "copyUrl", label: "mail.copyNotice.openButton" }, { small: "mail.M1.termsCurrent" }],
+    params: { copyUrl: "url", termsUrl: "url" }
   }),
   // Sign in with an emailed code: the six digits, to the account's sign-in address only. The code is never in the
   // subject (mail servers log subjects); it is in the preview line, so a phone's notification is enough to read it.

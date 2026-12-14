@@ -116,8 +116,9 @@ export async function readQuestionIndex(
     if (pagesAfterSeen !== null) pagesAfterSeen += 1;
     else if (byRun.has(until)) pagesAfterSeen = 0;
     offset += limit;
-    // The list ends by what the page held, not by what is left once a private copy's digs are left out (a page of only those goes on).
-    const listEnded = page.items.length + page.open_runs.length === 0 || offset >= page.total;
+    // The list ends by its count, never by what a page held: a page of only a private copy's digs goes on, and so does one the API
+    // emptied (a dig a review hid is left out of its page but still counted in `total`). `maxPages` bounds a count that never runs out.
+    const listEnded = offset >= page.total;
     const enoughAfter = pagesAfterSeen !== null && pagesAfterSeen >= extraPages;
     if (listEnded || enoughAfter || pages >= maxPages) break;
   }

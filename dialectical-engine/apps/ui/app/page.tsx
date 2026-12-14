@@ -2,7 +2,7 @@ import Link from "next/link";
 import { AiNotice } from "@/components/AiNotice";
 import { cookies, headers } from "next/headers";
 import { AgeConfirmationFlow } from "@/components/AgeConfirmationFlow";
-import { createServerContractClient, listDebatesPageServer, readSessionCookie, readTrustedClientIp } from "@/lib/serverApi";
+import { createServerContractClient, HOME_PAGE_SIZE, listDebatesPageServer, readSessionCookie, readTrustedClientIp } from "@/lib/serverApi";
 import { LibraryComposer } from "@/components/LibraryComposerLazy";
 import { readCrisisCountryHint } from "@/lib/crisisLines";
 import { LegalAcceptGate } from "@/components/billing/LegalAcceptGate";
@@ -30,7 +30,7 @@ import { formatMoney, placeClosedForPayment, pricedTax, type PricedTax } from "@
 import { availablePaymentMarks, netopiaLogoAddress } from "@/lib/billing/paymentMarks";
 import type { SiteFooterBilling } from "@/lib/billing/footerBilling";
 import { signInHref } from "@/lib/returnPath";
-import { homeListOf, onlyPrivateCopyDigs } from "@/lib/v4/homeList";
+import { homeCardsOf } from "@/lib/v4/homeList";
 import { I } from "@/components/ui/kit";
 
 const WarnIcon = I.warn;
@@ -214,12 +214,13 @@ export default async function HomePage({
   const sessionConfirmed = ownRead.ok;
   const error = sessionConfirmed ? null : t(catalog, "home.sessionUnconfirmed");
   // Laid out as "My questions" is: digs under their question's card, a dig on someone else's public page a card of its own.
-  const debates: DebateSummary[] = !ownRead.ok || tab !== "yours" ? []
-    : ownRead.value.index === undefined ? ownRead.value.summaries
-      : homeListOf(ownRead.value.summaries, ownRead.value.index, await loadNamespace(locale, "v4"));
-  // The digs of a private copy have no card here (the copy is listed in My questions): a person whose rows are only those is not told they
-  // have no questions.
-  const onlyCopyDigs = tab === "yours" && ownRead.ok && onlyPrivateCopyDigs(debates, ownRead.value.index);
+  // The digs of a private copy have no card here (the copy is listed in My questions): a page of only those reads on to the next one, and a
+  // person whose rows are only those is not told they have no questions.
+  const own = !ownRead.ok || tab !== "yours" ? null
+    : await homeCardsOf(ownRead.value, (offset) => listDebatesPageServer(token, undefined, userAgent, clientIp, HOME_PAGE_SIZE, offset),
+      await loadNamespace(locale, "v4"));
+  const debates: DebateSummary[] = own === null ? [] : own.cards;
+  const onlyCopyDigs = own?.onlyCopyDigs === true;
   if (sessionConfirmed && ageRead.ok && ageRead.value.status === "required") {
     const authCatalog = await loadNamespace(locale, "auth");
     return <AgeConfirmationFlow catalog={authCatalog} />;

@@ -11,7 +11,8 @@ import {
 } from "@debateai/db";
 import {
   HELD_COPY_ANSWER_CARRIER, HELD_COPY_FRESH_MATERIAL_CARRIER, HELD_COPY_LINE_CARRIER, HELD_COPY_MATERIAL_CARRIER, PostgresHeldCopyErasureRepository, PostgresHeldCopyRepository,
-  PostgresHeldCopyRunnerRepository, type HeldCopyDigForRunner, type HeldCopyPick, type OwnHeldCopy
+  PostgresClosedCopyErasureRepository, PostgresCopyNoticeRepository, PostgresHeldCopyRunnerRepository, type HeldCopyDigForRunner, type HeldCopyPick, type HeldCopyReviewFacts,
+  type OwnHeldCopy, type OwnHeldPage
 } from "../../../packages/db/src/held-copy.js";
 import type { DigPickAuthor } from "./dig-admission.js";
 import { cardTextOf, pathCopyOf, publicAnswerCopyOf, publicMaterialOf, type AddedPageUpdate, type PublicCard } from "./public-tree.js";
@@ -94,7 +95,7 @@ export function privateCopyEraseOf(input: Readonly<{ erasurePool: Pool; auditCon
 }
 
 /** A dig on a private copy as the server's own rows name it: its owner, the page, its level and the copy's state. */
-export type PrivateCopyDig = Pick<HeldCopyDigForRunner, "owner_ref" | "publication_ref" | "dig_level" | "state" | "deleted">;
+export type PrivateCopyDig = Pick<HeldCopyDigForRunner, "owner_ref" | "publication_ref" | "dig_level" | "state" | "deleted" | "hidden_by_review">;
 
 /**
  * How long Start waits for the run reader (X43): the API's system login's own wait for a connection, the one limit the neighbouring
@@ -120,7 +121,7 @@ export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Poo
     digOfRun: async (runId: string) => {
       const dig = await withinLimit(runs.readDig(runId), PRIVATE_COPY_READ_LIMIT_MS);
       return dig === null ? null : Object.freeze({ owner_ref: dig.owner_ref, publication_ref: dig.publication_ref, dig_level: dig.dig_level, state: dig.state,
-        deleted: dig.deleted });
+        deleted: dig.deleted, hidden_by_review: dig.hidden_by_review === true });
     },
     copies: Object.freeze({ reserveDig: copies.reserveDig.bind(copies), joinReserved: copies.joinReserved.bind(copies),
       releaseReservation: copies.releaseReservation.bind(copies), recordPicks: copies.recordPicks.bind(copies),
@@ -133,6 +134,79 @@ export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Poo
     ...(input.erase === undefined ? {} : { erase: input.erase })
   });
 }
+
+/** How many copies one pass of the site's deletion of copies closed for good looks at. */
+const CLOSED_COPY_ERASURES_PER_PASS = 20;
+/** How many candidates one call looks at, and one pass at most, so copies that cannot be acted on now never fill a pass. */
+const CLOSED_COPY_CANDIDATES_PER_CALL = 50;
+const CLOSED_COPY_CANDIDATES_PER_PASS = 200;
+/** How often a state of the site's deletion that lasts is logged again. */
+const CLOSED_COPY_LOG_EVERY_MS = 60 * 60_000;
+
+/**
+ * The site's deletion of the private copies whose public debate stayed closed for good past their keep days (0269), on the erasure
+ * login, for the API's erasure loop. A copy that could not be taken now (busy, running, failed) stays due and is tried on the next pass;
+ * each such answer is logged with its code and nothing else.
+ */
+export function closedCopyErasureOf(erasurePool: Pool, log: (line: string) => void = (line) => console.error(line),
+  now: () => number = () => Date.now()): Readonly<{ run: () => Promise<number> }> {
+  const repository = new PostgresClosedCopyErasureRepository(erasurePool);
+  // Kept from one pass to the next, so a pass starts where the last one stopped and wraps at the end: candidates that cannot be acted on
+  // never keep the newer ones waiting.
+  let after: Readonly<{ at: string; noticeId: string }> | null = null;
+  // Each state is logged when it starts, then at most once an hour while it lasts, not on every pass.
+  const lastSaid = new Map<string, number>();
+  const say = (key: string, line: string) => {
+    const at = lastSaid.get(key);
+    if (at !== undefined && now() - at < CLOSED_COPY_LOG_EVERY_MS) return;
+    lastSaid.set(key, now());
+    log(line);
+  };
+  return Object.freeze({
+    run: async () => {
+      // Each call deletes at most one copy and holds only its locks; each line names the site's reason, so support tells these from the
+      // check's own deletions.
+      let prepared = 0;
+      let looked = 0;
+      let wrapped = false;
+      let whole = false;
+      const fromTop = after === null;
+      const seen = new Set<string>();
+      while (prepared < CLOSED_COPY_ERASURES_PER_PASS && looked < CLOSED_COPY_CANDIDATES_PER_PASS) {
+        const outcomes = await repository.prepare(CLOSED_COPY_CANDIDATES_PER_CALL, after);
+        const candidates = outcomes.filter((found) => found.cursor !== null);
+        for (const found of outcomes) {
+          if (found.outcome === "PREPARED") prepared += 1;
+          if (found.outcome === "PREPARED" || found.outcome === "ENDED" || found.outcome === "GONE" || found.outcome === "NOT_DUE") continue;
+          const key = `${found.outcome}:${found.failureCode ?? ""}:${found.copyId ?? found.cursor?.noticeId ?? ""}`;
+          seen.add(key);
+          say(key, `[CLOSED_COPY_ERASURE_${found.outcome}] SITE_CLOSED_FOR_GOOD${found.failureCode === null ? "" : ` ${found.failureCode}`}`);
+        }
+        if (candidates.length === 0) {
+          // The end: back to the oldest, once a pass. Reaching it having looked at every candidate since the top means the pass saw them all.
+          if (fromTop || wrapped || after === null) { whole = true; break; }
+          after = null;
+          wrapped = true;
+          continue;
+        }
+        looked += candidates.length;
+        after = candidates[candidates.length - 1]!.cursor;
+      }
+      // A state not seen again by a pass that saw every candidate has ended: said once, and forgotten.
+      for (const key of [...lastSaid.keys()]) {
+        if (whole && !seen.has(key)) {
+          lastSaid.delete(key);
+          log(`[CLOSED_COPY_ERASURE_${key.split(":")[0]}_ENDED] SITE_CLOSED_FOR_GOOD`);
+        }
+      }
+      if (prepared > 0) log(`[CLOSED_COPY_ERASURE_PREPARED] SITE_CLOSED_FOR_GOOD ${prepared}`);
+      return prepared;
+    }
+  });
+}
+
+/** The API's mail loop's reads of the notices to copy owners (0269), on the API's system login. */
+export const copyNoticeRepositoryOf = (pool: Pool): PostgresCopyNoticeRepository => new PostgresCopyNoticeRepository(pool);
 
 export type PrivateCopyRefusal = PrivateCopyStartRefused["error"];
 
@@ -178,7 +252,10 @@ export async function privateCopyReserve(ports: PrivateCopyPorts, input: Readonl
   }
   if (reserved.outcome === "RESERVED" && reserved.reservationId !== null) return Object.freeze({ kind: "RESERVED" as const, reservationId: reserved.reservationId });
   const code: PrivateCopyRefusal | null = reserved.outcome === "HIDDEN" ? "KEEP_PRIVATE_DEBATE_HIDDEN" : reserved.outcome === "NEWER_THAN_COPY" ? "KEEP_PRIVATE_PLACE_NEWER"
-    : reserved.outcome === "TOO_DEEP" ? "KEEP_PRIVATE_TOO_DEEP" : reserved.outcome === "NOT_PUBLIC" || reserved.outcome === "PARENT_UNKNOWN" ? null
+    : reserved.outcome === "TOO_DEEP" ? "KEEP_PRIVATE_TOO_DEEP"
+    // A dig under one of the person's own digs a team review hid (HIDDEN_BY_REVIEW): the page never shows that dig, so its place is not
+    // found, as for a parent that is unknown; nothing was reserved.
+    : reserved.outcome === "NOT_PUBLIC" || reserved.outcome === "PARENT_UNKNOWN" || reserved.outcome === "HIDDEN_BY_REVIEW" ? null
     : "PRIVATE_COPY_UNAVAILABLE";
   return Object.freeze({ kind: "REFUSED" as const, answer: code === null ? Object.freeze({ status: 404 as const, body: { error: "RUN_NOT_FOUND" } }) : privateCopyRefusedAnswer(code) });
 }
@@ -336,7 +413,8 @@ export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Rea
   // Only what the copy's own read said: a copy that could not be read gives the page no moment, state or count rather than made-up ones.
   const state = copy?.state === "OPEN" || copy?.state === "UNDER_REVIEW" ? copy.state : undefined;
   return Object.freeze({ outcome: joined.outcome, copy: OwnPrivateCopySchema.parse({ private_copy: true, public_ref: input.publicationRef,
-    ...(copy === null ? {} : { as_of: new Date(copy.rests_on_at).toISOString() }), ...(copy === null || copy.digs.length === 0 ? {} : { dig_count: copy.digs.length }),
+    ...(copy === null ? {} : { as_of: new Date(copy.rests_on_at).toISOString() }),
+    ...(copy === null || shownDigsOf(copy).length === 0 ? {} : { dig_count: shownDigsOf(copy).length }),
     ...(state === undefined ? {} : { state }) }) });
 }
 
@@ -364,11 +442,33 @@ function digPlacesOf(copy: OwnHeldCopy | null): (runId: string) => Readonly<{ po
   };
 }
 
+/**
+ * What a team review did to a copy, as its owner's reads give it (0269): how many of its digs are hidden, whether a text-changing review
+ * ended after its oldest dig, and for a page closed for good when it was seen closed and the day it is due to be deleted. Only what the read
+ * said; nothing for a read from before.
+ */
+function reviewFactsOf(facts: Readonly<{ hidden_by_review?: number; changed_by_review?: boolean; closed_at?: string; delete_on?: string }> | null) {
+  if (facts === null) return {};
+  return { ...(facts.hidden_by_review === undefined ? {} : { hidden_by_review: facts.hidden_by_review }),
+    ...(facts.changed_by_review === undefined ? {} : { changed_by_review: facts.changed_by_review }),
+    ...(facts.closed_at === undefined ? {} : { closed_at: new Date(facts.closed_at).toISOString() }),
+    ...(facts.delete_on === undefined ? {} : { delete_on: facts.delete_on }) };
+}
+
+/** The closure facts a page with no copy carries itself: only those two, as nothing of a copy is left to count. */
+const closureFactsOf = (page: OwnHeldPage): HeldCopyReviewFacts => ({ ...(page.closed_at === undefined ? {} : { closed_at: page.closed_at }),
+  ...(page.delete_on === undefined ? {} : { delete_on: page.delete_on }) });
+
+/** The digs of a copy a team review did not hide: the only ones its owner's page draws or counts. */
+const shownDigsOf = (copy: OwnHeldCopy): OwnHeldCopy["digs"] => copy.digs.filter((dig) => dig.hidden_by_review !== true);
+
 /** The copy's own state as its owner reads it: its moment, OPEN or UNDER_REVIEW and how many digs; none once its page is taken down. */
 function ownPrivateCopyOf(copy: OwnHeldCopy | null): OwnPrivateCopy | null {
   if (copy === null || copy.state === "TAKEN_DOWN") return null;
+  const shown = shownDigsOf(copy).length;
+  const { closed_at: _closed, delete_on: _delete, ...open } = reviewFactsOf(copy);
   return OwnPrivateCopySchema.parse({ private_copy: true, public_ref: copy.publication_ref, as_of: new Date(copy.rests_on_at).toISOString(), state: copy.state,
-    ...(copy.digs.length === 0 ? {} : { dig_count: copy.digs.length }) });
+    ...(shown === 0 ? {} : { dig_count: shown }), ...open });
 }
 
 /**
@@ -386,10 +486,14 @@ export async function privateCopyPageOf(ports: PrivateCopyPorts, ownerRef: strin
     outcome === "WRITTEN" ? "WRITTEN" : outcome === "PARTLY" ? "PARTLY" : "NOT_WRITTEN";
   const placeOf = digPlacesOf(page.copy);
   return PrivateCopyPageSchema.parse({ page_state: page.page_state, copy,
-    digs: page.copy === null ? [] : page.ends.map((end) => ({ run_ref: end.run_id, state: end.ended ? stateOf(end.outcome) : "RUNNING",
+    // A dig a review hid is left out: no page draws it, and only `hidden_by_review` counts it.
+    digs: page.copy === null ? [] : page.ends.filter((end) => end.hidden_by_review !== true).map((end) => ({ run_ref: end.run_id,
+      state: end.ended ? stateOf(end.outcome) : "RUNNING",
       ...(end.ended && end.failure_code !== null ? { code: end.failure_code } : {}), can_retry: end.reopenable && copy?.state === "OPEN",
       ...placeOf(end.run_id) })),
-    strays: page.strays.map((stray) => ({ run_ref: stray.run_id })), waiting: page.reserved, delete_target: page.delete_target });
+    strays: page.strays.map((stray) => ({ run_ref: stray.run_id })), waiting: page.reserved, delete_target: page.delete_target,
+    // With no copy left (only digs kept apart, or one being reserved), the closure's moment and deletion day are the page's own.
+    ...reviewFactsOf(page.copy ?? closureFactsOf(page)) });
 }
 
 /** The most run ids 0265's read of the person's copy digs takes at once (held_copy.read_own_copy_digs refuses more). */
@@ -398,15 +502,15 @@ const PRIVATE_COPY_DIGS_READ_MAX = 1000;
 /**
  * Of the run ids of one page of the person's own list, those that are digs of a copy of theirs (or reserved for one), each with the public
  * debate it belongs to (0265), so the list draws such a dig as part of its copy, never as a debate of its own. One read for the page, only
- * while the site offers copies; nothing is read for an empty page or one past the read's bound. A read that fails, or answers null (the
- * request no longer the person's), leaves every row without the mark and logs a code.
+ * while the site offers copies; nothing is read for an empty page. A page past the read's bound, a read that fails, or one that answers null
+ * (the request no longer the person's) is null: the rows go without the mark, a code is logged, and the caller knows nothing was read.
  */
-export async function privateCopyDigsOf(ports: PrivateCopyPorts | undefined, ownerRef: string, runIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
+export async function privateCopyDigsOf(ports: PrivateCopyPorts | undefined, ownerRef: string, runIds: readonly string[]): Promise<ReadonlyMap<string, string> | null> {
   const read = ports?.copies.readOwnCopyDigs;
   if (ports === undefined || !ports.offered || read === undefined || runIds.length === 0) return new Map();
   if (runIds.length > PRIVATE_COPY_DIGS_READ_MAX) {
     console.error(JSON.stringify({ event: "api.answers.private_copy_digs_unread", code: "PRIVATE_COPY_DIGS_TOO_MANY" }));
-    return new Map();
+    return null;
   }
   try {
     const found = await read(ownerRef, runIds);
@@ -415,7 +519,39 @@ export async function privateCopyDigsOf(ports: PrivateCopyPorts | undefined, own
   } catch (error) {
     console.error(JSON.stringify({ event: "api.answers.private_copy_digs_unread", code: error instanceof Error && /^[A-Z][A-Z0-9_]{0,63}$/u.test(error.message) ? error.message : "UNREAD" }));
   }
-  return new Map();
+  return null;
+}
+
+/**
+ * Of the run ids of one page of the person's own list, the digs of their copy that a review hid (lower case), which the list leaves out:
+ * no page shows such a dig, and its row's line may be the line of the path it was dug on. Only the rows `named` says are digs of a copy
+ * are asked; when that read could not be made (null), every row is, LIST_READS_AT_ONCE at a time, so a hidden dig is never listed because
+ * a read failed. A check that fails fails the list, as it fails every other read of the dig's run. Only while the site offers copies.
+ */
+export async function hiddenCopyDigsOf(ports: PrivateCopyPorts | undefined, runIds: readonly string[],
+  named: ReadonlyMap<string, string> | null): Promise<ReadonlySet<string>> {
+  const hidden = new Set<string>();
+  if (ports === undefined || !ports.offered) return hidden;
+  const asked = [...new Set(runIds.map((runId) => runId.toLowerCase()))].filter((runId) => named === null || named.has(runId));
+  let next = 0;
+  const reader = async (): Promise<void> => {
+    while (next < asked.length) {
+      const runId = asked[next]!;
+      next += 1;
+      if ((await ports.digOfRun(runId))?.hidden_by_review === true) hidden.add(runId);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(LIST_READS_AT_ONCE, asked.length) }, reader));
+  return hidden;
+}
+
+/**
+ * The one code line for a check of whether a run is a dig a review hid that could not be made: the failure's own code when it is one (as
+ * PRIVATE_COPY_READ_LIMIT when the read ran past its limit), else UNREAD, never the failure's text.
+ */
+export function logHiddenDigUnread(error: unknown): void {
+  const code = error instanceof Error && /^[A-Z][A-Z0-9_]{0,63}$/u.test(error.message) ? error.message : "UNREAD";
+  console.error(JSON.stringify({ event: "api.private_copy.hidden_dig_unread", code }));
 }
 
 /** How many public debates' questions the list reads at once, as the public list of debates reads its pages. */
@@ -462,7 +598,7 @@ export async function privateCopyListOf(ports: PrivateCopyPorts, ownerRef: strin
         ...(entry.copy === "LIVE" && entry.made_at !== null ? { made_at: isoOf(entry.made_at) } : {}),
         ...(entry.copy === "LIVE" && entry.rests_on_at !== null ? { as_of: isoOf(entry.rests_on_at) } : {}),
         dig_count: entry.dig_count, running: entry.running, waiting: entry.waiting, stray_count: entry.stray_count, left_count: entry.left_count,
-        last_activity_at: isoOf(entry.last_activity_at), ...(question === undefined ? {} : { question }) };
+        last_activity_at: isoOf(entry.last_activity_at), ...(question === undefined ? {} : { question }), ...reviewFactsOf(entry) };
     }),
     more: list.more || list.copies.length > WEB_CONTRACT_LIMITS.privateCopyListMax
   });
@@ -535,12 +671,14 @@ async function cardNowOf(page: PublicDebate, card: PublicCard): Promise<PublicCa
  * when nothing was needed or it is done; FAILED when it could not be done (nothing re-opened then, so no retry is used up).
  */
 async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string; now: Date }>):
-  Promise<"KEPT" | "FAILED"> {
+  Promise<"KEPT" | "FAILED" | "NONE"> {
   const { readOwnNewestMaterial: readNewest, confirmMaterial: confirm, recordFreshMaterial: recordFresh } = ports.copies;
   if (readNewest === undefined || confirm === undefined || recordFresh === undefined) return "KEPT";
   try {
     const newest = await readNewest(input.ownerRef, input.runId);
-    if (newest === null || !newest.reviewed) return "KEPT";
+    // None left: its page text was deleted after a review or a closure (0269), so it is kept again from the page as it is now.
+    if (newest === null) return "NONE";
+    if (!newest.reviewed) return "KEPT";
     const page = await pageNowOf(ports, copy, input.publicationRef, input.runId);
     if (page === null) return "FAILED";
     const kept = await withRunContentLease(ports.pool, [input.runId], () => decryptContentForRun<unknown>(ports.pool, input.runId,
@@ -611,8 +749,12 @@ export async function privateCopyRetry(ports: PrivateCopyPorts, input: Readonly<
   const end = page?.ends.find((one) => one.run_id.toLowerCase() === input.runId.toLowerCase());
   const copy = page?.copy ?? null;
   if (page === null || end === undefined || copy === null) return "NOT_FOUND";
+  // A dig a team review hid is never tried again while it is: nothing is built, re-opened or used.
+  if (end.hidden_by_review === true) return PrivateCopyRetryAnswerSchema.parse({ state: "HIDDEN_BY_REVIEW" });
   if (end.ended && end.reopenable && copy.state === "OPEN") {
-    const ready = end.failure_code === "HELD_COPY_MATERIAL_UNREAD" ? await firstMaterial(ports, copy, input) : await materialAfterReview(ports, copy, input);
+    const reviewed = end.failure_code === "HELD_COPY_MATERIAL_UNREAD" ? "NONE" : await materialAfterReview(ports, copy, input);
+    // No material is left (never kept, or its page text was deleted after a review): it is kept now, as Start keeps it.
+    const ready = reviewed === "NONE" ? await firstMaterial(ports, copy, input) : reviewed;
     if (ready === "FAILED") {
       console.error(JSON.stringify({ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" }));
       return "UNAVAILABLE";

@@ -4738,6 +4738,110 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
+  it("chains a private copy after a review 0269 after 0268 as a drained step that keeps 0130's verifier, declares its six amendments, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0269_private_copy_after_a_review.sql");
+    expect(names[at - 1]).toBe("0268_skipped_turn_rows.sql");
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const answer = "held_copy.record_answer(uuid,uuid,uuid,uuid,text,text,jsonb,jsonb,smallint,jsonb,bigint,jsonb,bytea)";
+    const prepareErasure = "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)";
+    const amendments = [
+      { step: "0126_synthesis_check.sql", field: "function_definition", functions: ["serve.run_removed_by_synthesis_check(uuid)"],
+        relations: ["identity.synthesis_check_erasure_binding"], columns: ["reason"], constraints: ["synthesis_check_erasure_binding_reason_check"] },
+      { step: "0256_private_copy.sql", field: "function_definition", functions: ["held_copy.guard_record()", "held_copy.line_front(uuid,uuid,text,timestamp with time zone)",
+        "held_copy.line_json(uuid)", "held_copy.answers_json(uuid)", "held_copy.digs_json(uuid)", "held_copy.read_own_copy(uuid,uuid)", answer,
+        "held_copy.mark_deleted(uuid)", "held_copy.read_dig(uuid)"], relations: ["held_copy.answer", "held_copy.line_update"], columns: ["page_base_id"] },
+      { step: "0262_private_copy_way_out.sql", field: "function_definition", functions: ["held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)",
+        "held_copy.reopen_dig(uuid,uuid,uuid)", "held_copy.read_own_page(uuid,uuid)", prepareErasure] },
+      { step: "0264_private_copy_list.sql", field: "function_definition", functions: ["held_copy.list_own_copies(uuid)"] },
+      { step: "0265_private_copy_closed_pages.sql", field: "function_definition", functions: ["held_copy.read_newest_material(uuid)", "held_copy.reopen_dig(uuid,uuid,uuid)",
+        "held_copy.read_own_page(uuid,uuid)", answer, "held_copy.dig_material_reviewed(uuid)", prepareErasure,
+        "held_copy.mark_deleted(uuid)"] },
+      { step: "0266_private_copy_review_revision.sql", field: "function_definition", functions: ["held_copy.dig_material_reviewed(uuid)"] }
+    ];
+    expect(JSON.parse((await bytesOf("lineage/private-copy-after-a-review-forward0269.json")).toString("utf8"))).toEqual({
+      version: "private-copy-after-a-review-forward0269-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: previous.name, manifestSha256: previous.manifestSha256, verifierSha256: previous.verifierSha256 },
+      migration: { name: "0269_private_copy_after_a_review.sql", sha256: sha256(await bytesOf("0269_private_copy_after_a_review.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: amendments
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/private-copy-after-a-review-forward0269.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: false, drained: true, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf).toEqual(amendments);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["held_copy.material_drop", "held_copy.page_seen",
+      "held_copy.notice", "held_copy.site_deletion", "held_copy.page_attempt"]);
+    expect(statements).not.toMatch(/\bCREATE SCHEMA\b|\bDROP (?:TABLE|FUNCTION|SCHEMA|INDEX)\b|\bbilling\./u);
+    // Its only ALTERs of earlier tables: the reason on 0126's erasure binding, and the public row 0256's line rows and answers were built on.
+    expect([...new Set([...statements.matchAll(/^ALTER TABLE ([a-z_.]+) /gmu)].map((match) => match[1]))]).toEqual(["identity.synthesis_check_erasure_binding",
+      "held_copy.line_update", "held_copy.answer"]);
+    expect([...statements.matchAll(/^\s*EXECUTE\b[^\n]*/gimu)].map(([line]) => line.trim())).toEqual([
+      "EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);", "EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);"]);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    expect(statements).toContain("PRIVATE_COPY_AFTER_A_REVIEW_0269_DRIFT");
+    // Each restated body is the latest earlier one with only new lines added (a joined read where a new member is added to one).
+    const body = (sql: string, name: string) => {
+      const start = sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
+      return sql.slice(start, sql.indexOf("$$;", sql.indexOf("$$", start) + 2)).split("\n");
+    };
+    const sql0256 = (await bytesOf("0256_private_copy.sql")).toString("utf8");
+    const sql0262 = (await bytesOf("0262_private_copy_way_out.sql")).toString("utf8");
+    const sql0264 = (await bytesOf("0264_private_copy_list.sql")).toString("utf8");
+    const sql0265 = (await bytesOf("0265_private_copy_closed_pages.sql")).toString("utf8");
+    const sql0266 = (await bytesOf("0266_private_copy_review_revision.sql")).toString("utf8");
+    for (const [name, source, dropped, added] of [
+      ["held_copy.guard_record", sql0256, null, /material_drop/u],
+      ["held_copy.line_front", sql0256, /NOT EXISTS \(SELECT 1 FROM held_copy\.line_update AS written WHERE written\.update_id = turn\.update_id\)\),/u, /hidden_/u],
+      ["held_copy.line_json", sql0256, /WHERE turn\.copy_id = p_copy_id$/u, /hidden_rows/u],
+      ["held_copy.answers_json", sql0256, null, /hidden_answers/u],
+      ["held_copy.digs_json", sql0256, /'finished', EXISTS/u, /hidden_by_review/u],
+      ["held_copy.read_own_copy", sql0256, /'answers', CASE/u, /review_facts/u],
+      ["held_copy.reserve_dig", sql0262, /AND NOT identity\.public_review_dig_out\(contribution\.dig_run_id\);$/u, /HIDDEN_BY_REVIEW/u],
+      ["held_copy.mark_deleted", sql0265, null, /DELETE FROM held_copy\.notice WHERE copy_id = p_copy_id;/u],
+      ["held_copy.read_dig", sql0256, /'finished', EXISTS \(SELECT 1 FROM held_copy\.finished AS done WHERE done\.run_id = dig\.dig_run_id\)\)$/u, /hidden_by_review/u],
+      ["held_copy.list_own_copies", sql0264, /ELSE \(SELECT pg_catalog\.count\(\*\)::integer FROM held_copy\.dig AS dig WHERE dig\.copy_id = live\.copy_id\) END,|'last_activity_at', page\.last_at\) ORDER BY/u, /hidden_digs|review_facts/u],
+      ["held_copy.record_answer", sql0265, null, /hidden_answers/u],
+      ["held_copy.reopen_dig", sql0265, null, /HIDDEN_BY_REVIEW/u],
+      ["held_copy.read_own_page", sql0265, /'reopenable', ended\.run_id IS NOT NULL AND current\.round|WHERE reopen\.run_id = dig\.dig_run_id\), 0\)::smallint AS round$|'delete_target', v_target\);$/u, /hidden/u],
+      ["held_copy.read_newest_material", sql0265, /SELECT pg_catalog\.jsonb_build_object\(|<> 'TAKEN_DOWN'$/u, /dropped/u],
+      ["held_copy.dig_material_reviewed", sql0266, /known\.at IS NOT NULL\), false\)/u, /material_drop/u],
+      ["serve.run_removed_by_synthesis_check", (await bytesOf("0126_synthesis_check.sql")).toString("utf8"), /synthesis_check_erasure_binding WHERE run_id=p_run_id\)$/u, /reason='SYNTHESIS_CHECK'/u]] as const) {
+      const [before, after] = [body(source, name), body(step.sql, name)];
+      const gone = before.filter((line) => !after.includes(line));
+      for (const line of gone) expect(dropped !== null && dropped.test(line), `${name}: ${line}`).toBe(true);
+      expect(after.filter((line) => !before.includes(line)).join("\n"), name).toMatch(added);
+    }
+    // The person's Delete: every line it lost is in the run-set helper both Deletes read, word for word.
+    const [delete0265, delete0269, helper] = [body(sql0265, "erasure_held_copy.prepare_copy_erasure"), body(step.sql, "erasure_held_copy.prepare_copy_erasure"),
+      body(step.sql, "erasure_held_copy.copy_erasure_runs")];
+    for (const line of delete0265.filter((line) => !delete0269.includes(line))) {
+      const plain = line.trim().replace(/ THEN$/u, "");
+      expect(helper.some((moved) => moved.trim().replace(/\);$/u, "") === plain || moved.trim() === plain) || /IF EXISTS \(SELECT 1 FROM unnest\(v_runs\)|^\s+THEN$/u.test(line), line).toBe(true);
+    }
+    const loader = await readFile(new URL("migration-forward0269.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain(`const PREVIOUS = "${previous.name}";`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A private copy after a review (0269)"));
+    expect(section.startsWith("## A private copy after a review (0269)")).toBe(true);
+    for (const needle of ["0268", "skipped-turn-rows-forward0268.json", "0269_private_copy_after_a_review.sql", "private-copy-after-a-review-forward0269.json", "packages/db/src/migration-forward0269.ts",
+      "MIGRATION_FORWARD0269_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf", "PRIVATE_COPY_AFTER_A_REVIEW_0269_DRIFT",
+      "tests/integration/private-copy-after-a-review-0269.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a private copy after a review \(0269, below\) the one hundred and fifty-seventh[.,]/u);
+    if (names.at(-1) === "0269_private_copy_after_a_review.sql") {
+      expect(flat).toContain("(0269, below) the one hundred and fifty-seventh. A step is added");
+      for (const needle of ["(after 0269: 0269, `private-copy-after-a-review-forward0269.json`, and", "0131 to 0269 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a private copy's material by review revision 0266 after 0265 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

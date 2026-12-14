@@ -228,6 +228,10 @@ const spentOf = async (runId: string, source: string): Promise<number> => Number
 const personOf = async (runId: string, source: string): Promise<number> => Number((await rowsOf<{ total: string }>(
   `SELECT coalesce(sum(spend.charge_micros),0)::text AS total FROM ledger.model_spend AS spend WHERE spend.run_id=$1 AND spend.spend_source=$2
     AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waiver WHERE waiver.attempt_id = spend.attempt_id)`, [runId, source]))[0]!.total);
+/** What the person pays for all of a run's calls: every charge but those the site took over. */
+const personAllOf = async (runId: string): Promise<number> => Number((await rowsOf<{ total: string }>(
+  `SELECT coalesce(sum(spend.charge_micros),0)::text AS total FROM ledger.model_spend AS spend WHERE spend.run_id=$1
+    AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waiver WHERE waiver.attempt_id = spend.attempt_id)`, [runId]))[0]!.total);
 /** The charged attempts of a run the site took over. */
 const waivedOf = async (runId: string): Promise<number> => Number((await rowsOf<{ n: string }>(
   "SELECT count(*)::text AS n FROM ledger.model_spend_call_waiver WHERE run_id=$1", [runId]))[0]!.n);
@@ -689,10 +693,12 @@ describe("a dig kept private lands on the person's own copy of the public debate
     const ports = copyPorts();
     expect(await asOwner(bo, () => privateCopyPageOf(ports, bo.ownerRef, debate.ref))).toMatchObject({
       digs: [{ run_ref: run, state: "NOT_WRITTEN", code: "HELD_COPY_PAGE_REVIEWED", can_retry: true }] });
-    // Try again: re-opened, and what its AIs read sealed again from the page as it reads now, beside the first material.
+    // The sweep deleted the page text the dig kept (it was read before the review), with its drop record (0269).
+    expect(await rowsOf("SELECT kind, reason FROM held_copy.material_drop WHERE run_id=$1", [run])).toEqual([{ kind: "FIRST", reason: "PAGE_REVIEWED" }]);
+    // Try again: what its AIs read is kept again from the page as it reads now, then the dig is re-opened.
     expect(await asOwner(bo, () => privateCopyRetry(ports, { ownerRef: bo.ownerRef, publicationRef: debate.ref, runId: run, now: new Date() }))).toEqual({ state: "REOPENED" });
     const fresh = (await store().readNewestMaterial(run))!;
-    expect(fresh).toMatchObject({ fresh: true, reviewed: false });
+    expect(fresh).toMatchObject({ fresh: false, reviewed: false });
     expect(fresh.material_id).not.toBe(first.material_id);
     expect(await rowsOf("SELECT 1 FROM held_copy.material WHERE run_id=$1", [run])).toHaveLength(1);
     expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("FINISHED");
@@ -732,7 +738,8 @@ describe("a dig kept private lands on the person's own copy of the public debate
     await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
       VALUES ($1,2,'HIDE_REPORT','REPORT',$2,$3,$4,$5)`, [debate.ref, randomUUID(), randomUUID(), randomUUID(), "d".repeat(64)]]]);
     await reviewStep(debate, 3, "REPUBLISH");
-    await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0 });
+    // Ended by the dig's own pass, before the sweep could delete its page text: the Try again compares, as it does after a review.
+    await advanceHeldDig(world.composed.publicTree, run);
     expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_REVIEWED" }]);
     const asked = world.sent.length;
     const ports = copyPorts();
@@ -749,6 +756,38 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(await waivedOf(run)).toBe(0);
   }, 300_000);
 
+  it("the sweep deletes the page text first, the words the dig's AIs read are the same: its Try again seals the page again, and she pays nothing again for the steps redone", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    let hidden = false;
+    const world = vendors({ beforeReply: async (packet) => {
+      if (!hidden && isOwnWriter(packet)) { hidden = true; await reviewStep(debate, 1, "HIDE"); }
+    } });
+    const run = await heldDig(bo, debate, world);
+    const first = (await store().readNewestMaterial(run))!;
+    // The text revision moves (a report the page does not show is hidden), and nothing the dig reads changed.
+    await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
+      VALUES ($1,2,'HIDE_REPORT','REPORT',$2,$3,$4,$5)`, [debate.ref, randomUUID(), randomUUID(), randomUUID(), "d".repeat(64)]]]);
+    await reviewStep(debate, 3, "REPUBLISH");
+    // The sweep comes first: it deletes the page text, then ends the round as reviewed.
+    await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0 });
+    expect(await store().readNewestMaterial(run)).toEqual({ material_id: null, dropped: true, reviewed: true });
+    expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_REVIEWED" }]);
+    const charged = await personOf(run, "PATH_CLIMB");
+    const whole = await personAllOf(run);
+    const asked = world.sent.length;
+    const ports = copyPorts();
+    expect(await asOwner(bo, () => privateCopyRetry(ports, { ownerRef: bo.ownerRef, publicationRef: debate.ref, runId: run, now: new Date() }))).toEqual({ state: "REOPENED" });
+    expect((await store().readNewestMaterial(run))?.material_id).not.toBe(first.material_id);
+    expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("FINISHED");
+    // The redone rewrite is hers for nothing: the writer's and the checker's answers are replayed from the record (the words are the same),
+    // so no AI is asked again and nothing more is charged to her for it.
+    expect(world.sent.slice(asked).filter((packet) => isRewriteWriter(packet) || isChecker(packet))).toEqual([]);
+    expect(await personOf(run, "PATH_CLIMB")).toBe(charged);
+    // Her whole spend for the dig grew only by the main answer, which the first round never reached: nothing redone is charged again.
+    expect(await personAllOf(run) - whole).toBe(await personOf(run, "ANSWER_UPDATE"));
+  }, 300_000);
+
   it("a review step landing while Try again reads the page: nothing is confirmed or re-opened, the answer is \"try again in a moment\", and the next read goes on", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -761,7 +800,8 @@ describe("a dig kept private lands on the person's own copy of the public debate
       operation_id,request_sha256) VALUES ($1,$2,'HIDE_REPORT','REPORT',$3,$4,$5,$6)`, [debate.ref, revision, randomUUID(), randomUUID(), randomUUID(), "d".repeat(64)]]]);
     await hideReport(2);
     await reviewStep(debate, 3, "REPUBLISH");
-    await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0 });
+    // Ended by the dig's own pass, before the sweep could delete its page text: the Try again compares, as it does after a review.
+    await advanceHeldDig(world.composed.publicTree, run);
     const ports = copyPorts();
     let landed = false;
     const racing = { ...ports, readPublicDebateAsOf: async (...args: Parameters<typeof ports.readPublicDebateAsOf>) => {
@@ -839,7 +879,8 @@ describe("a dig kept private lands on the person's own copy of the public debate
     await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
       VALUES ($1,2,'HIDE_REPORT','REPORT',$2,$3,$4,$5)`, [debate.ref, randomUUID(), randomUUID(), randomUUID(), "d".repeat(64)]]]);
     await reviewStep(debate, 3, "REPUBLISH");
-    await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0 });
+    // Ended by the dig's own pass, before the sweep could delete its page text: the Try again compares, as it does after a review.
+    await advanceHeldDig(world.composed.publicTree, run);
     expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_REVIEWED" }]);
     const asked = world.sent.length;
     expect(await asOwner(bo, () => privateCopyRetry(copyPorts(), { ownerRef: bo.ownerRef, publicationRef: debate.ref, runId: run, now: new Date() }))).toEqual({ state: "REOPENED" });

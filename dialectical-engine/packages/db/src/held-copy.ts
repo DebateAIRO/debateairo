@@ -35,6 +35,8 @@ export type HeldCopyDigRead = Readonly<{
   dig_run_id: string; dig_order: number; parent_kind: "PUBLIC" | "HELD"; parent_run_id: string; parent_update_id: string | null;
   parent_public_ref: string | null; position_ref: string; dig_level: number; holds_private_text: boolean; copy_version: number;
   joined_at: string; finished: boolean;
+  /** 0269: made on a part a review removed (or on a dig of the copy so hidden); read at every call, never stored. */
+  hidden_by_review?: boolean;
 }>;
 /** A dig as 0256's read gives it, before 0264's public reference of its parent row is added. */
 type HeldCopyDigStored = Omit<HeldCopyDigRead, "parent_public_ref">;
@@ -57,7 +59,14 @@ export type OwnHeldCopy = Readonly<{
   copy_id: string; publication_ref: string; root_run_id: string; made_at: string; rests_on_seq: number; rests_on_update_id: string | null;
   rests_on_at: string; version: number; state: HeldCopyState; digs: readonly HeldCopyDigRead[]; line: readonly HeldCopyLineEntry[];
   answers: readonly HeldCopyAnswerEntry[];
-}>;
+} & HeldCopyReviewFacts>;
+/**
+ * 0269: what a team review did to a copy, for its owner's reads. `hidden_by_review`: how many of its digs are hidden now;
+ * `changed_by_review`: a review step that can change text came after its oldest dig was made; for a page closed for good, `closed_at` (when
+ * its closure began) and, once its owner was told of that closure, `delete_on` (YYYY-MM-DD: the UTC day of the moment her closed notice
+ * was queued plus 30 days and 12 hours; the copy is due at 12:00 UTC that day).
+ */
+export type HeldCopyReviewFacts = Readonly<{ hidden_by_review?: number; changed_by_review?: boolean; closed_at?: string; delete_on?: string }>;
 type OwnHeldCopyStored = Omit<OwnHeldCopy, "digs"> & Readonly<{ digs: readonly HeldCopyDigStored[] }>;
 export type HeldCopyJoinOutcome = "JOINED" | "ALREADY" | "NOT_OWNED" | "NOT_PUBLIC" | "HIDDEN" | "CONFLICT" | "NOT_A_DIG" | "NOT_FRESH"
   | "PARENT_UNKNOWN" | "NEWER_THAN_COPY" | "TOO_DEEP" | "NOT_LIVE";
@@ -221,7 +230,8 @@ export class PostgresHeldCopyRepository {
 }
 
 /** 0262's reservation: RESERVED, or why the place cannot be kept on the copy (nothing is paid for then). */
-export type HeldCopyReservation = Readonly<{ outcome: "RESERVED" | "NOT_PUBLIC" | "HIDDEN" | "PARENT_UNKNOWN" | "NEWER_THAN_COPY" | "TOO_DEEP" | "BUSY";
+export type HeldCopyReservation = Readonly<{ outcome: "RESERVED" | "NOT_PUBLIC" | "HIDDEN" | "PARENT_UNKNOWN" | "NEWER_THAN_COPY" | "TOO_DEEP" | "BUSY"
+    | "HIDDEN_BY_REVIEW";
   reservationId: string | null; digLevel: number | null }>;
 /** 0262's join of a reserved dig. */
 export type HeldCopyReservedJoin = Readonly<{ outcome: "JOINED" | "ALREADY" | "STRAYED" | "ELSEWHERE" | "NOT_RESERVED" | "NOT_YET" | "GONE" | "NOT_OWNED";
@@ -235,18 +245,25 @@ export type HeldCopyStrayReason = "COPY_GONE" | "PAGE_TAKEN_DOWN" | "READMITTED"
 export type HeldCopyBoundJoin = "JOINED" | "ALREADY" | "STRAYED" | "ELSEWHERE" | "NOT_RESERVED" | "NOT_YET" | "GONE" | "NOT_OWNED" | "NONE";
 /** How a dig's current round on the copy ended (0262); `ended` false while it runs. */
 export type HeldCopyDigEnd = Readonly<{ run_id: string; round: number; ended: boolean; outcome: "WRITTEN" | "PARTLY" | "UNWRITTEN" | null;
-  failure_code: string | null; reopenable: boolean }>;
-/** The person's private things on one public debate (0262): the copy as 0256 reads it, each dig's end, the strays, the Delete's target. */
+  failure_code: string | null; reopenable: boolean; /** 0269: a review hid it; never re-openable while it is. */ hidden_by_review?: boolean }>;
+/**
+ * The person's private things on one public debate (0262): the copy as 0256 reads it, each dig's end, the strays, the Delete's target. With
+ * no copy (only strays or a reserved dig left) on a page closed for good, the page itself says when the closure began (`closed_at`) and, once
+ * its owner was told, the deletion day (`delete_on`), as a copy's own read does (HeldCopyReviewFacts).
+ */
 export type OwnHeldPage = Readonly<{
   copy: OwnHeldCopy | null; ends: readonly HeldCopyDigEnd[]; strays: readonly Readonly<{ run_id: string; reason: HeldCopyStrayReason; recorded_at: string }>[];
-  reserved: boolean; delete_target: string | null; page_state: HeldCopyState;
+  reserved: boolean; delete_target: string | null; page_state: HeldCopyState; closed_at?: string; delete_on?: string;
 }>;
 
-/** One public debate the person keeps something private on (0264): LIVE, their copy is there; GONE, only things to delete are left. */
+/**
+ * One public debate the person keeps something private on (0264): LIVE, their copy is there; GONE, only things to delete are left. A GONE
+ * entry on a page closed for good says the closure's moment and the deletion day itself (`closed_at`, `delete_on`), as a LIVE entry does.
+ */
 export type OwnHeldCopyListEntry = Readonly<{
   publication_ref: string; page_state: HeldCopyState; copy: "LIVE" | "GONE"; made_at: string | null; rests_on_at: string | null; dig_count: number;
   running: boolean; waiting: boolean; stray_count: number; left_count: number; last_activity_at: string;
-}>;
+} & HeldCopyReviewFacts>;
 /** The person's list (0264): at most 50, newest activity first; `more` when older ones are not listed. */
 export type OwnHeldCopyList = Readonly<{ copies: readonly OwnHeldCopyListEntry[]; more: boolean }>;
 
@@ -255,6 +272,8 @@ export type HeldCopyDigForRunner = Readonly<{
   parent_run_id: string; parent_update_id: string | null; position_ref: string; dig_level: number; holds_private_text: boolean;
   copy_version: number; rests_on_seq: number; rests_on_update_id: string | null; rests_on_at: string; state: HeldCopyState; deleted: boolean;
   finished: boolean;
+  /** 0269: a review hid the dig (it was made on a part the page no longer shows, or on a dig of the copy so hidden). */
+  hidden_by_review?: boolean;
 }>;
 export type HeldCopyTurnRead = Readonly<{
   update_id: string; run_id: string; parent_run_id: string; position_ref: string; kind: "CLIMB" | "DIG"; climb_step: number; attempt: number;
@@ -284,7 +303,8 @@ export type HeldCopyRound = Readonly<{ round: number; open: boolean; reopened_at
  * 0265: the dig's newest material (its first, or one sealed again after a review): `fresh` when sealed again (opened as
  * HELD_COPY_FRESH_MATERIAL_CARRIER); `reviewed` when a review changed the page after it, so it is not to be read.
  */
-export type HeldCopyNewestMaterial = Readonly<{ material_id: string; recorded_at: string; content: CryptoEnvelope; fresh: boolean; reviewed: boolean }>;
+export type HeldCopyNewestMaterial = Readonly<{ material_id: string; recorded_at: string; content: CryptoEnvelope; fresh: boolean; reviewed: boolean }>
+  | Readonly<{ material_id: null; dropped: true; reviewed: true }>;
 /**
  * 0265: a dig closed cleanly. CLOSED: something was written; ALREADY: nothing was owed; OPEN: the page is open and its material is not out
  * of date; HIDDEN: the debate is under review. `failureCode`: HELD_COPY_PAGE_CLOSED or HELD_COPY_PAGE_REVIEWED; `ended`: its round's end.
@@ -301,6 +321,7 @@ export class PostgresHeldCopyRunnerRepository {
   }
 
   /** 0265: the dig's newest material and whether a review made it out of date; null when none, the copy deleted or the page closed for good. */
+  /** 0269: a dig whose every material was dropped reads `{ material_id: null, dropped: true, reviewed: true }`. */
   async readNewestMaterial(runId: string): Promise<HeldCopyNewestMaterial | null> {
     return (await this.pool.query<{ material: HeldCopyNewestMaterial | null }>("SELECT held_copy.read_newest_material($1) AS material", [runId])).rows[0]?.material ?? null;
   }
@@ -425,6 +446,14 @@ export class PostgresHeldCopyRunnerRepository {
     return { outcome: row.outcome, failureCode: row.failure_code, ended: row.ended };
   }
 
+  /**
+   * 0269: at most `limit` pages with live copies settled after a review or a closure: their stale page text dropped, their state recorded,
+   * their owners' notices queued.
+   */
+  async settleCopyPages(limit: number): Promise<Readonly<{ pages: number; dropped: number; queued: number; failures: readonly string[] }>> {
+    return (await this.pool.query<{ settled: { pages: number; dropped: number; queued: number; failures: string[] } }>("SELECT held_copy.settle_copy_pages($1) AS settled", [limit])).rows[0]!.settled;
+  }
+
   /** 0265: the digs on pages closed for good still owed their close, oldest first. */
   async readClosedOwed(limit: number): Promise<readonly string[]> {
     return (await this.pool.query<{ runs: string[] }>("SELECT held_copy.read_closed_owed($1) AS runs", [limit])).rows[0]!.runs;
@@ -479,5 +508,59 @@ export class PostgresHeldCopyErasureRepository extends PostgresPrivateRunErasure
       [this.publicationRef, input.runId, input.userId, input.ownerRef, input.sessionId, input.grantTokenHash])).rows[0];
     return Object.freeze({ outcome: row?.outcome ?? "NOT_FOUND", erasureId: row?.erasure_id ?? null,
       ...(row?.failure_code == null ? {} : { failureCode: row.failure_code }) });
+  }
+}
+
+/** 0269: the kinds of notice a copy's owner is mailed. */
+export type CopyNoticeKind = "COPY_CLOSED" | "COPY_PART_CHANGED" | "COPY_OPEN_AGAIN";
+export type CopyNoticeClaim = Readonly<{ noticeId: string; claimToken: string }>;
+/** What the mail needs: the account's sealed address, the notice's facts, and the page's public reference for the copy's link. */
+export type CopyNoticeMail = Readonly<{ userId: string; kind: CopyNoticeKind; happenedAt: string; mailLocale: string; emailCiphertext: CryptoEnvelope;
+  publicationRef: string; deleteOn: string | null; hiddenCount: number | null }>;
+export type CopyNoticeOutcome = "SENT" | "RETRY" | "DROPPED" | "WAIT";
+/** A notice read under its claim: the mail to send, a wait (no try used), or null (nothing to send). */
+export type CopyNoticeRead = CopyNoticeMail | Readonly<{ wait: true }> | null;
+
+/** 0269: the API's mail loop for notices to copy owners, on the API's own login. */
+export class PostgresCopyNoticeRepository {
+  constructor(private readonly pool: Executor) {}
+
+  async claim(limit = 100): Promise<readonly CopyNoticeClaim[]> {
+    return (await this.pool.query<{ notice_id: string; claim_token: string }>("SELECT * FROM held_copy.claim_notices($1)", [limit]))
+      .rows.map((row) => Object.freeze({ noticeId: row.notice_id, claimToken: row.claim_token }));
+  }
+
+  /** Null: the claim ran out, the account is not active, the copy is gone, or the page no longer is as the notice says. */
+  async read(claim: CopyNoticeClaim): Promise<CopyNoticeRead> {
+    return (await this.pool.query<{ value: CopyNoticeRead }>("SELECT held_copy.read_notice($1::uuid,$2::uuid) AS value", [claim.noticeId, claim.claimToken])).rows[0]?.value ?? null;
+  }
+
+  /** False: the claim was no longer live, and nothing changed. */
+  async complete(claim: CopyNoticeClaim, outcome: CopyNoticeOutcome): Promise<"DONE" | "GAVE_UP" | null> {
+    return (await this.pool.query<{ value: "DONE" | "GAVE_UP" | null }>("SELECT held_copy.complete_notice($1::uuid,$2::uuid,$3) AS value",
+      [claim.noticeId, claim.claimToken, outcome])).rows[0]?.value ?? null;
+  }
+}
+
+/** 0269: what the site's deletion of one copy closed for good answered. */
+export type ClosedCopyErasureOutcome = "PREPARED" | "ENDED" | "GONE" | "NOT_DUE" | "RUNNING" | "ACCOUNT_CLOSING" | "CONTENDED" | "FAILED";
+
+/**
+ * 0269: the site's deletion of the private copies whose public debate stayed closed for good past their keep days, on the erasure login:
+ * each copy's runs marked as 0126 marks a run the site erases (0126's finalize, run by the API's erasure loop, then destroys their keys).
+ */
+export class PostgresClosedCopyErasureRepository {
+  constructor(private readonly pool: Executor) {}
+
+  /**
+   * One call: at most `look` candidates after `after` (null: from the oldest), at most one copy deleted. Each row's notice is the cursor
+   * for the next call; an ACCOUNT_CLOSING row with no notice comes first on a first call, its code the number of such people.
+   */
+  async prepare(look: number, after: Readonly<{ at: string; noticeId: string }> | null): Promise<readonly Readonly<{ outcome: ClosedCopyErasureOutcome;
+    copyId: string | null; failureCode: string | null; cursor: Readonly<{ at: string; noticeId: string }> | null }>[]> {
+    return (await this.pool.query<{ outcome: ClosedCopyErasureOutcome; copy_id: string | null; failure_code: string | null; notice_id: string | null;
+      notice_at: string | null }>("SELECT * FROM erasure_held_copy.prepare_closed_copy_erasures($1,$2,$3)", [look, after?.at ?? null, after?.noticeId ?? null])).rows
+      .map((row) => Object.freeze({ outcome: row.outcome, copyId: row.copy_id, failureCode: row.failure_code,
+        cursor: row.notice_id === null || row.notice_at === null ? null : Object.freeze({ at: row.notice_at, noticeId: row.notice_id }) }));
   }
 }

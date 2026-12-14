@@ -54,7 +54,7 @@ import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-f
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
-  joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyDelete, privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyPageOf, privateCopyParentOf, privateCopyRefusedAnswer,
+  hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyDebateOf, privateCopyDelete, privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyPageOf, privateCopyParentOf, privateCopyRefusedAnswer,
   privateCopyReserve, privateCopyRetry, type PrivateCopyDig, type PrivateCopyPorts
 } from "./private-copy.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
@@ -446,7 +446,7 @@ import { answerNodeIds, type AnswerMapViewApplication } from "./map-views.js";
 import type { AccountErasureApplication } from "./account-erasure.js";
 import type { DataExportApplication } from "./data-export/service.js";
 import {
-  readOwnerRun, readOwnerRunAnswer, readOwnerAnswer, readOwnerInspection, unlessRemovedByCheck,
+  readOwnerRun, readOwnerRunAnswer, readOwnerAnswer, readOwnerInspection, unlessRemovedByCheck, hiddenByReview, ownerAnswerShown,
   readOwnerLedgerDigest, readOwnerStory, readOwnerDisclosure, readOwnerNode
 } from "./owner-read.js";
 import type { LegalAcceptanceApplication } from "./legal.js";
@@ -3438,6 +3438,28 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     registerItalyLegs.set(request, leg);
   });
   /**
+   * A dig of a private copy that a review hid is served by no route of its own run while it is hidden: every route under /v1/runs/:id
+   * answers that route's not found before its handler runs, so nothing of the run is read, streamed, reserved, charged or consumed. It
+   * comes after the session hook, so a signed-out request is refused as before, and another person's id answers the same not found as
+   * any run of theirs. The id is the one the page holds; the run and answer reads also check the run an old id resolves to. Only while
+   * the site offers copies: with the switch off nothing is asked. A check that cannot be made (its read failed or ran past its limit)
+   * serves nothing either: the person is asked to try again (503), and one code line says why.
+   */
+  api.addHook("preHandler", async (request, reply) => {
+    if (request.is404 || options.privateCopy === undefined || !options.privateCopy.offered) return;
+    const route = request.routeOptions.url ?? "";
+    if (route !== "/v1/runs/:id" && !route.startsWith("/v1/runs/:id/")) return;
+    const runId = ResourceIdSchema.safeParse((request.params as Readonly<{ id?: unknown }>).id);
+    if (!runId.success) return;
+    const hidden = await hiddenByReview(options, runId.data).catch((error: unknown) => {
+      logHiddenDigUnread(error);
+      return null;
+    });
+    if (hidden === null) return reply.status(503).send({ error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" });
+    if (!hidden) return;
+    return reply.status(404).send({ error: route === "/v1/runs/:id/answer" ? "ANSWER_NOT_SERVED" : "RUN_NOT_FOUND" });
+  });
+  /**
    * L1-F6: unknown routes, and HEAD/OPTIONS on known ones (`exposeHeadRoutes`
    * stays false), returned Fastify's own {message,error,statusCode} envelope —
    * a framework fingerprint and a route-existence oracle. One constant typed
@@ -6215,14 +6237,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     };
     // Migration 0265: a run that is a dig of the person's private copy names the public debate it belongs to, so the list never draws it as
     // a debate of its own. One read for the page, only while copies are offered.
-    const copyDigs = authenticatedOwner === undefined ? new Map<string, string>() : await privateCopyDigsOf(options.privateCopy, authenticatedOwner.ownerRef, runRefs);
+    const copyDigsRead = authenticatedOwner === undefined ? new Map<string, string>() : await privateCopyDigsOf(options.privateCopy, authenticatedOwner.ownerRef, runRefs);
+    const copyDigs = copyDigsRead ?? new Map<string, string>();
     const copyPart = (runRef: string) => {
       const page = copyDigs.get(runRef.toLowerCase());
       return page === undefined ? {} : { private_copy_of: page };
     };
+    // A dig of the copy that a review hid is left out of the list while it is hidden, as every read of its run answers not found.
+    const hiddenDigs = await hiddenCopyDigsOf(options.privateCopy, runRefs, copyDigsRead);
+    const listed = (row: Readonly<{ run_ref: string }>) => !hiddenDigs.has(row.run_ref.toLowerCase());
     return reply.send(AnswerIndexSchema.parse({ ...index,
-      items: items.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, true), ...waitPart(row.run_ref), ...copyPart(row.run_ref) })),
-      open_runs: index.open_runs.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, false), ...copyPart(row.run_ref) })) }));
+      items: items.filter(listed).map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, true), ...waitPart(row.run_ref), ...copyPart(row.run_ref) })),
+      open_runs: index.open_runs.filter(listed).map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, false), ...copyPart(row.run_ref) })) }));
   });
 
   api.get<{ Params: { id: string }; Querystring: { version?: string } }>("/v1/answers/:id", routePolicy("GET /v1/answers/{id}"), async (request, reply) => {
@@ -6332,7 +6358,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const mapRunId = await mapViews.findMapRun({ answerId: answerId.data, ownership });
     if (mapRunId === null) return reply.status(404).send({ error: "MAP_VIEW_NOT_FOUND" });
     const answer = await options.application.readAnswer(answerId.data, request.session, undefined, ownership);
-    if (answer === null || answer.run_ref !== mapRunId) return reply.status(404).send({ error: "MAP_VIEW_NOT_FOUND" });
+    if (answer === null || answer.run_ref !== mapRunId || await hiddenByReview(options, answer.run_ref)) return reply.status(404).send({ error: "MAP_VIEW_NOT_FOUND" });
     if (await (options.synthesisAnswerAccess ?? OPEN_SYNTHESIS_ANSWER_ACCESS).stateOf({
       runId: answer.run_ref, answerId: answer.answer_id, answerVersion: answer.answer_version
     }) !== "SHOW") return reply.status(404).send({ error: "MAP_VIEW_NOT_FOUND" });
@@ -6359,11 +6385,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!answerId.success) return reply.status(404).send({ error: "INVESTIGATION_GAP_NOT_FOUND" });
     const gapRef = parseRequest(InvestigationGapRefSchema, request.params.gapRef);
     const input = parseRequest(InvestigationRequestSchema, request.body);
-    if (options.synthesisAnswerAccess !== undefined) {
-      const answer = await options.application.readAnswer(answerId.data, request.session, undefined, ownershipFor(request));
-      if (answer === null || await options.synthesisAnswerAccess.stateOf({
-        runId: answer.run_ref, answerId: answer.answer_id, answerVersion: answer.answer_version
-      }) !== "SHOW") return reply.status(404).send({ error: "INVESTIGATION_GAP_NOT_FOUND" });
+    // A held or removed answer, or the answer of a dig a review hid, starts no investigation: refused before anything is recorded.
+    if ((options.synthesisAnswerAccess !== undefined || options.privateCopy?.offered === true)
+      && !await ownerAnswerShown(options, answerId.data, request.session, ownershipFor(request))) {
+      return reply.status(404).send({ error: "INVESTIGATION_GAP_NOT_FOUND" });
     }
     const accepted = await options.application.recordInvestigation(
       answerId.data, gapRef, input.user_input, request.session, ownershipFor(request)
@@ -6399,7 +6424,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // Side-by-side C9: the stream follows the newest run; a stream still open on an old id reads a null mark
       // (eventMark) and ends with the clean close the page treats as "reconnect", and the reconnect lands here.
       const runId = parsedRunId.success ? await resolvedRunId(options, parsedRunId.data) : null;
-      if (runId === null || await unlessRemovedByCheck(options, runId,
+      // A dig a review hid streams nothing, also when the page's id resolves to it (the preHandler checked the id as the page holds it).
+      const resolvedElsewhere = runId !== null && parsedRunId.success && runId.toLowerCase() !== parsedRunId.data.toLowerCase();
+      if (runId === null || (resolvedElsewhere && await hiddenByReview(options, runId)) || await unlessRemovedByCheck(options, runId,
         () => options.application.readRun(runId, request.session, ownership)) === null) {
         return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       }
@@ -6868,7 +6895,19 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const memory = accountMemoryOrRefuse(reply);
     if (memory === null) return reply;
     const links = await memory.readDigLinks(target.ownerRef, target.runId);
-    return links === null ? reply.status(404).send({ error: "RUN_NOT_FOUND" }) : reply.send(DigLinksSchema.parse(links));
+    if (links === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    // A child that is a dig of the person's copy a review hid is left out, its run and its places with it, as every read of its run
+    // answers not found. A check that cannot be made lists no child: try again, never a child that may be hidden.
+    const childRuns = links.children.map((child) => child.child_run_id);
+    const hiddenChildren = await privateCopyDigsOf(options.privateCopy, target.ownerRef, childRuns)
+      .then((named) => hiddenCopyDigsOf(options.privateCopy, childRuns, named))
+      .catch((error: unknown) => {
+        logHiddenDigUnread(error);
+        return null;
+      });
+    if (hiddenChildren === null) return reply.status(503).send({ error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" });
+    return reply.send(DigLinksSchema.parse(hiddenChildren.size === 0 ? links
+      : { ...links, children: links.children.filter((child) => !hiddenChildren.has(child.child_run_id.toLowerCase())) }));
   });
   // How many AI calls the debate's paths made, and what for (packages/serve run-calls.ts): after the owner's own read of the
   // run, so another account's debate, a malformed id and one the check removed all read as the one not found.
@@ -7142,6 +7181,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   api.post<{ Params: { id: string } }>("/v1/answers/:id/memory-link/unlink", routePolicy("POST /v1/answers/{id}/memory-link/unlink"), async (request, reply) => {
     const answerId = ResourceIdSchema.safeParse(request.params.id);
     if (!answerId.success) return reply.status(404).send({ error: "MEMORY_LINK_NOT_FOUND" });
+    // The answer of a dig a review hid answers not found here too, as every other read of it does; only while the site offers copies.
+    if (options.privateCopy?.offered === true) {
+      const answer = await options.application.readAnswer(answerId.data, request.session, undefined, ownershipFor(request));
+      if (answer !== null && await hiddenByReview(options, answer.run_ref)) return reply.status(404).send({ error: "MEMORY_LINK_NOT_FOUND" });
+    }
     const unlinked = await options.application.unlinkMemoryLink(
       answerId.data, request.session, ownershipFor(request)
     );

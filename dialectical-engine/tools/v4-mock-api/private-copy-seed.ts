@@ -14,6 +14,10 @@
  *    still running, as the server does for a dig just starting), PAGE_REVIEWED (one written, one a team review stopped while it waited:
  *    HELD_COPY_PAGE_REVIEWED, Try again offered), PAGE_CLOSED (the same with HELD_COPY_PAGE_CLOSED, the debate open again), RETRY_UNAVAILABLE
  *    (as NOT_FINISHED, but Try again answers 503 PRIVATE_COPY_UNAVAILABLE: the page could not be read or sealed, nothing re-opened).
+ *    After a team review of the public debate: REVIEW_CHANGED (the public debate changed after the digs were made: `changed_by_review`), REVIEW_HIDDEN
+ *    (two digs hidden with what they changed: `hidden_by_review` 2), REVIEW_BOTH (both), CLOSED_DATED (closed for good with `closed_at`
+ *    and `delete_on` 2027-01-31, a month's end), RETRY_HIDDEN (as NOT_FINISHED, but Try again answers HIDDEN_BY_REVIEW and the dig leaves the
+ *    reads, counted as hidden). `privatecopylist=CLOSED_AND_CHANGED` lists a closed card with its deletion day and a card a review changed.
  *    In UNDER_REVIEW a Delete answers WAIT_REVIEW (409), as the server does for a page read just before the review began.
  *  - The seeded digs on the copy (not the stray) and every dig a kept-private Start makes are listed in GET /v1/answers with
  *    `private_copy_of` (the first public page) while the scene is not OFF, as the API lists them, so no list draws them as cards.
@@ -35,14 +39,15 @@ import {
 import { PUBLIC_REF, PUBLIC_REF_BIKES, PUBLIC_UPDATE_REF } from "./public-seed.js";
 
 export const PRIVATE_COPY_SCENES = ["OFF", "OFFERED", "FREE", "ONE_DIG", "UNDER_FINDING", "UNDER_PUBLIC", "RUNNING", "NOT_FINISHED", "CANNOT_RETRY",
-  "STRAY", "UNDER_REVIEW", "TAKEN_DOWN", "DELETE_WAITS", "PAGE_REVIEWED", "PAGE_CLOSED", "RETRY_UNAVAILABLE"] as const;
+  "STRAY", "UNDER_REVIEW", "TAKEN_DOWN", "DELETE_WAITS", "PAGE_REVIEWED", "PAGE_CLOSED", "RETRY_UNAVAILABLE",
+  "REVIEW_CHANGED", "REVIEW_HIDDEN", "REVIEW_BOTH", "CLOSED_DATED", "RETRY_HIDDEN"] as const;
 export type PrivateCopyScene = (typeof PRIVATE_COPY_SCENES)[number];
 /**
  * What the person's list of private copies says (GET /v1/account/private-copies): AUTO (default: their one copy of the first public page as
  * the scene has it, or none), NONE, TWO (two copies), RUNNING (one with a dig being written), UNDER_REVIEW (one whose public debate is under
  * review, with no question), GONE (one with no copy left, only digs kept apart), MORE (two, and older ones), FAILED (503).
  */
-export const PRIVATE_COPY_LISTS = ["AUTO", "NONE", "TWO", "RUNNING", "UNDER_REVIEW", "GONE", "MORE", "FAILED"] as const;
+export const PRIVATE_COPY_LISTS = ["AUTO", "NONE", "TWO", "RUNNING", "UNDER_REVIEW", "GONE", "MORE", "FAILED", "CLOSED_AND_CHANGED"] as const;
 export type PrivateCopyListScene = (typeof PRIVATE_COPY_LISTS)[number];
 export const PRIVATE_COPY_STARTS = ["ACCEPT", "NEEDS_PAID_PLAN", "PLACE_NEWER", "DEBATE_HIDDEN", "TOO_DEEP", "NOT_OFFERED", "UNAVAILABLE", "NOT_JOINED"] as const;
 export type PrivateCopyStart = (typeof PRIVATE_COPY_STARTS)[number];
@@ -59,7 +64,19 @@ const ON = "2026-12-04";
 /** `under_ref` absent: a dig above it the API's read cannot name (a public dig's row whose public reference is not known). */
 type Dig = { run_ref: string; state: PrivateCopyDigState["state"]; code?: string; can_retry: boolean; position_ref: string; under_ref?: string | null;
   dig_ref?: string; writtenAt?: number; reopenedUntil?: number; view?: string };
-type Copy = { state: "OPEN" | "UNDER_REVIEW" | "TAKEN_DOWN"; digs: Dig[]; strays: string[]; contributions: Record<string, unknown>[] };
+/** What a team review did to the copy, as its reads carry it: digs hidden, the public debate changed after the digs, the day a closed copy is deleted. */
+type Review = { hidden?: number; changed?: true; closedAt?: string; deleteOn?: string };
+type Copy = { state: "OPEN" | "UNDER_REVIEW" | "TAKEN_DOWN"; digs: Dig[]; strays: string[]; contributions: Record<string, unknown>[]; review?: Review };
+/** A closed copy's moments in the dated scenes: closed on 1 January, deleted on the last day of that month (a month's end, for the date). */
+const CLOSED_AT = "2027-01-01T08:00:00.000Z";
+const DELETE_ON = "2027-01-31";
+/** The review facts as the reads carry them (absent members when there is nothing to say). */
+function reviewFacts(review: Review | undefined): Record<string, unknown> {
+  if (review === undefined) return {};
+  return { ...(review.hidden === undefined || review.hidden === 0 ? {} : { hidden_by_review: review.hidden }),
+    ...(review.changed === true ? { changed_by_review: true } : {}),
+    ...(review.closedAt === undefined ? {} : { closed_at: review.closedAt }), ...(review.deleteOn === undefined ? {} : { delete_on: review.deleteOn }) };
+}
 
 /** The first dig's rewrite of "Better service first", and the path it found. */
 const FIRST_ROW = Object.freeze({
@@ -105,6 +122,15 @@ function copyOfScene(scene: PrivateCopyScene): Copy | null {
     case "STRAY": return open([first], [FIRST_ROW], [COPY_RUNS.stray]);
     case "UNDER_REVIEW": return { state: "UNDER_REVIEW", digs: [first], strays: [], contributions: [FIRST_ROW] };
     case "TAKEN_DOWN": return { state: "TAKEN_DOWN", digs: [first], strays: [], contributions: [] };
+    // After a team review of the public debate: it changed after the digs were made; two digs hidden with what they changed; both.
+    case "REVIEW_CHANGED": return { ...open([first], [FIRST_ROW]), review: { changed: true } };
+    case "REVIEW_HIDDEN": return { ...open([first], [FIRST_ROW]), review: { hidden: 2 } };
+    case "REVIEW_BOTH": return { ...open([first], [FIRST_ROW]), review: { hidden: 2, changed: true } };
+    // Closed for good, with the day the site deletes the copy.
+    case "CLOSED_DATED": return { state: "TAKEN_DOWN", digs: [first], strays: [], contributions: [], review: { closedAt: CLOSED_AT, deleteOn: DELETE_ON } };
+    // A dig that did not finish, which a review hid after the page was read: Try again answers HIDDEN_BY_REVIEW and the dig leaves the reads.
+    case "RETRY_HIDDEN": return open([first, { run_ref: COPY_RUNS.third, state: "NOT_WRITTEN", code: "HELD_COPY_DIG_GAVE_UP", can_retry: true,
+      position_ref: "p-targeted", under_ref: null }], [FIRST_ROW]);
     default: return exhaustive(scene);
   }
 }
@@ -158,7 +184,8 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
     }
   };
   const ownCopy = (): Record<string, unknown> | null => copy === null || copy.state === "TAKEN_DOWN" ? null
-    : { private_copy: true, public_ref: PUBLIC_REF, as_of: AS_OF, state: copy.state, ...(copy.digs.length === 0 ? {} : { dig_count: copy.digs.length }) };
+    : { private_copy: true, public_ref: PUBLIC_REF, as_of: AS_OF, state: copy.state, ...(copy.digs.length === 0 ? {} : { dig_count: copy.digs.length }),
+      ...reviewFacts(copy.review) };
   const page = (now: number): Record<string, unknown> => {
     settle(now);
     const c = copy!;
@@ -168,7 +195,8 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
         ...(dig.code === undefined || dig.reopenedUntil !== undefined ? {} : { code: dig.code }), can_retry: dig.can_retry && c.state === "OPEN" && dig.reopenedUntil === undefined,
         ...(placed ? { position_ref: dig.position_ref, ...(dig.under_ref === undefined ? {} : { under_ref: dig.under_ref }),
           ...(dig.dig_ref === undefined ? {} : { dig_ref: dig.dig_ref }) } : {}) })),
-      strays: c.strays.map((run) => ({ run_ref: run })), waiting: false, delete_target: c.digs[0]?.run_ref ?? c.strays[0] ?? null };
+      strays: c.strays.map((run) => ({ run_ref: run })), waiting: false, delete_target: c.digs[0]?.run_ref ?? c.strays[0] ?? null,
+      ...reviewFacts(c.review) };
   };
   const debate = (): Record<string, unknown> | null => {
     const base = input.publicPage();
@@ -192,7 +220,7 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
         const live = copy.state !== "TAKEN_DOWN";
         const { made_at: made, as_of: asOf, ...rest } = entry(PUBLIC_REF, { page_state: copy.state, copy: live ? "LIVE" : "GONE", dig_count: copy.digs.length,
           running: copy.digs.some((dig) => dig.state === "RUNNING" || dig.reopenedUntil !== undefined), stray_count: copy.strays.length,
-          ...(copy.state === "OPEN" ? { question: QUESTION_FIRST } : {}) });
+          ...(copy.state === "OPEN" ? { question: QUESTION_FIRST } : {}), ...reviewFacts(copy.review) });
         // The moments only while the copy is there.
         return answer([live ? { ...rest, made_at: made, as_of: asOf } : rest]);
       }
@@ -207,6 +235,11 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
       }
       case "MORE": return answer([entry(PUBLIC_REF, { question: QUESTION_FIRST }), entry(PUBLIC_REF_BIKES, { question: QUESTION_BIKES })], true);
       case "FAILED": return { status: 503, body: { error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" } };
+      // A closed card with the day it is deleted, and a card whose public debate a review changed after the digs.
+      case "CLOSED_AND_CHANGED": {
+        const { made_at: _made, as_of: _as, ...closed } = entry(PUBLIC_REF, { page_state: "TAKEN_DOWN", copy: "GONE", closed_at: CLOSED_AT, delete_on: DELETE_ON });
+        return answer([closed, entry(PUBLIC_REF_BIKES, { question: QUESTION_BIKES, changed_by_review: true, last_activity_at: "2026-12-02T08:00:00.000Z" })]);
+      }
       default: return exhaustive(listScene);
     }
   }
@@ -252,6 +285,12 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
       if (dig.state === "RUNNING" || dig.reopenedUntil !== undefined) return answer("NOT_ENDED");
       if (dig.state === "WRITTEN") return answer("WRITTEN");
       if (!dig.can_retry) return answer("NOT_REOPENABLE");
+      // A review hid the dig after the page was read: it leaves the reads and is counted with the hidden ones.
+      if (scene === "RETRY_HIDDEN") {
+        copy.digs = copy.digs.filter((one) => one !== dig);
+        copy.review = { ...copy.review, hidden: (copy.review?.hidden ?? 0) + 1 };
+        return answer("HIDDEN_BY_REVIEW");
+      }
       // The page could not be read or sealed again just now: nothing re-opened, nothing used up.
       if (scene === "RETRY_UNAVAILABLE") return refusedWith("PRIVATE_COPY_UNAVAILABLE");
       dig.reopenedUntil = now + input.runSeconds * 1000;

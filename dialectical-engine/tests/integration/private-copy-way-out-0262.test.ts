@@ -526,7 +526,7 @@ describe("0262: a dig's round ends with an outcome its owner reads, and may be r
     expect((await store().readDig(run))?.finished).toBe(true);
     expect(await store().readUnfinished(new Date(Date.now() + 60_000), 500)).not.toContain(run);
     expect((await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref)))?.ends).toEqual([{ run_id: run, round: 0, ended: true, outcome: "UNWRITTEN",
-      failure_code: "HELD_COPY_DIG_GAVE_UP", reopenable: true }]);
+      failure_code: "HELD_COPY_DIG_GAVE_UP", hidden_by_review: false, reopenable: true }]);
     // Someone else cannot re-open it.
     const cy = await account();
     expect(await asOwner(cy, () => api().reopenDig(cy.ownerRef, debate.ref, run))).toBe("NOT_FOUND");

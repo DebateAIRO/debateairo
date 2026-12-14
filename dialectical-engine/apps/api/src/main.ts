@@ -221,7 +221,8 @@ import { createStaffRuntime } from "./staff/runtime.js";
 import { PostgresPublicationApplication, buildPublicDebateBody, type FreeEndCheck } from "./publications.js";
 import { PUBLIC_REVIEW_PURGE_EVERY_MS, sweepPublicReviewPurge } from "./public-flag.js";
 import { FREE_PUBLICATION_STORY_WAIT_MS, PUBLIC_PAGE_SWEEP_DEFAULTS, backedOffContentCheck, checksInTurn, freeSweepCursor, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage } from "./public-tree.js";
-import { privateCopyEraseOf, privateCopyPortsOf } from "./private-copy.js";
+import { closedCopyErasureOf, copyNoticeRepositoryOf, privateCopyEraseOf, privateCopyPortsOf } from "./private-copy.js";
+import { CopyNoticeReconciler } from "./copy-notices.js";
 import { createPublicationReviewStaffService } from "./publication-review/staff.js";
 import { createPublicationContentCheck } from "./publication-check/check.js";
 import { composeQuestionCheck } from "./question-check/compose.js";
@@ -1715,10 +1716,19 @@ const publicFlagAnswers = new PublicFlagAnswerReconciler(publicFlagMailRepositor
   timeoutMs: authPolicy.channel.transportTimeoutMs,
   gate: outboundMailGate
 }), environment.PUBLIC_APP_URL);
+// 0269: the notices to people who keep a private copy of a public debate, mailed only while the site offers copies (PRIVATE_COPY_OFFERED):
+// with the switch off this loop asks nothing. Its doors are the cross-account marker's, so it asks them on the system login.
+const copyNotices = environment.PRIVATE_COPY_OFFERED === "true" ? new CopyNoticeReconciler(copyNoticeRepositoryOf(systemPool), dekStore, new TemplatedMailSender({
+  executable: environment.MAIL_SENDMAIL_PATH,
+  from: environment.MAIL_FROM,
+  timeoutMs: authPolicy.channel.transportTimeoutMs,
+  gate: outboundMailGate
+}), environment.PUBLIC_APP_URL) : null;
 // M5 (owner, 10 Nov 2026): the statements and the reporters' answers each in their own try, so one failing (its claim, a settle) never skips the other.
 const moderationNoticesTimer = gatedInterval(releaseWatcher, createSingleFlightErasureReconciler(async () => {
   try { await moderationStatements.reconcile(100); } catch { console.error("[MODERATION_STATEMENT_PENDING]"); }
   try { await publicFlagAnswers.reconcile(100); } catch { console.error("[PUBLIC_FLAG_ANSWER_PENDING]"); }
+  if (copyNotices !== null) { try { await copyNotices.reconcile(100); } catch { console.error("[COPY_NOTICE_PENDING]"); } }
   await publicFlagMailRepository.settleStuck();
   await moderationStatementRepository.deleteWordsDue();
 }, () => console.error("[MODERATION_STATEMENT_PENDING]")), 30_000);
@@ -1736,6 +1746,9 @@ const synthesisCheckErasure = new SynthesisCheckErasureCoordinator(
   new PostgresSynthesisCheckErasureRepository(erasurePool), runKeyStore, publicationCipher,
   (line) => console.error(line), new PostgresCheckDeletedPublicPageRepository(pool)
 );
+// 0269: the site's deletion of the private copies whose public debate stayed closed for good past their keep days, only while the site
+// offers copies (PRIVATE_COPY_OFFERED): with the switch off nothing of it runs. The synthesis-check erasures below then finish each run.
+const closedCopyErasure = environment.PRIVATE_COPY_OFFERED === "true" ? closedCopyErasureOf(erasurePool) : null;
 const erasureApplication=new PostgresAccountErasureApplication(
   accountErasureRepository,privateErasure
 );
@@ -1767,6 +1780,7 @@ const reconcileErasure = async ():Promise<void> => {
     // debates' outcomes, as before.
     { stage:"private-run-erasure", work:async()=>{
       let outcomes: Awaited<ReturnType<typeof privateErasure.reconcile>> = [];
+      if (closedCopyErasure !== null) { try { await closedCopyErasure.run(); } catch { console.error('[CLOSED_COPY_ERASURE_PENDING]'); } }
       try { await synthesisCheckErasure.reconcile(100); } catch { console.error('[SYNTHESIS_CHECK_ERASURE_PENDING]'); } await privateErasure.reconcile(reconciliationSource(),100).then((found)=>{ outcomes = found; });
       return outcomes;
     } },

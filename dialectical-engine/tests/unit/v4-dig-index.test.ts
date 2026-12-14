@@ -144,6 +144,18 @@ describe("readQuestionIndex", () => {
   it("lets a failed read reach the caller", async () => {
     await expect(readQuestionIndex({ readAnswerIndex: async () => { throw new Error("offline"); } })).rejects.toThrow("offline");
   });
+
+  it("reads past a page the API emptied (only digs a review hid, still counted in the list's total) to the run waited for", async () => {
+    const hidden = new Set(["r5", "r4"]);
+    const paged = pagedIndex(ROWS);
+    const readAnswerIndex = vi.fn(async (limit: number, offset: number) => {
+      const page = await paged(limit, offset);
+      return { ...page, items: page.items.filter((item) => !hidden.has(item.run_ref)) } as AnswerIndex;
+    });
+    const entries = await readQuestionIndex({ readAnswerIndex }, { limit: 2, untilRunId: "r3" });
+    expect(entries.map((item) => item.runId)).toEqual(["r7", "r6", "r3", "r2"]);
+    expect(readAnswerIndex.mock.calls.map(([limit, offset]) => [limit, offset])).toEqual([[2, 0], [2, 2], [2, 4]]);
+  });
 });
 
 describe("mergeIndex", () => {

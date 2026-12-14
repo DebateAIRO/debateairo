@@ -273,7 +273,8 @@ describe("0265: a dig on a page closed for good is closed cleanly", () => {
     // The owner reads it as not written, with the code; the list does not say "running". It uses up no retry, and it is not tried again
     // while the page is closed: the door asks for an open page.
     const page = await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref));
-    expect(page?.ends).toEqual([{ run_id: run, round: 0, ended: true, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_CLOSED", reopenable: true }]);
+    expect(page?.ends).toEqual([{ run_id: run, round: 0, ended: true, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_CLOSED", hidden_by_review: false,
+      reopenable: true }]);
     expect(await asOwner(bo, () => api().reopenDig(bo.ownerRef, debate.ref, run))).toBe("NOT_FOUND");
     expect((await asOwner(bo, () => api().listOwnCopies(bo.ownerRef)))?.copies).toEqual([expect.objectContaining({ publication_ref: debate.ref, running: false })]);
     // And the Delete goes through.

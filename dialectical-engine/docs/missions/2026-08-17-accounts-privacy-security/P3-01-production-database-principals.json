@@ -4634,6 +4634,23 @@
       "grants": [
         "EXECUTE ON FUNCTION staff.read_skipped_turns(jsonb,text,integer,boolean)"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0269_private_copy_after_a_review.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION held_copy.settle_copy_pages(integer)",
+        "EXECUTE ON FUNCTION held_copy.claim_notices(integer)",
+        "EXECUTE ON FUNCTION held_copy.read_notice(uuid,uuid)",
+        "EXECUTE ON FUNCTION held_copy.complete_notice(uuid,uuid,text)"
+      ]
+    },
+    {
+      "roleName": "debateai_erasure_runtime",
+      "source": "migrations/0269_private_copy_after_a_review.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [
