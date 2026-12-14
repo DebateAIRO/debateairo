@@ -30,6 +30,7 @@ import { V4UndoNote } from "@/components/v4/V4UndoNote";
 import { V4MapSeed } from "@/components/v4/V4MapSeed";
 import { SHELF_MAX, useMapShelf, V4MapShelf } from "@/components/v4/V4MapShelf";
 import { V4NotStarted, V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
+import { V4TitleHead } from "@/components/v4/V4TitleFade";
 import { contractClient } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import type { AskRoom } from "@/lib/billing/room";
@@ -2365,7 +2366,9 @@ function V4AskForm({
                 <span className="mut a4ReadAskedLabel">{t(catalog, "v4.read.questionLabel")}</span>
                 <button type="button" className="link ak-linkBtn a4ReadEdit a4AskBack" onClick={toStepOne}>{t(catalog, "v4.read.editMyQuestion")}</button>
               </p>
-              <h1 ref={readHeading} tabIndex={-1} className="h-page a4ReadAskedTitle" style={{ maxWidth: "26ch" }} dir="auto">{askedWords}</h1>
+              {/* The question as the page's title keeps to three lines and opens where it stands (V4TitleHead, 14 Dec 2026). */}
+              <V4TitleHead text={askedWords} opens={{ all: t(catalog, "v4.paths.lineAll"), less: t(catalog, "v4.paths.lineLess") }}
+                heading={{ ref: readHeading, tabIndex: -1, className: "h-page a4ReadAskedTitle", style: { maxWidth: "26ch" }, dir: "auto" }} />
             </div>
           </div>
           <div className="tray ap-grid">

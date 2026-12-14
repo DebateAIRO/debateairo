@@ -40,11 +40,19 @@ describe("the ask page keeps the keyboard's place in sight", () => {
   });
 
   it("V4A-19: a saved question (and a question on the shelf) wraps to two lines at most instead of one cut line", () => {
+    // V 2026-12-14 (UX review, finding 26, "two lines that fade"): the two lines are held by the title's own part (V4TitleFade,
+    // app.css .tf), which every question on the page is drawn with: whole lines, the second fading out, no dots. Nothing on the
+    // question itself brings the one cut line back.
+    const app = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/app.css"), "utf8");
+    expect(app).toMatch(/\n\.tf\{--tf-n:2;[^}]*overflow:hidden;overflow:clip;max-height:calc\(var\(--tf-n\) \* var\(--tf-l\)\)/);
+    for (const file of ["V4NotStarted.tsx", "V4MapShelf.tsx"]) {
+      const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/components/v4", file), "utf8");
+      expect(source, file).toMatch(/className="q grow ak-q2 [^>]*>\s*<V4TitleFade text=\{[^}]+\} lines=\{2\}/);
+    }
     const rule = declarations(".ak-q2");
-    expect(rule).toContain("-webkit-line-clamp:2");
-    expect(rule).toContain("overflow:hidden");
     expect(rule).not.toContain("white-space:nowrap");
     expect(rule).not.toContain("text-overflow:ellipsis");
+    expect(css).not.toMatch(/\.ak-q2[^{]*\{[^}]*(?:white-space:\s*nowrap|text-overflow|line-clamp)/u);
   });
 
   it("the real controls drawn as the design's parts keep a visible ring: the level tabs, the path ticks, the carry-on box", () => {
