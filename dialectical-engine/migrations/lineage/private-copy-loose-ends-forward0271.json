@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0271_private_copy_loose_ends.sql",
-    "sha256": "9fcd98272df9704a1922d2722e4debcb774af7431768fc9fad52bec050bdc450"
+    "sha256": "171b9c129b09c5def0fdce2f27770a976f72c857a4f52fc8b83a2c216bbd4c44"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

@@ -5131,6 +5131,12 @@ closes three gaps.
   the outcome PREPARED). A noted run brings the notice back no more and gets no new mail. `held_copy.owner_has_takeable(uuid,uuid)` says
   whether a person has on a page something the deletion could take (a live copy, or a stray or a made reserved run not noted as left
   behind); 0269's `held_copy.page_owed` is restated so a person already told is owed a pass only for that.
+- Nobody is told of a deletion that cannot come: a closed notice is queued only for someone with something on the page the deletion can
+  take (`held_copy.owner_has_takeable`), and a deletion that took nothing writes no record. The note of a run left behind
+  (`held_copy.left_behind`) stays while that run is kept there, noted before her reservations go, with its true reason (a run whose first
+  or last owner is not her is OWNER_CHANGED). The mark carries whether her closed mail was delivered; a notice re-made from it counts as
+  delivered exactly then, so an open-again mail follows the usual rule. The revoke names the same logins as 0269's, the team's owner
+  login included.
 - The mark is kept by `held_copy.keep_closure_told()`, a trigger before a row of 0269's `held_copy.notice` is deleted: her own Delete
   takes the copy row, and its notices with it by their foreign key, so the mark is written there and not only in `mark_deleted`. It is
   not written for a notice already marked done (its twelve months are over), nor when her account goes (its rows are gone by then).

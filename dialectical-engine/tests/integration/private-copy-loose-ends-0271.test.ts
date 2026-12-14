@@ -321,7 +321,7 @@ const closedNoticesOf = (who: StoryEncryptedOwner) => database.pool.query<{ drop
   [who.ownerRef]).then((result) => result.rows);
 
 describe("0271: what the site keeps after deleting a closed copy goes twelve months later", () => {
-  it("the twelve months at the edge, in UTC: one second before, everything is there; at the edge, the record, her notice, the mark and the note go, by the runner's sweep", async () => {
+  it("the twelve months at the edge, in UTC: one second before, everything is there; at the edge, the record, her notice and the mark go, by the runner's sweep; a note of a run left behind goes once that run is no longer there", async () => {
     const edge = (await database.pool.query<{ before: boolean; at: boolean }>(`SELECT
       held_copy.site_record_expired(((clock_timestamp() AT TIME ZONE 'UTC') - interval '12 months' + interval '1 second') AT TIME ZONE 'UTC') AS before,
       held_copy.site_record_expired(((clock_timestamp() AT TIME ZONE 'UTC') - interval '12 months') AT TIME ZONE 'UTC') AS at`)).rows[0]!;
@@ -335,19 +335,21 @@ describe("0271: what the site keeps after deleting a closed copy goes twelve mon
     await seeded([["INSERT INTO held_copy.closure_told (owner_ref, publication_ref, happened_at, told_at) VALUES ($1,$2,now(),now())", [bo.ownerRef, debate.ref]],
       ["INSERT INTO held_copy.left_behind (owner_ref, publication_ref, run_id, reason) VALUES ($1,$2,$3,'NOT_A_DIG')", [bo.ownerRef, debate.ref, randomUUID()]]]);
     const kept = () => Promise.all([count("held_copy.site_deletion", "owner_ref=$1", [bo.ownerRef]), count("held_copy.notice", "owner_ref=$1", [bo.ownerRef]),
-      count("held_copy.closure_told", "owner_ref=$1", [bo.ownerRef]), count("held_copy.left_behind", "owner_ref=$1", [bo.ownerRef])]);
+      count("held_copy.closure_told", "owner_ref=$1", [bo.ownerRef])]);
     const moveTo = (shift: string) => seeded([
       [`UPDATE held_copy.site_deletion SET deleted_at = ((clock_timestamp() AT TIME ZONE 'UTC') - interval '12 months' + $2::interval) AT TIME ZONE 'UTC' WHERE owner_ref=$1`, [bo.ownerRef, shift]],
       [`UPDATE held_copy.notice SET site_deleted_at = ((clock_timestamp() AT TIME ZONE 'UTC') - interval '12 months' + $2::interval) AT TIME ZONE 'UTC' WHERE owner_ref=$1`, [bo.ownerRef, shift]],
       [`UPDATE held_copy.closure_told SET marked_at = ((clock_timestamp() AT TIME ZONE 'UTC') - interval '12 months' + $2::interval) AT TIME ZONE 'UTC' WHERE owner_ref=$1`, [bo.ownerRef, shift]],
-      [`UPDATE held_copy.left_behind SET recorded_at = ((clock_timestamp() AT TIME ZONE 'UTC') - interval '12 months' + $2::interval) AT TIME ZONE 'UTC' WHERE owner_ref=$1`, [bo.ownerRef, shift]]]);
+    ]);
     await moveTo("2 seconds");
     await settle();
-    expect(await kept()).toEqual([1, 1, 1, 1]);
+    expect(await kept()).toEqual([1, 1, 1]);
+    // The note of a run no longer kept on the page is gone already.
+    expect(await count("held_copy.left_behind", "owner_ref=$1", [bo.ownerRef])).toBe(0);
     await moveTo("-1 second");
     // The runner's sweep alone (it runs with the API's switch off too).
     await settle();
-    expect(await kept()).toEqual([0, 0, 0, 0]);
+    expect(await kept()).toEqual([0, 0, 0]);
   }, 300_000);
 
   it("everything of hers in these tables goes with her account", async () => {
@@ -435,6 +437,66 @@ describe("0271: what the site cannot take no longer keeps the rest", () => {
     await settle();
     expect(await closedNoticesOf(bo)).toEqual([expect.objectContaining({ site_deleted: true })]);
     expect((await siteDeletes()).filter((row) => row.copy_id === answered[0]!.copy_id)).toEqual([]);
+  }, 300_000);
+});
+
+describe("0271: nobody is told of a deletion that cannot come", () => {
+  it("with only a leftover there, twelve months on and on a new closure: no mail, no candidate, no empty record; a leftover reserved run is noted, and a run whose first owner was not her is OWNER_CHANGED", async () => {
+    const [ana, bo, other] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    const waiting = await reserve(bo, debate, debate.root, "c4");
+    expect(waiting.outcome).toBe("RESERVED");
+    await closedFor(debate, 31);
+    // A stray of hers that another person made first; a reserved run of hers that changed hands.
+    const firstNotHers = await createEncryptedStoryRun(database.pool, other, "Would a ferry pay later?", undefined, { digRun: true });
+    await seeded([["INSERT INTO core.run_ownership_event (run_id, owner_ref, at_seq) VALUES ($1,$2,ledger.allocate_sequence())", [firstNotHers, bo.ownerRef]],
+      ["INSERT INTO held_copy.stray (run_id, owner_ref, publication_ref, reason, recorded_at) VALUES ($1,$2,$3,'PAGE_TAKEN_DOWN',now())", [firstNotHers, bo.ownerRef, debate.ref]]]);
+    const reserved = await madeRun(bo, waiting.runId);
+    await seeded([["INSERT INTO core.run_ownership_event (run_id, owner_ref, at_seq) VALUES ($1,$2,ledger.allocate_sequence())", [reserved, randomUUID()]],
+      ["UPDATE held_copy.reservation SET reserved_at = now() - interval '2 hours' WHERE run_id=$1", [reserved]]]);
+    expect((await siteDeletes()).some((row) => row.outcome === "PREPARED")).toBe(true);
+    expect((await database.pool.query("SELECT run_id, reason FROM held_copy.left_behind WHERE owner_ref=$1 ORDER BY run_id", [bo.ownerRef])).rows)
+      .toEqual([{ run_id: firstNotHers, reason: "OWNER_CHANGED" }, { run_id: reserved, reason: "OWNER_CHANGED" }].sort((a, b) => a.run_id.localeCompare(b.run_id)));
+    // Twelve months on: her notice and the record go; the leftover stray is still there, and nobody tells her anything about it.
+    await seeded([["UPDATE held_copy.site_deletion SET deleted_at = now() - interval '13 months' WHERE owner_ref=$1", [bo.ownerRef]],
+      ["UPDATE held_copy.notice SET site_deleted_at = now() - interval '13 months' WHERE owner_ref=$1", [bo.ownerRef]]]);
+    await settle();
+    await settle();
+    expect(await count("held_copy.notice", "owner_ref=$1", [bo.ownerRef])).toBe(0);
+    expect(await count("held_copy.site_deletion", "owner_ref=$1", [bo.ownerRef])).toBe(0);
+    expect(await count("held_copy.left_behind", "run_id=$1", [firstNotHers])).toBe(1);
+    expect((await siteDeletes()).filter((row) => row.outcome === "PREPARED")).toEqual([]);
+    // Open again, then closed again: a new closure, still nothing to tell her.
+    await PUBLISH_AGAIN(debate);
+    await settle();
+    await TAKE_DOWN(debate);
+    await settle();
+    expect(await count("held_copy.notice", "owner_ref=$1 AND kind='COPY_CLOSED'", [bo.ownerRef])).toBe(0);
+    expect(await count("held_copy.site_deletion", "owner_ref=$1", [bo.ownerRef])).toBe(0);
+  }, 300_000);
+
+  it("a notice re-made from the mark counts as delivered exactly when her first closed mail was, so she is told it is open again", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const { run } = await reservedDig(bo, debate);
+    await finished(run);
+    const later = await reserve(bo, debate, debate.root, "c3");
+    await closedFor(debate, 31);
+    expect(await mailPass(debate)).toEqual({ COPY_CLOSED: "SENT" });
+    await seeded([["UPDATE held_copy.reservation SET reserved_at = now() - interval '2 hours' WHERE owner_ref=$1", [bo.ownerRef]]]);
+    const grant = await deletionGrant(bo, run);
+    expect((await eraseCopy(bo, debate, run, grant)).outcome).toBe("PREPARED");
+    const made = await madeRun(bo, later.runId);
+    expect((await joinReserved(bo, later.reservationId!, made)).outcome).toBe("STRAYED");
+    await finished(made);
+    await settle();
+    expect(await closedNoticesOf(bo)).toEqual([{ dropped_reason: null, site_deleted: false, delivered: true }]);
+    await PUBLISH_AGAIN(debate);
+    await settle();
+    expect((await noticesOf(debate)).filter((notice) => notice.owner_ref === bo.ownerRef).map((notice) => notice.kind)).toEqual(["COPY_CLOSED", "COPY_OPEN_AGAIN"]);
+    expect(await mailPass(debate)).toEqual({ COPY_OPEN_AGAIN: "SENT" });
   }, 300_000);
 });
 

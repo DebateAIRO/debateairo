@@ -1149,12 +1149,15 @@ describe("0269: the site deletes only what it told the person about, 30 days aft
       ["INSERT INTO core.run_ownership_event (run_id, owner_ref, at_seq) VALUES ($1,$2,ledger.allocate_sequence())", [kept, randomUUID()]]]);
     await settle();
     expect(await closedOf(cy)).toBe(1);
-    // Since 0271 what can be taken goes and the leftover stays, noted, with a code saying how many and why; it is never looked for again.
-    const answered = (await siteDeletes()).filter((row) => row.outcome !== "NOT_DUE" && row.outcome !== "ACCOUNT_CLOSING");
-    expect(answered.find((row) => row.failure_code !== null)).toMatchObject({ outcome: "PREPARED", failure_code: "CLOSED_COPY_ERASURE_LEFT_BEHIND_0_NOT_A_DIG_1_OWNER_CHANGED_0_PUBLIC" });
-    expect(await count("held_copy.stray", "run_id=$1", [kept])).toBe(1);
+    // Since 0271 a run the deletion cannot take is noted the first time it is found (the pass then takes nothing and writes no record),
+    // and brings her notice back no more.
+    const cyCopy = (await database.pool.query<{ notice_id: string }>("SELECT notice_id FROM held_copy.notice WHERE owner_ref=$1 AND kind='COPY_CLOSED'", [cy.ownerRef])).rows;
+    const mine = (rows: SiteRow[]) => rows.filter((row) => cyCopy.some((notice) => notice.notice_id === row.notice_id) && row.outcome !== "NOT_DUE");
+    expect(mine(await siteDeletes()).map((row) => row.outcome)).toEqual(["GONE"]);
     await settle();
-    expect((await siteDeletes()).filter((row) => row.failure_code !== null)).toEqual([]);
+    expect(mine(await siteDeletes())).toEqual([]);
+    expect(await count("held_copy.stray", "run_id=$1", [kept])).toBe(1);
+    expect(await count("held_copy.site_deletion", "owner_ref=$1", [cy.ownerRef])).toBe(1);
   }, 300_000);
 
   it("a team decision lifted while a take-down holds keeps the first start: one closure, one mail, one day; a page that throws goes behind the others", async () => {

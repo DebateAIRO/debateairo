@@ -4,9 +4,10 @@
 --
 -- Plain words. Since 0269 the site deletes what a person keeps on a public debate closed for good, 30 days after she was told. This step
 -- makes what is kept afterwards match the Privacy Policy, and closes three gaps.
---   - After a site deletion, the deletion record (held_copy.site_deletion), her notices for that page, the mark that she was told, and the
---     note of runs left behind go twelve months after the deletion, all by one helper (held_copy.site_record_expired), in the runner's
---     sweep (which runs while the API's switch is off too) and in the site's deletion.
+--   - After a site deletion, the deletion record (held_copy.site_deletion), her notices for that page and the mark that she was told go
+--     twelve months after the deletion, all by one helper (held_copy.site_record_expired), in the runner's sweep (which runs while the API's
+--     switch is off too) and in the site's deletion. A closed notice is queued only for someone with something there the deletion can
+--     take, so nobody is told of a deletion that cannot come; the note of a run left behind stays while that run is kept there.
 --   - A run the site's deletion cannot take (not marked a dig, changed hands, or gone public) no longer keeps the rest: what can be taken is
 --     deleted, the record written and her notice marked done; the leftover stays where it is, noted in held_copy.left_behind, and its code
 --     says how many and why. It brings the notice back no more and gets no new mail.
@@ -46,19 +47,21 @@
 
 -- 1. The new tables --------------------------------------------------------------------------------------------------------------
 -- A person was told of a closure (told_at: when her closed notice was queued) and her notices of it were deleted since (marked_at): by
--- her own Delete, or by the site finding nothing of hers left. Gone twelve months after it was marked, or with the account.
+-- her own Delete, or by the site finding nothing of hers left; delivered: whether that notice had reached her. Gone twelve months after
+-- it was marked, or with the account.
 CREATE TABLE IF NOT EXISTS held_copy.closure_told (
   owner_ref uuid NOT NULL REFERENCES identity."user"(owner_ref) ON DELETE CASCADE,
   publication_ref uuid NOT NULL,
   happened_at timestamptz NOT NULL,
   told_at timestamptz NOT NULL,
+  delivered boolean NOT NULL DEFAULT false,
   marked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT closure_told_once PRIMARY KEY (owner_ref, publication_ref, happened_at)
 );
 SELECT core.install_truncate_guard('held_copy.closure_told');
 
--- A run of hers a site deletion could not take, left where it is: why (NOT_A_DIG, OWNER_CHANGED, PUBLIC). Gone twelve months after it
--- was noted, or with the account.
+-- A run of hers a site deletion could not take, left where it is: why (NOT_A_DIG, OWNER_CHANGED, PUBLIC). Kept while that run is kept
+-- there (so she is not told of a deletion that cannot come), then gone; gone with the account.
 CREATE TABLE IF NOT EXISTS held_copy.left_behind (
   owner_ref uuid NOT NULL REFERENCES identity."user"(owner_ref) ON DELETE CASCADE,
   publication_ref uuid NOT NULL,
@@ -106,8 +109,8 @@ BEGIN
   IF OLD.kind = 'COPY_CLOSED' AND OLD.ended_at IS NULL AND OLD.site_deleted_at IS NULL
       AND EXISTS (SELECT 1 FROM identity."user" AS account WHERE account.owner_ref = OLD.owner_ref)
       AND held_copy.page_closed_at(OLD.publication_ref) IS NOT DISTINCT FROM OLD.happened_at THEN
-    INSERT INTO held_copy.closure_told (owner_ref, publication_ref, happened_at, told_at)
-    VALUES (OLD.owner_ref, OLD.publication_ref, OLD.happened_at, OLD.created_at) ON CONFLICT DO NOTHING;
+    INSERT INTO held_copy.closure_told (owner_ref, publication_ref, happened_at, told_at, delivered)
+    VALUES (OLD.owner_ref, OLD.publication_ref, OLD.happened_at, OLD.created_at, OLD.delivered_at IS NOT NULL) ON CONFLICT DO NOTHING;
   END IF;
   RETURN OLD;
 END;
@@ -128,14 +131,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       OR seen.closed <> (page.state = 'TAKEN_DOWN')
       OR (seen.closed AND seen.closed_since IS DISTINCT FROM COALESCE(held_copy.page_closed_at(p_publication_ref), seen.closed_since))
       OR held_copy.page_material_stale(p_publication_ref, seen.seen_at - interval '10 minutes')
-      -- Closed, and someone with something there not yet told of this closure (a stray joined after it, or a first switch-on); or told
+      -- Closed, and someone with something there the site could take not yet told of this closure (a stray joined after it, or a first
+      -- switch-on): nobody is told of a deletion that could not come; or told
       -- already (a notice of it, kept or marked done, or the mark left when her notices were deleted) and holding something the site
       -- could take again with no notice still to act on it.
       OR (page.state = 'TAKEN_DOWN' AND EXISTS (SELECT 1 FROM held_copy.page_owners(p_publication_ref) AS owner
         WHERE CASE WHEN EXISTS (SELECT 1 FROM held_copy.notice AS told WHERE told.owner_ref = owner.owner_ref AND told.publication_ref = p_publication_ref AND told.kind = 'COPY_CLOSED' AND told.happened_at = held_copy.page_closed_at(p_publication_ref)) OR EXISTS (SELECT 1 FROM held_copy.closure_told AS mark WHERE mark.owner_ref = owner.owner_ref AND mark.publication_ref = p_publication_ref AND mark.happened_at = held_copy.page_closed_at(p_publication_ref))
           THEN held_copy.owner_has_takeable(owner.owner_ref, p_publication_ref)
             AND NOT EXISTS (SELECT 1 FROM held_copy.notice AS told WHERE told.owner_ref = owner.owner_ref AND told.publication_ref = p_publication_ref AND told.kind = 'COPY_CLOSED' AND told.happened_at = held_copy.page_closed_at(p_publication_ref) AND told.site_deleted_at IS NULL)
-          ELSE true END))
+          ELSE held_copy.owner_has_takeable(owner.owner_ref, p_publication_ref) END))
   END
   FROM (SELECT held_copy.page_state(p_publication_ref) AS state) AS page
   LEFT JOIN LATERAL (SELECT newest.seen_id, newest.text_revision, newest.closed, newest.closed_since, newest.seen_at FROM held_copy.page_seen AS newest
@@ -156,8 +160,8 @@ BEGIN
   DELETE FROM held_copy.material_check WHERE copy_id = p_copy_id;
   -- Her notices go with the copy; what stays is only the mark that she was told of a closure still in force (no mail, no text), so what
   -- turns up of hers on that page later is taken with no new mail and no new 30 days.
-  INSERT INTO held_copy.closure_told (owner_ref, publication_ref, happened_at, told_at)
-  SELECT told.owner_ref, told.publication_ref, told.happened_at, told.created_at FROM held_copy.notice AS told
+  INSERT INTO held_copy.closure_told (owner_ref, publication_ref, happened_at, told_at, delivered)
+  SELECT told.owner_ref, told.publication_ref, told.happened_at, told.created_at, told.delivered_at IS NOT NULL FROM held_copy.notice AS told
   WHERE told.copy_id = p_copy_id AND told.kind = 'COPY_CLOSED' AND told.ended_at IS NULL
   ON CONFLICT DO NOTHING;
   DELETE FROM held_copy.notice WHERE copy_id = p_copy_id;
@@ -196,7 +200,11 @@ BEGIN
   DELETE FROM held_copy.site_deletion AS kept WHERE held_copy.site_record_expired(kept.deleted_at);
   DELETE FROM held_copy.notice AS told WHERE told.site_deleted_at IS NOT NULL AND held_copy.site_record_expired(told.site_deleted_at);
   DELETE FROM held_copy.closure_told AS mark WHERE held_copy.site_record_expired(mark.marked_at);
-  DELETE FROM held_copy.left_behind AS kept WHERE held_copy.site_record_expired(kept.recorded_at);
+  -- The note of a run left behind stays while that run is still kept there (it is what keeps her from being told and counted again).
+  DELETE FROM held_copy.left_behind AS kept WHERE NOT EXISTS (SELECT 1 FROM held_copy.stray AS stray WHERE stray.run_id = kept.run_id
+      AND stray.owner_ref = kept.owner_ref AND stray.publication_ref = kept.publication_ref)
+    AND NOT EXISTS (SELECT 1 FROM held_copy.reservation AS waiting WHERE waiting.run_id = kept.run_id AND waiting.owner_ref = kept.owner_ref
+      AND waiting.publication_ref = kept.publication_ref);
   -- Least recently looked at first, so no page, not even one that throws every time, keeps the others waiting.
   FOR v_page IN SELECT pages.publication_ref FROM (SELECT copy.publication_ref FROM held_copy.copy AS copy WHERE copy.deleted_at IS NULL
         UNION SELECT stray.publication_ref FROM held_copy.stray AS stray
@@ -282,12 +290,14 @@ BEGIN
         AND held_copy.owner_has_takeable(told.owner_ref, v_page);
       -- The same after her notices were deleted (her own Delete, or nothing left at the site's last look): the mark of this closure becomes
       -- a closed notice that is not mailed (TOLD_BEFORE) and counts from when she was told, so the site takes it at once.
-      INSERT INTO held_copy.notice (owner_ref, copy_id, publication_ref, seen_id, kind, delete_on, mail_locale, happened_at, created_at, failed_at,
-        dropped_reason)
+      -- It counts as delivered exactly when her original closed notice was, so an open-again mail follows the same rule as everywhere.
+      INSERT INTO held_copy.notice (owner_ref, copy_id, publication_ref, seen_id, kind, delete_on, mail_locale, happened_at, created_at, delivered_at,
+        failed_at, dropped_reason)
       SELECT mark.owner_ref, owner.copy_id, v_page,
         (SELECT seen.seen_id FROM held_copy.page_seen AS seen WHERE seen.publication_ref = v_page ORDER BY seen.seen_at DESC, seen.seen_id LIMIT 1),
         'COPY_CLOSED', held_copy.copy_delete_day(mark.told_at), held_copy.notice_locale(mark.owner_ref), v_since, mark.told_at,
-        pg_catalog.clock_timestamp(), 'TOLD_BEFORE'
+        CASE WHEN mark.delivered THEN pg_catalog.clock_timestamp() END, CASE WHEN NOT mark.delivered THEN pg_catalog.clock_timestamp() END,
+        CASE WHEN NOT mark.delivered THEN 'TOLD_BEFORE' END
       FROM held_copy.closure_told AS mark JOIN held_copy.page_owners(v_page) AS owner ON owner.owner_ref = mark.owner_ref
       WHERE mark.publication_ref = v_page AND mark.happened_at = v_since AND held_copy.owner_has_takeable(mark.owner_ref, v_page)
       ON CONFLICT DO NOTHING;
@@ -305,6 +315,8 @@ BEGIN
       FROM held_copy.page_owners(v_page) AS owner
       WHERE NOT EXISTS (SELECT 1 FROM held_copy.closure_told AS mark WHERE mark.owner_ref = owner.owner_ref AND mark.publication_ref = v_page
         AND mark.happened_at = v_since)
+        -- Only someone with something there the site's deletion could take: never a mail about leftovers alone.
+        AND held_copy.owner_has_takeable(owner.owner_ref, v_page)
       ON CONFLICT DO NOTHING;
       GET DIAGNOSTICS v_count = ROW_COUNT;
       v_queued := v_queued + v_count;
@@ -350,7 +362,11 @@ BEGIN
     DELETE FROM held_copy.site_deletion AS kept WHERE held_copy.site_record_expired(kept.deleted_at);
     DELETE FROM held_copy.notice AS told WHERE told.site_deleted_at IS NOT NULL AND held_copy.site_record_expired(told.site_deleted_at);
     DELETE FROM held_copy.closure_told AS mark WHERE held_copy.site_record_expired(mark.marked_at);
-    DELETE FROM held_copy.left_behind AS kept WHERE held_copy.site_record_expired(kept.recorded_at);
+    -- The note of a run left behind stays while that run is still kept there (it is what keeps her from being told and counted again).
+    DELETE FROM held_copy.left_behind AS kept WHERE NOT EXISTS (SELECT 1 FROM held_copy.stray AS stray WHERE stray.run_id = kept.run_id
+        AND stray.owner_ref = kept.owner_ref AND stray.publication_ref = kept.publication_ref)
+      AND NOT EXISTS (SELECT 1 FROM held_copy.reservation AS waiting WHERE waiting.run_id = kept.run_id AND waiting.owner_ref = kept.owner_ref
+        AND waiting.publication_ref = kept.publication_ref);
     SELECT pg_catalog.count(DISTINCT due.owner_ref)::integer INTO v_closing FROM held_copy.notice AS due
     WHERE due.kind = 'COPY_CLOSED' AND due.ended_at IS NULL AND due.site_deleted_at IS NULL AND due.created_at <= v_due_before
       AND NOT EXISTS (SELECT 1 FROM identity."user" AS account WHERE account.owner_ref = due.owner_ref AND account.state = 'active');
@@ -403,8 +419,9 @@ BEGIN
       ELSIF NOT held_copy.owner_has_takeable(v_notice.owner_ref, v_notice.publication_ref) THEN
         -- Nothing of hers the site can take is left on the page (deleted meanwhile): the notices that were about it go, and a mark that she
         -- was told of this closure stays, so what turns up later is taken with no new mail and no new 30 days.
-        INSERT INTO held_copy.closure_told (owner_ref, publication_ref, happened_at, told_at)
-        VALUES (v_notice.owner_ref, v_notice.publication_ref, v_notice.happened_at, v_notice.created_at) ON CONFLICT DO NOTHING;
+        INSERT INTO held_copy.closure_told (owner_ref, publication_ref, happened_at, told_at, delivered)
+        VALUES (v_notice.owner_ref, v_notice.publication_ref, v_notice.happened_at, v_notice.created_at, v_notice.delivered_at IS NOT NULL)
+        ON CONFLICT DO NOTHING;
         DELETE FROM held_copy.notice AS told WHERE told.owner_ref = v_notice.owner_ref AND told.publication_ref = v_notice.publication_ref;
         v_outcome := 'GONE';
       ELSE
@@ -449,20 +466,16 @@ BEGIN
               END;
             END LOOP;
           END LOOP;
-          DELETE FROM held_copy.reservation AS waiting WHERE waiting.owner_ref = v_notice.owner_ref AND waiting.publication_ref = v_notice.publication_ref
-            AND (EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id = waiting.run_id) OR waiting.reserved_at < pg_catalog.clock_timestamp() - interval '7 days');
-          IF v_copy_id IS NOT NULL AND EXISTS (SELECT 1 FROM held_copy.copy AS live WHERE live.copy_id = v_copy_id AND live.deleted_at IS NULL) THEN
-            PERFORM held_copy.mark_deleted(v_copy_id);
-          END IF;
-          DELETE FROM held_copy.notice AS told WHERE told.owner_ref = v_notice.owner_ref AND told.publication_ref = v_notice.publication_ref
-            AND told.notice_id <> v_notice.notice_id;
-          -- What the run set cannot take (a run not marked a dig, one that changed hands, or one that went public) stays where it is, noted
-          -- so it neither brings the notice back nor is looked for again; the answer's code says how many and why.
+          -- What the run set cannot take (a run not marked a dig, one whose first or last owner is not her, or one that went public) stays
+          -- where it is, noted before her reservations go, so it neither brings a notice back nor is looked for again.
           INSERT INTO held_copy.left_behind (owner_ref, publication_ref, run_id, reason)
           SELECT v_notice.owner_ref, v_notice.publication_ref, kept.run_id,
             CASE WHEN NOT EXISTS (SELECT 1 FROM identity.dig_run AS mark WHERE mark.run_id = kept.run_id) THEN 'NOT_A_DIG'
               WHEN v_notice.owner_ref IS DISTINCT FROM (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = kept.run_id
-                ORDER BY event.at_seq DESC LIMIT 1) THEN 'OWNER_CHANGED' ELSE 'PUBLIC' END
+                  ORDER BY event.at_seq DESC LIMIT 1)
+                OR v_notice.owner_ref IS DISTINCT FROM (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = kept.run_id
+                  ORDER BY event.at_seq ASC LIMIT 1) THEN 'OWNER_CHANGED'
+              ELSE 'PUBLIC' END
           FROM (SELECT dig.dig_run_id AS run_id FROM held_copy.dig AS dig JOIN held_copy.copy AS copy ON copy.copy_id = dig.copy_id
               WHERE copy.owner_ref = v_notice.owner_ref AND copy.publication_ref = v_notice.publication_ref AND dig.owner_ref = v_notice.owner_ref
               UNION SELECT stray.run_id FROM held_copy.stray AS stray WHERE stray.owner_ref = v_notice.owner_ref AND stray.publication_ref = v_notice.publication_ref
@@ -470,15 +483,27 @@ BEGIN
                 AND waiting.publication_ref = v_notice.publication_ref) AS kept
           WHERE EXISTS (SELECT 1 FROM core.run_content_attestation_secret AS secret WHERE secret.run_id = kept.run_id)
           ON CONFLICT DO NOTHING;
-          IF FOUND THEN
+          DELETE FROM held_copy.reservation AS waiting WHERE waiting.owner_ref = v_notice.owner_ref AND waiting.publication_ref = v_notice.publication_ref
+            AND (EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id = waiting.run_id) OR waiting.reserved_at < pg_catalog.clock_timestamp() - interval '7 days');
+          IF v_copy_id IS NOT NULL AND EXISTS (SELECT 1 FROM held_copy.copy AS live WHERE live.copy_id = v_copy_id AND live.deleted_at IS NULL) THEN
+            PERFORM held_copy.mark_deleted(v_copy_id);
+          END IF;
+          DELETE FROM held_copy.notice AS told WHERE told.owner_ref = v_notice.owner_ref AND told.publication_ref = v_notice.publication_ref
+            AND told.notice_id <> v_notice.notice_id;
+          IF EXISTS (SELECT 1 FROM held_copy.left_behind AS kept WHERE kept.owner_ref = v_notice.owner_ref AND kept.publication_ref = v_notice.publication_ref) THEN
             SELECT 'CLOSED_COPY_ERASURE_LEFT_BEHIND_' || pg_catalog.count(*) FILTER (WHERE kept.reason = 'NOT_A_DIG') || '_NOT_A_DIG_'
                 || pg_catalog.count(*) FILTER (WHERE kept.reason = 'OWNER_CHANGED') || '_OWNER_CHANGED_'
                 || pg_catalog.count(*) FILTER (WHERE kept.reason = 'PUBLIC') || '_PUBLIC'
             INTO v_code FROM held_copy.left_behind AS kept WHERE kept.owner_ref = v_notice.owner_ref AND kept.publication_ref = v_notice.publication_ref;
           END IF;
-          INSERT INTO held_copy.site_deletion (copy_id, owner_ref, publication_ref, closed_at, reason, run_count)
-          VALUES (v_copy_id, v_notice.owner_ref, v_notice.publication_ref, v_notice.happened_at, 'SITE_CLOSED_FOR_GOOD', pg_catalog.cardinality(v_runs));
-          v_outcome := 'PREPARED';
+          -- A deletion that took nothing (only leftovers were there) writes no record: her notice is marked done, and that is all.
+          IF v_copy_id IS NULL AND pg_catalog.cardinality(v_runs) = 0 THEN
+            v_outcome := 'GONE';
+          ELSE
+            INSERT INTO held_copy.site_deletion (copy_id, owner_ref, publication_ref, closed_at, reason, run_count)
+            VALUES (v_copy_id, v_notice.owner_ref, v_notice.publication_ref, v_notice.happened_at, 'SITE_CLOSED_FOR_GOOD', pg_catalog.cardinality(v_runs));
+            v_outcome := 'PREPARED';
+          END IF;
         END IF;
       END IF;
       -- Anything but a deletion (or the removal of notices left of nothing) changes nothing: rolled back with its locks.
@@ -520,7 +545,7 @@ $private_copy_loose_ends_owner$;
 
 REVOKE ALL ON held_copy.closure_told, held_copy.left_behind
   FROM PUBLIC, debateai_runtime, debateai_billing_runtime, debateai_authorization_runtime, debateai_erasure_runtime, debateai_replay,
-    debateai_data_export_worker, debateai_rls_all_accounts;
+    debateai_data_export_worker, debateai_rls_all_accounts, debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION held_copy.site_record_expired(timestamptz), held_copy.owner_has_takeable(uuid,uuid), held_copy.keep_closure_told() FROM PUBLIC;
 
 -- 5. What this step promises, checked when it applies -------------------------------------------------------------------------------
@@ -543,7 +568,7 @@ BEGIN
     OR pg_catalog.pg_get_constraintdef((SELECT k.oid FROM pg_catalog.pg_constraint AS k WHERE k.conrelid = 'held_copy.notice'::regclass
         AND k.conname = 'notice_dropped_reason_check')) NOT LIKE '%TOLD_BEFORE%'
     OR EXISTS (SELECT 1 FROM unnest(ARRAY['public', 'debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime', 'debateai_replay',
-        'debateai_rls_all_accounts', 'debateai_data_export_worker', 'debateai_erasure_runtime']) AS role(name)
+        'debateai_rls_all_accounts', 'debateai_data_export_worker', 'debateai_erasure_runtime', 'debateai_staff_security_owner']) AS role(name)
       WHERE has_table_privilege(role.name, 'held_copy.closure_told', 'SELECT,INSERT,UPDATE,DELETE')
         OR has_table_privilege(role.name, 'held_copy.left_behind', 'SELECT,INSERT,UPDATE,DELETE')
         OR has_function_privilege(role.name, 'held_copy.site_record_expired(timestamptz)', 'EXECUTE')
