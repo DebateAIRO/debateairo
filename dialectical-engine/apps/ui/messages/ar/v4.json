@@ -1544,7 +1544,7 @@
   "v4.privateCopy.signedOut": "Log in to see your private copy of this debate.",
   "v4.privateCopy.couldNotLoad": "We couldn't load your private copy just now.",
   "v4.privateCopy.underReview": "Our team is reviewing the public debate. Your private copy is closed until the review ends.",
-  "v4.privateCopy.takenDown": "The public debate was taken down, so your private copy is no longer shown. You can still delete it.",
+  "v4.privateCopy.takenDown": "The public debate was taken off the site because it contained content our Terms don't allow. Your private copy is built on that debate, so it is closed too. This is about the public debate, not about anything you wrote. You can delete your copy now.",
   "v4.privateCopy.digRunning": "Your private dig is still being written.",
   "v4.privateCopy.digNotFinished": "This private dig did not finish.",
   "v4.privateCopy.digCannotRetry": "It cannot be tried again.",
@@ -1609,7 +1609,7 @@
   "v4.home.onlyCopyDigs": "Your digs on private copies of public debates are in My questions, with their copies.",
   "v4.privateCopy.changedByReview": "Our team reviewed the public debate, and part of it changed. Your copy shows the debate as it is now. Your digs were made before that.",
   "v4.privateCopy.hiddenByReview": "Digs of yours that are hidden because the part they were made on was removed: {count}. What they changed above them, the main answer included, is hidden with them. They come back if that part is put back.",
-  "v4.privateCopy.closedDeleteOn": "The public debate is no longer public, so your private copy is closed. We will delete it, with every dig on it, on {date}. You can delete it sooner.",
+  "v4.privateCopy.closedDeleteOn": "The public debate was taken off the site because it contained content our Terms don't allow. Your private copy is built on that debate, so it is closed too. This is about the public debate, not about anything you wrote. We will delete your copy, with every dig on it, on {date}. You can delete it sooner.",
   "v4.privateCopy.listClosedDeleteOn": "Closed. It will be deleted on {date}.",
   "v4.privateCopy.listChangedByReview": "Part of the public debate changed after a review.",
   "v4.privateCopy.retried.HIDDEN_BY_REVIEW": "This dig is hidden because the part it was made on was removed after a review. Nothing was started."
