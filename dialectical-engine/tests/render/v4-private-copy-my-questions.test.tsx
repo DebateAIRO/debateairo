@@ -204,6 +204,33 @@ describe("the person's private copies in My questions", () => {
     expect(host!.textContent).toContain(EN["v4.maps.empty"]);
   });
 
+  it("a closed card says the day it is deleted; a card a review changed says so; each card one state line at most", async () => {
+    reads.copies = vi.fn(listIn("CLOSED_AND_CHANGED"));
+    await mount();
+    const lines = cards().map((card) => [...card.querySelectorAll("[data-private-copy-card-state]")].map((line) => line.textContent));
+    expect(lines).toEqual([["Closed. It will be deleted on 31 January 2027."], ["Part of the public debate changed after a review."]]);
+  });
+
+  it("closed for good and changed by a review: the closed line alone; a card with neither: no state line", async () => {
+    reads.copies = vi.fn(async () => {
+      const listed = await listIn("CLOSED_AND_CHANGED")() as { copies: Record<string, unknown>[]; more: boolean };
+      return { ...listed, copies: [{ ...listed.copies[0], changed_by_review: true }, { ...listed.copies[1], changed_by_review: undefined }] };
+    });
+    await mount();
+    const lines = cards().map((card) => [...card.querySelectorAll("[data-private-copy-card-state]")].map((line) => line.textContent));
+    expect(lines).toEqual([["Closed. It will be deleted on 31 January 2027."], []]);
+  });
+
+  it("closed for good without a day: today's closed line", async () => {
+    reads.copies = vi.fn(async () => {
+      const listed = await listIn("CLOSED_AND_CHANGED")() as { copies: Record<string, unknown>[]; more: boolean };
+      const { delete_on: _day, closed_at: _at, ...closed } = listed.copies[0]!;
+      return { ...listed, copies: [closed] };
+    });
+    await mount();
+    expect(cards()[0]!.querySelector("[data-private-copy-card-state]")!.textContent).toBe(EN["v4.privateCopy.takenDown"]);
+  });
+
   it("the website's switch off: no request, no line, the page as today", async () => {
     reads.copies = vi.fn(listIn("TWO"));
     await mount(false);

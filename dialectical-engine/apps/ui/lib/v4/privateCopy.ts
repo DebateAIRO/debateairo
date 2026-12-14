@@ -4,6 +4,7 @@ import {
   type PrivateCopyDeleteAnswer, type PrivateCopyDigState, type PrivateCopyList, type PrivateCopyPage, type PrivateCopyRetryAnswer, type PublicDebate, type PublicDigParent
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import { formatDate } from "../i18n/translate.js";
 import { RUN_FAILURE_CODES, RUN_FAILURE_FULL_CODES, runFailureKind, type RunFailureKind } from "../v3/runFailure.js";
 
 /*
@@ -307,6 +308,14 @@ export async function retryPrivateCopyDig(publicRef: string, runId: string, clie
     if (failure instanceof ContractHttpError && failure.status === 503 && failure.serverCode === "PRIVATE_COPY_UNAVAILABLE") return "UNAVAILABLE";
     return "FAILED";
   }
+}
+
+/**
+ * A calendar day as the server sends it (YYYY-MM-DD: the day a closed copy is deleted), in the person's language as the copy's own dates
+ * are (day, month, year), never moved to the day before or after by a time zone.
+ */
+export function calendarDay(locale: string, day: string): string {
+  return formatDate(locale, `${day}T12:00:00.000Z`, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
 
 /** What the copy's Delete came to: the server's answer, or a send whose outcome is not known. */

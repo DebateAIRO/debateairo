@@ -33,3 +33,40 @@ export function homeListOf(summaries: readonly DebateSummary[], index: Pick<Answ
 export function onlyPrivateCopyDigs(cards: readonly DebateSummary[], index: Pick<AnswerIndex, "items" | "open_runs"> | undefined): boolean {
   return cards.length === 0 && index !== undefined && [...index.items, ...index.open_runs].some(isPrivateCopyDigRow);
 }
+
+/** How many further pages the home list reads at most, past pages that held only private-copy digs, before it stops looking. */
+export const HOME_COPY_DIG_PAGES_MAX = 10;
+
+/** One page of the person's runs as the home page reads it (lib/serverApi.ts listDebatesPageServer). */
+type HomePage = Readonly<{ summaries: readonly DebateSummary[]; index?: AnswerIndex | undefined }>;
+
+/** The home list's cards, and whether it shows none only because the rows read were digs of the person's private copies. */
+export type HomeCards = Readonly<{ cards: DebateSummary[]; onlyCopyDigs: boolean }>;
+
+/**
+ * The home list's cards from its first page. A page whose rows give no card because each is a dig of a private copy (they belong with their
+ * copy in My questions) is not the end of the list: while the list goes on, the next page is read, at most HOME_COPY_DIG_PAGES_MAX more,
+ * until a page gives a card or the list ends. A later page that cannot be read ends the look with what was found. `onlyCopyDigs`: no card
+ * and copy digs were read, so the empty sentence says where those digs are, not that the person has no questions.
+ */
+export async function homeCardsOf(first: HomePage, readPage: (offset: number) => Promise<HomePage>, catalog: MessageCatalog): Promise<HomeCards> {
+  if (first.index === undefined) return { cards: [...first.summaries], onlyCopyDigs: false };
+  let page: HomePage & Readonly<{ index: AnswerIndex }> = { ...first, index: first.index };
+  let cards = homeListOf(page.summaries, page.index, catalog);
+  let copyDigs = onlyPrivateCopyDigs(cards, page.index);
+  for (let further = 0; further < HOME_COPY_DIG_PAGES_MAX && cards.length === 0 && copyDigs; further += 1) {
+    const { offset, limit, total, items } = page.index;
+    if (items.length === 0 || offset + items.length >= total) break;
+    let next: HomePage;
+    try {
+      next = await readPage(offset + Math.max(limit, items.length));
+    } catch {
+      break;
+    }
+    if (next.index === undefined) break;
+    page = { ...next, index: next.index };
+    cards = homeListOf(page.summaries, page.index, catalog);
+    copyDigs = copyDigs || onlyPrivateCopyDigs(cards, page.index);
+  }
+  return { cards, onlyCopyDigs: cards.length === 0 && copyDigs };
+}

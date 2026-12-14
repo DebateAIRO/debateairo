@@ -16,7 +16,7 @@ import type { LocaleCode } from "@/lib/i18n/locales";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import {
   copyDigHomes, PrivateCopyProvider, privateCopyHref, unfinishedDigs, readPrivateCopyDebate, readPrivateCopyPage, retryPrivateCopyDig, runOfDigRefIn, type PrivateCopyDebateRead,
-  type CopyDeleted, type PrivateCopyLane, type PrivateCopyRead
+  calendarDay, type CopyDeleted, type PrivateCopyLane, type PrivateCopyRead
 } from "@/lib/v4/privateCopy";
 
 /*
@@ -114,6 +114,7 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [again]);
   const read = page?.kind === "READ" ? page.page : null;
+  const [retriedHidden, setRetriedHidden] = useState(false);
   const lane = useMemo<PrivateCopyLane | null>(() => read === null ? null : {
     publicRef,
     open: read.page_state === "OPEN" && read.copy?.state === "OPEN",
@@ -125,6 +126,8 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
     runOfDigRef: runOfDigRefIn(read),
     retry: async (runId: string) => {
       const answer = await retryPrivateCopyDig(publicRef, runId, client);
+      // A dig a team review hid: the read that follows no longer lists it, so its sentence is said at the mark, where it stays.
+      if (answer === "HIDDEN_BY_REVIEW") setRetriedHidden(true);
       // Every answer but a lost one, or one that could not get the dig ready (nothing changed then), says something about the dig now
       // (NOT_FOUND: the copy went, deleted elsewhere): the copy is read again, so what the page shows is today's.
       if (answer !== "FAILED" && answer !== "UNAVAILABLE") again();
@@ -161,14 +164,16 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
   // Closed for a review, or the public debate taken down: one plain sentence, nothing of the copy, and its Delete. No copy but digs kept
   // apart with it (strays): only their line and Delete, with no sentence about the copy, since the page cannot tell a copy that went from
   // one never made (a first kept-private dig that could not join).
-  const closed = read.page_state === "TAKEN_DOWN" ? "v4.privateCopy.takenDown"
+  // Closed for good with the day the site deletes the copy: that day is said (as the copy's own dates are, the calendar day as sent).
+  const deleteOn = read.page_state === "TAKEN_DOWN" ? read.delete_on : undefined;
+  const closed = read.page_state === "TAKEN_DOWN" ? (deleteOn === undefined ? "v4.privateCopy.takenDown" : "v4.privateCopy.closedDeleteOn")
     : read.page_state === "UNDER_REVIEW" || read.copy?.state === "UNDER_REVIEW" || debate?.kind === "UNDER_REVIEW" ? "v4.privateCopy.underReview"
       : null;
   // During a team review the copy shows its one sentence and no Delete; Delete is offered again once the review ends or the debate is
   // taken down for good.
   const mark = (
     <CopyMark page={read} publicRef={publicRef} catalog={v4Catalog} locale={locale} client={client} onDeleted={setDeleted}
-      deletable={closed !== "v4.privateCopy.underReview"}
+      deletable={closed !== "v4.privateCopy.underReview"} retriedHidden={retriedHidden}
       onRefused={(answer) => { if (answer === "NOT_FOUND") setFocusNone(true); again(); }} />
   );
   if (closed !== null || debate?.kind !== "READ") {
@@ -178,7 +183,11 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
         <div className="stack g16">
           <h1 className="h-page" data-private-copy-title="">{t(v4Catalog, "v4.privateCopy.title")}</h1>
           {mark}
-          {closed === null ? null : <p className="t2" role="status" data-private-copy-closed-line="">{t(v4Catalog, closed)}</p>}
+          {closed === null ? null : (
+            <p className="t2" role="status" data-private-copy-closed-line="">
+              {t(v4Catalog, closed, deleteOn === undefined ? {} : { date: calendarDay(locale, deleteOn) })}
+            </p>
+          )}
           {/* A public debate taken down has no page left to go back to. */}
           {read.page_state === "TAKEN_DOWN" ? null : <p>{toPublic}</p>}
         </div>
@@ -219,12 +228,16 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
  * The one mark of the copy, at the top: "Private copy · only you see this" with its Delete beside it; under it, on the open copy, when the
  * public debate it was made from was read and the way back to that debate; one plain line while a dig on it is still being written, one
  * counting the digs that did not finish (each says so where it was dug), and one for the digs that could not join it, which its Delete
- * removes too.
+ * removes too. On the open copy, what a team review did to it, in two quiet lines: that the public debate changed after the person's digs
+ * were made (`changed_by_review`), then how many of their digs are hidden with what they changed (`hidden_by_review`); and, after a Try
+ * again that found its dig hidden by a review, that sentence, since the dig itself is no longer drawn.
  */
-function CopyMark({ page, publicRef, catalog, locale, client, onDeleted, onRefused, deletable }: Readonly<{
+function CopyMark({ page, publicRef, catalog, locale, client, onDeleted, onRefused, deletable, retriedHidden }: Readonly<{
   page: PrivateCopyPage; publicRef: string; catalog: MessageCatalog; locale: string; client: Client; onDeleted: (state: "DELETED" | "DELETING") => void;
   /** False while the public debate is under a team review: no Delete is drawn. */
   deletable: boolean;
+  /** A Try again on this page answered that its dig is hidden by a review. */
+  retriedHidden: boolean;
   /** Any refusal of the Delete (a dig still running, a review begun, nothing to delete): the copy is read again. */
   onRefused: (answer: Exclude<CopyDeleted, "DELETED" | "DELETING">) => void;
 }>) {
@@ -237,7 +250,7 @@ function CopyMark({ page, publicRef, catalog, locale, client, onDeleted, onRefus
         <p className="row g8 sm b" data-private-copy-mark=""><Tile icon="lock" size="sm" /><span>{t(catalog, "v4.privateCopy.mark")}</span></p>
         {deletable ? (
           <V4PrivateCopyDelete publicRef={publicRef} deleteTarget={page.delete_target} digRunning={running} catalog={catalog} client={client} onDeleted={onDeleted}
-            onRefused={(answer) => { if (answer === "WAIT_RUNNING" || answer === "NOT_FOUND") onRefused(answer); }} />
+            onRefused={onRefused} />
         ) : null}
       </div>
       {page.page_state !== "OPEN" ? null : (
@@ -249,6 +262,12 @@ function CopyMark({ page, publicRef, catalog, locale, client, onDeleted, onRefus
         </p>
       )}
       {running && page.page_state === "OPEN" ? <p className="sm t2" data-private-copy-running="">{t(catalog, "v4.privateCopy.running")}</p> : null}
+      {page.page_state === "OPEN" && page.changed_by_review === true
+        ? <p className="sm t2" data-private-copy-changed-by-review="">{t(catalog, "v4.privateCopy.changedByReview")}</p> : null}
+      {page.page_state === "OPEN" && (page.hidden_by_review ?? 0) > 0 ? (
+        <p className="sm t2" data-private-copy-hidden-by-review="">{t(catalog, "v4.privateCopy.hiddenByReview", { count: page.hidden_by_review! })}</p>
+      ) : null}
+      {retriedHidden ? <p className="sm t2" role="status" data-private-copy-retried-hidden="">{t(catalog, "v4.privateCopy.retried.HIDDEN_BY_REVIEW")}</p> : null}
       {unfinished === 0 ? null : <p className="sm t2" data-private-copy-unfinished="">{t(catalog, "v4.privateCopy.unfinished", { count: unfinished })}</p>}
       {page.strays.length === 0 ? null : (
         <p className="sm t2" data-private-copy-strays="">{t(catalog, "v4.privateCopy.strays", { count: page.strays.length })}</p>

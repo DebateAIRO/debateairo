@@ -180,6 +180,28 @@ describe("the private copy in the mock", () => {
     expect(server.match(/\.\.\.copyDigPart\(run\.runRef\)/gu)).toHaveLength(2);
   });
 
+  it("has a scene for each thing a team review did: changed, hidden, both, closed with its day, and a Try again on a hidden dig", () => {
+    const facts = (scene: (typeof PRIVATE_COPY_SCENES)[number]) => {
+      const read = PrivateCopyPageSchema.parse(get(mockIn(scene))!.body);
+      return [read.changed_by_review, read.hidden_by_review, read.delete_on];
+    };
+    expect(facts("REVIEW_CHANGED")).toEqual([true, undefined, undefined]);
+    expect(facts("REVIEW_HIDDEN")).toEqual([undefined, 2, undefined]);
+    expect(facts("REVIEW_BOTH")).toEqual([true, 2, undefined]);
+    expect(facts("CLOSED_DATED")).toEqual([undefined, undefined, "2027-01-31"]);
+    expect(facts("ONE_DIG")).toEqual([undefined, undefined, undefined]);
+    const mock = mockIn("RETRY_HIDDEN");
+    expect(mock.route("POST", ["private-copies", PUBLIC_REF, "digs", COPY_RUNS.third, "retry"], null, yes, NOW))
+      .toMatchObject({ status: 409, body: { state: "HIDDEN_BY_REVIEW" } });
+    const after = PrivateCopyPageSchema.parse(get(mock)!.body);
+    expect([after.digs.some((dig) => dig.run_ref === COPY_RUNS.third), after.hidden_by_review]).toEqual([false, 1]);
+    const listed = createPrivateCopyMock({ runSeconds: 10, publicPage: () => page });
+    listed.setScene("ONE_DIG");
+    listed.setList("CLOSED_AND_CHANGED");
+    const cards = PrivateCopyListSchema.parse(listed.route("GET", ["private-copies"], null, yes, NOW)!.body).copies;
+    expect(cards.map((card) => [card.page_state, card.delete_on, card.changed_by_review])).toEqual([["TAKEN_DOWN", "2027-01-31", undefined], ["OPEN", undefined, true]]);
+  });
+
   it("is wired into the server, its switches checked at the start and named in the README", () => {
     const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
     expect(server).toContain("for (const sample of privateCopySamples(publicDebates.get(PUBLIC_REF))) check(sample.label, sample.schema, sample.body);");
